@@ -2,29 +2,38 @@
 """
 Name:         lwram_sections.py
 Description:  A program's code and data placed in low work RAM (#502), in the source and by name
-              (LOW_WORK_RAM_SECTIONS): nm finds them there, the build writes LWRAM.BIN the size janus.x gives, and on
-              the native emulator libjanus loads it before the constructors. The control, the same program with
-              nothing there, fails exactly the checks only the loader passes. Two programs must not link.
-Version:      0.1.0
+              (LOW_WORK_RAM_SECTIONS, zeroed data too, #532): nm finds them there, the build writes LWRAM.BIN the size
+              janus.x gives, without the zeroed data, and on the native emulator libjanus loads it before the
+              constructors. The control, the same program with nothing there, fails exactly the checks only the
+              loader passes; the as_data control's LWRAM.BIN holds the zeroed array. Two programs must not link.
+Version:      0.2.0
 Created:      07-12-2026
-Modified:     07-12-2026
+Modified:     08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#502): low work RAM is 1 MB at 00200000H (SCU User's Manual, third version, 1.2 "SCU
 Mapping", figure 1.3, p. 4). The IP.BIN's loader reads one file into high work RAM, so what a program places in low
-work RAM is a file of its own, LWRAM.BIN, which libjanus reads back. sdk/tests/lwram_sections builds four discs:
+work RAM is a file of its own, LWRAM.BIN, which libjanus reads back. sdk/tests/lwram_sections builds four discs and
+a program:
 
 - lwram_sections: a function, read-only data, data and zeroed data placed in the source (janus.x's .lwram.*
-  sections), a function and a table placed by name. nm must find all six in low work RAM, below ___lwram_end;
-  LWRAM.BIN must be ___lwram_image_end - 00200000H bytes and in the disc's root. On the native its thirteen checks
-  must pass: user_early_init writes a pattern over the data and the zeroed data before the loader runs, then a
-  constructor of priority 101 and main call the functions and read everything back, and lwram_malloc's block lies
-  between the sections' end and the master's stack (512 KB at the top of low work RAM).
-- lwram_sections_control: the same program with nothing placed there. nm must find all six in high work RAM, the disc
-  has no LWRAM.BIN, and on the native the six address checks, the data's and the zeroed data's must fail (the
-  pattern stays) while the other five pass.
+  sections), a function, a table and a 16 KB zeroed array placed by name. nm must find all seven in low work RAM,
+  below ___lwram_end, and the zeroed array in .lwram.bss, past ___lwram_image_end (#532); LWRAM.BIN must be
+  ___lwram_image_end - 00200000H bytes and in the disc's root. On the native its fifteen checks must pass:
+  user_early_init writes a pattern over the data and both zeroed arrays before the loader runs, then a constructor
+  of priority 101 and main call the functions and read everything back, and lwram_malloc's block lies between the
+  sections' end and the master's stack (512 KB at the top of low work RAM).
+- lwram_sections_control: the same program with nothing placed there. nm must find all seven in high work RAM, the
+  disc has no LWRAM.BIN, and on the native the seven address checks, the data's and both zeroed arrays' must fail
+  (the pattern stays) while the other five pass.
+- lwram_sections_as_data (#532's control, a program): the same patterns all in the loaded .lwram.sections, as #502
+  placed a .bss pattern. Its zeroed array must be below ___lwram_image_end and its LWRAM.BIN larger than
+  lwram_sections' by at least the array's 16 KB: what the test says of LWRAM.BIN's size can tell the two rules apart.
 - lwram_sections_no_loader (sections there without LOW_WORK_RAM) and lwram_sections_over_stack (the master's stack
   over all of low work RAM): neither may link, janus.x naming why.
+- lwram_sections_ambiguous, only with LWRAM_SECTIONS_AMBIGUOUS: a pattern, *lwram_sections_by_name*, that names the
+  zeroed array and the function alike. Its configure must stop, saturn.cmake naming the pattern; the configure without
+  it is the control.
 
     py sdk/tests/lwram_sections.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
         [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -54,17 +63,22 @@ LWRAM_END = 0x00200000 + 0x00100000
 HWRAM_START = 0x06000000
 # The symbols the test places in low work RAM, as tests/lwram_sections/main.c names them.
 SYMBOLS = ("_lwram_sections_add", "_lwram_sections_by_name_mul", "_lwram_sections_by_name_table",
-	"_lwram_sections_rodata", "_lwram_sections_data", "_lwram_sections_bss")
+	"_lwram_sections_rodata", "_lwram_sections_data", "_lwram_sections_bss", "_lwram_sections_by_name_zeroed")
+# The zeroed array a .bss pattern places (#532), and its size: main.c's LWRAM_SECTIONS_ZEROED_WORDS words of 4 bytes.
+ZEROED = "_lwram_sections_by_name_zeroed"
+ZEROED_SIZE = 4096 * 4
 # The program's own checks, printed as "lwram_sections: <check> PASS <address>" or FAIL.
 CHECKS = ("addr_text", "addr_by_name_text", "addr_by_name_rodata", "addr_rodata", "addr_data", "addr_bss",
-	"call_text", "call_by_name", "ctor", "rodata", "data", "bss_zero", "heap")
+	"addr_by_name_bss", "call_text", "call_by_name", "ctor", "rodata", "data", "bss_zero", "by_name_bss_zero", "heap")
 # The checks that fail in the control, whose sections are in high work RAM: the addresses aren't low work RAM's, and
 # no loader writes the data and the zeroed data after user_early_init's pattern.
 CONTROL_FAILS = ("addr_text", "addr_by_name_text", "addr_by_name_rodata", "addr_rodata", "addr_data", "addr_bss",
-	"data", "bss_zero")
+	"addr_by_name_bss", "data", "bss_zero", "by_name_bss_zero")
 # The two that must not link, each stopped by its own check.
 NO_LINK = (("lwram_sections_no_loader", "janus.x: sections in low work RAM need their loader"),
 	("lwram_sections_over_stack", "janus.x: the master's stack is over the program's sections in low work RAM"))
+# saturn.cmake's word for a pattern that may name zeroed and loaded sections alike (#532).
+AMBIGUOUS_MESSAGE = "'*lwram_sections_by_name*' may name zeroed sections and loaded ones"
 # SDK discs reach the program near frame 664 (measure at 1200 and up).
 FRAMES = 1500
 LINE = re.compile(r"^lwram_sections: (\w+) (PASS|FAIL) ([0-9A-F]{8})$")
@@ -152,13 +166,26 @@ def main():
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
 		linked = ["lwram_sections", "lwram_sections_control"]
-		for cmd in (configure, [cmake, "--build", str(out), "--target"] + [f"{n}_disc" for n in linked]):
+		targets = [f"{n}_disc" for n in linked] + ["lwram_sections_as_data_bin"]
+		for cmd in (configure, [cmake, "--build", str(out), "--target"] + targets):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
 				return 1
 
 		failed = False
+		# 0. A pattern that may name both kinds stops the configure (#532); the configure above, without it, passed.
+		ambiguous = configure.copy()
+		ambiguous[ambiguous.index(str(out))] = str(base / "ambiguous")
+		r = subprocess.run(ambiguous + ["-DLWRAM_SECTIONS_AMBIGUOUS=ON"], capture_output=True, text=True)
+		text = (r.stdout or "") + (r.stderr or "")
+		if r.returncode != 0 and AMBIGUOUS_MESSAGE in " ".join(text.split()):
+			print(f"PASS ambiguous: the configure stops: {AMBIGUOUS_MESSAGE!r}")
+		else:
+			failed = True
+			print(f"FAIL ambiguous: exit {r.returncode}, saturn.cmake didn't say {AMBIGUOUS_MESSAGE!r}")
+			print(text[-2000:])
+
 		# 1. The two that must not link, each stopped by its own check. The target alone, so that nothing else fails
 		# in the same build.
 		for name, message in NO_LINK:
@@ -173,8 +200,8 @@ def main():
 				print(text[-2000:])
 
 		# 2. What linked, read back with nm.
-		symbols = {n: nm_symbols(nm, out / f"{n}.elf") for n in linked}
-		for n in linked:
+		symbols = {n: nm_symbols(nm, out / f"{n}.elf") for n in linked + ["lwram_sections_as_data"]}
+		for n in symbols:
 			for name in SYMBOLS + ("___lwram_end",):
 				if symbol(symbols[n], name) is None:
 					print(f"FAIL {n}: no {name} in its .elf (nm)")
@@ -188,6 +215,7 @@ def main():
 		else:
 			print(f"PASS test: all of {len(SYMBOLS)} symbols in low work RAM, below ___lwram_end {end:#010x}")
 		image_end = symbol(test, "___lwram_image_end")
+		test_size = None
 		if image_end is None or image_end[0] <= LWRAM_START:
 			failed = True
 			print(f"FAIL test: ___lwram_image_end {image_end if image_end else 'absent'} not past {LWRAM_START:#010x}")
@@ -196,10 +224,42 @@ def main():
 			size = bin_path.stat().st_size if bin_path.is_file() else None
 			want = image_end[0] - LWRAM_START
 			if size == want:
+				test_size = size
 				print(f"PASS test: LWRAM.BIN {size} bytes, ___lwram_image_end {image_end[0]:#010x} - {LWRAM_START:#010x}")
 			else:
 				failed = True
 				print(f"FAIL test: LWRAM.BIN {size if size is not None else 'absent'}, image is {want} bytes")
+		# #532: the zeroed array placed by a .bss pattern is in .lwram.bss, which the loader zeroes, not in the loaded
+		# part, so LWRAM.BIN holds none of it.
+		zeroed = symbol(test, ZEROED)
+		bss_start = symbol(test, "___lwram_bss_start")
+		bss_end = symbol(test, "___lwram_bss_end")
+		if (image_end is None or bss_start is None or bss_end is None or zeroed[1] != ZEROED_SIZE
+				or not image_end[0] <= bss_start[0] <= zeroed[0] < zeroed[0] + zeroed[1] <= bss_end[0]):
+			failed = True
+			print(f"FAIL test: {ZEROED} {zeroed[0]:#010x} +{zeroed[1]} not in .lwram.bss "
+				f"[{bss_start[0] if bss_start else 0:#010x}, {bss_end[0] if bss_end else 0:#010x}) past the image")
+		else:
+			print(f"PASS test: {ZEROED} at {zeroed[0]:#010x}, {zeroed[1]} bytes, in .lwram.bss "
+				f"[{bss_start[0]:#010x}, {bss_end[0]:#010x}), past ___lwram_image_end {image_end[0]:#010x}")
+		# The as_data control: the same array in the loaded part, as #502 put a .bss pattern. Its LWRAM.BIN must be
+		# larger than the test's by the array at least, or the size check above couldn't tell the rules apart.
+		as_data = symbols["lwram_sections_as_data"]
+		as_data_end = symbol(as_data, "___lwram_image_end")
+		as_data_zeroed = symbol(as_data, ZEROED)
+		as_data_path = out / "lwram_sections_as_data.lwram" / "LWRAM.BIN"
+		as_data_size = as_data_path.stat().st_size if as_data_path.is_file() else None
+		if (as_data_end is None or as_data_size != as_data_end[0] - LWRAM_START
+				or not LWRAM_START <= as_data_zeroed[0] < as_data_zeroed[0] + ZEROED_SIZE <= as_data_end[0]):
+			failed = True
+			print(f"FAIL as_data: {ZEROED} at {as_data_zeroed[0]:#010x} not in its loaded part, or LWRAM.BIN "
+				f"{as_data_size} is not ___lwram_image_end {as_data_end[0] if as_data_end else 0:#010x} - {LWRAM_START:#010x}")
+		elif test_size is None or as_data_size - test_size < ZEROED_SIZE:
+			failed = True
+			print(f"FAIL as_data: LWRAM.BIN {as_data_size} bytes, the test's {test_size}: not {ZEROED_SIZE} more")
+		else:
+			print(f"PASS as_data: {ZEROED} at {as_data_zeroed[0]:#010x} in the loaded part; LWRAM.BIN {as_data_size} "
+				f"bytes, {as_data_size - test_size} more than the test's {test_size}")
 		disc_bin = out / "lwram_sections.cd" / "LWRAM.BIN"
 		if disc_bin.is_file():
 			print(f"PASS test: the disc's copy {disc_bin} is there")

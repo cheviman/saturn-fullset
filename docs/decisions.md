@@ -8087,6 +8087,41 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Into the Saturn (#61, #62) doesn't change:** a game recompiled to the Saturn is checked in chevoz, which is the
   machine it targets.
 
+### Zeroed data in low work RAM by name: a .bss pattern goes to .lwram.bss, in no file (#532, 08-12-2026)
+
+- **The gap:** `LOW_WORK_RAM_SECTIONS`' patterns all went in `.lwram.sections`, which is loaded: a `.bss` section
+  there is its zeros in `LWRAM.BIN`, read from the disc. sh4zam's memory suite (#96) needed its buffers out of high
+  work RAM, and as data they would have been 211 KB of zeros on the disc.
+- **Sorted by name, not by type:** ld's patterns can't select an input section by its type (NOBITS), and `.data` and
+  `.bss` have the same flags (SHF_ALLOC | SHF_WRITE), so `INPUT_SECTION_FLAGS` can't tell them apart either.
+  `saturn.cmake` sorts each pattern by the text before its first wildcard: one that starts with a name GCC and
+  `janus.x` give zeroed sections (`.bss`, `.sbss`, `.lwram.bss`, `.gnu.linkonce.b.`, `.gnu.linkonce.sb.`, `COMMON`)
+  names only those, and goes in `.lwram.bss`; one whose text could still become one of them (`*foo*`, `.b*`) would
+  name both, and stops the configure; the rest are loaded.
+- **`.lwram` and `.lwram.bss` move to the script's start**, after `.lwram.sections`: the `.bss` patterns must take
+  their sections before `.bss`'s do (the first pattern in the script's order wins), and the region places its
+  sections in the script's order, so `.lwram`, loaded, still comes first in the address too and `LWRAM.BIN` has no
+  hole. The addresses of a program without patterns are the same: hello, pong, music and sgl_cubes_light's `.bin` are
+  byte-identical to bb545e51's. The loader zeroes `.lwram.bss` whole, so it needs no change (nor crt0).
+- **The check** (`sdk/tests/lwram_sections.py`): the disc places a 16 KB array by name with `.bss.*lwram_sections_by_name*`.
+  nm puts it in `.lwram.bss` at 0020046CH, past `___lwram_image_end` 0020006CH, and `LWRAM.BIN` stays 108 bytes, as
+  in #502; on the native the disc's 15 checks pass, the array zero after `user_early_init`'s pattern. The `as_data`
+  control links the same patterns all in the loaded part, as #502 placed them: the array at 00200024H and
+  `LWRAM.BIN` 16,492 bytes, 16,384 more. The control with nothing placed fails the 10 checks of where things are and
+  what the loader wrote. A pattern `*lwram_sections_by_name*` stops the configure, naming it.
+- **sh4zam's memory suite links:** its `.bss` ran 93,132 bytes past high work RAM (`___end` 06116BCCH). Its buffers
+  are the function-local statics of its memcpy templates, and `.bss._ZZ*memcpy_verify*`, `.bss._ZZ*memcpy_bench*`
+  and `.bss._ZZ*memcpy_offset_bench*` put 211,456 bytes of them in `.lwram.bss` (0021D300H to 00250D00H): `___end`
+  060E31ACH, `LWRAM.BIN` 119,536 bytes, the loaded patterns' alone. Not the alignment sweeps' 4,608 bytes, which a
+  wider `.bss._ZZ*memcpy*` took too: `memcpy_alignment_sweep_full`'s 33,792 copies over them took 1,667 frames from low
+  work RAM and 1,224 from high work RAM, the suite ending at frame 4,769 against 4,144 (the native; the console's
+  speeds are not measured, #117). The suite's 14 cases then pass as on the host (12 PASS, 2 SKIP), and `sh4zam.py`'s
+  FRAMES goes from 4200, which cut the last case, to 5500.
+- **Measured, 08-12-2026, Windows** (Ninja, Release, r11-base's `chevoz_headless`, BIOS 1.01a (U)):
+  `lwram_sections.py` passes; `sh4zam.py` passes with eight suites, 429 cases as on the host, the memory disc's 14
+  among them (its last line at frame 4246), and the control failing; hello, pong, music and sgl_cubes_light's `.bin`
+  are byte-identical to bb545e51's. **Not measured:** Linux and macOS; the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

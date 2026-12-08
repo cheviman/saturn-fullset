@@ -1,10 +1,10 @@
 /**
  *    Name:         lwram_sections.h
- *    Description:  sdk/tests/lwram_sections' values (#502), which main.c writes and checks and lwram_sections.py
- *                  names: arbitrary, each a value low work RAM or high work RAM won't hold by chance.
- *    Version:      0.1.0
+ *    Description:  sdk/tests/lwram_sections' values (#502, #532), which main.c writes and checks and
+ *                  lwram_sections.py names: arbitrary, each a value low work RAM or high work RAM won't hold by chance.
+ *    Version:      0.2.0
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -25,6 +25,9 @@
 #define LWRAM_SECTIONS_FILL		0xA5A5A5A5UL
 // .lwram.bss's array: 1 KB, so its zeroing is a loop over more than a line or two of the cache.
 #define LWRAM_SECTIONS_BSS_WORDS	256
+// The zeroed array placed by name (#532): 16 KB, so LWRAM.BIN would grow by four of its sectors (2048 bytes of
+// data each, ISO 9660's mode 1) if its zeros were in the file, as they are in the as_data control.
+#define LWRAM_SECTIONS_ZEROED_WORDS	4096
 
 #define LWRAM_SECTIONS_ADD_A		2
 #define LWRAM_SECTIONS_ADD_B		3

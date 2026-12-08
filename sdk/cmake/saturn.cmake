@@ -7,9 +7,9 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.14.0
+# Version:      0.15.0
 # Created:      17-11-2026
-# Modified:     07-12-2026
+# Modified:     08-12-2026
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -95,7 +95,9 @@
 # .lwram.data and .lwram.bss (zeroed), through __attribute__((section(".lwram.text.my_function"))) and the like.
 # Or by name with LOW_WORK_RAM_SECTIONS, ld's input section patterns, e.g. `.text.*xmtrx* .rodata.*xmtrx*`: with
 # janus.specs' -ffunction-sections and -fdata-sections every function and variable is a section named after it
-# (LTO keeps the names), so a library's code goes there unchanged. Either way the program's binary leaves those
+# (LTO keeps the names), so a library's code goes there unchanged. A pattern that starts with .bss (or .sbss, COMMON)
+# names zeroed data, which goes with .lwram.bss and not into LWRAM.BIN (#532): `.bss.*buffers*`. One that could name
+# both, as `*buffers*` could, stops the configure. Either way the program's binary leaves those
 # sections out and the build writes the loaded ones as LWRAM.BIN, which saturn_add_disc puts in the disc's root
 # (saturn_add_program leaves it beside the .bin, <name>.lwram/LWRAM.BIN); libjanus reads it back and zeroes
 # .lwram.bss before the program's constructors, so main, C++'s static objects and the constructors of priority 101
@@ -490,32 +492,85 @@ function(_saturn_program caller name)
 	#
 	# LOW_WORK_RAM_SECTIONS (#502) is a script of the program's own too: the stage's janus.x with the patterns in
 	# its .lwram.sections, which comes before .text, so they take the input sections they name before .text's and
-	# .rodata's patterns do. A program with its own LINKER_SCRIPT or SPECS names them in its own script.
+	# .rodata's patterns do, and the .bss ones in its .lwram.bss, ahead of .bss's (#532). A program with its own
+	# LINKER_SCRIPT or SPECS names them in its own script.
 	set(_ld "")
 	if(arg_LOW_WORK_RAM_SECTIONS)
 		if(arg_LINKER_SCRIPT OR arg_SPECS)
 			message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS puts sections in janus.x's .lwram.sections: "
 				"a program with its own LINKER_SCRIPT or SPECS puts them in its own script")
 		endif()
+		# Each pattern goes to the loaded part (.lwram.sections, in LWRAM.BIN) or to the zeroed one (.lwram.bss, in
+		# no file, #532) by the name it starts with: ld can't sort input sections by their type, and .data and .bss
+		# have the same flags (SHF_ALLOC | SHF_WRITE), so a .bss section in the loaded part would be its zeros in
+		# LWRAM.BIN, read from the disc. The names GCC and janus.x's .bss give zeroed sections are the zeroed ones;
+		# a pattern that starts with one of them names only those. One whose text before its first wildcard could
+		# still become one (`*foo*`, `.b*`) would name both, and stops here.
+		set(_zeroed_names ".bss" ".sbss" ".lwram.bss" ".gnu.linkonce.b." ".gnu.linkonce.sb." "COMMON")
+		set(_loaded_patterns "")
+		set(_zeroed_patterns "")
 		foreach(_pattern IN LISTS arg_LOW_WORK_RAM_SECTIONS)
 			if(_pattern MATCHES "[ 	()\"]")
 				message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS: '${_pattern}' is not one input "
 					"section pattern (no spaces, parentheses or quotes)")
 			endif()
+			# The text before the first of ld's wildcards (*, ? and [), all of it when there is none.
+			string(LENGTH "${_pattern}" _literal_length)
+			set(_wildcard OFF)
+			foreach(_char IN ITEMS "*" "?" "[")
+				string(FIND "${_pattern}" "${_char}" _at)
+				if(NOT _at EQUAL -1)
+					set(_wildcard ON)
+					if(_at LESS _literal_length)
+						set(_literal_length ${_at})
+					endif()
+				endif()
+			endforeach()
+			string(SUBSTRING "${_pattern}" 0 ${_literal_length} _literal)
+			set(_kind loaded)
+			foreach(_zeroed IN LISTS _zeroed_names)
+				string(FIND "${_literal}" "${_zeroed}" _at)
+				string(FIND "${_zeroed}" "${_literal}" _within)
+				if(_at EQUAL 0)
+					set(_kind zeroed)
+					break()
+				elseif(_wildcard AND _within EQUAL 0)
+					set(_kind both)
+				endif()
+			endforeach()
+			if(_kind STREQUAL "both")
+				message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS: '${_pattern}' may name zeroed "
+					"sections and loaded ones: start it with the sections' name (.text, .rodata, .data or .bss), "
+					"so the .bss goes where it is zeroed and not into LWRAM.BIN")
+			endif()
+			list(APPEND _${_kind}_patterns "${_pattern}")
 		endforeach()
-		string(JOIN " " _patterns ${arg_LOW_WORK_RAM_SECTIONS})
 		set(_janus_x "${SATURN_JANUS_STAGE}/lib/ldscripts/janus.x")
 		file(READ "${_janus_x}" _script)
-		set(_marker "/* LOW_WORK_RAM_SECTIONS */")
-		string(FIND "${_script}" "${_marker}" _first)
-		string(FIND "${_script}" "${_marker}" _last REVERSE)
-		if(_first EQUAL -1 OR NOT _first EQUAL _last)
-			message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS: ${_janus_x} doesn't hold its "
-				".lwram.sections' comment once")
-		endif()
-		# Its end rounded to 4, as .lwram's is: the loaded part's end, ___lwram_image_end, is then where the file
-		# the build writes ends, whichever of the two sections holds the last byte.
-		string(REPLACE "${_marker}" "*(${_patterns})\n     . = ALIGN (4);" _script "${_script}")
+		foreach(_kind IN ITEMS loaded zeroed)
+			if(_kind STREQUAL "loaded")
+				set(_marker "/* LOW_WORK_RAM_SECTIONS */")
+			else()
+				set(_marker "/* LOW_WORK_RAM_SECTIONS_BSS */")
+			endif()
+			string(FIND "${_script}" "${_marker}" _first)
+			string(FIND "${_script}" "${_marker}" _last REVERSE)
+			if(_first EQUAL -1 OR NOT _first EQUAL _last)
+				message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS: ${_janus_x} doesn't hold "
+					"'${_marker}' once")
+			endif()
+			set(_placed "")
+			if(NOT "${_${_kind}_patterns}" STREQUAL "")
+				string(JOIN " " _patterns ${_${_kind}_patterns})
+				set(_placed "*(${_patterns})")
+				# The loaded part's end rounded to 4, as .lwram's is: ___lwram_image_end is then where the file the
+				# build writes ends, whichever of the two sections holds the last byte.
+				if(_kind STREQUAL "loaded")
+					string(APPEND _placed "\n     . = ALIGN (4);")
+				endif()
+			endif()
+			string(REPLACE "${_marker}" "${_placed}" _script "${_script}")
+		endforeach()
 		set(_ld "${_out}/${name}.lwram.x")
 		set(_content "/* Written by saturn.cmake for ${name}: janus.x with its LOW_WORK_RAM_SECTIONS (#502). */\n\n${_script}")
 		set(_old "")
