@@ -8644,8 +8644,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     A commercial game on the same TV (Golden Axe The Duel's intro, `goldenaxe-frame.jpg`) fills it with a black band
     of about 5.2% of the screen's height at the top and 3.7% at the bottom; B's page puts its 224 lines with 6.7% and
     4.4%. The picture's centre sits within about a line and a half of the game's, under what the photos measure.
-    //? What Sebas calls going past the margin on B and C isn't known: no edge of the picture moved. The pages' text
-    //? starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture; on this TV all of it shows.
+    Sebas meant lower: "B and C looked lower to me". To the eye lower, measured within the photos' error (about two
+    lines). The pages' text starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture.
 
 ## Hardware on the bench
 
