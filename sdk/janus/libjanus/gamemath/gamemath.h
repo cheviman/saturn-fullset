@@ -13,6 +13,7 @@
 #include <gamemath/fix16.h>
 #include <gamemath/fix16/fix16_mat33.h>
 #include <gamemath/fix16/fix16_mat43.h>
+#include <gamemath/fix16/fix16_mat43_stack.h>
 #include <gamemath/fix16/fix16_plane.h>
 #include <gamemath/fix16/fix16_trig.h>
 #include <gamemath/fix16/fix16_vec2.h>

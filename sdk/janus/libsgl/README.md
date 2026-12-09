@@ -2,14 +2,17 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.10.0
+	Version:      0.11.2
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
 	              08-12-2026 (0.9.0: slScrAutoDisp, #531; the corners with all four outside, #526; slIntFunction,
-	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484)
+	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
+	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
+	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
+	              keeps no working code of its own, #484)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -36,24 +39,35 @@ path.
 ## The face over our libraries (#484)
 
 What a program does through libsgl exists first in libraries of ours, with our names, and libsgl is SGL's face over
-them: where an SGL function gives exactly what one of ours gives, libsgl calls ours; where it doesn't, libsgl keeps
-its own code, marked SGL's, with the reason (`docs/decisions.md`). #484 holds the audit, function by function, and
-the issues that add what ours lacked (#569 to #574). The dependency goes one way, and the build enforces it:
+them: where an SGL function gives exactly what one of ours gives, libsgl calls ours; where it doesn't, ours gains
+the option, the lower-level call or the caller-given memory or table SGL's result needs, and libsgl calls it with
+SGL's choices (`docs/decisions.md`). #484 holds the audit, function by function, and the issues that add what ours
+lacked (#569 to #574, then #576 to #581). The code below still marked SGL's own is what #576 to #581 move. The dependency goes one way, and the build enforces it:
 `gen_interface.py` writes `sgl_names.txt` (every header a program includes by SGL's name, every SGL function and
 variable), and `sdk/cmake/sgl_names_check.cmake` fails the build of any library but libsgl that includes one of
 those headers or defines or calls one of those names.
+
+slLight and slSetDepthLimit keep their own code in `polygon.c` (#574): libmic3d's flat lighting and depth cue
+(`RENDER_FLAGS_FLAT_LIGHTING`, `render_depth_cue_set`, their arithmetic in `mic3d.h`) give other results, so
+libsgl can't call them. libmic3d sums up to three lights, each its reach times its color, kept in 0..31 per
+channel, and lights only an untextured face with an RGB code; SGL's UseLight takes one light's index, (10000H - d)
+/ 1000H kept in 0..31 with the sign of d by the side seen, moves each channel by it less 16 in every color mode,
+and sets bit 15 (polygon.md, #508). libmic3d's depth cue spreads its levels evenly from a near to a far distance;
+SGL's level is the key less near, shifted right by depth less step and kept below 2 to the step, added to
+slSetDepthTbl's table number, and both have their defaults before any call (polygon.md, #386).
 
 ## What it sits on (#15)
 
 The 2D layer (`liblayer2d`, #15) and libsgl both stand on Janus's raw VDP1 and VDP2; libsgl stands beside the
 layer's setters, not on them:
 
-- **The VDP2's registers.** SGL keeps its own copy of registers 0x000 to 0x11E and every scroll function
-  changes that copy, never the VDP2 during the call; the V-blank-in after `slSynch` copies it whole over
-  Janus's register shadow (`sgl_internal.h`, `system.c`, from `spec/sgl/system.md`). So libsgl's scroll
-  module writes the copy, and a register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*` or
-  `fade_*` put in Janus's shadow is overwritten at the next hand-over: a program sets the VDP2's registers
-  through one face or the other, not both.
+- **The VDP2's registers.** SGL's copy of registers 0x000 to 0x11E is Janus's register shadow (`vdp2_regs_shadow`,
+  `vdp2_ioregs_t`: the same 288 bytes in the same order), not a second image (#571). Every scroll function changes
+  the shadow, never the VDP2 during the call, and the V-blank-in after `slSynch` sends its 144 words to the VDP2
+  from libsgl's own callback (`system.c`), as `spec/sgl/system.md`'s transfer gives them; Janus's `vdp2_sync` isn't
+  used, because a request made inside Janus's V-blank-in callback is lost and it would add an FBCR write SGL's frame
+  doesn't have (`docs/decisions.md`). A register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*`
+  or `fade_*` put in the shadow is the same word SGL's functions change, and goes out with SGL's frame.
 - **What it takes from the layer** is what is the hardware's rule and keeps no state, called instead of
   written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
   its type and the normal shadow's dot colour (`sprite_format_colour`, `sprite_format_normal_shadow`), and
@@ -63,12 +77,15 @@ layer's setters, not on them:
   as the hardware's do. None of the 61 scroll functions needs any of these. The VDP2's own field and address rules
   (where a field is, an address's bank, page and coefficient number, the rotation table's layout) are Janus's
   `vdp2/fields.h` (#484), which `scroll.c` calls; what is SGL's stays in `scroll.c`.
-- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`, whose behavior stays as it
-  is. `draw_list` opens its list once and sorts all of it together; a frame of SGL's can have a second window in
-  the middle, with two tables of its own, and each window is sorted alone. `draw_list` stops the program with an
-  assert on a full list or a coordinate out of range, where SGL's calls return 0. It writes its three opening tables
-  and the end whole, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350). And it
-  makes every table from its own description, so it can't hold a SPRITE's words as they are given, or a model that is read only at slSynch.
+- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`. Since #572 `draw_list` has
+  what slWindow asks for, more than one window in a frame, each with its own user clip and local coordinates,
+  sorted alone, with a far limit by depth, and a mode where a full list or a coordinate out of range is refused
+  and the call returns false, as SGL's return 0; so those are no longer the reasons. What keeps libsgl off it is
+  the memory a program of SGL's sees: `draw_list` writes its three opening tables and the end whole, from its own
+  tables in Janus's heap, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350).
+  `draw_list` makes every table from its own description, so it can't hold a SPRITE's words as they are given, or
+  a model that is read only at slSynch; and slZdspLevel's near plane is a shift of SGL's (polygon.md), not a depth
+  limit.
   libsgl's list uses the program's work area as sprite.md says SGL does (#509): each command is built in a 36-byte
   entry of SpriteBuf, in the half of the frame (two halves that alternate at each slSynch), SortList holds the SCU's
   indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at
@@ -78,6 +95,41 @@ layer's setters, not on them:
   table 3, a scaled 8x1 character of color 0 stretched over the screen, and the frame's commands go from table 4 on
   (system.md, "Frames with a negative frame count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c`
   makes system.md's run again, on the PC and on the native, which `sgl_list.py` judges.
+
+## The scroll functions and Janus (#571)
+
+Each of scroll.c's 62 functions, and slTVOff and slTVOn, calls Janus's setter where the registers come out the same
+in every state of `spec/`'s records, and keeps SGL's rule where they don't. Which is which was decided by swapping
+each candidate setter into a copy of `scroll.c` and replaying all 25570 states (`sgl_janus_candidates.py`), not by
+reading: a setter that misses one state stays out, with the state it misses.
+
+| functions | calls | why |
+|---|---|---|
+| slScrPosNbg0 to slScrPosNbg3 | `vdp2_scrn_scroll_x_set`, `vdp2_scrn_scroll_y_set` | every state SGL's: NBG0 and NBG1's whole FIXED in sc0 and sc1, NBG2 and NBG3's whole part rounded down |
+| slScrScaleNbg0, slScrScaleNbg1 | `vdp2_scrn_reduction_x_set`, `vdp2_scrn_reduction_y_set` | every state SGL's, with SGL's step (`_sgl_scale_step`) as the argument |
+| slScrTransparent | `vdp2_scrn_display_get`, `vdp2_scrn_display_set` | every state SGL's: BGON's high byte from the argument, its low byte kept |
+| slOverRA, slOverRB | `vdp2_scrn_rotation_sop_set` | every state SGL's: RAOVR and RBOVR cleared and the mode ORed in |
+| slOverPatRA, slOverPatRB | `vdp2_scrn_rotation_over_pattern_set` (new, #571) | every state SGL's: OVPNRA and OVPNRB whole (ST-058-R2 4.10, p. 115-116) |
+| slTVOn | `vdp2_tvmd_display_set` | DISP set in the shadow and nothing written during the call, as system.md gives it (`sgl_handover.py`) |
+| slTVOff | SGL's | TVMD written during the call with DISP cleared and the other bits kept (system.md, #250); `vdp2_tvmd_display_clear` clears BDCLMD too (0000 where system.md has 0100) and writes nothing during the call |
+| slColOffsetA, slColOffsetB | SGL's | each colour written whole, 16 bits (-1 gives FFFF); `vdp2_scrn_coff_rgb_set` keeps 9 (01FF): 29 and 26 differences |
+| slColOffsetOn | SGL's | CLOFEN is the argument whole, 0x80 and 0x100 included; `vdp2_scrn_coff_set` and `_unset` keep the screens' bits alone: 9 differences |
+| slColOffsetAUse, slColOffsetBUse | SGL's | CLOFEN and CLOFSL changed by the argument whole (#380); `vdp2_scrn_coff_set` keeps the screens' bits alone: 90 and 84 of #380's 153 states differ |
+| slRparaMode | SGL's | RPMD is the argument (4 gives 0004); `vdp2_scrn_rotation_rp_mode_set` changes the mode and keeps bit 1 (0006): 15 differences |
+| slColRAMMode | SGL's | RAMCTL's mode changed in the shadow alone; `vdp2_cram_mode_set` writes RAMCTL to the VDP2 during the call: 19 differences |
+| slCharNbg0, slCharNbg1, slCharNbg2, slCharNbg3, slCharRbg0 | SGL's | the two arguments ORed whole into the screen's byte of CHCTLA or CHCTLB, the type shifted SGL's way for NBG2 and NBG3, and every bit past the field stays (round 2). Janus's `vdp2_scrn_char_size_set` and `vdp2_scrn_cell_ccc_set` take a whole `vdp2_scrn_cell_format_t` and write the field alone |
+| slPlaneNbg0 to slPlaneNbg3, slPlaneRA, slPlaneRB | SGL's | the field cleared and the argument ORed into the field's byte, past the field included (#380, 432 lines); `vdp2_scrn_plane_size_set` takes a cell format and writes the field alone |
+| slMapNbg0 to slMapNbg3, sl1MapRA, sl1MapRB, sl16MapRA, sl16MapRB | SGL's | the planes from the address as SGL divides it, the whole address and not its place in VRAM, the map offset's unused bit cleared, and sl1Map's bank taken from every other bank first (#270, #380); `vdp2_scrn_map_set` and `vdp2_scrn_map_plane_set` take a cell format and a VRAM offset, and the rotation map's own copy of MPABRA (`vdp2_scrn_rotation_cell_format_set`) writes every register a cell format names |
+| slPageNbg0 to slPageNbg3, slPageRbg0 | SGL's | slPage's address bits: which bits are the palette and the character doesn't depend on the character number's size, as the VDP2's does (scroll.md, #270, #380); `vdp2_scrn_pnd_set` writes the hardware's supplement |
+| slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | SGL's | its bits cleared and the arguments ORed in whole, the map offset from the address's bits 20 to 17 (#270); `vdp2_scrn_bitmap_format_set` writes a whole bitmap format, and asserts where SGL writes |
+| slBMPalette, slPriority, slColRate, slZoomMode | SGL's | the byte the number names, from the register the function is for on into the registers after it, and nothing past 11FH or before 000H (#380, #521); `vdp2_scrn_priority_set`, `vdp2_scrn_cc_ratio_set` and `vdp2_scrn_reduction_set` take a screen and mask the value to its field |
+| slSpriteCCalcNum, slSpriteCCalcCond | SGL's | the argument with its bytes swapped, ORed into SPCTL, the field's other bits kept (round 2); `vdp2_sprite_cc_condition_set` asserts on the arguments SGL takes |
+| slColorCalc, slColorCalcOn | SGL's | CCCTL's bits 11 to 0 replaced, or its low byte replaced whole, the other bits kept (#380); `vdp2_scrn_cc_set` sets one screen's bit, and asserts on the back screen, which CCCTL's low byte has a bit for in SGL's argument |
+| slBack1ColSet | SGL's | the color written at the address as given and BKTAU and BKTAL the whole address in words, BKTAU's bit 15 cleared (#380: 0x25E3FFFE gives 12F1 FFFF); `vdp2_scrn_back_color_set` writes the bank's bits and clears the rest, and keeps its color in a buffer of its own |
+| slKtableRA, slKtableRB | SGL's | KTCTL's and KTAOF's bits from the mode and the address as #380's rule gives them, and the rotation tables' copy; `vdp2_scrn_rotation_coeff_params_set` writes KTCTL from a whole parameter set |
+| slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | SGL's | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM |
+| slMakeKtable | SGL's | writes the coefficient table to VDP2 VRAM during the call, by SGL's arithmetic (#380) |
+| slScrAutoDisp | SGL's | SGL's choice of cycle patterns (scroll.md, #522, #531); the VDP2's access limits are Janus's `vdp2/access.h`, which it calls |
 
 ## Checking it
 
@@ -94,12 +146,18 @@ py sdk/tests/sgl_names.py <build>               (no other library uses SGL's nam
 py sdk/tests/sgl_registers.py --cc gcc          (and --controls)
 py sdk/tests/sgl_list.py --cc gcc               (and --controls)
 py sdk/tests/sgl_list.py <reference>            (and --wrong)
+py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Janus; one control)
+py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 ```
 
 The first replays scroll.md's records on the PC, register by register. The others replay
 `spec/sgl/records/list_*.txt` on the PC and on the native, comparing VDP1's tables word by word and what each call
 returns. Both read the calls and the values from `spec/` when they run. Anything they can't read or replay fails
-unless it is listed with its reason, and each run's counts must be the ones its records have. On Windows, gcc is
+unless it is listed with its reason, and each run's counts must be the ones its records have.
+`sgl_janus_candidates.py` swaps each Janus setter into a copy of `scroll.c` and runs `sgl_registers.py` on it: it
+fails when a setter that leaves every state SGL's isn't called, or one that misses a state is; its control (NBG3's
+setter in slScrPosNbg2) must miss. `sgl_handover.py` runs system.md's hand-over on the native (#571): the 144 words
+of the frame after V-blank-in, each run's registers at its end, and slTVOff and slTVOn by #250's steps. On Windows, gcc is
 WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`).
 
 ## Where it stands (30-11-2026; scroll 08-12-2026)
@@ -125,7 +183,14 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine is SGL's,
     `gen_sine.py` writing it from math.md's rule and checking its SHA-256. `slCheckOnScreen` and
     `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
-    rule.
+    rule. The stack and its products are gamemath's (#569, `fix16_mat43_stack.h`): slPushMatrix,
+    slPushUnitMatrix, slPopMatrix, slGetMatrix, slLoadMatrix, slUnitMatrix, slUnitAngle, slUnitTranslate,
+    slMultiMatrix, slTranslate, slScale, slRotXSC, slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's
+    rotation, slCalcPoint and slCalcVector call it, with SGL's layout turned where a matrix crosses the face
+    (gamemath's `fix16_mat43_t` holds the same transform transposed); polygon.c and scroll.c read the current
+    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine, the depth and the start level
+    (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
+    returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
     declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).
@@ -206,7 +271,12 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     answers, #402) with `sgl_events/open.c`: its 22 parts, 179 tokens (the three with an entry's absolute address
     compared by their distances, as the disc lays its arrays out as the record's probe did) and 48 push lines,
     with no difference; its control, event.c giving an event back at RemainEvent[EventCount] as before #331,
-    differs in 18. s17's cycle counts are SGL's own code's and are not compared.
+    differs in 18. s17's cycle counts are SGL's own code's and are not compared. event.c doesn't call libtask's
+    task list (`task_list.h`, #570), which gives a program the same capability with our names: a program on
+    SGL's face reads `EventNow`, an EVENT's `work` and `user` and a WORK's `next` where SGL's layout has them, and
+    which entry a take returns (the RemainEvent and RemainWork stacks' order) and how the counts index them are
+    SGL's interface (event.md, #331). libtask's tasks are taken by memb's mark and its functions get their task as
+    their argument: neither its layout nor its order is SGL's, so event.c stays SGL's own.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
@@ -216,7 +286,11 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     part, a command started at another corner, is Janus's `vdp1/corners.h`), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
     the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
-    limits checked on the four corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
+    limits checked on the four corners. It doesn't call liblayer2d's turned sprite (`sprite_turn.h`, #573), which
+    turns the same four corners with Janus's sine (1024 a turn, SGL's has 32768) and rounds each sum of two products
+    once, to the nearest dot; its corners are the corner dots of Figure 6.2's drawing area (B at w - 1), where SGL's
+    are A plus the whole scaled size (B at w), and its center zoom point the dot the VDP1 puts there, where SGL's is
+    half the size. Every one of the four changes SGL's corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
     tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
     flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
     bit 0 counts. Its projection (through Janus's `math3d_view_point_project`, the distance's fraction cleared),

@@ -88,9 +88,12 @@ __light_gst_get(gst_slot_t gst_slot)
 
 void __light_init(void);
 bool __light_enabled(void);
+bool __light_flat_enabled(void);
 void __light_transform(light_polygon_processor_t *processor);
 void __light_vertex_channels(const fix16_vec3_t *vertex_normal,
     fix16_t *channels);
+void __light_channels(const fix16_mat33_t *light_matrix,
+    const fix16_vec3_t *normal, fix16_t *channels);
 uint16_t __light_vertex_color(const fix16_mat33_t *world_light_matrix,
     const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal);
 void __light_gst_put(void);

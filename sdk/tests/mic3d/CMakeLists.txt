@@ -26,7 +26,8 @@
 #               out the job system's purge. mic3d_dual_costs times the split's hand-off (#328), and its control
 #               pads the slave's jobs. The points discs (#396) mark each point of a mesh with
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
-#               their control negates the marks' y.
+#               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
+#               cued, and their two controls a copy of libmic3d's shade.c with one line changed.
 # Version:      0.16.0
 # Created:      21-11-2026
 # Modified:     08-12-2026
@@ -355,3 +356,43 @@ saturn_add_disc(mic3d_dual_costs_pad
 	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
 )
 target_compile_definitions(mic3d_dual_costs_pad PRIVATE MIC3D_DUAL_COSTS=1 MIC3D_DUAL_COSTS_PAD=1)
+# libmic3d's faces lit flat and depth cued (#574): face_shade.c draws face_shade.h's faces, and face_shade.py checks
+# each one's CMDCOLR, CMDPMOD and CMDGRDA against mic3d.h's arithmetic. Its two controls link the program with a copy
+# of libmic3d's shade.c with one line changed, in place of the library's: mic3d_face_shade_unturned lights each face
+# by its normal as the mesh has it, not turned into the world (the light matrix, not the world light matrix), and
+# mic3d_face_shade_unclamped gives a face its level not kept in the tables. Both must fail face_shade.py, which runs
+# them with --control. The copies are made at configure time, and a shade.c without the line stops the configure:
+# the controls follow the real code, as mic3d_dual_stale does.
+saturn_add_disc(mic3d_face_shade
+	SOURCES face_shade.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D SHADE"
+)
+set(_shade_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
+set(_shade_source "${_shade_dir}/shade.c")
+file(READ "${_shade_source}" _shade)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_shade_source}")
+foreach(_control IN ITEMS unturned unclamped)
+	if(_control STREQUAL "unturned")
+		set(_line "__light_channels(light->world_light_matrix,")
+		set(_wrong "__light_channels(light->light_matrix, /* ${_control}: CMakeLists.txt */")
+	else()
+		set(_line "const int32_t kept = clamp(level, 0, (int32_t)render->depth_cue_count - 1);")
+		set(_wrong "const int32_t kept = level; /* ${_control}: CMakeLists.txt */")
+	endif()
+	string(FIND "${_shade}" "${_line}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "mic3d_face_shade_${_control}: ${_shade_source} has no '${_line}' to change")
+	endif()
+	string(REPLACE "${_line}" "${_wrong}" _copy "${_shade}")
+	# file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shade_${_control}.c" CONTENT "${_copy}" @ONLY
+		NEWLINE_STYLE UNIX)
+	saturn_add_disc(mic3d_face_shade_${_control}
+		SOURCES face_shade.c "${CMAKE_CURRENT_BINARY_DIR}/shade_${_control}.c"
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D SHADE"
+	)
+	# shade.c's own headers, libmic3d's internal ones
+	target_include_directories(mic3d_face_shade_${_control} PRIVATE "${_shade_dir}")
+endforeach()

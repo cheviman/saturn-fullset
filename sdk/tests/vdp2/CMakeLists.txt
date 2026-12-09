@@ -3,10 +3,11 @@
 #               built for the PC, to compare the VDP2 registers a screen set as bitmap and then as
 #               cells is left with against the same screen set as cells from the start (#78), and
 #               vdp2_vram.c, to read back the VRAM control vdp2_vram_control_set keeps (#187), and
-#               vdp2_scrn_cc.c, the colour calculation setters' bits (#69).
-# Version:      0.3.0
+#               vdp2_scrn_cc.c, the colour calculation setters' bits (#69), and vdp2_scrn_rotation.c's
+#               screen-over pattern name setter (#571).
+# Version:      0.4.0
 # Created:      20-11-2026
-# Modified:     27-11-2026
+# Modified:     08-12-2026 (0.4.0: vdp2_scrn_rotation_over_pattern_set, #571)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -44,9 +45,24 @@ if(EXISTS "${VDP_DIR}/vdp2_scrn_cc.c")
 	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_cc.c")
 endif()
 
+# The screen-over pattern name setter (#571) is Janus's alone, as the colour calculation's: a copy of
+# vdp2_scrn_rotation.c without it (libyaul's) is measured without its checks, which the test says it skipped.
+set(VDP2_TEST_OVPNR OFF)
+file(READ "${VDP_DIR}/vdp2_scrn_rotation.c" _rotation_source)
+string(FIND "${_rotation_source}" "vdp2_scrn_rotation_over_pattern_set" _ovpnr_at)
+if(NOT _ovpnr_at EQUAL -1)
+	set(VDP2_TEST_OVPNR ON)
+	configure_file("${VDP_DIR}/vdp2_scrn_rotation.c" "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_rotation.c"
+		COPYONLY)
+	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_rotation.c")
+endif()
+
 add_executable(vdp2_test vdp2_test.c ${MEASURED_SOURCES})
 if(VDP2_TEST_CC)
 	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_CC=1)
+endif()
+if(VDP2_TEST_OVPNR)
+	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_OVPNR=1)
 endif()
 # host/ first: its vdp-internal.h and gamemath/fix16*.h stand in for the SH-2 ones, and its assert.h
 # leaves out the Saturn size checks. ../mm/host gives the sys/cdefs.h every Janus header needs. Janus's

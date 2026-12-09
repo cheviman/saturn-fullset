@@ -479,6 +479,30 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_heap/draw_list_heap.py build/sdk/tests/draw_list_heap --control --expect-fail "draw_list_heap_control: table 1 CTRL"
    ```
 
+   `draw_list`'s windows and its refusing mode (#572), [`tests/draw_list_windows`](tests/draw_list_windows): two
+   windows in a frame, each with its own user clip and local coordinates, sprites across each clip, each window
+   sorted alone, one sprite past the first window's far limit, a sprite and a window that must be refused, and the
+   list filled until it refuses. The script works out every table, the calls' results and every dot of the frame
+   from `scene.h` and the VDP1 manual. The control's `draw_list.c` writes no user clip for the second window, which
+   is then clipped by the first one's:
+
+   ```
+   py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows
+   py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --control
+   ```
+
+   liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
+   gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
+   `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
+   `sprite_turn_add` whose command tables and frame dots are at those corners. `--controls` also runs the two
+   control discs (each product rounded on its own; the sprites a dot right) and the other rule against the real
+   dump, which must fail:
+
+   ```
+   py sdk/tests/sprite_turn/sprite_turn.py build/sdk
+   py sdk/tests/sprite_turn/sprite_turn.py build/sdk --controls
+   ```
+
    Janus's default VDP1 environment in each TV mode (#384), [`tests/vdp1_env_modes`](tests/vdp1_env_modes): one
    disc a clock sets its modes and records MODR and the TVMR, EWLR and EWRR Janus wrote (`vdp1_env_regs_get`, the
    registers are write-only). On the exclusive monitor the VDP1 must be in HDTV with the erase area of its own
@@ -783,6 +807,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/points.py build/sdk/tests/mic3d
    ```
 
+   The face shade disc (#574), `mic3d_face_shade`, draws `face_shade.h`'s faces, each a mesh of one quad with its
+   own rotation, lights and render flags: 15 lit flat (`RENDER_FLAGS_FLAT_LIGHTING`, every rotation, one to three
+   lights, channels kept at 0 and at 31, a palette code and a face with no light on left as they are, three with
+   lighting by vertex on too, which flat lighting turns off), 9 depth cued (`render_depth_cue_set`, from before
+   the cue's near distance to past its far one, two with a Gouraud table of their own that the level replaces), 3
+   both, and a floor cut by the near plane, both. `face_shade.py` works out each face's CMDCOLR, CMDPMOD and CMDGRDA
+   from `mic3d.h`'s arithmetic in whole numbers, as libmic3d's fix16 is, and checks the command list. With
+   `--control` it runs `mic3d_face_shade_unturned` (the light not turned into the face's axes) and
+   `mic3d_face_shade_unclamped` (the level not kept in the tables), each libmic3d's `shade.c` with that one line
+   changed: each must fail the check and give its own rule's words. On the native (08-12-2026) the disc passes
+   all 27 faces and the floor's quad, and the controls fail in 9 colors and in 6 CMDGRDA:
+
+   ```
+   py sdk/tests/mic3d/face_shade.py build/sdk
+   py sdk/tests/mic3d/face_shade.py build/sdk --control
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
    distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4
@@ -1029,7 +1070,7 @@ saturn_add_disc(mygame
 ```
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
-layer, libcodec, the sound decoder, and libmeter, the performance meter, ours; each built from its own `build-files.mk`) go in by name,
+layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there:
 
 ```
@@ -2102,6 +2143,22 @@ Under the meter it gives the step's name and its loops, before the list, after i
   `nothing` shows `-`, and `cut` shows `>`.
 - **`sync`** has to be well under the native's 14,351 us, as VCNT reads 0 on the display's first line (#357).
 - **`FRC reads that go back`** has to be 0 (#313).
+
+### A frame's task list
+
+libtask (`LIBRARIES task`, `#include <task_list.h>`, #570) keeps a list of tasks that `task_list_run` calls in the
+list's order, where the program calls it: each task a function given its own task, with memory of its own
+(`task_memory`), added at the end (`task_list_add`) or after another (`task_list_add_after`), and closed
+(`task_close`), also by itself while the list runs. A pool of work blocks of one size goes with the list: a task
+takes one (`task_block_take`) and gives it back (`task_block_give`), and closing a task gives back what it holds.
+`TASK_LIST_STORAGE` declares the memory; nothing is malloc'd. [`task_list.h`](janus/libtask/task_list.h) says
+what a run calls when a task adds or closes during it, and which entry or block each take returns.
+[`tests/task_list`](tests/task_list) checks every order and count it states on the native, with a control whose
+run stops at a task that closed itself:
+
+```
+python3 sdk/tests/task_list.py build/sdk
+```
 
 ### The C library, and each SH-2's thread-local storage
 

@@ -1,15 +1,20 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      28-11-2026
- *    Modified:     08-12-2026 (0.4.0: slScrAutoDisp, from Janus's vdp2/access.h, #531), 07-12-2026 (0.3.0: #380's
+ *    Modified:     08-12-2026 (0.5.0: the copy is Janus's shadow, and the functions whose registers come out the same
+ *                  call Janus's setters, #571), 08-12-2026 (0.4.0: slScrAutoDisp, from Janus's vdp2/access.h, #531),
+ *                  07-12-2026 (0.3.0: #380's
  *                  rules, the rotation parameter tables and their eight functions, the bytes past 11FH, the VDP2's
  *                  own rules from Janus's vdp2/fields.h, #521)
  *    Author:       Sebastian Toyos
  *
- *    Every function changes SGL's copy of VDP2's registers (sgl_internal.h), which the frame writes to VDP2
- *    after V-blank-in, never during the call. Each rule gives every record of its section, which
+ *    Every function changes SGL's copy of VDP2's registers (sgl_internal.h), Janus's register shadow, which the frame
+ *    writes to VDP2 after V-blank-in, never during the call. Where a Janus setter leaves every state of spec/'s
+ *    records as SGL's rule does, the function calls it (#571: sdk/tests/sgl_janus_candidates.py swaps each candidate
+ *    in and replays all 25570 states): the scroll positions and scales, slScrTransparent, slOverRA/RB and
+ *    slOverPatRA/RB. The others keep SGL's rule, each with its reason in libsgl/README.md. Each rule gives every record of its section, which
  *    sdk/tests/sgl_registers.py checks register by register: the 14 functions of #270 have their rule stated in
  *    scroll.md, and the others' come from round 1 and round 2, with #380's rules where it gives one.
  *
@@ -40,6 +45,7 @@
 
 #include <vdp2/access.h>
 #include <vdp2/fields.h>
+#include <vdp2/scrn.h>
 
 #include "sgl_internal.h"
 #include "math_internal.h"
@@ -189,29 +195,42 @@ slPlaneRB(uint16_t size)
 	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RB_SHIFT, size);
 }
 
+/* Janus's screen-over setter, RAOVR as rotation parameter A's (mode 0) and RBOVR as B's (mode 1): it clears the
+ * field and ORs the mode shifted to it, which loses past bit 15 what SGL's byte loses, so every state is _sgl_plsz_or's
+ * (#571). */
 void
 slOverRA(uint16_t mode)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RA_OVER_SHIFT, mode);
+	const vdp2_scrn_rotation_params_t params = {
+		.rp_mode = VDP2_SCRN_RP_MODE_0,
+		.rsop_type = (vdp2_scrn_rsop_type_t)mode
+	};
+
+	vdp2_scrn_rotation_sop_set(&params);
 }
 
 void
 slOverRB(uint16_t mode)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RB_OVER_SHIFT, mode);
+	const vdp2_scrn_rotation_params_t params = {
+		.rp_mode = VDP2_SCRN_RP_MODE_1,
+		.rsop_type = (vdp2_scrn_rsop_type_t)mode
+	};
+
+	vdp2_scrn_rotation_sop_set(&params);
 }
 
-/* Each argument bit is the register's, round 2. */
+/* Each argument bit is the register's, round 2: Janus's whole-word setter (#571). */
 void
 slOverPatRA(uint16_t pattern)
 {
-	*_sgl_vdp2_reg(OVPNRA) = pattern;
+	vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0_PA, pattern);
 }
 
 void
 slOverPatRB(uint16_t pattern)
 {
-	*_sgl_vdp2_reg(OVPNRB) = pattern;
+	vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0_PB, pattern);
 }
 
 /* -- Maps, pages and bit maps (#270: the rules are scroll.md's) -- */
@@ -479,44 +498,38 @@ slBMPalette(uint16_t number, uint16_t palette)
 
 /* -- The scroll position and scale -- */
 
-/* A FIXED in a register pair: its high 16 bits in the first, its low 16 in the second, all of them. The low byte,
- * which the VDP2 doesn't use for SCXDNx, SCYDNx and ZMxDNx, is the fraction's low byte, not 0 (scroll.md, #380:
- * 164 lines of slScrPosNbg0/1, one with the low byte at 0 misses 60). //? Which bits of SCXDN and SCYDN the picture
- * uses on the console isn't measured (ST-058-R2 says the high byte). */
-static void
-_sgl_fixed_write(uint32_t offset, FIXED value)
-{
-	*_sgl_vdp2_reg(offset) = (uint16_t)((uint32_t)value >> SGL_FIXED_BITS);
-	*_sgl_vdp2_reg(offset + sizeof(uint16_t)) = (uint16_t)value;
-}
-
+/* A FIXED in a register pair: its high 16 bits in the first, its low 16 in the second, all of them, which is Janus's
+ * 32-bit sc0 and sc1 (#571). The low byte, which the VDP2 doesn't use for SCXDNx, SCYDNx and ZMxDNx, is the
+ * fraction's low byte, not 0 (scroll.md, #380: 164 lines of slScrPosNbg0/1, one with the low byte at 0 misses 60).
+ * //? Which bits of SCXDN and SCYDN the picture uses on the console isn't measured (ST-058-R2 says the high byte). */
 void
 slScrPosNbg0(FIXED x, FIXED y)
 {
-	_sgl_fixed_write(SCXIN0, x);
-	_sgl_fixed_write(SCYIN0, y);
+	vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG0, x);
+	vdp2_scrn_scroll_y_set(VDP2_SCRN_NBG0, y);
 }
 
 void
 slScrPosNbg1(FIXED x, FIXED y)
 {
-	_sgl_fixed_write(SCXIN1, x);
-	_sgl_fixed_write(SCYIN1, y);
+	vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG1, x);
+	vdp2_scrn_scroll_y_set(VDP2_SCRN_NBG1, y);
 }
 
-/* NBG2 and NBG3 have whole dots alone: 12.5 gives 000C and -100.25 FF9B, rounded down. */
+/* NBG2 and NBG3 have whole dots alone: 12.5 gives 000C and -100.25 FF9B, rounded down, as Janus's whole part
+ * (fix16_int32_to, an arithmetic shift) gives them (#571). */
 void
 slScrPosNbg2(FIXED x, FIXED y)
 {
-	*_sgl_vdp2_reg(SCXN2) = (uint16_t)((uint32_t)x >> SGL_FIXED_BITS);
-	*_sgl_vdp2_reg(SCYN2) = (uint16_t)((uint32_t)y >> SGL_FIXED_BITS);
+	vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG2, x);
+	vdp2_scrn_scroll_y_set(VDP2_SCRN_NBG2, y);
 }
 
 void
 slScrPosNbg3(FIXED x, FIXED y)
 {
-	*_sgl_vdp2_reg(SCXN3) = (uint16_t)((uint32_t)x >> SGL_FIXED_BITS);
-	*_sgl_vdp2_reg(SCYN3) = (uint16_t)((uint32_t)y >> SGL_FIXED_BITS);
+	vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG3, x);
+	vdp2_scrn_scroll_y_set(VDP2_SCRN_NBG3, y);
 }
 
 #define SGL_ONE_OVER_FIXED	((int64_t)1 << (2 * SGL_FIXED_BITS))
@@ -544,18 +557,19 @@ _sgl_scale_step(FIXED scale)
 	return (step < INT32_MIN) ? INT32_MIN : (FIXED)step;
 }
 
+/* SGL's step, in Janus's 32-bit zm0 and zm1, all of it (#571). */
 void
 slScrScaleNbg0(FIXED x, FIXED y)
 {
-	_sgl_fixed_write(ZMXIN0, _sgl_scale_step(x));
-	_sgl_fixed_write(ZMYIN0, _sgl_scale_step(y));
+	vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG0, _sgl_scale_step(x));
+	vdp2_scrn_reduction_y_set(VDP2_SCRN_NBG0, _sgl_scale_step(y));
 }
 
 void
 slScrScaleNbg1(FIXED x, FIXED y)
 {
-	_sgl_fixed_write(ZMXIN1, _sgl_scale_step(x));
-	_sgl_fixed_write(ZMYIN1, _sgl_scale_step(y));
+	vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG1, _sgl_scale_step(x));
+	vdp2_scrn_reduction_y_set(VDP2_SCRN_NBG1, _sgl_scale_step(y));
 }
 
 /* The number names the byte at ZMCTL's high byte + the number, replaced whole: 0 its high byte, 1 its low one
@@ -587,11 +601,13 @@ slColRate(int16_t number, uint16_t rate)
 #define SGL_BGON_TRANSPARENT		0xFF00	/* BGON's high byte, the transparent display bits (ST-058-R2) */
 #define SGL_BGON_TRANSPARENT_SHIFT	8
 
+/* BGON's high byte becomes the argument's low byte, its low byte stays: SGL's, written through Janus's BGON setter,
+ * which takes the whole register (#571). */
 void
 slScrTransparent(uint16_t screens)
 {
-	_sgl_field_or(BGON, SGL_BGON_TRANSPARENT,
-	    ((uint32_t)screens << SGL_BGON_TRANSPARENT_SHIFT) & SGL_BGON_TRANSPARENT);
+	vdp2_scrn_display_set((vdp2_scrn_disp_t)((vdp2_scrn_display_get() & ~SGL_BGON_TRANSPARENT) |
+	    (((uint32_t)screens << SGL_BGON_TRANSPARENT_SHIFT) & SGL_BGON_TRANSPARENT)));
 }
 
 #define SGL_SPCTL_CC_NUMBER		0x0700	/* SPCTL's color calculation number, bits 10 to 8 (ST-058-R2) */
@@ -858,7 +874,10 @@ _sgl_abs(FIXED v)
 void
 slScrMatSet(void)
 {
-	FIXED (* const m)[SGL_MATRIX_COLS] = SGL_CURRENT_MATRIX;
+	sgl_matrix_t m;
+
+	slGetMatrix(m);
+
 	uint32_t * const r = _sgl_rotation[_sgl_rotation_current];
 	const int32_t cx = (int16_t)(r[VDP2_FIELDS_RPT_CX_CY] >> VDP2_FIELDS_RPT_HIGH_SHIFT);
 	const int32_t cy = (int16_t)(r[VDP2_FIELDS_RPT_CX_CY] & SGL_WORD_MASK);
@@ -904,12 +923,14 @@ slScrMatSet(void)
 void
 slScrMatConv(void)
 {
-	FIXED (* const m)[SGL_MATRIX_COLS] = SGL_CURRENT_MATRIX;
+	sgl_matrix_t m;
 
 	slInversMatrix();
+	slGetMatrix(m);
 	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
 		m[2][j] = (FIXED)((uint32_t)0 - (uint32_t)m[2][j]);
 	}
+	slLoadMatrix(m);
 }
 
 /* slKtableRA and slKtableRB's mode: its bit 1 is the VDP2's coefficient size bit (RxKDBS, vdp2/fields.h), and its

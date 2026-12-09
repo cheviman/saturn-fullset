@@ -524,7 +524,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   rounded down, kept from 0 to 31; before any slLight the light is (0, 0, 1), as polygon.md's quads read the same
   with and without that call. UseDepth ORs Gouraud's code into CMDPMOD and puts slSetDepthLimit's level in
   CMDGRDA: (key - near) >> (depth - step), from 0 to 2^step - 1, and the top one with depth below step; before any
-  call the limit is (0, 10, 5). All of it is SGL's own (#484): no Janus library has a light or depth rule. //? The
+  call the limit is (0, 10, 5). All of it is SGL's own (#484): libmic3d's flat light and depth cue (#574) give other values, so libsgl
+  keeps its own. //? The
   table slSetDepthTbl would give is taken as 0; lit and depth faces in a model of several faces, and with a texture
   or Gouraud, aren't measured. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`'s list_models run adds
   polygon.md's quads (slLight none, (0, 0, 1), (0, 0, -1), (0.7071, 0, 0.7071); UseDepth by default,
@@ -8713,6 +8714,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   differences in both records and in every other file; late.c (#510) counts its V-blank-ins with slIntFunction now
   (#547) and passes, its two controls failing as before.
 
+### A turned sprite is four corner dots, each sum rounded once (#573, 08-12-2026)
+
+- **liblayer2d turns a sprite about its zoom point** (`sprite_turn.h`, `sprite_turn.c`): the four corners of a
+  w x h character, scaled, mirrored by a negative scale and turned by an angle with Janus's `fix16_sincos`, added as
+  a distorted sprite through `draw_list_sprite_add` (`DRAW_LIST_FORM_DISTORTED`); `draw_list.c` is not touched.
+- **The corners are the VDP1's corner dots, not the character's outer edges.** A scaled sprite from a zoom point
+  covers Figure 6.2's drawing area (ST-013-R3 6.1, p. 75), edges included, so the character at its own size is the
+  area with the display width w - 1: the zoom dot is the character's dot 0, (w - 1) / 2 (the fraction dropped,
+  "rounded off") or w - 1, and the corners A to D are the corner dots' offsets from it. At angle 0 and scales 1 the
+  four corners are that area exactly; a scale multiplies the corner dots' distances (scale 2 draws 2w - 1 dots
+  across). The other description, the outer edges scaled (2w dots at scale 2, SGL's B at A plus the whole size),
+  was set aside: its corner dots inside a turned rectangle need a second rounding the manual doesn't give.
+- **Each corner's two products are taken whole and their sum rounded once**, to the nearest dot with a half up
+  (floor(sum / 2^32 + 1/2)): the rounding closest to the true rotation. #573's text named the control "the products
+  rounded together", which is this rule itself, so the control is the other one: each product rounded on its own
+  (what libsgl's slDispSpriteHV does, floored, #401).
+- **libsgl keeps its own turn** (`libsgl/README.md`): SGL's sine (32768 a turn), each product floored alone, B at
+  A plus the scaled size and the center at half of it change its corners against ours, so it can't call this.
+- **Measured** (`py sdk/tests/sprite_turn/sprite_turn.py build/sdk --controls`, Windows, s484-base's
+  chevoz_headless, 1200 frames, 08-12-2026): the grid's 18432 entries (every 256th angle, the nine zoom points, four
+  scale pairs, 24 x 13 and 8 x 8) are the header's rule in every corner, and every corner is within half a dot (plus
+  the table's 2^-17) of the true rotation by math.sin; the six drawn sprites' command tables hold their corners and
+  the frame has each corner dot in the sprite's colour and no sprite dot outside its corners' box. Controls: the
+  disc rounding each product on its own differs in 10316 entries (the number the script predicts for that rule),
+  13664 of its corners are more than half a dot from the true rotation, and two of its sprites move in the frame;
+  the disc drawing each sprite a dot right fails all six tables and frames with its grid passing; the other rule
+  against the real dump differs in 10316. nm: the rounding control has its own `_control_corners` and no
+  `sprite_turn_corners_sincos`, the other two have the library's. `sgl_names.py` keeps liblayer2d free of SGL's
+  names. **Not measured:** Linux and macOS (the join's), the console, the function's cycles (libsgl doesn't call
+  it, so nothing of libsgl's moves).
+
 ### slIntFunction from Janus's last V-blank-in callback (#547, 08-12-2026)
 
 - **The call is Janus's, its order SGL's** (#484). Janus's V-blank-in handler calls the program's callback before
@@ -8799,11 +8831,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Dependencies go one way.** libsgl depends on our libraries, and they depend on libjanus. No library of ours
   includes an SGL header, uses an SGL name, or does something because SGL does it.
 - **Each quirk lives where its reason is.** A hardware fact goes in Janus. "SGL does it this way" goes in libsgl
-  only, marked as SGL's: its table layout, work area, rounding, and which corner goes first (#386). The rounds before
+  only, and only as a choice: the arguments, options, tables and memory libsgl hands to ours (its table layout, work
+  area, rounding, which corner goes first, #386), never as code that does the work. The rounds before
   this one already moved the VDP2's fields and access limits (`vdp2/fields.h`, `vdp2/access.h`, #521, #531), the
   VDP1's corners (`vdp1/corners.h`, #526) and the projection (`math3d_view_point_project`, #507) into Janus.
-- **Nothing twice.** Where an SGL function gives exactly what one of ours gives, libsgl calls ours. Where the result
-  differs, libsgl keeps its own, with a comment saying why it can't call ours.
+- **Nothing twice: libsgl is an interface, not a second library** (Sebas, 08-12-2026, after the round: "sino no es
+  equivalente con interfaz, es hacer cualquier cosa"). Where an SGL function gives exactly what one of ours gives,
+  libsgl calls ours. Where the result differs, ours gains what it lacks: an option, a lower-level call, or memory or a
+  table the caller gives, each stated by its arithmetic or by the hardware and never by SGL, and libsgl calls it with
+  SGL's choices. libsgl does no work of its own ("tiene que ser la nuestra que lo haga, y que con una interfaz lo
+  lea"), with one kind of exception: where SGL's result differs because SGL is wrong (imprecise, past a field,
+  against the manual, a count read past its capacity), ours stays right and libsgl keeps SGL's exception on top of
+  the call, marked `SGL exception:` and counted ("si está mal libsgl, en la interfaz agregá esa excepción para que
+  no rompa libsgl, y lo nuestro estaría correcto"). A choice a program of ours could want is an option of ours; an
+  error of SGL's is an exception in libsgl; when it isn't clear, Sebas decides (CLAUDE.md, "OUR LIBRARIES REPLACE
+  SEGA'S"). This replaces the round's first rule ("libsgl keeps its own, with a comment saying why"): what the
+  round #569-#574 left on libsgl's own code is #576 (a 16-bit sine and tangent, math.c and perspective.c), #577
+  (sprite_turn's rounding, extent and centre, slDispSpriteHV), #578 (libtask in the caller's memory, event.c), #579
+  (draw_list in the caller's work area, list.c), #580 (mic3d's light and depth rules, slLight and slSetDepthLimit) and
+  #581 (register-level VDP2 writes, the scroll functions), and #484 stays open until they land.
 - **Each layer has its judge.** Our libraries are tested against the hardware and the manuals (or, for arithmetic,
   the exact value and its stated rounding). libsgl is tested against `spec/`: sgl_list, sgl_system, sgl_events,
   sgl_registers, sgl_math and the verdicts of #16.
@@ -9184,6 +9230,223 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     nothing under it but the TV's black band.
     Sebas meant lower: "B and C looked lower to me", "because the paddle was cut". To the eye lower, measured within the photos' error (about two
     lines). The pages' text starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture.
+
+### A frame's task list is libtask, a library of its own over memb (#570, 08-12-2026)
+
+- **What:** `sdk/janus/libtask` (`LIBRARIES task`, `task_list.h`): tasks run in the list's order by
+  `task_list_run`, each a function given its own task, with `memory_size` bytes of its own; added at the end or
+  after a task; closed from outside or inside a run, also by itself; and a pool of work blocks of one size a task
+  takes and gives back, closing a task giving back its blocks. What SGL's events and work memory let a program do
+  (event.md), with our names. The header states every order and count: the run's rule (it goes on with what follows
+  the running task when its function returns), and which entry or block a take returns (memb's mark).
+- **A library of its own, not libjanus's kernel.** The kernel's lists are what Janus itself runs:
+  `callback_list` is vdp_sync's slots, filled at the first empty one and run by slot (no order of adds, no insert
+  after, no close while it runs), and changing it changes its caller; nothing in libjanus would run a task list.
+  The task list is a program's tool it opts into, as libfiber is. It needs only public kernel pieces: both pools are
+  `memb_t`s set over the program's memory as the `MEMB` macro sets one (static, no malloc), so memb's take order is
+  the header's, stated once. `libfiber` is coroutines with their own stacks, another thing.
+- **The run keeps where it goes on in the list** (`run_next`), updated by an add at the end (when nothing was left),
+  an add after the running task and a close of that next task. So a closed entry is never read again by the run,
+  and a task that closes itself and adds another, which takes the closed entry back, still runs right.
+- **libsgl keeps its own `event.c`** and says why in its README: SGL's EVENT and WORK layouts, the RemainEvent and
+  RemainWork stacks' order and the counts' indexing are its interface (event.md, #331); libtask's are not SGL's.
+- **Measured** (`py sdk/tests/task_list.py <build>`, Windows, the round's native `s484-base`, BIOS 1.01a U): the
+  disc over libtask.a and the one over a copy of `task_list.c` built into the program each give the 91 lines
+  task_list.h's rules give (written from the header, not from a run): adds at the end and after a task, closes from
+  outside (first, middle, last) and from inside (itself, the next one before its turn, one that already ran), the
+  last task adding or closing itself and adding, an add after a task that already ran, both pools taken until NULL
+  and refilled, a close giving back eight blocks the last taken first, a block given back to the wrong task refused.
+  The control, the copy with the run's step taken from the running task's own link, stops the run at a task that
+  closed itself (`run inside1: A`), and its program differs from the copy's. `py sdk/tests/sgl_names.py <build>`
+  passes with libtask in it. **Not measured:** the cycles of each call (task_list.h says so); Linux and macOS (the
+  join's).
+
+### draw_list's windows and its refusing mode (#572, 08-12-2026)
+
+- **A frame's list can hold more than one window** (`draw_list_window_open`): each window is a user clipping
+  coordinate set and a local coordinate set (ST-013-R3 §7.2, p. 112; §7.3, p. 116), then its tables, sorted by depth
+  among themselves alone, and the windows are drawn in the order they were opened. The preamble's user clip and
+  local coordinates are the first window's. A window opened while the one before it has no table writes its two
+  tables over that one's: the drawing is the same, as a set command only changes what is drawn after it (p. 113,
+  p. 117), and the list keeps two tables. Each window has a far limit: a table of a larger depth isn't added and the
+  call returns false, in either mode, as a cull and not an error.
+- **The window's clip is checked against the commands' fields and the manual's conditions**: X 0..1023 and Y 0..511
+  (CMDXA/CMDXC's upper 6 bits and CMDYA/CMDYC's upper 7 are 0, p. 112), upper-left not past lower-right, inside
+  the system clip ("Operation cannot be guaranteed" otherwise, p. 113). The local coordinates are -1024..1023, the
+  code extension of a vertex (p. 116, §6.7 p. 105). The clip is in frame buffer coordinates: the local coordinates
+  are not added to it (p. 117), and it clips only tables whose CMDPMOD has Clip set (p. 84, p. 113).
+- **The program chooses what a full list or a coordinate out of range does** (`draw_list_mode_set`):
+  `DRAW_LIST_MODE_STOP`, the default and draw_list's only behaviour before, stops on the assert that names it, with
+  the same message as before (layer2d_overflow and game2d's limits.py look for it); `DRAW_LIST_MODE_REFUSE` adds
+  nothing and returns false, and `draw_list_refused_get` counts them. Every other assert (a prohibited draw mode, a
+  misaligned address, draw_list_begin not called) stops the program in both modes: those are a program's errors,
+  not a frame that has too much in it. `draw_list_sprite_add` and `draw_list_shape_add` now return bool, so every
+  caller compiles unchanged.
+- **libsgl keeps its own list** (`list.c` unchanged): windows and returning 0 were two of the reasons it couldn't
+  call draw_list, and they are gone; the rest stay (SGL's work area and the words it leaves unwritten, a SPRITE's
+  words as given, models read at slSynch, slZdspLevel's shift), `libsgl/README.md`.
+- **The control** is the test's program over a copy of `draw_list.c` that CMake writes at configure time with the
+  second window's user clip write turned into a local coordinate write (configure fails if that line isn't found),
+  so the library carries no test hook.
+- **What an add costs** (game2d's `cost.py` on the native, 08-12-2026, against 83546f08's build): drawRectangle
+  410 to 423 cycles (+13), drawLine +16, drawSprite +15, drawCircle of radius 111 59862 to 61597 (+2.9%, one add a
+  span), drawText of 10 characters +147; the calls that don't add move by -33 to +1 with the layout. The +13 is the
+  far limit's compare and one more register saved. The first version cost +86 an add, a call per vertex for the
+  check: every vertex of an add is now one OR and one branch (a coordinate minus -1024 is below 2048 only in range),
+  with the assert or the refusal out of line.
+- **Measured** (Windows, the native, 08-12-2026): `draw_list_windows.py` passes (32 tables, the six result words,
+  every dot of the frame), and its control fails on table 6 and on 2560 dots, the four regions the first window's
+  clip changes (its `draw_list_window_open` is 0x2C0 bytes against 0x2C8: the rule reached the binary). layer2d with
+  its seven controls, draw_list_heap with its control, primitives with its six, features and limits pass as on
+  83546f08. **Not measured:** Linux and macOS (the round's join).
+
+### gamemath's matrix stack; libsgl's matrix functions over it (#569, 08-12-2026)
+
+- **gamemath has a stack of `fix16_mat43_t` and transforms that change a matrix in place**
+  (`gamemath/fix16/fix16_mat43_stack.h`): `fix16_mat43_stack_init`, `_push`, `_identity_push`, `_pop`, `_top`,
+  and `fix16_mat43_inplace_mul`, `_translate`, `_scale`, `_x_sincos_rotate`, `_y_sincos_rotate`,
+  `_z_sincos_rotate` (a turn by a given sine and cosine). Each transform goes before the matrix (m becomes m x T).
+  What gamemath already had is called, not redone: the product and the move are `fix16_mat43_mul` and
+  `fix16_mat43_pos3_mul` into a copy, the unit matrix and its parts `fix16_mat43_identity`,
+  `fix16_mat33_identity`, `fix16_vec3_zero`, the transpose `fix16_mat33_inplace_transpose`, a point and a vector
+  `fix16_mat43_pos3_mul` and `fix16_mat43_vec3_mul`. The stack's storage and depth are its owner's.
+- **The rounding the header states:** every element is one sum of the exact 64-bit products floored by 2^16, its low
+  32 bits kept: mac.l's 64-bit sum (SH7604 Hardware Manual, Table 2.13 p.36) with SR's S bit clear, which Table 2.1
+  (p.17) leaves undefined after a reset and both starts clear (janus-crt0.sx and libsgl's start.sx write F0H). Two
+  overflows are named and neither saturates: the 64-bit sum past 2^63 (three products of -32768.0 by -32768.0)
+  wraps and its bits 16 to 47 are still the exact sum's; a floored sum or a translation past fix16 wraps modulo
+  2^32. A rotation's negated sine is negated as a word (-32768.0 stays itself).
+- **libsgl's 20 matrix functions call it** (slPushMatrix, slPushUnitMatrix, slPopMatrix, slGetMatrix,
+  slLoadMatrix, slUnitMatrix, slUnitAngle, slUnitTranslate, slMultiMatrix, slTranslate, slScale, slRotXSC,
+  slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's rotation, slCalcPoint, slCalcVector), the layout
+  turned where a matrix crosses SGL's face: SGL's `MATRIX` m[i][j] (i < 3) is `rotation.row[j]`'s component i, row
+  3 the translation. polygon.c and scroll.c (slScrMatSet, slScrMatConv) read and write the current matrix with
+  slGetMatrix and slLoadMatrix. SGL's own, marked in `math.c`: the sine (#256), the depth and start level (#255),
+  slTransposeMatrix's cleared translation, slRotAX, slInversMatrix, slLookAt, slCalcPoint's returned address.
+- **On the PC** the libsgl checks built with `--cc` compile gamemath's `fix16_mat43_stack.c` over
+  `sdk/tests/gamemath_host/` (gamemath's types, mac.l's and dmuls.l's arithmetic and the eleven functions math.c
+  and the stack call, in C): gamemath's headers are the SH-2's inline assembly and DIVU. The SH-2's own code is what
+  the native runs measure.
+- **Measured** (Windows, the native emulator of `build/s484-base`, 08-12-2026): `py sdk/tests/fix16_mat43_stack.py
+  <build>` 507 cases of six transforms exact against Python's integers (edges up to +-32768.0, the four named
+  overflows, 48 random over 32 bits and 16 small a transform) and the stack's sequence of eight calls as expected;
+  its control, each sum rounded to the nearest step, misses 66 to 76 cases a transform and none of the five whole-step
+  ones. `sgl_math.py`: the same 23 of math.md's 30 and the same differences word for word before and after;
+  `sgl_math_records.py`: slInversMatrix 492 of 646 (6904 of 7752 words), slLookAt 46 of 83 (856 of 996 words), as
+  before. A slRotY + slTranslate + slCalcPoint loop (`sgl_math`'s cost, 256 loops a pass, FRT at phi/8): 579.2
+  cycles a loop before, 499.2 after (-80, -13.8%), with the same matrix and point at the end of a pass.
+  The same loop timed four times interleaved (before, after, before, after, from the same discs) gives the same
+  ticks each time: the emulator is deterministic there. With `--cc gcc` on the PC, `sgl_math_records.py`,
+  `sgl_registers.py` and `--controls` (#270: 5928 states), `sgl_list.py` and `--controls` print the same lines
+  before and after, and `sgl_list.py` on the native is the same. `sgl_cubes.py` passes before and after; its
+  VDP1 VRAM hashes change only in the words at 0x2A4 to 0x2A9, the addresses of SortList and Zbuffer that libsgl
+  writes there, which moved when the stack's data changed size. `sgl_system.py`: its m224 VDP1 VRAM hash changes
+  in the same address words; its one failure before, #551's `intf_f1_6400` mid case, passes after, a change of
+  layout and timing and not a fix: #551 stays open.
+
+### SGL's copy of the VDP2 registers is Janus's shadow; libsgl sends it itself (#571, 08-12-2026)
+
+- **One image.** SGL's copy of registers 000H-11EH and Janus's `vdp2_ioregs_t` are the same 288 bytes in the same
+  order (#484's audit), so libsgl keeps no copy of its own: `_sgl_vdp2_reg` is a word of Janus's shadow
+  (`vdp2_regs_shadow`, `vdp2/map.h`, an alias of the VDP2 state, whose first member the shadow is). VDP2_EXTEN and
+  VDP2_RAMCTL (#257) are symbols at the shadow's address plus EXTEN's and RAMCTL's offsets, checked against
+  `offsetof` at compile time. The V-blank-in after slSynch no longer copies anything: no second image, no memcpy.
+- **libsgl sends the shadow from its V-blank-in callback, not through `vdp2_sync`.** Measured on the native
+  (s484-base's chevoz_headless, 08-12-2026, the hand-over discs built at 83546f08 and after): until now libsgl
+  copied its image into the shadow and called `vdp2_sync()` from Janus's V-blank-in callback, and nothing reached
+  VDP2 after slInitSystem: v_exten's, v_ramctl's and the scroll run's dumps held the base state (EXTEN 0000, RAMCTL
+  1327, TVMD 8100), and no VDP2 register was written in any frame. Janus's `_vblank_in_handler` reads its sync flags
+  before the callback and writes them back after it, so a request made inside the callback is lost (an issue is
+  proposed). And `vdp2_sync` also keeps the shadow's interlace mode for Janus's VDP1 frame, which then writes FBCR at
+  each V-blank-out of TV_704x480, a write SGL's frame doesn't have (system.md: FBCR 0000 alone). So `system.c`'s
+  callback writes the 144 words itself, 000H to 11EH in order, as system.md's transfer gives them.
+- **Which scroll functions call Janus's setters** was decided by swapping each candidate into a copy of `scroll.c`
+  and replaying all of spec/'s 25570 states (`sdk/tests/sgl_janus_candidates.py`, 18 candidates and a control). Same
+  states, so they call Janus: slScrPosNbg0-3 (`vdp2_scrn_scroll_x_set`/`_y_set`), slScrScaleNbg0-1
+  (`vdp2_scrn_reduction_x_set`/`_y_set`), slScrTransparent (`vdp2_scrn_display_get`/`_set`), slOverRA/RB
+  (`vdp2_scrn_rotation_sop_set`), slOverPatRA/RB (`vdp2_scrn_rotation_over_pattern_set`). Missing states, so they
+  stay SGL's: slColOffsetA/B (Janus keeps 9 bits of each colour, -1 gives 01FF where the record has FFFF: 29 and 26
+  differences), slColOffsetOn (0x80 and 0x100 lost: 9), slColOffsetAUse/BUse (the screens' bits alone: 90 and 84 of
+  #380's 153 states), slRparaMode (bit 1 kept, 0006 where the record has 0004: 15), slColRAMMode (RAMCTL written to
+  the VDP2 during the call: 19). The control, NBG3's setter in slScrPosNbg2, misses 56. Every other function stays
+  SGL's with its reason in `libsgl/README.md` (ORs into a field's byte, slPage's address bits, numbers past 11FH
+  dropped, the rotation tables' own copy, slMakeKtable, slScrAutoDisp's choice of cycle patterns).
+- **Janus gets the screen-over pattern name**: `vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0_PA or _PB, pnd)`,
+  OVPNRA at 1800B8H and OVPNRB at 1800BAH, the whole word (ST-058-R2 4.10, p. 115-116, and the register map);
+  `sdk/tests/vdp2` checks each register written whole from a register file of 5A5A, nothing else, and the assert
+  on any other screen; its control (the two registers crossed and no assert) fails 5 of 85.
+- **slTVOff and slTVOn** (#250): slTVOff clears DISP in the shadow and writes TVMD during the call, as system.md
+  measured; Janus's `vdp2_tvmd_display_clear` clears BDCLMD too (0000 where system.md gives 0100) and writes nothing
+  during the call, so it stays SGL's. slTVOn is Janus's `vdp2_tvmd_display_set`.
+- **The PC harness** (`sgl_registers.py`) builds the Janus setters scroll.c may call with it, the shadow between its
+  guard words (`sdk/tests/sgl_registers/host/vdp-internal.h`). Janus writes some registers as one 32-bit member
+  (sc0, zm0, bkta...), which the PC stores low half first: `_sgl_host_word` maps each Saturn word to the PC's, filled
+  from `vdp2/map.h`'s 32-bit members by `offsetof`. The build takes `-mno-ms-bitfields` (vdp2_ioregs_t's unnamed
+  16-bit field is padded otherwise on Windows) and a static assert keeps the shadow at 288 bytes. A Janus setter that
+  writes VDP2 during the call, as `vdp2_cram_mode_set` does, is a difference (no function of scroll.md does).
+- **Measured** (08-12-2026, Windows; the native is s484-base's chevoz_headless with BIOS 1.01a (U)):
+  `py sdk/tests/sgl_handover.py <reference>` (new) gives all seven runs: the block of 144 words in 6 of 6 frames of
+  v_f1, 3 of 6 of v_f2, each run's registers at its end as system.md's dumps, and #250's nine slTVOff/slTVOn steps.
+  Its three controls fail: `lost` (the old hand-over through `vdp2_sync`) every run, `quiet` (slTVOff writing
+  nothing during the call) the tv run, `clear` (Janus's `vdp2_tvmd_display_clear`) the scroll run's TVMD and the tv
+  run; the tree at 83546f08 (`--sdk`) fails as `lost` does. The block starts 124 to 159 master cycles after the
+  V-blank-in (system.md's SGL: 152) and slTVOff's TVMD lands 124 to 136 after (SGL's: 163 to 171): //? neither
+  is SGL's cycle, and nothing hangs on it. **The V-blank-in handler**, from the interrupt to its mask put back:
+  before, 897 to 1464 cycles (the memcpy and the lost request in the frames after slSynch); after, 2060 to 2090 in
+  frames with the block and 895 to 897 without. The 1170 or so more are the 144 writes that didn't happen before,
+  at the native's B-bus timing (//? not measured on the console). On the PC (gcc 16.2, MinGW-w64):
+  `sgl_registers.py --cc gcc` prints the same lines as at 83546f08, every state of every function and #270's 5928;
+  `--controls` the same 53 controls failing as they must (a word past the shadow keeps its place in the word map,
+  so the copy that writes past 11FH still lands in the guard); `sgl_list.py --cc gcc` 26 ok as before, and its
+  controls 94 ok, the same as before. On the native, `sgl_list.py` passes and
+  `sgl_system.py` fails only intf_f1_6400, which is #551's.
+  **Not measured:** Linux and macOS (the join's), the console.
+
+### libmic3d lights a face flat and cues depth (#574, 08-12-2026)
+
+- **Two render flags with our names, beside the light by vertex.** `RENDER_FLAGS_FLAT_LIGHTING` gives each
+  untextured face with an RGB code one colour from the lights on and the face's normal (`mesh_t.polygon_normals`, in
+  the mesh's axes); `RENDER_FLAGS_DEPTH_CUE` gives each face a Gouraud table by its depth (`render_depth_cue_set`:
+  the tables' address, how many, near and far). The arithmetic is written in `mic3d.h` and the code is `shade.c`.
+  Either flag turns RENDER_FLAGS_LIGHTING's tables off for the mesh: a face has one CMDGRDA.
+- **The flat colour is the colour the VDP1 would draw from the vertex light's entry**, not a new rule: the light
+  turned into the mesh's axes (W = L R, as the vertex light's), the entry e_c of a vertex whose normal is the
+  face's, and out_c = clamp(color_c + e_c - 16, 0, 31) (ST-013-R3, Gouraud Shading Processing, p.64, Table 5.3).
+  So a flat face and one lit by vertex with four equal normals are the same colour, and the flat one costs no table
+  and no Gouraud pass. Only an untextured face with an RGB code takes it: the VDP1 calculates colour only on an RGB
+  code (§6.4, p.93) and a textured face's CMDCOLR isn't its colour. //? A textured face lit flat would need a table of
+  four equal entries; not done until a program asks.
+- **The depth is the face's sort list**, the one `render_mesh_xform` already worked out for it (a cut face's quads
+  each their own), so the cue costs no second depth. near and far go through the same key the sort lists use, worked
+  out again for each mesh, and the levels are spread evenly between: step = count 2^16 / span by the CPU's divider,
+  level = (key - k0) step / 2^16 floored and kept from 0 to count - 1. CMDGRDA is the address over 8 (§6.8, p.106).
+  The table goes out unturned whichever corner the face starts at (one with four equal entries shades evenly).
+- **libsgl keeps slLight and slSetDepthLimit** (#508's polygon.md): SGL's UseLight is one light's index, (10000H -
+  d) / 1000H, in every colour mode, where ours sums up to three lights' reach times colour on RGB codes only; its
+  depth level is the key less near shifted right, where ours spreads the levels between near and far. The results
+  differ, so libsgl can't call these (libsgl/README.md).
+- **Measured** (native, s484-base's chevoz_headless, 08-12-2026): `py sdk/tests/mic3d/face_shade.py <build>`, a disc
+  of 27 one-quad meshes (15 lit flat by five light sets and four rotations, 9 depth cued from 50 to 600 units, 3
+  both) and a floor quad cut by the near plane, every CMDCOLR, CMDPMOD and CMDGRDA as the script works them out in
+  integer arithmetic from the header's rule (the view distance is exactly 160: the sine table's entries 128 and 384
+  are both 46340). `--control`: a shade.c whose normal isn't turned into the mesh's axes fails in 9 colours, one whose
+  level isn't kept in 0..count - 1 fails in 6 CMDGRDA (five faces and the floor's 0x1FFD); nm shows each control's
+  copy linked in place of the library's.
+- **Frame times with the flags off** (native, master FRT ticks of the timed frame, A B B A against 83546f08, every
+  run of a build the same figure): mic3d_f0-2 2429, 2480, 2481 -> 2476, 2534, 2538; light0-4 3745, 3756, 3736, 2498,
+  2482 -> 3789, 3805, 3790, 2560, 2538; near0, 2 and 4 4536, 4765, 2947 -> 4602, 4826, 3009 (+1.2% to +2.5%, 44 to
+  66 ticks); mic3d_dual's means 18026.1 -> 18129.9 us master alone, 15768.1 -> 15868.8 split, slave 4279.0 ->
+  4279.4 (+0.6%). mic3d_perf: interval A 336900 ticks before and after. Not put on an instruction: two other
+  builds moved it both ways (`__shade_face` before `__sort_insert`, wrong as the next point says, gave f1 +76 but
+  light0 +24 and dual's master +4 us; render_t's new members moved to its end gave f0 +37, light0 +45, near0
+  +92), so some of it is where the code lands (#111's layouts moved the same discs 1-2%) and some is per face
+  (dual's 0.6%; `shaded` and the depth kept across the face's calls are a guess, not shown); the native has no
+  profile by function to part them (proposed).
+- **`__shade_face` goes after the light processor.** Before `__sort_insert` it isn't the same: the processor
+  without light gives every Gouraud face's slot to `__gst_slot_calculate`, so the depth cue's CMDGRDA came out
+  relative to gst_set's base (0x2000 -> 0x17FC with gst_set at 7BFE0H, face_shade's 12 cued faces failing).
+- **The checks** (`sdk/README.md`'s mic3d list on the native, 58 runs with their controls): all pass on 83546f08 and
+  with this change, and face_shade's two with it.
 
 ## Hardware on the bench
 
@@ -9773,6 +10036,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       the DSP change. Not bisected further.
     - **assets_cc0** fails on Linux as before this round.
   - **Not measured:** macOS; the console (#489's last item; #498's status INTBACK and RTC against the FRT).
+- **Round s484 of 08/09-12-2026, joined and checked once for each platform** (#569-#574: the first of our libraries
+  that #484's rule puts under libsgl). Six branches over 83546f08: gamemath's matrix stack under libsgl's 20 matrix
+  functions (#569), libtask's frame task list (#570), SGL's copy of the VDP2 registers over Janus's shadow (#571),
+  draw_list's windows and refusing mode (#572), liblayer2d's turned sprite (#573) and libmic3d's flat light and depth
+  cueing (#574). The first joint run was on tree 5a118502 (d6297a78, the first five branches). #574, emu-native-core
+  up to 43b4cbc0 (console round 4's SCU DMA disc, #286, and #484's rules in CLAUDE.md) and the fix below came after
+  it, and a second run on tree ee19822b (2a014ef0) repeated what they change: libmic3d's and the model's programs,
+  viewer, hires, meter_limits, sgl_events, sgl_names, draw_list_windows, the examples and the two controls whose
+  judge was wrong. Windows ran the SDK's tests on s484-base's emulator (the round's branches don't change emu/);
+  Linux built the join's. Windows's update restarted the machine at 02:48 on 09-12, halfway through the second run:
+  the steps it cut were run again, from the results kept.
+  - **Windows** (MSVC, Ninja SDK): the first run's 388 steps: 349 pass, 30 are controls and known failures, and 9
+    failed (695 min). The second run, over 618 programs: 91 steps, 86 pass, 5 are controls and known failures, none
+    failed (107 min after the restart).
+  - **Linux** (WSL, GCC 13.3, Ninja): the first run's 328 steps: 302 pass, 16 are controls and known failures, and
+    10 failed; one of the 614 programs hashed differently from Windows (below). The second run: 86 steps, 82 pass, 4
+    are controls and known failures, none failed, and the 618 programs hash the same as on Windows (0 differing).
+  - **The failures, all explained or open with their issue:**
+    - **draw_list_windows' control** (the one program of 614 whose hash differed): the test copies draw_list.c into
+      the build tree, which libjanus.cmake's `-fmacro-prefix-map` (#103) doesn't take off, so its asserts kept the
+      build tree's absolute path (A.BIN 90588 bytes under D:/vs-cheviman/..., 90556 under /home/...). Fixed in
+      2a014ef0, the copy's own map: 90492 bytes on Windows, and the second run's 618 programs hash the same.
+    - **slIntFunction's intf_f1_6400** (both), with sgl_system's whole run, its `twice`, `empty` and `word` controls
+      and `--intf-only`: the mid run's six slSynch calls see SynchCount move 12 where round 11 gave 7 and
+      records/intf.txt gives 6. A 2x2 over the SDK (r11-join 63888e98, s484's d6297a78) and the emulator (r11-join's
+      build, s484-base's), each run twice, the second pass in reverse order, gave 7 for r11's SDK and 12 for s484's on
+      both emulators: the SDK moved it. It is #571: since then SGL's copy reaches the VDP2, and `_sgl_vdp2_send`
+      writes its 144 words with the CPU in the V-blank-in callback, before slIntFunction's function runs. The
+      handler takes 2068 to 2109 cycles with the block and 893 to 897 without (sgl_handover.py), so mid's 64611
+      cycles end past the V-blank-out, 66612 cycles after the V-blank-in. SGL's own 144 writes end 155 to 176 cycles
+      after the interrupt (system.md, slIntFunction): a DMA. Open on #551; the transfer by a DMA goes with the
+      frame's move to our libraries (#582).
+    - **atomics `--control plain` and clocks `--control none`** (both): the run's rule was backwards, as in round
+      11. These controls exit 0 once they have failed as they must, and say so in a "control:" line; they exit 1
+      when the control itself is wrong. The rule now asks for that line, and the second run gives both known.
+    - **examples.py's develop checkout** (both): the run pointed at a worktree since removed. Pointed at upstream's
+      develop bc6ced0 with the fork's scsp-adpcm-pointers fd01b1d (#495, #496, #88), as console round 5's run, it
+      passes on Linux (the second run) and on Windows.
+    - **bus_timing's dual S_NOPS_CT_M_HWRAM_RL** (both): #347's program-dependent error, 16.63 against 18.21 as in
+      rounds 10 and 11. The known M_HWRAM_RL_S_NOPS_CT (#230, not compared) reads 12.79, as in round 11.
+    - **assets_cc0** fails on Linux as before this round; it is out of the Linux run's list now.
+  - **Not measured:** macOS; the console.
 - **The console round 5 of 08/09-12-2026, joined and checked once for each platform** (#29, #46, #49, #80, #111,
   #328, #34, #364, #381, #392, #403, #404, #517, #519). Ten branches over emu-native-core 2e8dd4de, each carrying its
   own SAROO runs of 08-12-2026: the DIVU's edge cases (#519), the ISO 9660 root listing (#80), cache_timing's range

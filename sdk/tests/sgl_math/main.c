@@ -4,9 +4,9 @@
  *                  math.md's records, from the state a program starts in, and prints what the record shows (the
  *                  matrix read back, the values returned, what was written through a pointer) over the master's
  *                  SCI; sgl_math.py reads them from --sci-out and compares them with the records.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      28-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
  *    Author:       Sebastian Toyos
  *
  *    The cases run after slInitSystem and 8 frames, as the records' probe program does (spec/README.md, "The
@@ -46,17 +46,33 @@
 #define TEST_FRAMES		1
 #define TEST_WARM_UP		8
 
-/* The math module's state, which each case starts from as a program starts (math_internal.h). */
-extern uint32_t _sgl_matrix_level;
-#define TEST_START_LEVEL	1
+/* The cost of the transforms a model's points take (#569): passes of TEST_COST_ITERATIONS loops of slRotY,
+ * slTranslate and slCalcPoint, each pass from the start state with the same arguments, and passes of the loop
+ * with no call (e), the baseline. The FRT counts at phi/8 (cpu_init): a pass must stay under one FRC wrap's 65536
+ * ticks, which sgl_math.py checks. The last pass's matrix and point are printed whole ("costsum"): a libsgl that
+ * gives SGL's products bit for bit leaves them the same. The arguments are volatile, so LTO works none of it out
+ * from constants. */
+#define TEST_COST_ITERATIONS	256UL
+#define TEST_COST_SCHEDULE	"essssse"
+#define TEST_COST_PASSES	(sizeof(TEST_COST_SCHEDULE) - 1)
+#define TEST_COST_CALLS		's'
+/* The SH-2's interrupt mask that holds off every interrupt during a pass (SR's I3-I0 at 15). */
+#define TEST_COST_MASK		15U
+
+static volatile ANGLE _cost_angle_step = 0x0123;
+static volatile FIXED _cost_move[TEST_POINT_VALUES] = { 0x00018000, (FIXED)0xFFFF4000, 0x00002AAA };
+static volatile FIXED _cost_point[TEST_POINT_VALUES] = { 0x000A0000, (FIXED)0xFFFB8000, 0x00142000 };
+static FIXED _cost_out[TEST_POINT_VALUES];
+static cpu_perf_t _cost_perf[TEST_COST_PASSES];
+
+/* The math module's state, which each case starts from as a program starts (math_internal.h): a unit matrix at
+ * level 1 above a unit one. */
+extern void _sgl_matrix_reset(void);
 
 static void
 _start_state(void)
 {
-	_sgl_matrix_level = 0;
-	slUnitMatrix(CURRENT);
-	_sgl_matrix_level = TEST_START_LEVEL;
-	slUnitMatrix(CURRENT);
+	_sgl_matrix_reset();
 }
 
 static void
@@ -82,6 +98,57 @@ static void
 _print_returns(const char *name, bool a, bool b, bool c)
 {
 	printf("%s ret %d %d %d\n", name, a ? 1 : 0, b ? 1 : 0, c ? 1 : 0);
+}
+
+static void
+_cost_pass(uint32_t pass)
+{
+	const bool calls = (TEST_COST_SCHEDULE[pass] == TEST_COST_CALLS);
+	const uint8_t mask = cpu_intc_mask_get();
+	ANGLE angle = 0;
+
+	_start_state();
+	cpu_intc_mask_set(TEST_COST_MASK);
+	cpu_perf_clear(&_cost_perf[pass]);
+	cpu_perf_start(&_cost_perf[pass]);
+	for (uint32_t i = 0; i < TEST_COST_ITERATIONS; i++) {
+		angle += _cost_angle_step;
+		if (calls) {
+			slRotY(angle);
+			slTranslate(_cost_move[0], _cost_move[1], _cost_move[2]);
+			slCalcPoint(_cost_point[0], _cost_point[1], _cost_point[2], _cost_out);
+		}
+	}
+	cpu_perf_stop(&_cost_perf[pass]);
+	cpu_intc_mask_set(mask);
+}
+
+static void
+_cost(void)
+{
+	FIXED m[4][3];
+
+	cpu_perf_init();
+	for (uint32_t p = 0; p < TEST_COST_PASSES; p++) {
+		_cost_pass(p);
+		if (TEST_COST_SCHEDULE[p] == TEST_COST_CALLS) {
+			slGetMatrix(m);
+		}
+	}
+
+	printf("cost %lu %u", (unsigned long)TEST_COST_ITERATIONS, (unsigned int)_cost_perf[0].clock_div);
+	for (uint32_t p = 0; p < TEST_COST_PASSES; p++) {
+		printf(" %c%lu", TEST_COST_SCHEDULE[p], (unsigned long)cpu_perf_ticks_get(&_cost_perf[p]));
+	}
+	printf("\n");
+	printf("costsum ");
+	for (uint32_t i = 0; i < TEST_MATRIX_VALUES; i++) {
+		printf("%08lX", (unsigned long)(uint32_t)(&m[0][0])[i]);
+	}
+	for (uint32_t i = 0; i < TEST_POINT_VALUES; i++) {
+		printf("%08lX", (unsigned long)(uint32_t)_cost_out[i]);
+	}
+	printf("\n");
 }
 
 int
@@ -257,6 +324,8 @@ main(void)
 		snprintf(name, sizeof(name), "slInversMatrix#%lu", (unsigned long)(k + 1));
 		_print_current(name);
 	}
+
+	_cost();
 
 	printf("done\n");
 

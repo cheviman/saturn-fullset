@@ -443,7 +443,7 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes)
 	}
 
 	_sgl_list_model_draw_set(_sgl_model_draw);
-	_sgl_matrix_copy(kept->matrix, SGL_CURRENT_MATRIX);
+	slGetMatrix(kept->matrix);
 	kept->data = data;
 	kept->screen_dist = _sgl_system.screen_dist;
 	kept->near = _sgl_list_near_plane();

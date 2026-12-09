@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -10,6 +10,7 @@
  *                  07-12-2026 (0.6.0: the clock change first, as system.md gives it, #514)
  *                  07-12-2026 (0.6.1: the tv modes in sgl_internal.h, which list.c reads too, #505)
  *                  08-12-2026 (0.7.0: slIntFunction, from Janus's last V-blank-in callback, #547)
+ *                  08-12-2026 (0.8.0: SGL's copy is Janus's register shadow, sent by the V-blank-in itself, #571)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -99,19 +100,21 @@ sgl_crash_screen_set(void)
 
 sgl_system_t _sgl_system;
 
-/* SGL's copy of VDP2's registers (sgl_internal.h), four-aligned as a block of words the frame copies. */
-uint16_t _sgl_vdp2_copy[SGL_VDP2_REG_COUNT] __aligned(4);
-
 /* VDP2_EXTEN and VDP2_RAMCTL are the copy's words at 0x002 and 0x00E (system.md, #257: SGL's own sit at
- * 0x060FFCC2 and 0x060FFCCE, 2 and 14 bytes into a copy at 0x060FFCC0): symbols inside the array, so a
- * program's write to one is the copy's. */
+ * 0x060FFCC2 and 0x060FFCCE, 2 and 14 bytes into a copy at 0x060FFCC0). The copy is Janus's register shadow
+ * (sgl_internal.h, #571): symbols inside it, at EXTEN's and RAMCTL's offsets (vdp2/map.h), so a program's write to
+ * one is the shadow's, which Janus's setters write too. */
 #define SGL_STR(x)		#x
 #define SGL_XSTR(x)		SGL_STR(x)
 #define SGL_SYM(name)		SGL_XSTR(__USER_LABEL_PREFIX__) #name
+#define SGL_EXTEN_OFFSET	0x002
+#define SGL_RAMCTL_OFFSET	0x00E
 __asm__(".global " SGL_SYM(VDP2_EXTEN) "\n"
-	".set " SGL_SYM(VDP2_EXTEN) ", " SGL_SYM(_sgl_vdp2_copy) " + 0x002\n"
+	".set " SGL_SYM(VDP2_EXTEN) ", " SGL_SYM(vdp2_regs_shadow) " + " SGL_XSTR(SGL_EXTEN_OFFSET) "\n"
 	".global " SGL_SYM(VDP2_RAMCTL) "\n"
-	".set " SGL_SYM(VDP2_RAMCTL) ", " SGL_SYM(_sgl_vdp2_copy) " + 0x00E\n");
+	".set " SGL_SYM(VDP2_RAMCTL) ", " SGL_SYM(vdp2_regs_shadow) " + " SGL_XSTR(SGL_RAMCTL_OFFSET) "\n");
+_Static_assert(offsetof(vdp2_ioregs_t, exten) == SGL_EXTEN_OFFSET, "VDP2_EXTEN is EXTEN's word of the shadow");
+_Static_assert(offsetof(vdp2_ioregs_t, ramctl) == SGL_RAMCTL_OFFSET, "VDP2_RAMCTL is RAMCTL's word of the shadow");
 
 /* The variables SaturnRingLib declares itself (system.md, #257): their type and size are interface.json's. */
 uint8_t SynchConst;
@@ -198,7 +201,7 @@ static bool
 _sgl_synch_count_goes_on(void)
 {
 	/* Below 0 or back to 1, rather than staying at 0 (system.md, SynchCount). */
-	return ((_sgl_vdp2_copy[TVMD >> 1] & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) ||
+	return ((*_sgl_vdp2_reg(TVMD) & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) ||
 	    ((_sgl_system.frames > 0) && (SynchConst > 1));
 }
 
@@ -207,21 +210,38 @@ _sgl_synch_count_step(void)
 {
 	if (SynchCount > 0) {
 		SynchCount--;
-	} else if ((_sgl_vdp2_copy[TVMD >> 1] & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) {
+	} else if ((*_sgl_vdp2_reg(TVMD) & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) {
 		SynchCount = 1;
 	} else if (_sgl_synch_count_goes_on() && (SynchCount > INT8_MIN)) {
 		SynchCount--;
 	}
 }
 
+/* SGL's copy, Janus's shadow, to VDP2's registers: 144 writes of a word, 0x000 to 0x11E in order, each the value
+ * the copy holds, as the frame's transfer gives them (system.md, "One frame with nothing drawn"), the read-only
+ * TVSTAT, HCNT and VCNT among them, as there. */
+static void
+_sgl_vdp2_send(void)
+{
+	volatile uint16_t * const regs = (volatile uint16_t *)VDP2(0);
+
+	for (uint32_t k = 0; k < SGL_VDP2_REG_COUNT; k++) {
+		regs[k] = _sgl_vdp2_words[k];
+	}
+}
+
 static void
 _sgl_vblank_in(void *work __unused)
 {
-	/* The copy goes to VDP2 in the transfer after this V-blank-in when slSynch asked for it: handed to Janus's
-	 * shadow, whose commit Janus's handler makes right after this callback. */
+	/* The copy goes to VDP2 in the transfer after this V-blank-in when slSynch asked for it (system.md), sent from
+	 * here and not through Janus's vdp2_sync, which can't stand for it (#571): its request, made in this callback,
+	 * is lost (Janus's handler reads its flags before the callback and writes them back after it: nothing reached
+	 * VDP2 after slInitSystem until 0.8.0, measured on the native), and it keeps the shadow's interlace mode for
+	 * Janus's VDP1 frame, which then writes FBCR at each V-blank-out of TV_704x480, a write SGL's frame doesn't have
+	 * (system.md: FBCR 0000 alone). //? SGL's transfer starts 152 master cycles after the V-blank-in (system.md);
+	 * this one when Janus's handler calls this callback (sgl_handover.py prints it). */
 	if (_sgl_system.commit_due) {
-		memcpy(vdp2_regs_get(), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
-		vdp2_sync();
+		_sgl_vdp2_send();
 		_sgl_system.commit_due = false;
 	}
 
@@ -331,7 +351,8 @@ _sgl_base_state(uint16_t tv)
 {
 	uint16_t tables[SGL_VDP1_TABLE_COUNT][SGL_VDP1_TABLE_WORDS];
 
-	memcpy(_sgl_vdp2_copy, _sgl_base_vdp2_regs, sizeof(_sgl_base_vdp2_regs));
+	_Static_assert(sizeof(_sgl_base_vdp2_regs) == sizeof(vdp2_ioregs_t), "the base state is the whole shadow");
+	memcpy(_sgl_vdp2_words, _sgl_base_vdp2_regs, sizeof(_sgl_base_vdp2_regs));
 	memcpy(tables, _sgl_base_vdp1_tables, sizeof(tables));
 
 	(void)memset((void *)VDP2_VRAM(0), 0, SGL_VDP2_VRAM_BYTES);
@@ -383,8 +404,7 @@ _sgl_base_state(uint16_t tv)
 	}
 
 	/* "8 of 8 variants wrote VDP2 during the call" (system.md, slInitSystem): the copy goes to VDP2 now. */
-	memcpy((void *)VDP2(0), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
-	memcpy(vdp2_regs_get(), _sgl_vdp2_copy, sizeof(_sgl_vdp2_copy));
+	_sgl_vdp2_send();
 
 	/* Only the words system.md says slInitSystem writes (#319, #350): the others, table 2's that follow the IP and
 	 * every table's 16th among them, keep what was in VDP1 VRAM, which libsgl's start leaves as the BIOS left it
@@ -459,8 +479,7 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	SynchCount = (int8_t)(SynchConst - 1);
 
 	/* The stack holds only the current matrix, the unit one (system.md, "The matrix stack"). */
-	_sgl_matrix_level = SGL_MATRIX_START_LEVEL;
-	_sgl_matrix_unit(SGL_CURRENT_MATRIX);
+	_sgl_matrix_reset();
 
 	/* RESENAB, the first SMPC command slInitSystem's own code sends (system.md): after the clock change, whose
 	 * routine sends one of its own at its end. */
@@ -563,19 +582,26 @@ slDynamicFrame(uint16_t on)
 	return true;
 }
 
+/* DISP cleared in the copy, and TVMD written with it during the call: "Each slTVOff has one write of 0100 to TVMD
+ * (0x25F80000) inside the call", the display already off too, and the transfers after it write the copy's value
+ * (system.md, slTVOff, #250: 8100 becomes 0100 with TV_320x224). Nothing else changes: BDCLMD, bit 8, stays, where
+ * Janus's vdp2_tvmd_display_clear clears it too, and Janus has no setter that writes VDP2 in the call
+ * (sgl_handover.py's control). */
 void
 slTVOff(void)
 {
-	/* TVMD 8100 to 0100: DISP cleared, nothing else (system.md). //? When it reaches VDP2 is not measured: in the
-	 * copy, as every other register. */
-	*_sgl_vdp2_reg(TVMD) &= ~TVMD_DISP;
+	uint16_t * const tvmd = _sgl_vdp2_reg(TVMD);
+
+	*tvmd &= (uint16_t)~TVMD_DISP;
+	_sgl_bus_write16((uint32_t)VDP2(TVMD), *tvmd);
 }
 
+/* DISP set in the shadow and no write during the call (system.md, slTVOn, #250): Janus's vdp2_tvmd_display_set,
+ * the same bit of the same shadow (sgl_handover.py). */
 void
 slTVOn(void)
 {
-	/* //? Not measured from a display that is off (system.md): DISP set, slTVOff's inverse. */
-	*_sgl_vdp2_reg(TVMD) |= TVMD_DISP;
+	vdp2_tvmd_display_set();
 }
 
 void

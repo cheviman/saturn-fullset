@@ -173,6 +173,15 @@ extern void vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_
 /// Not yet documented.
 extern void vdp2_scrn_rotation_coeff_table_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
+/// @brief The screen-over pattern name of one rotation parameter, OVPNRA or OVPNRB, the whole word.
+///
+/// @details The VDP2 repeats it past the display area when the parameter's screen-over process (PLSZ's RxOVR) is 01,
+/// in cell format only, as a 1-word pattern name supplemented by PNCR's lowest 10 bits (ST-058-R2, 4.10, p. 115-116).
+///
+/// @param scroll_screen @ref VDP2_SCRN_RBG0_PA for OVPNRA or @ref VDP2_SCRN_RBG0_PB for OVPNRB; any other asserts.
+/// @param pnd The 1-word pattern name.
+extern void vdp2_scrn_rotation_over_pattern_set(vdp2_scrn_t scroll_screen, uint16_t pnd);
+
 __END_DECLS
 
 #endif /* !_JANUS_VDP2_SCRN_ROTATION_H_ */

@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.4.0
+Version:      0.5.0
 Created:      28-11-2026
-Modified:     08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
+Modified:     08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
+              with it on the PC, #571), 08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
               lines scroll.md says each misses, #531), 07-12-2026 (0.3.0: the rotation parameter functions, #380's
               rules, the bytes past 11FH and the controls on copies of scroll.c, #521)
 Author:       Sebastian Toyos
@@ -66,7 +67,18 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 SPEC_ROOT = os.path.join(ROOT, "spec")
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
 JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "vdp")
+# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
+GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
+GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
+GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c")]
 VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
+JANUS_GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
+SGL_REGISTERS_HOST = os.path.join(HERE, "sgl_registers", "host")
+VDP2_TEST_HOST = os.path.join(HERE, "vdp2", "host")
+MM_TEST_HOST = os.path.join(HERE, "mm", "host")
+# Janus's VDP2 setters scroll.c calls, built with it on the PC (#571): they write the same shadow.
+JANUS_SOURCES = ["vdp2_regs.c", "vdp2_scrn_cell.c", "vdp2_scrn_scroll.c", "vdp2_scrn_reduction.c", "vdp2_scrn_rotation.c",
+	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c"]
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
 SKIP_REGS = {"HCNT", "VCNT", "TVSTAT"}
@@ -218,7 +230,7 @@ def statement_code(text, where, regs, known):
 	if m:
 		if m.group(1) not in regs:
 			raise SpecError(f"{where}: VDP2_{m.group(1)} names no VDP2 register")
-		return f"_sgl_vdp2_copy[0x{regs[m.group(1)]:03X} >> 1] = {m.group(2)}"
+		return f"*_sgl_vdp2_reg(0x{regs[m.group(1)]:03X}) = {m.group(2)}"
 	m = re.fullmatch(r"memcpy\(\(void \*\)(0x[0-9A-F]+), (\(uint8_t\[(\d+)\]\)\{ ([0-9A-Fx, ]+) \}), (\d+)\)", text)
 	if m:
 		if not int(m.group(3)) == int(m.group(5)) == len(m.group(4).split(",")):
@@ -962,13 +974,13 @@ def auto_disp_line(line, where, regs, known, base):
 	call = parts[-1]
 	if not re.fullmatch(r"slScrAutoDisp\(0x[0-9A-F]+\)", call):
 		raise SpecError(f"{where}: its last statement isn't a call of slScrAutoDisp: {call[:80]}")
-	code = [f"memcpy(_sgl_vdp2_copy, base, sizeof(base)) /* the base state before every line */"]
+	code = ["base_load() /* the base state before every line */"]
 	expected = {}
 	tvmd = base[regs["TVMD"] >> 1]
 	if m.group(1):
 		hreso, lsmd = RESOLUTIONS[m.group(1)]
 		tvmd = (tvmd & ~(TVMD_HRESO_MASK | TVMD_LSMD_MASK)) | hreso | (lsmd << TVMD_LSMD_SHIFT)
-		code.append(f"_sgl_vdp2_copy[0x{regs['TVMD']:03X} >> 1] = 0x{tvmd:04X} /* {m.group(1)} */")
+		code.append(f"*_sgl_vdp2_reg(0x{regs['TVMD']:03X}) = 0x{tvmd:04X} /* {m.group(1)} */")
 	code += [statement_code(s, where, regs, known) for s in parts[:-1]]
 	if m.group(3) == AUTO_NO_RETURN:
 		want = "true"
@@ -1161,14 +1173,53 @@ def harness(runs, regs):
 	tables = base_vram0()
 	# fopen is the C standard's: MSVC's headers mark it deprecated, which the test doesn't follow.
 	lines = ["#define _CRT_SECURE_NO_WARNINGS", "#include <stdint.h>", "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>",
-		'#include "sgl.h"', '#include "sgl_internal.h"', PRELUDE,
+		"#include <stddef.h>", '#include "sgl.h"', '#include "sgl_internal.h"', "#include <vdp2/map.h>",
+		"#include <scu/map.h>", "#include <cpu/dmac.h>", PRELUDE,
 		f"static uint8_t vram[{VDP2_VRAM_BYTES}], vram_want[{VDP2_VRAM_BYTES}];",
 		"static int fails, checked;",
 		"static __attribute__((unused)) int current_run;",
 		f"static __attribute__((unused)) uint32_t saved[2 * {TABLE_LONGS}];",
-		f"uint16_t _sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS + {REG_COUNT} + SGL_HOST_GUARD_WORDS];",
+		# Aligned for the shadow's 32-bit members, which Janus's setters write whole (#571).
+		f"_Alignas(8) uint16_t _sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS + {REG_COUNT} + SGL_HOST_GUARD_WORDS];",
+		f"uint8_t _sgl_host_word[{REG_COUNT}];",
+		"/* VDP2's registers themselves, where a Janus setter that writes them during the call writes (sdk/tests/vdp2's",
+		" * host/scu/map.h): scroll.md's functions write the copy alone, so every word stays 0 (#571). */",
+		"uint64_t vdp2_test_ioregs[VDP2_TEST_IOREGS_WORDS];",
+		"/* The Saturn's word k at the PC's word k, but in a 32-bit member of vdp2_ioregs_t, which the PC stores low half",
+		" * first (sgl_internal.h): those pairs swapped. The members are vdp2/map.h's (sgl_registers.py reads them). */",
+		"static void host_words(void) {",
+		"\tstatic const size_t wide[][2] = {",
+		*[f"\t\t{{ offsetof(vdp2_ioregs_t, {name}), sizeof(((vdp2_ioregs_t *)0)->{name}) }}," for name in wide_members()],
+		"\t};",
+		f"\tfor (int k = 0; k < {REG_COUNT}; k++) _sgl_host_word[k] = (uint8_t)k;",
+		"\tfor (size_t m = 0; m < sizeof(wide) / sizeof(wide[0]); m++) {",
+		"\t\tif ((wide[m][0] % 4) != 0 || (wide[m][1] % 4) != 0) {",
+		'\t\t\tprintf("DIFF a 32-bit member of vdp2_ioregs_t at %u, %u bytes, is not whole longs\\n",'
+		" (unsigned)wide[m][0], (unsigned)wide[m][1]);",
+		"\t\t\texit(4);",
+		"\t\t}",
+		"\t\tfor (size_t w = wide[m][0] / 2; w < (wide[m][0] + wide[m][1]) / 2; w += 2) {",
+		"\t\t\t_sgl_host_word[w] = (uint8_t)(w + 1);",
+		"\t\t\t_sgl_host_word[w + 1] = (uint8_t)w;",
+		"\t\t}",
+		"\t}",
+		"}",
 		"sgl_system_t _sgl_system;",
 		f"static const uint16_t base[{REG_COUNT}] = {{ {', '.join(f'0x{v:04X}' for v in base_regs())} }};",
+		"/* sdk/tests/vdp2/host/assert.h's: a Janus setter's assert, which would stop the Saturn, is a difference */",
+		"void vdp2_test_assert_failed(const char *file, int line, const char *expression) {",
+		'\tprintf("DIFF a Janus assert failed, %s:%d: %s\\n", file, line, expression);',
+		"\tfails++;",
+		"}",
+		"/* sdk/tests/vdp2/host/cpu/dmac.h's, which only vdp2_cram.c's __vdp2_cram_init calls: libsgl never does */",
+		"void cpu_dmac_memset(cpu_dmac_channel_t ch, void *dst, uint32_t value, size_t size) {",
+		"\t(void)ch, (void)dst, (void)value, (void)size;",
+		'\tprintf("DIFF cpu_dmac_memset, which no SGL function calls, was called\\n");',
+		"\tfails++;",
+		"}",
+		"static void base_load(void) {",
+		f"\tfor (int k = 0; k < {REG_COUNT}; k++) *_sgl_vdp2_reg((uint32_t)k * 2) = base[k];",
+		"}",
 		f"static const uint8_t base_tables[{len(tables)}] = {{ {', '.join(f'0x{v:02X}' for v in tables)} }};",
 		"static __attribute__((unused)) uint32_t long_at(uint32_t address) {",
 		f"\tconst uint8_t *b = &vram[address - 0x{VDP2_VRAM_START:X}];",
@@ -1201,6 +1252,13 @@ def harness(runs, regs):
 		f"\tvram[address - 0x{VDP2_VRAM_START:X} + 1] = (uint8_t)value;",
 		"}",
 		"static void guards(const char *label) {",
+		f"\tfor (int k = 0; k < {REG_COUNT}; k++) {{",
+		"\t\tif (((const uint16_t *)vdp2_test_ioregs)[k] != 0) {",
+		"\t\t\tfails++;",
+		'\t\t\tprintf("DIFF %s: VDP2\'s register %03X was written during the call\\n", label, k * 2);',
+		"\t\t\t((uint16_t *)vdp2_test_ioregs)[k] = 0;",
+		"\t\t}",
+		"\t}",
 		"\tfor (int k = 0; k < SGL_HOST_GUARD_WORDS; k++) {",
 		"\t\tconst int after = SGL_HOST_GUARD_WORDS + " + str(REG_COUNT) + " + k;",
 		f"\t\tif (_sgl_host_vdp2_memory[k] != 0x{GUARD:04X}) {{",
@@ -1220,17 +1278,17 @@ def harness(runs, regs):
 		"\tguards(label);",
 		f"\tfor (int k = 0; k < {REG_COUNT}; k++) {{",
 		f"\t\tif ({' || '.join(f'k == {o >> 1}' for o in sorted(skip))}) continue;",
-		"\t\tif (_sgl_vdp2_copy[k] != want[k]) {",
+		"\t\tif (*_sgl_vdp2_reg((uint32_t)k * 2) != want[k]) {",
 		"\t\t\tfails++;",
 		'\t\t\tprintf("DIFF %s: register 0x%03X is %04X where the record has %04X\\n", label, k * 2,'
-		" _sgl_vdp2_copy[k], want[k]);",
+		" *_sgl_vdp2_reg((uint32_t)k * 2), want[k]);",
 		"\t\t}", "\t}", "}"]
 	for index, run in enumerate(runs):
 		lines += [f"static void run{index}(void) {{", f"\tuint16_t want[{REG_COUNT}];",
 			"\tfails = checked = 0;",
 			f"\tcurrent_run = {index};",
 			f"\tfor (int k = 0; k < SGL_HOST_GUARD_WORDS * 2 + {REG_COUNT}; k++) _sgl_host_vdp2_memory[k] = 0x{GUARD:04X};",
-			f"\tmemcpy(_sgl_vdp2_copy, base, sizeof(base)); /* {run.name}, {run.label} */",
+			f"\tbase_load(); /* {run.name}, {run.label} */",
 			"\tmemset(vram, 0, sizeof(vram));",
 			f"\tmemcpy(&vram[0x{BASE_TABLES - VDP2_VRAM_START:X}], base_tables, sizeof(base_tables));",
 			f"\t_sgl_rotation_init(0x{BASE_TABLES:X}, &vram[0x{BASE_TABLES - VDP2_VRAM_START:X}]);",
@@ -1267,7 +1325,7 @@ def harness(runs, regs):
 					f"(unsigned)(0x{VDP2_VRAM_START:X} + k), vram[k], vram_want[k]);",
 					"\t\t}", "\t}"]
 		lines += [f'\tprintf("RUN {index} %d %d\\n", checked, fails);', "}"]
-	lines += ["int main(void) {"] + [f"\trun{index}();" for index in range(len(runs))] + ["\treturn 0;", "}"]
+	lines += ["int main(void) {", "\thost_words();"] + [f"\trun{index}();" for index in range(len(runs))] + ["\treturn 0;", "}"]
 	return "\n".join(lines) + "\n"
 
 
@@ -1277,13 +1335,42 @@ def write_host_map(folder, regs):
 	open(os.path.join(folder, "sgl_host_map.h"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
 
+def wide_members():
+	"""vdp2_ioregs_t's 32-bit members, from vdp2/map.h: the ones Janus writes as one long (#571)."""
+	text = open(VDP2_MAP, encoding="utf-8").read()
+	body = re.search(r"typedef union vdp2_ioregs \{(.*?)\n\} vdp2_ioregs_t;", text, re.S).group(1)
+	names = re.findall(r"^\s*(?:uint32_t|int32_t|fix16_t|fix16_vec2_t)\s+(\w+)(?:\[\d+\])?;", body, re.M)
+	if not names:
+		raise SpecError("vdp2/map.h: vdp2_ioregs_t has no 32-bit member, which the PC's word order needs")
+	return names
+
+
+def janus_sources(folder):
+	"""Janus's setters scroll.c may call, copied beside the harness: each includes "vdp-internal.h" in quotes, which
+	the compiler looks for beside the source first, where Janus's real one sits (as sdk/tests/vdp2 does)."""
+	copies = []
+	for name in JANUS_SOURCES:
+		copy = os.path.join(folder, name)
+		shutil.copyfile(os.path.join(JANUS_VDP, name), copy)
+		copies.append(copy)
+	return copies
+
+
 def compile_and_run(cc, folder, sources):
 	exe = os.path.join(folder, "t.exe" if os.name == "nt" else "t")
-	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder, "-I", JANUS_VDP]
+	# Janus's setters (#571): this test's vdp-internal.h first, then sdk/tests/vdp2's host stubs (assert.h,
+	# gamemath/fix16.h, scu/map.h) and sdk/tests/mm's sys/cdefs.h, then Janus's headers. math.c's stack is gamemath's
+	# (#569), over gamemath_host's stand-ins of the SH-2 code.
+	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder, "-I", SGL_REGISTERS_HOST,
+		"-I", GAMEMATH_HOST, "-I", VDP2_TEST_HOST, "-I", MM_TEST_HOST, "-I", JANUS_VDP, "-I", JANUS_GAMEMATH]
 	# The records' addresses are 32 bits, the PC's pointers usually 64.
 	# Windows' C runtime has the maths in it, and its linker has no libm to take (clang there links with MSVC's).
 	libm = [] if os.name == "nt" else ["-lm"]
-	cmd = [cc, "-std=c11", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast", "-o", exe] + inc + sources + libm
+	# vdp2_ioregs_t laid out as on the Saturn, 288 bytes, also where the PC's own rule is MSVC's
+	# (host/vdp-internal.h checks it). glibc's _FORTIFY_SOURCE is its only C use of __always_inline, which
+	# sdk/tests/mm/host/sys/cdefs.h gives Janus's meaning (as sdk/tests/vdp2 does).
+	cmd = [cc, "-std=c11", "-DSGL_HOST_TEST", "-mno-ms-bitfields", "-U_FORTIFY_SOURCE", "-Wall",
+		"-Wno-int-to-pointer-cast", "-o", exe] + inc + sources + janus_sources(folder) + libm
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		return 2, (r.stdout + r.stderr)[-3000:]
@@ -1295,7 +1382,7 @@ def check_group(args, folder, source, regs, runs):
 	"""Builds and runs one program with these runs: ([(run, states checked, differences)], [its other lines])."""
 	h = os.path.join(folder, f"h_{runs[0].name}.c")
 	open(h, "w", encoding="utf-8").write(harness(runs, regs))
-	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c")])
+	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c")] + GAMEMATH_HOST_SOURCES)
 	done = {int(i): (int(c), int(f)) for i, c, f in re.findall(r"^RUN (\d+) (\d+) (\d+)$", out, re.M)}
 	unreached = {}
 	for i in re.findall(r"^UNREACHED (\d+)$", out, re.M):

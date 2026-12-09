@@ -178,3 +178,25 @@ vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_
         break;
     }
 }
+
+/* The screen-over pattern name of one rotation parameter: OVPNRA (1800B8H) for parameter A, OVPNRB (1800BAH) for
+ * parameter B, bits 15-0 each (VDP2 User's Manual ST-058-R2, 4.10, "Screen-Over Pattern Name Register", p. 116, and
+ * the register map). The VDP2 shows it past the display area when PLSZ's RxOVR is 01, in cell format only, as a
+ * 1-word pattern name with PNCR's lowest 10 bits as its supplement ("Display-Over Pattern Name", p. 115): every bit
+ * of the word is the register's, so the whole word goes in (#571). */
+void
+vdp2_scrn_rotation_over_pattern_set(vdp2_scrn_t scroll_screen, uint16_t pnd)
+{
+    assert((scroll_screen == VDP2_SCRN_RBG0_PA) || (scroll_screen == VDP2_SCRN_RBG0_PB));
+
+    switch (scroll_screen) {
+    case VDP2_SCRN_RBG0_PA:
+        _state_vdp2()->shadow_regs.ovpnra = pnd;
+        break;
+    case VDP2_SCRN_RBG0_PB:
+        _state_vdp2()->shadow_regs.ovpnrb = pnd;
+        break;
+    default:
+        break;
+    }
+}
