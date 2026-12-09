@@ -3,11 +3,13 @@
 #               (s0, s0_nofill and s1 to s17); sgl_events.py builds this project, runs each disc with --sci-out and
 #               --dump, makes the control from the s2 disc, and compares the lines with event.md. The open disc
 #               (#402) makes each part of spec/sgl/records/event_open.txt again with libsgl, and its control links
-#               a copy of event.c that gives an event back with the old count rule, which must fail.
-# Version:      0.4.0
+#               a copy of event.c with no SGL exception, which must fail.
+# Version:      0.5.1
 # Created:      29-11-2026
 # Modified:     05-12-2026 (0.3.0: s9's two controls, plain link stores and the crash screen asked for, #364)
 #               07-12-2026 (0.4.0: sgl_events_s2_services, the on-chip vectors' control, #504)
+#               08-12-2026 (0.5.0: both event.c controls change what event.c hands to libtask, #578)
+#               09-12-2026 (0.5.1: s9_plain writes both unlink links side by side, #578)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -51,44 +53,50 @@ saturn_add_disc(sgl_events_open
 )
 target_include_directories(sgl_events_open PRIVATE "${_libsgl}")
 
-# The open disc's control (#402): event.c with an event given back at RemainEvent[EventCount], the whole count,
-# as it was before #331's answers, in place of its low byte's place. The copy is made from event.c at configure
-# time, linked in place of the library's, and an event.c without that line stops the configure: the control
-# follows the real code, as mic3d_dual_stale's does.
+# The open disc's control (#402): event.c with no SGL exception, its SGL_EXCEPTION always false (the condition still
+# evaluated, so libtask's call in it still runs): every count past MaxEvents or MaxWorks is refused, as libtask's
+# stacks refuse it (#578), and event_open.txt's cases of them must differ. The copy is made from event.c at
+# configure time, linked in place of the library's, and an event.c without that line stops the configure: the
+# control follows the real code, as mic3d_dual_stale's does.
 set(_event_source "${_libsgl}/event.c")
-set(_event_give "RemainEvent[EventCount & SGL_EVENT_GIVE_MASK] = event;")
 file(READ "${_event_source}" _event)
-string(FIND "${_event}" "${_event_give}" _at)
+set(_exception "#define SGL_EXCEPTION(condition)	(condition)")
+string(FIND "${_event}" "${_exception}" _at)
 if(_at EQUAL -1)
-	message(FATAL_ERROR "sgl_events_open_control: ${_event_source} has no '${_event_give}' to change")
+	message(FATAL_ERROR "sgl_events_open_control: ${_event_source} has no '${_exception}' to change")
 endif()
-string(REPLACE "${_event_give}" "RemainEvent[EventCount] = event; /* sgl_events_open_control: the old rule */"
+string(REPLACE "${_exception}"
+	"#define SGL_EXCEPTION(condition)	((condition) && 0) /* sgl_events_open_control: no SGL exception */"
 	_event "${_event}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_event_source}")
 # file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/event_old_count.c" CONTENT "${_event}" @ONLY NEWLINE_STYLE UNIX)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/event_no_exception.c" CONTENT "${_event}" @ONLY NEWLINE_STYLE UNIX)
 saturn_add_disc(sgl_events_open_control
-	SOURCES open.c "${CMAKE_CURRENT_BINARY_DIR}/event_old_count.c"
+	SOURCES open.c "${CMAKE_CURRENT_BINARY_DIR}/event_no_exception.c"
 	LIBRARIES sgl
 	IP_TITLE "SATURN-FULLSET SGL EVENTS"
 )
 target_include_directories(sgl_events_open_control PRIVATE "${_libsgl}")
 
-# s9's controls (#364). sgl_events_s9_plain: event.c with slCloseEvent's two link writes as plain C stores, as
-# before #364, which the compiler is free to put in a delay slot: the second one must go out and fail s9's sound
-# RAM check. The copy is made the same way as the open disc's control's.
+# s9's controls (#364). sgl_events_s9_plain: event.c with its list's link writes as plain C stores, as before
+# #364: the second one must go out and fail s9's sound RAM check. Since #578 that is libtask's list without
+# TASK_LIST_LINK_WRITES_ALONE, and slCloseEvent's unlink, when the entry has both neighbours, two plain stores side
+# by side after both tests: without the option GCC may put a branch between the two writes (it did after #578's
+# capacity, s9_plain then passing s9's check) and a late address error lets one instruction out, not three. The
+# copy is made the same way as the open disc's control's.
 file(READ "${_event_source}" _event_plain)
-foreach(_link "before->next = next" "next->before = before")
-	string(REPLACE " = " ";" _sides "${_link}")
-	list(GET _sides 0 _field)
-	list(GET _sides 1 _value)
-	set(_call "_sgl_link_write(&${_field}, ${_value});")
-	string(FIND "${_event_plain}" "${_call}" _at)
-	if(_at EQUAL -1)
-		message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_call}' to change")
-	endif()
-	string(REPLACE "${_call}" "${_link}; /* sgl_events_s9_plain: a plain store */" _event_plain "${_event_plain}")
-endforeach()
+set(_alone " | TASK_LIST_LINK_WRITES_ALONE")
+string(FIND "${_event_plain}" "${_alone}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_alone}' to change")
+endif()
+string(REPLACE "${_alone}" " /* sgl_events_s9_plain: plain stores */" _event_plain "${_event_plain}")
+set(_unlink "task_list_memory_unlink(&_sgl_events, event);")
+string(FIND "${_event_plain}" "${_unlink}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_unlink}' to change")
+endif()
+string(REPLACE "${_unlink}" "if ((event->before != NULL) && (event->next != NULL)) { EVENT * const before = event->before; EVENT * const next = event->next; before->next = next; next->before = before; } else { ${_unlink} } /* sgl_events_s9_plain: side by side */" _event_plain "${_event_plain}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/event_plain_links.c" CONTENT "${_event_plain}" @ONLY
 	NEWLINE_STYLE UNIX)
 saturn_add_disc(sgl_events_s9_plain

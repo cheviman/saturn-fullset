@@ -1,16 +1,19 @@
 """
 Name:         task_list.py
 Description:  libtask's task list and work blocks (#570) on the native emulator: builds sdk/tests/task_list from a
-              reference build of the sdk and runs its three discs, reading the lines main.c writes to Mednafen's
+              reference build of the sdk and runs its five discs, reading the lines main.c writes to Mednafen's
               debug port. Every line must be the one task_list.h's rules give (EXPECTED, each with the rule it
               follows): what each run called and in which order, each list's order, the counts, and which entry
               and block each take returned. task_list and task_list_copy (task_list.c built into the program) must
               give all of them; task_list_control, the copy with the run's step taken from the running task's own
               link, must not: a task that closes itself there skips the task after it. The control's program
-              must differ from the copy's, or it changed nothing.
-Version:      0.1.0
+              must differ from the copy's, or it changed nothing. task_list_over and task_list_over_control do
+              the same for a list over the caller's memory (over.c, EXPECTED_OVER, #578): the control, over a copy
+              of task_list.h whose free stack is taken as a queue, must fail, and its program differ.
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     08-12-2026 (0.2.0: the list over the caller's memory, #578)
+              09-12-2026 (0.2.1: task_list_over's refusals at the capacity, 46 lines, #578)
 Author:       Sebastian Toyos
 
     py sdk/tests/task_list.py reference [--keep FOLDER] [emulator options]
@@ -158,17 +161,101 @@ EXPECTED = [
 ]
 PREFIX = "task_list "
 
+# A list over the caller's memory (#578, task_list.h's A LIST OVER THE CALLER'S MEMORY): over.c's lines, with 8
+# entries and 8 blocks, the entries' stack taken at the signed count and given at the unsigned one, functions with
+# no argument; the second list (_kept) with functions given their entry. An entry or block is its index; "mark" is
+# the value the program left where the list must write nothing.
+OVER_DISCS = ("task_list_over", "task_list_over_control")
+OVER_CONTROL = "task_list_over_control"
+OVER_DONE = "task_list over done"
+OVER_PREFIX = "task_list over "
+EXPECTED_OVER = [
+	# THE MEMORY: start writes first and last NULL, not running, no byte of the entries or blocks; THE FREE STACK:
+	# slot i is the pool's entry i, the count the pool's count.
+	"start: first - last - now mark free 8 8",
+	"slots: 01234567 01234567",
+	"bytes: 0",
+	# THE FREE STACK: a take returns slots[count - 1] and writes nothing in the entry; the last given back is the
+	# first taken. Given back 6 then 7, the slots are as start left them.
+	"take: 7 6",
+	"take bytes: 0",
+	"give take: 7",
+	"slots back: 01234567 free 8",
+	# THE LINKS: C after A, D after B (the last, so D is the new last); each add writes func, blocks NULL and the
+	# links, and nothing of the user bytes.
+	"entry A: 7",
+	"entry B: 6",
+	"entry C: 5",
+	"entry D: 4",
+	"list abcd: first A last D order ACBD back -ACB",
+	"fields: func 1 blocks ---- bytes 0",
+	# THE RUN: running is each entry in turn and keeps the last; the function finds its entry there.
+	"run plain: ACBD now D",
+	# C unlinks itself and is given back (slot 4): its own next still holds B, so the run goes on with B.
+	"run selfC: ACBD now D",
+	"list selfC: first A last D order ABD back -AB",
+	# A adds E at the end (C's entry, the last given back) and E runs in this run; B adds F after itself (slot 3),
+	# which runs right after it.
+	"entry E: 5",
+	"entry F: 3",
+	"run adds: ABFDE now E",
+	"list adds: first A last E order ABFDE back -ABFD",
+	# B unlinks F, the one after it, before its turn: B's next is then D, and F doesn't run.
+	"run nextF: ABDE now E",
+	"list nextF: first A last E order ABDE back -ABD",
+	# E adds G after D, which already ran: G runs in the next run, not this one. G takes F's entry, 3.
+	"entry G: 3",
+	"run afterD: ABDE now E",
+	"list afterD: first A last E order ABDGE back -ABDG",
+	# G unlinks itself and then E: G's own next still holds E, so E runs, though it's out of the list.
+	"run selfG: ABDGE now E",
+	"list selfG: first A last D order ABD back -AB",
+	# Given back so far: C, F, G, E against the takes: 5 entries free; no block taken.
+	"free run: 5 8",
+	# An empty run calls nothing and writes nothing: running keeps what the program left.
+	"list empty: first - last - order none back none",
+	"run empty: none now mark",
+	# THE BLOCKS: a take is slots[count - 1] with its chain link NULL; H's chain 7, 6, 5 given back in its order
+	# goes at slots 5, 6, 7; the next take is the last given back, and a give and a take return it again. H takes
+	# the last entry given back by the empty scenario (D's, 4).
+	"block take: 7 6 5 links ---",
+	"entry H: 4",
+	"chain: 01234765 free 8",
+	"block again: 5 5",
+	"free blocks: 8 8",
+	# THE FREE STACK's capacity, 4: a take refuses 0 and a count above 4 (5, FFFF), the count left; at 3 it reads
+	# slot 2, at 4 slot 3. A give at 3 writes slot 3 and returns true; at 4 or FFFF it returns false and writes
+	# nothing. THE BLOCKS: a chain of 0, 1, 2 given from 0 goes whole into slots 0 to 2; from 2, 0 and 1 go into
+	# slots 2 and 3 and the chain stops at 2, which it returns, the count at 4.
+	"rule take 0000: - 0000",
+	"rule take 0003: 2 0002",
+	"rule take 0004: 3 0003",
+	"rule take 0005: - 0005",
+	"rule take ffff: - ffff",
+	"rule give 0003: 1 3 0004",
+	"rule give 0004: 0 - 0004",
+	"rule give ffff: 0 - ffff",
+	"rule chain 0000: 012 rest - 0003",
+	"rule chain 0002: 01- rest 2 0004",
+	# THE FUNCTION without TASK_LIST_FUNC_NO_ARGUMENT: each is given its entry, the one at running. K unlinks itself
+	# and then L: K's own next still holds L, so L runs, then M; running keeps M.
+	"arg run: KLM now M",
+]
 
-def check(text):
-	"""The faults of a disc's lines against EXPECTED: the first line that differs, or the count."""
-	lines = [l[len(PREFIX):] for l in text.replace("\r", "").splitlines() if l.startswith(PREFIX)]
-	if lines and lines[-1] == DONE[len(PREFIX):]:
+
+def check(text, expected=EXPECTED, prefix=PREFIX, done=DONE):
+	"""The faults of a disc's lines against its expected lines: the first line that differs, or the count."""
+	lines = [l[len(prefix):] for l in text.replace("\r", "").splitlines() if l.startswith(prefix)]
+	if prefix == PREFIX:
+		# over.c's lines are its own disc's; main.c writes none of them.
+		lines = [l for l in lines if not l.startswith(OVER_PREFIX[len(PREFIX):])]
+	if lines and lines[-1] == done[len(prefix):]:
 		lines = lines[:-1]
-	for i, (got, want) in enumerate(zip(lines, EXPECTED)):
+	for i, (got, want) in enumerate(zip(lines, expected)):
 		if got != want:
 			return [f"line {i + 1}: {got!r}, not {want!r}"]
-	if len(lines) != len(EXPECTED):
-		return [f"{len(lines)} lines, not {len(EXPECTED)}"]
+	if len(lines) != len(expected):
+		return [f"{len(lines)} lines, not {len(expected)}"]
 	return []
 
 
@@ -181,21 +268,30 @@ def run_disc(run, base, disc, image):
 		print(f"FAIL {disc}: the emulator ended with {code}: {stderr.strip()[-400:]}")
 		return 1
 	lines = text.read_bytes().decode("latin-1")
-	if DONE not in lines:
+	over = disc in OVER_DISCS
+	done = OVER_DONE if over else DONE
+	expected = EXPECTED_OVER if over else EXPECTED
+	faults = check(lines, expected, OVER_PREFIX, OVER_DONE) if over else check(lines)
+	if done not in lines:
+		# A control is judged by a line it printed that differs: over.c's queue, shifting a whole 16-bit count of
+		# slots at the rules' FFFF, never gets to the end.
+		if (disc in (CONTROL, OVER_CONTROL)) and faults and not faults[0].endswith(" lines, not " + str(len(expected))):
+			print(f"ok   {disc}: the control fails, as it must, and doesn't end: {faults[0]}")
+			return 0
 		print(f"FAIL {disc}: the program didn't end in {FRAMES} frames: {lines[-400:]!r}")
 		return 1
-	faults = check(lines)
-	if disc == CONTROL:
+	if disc in (CONTROL, OVER_CONTROL):
 		if faults:
 			print(f"ok   {disc}: the control fails, as it must: {faults[0]}")
 			return 0
-		print(f"FAIL {disc}: the control passes, so the test can't tell a run that skips the task after a close")
+		what = "a free stack taken as a queue" if over else "a run that skips the task after a close"
+		print(f"FAIL {disc}: the control passes, so the test can't tell {what}")
 		return 1
 	for f in faults:
 		print(f"FAIL {disc}: {f}")
 	if faults:
 		return 1
-	print(f"ok   {disc}: {len(EXPECTED)} lines as task_list.h gives them")
+	print(f"ok   {disc}: {len(expected)} lines as task_list.h gives them")
 	return 0
 
 
@@ -248,25 +344,27 @@ def main():
 		if r.returncode:
 			print(buildlog.command_failure(configure, r))
 			return 1
-		build = [cmake, "--build", str(out), "--target"] + [f"{d}_disc" for d in DISCS]
+		build = [cmake, "--build", str(out), "--target"] + [f"{d}_disc" for d in DISCS + OVER_DISCS]
 		r = subprocess.run(build, capture_output=True, text=True)
 		if r.returncode:
 			print(buildlog.command_failure(build, r))
 			return 1
 
 		failed = 0
-		# The control must have changed the program: the copy's and the control's differ by the step alone.
-		programs = [out / f"{d}.bin" for d in ("task_list_copy", CONTROL)]
-		missing = [p for p in programs if not p.is_file()]
-		if missing:
-			print(f"FAIL: no program {missing[0]}")
-			failed += 1
-		elif programs[0].read_bytes() == programs[1].read_bytes():
-			print(f"FAIL {CONTROL}: its program is the copy's: the step it changes isn't in it")
-			failed += 1
-		else:
-			print(f"ok   {CONTROL}: its program differs from task_list_copy's")
-		for disc in DISCS:
+		# Each control must have changed the program: the copy's and the control's differ by the step alone
+		# (main.c); task_list_over's and its control's by the stack's take alone (over.c, task_list.h).
+		for copy, control in (("task_list_copy", CONTROL), ("task_list_over", OVER_CONTROL)):
+			programs = [out / f"{d}.bin" for d in (copy, control)]
+			missing = [p for p in programs if not p.is_file()]
+			if missing:
+				print(f"FAIL: no program {missing[0]}")
+				failed += 1
+			elif programs[0].read_bytes() == programs[1].read_bytes():
+				print(f"FAIL {control}: its program is the copy's: what it changes isn't in it")
+				failed += 1
+			else:
+				print(f"ok   {control}: its program differs from {copy}'s")
+		for disc in DISCS + OVER_DISCS:
 			failed += run_disc(run, base, disc, out / f"{disc}.cue")
 	finally:
 		if not keep:
