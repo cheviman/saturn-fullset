@@ -9173,6 +9173,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `tan_table.inc` (SGL's T(j) from 2052 to 8191, 0 where gamemath's is SGL's, 24 KB), and check that gamemath's
   values with the exceptions rebuild math.md's and the record's SHA-256. `py sdk/tests/sgl_trig_count.py` gives the
   counts, `--list` every entry. libsgl's own quarter table (16 KB) and tangent table (32 KB) are gone.
+- **The field of view reads a 16 KB table** (#623, 09-12-2026). Round s484b's join found sgl_list's depth program
+  26152 bytes into SGL's system area (060FB800H), and the largest piece was the 64 KB tangent table slPerspective
+  took through `math3d_view_distance_fov_calc`. A field of view taken at a step of 8 angles or more has a half that
+  is a multiple of 4, so `fix16_tan_trunc_step4` gives the same words: it is `fix16_tan_trunc(a & ~3)`, read from
+  the quarter's values at every 4th angle, 16 KB in its own object file, written by `gen_trig_trunc.py`.
+  `math3d_view_distance_fov_calc`'s step is now 8 angles at the least (it was 2). A finer field of view is the
+  caller's: `math3d_view_distance_tan_calc` of `fix16_tan_trunc`. In the libraries only `math3d_view.c` takes a
+  tangent table, `fix16_tan_trunc_step4`'s, so a program links the 64 KB one only by calling `fix16_tan_trunc`
+  itself (`sh2eb-elf-nm` over libjanus.a and libsgl.a).
+  - **Measured on the PC** (MinGW gcc): all 65536 angles equal the 64 KB table's at a & ~3. The distance equals the
+    64 KB table's for every step from 8 to 65536 at every angle (917504 cases).
+  - **Measured on the native** (Windows, s484-base's chevoz_headless): `fix16_trig_trunc.py`'s tan4 sweep is exact
+    in 16 of 16 blocks, and its control (`fix16_tan_trunc` at every angle) misses 16. The fov sweep is unchanged. A
+    call costs 65.3 cycles against `fix16_tan_trunc`'s 64.7.
+  - **Measured on both platforms:** sgl_list's depth program links and gives 0 differences on Windows and Linux.
 - **Left for later:** an entry taking the sine and cosine from the caller for every gamemath function that takes an
   angle (the rotations of fix16_mat33 and fix16_mat43, the quaternions): #590.
 - **Measured** (Windows, the native emulator of `build/s484-base`, 08-12-2026): `py sdk/tests/fix16_trig_trunc.py
@@ -9806,4 +9821,58 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - **bus_timing's dual S_NOPS_CT_M_HWRAM_RL** (both): #347's program-dependent error, 16.63 against 18.21 as in
       rounds 10 and 11. The known M_HWRAM_RL_S_NOPS_CT (#230, not compared) reads 12.79, as in round 11.
     - **assets_cc0** fails on Linux as before this round; it is out of the Linux run's list now.
+  - **Not measured:** macOS; the console.
+- **Round s484b of 09-12-2026, joined and checked once for each platform** (#576-#581 and #588: the second part of
+  #484's libraries under libsgl; and #623, which the join found).
+  - **The branches:** seven, over fb66b2a7 (s484b-base: s484's join, plus #484's rule that SGL's errors are
+    exceptions in libsgl and its choices are options of ours):
+    - #576: gamemath's truncated sine, cosine and tangent, under libsgl's sine and slPerspective;
+    - #577: sprite_turn's corners walked by their sides as an option, under slDispSpriteHV;
+    - #578: libtask's list over the caller's memory, under SGL's events;
+    - #579: draw_list in the program's memory, under libsgl's list;
+    - #580: libmic3d's one light and its levels by a shift, under slLight and slSetDepthLimit;
+    - #581: libsgl's VDP2 writes through Janus's register-level calls;
+    - #588: gamemath's fast unit vector.
+  - **The trees:** the first joint run was on tree bd91c720 (86861b1c). After it came two fixes, the C++ build of
+    fix16_trig_trunc.h (d9469cd2) and `<stddef.h>` in sprite_turn_fine.c (c85732ec), round s484's entry (42f966b4)
+    merged in, and #623 (f24549c7). The last run is on tree 8b0a53e1.
+  - **The emulators:** Windows ran the SDK's tests on s484-base's emulator, since no branch changes emu/. Linux built
+    the join's.
+  - **The first round under CLAUDE.md's join rule** (0431ad15):
+    - The first runs were the whole list. They were stopped after 201 steps on each platform when the rule was
+      written; by then every step had passed but the two C++ ones.
+    - The later runs did only what the round changes: the build and every program's hash on both platforms, the
+      round's own tests, the C++ checks, and the self-building checks of the libraries the round touched.
+    - The last Windows run went in four lanes at once (`build/s484b/lanes.py`: the PC checks, the emulator checks,
+      the external projects' builds, and the build itself). It took 98 min.
+  - **Windows** (MSVC, Ninja SDK):
+    - The whole list's first 201 steps: 193 pass, 6 are known controls, and 2 failed (the C++ build, below).
+    - The focused run on tree 7b4dcc65: 35 steps, 27 pass, 2 are known, and 6 failed (sgl_list's depth and the
+      intf_f1_6400 part, below). It was stopped there for #623.
+    - The last run, on tree 8b0a53e1: the build, 621 programs hashed, and 44 steps, the build's four among them.
+      35 pass, 7 are controls and known failures, and 2 failed (intf_f1_6400). Since the first run only sprite_turn's
+      3 programs changed hash (below): no program of build/sdk calls slPerspective.
+  - **Linux** (WSL, GCC 13.3, Ninja):
+    - The whole list's first 201 steps: 199 pass and 2 failed (C++).
+    - Then 15 steps on 7b4dcc65: 14 pass and sgl_list --cc failed (below).
+    - 7 steps on 76621e8b all pass, but 3 programs hashed differently from Windows (below).
+    - 9 steps on 8b0a53e1 all pass (the build, `fix16_trig_trunc`, sgl_list on the PC and on the native), and the 621
+      programs hash the same as on Windows (0 differing).
+  - **The failures, each explained or open with its issue:**
+    - **fix16_vec3_cxx and fix16_mat33_cxx** (both platforms, the first runs). `fix16_angle_table_nearest_get` (#576)
+      took angle_t as an integer, which in C++ is a struct. Fixed in d9469cd2, which reads its value in C++; both
+      tests pass on both platforms. In the same commit saturn.cmake's two libsgl/layer2d blocks became one.
+    - **sgl_list.py --cc on Linux.** sprite_turn_fine.c (#577) used NULL, which glibc's `<assert.h>` doesn't define
+      (MinGW's does). Fixed in c85732ec.
+    - **sprite_turn's 3 programs hashed differently on the two platforms** (sprite_turn, _moved, _sides: 5 bytes each).
+      c85732ec's include line moved their asserts' `__LINE__` by one, and the platforms had built different trees. On
+      8b0a53e1 they hash the same, and both sprite_turn steps pass.
+    - **sgl_list's depth program on the native** (Windows: `sgl_list.py build/sdk` and `--wrong`). It no longer
+      linked: its .bss ended at 06101E28H, 26152 bytes into SGL's system area (060FB800H). Each branch alone linked.
+      Together, #576's 64 KB tangent table (through slPerspective), #579's list work area (39 KB) and #580's code went
+      past it. #623 (f24549c7) makes the field of view read a 16 KB table of every 4th angle (see #576's entry). Both
+      steps pass on 8b0a53e1, on Windows and Linux.
+    - **slIntFunction's intf_f1_6400** (Windows), with the extra part it adds to sgl_system's whole run, to its
+      twice, empty and word controls, and to `--intf-only`. It is as in round s484: mid's six slSynch calls see
+      SynchCount move 12, where records/intf.txt gives 6. Open on #551.
   - **Not measured:** macOS; the console.
