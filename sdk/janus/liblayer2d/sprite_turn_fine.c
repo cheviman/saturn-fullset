@@ -42,22 +42,18 @@
 // One axis of size dots at place (near, middle or far) scaled by scale: its side S and zoom offset Z, in fine
 // units (sprite_turn_fine.h).
 static void
-_axis(const sprite_turn_fine_t *turn, uint32_t place, uint16_t size, int32_t scale, int64_t *side, int64_t *zoom)
+_axis(uint32_t place, uint16_t size, int32_t scale, int64_t *side, int64_t *zoom)
 {
-	const bool exclusive = (turn->extent == SPRITE_TURN_EXTENT_EXCLUSIVE);
-	const bool half = (turn->center == SPRITE_TURN_CENTER_HALF);
+	assert((size > 0) && "sprite_turn_fine: a side of 0 dots has no last dot");
 
-	assert(((size > 0) || (exclusive && ((place != SPRITE_TURN_ZOOM_MIDDLE) || half))) &&
-	    "sprite_turn_fine: a side of 0 dots has no last dot");
-
-	*side = (int64_t)scale * (exclusive ? (int32_t)size : ((int32_t)size - 1));
+	*side = (int64_t)scale * ((int32_t)size - 1);
 
 	switch (place) {
 	case SPRITE_TURN_ZOOM_NEAR:
 		*zoom = 0;
 		break;
 	case SPRITE_TURN_ZOOM_MIDDLE:
-		*zoom = half ? (*side / 2) : ((int64_t)scale * (((int32_t)size - 1) / 2));
+		*zoom = (int64_t)scale * (((int32_t)size - 1) / 2);
 		break;
 	case SPRITE_TURN_ZOOM_FAR:
 		*zoom = *side;
@@ -81,7 +77,7 @@ _narrow(int64_t offset)
 	return (offset >= INT32_MIN) && (offset <= INT32_MAX);
 }
 
-// SPRITE_TURN_ROUND_ONCE: each corner from the zoom point, its two whole products added and the sum rounded
+// SPRITE_TURN_CORNERS_EXACT: each corner from the zoom point, its two whole products added and the sum rounded
 // down to a fine unit. Inlined twice, narrow a constant in each.
 static inline void
 _once(int64_t px, int64_t py, int64_t left, int64_t right, int64_t top, int64_t bottom, int32_t sine,
@@ -106,8 +102,8 @@ _once(int64_t px, int64_t py, int64_t left, int64_t right, int64_t top, int64_t 
 	corners[VDP1_CORNERS_D].y = py + SPRITE_TURN_FLOOR(left_sin + bottom_cos);
 }
 
-// SPRITE_TURN_ROUND_FLOOR_EACH: A from the zoom point, B and D from A, C from B, every product rounded down on
-// its own. Inlined twice, narrow a constant in each.
+// SPRITE_TURN_CORNERS_SIDES_16_16: A from the zoom point, B and D from A, C from B, every product taken to 16.16
+// on its own. Inlined twice, narrow a constant in each.
 static inline void
 _walk(int64_t px, int64_t py, int64_t zoom_x, int64_t zoom_y, int64_t side_x, int64_t side_y, int32_t sine,
     int32_t cosine, bool narrow, sprite_turn_fine_corner_t *corners)
@@ -151,16 +147,16 @@ sprite_turn_fine_corners(const sprite_turn_fine_t *turn, uint16_t width, uint16_
 	int64_t zoom_x;
 	int64_t zoom_y;
 
-	_axis(turn, code & SPRITE_TURN_ZOOM_PLACE_MASK, width, turn->scale_x, &side_x, &zoom_x);
-	_axis(turn, (code >> SPRITE_TURN_ZOOM_ROW_SHIFT) & SPRITE_TURN_ZOOM_PLACE_MASK, height, turn->scale_y,
-	    &side_y, &zoom_y);
+	_axis(code & SPRITE_TURN_ZOOM_PLACE_MASK, width, turn->scale_x, &side_x, &zoom_x);
+	_axis((code >> SPRITE_TURN_ZOOM_ROW_SHIFT) & SPRITE_TURN_ZOOM_PLACE_MASK, height, turn->scale_y, &side_y,
+	    &zoom_y);
 
 	assert(_within(side_x) && _within(side_y) && "sprite_turn_fine: a scaled side of 2^29 dots or more");
 
 	const int64_t px = turn->x;
 	const int64_t py = turn->y;
 
-	if (turn->rounding == SPRITE_TURN_ROUND_FLOOR_EACH) {
+	if (turn->rule == SPRITE_TURN_CORNERS_SIDES_16_16) {
 		if (_narrow(zoom_x) && _narrow(zoom_y) && _narrow(side_x) && _narrow(side_y)) {
 			_walk(px, py, zoom_x, zoom_y, side_x, side_y, sine, cosine, true, corners);
 		} else {

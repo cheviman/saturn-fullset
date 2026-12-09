@@ -494,10 +494,11 @@ come on top of this (the SDK milestone's issues).
    liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
    gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
    `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
-   `sprite_turn_add` whose command tables and frame dots are at those corners; and the same with each of
-   `sprite_turn_fine.h`'s three choices (#577), a disc each, against that header's arithmetic. `--controls` also runs
-   the two control discs (each product rounded on its own; the sprites a dot right), the other rule against the real
-   dump, and each choice's dump against the default rule, which must fail:
+   `sprite_turn_add` whose command tables and frame dots are at those corners; and the same with
+   `sprite_turn_fine.h`'s other rule (#577), A and the sides walked, every product taken to 16.16, against
+   that header's arithmetic. `--controls` also runs the two control discs (each product rounded on its own; the sprites a dot
+   right), the apart rule against the real dump, and the other rule's dump against the default rule, which must
+   fail:
 
    ```
    py sdk/tests/sprite_turn/sprite_turn.py build/sdk

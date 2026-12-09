@@ -8,10 +8,10 @@
  *                  APART computes every corner here instead, each product rounded to a dot on its own before
  *                  the two are added (the rule the header's rounding of the sum replaces); MOVED draws each
  *                  sprite one dot right of where its turn says, the grid as it is. SPRITE_TURN_OPTION turns the
- *                  grid and the sprites with one of sprite_turn_fine.h's choices (#577).
+ *                  grid and the sprites with sprite_turn_fine.h's other rule, the sides walked (#577).
  *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (0.2.0: the discs of the three choices, SPRITE_TURN_OPTION, #577)
+ *    Modified:     08-12-2026 (0.2.0: the disc of the other rule, SPRITE_TURN_OPTION, #577)
  *    Author:       Sebastian Toyos
  */
 
@@ -41,31 +41,19 @@
 #define SPRITE_TURN_CONTROL		SPRITE_TURN_CONTROL_NONE
 #endif
 
-// The choice of sprite_turn_fine.h this disc turns with, grid and sprites (#577): none (the defaults), the products
-// rounded down each, the far corner at the whole size, or a middle zoom point at half the scaled side.
+// The rule of sprite_turn_fine.h this disc turns with, grid and sprites (#577): the default (each corner exact, its
+// sum rounded once) or A and the sides walked, every product taken to 16.16 on its own.
 #define SPRITE_TURN_OPTION_NONE		0
-#define SPRITE_TURN_OPTION_FLOOR	1
-#define SPRITE_TURN_OPTION_EXCLUSIVE	2
-#define SPRITE_TURN_OPTION_HALF		3
+#define SPRITE_TURN_OPTION_SIDES	1
 
 #ifndef SPRITE_TURN_OPTION
 #define SPRITE_TURN_OPTION		SPRITE_TURN_OPTION_NONE
 #endif
 
-#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_FLOOR
-#define TURN_ROUNDING			SPRITE_TURN_ROUND_FLOOR_EACH
+#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_SIDES
+#define TURN_RULE			SPRITE_TURN_CORNERS_SIDES_16_16
 #else
-#define TURN_ROUNDING			SPRITE_TURN_ROUND_ONCE
-#endif
-#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_EXCLUSIVE
-#define TURN_EXTENT			SPRITE_TURN_EXTENT_EXCLUSIVE
-#else
-#define TURN_EXTENT			SPRITE_TURN_EXTENT_INCLUSIVE
-#endif
-#if SPRITE_TURN_OPTION == SPRITE_TURN_OPTION_HALF
-#define TURN_CENTER			SPRITE_TURN_CENTER_HALF
-#else
-#define TURN_CENTER			SPRITE_TURN_CENTER_DOT
+#define TURN_RULE			SPRITE_TURN_CORNERS_EXACT
 #endif
 
 #define COUNT_OF(t)			(sizeof(t) / sizeof((t)[0]))
@@ -167,9 +155,7 @@ _grid_write(void)
 						.scale_x = scene_grid_scales[c],
 						.scale_y = scene_grid_scales[c + 1],
 						.angle = (angle_t)(a * SCENE_GRID_ANGLE_STEP),
-						.rounding = TURN_ROUNDING,
-						.extent = TURN_EXTENT,
-						.center = TURN_CENTER
+						.rule = TURN_RULE
 					};
 					int16_vec2_t corners[VDP1_CORNERS_COUNT];
 
@@ -246,9 +232,7 @@ main(void)
 				.scale_x = f[3],
 				.scale_y = f[4],
 				.angle = (angle_t)f[5],
-				.rounding = TURN_ROUNDING,
-				.extent = TURN_EXTENT,
-				.center = TURN_CENTER
+				.rule = TURN_RULE
 			};
 
 			_sprite_add(&sprite, &turn, (uint16_t)(1 + (i / SCENE_SPRITE_FIELDS)));

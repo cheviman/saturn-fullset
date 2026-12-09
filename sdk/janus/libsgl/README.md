@@ -13,7 +13,7 @@
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
 	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
 	              keeps no working code of its own, #484)
-	              08-12-2026 (slDispSpriteHV's corners by liblayer2d's sprite_turn_fine with SGL's choices, #577)
+	              08-12-2026 (slDispSpriteHV's corners by liblayer2d's sprite_turn_fine, SGL's size an exception, #577)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -287,11 +287,12 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     part, a command started at another corner, is Janus's `vdp1/corners.h`), the windows and the limits
     of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401)
     through liblayer2d's turned sprite (#577): `sprite_turn_fine_corners` (`liblayer2d/sprite_turn_fine.h`) with
-    SGL's choices, each product rounded down on its own with the corners walked from A
-    (SPRITE_TURN_ROUND_FLOOR_EACH), B at A plus the whole scaled size (SPRITE_TURN_EXTENT_EXCLUSIVE), the center
-    zoom point at half the size (SPRITE_TURN_CENTER_HALF), and SGL's sine of #361 from math.c's quarter table,
-    passed as the sine and cosine; the corners come back to 1/65536 of a dot, the limits are checked on them, and
-    `sprite_turn_fine_dot` rounds each down to the command's dot. What stays in sprite.c is SGL's: its sine, its
+    SGL's option, A worked out and the other corners walked by its sides, every product taken to 16.16
+    (SPRITE_TURN_CORNERS_SIDES_16_16), and SGL's sine of #361 from math.c's quarter table (gamemath's at the join,
+    #576), passed as the sine and cosine; the corners come back to 1/65536 of a dot, the limits are checked on them,
+    and `sprite_turn_fine_dot` rounds each down to the command's dot. SGL's B at A plus the whole scaled size and
+    its middle zoom point at half the size are an `SGL exception:` over the call: the texture passed one dot wider
+    and taller (`SGL_HV_EXCEPTION_DOTS`). What stays in sprite.c is SGL's: that exception, its sine's (over our table), and until #587 its
     zoom point code (an invalid one is the center), its limits, CMDCTRL and the corner put first. A program on
     SGL's face links liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
     tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
@@ -307,7 +308,7 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     line's command in 4 frames, the words it keeps from SpriteBuf included, #511), 25,581 colors in their order,
     50,731 values returned and 7,519 ENDs (native, 08-12-2026, #526); on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
     which the native leaves out for its time (millions of calls by halving). Its controls include slDispSpriteHV passing liblayer2d's
-    default in place of each of SGL's three choices (#577), each failing in `list_turns.txt`. Left out, each counted by its reason when it runs:
+    default corners, and slDispSpriteHV without its exception on the size (#577), each failing in `list_turns.txt`. Left out, each counted by its reason when it runs:
     36 polygons with a point more than 512 dots out, one
     model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own

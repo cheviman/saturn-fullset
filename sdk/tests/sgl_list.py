@@ -26,7 +26,7 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               08-12-2026 (0.12.0: #513's two records replayed, list_corners_turned.txt and list_corners_quads.txt;
               NOT_REPLAYED empty; Janus's VDP headers on the PC, broken in the controls with --janus-vdp, #526)
               08-12-2026 (0.13.0: slDispSpriteHV's corners are liblayer2d's sprite_turn_fine.c, built on the PC;
-              its three controls put back each of SGL's choices sprite.c passes, #577)
+              its controls put back liblayer2d's default corners and take out its SGL exception, #577)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -2308,14 +2308,13 @@ BROKEN = (
 		"{\n\t\t_sgl_list.zdsp_level = (level > 31) ? 31 : level;", "list_z"),
 	# slDispSpriteHV's turn (#401, sprite.md): #271's rule, a corner's two products rounded together; the second quarter
 	# from 8192 - k; a negative value only the opposite; v plus 1 everywhere; and the zoom point on the right not turning.
-	# Since #577 the corners are liblayer2d's and sprite.c passes SGL's three choices: each one put back to
-	# liblayer2d's default must miss.
-	("each product rounded on its own", "sprite.c", ".rounding = SPRITE_TURN_ROUND_FLOOR_EACH,",
-		".rounding = SPRITE_TURN_ROUND_ONCE,", "list_turns"),
-	("the far corner at the whole size", "sprite.c", ".extent = SPRITE_TURN_EXTENT_EXCLUSIVE,",
-		".extent = SPRITE_TURN_EXTENT_INCLUSIVE,", "list_turns"),
-	("the zoom point at half the size", "sprite.c", ".center = SPRITE_TURN_CENTER_HALF",
-		".center = SPRITE_TURN_CENTER_DOT", "list_turns"),
+	# Since #577 the corners are liblayer2d's: sprite.c's option (the corners walked by their sides) put back to
+	# liblayer2d's default, and its SGL exception (a side one dot more: B at w, the middle at w / 2) taken out, must
+	# each miss.
+	("the corners walked by their sides", "sprite.c", ".rule = SPRITE_TURN_CORNERS_SIDES_16_16",
+		".rule = SPRITE_TURN_CORNERS_EXACT", "list_turns"),
+	("SGL's exception, B at w and the middle at w / 2", "sprite.c", "#define SGL_HV_EXCEPTION_DOTS\t1",
+		"#define SGL_HV_EXCEPTION_DOTS\t0", "list_turns"),
 	("the second quarter from 8191 - k", "sprite.c", "(SGL_HV_QUARTER_STEPS - 1 - k)", "(SGL_HV_QUARTER_STEPS - k)", "list_turns"),
 	("a negative value the NOT of the positive one", "sprite.c", "return (quarter < 2) ? v : ~v;", "return (quarter < 2) ? v : -v;",
 		"list_turns"),
