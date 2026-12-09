@@ -5,9 +5,9 @@
 #               whose second window writes no user clip: the table that held it becomes a second local coordinate
 #               set, so the second window's sprites are clipped by the first window's clip, and the script must
 #               fail on table 6 and on the frame.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      08-12-2026
-# Modified:     08-12-2026
+# Modified:     09-12-2026 (0.1.1: the control's copy keeps no build-tree path, its A.BIN the same on every platform)
 # Author:       Sebastian Toyos
 
 saturn_add_disc(draw_list_windows
@@ -32,6 +32,12 @@ string(REPLACE "${_rule}" "${_broken}" _source "${_source}")
 # A program is compiled with NDEBUG unless it defines DEBUG (saturn.cmake), and liblayer2d with its asserts on
 # (libjanus.cmake): the copy undefines it, so its asserts are the library's.
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/draw_list_control.c" "#undef NDEBUG\n${_source}")
+# The copy is in the build tree, which libjanus.cmake's -fmacro-prefix-map (#103) doesn't take off, so its asserts
+# kept the build tree's absolute path: the control's A.BIN was 90588 bytes built under D:/vs-cheviman/... and 90556
+# under /home/... (round s484's joint run, the one program of 614 whose hash differed). Taken off here too, __FILE__ is
+# draw_list_control.c on every platform and in every checkout. //ok, 09-12-2026
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/draw_list_control.c" PROPERTIES
+	COMPILE_OPTIONS "-fmacro-prefix-map=${CMAKE_CURRENT_BINARY_DIR}/=")
 
 saturn_add_disc(draw_list_windows_control
 	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/draw_list_control.c"
