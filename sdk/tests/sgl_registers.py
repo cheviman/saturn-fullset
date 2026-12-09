@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.5.0
+Version:      0.5.1
 Created:      28-11-2026
-Modified:     08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
+Modified:     08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
+              08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
               with it on the PC, #571), 08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
               lines scroll.md says each misses, #531), 07-12-2026 (0.3.0: the rotation parameter functions, #380's
               rules, the bytes past 11FH and the controls on copies of scroll.c, #521)
@@ -70,7 +71,9 @@ JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "v
 # math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
 GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
 GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
-GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c")]
+# math.c's sine is gamemath's too (#576): fix16_trig_trunc.c is plain C, built as it is.
+GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c"),
+	os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c")]
 VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
 JANUS_GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 SGL_REGISTERS_HOST = os.path.join(HERE, "sgl_registers", "host")

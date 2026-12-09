@@ -2,9 +2,10 @@
  *    Name:         math.c
  *    Description:  SGL's math module (#18): the matrix stack, the transforms and the point and vector
  *                  products, from spec/sgl/math.md, over gamemath's fix16_mat43_stack_t (#569)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      28-11-2026
- *    Modified:     08-12-2026 (0.2.0: the stack and its products are gamemath's, #569)
+ *    Modified:     08-12-2026 (0.2.0: the stack and its products are gamemath's, #569; 0.3.0: the sine is
+ *                  gamemath's with SGL's exceptions over it, #576)
  *    Author:       Sebastian Toyos
  *
  *    The conventions are math_internal.h's. What math.md doesn't settle is //? at its place, with its issue:
@@ -13,7 +14,8 @@
  *    The stack, the transforms, and the point and vector products are gamemath's (fix16_mat43_stack.h): each of
  *    their elements is one exact sum of products floored by 2^16, as SGL's are (math.md's slMultiMatrix and
  *    slCalcPoint, #256), so SGL's matrix comes out bit for bit with its layout turned where it crosses the face
- *    (_sgl_matrix_from, _sgl_matrix_to). What stays SGL's own is marked where it is: the sine (#256), the depth and
+ *    (_sgl_matrix_from, _sgl_matrix_to). The sine and cosine are gamemath's too, at SGL's 32768 steps, with SGL's
+ *    errors over them marked `SGL exception:` (#576). What stays SGL's own is marked where it is: the depth and
  *    the start level (#255), slTransposeMatrix's cleared translation, slRotAX, slInversMatrix and slLookAt (their
  *    arithmetic isn't gamemath's: fix16_quat_axis_angle normalizes the axis, fix16_mat43_invert transposes, and
  *    fix16_mat43_lookat takes an up vector), and the address slCalcPoint returns.
@@ -22,71 +24,66 @@
 #include <stddef.h>
 
 #include <gamemath/fix16/fix16_mat43_stack.h>
+#include <gamemath/fix16/fix16_trig_trunc.h>
 
 #include "math_internal.h"
 
-/* SGL's sine: 32768 steps, the angle's lowest bit unused (math.md, "The sine and cosine of the rotations",
- * #256). sine_table.inc holds the quarter wave and the cosine's digits; gen_sine.py writes it from math.md
- * and checks the 65536 pairs against the SHA-256 math.md gives. */
+/* SGL's sine and cosine (math.md, "The sine and cosine of the rotations", #256) are gamemath's
+ * fix16_sincos_trunc_step with SGL's choice of 32768 steps a turn, the angle's lowest bit unused (#576): the true
+ * values truncated toward zero, which libsgl passes its angle to as it is. */
+#define SGL_SINE_STEP_SHIFT	1
+
+/* SGL exception: where SGL's sine and cosine are wrong, SGL's values over gamemath's (#576, Sebas 08-12-2026:
+ * ours stays right, libsgl keeps SGL's error on top). The sine differs at 2 of the 32768 steps (3/8 and 7/8 of the
+ * turn: B503 in size where the true value truncated is B504), the cosine at 3891 (the same two a quarter before,
+ * and 3889 of the last eighth's 4096 steps, where SGL's is larger by 1 to 9). sine_table.inc lists them;
+ * gen_sine.py finds them by comparing math.md's table with gamemath's and checks that both together rebuild
+ * math.md's 65536 pairs. */
 #include "sine_table.inc"
 
 #define SGL_SINE_STEPS		32768
-#define SGL_SINE_HALF		(SGL_SINE_STEPS / 2)
 #define SGL_SINE_QUARTER	(SGL_SINE_STEPS / 4)
 #define SGL_SINE_LAST_EIGHTH	(SGL_SINE_STEPS - SGL_SINE_STEPS / 8)
-#define SGL_SINE_STEP_SHIFT	1
-#define SGL_SINE_STEP_MASK	(SGL_SINE_STEPS - 1)
-
-/* math.md's two steps where the sine is not the rule's: 3/8 and 7/8 of the turn give B503 in size where the
- * rule's truncation gives B504. */
-#define SGL_SINE_EXCEPTION_3_8	0x3000
-#define SGL_SINE_EXCEPTION_7_8	0x7000
-#define SGL_SINE_EXCEPTION_SIZE	0x0000B503
-
-/* A digit of the cosine's last eighth: four bits, two to a byte. */
-#define SGL_DIGIT_BITS		4
-#define SGL_DIGIT_MASK		0x0F
-
-static FIXED
-_sgl_sine_step(uint32_t i)
-{
-	i &= SGL_SINE_STEP_MASK;
-
-	if (i == SGL_SINE_EXCEPTION_3_8) {
-		return SGL_SINE_EXCEPTION_SIZE;
-	}
-	if (i == SGL_SINE_EXCEPTION_7_8) {
-		return -SGL_SINE_EXCEPTION_SIZE;
-	}
-
-	/* The rule truncates toward zero, so the second quarter mirrors the first and the second half is the
-	 * first's negative, step for step (gen_sine.py checks the rebuild against the whole table). */
-	const uint32_t half = i % SGL_SINE_HALF;
-	const uint32_t q = (half <= SGL_SINE_QUARTER) ? half : SGL_SINE_HALF - half;
-	const FIXED value = (q == SGL_SINE_QUARTER) ? SGL_FIXED_ONE : (FIXED)_sgl_sine_quarter[q];
-
-	return (i < SGL_SINE_HALF) ? value : -value;
-}
+/* An addition of the cosine's last eighth: four bits, two to a byte. */
+#define SGL_ADD_BITS		4
+#define SGL_ADD_MASK		0x0F
 
 uint32_t
 _sgl_sine_quarter_get(uint32_t step)
 {
-	return _sgl_sine_quarter[step & (SGL_SINE_QUARTER - 1)];
+	FIXED sine;
+	FIXED cosine;
+
+	/* The quarter wave's steps, 0 to 8191 (the step taken modulo a quarter, as before), are gamemath's at the angle
+	 * 2 step: no exception of SGL's sine falls in them. */
+	fix16_sincos_trunc_step((angle_t)((step & (SGL_SINE_QUARTER - 1)) << SGL_SINE_STEP_SHIFT), SGL_SINE_STEP_SHIFT,
+	    &sine, &cosine);
+
+	return (uint32_t)sine;
 }
 
 void
 _sgl_sincos(ANGLE angle, FIXED *sine, FIXED *cosine)
 {
+	fix16_sincos_trunc_step(angle, SGL_SINE_STEP_SHIFT, sine, cosine);
+
+	/* SGL exception: SGL's values at the steps sine_table.inc lists. */
 	const uint32_t i = (uint32_t)(uint16_t)angle >> SGL_SINE_STEP_SHIFT;
 
-	*sine = _sgl_sine_step(i);
-	*cosine = _sgl_sine_step(i + SGL_SINE_QUARTER);
-
-	/* In the last eighth of the turn the cosine is the sine a quarter on plus its digit (math.md). */
+	for (uint32_t k = 0; k < SGL_SINE_EXCEPTION_COUNT; k++) {
+		if (i == _sgl_sine_exception_step[k]) {
+			*sine = _sgl_sine_exception_value[k];
+		}
+	}
+	for (uint32_t k = 0; k < SGL_COSINE_EXCEPTION_COUNT; k++) {
+		if (i == _sgl_cosine_exception_step[k]) {
+			*cosine = _sgl_cosine_exception_value[k];
+		}
+	}
 	if (i >= SGL_SINE_LAST_EIGHTH) {
 		const uint32_t k = i - SGL_SINE_LAST_EIGHTH;
 
-		*cosine += (_sgl_cosine_digits[k >> 1] >> ((k & 1) * SGL_DIGIT_BITS)) & SGL_DIGIT_MASK;
+		*cosine += (_sgl_cosine_last_eighth_add[k >> 1] >> ((k & 1) * SGL_ADD_BITS)) & SGL_ADD_MASK;
 	}
 }
 
@@ -297,8 +294,8 @@ slRotX(ANGLE a)
 {
 	FIXED s, c;
 
-	/* slRotXSC with the angle's sine and cosine (math.md): SGL's sine, math.md's 32768 steps (#256), not gamemath's
-	 * fix16_sincos and its 65536. */
+	/* slRotXSC with the angle's sine and cosine (math.md): gamemath's at SGL's 32768 steps, with SGL's exceptions
+	 * (_sgl_sincos, #256, #576). */
 	_sgl_sincos(a, &s, &c);
 	slRotXSC(s, c);
 }
