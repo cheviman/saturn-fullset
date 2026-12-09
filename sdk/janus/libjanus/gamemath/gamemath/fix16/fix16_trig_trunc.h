@@ -2,9 +2,10 @@
  *    Name:         fix16_trig_trunc.h
  *    Description:  The sine, cosine and tangent of a 16-bit angle at every one of its 65536 steps, truncated toward
  *                  zero, and a value read from the program's own table at the angle's nearest step (#576)
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.1.1: the table's read builds in C++, where angle_t is a struct)
+ *    Modified:     09-12-2026 (0.2.0: fix16_tan_trunc_step4, the tangent at the step of 4 below from a 16 KB table,
+ *                  #623; 0.1.1: the table's read builds in C++, where angle_t is a struct)
  *    Author:       Sebastian Toyos
  *
  *    The rule, the same for the three: for the angle a (angle_t's 16 bits, 0 to 65535, 65536 a turn) and
@@ -21,6 +22,11 @@
  *    positive one's negated, word for word, and the tables hold a quarter of a turn (fix16_trig_trunc.c and
  *    fix16_tan_trunc.c, written by gen_trig_trunc.py from the rule). The sine and cosine's table is 32 KB, the
  *    tangent's 64 KB, each in its own object file: a program links only the one it calls.
+ *
+ *    fix16_tan_trunc_step4(a) = fix16_tan_trunc(a with its 2 lowest bits cleared): the tangent at the angle's step
+ *    of 4 below, from the same quarter's values at every 4th angle, 16 KB in its own object file
+ *    (fix16_tan_trunc_step4.c, #623). For a multiple of 4 it is fix16_tan_trunc word for word; a field of view's
+ *    half taken at a step of 8 angles or more is always one (math3d_view_distance_fov_calc, gamemath/math3d.h).
  *
  *    gamemath's older fix16_sin, fix16_cos, fix16_sincos and fix16_tan (fix16_trig.h) are unchanged: they read a
  *    table of 1024 steps, the angle's top 10 bits, which this rule's test takes as its control.
@@ -77,6 +83,10 @@ extern void fix16_sincos_trunc_step(angle_t angle, uint32_t step_shift, fix16_t 
 
 /// @brief The tangent of the angle, trunc(tan(2 pi a / 65536) * 65536); FIX16_TAN_TRUNC_POLE at 16384 and 49152.
 extern fix16_t fix16_tan_trunc(angle_t angle);
+
+/// @brief The tangent of the angle taken at its step of 4 below: fix16_tan_trunc(a & ~3), from a 16 KB table (the
+/// file's header).
+extern fix16_t fix16_tan_trunc_step4(angle_t angle);
 
 /// @brief The value of the caller's table at the angle's nearest step (the file's header).
 ///

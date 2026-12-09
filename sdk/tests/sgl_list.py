@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.16.0
+Version:      0.16.1
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -34,6 +34,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               --layer2d, #579)
               08-12-2026 (0.16.0: math.c's sine and perspective.c's distance are gamemath's, built on the PC, and
               slPerspective's controls broken on its call and SGL's exceptions, #576)
+              09-12-2026 (0.16.1: the tangent's 16 KB table of every 4th angle, fix16_tan_trunc_step4.c, on the PC
+              and in the true-tangent control, #623)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -128,7 +130,7 @@ GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / 
 # math.c's sine and perspective.c's distance are gamemath's too (#576): their sources are plain C, built as they are.
 GAMEMATH_HOST_SOURCES = [str(HERE / "gamemath_host" / "gamemath_host.c"),
 	*[str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / f) for f in ("fix16/fix16_mat43_stack.c",
-		"fix16/fix16_trig_trunc.c", "fix16/fix16_tan_trunc.c", "math3d_view.c")]]
+		"fix16/fix16_trig_trunc.c", "fix16/fix16_tan_trunc.c", "fix16/fix16_tan_trunc_step4.c", "math3d_view.c")]]
 # sprite.c's turn is liblayer2d's sprite_turn_fine.c (#577), which includes <stdint.h> and vdp1/corners.h only, so
 # it builds on the PC as it is. sprite.c includes "../liblayer2d/sprite_turn_fine.h": from a copy of libsgl (the
 # controls') gcc finds it through this folder on the path.
@@ -2337,7 +2339,7 @@ BROKEN = (
 		"const int16_t width = (int16_t)_sgl_system.width;\n",
 		"const int16_t width = (int16_t)_sgl_system.width;\n\tangle = (ANGLE)(angle - 4);\n", "list_z"),
 	("the true tangent up to 45 degrees", "perspective.c", "\tif ((j >= SGL_TAN_EXCEPTION_FIRST)",
-		"\tif (j < 2048) {\n\t\tdist = math3d_view_distance_tan_calc(width, fix16_tan_trunc((angle_t)(j << 2)) + 1);\n\t}\n"
+		"\tif (j < 2048) {\n\t\tdist = math3d_view_distance_tan_calc(width, fix16_tan_trunc_step4((angle_t)(j << 2)) + 1);\n\t}\n"
 		"\tif ((j >= SGL_TAN_EXCEPTION_FIRST)", "list_z"),
 	("SGL's exceptions above 45 degrees", "perspective.c", "\t\tif (t != 0) {", "\t\tif (0) {", "list_z"),
 	("slZdspLevel takes 1 to 7 only", "list.c", ".shift_max = SGL_ZDSP_LEVEL_MAX,", ".shift_max = DRAW_LIST_WORK_SHIFT_MAX,",

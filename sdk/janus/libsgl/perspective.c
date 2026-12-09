@@ -2,14 +2,16 @@
  *    Name:         perspective.c
  *    Description:  SGL's slPerspective (#506): the screen's distance from the angle of view, by gamemath's
  *                  math3d_view_distance_fov_calc with SGL's exceptions over it (#576)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      07-12-2026
- *    Modified:     08-12-2026 (0.2.0: gamemath computes it, SGL's wrong tangents kept as exceptions, #576)
+ *    Modified:     09-12-2026 (0.2.1: the tangent from gamemath's 16 KB table of every 4th angle, #623; 0.2.0:
+ *                  gamemath computes it, SGL's wrong tangents kept as exceptions, #576)
  *    Author:       Sebastian Toyos
  *
  *    The distance is gamemath's (#484, #576): math3d_view_distance_fov_calc takes the angle in steps of 8, the
  *    nearest one (an option of ours: libsgl passes 3, polygon.md's rule j = (a + 4) / 8), its half's tangent
- *    truncated toward zero (fix16_tan_trunc), and (W << 32) / |T| stopped at 7FFFFFFFH (polygon.md). Up to 45
+ *    truncated toward zero (fix16_tan_trunc_step4: 4j is a multiple of 4, so its 16 KB table, not the 64 KB one,
+ *    #623), and (W << 32) / |T| stopped at 7FFFFFFFH (polygon.md). Up to 45
  *    degrees that is SGL's tangent exactly; above it SGL's T(j) is a record's value that isn't the true tangent
  *    truncated in 5622 of the 8193 steps: SGL's error, kept below as an exception and counted (tan_table.inc,
  *    gen_tan.py).

@@ -5,9 +5,10 @@ Description:  gamemath's 16-bit sine, cosine and tangent test (#576) on the nati
               sdk/tests/fix16_trig_trunc from a reference build of the sdk, runs the disc with --sci-out, and compares
               the hashes the disc printed, every one of the 65536 angles through each function, with the hashes of
               the exact values under fix16_trig_trunc.h's rule; each control must miss.
-Version:      0.1.1
+Version:      0.1.2
 Created:      08-12-2026
 Modified:     08-12-2026 (0.1.1: the fov sweep, math3d_view_distance_fov_calc)
+              09-12-2026 (0.1.2: the tan4 sweep, fix16_tan_trunc_step4, whose control is fix16_tan_trunc, #623)
 Author:       Sebastian Toyos
 
 The reference is external: for every angle a, 0 to 65535, x = 2 pi a / 65536, the sine and cosine are worked out
@@ -21,15 +22,17 @@ at (a + 2^s / 2) >> s; the distance is ((320 / 2) << 32) / |t| rounded down, 7FF
 fov is the distance of the field of view a in steps of 8, the nearest: the tangent of the half, 4j with
 j = (a + 4) >> 3, its 16 bits (j = 8192 is half a turn, tangent 0).
 
-sincos1 is fix16_sincos_trunc_step with a step of 2 angles: the rule's values at the even angle a & ~1.
+sincos1 is fix16_sincos_trunc_step with a step of 2 angles: the rule's values at the even angle a & ~1. tan4 is
+fix16_tan_trunc_step4: the rule's tangent at a & ~3, read from its own 16 KB table (#623).
 
 The controls, run on the same disc: gamemath's older fix16_sin, fix16_cos, fix16_sincos and fix16_tan (the table
-of 1024 steps), fix16_sincos_trunc for the step (every angle its own), the table read at the step below (a >> s), the distance rounded to the nearest, and the field of view's
+of 1024 steps), fix16_sincos_trunc for the step and fix16_tan_trunc for tan4 (every angle its own), the table read at the step below (a >> s), the distance rounded to the nearest, and the field of view's
 half at the step below ((a >> 3) << 2). Each must miss
 at least one block (one case, for the named distances), or the test could not tell them apart.
 
 It runs on the emulator, not the PC: the functions are the SH-2's code as GCC built it. The cost lines are
-information: the ticks of a pass of 4096 calls of fix16_sincos_trunc, fix16_sincos, fix16_tan_trunc and fix16_tan.
+information: the ticks of a pass of 4096 calls of fix16_sincos_trunc, fix16_sincos, fix16_tan_trunc, fix16_tan and
+fix16_tan_trunc_step4 (with fix16_tan_trunc again as its control).
 
     py sdk/tests/fix16_trig_trunc.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
 """
@@ -62,7 +65,7 @@ DIST_WIDTH = 320
 TABLE_SCATTER = 0x9E3779B1
 FNV_OFFSET = 0x811C9DC5
 FNV_PRIME = 0x01000193
-FUNCTIONS = ("sin", "cos", "sincos", "sincos1", "tan", "near3", "near8", "near16", "dist", "fov")
+FUNCTIONS = ("sin", "cos", "sincos", "sincos1", "tan", "tan4", "near3", "near8", "near16", "dist", "fov")
 # math3d_view_distance_fov_calc's step in the fov sweep: 8 angles, the half 4j (main.c's FOV_STEP_SHIFT).
 FOV_STEP_SHIFT = 3
 NEAR_SHIFTS = {"near3": 3, "near8": 8, "near16": 16}
@@ -79,6 +82,8 @@ DCASES = (
 FRT_DIVISORS = {0: 8, 1: 32, 2: 128}
 FRC_WRAP_TICKS = 0x10000
 COST_CALLS = 4096
+# main.c's cost lines: ours and the control for sincos, tan and tan4.
+COST_LINES = 6
 
 BITS = 256
 SCALE = 1 << BITS
@@ -182,6 +187,7 @@ def expected_hashes(sine, cosine, tangent):
 		"sincos": lambda a: (sine[a], cosine[a]),
 		"sincos1": lambda a: (sine[a & ~1], cosine[a & ~1]),
 		"tan": lambda a: (tangent[a],),
+		"tan4": lambda a: (tangent[a & ~3],),
 		"dist": lambda a: (dist(DIST_WIDTH, tangent[a]),),
 		"fov": lambda a: (dist(DIST_WIDTH, tangent[(((a + ((1 << FOV_STEP_SHIFT) >> 1)) >> FOV_STEP_SHIFT)
 			<< (FOV_STEP_SHIFT - 1)) & 0xFFFF]),),
@@ -266,8 +272,8 @@ def check(text, want):
 			continue
 		print(f"cost {name}: {ticks} ticks at phi/{FRT_DIVISORS[cks]} for {COST_CALLS} calls with the loop and the "
 			f"hash, {ticks * FRT_DIVISORS[cks] / COST_CALLS:.1f} cycles a call")
-	if len(costs) != 4:
-		print(f"FAIL cost: {len(costs)} lines, not 4")
+	if len(costs) != COST_LINES:
+		print(f"FAIL cost: {len(costs)} lines, not {COST_LINES}")
 		failed += 1
 	return failed
 

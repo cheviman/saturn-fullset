@@ -659,13 +659,15 @@ come on top of this (the SDK milestone's issues).
 
    gamemath's 16-bit sine, cosine and tangent test (#576), [`tests/fix16_trig_trunc`](tests/fix16_trig_trunc): every
    one of the 65536 angles through `fix16_sin_trunc`, `fix16_cos_trunc`, `fix16_sincos_trunc`,
-   `fix16_sincos_trunc_step` (a step of 2), `fix16_tan_trunc`, `fix16_angle_table_nearest_get` (steps of 8, 256
+   `fix16_sincos_trunc_step` (a step of 2), `fix16_tan_trunc`, `fix16_tan_trunc_step4` (#623),
+   `fix16_angle_table_nearest_get` (steps of 8, 256
    and a turn), `math3d_view_distance_tan_calc` (320 dots) and `math3d_view_distance_fov_calc` (320 dots, steps of
    8), hashed by blocks of 4096 and printed through
    `--sci-out`, with 15 named distances. `fix16_trig_trunc.py` works the same hashes out from the exact values
    (each sine and cosine from its series at the angle itself, in integers scaled by 2^256, truncated toward zero) and
    needs every block exact; each control, on the same disc, must miss: gamemath's older 1024-step `fix16_sin`,
-   `fix16_cos`, `fix16_sincos` and `fix16_tan`, every angle for the step, the table read at the step below, the
+   `fix16_cos`, `fix16_sincos` and `fix16_tan`, every angle for the step and for `fix16_tan_trunc_step4`, the table
+   read at the step below, the
    distance rounded to the nearest, the field of view's half at the step below. It prints the cycles a call takes, the new functions' against the older ones':
 
    ```

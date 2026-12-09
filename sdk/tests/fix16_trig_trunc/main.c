@@ -4,9 +4,10 @@
  *                  distance from a tangent, on the SH-2 (#576): every one of the 65536 angles through each function
  *                  and through its control, hashed by blocks and printed over the master's SCI; fix16_trig_trunc.py
  *                  works the same hashes out from the exact values and compares
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      08-12-2026
  *    Modified:     08-12-2026 (0.1.1: the fov sweep, math3d_view_distance_fov_calc)
+ *                  09-12-2026 (0.1.2: the tan4 sweep, fix16_tan_trunc_step4, #623)
  *    Author:       Sebastian Toyos
  *
  *    A hash line is "<side> <function> <block> <hash>": side "ours" or "control", the block's BLOCK_ANGLES angles
@@ -20,6 +21,7 @@
  *    | sincos   | fix16_sincos_trunc                                | fix16_sincos                               |
  *    | sincos1  | fix16_sincos_trunc_step(a, 1), 32768 steps a turn | fix16_sincos_trunc, every angle            |
  *    | tan      | fix16_tan_trunc                                   | fix16_tan                                  |
+ *    | tan4     | fix16_tan_trunc_step4                             | fix16_tan_trunc, every angle its own       |
  *    | near3    | fix16_angle_table_nearest_get(_table, 3, a)       | _table[a >> 3], the step below             |
  *    | near8    | the same with a step of 256                       | _table[a >> 8]                             |
  *    | near16   | the same with a step of a turn                    | _table[a >> 16]                            |
@@ -75,6 +77,7 @@ typedef enum {
 	FN_SINCOS,
 	FN_SINCOS1,
 	FN_TAN,
+	FN_TAN4,
 	FN_NEAR3,
 	FN_NEAR8,
 	FN_NEAR16,
@@ -84,7 +87,7 @@ typedef enum {
 } function_t;
 
 static const char * const _names[FN_COUNT] = {
-	"sin", "cos", "sincos", "sincos1", "tan", "near3", "near8", "near16", "dist", "fov"
+	"sin", "cos", "sincos", "sincos1", "tan", "tan4", "near3", "near8", "near16", "dist", "fov"
 };
 
 typedef struct {
@@ -162,6 +165,8 @@ _hash_ours(function_t fn, uint32_t h, angle_t a)
 		return _fnv(_fnv(h, (uint32_t)s), (uint32_t)c);
 	case FN_TAN:
 		return _fnv(h, (uint32_t)fix16_tan_trunc(a));
+	case FN_TAN4:
+		return _fnv(h, (uint32_t)fix16_tan_trunc_step4(a));
 	case FN_NEAR3:
 		return _fnv(h, (uint32_t)fix16_angle_table_nearest_get((const fix16_t *)_table, 3, a));
 	case FN_NEAR8:
@@ -195,6 +200,8 @@ _hash_control(function_t fn, uint32_t h, angle_t a)
 		return _fnv(_fnv(h, (uint32_t)s), (uint32_t)c);
 	case FN_TAN:
 		return _fnv(h, (uint32_t)fix16_tan(a));
+	case FN_TAN4:
+		return _fnv(h, (uint32_t)fix16_tan_trunc(a));
 	case FN_NEAR3:
 		return _fnv(h, _table[u >> 3]);
 	case FN_NEAR8:
@@ -275,6 +282,8 @@ main(void)
 	_cost(1, FN_SINCOS);
 	_cost(0, FN_TAN);
 	_cost(1, FN_TAN);
+	_cost(0, FN_TAN4);
+	_cost(1, FN_TAN4);
 
 	printf("done\n");
 

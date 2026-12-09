@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 #	Name:         gen_trig_trunc.py
-#	Description:  Writes fix16_sin_trunc.inc and fix16_tan_trunc.inc, the tables of gamemath's sine and tangent of a
-#	              16-bit angle (#576): the true value at every one of the 65536 angles a turn, 16.16, truncated
-#	              toward zero
-#	Version:      0.1.0
+#	Description:  Writes fix16_sin_trunc.inc, fix16_tan_trunc.inc and fix16_tan_trunc_step4.inc, the tables of
+#	              gamemath's sine and tangent of a 16-bit angle (#576): the true value at every one of the 65536 angles
+#	              a turn, 16.16, truncated toward zero; the last is the tangent at every 4th angle (#623)
+#	Version:      0.2.0
 #	Created:      08-12-2026
-#	Modified:     08-12-2026
+#	Modified:     09-12-2026 (0.2.0: the tangent at every 4th angle, 16 KB, for a field of view's step of 8 or more,
+#	              #623)
 #	Author:       Sebastian Toyos
 #
-#	    py sdk/janus/libjanus/gamemath/fix16/gen_trig_trunc.py           writes both tables
-#	    py sdk/janus/libjanus/gamemath/fix16/gen_trig_trunc.py --check   fails if either differs from what it would write
+#	    py sdk/janus/libjanus/gamemath/fix16/gen_trig_trunc.py           writes the three tables
+#	    py sdk/janus/libjanus/gamemath/fix16/gen_trig_trunc.py --check   fails if any differs from what it would write
 #
 #	The rule (fix16_trig.h): for the angle a, 0 to 65535, x = 2 pi a / 65536; the sine is trunc(sin(x) * 65536) and the
 #	tangent trunc(tan(x) * 65536), truncated toward zero. Truncation toward zero is odd, so the tables need only the
 #	first quarter: sin(a) for a from 0 to 16383 (all below 1.0, 16 bits each; a = 16384 is 1.0) and tan(a) for a from
 #	0 to 16383 (32 bits each; 16384, a quarter turn, has no tangent). fix16_trig_trunc.c rebuilds the rest by
 #	sin(16384 + q) = sin(16384 - q), sin(32768 + a) = -sin(a), tan(32768 - h) = -tan(h) and tan(32768 + a) = tan(a),
-#	each exact for the true values and so for their truncations.
+#	each exact for the true values and so for their truncations. The tangent at every 4th angle is the same quarter's
+#	values at a = 0, 4, ..., 16380 (4096 of them, 16 KB): fix16_tan_trunc_step4.c reads it with the same symmetries,
+#	for a field of view taken at a step of 8 angles or more, whose half is always a multiple of 4 (#623).
 #
 #	The values are worked out in integers scaled by 2^256, not in double: the step's sine and cosine by their series
 #	and every angle by turning the previous one by a step (16384 turns lose far less than 2^-200). A value whose
@@ -31,10 +34,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIN_OUT = os.path.join(HERE, "fix16_sin_trunc.inc")
 TAN_OUT = os.path.join(HERE, "fix16_tan_trunc.inc")
+TAN4_OUT = os.path.join(HERE, "fix16_tan_trunc_step4.inc")
 
 TURN = 65536
 QUARTER = TURN // 4
 EIGHTH = TURN // 8
+TAN4_STEP = 4			# the step of fix16_tan_trunc_step4's table, in angles
 ONE = 0x10000			# 1.0 in 16.16
 FIX16_SHIFT = 16
 BITS = 256			# the scale of the working integers
@@ -120,13 +125,26 @@ def tan_text(tangent):
 	return "\n".join(lines) + "\n"
 
 
+def tan4_text(tangent):
+	values = tangent[::TAN4_STEP]
+	lines = ["/* -*- mode: c -*- */",
+		"/* Written by gen_trig_trunc.py (#576, #623): edit the generator, not this file. */",
+		"",
+		f"/* trunc(tan(2 pi a / 65536) * 65536) for a = 4k, k from 0 to {len(values) - 1}, 16.16. */",
+		f"static const uint32_t _fix16_tan_trunc_step4_quarter[{len(values)}] = {{"]
+	for k in range(0, len(values), 8):
+		lines.append("\t" + ", ".join(f"0x{v:08X}" for v in values[k:k + 8]) + ",")
+	lines.append("};")
+	return "\n".join(lines) + "\n"
+
+
 def main():
 	parser = argparse.ArgumentParser()
 	parser.add_argument("--check", action="store_true")
 	args = parser.parse_args()
 	sine, tangent = tables()
 	failed = 0
-	for path, text in ((SIN_OUT, sin_text(sine)), (TAN_OUT, tan_text(tangent))):
+	for path, text in ((SIN_OUT, sin_text(sine)), (TAN_OUT, tan_text(tangent)), (TAN4_OUT, tan4_text(tangent))):
 		old = open(path, encoding="utf-8").read() if os.path.exists(path) else None
 		if args.check:
 			if old != text:

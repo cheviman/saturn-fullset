@@ -163,6 +163,7 @@ LIB_SRCS+= \
 	gamemath/fix16/fix16_sqrt.c \
 	gamemath/fix16/fix16_str.c \
 	gamemath/fix16/fix16_tan_trunc.c \
+	gamemath/fix16/fix16_tan_trunc_step4.c \
 	gamemath/fix16/fix16_trig.c \
 	gamemath/fix16/fix16_trig_trunc.c \
 	gamemath/fix16/fix16_quat.c \
