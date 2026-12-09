@@ -54,6 +54,14 @@ typedef uint16_t gst_slot_t;
 
 typedef uint8_t light_id_t;
 
+/* The rule RENDER_FLAGS_FLAT_LIGHTING lights a face by (light_flat_rule_set,
+ * mic3d.h): LIGHT_FLAT_RULE_SUM, the default, from every light on (#574);
+ * LIGHT_FLAT_RULE_ONE_LEVEL from one light's level (#580) */
+typedef enum light_flat_rule {
+    LIGHT_FLAT_RULE_SUM,
+    LIGHT_FLAT_RULE_ONE_LEVEL
+} light_flat_rule_t;
+
 typedef struct {
     uint16_t head;
 } __aligned(2) sort_list_t;

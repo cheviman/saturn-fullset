@@ -466,7 +466,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   with and without that call. UseDepth ORs Gouraud's code into CMDPMOD and puts slSetDepthLimit's level in
   CMDGRDA: (key - near) >> (depth - step), from 0 to 2^step - 1, and the top one with depth below step; before any
   call the limit is (0, 10, 5). All of it is SGL's own (#484): libmic3d's flat light and depth cue (#574) give other values, so libsgl
-  keeps its own. //? The
+  keeps its own. (Since #580 the index, the colour and the level are libmic3d's rules, called with SGL's values.) //? The
   table slSetDepthTbl would give is taken as 0; lit and depth faces in a model of several faces, and with a texture
   or Gouraud, aren't measured. Measured on the PC (MinGW-w64 gcc 16.2.0): `sgl_list.py`'s list_models run adds
   polygon.md's quads (slLight none, (0, 0, 1), (0, 0, -1), (0.7071, 0, 0.7071); UseDepth by default,
@@ -8786,7 +8786,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **libsgl keeps slLight and slSetDepthLimit** (#508's polygon.md): SGL's UseLight is one light's index, (10000H -
   d) / 1000H, in every colour mode, where ours sums up to three lights' reach times colour on RGB codes only; its
   depth level is the key less near shifted right, where ours spreads the levels between near and far. The results
-  differ, so libsgl can't call these (libsgl/README.md).
+  differ, so libsgl can't call these (libsgl/README.md). Replaced by #580 (below): both rules are libmic3d's
+  options now, and libsgl calls them.
 - **Measured** (native, s484-base's chevoz_headless, 08-12-2026): `py sdk/tests/mic3d/face_shade.py <build>`, a disc
   of 27 one-quad meshes (15 lit flat by five light sets and four rotations, 9 depth cued from 50 to 600 units, 3
   both) and a floor quad cut by the near plane, every CMDCOLR, CMDPMOD and CMDGRDA as the script works them out in
@@ -8848,6 +8849,66 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Unchanged:** `fix16_vec3.py`, `fix16_vec2.py` and `fix16_sqrt.py` print the same before and after (23, 25 and 25
   lines, fix16_sqrt's 306.1 cycles a root included); `fix16_vec3_cxx.py` and `fix16_mat33_cxx.py` pass with the new
   prototypes. **Not measured:** Linux and macOS (the join's), the console.
+
+### libmic3d's one light's level and levels by a shift; slLight and slSetDepthLimit over them (#580, 08-12-2026)
+
+- **Two rules more, each an option stated by its arithmetic, the defaults as they were.** Flat lighting takes
+  `light_flat_rule_set(LIGHT_FLAT_RULE_ONE_LEVEL, id)`: light id alone, d = W_id . n, the level (10000H - d) / 1000H
+  from the face's front and (10000H + d) / 1000H from its back, floored and kept in 0..31, each channel moved by it
+  less 16 and bit 15 set. The level is a Gouraud entry (ST-013-R3, p.64, Table 5.3): 16 leaves the colour, a
+  normal against the light seen from the front brightens by 15, so a program can light a face by one light's angle
+  alone, from both sides. The depth cue takes `render_depth_cue_shift_set(gst_base, near, range_log2,
+  levels_log2)`: 2^levels_log2 levels over 2^range_log2 keys from k0, so level = (key - k0) / 2^(range_log2 -
+  levels_log2) floored, kept below 2^levels_log2, plus the first table's CMDGRDA: levels of a fixed depth in sort
+  lists, where the even spread fits a count between two distances. `LIGHT_FLAT_RULE_SUM` and
+  `render_depth_cue_set` stay the defaults, and `render_depth_cue_set` puts the even spread back.
+- **The side seen is the screen's**: a face's back is the side the back face test culls, worked out in render.c
+  before `_pipeline_polygon_orient`, whose swaps mirror the corners (one swap turns the winding over), and for a cut
+  face from what is left of it (`_clip_backface_cull_test`, the same plane). Only with the one light's rule on
+  (`sided`, once a mesh): no other mesh pays the test.
+- **The arithmetic is functions of their inputs alone, `mic3d/shade_rules.h`** (`light_level_one`,
+  `light_level_color`, `light_level_one_color`, `render_depth_shift_grda`), static inline in a public header that
+  needs only gamemath's fix16 vectors: shade.c calls them, and so does libsgl's `polygon.c`, on the SH-2 and on
+  the PC (`sgl_list.py --cc`, with `-I libmic3d`; libsgl's build takes libmic3d's folder after libjanus's,
+  `libjanus.cmake`). `light_level_one_color` turns the light into the mesh's axes itself (gamemath's
+  `fix16_mat33_vec3_mul`, row k of the turn times the light), so its caller passes the light as it was given.
+  With range_log2 below levels_log2 the same arithmetic is (key - near) times 2^(levels_log2 - range_log2); a
+  64-bit shift past 63 places, and a left one past 31, is held where every bit is already out; near is 64 bits, so
+  a near past every key gives level 0 with no clamp.
+- **libsgl passes SGL's values and computes nothing** (the s484b rule): slLight keeps SGL's light as given and
+  slSetDepthLimit(near, depth, step) its three values as given. Each UseLight face calls `light_level_one_color`
+  with the model's matrix rows (SGL's MATRIX rows are a fix16_mat33_t's: row k times the light is its component k
+  in the model's axes, the same 64-bit sums floored as `_sgl_dot3`), the light, the face's normal, its Single_Plane
+  test's side and its colour; each UseDepth face calls `render_depth_shift_grda` with near, depth as range_log2,
+  step as levels_log2 and slSetDepthTbl's table number (0). No difference is an SGL exception: both rules give
+  every record polygon.md has. Two things change in libsgl, neither seen
+  by a record: **bit 15 is set** on a lit face whatever the colour's was, as polygon.md's verdict on #508's 960
+  quads says (the code kept the colour's bit; every record's colour has it set); and **with depth below step** the
+  level is the rule's left shift where the code gave every key the top: the same at every depth polygon.md measured
+  (z from 86, near 0: (0, 4, 5), (0, 1, 5), (0, 1, 8), (0, 2, 8), (0, 4, 10)), different for a key less than
+  2^depth past near, which isn't measured (//? in polygon.c).
+- **Measured** (08-12-2026, Windows): `sgl_list.py --cc gcc` gives what it gave before the change, every file with 0
+  differences, and its 93 controls fail as they must, the three on `shade_rules.h` (the light's side, the channel
+  moved by the level, the shift) in list_models; `sgl_names.py`: libmic3d has no SGL name.
+  On the native (09-12-2026, s484-base's chevoz_headless): sdk/README.md's 60 mic3d checks and mic3d_perf pass
+  before (cd610b07) and after; `face_shade.py` passes all 40 faces and the floor's quad, and its four controls fail
+  in 9, 6, 3 and 2 places (unturned, unclamped, unsided, unkept); `sgl_list.py <build>` gives before's output line
+  for line, list_models, list_depth and list_limits included, 0 differences; `sgl_cubes.py` and `sgl_names.py`
+  (its five controls) pass.
+- **mic3d's frame ticks** (FRT, the "time per frame" the checks print; A B B A, each side's two runs equal tick
+  for tick): 46 figures, 40 up and 6 down, from -0.8% (cmdt3 2600 -> 2580) to +4.0% (a subdivide frame 13311 ->
+  13840); f0 2476 -> 2482, f1 2534 -> 2565, light0 3789 -> 3826, light1 3805 -> 3786, near0 4602 -> 4639, turn0
+  2969 -> 3036, cmdt0 2728 -> 2805. None of these discs takes the new rules, and the default path's code adds a
+  test once a mesh, one once a face (`sided`, false) and one once a lit face; the prologue of `__shade_face`
+  saves the same registers. What moved is the layout: `__shade_face` grew from 1FCH to 474H bytes (the one
+  light's path inlined), so every function after it moved, and render_t's fields after the depth cue's moved 12
+  bytes. //? The share of each isn't measured: no control separates them (the one light's path out of line would
+  be one).
+- **sgl_cubes' hashes moved** (light, depth, texture and their controls): the controls, which take neither rule,
+  moved as the discs did, so it is the program, not the rules; each disc still differs from its control (34 and
+  35 bytes for light, before and after). //? Why the whole picture moves (the program's size, its start frame)
+  isn't measured.
+- **Not measured:** Linux and macOS (the join's); the console.
 
 ## Hardware on the bench
 

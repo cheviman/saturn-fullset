@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.12.0
+Version:      0.13.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -25,6 +25,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               native, #505)
               08-12-2026 (0.12.0: #513's two records replayed, list_corners_turned.txt and list_corners_quads.txt;
               NOT_REPLAYED empty; Janus's VDP headers on the PC, broken in the controls with --janus-vdp, #526)
+              08-12-2026 (0.13.0: libmic3d's light and depth rules on the PC, broken in the controls with --mic3d,
+              #580)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -107,6 +109,8 @@ SPEC_ROOT = ROOT / "spec"
 LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
 # Janus's VDP headers, which libsgl's list and sprite modules include (vdp1/corners.h, #484, #526).
 JANUS_VDP = ROOT / "sdk" / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp"
+# libmic3d's folder, whose mic3d/shade_rules.h polygon.c's light and depth levels call (#580).
+MIC3D = ROOT / "sdk" / "janus" / "libmic3d"
 PROJECT = HERE / "sgl_list"
 # math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
 GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / "janus" / "libjanus" / "gamemath")
@@ -1817,7 +1821,8 @@ def run_pc(args, folder):
 	(folder / "sgl_host_map.h").write_text("/* none */\n", encoding="utf-8")
 	libsgl = Path(args.libsgl)
 	exe = folder / ("t.exe" if os.name == "nt" else "t")
-	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp)) for x in ("-I", str(path))]
+	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp), Path(args.mic3d))
+		for x in ("-I", str(path))]
 	includes += GAMEMATH_HOST_INCLUDES
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
@@ -2273,9 +2278,12 @@ BROKEN = (
 	("the far limit by the key", "polygon.c", "return (depth <= far);", "return true;", "list_models"),
 	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
 	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
-	("the light's index from the front", "polygon.c", "(away ? d : -(int64_t)d)", "(away ? -(int64_t)d : d)", "list_models"),
-	("each channel moved by the light", "polygon.c", "+ index - SGL_LIGHT_INDEX_MIDDLE;", "+ index;", "list_models"),
-	("the depth's level by the shift", "polygon.c", "(over >> shift)", "over", "list_models"),
+	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
+	("the light's index from the front", "mic3d/mic3d/shade_rules.h", "(back ? (int64_t)d : -(int64_t)d)",
+		"(back ? -(int64_t)d : (int64_t)d)", "list_models"),
+	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "+ (int32_t)level - SHADE_RULES_ENTRY_NEUTRAL;",
+		"+ (int32_t)level;", "list_models"),
+	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(over >> shift)", "over", "list_models"),
 	("Gouraud's bit with UseDepth", "polygon.c", "command[SGL_CMD_PMOD] |= CL_Gouraud;", "", "list_models"),
 	("the texture's words", "polygon.c", "command[SGL_CMD_SRCA] = texture->CGadr;", "", "list_models"),
 	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
@@ -2316,11 +2324,11 @@ BROKEN = (
 def controls(args):
 	bad = 0
 
-	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None):
+	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None, mic3d=None):
 		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
 			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), "--janus-vdp",
-			str(janus_vdp or args.janus_vdp), *extra], capture_output=True,
+			str(janus_vdp or args.janus_vdp), "--mic3d", str(mic3d or args.mic3d), *extra], capture_output=True,
 			text=True)
 		out = r.stdout + r.stderr
 		problems = [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)]
@@ -2338,8 +2346,15 @@ def controls(args):
 		try:
 			shutil.copytree(args.libsgl, folder / "libsgl")
 			shutil.copytree(args.janus_vdp, folder / "vdp")
-			# "janus/..." is a file of Janus's VDP headers (the generic part, #484), the rest libsgl's.
-			source = (folder / "vdp" / file[len("janus/"):]) if file.startswith("janus/") else (folder / "libsgl" / file)
+			shutil.copytree(Path(args.mic3d) / "mic3d", folder / "mic3d" / "mic3d")
+			# "janus/..." is a file of Janus's VDP headers (the generic part, #484), "mic3d/..." of libmic3d's folder
+			# (#580), the rest libsgl's.
+			if file.startswith("janus/"):
+				source = folder / "vdp" / file[len("janus/"):]
+			elif file.startswith("mic3d/"):
+				source = folder / "mic3d" / file[len("mic3d/"):]
+			else:
+				source = folder / "libsgl" / file
 			text = source.read_text(encoding="utf-8")
 			if text.count(old) != 1:
 				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
@@ -2347,7 +2362,7 @@ def controls(args):
 				continue
 			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 			run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
-				libsgl=folder / "libsgl", janus_vdp=folder / "vdp")
+				libsgl=folder / "libsgl", janus_vdp=folder / "vdp", mic3d=folder / "mic3d")
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
@@ -2439,7 +2454,8 @@ def controls(args):
 	bad += found != 1
 
 	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
-		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp)], capture_output=True, text=True)
+		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp), "--mic3d", str(args.mic3d)],
+		capture_output=True, text=True)
 	print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
 	print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
 	bad += r.returncode != 0
@@ -2455,6 +2471,8 @@ def main():
 	parser.add_argument("--libsgl", default=str(LIBSGL), help="on the PC, build this copy of libsgl (the controls')")
 	parser.add_argument("--janus-vdp", default=str(JANUS_VDP), help="on the PC, with this copy of Janus's VDP headers"
 		" (the controls')")
+	parser.add_argument("--mic3d", default=str(MIC3D), help="on the PC, with this copy of libmic3d's folder (the"
+		" controls')")
 	parser.add_argument("--keep", help="work in this folder and keep it")
 	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")

@@ -300,6 +300,9 @@ __render_init(void)
     render->depth_cue_count = 0;
     render->depth_cue_near = 0;
     render->depth_cue_far = 0;
+    render->depth_cue_by_shift = false;
+    render->depth_cue_range_log2 = 0;
+    render->depth_cue_levels_log2 = 0;
 
     _display_set();
 
@@ -546,6 +549,9 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
         __shade_mesh_begin();
     }
 
+    /* Whether a face's side seen is read (one light's level, #580) */
+    const bool sided = shaded && __shade_side_wanted();
+
     _points_xform();
 
     int16_t * const z_values = render->z_values_pool;
@@ -596,6 +602,14 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
             if ((_pipeline_backface_cull_test())) {
                 continue;
             }
+        }
+
+        /* The side seen, for one light's level (#580): here, before
+         * _pipeline_polygon_orient's swaps turn the corners around */
+        if (sided) {
+            pipeline->back_seen =
+                (pipeline->polygon.flags.plane_type == PLANE_TYPE_DOUBLE) &&
+                _pipeline_backface_cull_test();
         }
 
         /* A face drawn as pieces (#147) is culled whole by its back, and by a
@@ -1684,6 +1698,14 @@ _pipeline_near_clip(uint32_t polygon_index)
         if (_clip_backface_cull_test(screen_points, count)) {
             return;
         }
+    }
+
+    /* The side seen, for one light's level (#580): what is left of the face
+     * lies in its plane, so its quads are seen from the face's side */
+    if (__shade_enabled() && __shade_side_wanted()) {
+        render->pipeline->back_seen =
+            (pipeline->polygon.flags.plane_type == PLANE_TYPE_DOUBLE) &&
+            _clip_backface_cull_test(screen_points, count);
     }
 
     const texture_pieces_t * const pieces =

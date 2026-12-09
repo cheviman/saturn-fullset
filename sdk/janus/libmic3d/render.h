@@ -70,6 +70,11 @@ typedef struct {
     clip_flags_t clip_flags[4];
     clip_flags_t and_flags;
     clip_flags_t or_flags;
+    /* The face is seen from its back (a PLANE_TYPE_DOUBLE face whose corners
+     * the back face test would cull), set before its corners are turned and
+     * read by one light's level (shade.c, #580): only while a mesh is shaded
+     * and that rule is on */
+    bool back_seen;
 } __aligned(16) pipeline_t;
 
 typedef struct render {
@@ -105,6 +110,11 @@ typedef struct render {
         uint32_t depth_cue_count;
         fix16_t depth_cue_near;
         fix16_t depth_cue_far;
+        /* The levels by a shift (#580, render_depth_cue_shift_set) in place
+         * of the even spread: 2^levels_log2 levels over 2^range_log2 lists */
+        bool depth_cue_by_shift;
+        uint32_t depth_cue_range_log2;
+        uint32_t depth_cue_levels_log2;
     };
 
     /* The display mode (#111), and what the program last set of what depends

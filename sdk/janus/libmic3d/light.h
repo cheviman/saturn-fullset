@@ -45,6 +45,10 @@ typedef struct light {
     uint32_t light_count;
     /* Count of used GSTs */
     uint32_t gst_count;
+    /* Flat lighting's rule and, for LIGHT_FLAT_RULE_ONE_LEVEL, its light
+     * (light_flat_rule_set, #580) */
+    light_flat_rule_t flat_rule;
+    light_id_t flat_id;
 } __aligned(4) light_t;
 
 static inline uint16_t __always_inline
