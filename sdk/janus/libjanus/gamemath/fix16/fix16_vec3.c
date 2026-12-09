@@ -115,6 +115,43 @@ fix16_vec3_normalize_end(fix16_vec3_t *v0)
     _vec3_unit_end(v0);
 }
 
+/* #588: the option beside the exact unit vector, the same scale and components with the reciprocal from
+ * fix16_vec-internal.h's table and two Newton steps instead of fix16_sqrt's loop and the DIVU. In place, as
+ * _vec3_unit_start: _vec3_scale reads each component before it writes it. The zero vector stays the zero vector. */
+static inline void __always_inline
+_vec3_unit_table_newton2(fix16_vec3_t *v0)
+{
+    int32_t shift;
+
+    if (!_vec3_scale(v0, v0, &shift)) {
+        return;
+    }
+
+    const int32_t reciprocal = __fix16_vec_reciprocal_newton(fix16_vec3_sqr_length(v0),
+        __fix16_vec_newton_table, FIX16_VEC_NEWTON_STEPS);
+
+    v0->x = __fix16_vec_unit_component(v0->x, reciprocal);
+    v0->y = __fix16_vec_unit_component(v0->y, reciprocal);
+    v0->z = __fix16_vec_unit_component(v0->z, reciprocal);
+}
+
+//ok, 09-12-2026
+void
+fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0)
+{
+    _vec3_unit_table_newton2(v0);
+}
+
+//ok, 09-12-2026
+void
+fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
+  fix16_vec3_t * __restrict result)
+{
+    *result = *v0;
+
+    _vec3_unit_table_newton2(result);
+}
+
 fix16_t
 fix16_vec3_length(const fix16_vec3_t *v0)
 {

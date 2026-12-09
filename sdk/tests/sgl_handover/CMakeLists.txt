@@ -4,9 +4,9 @@
 #               tv_steps.h sgl_handover.py writes); sgl_handover.py builds this project, dumps each disc at frame
 #               1200 and reads the frames' VDP2 writes in the native's --events. SGL_HANDOVER_CONTROL builds them as
 #               one of its controls.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      08-12-2026
-# Modified:     08-12-2026
+# Modified:     08-12-2026 (0.1.1: quiet and clear over slTVOff's Janus calls, #581)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -34,9 +34,9 @@ set(_system "")
 if(SGL_HANDOVER_CONTROL)
 	set(_lost_from "\t\t_sgl_vdp2_send();\n\t\t_sgl_system.commit_due = false;")
 	set(_lost_to "\t\tvdp2_sync(); /* lost */\n\t\t_sgl_system.commit_due = false;")
-	set(_quiet_from "\t*tvmd &= (uint16_t)~TVMD_DISP;\n\t_sgl_bus_write16((uint32_t)VDP2(TVMD), *tvmd);")
-	set(_quiet_to "\t*tvmd &= (uint16_t)~TVMD_DISP; /* quiet */")
-	set(_clear_from "\tuint16_t * const tvmd = _sgl_vdp2_reg(TVMD);\n\n\t*tvmd &= (uint16_t)~TVMD_DISP;\n\t_sgl_bus_write16((uint32_t)VDP2(TVMD), *tvmd);")
+	set(_quiet_from "\tvdp2_regs_bits_set(TVMD, TVMD_DISP, 0);\n\tvdp2_regs_write_now(TVMD);")
+	set(_quiet_to "\tvdp2_regs_bits_set(TVMD, TVMD_DISP, 0); /* quiet */")
+	set(_clear_from "\tvdp2_regs_bits_set(TVMD, TVMD_DISP, 0);\n\tvdp2_regs_write_now(TVMD);")
 	set(_clear_to "\tvdp2_tvmd_display_clear(); /* clear */")
 	if(NOT DEFINED _${SGL_HANDOVER_CONTROL}_from)
 		message(FATAL_ERROR "SGL_HANDOVER_CONTROL: lost, quiet, clear or nothing, not '${SGL_HANDOVER_CONTROL}'")

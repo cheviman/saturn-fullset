@@ -14,6 +14,7 @@
 #include <mic3d/types.h>
 #include <mic3d/sizes.h>
 #include <mic3d/workarea.h>
+#include <mic3d/shade_rules.h>
 
 #define TEXTURE_SIZE(w, h)       ((uint16_t)((((w) >> 3) << 8) | ((h) & 255)))
 #define TEXTURE_VRAM_INDEX(addr) ((uint16_t)((uintptr_t)(addr) >> 3))
@@ -182,6 +183,27 @@ extern void light_toggle(light_id_t id, bool enabled);
  * colour: any other face is drawn as the mesh has it, and with no light on no
  * face is lit. R n is the turned normal only when R is a rotation */
 
+/* The rule flat lighting lights a face by (#580). LIGHT_FLAT_RULE_SUM, the
+ * default, is the one above. LIGHT_FLAT_RULE_ONE_LEVEL takes light id alone,
+ * when it is on (with it off no face is lit), and its direction's colour
+ * (light_color_set) is not read: with d = W_id . n, row id of W above dotted
+ * with the face's normal,
+ *
+ *   level   = (10000H - d) / 1000H from the face's front,
+ *             (10000H + d) / 1000H from its back, floored, kept in 0..31
+ *   out_c   = min(max(color_c + level - 16, 0), 31), bit 15 set
+ *
+ * (light_level_one and light_level_color, mic3d/shade_rules.h, which a
+ * program may call on its own). The level is a Gouraud entry: 16, a light at
+ * a right angle to the normal, leaves the colour as it is, and a normal
+ * against the light seen from the front adds 15. The side seen is the
+ * screen's: the back is the side the back face test culls (a face drawn from
+ * both sides, PLANE_TYPE_DOUBLE, seen with its corners turned the other way
+ * on the screen), and a cut face's is that of what is left of it. It lights
+ * the faces the sum lights, untextured with an RGB code. Set before a mesh,
+ * it is that mesh's */
+extern void light_flat_rule_set(light_flat_rule_t rule, light_id_t id);
+
 /* Depth cueing (#574), with RENDER_FLAGS_DEPTH_CUE: each face takes one of
  * count Gouraud tables at gst_base in VDP1 VRAM, its depth's level's, in
  * CMDGRDA, and Gouraud shading in CMDPMOD (bit 2), whatever the mesh gives
@@ -211,6 +233,23 @@ extern void light_toggle(light_id_t id, bool enabled);
  * mesh's own table and RENDER_FLAGS_LIGHTING's */
 extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
   fix16_t near, fix16_t far);
+
+/* The depth cue's levels by a shift (#580), in place of the even spread
+ * above until render_depth_cue_set: 2^levels_log2 Gouraud tables at gst_base
+ * over 2^range_log2 sort lists from near's, k0 = key(near) as above, each
+ * level 2^(range_log2 - levels_log2) sort lists deep:
+ *
+ *   level   = (depth - k0) / 2^(range_log2 - levels_log2), floored, kept
+ *             from 0 to 2^levels_log2 - 1 (with range_log2 below
+ *             levels_log2, times 2^(levels_log2 - range_log2))
+ *   CMDGRDA = (gst_base - VDP1 VRAM's start) / 8 + level
+ *
+ * (render_depth_shift_grda, mic3d/shade_rules.h). A face at near or nearer
+ * takes the first table and one 2^range_log2 sort lists past it or farther
+ * the last. The tables are the program's, as above: levels_log2 is at most
+ * 16, VDP1 VRAM's 512 KiB of 8-byte tables (§5.4, page 66) */
+extern void render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near,
+  uint32_t range_log2, uint32_t levels_log2);
 
 extern void gst_set(vdp1_vram_t vram_base);
 extern void gst_unset(void);

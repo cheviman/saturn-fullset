@@ -18,6 +18,7 @@ INSTALL_HEADER_FILES:= \
 	./mic3d/:sizes.h:./mic3d/ \
 	./mic3d/:types.h:./mic3d/ \
 	./mic3d/:workarea.h:./mic3d/ \
+	./mic3d/:shade_rules.h:./mic3d/ \
 	./:mic3d.h:./ \
 
 USER_FILES:= \

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""
+Name:         regs_controls.py
+Description:  The controls of vdp2_test's register-level and VRAM table checks (#581): each one is a copy of
+              Janus's VDP2 folder with one rule of vdp2_regs.c or vdp2_vram_tables.c broken, built as vdp2_test's
+              VDP_DIR, which must fail the checks that rule answers for, and only those.
+Version:      0.1.0
+Created:      08-12-2026
+Modified:     08-12-2026
+Author:       Sebastian Toyos
+
+    py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc]
+
+Each control first checks that its text is in the source once and that the copy differs from it, so a control that
+changes nothing fails as a control (a rule broken where the code no longer has it). Then vdp2_test is configured,
+built and run on the copy: it must end with code 1 and print FAIL for every check named, and ok for the others of
+REGS, RPT, KTABLE and BACK. With no arguments CMake picks its own generator and compiler (on Windows, Visual Studio's:
+MinGW's gcc doesn't build vdp2_test, whose -pedantic stops at sys/cdefs.h's #include_next).
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VDP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "janus", "libjanus", "scu", "bus", "b", "vdp"))
+GROUPS = ("REGS", "RPT", "KTABLE", "BACK")
+
+# (name, file, text, broken text, the checks that must fail, by the start of their text)
+CONTROLS = [
+	("the value's bits outside the mask written too", "vdp2_regs.c",
+	 "(*word & ~mask) | (value & mask)", "(*word & ~mask) | value",
+	 # All three give a value with bits outside the mask (1234 under 0FF0, FFFF under 00F0,
+	 # 3C under 0F), so all three rest on this rule.
+	 ["vdp2_regs_bits_set writes the bits under the mask", "vdp2_regs_bits_set leaves the value's bits outside the mask",
+	  "vdp2_regs_byte_bits_set writes"]),
+	("an even offset taken as the word's low byte", "vdp2_regs.c",
+	 "((offset & 1) == 0) ? VDP2_REGS_BYTE_BITS : 0", "((offset & 1) != 0) ? VDP2_REGS_BYTE_BITS : 0",
+	 ["vdp2_regs_byte_set at an even offset", "vdp2_regs_byte_set at an odd offset",
+	  "vdp2_regs_byte_bits_set writes", "vdp2_regs_byte_set at 11FH"]),
+	("write_now writing the register after the one named", "vdp2_regs.c",
+	 "vdp2_regs[offset >> 1] = ", "vdp2_regs[(offset >> 1) + 1] = ",
+	 ["vdp2_regs_write_now writes the register"]),
+	("the low word first", "vdp2_vram_tables.c",
+	 "        __vdp2_bus_write16(address, (uint16_t)(value >> VDP2_VRAM_TABLES_HIGH_SHIFT));\n"
+	 "        __vdp2_bus_write16(address + VDP2_VRAM_TABLES_WORD_BYTES, (uint16_t)(value & VDP2_VRAM_TABLES_WORD_MASK));\n",
+	 "        __vdp2_bus_write16(address + VDP2_VRAM_TABLES_WORD_BYTES, (uint16_t)(value & VDP2_VRAM_TABLES_WORD_MASK));\n"
+	 "        __vdp2_bus_write16(address, (uint16_t)(value >> VDP2_VRAM_TABLES_HIGH_SHIFT));\n",
+	 ["the rotation parameter tables go", "the coefficients go at the address"]),
+	("table B right after A's 60H", "vdp2_vram_tables.c",
+	 "t * VDP2_FIELDS_RPT_B_OFFSET", "t * VDP2_FIELDS_RPT_LONGS * VDP2_VRAM_TABLES_LONG_BYTES",
+	 ["the rotation parameter tables go"]),
+	("BKTAU cut to its bank's bits", "vdp2_vram_tables.c",
+	 "(uint16_t)(words >> VDP2_VRAM_TABLES_HIGH_SHIFT));", "(uint16_t)((words >> VDP2_VRAM_TABLES_HIGH_SHIFT) & 0x0007));",
+	 ["the back colour at its address"]),
+]
+
+
+def run(args, folder, cmd):
+	return subprocess.run(cmd, cwd=folder, capture_output=True, text=True)
+
+
+def control(args, name, file, old, new, must_fail):
+	problems = []
+	root = tempfile.mkdtemp(prefix="vdp2-regs-control-")
+	try:
+		copy = os.path.join(root, "vdp")
+		shutil.copytree(VDP_DIR, copy)
+		path = os.path.join(copy, file)
+		text = open(path, encoding="utf-8").read()
+		if text.count(old) != 1:
+			return [f"{file} has {text.count(old)} of the text it changes"]
+		changed = text.replace(old, new)
+		if changed == text:
+			return ["the copy is the same as the source"]
+		open(path, "w", encoding="utf-8", newline="\n").write(changed)
+		build = os.path.join(root, "build")
+		configure = [args.cmake, "-S", HERE, "-B", build, f"-DVDP_DIR={copy}"]
+		if args.generator:
+			configure += ["-G", args.generator]
+		if args.cc:
+			configure += [f"-DCMAKE_C_COMPILER={args.cc}"]
+		for cmd in (configure, [args.cmake, "--build", build, "--config", "Release"]):
+			r = run(args, root, cmd)
+			if r.returncode:
+				return [f"{' '.join(cmd[:2])} failed: {(r.stdout + r.stderr)[-1500:]}"]
+		exe = None
+		for candidate in ("vdp2_test.exe", "vdp2_test", os.path.join("Release", "vdp2_test.exe")):
+			if os.path.exists(os.path.join(build, candidate)):
+				exe = os.path.join(build, candidate)
+		if exe is None:
+			return ["no vdp2_test was built"]
+		r = run(args, root, [exe])
+		lines = r.stdout.splitlines()
+		if r.returncode != 1:
+			problems.append(f"vdp2_test ended with code {r.returncode}, not 1")
+		ours = [l for l in lines if re.match(rf"^(ok  |FAIL) ({'|'.join(GROUPS)}): ", l)]
+		if not ours:
+			problems.append("vdp2_test ran none of the register-level checks")
+		for line in ours:
+			what = line.split(": ", 1)[1]
+			failing = any(what.startswith(m) for m in must_fail)
+			if failing and not line.startswith("FAIL"):
+				problems.append(f"passes: {what}")
+			if not failing and line.startswith("FAIL"):
+				problems.append(f"fails, and isn't this rule's: {what}")
+		others = [l for l in lines if l.startswith("FAIL") and l not in ours]
+		if others:
+			problems.append(f"{len(others)} other checks fail: {others[0]}")
+		return problems
+	finally:
+		shutil.rmtree(root, ignore_errors=True)
+
+
+def main():
+	parser = argparse.ArgumentParser(description="vdp2_test's register-level checks against broken copies of Janus")
+	parser.add_argument("--cmake", default="cmake")
+	parser.add_argument("--generator")
+	parser.add_argument("--cc")
+	args = parser.parse_args()
+	bad = 0
+	for name, file, old, new, must_fail in CONTROLS:
+		problems = control(args, name, file, old, new, must_fail)
+		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
+			f"{len(must_fail)} kinds of check fail, as they must"))
+		bad += bool(problems)
+	print("ok" if bad == 0 else f"FAIL {bad} controls")
+	return 1 if bad else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

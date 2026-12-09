@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -11,6 +11,7 @@
  *                  07-12-2026 (0.6.1: the tv modes in sgl_internal.h, which list.c reads too, #505)
  *                  08-12-2026 (0.7.0: slIntFunction, from Janus's last V-blank-in callback, #547)
  *                  08-12-2026 (0.8.0: SGL's copy is Janus's register shadow, sent by the V-blank-in itself, #571)
+ *                  08-12-2026 (0.8.1: slTVOff through Janus's register-level calls, #581)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
@@ -585,15 +586,13 @@ slDynamicFrame(uint16_t on)
 /* DISP cleared in the copy, and TVMD written with it during the call: "Each slTVOff has one write of 0100 to TVMD
  * (0x25F80000) inside the call", the display already off too, and the transfers after it write the copy's value
  * (system.md, slTVOff, #250: 8100 becomes 0100 with TV_320x224). Nothing else changes: BDCLMD, bit 8, stays, where
- * Janus's vdp2_tvmd_display_clear clears it too, and Janus has no setter that writes VDP2 in the call
- * (sgl_handover.py's control). */
+ * Janus's vdp2_tvmd_display_clear clears it too (sgl_handover.py's control). Janus's register-level calls (#581):
+ * DISP alone under the mask in the shadow, then TVMD from the shadow to the VDP2 during the call. */
 void
 slTVOff(void)
 {
-	uint16_t * const tvmd = _sgl_vdp2_reg(TVMD);
-
-	*tvmd &= (uint16_t)~TVMD_DISP;
-	_sgl_bus_write16((uint32_t)VDP2(TVMD), *tvmd);
+	vdp2_regs_bits_set(TVMD, TVMD_DISP, 0);
+	vdp2_regs_write_now(TVMD);
 }
 
 /* DISP set in the shadow and no write during the call (system.md, slTVOn, #250): Janus's vdp2_tvmd_display_set,

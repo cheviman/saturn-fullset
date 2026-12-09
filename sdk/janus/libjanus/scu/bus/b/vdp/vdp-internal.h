@@ -69,6 +69,24 @@ _state_vdp2(void)
     return &__state_vdp2;
 }
 
+/* A register's word of the shadow by its offset from the VDP2's register block, 180000H: TVMD's 0x000 to COBB's 0x11E,
+ * the offsets vdp2/map.h names (ST-058-R2 16.1, Register Map, p. 296-314), in the
+ * shadow's own order (vdp2_regs.c, #581). sdk/tests/sgl_registers/host has its own, for the PC's word order. */
+static inline uint16_t * __always_inline
+__vdp2_regs_word(uint32_t offset)
+{
+    return &_state_vdp2()->shadow_regs.buffer[offset >> 1];
+}
+
+/* A word the CPU writes to the bus during the call, at the address as given: VDP2 VRAM takes the CPU's writes of a
+ * byte, a word or a longword (ST-058-R2 1.2, p. 3) (vdp2_vram_tables.c, #581). sdk/tests/sgl_registers/host has its
+ * own, which writes the test's array of VRAM. */
+static inline void __always_inline
+__vdp2_bus_write16(uint32_t address, uint16_t value)
+{
+    *(volatile uint16_t *)address = value;
+}
+
 extern void __vdp_init(void);
 
 extern void __vdp2_commit(scu_dma_level_t level);

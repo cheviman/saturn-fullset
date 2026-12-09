@@ -4,9 +4,11 @@
  *                  vector fix16 holds (#136, #302): the vector scaled by a power of two into [16, 32), one DIVU
  *                  reciprocal 2^48 / length, each unit component rounded from it, and the length scaled back and
  *                  saturated at fix16's largest. Private to gamemath: not installed.
- *    Version:      0.1.0
+ *                  Also the fast unit vector's reciprocal (#588): a table's guess of 1 / length and Newton steps,
+ *                  multiplications only, instead of the square root's loop and the DIVU.
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     09-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -123,6 +125,68 @@ __fix16_vec_unit_component(fix16_t scaled, int32_t reciprocal)
 	const int64_t product = ((int64_t)scaled * (int64_t)reciprocal) + FIX16_VEC_PRODUCT_HALF;
 
 	return (fix16_t)(product >> FIX16_VEC_PRODUCT_SHIFT);
+}
+
+/* #588: the fast unit vector's reciprocal, 2^40 / sqrt(S) for the scaled vector's squared length S (a raw fix16),
+ * which is 2^48 / length as __fix16_vec_reciprocal gives it, without fix16_sqrt's loop and without the DIVU. It is
+ * Quake III's fast inverse square root without its float trick, which the SH-2 has no floats for: the trick reads
+ * a float's exponent, and the scale of #136 already is the exponent here, S being in [2^24, 3 * 2^26) for a
+ * 3-vector (a component of 16.0 alone to three under 32.0) and [2^24, 2^27) for a 2-vector. A guess of
+ * y = 2^42 / sqrt(S) comes from a table indexed by S's top bits, S >> 21 (8 to 95: S in units of 32.0), and Newton
+ * steps on 1 / sqrt refine it, y' = y + y * (1 - h) / 2 with h = S * y^2 / 2^84 (1.0 when y is exact), each three
+ * dmuls.l whose MACH is taken. Each step squares the guess's relative error e and leaves about -3/2 e^2; the
+ * table's entries (gen_vec_newton.py writes them) leave e under 2.95% at the ends of their range (index 8, where a
+ * range of 2^21 is widest against S), so the first step leaves under 0.13% and the second under 2.6e-6.
+ *
+ * The scales keep every product inside 32 signed bits and every MACH at 23 bits or more: y in (2^28.2, 2^30],
+ * a = y^2 / 2^32 in (2^24.4, 2^28], s = S << 3 under 3 * 2^29, b = s * a / 2^32 = h * 2^23, and
+ * (1 - h) * 2^23 << 8 = (1 - h) / 2 * 2^32, under 2^28 in magnitude after the table's guess. The reciprocal is
+ * y >> 2. */
+#define FIX16_VEC_NEWTON_INDEX_SHIFT    21
+#define FIX16_VEC_NEWTON_INDEX_FIRST    8U
+#define FIX16_VEC_NEWTON_INDEX_END      96U
+#define FIX16_VEC_NEWTON_COUNT          (FIX16_VEC_NEWTON_INDEX_END - FIX16_VEC_NEWTON_INDEX_FIRST)
+#define FIX16_VEC_NEWTON_S_SHIFT        3
+/* h's 1.0: s * a / 2^32 = (S << 3) * (2^84 / S) / 2^64. */
+#define FIX16_VEC_NEWTON_ONE            0x00800000L
+#define FIX16_VEC_NEWTON_DELTA_SHIFT    8
+#define FIX16_VEC_NEWTON_RECIPROCAL_SHIFT 2
+/* Two steps: one step fewer leaves up to 86 steps of error on a unit component (fix16_vec_newton.py's control). */
+#define FIX16_VEC_NEWTON_STEPS          2U
+
+/* fix16_vec_newton.c, from gen_vec_newton.py: entry k for index FIX16_VEC_NEWTON_INDEX_FIRST + k. */
+extern const int32_t __fix16_vec_newton_table[FIX16_VEC_NEWTON_COUNT];
+
+/* One Newton step on y ~ 2^42 / sqrt(S), s being S << 3. */
+static inline int32_t __always_inline
+__fix16_vec_newton_step(int32_t y, int32_t s)
+{
+	const int32_t a = fix16_high_mul(y, y);
+	const int32_t b = fix16_high_mul(s, a);
+	/* As unsigned: (1 - h) is negative when y is over, and shifting a negative value left is undefined in C. */
+	const int32_t delta = (int32_t)((uint32_t)(FIX16_VEC_NEWTON_ONE - b) << FIX16_VEC_NEWTON_DELTA_SHIFT);
+
+	return (y + fix16_high_mul(y, delta));
+}
+
+/* 2^40 / sqrt(S) for the scaled vector's squared length S, the table's guess and `steps` Newton steps. The table and
+ * the steps are arguments so fix16_vec_newton.py's controls run this same code with one step fewer or another
+ * table: the library passes __fix16_vec_newton_table and FIX16_VEC_NEWTON_STEPS, constants, and the loop unrolls. */
+static inline int32_t __always_inline
+__fix16_vec_reciprocal_newton(fix16_t sqr_length, const int32_t *table, uint32_t steps)
+{
+	const uint32_t index = (uint32_t)sqr_length >> FIX16_VEC_NEWTON_INDEX_SHIFT;
+	const int32_t s = (int32_t)((uint32_t)sqr_length << FIX16_VEC_NEWTON_S_SHIFT);
+
+	int32_t y = table[index - FIX16_VEC_NEWTON_INDEX_FIRST];
+
+	/* Unrolled: GCC's -O2 kept the two steps as a loop with its counter and branch (08-12-2026, the test's ELF). */
+#pragma GCC unroll 4
+	for (uint32_t i = 0; i < steps; i++) {
+		y = __fix16_vec_newton_step(y, s);
+	}
+
+	return (int32_t)((uint32_t)y >> FIX16_VEC_NEWTON_RECIPROCAL_SHIFT);
 }
 
 /* The scaled vector's length back at the vector's scale, fix16's largest when it is past it. */

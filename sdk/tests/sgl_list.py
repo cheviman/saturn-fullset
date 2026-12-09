@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.12.0
+Version:      0.16.1
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -25,6 +25,17 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               native, #505)
               08-12-2026 (0.12.0: #513's two records replayed, list_corners_turned.txt and list_corners_quads.txt;
               NOT_REPLAYED empty; Janus's VDP headers on the PC, broken in the controls with --janus-vdp, #526)
+              08-12-2026 (0.13.0: libmic3d's light and depth rules on the PC, broken in the controls with --mic3d,
+              #580)
+              08-12-2026 (0.14.0: slDispSpriteHV's corners are liblayer2d's sprite_turn_fine.c, built on the PC;
+              its controls put back liblayer2d's default corners and take out its SGL exception, #577)
+              08-12-2026 (0.15.0: libsgl's list is liblayer2d's draw_list_work: draw_list_work.c on the PC with
+              sgl_list/draw_list_work_host.c as its bus, and the controls that broke list.c's list break it, with
+              --layer2d, #579)
+              08-12-2026 (0.16.0: math.c's sine and perspective.c's distance are gamemath's, built on the PC, and
+              slPerspective's controls broken on its call and SGL's exceptions, #576)
+              09-12-2026 (0.16.1: the tangent's 16 KB table of every 4th angle, fix16_tan_trunc_step4.c, on the PC
+              and in the true-tangent control, #623)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -107,12 +118,24 @@ SPEC_ROOT = ROOT / "spec"
 LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
 # Janus's VDP headers, which libsgl's list and sprite modules include (vdp1/corners.h, #484, #526).
 JANUS_VDP = ROOT / "sdk" / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp"
+# libmic3d's folder, whose mic3d/shade_rules.h polygon.c's light and depth levels call (#580).
+MIC3D = ROOT / "sdk" / "janus" / "libmic3d"
+# libsgl's list is liblayer2d's draw_list_work (#579): on the PC its source builds with sgl_list/draw_list_work_host.c
+# as its bus, and list.c finds its header beside libsgl's folder (../liblayer2d), as in the tree.
+LIBLAYER2D = ROOT / "sdk" / "janus" / "liblayer2d"
 PROJECT = HERE / "sgl_list"
 # math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
 GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / "janus" / "libjanus" / "gamemath")
 	for x in ("-I", str(path))]
+# math.c's sine and perspective.c's distance are gamemath's too (#576): their sources are plain C, built as they are.
 GAMEMATH_HOST_SOURCES = [str(HERE / "gamemath_host" / "gamemath_host.c"),
-	str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / "fix16" / "fix16_mat43_stack.c")]
+	*[str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / f) for f in ("fix16/fix16_mat43_stack.c",
+		"fix16/fix16_trig_trunc.c", "fix16/fix16_tan_trunc.c", "fix16/fix16_tan_trunc_step4.c", "math3d_view.c")]]
+# sprite.c's turn is liblayer2d's sprite_turn_fine.c (#577), which includes <stdint.h> and vdp1/corners.h only, so
+# it builds on the PC as it is. sprite.c includes "../liblayer2d/sprite_turn_fine.h": from a copy of libsgl (the
+# controls') gcc finds it through this folder on the path.
+GAMEMATH_HOST_INCLUDES += ["-I", str(LIBLAYER2D)]
+GAMEMATH_HOST_SOURCES += [str(LIBLAYER2D / "sprite_turn_fine.c")]
 
 # A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
 FAR_DOTS = 512
@@ -1817,13 +1840,15 @@ def run_pc(args, folder):
 	(folder / "sgl_host_map.h").write_text("/* none */\n", encoding="utf-8")
 	libsgl = Path(args.libsgl)
 	exe = folder / ("t.exe" if os.name == "nt" else "t")
-	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp)) for x in ("-I", str(path))]
+	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp), Path(args.mic3d),
+		Path(args.layer2d))
+		for x in ("-I", str(path))]
 	includes += GAMEMATH_HOST_INCLUDES
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
 		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")],
-		*GAMEMATH_HOST_SOURCES]
+		*layer2d_host_sources(args), *GAMEMATH_HOST_SOURCES]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -1842,6 +1867,11 @@ def run_pc(args, folder):
 	if not args.wrong:
 		bad += run_negative_pc(args, folder, libsgl, includes)
 	return bad
+
+
+def layer2d_host_sources(args):
+	"""draw_list_work.c and the PC's bus in draw_list_work_bus.c's place (#579)."""
+	return [str(Path(args.layer2d) / "draw_list_work.c"), str(PROJECT / "draw_list_work_host.c")]
 
 
 def run_native(args, folder):
@@ -2046,7 +2076,7 @@ def run_negative_pc(args, folder, libsgl, includes):
 			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
 			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
 			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")],
-			*GAMEMATH_HOST_SOURCES]
+			*layer2d_host_sources(args), *GAMEMATH_HOST_SOURCES]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
 			print(f"FAIL negative: {name} doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -2174,14 +2204,19 @@ def run_late(run, folder):
 # A rule broken in the code, in one place each: (the rule, the file, the text, what it becomes, the run that must
 # report it first among the ones that do).
 BROKEN = (
-	("equal keys in call order", "list.c", "\t_sgl_entry(number)->next = SGL_ENTRY_NONE;\n\tif (order->first == SGL_ENTRY_NONE) {",
-		"\t_sgl_entry(number)->next = order->first;\n\torder->first = (int16_t)number;\n\treturn;\n\tif (order->first == SGL_ENTRY_NONE) {", "list_sort"),
-	("the greatest key first", "list.c", "for (uint32_t k = SGL_SORT_BUCKETS; k > 0; k--) {\n\t\t\tif (_sgl_sort_heads[k - 1]",
-		"for (uint32_t j = SGL_SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tif (_sgl_sort_heads[k - 1]", "list_sort"),
-	("the key less the near plane", "sprite.c", "_sgl_list_sprite_take(_sgl_dot(z - near));", "_sgl_list_sprite_take(_sgl_dot(z));",
-		"list_depth"),
-	("z greater than the near plane", "sprite.c", "if ((z <= near) ||", "if ((z < near) ||", "list_z"),
-	("slWindow's depth", "list.c", "near + (int64_t)window->depth", "(int64_t)window->depth", "list_z"),
+	# "layer2d/..." is a file of liblayer2d's: libsgl's list is its draw_list_work since #579.
+	("equal keys in call order", "layer2d/draw_list_work.c",
+		"\t*_entry_link(number) = _ENTRY_NONE;\n\tif (s->first == _ENTRY_NONE) {",
+		"\t*_entry_link(number) = s->first;\n\ts->first = (int16_t)number;\n\treturn;\n\tif (s->first == _ENTRY_NONE) {",
+		"list_sort"),
+	("the greatest key first", "layer2d/draw_list_work.c",
+		"for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {\n\t\t\tif (_sort_heads[k - 1]",
+		"for (uint32_t j = _SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tif (_sort_heads[k - 1]", "list_sort"),
+	("the key less the near plane", "layer2d/draw_list_work.c", "(uint16_t)((uint32_t)(z - near) >> _FIXED_SHIFT)",
+		"(uint16_t)((uint32_t)z >> _FIXED_SHIFT)", "list_depth"),
+	("z greater than the near plane", "layer2d/draw_list_work.c", "if ((z <= near) ||", "if ((z < near) ||", "list_z"),
+	("slWindow's depth", "layer2d/draw_list_work.c", "(near + ((int64_t)far << _FIXED_SHIFT))",
+		"((int64_t)far << _FIXED_SHIFT)", "list_z"),
 	("the limit across", "sprite.c", "#define SGL_LIMIT_X\t320", "#define SGL_LIMIT_X\t321", "list_z"),
 	("slDispSpriteHV's x by its whole part", "sprite.c", "_sgl_x_allowed(whole_x, window)",
 		"_sgl_x_allowed(pos[SGL_POS_X], window)", "list_z"),
@@ -2220,46 +2255,52 @@ BROKEN = (
 		"for (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT; k++) {",
 		"for (uint32_t k = VDP1_CORNERS_B; k < VDP1_CORNERS_COUNT; k++) {", "list_corners_quads"),
 	("the quads' four outside: the polygons' rule, not the sprites'", "list.c",
-		"first = polygon ? _sgl_corner_outside_polygon(command) : _sgl_corner_outside_sprite(command);",
-		"first = _sgl_corner_outside_sprite(command);", "list_corners_quads"),
+		"vdp1_corners_start_at(command, polygon ? _sgl_corner_outside_polygon(command) : _sgl_corner_outside_sprite(command));",
+		"vdp1_corners_start_at(command, _sgl_corner_outside_sprite(command));", "list_corners_quads"),
+	("the first corner inside", "list.c", ".corners = DRAW_LIST_WORK_CORNERS_FIRST_INSIDE,",
+		".corners = DRAW_LIST_WORK_CORNERS_AS_GIVEN,", "list_corners"),
 	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
 	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
 	# The 16th word (#509, sprite.md): written 0 as #386 item 14 read it. No record fails it, as their VRAM held 0
 	# there: write_vram's mark does.
-	("the 16th word not written", "list.c", "transfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_SENT_BYTES,",
-		"((uint16_t *)(uintptr_t)command)[SGL_CMD_WORDS - 1] = 0;\n\ttransfers[count] = (sgl_transfer_t){\n"
-		"\t\t.bytes = SGL_TABLE_BYTES,", "list_sprites"),
+	("the 16th word not written", "list.c", ".sent_words = SGL_SENT_WORDS,", ".sent_words = SGL_CMD_WORDS,", "list_sprites"),
 	# The clearing command with a negative frame count (#505, system.md): none at all, its size the width and height
 	# (not less 1), and one in TV_704x480 too, each failing negative.c's runs.
-	("the clearing command", "list.c", "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);",
-		"return false;", "negative"),
-	("the clearing command's size less 1", "list.c", "(uint16_t)(_sgl_system.width - 1));", "(uint16_t)_sgl_system.width);",
-		"negative"),
-	("no clearing command in TV_704x480", "list.c", "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);",
-		"return (_sgl_system.frames < 0);", "negative"),
-	("a second window's tables", "list.c", "\t\t\t_sgl_list_second_window_add();", "\t\t\t;", "list_frames"),
+	("the clearing command", "list.c",
+		".clear = (_sgl_system.frames < 0) ? DRAW_LIST_WORK_CLEAR_EACH_FRAME : DRAW_LIST_WORK_CLEAR_NONE,",
+		".clear = DRAW_LIST_WORK_CLEAR_NONE,", "negative"),
+	("the clearing command's size less 1", "layer2d/draw_list_work.c", "words->words[_WORD_XB] = (uint16_t)(width - 1);",
+		"words->words[_WORD_XB] = (uint16_t)width;", "negative"),
+	("no clearing command in TV_704x480", "list.c", ".clear_skip_count = SGL_CLEAR_SKIP_COUNT,",
+		".clear_skip_count = 0,", "negative"),
+	("a second window's tables", "layer2d/draw_list_work.c", "\t\t\t\t_window_tables_add(&work->slots[slot]);", "\t\t\t\t;",
+		"list_frames"),
 	("the first window holds", "list.c", "_sgl_list.first_window = _sgl_list.windows[0];",
-		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[_sgl_list.window];", "list_frames"),
-	("nothing written past END", "list.c", "_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);",
-		"_sgl_list_end_write(_sgl_list_first_table() + _sgl_list.transfer_count);\n"
-		"\t_sgl_list_word_write(_sgl_list_first_table() + _sgl_list.transfer_count + 1, SGL_CMD_COLR, 0);", "list_frames"),
-	("MaxPolygons", "list.c", "(commands <= (MaxPolygons - _sgl_list.commands))", "(commands <= (MaxPolygons + 1 - _sgl_list.commands))",
-		"list_limits:polygons"),
-	("MaxVertices", "list.c", "(points <= (MaxVertices - _sgl_list.point_count))",
-		"(points < (MaxVertices - _sgl_list.point_count))", "list_limits:vertices"),
+		"_sgl_list.first_window = _sgl_list.windows[0] = _sgl_list.windows[draw_list_work_window_get()];", "list_frames"),
+	("nothing written past END", "layer2d/draw_list_work.c",
+		"draw_list_work_words_write(_work.first_table + _work.transfers, _work.work->end);",
+		"draw_list_work_words_write(_work.first_table + _work.transfers, _work.work->end);\n"
+		"\t_draw_list_work_bus_write16(DRAW_LIST_WORK_VDP1_VRAM + (_work.first_table + _work.transfers + 1) * "
+		"DRAW_LIST_WORK_TABLE_BYTES + 3 * sizeof(uint16_t), 0);", "list_frames"),
+	("MaxPolygons", "layer2d/draw_list_work.c", "return count <= (_work.work->command_limit - _work.commands);",
+		"return count <= (_work.work->command_limit + 1 - _work.commands);", "list_limits:polygons"),
+	("MaxVertices", "layer2d/draw_list_work.c", "!(points <= (work->point_limit - _work.points))",
+		"!(points < (work->point_limit - _work.points))", "list_limits:vertices"),
 	# #386's items 10, 12, 14 and 16 (sprite.md, polygon.md): each broken in one place.
 	("slDispPolygon's second argument", "polygon.c", "attributes != SGL_DISP_FIRST_ATTR", "false", "list_models"),
-	("the words a command doesn't write kept", "list.c", "\tentry->key = key;\n\n\treturn entry->command;",
-		"\tentry->key = key;\n\tfor (uint32_t w = 0; w < SGL_CMD_WORDS; w++) {\n\t\tentry->command[w] = 0;\n\t}\n\n"
-		"\treturn entry->command;", "list_frames"),
-	("the halves alternating", "list.c", "\t_sgl_list.half ^= 1;", "\t_sgl_list.half ^= 0;", "list_sprites"),
-	("slPutPolygon's faces from the half's start", "list.c", "model->from_end ? _sgl_entry_from_end() : _sgl_entry_from_start()",
-		"_sgl_entry_from_end()", "list_models"),
+	("the words a command doesn't write kept", "layer2d/draw_list_work.c",
+		"\tcommand[DRAW_LIST_WORK_KEY_WORD] = key;\n\n\treturn command;",
+		"\tfor (uint32_t w = 0; w < DRAW_LIST_WORK_TABLE_WORDS; w++) {\n\t\tcommand[w] = 0;\n\t}\n"
+		"\tcommand[DRAW_LIST_WORK_KEY_WORD] = key;\n\n\treturn command;", "list_frames"),
+	("the halves alternating", "layer2d/draw_list_work.c", "\tif (++_work.half >= work->halves) {",
+		"\tif (++_work.half >= 1) {", "list_sprites"),
+	("slPutPolygon's faces from the half's start", "list.c",
+		"model->from_end ? DRAW_LIST_WORK_FROM_LAST : DRAW_LIST_WORK_FROM_FIRST", "DRAW_LIST_WORK_FROM_LAST", "list_models"),
 	("dir's direction bits turned over, not set", "janus/vdp1/corners.h",
 		"table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_ACROSS;",
 		"list_corners"),
-	("SortListSize", "list.c", "if (count >= (SortListSize / SGL_TRANSFER_BYTES))",
-		"if (count > (SortListSize / SGL_TRANSFER_BYTES))", "list_limits:sort_list"),
+	("SortListSize", "layer2d/draw_list_work.c",
+		"if (count >= _work.transfer_limit) {", "if (count > _work.transfer_limit) {", "list_limits:sort_list"),
 	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);",
 		"point->x = (int16_t)((int64_t)point->view[SGL_X] * dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
 		"list_models"),
@@ -2273,9 +2314,12 @@ BROKEN = (
 	("the far limit by the key", "polygon.c", "return (depth <= far);", "return true;", "list_models"),
 	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
 	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
-	("the light's index from the front", "polygon.c", "(away ? d : -(int64_t)d)", "(away ? -(int64_t)d : d)", "list_models"),
-	("each channel moved by the light", "polygon.c", "+ index - SGL_LIGHT_INDEX_MIDDLE;", "+ index;", "list_models"),
-	("the depth's level by the shift", "polygon.c", "(over >> shift)", "over", "list_models"),
+	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
+	("the light's index from the front", "mic3d/mic3d/shade_rules.h", "(back ? (int64_t)d : -(int64_t)d)",
+		"(back ? -(int64_t)d : (int64_t)d)", "list_models"),
+	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "+ (int32_t)level - SHADE_RULES_ENTRY_NEUTRAL;",
+		"+ (int32_t)level;", "list_models"),
+	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(over >> shift)", "over", "list_models"),
 	("Gouraud's bit with UseDepth", "polygon.c", "command[SGL_CMD_PMOD] |= CL_Gouraud;", "", "list_models"),
 	("the texture's words", "polygon.c", "command[SGL_CMD_SRCA] = texture->CGadr;", "", "list_models"),
 	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
@@ -2288,23 +2332,27 @@ BROKEN = (
 	("SORT_BFR without a face before", "polygon.c", "if ((sort == SORT_BFR) && !drawn) {\n\t\t\tcontinue;",
 		"if ((sort == SORT_BFR) && !drawn) {\n\t\t\tkey = (uint16_t)((model.near >> SGL_FIXED_SHIFT) + 1);", "list_depth"),
 	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
-	# and the record's above, and the levels 1 to 7 only (the rule before #506 took any level, up to 31).
-	("slPerspective's half angle from a + 4", "perspective.c", "#define SGL_PERSPECTIVE_HALF_ROUND\t4",
-		"#define SGL_PERSPECTIVE_HALF_ROUND\t0", "list_z"),
-	("the true tangent up to 45 degrees", "perspective.c", "const FIXED t = _sgl_tan_table[j];",
-		"const FIXED t = _sgl_tan_table[j] + (j < 2048);", "list_z"),
-	("the record's tangent above 45 degrees", "perspective.c", "const FIXED t = _sgl_tan_table[j];",
-		"const FIXED t = _sgl_tan_table[j] + (j > 2048);", "list_z"),
-	("slZdspLevel takes 1 to 7 only", "list.c",
-		"if ((level >= SGL_ZDSP_LEVEL_MIN) && (level <= SGL_ZDSP_LEVEL_MAX)) {\n\t\t_sgl_list.zdsp_level = level;",
-		"{\n\t\t_sgl_list.zdsp_level = (level > 31) ? 31 : level;", "list_z"),
+	# (gamemath's, #576) and SGL's exceptions above, and the levels 1 to 7 only (the rule before #506 took any level,
+	# up to 31). list_z's 60 and 120 degrees are j = 1365, where SGL's tangent is gamemath's, and j = 2731, where it
+	# is an exception.
+	("slPerspective's half angle from a + 4", "perspective.c",
+		"const int16_t width = (int16_t)_sgl_system.width;\n",
+		"const int16_t width = (int16_t)_sgl_system.width;\n\tangle = (ANGLE)(angle - 4);\n", "list_z"),
+	("the true tangent up to 45 degrees", "perspective.c", "\tif ((j >= SGL_TAN_EXCEPTION_FIRST)",
+		"\tif (j < 2048) {\n\t\tdist = math3d_view_distance_tan_calc(width, fix16_tan_trunc_step4((angle_t)(j << 2)) + 1);\n\t}\n"
+		"\tif ((j >= SGL_TAN_EXCEPTION_FIRST)", "list_z"),
+	("SGL's exceptions above 45 degrees", "perspective.c", "\t\tif (t != 0) {", "\t\tif (0) {", "list_z"),
+	("slZdspLevel takes 1 to 7 only", "list.c", ".shift_max = SGL_ZDSP_LEVEL_MAX,", ".shift_max = DRAW_LIST_WORK_SHIFT_MAX,",
+		"list_z"),
 	# slDispSpriteHV's turn (#401, sprite.md): #271's rule, a corner's two products rounded together; the second quarter
 	# from 8192 - k; a negative value only the opposite; v plus 1 everywhere; and the zoom point on the right not turning.
-	("each product rounded on its own", "sprite.c",
-		"corner[0][0] = pos[SGL_POS_X] + _sgl_hv_product(py, sine) - _sgl_hv_product(px, cosine);\n"
-		"\tcorner[0][1] = pos[SGL_POS_Y] - _sgl_hv_product(px, sine) - _sgl_hv_product(py, cosine);",
-		"corner[0][0] = pos[SGL_POS_X] + ((py * sine - px * cosine) >> SGL_FIXED_SHIFT);\n"
-		"\tcorner[0][1] = pos[SGL_POS_Y] + ((-px * sine - py * cosine) >> SGL_FIXED_SHIFT);", "list_turns"),
+	# Since #577 the corners are liblayer2d's: sprite.c's option (the corners walked by their sides) put back to
+	# liblayer2d's default, and its SGL exception (a side one dot more: B at w, the middle at w / 2) taken out, must
+	# each miss.
+	("the corners walked by their sides", "sprite.c", ".rule = SPRITE_TURN_CORNERS_SIDES_16_16",
+		".rule = SPRITE_TURN_CORNERS_EXACT", "list_turns"),
+	("SGL's exception, B at w and the middle at w / 2", "sprite.c", "#define SGL_HV_EXCEPTION_DOTS\t1",
+		"#define SGL_HV_EXCEPTION_DOTS\t0", "list_turns"),
 	("the second quarter from 8191 - k", "sprite.c", "(SGL_HV_QUARTER_STEPS - 1 - k)", "(SGL_HV_QUARTER_STEPS - k)", "list_turns"),
 	("a negative value the NOT of the positive one", "sprite.c", "return (quarter < 2) ? v : ~v;", "return (quarter < 2) ? v : -v;",
 		"list_turns"),
@@ -2316,11 +2364,12 @@ BROKEN = (
 def controls(args):
 	bad = 0
 
-	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None):
+	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None, mic3d=None, layer2d=None):
 		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
 			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), "--janus-vdp",
-			str(janus_vdp or args.janus_vdp), *extra], capture_output=True,
+			str(janus_vdp or args.janus_vdp), "--mic3d", str(mic3d or args.mic3d), "--layer2d",
+			str(layer2d or args.layer2d), *extra], capture_output=True,
 			text=True)
 		out = r.stdout + r.stderr
 		problems = [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)]
@@ -2338,8 +2387,19 @@ def controls(args):
 		try:
 			shutil.copytree(args.libsgl, folder / "libsgl")
 			shutil.copytree(args.janus_vdp, folder / "vdp")
-			# "janus/..." is a file of Janus's VDP headers (the generic part, #484), the rest libsgl's.
-			source = (folder / "vdp" / file[len("janus/"):]) if file.startswith("janus/") else (folder / "libsgl" / file)
+			shutil.copytree(Path(args.mic3d) / "mic3d", folder / "mic3d" / "mic3d")
+			# Beside libsgl, where list.c finds draw_list_work.h (../liblayer2d), as in the tree (#579).
+			shutil.copytree(args.layer2d, folder / "liblayer2d")
+			# "janus/..." is a file of Janus's VDP headers (the generic part, #484), "mic3d/..." of libmic3d's folder
+			# (#580), "layer2d/..." one of liblayer2d's (#579), the rest libsgl's.
+			if file.startswith("janus/"):
+				source = folder / "vdp" / file[len("janus/"):]
+			elif file.startswith("mic3d/"):
+				source = folder / "mic3d" / file[len("mic3d/"):]
+			elif file.startswith("layer2d/"):
+				source = folder / "liblayer2d" / file[len("layer2d/"):]
+			else:
+				source = folder / "libsgl" / file
 			text = source.read_text(encoding="utf-8")
 			if text.count(old) != 1:
 				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
@@ -2347,7 +2407,8 @@ def controls(args):
 				continue
 			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 			run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
-				libsgl=folder / "libsgl", janus_vdp=folder / "vdp")
+				libsgl=folder / "libsgl", janus_vdp=folder / "vdp", mic3d=folder / "mic3d",
+				layer2d=folder / "liblayer2d")
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
@@ -2439,7 +2500,9 @@ def controls(args):
 	bad += found != 1
 
 	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
-		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp)], capture_output=True, text=True)
+		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp), "--mic3d", str(args.mic3d),
+		"--layer2d", str(args.layer2d)],
+		capture_output=True, text=True)
 	print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
 	print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
 	bad += r.returncode != 0
@@ -2455,6 +2518,10 @@ def main():
 	parser.add_argument("--libsgl", default=str(LIBSGL), help="on the PC, build this copy of libsgl (the controls')")
 	parser.add_argument("--janus-vdp", default=str(JANUS_VDP), help="on the PC, with this copy of Janus's VDP headers"
 		" (the controls')")
+	parser.add_argument("--mic3d", default=str(MIC3D), help="on the PC, with this copy of libmic3d's folder (the"
+		" controls')")
+	parser.add_argument("--layer2d", default=str(LIBLAYER2D), help="on the PC, with this copy of liblayer2d (the"
+		" controls'): draw_list_work.c, libsgl's list (#579)")
 	parser.add_argument("--keep", help="work in this folder and keep it")
 	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")

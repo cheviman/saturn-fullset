@@ -4,7 +4,7 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.6.0
+Version:      0.6.1
 Created:      29-11-2026
 Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
@@ -13,6 +13,9 @@ Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page se
               s9's two controls, #364)
               07-12-2026 (0.5.0: no vector changes, the on-chip ones included, and their control, #504)
               08-12-2026 (0.6.0: s9's writes reach no memory, and the guard checked by s9_sound, #364)
+              08-12-2026 (0.5.1: the open control is event.c with no SGL exception, #578; s9_plain's two writes
+                          side by side)
+              09-12-2026 (0.6.1: the merge of #364's s9_sound with #578's event.c)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -67,8 +70,9 @@ prints what the record's probe printed: its "OPEN n" line must be the record's n
 its "PUSH" lines the record's push lines. Three tokens hold an entry's absolute address (EventBuf[0]:, WorkBuf[0]:
 and n_head:), which is where the probe's arrays were and not where the disc's are: the rest of each is compared,
 and the addresses by their distances from the first one, which the record's header layout fixes (the disc lays
-its arrays out the same way). The control is the open disc with an event.c whose give back writes at
-RemainEvent[EventCount], the whole count, as before #331 (CMakeLists.txt): it must differ from the record.
+its arrays out the same way). The control is the open disc with an event.c with no SGL exception
+(CMakeLists.txt, #578): every take, give and chain past a capacity refused, as libtask refuses it, where SGL reads
+or writes past its arrays; it must differ from the record.
 """
 
 import argparse
@@ -902,10 +906,10 @@ def main():
 					print(f"ok   open: records/event_open.txt's {n_parts} parts ({n_tokens} tokens, {n_addresses} of "
 						f"them with an address, compared by their distances) and {n_pushes} push lines, 0 differences")
 			elif diffs:
-				print(f"ok   open control: event.c's old count rule differs from the record in {len(diffs)} places, "
+				print(f"ok   open control: event.c with no SGL exception differs from the record in {len(diffs)} places, "
 					f"the first {diffs[0]}")
 			else:
-				print("FAIL open control: event.c's old count rule gives the record")
+				print("FAIL open control: event.c with no SGL exception gives the record")
 				failed += 1
 
 		# What every page's header shows on the screen: the console's photo against the native.

@@ -1,0 +1,610 @@
+/**
+ *    Name:         draw_list_work.c
+ *    Description:  draw_list in the program's memory (#579): the implementation of draw_list_work.h
+ *    Version:      0.2.0
+ *    Created:      08-12-2026
+ *    Modified:     08-12-2026 (0.2.0: draw_list_work.h's 0.2.0, #579)
+ *    Author:       Sebastian Toyos
+ *
+ *    The frame's state is here; the memory is the program's (draw_list_work_t). A window's order links its entries
+ *    by their numbers in the half, through each entry's link word, and the close sorts it by the key word a byte at
+ *    a time: a stable pass of the list for each byte, the low one first, the buckets read from the greatest down,
+ *    which leaves the greatest key first and equal keys in the order they were linked (call order). Nothing moves
+ *    in memory: the SCU's table gives the order, each transfer one entry's table.
+ *
+ *    The SCU and VDP1 VRAM are reached only through draw_list_work_bus.h, so this file builds on the PC, where a
+ *    test gives its own bus (sdk/tests/draw_list_work, sdk/tests/sgl_list).
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <vdp1/corners.h>
+
+#include "draw_list_work.h"
+#include "draw_list_work_bus.h"
+
+// A 16.16 z's whole units.
+#define _FIXED_SHIFT	16
+
+// No entry: an order's end. An entry's number can be below 0 or past the half's last one (draw_list_work_t).
+#define _ENTRY_NONE	INT16_MIN
+
+// The key sorted a byte at a time.
+#define _SORT_BUCKETS	256
+#define _SORT_PASSES	2
+#define _SORT_BITS	8
+
+// The two tables of a window after the first (ST-013-R3 §7.2, p. 112; §7.3, p. 116): CMDCTRL's command select
+// bits 1000B and 1010B, its end bit and jump mode 0 (next), CMDLINK 0, the coordinates where the fields are, and
+// every word the VDP1 doesn't read of them 0.
+#define _CTRL_USER_CLIP	0x0008
+#define _CTRL_LOCAL	0x000A
+#define _WORD_CTRL	0
+#define _WORD_XA	6
+#define _WORD_YA	7
+#define _WORD_XB	8
+#define _WORD_YB	9
+#define _WORD_XC	10
+#define _WORD_YC	11
+#define _TABLE_CLIP	0
+#define _TABLE_LOCAL	1
+
+// A longword's upper word.
+#define _LONG_UPPER_SHIFT	16
+
+static struct {
+	const draw_list_work_t *work;
+	const int32_t *distance;
+	uint32_t shift;
+	uint32_t half;			// the one this frame builds in
+	uintptr_t half_base;		// its first byte
+	// From draw_list_work_t's sizes at each frame's first call: the SH-2 has no divide instruction (its DIVU unit or
+	// libgcc's loop take tens of cycles), and these were divided at every entry reached (#579, sgl_list_cost.py's
+	// close of 256 sprites and a cube: 257206 cycles, 87430 read once a frame).
+	uint32_t half_bytes;		// a half's bytes
+	int32_t entry_last;		// the number of a half's last entry
+	uint32_t transfer_limit;	// the SCU's table's transfers
+	bool open;			// a call of this frame was made
+	uint32_t commands;		// the frame's: taken, reserved and drawn
+	uint32_t points;		// the frame's, reserved
+	uint32_t records;		// the frame's, reserved
+	uint32_t refused;		// the frame's refusals
+	uint32_t taken;			// draw_list_work_take's
+	uint32_t placed;		// of those, the ones in their orders
+	uint32_t place_slot;		// the window the next one placed is in
+	uint32_t from_last;		// entries given from the half's last one down
+	uint32_t from_first;		// and from its first one up
+	uint32_t slot;			// the window open now
+	uint32_t slots_open;		// the frame's windows
+	// What the last close made, for draw_list_work_send.
+	uint32_t transfers;
+	uint32_t first_table;
+	const draw_list_words_t *head;
+	uint16_t head_count;
+	draw_list_words_t clear;	// the command over the screen the last close made
+	bool clears;			// the last close made it
+} _work;
+
+static int16_t _sort_heads[_SORT_BUCKETS];
+static int16_t _sort_tails[_SORT_BUCKETS];
+
+static const int32_t _distance_none = 0;
+
+// The sizes this frame's entries and transfers are reached with: a half's bytes, the work area's over its halves
+// (draw_list_work_t), the number of its last entry, the one that starts in it last, and the transfers the SCU's
+// table holds.
+static void
+_sizes_read(void)
+{
+	const draw_list_work_t * const work = _work.work;
+
+	_work.half_bytes = work->entries_bytes / work->halves;
+	_work.half_base = (uintptr_t)work->entries + (uintptr_t)_work.half * _work.half_bytes;
+	_work.entry_last = (int32_t)(_work.half_bytes / work->entry_bytes) - 1;
+	_work.transfer_limit = work->transfers_bytes / (uint32_t)sizeof(draw_list_transfer_t);
+}
+
+// An entry of this frame's half by its number: the address, which can be outside the half (draw_list_work_t).
+static uint16_t *
+_entry(int32_t number)
+{
+	return (uint16_t *)(_work.half_base + (uintptr_t)((intptr_t)number * _work.work->entry_bytes));
+}
+
+static int16_t *
+_entry_link(int32_t number)
+{
+	return (int16_t *)&_entry(number)[DRAW_LIST_WORK_LINK_WORD];
+}
+
+// The number of the half's last entry: the one that starts in it last.
+static int32_t
+_entry_last(void)
+{
+	return _work.entry_last;
+}
+
+// A command in its entry with its key: the table's words are what the entry held, never cleared.
+static uint16_t *
+_entry_take(int32_t number, uint16_t key)
+{
+	uint16_t * const command = _entry(number);
+
+	command[DRAW_LIST_WORK_KEY_WORD] = key;
+
+	return command;
+}
+
+// An entry at the end of a window's order.
+static void
+_order_add(uint32_t slot, int32_t number)
+{
+	draw_list_work_slot_t * const s = &_work.work->slots[slot];
+
+	*_entry_link(number) = _ENTRY_NONE;
+	if (s->first == _ENTRY_NONE) {
+		s->first = (int16_t)number;
+	} else {
+		*_entry_link(s->last) = (int16_t)number;
+	}
+	s->last = (int16_t)number;
+}
+
+static void
+_slot_clear(draw_list_work_slot_t *slot, uint32_t taken)
+{
+	slot->taken = taken;
+	slot->commands = 0;
+	slot->first = _ENTRY_NONE;
+	slot->last = _ENTRY_NONE;
+}
+
+// The first call of a frame. The list before is in the other half, sent or not by now: nothing waits for it.
+static void
+_open(void)
+{
+	if (_work.open) {
+		return;
+	}
+	_work.open = true;
+	_sizes_read();
+	_work.commands = 0;
+	_work.points = 0;
+	_work.records = 0;
+	_work.refused = 0;
+	_work.taken = 0;
+	_work.placed = 0;
+	_work.place_slot = 0;
+	_work.from_last = 0;
+	_work.from_first = 0;
+	_work.slot = 0;
+	_work.slots_open = 1;
+	_slot_clear(&_work.work->slots[0], 0);
+}
+
+void
+draw_list_work_init(const draw_list_work_t *work)
+{
+	_work.work = work;
+	_work.distance = &_distance_none;
+	_work.shift = 0;
+	_work.half = 0;
+	_work.open = false;
+	_work.transfers = 0;
+	_work.first_table = DRAW_LIST_WORK_HEAD_TABLE;
+	_work.head = NULL;
+	_work.head_count = 0;
+	_work.clears = false;
+	work->slots[0].window.far = DRAW_LIST_WORK_FAR_NONE;
+	_slot_clear(&work->slots[0], 0);
+}
+
+bool
+draw_list_work_near_set(const int32_t *distance, uint32_t shift)
+{
+	if ((shift < _work.work->shift_min) || (shift > _work.work->shift_max) || (shift > DRAW_LIST_WORK_SHIFT_MAX)) {
+		return false;
+	}
+	_work.distance = distance;
+	_work.shift = shift;
+
+	return true;
+}
+
+bool
+draw_list_work_near_shift_set(uint32_t shift)
+{
+	return draw_list_work_near_set(_work.distance, shift);
+}
+
+int32_t
+draw_list_work_near_get(void)
+{
+	return *_work.distance >> _work.shift;
+}
+
+int64_t
+draw_list_work_far_get(uint32_t slot, int32_t near)
+{
+	const int32_t far = _work.work->slots[slot].window.far;
+
+	return (far == DRAW_LIST_WORK_FAR_NONE) ? INT32_MAX : (near + ((int64_t)far << _FIXED_SHIFT));
+}
+
+uint32_t
+draw_list_work_window_get(void)
+{
+	_open();
+
+	return _work.slot;
+}
+
+bool
+draw_list_work_window_open(const draw_list_work_window_t *window)
+{
+	_open();
+
+	if ((_work.slot > 0) && (_work.work->window_later == DRAW_LIST_WORK_WINDOW_LATER_REFUSES)) {
+		return false;
+	}
+
+	draw_list_work_slot_t *slot = &_work.work->slots[_work.slot];
+
+	if (slot->commands > 0) {
+		if (_work.slots_open == _work.work->slot_count) {
+			return false;
+		}
+		_work.slot = _work.slots_open++;
+		slot = &_work.work->slots[_work.slot];
+		_slot_clear(slot, _work.taken);
+	}
+	slot->window = *window;
+
+	return true;
+}
+
+// Whether count more commands fit the frame's limit.
+static bool
+_room(uint32_t count)
+{
+	return count <= (_work.work->command_limit - _work.commands);
+}
+
+uint16_t *
+draw_list_work_take(int32_t z)
+{
+	_open();
+
+	const int32_t near = draw_list_work_near_get();
+
+	// After a command drawn from the last end, the next entry there isn't the taken ones' next (draw_list_work_place).
+	if ((z <= near) || (z > draw_list_work_far_get(_work.slot, near)) || (_work.from_last != _work.taken)) {
+		return NULL;
+	}
+	if (!_room(1)) {
+		_work.refused++;
+		return NULL;
+	}
+	_work.commands++;
+	_work.work->slots[_work.slot].commands++;
+
+	_work.taken++;
+
+	return _entry_take(_entry_last() - (int32_t)_work.from_last++, (uint16_t)((uint32_t)(z - near) >> _FIXED_SHIFT));
+}
+
+// A record of the frame by its number.
+static draw_list_work_record_t *
+_record(uint32_t number)
+{
+	return (draw_list_work_record_t *)((uintptr_t)_work.work->records + (uintptr_t)number * _work.work->record_bytes);
+}
+
+void *
+draw_list_work_reserve(uint32_t commands, uint32_t points)
+{
+	_open();
+
+	const draw_list_work_t * const work = _work.work;
+	const uint32_t records = (work->record_bytes == 0) ? 0 : (work->records_bytes / work->record_bytes);
+
+	if (!_room(commands) || !(points <= (work->point_limit - _work.points)) || !(_work.records < records)) {
+		_work.refused++;
+		return NULL;
+	}
+	_work.commands += commands;
+	_work.points += points;
+	work->slots[_work.slot].commands += commands;
+
+	draw_list_work_record_t * const record = _record(_work.records++);
+
+	record->taken = _work.taken;
+	record->commands = commands;
+
+	return record;
+}
+
+uint32_t
+draw_list_work_refused_get(void)
+{
+	return _work.refused;
+}
+
+uint32_t
+draw_list_work_taken_get(void)
+{
+	return _work.taken;
+}
+
+void
+draw_list_work_place(uint32_t taken)
+{
+	const draw_list_work_slot_t * const slots = _work.work->slots;
+
+	// The k-th taken is the k-th entry from the half's last: draw_list_work_take gives them before the close's.
+	for (; _work.placed < taken; _work.placed++) {
+		while (((_work.place_slot + 1) < _work.slots_open) && (_work.placed >= slots[_work.place_slot + 1].taken)) {
+			_work.place_slot++;
+		}
+		_order_add(_work.place_slot, _entry_last() - (int32_t)_work.placed);
+	}
+}
+
+uint16_t *
+draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t key)
+{
+	const int32_t number = (end == DRAW_LIST_WORK_FROM_LAST) ? (_entry_last() - (int32_t)_work.from_last++) :
+	    (int32_t)_work.from_first++;
+	uint16_t * const command = _entry_take(number, key);
+
+	_order_add(slot, number);
+
+	return command;
+}
+
+// A window's order from the greatest key to the least, equal keys in the order they were linked.
+static int16_t
+_sort(uint32_t slot)
+{
+	int16_t first = _work.work->slots[slot].first;
+
+	for (uint32_t pass = 0; pass < _SORT_PASSES; pass++) {
+		const uint32_t shift = pass * _SORT_BITS;
+
+		for (uint32_t k = 0; k < _SORT_BUCKETS; k++) {
+			_sort_heads[k] = _ENTRY_NONE;
+		}
+		for (int16_t number = first; number != _ENTRY_NONE;) {
+			uint16_t * const entry = _entry(number);
+			const int16_t next = (int16_t)entry[DRAW_LIST_WORK_LINK_WORD];
+			const uint32_t bucket = (entry[DRAW_LIST_WORK_KEY_WORD] >> shift) & (_SORT_BUCKETS - 1);
+
+			entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)_ENTRY_NONE;
+			if (_sort_heads[bucket] == _ENTRY_NONE) {
+				_sort_heads[bucket] = number;
+			} else {
+				*_entry_link(_sort_tails[bucket]) = number;
+			}
+			_sort_tails[bucket] = number;
+			number = next;
+		}
+
+		first = _ENTRY_NONE;
+		int16_t last = _ENTRY_NONE;
+
+		for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {
+			if (_sort_heads[k - 1] == _ENTRY_NONE) {
+				continue;
+			}
+			if (first == _ENTRY_NONE) {
+				first = _sort_heads[k - 1];
+			} else {
+				*_entry_link(last) = _sort_heads[k - 1];
+			}
+			last = _sort_tails[k - 1];
+		}
+	}
+
+	return first;
+}
+
+static void
+_transfer_add(const uint16_t *table)
+{
+	const draw_list_work_t * const work = _work.work;
+	const uint32_t count = _work.transfers;
+
+	if (count >= _work.transfer_limit) {
+		return;
+	}
+
+	work->transfers[count] = (draw_list_transfer_t){
+		.bytes = work->sent_words * (uint32_t)sizeof(uint16_t),
+		.destination = DRAW_LIST_WORK_VDP1_VRAM + (_work.first_table + count) * DRAW_LIST_WORK_TABLE_BYTES,
+		.source = _draw_list_work_bus_address(table)
+	};
+	_work.transfers = count + 1;
+}
+
+// A window after the first: its two tables, built now, while no transfer reads them (draw_list_work_slot_t).
+static void
+_window_tables_add(draw_list_work_slot_t *slot)
+{
+	uint16_t * const clip = slot->tables[_TABLE_CLIP];
+	uint16_t * const local = slot->tables[_TABLE_LOCAL];
+
+	for (uint32_t k = 0; k < DRAW_LIST_WORK_TABLE_WORDS; k++) {
+		clip[k] = 0;
+		local[k] = 0;
+	}
+	clip[_WORD_CTRL] = _CTRL_USER_CLIP;
+	clip[_WORD_XA] = (uint16_t)slot->window.clip_left;
+	clip[_WORD_YA] = (uint16_t)slot->window.clip_top;
+	clip[_WORD_XC] = (uint16_t)slot->window.clip_right;
+	clip[_WORD_YC] = (uint16_t)slot->window.clip_bottom;
+	local[_WORD_CTRL] = _CTRL_LOCAL;
+	local[_WORD_XA] = (uint16_t)slot->window.local_x;
+	local[_WORD_YA] = (uint16_t)slot->window.local_y;
+
+	_transfer_add(clip);
+	_transfer_add(local);
+}
+
+// Whether this frame's list has the command over the screen: DRAW_LIST_WORK_CLEAR_EACH_FRAME, in a mode not skipped.
+static bool
+_clears(void)
+{
+	const draw_list_work_t * const work = _work.work;
+
+	if (work->clear != DRAW_LIST_WORK_CLEAR_EACH_FRAME) {
+		return false;
+	}
+	for (uint32_t k = 0; k < work->clear_skip_count; k++) {
+		if (work->clear_skip_modes[k] == work->mode) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void
+draw_list_work_close(const draw_list_words_t *head, uint16_t head_count)
+{
+	const draw_list_work_t * const work = _work.work;
+
+	// The records, in the order they were reserved, after the commands taken before each; while the list before may
+	// still be going out (they write this frame's half).
+	if (_work.open) {
+		for (uint32_t k = 0; k < _work.records; k++) {
+			draw_list_work_record_t * const record = _record(k);
+
+			draw_list_work_place(record->taken);
+			if (record->commands > 0) {
+				work->record_draw(record);
+			}
+		}
+	}
+
+	// The SCU's table is the list before's until its transfer ends.
+	_draw_list_work_bus_wait(work->dma_level);
+
+	_work.transfers = 0;
+	_work.head = head;
+	_work.head_count = head_count;
+	_work.clears = _clears();
+	_work.first_table = DRAW_LIST_WORK_HEAD_TABLE + head_count + (_work.clears ? 1 : 0);
+	if (_work.clears) {
+		const draw_list_work_window_t * const first = &work->slots[0].window;
+
+		_work.clear = *work->clear_words;
+		draw_list_words_screen_cover_set(&_work.clear, first->local_x, first->local_y, work->clear_width,
+		    work->clear_height);
+	}
+	if (_work.open) {
+		draw_list_work_place(_work.taken);
+		for (uint32_t slot = 0; slot < _work.slots_open; slot++) {
+			int16_t number = _sort(slot);
+
+			// The first window's tables are the head's; a later one without commands has none.
+			if ((slot > 0) && (number != _ENTRY_NONE)) {
+				_window_tables_add(&work->slots[slot]);
+			}
+			for (; number != _ENTRY_NONE; number = *_entry_link(number)) {
+				_transfer_add(_entry(number));
+			}
+		}
+	}
+
+	_work.open = false;
+	// The next frame builds in the next half.
+	if (++_work.half >= work->halves) {
+		_work.half = 0;
+	}
+}
+
+void
+draw_list_work_words_write(uint32_t table, const draw_list_words_t *words)
+{
+	const uint32_t address = DRAW_LIST_WORK_VDP1_VRAM + table * DRAW_LIST_WORK_TABLE_BYTES;
+
+	for (uint32_t w = 0; w < DRAW_LIST_WORK_TABLE_WORDS; w++) {
+		if ((words->mask & (1U << w)) != 0) {
+			_draw_list_work_bus_write16(address + w * (uint32_t)sizeof(uint16_t), words->words[w]);
+		}
+	}
+}
+
+void
+draw_list_work_send(void)
+{
+	for (uint32_t k = 0; k < _work.head_count; k++) {
+		draw_list_work_words_write(DRAW_LIST_WORK_HEAD_TABLE + k, &_work.head[k]);
+	}
+	if (_work.clears) {
+		draw_list_work_words_write(DRAW_LIST_WORK_HEAD_TABLE + _work.head_count, &_work.clear);
+	}
+	draw_list_work_words_write(_work.first_table + _work.transfers, _work.work->end);
+	if (_work.transfers > 0) {
+		_draw_list_work_bus_send(_work.work->transfers, _work.transfers, _work.work->dma_level);
+	}
+}
+
+void
+draw_list_words_long_set(draw_list_words_t *words, uint32_t word, uint32_t value)
+{
+	words->words[word] = (uint16_t)(value >> _LONG_UPPER_SHIFT);
+	words->words[word + 1] = (uint16_t)value;
+	words->mask |= (uint16_t)(DRAW_LIST_WORD_BIT(word) | DRAW_LIST_WORD_BIT(word + 1));
+}
+
+void
+draw_list_work_window_screen(draw_list_work_window_t *window, uint16_t width, uint16_t height)
+{
+	*window = (draw_list_work_window_t){
+		.clip_left = 0,
+		.clip_top = 0,
+		.clip_right = (int16_t)(width - 1),
+		.clip_bottom = (int16_t)(height - 1),
+		.local_x = (int16_t)(width / 2),
+		.local_y = (int16_t)(height / 2),
+		.far = DRAW_LIST_WORK_FAR_NONE
+	};
+}
+
+void
+draw_list_words_screen_cover_set(draw_list_words_t *words, int16_t local_x, int16_t local_y, uint16_t width,
+    uint16_t height)
+{
+	words->words[_WORD_XA] = (uint16_t)-local_x;
+	words->words[_WORD_YA] = (uint16_t)-local_y;
+	words->words[_WORD_XB] = (uint16_t)(width - 1);
+	words->words[_WORD_YB] = (uint16_t)(height - 1);
+	words->mask |= (uint16_t)(DRAW_LIST_WORD_BIT(_WORD_XA) | DRAW_LIST_WORD_BIT(_WORD_YA) | DRAW_LIST_WORD_BIT(_WORD_XB) |
+	    DRAW_LIST_WORD_BIT(_WORD_YB));
+}
+
+bool
+draw_list_work_corners_start(uint16_t *command, uint32_t slot)
+{
+	if (_work.work->corners == DRAW_LIST_WORK_CORNERS_AS_GIVEN) {
+		return true;
+	}
+
+	const draw_list_work_window_t * const window = &_work.work->slots[slot].window;
+	const int32_t left = window->clip_left - window->local_x;
+	const int32_t right = window->clip_right - window->local_x;
+	const int32_t top = window->clip_top - window->local_y;
+	const int32_t bottom = window->clip_bottom - window->local_y;
+
+	for (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT; k++) {
+		if (vdp1_corners_inside(vdp1_corners_x(command, k), vdp1_corners_y(command, k), left, top, right, bottom)) {
+			vdp1_corners_start_at(command, k);
+			return true;
+		}
+	}
+
+	return false;
+}

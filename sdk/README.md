@@ -491,12 +491,30 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --control
    ```
 
+   `draw_list_work`, the list in the program's memory (#579), [`tests/draw_list_work`](tests/draw_list_work), on
+   the PC: each option (the entry size and the halves, the SCU's table and its length, the words sent, the head
+   tables written word by word, the near limit as a shift of the program's distance and the shifts taken, the
+   command and point limits, a window's far limit and its tables, a later window refused, the records drawn at the
+   close in call order and the refusals counted, the corner a command starts at, the command over the screen at
+   each frame's start and the modes that skip it, a longword's words, the screen's window and a command over the
+   screen) against what the script works out from the options, every word written to VDP1 VRAM
+   and every transfer with its words. `--controls` breaks each option in a copy of `draw_list_work.c` (or its
+   header): each of the 39 runs must differ, and its object must not be the original's. libsgl's list runs over it
+   (`sgl_list.py`):
+
+   ```
+   py sdk/tests/draw_list_work.py --cc gcc
+   py sdk/tests/draw_list_work.py --cc gcc --controls
+   ```
+
    liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
    gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
    `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
-   `sprite_turn_add` whose command tables and frame dots are at those corners. `--controls` also runs the two
-   control discs (each product rounded on its own; the sprites a dot right) and the other rule against the real
-   dump, which must fail:
+   `sprite_turn_add` whose command tables and frame dots are at those corners; and the same with
+   `sprite_turn_fine.h`'s other rule (#577), A and the sides walked, every product taken to 16.16, against
+   that header's arithmetic. `--controls` also runs the two control discs (each product rounded on its own; the sprites a dot
+   right), the apart rule against the real dump, and the other rule's dump against the default rule, which must
+   fail:
 
    ```
    py sdk/tests/sprite_turn/sprite_turn.py build/sdk
@@ -576,6 +594,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec2.py build/sdk
    ```
 
+   gamemath's fast unit vector (#588), [`tests/fix16_vec_newton`](tests/fix16_vec_newton):
+   `fix16_vec3_normalize_table_newton2`, `fix16_vec2_normalize_table_newton2` and their `normalized` forms, the
+   option beside the exact functions (a table's guess of 1 / length and two Newton steps), on the vectors at both
+   ends of every entry of the table's range (88 for a 3-vector, 56 for a 2-vector), a sweep of 256 across fix16's
+   range and the named ends, written to VDP2 VRAM and read from `--dump`. `fix16_vec_newton.py` checks each
+   component and the unit vector's length against the exact unit vector worked out with Python's integers, within
+   the errors `fix16_vec3.h` and `fix16_vec2.h` state, and each one the arithmetic `fix16_vec-internal.h` states;
+   its controls, the same code with one Newton step fewer and with each index reading its neighbour's entry, must
+   pass the stated error, and nm must find them in the ELF. It reports the cycles of one unit vector, exact against
+   the option, in interleaved passes:
+
+   ```
+   py sdk/tests/fix16_vec_newton.py build/sdk
+   ```
+
    gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
    the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
    past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,
@@ -622,6 +655,31 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/fix16_sqrt.py build/sdk
+   ```
+
+   gamemath's 16-bit sine, cosine and tangent test (#576), [`tests/fix16_trig_trunc`](tests/fix16_trig_trunc): every
+   one of the 65536 angles through `fix16_sin_trunc`, `fix16_cos_trunc`, `fix16_sincos_trunc`,
+   `fix16_sincos_trunc_step` (a step of 2), `fix16_tan_trunc`, `fix16_tan_trunc_step4` (#623),
+   `fix16_angle_table_nearest_get` (steps of 8, 256
+   and a turn), `math3d_view_distance_tan_calc` (320 dots) and `math3d_view_distance_fov_calc` (320 dots, steps of
+   8), hashed by blocks of 4096 and printed through
+   `--sci-out`, with 15 named distances. `fix16_trig_trunc.py` works the same hashes out from the exact values
+   (each sine and cosine from its series at the angle itself, in integers scaled by 2^256, truncated toward zero) and
+   needs every block exact; each control, on the same disc, must miss: gamemath's older 1024-step `fix16_sin`,
+   `fix16_cos`, `fix16_sincos` and `fix16_tan`, every angle for the step and for `fix16_tan_trunc_step4`, the table
+   read at the step below, the
+   distance rounded to the nearest, the field of view's half at the step below. It prints the cycles a call takes, the new functions' against the older ones':
+
+   ```
+   py sdk/tests/fix16_trig_trunc.py build/sdk
+   ```
+
+   How many of SGL's sine, cosine and tangent entries gamemath's rule gives (#576), from `spec/sgl/math.md` and
+   `records/slPerspective.txt` against gamemath's tables, on the PC (those that differ are SGL's errors, libsgl's
+   `SGL exception:` lists over the call, gen_sine.py and gen_tan.py); `--list` prints every entry that differs:
+
+   ```
+   py sdk/tests/sgl_trig_count.py
    ```
 
    The four gamemath fixes taken from libyaul after 6012f79 (#496), [`tests/fix16_upstream_fixes`](tests/fix16_upstream_fixes):
@@ -812,12 +870,16 @@ come on top of this (the SDK milestone's issues).
    lights, channels kept at 0 and at 31, a palette code and a face with no light on left as they are, three with
    lighting by vertex on too, which flat lighting turns off), 9 depth cued (`render_depth_cue_set`, from before
    the cue's near distance to past its far one, two with a Gouraud table of their own that the level replaces), 3
-   both, and a floor cut by the near plane, both. `face_shade.py` works out each face's CMDCOLR, CMDPMOD and CMDGRDA
-   from `mic3d.h`'s arithmetic in whole numbers, as libmic3d's fix16 is, and checks the command list. With
-   `--control` it runs `mic3d_face_shade_unturned` (the light not turned into the face's axes) and
-   `mic3d_face_shade_unclamped` (the level not kept in the tables), each libmic3d's `shade.c` with that one line
-   changed: each must fail the check and give its own rule's words. On the native (08-12-2026) the disc passes
-   all 27 faces and the floor's quad, and the controls fail in 9 colors and in 6 CMDGRDA:
+   both, and a floor cut by the near plane, both; since #580 also 9 lit by one light's level
+   (`light_flat_rule_set`, seen from the front and from the back, whole and cut by the near plane) and 4 depth
+   cued by a shift (`render_depth_cue_shift_set`, below, inside and past its levels). `face_shade.py` works out
+   each face's CMDCOLR, CMDPMOD and CMDGRDA from `mic3d.h`'s arithmetic in whole numbers, as libmic3d's fix16 is,
+   and checks the command list. With `--control` it runs `mic3d_face_shade_unturned` (the light not turned into
+   the face's axes), `mic3d_face_shade_unclamped` (the level not kept in the tables), `mic3d_face_shade_unsided`
+   (every face's front seen) and `mic3d_face_shade_unkept` (the shift's levels kept below twice their count),
+   each libmic3d's `shade.c` with that one line changed: each must fail the check and give its own rule's words.
+   On the native (09-12-2026) the disc passes all 40 faces and the floor's quad, and the controls fail in 9, 6, 3
+   and 2 places:
 
    ```
    py sdk/tests/mic3d/face_shade.py build/sdk
@@ -3046,15 +3108,23 @@ and give a page at VRAM 0 map offset 0, and `vdp2_vram_control_set` must keep th
 which libyaul's kept as the bytes of the pointer to it (#187), and leave RAMCTL's colour RAM mode and rotation
 data bank selects as they are, stopping when the coefficients go to colour RAM outside mode 1 (#389), and the colour
 calculation setters must write each field where ST-058-R2 puts it and nothing else, and stop on what the VDP2 has no
-bits for (#69;
+bits for (#69), and the register-level calls must change only the bits under their mask, put an even
+offset's byte in the word's high byte, write the register named during the call, and put the rotation parameter
+tables, the coefficient table and the back colour where they are told, each longword high word first, with BKTAU
+and BKTAL the whole address in words (#581;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
-as libyaul's (which has no `vdp2_scrn_cc.c`: the test then skips those checks, and says so):
+as libyaul's (which has no `vdp2_scrn_cc.c` and no register-level calls: the test then skips those checks, and
+says so):
 
 ```
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
+py sdk/tests/vdp2/regs_controls.py              (six controls of the register-level calls, #581)
 ```
+
+On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s
+`#include_next` under `-pedantic`.
 
 The check of gamemath's `abs` in C, built the same way: the macro `gamemath/defs.h` defines after the C
 library's `stdlib.h` must give each type's magnitude, which libyaul's gave as 0 for every number not

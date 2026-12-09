@@ -4,15 +4,19 @@
  *                  character turned by an angle with Janus's sine, drawn as a distorted sprite through
  *                  draw_list_sprite_add. The VDP1 scales a sprite from a zoom point but doesn't turn one; four
  *                  corners do.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026 (0.2.0: the corners walked by their sides as an option, over sprite_turn_fine.h, #577)
  *    Author:       Sebastian Toyos
  *
- *    The corners. A w x h character drawn at its own size from a zoom point covers the drawing area of
- *    ST-013-R3 6.1, Figure 6.2, p. 75, with the display width XB = w - 1 and YB = h - 1: the dot the zoom point
- *    names (its column, row) is drawn at the zoom point's coordinates, and the edges are inclusive. So the zoom
- *    dot is the character's dot
+ *    The corners are sprite_turn_fine.h's, with the position in whole dots, and their dots are its
+ *    sprite_turn_fine_dot: that header has the arithmetic and its two rules, a field of sprite_turn_t whose 0,
+ *    the exact corners, is the default. With the default:
+ *
+ *    A w x h character drawn at its own size from a zoom point covers the drawing area of ST-013-R3 6.1,
+ *    Figure 6.2, p. 75, with the display width XB = w - 1 and YB = h - 1: the dot the zoom point names (its
+ *    column, row) is drawn at the zoom point's coordinates, and the edges are inclusive. So the zoom dot is the
+ *    character's dot
  *
  *        zx = 0, (w - 1) / 2 or w - 1   (left, center, right; p. 75 rounds off what it calls the left of the
  *        zy = 0, (h - 1) / 2 or h - 1    decimal point, read as the division dropping the fraction)
@@ -42,8 +46,10 @@
  *    inverts the character), so the sprite is flipped by it as by Dir. The sprite's flip (Dir) goes to the
  *    command as it is, the corners don't change for it.
  *
- *    Not SGL's: libsgl's slDispSpriteHV turns with its own sine and rounds each product down on its own (#401);
- *    libsgl/README.md says why it doesn't call this.
+ *    The other rule (sprite_turn_fine.h): SPRITE_TURN_CORNERS_SIDES_16_16 works out A and walks to B, C and D
+ *    by the turned sides, every product taken to 16.16 on its own and the dot rounded down: six products for
+ *    eight, and the corners an exact parallelogram, for a program that would rather spend fewer cycles than be
+ *    a dot nearer the true rotation. libsgl's slDispSpriteHV calls sprite_turn_fine_corners with it (#577).
  */
 
 #ifndef _LAYER2D_SPRITE_TURN_H_
@@ -58,13 +64,13 @@
 #include <vdp1/cmdt.h>
 
 #include "draw_list.h"
+#include "sprite_turn_fine.h"
 
 __BEGIN_DECLS
 
-// A scaled offset is a fix16_t: one 32768 dots or more from the zoom dot, or a corner outside int16_t, stops the
-// program with an assert (a sprite the VDP1 can draw is far inside both: its coordinates are -1024..1023,
-// ST-013-R3 6.7, p. 105, which draw_list_sprite_add checks). So each product is under 2^47 and the sum fits
-// its 64 bits.
+// A corner outside int16_t stops the program with an assert, as sprite_turn_fine.h's limits do (a sprite the VDP1
+// can draw is far inside: its coordinates are -1024..1023, ST-013-R3 6.7, p. 105, which draw_list_sprite_add
+// checks).
 
 // How a sprite turns.
 typedef struct sprite_turn {
@@ -78,10 +84,12 @@ typedef struct sprite_turn {
 	fix16_t scale_y;
 	// The turn: angle_t, 65536 a turn, clockwise on the screen.
 	angle_t angle;
+	// The rule of sprite_turn_fine.h, 0 for the default: each corner exact, rounded once to the nearest dot.
+	sprite_turn_corners_rule_t rule;
 } sprite_turn_t;
 
 // The four corners, A, B, C and D (vdp1/corners.h's VDP1_CORNERS_A..D), of a width x height character turned as
-// turn says, by the rounding above. Writes no VDP1: a program can look at where a sprite falls before it adds it.
+// turn says, by the rule turn chooses. Writes no VDP1: a program can look at where a sprite falls before it adds it.
 void sprite_turn_corners(const sprite_turn_t *turn, uint16_t width, uint16_t height, int16_vec2_t *corners);
 
 // The same with the sine and cosine given: what sprite_turn_corners does once fix16_sincos(turn->angle) has

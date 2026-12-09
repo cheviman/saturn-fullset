@@ -71,6 +71,47 @@ extern void math3d_lookat(const lookat_t *lookat);
 extern fix16_t math3d_view_distance_calc(int16_t screen_width,
     angle_t fov_angle);
 
+/// The distance math3d_view_distance_tan_calc gives when the quotient passes it or the tangent is 0: fix16's
+/// largest, 32767.99998 (#576).
+#define MATH3D_VIEW_DISTANCE_MAX ((fix16_t)0x7FFFFFFF)
+
+/// @brief The distance from the eye to the screen for a given tangent of half the field of view (#576): the
+/// caller's tangent, from fix16_tan_trunc, fix16_tan_trunc_step4 or its own table (fix16_angle_table_nearest_get).
+///
+/// @details The distance is half the width over the tangent's size, (w / 2) / |t|, both as they are: w / 2 whole
+/// dots, rounded down from an odd width, t in 16.16, so the 16.16 distance is ((w / 2) << 32) / |t|, the exact
+/// quotient rounded down. The size of t is taken because a distance is a length: a field of view past half a turn
+/// has a negative tangent of its half. When t is 0 or the quotient passes fix16's largest the result is
+/// MATH3D_VIEW_DISTANCE_MAX. Unlike math3d_view_distance_calc nothing clamps the angle: the caller chose its
+/// tangent. The division is C's 64 bits by 32 (libgcc's), exact; whether the CPU's divider (cpu/divu.h) could
+/// give the same quotient faster isn't measured.
+///
+/// @param screen_width The screen's width in dots.
+/// @param tan_half     The tangent of half the field of view, 16.16.
+///
+/// @returns The distance, 16.16.
+extern fix16_t math3d_view_distance_tan_calc(int16_t screen_width, fix16_t tan_half);
+
+/// @brief The distance from the eye to the screen for a field of view taken at its nearest step (#576).
+///
+/// @details The angle is taken at its nearest step of 2^step_shift angles, a half step rounded up:
+/// n = (fov + 2^step_shift / 2) >> step_shift, the angle n 2^step_shift, whose half is n 2^(step_shift - 1). The
+/// distance is math3d_view_distance_tan_calc's for fix16_tan_trunc of that half (fix16_trig_trunc.h). The step is
+/// 8 angles at the least (0.044 degrees), so the half is a multiple of 4 and its tangent is read from
+/// fix16_tan_trunc_step4's 16 KB table, not fix16_tan_trunc's 64 KB one (#623): a finer field of view is the
+/// caller's, math3d_view_distance_tan_calc of fix16_tan_trunc of its own half. The angle is
+/// taken as its 16 bits, 0 to 65535: past the turn's last half step n reaches 65536 >> step_shift, a whole turn,
+/// whose half's tangent is 0 and gives MATH3D_VIEW_DISTANCE_MAX; a half at a quarter turn (a fov of half a turn)
+/// gives the tangent's pole, FIX16_TAN_TRUNC_POLE, so its distance is (w / 2) / 32767.99998. Nothing clamps the
+/// angle.
+///
+/// @param screen_width The screen's width in dots.
+/// @param fov_angle    The field of view, 65536 a turn.
+/// @param step_shift   The step, a power of two: 3 to 16 (its half is a multiple of 4).
+///
+/// @returns The distance, 16.16.
+extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_angle, uint32_t step_shift);
+
 /// @brief Not yet documented.
 ///
 /// @param      view_matrix   Not yet documented.

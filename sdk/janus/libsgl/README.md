@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.11.2
+	Version:      0.17.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -12,7 +12,12 @@
 	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
 	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
-	              keeps no working code of its own, #484)
+	              keeps no working code of its own, #484; 0.12.0: slLight's colour and slSetDepthLimit's level are
+	              libmic3d's rules, #580; 0.13.0: slDispSpriteHV's corners by liblayer2d's sprite_turn_fine,
+	              SGL's size an exception, #577; 0.14.0: the events over libtask, #578)
+	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
+	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
+	              slPerspective's distance are gamemath's, SGL's errors over them, #576)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -47,14 +52,17 @@ lacked (#569 to #574, then #576 to #581). The code below still marked SGL's own 
 variable), and `sdk/cmake/sgl_names_check.cmake` fails the build of any library but libsgl that includes one of
 those headers or defines or calls one of those names.
 
-slLight and slSetDepthLimit keep their own code in `polygon.c` (#574): libmic3d's flat lighting and depth cue
-(`RENDER_FLAGS_FLAT_LIGHTING`, `render_depth_cue_set`, their arithmetic in `mic3d.h`) give other results, so
-libsgl can't call them. libmic3d sums up to three lights, each its reach times its color, kept in 0..31 per
-channel, and lights only an untextured face with an RGB code; SGL's UseLight takes one light's index, (10000H - d)
-/ 1000H kept in 0..31 with the sign of d by the side seen, moves each channel by it less 16 in every color mode,
-and sets bit 15 (polygon.md, #508). libmic3d's depth cue spreads its levels evenly from a near to a far distance;
-SGL's level is the key less near, shifted right by depth less step and kept below 2 to the step, added to
-slSetDepthTbl's table number, and both have their defaults before any call (polygon.md, #386).
+slLight and slSetDepthLimit are libmic3d's rules with SGL's values (#580). libmic3d's flat lighting has, beside
+its sum of up to three lights (#574), one light's level (`LIGHT_FLAT_RULE_ONE_LEVEL`): (10000H - d) / 1000H, d
+counted the other way from the back, kept in 0..31, each channel moved by it less 16 and bit 15 set; and its depth
+cue, beside the even spread, levels by a shift (`render_depth_cue_shift_set`): 2 to the levels over 2 to the
+range keys from near, so the key less near shifted right by their difference, kept below 2 to the levels, added
+to a table number. Both are functions of their inputs alone in `mic3d/shade_rules.h` (`light_level_one_color`,
+`render_depth_shift_grda`), which `polygon.c` calls for each UseLight and UseDepth face with SGL's values as they
+were given: the model's matrix, slLight's light, the face's normal, the side its Single_Plane test finds and its
+colour; slSetDepthLimit's near, depth and step, and slSetDepthTbl's table number (0, polygon.md). libsgl computes
+none of it; what stays libsgl's is SGL's: its light and limits, their defaults before any call, and which faces
+take them.
 
 ## What it sits on (#15)
 
@@ -77,24 +85,36 @@ layer's setters, not on them:
   as the hardware's do. None of the 61 scroll functions needs any of these. The VDP2's own field and address rules
   (where a field is, an address's bank, page and coefficient number, the rotation table's layout) are Janus's
   `vdp2/fields.h` (#484), which `scroll.c` calls; what is SGL's stays in `scroll.c`.
-- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`. Since #572 `draw_list` has
-  what slWindow asks for, more than one window in a frame, each with its own user clip and local coordinates,
-  sorted alone, with a far limit by depth, and a mode where a full list or a coordinate out of range is refused
-  and the call returns false, as SGL's return 0; so those are no longer the reasons. What keeps libsgl off it is
-  the memory a program of SGL's sees: `draw_list` writes its three opening tables and the end whole, from its own
-  tables in Janus's heap, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350).
-  `draw_list` makes every table from its own description, so it can't hold a SPRITE's words as they are given, or
-  a model that is read only at slSynch; and slZdspLevel's near plane is a shift of SGL's (polygon.md), not a depth
-  limit.
-  libsgl's list uses the program's work area as sprite.md says SGL does (#509): each command is built in a 36-byte
-  entry of SpriteBuf, in the half of the frame (two halves that alternate at each slSynch), SortList holds the SCU's
-  indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at
-  slSynch are kept on Janus's heap, not in SpriteBuf, whose words SGL leaves as they were. A table's 16th word,
-  which the VDP1 doesn't read, is never written: it keeps what VDP1 VRAM held (sprite.md, #505, #513), so each
-  command goes to VRAM as 30 bytes. With a negative frame count every frame's list starts with SGL's own command in
-  table 3, a scaled 8x1 character of color 0 stretched over the screen, and the frame's commands go from table 4 on
-  (system.md, "Frames with a negative frame count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c`
-  makes system.md's run again, on the PC and on the native, which `sgl_list.py` judges.
+- **The VDP1's list is liblayer2d's `draw_list_work`** (#579): `list.c` (#271) keeps only SGL's choices and hands
+  them to it. `draw_list_work` builds each command in the memory the program gives (`draw_list_work_t`): entries of
+  the size it gives in two halves that alternate at each close, the SCU's indirect table in the program's array,
+  the number of words sent of each table, the head tables the program gives written word by word, and the near
+  limit as a distance the program keeps shifted right. `draw_list` itself is unchanged, its defaults the same.
+  libsgl passes SGL's work area as sprite.md says SGL uses it (#509), and its values raw, computing nothing (#484):
+  SpriteBuf and SpriteBufSize in two halves, each command built in a 36-byte entry of the frame's half; SortList and
+  SortListSize, the SCU's indirect table (12 bytes for each command); MaxPolygons the command limit and MaxVertices
+  the point limit (Pbuffer's 16 bytes a point); slZdspLevel the shift of slPerspective's screen distance (polygon.md),
+  which takes SGL's 1 to 7 only; slInitSystem's window `draw_list_work_window_screen`'s, END's longwords
+  `draw_list_words_long_set`'s and the clearing command's place `draw_list_words_screen_cover_set`'s; slWindow's
+  refusal once the second window is set is draw_list_work's `DRAW_LIST_WORK_WINDOW_LATER_REFUSES`. The models wait
+  for slSynch as draw_list_work's records (`draw_list_work_reserve`), not in SpriteBuf, whose words SGL leaves as
+  they were: a reserve of 512 (`SGL_MODELS`; the most a frame of sgl_list.py's records needs is 459), which
+  draw_list_work walks at the close in call order, calling polygon.c's draw for each (`draw_list_work_drawn`). Until
+  #579 they grew on Janus's heap and no frame was refused for its count of models; now the 513th model of a frame is
+  refused, its call returning 0, and counted (`draw_list_work_refused_get`). The corner a command of four corners
+  starts at is draw_list_work's `DRAW_LIST_WORK_CORNERS_FIRST_INSIDE`, and the clearing command of a negative frame
+  count its `DRAW_LIST_WORK_CLEAR_EACH_FRAME`, with SGL's choice of modes that skip it (TV_704x480; whether the
+  hardware needs that is #589's console probe to say). On top of the calls libsgl keeps one SGL exception: with all four
+  corners outside the window ours leaves the command as given, and SGL puts another corner first by rules of its own
+  (4068 of list_corners_out.txt's 8191 calls, 2090 of list_corners_turned.txt's 3071 commands, 2124 of
+  list_corners_quads.txt's 3072 quads). A table's 16th word, which the VDP1 doesn't read, is never
+  written: libsgl sends 15 words, and it keeps what VDP1 VRAM held (sprite.md, #505, #513), so each command goes
+  to VRAM as 30 bytes. The opening tables (the system clip, the local coordinates) and END are libsgl's words, only
+  those system.md's rule gives (#319, #350), which `draw_list_work` writes as given. With a negative frame count
+  every frame's list starts with SGL's own command in table 3, a scaled 8x1 character of color 0 stretched over the
+  screen, a third head table, and the frame's commands go from table 4 on (system.md, "Frames with a negative frame
+  count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c` makes system.md's run again, on
+  the PC and on the native, which `sgl_list.py` judges. libsgl links liblayer2d (`build.sgl.mk`, `saturn.cmake`).
 
 ## The scroll functions and Janus (#571)
 
@@ -130,6 +150,29 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | SGL's | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM |
 | slMakeKtable | SGL's | writes the coefficient table to VDP2 VRAM during the call, by SGL's arithmetic (#380) |
 | slScrAutoDisp | SGL's | SGL's choice of cycle patterns (scroll.md, #522, #531); the VDP2's access limits are Janus's `vdp2/access.h`, which it calls |
+
+### Every write through Janus (#581)
+
+The table says whose rule each function keeps. Since #581 a function that keeps SGL's rule still writes the VDP2
+only through Janus: it computes SGL's value and hands it to one of Janus's register-level calls, and no scroll
+function, slTVOff or slTVOn touches the register copy, a VDP2 register or VDP2 VRAM itself. This is #581's first
+step: the arithmetic that builds those values is still libsgl's, and #484's rule moves it out (each piece an option
+of Janus's, or an `SGL exception:` step where SGL is against the field or ST-058-R2).
+
+| SGL's rule | Janus's call |
+|---|---|
+| a field cleared and a value ORed in under a mask: slChar*, slPlane*, slPage*'s CHCTLA and MPOFN, slBitMap*, slOverPat*, slSpriteCCalc*, slColorCalc*, slColRAMMode, slColOffsetAUse, slColOffsetBUse, slKtableRA, slKtableRB, slScrAutoDisp's BGON | `vdp2_regs_bits_set` (`vdp2/map.h`) |
+| the byte the number names: slBMPalette, slPriority, slColRate, slZoomMode | `vdp2_regs_byte_bits_set`, after libsgl's own check that the byte is inside 000H to 11FH |
+| a register written whole: the maps, MPOFR, the colour offsets, RPMD, RPTA, the cycle patterns, RAMCTL's banks | `vdp2_regs_word_set`, and `vdp2_regs_word_get` for every read |
+| slTVOff: TVMD with DISP cleared, written during the call | `vdp2_regs_bits_set(TVMD, ...)`, then `vdp2_regs_write_now(TVMD)` |
+| slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv: the tables' copy in libsgl's memory | `vdp2_scrn_rotation_tables_set`, copied by `vdp2_scrn_rotation_tables_sync` at each V-blank-in (`vdp2/scrn_rotation.h`) |
+| slMakeKtable | `vdp2_scrn_coeff_table_write` |
+| slBack1ColSet | `vdp2_scrn_back_color_address_set` (`vdp2/scrn_shared.h`) |
+
+The rotation tables go where libsgl says, not where RPTA points: for 0x25E10080, SGL copies table A to 0x25E10080,
+where the VDP2 reads table B (RPTA6 set, ST-058-R2 6.3, p. 158-159). Janus's call takes the address from its caller,
+so that SGL's choice stays libsgl's (`docs/decisions.md`, #581). `sdk/tests/vdp2/vdp2_test.c` checks the calls
+against the manual, and `py sdk/tests/vdp2/regs_controls.py` breaks each rule in a copy and expects its checks to fail.
 
 ## Checking it
 
@@ -180,15 +223,17 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     unit, transpose, translate, scale, every rotation, the point, four of slLookAt's six); on the PC, `py
     sdk/tests/sgl_math_records.py` runs `spec/sgl/records/`: slInversMatrix 492 of 646 cases, slLookAt 46 of 83.
     What differs is what math.md's rules don't reach yet (#256): slInversMatrix's general rotation part,
-    slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine is SGL's,
-    `gen_sine.py` writing it from math.md's rule and checking its SHA-256. `slCheckOnScreen` and
+    slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine and cosine are
+    gamemath's (#576, `fix16_sincos_trunc_step` with 32768 steps a turn, the true value truncated toward zero), with
+    SGL's errors kept over the call as `SGL exception:` lists in `sine_table.inc`: 2 sine and 3891 cosine steps of
+    32768, which `gen_sine.py` finds against gamemath's table and checks with math.md's SHA-256. `slCheckOnScreen` and
     `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
     rule. The stack and its products are gamemath's (#569, `fix16_mat43_stack.h`): slPushMatrix,
     slPushUnitMatrix, slPopMatrix, slGetMatrix, slLoadMatrix, slUnitMatrix, slUnitAngle, slUnitTranslate,
     slMultiMatrix, slTranslate, slScale, slRotXSC, slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's
     rotation, slCalcPoint and slCalcVector call it, with SGL's layout turned where a matrix crosses the face
     (gamemath's `fix16_mat43_t` holds the same transform transposed); polygon.c and scroll.c read the current
-    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine, the depth and the start level
+    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine's exceptions, the depth and the start level
     (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
     returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
@@ -270,13 +315,35 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     its switch off) whose chips' dumps equal s2's. The same run replays `spec/sgl/records/event_open.txt` (#331's
     answers, #402) with `sgl_events/open.c`: its 22 parts, 179 tokens (the three with an entry's absolute address
     compared by their distances, as the disc lays its arrays out as the record's probe did) and 48 push lines,
-    with no difference; its control, event.c giving an event back at RemainEvent[EventCount] as before #331,
-    differs in 18. s17's cycle counts are SGL's own code's and are not compared. event.c doesn't call libtask's
-    task list (`task_list.h`, #570), which gives a program the same capability with our names: a program on
-    SGL's face reads `EventNow`, an EVENT's `work` and `user` and a WORK's `next` where SGL's layout has them, and
-    which entry a take returns (the RemainEvent and RemainWork stacks' order) and how the counts index them are
-    SGL's interface (event.md, #331). libtask's tasks are taken by memb's mark and its functions get their task as
-    their argument: neither its layout nor its order is SGL's, so event.c stays SGL's own.
+    with no difference; its control, event.c with no SGL exception, differs in 11 parts and 38 push lines (the
+    exceptions' own, below). s17's cycle counts are SGL's own code's and are not compared. Every list and
+    free-stack operation is libtask's list over the caller's memory (`task_list.h`, #578): `event.c` hands it
+    SGL's own structures and choices and does no work of its own but the exceptions below. EVENT's `work`, `next`,
+    `before` and `exad` and WORK's `next` are the layout's offsets; EventTop, EventLast and EventNow its heads and
+    running place; RemainEvent and RemainWork with EventCount and WorkCount, and MaxEvents and MaxWorks as their
+    capacities, its two free stacks; its run goes on from the running event's own link (task_list.h, THE RUN), and
+    functions with no argument and the neighbours' link writes alone (#364's s9) are its options. slInitEvent is
+    `task_list_memory_start`, slGetEvent and slReturnEvent the entry take and give, slSetEvent and slSetEventNext
+    the adds, slCloseEvent the unlink, the entry's give and its chain of works given back, in that order,
+    slExecuteEvent the run, slGetWork the block take, slReturnWork the block give. libtask's stacks are bounded:
+    a take refuses an empty stack and a count above its capacity, a give a count at or above it, and the chain
+    give stops at the first block refused and returns it. The description is a constant and libtask's calls are
+    inline, so each folds SGL's offsets in; the capacity's compare costs a few cycles a call (docs/decisions.md).
+    **SGL's exceptions** (`SGL exception:` in `event.c`, each on top of libtask's refusal, all SGL errors: a count
+    read past an array's capacity, which SGL never checks), with the parts of `records/event_open.txt` each one
+    makes:
+    - a take past MaxEvents (slGetEvent, slSetEvent, slSetEventNext): RemainEvent at the signed count less one,
+      the count less one kept; 3 parts.
+    - an event given back past MaxEvents (slReturnEvent, slCloseEvent): RemainEvent at the count's low byte, the
+      count plus one in 16 bits; 3 parts and 22 push lines.
+    - slCloseEvent's works past MaxWorks: the rest of the chain libtask stops at, each at RemainWork at the count
+      read with no sign, each next read after its work is written; 2 parts and 8 push lines.
+    - a work taken past MaxWorks (slGetWork): RemainWork at the signed count less one, its next cleared; 1 part.
+    - a work given back past MaxWorks (slReturnWork): RemainWork at the signed count; 2 parts and 8 push lines.
+
+    In all, 11 of the 22 parts and 38 of the 48 push lines. The open control is `event.c` with every exception's
+    condition false: it must differ in those. s9's control drops `TASK_LIST_LINK_WRITES_ALONE` and writes
+    slCloseEvent's two neighbour links side by side, the schedule a late address error lets the second one out of.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
@@ -284,14 +351,19 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     too, #386: records/list_corners_out.txt's 8191 calls; slDispSpriteHV with an angle and slPutPolygon's own rule,
     #526: records/list_corners_turned.txt's 3072 calls and records/list_corners_quads.txt's 3072 quads; the VDP1's
     part, a command started at another corner, is Janus's `vdp1/corners.h`), the windows and the limits
-    of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401):
-    the sine of #361 from math.c's quarter table, each product rounded down on its own, the corners from A, and the
-    limits checked on the four corners. It doesn't call liblayer2d's turned sprite (`sprite_turn.h`, #573), which
-    turns the same four corners with Janus's sine (1024 a turn, SGL's has 32768) and rounds each sum of two products
-    once, to the nearest dot; its corners are the corner dots of Figure 6.2's drawing area (B at w - 1), where SGL's
-    are A plus the whole scaled size (B at w), and its center zoom point the dot the VDP1 puts there, where SGL's is
-    half the size. Every one of the four changes SGL's corners. slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
-    tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
+    of MaxPolygons, MaxVertices and SortListSize are sprite.md's. slDispSpriteHV turns by sprite.md's rule (#401)
+    through liblayer2d's turned sprite (#577): `sprite_turn_fine_corners` (`liblayer2d/sprite_turn_fine.h`) with
+    SGL's option, A worked out and the other corners walked by its sides, every product taken to 16.16
+    (SPRITE_TURN_CORNERS_SIDES_16_16), and SGL's sine of #361 from math.c's quarter table (gamemath's at the join,
+    #576), passed as the sine and cosine; the corners come back to 1/65536 of a dot, the limits are checked on them,
+    and `sprite_turn_fine_dot` rounds each down to the command's dot. SGL's B at A plus the whole scaled size and
+    its middle zoom point at half the size are an `SGL exception:` over the call: the texture passed one dot wider
+    and taller (`SGL_HV_EXCEPTION_DOTS`). What stays in sprite.c is SGL's: that exception, its sine's (over our table), and until #587 its
+    zoom point code (an invalid one is the center), its limits, CMDCTRL and the corner put first. A program on
+    SGL's face links liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's
+    rule through gamemath's `math3d_view_distance_fov_calc` (#576: steps of 8, the half's tangent truncated toward
+    zero), with SGL's wrong tangents above 45 degrees, 5622 of the 8193, kept over the call as the `SGL exception:`
+    table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
     flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
     bit 0 counts. Its projection (through Janus's `math3d_view_point_project`, the distance's fraction cleared),
     which Single_Plane faces it draws and near and far by the face's key are polygon.md's (#386, #507). Textured,
@@ -303,8 +375,8 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     cases as it counts them (with polygon.md's own quads, #507 and #508), 260,625 words of 20,812 commands (each
     line's command in 4 frames, the words it keeps from SpriteBuf included, #511), 25,581 colors in their order,
     50,731 values returned and 7,519 ENDs (native, 08-12-2026, #526); on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
-    which the native leaves out for its time (millions of calls by halving). Its controls include a turn with the two products of each
-    corner rounded together, which fails in `list_turns.txt`. Left out, each counted by its reason when it runs:
+    which the native leaves out for its time (millions of calls by halving). Its controls include slDispSpriteHV passing liblayer2d's
+    default corners, and slDispSpriteHV without its exception on the size (#577), each failing in `list_turns.txt`. Left out, each counted by its reason when it runs:
     36 polygons with a point more than 512 dots out, one
     model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own

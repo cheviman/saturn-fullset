@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.5.0
+Version:      0.5.1
 Created:      28-11-2026
-Modified:     08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
+Modified:     08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
+              08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
               with it on the PC, #571), 08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
               lines scroll.md says each misses, #531), 07-12-2026 (0.3.0: the rotation parameter functions, #380's
               rules, the bytes past 11FH and the controls on copies of scroll.c, #521)
@@ -70,7 +71,9 @@ JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "v
 # math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
 GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
 GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
-GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c")]
+# math.c's sine is gamemath's too (#576): fix16_trig_trunc.c is plain C, built as it is.
+GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c"),
+	os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c")]
 VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
 JANUS_GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 SGL_REGISTERS_HOST = os.path.join(HERE, "sgl_registers", "host")
@@ -78,7 +81,7 @@ VDP2_TEST_HOST = os.path.join(HERE, "vdp2", "host")
 MM_TEST_HOST = os.path.join(HERE, "mm", "host")
 # Janus's VDP2 setters scroll.c calls, built with it on the PC (#571): they write the same shadow.
 JANUS_SOURCES = ["vdp2_regs.c", "vdp2_scrn_cell.c", "vdp2_scrn_scroll.c", "vdp2_scrn_reduction.c", "vdp2_scrn_rotation.c",
-	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c"]
+	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c", "vdp2_vram_tables.c"]
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
 SKIP_REGS = {"HCNT", "VCNT", "TVSTAT"}
@@ -1701,10 +1704,10 @@ def controls(args):
 		[r"DIFF slBMPalette .*written outside it", r"DIFF slColRate .*written outside it",
 			r"DIFF slPriority .*written outside it", r"DIFF slZoomMode .*written outside it"])
 	source_control("slColOffsetAUse leaving CLOFSL alone", ["slColOffsetAUse"],
-		"\t*_sgl_vdp2_reg(CLOFSL) &= (uint16_t)~screens;\n", "", [r"DIFF slColOffsetAUse #380 .*register 0x112"])
+		"\tvdp2_regs_bits_set(CLOFSL, screens, 0);\n", "", [r"DIFF slColOffsetAUse #380 .*register 0x112"])
 	source_control("slColOffsetBUse as round 2 saw it, CLOFEN the argument alone", ["slColOffsetBUse"],
-		"\t*_sgl_vdp2_reg(CLOFEN) |= screens;\n\t*_sgl_vdp2_reg(CLOFSL) |= screens;",
-		"\t*_sgl_vdp2_reg(CLOFEN) = screens;\n\t*_sgl_vdp2_reg(CLOFSL) |= screens;",
+		"\tvdp2_regs_bits_set(CLOFEN, screens, screens);\n\tvdp2_regs_bits_set(CLOFSL, screens, screens);",
+		"\tvdp2_regs_word_set(CLOFEN, screens);\n\tvdp2_regs_bits_set(CLOFSL, screens, screens);",
 		[r"DIFF slColOffsetBUse #380 .*register 0x110"])
 	# slScrAutoDisp (#531): the broken copies of its rule that scroll.md's "Measured (#522)" names, each with the
 	# number of lines of the two records it says that copy misses.

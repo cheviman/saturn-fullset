@@ -204,6 +204,33 @@ extern void fix16_vec2_normalize(fix16_vec2_t *v0);
 /// @param[out] result Its unit vector; the zero vector for the zero vector.
 extern void fix16_vec2_normalized(const fix16_vec2_t * __restrict v0, fix16_vec2_t * __restrict result);
 
+/// @brief Turns a vector into its unit vector with a table's guess and two Newton steps: an option beside
+/// @ref fix16_vec2_normalize for a program that wants the cycles back (#588). The exact one stays the default.
+///
+/// @details As fix16_vec3_normalize_table_newton2 (fix16_vec3.h): the vector scaled into [16.0, 32.0), a guess of
+/// 1 / length from the same table of 88 entries indexed by the scaled squared length S >> 21 (a 2-vector's S is in
+/// [2^24, 2^27): indices 8 to 63), two Newton steps with multiplications only, no square root loop and no DIVU.
+///
+/// Its error against the exact unit vector (worked out in Python with exact integers, sdk/tests/fix16_vec_newton.py):
+/// each component within 0.77 steps, from half a step of rounding, 0.17 steps of the guess and the steps, 0.09 of
+/// the scale and 0.01 of the other cuts; the unit vector's length within 0.88 steps of 1.0. Measured over the
+/// test's 375 vectors: 0.52 steps and 0.62, the exact one's 0.51 and 0.60.
+///
+/// Its cost on the native (fix16_vec_newton.py, 09-12-2026, passes interleaved, the option faster in every pair):
+/// 180 cycles a unit vector against the exact one's 434 for vectors already in [16.0, 32.0), 265 against 517 over
+/// every scale of fix16, the call taken out.
+///
+/// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
+extern void fix16_vec2_normalize_table_newton2(fix16_vec2_t *v0);
+
+/// @brief The unit vector of a vector with a table's guess and two Newton steps, as
+/// @ref fix16_vec2_normalize_table_newton2 (#588): an option beside @ref fix16_vec2_normalized.
+///
+/// @param      v0     The vector.
+/// @param[out] result Its unit vector; the zero vector for the zero vector.
+extern void fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict v0,
+    fix16_vec2_t * __restrict result);
+
 /// @brief Not yet documented.
 ///
 /// @param v0 Not yet documented.
