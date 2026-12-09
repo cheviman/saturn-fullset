@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.11.2
+	Version:      0.12.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -12,7 +12,8 @@
 	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
 	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
-	              keeps no working code of its own, #484)
+	              keeps no working code of its own, #484; 0.12.0: slLight's colour and slSetDepthLimit's level are
+	              libmic3d's rules, #580)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -47,14 +48,17 @@ lacked (#569 to #574, then #576 to #581). The code below still marked SGL's own 
 variable), and `sdk/cmake/sgl_names_check.cmake` fails the build of any library but libsgl that includes one of
 those headers or defines or calls one of those names.
 
-slLight and slSetDepthLimit keep their own code in `polygon.c` (#574): libmic3d's flat lighting and depth cue
-(`RENDER_FLAGS_FLAT_LIGHTING`, `render_depth_cue_set`, their arithmetic in `mic3d.h`) give other results, so
-libsgl can't call them. libmic3d sums up to three lights, each its reach times its color, kept in 0..31 per
-channel, and lights only an untextured face with an RGB code; SGL's UseLight takes one light's index, (10000H - d)
-/ 1000H kept in 0..31 with the sign of d by the side seen, moves each channel by it less 16 in every color mode,
-and sets bit 15 (polygon.md, #508). libmic3d's depth cue spreads its levels evenly from a near to a far distance;
-SGL's level is the key less near, shifted right by depth less step and kept below 2 to the step, added to
-slSetDepthTbl's table number, and both have their defaults before any call (polygon.md, #386).
+slLight and slSetDepthLimit are libmic3d's rules with SGL's values (#580). libmic3d's flat lighting has, beside
+its sum of up to three lights (#574), one light's level (`LIGHT_FLAT_RULE_ONE_LEVEL`): (10000H - d) / 1000H, d
+counted the other way from the back, kept in 0..31, each channel moved by it less 16 and bit 15 set; and its depth
+cue, beside the even spread, levels by a shift (`render_depth_cue_shift_set`): 2 to the levels over 2 to the
+range keys from near, so the key less near shifted right by their difference, kept below 2 to the levels, added
+to a table number. Both are functions of their inputs alone in `mic3d/shade_rules.h` (`light_level_one_color`,
+`render_depth_shift_grda`), which `polygon.c` calls for each UseLight and UseDepth face with SGL's values as they
+were given: the model's matrix, slLight's light, the face's normal, the side its Single_Plane test finds and its
+colour; slSetDepthLimit's near, depth and step, and slSetDepthTbl's table number (0, polygon.md). libsgl computes
+none of it; what stays libsgl's is SGL's: its light and limits, their defaults before any call, and which faces
+take them.
 
 ## What it sits on (#15)
 

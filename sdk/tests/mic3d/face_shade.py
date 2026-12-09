@@ -5,14 +5,16 @@
 #               0..31, the face's colour moved as the VDP1 moves it, VDP1 User's Manual ST-013-R3, page 64, Table
 #               5.3), and CMDGRDA the depth cue's level (the face's sort list, the cue's near and far lists, the
 #               step, the level kept in the tables), with CMDPMOD's Gouraud bit. Runs mic3d_face_shade and checks
-#               every face's CMDCTRL, CMDPMOD, CMDCOLR and CMDGRDA, and the floor cut by the near plane. With
-#               --control it runs the two controls, each a copy of libmic3d's shade.c with one line changed, and
-#               each must fail the check and give what its changed rule gives instead.
+#               every face's CMDCTRL, CMDPMOD, CMDCOLR and CMDGRDA, and the floor cut by the near plane. The faces
+#               lit by one light's level and depth cued by a shift (#580) are worked out by mic3d.h's rules for
+#               them, mic3d/shade_rules.h's. With --control it runs the four controls, each a copy of libmic3d's
+#               shade.c with one line changed, and each must fail the check and give what its changed rule gives
+#               instead.
 #
 #                   py sdk/tests/mic3d/face_shade.py <build> [--control] [emulator options]
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      08-12-2026
-# Modified:     08-12-2026
+# Modified:     08-12-2026 (0.2.0: one light's level and the depth cue by a shift, two controls more, #580)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -31,7 +33,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 FRAMES = 1200
 DISC = "mic3d_face_shade"
 # Each control's disc and the rule it changes (CMakeLists.txt).
-CONTROLS = {"unturned": "mic3d_face_shade_unturned", "unclamped": "mic3d_face_shade_unclamped"}
+CONTROLS = {"unturned": "mic3d_face_shade_unturned", "unclamped": "mic3d_face_shade_unclamped",
+	"unsided": "mic3d_face_shade_unsided", "unkept": "mic3d_face_shade_unkept"}
 
 FIX16_ONE = 1 << 16
 CORNERS = 4
@@ -48,6 +51,14 @@ CHANNEL_MASK = 0x1F
 CHANNEL_MAX = 31
 ENTRY_NEUTRAL = 0x10
 RGB_CODE = 0x8000
+# One light's level (mic3d/shade_rules.h, #580): (10000H -/+ d) / 1000H, floored, kept in 0..31.
+LEVEL_SHIFT = 12
+# A face rule's values (face_shade.h): the flat rule's sum, else one light's level; the depth cue's even spread.
+FLAT_RULE_SUM = -1
+DEPTH_RULE_EVEN = 0
+# A face seen so nearly edge-on that the side the screen shows could come out either way in whole dots: twice the
+# area of the triangle A, B, C below this, in square dots, is refused.
+SIDE_MARGIN = 8
 # CMDPMOD bit 2, Gouraud shading (§6.4, page 93); CMDGRDA, a table's address over 8 (§6.8, page 106).
 PMOD_GOURAUD = 0x0004
 ADDRESS_UNIT = 8
@@ -119,6 +130,50 @@ def flat_color(colr, rotation, lights, normal, turned=True):
 	return out
 
 
+def level_one(d, back):
+	"""mic3d/shade_rules.h's light_level_one: (10000H - d) / 1000H from the front, (10000H + d) / 1000H from the
+	back, floored, kept in 0..31."""
+	return clamp((FIX16_ONE + (d if back else -d)) >> LEVEL_SHIFT, 0, CHANNEL_MAX)
+
+
+def level_color(colr, level):
+	"""mic3d/shade_rules.h's light_level_color: each channel moved by the level less 16, kept in 0..31, bit 15
+	set."""
+	out = RGB_CODE
+	for c in range(CHANNELS):
+		channel = (colr >> (c * CHANNEL_BITS)) & CHANNEL_MASK
+		out |= clamp(channel + level - ENTRY_NEUTRAL, 0, CHANNEL_MAX) << (c * CHANNEL_BITS)
+	return out
+
+
+def one_level_color(colr, rotation, lights, light_id, normal, back, sided=True):
+	"""mic3d.h's LIGHT_FLAT_RULE_ONE_LEVEL: row light_id of W = L R dotted with n, the level from that and the
+	side seen, the colour moved by it. A palette code, or the light off, is left as it is. sided=False is the
+	control's rule: every face as if seen from its front."""
+	light = lights[light_id]
+	if not colr & RGB_CODE or not light["on"]:
+		return colr
+	w = [dot(light["dir"], [rotation[k][j] for k in range(3)]) for j in range(3)]
+	return level_color(colr, level_one(dot(w, normal), back and sided))
+
+
+def back_seen(name, rotation, centre, half, screen_distance):
+	"""Whether the eye sees the face's back: its corners A, B, C on the screen, as render.c's
+	_pipeline_backface_cull_test takes them, (C - A) x (B - A) at most 0. The corners are the square's about its
+	centre in its own x-y plane, turned by its rotation, projected (x, y) = (d x / z, -d y / z)."""
+	square = [(-half, -half), (half, -half), (half, half)]
+	screen = []
+	for x, y in square:
+		p = [sum(rotation[i][k] * v for k, v in enumerate((x, y, 0))) / FIX16_ONE + centre[i] for i in range(3)]
+		screen.append((screen_distance * p[0] / p[2], -screen_distance * p[1] / p[2]))
+	a = (screen[2][0] - screen[0][0], screen[2][1] - screen[0][1])
+	b = (screen[1][0] - screen[0][0], screen[1][1] - screen[0][1])
+	z = a[0] * b[1] - a[1] * b[0]
+	if abs(z) < SIDE_MARGIN:
+		raise SystemExit("face_shade: %s is too nearly edge-on to tell its side (%.1f)" % (name, z))
+	return z <= 0
+
+
 class Depth:
 	"""The sort lists, as render.c's _sort_depth_update and _depth_normalize work them out from face_shade.h's
 	planes, and mic3d.h's depth cue over them."""
@@ -153,6 +208,17 @@ class Depth:
 	def grda(self, key, clamped=True):
 		return (self.slot + self.level(key, clamped)) & 0xFFFF
 
+	def shift_grda(self, s, key, kept=True):
+		"""mic3d.h's levels by a shift (render_depth_cue_shift_set, #580): (key - k0) / 2^(range - levels)
+		floored, k0 the sort list of SCENE_SHIFT_NEAR, kept from 0 to 2^levels - 1; kept=False is the control's
+		rule, range and levels one more each: the same shift, kept from 0 to 2^(levels + 1) - 1."""
+		k0 = self.key(-s["SHIFT_NEAR"] * FIX16_ONE)
+		levels = s["SHIFT_LEVELS_LOG2"] + (0 if kept else 1)
+		top = (1 << levels) - 1
+		shift = s["SHIFT_RANGE_LOG2"] - s["SHIFT_LEVELS_LOG2"]
+		level = clamp((key - k0) >> shift, 0, top) if key > k0 else 0
+		return (self.slot + level) & 0xFFFF
+
 
 def light_sets(s):
 	rows = s["light_sets"]
@@ -185,8 +251,13 @@ def expected_faces(s, depth, rule):
 		normal = (f[s["FACE_NX"]], f[s["FACE_NY"]], f[s["FACE_NZ"]])
 		colr, pmod = f[s["FACE_COLR"]], f[s["FACE_PMOD"]] | projection.PMOD_PRECLIP_DISABLE
 		grda = (gst_slot + f[s["FACE_SHADING"]]) & 0xFFFF
-		if flags & FLAG_FLAT:
+		flat_rule, depth_rule = f[s["FACE_FLAT_RULE"]], f[s["FACE_DEPTH_RULE"]]
+		if flags & FLAG_FLAT and flat_rule == FLAT_RULE_SUM:
 			colr = flat_color(colr, rotations[rot], sets[lset], normal, turned=(rule != "unturned"))
+		elif flags & FLAG_FLAT:
+			back = back_seen("face %d" % i, rotations[rot], (x, y, z), f[s["FACE_HALF"]], s["SCREEN_DISTANCE"])
+			colr = one_level_color(colr, rotations[rot], sets[lset], flat_rule, normal, back,
+				sided=(rule != "unsided"))
 		key = None
 		if flags & FLAG_CUE:
 			# Every corner of a face is at its centre's depth unless it is turned, and only the identity turns
@@ -195,7 +266,10 @@ def expected_faces(s, depth, rule):
 				raise SystemExit("face_shade: face %d is depth cued and turned, which this does not work out" % i)
 			key = depth.key(z * FIX16_ONE)
 			pmod |= PMOD_GOURAUD
-			grda = depth.grda(key, clamped=(rule != "unclamped"))
+			if depth_rule == DEPTH_RULE_EVEN:
+				grda = depth.grda(key, clamped=(rule != "unclamped"))
+			else:
+				grda = depth.shift_grda(s, key, kept=(rule != "unkept"))
 		# __points_xform: x = (d / z) x, y = -(d / z) y, z negative in front.
 		d = s["SCREEN_DISTANCE"]
 		centre = (d * x / z, -d * y / z)

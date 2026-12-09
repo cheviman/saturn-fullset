@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "light.h"
 #include "render.h"
 #include "state.h"
 
@@ -25,6 +26,14 @@ __shade_enabled(void)
 	const render_flags_t flags = RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE;
 
 	return ((__state.render->render_flags & flags) != 0);
+}
+
+// Whether a face's side seen is read: flat lighting on with one light's level (#580), which counts d the other
+// way from the back. Only then is pipeline_t's back_seen worked out.
+static inline bool __always_inline
+__shade_side_wanted(void)
+{
+	return (RENDER_FLAG_TEST(FLAT_LIGHTING) && (__state.light->flat_rule == LIGHT_FLAT_RULE_ONE_LEVEL));
 }
 
 void __shade_mesh_begin(void);

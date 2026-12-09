@@ -69,6 +69,22 @@ __light_init(void)
 
     light->enabled_mask = 0;
     light->light_count = 0;
+
+    light->flat_rule = LIGHT_FLAT_RULE_SUM;
+    light->flat_id = 0;
+}
+
+/* mic3d.h's flat lighting rule (#580) */
+void
+light_flat_rule_set(light_flat_rule_t rule, light_id_t id)
+{
+    assert((rule == LIGHT_FLAT_RULE_SUM) || (rule == LIGHT_FLAT_RULE_ONE_LEVEL));
+    assert(id < LIGHT_COUNT);
+
+    light_t * const light = __state.light;
+
+    light->flat_rule = rule;
+    light->flat_id = id;
 }
 
 /* The direction light id travels, in world space, as a unit vector: a
@@ -186,13 +202,22 @@ __light_enabled(void)
 }
 
 /* Whether libmic3d lights each face in one colour from its normal (#574):
- * flat lighting on and a light on */
+ * flat lighting on and a light on, the rule's own with
+ * LIGHT_FLAT_RULE_ONE_LEVEL (#580) */
 bool
 __light_flat_enabled(void)
 {
     const light_t * const light = __state.light;
 
-    return (RENDER_FLAG_TEST(FLAT_LIGHTING) && (light->light_count != 0));
+    if (!RENDER_FLAG_TEST(FLAT_LIGHTING)) {
+        return false;
+    }
+
+    if (light->flat_rule == LIGHT_FLAT_RULE_ONE_LEVEL) {
+        return ((light->enabled_mask & (1U << light->flat_id)) != 0);
+    }
+
+    return (light->light_count != 0);
 }
 
 void

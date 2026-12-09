@@ -313,7 +313,9 @@ target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
 # each one's CMDCOLR, CMDPMOD and CMDGRDA against mic3d.h's arithmetic. Its two controls link the program with a copy
 # of libmic3d's shade.c with one line changed, in place of the library's: mic3d_face_shade_unturned lights each face
 # by its normal as the mesh has it, not turned into the world (the light matrix, not the world light matrix), and
-# mic3d_face_shade_unclamped gives a face its level not kept in the tables. Both must fail face_shade.py, which runs
+# mic3d_face_shade_unclamped gives a face its level not kept in the tables; for #580's rules,
+# mic3d_face_shade_unsided gives one light's level as if every face were seen from its front, and
+# mic3d_face_shade_unkept keeps the shift's level below twice the tables. All four must fail face_shade.py, which runs
 # them with --control. The copies are made at configure time, and a shade.c without the line stops the configure:
 # the controls follow the real code, as mic3d_dual_stale does.
 saturn_add_disc(mic3d_face_shade
@@ -325,10 +327,16 @@ set(_shade_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 set(_shade_source "${_shade_dir}/shade.c")
 file(READ "${_shade_source}" _shade)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_shade_source}")
-foreach(_control IN ITEMS unturned unclamped)
+foreach(_control IN ITEMS unturned unclamped unsided unkept)
 	if(_control STREQUAL "unturned")
 		set(_line "__light_channels(light->world_light_matrix,")
 		set(_wrong "__light_channels(light->light_matrix, /* ${_control}: CMakeLists.txt */")
+	elseif(_control STREQUAL "unsided")
+		set(_line "const uint32_t level = light_level_one(d, pipeline->back_seen);")
+		set(_wrong "const uint32_t level = light_level_one(d, false); /* ${_control}: CMakeLists.txt */")
+	elseif(_control STREQUAL "unkept")
+		set(_line "render->depth_cue_range_log2, render->depth_cue_levels_log2, render->depth_cue_slot);")
+		set(_wrong "render->depth_cue_range_log2 + 1, render->depth_cue_levels_log2 + 1, render->depth_cue_slot); /* ${_control}: CMakeLists.txt */")
 	else()
 		set(_line "const int32_t kept = clamp(level, 0, (int32_t)render->depth_cue_count - 1);")
 		set(_wrong "const int32_t kept = level; /* ${_control}: CMakeLists.txt */")

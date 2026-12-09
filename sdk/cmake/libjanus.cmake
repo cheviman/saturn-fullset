@@ -286,6 +286,11 @@ function(_janus_optional_library project)
 	foreach(_inc IN LISTS _libjanus_include_dirs)
 		target_include_directories(janus_${_name} PRIVATE "${_libjanus_src_root}/${_inc}")
 	endforeach()
+	# libsgl calls our libraries (#484): libmic3d's rules that are functions of their inputs alone,
+	# <mic3d/shade_rules.h> (#580), from libmic3d's folder after libjanus's, so none of its own headers comes first.
+	if(_name STREQUAL "sgl")
+		target_include_directories(janus_sgl PRIVATE "${LIBJANUS_DIR}/libmic3d")
+	endif()
 	_libjanus_stage_headers("${_dir}" "${LIBJANUS_INSTALL_HEADER_FILES}")
 	add_dependencies(janus_stage janus_${_name})
 	if(NOT _name STREQUAL "sgl")
