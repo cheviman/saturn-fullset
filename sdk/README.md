@@ -576,6 +576,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec2.py build/sdk
    ```
 
+   gamemath's fast unit vector (#588), [`tests/fix16_vec_newton`](tests/fix16_vec_newton):
+   `fix16_vec3_normalize_table_newton2`, `fix16_vec2_normalize_table_newton2` and their `normalized` forms, the
+   option beside the exact functions (a table's guess of 1 / length and two Newton steps), on the vectors at both
+   ends of every entry of the table's range (88 for a 3-vector, 56 for a 2-vector), a sweep of 256 across fix16's
+   range and the named ends, written to VDP2 VRAM and read from `--dump`. `fix16_vec_newton.py` checks each
+   component and the unit vector's length against the exact unit vector worked out with Python's integers, within
+   the errors `fix16_vec3.h` and `fix16_vec2.h` state, and each one the arithmetic `fix16_vec-internal.h` states;
+   its controls, the same code with one Newton step fewer and with each index reading its neighbour's entry, must
+   pass the stated error, and nm must find them in the ELF. It reports the cycles of one unit vector, exact against
+   the option, in interleaved passes:
+
+   ```
+   py sdk/tests/fix16_vec_newton.py build/sdk
+   ```
+
    gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
    the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
    past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,
