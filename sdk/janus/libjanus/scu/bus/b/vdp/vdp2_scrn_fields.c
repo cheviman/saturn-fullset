@@ -1,10 +1,11 @@
 /**
  *    Name:         vdp2_scrn_fields.c
  *    Description:  A scroll screen's fields written alone in the shadow from values as the manual codes them
- *                  (vdp2/scrn_fields.h, #613)
- *    Version:      0.1.0
+ *                  (vdp2/scrn_fields.h, #613); its maps, pattern name control and bit map from addresses, and a
+ *                  bank's use (#614)
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614)
  *    Author:       Sebastian Toyos
  *
  *    Each call reads the field's place from vdp2/fields.h and writes it through the register-level calls of
@@ -41,6 +42,13 @@ _char_screen(vdp2_scrn_t scroll_screen)
     }
 }
 
+/* The character control register that holds a screen's fields. //ok, 09-12-2026 */
+static uint32_t
+_chctl(uint32_t screen)
+{
+    return vdp2_fields_char_control_in_b(screen) ? CHCTLB : CHCTLA;
+}
+
 void
 vdp2_scrn_char_control_set(vdp2_scrn_t scroll_screen, uint32_t control)
 {
@@ -48,5 +56,182 @@ vdp2_scrn_char_control_set(vdp2_scrn_t scroll_screen, uint32_t control)
     uint16_t field;
     const uint16_t value = vdp2_fields_char_control(screen, control, &field);
 
-    vdp2_regs_bits_set(vdp2_fields_char_control_in_b(screen) ? CHCTLB : CHCTLA, field, value);
+    vdp2_regs_bits_set(_chctl(screen), field, value);
+}
+
+/* The registers of a screen the map, pattern name and bit map calls write (#614): its number in vdp2/fields.h, its
+ * pattern name control register, its first map register and how many planes it has (four for NBG0 to NBG3, 16 for
+ * a rotation parameter's), and its map offset field (ST-058-R2 4.6 and 4.8, p. 76-89). VDP2_SCRN_RBG0 is rotation
+ * parameter A's. //ok, 09-12-2026 */
+typedef struct {
+    uint32_t screen;
+    uint32_t pnc;
+    uint32_t map;
+    uint32_t planes;
+    uint32_t offset;
+    uint32_t offset_shift;
+} _screen_regs_t;
+
+#define _NBG_PLANES         4
+#define _ROTATION_PLANES    16
+#define _NBG_MAP_BYTES      4   /* MPABNx and MPCDNx */
+#define _PNC_BYTES          2   /* PNCN0 to PNCN3, one word each */
+
+static _screen_regs_t
+_screen_regs(vdp2_scrn_t scroll_screen)
+{
+    _screen_regs_t regs = { 0, PNCN0, MPABN0, _NBG_PLANES, MPOFN, VDP2_FIELDS_MPOFN_SHIFT(0) };
+
+    switch (scroll_screen) {
+    case VDP2_SCRN_NBG3:
+        regs.screen++;
+        /* Falls through */
+    case VDP2_SCRN_NBG2:
+        regs.screen++;
+        /* Falls through */
+    case VDP2_SCRN_NBG1:
+        regs.screen++;
+        /* Falls through */
+    case VDP2_SCRN_NBG0:
+        regs.pnc += regs.screen * _PNC_BYTES;
+        regs.map += regs.screen * _NBG_MAP_BYTES;
+        regs.offset_shift = VDP2_FIELDS_MPOFN_SHIFT(regs.screen);
+        break;
+    case VDP2_SCRN_RBG0:
+    case VDP2_SCRN_RBG0_PA:
+    case VDP2_SCRN_RBG0_PB:
+        regs.screen = VDP2_FIELDS_SCREEN_RBG0;
+        regs.pnc = PNCR;
+        regs.planes = _ROTATION_PLANES;
+        regs.offset = MPOFR;
+        regs.map = (scroll_screen == VDP2_SCRN_RBG0_PB) ? MPABRB : MPABRA;
+        regs.offset_shift = (scroll_screen == VDP2_SCRN_RBG0_PB) ? VDP2_FIELDS_MPOFR_RB_SHIFT :
+          VDP2_FIELDS_MPOFR_RA_SHIFT;
+        break;
+    default:
+        assert(!"vdp2/scrn_fields.h: a scroll screen these calls don't take (NBG0 to NBG3, RBG0, RBG0_PA, RBG0_PB)");
+        break;
+    }
+
+    return regs;
+}
+
+/* A screen's character control as the shadow holds it, laid out as NBG0's byte. */
+static uint32_t
+_char_control_get(uint32_t screen)
+{
+    return vdp2_fields_char_control_get(screen, vdp2_regs_word_get(_chctl(screen)));
+}
+
+/* The page size the shadow gives the screen: its pattern name data size and character size (Table 4.8, p. 84). */
+static uint32_t
+_page_shift(const _screen_regs_t *regs)
+{
+    return vdp2_fields_page_shift((vdp2_regs_word_get(regs->pnc) & VDP2_FIELDS_PNC_1WORD) == 0,
+      (_char_control_get(regs->screen) & VDP2_FIELDS_CHCTL_CHSZ) != 0);
+}
+
+/* The planes two to a register, written whole, and the map offset of the first plane's page. */
+static void
+_map_pages_set(const _screen_regs_t *regs, const uint32_t *pages)
+{
+    for (uint32_t k = 0; k < regs->planes; k += 2) {
+        vdp2_regs_word_set(regs->map + k, vdp2_fields_plane_pair(pages[k], pages[k + 1]));
+    }
+
+    vdp2_regs_field_set(regs->offset, VDP2_FIELDS_MAP_OFFSET_MASK, regs->offset_shift,
+      vdp2_fields_map_offset(pages[0]));
+}
+
+void
+vdp2_scrn_map_planes_set(vdp2_scrn_t scroll_screen, const vdp2_vram_t *planes)
+{
+    const _screen_regs_t regs = _screen_regs(scroll_screen);
+    const uint32_t page_shift = _page_shift(&regs);
+    uint32_t pages[_ROTATION_PLANES];
+
+    for (uint32_t k = 0; k < regs.planes; k++) {
+        pages[k] = vdp2_fields_page_number(vdp2_fields_vram_place((uint32_t)planes[k]), page_shift);
+    }
+
+    _map_pages_set(&regs, pages);
+}
+
+void
+vdp2_scrn_map_units_set(vdp2_scrn_t scroll_screen, const uint8_t *units)
+{
+    const _screen_regs_t regs = _screen_regs(scroll_screen);
+    const uint32_t page_shift = _page_shift(&regs);
+    uint32_t pages[_ROTATION_PLANES];
+
+    for (uint32_t k = 0; k < regs.planes; k++) {
+        pages[k] = vdp2_fields_page_number(vdp2_fields_map_unit_place(units[k]), page_shift);
+    }
+
+    _map_pages_set(&regs, pages);
+}
+
+void
+vdp2_scrn_pnc_set(vdp2_scrn_t scroll_screen, uint16_t control, vdp2_vram_t cells, vdp2_cram_t colors)
+{
+    const _screen_regs_t regs = _screen_regs(scroll_screen);
+    uint16_t pnc = (uint16_t)(control & VDP2_FIELDS_PNC_CONTROL);
+
+    if ((control & VDP2_FIELDS_PNC_1WORD) != 0) {
+        const uint32_t chctl = _char_control_get(regs.screen);
+        const bool four_bytes = vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL));
+
+        pnc |= vdp2_fields_pnc_supplement(vdp2_fields_character_number(vdp2_fields_vram_place((uint32_t)cells)),
+          vdp2_fields_palette_number((uint32_t)colors, four_bytes), (chctl & VDP2_FIELDS_CHCTL_CHSZ) != 0,
+          (control & VDP2_FIELDS_PNC_CNSM) != 0, (chctl & VDP2_FIELDS_CHCTL_CHCN) == 0);
+    }
+
+    vdp2_regs_word_set(regs.pnc, pnc);
+}
+
+/* The screens with bit maps: NBG0, NBG1 and RBG0 (ST-058-R2 4.9, p. 93). */
+static _screen_regs_t
+_bitmap_regs(vdp2_scrn_t scroll_screen)
+{
+    assert(((scroll_screen & (VDP2_SCRN_NBG2 | VDP2_SCRN_NBG3)) == 0) &&
+      "vdp2/scrn_fields.h: NBG0, NBG1 and RBG0 have bit maps (ST-058-R2 4.9, p. 93)");
+
+    return _screen_regs(scroll_screen);
+}
+
+void
+vdp2_scrn_bitmap_control_set(vdp2_scrn_t scroll_screen, uint32_t control)
+{
+    const _screen_regs_t regs = _bitmap_regs(scroll_screen);
+    uint16_t field;
+    const uint16_t bits = vdp2_fields_char_control(regs.screen, VDP2_FIELDS_CHCTL_BITMAP, &field);
+    const uint16_t value = vdp2_fields_char_control(regs.screen, control, &field);
+
+    vdp2_regs_bits_set(_chctl(regs.screen), bits, value);
+}
+
+void
+vdp2_scrn_bitmap_map_offset_set(vdp2_scrn_t scroll_screen, vdp2_vram_t bitmap)
+{
+    const _screen_regs_t regs = _bitmap_regs(scroll_screen);
+
+    vdp2_regs_field_set(regs.offset, VDP2_FIELDS_MAP_OFFSET_MASK, regs.offset_shift,
+      vdp2_fields_bitmap_map_offset(vdp2_fields_vram_place((uint32_t)bitmap)));
+}
+
+void
+vdp2_scrn_rotation_bank_set(vdp2_vram_t address, vdp2_vram_usage_type_t usage, vdp2_scrn_bank_policy_t policy)
+{
+    uint16_t ramctl = vdp2_regs_word_get(RAMCTL);
+
+    if (policy == VDP2_SCRN_BANK_MOVE) {
+        for (uint32_t bank = 0; bank < VDP2_FIELDS_BANK_COUNT; bank++) {
+            if (vdp2_fields_rdbs_get(ramctl, bank) == (uint32_t)usage) {
+                ramctl = vdp2_fields_rdbs_set(ramctl, bank, VDP2_FIELDS_RDBS_UNUSED);
+            }
+        }
+    }
+
+    vdp2_regs_word_set(RAMCTL, vdp2_fields_rdbs_set(ramctl,
+      vdp2_fields_vram_bank(vdp2_fields_vram_place((uint32_t)address)), (uint32_t)usage));
 }

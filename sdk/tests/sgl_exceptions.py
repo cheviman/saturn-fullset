@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
 Name:         sgl_exceptions.py
-Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (#484, #613): each exception's lines
+Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (#484, #613, #614): each exception's lines
               are taken out of a copy of scroll.c, and sgl_registers.py replays the function's states of spec/'s
               records against the copy. What it misses is what the exception makes SGL's, and must be the count
               scroll.c's comment gives it.
-Version:      0.1.0
+Version:      0.3.0
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
+              09-12-2026 (0.3.0: the files of several functions counted too, scroll_mixed, scroll_kept and
+              scroll_color_mode, #614)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_exceptions.py [--cc gcc] [--jobs 8] [--only slCharNbg0]
@@ -16,10 +18,14 @@ An exception is the step libsgl keeps on top of a call of ours where SGL's resul
 LIBRARIES REPLACE SEGA'S"): ours alone must miss some states, or the exception is nothing, and with it every state
 must come out as the records give it (sgl_registers.py's own run). The count is the differences sgl_registers.py
 prints for the function's runs with the exception's lines taken out ("a copy without it misses N" in scroll.c), each
-a register of a recorded state.
+a register of a recorded state. A file of several functions (sgl_registers.py's SHARED: scroll_mixed, scroll_kept,
+scroll_color_mode) is named like a function, and counts what its run misses: there a function's states come after
+other functions', and an exception can show only there (the map offset's fourth bit, #614).
 
 The control: the copy with nothing taken out misses nothing in any of the functions named, or the counts would hold
-what scroll.c itself misses. A text that isn't in scroll.c exactly once fails as a case (an exception moved or gone).
+what scroll.c itself misses. A text that isn't in scroll.c exactly once fails as a case (an exception moved or gone). A
+line that is in scroll.c more than once is given with the text that follows it, (line, after): the line is taken out
+where that text follows it, and the text stays.
 The exit code is 0 when every count is the one EXCEPTIONS gives and the control passes.
 """
 
@@ -39,7 +45,7 @@ SCROLL_C = os.path.join(ROOT, "sdk", "janus", "libsgl", "scroll.c")
 REGISTERS = os.path.join(HERE, "sgl_registers.py")
 
 # (exception, the lines taken out of scroll.c, {function: the differences without them}), as scroll.c's comments
-# give them.
+# give them. A line scroll.c has more than once is (line, the text after it).
 EXCEPTIONS = [
 	# #613: the character, plane and byte-wide settings.
 	("slCharNbg0, CHCTLA's low byte whole",
@@ -117,6 +123,66 @@ EXCEPTIONS = [
 	 {"slColOffsetBUse": 84}),
 	("slRparaMode, RPMD whole", ["\t_sgl_past_field(RPMD, VDP2_FIELDS_RPMD, SGL_WORD_MASK, mode);\n"],
 	 {"slRparaMode": 15}),
+	# #614: maps, pages and bit maps from addresses.
+	("slMapNbg*, the planes and map offset from the whole address",
+	 ["\tconst uint32_t addresses[SGL_NBG_PLANES] = { _sgl_address(a), _sgl_address(b), _sgl_address(c), _sgl_address(d) };\n",
+	 "\t_sgl_map_whole(mpab, SGL_NBG_PLANES, addresses, MPOFN, offset_shift, _sgl_page_shift(pnc, chctl, size_bit));\n"],
+	 {"slMapNbg0": 224, "slMapNbg1": 224, "slMapNbg2": 14, "slMapNbg3": 224, "scroll_mixed": 174, "scroll_kept": 6}),
+	("sl1MapRA and sl1MapRB, the planes and map offset from the whole address",
+	 ["\tuint32_t addresses[SGL_ROTATION_PLANES];\n", "\t\taddresses[k] = _sgl_address(map);\n",
+	 "\t_sgl_map_whole(mpab, SGL_ROTATION_PLANES, addresses, MPOFR, offset_shift,\n"
+	  "\t    _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ));\n"],
+	 {"sl1MapRA": 200, "sl1MapRB": 200, "scroll_mixed": 31, "scroll_kept": 4}),
+	# Only the records that start with the fourth bit set tell it: the files of several functions.
+	("slMapNbg*, sl1Map and sl16Map, the map offset's fourth bit cleared",
+	 ["\t_sgl_map_offset_bit3(MPOFN, offset_shift);\n",
+	  ("\t_sgl_map_offset_bit3(MPOFR, offset_shift);\n", "}\n\nvoid\nsl1MapRA"),
+	  ("\t_sgl_map_offset_bit3(MPOFR, offset_shift);\n", "\n\t/* SGL exception, past the field: a plane is the byte")],
+	 {"scroll_kept": 14, "scroll_mixed": 152}),
+	("sl16MapRA and sl16MapRB, the planes past their six bits",
+	 ["\tconst uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ) - VDP2_FIELDS_MAP_UNIT_SHIFT;\n"
+	  "\n"
+	  "\tfor (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {\n"
+	  "\t\t_sgl_past_field(mpab + k, SGL_PLANE_PAIR, SGL_WORD_MASK,\n"
+	  "\t\t    ((uint32_t)(layout[k + 1] >> shift) << VDP2_FIELDS_PLANE_PAIR_SHIFT) | (uint32_t)(layout[k] >> shift));\n"
+	  "\t}\n"],
+	 {"sl16MapRA": 120, "sl16MapRB": 120, "scroll_mixed": 1159, "scroll_kept": 416}),
+	("sl16MapRB, the first byte signed",
+	 ["\tconst uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ) - VDP2_FIELDS_MAP_UNIT_SHIFT;\n"
+	  "\tconst int32_t first = (int8_t)layout[0];\n"
+	  "\n"
+	  "\t_sgl_past_field(MPOFR, 0, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_MASK << VDP2_FIELDS_MPOFR_RB_SHIFT),\n"
+	  "\t    ((uint32_t)(first >> (shift + VDP2_FIELDS_PLANE_BITS)) & VDP2_FIELDS_MAP_OFFSET_MASK) <<\n"
+	  "\t    VDP2_FIELDS_MPOFR_RB_SHIFT);\n"],
+	 {"sl16MapRB": 28, "scroll_mixed": 37, "scroll_kept": 2}),
+	("slPage*, the supplement in one form",
+	 ["\tconst bool four_bytes = vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL));\n"
+	  "\n"
+	  "\t_sgl_past_field(pnc, 0, VDP2_FIELDS_PNC_SUPPLEMENT, vdp2_fields_pnc_supplement(\n"
+	  "\t    vdp2_fields_character_number(_sgl_address(cells)), vdp2_fields_palette_number(_sgl_address(colors),\n"
+	  "\t    four_bytes), (vdp2_regs_word_get(chctl) & size_bit) != 0, false, true));\n"],
+	 {"slPageNbg0": 162, "slPageNbg1": 128, "slPageNbg2": 57, "slPageNbg3": 16, "slPageRbg0": 162,
+	  "scroll_mixed": 616, "scroll_color_mode": 120}),
+	("slPage*, the third argument ORed in whole", ["\t_sgl_past_field(pnc, VDP2_FIELDS_PNC_CONTROL, 0, data);\n"],
+	 {"slPageNbg0": 12, "slPageNbg1": 12, "slPageNbg2": 12, "slPageNbg3": 10, "slPageRbg0": 12}),
+	("slBitMapNbg0, the arguments past the bit map's field",
+	 ["\t_sgl_past_field(CHCTLA, VDP2_FIELDS_CHCTL_BITMAP, SGL_BITMAP_NBG0, type | size);\n"],
+	 {"slBitMapNbg0": 145, "scroll_mixed": 645}),
+	("slBitMapNbg0, the map offset from the whole address",
+	 ["\t_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(0), bitmap);\n"], {"slBitMapNbg0": 8, "scroll_mixed": 29, "scroll_kept": 2}),
+	("slBitMapNbg1, the arguments past the bit map's field",
+	 ["\t_sgl_past_field(CHCTLA, (uint16_t)((VDP2_FIELDS_CHCTL_BITMAP << SGL_CHAR_NBG1_SHIFT) & VDP2_FIELDS_CHCTL_NBG1),\n"
+	  "\t    SGL_BITMAP_NBG1, (uint32_t)(type | size) << SGL_CHAR_NBG1_SHIFT);\n"],
+	 {"slBitMapNbg1": 123, "scroll_mixed": 672}),
+	("slBitMapNbg1, the map offset from the whole address",
+	 ["\t_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(1), bitmap);\n"], {"slBitMapNbg1": 8, "scroll_mixed": 53, "scroll_kept": 2}),
+	("slBitMapRbg0, the arguments past the bit map's fields and bit 11 cleared",
+	 ["\t_sgl_past_field(CHCTLB, (uint16_t)((VDP2_FIELDS_CHCTL_BITMAP << SGL_CHAR_RBG0_SHIFT) & VDP2_FIELDS_CHCTL_RBG0),\n"
+	  "\t    SGL_BITMAP_RBG0, (uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT);\n"],
+	 {"slBitMapRbg0": 123, "scroll_mixed": 2899, "scroll_kept": 2}),
+	("slBitMapRbg0, MPOFR the whole address",
+	 ["\t_sgl_past_field(MPOFR, 0, SGL_WORD_MASK, _sgl_address(bitmap) >> VDP2_FIELDS_BITMAP_OFFSET_SHIFT);\n"],
+	 {"slBitMapRbg0": 145, "scroll_mixed": 159, "scroll_kept": 4}),
 ]
 
 
@@ -126,9 +192,10 @@ def measure(args, folder, index, removed, functions):
 	text = open(SCROLL_C, encoding="utf-8").read()
 	problems = []
 	for line in removed:
-		if text.count(line) != 1:
-			problems.append(f"scroll.c has {text.count(line)} of {line.strip()[:60]!r}")
-		text = text.replace(line, "")
+		line, after = line if isinstance(line, tuple) else (line, "")
+		if text.count(line + after) != 1:
+			problems.append(f"scroll.c has {text.count(line + after)} of {(line + after).strip()[:60]!r}")
+		text = text.replace(line + after, after)
 	if problems:
 		return {}, problems
 	source = os.path.join(folder, f"scroll_{index}.c")

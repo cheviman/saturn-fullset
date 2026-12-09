@@ -3030,7 +3030,10 @@ offset's byte in the word's high byte, write the register named during the call,
 tables, the coefficient table and the back colour where they are told, each longword high word first, with BKTAU
 and BKTAL the whole address in words (#581), and the field calls must write a field's value at its place and no
 bit past it, a priority group's bytes from its first number to its last and none outside, and each scroll screen's
-character control field where ST-058-R2 4.5 puts it (#613;
+character control field where ST-058-R2 4.5 puts it (#613), and a screen's planes, map offset, pattern name
+control and bit map must come from an address's place in VRAM by the VDP2's page sizes and supplement rule, with
+the supplement the same as `vdp2_scrn_pnd_set`'s for every character, and a bank given a use must keep or take it
+from the other banks as the caller says (#614;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
 as libyaul's (which has no `vdp2_scrn_cc.c` and no register-level calls: the test then skips those checks, and
 says so):
@@ -3039,7 +3042,7 @@ says so):
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
-py sdk/tests/vdp2/regs_controls.py              (17 controls of the register-level calls, #581, #613)
+py sdk/tests/vdp2/regs_controls.py              (38 controls of the register-level calls, #581, #613, #614)
 ```
 
 On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s

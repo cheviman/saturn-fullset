@@ -2,12 +2,13 @@
 """
 Name:         regs_controls.py
 Description:  The controls of vdp2_test's register-level and VRAM table checks (#581) and its field checks
-              (#613): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
+              (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
               vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
               that rule answers for, and only those.
-Version:      0.2.0
+Version:      0.3.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
+              09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc]
@@ -40,7 +41,9 @@ CONTROLS = [
 	 ["vdp2_regs_bits_set writes the bits under the mask", "vdp2_regs_bits_set leaves the value's bits outside the mask",
 	  "vdp2_regs_byte_bits_set writes",
 	  # #613's: a field given FFH, the field's bits set from FFFF and a byte given FF under CF.
-	  "vdp2_regs_field_set leaves", "vdp2_regs_field_bits_set sets", "vdp2_regs_number_byte_bits_set writes the byte's"]),
+	  "vdp2_regs_field_set leaves", "vdp2_regs_field_bits_set sets", "vdp2_regs_number_byte_bits_set writes the byte's",
+	  # #614's: RBG0's bit map from FFH, bit 8 outside the field's mask.
+	  "vdp2_scrn_bitmap_control_set, RBG0"]),
 	("an even offset taken as the word's low byte", "vdp2_regs.c",
 	 "((offset & 1) == 0) ? VDP2_REGS_BYTE_BITS : 0", "((offset & 1) != 0) ? VDP2_REGS_BYTE_BITS : 0",
 	 ["vdp2_regs_byte_set at an even offset", "vdp2_regs_byte_set at an odd offset",
@@ -63,7 +66,10 @@ CONTROLS = [
 	# #613's calls by field and by byte number, and a screen's fields.
 	("a field written at bit 0, not at its place", "vdp2_regs.c",
 	 "(uint16_t)((uint32_t)field << shift), (uint16_t)(value << shift));", "field, (uint16_t)value);",
-	 ["vdp2_regs_field_set writes", "vdp2_regs_field_set leaves"]),
+	 ["vdp2_regs_field_set writes", "vdp2_regs_field_set leaves",
+	  # #614's map offsets, written with it: NBG1's and rotation parameter B's fields aren't at bit 0.
+	  "vdp2_scrn_map_planes_set, NBG1", "vdp2_scrn_map_planes_set, rotation", "vdp2_scrn_map_units_set, rotation parameter B",
+	  "vdp2_scrn_bitmap_map_offset_set"]),
 	("the field's bits all written, not the ones named", "vdp2_regs.c",
 	 "vdp2_regs_bits_set(offset, (uint16_t)(field & bits), value);", "vdp2_regs_bits_set(offset, field, value);",
 	 ["vdp2_regs_field_bits_set sets", "vdp2_regs_field_bits_set clears"]),
@@ -79,7 +85,8 @@ CONTROLS = [
 	 ["vdp2_scrn_char_control_set, NBG2", "vdp2_scrn_char_control_set, NBG3"]),
 	("NBG3's bits at NBG2's place", "vdp2/fields.h",
 	 "((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz) << VDP2_FIELDS_CHCTL_NBG3_SHIFT)",
-	 "((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz))", ["vdp2_scrn_char_control_set, NBG3"]),
+	 "((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz))",
+	 ["vdp2_scrn_char_control_set, NBG3", "vdp2_fields_char_control_get reads back"]),
 	("RBG0's field taking bit 11", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_CHCTL_RBG0\t\t0x7700", "#define VDP2_FIELDS_CHCTL_RBG0\t\t0x7F00",
 	 ["vdp2_scrn_char_control_set, RBG0"]),
@@ -90,6 +97,78 @@ CONTROLS = [
 	 ["vdp2/fields.h's fields of #613"]),
 	("the priority group a byte short", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_PRI_LAST\t\t5", "#define VDP2_FIELDS_PRI_LAST\t\t4", ["vdp2/fields.h's byte groups"]),
+	# #614's maps, pattern name control, bit maps and rotation banks from addresses.
+	("the CPU's address taken as the place in VRAM", "vdp2_scrn_fields.c",
+	 "vdp2_fields_page_number(vdp2_fields_vram_place((uint32_t)planes[k]), page_shift)",
+	 "vdp2_fields_page_number((uint32_t)planes[k], page_shift)",
+	 # 25E00000H over 2000H and 4000H has map offset bits; over 800H its are plane A's 70000H's.
+	 ["vdp2_scrn_map_planes_set, NBG0", "vdp2_scrn_map_planes_set, rotation"]),
+	("the map offset from plane B", "vdp2_scrn_fields.c",
+	 "vdp2_fields_map_offset(pages[0])", "vdp2_fields_map_offset(pages[1])",
+	 ["vdp2_scrn_map_planes_set, NBG1"]),
+	("the pattern name size read backwards", "vdp2_scrn_fields.c",
+	 "(vdp2_regs_word_get(regs->pnc) & VDP2_FIELDS_PNC_1WORD) == 0,",
+	 "(vdp2_regs_word_get(regs->pnc) & VDP2_FIELDS_PNC_1WORD) != 0,",
+	 ["vdp2_scrn_map_planes_set", "vdp2_scrn_map_units_set"]),
+	("the planes in the pair swapped", "vdp2/fields.h",
+	 "(vdp2_fields_plane(second_page) << VDP2_FIELDS_PLANE_PAIR_SHIFT) |\n\t    vdp2_fields_plane(first_page));",
+	 "(vdp2_fields_plane(first_page) << VDP2_FIELDS_PLANE_PAIR_SHIFT) |\n\t    vdp2_fields_plane(second_page));",
+	 ["vdp2_scrn_map_planes_set", "vdp2_scrn_map_units_set"]),
+	("rotation parameter B's planes in A's registers", "vdp2_scrn_fields.c",
+	 "regs.map = (scroll_screen == VDP2_SCRN_RBG0_PB) ? MPABRB : MPABRA;", "regs.map = MPABRA;",
+	 ["vdp2_scrn_map_planes_set, rotation", "vdp2_scrn_map_units_set, rotation parameter B"]),
+	("the map offsets of A and B swapped", "vdp2_scrn_fields.c",
+	 "regs.offset_shift = (scroll_screen == VDP2_SCRN_RBG0_PB) ? VDP2_FIELDS_MPOFR_RB_SHIFT :",
+	 "regs.offset_shift = (scroll_screen != VDP2_SCRN_RBG0_PB) ? VDP2_FIELDS_MPOFR_RB_SHIFT :",
+	 ["vdp2_scrn_map_planes_set, rotation", "vdp2_scrn_map_units_set", "vdp2_scrn_bitmap_map_offset_set"]),
+	("the units taken as pages", "vdp2_scrn_fields.c",
+	 "vdp2_fields_page_number(vdp2_fields_map_unit_place(units[k]), page_shift)", "units[k]",
+	 # Units are pages in 800H-byte pages: rotation parameter A's case can't tell.
+	 ["vdp2_scrn_map_units_set, rotation parameter B"]),
+	("the map unit twice its size", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_MAP_UNIT_SHIFT\t11", "#define VDP2_FIELDS_MAP_UNIT_SHIFT\t12",
+	 ["vdp2_scrn_map_units_set", "vdp2/fields.h's sizes and fields of #614"]),
+	("the control's bits past CNSM, SPR and SCC kept", "vdp2_scrn_fields.c",
+	 "(uint16_t)(control & VDP2_FIELDS_PNC_CONTROL)", "(uint16_t)(control & 0xFF00)",
+	 ["vdp2_scrn_pnc_set, NBG0", "vdp2_scrn_pnc_set, NBG2"]),
+	("the supplement written with two-word names", "vdp2_scrn_fields.c",
+	 "if ((control & VDP2_FIELDS_PNC_1WORD) != 0) {", "if (control != 0) {",
+	 ["vdp2_scrn_pnc_set, NBG2"]),
+	("supplement mode 1 taken as mode 0", "vdp2_scrn_fields.c",
+	 "(control & VDP2_FIELDS_PNC_CNSM) != 0, (chctl", "false, (chctl",
+	 ["vdp2_scrn_pnc_set, NBG1"]),
+	("the palette bits at 256 colors too", "vdp2_scrn_fields.c",
+	 "(chctl & VDP2_FIELDS_CHCTL_CHCN) == 0);", "true);",
+	 ["vdp2_scrn_pnc_set, RBG0"]),
+	("colors of 4 bytes taken as 2", "vdp2_scrn_fields.c",
+	 "vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL))", "false",
+	 ["vdp2_scrn_pnc_set, NBG3"]),
+	("mode 1's 1 by 1 supplement from bits 14 to 10", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7000", "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7C00",
+	 ["vdp2_scrn_pnc_set, NBG1", "vdp2_fields_pnc_supplement is"]),
+	("the 2 by 2 supplement without the character's bits 1 and 0", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x3", "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x0",
+	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_fields_pnc_supplement is"]),
+	("the bit map's field taking the character size", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7E", "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7F",
+	 ["vdp2_scrn_bitmap_control_set, NBG1", "vdp2_scrn_bitmap_control_set, RBG0"]),
+	("the bit map written over the whole register", "vdp2_scrn_fields.c",
+	 "_chctl(regs.screen), bits, value);", "_chctl(regs.screen), 0xFFFF, value);",
+	 ["vdp2_scrn_bitmap_control_set, NBG1", "vdp2_scrn_bitmap_control_set, RBG0"]),
+	("NBG2 given bit maps", "vdp2_scrn_fields.c",
+	 "assert(((scroll_screen & (VDP2_SCRN_NBG2 | VDP2_SCRN_NBG3)) == 0) &&",
+	 "assert(((scroll_screen & VDP2_SCRN_NBG3) == 0) &&",
+	 ["vdp2_scrn_bitmap_control_set asserts"]),
+	("NBG2's and NBG3's color count read from bit 1 as is", "vdp2/fields.h",
+	 "(((pair & VDP2_FIELDS_CHCTL_NBG23_CHCN) != 0) ? (1U << VDP2_FIELDS_CHCTL_CHCN_SHIFT) : 0)",
+	 "(pair & VDP2_FIELDS_CHCTL_NBG23_CHCN)",
+	 ["vdp2_fields_char_control_get reads back"]),
+	("the use moved when it is kept", "vdp2_scrn_fields.c",
+	 "if (policy == VDP2_SCRN_BANK_MOVE) {", "if (policy != VDP2_SCRN_BANK_MOVE) {",
+	 ["vdp2_scrn_rotation_bank_set, kept", "vdp2_scrn_rotation_bank_set, moved"]),
+	("the use left in the other banks when it moves", "vdp2_scrn_fields.c",
+	 "ramctl = vdp2_fields_rdbs_set(ramctl, bank, VDP2_FIELDS_RDBS_UNUSED);", ";",
+	 ["vdp2_scrn_rotation_bank_set, moved"]),
 ]
 
 

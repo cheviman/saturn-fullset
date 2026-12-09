@@ -1,9 +1,11 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      28-11-2026
- *    Modified:     09-12-2026 (0.7.0: the character, plane and byte-wide settings are Janus's fields, SGL's
+ *    Modified:     09-12-2026 (0.8.0: the maps, pages and bit maps from addresses through Janus, the bank policy
+ *                  the caller's, SGL's exceptions on top, counted, #614),
+ *                  09-12-2026 (0.7.0: the character, plane and byte-wide settings are Janus's fields, SGL's
  *                  exceptions on top, counted, #613),
  *                  08-12-2026 (0.6.0: every register, the rotation tables, the coefficient table and the back colour
  *                  written through Janus's register-level calls, #581),
@@ -26,7 +28,8 @@
  *    rotation parameter table's layout) comes from Janus's vdp2/fields.h (#484); what stays here is SGL's: which
  *    bits it ORs past a field, which byte a number names, its tables' values and how it fills them.
  *
- *    Since #613 the character, plane and byte-wide settings write ours first, the fields alone through Janus's
+ *    Since #613 the character, plane and byte-wide settings, and since #614 the maps, pages and bit maps, write ours
+ *    first, the fields alone through Janus's
  *    calls by field and by byte number (vdp2/map.h, vdp2/scrn_fields.h), and keep SGL's result as an "SGL
  *    exception:" step on top where it differs: what a copy without the step misses of the records is written beside
  *    it, and sdk/tests/sgl_exceptions.py measures it again.
@@ -74,8 +77,7 @@
 #define SGL_FIXED_BITS	16	/* a FIXED's fraction */
 
 /* A field of a register of the copy goes to 0 and the value is ORed in, with any bit it has outside the field: Janus
- * writes the field's bits and the value's under one mask. //!wip, 09-12-2026: what still uses it is #614's and
- * #615's. */
+ * writes the field's bits and the value's under one mask. //!wip, 09-12-2026: what still uses it is #615's. */
 static void
 _sgl_field_or(uint32_t offset, uint16_t field, uint32_t value)
 {
@@ -285,10 +287,11 @@ slOverPatRB(uint16_t pattern)
 	vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0_PB, pattern);
 }
 
-/* -- Maps, pages and bit maps (#270: the rules are scroll.md's) -- */
+/* -- Maps, pages and bit maps (#270: the rules are scroll.md's; #614: Janus's calls, SGL's exceptions on top) -- */
 
 /* The page size SGL's copy gives when the call is made, as slChar and slPage left the registers: the VDP2's rule
- * (vdp2/fields.h, Table 4.8). The plane size changes nothing. */
+ * (vdp2/fields.h, Table 4.8), which Janus's map calls take from the shadow the same way. The plane size changes
+ * nothing. Here only SGL's exceptions need it. */
 static uint32_t
 _sgl_page_shift(uint32_t pnc, uint32_t chctl, uint16_t size_bit)
 {
@@ -302,18 +305,44 @@ _sgl_address(const void *address)
 	return (uint32_t)(uintptr_t)address;
 }
 
+#define SGL_NBG_PLANES		4	/* MPABNx and MPCDNx: planes A to D */
 #define SGL_ROTATION_PLANES	16	/* MPABRA to MPOPRA: 16 planes, two to a register */
 
-/* A map call clears the whole four-bit field of the map offset, the bit the VDP2 doesn't use included. */
+/* A map register's two planes, the bits Janus writes: 13 to 8 and 5 to 0. */
+#define SGL_PLANE_PAIR		((VDP2_FIELDS_PLANE_MASK << VDP2_FIELDS_PLANE_PAIR_SHIFT) | VDP2_FIELDS_PLANE_MASK)
+
+/* SGL exception, the whole address (#270, #614; CLAUDE.md, "OUR LIBRARIES REPLACE SEGA'S"): SGL divides the CPU's
+ * address by the page size, not the address's place in VRAM's 512 KB as Janus does (vdp2_fields_vram_place, as
+ * vdp2_scrn_cell.c's planes), so the map offset gets the bits of VRAM's base (25E00000H) above the plane, 4 with pages
+ * of 2000H and 6 with pages of 4000H where the place gives 0 (scroll.md's example), and an address from 25E80000H on
+ * gives a plane the bits past VRAM's 512 KB (20H with pages of 4000H, where the place gives 0), which the VDP2 doesn't
+ * use with 4 Mbit of VRAM (Table 4.8's note, p. 83). SGL's planes and three bits are written over Janus's. */
 static void
-_sgl_map_offset(uint32_t reg, uint32_t shift, uint32_t value)
+_sgl_map_whole(uint32_t mpab, uint32_t count, const uint32_t *addresses, uint32_t reg, uint32_t shift,
+    uint32_t page_shift)
 {
-	_sgl_field_or(reg, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_FIELD << shift),
-	    (value & VDP2_FIELDS_MAP_OFFSET_MASK) << shift);
+	for (uint32_t k = 0; k < count; k += 2) {
+		_sgl_past_field(mpab + k, 0, SGL_PLANE_PAIR, vdp2_fields_plane_pair(
+		    vdp2_fields_page_number(addresses[k], page_shift), vdp2_fields_page_number(addresses[k + 1], page_shift)));
+	}
+	_sgl_past_field(reg, 0, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_MASK << shift),
+	    vdp2_fields_map_offset(vdp2_fields_page_number(addresses[0], page_shift)) << shift);
+}
+
+/* SGL exception, the map offset's fourth bit (#614): a map call clears the bit over the screen's three, which the
+ * VDP2 doesn't use (Map Offset Register, p. 85) and Janus leaves, as SGL writes the field as four bits. The records
+ * that start with it set tell it, scroll_kept.txt's and scroll_mixed.txt's (a copy without it misses 14 of
+ * scroll_kept's and 152 of scroll_mixed's); a function's own records never set it. */
+static void
+_sgl_map_offset_bit3(uint32_t reg, uint32_t shift)
+{
+	_sgl_past_field(reg, 0, (uint16_t)((VDP2_FIELDS_MAP_OFFSET_FIELD & ~VDP2_FIELDS_MAP_OFFSET_MASK) << shift), 0);
 }
 
 /* Each bank field that holds the use goes to 0, and then the bank's gets it, whatever it held: SGL's way, where the
- * VDP2 itself would take several banks for one use (sl1MapRA, slPageRbg0 and slKtableRA's rule, #270, #380). */
+ * VDP2 itself would take several banks for one use (slKtableRA's rule, #270, #380). //!wip, 09-12-2026: slKtableRA
+ * and slKtableRB are #615's; the maps and slPageRbg0 pass Janus's vdp2_scrn_rotation_bank_set
+ * VDP2_SCRN_BANK_MOVE (#614). */
 static void
 _sgl_bank_use(uint32_t bank, uint32_t use)
 {
@@ -328,36 +357,35 @@ _sgl_bank_use(uint32_t bank, uint32_t use)
 	vdp2_regs_word_set(RAMCTL, vdp2_fields_rdbs_set(ramctl, bank, use));
 }
 
-static uint16_t
-_sgl_plane_pair(uint32_t page_shift, const void *first, const void *second)
-{
-	return (uint16_t)((vdp2_fields_plane(vdp2_fields_page_number(_sgl_address(second), page_shift)) <<
-	    VDP2_FIELDS_PLANE_PAIR_SHIFT) | vdp2_fields_plane(vdp2_fields_page_number(_sgl_address(first), page_shift)));
-}
-
-/* The four planes of a normal screen, and the map offset, which is the first plane's alone. The whole address
- * is divided, not its place in VRAM: 25E00000H has offset 4 with pages of 2000H. */
+/* The four planes of a normal screen from their addresses, and the map offset from plane A's, Janus's
+ * vdp2_scrn_map_planes_set (#614): the page size the registers give when the call is made, as SGL's is. */
 static void
-_sgl_map_nbg(uint32_t mpab, uint32_t offset_shift, uint32_t page_shift, const void *a, const void *b, const void *c,
-    const void *d)
+_sgl_map_nbg(vdp2_scrn_t screen, uint32_t offset_shift, uint32_t mpab, uint32_t pnc, uint32_t chctl,
+    uint16_t size_bit, const void *a, const void *b, const void *c, const void *d)
 {
-	vdp2_regs_word_set(mpab, _sgl_plane_pair(page_shift, a, b));
-	vdp2_regs_word_set(mpab + sizeof(uint16_t), _sgl_plane_pair(page_shift, c, d));
-	_sgl_map_offset(MPOFN, offset_shift, vdp2_fields_map_offset(vdp2_fields_page_number(_sgl_address(a),
-	    page_shift)));
+	const vdp2_vram_t planes[SGL_NBG_PLANES] = {
+		(vdp2_vram_t)a, (vdp2_vram_t)b, (vdp2_vram_t)c, (vdp2_vram_t)d
+	};
+	const uint32_t addresses[SGL_NBG_PLANES] = { _sgl_address(a), _sgl_address(b), _sgl_address(c), _sgl_address(d) };
+
+	vdp2_scrn_map_planes_set(screen, planes);
+	/* SGL exception, the whole address: the planes, and the map offset from plane A's (a copy without it misses
+	 * 224, 224, 14 and 224 for NBG0 to NBG3, and 174 of scroll_mixed's and 6 of scroll_kept's). */
+	_sgl_map_whole(mpab, SGL_NBG_PLANES, addresses, MPOFN, offset_shift, _sgl_page_shift(pnc, chctl, size_bit));
+	_sgl_map_offset_bit3(MPOFN, offset_shift);
 }
 
 void
 slMapNbg0(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN0, VDP2_FIELDS_MPOFN_SHIFT(0), _sgl_page_shift(PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ),
+	_sgl_map_nbg(VDP2_SCRN_NBG0, VDP2_FIELDS_MPOFN_SHIFT(0), MPABN0, PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ,
 	    a, b, c, d);
 }
 
 void
 slMapNbg1(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN1, VDP2_FIELDS_MPOFN_SHIFT(1), _sgl_page_shift(PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ),
+	_sgl_map_nbg(VDP2_SCRN_NBG1, VDP2_FIELDS_MPOFN_SHIFT(1), MPABN1, PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ,
 	    a, b, c, d);
 }
 
@@ -366,123 +394,139 @@ slMapNbg1(void *a, void *b, void *c, void *d)
 void
 slMapNbg2(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(2), _sgl_page_shift(PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ),
+	_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(2), MPABN2, PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ,
 	    a, b, c, d);
 }
 
 void
 slMapNbg3(void *a, void *b, void *c, void *d)
 {
-	_sgl_map_nbg(MPABN3, VDP2_FIELDS_MPOFN_SHIFT(3), _sgl_page_shift(PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ),
+	_sgl_map_nbg(VDP2_SCRN_NBG3, VDP2_FIELDS_MPOFN_SHIFT(3), MPABN3, PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ,
 	    a, b, c, d);
 }
 
-/* All 16 planes of a rotation parameter at one address, and its pattern name bank. */
+/* All 16 planes of a rotation parameter at one address (Janus's vdp2_scrn_map_planes_set), and its bank given the
+ * pattern names. SGL's choice of one bank to a use is Janus's option VDP2_SCRN_BANK_MOVE (#614). */
 static void
-_sgl_map_rotation_1(uint32_t mpab, uint32_t offset_shift, const void *map)
+_sgl_map_rotation_1(vdp2_scrn_t screen, uint32_t mpab, uint32_t offset_shift, const void *map)
 {
-	const uint32_t page = vdp2_fields_page_number(_sgl_address(map),
-	    _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ));
-	const uint32_t plane = vdp2_fields_plane(page);
+	vdp2_vram_t planes[SGL_ROTATION_PLANES];
+	uint32_t addresses[SGL_ROTATION_PLANES];
 
-	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {
-		vdp2_regs_word_set(mpab + k, (uint16_t)((plane << VDP2_FIELDS_PLANE_PAIR_SHIFT) | plane));
+	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k++) {
+		planes[k] = (vdp2_vram_t)map;
+		addresses[k] = _sgl_address(map);
 	}
-	_sgl_map_offset(MPOFR, offset_shift, vdp2_fields_map_offset(page));
-	_sgl_bank_use(vdp2_fields_vram_bank(_sgl_address(map)), VDP2_FIELDS_RDBS_PATTERN_NAME);
+	vdp2_scrn_map_planes_set(screen, planes);
+	vdp2_scrn_rotation_bank_set((vdp2_vram_t)map, VDP2_VRAM_USAGE_TYPE_PND, VDP2_SCRN_BANK_MOVE);
+	/* SGL exception, the whole address (a copy without it misses 200 for each parameter, and 31 of scroll_mixed's
+	 * and 4 of scroll_kept's). */
+	_sgl_map_whole(mpab, SGL_ROTATION_PLANES, addresses, MPOFR, offset_shift,
+	    _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ));
+	_sgl_map_offset_bit3(MPOFR, offset_shift);
 }
 
 void
 sl1MapRA(void *map)
 {
-	_sgl_map_rotation_1(MPABRA, VDP2_FIELDS_MPOFR_RA_SHIFT, map);
+	_sgl_map_rotation_1(VDP2_SCRN_RBG0_PA, MPABRA, VDP2_FIELDS_MPOFR_RA_SHIFT, map);
 }
 
 void
 sl1MapRB(void *map)
 {
-	_sgl_map_rotation_1(MPABRB, VDP2_FIELDS_MPOFR_RB_SHIFT, map);
+	_sgl_map_rotation_1(VDP2_SCRN_RBG0_PB, MPABRB, VDP2_FIELDS_MPOFR_RB_SHIFT, map);
 }
 
-/* sl16MapRA and sl16MapRB's bytes count units of 800H bytes, so a bank has 64 of them: SGL's unit. */
-#define SGL_LAYOUT_UNIT_SHIFT	11
-#define SGL_LAYOUT_BANK_SHIFT	(VDP2_FIELDS_BANK_SHIFT - SGL_LAYOUT_UNIT_SHIFT)
-
-/* The 16 planes of a rotation parameter from 16 bytes, not limited to 6 bits. first is the first byte as the
- * map offset takes it: 0 to 255 for sl16MapRA and -128 to 127 for sl16MapRB, where a division rounds down. */
+/* sl16MapRA and sl16MapRB's bytes count units of 800H bytes, the smallest page: a choice of SGL's, Janus's
+ * vdp2_scrn_map_units_set (#614). The pattern name bank is the first byte's. */
 static void
-_sgl_map_rotation_16(uint32_t mpab, uint32_t offset_shift, const uint8_t *layout, int32_t first)
+_sgl_map_rotation_16(vdp2_scrn_t screen, uint32_t mpab, uint32_t offset_shift, const uint8_t *layout)
 {
-	const uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ) - SGL_LAYOUT_UNIT_SHIFT;
+	vdp2_scrn_map_units_set(screen, layout);
+	vdp2_scrn_rotation_bank_set(vdp2_fields_map_unit_place(layout[0]), VDP2_VRAM_USAGE_TYPE_PND,
+	    VDP2_SCRN_BANK_MOVE);
+	_sgl_map_offset_bit3(MPOFR, offset_shift);
+
+	/* SGL exception, past the field: a plane is the byte over the page's units, not limited to its 6 bits, so with
+	 * pages of 800H and 1000H bytes the map register's bits 7, 6, 15 and 14 get the rest (FFH with 800H-byte pages
+	 * leaves FFH) (a copy without it misses 120 for each parameter, and 1159 of scroll_mixed's and 416 of
+	 * scroll_kept's). */
+	const uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ) - VDP2_FIELDS_MAP_UNIT_SHIFT;
 
 	for (uint32_t k = 0; k < SGL_ROTATION_PLANES; k += 2) {
-		vdp2_regs_word_set(mpab + k, (uint16_t)(((uint32_t)(layout[k + 1] >> shift) <<
-		    VDP2_FIELDS_PLANE_PAIR_SHIFT) | (uint32_t)(layout[k] >> shift)));
+		_sgl_past_field(mpab + k, SGL_PLANE_PAIR, SGL_WORD_MASK,
+		    ((uint32_t)(layout[k + 1] >> shift) << VDP2_FIELDS_PLANE_PAIR_SHIFT) | (uint32_t)(layout[k] >> shift));
 	}
-	_sgl_map_offset(MPOFR, offset_shift, (uint32_t)(first >> (shift + VDP2_FIELDS_PLANE_BITS)));
-	_sgl_bank_use((uint32_t)layout[0] >> SGL_LAYOUT_BANK_SHIFT, VDP2_FIELDS_RDBS_PATTERN_NAME);
 }
 
 void
 sl16MapRA(uint8_t *layout)
 {
-	_sgl_map_rotation_16(MPABRA, VDP2_FIELDS_MPOFR_RA_SHIFT, layout, layout[0]);
+	_sgl_map_rotation_16(VDP2_SCRN_RBG0_PA, MPABRA, VDP2_FIELDS_MPOFR_RA_SHIFT, layout);
 }
 
 void
 sl16MapRB(uint8_t *layout)
 {
-	_sgl_map_rotation_16(MPABRB, VDP2_FIELDS_MPOFR_RB_SHIFT, layout, (int8_t)layout[0]);
+	_sgl_map_rotation_16(VDP2_SCRN_RBG0_PB, MPABRB, VDP2_FIELDS_MPOFR_RB_SHIFT, layout);
+
+	/* SGL exception, the signed byte (#614): sl16MapRB takes its first byte as a signed number for the map offset,
+	 * where a unit is 0 to 255 (256 of them are the 512 KB of VRAM, Table 4.8) and sl16MapRA takes it so. Measured
+	 * against scroll.md: the same 16 bytes, 80H and then 0, with 2000H-byte pages from the base state leave MPOFR
+	 * 0070 after sl16MapRB and MPOFR as it was after sl16MapRA (a copy without it misses 28, and 37 of
+	 * scroll_mixed's and 2 of scroll_kept's). */
+	const uint32_t shift = _sgl_page_shift(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ) - VDP2_FIELDS_MAP_UNIT_SHIFT;
+	const int32_t first = (int8_t)layout[0];
+
+	_sgl_past_field(MPOFR, 0, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_MASK << VDP2_FIELDS_MPOFR_RB_SHIFT),
+	    ((uint32_t)(first >> (shift + VDP2_FIELDS_PLANE_BITS)) & VDP2_FIELDS_MAP_OFFSET_MASK) <<
+	    VDP2_FIELDS_MPOFR_RB_SHIFT);
 }
 
-/* slPage's bits of PNCNx and PNCR, 7 to 5 for the palette and 4 to 0 for the character (ST-058-R2, the pattern
- * name supplement). Which address bits they are doesn't depend on the character number's size, as it does for
- * the VDP2 (liblayer2d's pattern_name.h has that rule): scroll.md's is SGL's, so it is the one here. */
-#define SGL_PAGE_PALETTE_MASK		0x00E0
-#define SGL_PAGE_PALETTE_SHIFT		4	/* bits 11 to 9 of the color address, a color of 2 bytes */
-#define SGL_PAGE_PALETTE_4BYTE_SHIFT	5	/* bits 12 to 10, a color of 4 */
-#define SGL_PAGE_CHAR_SHIFT		15	/* 1 by 1: bits 19 to 15 of the cell address */
-#define SGL_PAGE_CHAR_MASK		0x001F
-#define SGL_PAGE_CHAR_2X2_MASK		0x001C	/* 2 by 2: bits 19 to 17 in 4 to 2 */
-#define SGL_PAGE_CHAR_2X2_LOW_SHIFT	5	/* and bits 6 and 5 in 1 and 0 */
-#define SGL_PAGE_CHAR_2X2_LOW_MASK	0x0003
-#define SGL_RAMCTL_CRMD1		0x2000	/* color RAM mode 2 or 3, 4 bytes a color (ST-058-R2, RAMCTL) */
-
+/* slPage's pattern name control register, Janus's vdp2_scrn_pnc_set (#614): the third argument's control bits, and
+ * with one-word names the supplement of the cells' character number and the colors' palette number by the
+ * VDP2's rule, its form from the registers when the call is made (the cell size and color count slChar left, the
+ * color RAM mode). */
 static void
-_sgl_page(uint32_t pnc, uint32_t chctl, uint16_t size_bit, const void *cells, const void *colors, uint16_t data)
+_sgl_page(vdp2_scrn_t screen, uint32_t pnc, uint32_t chctl, uint16_t size_bit, const void *cells, const void *colors,
+    uint16_t data)
 {
-	const uint32_t cell = _sgl_address(cells);
-	const uint32_t palette_shift = ((vdp2_regs_word_get(RAMCTL) & SGL_RAMCTL_CRMD1) != 0) ?
-	    SGL_PAGE_PALETTE_4BYTE_SHIFT : SGL_PAGE_PALETTE_SHIFT;
-	const uint32_t palette = (_sgl_address(colors) >> palette_shift) & SGL_PAGE_PALETTE_MASK;
-	uint32_t character = cell >> SGL_PAGE_CHAR_SHIFT;
+	vdp2_scrn_pnc_set(screen, data, (vdp2_vram_t)cells, (vdp2_cram_t)colors);
 
-	if ((vdp2_regs_word_get(chctl) & size_bit) == 0) {
-		character &= SGL_PAGE_CHAR_MASK;
-	} else {
-		character = (character & SGL_PAGE_CHAR_2X2_MASK) |
-		    ((cell >> SGL_PAGE_CHAR_2X2_LOW_SHIFT) & SGL_PAGE_CHAR_2X2_LOW_MASK);
-	}
+	/* SGL exception, the supplement in one form: SGL's bits 7 to 0 are the supplement of one-word names in mode 0 at
+	 * 16 colors whatever the registers say (scroll.md: neither the pattern name size nor the character number size
+	 * in the third argument changes which address bits are taken; the color type changes nothing), so with two-word
+	 * names, at more colors and in mode 1 with 1 by 1 cells the bits the VDP2 doesn't read get the addresses' bits,
+	 * where Janus's are 0 (Figure 4.10, p. 71-73); the character number is the cells' whole address's, so from
+	 * 25E80000H on its bit 14 is set, which the VDP2 doesn't use with 4 Mbit of VRAM (a copy without it misses 162,
+	 * 128, 57 and 16 for NBG0 to NBG3, 162 for RBG0, and 616 of scroll_mixed's and 120 of scroll_color_mode's). */
+	const bool four_bytes = vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL));
 
-	vdp2_regs_word_set(pnc, (uint16_t)(data | palette | character));
+	_sgl_past_field(pnc, 0, VDP2_FIELDS_PNC_SUPPLEMENT, vdp2_fields_pnc_supplement(
+	    vdp2_fields_character_number(_sgl_address(cells)), vdp2_fields_palette_number(_sgl_address(colors),
+	    four_bytes), (vdp2_regs_word_get(chctl) & size_bit) != 0, false, true));
+	/* SGL exception, past the field: the third argument is ORed in whole, bits 13 to 10, which are no one's, and 7
+	 * to 0, onto the supplement, too (a copy without it misses 12, 12, 12 and 10 for NBG0 to NBG3, 12 for RBG0). */
+	_sgl_past_field(pnc, VDP2_FIELDS_PNC_CONTROL, 0, data);
 }
 
 void
 slPageNbg0(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ, cells, colors, data);
+	_sgl_page(VDP2_SCRN_NBG0, PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ, cells, colors, data);
 }
 
 void
 slPageNbg1(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ, cells, colors, data);
+	_sgl_page(VDP2_SCRN_NBG1, PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ, cells, colors, data);
 }
 
 void
 slPageNbg2(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ, cells, colors, data);
+	_sgl_page(VDP2_SCRN_NBG2, PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ, cells, colors, data);
 }
 
 /* slPageNbg0's rule with NBG3's registers: the cell size is CHCTLB's bit 4 as slCharNbg3 left it, the color RAM
@@ -490,49 +534,78 @@ slPageNbg2(void *cells, void *colors, uint16_t data)
 void
 slPageNbg3(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ, cells, colors, data);
+	_sgl_page(VDP2_SCRN_NBG3, PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ, cells, colors, data);
 }
 
+/* slPageRbg0 also gives the cells' bank the character patterns, one bank to a use (VDP2_SCRN_BANK_MOVE, #614). */
 void
 slPageRbg0(void *cells, void *colors, uint16_t data)
 {
-	_sgl_page(PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ, cells, colors, data);
-	_sgl_bank_use(vdp2_fields_vram_bank(_sgl_address(cells)), VDP2_FIELDS_RDBS_CHARACTER);
+	_sgl_page(VDP2_SCRN_RBG0, PNCR, CHCTLB, VDP2_FIELDS_CHCTLB_R0CHSZ, cells, colors, data);
+	vdp2_scrn_rotation_bank_set((vdp2_vram_t)cells, VDP2_VRAM_USAGE_TYPE_CPD_BPD, VDP2_SCRN_BANK_MOVE);
 }
 
 /* The bits slBitMap clears before its two arguments are ORed in whole (scroll.md): 6 to 1 of NBG0's CHCTLA,
- * 13 to 9 for NBG1's, 14 to 9 of RBG0's CHCTLB. The map offset is the address's bits 20 to 17, all four
- * bits of the field; RBG0's MPOFR gets the address from bit 17 on, whole. */
+ * 13 to 9 for NBG1's, 14 to 9 of RBG0's CHCTLB, where Janus's bit map fields (vdp2/fields.h) are 6 to 1, 13 to 9 and
+ * 14 to 12, 10 and 9: SGL's RBG0 clears bit 11, no one's. */
 #define SGL_BITMAP_NBG0		0x007E
 #define SGL_BITMAP_NBG1		0x3E00
 #define SGL_BITMAP_RBG0		0x7E00
-#define SGL_BITMAP_OFFSET_SHIFT	17
 
+/* SGL exception, the whole address (#270, #614): NBG0's and NBG1's map offset is the address's bits 20 to 17, all
+ * four bits of the field, where Janus takes three from its place in VRAM; an address of 100000H and up in its
+ * 200000H sets the fourth (25F00000H, color RAM, does). */
 static void
-_sgl_bitmap_nbg(uint16_t field, uint32_t char_shift, uint32_t offset_shift, uint32_t mode, const void *bitmap)
+_sgl_bitmap_offset(uint32_t shift, const void *bitmap)
 {
-	_sgl_field_or(CHCTLA, field, mode << char_shift);
-	_sgl_field_or(MPOFN, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_FIELD << offset_shift),
-	    ((_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT) & VDP2_FIELDS_MAP_OFFSET_FIELD) << offset_shift);
+	_sgl_past_field(MPOFN, 0, (uint16_t)(VDP2_FIELDS_MAP_OFFSET_FIELD << shift),
+	    ((_sgl_address(bitmap) >> VDP2_FIELDS_BITMAP_OFFSET_SHIFT) & VDP2_FIELDS_MAP_OFFSET_FIELD) << shift);
 }
 
+/* slBitMap's bit map, Janus's vdp2_scrn_bitmap_control_set and vdp2_scrn_bitmap_map_offset_set (#614): the color
+ * count, bit map size and enable from the two arguments laid out as slChar's, and the map offset from the address's
+ * place in VRAM. */
 void
 slBitMapNbg0(uint16_t type, uint16_t size, void *bitmap)
 {
-	_sgl_bitmap_nbg(SGL_BITMAP_NBG0, 0, VDP2_FIELDS_MPOFN_SHIFT(0), type | size, bitmap);
+	vdp2_scrn_bitmap_control_set(VDP2_SCRN_NBG0, type | size);
+	vdp2_scrn_bitmap_map_offset_set(VDP2_SCRN_NBG0, (vdp2_vram_t)bitmap);
+	/* SGL exception, past the field: the arguments' bits past 6 to 1 ORed in, the character size, bit 7 and NBG1's
+	 * byte; a bit set so stays in every state after it (a copy without it misses 145, and 645 of scroll_mixed's). */
+	_sgl_past_field(CHCTLA, VDP2_FIELDS_CHCTL_BITMAP, SGL_BITMAP_NBG0, type | size);
+	/* SGL exception, the whole address (a copy without it misses 8, and 29 of scroll_mixed's and 2 of
+	 * scroll_kept's). */
+	_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(0), bitmap);
 }
 
 void
 slBitMapNbg1(uint16_t type, uint16_t size, void *bitmap)
 {
-	_sgl_bitmap_nbg(SGL_BITMAP_NBG1, SGL_CHAR_NBG1_SHIFT, VDP2_FIELDS_MPOFN_SHIFT(1), type | size, bitmap);
+	vdp2_scrn_bitmap_control_set(VDP2_SCRN_NBG1, type | size);
+	vdp2_scrn_bitmap_map_offset_set(VDP2_SCRN_NBG1, (vdp2_vram_t)bitmap);
+	/* SGL exception, past the field: the arguments shifted to the high byte, their bits past 13 to 9 ORed in, the
+	 * character size and bits 14 and 15 (a copy without it misses 123, and 672 of scroll_mixed's). */
+	_sgl_past_field(CHCTLA, (uint16_t)((VDP2_FIELDS_CHCTL_BITMAP << SGL_CHAR_NBG1_SHIFT) & VDP2_FIELDS_CHCTL_NBG1),
+	    SGL_BITMAP_NBG1, (uint32_t)(type | size) << SGL_CHAR_NBG1_SHIFT);
+	/* SGL exception, the whole address (a copy without it misses 8, and 53 of scroll_mixed's and 2 of
+	 * scroll_kept's). */
+	_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(1), bitmap);
 }
 
 void
 slBitMapRbg0(uint16_t type, uint16_t size, void *bitmap)
 {
-	_sgl_field_or(CHCTLB, SGL_BITMAP_RBG0, (uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT);
-	vdp2_regs_word_set(MPOFR, (uint16_t)(_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT));
+	vdp2_scrn_bitmap_control_set(VDP2_SCRN_RBG0, type | size);
+	vdp2_scrn_bitmap_map_offset_set(VDP2_SCRN_RBG0_PA, (vdp2_vram_t)bitmap);
+	/* SGL exception, past the field: the arguments shifted to the high byte, their bits past RBG0's fields ORed in
+	 * and bit 11, no one's, cleared (a copy without it misses 123, and 2899 of scroll_mixed's and 2 of
+	 * scroll_kept's). */
+	_sgl_past_field(CHCTLB, (uint16_t)((VDP2_FIELDS_CHCTL_BITMAP << SGL_CHAR_RBG0_SHIFT) & VDP2_FIELDS_CHCTL_RBG0),
+	    SGL_BITMAP_RBG0, (uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT);
+	/* SGL exception, the whole address: MPOFR is the address from bit 17 on, all 16 bits, rotation parameter B's
+	 * field and the bits no one's too, where Janus writes A's field from the place (25E00000H leaves 12F0H) (a copy
+	 * without it misses 145, and 159 of scroll_mixed's and 4 of scroll_kept's). */
+	_sgl_past_field(MPOFR, 0, SGL_WORD_MASK, _sgl_address(bitmap) >> VDP2_FIELDS_BITMAP_OFFSET_SHIFT);
 }
 
 /* slBMPalette's byte keeps bits 5 and 4 once set, the special priority and special color calculation bits of BMPNA's

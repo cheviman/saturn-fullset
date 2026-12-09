@@ -1061,7 +1061,8 @@ def read_runs(spec, module, regs, known, only):
 	runs, notes, errors = [], [], []
 	secs = sections(spec, module)
 	for name in only or []:
-		if name not in secs:
+		# A file of several functions (SHARED) may be named too: its run alone (sgl_exceptions.py, #614).
+		if name not in secs and name not in SHARED:
 			errors.append(f"{module}.md has no section of {name}")
 	named = []		# the functions of #270
 	left = LEFT.get(module, {})
@@ -1124,6 +1125,10 @@ def read_runs(spec, module, regs, known, only):
 	# The files of several functions, and #270's total.
 	texts = {name: "\n".join(secs[name][1]) for name in named}
 	total = None
+	# A file of several functions named alone (--function scroll_kept): its run as below (sgl_exceptions.py, #614).
+	for shared in [name for name in SHARED if only and name in only]:
+		runs.append(Run(shared, "#270", record_file(spec, shared, regs, known),
+			max({int(n) for text in texts.values() for n in re.findall(SHARED[shared], text)}), "the sections in scroll.md"))
 	if not only:
 		for shared, says in SHARED.items():
 			counts = {int(n) for text in texts.values() for n in re.findall(says, text)}
@@ -1678,7 +1683,7 @@ def controls(args):
 	source_control("slMakeKtable writing past its table", ["slMakeKtable"],
 		"i < SGL_KTABLE_LONGS;", "i <= SGL_KTABLE_LONGS;", [r"DIFF slMakeKtable .*outside the table"])
 	source_control("slMapNbg2 with NBG3's map offset field", ["slMapNbg2"],
-		"_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(2),", "_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(3),",
+		"_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(2),", "_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(3),",
 		[r"DIFF slMapNbg2 .*register 0x03C"])
 	source_control("slRparaInitSet writing KAst, dKAst and dKAx", ["slRparaInitSet"],
 		"k < VDP2_FIELDS_RPT_KAST; k++", "k < VDP2_FIELDS_RPT_LONGS; k++",

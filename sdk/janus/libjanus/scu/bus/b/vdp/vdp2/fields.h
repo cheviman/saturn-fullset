@@ -4,12 +4,15 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      07-12-2026
  *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531),
  *                  09-12-2026 (0.3.0: the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's
  *                  color RAM mode, RPMD and the color offset registers; the byte groups of the priority, color
- *                  calculation ratio, reduction enable and bit map palette registers, #613)
+ *                  calculation ratio, reduction enable and bit map palette registers, #613),
+ *                  09-12-2026 (0.4.0: an address's place in VRAM, a plane's place in units, a map register's plane
+ *                  pair, a bit map's map offset, the pattern name control register's supplement, a screen's
+ *                  character control read back, #614)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here keeps state, writes a register or checks what it is given: a value out of a field's range
@@ -151,6 +154,118 @@ vdp2_fields_map_offset(uint32_t page_number)
 	return (page_number >> VDP2_FIELDS_PLANE_BITS) & VDP2_FIELDS_MAP_OFFSET_MASK;
 }
 
+/// An address's place in VDP2 VRAM: 512 KB, so its low 19 bits (ST-058-R2 3.1, Figure 3.1). The CPU's address of
+/// VRAM (25E00000H) has bits above them, which the map number would take past what VRAM holds (Table 4.8's note,
+/// p. 84) (#614).
+#define VDP2_FIELDS_VRAM_MASK		0x7FFFFUL
+
+static inline uint32_t
+vdp2_fields_vram_place(uint32_t address)
+{
+	return address & VDP2_FIELDS_VRAM_MASK;
+}
+
+/// A plane's place counted in units of 800H bytes, the smallest page (1-word pattern names, 2 by 2 cells; Table 4.8,
+/// p. 84): 256 units are the 512 KB of VRAM, so a byte names any of them (#614).
+#define VDP2_FIELDS_MAP_UNIT_SHIFT	11
+
+static inline uint32_t
+vdp2_fields_map_unit_place(uint32_t unit)
+{
+	return unit << VDP2_FIELDS_MAP_UNIT_SHIFT;
+}
+
+/// Two planes of a map register, the first in its low byte and the second in its high one, each its page's six
+/// bits (Normal Scroll Screen Map Register, p. 87; Rotation Scroll Surface Map Register, p. 89); bits 15, 14, 7
+/// and 6 are no plane's and come out 0 (#614).
+static inline uint16_t
+vdp2_fields_plane_pair(uint32_t first_page, uint32_t second_page)
+{
+	return (uint16_t)((vdp2_fields_plane(second_page) << VDP2_FIELDS_PLANE_PAIR_SHIFT) |
+	    vdp2_fields_plane(first_page));
+}
+
+/// A bit map starts on a boundary of 20000H bytes, and the map offset register holds which (Bit Map Pattern, p. 95;
+/// Map Offset Register, p. 85): its place over 20000H (#614).
+#define VDP2_FIELDS_BITMAP_OFFSET_SHIFT	17
+
+static inline uint32_t
+vdp2_fields_bitmap_map_offset(uint32_t place)
+{
+	return (place >> VDP2_FIELDS_BITMAP_OFFSET_SHIFT) & VDP2_FIELDS_MAP_OFFSET_MASK;
+}
+
+/* -- The pattern name control register's supplement (#614) -- */
+
+/// PNCN0 to PNCN3 and PNCR: the pattern name data size (NxPNB, bit 15, 1 for one word), the character number
+/// supplement mode (NxCNSM, bit 14), the supplementary special priority and color calculation bits (NxSPR, bit 9;
+/// NxSCC, bit 8), the supplementary palette number (NxSPLT, bits 7 to 5, the palette number's bits 6 to 4) and
+/// character number (NxSCN, bits 4 to 0); bits 13 to 10 are no one's (Pattern Name Control Register, p. 76-77).
+#define VDP2_FIELDS_PNC_CNSM		0x4000
+#define VDP2_FIELDS_PNC_SPECIAL		0x0300
+#define VDP2_FIELDS_PNC_CONTROL		(VDP2_FIELDS_PNC_1WORD | VDP2_FIELDS_PNC_CNSM | VDP2_FIELDS_PNC_SPECIAL)
+#define VDP2_FIELDS_PNC_SUPPLEMENT	0x00FF
+#define VDP2_FIELDS_PNC_SPLT_SHIFT	5
+#define VDP2_FIELDS_PNC_SPLT_PALETTE	0x70	/* the palette number's bits 6 to 4 */
+#define VDP2_FIELDS_PNC_SPLT_FROM	4
+
+/// The character number of a character pattern's place: its place in units of 20H bytes, 15 bits (Table 4.2, p. 53;
+/// Character Number, p. 74).
+#define VDP2_FIELDS_CHAR_UNIT_SHIFT	5
+
+static inline uint32_t
+vdp2_fields_character_number(uint32_t place)
+{
+	return place >> VDP2_FIELDS_CHAR_UNIT_SHIFT;
+}
+
+/// The palette number of a color's address in color RAM: a palette number counts 16 colors (Palette Number, p. 74),
+/// a color 2 bytes in color RAM modes 0 and 1 and 4 bytes in mode 2 (3.4, Figure 3.10, p. 44), so the address over
+/// 20H or 40H, 7 bits.
+#define VDP2_FIELDS_PALETTE_SHIFT	5
+#define VDP2_FIELDS_PALETTE_4BYTE_SHIFT	6
+#define VDP2_FIELDS_PALETTE_MASK	0x7F
+
+static inline uint32_t
+vdp2_fields_palette_number(uint32_t address, bool four_bytes)
+{
+	return (address >> (four_bytes ? VDP2_FIELDS_PALETTE_4BYTE_SHIFT : VDP2_FIELDS_PALETTE_SHIFT)) &
+	    VDP2_FIELDS_PALETTE_MASK;
+}
+
+/// The supplement's bits 7 to 0 of a one-word pattern name for a character number and a palette number (Figure
+/// 4.10 (1) to (8), p. 71-73): the palette number's bits 6 to 4 in bits 7 to 5 with 16-color characters only (the
+/// VDP2 ignores them at more colors); the character number's bits 14 to 10 in bits 4 to 0 for 1 by 1 cells in mode
+/// 0, its bits 14 to 12 in bits 4 to 2 in mode 1 (bits 1 and 0 ignored), and for 2 by 2 cells its bits 14 to 12 in
+/// bits 4 to 2 and 1 and 0 in 1 and 0 (mode 1 ignores bits 3 and 2). The rule of vdp2_scrn_pnd_set
+/// (vdp2_scrn_cell.c), which keeps its own copy of it, bit for bit: mode 1's 2 by 2 cells get bits 13 and 12 there
+/// too.
+#define VDP2_FIELDS_SCN_1X1_SHIFT	10
+#define VDP2_FIELDS_SCN_1X1		0x7C00
+#define VDP2_FIELDS_SCN_1X1_MODE1	0x7000
+#define VDP2_FIELDS_SCN_2X2_HIGH_SHIFT	12
+#define VDP2_FIELDS_SCN_2X2_HIGH	0x7
+#define VDP2_FIELDS_SCN_2X2_HIGH_TO	2
+#define VDP2_FIELDS_SCN_2X2_LOW		0x3
+
+static inline uint16_t
+vdp2_fields_pnc_supplement(uint32_t character, uint32_t palette, bool two_by_two, bool mode1, bool sixteen_colors)
+{
+	uint32_t scn;
+
+	if (two_by_two) {
+		scn = (((character >> VDP2_FIELDS_SCN_2X2_HIGH_SHIFT) & VDP2_FIELDS_SCN_2X2_HIGH) <<
+		    VDP2_FIELDS_SCN_2X2_HIGH_TO) | (character & VDP2_FIELDS_SCN_2X2_LOW);
+	} else {
+		scn = (character & (mode1 ? VDP2_FIELDS_SCN_1X1_MODE1 : VDP2_FIELDS_SCN_1X1)) >> VDP2_FIELDS_SCN_1X1_SHIFT;
+	}
+
+	const uint32_t splt = sixteen_colors ?
+	    (((palette & VDP2_FIELDS_PNC_SPLT_PALETTE) >> VDP2_FIELDS_PNC_SPLT_FROM) << VDP2_FIELDS_PNC_SPLT_SHIFT) : 0;
+
+	return (uint16_t)(splt | scn);
+}
+
 /// PLSZ's two-bit fields: the plane size of NBG0 to NBG3 from bit 0, rotation parameter A's at bit 8 and B's at
 /// bit 12, and A's and B's screen-over at bits 10 and 14 (ST-058-R2 4.7, Plane Size Register).
 #define VDP2_FIELDS_PLSZ_FIELD		0x3
@@ -222,6 +337,38 @@ vdp2_fields_char_control_in_b(uint32_t screen)
 	return screen >= 2;
 }
 
+/// A screen's character control from its register, as a byte laid out as NBG0's: the bits vdp2_fields_char_control
+/// puts there, back at their place in the byte, and the byte's bits the screen hasn't at 0 (#614).
+static inline uint32_t
+vdp2_fields_char_control_get(uint32_t screen, uint16_t chctl)
+{
+	uint32_t pair;
+
+	switch (screen) {
+	case 0:
+		return chctl & VDP2_FIELDS_CHCTL_NBG0;
+	case 1:
+		return (uint32_t)(chctl & VDP2_FIELDS_CHCTL_NBG1) >> VDP2_FIELDS_CHCTL_HIGH_SHIFT;
+	case 2:
+		pair = chctl & VDP2_FIELDS_CHCTL_NBG2;
+		break;
+	case 3:
+		pair = (uint32_t)(chctl & VDP2_FIELDS_CHCTL_NBG3) >> VDP2_FIELDS_CHCTL_NBG3_SHIFT;
+		break;
+	default:
+		return (uint32_t)(chctl & VDP2_FIELDS_CHCTL_RBG0) >> VDP2_FIELDS_CHCTL_HIGH_SHIFT;
+	}
+
+	return (((pair & VDP2_FIELDS_CHCTL_NBG23_CHCN) != 0) ? (1U << VDP2_FIELDS_CHCTL_CHCN_SHIFT) : 0) |
+	    (pair & VDP2_FIELDS_CHCTL_CHSZ);
+}
+
+/// The byte's bits of a bit map: the color count, the bit map size and its enable (bits 6 to 1), the character size
+/// left out (#614).
+#define VDP2_FIELDS_CHCTL_BITMAP	0x7E
+/// The byte's color count (bits 6 to 4): 0 is 16 colors on every screen (4.5, p. 60-63).
+#define VDP2_FIELDS_CHCTL_CHCN		0x70
+
 /* -- Fields of one register each (#613) -- */
 
 /// BGON's transparent display enables, NBG0 to RBG0 in bits 8 to 12 (N0TPON to R0TPON); bits 15 to 13 are no
@@ -256,6 +403,15 @@ vdp2_fields_bgon_tpon(uint16_t bgon, uint32_t screens)
 /// RAMCTL's color RAM mode (CRMD, bits 13 and 12) (ST-058-R2 3.4, RAM Control Register, p. 45).
 #define VDP2_FIELDS_RAMCTL_CRMD		0x3
 #define VDP2_FIELDS_RAMCTL_CRMD_SHIFT	12
+#define VDP2_FIELDS_RAMCTL_CRMD1	0x2	/* CRMD's high bit: modes 2 and 3 */
+
+/// Whether RAMCTL's color RAM mode keeps a color in 4 bytes: mode 2 (3.4, p. 43-45; #614). //? Mode 3 is not one the
+/// manual gives; its CRMD1 is mode 2's, so it is taken as mode 2.
+static inline bool
+vdp2_fields_crmd_four_bytes(uint16_t ramctl)
+{
+	return ((ramctl >> VDP2_FIELDS_RAMCTL_CRMD_SHIFT) & VDP2_FIELDS_RAMCTL_CRMD1) != 0;
+}
 
 /// RPMD's rotation parameter mode (RPMD, bits 1 and 0) (ST-058-R2 6.3, Rotation Parameter Mode Register, p. 162).
 #define VDP2_FIELDS_RPMD		0x0003

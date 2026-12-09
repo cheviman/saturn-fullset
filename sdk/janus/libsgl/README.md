@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.18.0
+	Version:      0.19.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -18,7 +18,9 @@
 	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
 	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
 	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.18.0: the character,
-	              plane and byte-wide settings are Janus's fields, SGL's exceptions on top, #613)
+	              plane and byte-wide settings are Janus's fields, SGL's exceptions on top, #613; 0.19.0: the maps,
+	              pages and bit maps from addresses, the bank policy the caller's, #614; the shared files' counts
+	              and the map offset's fourth bit, #614)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -140,9 +142,9 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slColRAMMode | `vdp2_regs_field_set` (#613) | RAMCTL's mode changed in the shadow alone; `vdp2_cram_mode_set` writes RAMCTL to the VDP2 during the call: 19 differences. Ours writes CRMD in the shadow, the argument's bits 2 and 3 an exception |
 | slCharNbg0, slCharNbg1, slCharNbg2, slCharNbg3, slCharRbg0 | `vdp2_scrn_char_control_set` (new, #613) | the two arguments ORed whole into the screen's byte of CHCTLA or CHCTLB, the type shifted SGL's way for NBG2 and NBG3, and every bit past the field stays (round 2). Janus's `vdp2_scrn_char_size_set` and `vdp2_scrn_cell_ccc_set` take a whole `vdp2_scrn_cell_format_t` and write the field alone. Ours writes the screen's fields from the byte, SGL's byte an exception |
 | slPlaneNbg0 to slPlaneNbg3, slPlaneRA, slPlaneRB | `vdp2_regs_field_set` (#613) | the field cleared and the argument ORed into the field's byte, past the field included (#380, 432 lines); `vdp2_scrn_plane_size_set` takes a cell format and writes the field alone. Ours writes the field, the byte an exception |
-| slMapNbg0 to slMapNbg3, sl1MapRA, sl1MapRB, sl16MapRA, sl16MapRB | SGL's | the planes from the address as SGL divides it, the whole address and not its place in VRAM, the map offset's unused bit cleared, and sl1Map's bank taken from every other bank first (#270, #380); `vdp2_scrn_map_set` and `vdp2_scrn_map_plane_set` take a cell format and a VRAM offset, and the rotation map's own copy of MPABRA (`vdp2_scrn_rotation_cell_format_set`) writes every register a cell format names |
-| slPageNbg0 to slPageNbg3, slPageRbg0 | SGL's | slPage's address bits: which bits are the palette and the character doesn't depend on the character number's size, as the VDP2's does (scroll.md, #270, #380); `vdp2_scrn_pnd_set` writes the hardware's supplement |
-| slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | SGL's | its bits cleared and the arguments ORed in whole, the map offset from the address's bits 20 to 17 (#270); `vdp2_scrn_bitmap_format_set` writes a whole bitmap format, and asserts where SGL writes |
+| slMapNbg0 to slMapNbg3, sl1MapRA, sl1MapRB, sl16MapRA, sl16MapRB | `vdp2_scrn_map_planes_set`, `vdp2_scrn_map_units_set`, `vdp2_scrn_rotation_bank_set` (new, #614) | the planes from the address as SGL divides it, the whole address and not its place in VRAM, and sl1Map's bank taken from every other bank first (#270, #380); `vdp2_scrn_map_set` and `vdp2_scrn_map_plane_set` take a cell format and a VRAM offset. Ours takes the planes and map offset from the place in VRAM, the bank policy is the caller's (SGL's is `VDP2_SCRN_BANK_MOVE`), the whole address an exception (the #614 table) |
+| slPageNbg0 to slPageNbg3, slPageRbg0 | `vdp2_scrn_pnc_set` (new, #614) | slPage's address bits: which bits are the palette and the character doesn't depend on the character number's size, as the VDP2's does (scroll.md, #270, #380). Ours writes the supplement the registers' form gives (Figure 4.10), SGL's one form an exception |
+| slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | `vdp2_scrn_bitmap_control_set`, `vdp2_scrn_bitmap_map_offset_set` (new, #614) | its bits cleared and the arguments ORed in whole, the map offset from the address's bits 20 to 17 (#270); `vdp2_scrn_bitmap_format_set` writes a whole bitmap format, and asserts where SGL writes. Ours writes the bit map's fields and the map offset from the place in VRAM, the rest an exception |
 | slBMPalette, slPriority, slColRate, slZoomMode | `vdp2_regs_number_byte_bits_set` (new, #613) | the byte the number names, from the register the function is for on into the registers after it, and nothing past 11FH or before 000H (#380, #521); `vdp2_scrn_priority_set`, `vdp2_scrn_cc_ratio_set` and `vdp2_scrn_reduction_set` take a screen and mask the value to its field. Ours writes the bytes of the function's group, a number past it an exception |
 | slSpriteCCalcNum, slSpriteCCalcCond | `vdp2_regs_field_set` (#613) | the argument with its bytes swapped, ORed into SPCTL, the field's other bits kept (round 2); `vdp2_sprite_cc_condition_set` asserts on the arguments SGL takes. Ours writes the field, the swapped bytes an exception |
 | slColorCalc, slColorCalcOn | `vdp2_regs_field_set` (#613) | CCCTL's bits 11 to 0 replaced, or its low byte replaced whole, the other bits kept (#380); `vdp2_scrn_cc_set` sets one screen's bit, and asserts on the back screen, which CCCTL's low byte has a bit for in SGL's argument. Ours writes the enables and modes, the rest an exception |
@@ -174,13 +176,15 @@ where the VDP2 reads table B (RPTA6 set, ST-058-R2 6.3, p. 158-159). Janus's cal
 so that SGL's choice stays libsgl's (`docs/decisions.md`, #581). `sdk/tests/vdp2/vdp2_test.c` checks the calls
 against the manual, and `py sdk/tests/vdp2/regs_controls.py` breaks each rule in a copy and expects its checks to fail.
 
-### Ours first, SGL's exceptions on top (#484, #613)
+### Ours first, SGL's exceptions on top (#484, #613, #614)
 
-Since #613 the character, plane and byte-wide settings are ours: each function hands its arguments to a Janus call
+Since #613 the character, plane and byte-wide settings are ours, and since #614 the maps, pages and bit maps: each function hands its arguments to a Janus call
 that writes the fields ST-058-R2 gives (`vdp2/fields.h`) and nothing else, and where SGL's registers come out
 otherwise, libsgl keeps an `SGL exception:` step on top of it, so a program made for SGL still gets SGL's registers
 (CLAUDE.md, "OUR LIBRARIES REPLACE SEGA'S"). The last column is what a copy of `scroll.c` without the exception misses
-of `spec/`'s records, a register of a state each (`py sdk/tests/sgl_exceptions.py --cc gcc`).
+of `spec/`'s records, a register of a state each (`py sdk/tests/sgl_exceptions.py --cc gcc`): first in the
+functions' own runs, then, from #614, in the runs of the files of several functions (`scroll_mixed`, `scroll_kept`,
+`scroll_color_mode`), where the function's states come after other functions'.
 
 | functions | ours | SGL exception | without it |
 |---|---|---|---|
@@ -197,9 +201,25 @@ of `spec/`'s records, a register of a state each (`py sdk/tests/sgl_exceptions.p
 | slColOffsetOn | `vdp2_regs_field_set` on CLOFEN's screens | CLOFEN whole | 9 |
 | slColOffsetAUse, slColOffsetBUse | `vdp2_regs_field_bits_set` (`vdp2/map.h`) on CLOFEN's and CLOFSL's screens | the argument's bits past the screens' too | 90, 84 |
 | slRparaMode | `vdp2_regs_field_set` on RPMD's two bits | RPMD whole | 15 |
+| slMapNbg0 to slMapNbg3 | `vdp2_scrn_map_planes_set` (`vdp2/scrn_fields.h`): the planes and map offset from each address's place in VRAM's 512 KB, by the page size the registers give (Table 4.8, p. 83-84) | the planes and map offset from the CPU's whole address: the map offset 4 or 6 with pages of 2000H or 4000H, and the bits past 512 KB in a plane | 224, 224, 14, 224; mixed 174, kept 6 |
+| sl1MapRA, sl1MapRB | `vdp2_scrn_map_planes_set`, 16 planes; `vdp2_scrn_rotation_bank_set` with `VDP2_SCRN_BANK_MOVE`, SGL's choice | the whole address, as above | 200, 200; mixed 31, kept 4 |
+| slMapNbg0 to slMapNbg3, sl1MapRA, sl1MapRB, sl16MapRA, sl16MapRB | as above | the map offset field's fourth bit, no one's (a 1 there selects nothing with 4 Mbit of VRAM, Table 4.8's note), cleared: a function's own records never set it | kept 14, mixed 152 |
+| sl16MapRA, sl16MapRB | `vdp2_scrn_map_units_set`: 16 planes in units of 800H, SGL's choice; `vdp2_scrn_rotation_bank_set` with `VDP2_SCRN_BANK_MOVE` | a plane is the byte over the page's units, past its six bits | 120, 120; mixed 1159, kept 416 |
+| sl16MapRB | as above | the first byte read as a signed number for the map offset (sl16MapRA reads it unsigned) | 28; mixed 37, kept 2 |
+| slPageNbg0 to slPageNbg3, slPageRbg0 | `vdp2_scrn_pnc_set`: the control bits, and with one-word names the supplement of the cells' character number and the colors' palette number in the form the registers give (Figure 4.10, p. 71-73) | the supplement in one form, mode 0 at 16 colors, from the whole address | 162, 128, 57, 16, 162; mixed 616, color_mode 120 |
+| slPageNbg0 to slPageNbg3, slPageRbg0 | as above | the third argument ORed in whole, bits 13 to 10 and 7 to 0 too | 12, 12, 12, 10, 12 |
+| slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | `vdp2_scrn_bitmap_control_set`: the bit map's fields of CHCTLA or CHCTLB (4.5, p. 60-63) | the arguments ORed in past the fields; RBG0's bit 11, no one's, cleared | 145, 123, 123; mixed 645, 672, 2899 and kept 2 (RBG0) |
+| slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | `vdp2_scrn_bitmap_map_offset_set`: the place over 20000H (Bit Map Pattern, p. 95) | the map offset from the whole address's bits 20 to 17, all four bits; RBG0's MPOFR the whole address from bit 17 on | 8, 8, 145; mixed 29, 53, 159 and kept 2, 2, 4 |
 
-`sdk/tests/vdp2/vdp2_test.c` checks the new calls and fields against ST-058-R2 and `regs_controls.py` breaks each in a
-copy; `sgl_exceptions.py`'s control is the copy with nothing taken out, which must miss nothing.
+The bank a rotation screen's data is in is the caller's to say (`vdp2_scrn_rotation_bank_set`): `VDP2_SCRN_BANK_KEEP`,
+the default, gives the address's bank the use and leaves the other banks as they are, which the VDP2 allows (it reads
+a use's data from every bank given it, ST-058-R2 3.4, p. 45 and 167) and Janus's own programs do; `VDP2_SCRN_BANK_MOVE`
+takes the use from every other bank first, SGL's choice for sl1Map, sl16Map and slPageRbg0. A map call's clearing of
+the map offset field's fourth bit is an exception that only the files of several functions show: there an earlier
+function has set it.
+
+`sdk/tests/vdp2/vdp2_test.c` checks the new calls and fields against ST-058-R2 (#614's supplement against
+`vdp2_scrn_pnd_set`'s for every character in its eight forms) and `regs_controls.py` breaks each in a copy; `sgl_exceptions.py`'s control is the copy with nothing taken out, which must miss nothing.
 
 ## Checking it
 

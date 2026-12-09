@@ -9247,6 +9247,58 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   scroll.c (#616's entry) against the base's. **Not measured:** Linux and macOS (the join's), the console, and the
   cost in cycles of a field call against the direct write it replaces.
 
+### A screen's maps, pattern name control and bit maps come from an address's place in VRAM; the bank policy is the caller's (#614, 09-12-2026)
+
+- **Janus takes an address's place in VRAM's 512 KB** (`vdp2_fields_vram_place`, as `vdp2_scrn_cell.c`'s planes
+  take it; ST-058-R2 3.1) and the page size the registers give when the call is made (Table 4.8, p. 83-84):
+  `vdp2_scrn_map_planes_set` writes a screen's planes, two to a register, and the map offset of plane A's page (4.8,
+  p. 85-89; four planes for NBG0 to NBG3, 16 for a rotation parameter); `vdp2_scrn_map_units_set` takes the 16 planes
+  in units of 800H, the smallest page; `vdp2_scrn_pnc_set` writes the pattern name control register's control bits
+  and, with one-word names, the supplement of the cells' character number (the place over 20H, Table 4.2, p. 53) and
+  the colors' palette number (over 20H or 40H by the color RAM mode, p. 74) in the form the registers give: the cell
+  size, the color count and the supplement mode (Figure 4.10, p. 71-73). `vdp2_fields_pnc_supplement` is
+  `vdp2_scrn_pnd_set`'s rule, which keeps its own copy: vdp2_test checks the two give the same for every character in
+  all eight forms. `vdp2_scrn_bitmap_control_set` writes the bit map's fields of CHCTLA or CHCTLB (4.5, p. 60-63) and
+  `vdp2_scrn_bitmap_map_offset_set` the place over 20000H (Bit Map Pattern, p. 95).
+- **The bank policy is a caller's argument, with the current behaviour of Janus's own programs as the default.**
+  `vdp2_scrn_rotation_bank_set(address, usage, policy)` gives the address's bank the use in RAMCTL's RDBS (p. 45 and
+  167). `VDP2_SCRN_BANK_KEEP`, the default, leaves the other banks as they are: the VDP2 reads a rotation screen's
+  data from every bank given that use, nothing limits a use to one bank, and Janus's `vdp2_vram_usage_set` and
+  liblayer2d give each bank the use its caller names. `VDP2_SCRN_BANK_MOVE` first takes the use from every other bank:
+  SGL's choice, which libsgl passes for sl1Map, sl16Map and slPageRbg0.
+- **#581's first reading, row by row** (#614's table; the figure is what a copy of scroll.c without the exception misses
+  of spec/'s records). The planes from the address divided by the page size: the VDP2's rule, Janus's, confirmed. The
+  whole address: an error, confirmed and wider than the first reading had it: SGL divides the CPU's address, so the map
+  offset gets VRAM's base's bits (4 with pages of 2000H, 6 with 4000H, where the place gives 0) and an address from
+  25E80000H on gives a plane the bits past 512 KB, which the VDP2 doesn't use with 4 Mbit of VRAM (Table 4.8's note):
+  slMapNbg0 to slMapNbg3 224, 224, 14, 224, sl1MapRA and sl1MapRB 200 each. The map offset's unused fourth bit cleared:
+  an error, kept as an exception; a function's own records never set it, but the files of several functions do (a copy
+  without it misses 14 of scroll_kept's and 152 of scroll_mixed's). sl1Map's bank taken from every other bank first:
+  changed, a choice, `VDP2_SCRN_BANK_MOVE`. sl16Map's units of 800H: a choice (`vdp2_scrn_map_units_set`); a plane past
+  its six bits an error (120 each); sl16MapRB's first byte read as signed for the map offset an error, measured against
+  scroll.md (the same 16 bytes, 80H and then 0, with 2000H-byte pages, leave MPOFR 0070 after sl16MapRB and MPOFR as it
+  was after sl16MapRA; a unit is 0 to 255): 28. slPage's form from the registers: the VDP2's (Janus's); SGL's one form
+  whatever the registers say, from the whole address, an error, confirmed (162, 128, 57, 16, 162 for NBG0 to NBG3 and
+  RBG0); the third argument ORed in whole an error (12, 12, 12, 10, 12). slBitMap's fields: the VDP2's (Janus's); the
+  arguments ORed past them and RBG0's bit 11 cleared an error (145, 123, 123: a bit set so stays in every state after
+  it); the map offset from the whole address's bits 20 to 17 an error (8, 8) and RBG0's MPOFR the whole address from bit
+  17 on an error (145). The files of several functions (scroll_mixed, scroll_kept, scroll_color_mode) count too, where a
+  function's states come after others': the whole address mixed 174 and kept 6 for slMapNbg, 31 and 4 for sl1Map; the
+  planes past six bits mixed 1159, kept 416; the signed byte mixed 37, kept 2; slPage's one form mixed 616, color_mode
+  120; slBitMap's fields past mixed 645, 672 and 2899 (and kept 2 for RBG0), its map offset mixed 29, 53, 159 and kept
+  2, 2, 4. `py sdk/tests/sgl_exceptions.py --cc gcc` measures every one again: `--function` of sgl_registers.py now
+  takes a file of several functions' name too, since an exception those files alone show was missed by counting only the
+  functions' runs.
+- **Not done in #614:** `vdp2_scrn_pnd_set` and liblayer2d's pattern name supplement keep their own copies of the
+  supplement rule (proposed as an issue: calling `vdp2_fields_pnc_supplement` changes no program's registers but must
+  be shown by their hashes); the rotation parameters and coefficient tables (#615) and slScrAutoDisp (#616).
+- **Measured** (PC, Windows, 09-12-2026): `sgl_registers.py --cc gcc` the same 88 lines as after #613, byte for byte;
+  `sgl_exceptions.py` 37 runs, every count as written, the control 0 in all 43 functions and the three shared files;
+  `vdp2_test` (MSVC) 138 checks ok; `regs_controls.py` 38 controls, each failing only its checks (17 before);
+  `sgl_names.py` passes with its five controls; the libraries build without a warning. **Not measured on this change:**
+  `sgl_registers.py --controls` and `sgl_janus_candidates.py`, run once on the round's last change of scroll.c (#616's
+  entry). **Not measured:** Linux and macOS (the join's), the console, and an address past VRAM's 512 KB on the console
+  (whether the VDP2 or the CPU's bus wraps it).
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
