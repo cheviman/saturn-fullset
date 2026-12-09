@@ -3,9 +3,9 @@
 #	Description:  Writes tan_table.inc, the tangent slPerspective divides by (#506), from spec/sgl/polygon.md's rule
 #	              and spec/sgl/records/slPerspective.txt, and checks the 65535 distances it gives against the SHA-256
 #	              the record gives before it writes anything
-#	Version:      0.1.0
+#	Version:      0.2.0
 #	Created:      07-12-2026
-#	Modified:     07-12-2026
+#	Modified:     08-12-2026 (0.2.0: gamemath's tangent with SGL's exceptions over it, #576)
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/janus/libsgl/gen_tan.py           writes tan_table.inc
@@ -20,6 +20,12 @@
 #
 #	The true tangent is worked out in decimal to 60 digits, not in double: tan(pi / 4) is 0.9999999999999999 in
 #	double, which rounds j = 2048 down to 0000FFFF where the record and the rule give 00010000.
+#
+#	The tangent itself is gamemath's (#576): slPerspective calls math3d_view_distance_fov_calc with a step of 8
+#	angles, whose half's tangent is fix16_tan_trunc, the true tangent truncated toward zero, read here from
+#	gamemath's fix16_tan_trunc.inc. What this script writes is SGL's exceptions over it, found by comparing the table
+#	above with gamemath's, never typed: SGL's T(j) wherever it differs. It checks that gamemath's tangents with the
+#	exceptions give the record's SHA-256 too before writing anything.
 
 import argparse
 import decimal
@@ -33,6 +39,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 RECORD = os.path.join(ROOT, "spec", "sgl", "records", "slPerspective.txt")
 OUT = os.path.join(HERE, "tan_table.inc")
+# gamemath's tangent, its first quarter (gen_trig_trunc.py, #576), and its value at the pole.
+GAMEMATH_TAN = os.path.join(HERE, "..", "libjanus", "gamemath", "fix16", "fix16_tan_trunc.inc")
+GAMEMATH_POLE = 0x7FFFFFFF
+_GAMEMATH_QUARTER = None
+# T(j) is the tangent of the half angle 4j (polygon.md).
+HALF_ANGLE = 4
 
 # polygon.md: the half angle in steps of 8, so j from 0 to 65535 + 4 >> 3.
 STEPS = 8192
@@ -137,16 +149,65 @@ def sha_of(table):
 	return h.hexdigest()
 
 
-def write_text(table):
+def gamemath_tan(angle):
+	"""gamemath's fix16_tan_trunc at the angle, from its fix16_tan_trunc.inc (gen_trig_trunc.py), rebuilt as
+	fix16_tan_trunc.c does: its pole, a quarter turn, is FIX16_TAN_TRUNC_POLE."""
+	global _GAMEMATH_QUARTER
+	if _GAMEMATH_QUARTER is None:
+		with open(GAMEMATH_TAN, encoding="utf-8") as f:
+			text = f.read()
+		_GAMEMATH_QUARTER = [int(v, 16) for v in re.findall(r"0x([0-9A-F]{8})\b", text.split("{", 1)[1])]
+		if len(_GAMEMATH_QUARTER) != ANGLES // 4:
+			raise SystemExit(f"gen_tan: {len(_GAMEMATH_QUARTER)} values in fix16_tan_trunc.inc, not {ANGLES // 4}")
+	h = angle % (ANGLES // 2)
+	if h < ANGLES // 4:
+		return _GAMEMATH_QUARTER[h]
+	if h == ANGLES // 4:
+		return GAMEMATH_POLE
+	return -_GAMEMATH_QUARTER[ANGLES // 2 - h]
+
+
+def ours():
+	"""T(j) as gamemath gives it: math3d_view_distance_fov_calc with a step of 8 angles takes fix16_tan_trunc of the
+	half of the angle 8j, 4j."""
+	return [gamemath_tan(HALF_ANGLE * j) for j in range(STEPS + 1)]
+
+
+def exceptions(table, mine):
+	"""SGL's T(j) where it differs from gamemath's, from the first such j to the last, 0 where it doesn't."""
+	differ = [j for j in range(STEPS + 1) if table[j] != mine[j]]
+	first, last = differ[0], differ[-1]
+	if any(table[j] == 0 for j in differ):
+		raise SystemExit("gen_tan: an exception of SGL's is 0, which marks gamemath's value")
+	return first, [table[j] if table[j] != mine[j] else 0 for j in range(first, last + 1)], len(differ)
+
+
+def rebuilt(mine, first, values):
+	"""T(j) as perspective.c gives it: SGL's exception where there is one, gamemath's elsewhere."""
+	result = list(mine)
+	for k, v in enumerate(values):
+		if v != 0:
+			result[first + k] = v
+	return result
+
+
+def write_text(first, values, count):
 	lines = ["/* -*- mode: c -*- */",
-		"/* Written by gen_tan.py from spec/sgl/polygon.md and records/slPerspective.txt (#506): edit the generator, not",
-		" * this file. */",
+		"/* Written by gen_tan.py from spec/sgl/polygon.md and records/slPerspective.txt (#506, #576): edit the",
+		" * generator, not this file. */",
 		"",
-		"/* T(j), the tangent of the half angle 4j that slPerspective divides by, 16.16, for j from 0 to 8192: the true",
-		" * tangent rounded down up to 2048, the record's from 2049. */",
-		f"static const FIXED _sgl_tan_table[{STEPS + 1}] = {{"]
-	for k in range(0, STEPS + 1, 8):
-		lines.append("\t" + ", ".join(f"(FIXED)0x{v & 0xFFFFFFFF:08X}" for v in table[k:k + 8]) + ",")
+		"/* SGL exception: SGL's tangent T(j) of the half angle 4j where it isn't gamemath's fix16_tan_trunc, the true",
+		f" * tangent truncated toward zero: {count} of the {STEPS + 1} T(j), all above j = {RULE_LAST} (45 degrees), "
+		"where the record's",
+		" * values are wrong. One value for each j from the first that differs to the last; 0 where gamemath's is",
+		" * SGL's (no exception is 0). */",
+		"",
+		f"#define SGL_TAN_EXCEPTION_FIRST\t{first}",
+		f"#define SGL_TAN_EXCEPTION_COUNT\t{len(values)}",
+		"",
+		"static const FIXED _sgl_tan_exception[SGL_TAN_EXCEPTION_COUNT] = {"]
+	for k in range(0, len(values), 8):
+		lines.append("\t" + ", ".join(f"(FIXED)0x{v & 0xFFFFFFFF:08X}" for v in values[k:k + 8]) + ",")
 	lines.append("};")
 	return "\n".join(lines) + "\n"
 
@@ -161,7 +222,12 @@ def main():
 	if got != want:
 		print(f"gen_tan: the 65535 distances' SHA-256 is {got}, slPerspective.txt gives {want}", file=sys.stderr)
 		return 1
-	text = write_text(table)
+	mine = ours()
+	first, values, count = exceptions(table, mine)
+	if sha_of(rebuilt(mine, first, values)) != want:
+		print("gen_tan: gamemath's tangents with SGL's exceptions don't give the record's distances", file=sys.stderr)
+		return 1
+	text = write_text(first, values, count)
 	old = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else None
 	if args.check:
 		if old != text:
@@ -170,7 +236,7 @@ def main():
 		return 0
 	with open(OUT, "w", encoding="utf-8", newline="\n") as f:
 		f.write(text)
-	print(f"tan_table.inc written; SHA-256 {got} as slPerspective.txt's")
+	print(f"tan_table.inc written: {count} exceptions; gamemath's tangents with them give the record's SHA-256 {got}")
 	return 0
 
 

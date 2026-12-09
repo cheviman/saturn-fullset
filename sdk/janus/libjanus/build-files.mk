@@ -162,7 +162,9 @@ LIB_SRCS+= \
 	gamemath/fix16/fix16_plane.c \
 	gamemath/fix16/fix16_sqrt.c \
 	gamemath/fix16/fix16_str.c \
+	gamemath/fix16/fix16_tan_trunc.c \
 	gamemath/fix16/fix16_trig.c \
+	gamemath/fix16/fix16_trig_trunc.c \
 	gamemath/fix16/fix16_quat.c \
 	gamemath/fix16/fix16_vec2.c \
 	gamemath/fix16/fix16_vec3.c \
@@ -175,6 +177,7 @@ LIB_SRCS+= \
 	gamemath/uint16.c \
 	gamemath/uint32.c \
 	gamemath/math3d.c \
+	gamemath/math3d_view.c \
 \
 	scu/bus/a/cs2/cd-block/cd-block_cdda.c \
 	scu/bus/a/cs2/cd-block/cd-block_cmds.c \
@@ -300,6 +303,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/fix16/:fix16_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_quat.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_trig.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_trig_trunc.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_vec2.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_vec3.h:janus/gamemath/fix16/ \
 \

@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.16.0
+	Version:      0.17.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -16,7 +16,8 @@
 	              libmic3d's rules, #580; 0.13.0: slDispSpriteHV's corners by liblayer2d's sprite_turn_fine,
 	              SGL's size an exception, #577; 0.14.0: the events over libtask, #578)
 	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
-	              the VDP1's list is liblayer2d's draw_list_work, #579)
+	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
+	              slPerspective's distance are gamemath's, SGL's errors over them, #576)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -222,15 +223,17 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     unit, transpose, translate, scale, every rotation, the point, four of slLookAt's six); on the PC, `py
     sdk/tests/sgl_math_records.py` runs `spec/sgl/records/`: slInversMatrix 492 of 646 cases, slLookAt 46 of 83.
     What differs is what math.md's rules don't reach yet (#256): slInversMatrix's general rotation part,
-    slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine is SGL's,
-    `gen_sine.py` writing it from math.md's rule and checking its SHA-256. `slCheckOnScreen` and
+    slLookAt's turn by the angle (the last bit) and its view straight up or down. The sine and cosine are
+    gamemath's (#576, `fix16_sincos_trunc_step` with 32768 steps a turn, the true value truncated toward zero), with
+    SGL's errors kept over the call as `SGL exception:` lists in `sine_table.inc`: 2 sine and 3891 cosine steps of
+    32768, which `gen_sine.py` finds against gamemath's table and checks with math.md's SHA-256. `slCheckOnScreen` and
     `slConvert3Dto2DFX` are not there: math.md gives one value each for arguments it doesn't state, and no
     rule. The stack and its products are gamemath's (#569, `fix16_mat43_stack.h`): slPushMatrix,
     slPushUnitMatrix, slPopMatrix, slGetMatrix, slLoadMatrix, slUnitMatrix, slUnitAngle, slUnitTranslate,
     slMultiMatrix, slTranslate, slScale, slRotXSC, slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's
     rotation, slCalcPoint and slCalcVector call it, with SGL's layout turned where a matrix crosses the face
     (gamemath's `fix16_mat43_t` holds the same transform transposed); polygon.c and scroll.c read the current
-    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine, the depth and the start level
+    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine's exceptions, the depth and the start level
     (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
     returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
@@ -357,8 +360,10 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     its middle zoom point at half the size are an `SGL exception:` over the call: the texture passed one dot wider
     and taller (`SGL_HV_EXCEPTION_DOTS`). What stays in sprite.c is SGL's: that exception, its sine's (over our table), and until #587 its
     zoom point code (an invalid one is the center), its limits, CMDCTRL and the corner put first. A program on
-    SGL's face links liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's rule, with the
-    tangent table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
+    SGL's face links liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's
+    rule through gamemath's `math3d_view_distance_fov_calc` (#576: steps of 8, the half's tangent truncated toward
+    zero), with SGL's wrong tangents above 45 degrees, 5622 of the 8193, kept over the call as the `SGL exception:`
+    table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the
     flat models, in libsgl.a since `interface.json` gives Single_Plane 0 and Dual_Plane 1 (#386); only the flag's
     bit 0 counts. Its projection (through Janus's `math3d_view_point_project`, the distance's fraction cleared),
     which Single_Plane faces it draws and near and far by the face's key are polygon.md's (#386, #507). Textured,

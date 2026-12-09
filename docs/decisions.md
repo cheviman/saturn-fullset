@@ -9147,6 +9147,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   their own issue.
 - **Not measured:** Linux and macOS (the round's join); the console.
 
+### gamemath's sine, cosine and tangent of a 16-bit angle; libsgl's sine and slPerspective over them with SGL's exceptions (#576, 08-12-2026)
+
+- **The rule** (`gamemath/fix16/fix16_trig_trunc.h`): for the angle a, 65536 a turn, the true sine, cosine and
+  tangent of 2 pi a / 65536 times 65536, truncated toward zero, as a fix16: `fix16_sin_trunc`, `fix16_cos_trunc`,
+  `fix16_sincos_trunc`, `fix16_tan_trunc`. The tangent gives `FIX16_TAN_TRUNC_POLE` (7FFFFFFFH) at a quarter and
+  three quarters, where the true one has no value. Truncation is odd, so the quarter wave's mirrors are exact and
+  the tables hold a quarter (32 KB the sine's, 64 KB the tangent's, each in its own object file), written by
+  `gen_trig_trunc.py` from the rule in integers scaled by 2^256, with a margin check of 2^-128. gamemath's older
+  `fix16_sin`/`_cos`/`_sincos`/`_tan` (1024 steps) are unchanged and are the test's control.
+- **The choices, options of ours** (libsgl passes the option and its raw value, computes nothing):
+  `fix16_sincos_trunc_step(angle, step_shift, ...)` takes a turn of fewer steps, the angle's low bits cleared (SGL's
+  sine: 32768 steps, step_shift 1); `fix16_angle_table_nearest_get` reads a caller's table at the nearest step;
+  `math3d_view_distance_tan_calc(width, tan_half)` is (width / 2 << 32) / |t| rounded down, 7FFFFFFFH when t is 0
+  or past it; `math3d_view_distance_fov_calc(width, fov, step_shift)` takes the field of view at its nearest step
+  and that step's half's `fix16_tan_trunc` (slPerspective: step_shift 3, j = (a + 4) >> 3, the half 4j).
+- **SGL's errors, kept over the call** (Sebas, 08-12-2026: ours stays right; where SGL's values are wrong libsgl
+  keeps them on top of the call, marked `SGL exception:` and counted). Against the rule, SGL's sine differs at 2 of
+  its 32768 steps (3/8 and 7/8 of the turn, B503 in size where truncation gives B504), its cosine at 3891 (those
+  two a quarter before, and 3889 of the last eighth's 4096 steps, larger by 1 to 9), slPerspective's T(j) at 5622 of
+  8193, from j = 2052 to 8191 (every T(j) up to 45 degrees is the rule's). They are not a rule: none of three
+  candidate rules for the tangent above 45 degrees fits more than 306 of its 2047 values. `gen_sine.py` and
+  `gen_tan.py` find them by comparing spec/'s values (math.md's sine, `records/slPerspective.txt`) with gamemath's
+  tables, write them with their counts into `sine_table.inc` (two lists and the last eighth's additions, 2 KB) and
+  `tan_table.inc` (SGL's T(j) from 2052 to 8191, 0 where gamemath's is SGL's, 24 KB), and check that gamemath's
+  values with the exceptions rebuild math.md's and the record's SHA-256. `py sdk/tests/sgl_trig_count.py` gives the
+  counts, `--list` every entry. libsgl's own quarter table (16 KB) and tangent table (32 KB) are gone.
+- **Left for later:** an entry taking the sine and cosine from the caller for every gamemath function that takes an
+  angle (the rotations of fix16_mat33 and fix16_mat43, the quaternions): #590.
+- **Measured** (Windows, the native emulator of `build/s484-base`, 08-12-2026): `py sdk/tests/fix16_trig_trunc.py
+  <build>`: all 65536 angles exact for sin, cos, sincos, sincos1 (step 2), tan, the table at the nearest step of 8,
+  256 and a turn, the distance from a tangent and from a field of view (320 dots), each hash block against the exact
+  values worked out in Python; each control misses (the 1024-step functions, every angle for the step, the step
+  below, the distance rounded to the nearest, the field of view's step below: 16 of 16 blocks, 8 for the table of a
+  turn) and 2 of the 15 named distances. A call with its loop and hash: `fix16_sincos_trunc` 113.5 cycles against
+  `fix16_sincos`'s 64.8, `fix16_tan_trunc` 67.6 against `fix16_tan`'s 76.7. `sgl_math.py`: the same 23 of math.md's
+  30 and the same differences word for word before and after; its slRotY + slTranslate + slCalcPoint loop 499.3
+  cycles before, 479.2 after (-20.1, -4.0%), timed interleaved before, after, after, before with the same ticks
+  each time. `sgl_list.py` gives the same 58 lines on the native and the same 34 on the PC (`--cc gcc`) before and
+  after; its PC controls all fail as they must, the same 115 lines but for the renamed third perspective control
+  (SGL's exceptions above 45 degrees), the three in list_z, whose 120 degrees (j = 2731) is an exception. On the PC
+  `sgl_registers.py` (89 lines, the #270 5928 states) and its controls (54 lines, all failing as they must) and
+  `sgl_math_records.py` (3 lines, its exit 1 of before: slInversMatrix 492 of 646, slLookAt 46 of 83) are byte for
+  byte the same before and after. Linux and macOS: not measured here, the join's.
+  `sgl_names.py` passes (no SGL name in any library, its five controls fail).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
