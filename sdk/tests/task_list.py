@@ -10,9 +10,10 @@ Description:  libtask's task list and work blocks (#570) on the native emulator:
               must differ from the copy's, or it changed nothing. task_list_over and task_list_over_control do
               the same for a list over the caller's memory (over.c, EXPECTED_OVER, #578): the control, over a copy
               of task_list.h whose free stack is taken as a queue, must fail, and its program differ.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
 Modified:     08-12-2026 (0.2.0: the list over the caller's memory, #578)
+              09-12-2026 (0.2.1: task_list_over's refusals at the capacity, 46 lines, #578)
 Author:       Sebastian Toyos
 
     py sdk/tests/task_list.py reference [--keep FOLDER] [emulator options]
@@ -222,17 +223,20 @@ EXPECTED_OVER = [
 	"chain: 01234765 free 8",
 	"block again: 5 5",
 	"free blocks: 8 8",
-	# TASK_STACK_INDEX_*: a take at FFFF reads the signed FFFE, slot -2; at 0101 slot 256; 0 refuses and changes
-	# nothing. A give: the low byte of 013F is 3F, of 00FF FF, of 0100 0; the signed FFFF is -1; the unsigned 0100
-	# is 256. The count goes up or down in 16 bits.
-	"rule s16 take ffff: 0 fffe",
-	"rule s16 take 0101: 0 0100",
+	# THE FREE STACK's capacity, 4: a take refuses 0 and a count above 4 (5, FFFF), the count left; at 3 it reads
+	# slot 2, at 4 slot 3. A give at 3 writes slot 3 and returns true; at 4 or FFFF it returns false and writes
+	# nothing. THE BLOCKS: a chain of 0, 1, 2 given from 0 goes whole into slots 0 to 2; from 2, 0 and 1 go into
+	# slots 2 and 3 and the chain stops at 2, which it returns, the count at 4.
 	"rule take 0000: - 0000",
-	"rule low8 give 013f: 63 0140",
-	"rule low8 give 00ff: 255 0100",
-	"rule s16 give ffff: -1 0000",
-	"rule u16 give 0100: 256 0101",
-	"rule low8 give 0100: 0 0101",
+	"rule take 0003: 2 0002",
+	"rule take 0004: 3 0003",
+	"rule take 0005: - 0005",
+	"rule take ffff: - ffff",
+	"rule give 0003: 1 3 0004",
+	"rule give 0004: 0 - 0004",
+	"rule give ffff: 0 - ffff",
+	"rule chain 0000: 012 rest - 0003",
+	"rule chain 0002: 01- rest 2 0004",
 	# THE FUNCTION without TASK_LIST_FUNC_NO_ARGUMENT: each is given its entry, the one at running. K unlinks itself
 	# and then L: K's own next still holds L, so L runs, then M; running keeps M.
 	"arg run: KLM now M",

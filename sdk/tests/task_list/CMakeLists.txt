@@ -6,9 +6,10 @@
 #               sdk/tests/task_list.py configures it, builds the discs and runs them. task_list_over and
 #               task_list_over_control do the same for a list over the caller's memory (over.c, #578), the
 #               control with the free stack taken as a queue.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      08-12-2026
 # Modified:     08-12-2026 (0.2.0: the list over the caller's memory, #578)
+#               09-12-2026 (0.2.1: the queue control over the bounded take, #578)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -68,7 +69,7 @@ set(_task_header "${SATURN_SDK}/janus/libtask/task_list.h")
 # No CMAKE_CONFIGURE_DEPENDS here: the stage's copy of the header already makes it one (libjanus.cmake), and a
 # second gives ninja two rules for it.
 file(READ "${_task_header}" _header)
-set(_stack_take "return ((__task_link_t *)stack->slots)[__task_stack_index(stack->take_index, count)];")
+set(_stack_take "return ((__task_link_t *)stack->slots)[count];")
 string(FIND "${_header}" "${_stack_take}" _at)
 if(_at EQUAL -1)
 	message(FATAL_ERROR "task_list_over_control: ${_task_header} has no '${_stack_take}' to change")

@@ -4,7 +4,7 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.5.0
+Version:      0.5.1
 Created:      29-11-2026
 Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
@@ -12,6 +12,8 @@ Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page se
               05-12-2026 (0.4.0: the master's vector table after the frames, s9's two link writes in sound RAM and
               s9's two controls, #364)
               07-12-2026 (0.5.0: no vector changes, the on-chip ones included, and their control, #504)
+              08-12-2026 (0.5.1: the open control is event.c with no SGL exception, #578; s9_plain's two writes
+                          side by side)
 Author:       Sebastian Toyos
 
 event.md's records are sentences, not lines: what each scenario must print is written here from the sentences
@@ -46,12 +48,12 @@ and the second link write, which would land four bytes on, holds 0 (#364). The e
 The vector table (#364): every disc prints which of the master's 128 vectors differ after the 8 frames from
 before slInitSystem, and system.md says none (VECTORS_SAID, checked there word for word): the line must say "none",
 the CPU's exceptions (4 to 12) and the on-chip modules' interrupts included (#504). Two controls of s9 must
-fail: sgl_events_s9_plain links an event.c whose link writes are plain C stores, as before #364 (the second goes
-out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets Janus's handlers. The on-chip
-vectors' control (#504), sgl_events_s2_services, asks for each of Janus's services that runs on one of the master's
-on-chip interrupts right after slInitSystem: its line must list exactly VECTORS_JANUS, the 11 vectors Janus's start
-wrote itself until #504 (every scenario listed them then), which shows the line sees each of them and each service
-still sets its own when asked.
+fail: sgl_events_s9_plain links an event.c whose link writes are plain C stores, as before #364, slCloseEvent's two
+side by side (the second goes out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets
+Janus's handlers. The on-chip vectors' control (#504), sgl_events_s2_services, asks for each of Janus's services
+that runs on one of the master's on-chip interrupts right after slInitSystem: its line must list exactly
+VECTORS_JANUS, the 11 vectors Janus's start wrote itself until #504 (every scenario listed them then), which shows
+the line sees each of them and each service still sets its own when asked.
 The first draft of run_disc and main was the local worker's, reviewed.
 
 The open disc (#402, sgl_events/open.c) makes each part of records/event_open.txt again, #331's answers, and
@@ -59,8 +61,9 @@ prints what the record's probe printed: its "OPEN n" line must be the record's n
 its "PUSH" lines the record's push lines. Three tokens hold an entry's absolute address (EventBuf[0]:, WorkBuf[0]:
 and n_head:), which is where the probe's arrays were and not where the disc's are: the rest of each is compared,
 and the addresses by their distances from the first one, which the record's header layout fixes (the disc lays
-its arrays out the same way). The control is the open disc with an event.c whose give back writes at
-RemainEvent[EventCount], the whole count, as before #331 (CMakeLists.txt): it must differ from the record.
+its arrays out the same way). The control is the open disc with an event.c with no SGL exception
+(CMakeLists.txt, #578): every take, give and chain past a capacity refused, as libtask refuses it, where SGL reads
+or writes past its arrays; it must differ from the record.
 """
 
 import argparse
@@ -843,10 +846,10 @@ def main():
 					print(f"ok   open: records/event_open.txt's {n_parts} parts ({n_tokens} tokens, {n_addresses} of "
 						f"them with an address, compared by their distances) and {n_pushes} push lines, 0 differences")
 			elif diffs:
-				print(f"ok   open control: event.c's old count rule differs from the record in {len(diffs)} places, "
+				print(f"ok   open control: event.c with no SGL exception differs from the record in {len(diffs)} places, "
 					f"the first {diffs[0]}")
 			else:
-				print("FAIL open control: event.c's old count rule gives the record")
+				print("FAIL open control: event.c with no SGL exception gives the record")
 				failed += 1
 
 		# What every page's header shows on the screen: the console's photo against the native.

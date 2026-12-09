@@ -2,16 +2,18 @@
  *    Name:         over.c
  *    Description:  libtask's list over the caller's memory (#578) on the native: entries, blocks,
  *                  heads and free stacks the program's, links at the program's offsets, the run from the running
- *                  entry's link, functions with no argument, the stacks' index rules. task_list.py checks every
+ *                  entry's link, functions with no argument, the stacks' capacity. task_list.py checks every
  *                  line against task_list.h's rules.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
+ *                  09-12-2026 (0.1.1: the stacks' capacities, each refusal at and around them, #578)
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -24,7 +26,8 @@
 #define OVER_BLOCKS	8
 #define OVER_SLOTS	8
 #define OVER_RULE_BEFORE	8	// slots before the rules' stack, so slots[-2] is the program's
-#define OVER_RULE_SLOTS	300	// so slots[256] is the program's
+#define OVER_RULE_SLOTS	8	// slots of the rules' area from slots[0], past its capacity
+#define OVER_RULE_CAPACITY	4	// the rules' stack's capacity
 #define OVER_FILL	0xA5
 #define OVER_MARK	((void *)0x12345678)
 
@@ -60,6 +63,7 @@ static actor_t *_free[OVER_SLOTS];
 static block_t *_free_blocks[OVER_SLOTS];
 static uint16_t _free_count;
 static uint16_t _free_block_count;
+static const uint16_t _free_capacity = OVER_SLOTS;
 static actor_t *_first;
 static actor_t *_last;
 static actor_t *_now;
@@ -67,8 +71,8 @@ static actor_t *_now;
 static const task_list_memory_t _list = {
 	.entries = _actors, .entry_size = sizeof(actor_t),
 	.blocks = _blocks, .block_size = sizeof(block_t),
-	.entry_stack = { (void **)_free, &_free_count, TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_UNSIGNED_16 },
-	.block_stack = { (void **)_free_blocks, &_free_block_count, TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_UNSIGNED_16 },
+	.entry_stack = { (void **)_free, &_free_count, &_free_capacity },
+	.block_stack = { (void **)_free_blocks, &_free_block_count, &_free_capacity },
 	.first = (void **)&_first, .last = (void **)&_last, .running = (void **)&_now,
 	.layout = { offsetof(actor_t, next), offsetof(actor_t, back), offsetof(actor_t, func), offsetof(actor_t, blocks),
 	    offsetof(block_t, next) },
@@ -98,12 +102,14 @@ static actor_t *_kept_now;
 
 static block_t *_kept_free_blocks[1];
 static uint16_t _kept_block_count;
+static const uint16_t _kept_capacity = 4;
+static const uint16_t _kept_block_capacity = 1;
 
 static const task_list_memory_t _kept = {
 	.entries = _kept_actors, .entry_size = sizeof(actor_t),
 	.blocks = NULL, .block_size = 0,
-	.entry_stack = { (void **)_kept_free, &_kept_count, TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_UNSIGNED_16 },
-	.block_stack = { (void **)_kept_free_blocks, &_kept_block_count, TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_UNSIGNED_16 },
+	.entry_stack = { (void **)_kept_free, &_kept_count, &_kept_capacity },
+	.block_stack = { (void **)_kept_free_blocks, &_kept_block_count, &_kept_block_capacity },
 	.first = (void **)&_kept_first, .last = (void **)&_kept_last, .running = (void **)&_kept_now,
 	.layout = { offsetof(actor_t, next), offsetof(actor_t, back), offsetof(actor_t, func), offsetof(actor_t, blocks),
 	    offsetof(block_t, next) },
@@ -120,6 +126,13 @@ static void _kept_func(void *entry);
 // The rules' area: the slots' stack sits OVER_RULE_BEFORE slots in, so the slots before it are the program's.
 static void *_rule_area[OVER_RULE_BEFORE + OVER_RULE_SLOTS];
 static uint16_t _rule_count;
+static const uint16_t _rule_capacity = OVER_RULE_CAPACITY;
+
+// A list whose only use is its block stack, the rules' (THE BLOCKS' chain give against the capacity).
+static const task_list_memory_t _rule_list = {
+	.block_stack = { (void **)&_rule_area[OVER_RULE_BEFORE], &_rule_count, &_rule_capacity },
+	.layout = { .block_next_at = offsetof(block_t, next) }
+};
 
 static int
 _index(const actor_t *actor)
@@ -539,64 +552,88 @@ _scenario_blocks(void)
 	_free_line("blocks");
 }
 
-// The stacks' index rules: the signed 16, the unsigned 16 and the low 8.
+// The stack's capacity: a take refuses 0 and a count above the capacity, a give a count at or above it. Slot i holds
+// actor i before a take, so its id is the slot it read; slot -2 holds actor 7.
 static void
-_rule(const char *name, uint8_t take, uint8_t give, int is_take, uint16_t count)
+_rule(const char *name, int is_take, uint16_t count)
 {
 	memset(_rule_area, 0, sizeof(_rule_area));
 
-	void * const p = (void *)&_actors[0];
-	void * const q = (void *)&_actors[1];
 	void ** const slots = &_rule_area[OVER_RULE_BEFORE];
+	void * const q = (void *)&_actors[1];
 
 	if (is_take) {
-		_rule_area[OVER_RULE_BEFORE - 2] = p;
-		slots[256] = p;
+		for (uint32_t i = 0; i < OVER_RULE_SLOTS; i++) {
+			slots[i] = (void *)&_actors[i];
+		}
+		_rule_area[OVER_RULE_BEFORE - 2] = (void *)&_actors[7];
 	}
 	_rule_count = count;
 
-	const task_stack_t stack = { slots, &_rule_count, take, give };
+	const task_stack_t stack = { slots, &_rule_count, &_rule_capacity };
 
 	if (is_take) {
-		void * const item = task_stack_take(&stack);
 		char id[8];
 
-		if (item == NULL) {
-			id[0] = '-';
-			id[1] = '\0';
-		} else {
-			_ptr(id, item);
-		}
-
+		_ptr(id, task_stack_take(&stack));
 		PRINT("task_list over rule %s: %s %04x\n", name, id, (unsigned)_rule_count);
 		return;
 	}
 
-	task_stack_give(&stack, q);
-
-	long where = 9999;
+	const bool given = task_stack_give(&stack, q);
+	char where[8] = "-";
 
 	for (uint32_t i = 0; i < sizeof(_rule_area) / sizeof(_rule_area[0]); i++) {
 		if (_rule_area[i] == q) {
-			where = (long)((int)i - OVER_RULE_BEFORE);
+			where[0] = (char)('0' + ((int)i - OVER_RULE_BEFORE));
+			where[1] = '\0';
 			break;
 		}
 	}
 
-	PRINT("task_list over rule %s: %ld %04x\n", name, where, (unsigned)_rule_count);
+	PRINT("task_list over rule %s: %d %s %04x\n", name, given ? 1 : 0, where, (unsigned)_rule_count);
+}
+
+// A chain of blocks 0, 1 and 2 given back from the count: what went in slots count to count + 2, the block it stopped
+// at, and the count.
+static void
+_chain(const char *name, uint16_t count)
+{
+	memset(_rule_area, 0, sizeof(_rule_area));
+
+	void ** const slots = &_rule_area[OVER_RULE_BEFORE];
+
+	_blocks[0].next = &_blocks[1];
+	_blocks[1].next = &_blocks[2];
+	_blocks[2].next = NULL;
+	_rule_count = count;
+
+	void * const rest = task_list_memory_block_chain_give(&_rule_list, &_blocks[0]);
+	char s0[8], s1[8], s2[8], r[8];
+
+	_ptr(s0, slots[count]);
+	_ptr(s1, slots[count + 1]);
+	_ptr(s2, slots[count + 2]);
+	_ptr(r, rest);
+	PRINT("task_list over rule %s: %s%s%s rest %s %04x\n", name, s0, s1, s2, r, (unsigned)_rule_count);
+
+	_blocks[0].next = NULL;
+	_blocks[1].next = NULL;
 }
 
 static void
 _scenario_rules(void)
 {
-	_rule("s16 take ffff", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_SIGNED_16, 1, 0xFFFF);
-	_rule("s16 take 0101", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_SIGNED_16, 1, 0x0101);
-	_rule("take 0000", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_SIGNED_16, 1, 0x0000);
-	_rule("low8 give 013f", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_LOW_8, 0, 0x013F);
-	_rule("low8 give 00ff", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_LOW_8, 0, 0x00FF);
-	_rule("s16 give ffff", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_SIGNED_16, 0, 0xFFFF);
-	_rule("u16 give 0100", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_UNSIGNED_16, 0, 0x0100);
-	_rule("low8 give 0100", TASK_STACK_INDEX_SIGNED_16, TASK_STACK_INDEX_LOW_8, 0, 0x0100);
+	_rule("take 0000", 1, 0x0000);
+	_rule("take 0003", 1, 0x0003);
+	_rule("take 0004", 1, 0x0004);
+	_rule("take 0005", 1, 0x0005);
+	_rule("take ffff", 1, 0xFFFF);
+	_rule("give 0003", 0, 0x0003);
+	_rule("give 0004", 0, 0x0004);
+	_rule("give ffff", 0, 0xFFFF);
+	_chain("chain 0000", 0x0000);
+	_chain("chain 0002", 0x0002);
 }
 
 static int

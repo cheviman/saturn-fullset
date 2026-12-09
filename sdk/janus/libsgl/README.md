@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.11.3
+	Version:      0.11.4
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -13,6 +13,7 @@
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
 	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
 	              keeps no working code of its own, #484; 0.11.3: the events over libtask, #578)
+	              09-12-2026 (0.11.4: libtask's stacks bounded, SGL's exceptions over them counted, #578)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -270,22 +271,35 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     its switch off) whose chips' dumps equal s2's. The same run replays `spec/sgl/records/event_open.txt` (#331's
     answers, #402) with `sgl_events/open.c`: its 22 parts, 179 tokens (the three with an entry's absolute address
     compared by their distances, as the disc lays its arrays out as the record's probe did) and 48 push lines,
-    with no difference; its control, event.c giving an event back at RemainEvent[EventCount] as before #331,
-    differs in 18. s17's cycle counts are SGL's own code's and are not compared. Every list and free-stack
-    operation is libtask's list over the caller's memory (`task_list.h`, #578): `event.c` hands it SGL's own
-    structures and choices and does no work of its own. EVENT's `work`, `next`, `before` and `exad` and WORK's
-    `next` are the layout's offsets; EventTop, EventLast and EventNow its heads and running place; RemainEvent and
-    RemainWork with EventCount and WorkCount its two free stacks, each read as event.md says (`TASK_STACK_INDEX_*`:
-    takes at the signed count less one, an event given back at the count's low byte, a work at the unsigned count
-    by slCloseEvent, and at the signed one through a second descriptor of RemainWork by slReturnWork); its run goes
-    on from the running event's own link (task_list.h, THE RUN), and functions with no argument and the
-    neighbours' link writes alone (#364's s9) are its options. The description is a constant and libtask's calls
-    are inline, so each folds SGL's offsets in: the calls cost what event.c's own code did (docs/decisions.md).
-    slInitEvent is `task_list_memory_start`, slGetEvent and slReturnEvent the entry take and give, slSetEvent and
-    slSetEventNext the adds, slCloseEvent the unlink, the entry's give and its chain of works given back, in that
-    order, slExecuteEvent the run, slGetWork the block take, slReturnWork `task_stack_give`. The two controls
-    change what `event.c` hands to libtask: the open disc's gives an event back at the unsigned count, s9's drops
-    `TASK_LIST_LINK_WRITES_ALONE`.
+    with no difference; its control, event.c with no SGL exception, differs in 11 parts and 38 push lines (the
+    exceptions' own, below). s17's cycle counts are SGL's own code's and are not compared. Every list and
+    free-stack operation is libtask's list over the caller's memory (`task_list.h`, #578): `event.c` hands it
+    SGL's own structures and choices and does no work of its own but the exceptions below. EVENT's `work`, `next`,
+    `before` and `exad` and WORK's `next` are the layout's offsets; EventTop, EventLast and EventNow its heads and
+    running place; RemainEvent and RemainWork with EventCount and WorkCount, and MaxEvents and MaxWorks as their
+    capacities, its two free stacks; its run goes on from the running event's own link (task_list.h, THE RUN), and
+    functions with no argument and the neighbours' link writes alone (#364's s9) are its options. slInitEvent is
+    `task_list_memory_start`, slGetEvent and slReturnEvent the entry take and give, slSetEvent and slSetEventNext
+    the adds, slCloseEvent the unlink, the entry's give and its chain of works given back, in that order,
+    slExecuteEvent the run, slGetWork the block take, slReturnWork the block give. libtask's stacks are bounded:
+    a take refuses an empty stack and a count above its capacity, a give a count at or above it, and the chain
+    give stops at the first block refused and returns it. The description is a constant and libtask's calls are
+    inline, so each folds SGL's offsets in; the capacity's compare costs a few cycles a call (docs/decisions.md).
+    **SGL's exceptions** (`SGL exception:` in `event.c`, each on top of libtask's refusal, all SGL errors: a count
+    read past an array's capacity, which SGL never checks), with the parts of `records/event_open.txt` each one
+    makes:
+    - a take past MaxEvents (slGetEvent, slSetEvent, slSetEventNext): RemainEvent at the signed count less one,
+      the count less one kept; 3 parts.
+    - an event given back past MaxEvents (slReturnEvent, slCloseEvent): RemainEvent at the count's low byte, the
+      count plus one in 16 bits; 3 parts and 22 push lines.
+    - slCloseEvent's works past MaxWorks: the rest of the chain libtask stops at, each at RemainWork at the count
+      read with no sign, each next read after its work is written; 2 parts and 8 push lines.
+    - a work taken past MaxWorks (slGetWork): RemainWork at the signed count less one, its next cleared; 1 part.
+    - a work given back past MaxWorks (slReturnWork): RemainWork at the signed count; 2 parts and 8 push lines.
+
+    In all, 11 of the 22 parts and 38 of the 48 push lines. The open control is `event.c` with every exception's
+    condition false: it must differ in those. s9's control drops `TASK_LIST_LINK_WRITES_ALONE` and writes
+    slCloseEvent's two neighbour links side by side, the schedule a late address error lets the second one out of.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
     place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
