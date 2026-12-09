@@ -1,16 +1,17 @@
 /**
  *    Name:         sprite_turn_fine.c
  *    Description:  A turned sprite's corners to 1/65536 of a dot (#577, #484): the implementation of
- *                  sprite_turn_fine.h, whose header has the rules. Only <stdint.h>, <stdbool.h>, <assert.h> and
- *                  vdp1/corners.h (itself <stdint.h> and <stdbool.h> only) are included.
- *    Version:      0.1.0
+ *                  sprite_turn_fine.h, whose header has the rules. Only <stdint.h>, <stdbool.h>, <stddef.h>,
+ *                  <assert.h> and vdp1/corners.h (itself <stdint.h> and <stdbool.h> only) are included.
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026 (0.1.1: <stddef.h> for NULL, which glibc's <assert.h> doesn't give)
  *    Author:       Sebastian Toyos
  */
 
 #include <assert.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <vdp1/corners.h>
