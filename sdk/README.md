@@ -507,6 +507,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_work.py --cc gcc --controls
    ```
 
+   `sprite_command`, a sprite's words (#587), [`tests/sprite_command`](tests/sprite_command), on the PC: a
+   sprite's character from an entry of the program's texture table (PMOD, COLR, SRCA, SIZE, GRDA), a 16.16
+   position's dot, a scaled size from a scale and a texture's size, the zoom point a code gives or the one given in
+   its place, the limits a corner must be inside (the window's edges and the program's margins, both ends in), a
+   table copied with its 16th word left, and the four-corner, scaled and turned sprites, the turned one with each
+   start, against what the script works out from `sprite_command.h`'s arithmetic, 13995 lines. `--controls` breaks
+   one rule at a time in a copy of liblayer2d: each of the 28 runs must differ, and its objects must not be the
+   original's. libsgl's sprite.c runs over it (`sgl_list.py`):
+
+   ```
+   py sdk/tests/sprite_command.py --cc gcc
+   py sdk/tests/sprite_command.py --cc gcc --controls
+   ```
+
    liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
    gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
    `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
