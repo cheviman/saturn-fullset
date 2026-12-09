@@ -119,18 +119,15 @@ _sgl_dot(FIXED value)
 	return (uint16_t)((uint32_t)value >> SGL_FIXED_SHIFT);
 }
 
-/* The sprite's command in the frame's list at z, with its 16th word 0 and the others as its entry held them, or
- * NULL when its z or MaxPolygons refuses it. The key is the whole part of z less the near plane. */
+/* The sprite's command in the frame's list at z, its words as its entry held them, or NULL when its z or MaxPolygons
+ * refuses it: the key, the whole part of z less the near plane, and both limits are draw_list_work's (#579), in the
+ * window the calls are in, window. */
 static uint16_t *
 _sgl_sprite_add(FIXED z, const sgl_window_t *window)
 {
-	const FIXED near = _sgl_list_near_plane();
+	(void)window;
 
-	if ((z <= near) || (z > _sgl_list_far_plane(window, near))) {
-		return NULL;
-	}
-
-	return _sgl_list_sprite_take(_sgl_dot(z - near));
+	return _sgl_list_sprite_take(z);
 }
 
 /* The words slDispSprite4P and slDispSpriteHV share. The table's entry is read here, when it draws (system.md,

@@ -404,7 +404,8 @@ function(_saturn_program caller name)
 	endif()
 	# libgame2d stands on liblayer2d (#46), which a program that takes it needn't name; after it on the link line,
 	# where ld looks for what it leaves undefined.
-	if("game2d" IN_LIST arg_LIBRARIES)
+	# So does libsgl, whose list is liblayer2d's draw_list_work (#579).
+	if(("game2d" IN_LIST arg_LIBRARIES) OR ("sgl" IN_LIST arg_LIBRARIES))
 		list(REMOVE_ITEM arg_LIBRARIES layer2d)
 		list(APPEND arg_LIBRARIES layer2d)
 	endif()

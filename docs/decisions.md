@@ -9040,6 +9040,72 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   calls through a function and checks which multiply each call takes; its products were all 64 x 32 before, and are
   32 x 32 now when they fit).
 
+### draw_list in the program's memory; libsgl's list over it (#579, 08-12-2026)
+
+- **`draw_list_work` is a second way into liblayer2d's list, not a change of `draw_list`'s** (`draw_list_work.h`): the
+  program gives the memory and the choices, `draw_list_work_t`: the entries (each command's table in one, of the size
+  it gives, at least 36 bytes for the table, the key word 16 and the link word 17), the bytes of each of two halves
+  that alternate at each close, the SCU's indirect table (its array and length), how many of a table's words are sent,
+  the window slots, the end's words, and the DMA level. `draw_list` and its defaults are unchanged (`draw_list.c`
+  isn't touched): its tables are made from its own description in Janus's heap and go through `vdp1_sync_cmdt_put`,
+  which is what a program that doesn't care about the memory wants. Two modules rather than options in `draw_list_t`
+  because the two share nothing but the VDP1's tables: where a command lives, who writes its words, how it is sorted
+  and how it reaches VRAM are each different.
+- **Only the words the program gives are written.** A command is the entry's words as the program left them:
+  `draw_list_work` writes only the key and the link, past the table. Each transfer is `sent_words` words (15 for SGL:
+  the VDP1 reads 1EH bytes of a 20H table, ST-013-R3, Command Table, p. 24, so the 16th word keeps what VDP1 VRAM
+  held, as SGL's does, sprite.md). The head tables and the end are `draw_list_words_t`: sixteen words and a mask, and
+  only the masked words are written to VRAM.
+- **The near limit is a shift of a distance the program keeps** (`draw_list_work_near_set`): a pointer, read at each
+  take, so libsgl's slPerspective needs no call (polygon.md: SGL's near plane is the screen distance shifted by
+  slZdspLevel). A window's far limit is near plus whole units, as #572's.
+- **Order**: the k-th command taken is the half's k-th entry from its last; a model's faces, drawn at the close, come
+  after the sprites taken before the model was called (`draw_list_work_place`), from either end
+  (`DRAW_LIST_WORK_FROM_FIRST` for slPutPolygon, `FROM_LAST` for slDispPolygon). Each window's order is sorted by a
+  two-pass radix on the 16-bit key, from the greatest down, equal keys in call order; nothing moves in memory, the
+  SCU's table gives the order. A take after a command drawn from the last end returns NULL: the taken ones are then no
+  longer the last entries in a row (the API says so; libsgl never does it, its faces are drawn at the close).
+- **The SCU and VDP1 VRAM are reached only through `draw_list_work_bus.h`**, so the module builds on the PC, where
+  `sdk/tests/draw_list_work` and `sdk/tests/sgl_list` give their own bus. The Saturn's is an indirect DMA at level 1
+  (BUS_B, 2-byte stride, the table's address kept), as libsgl measured on the native (#509).
+- **More options of the same kind**, each named for what it does, its default ours: a later window refused
+  (`DRAW_LIST_WORK_WINDOW_LATER_REFUSES`; the default replaces it), the records of what is drawn at the close in a
+  reserve the program gives (`draw_list_work_reserve`: no heap, walked in call order, a draw function of the program's
+  called for each; past it the call is refused and counted, as the command and point limits,
+  `draw_list_work_refused_get`), the corner a command of four corners starts at
+  (`DRAW_LIST_WORK_CORNERS_FIRST_INSIDE`, its first corner inside the window; with none inside, or by default, as
+  given: no rule of the hardware's makes another the better start), and a command over the screen at each frame's
+  start (`DRAW_LIST_WORK_CLEAR_EACH_FRAME`, the program's words, its corners from the first window's local coordinates
+  and the screen's size, skipped in the modes the program lists).
+- **libsgl passes SGL's choices and computes nothing** (#484's rule): SpriteBuf's halves of 36-byte entries, SortList
+  as the SCU's table, MaxPolygons as the command limit and MaxVertices as the point limit, slZdspLevel's 1 to 7 as the
+  shifts taken, 15 words sent, the system clip and local coordinates as the head tables with system.md's words, END's
+  words, slWindow's refusal once a second window is set, 512 model records (the most a frame of sgl_list.py's records
+  needs is 459; until now they grew on Janus's heap and no frame was refused for its count of models), the first
+  corner inside, and with a negative frame count the clearing command skipped in TV_704x480 (whether the hardware
+  needs the skip is #589's console probe). The one SGL error kept on top of the calls is marked `SGL exception:`: with
+  all four corners outside, SGL starts at a corner of its own rules (4068 of list_corners_out.txt's 8191 calls, 2090
+  of list_corners_turned.txt's 3071 commands, 2124 of list_corners_quads.txt's 3072 quads); ours leaves the command as
+  given. SortList written past its size, an error of SGL's, isn't reproduced (as before). Not checked by
+  draw_list_work, as SGL doesn't: entries past the half (SpriteBuf's size is the program's choice; past it, the
+  entries are written outside it, as SGL's are). //?
+- **Measured** (Windows, 08-12-2026): `py sdk/tests/draw_list_work.py --cc gcc`, 7 runs (options, limits, corners, as
+  given, clear, clear skipped, records) with 0 differences, and `--controls`, 39 controls each failing with an object
+  of its own; `py sdk/tests/sgl_list.py --cc gcc`, the same ok lines as cd610b07's, 0 differences, and `--controls`,
+  94 controls failing as they must (93 on cd610b07; the new one, the first corner inside); on the native (`py
+  sdk/tests/sgl_list.py build/sdk`, s484-base's chevoz_headless), 24 results with 0 differences and its 5 controls
+  failing, `--wrong` passing; sgl_names, sgl_events, sgl_cubes, draw_list_windows, draw_list_heap, layer2d,
+  primitives, features and limits pass with their controls. sgl_system's intf_f1_6400 (mid's 12 calls in 6 slSynch
+  where the record has 6) and sgl_math's #256 seven fail the same on cd610b07.
+- **What it costs** (`sgl_list_cost.py` on the native, cd610b07's list.c against this one, before, before, after,
+  after, each the same both times; the emulator's cycles, //? not the console's): slSetSprite 204 -> 232,
+  slDispSprite4P 703 -> 707, slDispSpriteHV 274 -> 314, slPutPolygon of a cube 419 -> 565 (its record reserved), the
+  close of 32 sprites and a cube 22582 -> 23550, of 256 sprites and a cube 82446 -> 87566, the send 910 -> 2206. A
+  first version divided the work area's sizes at every entry reached, and its close of 256 took 257206 (the SH-2 has
+  no divide instruction): they are read once a frame now. The send's 1296 more cycles, once a frame, are proposed as
+  their own issue.
+- **Not measured:** Linux and macOS (the round's join); the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -491,6 +491,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --control
    ```
 
+   `draw_list_work`, the list in the program's memory (#579), [`tests/draw_list_work`](tests/draw_list_work), on
+   the PC: each option (the entry size and the halves, the SCU's table and its length, the words sent, the head
+   tables written word by word, the near limit as a shift of the program's distance and the shifts taken, the
+   command and point limits, a window's far limit and its tables, a later window refused, the records drawn at the
+   close in call order and the refusals counted, the corner a command starts at, the command over the screen at
+   each frame's start and the modes that skip it, a longword's words, the screen's window and a command over the
+   screen) against what the script works out from the options, every word written to VDP1 VRAM
+   and every transfer with its words. `--controls` breaks each option in a copy of `draw_list_work.c` (or its
+   header): each of the 39 runs must differ, and its object must not be the original's. libsgl's list runs over it
+   (`sgl_list.py`):
+
+   ```
+   py sdk/tests/draw_list_work.py --cc gcc
+   py sdk/tests/draw_list_work.py --cc gcc --controls
+   ```
+
    liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
    gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
    `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
