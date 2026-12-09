@@ -17,6 +17,7 @@
 #include <vdp2/scrn_bitmap.h>
 #include <vdp2/scrn_cell.h>
 
+#include <vdp2/fields.h>
 #include <vdp2/vram.h>
 
 __BEGIN_DECLS
@@ -181,6 +182,35 @@ extern void vdp2_scrn_rotation_coeff_table_set(const vdp2_scrn_rotation_params_t
 /// @param scroll_screen @ref VDP2_SCRN_RBG0_PA for OVPNRA or @ref VDP2_SCRN_RBG0_PB for OVPNRB; any other asserts.
 /// @param pnd The 1-word pattern name.
 extern void vdp2_scrn_rotation_over_pattern_set(vdp2_scrn_t scroll_screen, uint16_t pnd);
+
+/// @brief A rotation parameter table as the VDP2 reads it from VRAM: 24 longwords, 60H bytes, each value as the VDP2
+/// reads it, in @ref VDP2_FIELDS's order (VDP2_FIELDS_RPT_XST to VDP2_FIELDS_RPT_DKAX; ST-058-R2 6.3, Figures 6.2
+/// and 6.3) (#581).
+typedef uint32_t vdp2_scrn_rotation_table_t[VDP2_FIELDS_RPT_LONGS];
+
+/// @brief The two rotation parameter tables, kept in the caller's memory, and where in VRAM they go.
+///
+/// @details Nothing is written now: @ref vdp2_scrn_rotation_tables_sync copies them. The memory is the caller's
+/// until another call or NULL: the copy reads it each time.
+///
+/// @param vram Where table A goes; table B goes 80H after it. The VDP2 reads A where RPTA points with RPTA6 at 0 and
+/// B with it at 1 (ST-058-R2 6.3, p. 158-159): with vram's bit 7 set, A isn't where the VDP2 reads it. The address
+/// is written as given, and RPTA is the caller's (@ref vdp2_scrn_rotation_rp_table_set or @ref vdp2_regs_word_set).
+/// @param tables Table A and then table B; NULL leaves none.
+extern void vdp2_scrn_rotation_tables_set(vdp2_vram_t vram, const vdp2_scrn_rotation_table_t *tables);
+
+/// @brief The tables @ref vdp2_scrn_rotation_tables_set keeps, written to VRAM now: 60H bytes of each, A's and then
+/// B's, each longword as two word writes, the high one first; the 20H after each table isn't written. Nothing when
+/// there are none. A caller whose tables change in the frame calls it at the V-blank-in.
+extern void vdp2_scrn_rotation_tables_sync(void);
+
+/// @brief Two-word coefficients written to VRAM now, longword k at vram + 4k, each as two word writes, the high one
+/// first (the coefficient's bits: ST-058-R2 6.4, Figure 6.7). The values are the caller's.
+///
+/// @param vram The first coefficient's address: a multiple of 2.
+/// @param coefficients The longwords.
+/// @param count How many.
+extern void vdp2_scrn_coeff_table_write(vdp2_vram_t vram, const uint32_t *coefficients, uint32_t count);
 
 __END_DECLS
 

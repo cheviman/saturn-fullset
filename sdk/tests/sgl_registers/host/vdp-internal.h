@@ -4,9 +4,9 @@
  *                  with the Janus setters it calls (#571): libsgl's copy of the registers is Janus's shadow, so the
  *                  shadow here is the test's, between its guard words (sgl_internal.h), and a setter that writes
  *                  outside it is caught as libsgl's own writes are.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026 (0.2.0: Janus's register-level calls and its writes to the bus, #581)
  *    Author:       Sebastian Toyos
  *
  *    The setters reach only the shadow, by name, as in sdk/tests/vdp2/host/vdp-internal.h, whose other stubs
@@ -41,6 +41,22 @@ static inline struct state_vdp2 *
 _state_vdp2(void)
 {
 	return (struct state_vdp2 *)(void *)_sgl_vdp2_words;
+}
+
+// Janus's register by its offset (vdp2_regs.c, #581): the Saturn's word, which the PC keeps where sgl_internal.h's
+// table says, as libsgl's own reads find it.
+static inline uint16_t *
+__vdp2_regs_word(uint32_t offset)
+{
+	return _sgl_vdp2_reg(offset);
+}
+
+// Janus's write of a word to the bus (vdp2_vram_tables.c, #581): the test's array of VDP2 VRAM, where libsgl's own
+// writes go, and a difference outside it.
+static inline void
+__vdp2_bus_write16(uint32_t address, uint16_t value)
+{
+	_sgl_host_write16(address, value);
 }
 
 #endif

@@ -10,10 +10,13 @@
  *                  given (#187), that the colour calculation setters write their bits where ST-058-R2
  *                  puts them, nothing else, and stop on what the VDP2 has no bits for (#69), and that
  *                  vdp2_vram_control_set leaves RAMCTL's colour RAM mode and RDBS fields alone (#389), and that
- *                  vdp2_scrn_rotation_over_pattern_set writes OVPNRA or OVPNRB whole, nothing else (#571).
- *    Version:      0.8.0
+ *                  vdp2_scrn_rotation_over_pattern_set writes OVPNRA or OVPNRB whole, nothing else (#571), and
+ *                  that the register-level calls write the bits, byte or word they name and nothing else, and the
+ *                  tables go to VRAM where and as they are given (#581).
+ *    Version:      0.9.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
+ *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +32,9 @@
 #include <vdp2/scrn.h>
 #include <vdp2/sprite.h>
 #include <vdp2/vram.h>
+
+// After the VDP2 headers, which include sys/cdefs.h first (as before #581).
+#include <gamemath/color/rgb1555.h>
 
 #include <cpu/dmac.h>
 
@@ -926,6 +932,277 @@ static void ovpnr_checks(void) {
 }
 #endif
 
+#ifdef VDP2_TEST_REGS
+// The register-level calls and the tables written to VRAM (#581). The VDP2's registers are 16-bit words at
+// 180000H + offset, TVMD 000H to COBB 11EH (ST-058-R2 16.1, p. 296-314); a byte of the block is its word's high
+// byte at the even offset, the SH-2 being big-endian (SH7604 Hardware Manual 2.2.2, p. 18). Every register starts at
+// REGS_START, so a call that writes another register, or other bits, shows. The expected words are the rule's
+// arithmetic, written out here.
+#define REGS_START		0x5A5A
+#define VRAM_BASE		0x25E00000UL
+#define VRAM_BYTES		0x80000UL
+#define VRAM_FILL		0xEE
+#define BUS_LOG_COUNT		8
+#define TABLE_LONGS		24	// a rotation parameter table, 60H bytes (ST-058-R2 6.3, Figures 6.2 and 6.3)
+#define TABLE_B_OFFSET		0x80	// RPTA6 is 1 for parameter B (ST-058-R2 6.3, p. 158-159)
+#define TABLE_GAP		0x20	// the bytes after each table's 60H that the VDP2 doesn't read
+#define TABLES_AT		0x25E10080UL
+#define COEFF_AT		0x25E40002UL	// a multiple of 2, not of 4
+#define BACK_AT			0x25E3FFFEUL
+#define BACK_COLOR		0x8421
+// The registers the cases name, at 180000H + these (ST-058-R2 16.1, Register Map): this test's own, so a wrong
+// offset in vdp2/map.h shows too. The PC's vdp2_ioregs_t may be laid out apart from the Saturn's (MSVC pads it), so
+// the words are read by these offsets from the start of the shadow, as its buffer holds them.
+#define REG_TVMD		0x000	// 180000H
+#define REG_RAMCTL		0x00E	// 18000EH
+#define REG_CHCTLB		0x02A	// 18002AH
+#define REG_BMPNA		0x02C	// 18002CH
+#define REG_PLSZ		0x03A	// 18003AH
+#define REG_BKTAU		0x0AC	// 1800ACH
+#define REG_BKTAL		0x0AE	// 1800AEH
+#define REG_PRINA		0x0F8	// 1800F8H
+#define REG_CLOFEN		0x110	// 180110H
+#define REG_COBB		0x11E	// 18011EH
+
+static uint8_t g_vram[VRAM_BYTES];
+static uint32_t g_bus_writes;
+static bool g_bus_outside;
+static uint32_t g_bus_log[BUS_LOG_COUNT][2];
+
+void vdp2_test_bus_write16(uint32_t address, uint16_t value) {
+	if (g_bus_writes < BUS_LOG_COUNT) {
+		g_bus_log[g_bus_writes][0] = address;
+		g_bus_log[g_bus_writes][1] = value;
+	}
+	g_bus_writes++;
+	if ((address < VRAM_BASE) || (address + 2 > VRAM_BASE + VRAM_BYTES)) {
+		g_bus_outside = true;
+		return;
+	}
+	g_vram[address - VRAM_BASE] = (uint8_t)(value >> 8);
+	g_vram[address - VRAM_BASE + 1] = (uint8_t)value;
+}
+
+static void regs_put(vdp2_ioregs_t *regs, size_t offset, uint16_t value) {
+	memcpy((uint8_t *)regs + offset, &value, sizeof value);
+}
+
+static void regs_fill(vdp2_ioregs_t *regs) {
+	for (size_t offset = 0; offset < sizeof(vdp2_ioregs_t); offset += sizeof(uint16_t)) {
+		regs_put(regs, offset, REGS_START);
+	}
+}
+
+static void regs_reset(void) {
+	reset_state();
+	regs_fill(&__state_vdp2.shadow_regs);
+	memset(vdp2_test_ioregs, 0, sizeof vdp2_test_ioregs);
+	memset(g_vram, VRAM_FILL, sizeof g_vram);
+	g_bus_writes = 0;
+	g_bus_outside = false;
+}
+
+// The shadow is REGS_START everywhere but the given registers.
+static bool regs_only(size_t count, const size_t *offsets, const uint16_t *words) {
+	vdp2_ioregs_t expected;
+
+	regs_fill(&expected);
+	for (size_t i = 0; i < count; i++) {
+		regs_put(&expected, offsets[i], words[i]);
+	}
+	if (!regs_equal(&expected, &__state_vdp2.shadow_regs)) {
+		for (size_t offset = 0; offset < sizeof(vdp2_ioregs_t); offset += sizeof(uint16_t)) {
+			if (read_reg(&expected, offset) != read_reg(&__state_vdp2.shadow_regs, offset)) {
+				printf("     register %03X: 0x%04X where the rule gives 0x%04X\n", (unsigned)offset,
+				    read_reg(&__state_vdp2.shadow_regs, offset), read_reg(&expected, offset));
+			}
+		}
+		return false;
+	}
+	return true;
+}
+
+static bool regs_one(size_t offset, uint16_t word) {
+	return regs_only(1, &offset, &word);
+}
+
+static bool bits_case(void) {
+	regs_reset();
+	vdp2_regs_bits_set(REG_CHCTLB, 0x0FF0, 0x1234);
+	// (5A5A AND NOT 0FF0) OR (1234 AND 0FF0) = 500A OR 0230
+	return regs_one(REG_CHCTLB, 0x523A);
+}
+
+static bool bits_outside_mask(void) {
+	regs_reset();
+	vdp2_regs_bits_set(REG_PLSZ, 0x00F0, 0xFFFF);
+	// The value's bits outside the mask aren't written: (5A5A AND FF0F) OR 00F0
+	return regs_one(REG_PLSZ, 0x5AFA);
+}
+
+static bool word_case(void) {
+	regs_reset();
+	vdp2_regs_word_set(REG_CLOFEN, 0x8001);
+	return regs_one(REG_CLOFEN, 0x8001) && (vdp2_regs_word_get(REG_CLOFEN) == 0x8001);
+}
+
+static bool byte_even(void) {
+	regs_reset();
+	vdp2_regs_byte_set(REG_PRINA, 0xAB);
+	return regs_one(REG_PRINA, 0xAB5A);
+}
+
+static bool byte_odd(void) {
+	regs_reset();
+	vdp2_regs_byte_set(REG_PRINA + 1, 0xCD);
+	return regs_one(REG_PRINA, 0x5ACD);
+}
+
+static bool byte_bits(void) {
+	regs_reset();
+	vdp2_regs_byte_bits_set(REG_BMPNA + 1, 0x0F, 0x3C);
+	// The low byte: (5A AND F0) OR (3C AND 0F)
+	return regs_one(REG_BMPNA, 0x5A5C);
+}
+
+static bool byte_last(void) {
+	regs_reset();
+	vdp2_regs_byte_set(VDP2_REGS_BYTES - 1, 0x00);
+	return regs_one(REG_COBB, 0x5A00);
+}
+
+static bool write_now_case(void) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, REG_RAMCTL, 0x1303);
+	vdp2_regs_write_now(REG_RAMCTL);
+
+	const uint16_t *written = (const uint16_t *)(const void *)vdp2_test_ioregs;
+	bool ok = (written[REG_RAMCTL / 2] == 0x1303);
+
+	for (size_t k = 0; k < sizeof(vdp2_ioregs_t) / 2; k++) {
+		if ((k != REG_RAMCTL / 2) && (written[k] != 0)) {
+			printf("     VDP2 register %03X written: 0x%04X\n", (unsigned)(k * 2), written[k]);
+			ok = false;
+		}
+	}
+	const size_t offset = REG_RAMCTL;
+	const uint16_t word = 0x1303;
+	return regs_only(1, &offset, &word) && ok;
+}
+
+static void word_odd(void) { regs_reset(); vdp2_regs_word_set(REG_TVMD + 1, 0); }
+static void word_past(void) { regs_reset(); vdp2_regs_word_set(VDP2_REGS_BYTES, 0); }
+static void bits_odd(void) { regs_reset(); vdp2_regs_bits_set(REG_TVMD + 1, 0xFFFF, 0); }
+static void byte_past(void) { regs_reset(); vdp2_regs_byte_set(VDP2_REGS_BYTES, 0); }
+static void write_now_past(void) { regs_reset(); vdp2_regs_write_now(VDP2_REGS_BYTES); }
+
+static vdp2_scrn_rotation_table_t g_tables[2];
+
+static uint32_t vram_long(uint32_t address) {
+	const uint8_t *b = &g_vram[address - VRAM_BASE];
+
+	return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+}
+
+static bool vram_untouched(uint32_t address, uint32_t count) {
+	for (uint32_t k = 0; k < count; k++) {
+		if (g_vram[address - VRAM_BASE + k] != VRAM_FILL) {
+			printf("     VRAM %08X written\n", (unsigned)(address + k));
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool tables_case(void) {
+	regs_reset();
+	for (uint32_t k = 0; k < TABLE_LONGS; k++) {
+		g_tables[0][k] = 0xA0000000UL + k * 0x00010001UL;
+		g_tables[1][k] = 0xB0000000UL + k * 0x00010001UL;
+	}
+	vdp2_scrn_rotation_tables_set(TABLES_AT, (const vdp2_scrn_rotation_table_t *)g_tables);
+	bool ok = (g_bus_writes == 0);	// nothing written until the sync
+
+	vdp2_scrn_rotation_tables_sync();
+	for (uint32_t t = 0; t < 2; t++) {
+		const uint32_t table = TABLES_AT + t * TABLE_B_OFFSET;
+
+		for (uint32_t k = 0; k < TABLE_LONGS; k++) {
+			if (vram_long(table + 4 * k) != g_tables[t][k]) {
+				printf("     table %c longword %u: %08X\n", 'A' + t, (unsigned)k, (unsigned)vram_long(table + 4 * k));
+				ok = false;
+			}
+		}
+		ok = vram_untouched(table + 4 * TABLE_LONGS, TABLE_GAP) && ok;
+	}
+	ok = vram_untouched(TABLES_AT - TABLE_B_OFFSET, TABLE_B_OFFSET) && ok;
+	// Each longword as two word writes, the high one first; 96 in all.
+	ok = ok && (g_bus_writes == 4 * TABLE_LONGS) && (g_bus_log[0][0] == TABLES_AT) &&
+	    (g_bus_log[0][1] == 0xA000) && (g_bus_log[1][0] == TABLES_AT + 2) && (g_bus_log[1][1] == 0x0000);
+	ok = ok && !g_bus_outside && regs_only(0, NULL, NULL);
+	// The tables are read at each sync: one changed longword goes out at the next.
+	g_tables[1][TABLE_LONGS - 1] = 0x12345678;
+	vdp2_scrn_rotation_tables_sync();
+	ok = ok && (vram_long(TABLES_AT + TABLE_B_OFFSET + 4 * (TABLE_LONGS - 1)) == 0x12345678);
+	// None kept: nothing written.
+	vdp2_scrn_rotation_tables_set(TABLES_AT, NULL);
+	g_bus_writes = 0;
+	vdp2_scrn_rotation_tables_sync();
+	return ok && (g_bus_writes == 0);
+}
+
+static bool coeff_case(void) {
+	static const uint32_t coefficients[] = { 0x80FF0000UL, 0x01234567UL, 0x7F000001UL };
+
+	regs_reset();
+	vdp2_scrn_coeff_table_write(COEFF_AT, coefficients, 3);
+
+	bool ok = !g_bus_outside && (g_bus_writes == 6) && (g_bus_log[0][0] == COEFF_AT) && (g_bus_log[0][1] == 0x80FF);
+
+	for (uint32_t k = 0; k < 3; k++) {
+		ok = ok && (vram_long(COEFF_AT + 4 * k) == coefficients[k]);
+	}
+	return ok && vram_untouched(COEFF_AT - 2, 2) && vram_untouched(COEFF_AT + 12, 2) && regs_only(0, NULL, NULL);
+}
+
+static bool back_case(void) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, REG_BKTAU, 0xFFFF);
+	regs_put(&__state_vdp2.shadow_regs, REG_BKTAL, 0x0000);
+
+	const rgb1555_t color = { .raw = BACK_COLOR };
+
+	vdp2_scrn_back_color_address_set(BACK_AT, color);
+
+	// BKTA is the address in words, all 32 bits: 25E3FFFE >> 1 = 12F1FFFF, BKCLMD (bit 15) 0 (ST-058-R2 7.2, p. 176).
+	const size_t offsets[] = { REG_BKTAU, REG_BKTAL };
+	const uint16_t words[] = { 0x12F1, 0xFFFF };
+	const uint8_t *b = &g_vram[BACK_AT - VRAM_BASE];
+
+	return regs_only(2, offsets, words) && (b[0] == (BACK_COLOR >> 8)) && (b[1] == (BACK_COLOR & 0xFF)) &&
+	    (g_bus_writes == 1) && !g_bus_outside;
+}
+
+static void regs_checks(void) {
+	check("REGS", "vdp2_regs_bits_set writes the bits under the mask, nothing else", bits_case());
+	check("REGS", "vdp2_regs_bits_set leaves the value's bits outside the mask", bits_outside_mask());
+	check("REGS", "vdp2_regs_word_set and _get, the whole word", word_case());
+	check("REGS", "vdp2_regs_byte_set at an even offset writes bits 15 to 8", byte_even());
+	check("REGS", "vdp2_regs_byte_set at an odd offset writes bits 7 to 0", byte_odd());
+	check("REGS", "vdp2_regs_byte_bits_set writes the byte's bits under the mask", byte_bits());
+	check("REGS", "vdp2_regs_byte_set at 11FH writes COBB's low byte", byte_last());
+	check("REGS", "vdp2_regs_write_now writes the register to the VDP2, the shadow kept", write_now_case());
+	check("REGS", "an odd offset to vdp2_regs_word_set asserts", asserts(word_odd, "VDP2_REGS_WORD_OFFSET"));
+	check("REGS", "an offset past 11EH to vdp2_regs_word_set asserts", asserts(word_past, "VDP2_REGS_WORD_OFFSET"));
+	check("REGS", "an odd offset to vdp2_regs_bits_set asserts", asserts(bits_odd, "VDP2_REGS_WORD_OFFSET"));
+	check("REGS", "an offset past 11FH to vdp2_regs_byte_set asserts", asserts(byte_past, "VDP2_REGS_BYTES"));
+	check("REGS", "an offset past 11EH to vdp2_regs_write_now asserts", asserts(write_now_past, "VDP2_REGS_WORD_OFFSET"));
+	check("RPT", "the rotation parameter tables go where they were set at the sync, A then B 80H after", tables_case());
+	check("KTABLE", "the coefficients go at the address, high word first, at a multiple of 2", coeff_case());
+	check("BACK", "the back colour at its address, BKTA the address in words", back_case());
+}
+#endif
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -1010,6 +1287,13 @@ int main(void) {
 	ovpnr_checks();
 #else
 	printf("skipped: the screen-over pattern name checks (no vdp2_scrn_rotation_over_pattern_set in VDP_DIR)\n");
+#endif
+
+	// The register-level calls and the tables in VRAM (#581), when the setters measured have them.
+#ifdef VDP2_TEST_REGS
+	regs_checks();
+#else
+	printf("skipped: the register-level checks (no vdp2_regs_bits_set or vdp2_vram_tables.c in VDP_DIR)\n");
 #endif
 
 	if (g_failures == 0) {

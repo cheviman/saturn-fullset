@@ -83,6 +83,17 @@ extern void vdp2_scrn_back_color_set(vdp2_vram_t vram, rgb1555_t color);
 extern void vdp2_scrn_back_buffer_set(vdp2_vram_t vram, const rgb1555_t *buffer, uint32_t count);
 extern void vdp2_scrn_back_sync(void);
 
+/// @brief The back screen's single colour written at an address now, and BKTA pointing at it (#581).
+///
+/// @details BKTAU and BKTAL, as one longword, get the address in words, all 32 bits of the shift: the bits the
+/// VDP2 doesn't read (BKTAU's 14 to 3) carry the address's high bits, so a CPU address 25E3FFFEH gives 12F1 and FFFF;
+/// BKCLMD, bit 15, is 0, one colour (ST-058-R2 7.2, Back Screen Table Address
+/// Register, p. 176). Unlike @ref vdp2_scrn_back_color_set, no bit is cleared and nothing is kept for a later sync.
+///
+/// @param address Where the colour goes, as the CPU writes it: a multiple of 2.
+/// @param color The colour.
+extern void vdp2_scrn_back_color_address_set(uint32_t address, rgb1555_t color);
+
 extern vdp2_scrn_disp_t vdp2_scrn_display_get(void);
 extern void vdp2_scrn_display_set(vdp2_scrn_disp_t disp_mask);
 

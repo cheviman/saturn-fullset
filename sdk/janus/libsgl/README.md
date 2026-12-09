@@ -131,6 +131,29 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slMakeKtable | SGL's | writes the coefficient table to VDP2 VRAM during the call, by SGL's arithmetic (#380) |
 | slScrAutoDisp | SGL's | SGL's choice of cycle patterns (scroll.md, #522, #531); the VDP2's access limits are Janus's `vdp2/access.h`, which it calls |
 
+### Every write through Janus (#581)
+
+The table says whose rule each function keeps. Since #581 a function that keeps SGL's rule still writes the VDP2
+only through Janus: it computes SGL's value and hands it to one of Janus's register-level calls, and no scroll
+function, slTVOff or slTVOn touches the register copy, a VDP2 register or VDP2 VRAM itself. This is #581's first
+step: the arithmetic that builds those values is still libsgl's, and #484's rule moves it out (each piece an option
+of Janus's, or an `SGL exception:` step where SGL is against the field or ST-058-R2).
+
+| SGL's rule | Janus's call |
+|---|---|
+| a field cleared and a value ORed in under a mask: slChar*, slPlane*, slPage*'s CHCTLA and MPOFN, slBitMap*, slOverPat*, slSpriteCCalc*, slColorCalc*, slColRAMMode, slColOffsetAUse, slColOffsetBUse, slKtableRA, slKtableRB, slScrAutoDisp's BGON | `vdp2_regs_bits_set` (`vdp2/map.h`) |
+| the byte the number names: slBMPalette, slPriority, slColRate, slZoomMode | `vdp2_regs_byte_bits_set`, after libsgl's own check that the byte is inside 000H to 11FH |
+| a register written whole: the maps, MPOFR, the colour offsets, RPMD, RPTA, the cycle patterns, RAMCTL's banks | `vdp2_regs_word_set`, and `vdp2_regs_word_get` for every read |
+| slTVOff: TVMD with DISP cleared, written during the call | `vdp2_regs_bits_set(TVMD, ...)`, then `vdp2_regs_write_now(TVMD)` |
+| slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv: the tables' copy in libsgl's memory | `vdp2_scrn_rotation_tables_set`, copied by `vdp2_scrn_rotation_tables_sync` at each V-blank-in (`vdp2/scrn_rotation.h`) |
+| slMakeKtable | `vdp2_scrn_coeff_table_write` |
+| slBack1ColSet | `vdp2_scrn_back_color_address_set` (`vdp2/scrn_shared.h`) |
+
+The rotation tables go where libsgl says, not where RPTA points: for 0x25E10080, SGL copies table A to 0x25E10080,
+where the VDP2 reads table B (RPTA6 set, ST-058-R2 6.3, p. 158-159). Janus's call takes the address from its caller,
+so that SGL's choice stays libsgl's (`docs/decisions.md`, #581). `sdk/tests/vdp2/vdp2_test.c` checks the calls
+against the manual, and `py sdk/tests/vdp2/regs_controls.py` breaks each rule in a copy and expects its checks to fail.
+
 ## Checking it
 
 ```

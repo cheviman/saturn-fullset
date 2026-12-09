@@ -8713,6 +8713,47 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sgl_system.py` fails only intf_f1_6400, which is #551's.
   **Not measured:** Linux and macOS (the join's), the console.
 
+### libsgl writes the VDP2 only through Janus's register-level calls (#581, 08-12-2026)
+
+- **Janus gains calls that a register's rule can go through whole**, where its setters take a screen or a format and
+  write one field: `vdp2_regs_bits_set` (the bits under a mask, in the shadow), `vdp2_regs_byte_bits_set` and
+  `vdp2_regs_byte_set` (one byte of a register, an even offset the word's high byte: the SH-2 is big-endian, SH7604
+  Hardware Manual 2.2.2, p. 18), `vdp2_regs_word_set` and `_get`, and `vdp2_regs_write_now` (the shadow's word sent
+  to the VDP2 during the call), all in `vdp2/map.h` with the register offsets of ST-058-R2 16.1. The VDP2's registers
+  are write-only (16.1, p. 296-314), so a change under a mask is made in the shadow and never read back.
+- **The rotation parameter tables, the coefficient table and the back colour** are three calls that take the
+  address from their caller: `vdp2_scrn_rotation_tables_set` keeps a pointer to two 60H-byte tables in the caller's
+  memory and `vdp2_scrn_rotation_tables_sync` copies them at each V-blank-in, table B 80H after A;
+  `vdp2_scrn_coeff_table_write` writes longwords to VRAM; `vdp2_scrn_back_color_address_set` writes the colour and
+  BKTAU and BKTAL as the whole address in words, BKCLMD (bit 15) cleared (ST-058-R2 7.2, p. 176: 25E3FFFEH gives
+  12F1 FFFF). Each longword goes as two word writes, the high word first, because the CPU's longword to VDP2 VRAM
+  is the same two words on the B-bus (ST-058-R2 1.2, p. 3) //? and whether the VDP2 sees a difference isn't measured.
+- **The tables' address is the caller's, not RPTA's.** ST-058-R2 6.3 (p. 158-159) has the VDP2 read table A at RPTA
+  with RPTA6 clear and table B with it set; SGL, given 0x25E10080, copies table A to 0x25E10080 (scroll.md), where the
+  VDP2 reads B. A call that took the place from RPTA would change what SGL's programs see, so libsgl passes SGL's
+  address and Janus copies to it as given.
+- **Not a new rule in Janus:** these calls write what they're told, so every rule stays libsgl's and the setters with
+  their own rule (`vdp2_scrn_*`) are unchanged. They were written for libsgl but carry our names and nothing of
+  SGL's (`sgl_names.py` passes).
+- **Measured** (PC, 08-12-2026): `sgl_registers.py --cc gcc` (MinGW-w64 gcc 16) prints the same lines on cd610b07
+  and with this change, every function's states 0 differences and #270's 5928; `--controls` the same lines, its 52
+  controls failing as they must; `sgl_janus_candidates.py` the same lines, its control included; `sgl_names.py`
+  passes with its five controls; `vdp2_test` (MSVC) 101 checks ok, the
+  16 new ones against the manual's offsets (MSVC pads `vdp2_ioregs_t` to 296 bytes, so the test doesn't use
+  `offsetof`); `regs_controls.py`'s six controls (the bits outside the mask written, the bytes swapped, the register
+  after the one named, the low word first, table B at 60H, BKTAU cut to its bank) each fail only their checks.
+  On the native (s484-base's chevoz_headless): `sgl_handover.py` passes, the six runs and #250's nine slTVOff and
+  slTVOn steps; its controls fail, `lost` in 43 places, `quiet` in 5 (tv steps 1, 4, 5, 7, 8), `clear` in 33.
+  Printed, not judged: slTVOff's TVMD lands 145 to 152 master cycles after the V-blank-in (124 to 136 with #571's
+  direct write: the two calls cost about 20; SGL's 163 to 171); the block starts 126 to 152 after (#571: 124 to
+  159); the V-blank-in handler takes 2062 to 2101 cycles with the block and 901 to 904 without (#571: 2060 to 2090
+  and 895 to 897; the rotation tables' sync call is in every frame). //? None of these is the console's.
+  **Not measured:** Linux and macOS (the join's), the console, and the scroll functions' cost in cycles against the
+  direct writes they replace (only slTVOff's is above).
+- **Step 1 of #581.** libsgl still computes the values it hands these calls (the plane split, slPage's bits, the
+  rotation coefficients, slScrAutoDisp's cycle patterns, the ORs past the field). Under #484's rule, each of these
+  becomes an option of Janus's or a marked `SGL exception:` step in libsgl, by group, in issues of its own.
+
 ### libmic3d lights a face flat and cues depth (#574, 08-12-2026)
 
 - **Two render flags with our names, beside the light by vertex.** `RENDER_FLAGS_FLAT_LIGHTING` gives each
