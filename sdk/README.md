@@ -812,12 +812,16 @@ come on top of this (the SDK milestone's issues).
    lights, channels kept at 0 and at 31, a palette code and a face with no light on left as they are, three with
    lighting by vertex on too, which flat lighting turns off), 9 depth cued (`render_depth_cue_set`, from before
    the cue's near distance to past its far one, two with a Gouraud table of their own that the level replaces), 3
-   both, and a floor cut by the near plane, both. `face_shade.py` works out each face's CMDCOLR, CMDPMOD and CMDGRDA
-   from `mic3d.h`'s arithmetic in whole numbers, as libmic3d's fix16 is, and checks the command list. With
-   `--control` it runs `mic3d_face_shade_unturned` (the light not turned into the face's axes) and
-   `mic3d_face_shade_unclamped` (the level not kept in the tables), each libmic3d's `shade.c` with that one line
-   changed: each must fail the check and give its own rule's words. On the native (08-12-2026) the disc passes
-   all 27 faces and the floor's quad, and the controls fail in 9 colors and in 6 CMDGRDA:
+   both, and a floor cut by the near plane, both; since #580 also 9 lit by one light's level
+   (`light_flat_rule_set`, seen from the front and from the back, whole and cut by the near plane) and 4 depth
+   cued by a shift (`render_depth_cue_shift_set`, below, inside and past its levels). `face_shade.py` works out
+   each face's CMDCOLR, CMDPMOD and CMDGRDA from `mic3d.h`'s arithmetic in whole numbers, as libmic3d's fix16 is,
+   and checks the command list. With `--control` it runs `mic3d_face_shade_unturned` (the light not turned into
+   the face's axes), `mic3d_face_shade_unclamped` (the level not kept in the tables), `mic3d_face_shade_unsided`
+   (every face's front seen) and `mic3d_face_shade_unkept` (the shift's levels kept below twice their count),
+   each libmic3d's `shade.c` with that one line changed: each must fail the check and give its own rule's words.
+   On the native (09-12-2026) the disc passes all 40 faces and the floor's quad, and the controls fail in 9, 6, 3
+   and 2 places:
 
    ```
    py sdk/tests/mic3d/face_shade.py build/sdk

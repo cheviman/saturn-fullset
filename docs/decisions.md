@@ -8800,6 +8800,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Measured** (08-12-2026, Windows): `sgl_list.py --cc gcc` gives what it gave before the change, every file with 0
   differences, and its 93 controls fail as they must, the three on `shade_rules.h` (the light's side, the channel
   moved by the level, the shift) in list_models; `sgl_names.py`: libmic3d has no SGL name.
+  On the native (09-12-2026, s484-base's chevoz_headless): sdk/README.md's 60 mic3d checks and mic3d_perf pass
+  before (cd610b07) and after; `face_shade.py` passes all 40 faces and the floor's quad, and its four controls fail
+  in 9, 6, 3 and 2 places (unturned, unclamped, unsided, unkept); `sgl_list.py <build>` gives before's output line
+  for line, list_models, list_depth and list_limits included, 0 differences; `sgl_cubes.py` and `sgl_names.py`
+  (its five controls) pass.
+- **mic3d's frame ticks** (FRT, the "time per frame" the checks print; A B B A, each side's two runs equal tick
+  for tick): 46 figures, 40 up and 6 down, from -0.8% (cmdt3 2600 -> 2580) to +4.0% (a subdivide frame 13311 ->
+  13840); f0 2476 -> 2482, f1 2534 -> 2565, light0 3789 -> 3826, light1 3805 -> 3786, near0 4602 -> 4639, turn0
+  2969 -> 3036, cmdt0 2728 -> 2805. None of these discs takes the new rules, and the default path's code adds a
+  test once a mesh, one once a face (`sided`, false) and one once a lit face; the prologue of `__shade_face`
+  saves the same registers. What moved is the layout: `__shade_face` grew from 1FCH to 474H bytes (the one
+  light's path inlined), so every function after it moved, and render_t's fields after the depth cue's moved 12
+  bytes. //? The share of each isn't measured: no control separates them (the one light's path out of line would
+  be one).
+- **sgl_cubes' hashes moved** (light, depth, texture and their controls): the controls, which take neither rule,
+  moved as the discs did, so it is the program, not the rules; each disc still differs from its control (34 and
+  35 bytes for light, before and after). //? Why the whole picture moves (the program's size, its start frame)
+  isn't measured.
 - **Not measured:** Linux and macOS (the join's); the console.
 
 ## Hardware on the bench
