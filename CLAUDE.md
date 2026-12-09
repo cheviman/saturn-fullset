@@ -86,6 +86,27 @@ Windows, Linux and macOS build and pass the tests on every change. Nothing that 
 paths with `/`, no names that differ only in case, line endings fixed by `.gitattributes`, no build
 step that needs bash or PowerShell.
 
+## A ROUND'S JOIN CHECKS WHAT THE ROUND CHANGED, NOT THE WHOLE LIST
+
+Since 09-12-2026 (Sebas: "quise hacer una sesión de 10 tickets, para cubrir ponele 30 en el día, y me metiste 24
+horas de testing"; "me reventaste la máquina"). A round is about ten tickets and there are about three a day. The
+whole list, README's check plus every round's own tests, takes about 11.5 h per platform. In round s484 that was 143
+steps that build their own programs (471 min), 211 that only run build/sdk's programs in the emulator (194 min) and
+the builds.
+
+- **The join builds on every platform and hashes every program.** That build and these runs are what "pass the
+  tests on every change" (THREE PLATFORMS) means for a round.
+- **It runs only what the round can change:**
+  - the emulator checks whose programs' hashes changed: the same program on the same emulator gives the same
+    result;
+  - the round's own tests and the C++ checks;
+  - the checks that build their own programs, for the libraries and files the round touched.
+  Linux runs the build, the hashes and those self-building checks.
+- **The whole list is not run by default.** It runs when Sebas asks for it, and it never holds up a push.
+- **A run that takes over an hour is announced with its estimate** before it is launched.
+- **What makes the whole list shorter is tracked in three issues:** #612 (threads), #621 (stop a run on the
+  program's last line) and #622 (Janus built once per tree).
+
 ## WHERE THE STATE IS
 
 - **The work and what is pending: GitHub issues** of the repository, grouped by milestone (one per
