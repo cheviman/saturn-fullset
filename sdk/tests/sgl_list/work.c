@@ -62,6 +62,8 @@ uint32_t SpriteBufSize = USUAL_SPRITE_BUF_SIZE;
 
 void replay_sizes(uint32_t polygons, uint32_t vertices, uint32_t sort_list, uint32_t sprite_buf);
 
+void _sgl_list_work_read(void);
+
 void
 replay_sizes(uint32_t polygons, uint32_t vertices, uint32_t sort_list, uint32_t sprite_buf)
 {
@@ -69,6 +71,9 @@ replay_sizes(uint32_t polygons, uint32_t vertices, uint32_t sort_list, uint32_t 
 	MaxVertices = (uint16_t)vertices;
 	SortListSize = sort_list;
 	SpriteBufSize = sprite_buf;
+	/* draw_list_work reads the work area through libsgl's draw_list_work_t, filled from these at slInitSystem: SGL's
+	 * are constants a program defines, which only this test changes (#579). */
+	_sgl_list_work_read();
 }
 
 #else

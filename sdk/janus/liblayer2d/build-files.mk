@@ -5,6 +5,8 @@ LIB_SRCS:= \
 	sprite_vram.c \
 	sprite_format.c \
 	draw_list.c \
+	draw_list_work.c \
+	draw_list_work_bus.c \
 	sprite_turn.c \
 	fade.c \
 	window.c \
@@ -21,6 +23,7 @@ INSTALL_HEADER_FILES:= \
 	./:sprite_vram.h:./layer2d/ \
 	./:sprite_format.h:./layer2d/ \
 	./:draw_list.h:./layer2d/ \
+	./:draw_list_work.h:./layer2d/ \
 	./:sprite_turn.h:./layer2d/ \
 	./:fade.h:./layer2d/ \
 	./:window.h:./layer2d/ \

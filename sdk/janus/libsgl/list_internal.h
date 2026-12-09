@@ -1,16 +1,21 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.3.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
  *                  07-12-2026 (0.2.1: the 16th word never written, #509)
  *                  08-12-2026 (0.3.0: the corners turned by Janus's vdp1/corners.h, _sgl_words_swap gone; the
  *                  polygons' rule with the four outside, #526)
+ *                  08-12-2026 (0.4.0: the list is liblayer2d's draw_list_work: a sprite taken by its z, the far limit
+ *                  draw_list's, SGL's work area read again by the PC test, #579)
+ *                  08-12-2026 (0.5.0: a model is a record of draw_list_work's reserve, its place in the call order
+ *                  draw_list_work's, #579)
  *    Author:       Sebastian Toyos
  *
- *    A sprite's command is built in an entry of SpriteBuf when it is called; a model is kept as the call left it,
+ *    The list is liblayer2d's draw_list_work (#579), in SGL's work area. A sprite's command is built in an entry of
+ *    SpriteBuf when it is called; a model is kept as the call left it,
  *    and slSynch draws it: each face drawn takes its entry then (sprite.md, "Where a command is built", #386
  *    item 12). slSynch also sorts each window's commands, and the list goes to VDP1 VRAM in the V-blank-out
  *    that follows a slSynch that waits for one (list.c, system.md's slSynch).
@@ -23,6 +28,7 @@
 #include <stdint.h>
 
 #include "math_internal.h"
+#include "../liblayer2d/draw_list_work.h"
 
 /* A command table's words (VDP1 User's Manual ST-013-R3, chapter 6): CMDCTRL to CMDGRDA and one the VDP1
  * doesn't read. */
@@ -65,15 +71,15 @@ typedef struct {
 _Static_assert(sizeof(sgl_entry_t) == SGL_ENTRY_BYTES, "an entry is not the 36 bytes SGL builds a command in");
 
 /* A model waiting for slSynch: SGL reads it after the call returns (sprite.md, "When SGL reads a model"), so
- * what the call fixes is kept with it. libsgl's own record, kept in Janus's heap and not in the work area: an
- * entry's words that the face's command doesn't write are what it held before (#509), so the model can't wait
- * in its faces' entries, as a 72-byte slot of SpriteBuf did before. */
+ * what the call fixes is kept with it. A record of draw_list_work's (draw_list_work_reserve), in list.c's reserve
+ * and not in the work area: an entry's words that the face's command doesn't write are what it held before (#509),
+ * so the model can't wait in its faces' entries, as a 72-byte slot of SpriteBuf did before. */
 typedef struct {
+	draw_list_work_record_t record;	/* draw_list_work's part: where it goes in the call order */
 	sgl_matrix_t matrix;
 	const void *data;	/* a PDATA, or an XPDATA, which starts the same way */
 	FIXED screen_dist;
 	FIXED near;
-	uint32_t sprites_before;	/* the frame's sprites called before it: where it goes in the call order */
 	uint16_t faces;
 	uint8_t window;
 	bool perspective;
@@ -81,7 +87,8 @@ typedef struct {
 	bool from_end;		/* its faces take their entries from the half's end, as the sprites (slDispPolygon) */
 } sgl_model_t;
 
-/* slWindow's (polygon.md): the edges and the center, in dots of the screen. */
+/* slWindow's (polygon.md): the edges and the center, in dots of the screen. Its fifth argument, the far limit, is
+ * draw_list_work's (_sgl_list_far_plane). */
 typedef struct {
 	int16_t left;
 	int16_t top;
@@ -89,17 +96,22 @@ typedef struct {
 	int16_t bottom;
 	int16_t center_x;
 	int16_t center_y;
-	int16_t depth;
-	bool limited;		/* depth is slWindow's: without one, the greatest FIXED is drawn */
+	uint8_t slot;		/* draw_list_work's, of the frame's windows */
 } sgl_window_t;
 
 /* slInitSystem's: an empty frame in SpriteBuf's first half, the screen as its window, slZdspLevel's first
  * level. */
 void _sgl_list_init(uint16_t width, uint16_t height);
 
-/* A sprite's command in this frame's list with this key: its entry, taken from the half's end, with the words as the
- * entry held them (the 16th is never sent, list.c); or NULL past MaxPolygons, with nothing taken. */
-uint16_t *_sgl_list_sprite_take(uint16_t key);
+/* SGL's work area handed to draw_list_work again: SpriteBuf and SortList, and their sizes and MaxPolygons as the
+ * variables hold them now. _sgl_list_init's; the PC test's too, which changes the sizes between its runs. */
+void _sgl_list_work_read(void);
+
+/* A sprite's command at z in this frame's list, in the window the calls are in: its entry, taken from the half's end,
+ * with the words as the entry held them (the 16th is never sent, list.c), its key z less the near plane in whole
+ * dots; or NULL, with nothing taken, for a z not past the near plane or past the window's far limit, or past
+ * MaxPolygons. */
+uint16_t *_sgl_list_sprite_take(FIXED z);
 
 /* A model of faces faces and points points in this frame's list, in call order: its record, with faces, the window
  * and its place in the order set, or NULL past MaxPolygons or MaxVertices, with nothing taken. The faces take their
@@ -117,7 +129,8 @@ const sgl_window_t *_sgl_list_window_at(uint32_t number);
 /* The screen's distance shifted right by slZdspLevel's argument (sprite.md). */
 FIXED _sgl_list_near_plane(void);
 
-/* The last z that is drawn: the near plane plus the window's fifth argument, as 64 bits so it can't overflow. */
+/* The last z that is drawn: the near plane plus the window's fifth argument, as 64 bits so it can't overflow
+ * (draw_list_work_far_get). */
 int64_t _sgl_list_far_plane(const sgl_window_t *window, FIXED near);
 
 /* The corner a four-corner command starts at (sprite.md): turns the corners and CMDCTRL. With the four outside the

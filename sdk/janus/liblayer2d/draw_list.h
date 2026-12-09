@@ -6,10 +6,11 @@
  *                  vdp1_sync_cmdt_put. What the hardware won't take stops the program with an assert that
  *                  names it, or, in the mode the program chooses, a full list or a vertex out of range is
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
- *                  local coordinates, each sorted alone, each with a far limit by depth.
- *    Version:      0.2.0
+ *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
+ *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
+ *    Version:      0.2.1
  *    Created:      21-11-2026
- *    Modified:     08-12-2026 (0.2.0: windows and the refusing mode, #572)
+ *    Modified:     08-12-2026 (0.2.0: windows and the refusing mode, #572; 0.2.1: draw_list_work, #579)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3); each names its page and table. A frame:

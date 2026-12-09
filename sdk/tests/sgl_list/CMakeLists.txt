@@ -2,11 +2,12 @@
 # Description:  libsgl's VDP1 list test (#18, #271): a disc for each program sgl_list.py writes from
 #               spec/sgl/records/list_*.txt (SGL_LIST_CASES, a folder with a cases_<name>.c for each of them, and
 #               programs.cmake, which names them with their work area's sizes).
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      30-11-2026
 # Modified:     06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
 #               07-12-2026 (0.3.0: the late frame's disc and its two controls, #510)
 #               07-12-2026 (0.4.0: negative.c's discs and three controls, #505)
+#               08-12-2026 (0.5.0: the clearing command's controls break the options list.c passes, #579)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -104,13 +105,16 @@ list(GET SGL_LIST_NEGATIVE 0 _first)
 string(REPLACE ":" ";" _fields "${_first}")
 list(GET _fields 1 _first_tv)
 list(GET _fields 2 _first_frames)
-set(_negative_none_old "return (_sgl_system.frames < 0) && (_sgl_system.tv != SGL_TV_704X480);")
-set(_negative_none_new "return false; /* sgl_list_negative_none */")
-set(_negative_size_old "(uint16_t)(_sgl_system.width - 1));")
-set(_negative_size_new "(uint16_t)_sgl_system.width); /* sgl_list_negative_size */")
-set(_negative_word16_old "transfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_SENT_BYTES,")
-set(_negative_word16_new
-	"((uint16_t *)(uintptr_t)command)[SGL_CMD_WORDS - 1] = 0; /* sgl_list_negative_word16 */\n\ttransfers[count] = (sgl_transfer_t){\n\t\t.bytes = SGL_TABLE_BYTES,")
+# The clearing command is draw_list_work's option, which list.c passes (#579): none at all, and a screen one dot
+# wider, its size then the width (not less 1).
+set(_negative_none_old ".clear = (_sgl_system.frames < 0) ? DRAW_LIST_WORK_CLEAR_EACH_FRAME : DRAW_LIST_WORK_CLEAR_NONE,")
+set(_negative_none_new ".clear = DRAW_LIST_WORK_CLEAR_NONE, /* sgl_list_negative_none */")
+set(_negative_size_old ".clear_width = _sgl_system.width,")
+set(_negative_size_new ".clear_width = _sgl_system.width + 1, /* sgl_list_negative_size */")
+# The 16th word sent: every table's 16 words, the entry's 16th in VDP1 VRAM's (#579: draw_list_work sends the words
+# list.c gives it).
+set(_negative_word16_old ".sent_words = SGL_SENT_WORDS,")
+set(_negative_word16_new ".sent_words = SGL_CMD_WORDS, /* sgl_list_negative_word16 */")
 foreach(_name IN ITEMS none size word16)
 	string(FIND "${_list}" "${_negative_${_name}_old}" _at)
 	if(_at EQUAL -1)

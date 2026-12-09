@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.11.2
+	Version:      0.12.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -12,7 +12,8 @@
 	              #547; 0.10.0: libsgl as SGL's face over our libraries, and the build's check of SGL's names, #484;
 	              0.11.0: the VDP2's registers are Janus's shadow, and which scroll functions call Janus, #571;
 	              0.11.1: why slLight and slSetDepthLimit keep their own code, #574; 0.11.2: libsgl
-	              keeps no working code of its own, #484)
+	              keeps no working code of its own, #484; 0.12.0: the VDP1's list is liblayer2d's
+	              draw_list_work, #579)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -77,24 +78,36 @@ layer's setters, not on them:
   as the hardware's do. None of the 61 scroll functions needs any of these. The VDP2's own field and address rules
   (where a field is, an address's bank, page and coefficient number, the rotation table's layout) are Janus's
   `vdp2/fields.h` (#484), which `scroll.c` calls; what is SGL's stays in `scroll.c`.
-- **The VDP1's list is libsgl's own** (`list.c`, #271), not the layer's `draw_list`. Since #572 `draw_list` has
-  what slWindow asks for, more than one window in a frame, each with its own user clip and local coordinates,
-  sorted alone, with a far limit by depth, and a mode where a full list or a coordinate out of range is refused
-  and the call returns false, as SGL's return 0; so those are no longer the reasons. What keeps libsgl off it is
-  the memory a program of SGL's sees: `draw_list` writes its three opening tables and the end whole, from its own
-  tables in Janus's heap, and libsgl writes the words system.md's rule gives and leaves the others (#319, #350).
-  `draw_list` makes every table from its own description, so it can't hold a SPRITE's words as they are given, or
-  a model that is read only at slSynch; and slZdspLevel's near plane is a shift of SGL's (polygon.md), not a depth
-  limit.
-  libsgl's list uses the program's work area as sprite.md says SGL does (#509): each command is built in a 36-byte
-  entry of SpriteBuf, in the half of the frame (two halves that alternate at each slSynch), SortList holds the SCU's
-  indirect table (12 bytes for each command), and Pbuffer 16 bytes for each point. The models a frame draws at
-  slSynch are kept on Janus's heap, not in SpriteBuf, whose words SGL leaves as they were. A table's 16th word,
-  which the VDP1 doesn't read, is never written: it keeps what VDP1 VRAM held (sprite.md, #505, #513), so each
-  command goes to VRAM as 30 bytes. With a negative frame count every frame's list starts with SGL's own command in
-  table 3, a scaled 8x1 character of color 0 stretched over the screen, and the frame's commands go from table 4 on
-  (system.md, "Frames with a negative frame count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c`
-  makes system.md's run again, on the PC and on the native, which `sgl_list.py` judges.
+- **The VDP1's list is liblayer2d's `draw_list_work`** (#579): `list.c` (#271) keeps only SGL's choices and hands
+  them to it. `draw_list_work` builds each command in the memory the program gives (`draw_list_work_t`): entries of
+  the size it gives in two halves that alternate at each close, the SCU's indirect table in the program's array,
+  the number of words sent of each table, the head tables the program gives written word by word, and the near
+  limit as a distance the program keeps shifted right. `draw_list` itself is unchanged, its defaults the same.
+  libsgl passes SGL's work area as sprite.md says SGL uses it (#509), and its values raw, computing nothing (#484):
+  SpriteBuf and SpriteBufSize in two halves, each command built in a 36-byte entry of the frame's half; SortList and
+  SortListSize, the SCU's indirect table (12 bytes for each command); MaxPolygons the command limit and MaxVertices
+  the point limit (Pbuffer's 16 bytes a point); slZdspLevel the shift of slPerspective's screen distance (polygon.md),
+  which takes SGL's 1 to 7 only; slInitSystem's window `draw_list_work_window_screen`'s, END's longwords
+  `draw_list_words_long_set`'s and the clearing command's place `draw_list_words_screen_cover_set`'s; slWindow's
+  refusal once the second window is set is draw_list_work's `DRAW_LIST_WORK_WINDOW_LATER_REFUSES`. The models wait
+  for slSynch as draw_list_work's records (`draw_list_work_reserve`), not in SpriteBuf, whose words SGL leaves as
+  they were: a reserve of 512 (`SGL_MODELS`; the most a frame of sgl_list.py's records needs is 459), which
+  draw_list_work walks at the close in call order, calling polygon.c's draw for each (`draw_list_work_drawn`). Until
+  #579 they grew on Janus's heap and no frame was refused for its count of models; now the 513th model of a frame is
+  refused, its call returning 0, and counted (`draw_list_work_refused_get`). The corner a command of four corners
+  starts at is draw_list_work's `DRAW_LIST_WORK_CORNERS_FIRST_INSIDE`, and the clearing command of a negative frame
+  count its `DRAW_LIST_WORK_CLEAR_EACH_FRAME`, with SGL's choice of modes that skip it (TV_704x480; whether the
+  hardware needs that is #589's console probe to say). On top of the calls libsgl keeps one SGL exception: with all four
+  corners outside the window ours leaves the command as given, and SGL puts another corner first by rules of its own
+  (4068 of list_corners_out.txt's 8191 calls, 2090 of list_corners_turned.txt's 3071 commands, 2124 of
+  list_corners_quads.txt's 3072 quads). A table's 16th word, which the VDP1 doesn't read, is never
+  written: libsgl sends 15 words, and it keeps what VDP1 VRAM held (sprite.md, #505, #513), so each command goes
+  to VRAM as 30 bytes. The opening tables (the system clip, the local coordinates) and END are libsgl's words, only
+  those system.md's rule gives (#319, #350), which `draw_list_work` writes as given. With a negative frame count
+  every frame's list starts with SGL's own command in table 3, a scaled 8x1 character of color 0 stretched over the
+  screen, a third head table, and the frame's commands go from table 4 on (system.md, "Frames with a negative frame
+  count", #505); not in TV_704x480, as measured. `sdk/tests/sgl_list/negative.c` makes system.md's run again, on
+  the PC and on the native, which `sgl_list.py` judges. libsgl links liblayer2d (`build.sgl.mk`, `saturn.cmake`).
 
 ## The scroll functions and Janus (#571)
 
