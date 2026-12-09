@@ -27,6 +27,7 @@ vdp2_regs_copy_get(void)
 
 #define VDP2_REGS_BYTE_BITS         8
 #define VDP2_REGS_BYTE_MASK         0x00FFU
+#define VDP2_REGS_WORD_BITS         16
 
 /* A register's offset: even, in the block. */
 #define VDP2_REGS_WORD_OFFSET(offset) ((((offset) & 1) == 0) && ((offset) < VDP2_REGS_BYTES))
@@ -73,6 +74,37 @@ void
 vdp2_regs_byte_set(uint32_t offset, uint8_t value)
 {
     vdp2_regs_byte_bits_set(offset, (uint8_t)VDP2_REGS_BYTE_MASK, value);
+}
+
+/* A field from its value (#613, Sebastian Toyos, 09-12-2026): the field's bits moved to its place are the mask, and
+ * the value's bits past them aren't written. //ok, 09-12-2026 */
+void
+vdp2_regs_field_set(uint32_t offset, uint16_t field, uint32_t shift, uint32_t value)
+{
+    assert(shift < VDP2_REGS_WORD_BITS);
+
+    vdp2_regs_bits_set(offset, (uint16_t)((uint32_t)field << shift), (uint16_t)(value << shift));
+}
+
+void
+vdp2_regs_field_bits_set(uint32_t offset, uint16_t field, uint16_t bits, uint16_t value)
+{
+    vdp2_regs_bits_set(offset, (uint16_t)(field & bits), value);
+}
+
+bool
+vdp2_regs_number_byte_bits_set(uint32_t base, int32_t first, int32_t last, int32_t number, uint8_t mask,
+  uint8_t value)
+{
+    assert(VDP2_REGS_WORD_OFFSET(base));
+
+    if ((number < first) || (number > last)) {
+        return false;
+    }
+
+    vdp2_regs_byte_bits_set((uint32_t)((int32_t)base + number), mask, value);
+
+    return true;
 }
 
 void

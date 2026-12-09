@@ -10,6 +10,7 @@
 
 #include <vdp2/scrn_bitmap.h>
 #include <vdp2/scrn_cell.h>
+#include <vdp2/scrn_fields.h>
 #include <vdp2/scrn_funcs.h>
 #include <vdp2/scrn_macros.h>
 #include <vdp2/scrn_rotation.h>

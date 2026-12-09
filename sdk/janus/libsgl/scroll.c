@@ -1,9 +1,11 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      28-11-2026
- *    Modified:     08-12-2026 (0.6.0: every register, the rotation tables, the coefficient table and the back colour
+ *    Modified:     09-12-2026 (0.7.0: the character, plane and byte-wide settings are Janus's fields, SGL's
+ *                  exceptions on top, counted, #613),
+ *                  08-12-2026 (0.6.0: every register, the rotation tables, the coefficient table and the back colour
  *                  written through Janus's register-level calls, #581),
  *                  08-12-2026 (0.5.0: the copy is Janus's shadow, and the functions whose registers come out the same
  *                  call Janus's setters, #571), 08-12-2026 (0.4.0: slScrAutoDisp, from Janus's vdp2/access.h, #531),
@@ -16,13 +18,18 @@
  *    writes to VDP2 after V-blank-in, never during the call. Where a Janus setter leaves every state of spec/'s
  *    records as SGL's rule does, the function calls it (#571: sdk/tests/sgl_janus_candidates.py swaps each candidate
  *    in and replays all 25570 states): the scroll positions and scales, slScrTransparent, slOverRA/RB and
- *    slOverPatRA/RB. The others keep SGL's rule, each with its reason in libsgl/README.md. Each rule gives every record of its section, which
- *    sdk/tests/sgl_registers.py checks register by register: the 14 functions of #270 have their rule stated in
+ *    slOverPatRA/RB. The others keep SGL's rule, each with its reason in libsgl/README.md. Each rule gives every
+ *    record of its section, which sdk/tests/sgl_registers.py checks register by register: the 14 functions of #270 have their rule stated in
  *    scroll.md, and the others' come from round 1 and round 2, with #380's rules where it gives one.
  *
  *    What is the VDP2's (where a field is, how an address becomes a page, a bank or a coefficient's number, the
  *    rotation parameter table's layout) comes from Janus's vdp2/fields.h (#484); what stays here is SGL's: which
  *    bits it ORs past a field, which byte a number names, its tables' values and how it fills them.
+ *
+ *    Since #613 the character, plane and byte-wide settings write ours first, the fields alone through Janus's
+ *    calls by field and by byte number (vdp2/map.h, vdp2/scrn_fields.h), and keep SGL's result as an "SGL
+ *    exception:" step on top where it differs: what a copy without the step misses of the records is written beside
+ *    it, and sdk/tests/sgl_exceptions.py measures it again.
  *
  *    Every write goes through Janus (#581): a register's bits under a mask, a register written whole or one byte of
  *    the block (vdp2/map.h's vdp2_regs_*), the rotation parameter tables kept in this module's memory and copied at
@@ -67,42 +74,58 @@
 #define SGL_FIXED_BITS	16	/* a FIXED's fraction */
 
 /* A field of a register of the copy goes to 0 and the value is ORed in, with any bit it has outside the field: Janus
- * writes the field's bits and the value's under one mask. */
+ * writes the field's bits and the value's under one mask. //!wip, 09-12-2026: what still uses it is #614's and
+ * #615's. */
 static void
 _sgl_field_or(uint32_t offset, uint16_t field, uint32_t value)
 {
 	vdp2_regs_bits_set(offset, (uint16_t)(field | value), (uint16_t)value);
 }
 
-/* One byte of the copy, by its byte offset: its bits outside keep go to 0 and the value's low byte is ORed in.
- * slPriority, slColRate, slBMPalette and slZoomMode take the byte's number as an argument and check nothing: the
- * byte is the copy's start + the function's own base + the number, before the registers the function is for and
- * after them too (scroll.md, #380).
+/* SGL exception, past a field (#380, round 2; CLAUDE.md, "OUR LIBRARIES REPLACE SEGA'S"), the step every one of
+ * this module's exceptions of that kind takes: SGL clears its own bits (sgl) and ORs its value in whole, where ours
+ * wrote the field alone (field). Here the bits of both outside field, which reach the register and stay until
+ * something else clears them; field's bits are ours'. With field 0, SGL's write is whole over ours'. */
+static void
+_sgl_past_field(uint32_t offset, uint16_t field, uint16_t sgl, uint32_t value)
+{
+	vdp2_regs_bits_set(offset, (uint16_t)((sgl | value) & ~field), (uint16_t)value);
+}
+
+/* slPriority, slColRate, slBMPalette and slZoomMode take the number of a byte: the byte at the function's register
+ * + the number, a byte of the group of registers the function is for, as Janus's vdp2_regs_number_byte_bits_set
+ * writes it (#613; the groups are vdp2/fields.h's). SGL checks nothing and writes the byte wherever the number lands
+ * (scroll.md, #380).
  *
- * Where this differs from SGL, on purpose: SGL writes the byte wherever the number lands, past 11FH in the work
- * memory after its copy, and before the copy with a negative number (scroll.md measured 1, 2 and 20H bytes before
- * it written, and 4 before it stopping the program). That memory is SGL's own, and libsgl doesn't lay out its
- * memory as SGL does, so the same write here would land on something else of libsgl's or the program's. So past
- * the copy's last register, and before its first, nothing is written: Sebas's decision of 06-12-2026 (#521).
- * sdk/tests/sgl_registers.py checks it with #380's offsets and guard bytes around the copy. */
+ * SGL exception, past the group (#380, #521): a number outside the group writes the byte it lands on, in the
+ * registers after the group or before it. Past the copy's last register, and before its first, nothing is written,
+ * where SGL writes the work memory after its copy, and before the copy with a negative number (scroll.md measured
+ * 1, 2 and 20H bytes before it written, and 4 before it stopping the program): that memory is SGL's own, and
+ * libsgl doesn't lay out its memory as SGL does, so the same write here would land on something else of libsgl's
+ * or the program's (Sebas's decision of 06-12-2026, #521). sdk/tests/sgl_registers.py checks it with #380's
+ * offsets and guard bytes around the copy. The byte's bits outside keep go to 0 and the value's low byte is ORed in,
+ * as in the group. */
 #define SGL_COPY_BYTES	((int32_t)(SGL_VDP2_REG_COUNT * sizeof(uint16_t)))
+#define SGL_BYTE_WHOLE	0xFF	/* SGL's bytes are written whole but slBMPalette's two bits (scroll.md, #380) */
 
 static void
-_sgl_byte_or(int32_t offset, uint16_t keep, uint16_t value)
+_sgl_byte_past(int32_t offset, uint16_t keep, uint16_t value)
 {
 	if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {
 		return;
 	}
 
-	/* The bits keep doesn't name go to 0 and the value's low byte is ORed in: Janus writes them under one mask, in the
-	 * byte the offset names (the even one is its word's high byte). */
 	vdp2_regs_byte_bits_set((uint32_t)offset, (uint8_t)(~keep | value), (uint8_t)value);
 }
 
 /* -- The character and plane sizes -- */
 
-/* CHCTLA holds NBG0's fields in its low byte and NBG1's in its high one; CHCTLB NBG2's in bits 3 to 0, NBG3's in
- * bits 7 to 4 and RBG0's in its high byte (ST-058-R2, CHCTLA and CHCTLB). */
+/* slChar's type (COL_TYPE_*) and size (CHAR_SIZE_*) are bits of the byte CHCTLA's low one holds NBG0's in, which is
+ * the layout Janus's vdp2_scrn_char_control_set takes for every screen (vdp2/fields.h, #613): ours writes each
+ * screen's fields from it.
+ *
+ * SGL clears a byte or a nibble for each screen and ORs its value in: CHCTLA's low byte for NBG0 and its high one for
+ * NBG1; CHCTLB's bits 3 to 0 for NBG2, 7 to 4 for NBG3 and its high byte for RBG0 (round 2). */
 #define SGL_CHAR_NBG0		0x00FF
 #define SGL_CHAR_NBG1		0xFF00
 #define SGL_CHAR_NBG2		0x000F
@@ -116,91 +139,112 @@ _sgl_byte_or(int32_t offset, uint16_t keep, uint16_t value)
 #define SGL_CHAR_NBG3_TYPE_SHIFT	1
 #define SGL_CHAR_NBG3_SIZE_SHIFT	4
 
-/* The two arguments ORed into NBG0's byte of CHCTLA: round 2's bits 0 and 2 to 7 of the first and 1 to 7 of the
- * second each move the same bit, and (1, 2) gives 1003. */
+/* Round 2: bits 0 and 2 to 7 of the first argument and 1 to 7 of the second each move the same bit, and (1, 2)
+ * gives 1003. */
 void
 slCharNbg0(uint16_t type, uint16_t size)
 {
-	_sgl_field_or(CHCTLA, SGL_CHAR_NBG0, (type | size) & SGL_CHAR_NBG0);
+	vdp2_scrn_char_control_set(VDP2_SCRN_NBG0, type | size);
+	/* SGL exception, past the field: CHCTLA's low byte is SGL's whole, bit 7 too (a copy without it misses 2). */
+	_sgl_past_field(CHCTLA, VDP2_FIELDS_CHCTL_NBG0, SGL_CHAR_NBG0, (type | size) & SGL_CHAR_NBG0);
 }
 
-/* As slCharNbg0, in the high byte: round 2's (2, 2) gives 0210 and bits 8 to 15 change nothing. */
+/* Round 2: (2, 2) gives 0210, and bits 8 to 15 of the arguments change nothing. */
 void
 slCharNbg1(uint16_t type, uint16_t size)
 {
-	_sgl_field_or(CHCTLA, SGL_CHAR_NBG1, ((uint32_t)(type | size) << SGL_CHAR_NBG1_SHIFT) & SGL_CHAR_NBG1);
+	vdp2_scrn_char_control_set(VDP2_SCRN_NBG1, type | size);
+	/* SGL exception, past the field: CHCTLA's high byte is SGL's whole, so the color count's third bit, which NBG1
+	 * hasn't, reaches bit 14, and bit 15 takes the byte's bit 7 (a copy without it misses 4). */
+	_sgl_past_field(CHCTLA, VDP2_FIELDS_CHCTL_NBG1, SGL_CHAR_NBG1,
+	    ((uint32_t)(type | size) << SGL_CHAR_NBG1_SHIFT) & SGL_CHAR_NBG1);
 }
 
-/* NBG2's field, and what the type has past it, in the low byte: 0100H, 0200H and 0400H leave bits 5, 6 and 7
- * set through the calls that follow, NBG3's field. */
 void
 slCharNbg2(uint16_t type, uint16_t size)
 {
-	_sgl_field_or(CHCTLB, SGL_CHAR_NBG2, ((type >> SGL_CHAR_NBG2_TYPE_SHIFT) | size) & SGL_BYTE_MASK);
+	vdp2_scrn_char_control_set(VDP2_SCRN_NBG2, type | size);
+	/* SGL exception, past the field: CHCTLB's bits 3 to 0 are SGL's whole, the type 3 bits right ORed with the size:
+	 * the type's bit 3 lands on N2CHSZ (0008H), and 0100H, 0200H and 0400H leave bits 5, 6 and 7 set through the calls
+	 * that follow, NBG3's field (round 2). Nothing of ours stays (a copy without it misses 35). */
+	_sgl_past_field(CHCTLB, 0, SGL_CHAR_NBG2, ((type >> SGL_CHAR_NBG2_TYPE_SHIFT) | size) & SGL_BYTE_MASK);
 }
 
-/* NBG3's field, and what the type has below it, in the low byte: 0001H, 0002H and 0004H leave bits 1, 2 and 3
- * set through the calls that follow, NBG2's field. */
 void
 slCharNbg3(uint16_t type, uint16_t size)
 {
-	_sgl_field_or(CHCTLB, SGL_CHAR_NBG3, (((uint32_t)type << SGL_CHAR_NBG3_TYPE_SHIFT) |
+	vdp2_scrn_char_control_set(VDP2_SCRN_NBG3, type | size);
+	/* SGL exception, past the field: CHCTLB's bits 7 to 4 are SGL's whole, the type 1 bit left ORed with the size 4
+	 * bits left: 0001H, 0002H and 0004H leave bits 1, 2 and 3 set through the calls that follow, NBG2's field, and the
+	 * type's bit 3 and the size's bit 1 land on NBG3's own (round 2). Nothing of ours stays (a copy without it misses
+	 * 33). */
+	_sgl_past_field(CHCTLB, 0, SGL_CHAR_NBG3, (((uint32_t)type << SGL_CHAR_NBG3_TYPE_SHIFT) |
 	    ((uint32_t)size << SGL_CHAR_NBG3_SIZE_SHIFT)) & SGL_BYTE_MASK);
 }
 
-/* As slCharNbg1, in CHCTLB: (1, 1) gives 0100. */
+/* Round 2: (1, 1) gives 0100. */
 void
 slCharRbg0(uint16_t type, uint16_t size)
 {
-	_sgl_field_or(CHCTLB, SGL_CHAR_RBG0, ((uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT) & SGL_CHAR_RBG0);
+	vdp2_scrn_char_control_set(VDP2_SCRN_RBG0, type | size);
+	/* SGL exception, past the field: CHCTLB's high byte is SGL's whole, so the bit map size's high bit, which RBG0
+	 * hasn't, reaches bit 11, and bit 15 takes the byte's bit 7 (a copy without it misses 4). */
+	_sgl_past_field(CHCTLB, VDP2_FIELDS_CHCTL_RBG0, SGL_CHAR_RBG0,
+	    ((uint32_t)(type | size) << SGL_CHAR_RBG0_SHIFT) & SGL_CHAR_RBG0);
 }
 
-/* A two-bit field of PLSZ (vdp2/fields.h) goes to 0 and the argument shifted to it is ORed into the field's byte,
- * bits 7 to 0 or 15 to 8: what the shift takes past that byte is lost and every other bit stays, so slPlaneNbg0(0x10)
- * sets bit 4 and slPlaneNbg1(0x40) nothing past its field (scroll.md, #380: 432 lines from PLSZ 0000, FFFF, 5555 and
- * AAAA; a copy that lets the shift reach the other byte misses 64). */
+/* A two-bit field of PLSZ (vdp2/fields.h), Janus's vdp2_regs_field_set from the argument (#613).
+ *
+ * SGL exception, past the field (scroll.md, #380): SGL ORs the argument shifted to the field into the field's byte,
+ * bits 7 to 0 or 15 to 8: what the shift takes past that byte is lost and every other bit of it gets the argument's,
+ * and stays, so slPlaneNbg0(0x10) sets bit 4 and slPlaneNbg1(0x40) nothing past its field (432 lines from PLSZ 0000,
+ * FFFF, 5555 and AAAA; a copy that lets the shift reach the other byte misses 64). A copy without it misses 14 of
+ * slPlaneNbg0's, 15 of slPlaneNbg1's, 14 of slPlaneNbg2's, 15 of slPlaneRA's and 14 of slPlaneRB's, and none of
+ * slPlaneNbg3's: its field is its byte's bits 7 and 6, so nothing of the argument stays in the byte past it. */
 static void
-_sgl_plsz_or(uint32_t shift, uint16_t value)
+_sgl_plane(uint32_t shift, uint16_t size)
 {
+	const uint16_t field = (uint16_t)(VDP2_FIELDS_PLSZ_FIELD << shift);
 	const uint32_t byte = (shift < SGL_BYTE_BITS) ? SGL_BYTE_MASK : (SGL_BYTE_MASK << SGL_BYTE_BITS);
 
-	_sgl_field_or(PLSZ, (uint16_t)(VDP2_FIELDS_PLSZ_FIELD << shift), ((uint32_t)value << shift) & byte);
+	vdp2_regs_field_set(PLSZ, VDP2_FIELDS_PLSZ_FIELD, shift, size);
+	_sgl_past_field(PLSZ, field, field, ((uint32_t)size << shift) & byte);
 }
 
 void
 slPlaneNbg0(uint16_t size)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(0), size);
+	_sgl_plane(VDP2_FIELDS_PLSZ_NBG_SHIFT(0), size);
 }
 
 void
 slPlaneNbg1(uint16_t size)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(1), size);
+	_sgl_plane(VDP2_FIELDS_PLSZ_NBG_SHIFT(1), size);
 }
 
 void
 slPlaneNbg2(uint16_t size)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(2), size);
+	_sgl_plane(VDP2_FIELDS_PLSZ_NBG_SHIFT(2), size);
 }
 
 void
 slPlaneNbg3(uint16_t size)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_NBG_SHIFT(3), size);
+	_sgl_plane(VDP2_FIELDS_PLSZ_NBG_SHIFT(3), size);
 }
 
 void
 slPlaneRA(uint16_t size)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RA_SHIFT, size);
+	_sgl_plane(VDP2_FIELDS_PLSZ_RA_SHIFT, size);
 }
 
 void
 slPlaneRB(uint16_t size)
 {
-	_sgl_plsz_or(VDP2_FIELDS_PLSZ_RB_SHIFT, size);
+	_sgl_plane(VDP2_FIELDS_PLSZ_RB_SHIFT, size);
 }
 
 /* Janus's screen-over setter, RAOVR as rotation parameter A's (mode 0) and RBOVR as B's (mode 1): it clears the
@@ -491,17 +535,26 @@ slBitMapRbg0(uint16_t type, uint16_t size, void *bitmap)
 	vdp2_regs_word_set(MPOFR, (uint16_t)(_sgl_address(bitmap) >> SGL_BITMAP_OFFSET_SHIFT));
 }
 
-/* The byte slBMPalette writes keeps bits 5 and 4 once set, the priority and color calculation bits of BMPNA's
- * bytes (ST-058-R2, BMPNA), and everything else is the argument's: (old byte AND 30H) OR the argument's low byte
- * (scroll.md, #380; round 2's 001FH and then 0 leave 10H). */
+/* slBMPalette's byte keeps bits 5 and 4 once set, the special priority and special color calculation bits of BMPNA's
+ * and BMPNB's bytes (ST-058-R2 4.9, Bit Map Palette Number Register, p. 112), and everything else is the argument's:
+ * (old byte AND 30H) OR the argument's low byte (scroll.md, #380; round 2's 001FH and then 0 leave 10H). */
 #define SGL_BMP_KEEP	0x0030
 
-/* The number names the byte at BMPNA's high byte + the number, and on past BMPNB: 0 is BMPNA's high byte (NBG1's),
- * 1 its low one (NBG0's), 4 PNCN0's high byte (scroll.md, #380). From F4H on it is past 11FH: _sgl_byte_or. */
+/* The number names the byte at BMPNA's high byte + the number: 0 is BMPNA's high byte (NBG1's), 1 its low one
+ * (NBG0's), 3 BMPNB's low one (RBG0's), Janus's group (vdp2/fields.h, #613); 4 is PNCN0's high byte and from F4H on it
+ * is past 11FH (scroll.md, #380): _sgl_byte_past (a copy without it misses 247). */
 void
 slBMPalette(uint16_t number, uint16_t palette)
 {
-	_sgl_byte_or((int32_t)BMPNA + number, SGL_BMP_KEEP, palette);
+	if (vdp2_regs_number_byte_bits_set(BMPNA, VDP2_FIELDS_BMPN_FIRST, VDP2_FIELDS_BMPN_LAST, number,
+	    (uint8_t)~SGL_BMP_KEEP, (uint8_t)palette)) {
+		/* SGL exception, a field ORed and never cleared: bits 5 and 4 take the argument's only where it has them,
+		 * so a byte that has them keeps them (a copy without it misses 68). */
+		vdp2_regs_number_byte_bits_set(BMPNA, VDP2_FIELDS_BMPN_FIRST, VDP2_FIELDS_BMPN_LAST, number,
+		    (uint8_t)(palette & SGL_BMP_KEEP), (uint8_t)palette);
+	} else {
+		_sgl_byte_past((int32_t)BMPNA + number, SGL_BMP_KEEP, palette);
+	}
 }
 
 /* -- The scroll position and scale -- */
@@ -580,45 +633,65 @@ slScrScaleNbg1(FIXED x, FIXED y)
 	vdp2_scrn_reduction_y_set(VDP2_SCRN_NBG1, _sgl_scale_step(y));
 }
 
-/* The number names the byte at ZMCTL's high byte + the number, replaced whole: 0 its high byte, 1 its low one
- * (round 2), and from 88H on it is past 11FH: _sgl_byte_or (scroll.md, #380). */
+/* The number names the byte at ZMCTL's high byte + the number, replaced whole: 0 its high byte (NBG1's), 1 its low one
+ * (NBG0's), Janus's group (vdp2/fields.h, #613; round 2). From 2 on it is in the registers after ZMCTL, and from 88H on
+ * past 11FH (scroll.md, #380): _sgl_byte_past (a copy without it misses 279). */
 void
 slZoomMode(uint16_t number, uint16_t mode)
 {
-	_sgl_byte_or((int32_t)ZMCTL + number, 0, mode);
+	if (!vdp2_regs_number_byte_bits_set(ZMCTL, VDP2_FIELDS_ZMCTL_FIRST, VDP2_FIELDS_ZMCTL_LAST, number,
+	    SGL_BYTE_WHOLE, (uint8_t)mode)) {
+		_sgl_byte_past((int32_t)ZMCTL + number, 0, mode);
+	}
 }
 
 /* -- Priority, color calculation and color offset -- */
 
-/* The number, signed, names the byte at PRINA's high byte + the number: -1 is PRISD's low byte (round 2), and from
- * 28H on, or before -F8H, it is outside the copy: _sgl_byte_or (scroll.md, #380). */
+/* The number, signed, names the byte at PRINA's high byte + the number: -8 to -1 the sprite's registers PRISA to
+ * PRISD (scnSPR0 to scnSPR7; -1 is PRISD's low byte, round 2) and 0 to 5 PRINA to PRIR, Janus's group (vdp2/fields.h,
+ * #613). From 6 on, and before -8, it is in the registers around them, and from 28H on, or before -F8H, outside the
+ * copy (scroll.md, #380): _sgl_byte_past (a copy without it misses 108). */
 void
 slPriority(int16_t number, uint16_t priority)
 {
-	_sgl_byte_or((int32_t)PRINA + number, 0, priority);
+	if (!vdp2_regs_number_byte_bits_set(PRINA, VDP2_FIELDS_PRI_FIRST, VDP2_FIELDS_PRI_LAST, number, SGL_BYTE_WHOLE,
+	    (uint8_t)priority)) {
+		_sgl_byte_past((int32_t)PRINA + number, 0, priority);
+	}
 }
 
-/* The number, signed, names the byte at CCRNA's high byte + the number: -1 is CCRSD's low byte (round 2), and from
- * 18H on, or before -108H, it is outside the copy: _sgl_byte_or (scroll.md, #380). */
+/* The number, signed, names the byte at CCRNA's high byte + the number: -8 to -1 the sprite's registers CCRSA to
+ * CCRSD (-1 is CCRSD's low byte, round 2) and 0 to 7 CCRNA to CCRLB, Janus's group (vdp2/fields.h, #613). From 8 on,
+ * and before -8, it is in the registers around them, and from 18H on, or before -108H, outside the copy (scroll.md,
+ * #380): _sgl_byte_past (a copy without it misses 108). */
 void
 slColRate(int16_t number, uint16_t rate)
 {
-	_sgl_byte_or((int32_t)CCRNA + number, 0, rate);
+	if (!vdp2_regs_number_byte_bits_set(CCRNA, VDP2_FIELDS_CCR_FIRST, VDP2_FIELDS_CCR_LAST, number, SGL_BYTE_WHOLE,
+	    (uint8_t)rate)) {
+		_sgl_byte_past((int32_t)CCRNA + number, 0, rate);
+	}
 }
 
-#define SGL_BGON_TRANSPARENT		0xFF00	/* BGON's high byte, the transparent display bits (ST-058-R2) */
+#define SGL_BGON_TRANSPARENT		0xFF00	/* BGON's high byte, which SGL writes whole */
 #define SGL_BGON_TRANSPARENT_SHIFT	8
 
-/* BGON's high byte becomes the argument's low byte, its low byte stays: SGL's, written through Janus's BGON setter,
- * which takes the whole register (#571). */
+/* BGON's transparent display enables from the argument's bits 4 to 0, through Janus's BGON setter, which takes the
+ * whole register, with the register from vdp2/fields.h's vdp2_fields_bgon_tpon (#571, #613). */
 void
 slScrTransparent(uint16_t screens)
 {
-	vdp2_scrn_display_set((vdp2_scrn_disp_t)((vdp2_scrn_display_get() & ~SGL_BGON_TRANSPARENT) |
-	    (((uint32_t)screens << SGL_BGON_TRANSPARENT_SHIFT) & SGL_BGON_TRANSPARENT)));
+	const vdp2_scrn_disp_t display = vdp2_scrn_display_get();
+	const uint16_t bgon = vdp2_fields_bgon_tpon((uint16_t)display, screens);
+
+	vdp2_scrn_display_set((vdp2_scrn_disp_t)bgon);
+	/* SGL exception, past the field: BGON's high byte is the argument's low byte whole, so its bits 7 to 5 reach
+	 * bits 15 to 13, which are no screen's (a copy without it misses 3). */
+	_sgl_past_field(BGON, (uint16_t)(VDP2_FIELDS_BGON_TPON << VDP2_FIELDS_BGON_TPON_SHIFT), SGL_BGON_TRANSPARENT,
+	    ((uint32_t)screens << SGL_BGON_TRANSPARENT_SHIFT) & SGL_BGON_TRANSPARENT);
 }
 
-#define SGL_SPCTL_CC_NUMBER		0x0700	/* SPCTL's color calculation number, bits 10 to 8 (ST-058-R2) */
+#define SGL_SPCTL_CC_NUMBER		0x0700	/* SPCTL's color calculation number, bits 10 to 8 */
 #define SGL_SPCTL_CC_CONDITION		0x3000	/* and its condition, bits 13 and 12 */
 #define SGL_SPCTL_CONDITION_SHIFT	4	/* the condition's place in the high byte */
 
@@ -628,102 +701,146 @@ _sgl_swap_bytes(uint16_t value)
 	return (uint16_t)((value << SGL_BYTE_BITS) | (value >> SGL_BYTE_BITS));
 }
 
-/* The argument with its two bytes swapped, ORed into SPCTL: its low byte reaches the high one, where the number
- * is, and its high byte the low one, the sprite type and window bits (round 2: 0400H to bit 2, 8000H to bit 7). */
+/* SPCTL's color calculation number from the argument's bits 2 to 0 (vdp2/fields.h, #613). SGL's argument is the
+ * register's high byte in its low one, which is why ours moves it 8 bits. */
 void
 slSpriteCCalcNum(uint16_t number)
 {
-	_sgl_field_or(SPCTL, SGL_SPCTL_CC_NUMBER, _sgl_swap_bytes(number));
+	vdp2_regs_field_set(SPCTL, VDP2_FIELDS_SPCTL_SPCCN, VDP2_FIELDS_SPCTL_SPCCN_SHIFT, number);
+	/* SGL exception, past the field: SGL ORs the argument with its two bytes swapped, so the rest of its low byte
+	 * reaches SPCTL's high one and its high byte the low one, the sprite type and window bits (round 2: 0400H to
+	 * bit 2, 8000H to bit 7) (a copy without it misses 13). */
+	_sgl_past_field(SPCTL, SGL_SPCTL_CC_NUMBER, SGL_SPCTL_CC_NUMBER, _sgl_swap_bytes(number));
 }
 
-/* As slSpriteCCalcNum, four bits to the left first: 0008H to bit 15, 0040H to bit 2 and 0800H to bit 7, and bits
- * 12 to 15 nowhere (round 2). */
+/* SPCTL's color calculation condition from the argument's bits 1 and 0 (vdp2/fields.h, #613). */
 void
 slSpriteCCalcCond(uint16_t condition)
 {
-	_sgl_field_or(SPCTL, SGL_SPCTL_CC_CONDITION,
+	vdp2_regs_field_set(SPCTL, VDP2_FIELDS_SPCTL_SPCCCS, VDP2_FIELDS_SPCTL_SPCCCS_SHIFT, condition);
+	/* SGL exception, past the field: as slSpriteCCalcNum's, four bits to the left first: 0008H to bit 15, 0040H to
+	 * bit 2 and 0800H to bit 7, and bits 12 to 15 nowhere (round 2) (a copy without it misses 14). */
+	_sgl_past_field(SPCTL, SGL_SPCTL_CC_CONDITION, SGL_SPCTL_CC_CONDITION,
 	    _sgl_swap_bytes((uint16_t)((uint32_t)condition << SGL_SPCTL_CONDITION_SHIFT)));
 }
 
 #define SGL_CCCTL_REPLACED	0x0FFF	/* round 2: 1000H, 2000H and 4000H stay through the calls that follow */
-#define SGL_CCCTL_ENABLES	0x00FF	/* CCCTL's low byte, the screens' enable bits (ST-058-R2, CCCTL) */
+#define SGL_CCCTL_ENABLES	0x00FF	/* CCCTL's low byte */
 
+/* CCCTL's enables and mode bits from the argument (vdp2/fields.h, #613). */
 void
 slColorCalc(uint16_t mode)
 {
-	_sgl_field_or(CCCTL, SGL_CCCTL_REPLACED, mode);
+	vdp2_regs_field_set(CCCTL, VDP2_FIELDS_CCCTL_ENABLES_MODES, 0, mode);
+	/* SGL exception, past the field: SGL replaces bits 11 to 0 whole, 11 and 7 too, which are no one's, and ORs the
+	 * argument's bits 15 to 12 in, the extended color calculation's, which stay through the calls that follow
+	 * (round 2) (a copy without it misses 6). */
+	_sgl_past_field(CCCTL, VDP2_FIELDS_CCCTL_ENABLES_MODES, SGL_CCCTL_REPLACED, mode);
 }
 
-/* CCCTL's low byte becomes the argument's low byte, its high byte stays (scroll.md, #380: 102 lines from CCCTL
- * FFFF, 0000, FF00, 00FF, 8000 and 5A5A; a copy that writes all 16 bits misses 83). */
+/* CCCTL's enables from the argument (vdp2/fields.h, #613): scroll.md, #380: 102 lines from CCCTL FFFF, 0000, FF00,
+ * 00FF, 8000 and 5A5A; a copy that writes all 16 bits misses 83. */
 void
 slColorCalcOn(uint16_t screens)
 {
-	_sgl_field_or(CCCTL, SGL_CCCTL_ENABLES, screens & SGL_CCCTL_ENABLES);
+	vdp2_regs_field_set(CCCTL, VDP2_FIELDS_CCCTL_ENABLES, 0, screens);
+	/* SGL exception, past the field: CCCTL's low byte is the argument's whole, bit 7 too (a copy without it misses
+	 * 1). */
+	_sgl_past_field(CCCTL, VDP2_FIELDS_CCCTL_ENABLES, SGL_CCCTL_ENABLES, screens & SGL_CCCTL_ENABLES);
 }
 
-#define SGL_RAMCTL_COLOR_MODE		0x3000	/* RAMCTL's color RAM mode, bits 13 and 12 (ST-058-R2) */
+#define SGL_RAMCTL_COLOR_MODE		0x3000	/* RAMCTL's color RAM mode, bits 13 and 12 */
 #define SGL_RAMCTL_COLOR_MODE_SHIFT	12
 
-/* The argument's bits 2 and 3 reach RAMCTL's 14 and 15, and stay (round 2: 4 and then 8 give 4327 and C327). */
+/* RAMCTL's color RAM mode from the argument, in the shadow, which the frame writes to the VDP2 after V-blank-in
+ * (vdp2/fields.h, #613): SGL's choice of when, where Janus's vdp2_cram_mode_set writes RAMCTL during the call. */
 void
 slColRAMMode(uint16_t mode)
 {
-	_sgl_field_or(RAMCTL, SGL_RAMCTL_COLOR_MODE,
+	vdp2_regs_field_set(RAMCTL, VDP2_FIELDS_RAMCTL_CRMD, VDP2_FIELDS_RAMCTL_CRMD_SHIFT, mode);
+	/* SGL exception, past the field: the argument's bits 2 and 3 reach RAMCTL's 14 and 15, and stay (round 2: 4 and
+	 * then 8 give 4327 and C327) (a copy without it misses 14). */
+	_sgl_past_field(RAMCTL, SGL_RAMCTL_COLOR_MODE, SGL_RAMCTL_COLOR_MODE,
 	    (uint32_t)(uint16_t)((uint32_t)mode << SGL_RAMCTL_COLOR_MODE_SHIFT));
 }
 
+/* Each color offset's 9 bits from its argument (vdp2/fields.h, #613). */
 void
 slColOffsetA(int16_t red, int16_t green, int16_t blue)
 {
-	vdp2_regs_word_set(COAR, (uint16_t)red);
-	vdp2_regs_word_set(COAG, (uint16_t)green);
-	vdp2_regs_word_set(COAB, (uint16_t)blue);
+	vdp2_regs_field_set(COAR, VDP2_FIELDS_COLOR_OFFSET, 0, (uint16_t)red);
+	vdp2_regs_field_set(COAG, VDP2_FIELDS_COLOR_OFFSET, 0, (uint16_t)green);
+	vdp2_regs_field_set(COAB, VDP2_FIELDS_COLOR_OFFSET, 0, (uint16_t)blue);
+	/* SGL exception, past the field: each register is the argument whole, 16 bits (-1 gives FFFF)
+	 * (a copy without it misses 29). */
+	_sgl_past_field(COAR, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)red);
+	_sgl_past_field(COAG, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)green);
+	_sgl_past_field(COAB, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)blue);
 }
 
 void
 slColOffsetB(int16_t red, int16_t green, int16_t blue)
 {
-	vdp2_regs_word_set(COBR, (uint16_t)red);
-	vdp2_regs_word_set(COBG, (uint16_t)green);
-	vdp2_regs_word_set(COBB, (uint16_t)blue);
+	vdp2_regs_field_set(COBR, VDP2_FIELDS_COLOR_OFFSET, 0, (uint16_t)red);
+	vdp2_regs_field_set(COBG, VDP2_FIELDS_COLOR_OFFSET, 0, (uint16_t)green);
+	vdp2_regs_field_set(COBB, VDP2_FIELDS_COLOR_OFFSET, 0, (uint16_t)blue);
+	/* SGL exception, past the field: as slColOffsetA's (a copy without it misses 26). */
+	_sgl_past_field(COBR, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)red);
+	_sgl_past_field(COBG, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)green);
+	_sgl_past_field(COBB, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)blue);
 }
 
+/* CLOFEN's screens from the argument (vdp2/fields.h, #613). */
 void
 slColOffsetOn(uint16_t screens)
 {
-	vdp2_regs_word_set(CLOFEN, screens);
+	vdp2_regs_field_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
+	/* SGL exception, past the field: CLOFEN is the argument whole, 0x80 and 0x100 included (a copy without it
+	 * misses 9). */
+	_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, SGL_WORD_MASK, screens);
 }
 
-/* The screens get color offset A: their bits ORed into CLOFEN and taken off CLOFSL, so a screen given offset B
- * loses it; every other bit of both stays (scroll.md, #380: 153 lines from nine pairs of CLOFEN and CLOFSL; a copy
- * that leaves CLOFSL alone misses 72). */
+/* The screens get color offset A: their bits set in CLOFEN and cleared in CLOFSL, so a screen given offset B loses
+ * it; every other bit of both stays (vdp2/fields.h, #613; scroll.md, #380: 153 lines from nine pairs of CLOFEN and
+ * CLOFSL; a copy that leaves CLOFSL alone misses 72). */
 void
 slColOffsetAUse(uint16_t screens)
 {
-	vdp2_regs_bits_set(CLOFEN, screens, screens);
-	vdp2_regs_bits_set(CLOFSL, screens, 0);
+	vdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);
+	vdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, 0);
+	/* SGL exception, past the field: the argument's bits past the screens' are set in CLOFEN and cleared in CLOFSL
+	 * too (a copy without it misses 90). */
+	_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
+	_sgl_past_field(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, 0);
 }
 
-/* The screens get color offset B: their bits ORed into both CLOFEN and CLOFSL; every other bit stays (scroll.md,
- * #380: 153 lines; a copy that clears them in CLOFSL, as slColOffsetAUse does, misses 144). The section's round 2
- * disagrees: there CLOFEN is the argument alone (1, 0 and 2 gave 0001, 0000 and 0002). #380 is the one chosen: it is
- * the later sweep, on a named build, from nine starting pairs, forward and reversed, and its "When" (no VDP2 write
- * during any of 408 calls) contradicts round 2's (18 of 18 during) too, as slPlaneNbg0's does: round 2's program
- * for this function didn't see what #380 saw. //? Why round 2 saw CLOFEN replaced isn't known (spec side). */
+/* The screens get color offset B: their bits set in both CLOFEN and CLOFSL; every other bit stays (vdp2/fields.h,
+ * #613; scroll.md, #380: 153 lines; a copy that clears them in CLOFSL, as slColOffsetAUse does, misses 144). The
+ * section's round 2 disagrees: there CLOFEN is the argument alone (1, 0 and 2 gave 0001, 0000 and 0002). #380 is the
+ * one chosen: it is the later sweep, on a named build, from nine starting pairs, forward and reversed, and its "When"
+ * (no VDP2 write during any of 408 calls) contradicts round 2's (18 of 18 during) too, as slPlaneNbg0's does: round
+ * 2's program for this function didn't see what #380 saw. //? Why round 2 saw CLOFEN replaced isn't known (spec
+ * side). */
 void
 slColOffsetBUse(uint16_t screens)
 {
-	vdp2_regs_bits_set(CLOFEN, screens, screens);
-	vdp2_regs_bits_set(CLOFSL, screens, screens);
+	vdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);
+	vdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);
+	/* SGL exception, past the field: the argument's bits past the screens' are set in both too
+	 * (a copy without it misses 84). */
+	_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
+	_sgl_past_field(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
 }
 
 /* -- Rotation and the back screen -- */
 
+/* RPMD's mode from the argument's bits 1 and 0 (vdp2/fields.h, #613). */
 void
 slRparaMode(uint16_t mode)
 {
-	vdp2_regs_word_set(RPMD, mode);
+	vdp2_regs_field_set(RPMD, VDP2_FIELDS_RPMD, 0, mode);
+	/* SGL exception, past the field: RPMD is the argument whole (4 gives 0004) (a copy without it misses 15). */
+	_sgl_past_field(RPMD, VDP2_FIELDS_RPMD, SGL_WORD_MASK, mode);
 }
 
 /* The color at the address, and BKTAU and BKTAL, as one longword, the address in words (vdp2/fields.h), all 32

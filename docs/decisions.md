@@ -9207,6 +9207,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+### The VDP2's character, plane and byte-wide settings are Janus's fields; SGL's exceptions on top in libsgl (#613, 09-12-2026)
+
+- **Janus writes a field and nothing past it.** `vdp2/fields.h` names each field these settings touch, at its
+  place in ST-058-R2: CHCTLA and CHCTLB (4.5, p. 60), PLSZ, BGON's TPON (4.1, p. 48), SPCTL's SPCCN and SPCCCS (9.2,
+  p. 207), CCCTL (12, p. 240), RAMCTL's CRMD (3.4, p. 45), RPMD (6.3, p. 162), CLOFEN and CLOFSL (13.1, p. 251-252),
+  a color offset's 9 bits (p. 253), the priority (9.2, p. 209; 11.1, p. 225), color calculation ratio (12, p. 243),
+  zoom (5.2, p. 129) and bitmap palette (4.9, p. 112) groups. Three register-level calls in `vdp2/map.h` write
+  them: `vdp2_regs_field_set` (a value at a field's place, its bits past the field dropped),
+  `vdp2_regs_field_bits_set` (a field's bits named by a mask set or cleared) and `vdp2_regs_number_byte_bits_set`
+  (the byte of a group's number, a number outside the group writing nothing and answering false). One setter,
+  `vdp2_scrn_char_control_set` (`vdp2/scrn_fields.h`), takes a screen's character control from a byte laid out as
+  NBG0's and puts each field at that screen's place; it stops on a screen CHCTLA and CHCTLB don't hold.
+- **#581's first reading, row by row** (#613's table): the ORs past the field (`_sgl_field_or`, `_sgl_byte_or`)
+  are errors, confirmed; libsgl's `_sgl_past_field` and `_sgl_byte_past` write them now, each call marked. slChar*'s
+  shift to the screen's place is the register's (Janus's setter); the OR past the field is an error, confirmed, and
+  NBG2's and NBG3's type shifts are worse than the first reading had them: SGL's nibble lands on the other screen's
+  bits, so nothing of ours stays (35 and 33 states). slPlane*: error past the field, confirmed (14, 15, 14, 0, 15,
+  14: NBG3's field is its byte's top two bits). The byte by number is a choice (`vdp2_regs_number_byte_bits_set`),
+  running past the group an error (#521), confirmed; slBMPalette's bits 5 and 4 kept from before are an error too
+  (68). slScrTransparent's field is a choice (`vdp2_fields_bgon_tpon` through `vdp2_scrn_display_set`), confirmed,
+  and its bits 15 to 13 of BGON written whole are an error (3). slSpriteCCalc*'s byte swap is the field's place in
+  SGL's argument, confirmed; the OR past the field an error (13, 14). slColorCalc and slColorCalcOn: errors,
+  confirmed (6, 1). slColRAMMode's write at the next V-blank is a choice (the field in the shadow), confirmed; its
+  argument's bits 2 and 3 reaching RAMCTL's 15 and 14 an error (14). The color offsets (29, 26), slColOffsetOn (9),
+  the screens' bits (90, 84) and slRparaMode (15): errors, confirmed. The figure in brackets is what a copy of
+  scroll.c without the exception misses of spec/'s records, a register of a state each:
+  `py sdk/tests/sgl_exceptions.py --cc gcc` measures every one again, and its control (nothing taken out) must
+  miss nothing.
+- **Not done in #613:** the maps, pages and bitmaps (#614), the rotation parameters and coefficient tables (#615),
+  slScrAutoDisp's cycle patterns (#616): `_sgl_field_or` stays for them until then.
+- **Measured** (PC, Windows, 09-12-2026, on a copy of 4b824e92 and a copy of this change): `sgl_registers.py --cc
+  gcc` gives the same 88 lines byte for byte; `sgl_exceptions.py` 24 runs, every count as written and the control 0
+  in all 27 functions; `vdp2_test` (MSVC) 119 checks ok; `regs_controls.py` 17 controls each failing only
+  its checks (6 before), the 11 new ones a field one bit off, a field's bits past it, the group's ends one byte
+  short, NBG2 and NBG3 in CHCTLA and RBG0's field one bit wide; `sgl_names.py` passes with its five controls; the
+  libraries build without a warning. **Not measured on this change:** `sgl_registers.py --controls` and
+  `sgl_janus_candidates.py`, which take hours on a shared machine: they run once on the round's last change of
+  scroll.c (#616's entry) against the base's. **Not measured:** Linux and macOS (the join's), the console, and the
+  cost in cycles of a field call against the direct write it replaces.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

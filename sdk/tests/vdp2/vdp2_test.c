@@ -12,11 +12,14 @@
  *                  vdp2_vram_control_set leaves RAMCTL's colour RAM mode and RDBS fields alone (#389), and that
  *                  vdp2_scrn_rotation_over_pattern_set writes OVPNRA or OVPNRB whole, nothing else (#571), and
  *                  that the register-level calls write the bits, byte or word they name and nothing else, and the
- *                  tables go to VRAM where and as they are given (#581).
- *    Version:      0.9.0
+ *                  tables go to VRAM where and as they are given (#581), and that a screen's fields from the
+ *                  manual's values and the calls by field and by byte number write those bits alone, where
+ *                  ST-058-R2 puts them (#613).
+ *    Version:      0.10.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
+ *                  09-12-2026 (0.10.0: a screen's fields and the calls by field and by byte number, #613)
  *    Author:       Sebastian Toyos
  */
 
@@ -1203,6 +1206,171 @@ static void regs_checks(void) {
 }
 #endif
 
+#ifdef VDP2_TEST_FIELDS
+// A scroll screen's fields from the manual's values and the register-level calls by field and by byte number
+// (#613), from REGS_START in every register as the register-level checks. The registers' places and the fields' bits
+// are ST-058-R2's, written out here, so a wrong one in vdp2/fields.h shows.
+#define REG_BGON		0x020	// 180020H
+#define REG_CHCTLA		0x028	// 180028H
+#define REG_BMPNB		0x02E	// 18002EH
+#define REG_ZMCTL		0x098	// 180098H
+#define REG_PRISA		0x0F0	// 1800F0H
+#define REG_PRISD		0x0F6	// 1800F6H
+#define REG_PRIR		0x0FC	// 1800FCH
+#define REG_CCRSA		0x100	// 180100H
+#define REG_CCRNA		0x108	// 180108H
+#define REG_CCRLB		0x10E	// 18010EH
+// A group of the test's own: PRISA's high byte (-8) to PRIR's low one (5), from PRINA's high byte.
+#define GROUP_FIRST		(-8)
+#define GROUP_LAST		5
+
+static bool field_value(void) {
+	regs_reset();
+	vdp2_regs_field_set(REG_PLSZ, 0x3, 4, 0x2);
+	// (5A5A AND NOT 0030) OR 0020
+	return regs_one(REG_PLSZ, 0x5A6A);
+}
+
+static bool field_past(void) {
+	regs_reset();
+	vdp2_regs_field_set(REG_PLSZ, 0x3, 4, 0xFF);
+	// FFH's bits past the field's two aren't written: (5A5A AND NOT 0030) OR 0030
+	return regs_one(REG_PLSZ, 0x5A7A);
+}
+
+static bool field_bits_on(void) {
+	regs_reset();
+	vdp2_regs_field_bits_set(REG_CLOFEN, 0x7F, 0x0185, 0xFFFF);
+	// Bits 2 and 0, the ones of 0185 in the field: bit 8 and bit 7 aren't the field's
+	return regs_one(REG_CLOFEN, 0x5A5F);
+}
+
+static bool field_bits_off(void) {
+	regs_reset();
+	vdp2_regs_field_bits_set(REG_CLOFEN, 0x7F, 0x0203, 0);
+	// Bits 1 and 0 cleared, bit 9 (set in 5A5A) kept, past the field
+	return regs_one(REG_CLOFEN, 0x5A58);
+}
+
+static bool number_ends(void) {
+	regs_reset();
+	bool in = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_FIRST, 0xFF, 0x01);
+	in = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, -1, 0xFF, 0x03) && in;
+	in = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_LAST, 0xFF, 0x02) && in;
+	// -8 is PRISA's high byte, -1 PRISD's low one and 5 PRIR's low one
+	const size_t offsets[] = { REG_PRISA, REG_PRISD, REG_PRIR };
+	const uint16_t words[] = { 0x015A, 0x5A03, 0x5A02 };
+	return regs_only(3, offsets, words) && in;
+}
+
+static bool number_mask(void) {
+	regs_reset();
+	const bool in = vdp2_regs_number_byte_bits_set(REG_BMPNA, 0, 3, 1, 0xCF, 0xFF);
+	// BMPNA's low byte: (5A AND 30) OR (FF AND CF)
+	return regs_one(REG_BMPNA, 0x5ADF) && in;
+}
+
+static bool number_outside(void) {
+	regs_reset();
+	const bool after = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_LAST + 1, 0xFF, 0);
+	const bool before = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_FIRST - 1, 0xFF, 0);
+	return regs_only(0, NULL, NULL) && !after && !before;
+}
+
+static void number_odd(void) {
+	regs_reset();
+	vdp2_regs_number_byte_bits_set(REG_PRINA + 1, GROUP_FIRST, GROUP_LAST, 0, 0xFF, 0);
+}
+static void field_shift_past(void) { regs_reset(); vdp2_regs_field_set(REG_PLSZ, 0x1, 16, 1); }
+static void char_sprite(void) { regs_reset(); vdp2_scrn_char_control_set(VDP2_SCRN_SPRITE, 0); }
+
+// The control byte has NBG0's layout, CHCTLA's low byte (ST-058-R2 4.5, Character Control Register, p. 60): color
+// count bits 6 to 4, bit map size 3 and 2, bit map 1, character size 0. Each screen gets the bits it has.
+static bool char_control(vdp2_scrn_t scrn, uint32_t control, size_t offset, uint16_t word) {
+	regs_reset();
+	vdp2_scrn_char_control_set(scrn, control);
+	return regs_one(offset, word);
+}
+
+static void fields_checks(void) {
+	check("FIELDS", "vdp2_regs_field_set writes the value at the field's place", field_value());
+	check("FIELDS", "vdp2_regs_field_set leaves the value's bits past the field", field_past());
+	check("FIELDS", "a shift past bit 15 to vdp2_regs_field_set asserts",
+	    asserts(field_shift_past, "VDP2_REGS_WORD_BITS"));
+	check("FIELDS", "vdp2_regs_field_bits_set sets the field's bits named, no other", field_bits_on());
+	check("FIELDS", "vdp2_regs_field_bits_set clears the field's bits named, no other", field_bits_off());
+	check("FIELDS", "vdp2_regs_number_byte_bits_set writes the byte at base + number, the group's ends too",
+	    number_ends());
+	check("FIELDS", "vdp2_regs_number_byte_bits_set writes the byte's bits under the mask", number_mask());
+	check("FIELDS", "a number outside the group to vdp2_regs_number_byte_bits_set writes nothing", number_outside());
+	check("FIELDS", "an odd base to vdp2_regs_number_byte_bits_set asserts",
+	    asserts(number_odd, "VDP2_REGS_WORD_OFFSET"));
+	// NBG0: bits 6 to 0 of CHCTLA, bit 7 (clear in 5A) not
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG0: CHCTLA bits 6 to 0",
+	    char_control(VDP2_SCRN_NBG0, 0xFF, REG_CHCTLA, 0x5A7F));
+	// NBG1: bits 13 to 8 from the byte's 5 to 0; bit 15 (clear in 5A5A) and 14 (set) not
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG1: CHCTLA bits 13 to 8",
+	    char_control(VDP2_SCRN_NBG1, 0xBF, REG_CHCTLA, 0x7F5A));
+	// NBG2: N2CHCN (bit 1) from the color count's low bit, N2CHSZ (bit 0)
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG2: CHCTLB bits 1 and 0",
+	    char_control(VDP2_SCRN_NBG2, 0x13, REG_CHCTLB, 0x5A5B));
+	// NBG3: N3CHCN (bit 5) and N3CHSZ (bit 4)
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG3: CHCTLB bits 5 and 4",
+	    char_control(VDP2_SCRN_NBG3, 0x10, REG_CHCTLB, 0x5A6A));
+	// RBG0: bits 14 to 12 and 10 to 8 from the byte's 6 to 4 and 2 to 0; bit 15 (clear) and 11 (set) not
+	check("FIELDS", "vdp2_scrn_char_control_set, RBG0: CHCTLB bits 14 to 12 and 10 to 8",
+	    char_control(VDP2_SCRN_RBG0, 0xF7, REG_CHCTLB, 0x7F5A));
+	check("FIELDS", "vdp2_scrn_char_control_set asserts on a screen CHCTLA and CHCTLB don't hold",
+	    asserts(char_sprite, "CHCTLA and CHCTLB hold"));
+	// BGON's TPON, bits 12 to 8 (ST-058-R2 4.1, Screen Display Enable Register, p. 48)
+	check("FIELDS", "vdp2_fields_bgon_tpon writes bits 12 to 8, every other kept",
+	    (vdp2_fields_bgon_tpon(0x5A5A, 0xFF) == 0x5F5A) && (vdp2_fields_bgon_tpon(0xFFFF, 0) == 0xE0FF));
+
+	// The fields' bits: SPCTL's SPCCN 10 to 8 and SPCCCS 13 and 12 (ST-058-R2 9.2, p. 207); CCCTL's enables 6 to 0 and
+	// modes 10 to 8 (12, p. 240); RAMCTL's CRMD 13 and 12 (3.4, p. 45); RPMD 1 and 0 (6.3, p. 162); CLOFEN's and
+	// CLOFSL's 6 to 0 (13.1, p. 251-252); a color offset's 8 to 0 (13.1, p. 253).
+	const struct { const char *name; uint32_t got, manual; } fields[] = {
+		{ "SPCCN", (uint32_t)VDP2_FIELDS_SPCTL_SPCCN << VDP2_FIELDS_SPCTL_SPCCN_SHIFT, 0x0700 },
+		{ "SPCCCS", (uint32_t)VDP2_FIELDS_SPCTL_SPCCCS << VDP2_FIELDS_SPCTL_SPCCCS_SHIFT, 0x3000 },
+		{ "CCCTL's enables", VDP2_FIELDS_CCCTL_ENABLES, 0x007F },
+		{ "CCCTL's enables and modes", VDP2_FIELDS_CCCTL_ENABLES_MODES, 0x077F },
+		{ "CRMD", (uint32_t)VDP2_FIELDS_RAMCTL_CRMD << VDP2_FIELDS_RAMCTL_CRMD_SHIFT, 0x3000 },
+		{ "RPMD", VDP2_FIELDS_RPMD, 0x0003 },
+		{ "CLOFEN's and CLOFSL's", VDP2_FIELDS_CLOF_SCREENS, 0x007F },
+		{ "a color offset", VDP2_FIELDS_COLOR_OFFSET, 0x01FF },
+	};
+	bool places = true;
+	for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+		if (fields[i].got != fields[i].manual) {
+			printf("     %s: %04X where ST-058-R2 gives %04X\n", fields[i].name, (unsigned)fields[i].got,
+			    (unsigned)fields[i].manual);
+			places = false;
+		}
+	}
+	check("FIELDS", "vdp2/fields.h's fields of #613 are where ST-058-R2 puts them", places);
+
+	// The groups by number: PRISA's high byte to PRIR's low one, from PRINA's high byte (ST-058-R2 9.2, p. 209, and
+	// 11.1, p. 225); CCRSA's high byte to CCRLB's low one, from CCRNA's (12, p. 243); ZMCTL's two (5.2, p. 129);
+	// BMPNA's high byte to BMPNB's low one (4.9, p. 112).
+	const struct { const char *name; int32_t base, first, last, from, to; } groups[] = {
+		{ "priority", REG_PRINA, VDP2_FIELDS_PRI_FIRST, VDP2_FIELDS_PRI_LAST, REG_PRISA, REG_PRIR + 1 },
+		{ "color calculation ratio", REG_CCRNA, VDP2_FIELDS_CCR_FIRST, VDP2_FIELDS_CCR_LAST, REG_CCRSA, REG_CCRLB + 1 },
+		{ "reduction enable", REG_ZMCTL, VDP2_FIELDS_ZMCTL_FIRST, VDP2_FIELDS_ZMCTL_LAST, REG_ZMCTL, REG_ZMCTL + 1 },
+		{ "bit map palette", REG_BMPNA, VDP2_FIELDS_BMPN_FIRST, VDP2_FIELDS_BMPN_LAST, REG_BMPNA, REG_BMPNB + 1 },
+	};
+	bool ends = true;
+	for (size_t i = 0; i < sizeof groups / sizeof groups[0]; i++) {
+		if ((groups[i].base + groups[i].first != groups[i].from) || (groups[i].base + groups[i].last != groups[i].to)) {
+			printf("     %s: bytes %03X to %03X where ST-058-R2 gives %03X to %03X\n", groups[i].name,
+			    (unsigned)(groups[i].base + groups[i].first), (unsigned)(groups[i].base + groups[i].last),
+			    (unsigned)groups[i].from, (unsigned)groups[i].to);
+			ends = false;
+		}
+	}
+	check("FIELDS", "vdp2/fields.h's byte groups start and end at ST-058-R2's registers", ends);
+}
+#endif
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -1294,6 +1462,13 @@ int main(void) {
 	regs_checks();
 #else
 	printf("skipped: the register-level checks (no vdp2_regs_bits_set or vdp2_vram_tables.c in VDP_DIR)\n");
+#endif
+
+	// A screen's fields and the register-level calls by field and by byte number (#613), when the setters have them.
+#ifdef VDP2_TEST_FIELDS
+	fields_checks();
+#else
+	printf("skipped: the field checks (no vdp2_scrn_fields.c in VDP_DIR)\n");
 #endif
 
 	if (g_failures == 0) {

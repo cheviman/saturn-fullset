@@ -81,7 +81,8 @@ VDP2_TEST_HOST = os.path.join(HERE, "vdp2", "host")
 MM_TEST_HOST = os.path.join(HERE, "mm", "host")
 # Janus's VDP2 setters scroll.c calls, built with it on the PC (#571): they write the same shadow.
 JANUS_SOURCES = ["vdp2_regs.c", "vdp2_scrn_cell.c", "vdp2_scrn_scroll.c", "vdp2_scrn_reduction.c", "vdp2_scrn_rotation.c",
-	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c", "vdp2_vram_tables.c"]
+	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c", "vdp2_vram_tables.c",
+	"vdp2_scrn_fields.c"]
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
 SKIP_REGS = {"HCNT", "VCNT", "TVSTAT"}
@@ -1703,11 +1704,14 @@ def controls(args):
 		"if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {", "if (offset < 0) {",
 		[r"DIFF slBMPalette .*written outside it", r"DIFF slColRate .*written outside it",
 			r"DIFF slPriority .*written outside it", r"DIFF slZoomMode .*written outside it"])
-	source_control("slColOffsetAUse leaving CLOFSL alone", ["slColOffsetAUse"],
-		"\tvdp2_regs_bits_set(CLOFSL, screens, 0);\n", "", [r"DIFF slColOffsetAUse #380 .*register 0x112"])
+	source_control("slColOffsetAUse leaving CLOFSL's screens alone", ["slColOffsetAUse"],
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, 0);\n", "",
+		[r"DIFF slColOffsetAUse #380 .*register 0x112"])
 	source_control("slColOffsetBUse as round 2 saw it, CLOFEN the argument alone", ["slColOffsetBUse"],
-		"\tvdp2_regs_bits_set(CLOFEN, screens, screens);\n\tvdp2_regs_bits_set(CLOFSL, screens, screens);",
-		"\tvdp2_regs_word_set(CLOFEN, screens);\n\tvdp2_regs_bits_set(CLOFSL, screens, screens);",
+		"\tvdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);\n"
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);",
+		"\tvdp2_regs_word_set(CLOFEN, screens);\n"
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);",
 		[r"DIFF slColOffsetBUse #380 .*register 0x110"])
 	# slScrAutoDisp (#531): the broken copies of its rule that scroll.md's "Measured (#522)" names, each with the
 	# number of lines of the two records it says that copy misses.

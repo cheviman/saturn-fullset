@@ -4,10 +4,12 @@
 #               cells is left with against the same screen set as cells from the start (#78), and
 #               vdp2_vram.c, to read back the VRAM control vdp2_vram_control_set keeps (#187), and
 #               vdp2_scrn_cc.c, the colour calculation setters' bits (#69), and vdp2_scrn_rotation.c's
-#               screen-over pattern name setter (#571).
-# Version:      0.4.0
+#               screen-over pattern name setter (#571), and vdp2_scrn_fields.c, a screen's fields from the
+#               manual's values (#613).
+# Version:      0.5.0
 # Created:      20-11-2026
 # Modified:     08-12-2026 (0.4.0: vdp2_scrn_rotation_over_pattern_set, #571)
+#               09-12-2026 (0.5.0: vdp2_scrn_fields.c and the calls by field and by byte number, #613)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -70,6 +72,16 @@ if(NOT _regs_at EQUAL -1 AND EXISTS "${VDP_DIR}/vdp2_vram_tables.c")
 	endforeach()
 endif()
 
+# A scroll screen's fields from the manual's values and the register-level calls by field and by byte number (#613)
+# are Janus's alone too: a copy without vdp2_scrn_fields.c is measured without their checks, which the test says it
+# skipped.
+set(VDP2_TEST_FIELDS OFF)
+if(VDP2_TEST_REGS AND EXISTS "${VDP_DIR}/vdp2_scrn_fields.c")
+	set(VDP2_TEST_FIELDS ON)
+	configure_file("${VDP_DIR}/vdp2_scrn_fields.c" "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_fields.c" COPYONLY)
+	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_fields.c")
+endif()
+
 add_executable(vdp2_test vdp2_test.c ${MEASURED_SOURCES})
 if(VDP2_TEST_REGS)
 	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_REGS=1)
@@ -79,6 +91,9 @@ if(VDP2_TEST_CC)
 endif()
 if(VDP2_TEST_OVPNR)
 	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_OVPNR=1)
+endif()
+if(VDP2_TEST_FIELDS)
+	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_FIELDS=1)
 endif()
 # host/ first: its vdp-internal.h and gamemath/fix16*.h stand in for the SH-2 ones, and its assert.h
 # leaves out the Saturn size checks. ../mm/host gives the sys/cdefs.h every Janus header needs. Janus's

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Name:         regs_controls.py
-Description:  The controls of vdp2_test's register-level and VRAM table checks (#581): each one is a copy of
-              Janus's VDP2 folder with one rule of vdp2_regs.c or vdp2_vram_tables.c broken, built as vdp2_test's
-              VDP_DIR, which must fail the checks that rule answers for, and only those.
-Version:      0.1.0
+Description:  The controls of vdp2_test's register-level and VRAM table checks (#581) and its field checks
+              (#613): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
+              vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
+              that rule answers for, and only those.
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc]
@@ -14,8 +15,8 @@ Author:       Sebastian Toyos
 Each control first checks that its text is in the source once and that the copy differs from it, so a control that
 changes nothing fails as a control (a rule broken where the code no longer has it). Then vdp2_test is configured,
 built and run on the copy: it must end with code 1 and print FAIL for every check named, and ok for the others of
-REGS, RPT, KTABLE and BACK. With no arguments CMake picks its own generator and compiler (on Windows, Visual Studio's:
-MinGW's gcc doesn't build vdp2_test, whose -pedantic stops at sys/cdefs.h's #include_next).
+REGS, RPT, KTABLE, BACK and FIELDS. With no arguments CMake picks its own generator and compiler (on Windows, Visual
+Studio's: MinGW's gcc doesn't build vdp2_test, whose -pedantic stops at sys/cdefs.h's #include_next).
 """
 
 import argparse
@@ -28,7 +29,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VDP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "janus", "libjanus", "scu", "bus", "b", "vdp"))
-GROUPS = ("REGS", "RPT", "KTABLE", "BACK")
+GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS")
 
 # (name, file, text, broken text, the checks that must fail, by the start of their text)
 CONTROLS = [
@@ -37,11 +38,13 @@ CONTROLS = [
 	 # All three give a value with bits outside the mask (1234 under 0FF0, FFFF under 00F0,
 	 # 3C under 0F), so all three rest on this rule.
 	 ["vdp2_regs_bits_set writes the bits under the mask", "vdp2_regs_bits_set leaves the value's bits outside the mask",
-	  "vdp2_regs_byte_bits_set writes"]),
+	  "vdp2_regs_byte_bits_set writes",
+	  # #613's: a field given FFH, the field's bits set from FFFF and a byte given FF under CF.
+	  "vdp2_regs_field_set leaves", "vdp2_regs_field_bits_set sets", "vdp2_regs_number_byte_bits_set writes the byte's"]),
 	("an even offset taken as the word's low byte", "vdp2_regs.c",
 	 "((offset & 1) == 0) ? VDP2_REGS_BYTE_BITS : 0", "((offset & 1) != 0) ? VDP2_REGS_BYTE_BITS : 0",
 	 ["vdp2_regs_byte_set at an even offset", "vdp2_regs_byte_set at an odd offset",
-	  "vdp2_regs_byte_bits_set writes", "vdp2_regs_byte_set at 11FH"]),
+	  "vdp2_regs_byte_bits_set writes", "vdp2_regs_byte_set at 11FH", "vdp2_regs_number_byte_bits_set writes"]),
 	("write_now writing the register after the one named", "vdp2_regs.c",
 	 "vdp2_regs[offset >> 1] = ", "vdp2_regs[(offset >> 1) + 1] = ",
 	 ["vdp2_regs_write_now writes the register"]),
@@ -57,6 +60,36 @@ CONTROLS = [
 	("BKTAU cut to its bank's bits", "vdp2_vram_tables.c",
 	 "(uint16_t)(words >> VDP2_VRAM_TABLES_HIGH_SHIFT));", "(uint16_t)((words >> VDP2_VRAM_TABLES_HIGH_SHIFT) & 0x0007));",
 	 ["the back colour at its address"]),
+	# #613's calls by field and by byte number, and a screen's fields.
+	("a field written at bit 0, not at its place", "vdp2_regs.c",
+	 "(uint16_t)((uint32_t)field << shift), (uint16_t)(value << shift));", "field, (uint16_t)value);",
+	 ["vdp2_regs_field_set writes", "vdp2_regs_field_set leaves"]),
+	("the field's bits all written, not the ones named", "vdp2_regs.c",
+	 "vdp2_regs_bits_set(offset, (uint16_t)(field & bits), value);", "vdp2_regs_bits_set(offset, field, value);",
+	 ["vdp2_regs_field_bits_set sets", "vdp2_regs_field_bits_set clears"]),
+	("the bits named written past the field", "vdp2_regs.c",
+	 "vdp2_regs_bits_set(offset, (uint16_t)(field & bits), value);", "vdp2_regs_bits_set(offset, bits, value);",
+	 ["vdp2_regs_field_bits_set sets", "vdp2_regs_field_bits_set clears"]),
+	("the group's last byte left out", "vdp2_regs.c",
+	 "(number > last)", "(number >= last)", ["vdp2_regs_number_byte_bits_set writes the byte at"]),
+	("the group's first byte left out", "vdp2_regs.c",
+	 "(number < first)", "(number <= first)", ["vdp2_regs_number_byte_bits_set writes the byte at"]),
+	("NBG2 and NBG3 in CHCTLA", "vdp2_scrn_fields.c",
+	 "vdp2_fields_char_control_in_b(screen) ? CHCTLB : CHCTLA", "(screen == VDP2_FIELDS_SCREEN_RBG0) ? CHCTLB : CHCTLA",
+	 ["vdp2_scrn_char_control_set, NBG2", "vdp2_scrn_char_control_set, NBG3"]),
+	("NBG3's bits at NBG2's place", "vdp2/fields.h",
+	 "((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz) << VDP2_FIELDS_CHCTL_NBG3_SHIFT)",
+	 "((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz))", ["vdp2_scrn_char_control_set, NBG3"]),
+	("RBG0's field taking bit 11", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_CHCTL_RBG0\t\t0x7700", "#define VDP2_FIELDS_CHCTL_RBG0\t\t0x7F00",
+	 ["vdp2_scrn_char_control_set, RBG0"]),
+	("TPON one bit low", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_BGON_TPON_SHIFT\t8", "#define VDP2_FIELDS_BGON_TPON_SHIFT\t7", ["vdp2_fields_bgon_tpon"]),
+	("SPCCCS one bit low", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_SPCTL_SPCCCS_SHIFT\t12", "#define VDP2_FIELDS_SPCTL_SPCCCS_SHIFT\t11",
+	 ["vdp2/fields.h's fields of #613"]),
+	("the priority group a byte short", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_PRI_LAST\t\t5", "#define VDP2_FIELDS_PRI_LAST\t\t4", ["vdp2/fields.h's byte groups"]),
 ]
 
 

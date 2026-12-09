@@ -4,9 +4,12 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      07-12-2026
- *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531)
+ *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531),
+ *                  09-12-2026 (0.3.0: the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's
+ *                  color RAM mode, RPMD and the color offset registers; the byte groups of the priority, color
+ *                  calculation ratio, reduction enable and bit map palette registers, #613)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here keeps state, writes a register or checks what it is given: a value out of a field's range
@@ -156,6 +159,135 @@ vdp2_fields_map_offset(uint32_t page_number)
 #define VDP2_FIELDS_PLSZ_RA_OVER_SHIFT	10
 #define VDP2_FIELDS_PLSZ_RB_SHIFT	12
 #define VDP2_FIELDS_PLSZ_RB_OVER_SHIFT	14
+
+/* -- A screen's character control (#613) -- */
+
+/// A screen's character control in one byte, laid out as CHCTLA's low byte holds NBG0's: the character color count
+/// in bits 6 to 4 (NxCHCN, coded as <vdp2/access.h>'s VDP2_ACCESS_CHCN_*), the bit map size in bits 3 and 2 (NxBMSZ),
+/// the bit map enable in bit 1 (NxBMEN) and the character size in bit 0 (NxCHSZ) (ST-058-R2 4.5, Character Control
+/// Register, p. 60-63). Each screen has its fields at its own place, and some fewer bits of them: NBG1 two bits of the
+/// color count, its byte in CHCTLA's high one (bits 13 to 8); RBG0 one bit of the bit map size (bit 10), its byte in
+/// CHCTLB's high one (bits 14 to 12 and 10 to 8); NBG2 and NBG3 one bit of the color count (16 or 256 colors) and the
+/// character size, in CHCTLB's bits 1 and 0 and bits 5 and 4. A screen takes the low bits of each field it has; the
+/// byte's other bits, and the register's bits that are no screen's (CHCTLA 15, 14 and 7; CHCTLB 15, 11, 7, 6, 3 and 2),
+/// aren't the screen's.
+#define VDP2_FIELDS_CHCTL_CHCN_SHIFT	4
+#define VDP2_FIELDS_CHCTL_CHSZ		0x01
+#define VDP2_FIELDS_CHCTL_NBG0		0x007F	/* CHCTLA bits 6 to 0 */
+#define VDP2_FIELDS_CHCTL_NBG1		0x3F00	/* CHCTLA bits 13 to 8 */
+#define VDP2_FIELDS_CHCTL_NBG1_BYTE	0x3F	/* the byte's bits NBG1 takes, to bits 13 to 8 */
+#define VDP2_FIELDS_CHCTL_NBG2		0x0003	/* CHCTLB bits 1 and 0 */
+#define VDP2_FIELDS_CHCTL_NBG3		0x0030	/* CHCTLB bits 5 and 4 */
+#define VDP2_FIELDS_CHCTL_NBG3_SHIFT	4
+#define VDP2_FIELDS_CHCTL_NBG23_CHCN	0x02	/* N2CHCN, bit 1 of NBG2's two (bit 5 for NBG3) */
+#define VDP2_FIELDS_CHCTL_RBG0		0x7700	/* CHCTLB bits 14 to 12 and 10 to 8 */
+#define VDP2_FIELDS_CHCTL_RBG0_BYTE	0x77	/* the byte's bits RBG0 takes, to bits 14 to 8 */
+#define VDP2_FIELDS_CHCTL_HIGH_SHIFT	8	/* NBG1's and RBG0's byte */
+
+/// The screens CHCTLA and CHCTLB hold, as this header numbers screens: NBG0 to NBG3 are 0 to 3 (as
+/// VDP2_FIELDS_MPOFN_SHIFT has them) and RBG0 4.
+#define VDP2_FIELDS_SCREEN_RBG0		4
+
+/// The register (0 for CHCTLA, 1 for CHCTLB) and the bits of a screen's character control, from a byte laid out as
+/// NBG0's: *field gets the screen's bits in its register and the result is the byte's fields at their place.
+static inline uint16_t
+vdp2_fields_char_control(uint32_t screen, uint32_t control, uint16_t *field)
+{
+	const uint32_t chcn = (control >> VDP2_FIELDS_CHCTL_CHCN_SHIFT) & 1;
+	const uint32_t chsz = control & VDP2_FIELDS_CHCTL_CHSZ;
+
+	switch (screen) {
+	case 0:
+		*field = VDP2_FIELDS_CHCTL_NBG0;
+		return (uint16_t)(control & VDP2_FIELDS_CHCTL_NBG0);
+	case 1:
+		*field = VDP2_FIELDS_CHCTL_NBG1;
+		return (uint16_t)((control & VDP2_FIELDS_CHCTL_NBG1_BYTE) << VDP2_FIELDS_CHCTL_HIGH_SHIFT);
+	case 2:
+		*field = VDP2_FIELDS_CHCTL_NBG2;
+		return (uint16_t)((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz);
+	case 3:
+		*field = VDP2_FIELDS_CHCTL_NBG3;
+		return (uint16_t)(((chcn * VDP2_FIELDS_CHCTL_NBG23_CHCN) | chsz) << VDP2_FIELDS_CHCTL_NBG3_SHIFT);
+	default:
+		*field = VDP2_FIELDS_CHCTL_RBG0;
+		return (uint16_t)((control & VDP2_FIELDS_CHCTL_RBG0_BYTE) << VDP2_FIELDS_CHCTL_HIGH_SHIFT);
+	}
+}
+
+/// Whether a screen's character control is in CHCTLB (NBG2, NBG3 and RBG0) rather than CHCTLA.
+static inline bool
+vdp2_fields_char_control_in_b(uint32_t screen)
+{
+	return screen >= 2;
+}
+
+/* -- Fields of one register each (#613) -- */
+
+/// BGON's transparent display enables, NBG0 to RBG0 in bits 8 to 12 (N0TPON to R0TPON); bits 15 to 13 are no
+/// screen's (ST-058-R2 4.1, Screen Display Enable Register, p. 48).
+#define VDP2_FIELDS_BGON_TPON		0x1F
+#define VDP2_FIELDS_BGON_TPON_SHIFT	8
+
+/// BGON with its transparent display enables from bits 4 to 0 of screens (NBG0 first, as BGON's display bits
+/// order them) and every other bit as bgon has it.
+static inline uint16_t
+vdp2_fields_bgon_tpon(uint16_t bgon, uint32_t screens)
+{
+	const uint16_t field = (uint16_t)(VDP2_FIELDS_BGON_TPON << VDP2_FIELDS_BGON_TPON_SHIFT);
+
+	return (uint16_t)((bgon & ~field) | ((screens << VDP2_FIELDS_BGON_TPON_SHIFT) & field));
+}
+
+/// SPCTL's sprite color calculation number (SPCCN, bits 10 to 8) and condition (SPCCCS, bits 13 and 12)
+/// (ST-058-R2 9.2, Sprite Control Register, p. 207).
+#define VDP2_FIELDS_SPCTL_SPCCN		0x7
+#define VDP2_FIELDS_SPCTL_SPCCN_SHIFT	8
+#define VDP2_FIELDS_SPCTL_SPCCCS	0x3
+#define VDP2_FIELDS_SPCTL_SPCCCS_SHIFT	12
+
+/// CCCTL's color calculation enables of NBG0 to RBG0, the line color screen and the sprite (N0CCEN to SPCCEN, bits
+/// 0 to 6), and with them its mode bits CCMD, CCRTMD and EXCCEN (bits 8 to 10); bits 15 to 12 are the extended
+/// color calculation's (BOKEN, BOKN), and bits 11 and 7 no one's (ST-058-R2 12, Color Calculation Control
+/// Register, p. 240).
+#define VDP2_FIELDS_CCCTL_ENABLES	0x007F
+#define VDP2_FIELDS_CCCTL_ENABLES_MODES	0x077F
+
+/// RAMCTL's color RAM mode (CRMD, bits 13 and 12) (ST-058-R2 3.4, RAM Control Register, p. 45).
+#define VDP2_FIELDS_RAMCTL_CRMD		0x3
+#define VDP2_FIELDS_RAMCTL_CRMD_SHIFT	12
+
+/// RPMD's rotation parameter mode (RPMD, bits 1 and 0) (ST-058-R2 6.3, Rotation Parameter Mode Register, p. 162).
+#define VDP2_FIELDS_RPMD		0x0003
+
+/// CLOFEN's and CLOFSL's bit for each of NBG0 to RBG0, the back screen and the sprite (bits 0 to 6); bits 15 to 7
+/// are no one's (ST-058-R2 13.1, Color Offset Enable Register, p. 251; Color Offset Select Register, p. 252).
+#define VDP2_FIELDS_CLOF_SCREENS	0x007F
+
+/// A color offset (COAR to COBB): 9 bits, signed, in bits 8 to 0 (ST-058-R2 13.1, Color Offset Register, p. 253).
+#define VDP2_FIELDS_COLOR_OFFSET	0x01FF
+
+/* -- Registers a byte at a time (#613) -- */
+
+/// Groups of registers that hold one field to a byte, each byte a screen's, a sprite register's or none, numbered
+/// from a register's high byte in the order the CPU addresses them (an even offset is its word's high byte, SH7604
+/// Hardware Manual 2.2.2, p. 18): the first and last number of each group.
+/// - The priority numbers, PRISA to PRISD (1800F0H to 1800F7H, the sprite's eight registers; ST-058-R2 9.2, Priority
+///   Number Register, p. 209) and PRINA, PRINB and PRIR (1800F8H to 1800FDH; 11.1, Priority Number Register,
+///   p. 225), from PRINA's high byte: -8 to 5.
+/// - The color calculation ratios, CCRSA to CCRSD (180100H to 180107H, the sprite's) and CCRNA, CCRNB, CCRR and CCRLB
+///   (180108H to 18010FH, the screens', the line color screen's and the back screen's) (ST-058-R2 12, Color
+///   Calculation Ratio Register, p. 243), from CCRNA's high byte: -8 to 7.
+/// - The reduction enables, ZMCTL's two bytes (ST-058-R2 5.2, Reduction Enable Register, p. 129): 0 and 1.
+/// - The bit map palette numbers, BMPNA and BMPNB (ST-058-R2 4.9, Bit Map Palette Number Register, p. 112): 0 to 3.
+#define VDP2_FIELDS_PRI_FIRST		(-8)
+#define VDP2_FIELDS_PRI_LAST		5
+#define VDP2_FIELDS_CCR_FIRST		(-8)
+#define VDP2_FIELDS_CCR_LAST		7
+#define VDP2_FIELDS_ZMCTL_FIRST		0
+#define VDP2_FIELDS_ZMCTL_LAST		1
+#define VDP2_FIELDS_BMPN_FIRST		0
+#define VDP2_FIELDS_BMPN_LAST		3
 
 /* -- Table addresses -- */
 

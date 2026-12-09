@@ -11,6 +11,7 @@
 #include <sys/cdefs.h>
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #if !defined(__cplusplus)
@@ -1246,6 +1247,38 @@ extern void vdp2_regs_byte_set(uint32_t offset, uint8_t value);
 /// @param mask The byte's bits written.
 /// @param value Their values; its bits outside the mask aren't written.
 extern void vdp2_regs_byte_bits_set(uint32_t offset, uint8_t mask, uint8_t value);
+
+/// @brief A field of a register's word in the shadow, from its value as the manual codes it (#613): the value's bits
+/// that fit the field, moved to its place, and the word's other bits kept. The value's bits past the field aren't
+/// written, so a field gets only what it can hold.
+/// @param offset The register's offset, even.
+/// @param field The field's bits from bit 0 (vdp2/fields.h: VDP2_FIELDS_PLSZ_FIELD, VDP2_FIELDS_RAMCTL_CRMD...); they
+/// need not be one run (VDP2_FIELDS_CCCTL_ENABLES_MODES).
+/// @param shift The field's place in the register: its bit 0 goes to this bit.
+/// @param value The field's value.
+extern void vdp2_regs_field_set(uint32_t offset, uint16_t field, uint32_t shift, uint32_t value);
+
+/// @brief Some of a field's bits written in the shadow (#613): the bits both field and bits name get value's, the
+/// others are kept. For a field of one bit per screen (CLOFEN's, CLOFSL's), the screens named in bits, and none past
+/// the field.
+/// @param offset The register's offset, even.
+/// @param field The field, at its place in the register.
+/// @param bits The bits written, of those of the field.
+/// @param value Their values.
+extern void vdp2_regs_field_bits_set(uint32_t offset, uint16_t field, uint16_t bits, uint16_t value);
+
+/// @brief One byte of a group of registers by its number, written under a mask as @ref vdp2_regs_byte_bits_set does
+/// (#613): the byte at base's high byte plus number, when number is from first to last, the group's bytes
+/// (vdp2/fields.h: VDP2_FIELDS_PRI_FIRST and _LAST, ...). A number outside the group writes nothing.
+/// @param base The offset of the register whose high byte is number 0, even.
+/// @param first The group's first number (negative for a byte before base).
+/// @param last Its last number.
+/// @param number The byte.
+/// @param mask The byte's bits written.
+/// @param value Their values.
+/// @returns Whether number is in the group, and the byte written.
+extern bool vdp2_regs_number_byte_bits_set(uint32_t base, int32_t first, int32_t last, int32_t number, uint8_t mask,
+  uint8_t value);
 
 /// @brief A register's word of the shadow written to the VDP2 now, during the call, one 16-bit write at 180000H plus
 /// the offset; the shadow is left as it is, and the next commit writes the word again.
