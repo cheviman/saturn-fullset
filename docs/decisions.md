@@ -9773,3 +9773,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       the DSP change. Not bisected further.
     - **assets_cc0** fails on Linux as before this round.
   - **Not measured:** macOS; the console (#489's last item; #498's status INTBACK and RTC against the FRT).
+- **The console round 5 of 08/09-12-2026, joined and checked once for each platform** (#29, #46, #49, #80, #111,
+  #328, #34, #364, #381, #392, #403, #404, #517, #519). Ten branches over emu-native-core 2e8dd4de, each carrying its
+  own SAROO runs of 08-12-2026: the DIVU's edge cases (#519), the ISO 9660 root listing (#80), cache_timing's range
+  (#404), CS0's external wait for a SAROO cart (#29), the SCSP's CA after a key on and after a release (#403, #517),
+  compress's memcpy reference (#34, #392), the SH-2's write error by its place in the fetch longword (#364), the
+  dual-CPU mic3d costs (#49, #328), the 24 NTSC modes' erase (#111, #381) and the Pong frames (#46). The merges met
+  machine.h's state version: 30 for #286, 31 for #364. After the merges, four commits name the issues the sessions
+  opened (#591-#611) at their `//?` lines. The joint run was on tree a97cf89c.
+  - **What ran:** the list was cut to what the round changes (CLAUDE.md, #612). It ran the commands whose programs
+    hash differently from round 11's verified build (343 of 626, every mic3d program among them through libmic3d's
+    display.c), the round's own tests and controls, and the self-building checks of the files the round touched
+    (cache_timing, sgl_events, jobs, compress, song, sound_console, sound_pcm, sound_stream, cart_intback).
+  - **Windows** (MSVC, Ninja SDK): the emulator builds and its ctest passes; the SDK builds and its 626 programs are
+    hashed. 104 commands: 99 pass and 5 are controls that fail for their own reason: sh2_write_error's control and
+    sh2_divu's two (#364, #519), mic3d_dual_costs_pad (#328) and sound_ca on 2e8dd4de's emulator. That one failed first
+    under the run's own judge, which asked for three copies of its FAIL line. The control prints two, one per
+    disc, both "replayed after its release (slot 1): CA 2" (#517). The judge was fixed and the step ran again.
+  - **Linux** (WSL, GCC 13.3, Ninja): the emulator builds and its ctest passes; the 626 programs hash the same as on
+    Windows (0 differing or missing); the 11 self-building checks pass.
+  - **The source-edit controls** (`build/con-r5/extra.py`, 26 steps, all as expected): dram_cart.c from 83546f08
+    loses #29's wait and its check fails. cart_reads gives "complete", 800 of 800, every total 0, on no cart, 1 MB
+    and 4 MB. perf_meter's console times give the CART row as 57524 used and 4136780 free, the same with the wait
+    off. The divider from 83546f08 fails #519's tests, and the CA never released fails #517's.
+  - **Not measured:** macOS. Also not run: the games' A/B against 2e8dd4de, save_state, the host tests, the
+    installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
+    MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
+    own runs.
