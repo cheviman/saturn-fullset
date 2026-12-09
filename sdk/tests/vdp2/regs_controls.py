@@ -5,10 +5,12 @@ Description:  The controls of vdp2_test's register-level and VRAM table checks (
               (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
               vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
               that rule answers for, and only those.
-Version:      0.3.0
+Version:      0.4.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
+              09-12-2026 (0.4.0: the controls of the reduction step, the rotation tables, RPTA, the coefficient table
+              and the perspective table, #615)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc]
@@ -43,7 +45,9 @@ CONTROLS = [
 	  # #613's: a field given FFH, the field's bits set from FFFF and a byte given FF under CF.
 	  "vdp2_regs_field_set leaves", "vdp2_regs_field_bits_set sets", "vdp2_regs_number_byte_bits_set writes the byte's",
 	  # #614's: RBG0's bit map from FFH, bit 8 outside the field's mask.
-	  "vdp2_scrn_bitmap_control_set, RBG0"]),
+	  "vdp2_scrn_bitmap_control_set, RBG0",
+	  # #615's: RPTAL from word 3FF81H, bit 0 outside RPTA's mask.
+	  "vdp2_scrn_rotation_table_address_set"]),
 	("an even offset taken as the word's low byte", "vdp2_regs.c",
 	 "((offset & 1) == 0) ? VDP2_REGS_BYTE_BITS : 0", "((offset & 1) != 0) ? VDP2_REGS_BYTE_BITS : 0",
 	 ["vdp2_regs_byte_set at an even offset", "vdp2_regs_byte_set at an odd offset",
@@ -169,6 +173,58 @@ CONTROLS = [
 	("the use left in the other banks when it moves", "vdp2_scrn_fields.c",
 	 "ramctl = vdp2_fields_rdbs_set(ramctl, bank, VDP2_FIELDS_RDBS_UNUSED);", ";",
 	 ["vdp2_scrn_rotation_bank_set, moved"]),
+	# #615: the reduction step, the rotation parameter tables, RPTA, the coefficient table and the perspective table.
+	("the reduction's one at 2^31", "vdp2/fields.h",
+	 "((int64_t)1 << 32)	/* 1.0 over", "((int64_t)1 << 31)	/* 1.0 over",
+	 ["vdp2_fields_reduction_step"]),
+	("the reduction's step past 32 bits wrapped", "vdp2/fields.h",
+	 "\treturn (step < INT32_MIN) ? INT32_MIN : (int32_t)step;", "\treturn (int32_t)step;",
+	 ["vdp2_fields_reduction_step"]),
+	("a table's longwords low byte first", "vdp2_scrn_fields.c",
+	 "bytes[(k * _LONG_BYTES) + b]", "bytes[(k * _LONG_BYTES) + (_LONG_BYTES - 1 - b)]",
+	 ["vdp2_scrn_rotation_table_read"]),
+	("the pair's words swapped", "vdp2/fields.h",
+	 "return ((high & VDP2_FIELDS_RPT_WORD_MASK) << VDP2_FIELDS_RPT_HIGH_SHIFT) | (low & VDP2_FIELDS_RPT_WORD_MASK);",
+	 "return ((low & VDP2_FIELDS_RPT_WORD_MASK) << VDP2_FIELDS_RPT_HIGH_SHIFT) | (high & VDP2_FIELDS_RPT_WORD_MASK);",
+	 ["vdp2_scrn_rotation_table_init"]),
+	("the init writing KAst, dKAst and dKAx", "vdp2_scrn_fields.c",
+	 "for (uint32_t k = 0; k < VDP2_FIELDS_RPT_KAST; k++) {", "for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {",
+	 ["vdp2_scrn_rotation_table_init"]),
+	("the distance's fraction rounded", "vdp2_scrn_fields.c",
+	 "vdp2_fields_rpt_pair((uint32_t)distance >> VDP2_FIELDS_RPT_HIGH_SHIFT, 0);",
+	 "vdp2_fields_rpt_pair(((uint32_t)distance + 0x8000) >> VDP2_FIELDS_RPT_HIGH_SHIFT, 0);",
+	 ["vdp2_scrn_rotation_table_init"]),
+	("RPTA in bytes, not words", "vdp2_scrn_fields.c",
+	 "vdp2_fields_word_address(vdp2_fields_vram_place((uint32_t)address));",
+	 "vdp2_fields_vram_place((uint32_t)address);",
+	 ["vdp2_scrn_rotation_table_address_set"]),
+	("RPTAL's bit 0 written", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_RPTAL_MASK		0xFFFE", "#define VDP2_FIELDS_RPTAL_MASK		0xFFFF",
+	 ["vdp2_scrn_rotation_table_address_set"]),
+	("Mx less the center's y", "vdp2_scrn_fields.c",
+	 "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cx", "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cy",
+	 ["vdp2_scrn_rotation_matrix_set"]),
+	("the matrix's columns for its rows", "vdp2_scrn_fields.c",
+	 "table[VDP2_FIELDS_RPT_B] = (uint32_t)rows[0][1];", "table[VDP2_FIELDS_RPT_B] = (uint32_t)rows[1][0];",
+	 ["vdp2_scrn_rotation_matrix_set"]),
+	("KTCTL's bits 7 to 5 written", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_KTCTL_FIELDS	0x001F", "#define VDP2_FIELDS_KTCTL_FIELDS	0x00FF",
+	 ["vdp2_scrn_rotation_coeff_set"]),
+	("B's offset in A's bits", "vdp2_scrn_fields.c",
+	 "const uint32_t ktaof_shift = b ? VDP2_FIELDS_KTAOF_RB_SHIFT : 0;", "const uint32_t ktaof_shift = 0;",
+	 ["vdp2_scrn_rotation_coeff_set"]),
+	("the coefficient's word size turned over", "vdp2_scrn_fields.c",
+	 "(control & VDP2_FIELDS_KTCTL_KDBS) != 0);", "(control & VDP2_FIELDS_KTCTL_KDBS) == 0);",
+	 ["vdp2_scrn_rotation_coeff_set"]),
+	("the perspective rounded down", "vdp2/fields.h",
+	 "((uint32_t)((VDP2_FIELDS_COEFF_PERSPECTIVE_ONE + n / 2) / n)", "((uint32_t)((VDP2_FIELDS_COEFF_PERSPECTIVE_ONE) / n)",
+	 ["vdp2_fields_coeff_perspective: transparent", "vdp2_fields_coeff_perspective: within"]),
+	("the perspective from n = 1", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_COEFF_PERSPECTIVE_FIRST	2", "#define VDP2_FIELDS_COEFF_PERSPECTIVE_FIRST	1",
+	 ["vdp2_fields_coeff_perspective: transparent"]),
+	("the line color one number off", "vdp2/fields.h",
+	 "#define VDP2_FIELDS_COEFF_LINE_ROUND	6", "#define VDP2_FIELDS_COEFF_LINE_ROUND	7",
+	 ["vdp2_fields_coeff_perspective: transparent"]),
 ]
 
 

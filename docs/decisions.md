@@ -9299,6 +9299,66 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sgl_registers.py --controls` and `sgl_janus_candidates.py`, run once on the round's last change of scroll.c (#616's
   entry). **Not measured:** Linux and macOS (the join's), the console, and an address past VRAM's 512 KB on the console
   (whether the VDP2 or the CPU's bus wraps it).
+
+### The reduction step, the rotation parameter tables, the coefficient tables and the perspective table are Janus's and gamemath's; SGL's exceptions on top in libsgl (#615, 09-12-2026)
+
+- **Janus writes what the VDP2 reads** (`vdp2/fields.h`, `vdp2/scrn_fields.h`, `vdp2_scrn_fields.c`):
+  - `vdp2_fields_reduction_step`: the coordinate increment for a scale, 2^32 / scale cut toward zero (5.2,
+    p. 120-121). Cutting at bit 16 and then at the register's bit 8 is cutting the exact value at bit 8. A quotient
+    past 32 bits is the nearest that fits, and 0 gives 7FFFFFFFH.
+  - `vdp2_scrn_rotation_table_read`: a table from VRAM's bytes, each longword's high byte first.
+  - `vdp2_scrn_rotation_table_init`: the plane as it is, centered on the screen at the distance's whole dots; KAst
+    to dKAx are kept (Figure 6.3, p. 154-155).
+  - `vdp2_scrn_rotation_table_address_set`: RPTAU and RPTAL from the table's place in words (p. 159).
+  - `vdp2_scrn_rotation_matrix_set`: A to F from a matrix's first two rows, and Mx and My the translation less the
+    table's center (Xp = A (Px - Cx) + ... + Cx + Mx, p. 147).
+  - `vdp2_scrn_rotation_coeff_set`: KTCTL's bits 4 to 0 and RxKTAOS for a parameter, and the KAst its table needs
+    (6.4, p. 165-169).
+  - `vdp2_fields_coeff_perspective`: a perspective table's longword, 128 / n to the nearest.
+- **gamemath gains `fix16_screen_plane.h`:**
+  - `fix16_screen_plane_ramp_calc`: the plane's coefficient ramp over the screen, from 0 to a span at its corners,
+    exact and then rounded to the nearest fix16, with a split product that never passes 64 bits.
+  - `fix16_screen_plane_mirror_z`: a matrix's z column turned.
+  - `sdk/tests/screen_plane.py` checks 32588 ramps (the records' matrices at every SGL resolution, the edges and
+    20000 seeded ones) and 1001 turns against exact fractions, with three controls.
+- **#581's first reading, row by row** (the figure is what a copy of scroll.c without the exception misses of
+  spec/'s records; the rotation functions are in no file of several functions):
+  - The scale step: confirmed as a choice. Janus's step gives every state SGL's, so there is no exception.
+  - The tables' init and their pairs: a choice, Janus's.
+  - The table read from VRAM's bytes: Janus's.
+  - slCurRpara: interface only.
+  - slScrMatSet's A to F, Mx and My: a choice, Janus's.
+  - The ramp: gamemath's, exact. The sign turned when tz is above 0: a choice, inside gamemath.
+  - slScrMatConv's mirror: gamemath's. The inverse stays slInversMatrix's (#256).
+  - The bank taken for the mode's bit 5: a choice, `VDP2_SCRN_BANK_MOVE`.
+  - Errors, kept as exceptions:
+    - RPTAU and RPTAL from the CPU's whole address in words: 4.
+    - q = (W |x| + H |y|) / 511 rounded down before dividing, with NONE at q 0: 450 of the 480. It leaves SGL's
+      KAst, dKAst and dKAx off the exact ramp by up to 28542, 730.6 and 607.3 units of 1/65536; the exact ramp is
+      SGL's in 29 of 479.
+    - KTCTL's byte cleared and the mode ORed over it: 1885 and 1813.
+    - KTAOF's byte cleared past its 3 bits: 538 and 538.
+    - RxKTAOS from the CPU's whole address: 17 and 0. It differs only outside VRAM: round 2's 05100000H.
+    - slMakeKtable's 800000H / n rounded down: 2, both tables' SHA-256. It is a unit lower in 8146 of the 16382.
+  - Unclear, Sebas's call: half the width and height at 640 and 704 dots. It is written as an exception (option 1)
+    until he says otherwise. scroll.md's #380 run: the width and height less 1 everywhere misses 55 of 198 tables.
+    That run has no record in spec/, so sgl_exceptions.py doesn't measure it again.
+- **The coefficient table maker's largest error against exact 1/n.** Janus's 128 / n is within 0.499968 of a unit
+  of 1/65536 for every n of 2 to 16383 (n = 15665), and SGL's rounded down within 0.999811 (n = 10565).
+  `vdp2_test` prints Janus's figure and checks the half unit.
+- **Found:** libyaul's `vdp2_scrn_rotation_rp_table_set` writes RPTAL from the byte address (`rp_table_base &
+  0xFFFE`) and RPTAU from the word address's bits (`VDP2_VRAM_BANK`). A table at 7FF00H gets FF00 where p. 159 gives
+  FF80. It is proposed as an issue.
+- **Measured** (PC, Windows, 09-12-2026): `sgl_registers.py --cc gcc` the same 88 lines as after #614, byte for byte;
+  `sgl_exceptions.py` 43 runs, every count as written, the control 0 in every function and shared file; `vdp2_test`
+  (MSVC) 146 checks ok; `regs_controls.py` 54 controls, each failing only its checks (38 before); `screen_plane.py` ok
+  with its three controls failing; `sgl_names.py` passes with its five controls; the SH-2 libraries build without a
+  warning; the rotation controls of `sgl_registers.py --controls` whose text moved, run alone on a copy, each fail as
+  they must (five texts changed, one renamed: "slScrMatSet taking the translation's y for Mx"). **Not measured on this
+  change:** `sgl_registers.py --controls` whole and `sgl_janus_candidates.py`, run once on the round's last change of
+  scroll.c (#616's entry). **Not measured:** Linux and macOS (the join's), the console, and how SGL halves the span at
+  640 and 704 dots in spec/'s records (no record has it: scroll.md's #380 run).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

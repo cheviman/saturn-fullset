@@ -2,10 +2,11 @@
  *    Name:         vdp2_scrn_fields.c
  *    Description:  A scroll screen's fields written alone in the shadow from values as the manual codes them
  *                  (vdp2/scrn_fields.h, #613); its maps, pattern name control and bit map from addresses, and a
- *                  bank's use (#614)
- *    Version:      0.2.0
+ *                  bank's use (#614); the rotation parameter tables, their address and a coefficient table (#615)
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614)
+ *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614),
+ *                  09-12-2026 (0.3.0: the rotation parameter tables, RPTA and the coefficient table, #615)
  *    Author:       Sebastian Toyos
  *
  *    Each call reads the field's place from vdp2/fields.h and writes it through the register-level calls of
@@ -234,4 +235,84 @@ vdp2_scrn_rotation_bank_set(vdp2_vram_t address, vdp2_vram_usage_type_t usage, v
 
     vdp2_regs_word_set(RAMCTL, vdp2_fields_rdbs_set(ramctl,
       vdp2_fields_vram_bank(vdp2_fields_vram_place((uint32_t)address)), (uint32_t)usage));
+}
+
+#define _BYTE_BITS          8
+#define _LONG_BYTES         4
+#define _FIX16_ONE          0x00010000  /* 1.0 */
+
+void
+vdp2_scrn_rotation_table_read(vdp2_scrn_rotation_table_t table, const uint8_t *bytes)
+{
+    for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+        uint32_t value = 0;
+
+        for (uint32_t b = 0; b < _LONG_BYTES; b++) {
+            value = (value << _BYTE_BITS) | bytes[(k * _LONG_BYTES) + b];
+        }
+        table[k] = value;
+    }
+}
+
+void
+vdp2_scrn_rotation_table_init(vdp2_scrn_rotation_table_t table, uint32_t width, uint32_t height, fix16_t distance)
+{
+    const uint32_t middle = vdp2_fields_rpt_pair(width / 2, height / 2);
+    const uint32_t depth = vdp2_fields_rpt_pair((uint32_t)distance >> VDP2_FIELDS_RPT_HIGH_SHIFT, 0);
+
+    for (uint32_t k = 0; k < VDP2_FIELDS_RPT_KAST; k++) {
+        table[k] = 0;
+    }
+    table[VDP2_FIELDS_RPT_DYST] = _FIX16_ONE;
+    table[VDP2_FIELDS_RPT_DX] = _FIX16_ONE;
+    table[VDP2_FIELDS_RPT_A] = _FIX16_ONE;
+    table[VDP2_FIELDS_RPT_E] = _FIX16_ONE;
+    table[VDP2_FIELDS_RPT_KX] = _FIX16_ONE;
+    table[VDP2_FIELDS_RPT_KY] = _FIX16_ONE;
+    table[VDP2_FIELDS_RPT_PX_PY] = middle;
+    table[VDP2_FIELDS_RPT_CX_CY] = middle;
+    table[VDP2_FIELDS_RPT_PZ] = depth;
+    table[VDP2_FIELDS_RPT_CZ] = depth;
+}
+
+void
+vdp2_scrn_rotation_table_address_set(vdp2_vram_t address)
+{
+    const uint32_t words = vdp2_fields_word_address(vdp2_fields_vram_place((uint32_t)address));
+
+    vdp2_regs_bits_set(RPTAU, VDP2_FIELDS_RPTAU_MASK, (uint16_t)(words >> VDP2_FIELDS_RPT_HIGH_SHIFT));
+    vdp2_regs_bits_set(RPTAL, VDP2_FIELDS_RPTAL_MASK, (uint16_t)words);
+}
+
+void
+vdp2_scrn_rotation_matrix_set(vdp2_scrn_rotation_table_t table, const fix16_t rows[2][3], fix16_t x, fix16_t y)
+{
+    const int32_t cx = (int16_t)(table[VDP2_FIELDS_RPT_CX_CY] >> VDP2_FIELDS_RPT_HIGH_SHIFT);
+    const int32_t cy = (int16_t)(table[VDP2_FIELDS_RPT_CX_CY] & VDP2_FIELDS_RPT_WORD_MASK);
+
+    table[VDP2_FIELDS_RPT_A] = (uint32_t)rows[0][0];
+    table[VDP2_FIELDS_RPT_B] = (uint32_t)rows[0][1];
+    table[VDP2_FIELDS_RPT_C] = (uint32_t)rows[0][2];
+    table[VDP2_FIELDS_RPT_D] = (uint32_t)rows[1][0];
+    table[VDP2_FIELDS_RPT_E] = (uint32_t)rows[1][1];
+    table[VDP2_FIELDS_RPT_F] = (uint32_t)rows[1][2];
+    table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cx << VDP2_FIELDS_RPT_HIGH_SHIFT);
+    table[VDP2_FIELDS_RPT_MY] = (uint32_t)y - ((uint32_t)cy << VDP2_FIELDS_RPT_HIGH_SHIFT);
+}
+
+uint32_t
+vdp2_scrn_rotation_coeff_set(vdp2_scrn_t scroll_screen, vdp2_vram_t address, uint16_t control)
+{
+    const bool b = (scroll_screen == VDP2_SCRN_RBG0_PB);
+    const uint32_t ktctl_shift = b ? VDP2_FIELDS_KTCTL_RB_SHIFT : 0;
+    const uint32_t ktaof_shift = b ? VDP2_FIELDS_KTAOF_RB_SHIFT : 0;
+    const uint32_t number = vdp2_fields_coefficient_number(vdp2_fields_vram_place((uint32_t)address),
+      (control & VDP2_FIELDS_KTCTL_KDBS) != 0);
+
+    vdp2_regs_bits_set(KTCTL, (uint16_t)(VDP2_FIELDS_KTCTL_FIELDS << ktctl_shift),
+      (uint16_t)((control & VDP2_FIELDS_KTCTL_FIELDS) << ktctl_shift));
+    vdp2_regs_bits_set(KTAOF, (uint16_t)(VDP2_FIELDS_KTAOS_MASK << ktaof_shift),
+      (uint16_t)(vdp2_fields_ktaos(number) << ktaof_shift));
+
+    return vdp2_fields_kast(number);
 }

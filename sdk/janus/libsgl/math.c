@@ -119,7 +119,7 @@ _sgl_current(void)
 
 /* SGL's MATRIX into gamemath's layout: m[i][j] (i < 3) is the rotation's row j, component i; row 3 the
  * translation. */
-static void
+void
 _sgl_matrix_from(fix16_mat43_t *out, FIXED (*m)[SGL_MATRIX_COLS])
 {
 	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
@@ -135,7 +135,7 @@ _sgl_matrix_from(fix16_mat43_t *out, FIXED (*m)[SGL_MATRIX_COLS])
 }
 
 /* gamemath's layout into SGL's MATRIX. */
-static void
+void
 _sgl_matrix_to(FIXED (*m)[SGL_MATRIX_COLS], const fix16_mat43_t *in)
 {
 	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {

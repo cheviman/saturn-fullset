@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""
+Name:         screen_plane.py
+Description:  gamemath's fix16_screen_plane.h against the exact arithmetic (#484, #615): the plane's depth ramp over
+              the screen, each value exact and rounded to the nearest fix16, and the matrix's z column turned
+Version:      0.1.0
+Created:      09-12-2026
+Modified:     09-12-2026
+Author:       Sebastian Toyos
+
+    py sdk/tests/screen_plane.py [--cc gcc]
+
+The cases: the matrices of spec/sgl/records/slScrMatSet.txt (SGL's slScrMatSet on TV_320x224, #250) at 320x224, the
+same matrices at every width and height SGL's resolutions have (320, 352, 640 and 704 by 224, 240, 256, 448, 480 and
+512), the edges (0, 1, -1, the largest and -2^31 in x and y, and the translation's z at -1, 0 and 1), and 20000
+seeded random ones, with the spans 511 and 1023. The reference is Python's exact fractions (the file header's
+formulas), rounded to the nearest, a half away from zero: every value must be it. The turn's cases are checked
+against the 32-bit negation of the z column. The include path is tests/gamemath_host's stand-in for
+fix16_mat43.h first, then the header's folder.
+
+The controls: copies of the header with the rounding taken out (truncation), with the side of the plane read from
+the translation's z at 0 too, and with the turn negating the translation's z as well must each fail; the copy
+itself, run as a control would be, must pass. The exit code is 0 when everything passes.
+
+It also prints how far SGL's own rule (q = S / 511 rounded down, then divided by q) is from the exact ramp on the
+records' matrices: scroll.c's exception over the call.
+"""
+
+import argparse
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from fractions import Fraction
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
+HEADER = os.path.join(GAMEMATH, "gamemath", "fix16", "fix16_screen_plane.h")
+HOST = os.path.join(HERE, "gamemath_host")
+DRIVER = os.path.join(HERE, "screen_plane", "screen_plane_driver.c")
+RECORDS = os.path.join(ROOT, "spec", "sgl", "records", "slScrMatSet.txt")
+
+WIDTHS = (320, 352, 640, 704)
+HEIGHTS = (224, 240, 256, 448, 480, 512)
+SPANS = (511, 1023)
+SEED = 615
+RANDOM_CASES = 20000
+M32 = 0xFFFFFFFF
+
+# (name, text in the header, broken text): each must make the check fail.
+CONTROLS = [
+	("the rounding taken out", "+ n * low + s / 2) / s)", "+ n * low) / s)"),
+	("the plane's side from z at 0 too", "if (plane->translation.z > 0) {", "if (plane->translation.z >= 0) {"),
+	("the translation's z turned too", "\t\tm->rotation.row[i].z = (fix16_t)((uint32_t)0 - (uint32_t)m->rotation.row[i].z);\n\t}\n",
+	 "\t\tm->rotation.row[i].z = (fix16_t)((uint32_t)0 - (uint32_t)m->rotation.row[i].z);\n\t}\n"
+	 "\tm->translation.z = (fix16_t)((uint32_t)0 - (uint32_t)m->translation.z);\n"),
+]
+
+
+def s32(value):
+	value &= M32
+	return value - (1 << 32) if value & 0x80000000 else value
+
+
+def nearest(f):
+	"""A fraction rounded to the nearest whole number, a half away from zero."""
+	n, d = abs(f.numerator), f.denominator
+	q = (2 * n + d) // (2 * d)
+	return q if f >= 0 else -q
+
+
+def exact_ramp(x, y, tz, width, height, span):
+	if tz > 0:
+		x, y = s32(-x), s32(-y)
+	w, h = (width - 1) * abs(x), (height - 1) * abs(y)
+	s = w + h
+	if s == 0:
+		return (0, 0, 0)
+	a = span << 16
+	start = (w if x < 0 else 0) + (h if y < 0 else 0)
+	return (s32(nearest(Fraction(start * a, s))), s32(nearest(Fraction(y * a, s))), s32(nearest(Fraction(x * a, s))))
+
+
+def records():
+	"""(x, y, tz) of every matrix slScrMatSet got in the records: the 12 FIXED before "->"."""
+	out = []
+	for line in open(RECORDS, encoding="utf-8"):
+		if not (line.startswith("set ") or line.startswith("conv ")):
+			continue
+		words = line.split()
+		arrow = words.index("->")
+		m = [s32(int(v, 16)) for v in words[arrow - 12:arrow]]
+		table = [int(v, 16) for v in words[arrow + 1:arrow + 25]]
+		out.append((m[2], m[5], m[11], table))
+	return out
+
+
+def cases(recs):
+	ramps = []
+	for x, y, tz, _table in recs:
+		ramps.append((x, y, tz, 320, 224, 511))
+		for width in WIDTHS:
+			for height in HEIGHTS:
+				ramps.append((x, y, tz, width, height, 511))
+	edges = (0, 1, -1, 0x7FFFFFFF, -0x80000000, 0x10000, -0x10000)
+	for x in edges:
+		for y in edges:
+			for tz in (-1, 0, 1):
+				for span in SPANS:
+					ramps.append((x, y, tz, 704, 512, span))
+					ramps.append((x, y, tz, 2, 2, span))
+	rng = random.Random(SEED)
+	for _ in range(RANDOM_CASES):
+		bits = rng.choice((8, 16, 17, 24, 31))
+		x = rng.randrange(-(1 << bits), 1 << bits)
+		y = rng.randrange(-(1 << bits), 1 << bits)
+		ramps.append((s32(x), s32(y), rng.choice((-0x10000, -1, 0, 1, 0x50000)), rng.choice(WIDTHS + (2, 2048)),
+			rng.choice(HEIGHTS + (2, 2048)), rng.choice(SPANS)))
+	turns = [(rng.randrange(-(1 << 31), 1 << 31), rng.randrange(-(1 << 31), 1 << 31), rng.randrange(-(1 << 31), 1 << 31),
+		rng.randrange(-(1 << 31), 1 << 31), rng.randrange(-(1 << 31), 1 << 31), rng.randrange(-(1 << 31), 1 << 31))
+		for _ in range(1000)]
+	turns.append((-0x80000000, 0, 0x7FFFFFFF, -0x80000000, 1, -1))
+	return ramps, turns
+
+
+def check(cc, header_dir, folder, ramps, turns):
+	"""The problems the header in header_dir gives: [] when every value is the exact one."""
+	exe = os.path.join(folder, "screen_plane_driver.exe")
+	build = subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", HOST, "-I", header_dir, "-I",
+		GAMEMATH, DRIVER, "-o", exe], capture_output=True, text=True)
+	if build.returncode != 0:
+		return [f"the driver didn't build: {(build.stdout + build.stderr)[-1500:]}"]
+	lines = [f"r {x} {y} {tz} {w} {h} {span}" for x, y, tz, w, h, span in ramps] + \
+		["m " + " ".join(str(v) for v in t) for t in turns]
+	run = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True)
+	got = run.stdout.split("\n")
+	if run.returncode != 0 or len(got) < len(lines):
+		return [f"the driver stopped (exit {run.returncode}) after {len(got)} of {len(lines)} lines"]
+	problems = []
+	for case, out in zip(ramps, got):
+		want = exact_ramp(*case)
+		if tuple(int(v) for v in out.split()) != want:
+			problems.append(f"ramp {case}: {out} where the exact one is {want}")
+	for case, out in zip(turns, got[len(ramps):]):
+		want = (s32(-case[0]), s32(-case[1]), s32(-case[2]), case[3], case[4], case[5])
+		if tuple(int(v) for v in out.split()) != want:
+			problems.append(f"turn {case}: {out} where {want}")
+	return problems
+
+
+def sgl_distance(recs):
+	"""How far SGL's rule (scroll.c's exception) is from the exact ramp on the records' matrices at 320x224."""
+	worst = [Fraction(0)] * 3
+	same = checked = 0
+	for x, y, tz, table in recs:
+		if 319 * abs(x) + 223 * abs(y) >= 1 << 31:
+			continue
+		e = exact_ramp(x, y, tz, 320, 224, 511)
+		got = (table[21], s32(table[22]), s32(table[23]))
+		checked += 1
+		same += got == (e[0] & M32, e[1], e[2])
+		xx, yy = (s32(-x), s32(-y)) if tz > 0 else (x, y)
+		s = 319 * abs(xx) + 223 * abs(yy)
+		if s == 0 or got == (0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF):
+			continue
+		a = 511 << 16
+		start = (319 * abs(xx) if xx < 0 else 0) + (223 * abs(yy) if yy < 0 else 0)
+		for k, (value, exact) in enumerate(zip(got, (Fraction(start * a, s), Fraction(yy * a, s), Fraction(xx * a, s)))):
+			worst[k] = max(worst[k], abs(Fraction(value) - exact))
+	return checked, same, worst
+
+
+def main():
+	parser = argparse.ArgumentParser(description="gamemath's fix16_screen_plane.h against the exact arithmetic")
+	parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
+	args = parser.parse_args()
+	recs = records()
+	ramps, turns = cases(recs)
+	folder = tempfile.mkdtemp(prefix="screen-plane-")
+	bad = 0
+	try:
+		problems = check(args.cc, GAMEMATH, folder, ramps, turns)
+		print(f"{'FAIL' if problems else 'ok  '} {len(ramps)} ramps and {len(turns)} turns against the exact values"
+			+ (": " + "; ".join(problems[:5]) if problems else ""))
+		bad += bool(problems)
+		text = open(HEADER, encoding="utf-8").read()
+		for name, old, new in CONTROLS:
+			copy = os.path.join(folder, name.replace(" ", "_").replace("'", ""))
+			os.makedirs(os.path.join(copy, "gamemath", "fix16"))
+			if text.count(old) != 1:
+				print(f"FAIL control {name}: the header has {text.count(old)} of its text")
+				bad += 1
+				continue
+			open(os.path.join(copy, "gamemath", "fix16", "fix16_screen_plane.h"), "w", encoding="utf-8",
+				newline="\n").write(text.replace(old, new))
+			got = check(args.cc, copy, folder, ramps, turns)
+			built = got and not got[0].startswith("the driver didn't build")
+			print(f"{'ok  ' if built else 'FAIL'} control {name}: "
+				+ (f"{len(got)} cases fail, as they must" if built else (got[0] if got else "nothing fails")))
+			bad += not built
+	finally:
+		shutil.rmtree(folder, ignore_errors=True)
+	checked, same, worst = sgl_distance(recs)
+	print(f"SGL's rule on the records' {checked} matrices (scroll.c's exception): the exact ramp is {same} of them; "
+		f"SGL's KAst, dKAst and dKAx are off it by up to {float(worst[0]):.1f}, {float(worst[1]):.1f} and "
+		f"{float(worst[2]):.1f} units of 1/65536")
+	print("ok" if bad == 0 else f"FAIL {bad}")
+	return 1 if bad else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

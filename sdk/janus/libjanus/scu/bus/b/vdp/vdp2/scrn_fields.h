@@ -2,10 +2,13 @@
  *    Name:         scrn_fields.h
  *    Description:  A scroll screen's fields written alone in the shadow from values as the manual codes them, with
  *                  no check of what the caller gives: a value's bits past a field aren't written (#613); a screen's
- *                  maps, pattern name control and bit map from addresses, and a bank's use (#614)
- *    Version:      0.2.0
+ *                  maps, pattern name control and bit map from addresses, and a bank's use (#614); the rotation
+ *                  parameter tables, their address and the coefficient table's fields (#615)
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614)
+ *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614),
+ *                  09-12-2026 (0.3.0: the rotation parameter tables from bytes, for a screen and from a matrix,
+ *                  RPTA and a coefficient table's KTCTL, KTAOF and KAst, #615)
  *    Author:       Sebastian Toyos
  *
  *    Janus's setters of vdp2/scrn_funcs.h take a whole format and assert on a value outside its field. These take a
@@ -20,6 +23,9 @@
 
 #include <stdint.h>
 
+#include <gamemath/fix16.h>
+
+#include <vdp2/scrn_rotation.h>
 #include <vdp2/scrn_shared.h>
 #include <vdp2/vram.h>
 
@@ -109,6 +115,54 @@ typedef enum vdp2_scrn_bank_policy {
 /// @param policy VDP2_SCRN_BANK_KEEP, or VDP2_SCRN_BANK_MOVE to take usage from every other bank first.
 extern void vdp2_scrn_rotation_bank_set(vdp2_vram_t address, vdp2_vram_usage_type_t usage,
     vdp2_scrn_bank_policy_t policy);
+
+/// @brief A rotation parameter table's longwords from its bytes as VRAM holds them, each one's high byte first, the
+/// VDP2's order (ST-058-R2 6.3, Figure 6.3, p. 155) (#615).
+/// @param table The table's 24 longwords.
+/// @param bytes Its 60H bytes.
+extern void vdp2_scrn_rotation_table_read(vdp2_scrn_rotation_table_t table, const uint8_t *bytes);
+
+/// @brief A rotation parameter table that shows the plane as it is, centered on a screen (#615).
+/// @details dXst, dYst kept 0 and dX, dY 1.0 and 0 (one dot a dot, one line a line), the matrix A to F the unit one,
+/// kx and ky 1.0; the viewpoint and the center the screen's middle, half its width and half its height, at the
+/// distance's depth: Pz and Cz are whole dots, so the distance's bits 31 to 16 (Figure 6.3, p. 154-155; the screen's
+/// coordinates, p. 147). Xst, Yst, Zst, Mx and My 0. KAst, dKAst and dKAx, the coefficient table's, are kept.
+/// @param table The table.
+/// @param width The screen's width in dots.
+/// @param height Its height in lines.
+/// @param distance The viewpoint's distance from the screen, 16.16.
+extern void vdp2_scrn_rotation_table_init(vdp2_scrn_rotation_table_t table, uint32_t width, uint32_t height,
+    fix16_t distance);
+
+/// @brief The rotation parameter table's address, RPTAU and RPTAL, in the shadow (#615).
+/// @details The table's place in VRAM in words: bits 18 to 16 in RPTAU's bits 2 to 0, bits 15 to 1 in RPTAL's
+/// (vdp2/fields.h; ST-058-R2 6.3, p. 159); the registers' other bits are kept.
+/// @param address Table A's address, the CPU's or its place in VRAM (table B is 80H after it).
+extern void vdp2_scrn_rotation_table_address_set(vdp2_vram_t address);
+
+/// @brief A rotation parameter table's matrix and parallel move from a matrix's first two rows and translation
+/// (#615).
+/// @details A, B, C and D, E, F are the rows (ST-058-R2 6.1, p. 147). The VDP2 adds the center back after the
+/// rotation, Xp = A (Px - Cx) + B (Py - Cy) + C (Pz - Cz) + Cx + Mx, so Mx and My are the translation less the
+/// table's Cx and Cy, and the translation is where the screen's center goes; the rest of the table is kept.
+/// @param table The table, whose Cx and Cy are read.
+/// @param rows The matrix's first row and its second, 16.16.
+/// @param x The translation's x, 16.16.
+/// @param y The translation's y, 16.16.
+extern void vdp2_scrn_rotation_matrix_set(vdp2_scrn_rotation_table_t table, const fix16_t rows[2][3], fix16_t x,
+    fix16_t y);
+
+/// @brief A rotation parameter's coefficient table at an address: KTCTL's fields and KTAOF's offset for the
+/// parameter in the shadow, and the KAst its table needs (#615).
+/// @details control's bits 4 to 0 go to KTCTL's byte for the parameter, RxKTE, RxKDBS, RxKMD and RxKLCE (ST-058-R2
+/// 6.4, p. 168-169); the coefficient's number is the address's place in VRAM over its size, 4 bytes or, with
+/// RxKDBS, 2 (Figure 6.7), and its bits 18 to 16 go to the parameter's RxKTAOS (p. 169), the rest to KAst
+/// (vdp2/fields.h). The registers' other bits are kept.
+/// @param scroll_screen VDP2_SCRN_RBG0 or RBG0_PA for rotation parameter A, RBG0_PB for B.
+/// @param address The table's address, the CPU's or its place in VRAM.
+/// @param control KTCTL's fields for the parameter.
+/// @returns KAst for the parameter's rotation parameter table: the number's bits 15 to 0, whole, no fraction.
+extern uint32_t vdp2_scrn_rotation_coeff_set(vdp2_scrn_t scroll_screen, vdp2_vram_t address, uint16_t control);
 
 /// @}
 

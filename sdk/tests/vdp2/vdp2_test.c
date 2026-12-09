@@ -1564,6 +1564,191 @@ static void maps_checks(void) {
 	check("FIELDS", "vdp2/fields.h's sizes and fields of #614 are ST-058-R2's", right);
 }
 
+// -- #615: the reduction step, the rotation parameter tables, RPTA, the coefficient table and a perspective table --
+
+#define REG_KTCTL		0x0B4	// 1800B4H
+#define REG_KTAOF		0x0B6	// 1800B6H
+#define REG_RPTAU		0x0BC	// 1800BCH
+#define REG_RPTAL		0x0BE	// 1800BEH
+#define TABLE_FILL		0xA5A5A5A5UL
+
+// 2^32 / scale, cut toward zero, the nearest that fits past 32 signed bits (ST-058-R2 5.2, p. 120-121): 1.5 gives
+// 0000.AAAA, -100.25 FFFF.FD73, 1.0 1.0, 2.0 0.5, 3 units 55555555H; 0, 1 and 2 units 7FFFFFFFH; -2 units
+// 80000000H, which fits, and -1 unit 80000000H, the nearest.
+static bool reduction_steps(void) {
+	const struct { int32_t scale; uint32_t step; } cases[] = {
+		{ 0x00018000, 0x0000AAAA }, { -0x00644000, 0xFFFFFD73 }, { 0x00010000, 0x00010000 },
+		{ 0x00020000, 0x00008000 }, { 3, 0x55555555 }, { 0, 0x7FFFFFFF }, { 1, 0x7FFFFFFF }, { 2, 0x7FFFFFFF },
+		{ -2, 0x80000000 }, { -1, 0x80000000 },
+	};
+	bool right = true;
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		const uint32_t got = (uint32_t)vdp2_fields_reduction_step(cases[i].scale);
+		if (got != cases[i].step) {
+			printf("     scale %08X: %08X where 2^32 / scale gives %08X\n", (unsigned)cases[i].scale, (unsigned)got,
+			    (unsigned)cases[i].step);
+			right = false;
+		}
+	}
+	return right;
+}
+
+static bool table_equal(const uint32_t *got, const uint32_t *want) {
+	bool right = true;
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		if (got[k] != want[k]) {
+			printf("     longword %u: %08X where the rule gives %08X\n", (unsigned)k, (unsigned)got[k],
+			    (unsigned)want[k]);
+			right = false;
+		}
+	}
+	return right;
+}
+
+// The table's bytes 00H to 5FH, as VRAM holds them, give longword k (4k << 24) | (4k + 1 << 16) | ...: the high
+// byte first (Figure 6.3, p. 155).
+static bool table_read(void) {
+	uint8_t bytes[VDP2_FIELDS_RPT_LONGS * 4];
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	vdp2_scrn_rotation_table_t got;
+	for (uint32_t b = 0; b < sizeof bytes; b++) {
+		bytes[b] = (uint8_t)b;
+	}
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		want[k] = ((4 * k) << 24) | ((4 * k + 1) << 16) | ((4 * k + 2) << 8) | (4 * k + 3);
+	}
+	vdp2_scrn_rotation_table_read(got, bytes);
+	return table_equal(got, want);
+}
+
+// 320 by 224 at the distance 123H and a half: dYst, dX, A, E, kx and ky 1.0; Px:Py and Cx:Cy 00A0:0070; Pz and
+// Cz 0123:0000 (whole dots); 0 in the rest up to KAst, and KAst, dKAst and dKAx as they were.
+static bool table_init(void) {
+	vdp2_scrn_rotation_table_t got;
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		got[k] = TABLE_FILL;
+		want[k] = (k < VDP2_FIELDS_RPT_KAST) ? 0 : TABLE_FILL;
+	}
+	want[VDP2_FIELDS_RPT_DYST] = want[VDP2_FIELDS_RPT_DX] = want[VDP2_FIELDS_RPT_A] = 0x00010000;
+	want[VDP2_FIELDS_RPT_E] = want[VDP2_FIELDS_RPT_KX] = want[VDP2_FIELDS_RPT_KY] = 0x00010000;
+	want[VDP2_FIELDS_RPT_PX_PY] = want[VDP2_FIELDS_RPT_CX_CY] = 0x00A00070;
+	want[VDP2_FIELDS_RPT_PZ] = want[VDP2_FIELDS_RPT_CZ] = 0x01230000;
+	vdp2_scrn_rotation_table_init(got, 320, 224, 0x01238000);
+	return table_equal(got, want) && (vdp2_fields_rpt_pair(0x12345, 0xABCDE) == 0x2345BCDE);
+}
+
+// Table A at 25E7FF00H: its place 7FF00H is word 3FF80H, RPTAU's bits 2 to 0 3 and RPTAL's 15 to 1 FF80H; the other
+// bits of 5A5A stay (5A5B and FF80: 5A5A's bit 0 is 0). At 25E7FF02H, word 3FF81H, RPTAL's bit 0 isn't RPTA's: FF80
+// again.
+static bool table_address(void) {
+	const size_t offsets[2] = { REG_RPTAU, REG_RPTAL };
+	const uint16_t words[2] = { 0x5A5B, 0xFF80 };
+	regs_reset();
+	vdp2_scrn_rotation_table_address_set(VRAM_CPU + 0x7FF00);
+	const bool aligned = regs_only(2, offsets, words);
+	regs_reset();
+	vdp2_scrn_rotation_table_address_set(VRAM_CPU + 0x7FF02);
+	return aligned && regs_only(2, offsets, words);
+}
+
+// The rows 1 to 6 units into A to F; the center 00A0:0070, so Mx = 50.0 - 160.0 = FFB0.0000 and My = 1.0 - 112.0 =
+// FF91.0000 (p. 147); a center at -1 (FFFF) moves the translation by 1.0. The rest of the table stays.
+static bool matrix_set(void) {
+	const fix16_t rows[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+	vdp2_scrn_rotation_table_t got;
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		got[k] = want[k] = TABLE_FILL;
+	}
+	got[VDP2_FIELDS_RPT_CX_CY] = want[VDP2_FIELDS_RPT_CX_CY] = 0x00A00070;
+	want[VDP2_FIELDS_RPT_A] = 1;
+	want[VDP2_FIELDS_RPT_B] = 2;
+	want[VDP2_FIELDS_RPT_C] = 3;
+	want[VDP2_FIELDS_RPT_D] = 4;
+	want[VDP2_FIELDS_RPT_E] = 5;
+	want[VDP2_FIELDS_RPT_F] = 6;
+	want[VDP2_FIELDS_RPT_MX] = 0xFFB00000;
+	want[VDP2_FIELDS_RPT_MY] = 0xFF910000;
+	vdp2_scrn_rotation_matrix_set(got, rows, 0x00500000, 0x00010000);
+	const bool centered = table_equal(got, want);
+	got[VDP2_FIELDS_RPT_CX_CY] = 0xFFFF0000;
+	vdp2_scrn_rotation_matrix_set(got, rows, 0x00500000, 0x00010000);
+	return centered && (got[VDP2_FIELDS_RPT_MX] == 0x00510000) && (got[VDP2_FIELDS_RPT_MY] == 0x00010000);
+}
+
+// Rotation parameter A, two-word coefficients (control 01H) at 25E40000H: number 10000H, KTAOF's bits 2 to 0 1, KTCTL's
+// bits 4 to 0 01H, KAst 0. B, control 3FH (one word, bit 5 no one's) at 25E7FFFEH: number 3FFFFH, KTAOF's bits 10 to
+// 8 3, KTCTL's bits 12 to 8 1FH, KAst FFFF0000H (p. 168-169).
+static bool coeff_set(void) {
+	const size_t offsets[2] = { REG_KTCTL, REG_KTAOF };
+	const uint16_t a_words[2] = { 0x5A41, 0x5A59 };
+	const uint16_t b_words[2] = { 0x5F5A, 0x5B5A };
+	regs_reset();
+	const uint32_t a_kast = vdp2_scrn_rotation_coeff_set(VDP2_SCRN_RBG0_PA, VRAM_CPU + 0x40000, 0x01);
+	const bool a = regs_only(2, offsets, a_words) && (a_kast == 0);
+	regs_reset();
+	const uint32_t b_kast = vdp2_scrn_rotation_coeff_set(VDP2_SCRN_RBG0_PB, VRAM_CPU + 0x7FFFE, 0x3F);
+	return a && regs_only(2, offsets, b_words) && (b_kast == 0xFFFF0000);
+}
+
+// A perspective table centered on 16384, as slMakeKtable's: n = 1 transparent with all seven line color bits
+// (FF000000H), n = 2 64.0 with line 126 (7E400000H), n = 3 42.6667 rounded up to 2AAAABH (7E2AAAABH), n = 9 14.2222
+// (0E38E4H) with line 127 - 15 / 8 = 126, the last before 125 (7E0E38E4H), n = 16383 with line 0 (0 and 128 / 16383 =
+// 200H, 0.0078127 to the nearest: 00000200H).
+static bool perspective_values(void) {
+	const struct { uint32_t number; uint32_t value; } cases[] = {
+		{ 16385, 0xFF000000 }, { 0, 0xFF000000 }, { 16386, 0x7E400000 }, { 16387, 0x7E2AAAAB }, { 16393, 0x7E0E38E4 },
+		{ 32767, 0x00000200 },
+	};
+	bool right = true;
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		const uint32_t got = vdp2_fields_coeff_perspective(cases[i].number, 16384);
+		if (got != cases[i].value) {
+			printf("     coefficient %u: %08X where the rule gives %08X\n", (unsigned)cases[i].number, (unsigned)got,
+			    (unsigned)cases[i].value);
+			right = false;
+		}
+	}
+	return right;
+}
+
+// The largest error of the table's coefficients against the exact 128 / n, n = 2 to 16383, in units of 1/65536:
+// |v n - 2^23| / n. Rounded to the nearest it is at most half a unit; how many are a unit above rounded down is
+// what SGL's rounding down changes (libsgl/scroll.c's exception).
+static bool perspective_error(void) {
+	double largest = 0.0;
+	uint32_t above_floor = 0;
+	bool half = true;
+	for (int32_t n = 2; n < 16384; n++) {
+		const uint32_t v = vdp2_fields_coeff_perspective((uint32_t)(n + 16384), 16384) & VDP2_FIELDS_COEFF_VALUE_MASK;
+		const int64_t off = (int64_t)v * n - 0x800000;
+		const int64_t size = (off < 0) ? -off : off;
+		if (2 * size > n) {
+			half = false;
+		}
+		if ((double)size / n > largest) {
+			largest = (double)size / n;
+		}
+		above_floor += (v != (uint32_t)(0x800000 / n));
+	}
+	printf("     the largest error against 128 / n is %.6f of 1/65536; %u of the 16382 are above 800000H / n rounded "
+	    "down\n", largest, (unsigned)above_floor);
+	return half;
+}
+
+static void rotation_checks(void) {
+	check("FIELDS", "vdp2_fields_reduction_step: 2^32 / scale, cut toward zero, the nearest that fits", reduction_steps());
+	check("FIELDS", "vdp2_scrn_rotation_table_read: each longword's high byte first", table_read());
+	check("FIELDS", "vdp2_scrn_rotation_table_init: the plane as it is, centered, KAst to dKAx kept", table_init());
+	check("FIELDS", "vdp2_scrn_rotation_table_address_set: the place in words, RPTAU bits 2-0, RPTAL 15-1",
+	    table_address());
+	check("FIELDS", "vdp2_scrn_rotation_matrix_set: A to F, Mx and My the translation less the center", matrix_set());
+	check("FIELDS", "vdp2_scrn_rotation_coeff_set: KTCTL's and KTAOF's fields for A and B, KAst", coeff_set());
+	check("FIELDS", "vdp2_fields_coeff_perspective: transparent below 2, 128 / n, the line color", perspective_values());
+	check("FIELDS", "vdp2_fields_coeff_perspective: within half a unit of the exact 128 / n", perspective_error());
+}
+
 static void fields_checks(void) {
 	check("FIELDS", "vdp2_regs_field_set writes the value at the field's place", field_value());
 	check("FIELDS", "vdp2_regs_field_set leaves the value's bits past the field", field_past());
@@ -1642,6 +1827,7 @@ static void fields_checks(void) {
 	check("FIELDS", "vdp2/fields.h's byte groups start and end at ST-058-R2's registers", ends);
 
 	maps_checks();
+	rotation_checks();
 }
 #endif
 

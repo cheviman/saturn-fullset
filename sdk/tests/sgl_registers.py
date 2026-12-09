@@ -1668,7 +1668,8 @@ def controls(args):
 			shutil.rmtree(folder, ignore_errors=True)
 
 	source_control("slKtableRA and RB leave RAMCTL alone", ["slKtableRA", "slKtableRB"],
-		"\t\t_sgl_bank_use(vdp2_fields_vram_bank(a), VDP2_FIELDS_RDBS_COEFFICIENT);\n\t}\n\t_sgl_rotation[table]",
+		"\t\tvdp2_scrn_rotation_bank_set((vdp2_vram_t)address, VDP2_VRAM_USAGE_TYPE_COEFF_TBL, VDP2_SCRN_BANK_MOVE);"
+		"\n\t}\n\t_sgl_rotation[table]",
 		"\t}\n\t_sgl_rotation[table]",
 		[r"DIFF slKtableRA .*register 0x00E", r"DIFF slKtableRB .*register 0x00E"])
 	source_control("slKtableRA and RB with the word size turned over", ["slKtableRA", "slKtableRB"],
@@ -1678,7 +1679,8 @@ def controls(args):
 		"VDP2_FIELDS_KTCTL_RB_SHIFT,\n\t    SGL_BYTE_MASK, address, mode);", "0,\n\t    SGL_BYTE_MASK, address, mode);",
 		[r"DIFF slKtableRB .*register 0x0B4"])
 	source_control("slMakeKtable's line colour one step off", ["slMakeKtable"],
-		"(n + SGL_KTABLE_LINE_ROUND) / SGL_KTABLE_LINE_STEP", "(n + SGL_KTABLE_LINE_ROUND + 1) / SGL_KTABLE_LINE_STEP",
+		"value = _sgl_ktable_floor(value, i);",
+		"value = _sgl_ktable_floor(value, i) + (1UL << VDP2_FIELDS_COEFF_LINE_SHIFT);",
 		[r"DIFF slMakeKtable .*ktable_0\.bin's SHA-256", r"DIFF slMakeKtable .*ktable_1\.bin's SHA-256"])
 	source_control("slMakeKtable writing past its table", ["slMakeKtable"],
 		"i < SGL_KTABLE_LONGS;", "i <= SGL_KTABLE_LONGS;", [r"DIFF slMakeKtable .*outside the table"])
@@ -1686,24 +1688,27 @@ def controls(args):
 		"_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(2),", "_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(3),",
 		[r"DIFF slMapNbg2 .*register 0x03C"])
 	source_control("slRparaInitSet writing KAst, dKAst and dKAx", ["slRparaInitSet"],
-		"k < VDP2_FIELDS_RPT_KAST; k++", "k < VDP2_FIELDS_RPT_LONGS; k++",
+		"\t\t    _sgl_system.screen_dist);\n",
+		"\t\t    _sgl_system.screen_dist);\n"
+		"\t\tfor (uint32_t k = VDP2_FIELDS_RPT_KAST; k < VDP2_FIELDS_RPT_LONGS; k++) {\n"
+		"\t\t\t_sgl_rotation[t][k] = 0;\n\t\t}\n",
 		[r"DIFF slRparaInitSet .*longword 2[123],"])
 	source_control("slRparaInitSet without the screen's distance", ["slRparaInitSet"],
-		"r[VDP2_FIELDS_RPT_PZ] = _sgl_rpt_pair(distance, 0);", "r[VDP2_FIELDS_RPT_PZ] = 0;",
+		"_sgl_system.height,\n\t\t    _sgl_system.screen_dist);", "_sgl_system.height,\n\t\t    0);",
 		[r"DIFF slRparaInitSet .*longword 14,"])
 	source_control("slCurRpara taking 2 for table A", ["slCurRpara"],
 		"(which == 0) ? SGL_RPARA_A", "(which != 1) ? SGL_RPARA_A",
 		[r"DIFF slCurRpara .*must write table B"])
 	source_control("slScrMatConv without the third row's sign", ["slScrMatConv"],
-		"m[2][j] = (FIXED)((uint32_t)0 - (uint32_t)m[2][j]);", "m[2][j] = m[2][j];",
+		"\tfix16_screen_plane_mirror_z(&plane);\n", "",
 		[r"DIFF slScrMatConv .*element [678] "])
 	source_control("slScrMatSet with q one more", ["slScrMatSet"],
 		"/ SGL_KTABLE_SPAN;", "/ SGL_KTABLE_SPAN + 1;", [r"DIFF slScrMatSet .*longword 2[123],"])
 	source_control("slScrMatSet without tz's sign", ["slScrMatSet"],
-		"if (m[SGL_MATRIX_ROW_T][2] > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
-	source_control("slScrMatSet taking Cy for Mx", ["slScrMatSet"],
-		"(uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cx << SGL_FIXED_BITS)",
-		"(uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cy << SGL_FIXED_BITS)", [r"DIFF slScrMatSet .*longword 17,"])
+		"if (tz > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
+	source_control("slScrMatSet taking the translation's y for Mx", ["slScrMatSet"],
+		"plane.translation.x, plane.translation.y);", "plane.translation.y, plane.translation.y);",
+		[r"DIFF slScrMatSet .*longword 17,"])
 	source_control("past 11FH written into the memory after the copy",
 		["slBMPalette", "slColRate", "slPriority", "slZoomMode"],
 		"if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {", "if (offset < 0) {",

@@ -4,7 +4,7 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      07-12-2026
  *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531),
  *                  09-12-2026 (0.3.0: the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's
@@ -12,7 +12,9 @@
  *                  calculation ratio, reduction enable and bit map palette registers, #613),
  *                  09-12-2026 (0.4.0: an address's place in VRAM, a plane's place in units, a map register's plane
  *                  pair, a bit map's map offset, the pattern name control register's supplement, a screen's
- *                  character control read back, #614)
+ *                  character control read back, #614),
+ *                  09-12-2026 (0.5.0: the coordinate increment for a scale, a rotation parameter table's pairs,
+ *                  RPTA's and KTCTL's fields and a perspective coefficient table's longword, #615)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here keeps state, writes a register or checks what it is given: a value out of a field's range
@@ -534,6 +536,88 @@ vdp2_fields_kast(uint32_t number)
 #define VDP2_FIELDS_COEFF_TRANSPARENT	0x80000000UL
 #define VDP2_FIELDS_COEFF_LINE_SHIFT	24
 #define VDP2_FIELDS_COEFF_VALUE_MASK	0x00FFFFFFUL
+
+/* -- #615: the reduction, the rotation parameter table's address and a coefficient table's longword -- */
+
+/// The coordinate increment for a scale (ST-058-R2 5.2, Coordinate Increment Register, p. 120-121): one over the
+/// scale, both 16.16 (2^32 / scale), cut toward zero as a 64 by 32 bit division gives it, so 1.5 gives 0000.AAAA and
+/// -100.25 FFFF.FD73. The register keeps 3 integer bits and 8 of the fraction and doesn't read the rest: cutting at
+/// bit 16 and then at bit 8 is cutting the exact value at bit 8, so the VDP2 gets the reciprocal as finely as the
+/// register holds it (rounding at bit 16 could carry into bit 8). A quotient past 32 signed bits is the nearest that
+/// fits: 7FFFFFFFH for the scales 1 and 2 (2^-16 and 2^-15), 80000000H for -1; and 7FFFFFFFH for 0, which has none.
+/// //? What the console's VDP2 does with a step past its 3 integer bits isn't measured: here the bits are written
+/// and the register drops them.
+#define VDP2_FIELDS_REDUCTION_ONE	((int64_t)1 << 32)	/* 1.0 over a 16.16 scale, in 16.16 */
+
+static inline int32_t
+vdp2_fields_reduction_step(int32_t scale)
+{
+	if (scale == 0) {
+		return INT32_MAX;
+	}
+
+	const int64_t step = VDP2_FIELDS_REDUCTION_ONE / scale;
+
+	if (step > INT32_MAX) {
+		return INT32_MAX;
+	}
+
+	return (step < INT32_MIN) ? INT32_MIN : (int32_t)step;
+}
+
+/// A longword of the rotation parameter table that holds two words, the first in the high one: the viewpoint's Px
+/// and Py, Pz and a word the VDP2 doesn't read, the center's Cx and Cy, Cz and an unread word, each a sign and 13
+/// bits of whole dots (ST-058-R2 6.3, Figure 6.3, p. 154-155).
+#define VDP2_FIELDS_RPT_WORD_MASK	0xFFFF
+
+static inline uint32_t
+vdp2_fields_rpt_pair(uint32_t high, uint32_t low)
+{
+	return ((high & VDP2_FIELDS_RPT_WORD_MASK) << VDP2_FIELDS_RPT_HIGH_SHIFT) | (low & VDP2_FIELDS_RPT_WORD_MASK);
+}
+
+/// The rotation parameter table's address in words: RPTAU's RPTA18 to RPTA16 (bits 2 to 0) and RPTAL's RPTA15 to
+/// RPTA1 (bits 15 to 1); a table starts on a longword, and RPTA6 is A's or B's (6.3, Rotation Parameter Table Address
+/// Register, p. 159).
+#define VDP2_FIELDS_RPTAU_MASK		0x0007
+#define VDP2_FIELDS_RPTAL_MASK		0xFFFE
+
+/// KTCTL's fields in a rotation parameter's byte: RxKTE, RxKDBS, RxKMD and RxKLCE, bits 4 to 0; bits 7 to 5 are no
+/// one's (6.4, Coefficient Table Control Register, p. 168-169).
+#define VDP2_FIELDS_KTCTL_FIELDS	0x001F
+
+/// A perspective coefficient table's longword number, for n = number - middle, the table centered on its middle-th
+/// coefficient (a two-word coefficient, 6.4, Figure 6.7, p. 165): from n = 2 on, the coefficient 128 / n, rounded to
+/// the nearest of its 16 fraction bits (a half would need 2^24 / n whole and odd, so n = 2^24, past any table), and
+/// the line color screen data 127 - (n + 6) / 8,
+/// down to 0, so the line color falls by one every 8 numbers; below 2, 128 / n doesn't fit the coefficient's 7-bit
+/// integer part (127 and 65535/65536 is the largest), and the dot is transparent with all seven line color bits.
+/// Its largest error against the exact 128 / n is half a unit of 1/65536 (sdk/tests/vdp2, #615).
+#define VDP2_FIELDS_COEFF_PERSPECTIVE_ONE	0x800000L	/* 128.0 in the coefficient's 16.16 */
+#define VDP2_FIELDS_COEFF_PERSPECTIVE_FIRST	2
+#define VDP2_FIELDS_COEFF_LINE_TOP	127
+#define VDP2_FIELDS_COEFF_LINE_ROUND	6
+#define VDP2_FIELDS_COEFF_LINE_STEP	8
+#define VDP2_FIELDS_COEFF_LINE_ALL	0x7FUL
+
+static inline uint32_t
+vdp2_fields_coeff_perspective(uint32_t number, uint32_t middle)
+{
+	const int32_t n = (int32_t)number - (int32_t)middle;
+
+	if (n < VDP2_FIELDS_COEFF_PERSPECTIVE_FIRST) {
+		return VDP2_FIELDS_COEFF_TRANSPARENT | (VDP2_FIELDS_COEFF_LINE_ALL << VDP2_FIELDS_COEFF_LINE_SHIFT);
+	}
+
+	int32_t line = VDP2_FIELDS_COEFF_LINE_TOP - (n + VDP2_FIELDS_COEFF_LINE_ROUND) / VDP2_FIELDS_COEFF_LINE_STEP;
+
+	if (line < 0) {
+		line = 0;
+	}
+
+	return ((uint32_t)line << VDP2_FIELDS_COEFF_LINE_SHIFT) |
+	    ((uint32_t)((VDP2_FIELDS_COEFF_PERSPECTIVE_ONE + n / 2) / n) & VDP2_FIELDS_COEFF_VALUE_MASK);
+}
 
 /// @}
 

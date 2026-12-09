@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
 Name:         sgl_exceptions.py
-Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (#484, #613, #614): each exception's lines
+Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (#484, #613, #614, #615): each exception's lines
               are taken out of a copy of scroll.c, and sgl_registers.py replays the function's states of spec/'s
               records against the copy. What it misses is what the exception makes SGL's, and must be the count
               scroll.c's comment gives it.
-Version:      0.3.0
+Version:      0.4.0
 Created:      09-12-2026
 Modified:     09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
               09-12-2026 (0.3.0: the files of several functions counted too, scroll_mixed, scroll_kept and
               scroll_color_mode, #614)
+              09-12-2026 (0.4.0: the rotation parameter tables', coefficient table's and perspective table's
+              exceptions, #615)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_exceptions.py [--cc gcc] [--jobs 8] [--only slCharNbg0]
@@ -183,6 +185,29 @@ EXCEPTIONS = [
 	("slBitMapRbg0, MPOFR the whole address",
 	 ["\t_sgl_past_field(MPOFR, 0, SGL_WORD_MASK, _sgl_address(bitmap) >> VDP2_FIELDS_BITMAP_OFFSET_SHIFT);\n"],
 	 {"slBitMapRbg0": 145, "scroll_mixed": 159, "scroll_kept": 4}),
+	# #615: the rotation parameter tables, the coefficient table and the perspective table.
+	("slRparaInitSet, RPTAU and RPTAL the whole address in words",
+	 ["\t_sgl_rpta_whole(a);\n"],
+	 {"slRparaInitSet": 4}),
+	("slScrMatSet, the span divided first",
+	 ["\t_sgl_ramp_q(r, m[0][2], m[1][2], m[SGL_MATRIX_ROW_T][2], width - 1, height - 1);\n"],
+	 {"slScrMatSet": 450}),
+	# slScrMatSet's half the screen at 640 and 704 dots: scroll.md's #380 run, which spec/ has no record of (55 of 198).
+	("slKtableRA and slKtableRB, KTCTL's byte past the fields",
+	 ["\t_sgl_past_field(KTCTL, (uint16_t)(VDP2_FIELDS_KTCTL_FIELDS << shift), (uint16_t)byte_mask,\n"
+	  "\t    ((uint32_t)mode & mode_mask) << shift);\n"],
+	 {"slKtableRA": 1885, "slKtableRB": 1813}),
+	("slKtableRA and slKtableRB, KTAOF's byte cleared",
+	 ["\t_sgl_past_field(KTAOF, (uint16_t)(VDP2_FIELDS_KTAOS_MASK << shift), (uint16_t)byte_mask, 0);\n"],
+	 {"slKtableRA": 538, "slKtableRB": 538}),
+	("slKtableRA and slKtableRB, RxKTAOS from the whole address",
+	 ["\t_sgl_past_field(KTAOF, 0, (uint16_t)(VDP2_FIELDS_KTAOS_MASK << shift),\n"
+	  "\t    vdp2_fields_ktaos(vdp2_fields_coefficient_number(_sgl_address(address),\n"
+	  "\t    (mode & VDP2_FIELDS_KTCTL_KDBS) != 0)) << shift);\n"],
+	 {"slKtableRA": 17, "slKtableRB": 0}),
+	("slMakeKtable, the coefficient rounded down",
+	 ["\t\tvalue = _sgl_ktable_floor(value, i);\n"],
+	 {"slMakeKtable": 2}),
 ]
 
 

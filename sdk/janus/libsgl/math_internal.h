@@ -51,6 +51,12 @@ typedef FIXED sgl_matrix_t[SGL_MATRIX_ROWS][SGL_MATRIX_COLS];
  * slInitSystem puts it back (system.md, "The matrix stack"). */
 void _sgl_matrix_reset(void);
 
+/* SGL's MATRIX into gamemath's layout and back (math.c): scroll.c's slScrMatSet and slScrMatConv hand the current
+ * matrix to gamemath (#615). */
+struct fix16_mat43;
+void _sgl_matrix_from(struct fix16_mat43 *out, FIXED (*m)[SGL_MATRIX_COLS]);
+void _sgl_matrix_to(FIXED (*m)[SGL_MATRIX_COLS], const struct fix16_mat43 *in);
+
 /* A sum of products is one 64-bit sum shifted right by 16, rounding towards minus infinity: math.md's
  * slMultiMatrix and slCalcPoint (#256), and gamemath's fix16_mat43_stack.h rounding, through which the stack's
  * functions go (#569). A lone product is taken the same way. These two are for the arithmetic that stays SGL's

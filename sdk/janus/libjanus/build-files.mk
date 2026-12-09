@@ -304,6 +304,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/fix16/:fix16_mat43_stack.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_quat.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_screen_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_trig.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_trig_trunc.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_vec2.h:janus/gamemath/fix16/ \
