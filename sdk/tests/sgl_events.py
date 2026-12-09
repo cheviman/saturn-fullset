@@ -49,11 +49,11 @@ The vector table (#364): every disc prints which of the master's 128 vectors dif
 before slInitSystem, and system.md says none (VECTORS_SAID, checked there word for word): the line must say "none",
 the CPU's exceptions (4 to 12) and the on-chip modules' interrupts included (#504). Two controls of s9 must
 fail: sgl_events_s9_plain links an event.c whose link writes are plain C stores, as before #364, slCloseEvent's two
-side by side (the second goes out), and sgl_events_s9_crash asks for Janus's crash screen (libsgl.h), which sets
-Janus's handlers. The on-chip vectors' control (#504), sgl_events_s2_services, asks for each of Janus's services
-that runs on one of the master's on-chip interrupts right after slInitSystem: its line must list exactly
-VECTORS_JANUS, the 11 vectors Janus's start wrote itself until #504 (every scenario listed them then), which shows
-the line sees each of them and each service still sets its own when asked.
+side by side (the second goes out), and sgl_events_s9_crash asks for Janus's crash screen (sys_crash_screen_set,
+#583), which sets Janus's handlers. The on-chip vectors' control (#504), sgl_events_s2_services, asks for each of
+Janus's services that runs on one of the master's on-chip interrupts right after slInitSystem: its line must list
+exactly VECTORS_JANUS, the 11 vectors Janus's start wrote itself until #504 (every scenario listed them then), which
+shows the line sees each of them and each service still sets its own when asked.
 The first draft of run_disc and main was the local worker's, reviewed.
 
 The open disc (#402, sgl_events/open.c) makes each part of records/event_open.txt again, #331's answers, and

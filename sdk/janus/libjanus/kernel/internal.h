@@ -46,8 +46,8 @@ typedef void (*free_func_t)(void *p);
 void __reset(void);
 
 void __mm_init(void);
-/* __mm_init with the heap ending at end, not at the end of high work RAM (libsgl's start, #269): __mm_init itself
- * keeps its constant end, so Janus's own programs keep their code */
+/* __mm_init with the heap ending at end, not at the end of high work RAM (sys_start.heap_end, sys/init.h, #583;
+ * libsgl's start's, #269): __mm_init itself keeps its constant end, so Janus's own programs keep their code */
 void __mm_init_heap_end(void *end);
 
 void *__malloc(size_t n);

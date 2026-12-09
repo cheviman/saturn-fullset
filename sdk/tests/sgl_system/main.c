@@ -114,7 +114,7 @@ main(void)
 {
 #ifdef SGL_SYSTEM_PRE
 	/* system.md's run pre224: stopped before slInitSystem, every interrupt still masked as SGL's start leaves them
-	 * (start.sx), so its dump holds what the BIOS and libsgl's start left when main started (#269). */
+	 * (libsgl's start.c, #583), so its dump holds what the BIOS and libsgl's start left when main started (#269). */
 	while (true) {
 	}
 #endif

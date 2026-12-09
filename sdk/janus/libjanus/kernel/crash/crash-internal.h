@@ -93,9 +93,13 @@ __noreturn extern void __crash_slave_take(void);
 /// unless the program has its own NMI handler, and then this shows the crash.
 extern void __crash_slave_check(void);
 
+/// The crash's state, before anything can fail; and with nmi, __crash_nmi_set (cpu_init.c: the start's description's
+/// exceptions, #583).
+extern void __crash_init(bool nmi);
+
 /// Puts the NMI's entry in the master's vector table, ahead of the one it had, which gets the NMIs that aren't a
 /// crash's.
-extern void __crash_init(void);
+extern void __crash_nmi_set(void);
 
 /// The program's symbol table, or false with why in *reason: the program has none, its size was overwritten (past
 /// the end of high work RAM, or not a multiple of JSYM_EMBED_ALIGN, #410), or the table was.

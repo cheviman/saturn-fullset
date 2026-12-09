@@ -5,6 +5,7 @@
  *    Version:      0.1.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
+ *                  09-12-2026 (#583: the master's VCRB by its claim, as the start's description leaves it)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU has its own SCI and its own FIFO here, and only that CPU touches them, so the two need no lock
@@ -249,8 +250,12 @@ _fifo_start(fifo_t *fifo)
 	cpu_sci_interrupt_priority_set((cpu_dual_executor_get() == CPU_MASTER)
 	    ? TXI_PRIORITY_MASTER : TXI_PRIORITY_SLAVE);
 
-	cpu_ioregs->vcrb = (CPU_INTC_INTERRUPT_SCI_TXI << VCRB_TXI_SHIFT) | CPU_INTC_INTERRUPT_SCI_TEI;
-	// On the master the vector too: Janus's start leaves the BIOS's there until a service asks for it (#504).
+	// The slave's VCRB whole; the master's TXI field and vector when it claims them, which writes only what differs:
+	// with SYS_START_INTC_BIOS its VCRB is the BIOS's but for TXI (#583), and Janus's start leaves the BIOS's vector
+	// there until a service asks for it (#504).
+	if (cpu_dual_executor_get() != CPU_MASTER) {
+		cpu_ioregs->vcrb = (CPU_INTC_INTERRUPT_SCI_TXI << VCRB_TXI_SHIFT) | CPU_INTC_INTERRUPT_SCI_TEI;
+	}
 	__cpu_sci_txi_claim();
 
 	cpu_ioregs->scr = cpu_ioregs->scr | SCR_TIE;

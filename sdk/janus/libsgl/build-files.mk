@@ -7,17 +7,14 @@ LIB_SRCS:= \
 	math.c \
 	perspective.c \
 	polygon.c \
-	preload.c \
 	scroll.c \
 	sprite.c \
-	start.sx \
+	start.c \
 	system.c \
 	workarea.c
 
-# A program on the SGL face starts as SGL's start does (#269): libsgl's start file and the specs that link it
-# in place of Janus's, staged beside libjanus's (sdk/cmake/libjanus.cmake)
-SUPPORT_SRCS:= \
-	sgl-crt0.sx
+# A program on the SGL face starts through Janus's start with SGL's description of it (start.c, #583): no start
+# file of libsgl's own.
 
 # sgl.x, the link check sgl-main.specs adds (#533), goes where the specs go: lib/, where gcc's -B finds both
 SPECS:= \
