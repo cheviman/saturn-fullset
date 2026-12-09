@@ -65,10 +65,13 @@ __cpu_sci_init(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    cpu_ioregs->vcra = (CPU_INTC_INTERRUPT_SCI_ERI << 8) | CPU_INTC_INTERRUPT_SCI_RXI;
-    cpu_ioregs->vcrb = (CPU_INTC_INTERRUPT_SCI_TXI << 8) | CPU_INTC_INTERRUPT_SCI_TEI;
+    /* The master's only as the start's description says (sys_start.intc, #583) */
+    if (__cpu_intc_start_writes()) {
+        cpu_ioregs->vcra = (CPU_INTC_INTERRUPT_SCI_ERI << 8) | CPU_INTC_INTERRUPT_SCI_RXI;
+        cpu_ioregs->vcrb = (CPU_INTC_INTERRUPT_SCI_TXI << 8) | CPU_INTC_INTERRUPT_SCI_TEI;
 
-    cpu_sci_interrupt_priority_set(0);
+        cpu_sci_interrupt_priority_set(0);
+    }
 
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 

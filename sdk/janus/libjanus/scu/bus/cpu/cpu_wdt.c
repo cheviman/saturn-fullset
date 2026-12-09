@@ -34,8 +34,11 @@ cpu_wdt_init(cpu_wdt_clock_t clock_div)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    cpu_ioregs->vcrwdt &= ~0x7F00;
-    cpu_ioregs->vcrwdt |= CPU_INTC_INTERRUPT_WDT_ITI << 8;
+    /* The master's only as the start's description says (sys_start.intc, #583) */
+    if (__cpu_intc_start_writes()) {
+        cpu_ioregs->vcrwdt &= ~0x7F00;
+        cpu_ioregs->vcrwdt |= CPU_INTC_INTERRUPT_WDT_ITI << 8;
+    }
 
     cpu_ioregs->wtcsrw = CPU_WDT_WTCSR(clock_div & 0x07);
 

@@ -2,7 +2,7 @@
 """
 Name:         reproducible.py
 Description:  Two clean builds of the same tree give byte-identical libraries and start files (#442): libjanus.a,
-              libsgl.a, the optional libraries, janus-crt0.o, init.o, sgl-crt0.o, and everything else the stage
+              libsgl.a, the optional libraries, janus-crt0.o, init.o, and everything else the stage
               holds (the specs, linker scripts and headers).
 Version:      0.1.0
 Created:      03-12-2026
@@ -18,8 +18,8 @@ build folder, so builds in two different folders differ for a reason that isn't 
 one that configured the reference (CMAKE_COMMAND); CMAKE in the environment overrides it.
 
 --control seed builds from a copy of the sdk whose libjanus.cmake gives no -frandom-seed: the run must FAIL,
-naming the libraries and init.o, whose LTO sections then take a random suffix. janus-crt0.o and sgl-crt0.o are
-assembly, with no LTO bytecode, and are the same either way.
+naming the libraries and init.o, whose LTO sections then take a random suffix. janus-crt0.o is assembly, with no
+LTO bytecode, and is the same either way (libsgl's sgl-crt0.o, assembly too, is gone since #583).
 """
 
 import hashlib
@@ -34,7 +34,7 @@ import buildlog
 
 
 # What the stage must hold for the comparison to mean anything: a build that staged nothing compares equal.
-REQUIRED = ("lib/libjanus.a", "lib/libsgl.a", "lib/janus-crt0.o", "lib/init.o", "lib/sgl-crt0.o")
+REQUIRED = ("lib/libjanus.a", "lib/libsgl.a", "lib/janus-crt0.o", "lib/init.o")
 
 # sdk/cmake/libjanus.cmake: the line that gives each source its seed, which --control seed takes out of the copy.
 CONTROL_LINE = "\t\tset_property(SOURCE \"${_src}\" PROPERTY COMPILE_OPTIONS \"-frandom-seed=${_rel}\")\n"

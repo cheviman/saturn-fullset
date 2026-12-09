@@ -75,8 +75,11 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	kernel/input/input.c
 
+# start.c: the description of Janus's own start, a member of its own so that a program's or libsgl's description
+# takes its place (#583)
 LIB_SRCS+= \
 	kernel/sys/init-kept.c \
+	kernel/sys/start.c \
 	kernel/sys/dma-queue.c \
 	kernel/sys/dma-queue-internal.c \
 	kernel/sys/log.c \

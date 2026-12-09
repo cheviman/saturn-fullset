@@ -58,7 +58,7 @@
 #define SGL_EVENT_GIVE_LOW_BYTE		0x00FF
 
 /* The event list's own variables (event.md, #306). SGL's sit at 0x060FFC00 to 0x060FFC0F (interface.json's
- * library_address); libsgl's start puts the master's thread-local block there (start.sx, preload.c), so they are
+ * library_address); libsgl's start puts the master's thread-local block there (start.c, #583), so they are
  * libsgl's own objects, as SynchConst is (system.c). A program reaches them by name: no header declares them,
  * interface.json gives their type. */
 EVENT *EventTop;

@@ -107,8 +107,8 @@ saturn_add_disc(sgl_events_s9_plain
 target_include_directories(sgl_events_s9_plain PRIVATE "${_libsgl}")
 target_compile_definitions(sgl_events_s9_plain PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1)
 
-# sgl_events_s9_crash: s9 with Janus's crash screen asked for before slInitSystem (libsgl.h): the vector table
-# changes, which system.md says SGL doesn't do, and its line must fail.
+# sgl_events_s9_crash: s9 with Janus's crash screen asked for before slInitSystem (sys_crash_screen_set, #583): the
+# vector table changes, which system.md says SGL doesn't do, and its line must fail.
 saturn_add_disc(sgl_events_s9_crash
 	SOURCES main.c
 	LIBRARIES sgl

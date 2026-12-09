@@ -3,9 +3,10 @@
  *    Description:  The SH7604's user break controller (#194): the stack guard on channel A of each CPU and the
  *                  handler of vector 12 that reports a stack overflow. libyaul's file was an empty
  *                  cpu_ubc_init.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      26-11-2026
  *    Modified:     30-11-2026
+ *                  09-12-2026 (0.3.0: the master's left to the BIOS with the start's SYS_START_EXCEPTIONS_BIOS, #583)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,9 +52,13 @@ __cpu_ubc_init(void)
 
 	if (master) {
 		// Both CPUs' vector 12, from the master as the SCI's are (cpu_sci.c): the BIOS's call writes either
-		// CPU's vector table.
-		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_UBC, __exception_user_break_master);
+		// CPU's vector table. With SYS_START_EXCEPTIONS_BIOS the master's 12 and its UBC stay as the BIOS left
+		// them, and it has no guard, until sys_crash_screen_set calls this again (#583).
 		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_UBC + CPU_INTC_INTERRUPT_SLAVE_BASE, __exception_user_break_slave);
+		if (!__cpu_crash_screen()) {
+			return;
+		}
+		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_UBC, __exception_user_break_master);
 	}
 
 	// Both channels off, then BRCR whole: the SH7604 mode, no flag, no sequence, no data compare, breaks

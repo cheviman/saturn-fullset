@@ -5,6 +5,7 @@
  *    Version:      0.1.0
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
+ *                  09-12-2026 (#583: main's caller, __sys_main_enter, ends the list; libsgl has no start of its own)
  *    Author:       Sebastian Toyos
  *
  *    What can't be known is not guessed: the list of frames stops there, and the text says so with a `?`. Every read
@@ -512,20 +513,23 @@ _access_find(const cpu_registers_t *regs, const jsym_t *sym, best_t *best)
 // ============================================================================
 //   THE CALLS
 // ============================================================================
-// The first functions of each CPU: nothing called them, so the list of frames ends there. A program has Janus's start
-// (__sys_init) or libsgl's (#269), and the other's is a weak reference, 0. No function is at 0, so it matches none.
+// The first functions of each CPU: nothing called them, so the list of frames ends there. Janus's start, the program
+// on the SGL face's too since #583: __sys_init, and __sys_main_enter (janus-crt0.sx), which calls main. Weak
+// references, 0 in a program without Janus's start (a disc of its own start file); no function is at 0, so it
+// matches none. Each declared with its own type (init.c's): another type warned at every program's link, where LTO
+// sees both (-Wlto-type-mismatch).
 static bool
 _base(uint32_t function)
 {
 	extern void __sys_init(void) __weak;
+	extern void __sys_main_enter(uint32_t sr, const void *stack, char **argv) __weak;
 	extern void __slave_polling_entry(void);
 	extern void __slave_ici_entry(void);
-	extern void __Start(void) __weak;
 
 	return ((function == (uint32_t)__sys_init) ||
+	    (function == (uint32_t)__sys_main_enter) ||
 	    (function == (uint32_t)__slave_polling_entry) ||
-	    (function == (uint32_t)__slave_ici_entry) ||
-	    ((__Start != NULL) && (function == (uint32_t)__Start)));
+	    (function == (uint32_t)__slave_ici_entry));
 }
 
 // Whether the function returns from an exception: it is in a vector, and nothing called it. Its unwind data gives PR,

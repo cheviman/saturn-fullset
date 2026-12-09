@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -12,18 +12,20 @@
  *                  08-12-2026 (0.7.0: slIntFunction, from Janus's last V-blank-in callback, #547)
  *                  08-12-2026 (0.8.0: SGL's copy is Janus's register shadow, sent by the V-blank-in itself, #571)
  *                  08-12-2026 (0.8.1: slTVOff through Janus's register-level calls, #581)
+ *                  09-12-2026 (0.9.0: the BIOS's exception vectors and the crash screen are Janus's start's
+ *                  description, start.c, and sys_crash_screen_set, #583)
  *    Author:       Sebastian Toyos
  *
  *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
  *    and the frames leave" (#255). What it leaves open is //? at its place. Of VDP1's command tables it writes
  *    only the words system.md says slInitSystem writes (#319, #350).
  *
- *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through libsgl's start, not
- *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). SGL's own 19552 bytes of
- *    character data in VDP2 VRAM are not libsgl's to give: system.md gives them only as places, sizes and hashes.
- *    The two 9664-byte regions get libsgl's own cells instead (cells.inc, gen_cells.py, #362), one block in the
- *    program that the judge can find and replace with SGL's on the spec side's machine; the two small tables are
- *    base_state.inc's.
+ *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through Janus's start with
+ *    SGL's description, which leaves the chips (start.c, #583), and slInitSystem starts Janus's chips without its
+ *    clears (#269). SGL's own 19552 bytes of character data in VDP2 VRAM are not libsgl's to give: system.md gives
+ *    them only as places, sizes and hashes. The two 9664-byte regions get libsgl's own cells instead (cells.inc,
+ *    gen_cells.py, #362), one block in the program that the judge can find and replace with SGL's on the spec
+ *    side's machine; the two small tables are base_state.inc's.
  *
  *    The 352 family of modes (352 and 704 dots) runs on the 352 mode's system clock, which slInitSystem sets through
  *    the boot ROM's clock change routine before Janus's chips start (#269).
@@ -36,9 +38,7 @@
 
 #include <bios.h>
 #include <cpu/dmac.h>
-#include <cpu/dual.h>
 #include <cpu/intc.h>
-#include <cpu/ubc.h>
 #include <scu/dma.h>
 #include <scu/ic.h>
 #include <smpc/smc.h>
@@ -53,51 +53,11 @@
 #include "base_state.inc"
 #include "cells.inc"
 
-/* Janus's chips without its clears (kernel/sys/init.c, #269) */
+/* Janus's chips without its clears (kernel/sys/init.c, #269). The master's CPU exceptions, vectors 4 to 12, stay
+ * the BIOS's when they start, as slInitSystem and the 8 frames after it change none of the master's vector table
+ * (system.md, "The exception vectors", #364): Janus's start's description, start.c's SYS_START_EXCEPTIONS_BIOS
+ * (#583), and Janus's sys_crash_screen_set puts its screen there. */
 extern void __sys_init_kept(void);
-
-/* The master's CPU exceptions, vectors 4 to 12 (SH7604 hardware manual, table 4.3, p. 66: general illegal
- * instruction to user break, the address error 9 among them). slInitSystem and the 8 frames after it change none of
- * the master's vector table (system.md, "The exception vectors", #364), so with SGL an exception goes to the BIOS's
- * handler. Janus's chips start with its own handlers there, for its crash screen (cpu_init.c, cpu_ubc.c,
- * crash.c's NMI), and slInitSystem puts the BIOS's back unless the program asked for Janus's (sgl_crash_screen_set,
- * libsgl.h). //? The slave's table, the frames after the eighth and the console are not measured (system.md): the
- * slave keeps Janus's. The on-chip modules' interrupts (SCI, FRT, WDT, DMAC, DIVU: 0x60-0x66, 0x68, 0x6C-0x6E)
- * need nothing here: Janus's start leaves the BIOS's there, and each of Janus's services writes its own only when
- * the program asks for it (__cpu_intc_master_claim, cpu-internal.h, #504), which a program that calls only SGL
- * never does (libsgl's copies use the DMAC without its interrupt). sgl_events.py checks none changes. */
-#define SGL_EXCEPTION_FIRST	4
-#define SGL_EXCEPTION_LAST	12
-#define SGL_EXCEPTION_COUNT	(SGL_EXCEPTION_LAST - SGL_EXCEPTION_FIRST + 1)
-
-static bool _sgl_crash_screen;		/* the program asked for Janus's handlers */
-static bool _sgl_exceptions_kept;	/* slInitSystem has kept them in _sgl_janus_exceptions */
-static cpu_intc_ihr_t _sgl_janus_exceptions[SGL_EXCEPTION_COUNT];
-
-static void
-_sgl_exceptions_set(const cpu_intc_ihr_t *handlers)
-{
-	/* Through the BIOS's call, as Janus writes them; only the ones that differ. */
-	for (uint32_t k = 0; k < SGL_EXCEPTION_COUNT; k++) {
-		const cpu_intc_interrupt_t vector = (cpu_intc_interrupt_t)(SGL_EXCEPTION_FIRST + k);
-
-		if (cpu_intc_ihr_get(vector) != handlers[k]) {
-			cpu_intc_ihr_set(vector, handlers[k]);
-		}
-	}
-}
-
-void
-sgl_crash_screen_set(void)
-{
-	/* Before slInitSystem, slInitSystem keeps Janus's when its chips start; after it, they go back now with the
-	 * stack guard Janus's start arms (cpu_ubc.c), whose break is vector 12. */
-	_sgl_crash_screen = true;
-	if (_sgl_exceptions_kept) {
-		_sgl_exceptions_set(_sgl_janus_exceptions);
-		cpu_ubc_stack_guard_set(cpu_dual_master_stack_end_get());
-	}
-}
 
 sgl_system_t _sgl_system;
 
@@ -486,31 +446,14 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	 * routine sends one of its own at its end. */
 	smpc_smc_resenab_call();
 
-	/* Janus's chips start here, not before main (#269): libsgl's start ran in place of __sys_init, as SGL's does
-	 * (start.sx, sgl-crt0.sx), so the CPU, the SCU, the V-blank handlers and the VDPs' state start now, without
+	/* Janus's chips start here, not before main (#269): Janus's start left them, as SGL's does (start.c's
+	 * SYS_START_CHIPS_LEFT, #583), so the CPU, the SCU, the V-blank handlers and the VDPs' state start now, without
 	 * __sys_init's clears of VDP1 VRAM, the frame buffers and color RAM, which SGL keeps as the BIOS left them.
 	 * That start sends SSHOFF and SSHON, slInitSystem's next SMPC commands, to start Janus's slave (cpu_dual.c).
 	 * //? SGL's slave runs SGL's own code, which spec/ doesn't describe: Janus's slave loop stands for it (#238).
-	 * The master's exception vectors stay the BIOS's (SGL_EXCEPTION_FIRST, #364): Janus's start writes its own,
-	 * which are kept for sgl_crash_screen_set, and the BIOS's go back unless the program asked for Janus's. */
-	cpu_intc_ihr_t bios_exceptions[SGL_EXCEPTION_COUNT];
-
-	for (uint32_t k = 0; k < SGL_EXCEPTION_COUNT; k++) {
-		bios_exceptions[k] = cpu_intc_ihr_get((cpu_intc_interrupt_t)(SGL_EXCEPTION_FIRST + k));
-	}
-
+	 * The master's exception vectors stay the BIOS's, and Janus's stack guard off, as SGL arms none (system.md,
+	 * "What slInitSystem writes to the chips' registers" names no UBC register): start.c's description (#583). */
 	__sys_init_kept();
-
-	for (uint32_t k = 0; k < SGL_EXCEPTION_COUNT; k++) {
-		_sgl_janus_exceptions[k] = cpu_intc_ihr_get((cpu_intc_interrupt_t)(SGL_EXCEPTION_FIRST + k));
-	}
-	_sgl_exceptions_kept = true;
-	if (!_sgl_crash_screen) {
-		_sgl_exceptions_set(bios_exceptions);
-		/* Janus's stack guard breaks to vector 12, the BIOS's now: off, as SGL arms none (system.md, "What
-		 * slInitSystem writes to the chips' registers" names no UBC register). */
-		cpu_ubc_stack_guard_clear();
-	}
 
 	_sgl_base_state(tv);
 

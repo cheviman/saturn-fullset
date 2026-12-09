@@ -296,8 +296,8 @@ function(_janus_optional_library project)
 	if(NOT _name STREQUAL "sgl")
 		_libjanus_sgl_names_check(janus_${_name} ${project} "${_dir}")
 	endif()
-	# A library's own start files and specs (#269: libsgl's sgl-crt0 and sgl-main.specs), staged as libjanus's
-	# are: each object by its stem in lib/, each specs file in lib/, where gcc's -B finds them.
+	# A library's own start files and specs (#269: libsgl's sgl-main.specs, and its start file until #583), staged as
+	# libjanus's are: each object by its stem in lib/, each specs file in lib/, where gcc's -B finds them.
 	if(LIBJANUS_SUPPORT_SRCS)
 		list(TRANSFORM LIBJANUS_SUPPORT_SRCS PREPEND "${_dir}/" OUTPUT_VARIABLE _support)
 		foreach(_src IN LISTS _support)
