@@ -81,6 +81,42 @@ fix16_vec2_normalized(const fix16_vec2_t * __restrict v0,
     _vec2_unit(v0, result);
 }
 
+/* #588: the option beside the exact unit vector, as _vec2_unit with the reciprocal from fix16_vec-internal.h's table
+ * and two Newton steps instead of fix16_sqrt's loop and the DIVU; result may be v0, as there. */
+static void
+_vec2_unit_table_newton2(const fix16_vec2_t *v0, fix16_vec2_t *result)
+{
+    fix16_vec2_t scaled;
+    int32_t shift;
+
+    if (!_vec2_scale(v0, &scaled, &shift)) {
+        fix16_vec2_zero(result);
+
+        return;
+    }
+
+    const int32_t reciprocal = __fix16_vec_reciprocal_newton(fix16_vec2_sqr_length(&scaled),
+        __fix16_vec_newton_table, FIX16_VEC_NEWTON_STEPS);
+
+    result->x = __fix16_vec_unit_component(scaled.x, reciprocal);
+    result->y = __fix16_vec_unit_component(scaled.y, reciprocal);
+}
+
+//ok, 09-12-2026
+void
+fix16_vec2_normalize_table_newton2(fix16_vec2_t *v0)
+{
+    _vec2_unit_table_newton2(v0, v0);
+}
+
+//ok, 09-12-2026
+void
+fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict v0,
+    fix16_vec2_t * __restrict result)
+{
+    _vec2_unit_table_newton2(v0, result);
+}
+
 fix16_t
 fix16_vec2_length(const fix16_vec2_t *v0)
 {

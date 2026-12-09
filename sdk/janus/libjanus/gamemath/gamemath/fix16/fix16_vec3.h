@@ -309,6 +309,38 @@ extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
 /// @param v0 The vector @ref fix16_vec3_normalize_start was given, unchanged since; made unit in place.
 extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 
+/// @brief Turns a vector into its unit vector with a table's guess and two Newton steps: an option beside
+/// @ref fix16_vec3_normalize for a program that wants the cycles back (#588). The exact one stays the default.
+///
+/// @details The vector is scaled as @ref fix16_vec3_normalize scales it (its largest component in [16.0, 32.0),
+/// #136), and 1 / length comes from a table of 88 guesses of 2^42 / sqrt(S), indexed by the top bits of the scaled
+/// vector's squared length S (a raw fix16, in [2^24, 3 * 2^26)): S >> 21, 8 to 95, each entry the guess whose
+/// relative error is the same at both ends of its range (gen_vec_newton.py). Two Newton steps on 1 / sqrt refine
+/// it, with multiplications only (dmuls.l): no square root loop and no DIVU division, so nothing to start and end
+/// apart. Each component is then the scaled one times the reciprocal, rounded, as the exact one.
+///
+/// Its error against the exact unit vector (worked out in Python with exact integers, sdk/tests/fix16_vec_newton.py,
+/// every entry's range at both ends and a sweep across fix16's range): each component within 0.79 steps, from half a
+/// step of rounding, 0.17 steps of the guess and the steps (their reciprocal is from 2.6e-6 under to 0.1e-6 over the
+/// exact one), 0.11 steps of the scale (a component cut to 21 bits when the vector is scaled down) and 0.01 of the
+/// other cuts; the unit vector's length within 1.04 steps of 1.0. Measured over the test's 439 vectors: 0.53 steps
+/// and 0.70, the exact one's the same 0.53 and 0.69.
+///
+/// Its cost on the native (fix16_vec_newton.py, 09-12-2026, passes of the exact and the option interleaved, the
+/// option faster in every pair): 290 cycles a unit vector against the exact one's 555 for vectors already in
+/// [16.0, 32.0), 350 against 615 over every scale of fix16, the call taken out. Both pay the same scale.
+///
+/// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
+extern void fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0);
+
+/// @brief The unit vector of a vector with a table's guess and two Newton steps, as
+/// @ref fix16_vec3_normalize_table_newton2 (#588): an option beside @ref fix16_vec3_normalized.
+///
+/// @param      v0     The vector.
+/// @param[out] result Its unit vector; the zero vector for the zero vector.
+extern void fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
+  fix16_vec3_t * __restrict result);
+
 /// @brief Not yet documented.
 ///
 /// @param v0 Not yet documented.

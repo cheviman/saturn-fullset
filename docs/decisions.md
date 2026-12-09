@@ -8810,6 +8810,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The checks** (`sdk/README.md`'s mic3d list on the native, 58 runs with their controls): all pass on 83546f08 and
   with this change, and face_shade's two with it.
 
+### gamemath's fast unit vector: a table's guess and two Newton steps, an option beside the exact one (#588, 08-12-2026)
+
+- **The option** (`fix16_vec3.h`, `fix16_vec2.h`): `fix16_vec3_normalize_table_newton2`,
+  `fix16_vec3_normalized_table_newton2` and their `fix16_vec2` pair, named for what they do. The exact functions
+  stay what a program gets unless it asks (Sebas, 08-12-2026: not a rule that rough but fast wins, a flexibility
+  for a program that needs the cycles back). No `_start` / `_end` pair: there is no DIVU division to overlap.
+- **The shape of Quake III's fast inverse square root, not its trick.** The trick reads a float's exponent; the
+  SH-2 has no floats, and #136's scale already is the exponent: the scaled vector's squared length S is in
+  [2^24, 3 * 2^26). A table of 88 guesses of 2^42 / sqrt(S) indexed by S >> 21 (8 to 95), each the guess whose
+  relative error is the same at both ends of its range (`gen_vec_newton.py` writes it from that rule, in integers),
+  then two Newton steps on 1 / sqrt, three `dmuls.l` each: no square root loop and no DIVU. The components are the
+  exact one's, the scaled ones times the reciprocal, rounded. The guess is off by up to 2.94% (index 8), the first
+  step leaves 0.13%, the second 2.6e-6.
+- **88 entries (352 bytes) and two steps.** The reciprocal's largest error at the ends of every entry's range, in
+  `gen_vec_newton.py`'s arithmetic, on a unit component: 0.17 steps, under the rounding's half; 44 entries
+  (S >> 22) 2.2 steps; 176 entries (704 bytes) 0.011 steps at the same cycles, twice the memory; three steps 0.011
+  from 22 entries, a step's cycles more. One step needs 1408 entries (5.6 KB, past the SH-2's 4 KB cache) for 0.37
+  steps and 2816 for 0.09; 88 entries and one step leave 86 steps.
+- **Its error is stated in the headers and the test reads it from them:** each component within 0.79 steps of the
+  exact unit vector (0.77 for a 2-vector): half a step of rounding, 0.17 of the guess and the steps, 0.11 (0.09) of
+  the scale's cut to 21 bits, 0.01 of the other cuts; the unit vector's length within 1.04 steps of 1.0 (0.88).
+- **Measured** (`py sdk/tests/fix16_vec_newton.py build/ref`, Windows, s484-base's chevoz_headless, 1500 frames,
+  09-12-2026), against the exact unit vector worked out with Python's integers, over both ends of every entry
+  (88 for a 3-vector, 56 for a 2-vector, each within 191 units of S of its end, 9.1e-5 of a range), a sweep of 256
+  across fix16's range and the named ends: the largest component error 0.53 steps and length error 0.70 (3-vector),
+  0.52 and 0.62 (2-vector); the exact functions on the same vectors 0.53 and 0.69, 0.51 and 0.60. Every unit vector
+  is `fix16_vec-internal.h`'s arithmetic exactly, and normalize and normalized agree. Controls, the same code on the
+  same disc: one Newton step fewer 86 steps, each index reading its neighbour's entry 12 steps; nm finds
+  `_control_vec3`, `_control_vec2`, `_control_reciprocal` and `_neighbour_table` beside the option's functions.
+- **The cycles of one unit vector**, the exact against the option, interleaved (xnnx nxxn, each first in half the
+  pairs), the call taken out, the option faster in all 16 pairs: 3-vector 290 against 555 for vectors already in
+  [16.0, 32.0), 350 against 615 over every scale of fix16; 2-vector 180 against 434, 265 against 517. The Newton
+  loop unrolled (`#pragma GCC unroll`: GCC's -O2 had kept it a loop) took 10 cycles off, the same unit vectors.
+  What is left of the option's cost is mostly the scale both share (`_vec3_scale` calls libgcc's `__ashrsi3`
+  three times and saves seven registers).
+- **Unchanged:** `fix16_vec3.py`, `fix16_vec2.py` and `fix16_sqrt.py` print the same before and after (23, 25 and 25
+  lines, fix16_sqrt's 306.1 cycles a root included); `fix16_vec3_cxx.py` and `fix16_mat33_cxx.py` pass with the new
+  prototypes. **Not measured:** Linux and macOS (the join's), the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
