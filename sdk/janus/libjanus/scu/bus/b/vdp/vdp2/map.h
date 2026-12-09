@@ -1204,6 +1204,60 @@ extern vdp2_ioregs_t vdp2_regs_shadow;
 /// @returns Not yet documented.
 extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 
+/// @defgroup VDP2_REGS_WORDS Register-level access to the shadow (#581)
+/// @{
+///
+/// The VDP2's registers are write-only 16-bit registers (ST-058-R2: each register's page, e.g. 4.5, p. 59), so a
+/// change of some of a register's bits is made in the shadow, which holds the whole word, and the word goes to the
+/// VDP2 when the shadow is committed (@ref vdp2_sync) or at once (@ref vdp2_regs_write_now). These calls name a
+/// register by its offset from the register block, 180000H, as this header's macros give them, @ref TVMD (0x000) to
+/// @ref COBB (0x11E) (ST-058-R2 16.1, Register Map, p. 296-314). They write what they are given, bits the VDP2
+/// doesn't read included: which bits a value has is the caller's. An offset past 0x11F asserts.
+
+/// The offsets of the register block the shadow holds: 0x000 to 0x11F, 144 words.
+#define VDP2_REGS_BYTES     0x0120UL
+
+/// @brief A register's word in the shadow.
+/// @param offset The register's offset, even.
+extern uint16_t vdp2_regs_word_get(uint32_t offset);
+
+/// @brief A register's word in the shadow written whole.
+/// @param offset The register's offset, even.
+/// @param value The word.
+extern void vdp2_regs_word_set(uint32_t offset, uint16_t value);
+
+/// @brief The bits of a register's word under a mask written in the shadow: (word AND NOT mask) OR (value AND
+/// mask), the others kept.
+/// @param offset The register's offset, even.
+/// @param mask The bits written.
+/// @param value Their values; its bits outside the mask aren't written.
+extern void vdp2_regs_bits_set(uint32_t offset, uint16_t mask, uint16_t value);
+
+/// @brief One byte of the register block in the shadow, by its own offset, written whole: an even offset is its
+/// register's bits 15 to 8 and an odd one bits 7 to 0, as the SH-2 addresses the block (big-endian, SH7604 Hardware
+/// Manual 2.2.2, Data Format in Memory, p. 18: a word's high byte at its even address). The other byte of the word is kept.
+/// @param offset The byte's offset, 0x000 to 0x11F.
+/// @param value The byte.
+extern void vdp2_regs_byte_set(uint32_t offset, uint8_t value);
+
+/// @brief The bits of one byte of the register block under a mask written in the shadow, as @ref
+/// vdp2_regs_bits_set does with a word and @ref vdp2_regs_byte_set places a byte.
+/// @param offset The byte's offset, 0x000 to 0x11F.
+/// @param mask The byte's bits written.
+/// @param value Their values; its bits outside the mask aren't written.
+extern void vdp2_regs_byte_bits_set(uint32_t offset, uint8_t mask, uint8_t value);
+
+/// @brief A register's word of the shadow written to the VDP2 now, during the call, one 16-bit write at 180000H plus
+/// the offset; the shadow is left as it is, and the next commit writes the word again.
+/// @details For a register whose write must reach the VDP2 before the next commit: TVMD's DISP (bit 15, ST-058-R2
+/// 2.4, p. 16-18, and 15.3) or RAMCTL (as @ref vdp2_cram_mode_set writes it).
+/// //? When in the frame a register written outside the V-blank takes effect isn't stated for most registers in
+/// ST-058-R2, and isn't measured here.
+/// @param offset The register's offset, even.
+extern void vdp2_regs_write_now(uint32_t offset);
+
+/// @}
+
 __END_DECLS
 
 #endif /* !_JANUS_VDP2_MAP_H_ */

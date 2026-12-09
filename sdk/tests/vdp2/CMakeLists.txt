@@ -57,7 +57,23 @@ if(NOT _ovpnr_at EQUAL -1)
 	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_rotation.c")
 endif()
 
+# The register-level calls and the tables written to VRAM (#581) are Janus's alone too: a copy without them is
+# measured without their checks, which the test says it skipped.
+set(VDP2_TEST_REGS OFF)
+file(READ "${VDP_DIR}/vdp2_regs.c" _regs_source)
+string(FIND "${_regs_source}" "vdp2_regs_bits_set" _regs_at)
+if(NOT _regs_at EQUAL -1 AND EXISTS "${VDP_DIR}/vdp2_vram_tables.c")
+	set(VDP2_TEST_REGS ON)
+	foreach(source vdp2_regs.c vdp2_vram_tables.c)
+		configure_file("${VDP_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}" COPYONLY)
+		list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}")
+	endforeach()
+endif()
+
 add_executable(vdp2_test vdp2_test.c ${MEASURED_SOURCES})
+if(VDP2_TEST_REGS)
+	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_REGS=1)
+endif()
 if(VDP2_TEST_CC)
 	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_CC=1)
 endif()

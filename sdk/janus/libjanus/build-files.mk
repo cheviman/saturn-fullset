@@ -210,6 +210,7 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_tvmd.c \
 	scu/bus/b/vdp/vdp2_usage.c \
 	scu/bus/b/vdp/vdp2_vram.c \
+	scu/bus/b/vdp/vdp2_vram_tables.c \
 	scu/bus/b/vdp/vdp_init.c \
 	scu/bus/b/vdp/vdp_sync.c \
 	\
