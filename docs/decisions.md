@@ -9765,3 +9765,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       the DSP change. Not bisected further.
     - **assets_cc0** fails on Linux as before this round.
   - **Not measured:** macOS; the console (#489's last item; #498's status INTBACK and RTC against the FRT).
+- **Round s484 of 08/09-12-2026, joined and checked once for each platform** (#569-#574: the first of our libraries
+  that #484's rule puts under libsgl). Six branches over 83546f08: gamemath's matrix stack under libsgl's 20 matrix
+  functions (#569), libtask's frame task list (#570), SGL's copy of the VDP2 registers over Janus's shadow (#571),
+  draw_list's windows and refusing mode (#572), liblayer2d's turned sprite (#573) and libmic3d's flat light and depth
+  cueing (#574). The first joint run was on tree 5a118502 (d6297a78, the first five branches). #574, emu-native-core
+  up to 43b4cbc0 (console round 4's SCU DMA disc, #286, and #484's rules in CLAUDE.md) and the fix below came after
+  it, and a second run on tree ee19822b (2a014ef0) repeated what they change: libmic3d's and the model's programs,
+  viewer, hires, meter_limits, sgl_events, sgl_names, draw_list_windows, the examples and the two controls whose
+  judge was wrong. Windows ran the SDK's tests on s484-base's emulator (the round's branches don't change emu/);
+  Linux built the join's. Windows's update restarted the machine at 02:48 on 09-12, halfway through the second run:
+  the steps it cut were run again, from the results kept.
+  - **Windows** (MSVC, Ninja SDK): the first run's 388 steps: 349 pass, 30 are controls and known failures, and 9
+    failed (695 min). The second run, over 618 programs: 91 steps, 86 pass, 5 are controls and known failures, none
+    failed (107 min after the restart).
+  - **Linux** (WSL, GCC 13.3, Ninja): the first run's 328 steps: 302 pass, 16 are controls and known failures, and
+    10 failed; one of the 614 programs hashed differently from Windows (below). The second run: 86 steps, 82 pass, 4
+    are controls and known failures, none failed, and the 618 programs hash the same as on Windows (0 differing).
+  - **The failures, all explained or open with their issue:**
+    - **draw_list_windows' control** (the one program of 614 whose hash differed): the test copies draw_list.c into
+      the build tree, which libjanus.cmake's `-fmacro-prefix-map` (#103) doesn't take off, so its asserts kept the
+      build tree's absolute path (A.BIN 90588 bytes under D:/vs-cheviman/..., 90556 under /home/...). Fixed in
+      2a014ef0, the copy's own map: 90492 bytes on Windows, and the second run's 618 programs hash the same.
+    - **slIntFunction's intf_f1_6400** (both), with sgl_system's whole run, its `twice`, `empty` and `word` controls
+      and `--intf-only`: the mid run's six slSynch calls see SynchCount move 12 where round 11 gave 7 and
+      records/intf.txt gives 6. A 2x2 over the SDK (r11-join 63888e98, s484's d6297a78) and the emulator (r11-join's
+      build, s484-base's), each run twice, the second pass in reverse order, gave 7 for r11's SDK and 12 for s484's on
+      both emulators: the SDK moved it. It is #571: since then SGL's copy reaches the VDP2, and `_sgl_vdp2_send`
+      writes its 144 words with the CPU in the V-blank-in callback, before slIntFunction's function runs. The
+      handler takes 2068 to 2109 cycles with the block and 893 to 897 without (sgl_handover.py), so mid's 64611
+      cycles end past the V-blank-out, 66612 cycles after the V-blank-in. SGL's own 144 writes end 155 to 176 cycles
+      after the interrupt (system.md, slIntFunction): a DMA. Open on #551; the transfer by a DMA goes with the
+      frame's move to our libraries (#582).
+    - **atomics `--control plain` and clocks `--control none`** (both): the run's rule was backwards, as in round
+      11. These controls exit 0 once they have failed as they must, and say so in a "control:" line; they exit 1
+      when the control itself is wrong. The rule now asks for that line, and the second run gives both known.
+    - **examples.py's develop checkout** (both): the run pointed at a worktree since removed. Pointed at upstream's
+      develop bc6ced0 with the fork's scsp-adpcm-pointers fd01b1d (#495, #496, #88), as console round 5's run, it
+      passes on Linux (the second run) and on Windows.
+    - **bus_timing's dual S_NOPS_CT_M_HWRAM_RL** (both): #347's program-dependent error, 16.63 against 18.21 as in
+      rounds 10 and 11. The known M_HWRAM_RL_S_NOPS_CT (#230, not compared) reads 12.79, as in round 11.
+    - **assets_cc0** fails on Linux as before this round; it is out of the Linux run's list now.
+  - **Not measured:** macOS; the console.
