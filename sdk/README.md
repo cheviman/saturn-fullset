@@ -2311,6 +2311,29 @@ python3 sdk/tests/main_args.py build/sdk
 python3 sdk/tests/main_args.py build/sdk --control old-call
 ```
 
+Janus's start takes a description (#583): a program that defines `const sys_start_t sys_start` (`<sys/init.h>`)
+says what main starts with, every field it doesn't name Janus's own start. `chips`: started before main, the VDPs'
+memories cleared, or left as the BIOS left them, no chip register written before main, for the program to start
+with `__sys_init_kept`. `exceptions`: the master's vectors 4 to 12 Janus's exception screen with its stack guard,
+or the BIOS's (`sys_crash_screen_set` puts the screen there later). `intc`: the master's VCRs and IPRs Janus's
+numbers and levels, or the BIOS's. `stack` and `gbr`: main's R15 and GBR, the thread-local block that far above
+GBR. `sr`: the SR main starts with, loaded whole. `heap_end`: the heap's end. main always gets argc 0 and argv
+{NULL}. libsgl has no start of its own: its `start.c` is SGL's description (R15 and GBR at `MasterStack`, SR
+000000F0, the heap to 060FB800, chips left, the BIOS's exception vectors), which the link takes before libjanus's.
+The check, [`tests/start_options`](tests/start_options): `main` in assembly keeps R15, SR, GBR, VBR, r4 and r5 at
+its first instruction, and the program reads the master's vectors 4 to 12, its VCRs and IPRs and channel A of its
+user break controller as the BIOS left them (`user_early_init`), at main and once the chips have started, hashes
+color RAM and VDP1 VRAM at main, and prints them over the SCI; `start_options.py` checks five discs (Janus's own
+start, every field given, chips started with the BIOS's vectors and levels, chips left with Janus's, libsgl's)
+against sys/init.h, the SH7604 hardware manual, spec/sgl/system.md and a `bios` disc's dump. The control,
+`--control default`, builds every disc with another description: each check of an option the swap changed must
+fail, every other one pass, and each disc's link map must show the other `start.c` taken.
+
+```
+python3 sdk/tests/start_options.py build/sdk
+python3 sdk/tests/start_options.py build/sdk --control default
+```
+
 C11's atomics link and work (#497): GCC's default atomic model on the SH-2 is none, so every read-modify-write of an
 `_Atomic` object, and every load or store wider than a word, is a call to an `__atomic_*` or `__sync_*` function,
 and libjanus gives them all ([`libc/atomic/atomic.c`](janus/libjanus/libc/atomic/atomic.c)), for 1, 2, 4 and 8 bytes

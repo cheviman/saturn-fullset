@@ -38,7 +38,10 @@ __cpu_divu_init(void)
 
     cpu_divu_ovfi_clear();
 
-    cpu_ioregs->vcrdiv = CPU_INTC_INTERRUPT_DIVU_OVFI;
+    /* The master's only as the start's description says (sys_start.intc, #583) */
+    if (__cpu_intc_start_writes()) {
+        cpu_ioregs->vcrdiv = CPU_INTC_INTERRUPT_DIVU_OVFI;
+    }
 
     const cpu_which_t which_cpu = cpu_dual_executor_get();
 

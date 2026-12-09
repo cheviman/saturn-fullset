@@ -83,12 +83,13 @@ __mm_init(void)
 #endif /* MALLOC_IMPL_TLSF */
 }
 
-/* __mm_init with the user pool ending at end, not at the end of high work RAM: for a start that keeps the memory
- * above for itself (libsgl's, #269: SGL's system area, where its master stack is). __mm_init's lines again rather
+/* __mm_init with the user pool ending at end, not at the end of high work RAM: for a start whose description keeps the
+ * memory above for itself (sys_start.heap_end, sys/init.h, #583; libsgl's, #269: SGL's system area, where its
+ * master stack is). __mm_init's lines again rather
  * than one function under both: every way of sharing them changed __mm_init's code, so every Janus program's
  * (#269's A.BIN control). The heap's start goes through an empty asm as a plain number: __end is declared a
  * pointer (internal.h), so GCC took the pool for an object of 4 bytes and warned that TLSF's control block
- * overflowed it once this was inlined into libsgl's start. */
+ * overflowed it once this was inlined into libsgl's start (#269). */
 void
 __mm_init_heap_end(void *end __unused)
 {

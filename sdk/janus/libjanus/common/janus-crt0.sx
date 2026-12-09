@@ -4,7 +4,14 @@
  *
  * Joe Fenton <jlfenton65@gmail.com>
  * Israel Jacquez <mrkotfw@gmail.com>
+ *
+ * Modified:     09-12-2026 (Sebastian Toyos: __sys_main_enter, the step into main with the start description's SR
+ *               and stack, #583)
  */
+
+/* SR with I3-I0 at 1111: every interrupt masked, M, Q, S and T 0 (SH7604 hardware manual, figure 2.2, p. 16).
+ * mov #imm sign-extends 0xF0 to FFFFFFF0, which sets M and Q too: extu.b keeps the low byte. */
+#define SR_MASKED       0xF0
 
 .text
 .align 4
@@ -13,7 +20,8 @@
 .type _start, @function
 
 _start:
-        mov #0xF0, r0
+        mov #SR_MASKED, r0
+        extu.b r0, r0           ! 000000F0: before #583, FFFFFFF0 set M, Q and reserved bits written 0 only
         mov.l .LC1, r15         ! Set stack pointer for master CPU
         ldc r0, sr              ! Disable interrupts
         mov.l .LC2, r1
@@ -27,3 +35,44 @@ _start:
 
 .LC2:
 .long ___sys_init
+
+/* void __sys_main_enter(uint32_t sr, const void *stack, char **argv), from __sys_init (kernel/sys/init.c, #583): SR
+ * loaded whole from r4 right before the call, so main starts with the start description's SR exactly, T included;
+ * R15 from r5 unless it is 0, so main starts at that top with nothing above it, or else below __sys_init's frame on
+ * the start's own stack; main(0, argv), argc 0 and argv r6 (C17 5.1.2.2.1, #499). It never returns: if main does,
+ * every interrupt is masked, as __sys_init did, and exit gets main's value, the frames above main being gone when R15
+ * moved. A crash's list of frames ends here (crash_trace.c's _base). */
+.align 2
+
+.global ___sys_main_enter
+.type ___sys_main_enter, @function
+
+___sys_main_enter:
+        tst r5, r5
+        bt 1f
+        mov r5, r15             ! main's stack: the top given
+1:
+        mov.l .Lmain, r0
+        mov r6, r5              ! argv
+        ldc r4, sr              ! main's SR, whole
+        jsr @r0
+        mov #0, r4              ! argc
+        mov r0, r4              ! main's value, exit's argument
+        stc sr, r1
+        mov #SR_MASKED, r2
+        extu.b r2, r2
+        or r2, r1
+        ldc r1, sr              ! every interrupt masked (I3-I0 1111), the rest as main left it
+        mov.l .Lexit, r0
+        jmp @r0
+        nop
+
+.align 2
+
+.Lmain:
+.long _main
+
+.Lexit:
+.long _exit
+
+.size ___sys_main_enter, . - ___sys_main_enter

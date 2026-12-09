@@ -35,7 +35,7 @@ hardware manuals and Janus, never from Sega's material.
 | `include/<header>_macros.h` | each header's macros, included at its end | written by hand from the behavior `interface.json` gives each macro in words |
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
 | `sgl_names.txt` | the SGL face's headers and its functions' and variables' names, which the build keeps out of every other library (#484) | `gen_interface.py`; read by `sdk/cmake/sgl_names_check.cmake` |
-| `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364), and what the drawing calls wait for (#18) | by hand; `gen_interface.py` doesn't write or check it |
+| `include/libsgl.h` | libsgl's own notes, which SGL doesn't have: what the drawing calls wait for (#18), and Janus's `sys_crash_screen_set` for its crash screen (#364, #583) | by hand; `gen_interface.py` doesn't write or check it |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
@@ -247,9 +247,12 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     system.md gives keep what was in VDP1 VRAM (`gen_base_state.py`, `VDP1_WRITTEN`; which words SGL writes is
     not settled word by word in `spec/`, #350). `sgl_system.py`'s `fill` disc marks the tables before
     slInitSystem and finds the mark in every word left and system.md's value in every word written.
-  - **the start** (`sgl-crt0.sx`, `preload.c`, `start.sx`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`,
-    #269): a program with `LIBRARIES sgl` starts as SGL's does, not through Janus's `__sys_init`, so what the BIOS
-    left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips (`__sys_init_kept`). m224's whole
+  - **the start** (`start.c`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`, #269, #583): a program with
+    `LIBRARIES sgl` starts through Janus's start (`janus-crt0`, `__sys_init`) with SGL's description of it,
+    `start.c`'s `sys_start` (Janus's `sys/init.h`): R15 and GBR at `MasterStack`, SR 000000F0, the heap to
+    060FB800, no chip started before `main` and the master's exception vectors the BIOS's; libsgl has no start code
+    of its own. So what the BIOS left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips
+    (`__sys_init_kept`). Janus's crash screen is `sys_crash_screen_set`, before `slInitSystem` or after it. m224's whole
     VDP1 VRAM has the reference's SHA-256 with the record's values put in the 25 table words libsgl leaves (#319:
     they hold the BIOS's bytes, which follow the IP, and the record's program's own). `sgl_system.py` checks the start too: its `bios` disc (no start
     file) and its `pre` disc (stopped at `main`) hold the same VDP1 VRAM, VDP2 VRAM, color RAM and sound RAM, and

@@ -1,21 +1,25 @@
 # Name:         sgl-main.specs
-# Description:  A program on the SGL face (#269): libsgl's start file in place of Janus's, the rest as janus-main.specs
-# Version:      0.2.0
+# Description:  A program on the SGL face (#269): Janus's start with SGL's description of it, the rest as
+#               janus-main.specs
+# Version:      0.3.0
 # Created:      28-11-2026
 # Modified:     08-12-2026
+#               09-12-2026 (0.3.0: Janus's janus-crt0 and init.o, libsgl's start file gone, #583)
 # Author:       Sebastian Toyos
 #
-# sgl-crt0 runs what SaturnRingLib's start file does and then SGL's start (libsgl's sgl-crt0.sx, start.sx), so no
-# init.o: Janus's __sys_init clears what SGL keeps from the BIOS, and slInitSystem starts Janus's chips instead
-# (system.c). crti, crtbegin, crtend and crtn are GCC's, as in janus-main.specs (#48); sgl-crt0 stays first, where
-# the BIOS jumps. saturn_add_disc links with this in place of janus-main.specs when LIBRARIES has sgl.
+# The start files are janus-main.specs': janus-crt0 first, where the BIOS jumps, then init.o (__sys_init). __sys_init
+# reads the start's description, sys_start, which libsgl.a's start.o gives (start.c: SGL's stack, SR, GBR, heap end,
+# chips and exception vectors), taken before libjanus.a's because -lsgl comes first in the group. crti, crtbegin,
+# crtend and crtn are GCC's, as in janus-main.specs (#48). saturn_add_disc links with this in place of
+# janus-main.specs when LIBRARIES has sgl.
 *startfile:
-sgl-crt0%O%s crti%O%s crtbegin%O%s
+janus-crt0%O%s crti%O%s crtbegin%O%s init%O%s
 
 # sgl.x after them: no object, so ld reads it as a script that adds its check to janus.x (#533).
 *endfile:
 crtend%O%s crtn%O%s sgl.x%s
 
-# libsgl in the group too: sgl-crt0 and libsgl call Janus and picolibc, and they call back.
+# libsgl in the group too, first: its start.o's sys_start before libjanus.a's, and libsgl calls Janus and picolibc,
+# and they call back.
 *lib:
 --start-group -lsgl -ljanus -lc -lm -lgcc --end-group
