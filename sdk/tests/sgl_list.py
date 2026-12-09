@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.13.0
+Version:      0.14.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -27,6 +27,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               NOT_REPLAYED empty; Janus's VDP headers on the PC, broken in the controls with --janus-vdp, #526)
               08-12-2026 (0.13.0: libmic3d's light and depth rules on the PC, broken in the controls with --mic3d,
               #580)
+              08-12-2026 (0.14.0: slDispSpriteHV's corners are liblayer2d's sprite_turn_fine.c, built on the PC;
+              its controls put back liblayer2d's default corners and take out its SGL exception, #577)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -117,6 +119,12 @@ GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / 
 	for x in ("-I", str(path))]
 GAMEMATH_HOST_SOURCES = [str(HERE / "gamemath_host" / "gamemath_host.c"),
 	str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / "fix16" / "fix16_mat43_stack.c")]
+# sprite.c's turn is liblayer2d's sprite_turn_fine.c (#577), which includes <stdint.h> and vdp1/corners.h only, so
+# it builds on the PC as it is. sprite.c includes "../liblayer2d/sprite_turn_fine.h": from a copy of libsgl (the
+# controls') gcc finds it through this folder on the path.
+LAYER2D = ROOT / "sdk" / "janus" / "liblayer2d"
+GAMEMATH_HOST_INCLUDES += ["-I", str(LAYER2D)]
+GAMEMATH_HOST_SOURCES += [str(LAYER2D / "sprite_turn_fine.c")]
 
 # A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
 FAR_DOTS = 512
@@ -2308,11 +2316,13 @@ BROKEN = (
 		"{\n\t\t_sgl_list.zdsp_level = (level > 31) ? 31 : level;", "list_z"),
 	# slDispSpriteHV's turn (#401, sprite.md): #271's rule, a corner's two products rounded together; the second quarter
 	# from 8192 - k; a negative value only the opposite; v plus 1 everywhere; and the zoom point on the right not turning.
-	("each product rounded on its own", "sprite.c",
-		"corner[0][0] = pos[SGL_POS_X] + _sgl_hv_product(py, sine) - _sgl_hv_product(px, cosine);\n"
-		"\tcorner[0][1] = pos[SGL_POS_Y] - _sgl_hv_product(px, sine) - _sgl_hv_product(py, cosine);",
-		"corner[0][0] = pos[SGL_POS_X] + ((py * sine - px * cosine) >> SGL_FIXED_SHIFT);\n"
-		"\tcorner[0][1] = pos[SGL_POS_Y] + ((-px * sine - py * cosine) >> SGL_FIXED_SHIFT);", "list_turns"),
+	# Since #577 the corners are liblayer2d's: sprite.c's option (the corners walked by their sides) put back to
+	# liblayer2d's default, and its SGL exception (a side one dot more: B at w, the middle at w / 2) taken out, must
+	# each miss.
+	("the corners walked by their sides", "sprite.c", ".rule = SPRITE_TURN_CORNERS_SIDES_16_16",
+		".rule = SPRITE_TURN_CORNERS_EXACT", "list_turns"),
+	("SGL's exception, B at w and the middle at w / 2", "sprite.c", "#define SGL_HV_EXCEPTION_DOTS\t1",
+		"#define SGL_HV_EXCEPTION_DOTS\t0", "list_turns"),
 	("the second quarter from 8191 - k", "sprite.c", "(SGL_HV_QUARTER_STEPS - 1 - k)", "(SGL_HV_QUARTER_STEPS - k)", "list_turns"),
 	("a negative value the NOT of the positive one", "sprite.c", "return (quarter < 2) ? v : ~v;", "return (quarter < 2) ? v : -v;",
 		"list_turns"),

@@ -5,9 +5,9 @@ Description:  Checks liblayer2d's turned sprite (#573) on the native: the corner
               scene.h's grid (every 256th angle, the nine zoom points, four scale pairs, two sizes), the command
               tables sprite_turn_add put in the list, and the frame's dots at the drawn sprites' corners, all
               against what this script works out from scene.h and sprite_turn.h's rounding alone.
-Version:      0.1.0
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: sprite_turn_fine.h's other rule, a disc of its own, #577)
 Author:       Sebastian Toyos
 
 The judges, none of them the native's output:
@@ -23,10 +23,18 @@ The judges, none of them the native's output:
   to C (ST-013-R3 7.6, p. 124), and nothing outside them, so each drawn sprite's corner dots hold the sprite's
   colour and its dots reach no further than its corners, any way.
 
+The other rule (#577): sprite_turn_sides turns the grid and the sprites with sprite_turn_fine.h's
+SPRITE_TURN_CORNERS_SIDES_16_16, and is judged as the default disc is, by corners_rule: that header's arithmetic in
+Python's whole numbers (A, then the sides walked, every product taken to 16.16 on its own, the dot rounded down),
+and the true rotation, within a dot. corners_rule with the default must be corners_header on every grid entry: the two
+ways of writing the default rule agree.
+
 The controls must fail, each naming what it moved: sprite_turn_apart rounds each product on its own (the grid
 fails), sprite_turn_moved draws each sprite a dot right (the frame and the tables fail, the grid passes), and
 --controls also runs the apart rule here against the real disc's dump (the grid fails). nm says each control disc
-is what it claims: the apart disc has its own _control_corners and no sprite_turn_corners_sincos.
+is what it claims: the apart disc has its own _control_corners and no sprite_turn_corners_sincos. The other
+rule's control is its disc's dump against the default rule: it must fail in exactly the entries where this
+script's two rules differ.
 
     py sdk/tests/sprite_turn/sprite_turn.py <build> [--controls] [--emulator ...]
 """
@@ -68,6 +76,19 @@ TABLE_ERROR = 2.0 ** -17
 ZOOM_PLACE_MASK = 0x3
 ZOOM_ROW_SHIFT = 2
 ZOOM_NEAR, ZOOM_MIDDLE, ZOOM_FAR = 1, 2, 3
+
+# sprite_turn_fine.h's rules, 0 the default.
+CORNERS_EXACT, CORNERS_SIDES = 0, 1
+DEFAULTS = CORNERS_EXACT
+# The option discs and their rule.
+OPTION_DISCS = (
+	("sprite_turn_sides", CORNERS_SIDES),
+)
+# A fine value's fraction (fix16_t's), and half a dot in it.
+FINE_SHIFT = 16
+FINE_HALF = 1 << (FINE_SHIFT - 1)
+# The rounding down of a product to a fine unit, and of the half: at most this many fine units in a coordinate.
+FINE_SLACK = 8.0 / FIX16_ONE
 
 CORNERS = "ABCD"
 # The distorted sprite's Comm (CMDCTRL bits 3-0, ST-013-R3 7.6, p. 124).
@@ -143,6 +164,68 @@ def corners_apart(table, x, y, zoom, sx, sy, angle, width, height):
 	return out
 
 
+def axis(place, size, scale):
+	"""sprite_turn_fine.h's side S and zoom offset Z of one axis, in fine units."""
+	side = scale * (size - 1)
+	if place == ZOOM_NEAR:
+		return side, 0
+	if place == ZOOM_MIDDLE:
+		return side, scale * ((size - 1) // 2)
+	if place == ZOOM_FAR:
+		return side, side
+	raise ValueError("zoom point place %d" % place)
+
+
+def corners_rule(rounding):
+	"""sprite_turn_fine.h's rule, CORNERS_EXACT or CORNERS_SIDES, in whole dots: the fine corners, then
+	each one's dot."""
+
+	def rule(table, x, y, zoom, sx, sy, angle, width, height):
+		sine, cosine = sincos(table, angle)
+		side_x, zoom_x = axis(zoom & ZOOM_PLACE_MASK, width, sx)
+		side_y, zoom_y = axis((zoom >> ZOOM_ROW_SHIFT) & ZOOM_PLACE_MASK, height, sy)
+		px, py = x << FINE_SHIFT, y << FINE_SHIFT
+		if rounding == CORNERS_EXACT:
+			fine = [(px + ((ox * cosine - oy * sine) >> FINE_SHIFT), py + ((ox * sine + oy * cosine) >> FINE_SHIFT))
+				for ox, oy in ((-zoom_x, -zoom_y), (side_x - zoom_x, -zoom_y), (side_x - zoom_x, side_y - zoom_y),
+				(-zoom_x, side_y - zoom_y))]
+			half = FINE_HALF
+		else:
+			def floor(a, b):
+				return (a * b) >> FINE_SHIFT
+			a = (px - floor(zoom_x, cosine) + floor(zoom_y, sine), py - floor(zoom_x, sine) - floor(zoom_y, cosine))
+			across = (floor(side_x, cosine), floor(side_x, sine))
+			down = (-floor(side_y, sine), floor(side_y, cosine))
+			b = (a[0] + across[0], a[1] + across[1])
+			fine = [a, b, (b[0] + down[0], b[1] + down[1]), (a[0] + down[0], a[1] + down[1])]
+			half = 0
+		return [((fx + half) >> FINE_SHIFT, (fy + half) >> FINE_SHIFT) for fx, fy in fine]
+
+	rule.__name__ = "corners_rule(%d)" % rounding
+	return rule
+
+
+def true_rule(rounding):
+	"""The true rotation, and the bound a corner must be within: half a dot (a whole one for the rounding down), the
+	table's error on every offset the corner's coordinate takes, and the fine units."""
+
+	def truth(x, y, zoom, sx, sy, angle, width, height):
+		turn = 2.0 * math.pi * (angle & 0xFFFF) / ANGLE_TURN
+		sine, cosine = math.sin(turn), math.cos(turn)
+		side_x, zoom_x = axis(zoom & ZOOM_PLACE_MASK, width, sx)
+		side_y, zoom_y = axis((zoom >> ZOOM_ROW_SHIFT) & ZOOM_PLACE_MASK, height, sy)
+		bound = (1.0 if rounding == CORNERS_SIDES else 0.5) + FINE_SLACK + \
+			(abs(side_x) + abs(zoom_x) + abs(side_y) + abs(zoom_y)) / FIX16_ONE * TABLE_ERROR
+		out = []
+		for ox, oy in ((-zoom_x, -zoom_y), (side_x - zoom_x, -zoom_y), (side_x - zoom_x, side_y - zoom_y),
+				(-zoom_x, side_y - zoom_y)):
+			ax, ay = ox / FIX16_ONE, oy / FIX16_ONE
+			out.append((x + ax * cosine - ay * sine, y + ax * sine + ay * cosine, bound))
+		return out
+
+	return truth
+
+
 def corners_true(x, y, zoom, sx, sy, angle, width, height):
 	"""The true rotation, in floating point, and the bound a corner must be within."""
 	turn = 2.0 * math.pi * (angle & 0xFFFF) / ANGLE_TURN
@@ -170,7 +253,7 @@ def sword(data, off):
 	return w - 0x10000 if w & 0x8000 else w
 
 
-def check_grid(scene, vram, rule, table):
+def check_grid(scene, vram, rule, table, truth=corners_true):
 	"""The grid the disc wrote against rule (and the true rotation). Returns FAIL lines."""
 	magic = scene["GRID_MAGIC"].to_bytes(4, "big")
 	at = vram.find(magic)
@@ -197,7 +280,7 @@ def check_grid(scene, vram, rule, table):
 				k = next(k for k in range(4) if got[k] != want[k])
 				first.append("     %dx%d scale %X,%X zoom %X angle %04X corner %s: got %s, expected %s" % (
 					w, h, sx & 0xFFFFFFFF, sy & 0xFFFFFFFF, zoom, angle, CORNERS[k], got[k], want[k]))
-		for (gx, gy), (tx, ty, bound) in zip(got, corners_true(scene["GRID_X"], scene["GRID_Y"], zoom, sx, sy,
+		for (gx, gy), (tx, ty, bound) in zip(got, truth(scene["GRID_X"], scene["GRID_Y"], zoom, sx, sy,
 				angle, w, h)):
 			if abs(gx - tx) > bound or abs(gy - ty) > bound:
 				far += 1
@@ -210,18 +293,20 @@ def check_grid(scene, vram, rule, table):
 	else:
 		print("ok   grid: %d entries, every corner %s's" % (len(entries), rule.__name__))
 	if far:
-		lines.append("FAIL grid: %d corners farther than half a dot (and the table's error) from the true rotation" % far)
+		lines.append("FAIL grid: %d corners farther than their bound from the true rotation (half a dot, a whole one"
+			" for the corners walked by their sides, and the table's error)" % far)
 		print(lines[-1])
 	else:
-		print("ok   grid: every corner within half a dot of the true rotation")
+		print("ok   grid: every corner within its bound of the true rotation (half a dot, a whole one for the corners"
+			" walked by their sides)")
 	return lines
 
 
-def sprites(scene, table):
-	"""Each drawn sprite's corners by the header's rule."""
+def sprites(scene, table, rule=corners_header):
+	"""Each drawn sprite's corners by the header's rule (or the other rule's)."""
 	f = scene["sprites"]
 	n = scene["SPRITE_FIELDS"]
-	return [corners_header(table, f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], f[i + 5], scene["CHAR_W"],
+	return [rule(table, f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], f[i + 5], scene["CHAR_W"],
 		scene["CHAR_H"]) for i in range(0, len(f), n)]
 
 
@@ -301,19 +386,19 @@ def check_frame_corners(scene, png, expected):
 	return lines
 
 
-def run_disc(args, build, name, scene, table, rule):
+def run_disc(args, build, name, scene, table, rule, truth=corners_true):
 	"""Runs one disc and every check. Returns its FAIL lines."""
 	cue = build / (name + ".cue")
 	out = pathlib.Path(args.out) / name if args.out else build / (name + ".sprite_turn")
 	out.mkdir(parents=True, exist_ok=True)
-	expected = sprites(scene, table)
+	expected = sprites(scene, table, rule)
 	chipcheck.write_png(str(out / "expected.png"), expected_rows(scene, expected))
 	(out / "expected.json").write_text('{"frames": %d, "png": "expected.png"}\n' % FRAMES, encoding="utf-8")
 	print("== %s (%s)" % (name, rule.__name__))
 	code, fail_lines, stderr = chipcheck.run_frame("sprite_turn", args, cue, out)
 	fail_lines = list(fail_lines)
 	dump = chipcheck.read_dump("sprite_turn", out, stderr)
-	fail_lines += check_grid(scene, dump["vdp1-vram"], rule, table)
+	fail_lines += check_grid(scene, dump["vdp1-vram"], rule, table, truth)
 	fail_lines += check_tables(dump["vdp1-vram"], expected)
 	fail_lines += check_frame_corners(scene, out / "frame.png", expected)
 	return fail_lines
@@ -367,7 +452,17 @@ def main(argv):
 		print("FAIL fix16_sin.inc: angle 0 gives %s, not (0, 1.0)" % (sincos(table, 0),))
 		return 1
 
-	failed = bool(run_disc(args, build, "sprite_turn", scene, table, corners_header))
+	# The two ways of writing the default rule agree on every grid entry.
+	default_rule = corners_rule(DEFAULTS)
+	apart = sum(1 for w, h, sx, sy, zoom, angle in grid_entries(scene) if default_rule(table, scene["GRID_X"],
+		scene["GRID_Y"], zoom, sx, sy, angle, w, h) != corners_header(table, scene["GRID_X"], scene["GRID_Y"], zoom, sx,
+		sy, angle, w, h))
+	print("%s corners_rule with the default against corners_header: %d entries differ" % ("FAIL" if apart else "ok  ",
+		apart))
+	failed = bool(apart)
+	failed |= bool(run_disc(args, build, "sprite_turn", scene, table, corners_header))
+	for name, rounding in OPTION_DISCS:
+		failed |= bool(run_disc(args, build, name, scene, table, corners_rule(rounding), true_rule(rounding)))
 	if not args.controls:
 		print("FAIL" if failed else "ok   sprite_turn")
 		return 1 if failed else 0
@@ -375,10 +470,12 @@ def main(argv):
 	ok = not failed
 	nm = read_cache(root / "CMakeCache.txt")["CMAKE_NM"]
 	have = {name: symbols(nm, build / (name + ".elf")) for name in ("sprite_turn", "sprite_turn_apart",
-		"sprite_turn_moved")}
+		"sprite_turn_moved") + tuple(name for name, _rounding in OPTION_DISCS)}
 	for name, present, absent in (("sprite_turn", "_sprite_turn_corners_sincos", "__control_corners"),
 			("sprite_turn_moved", "_sprite_turn_corners_sincos", "__control_corners"),
-			("sprite_turn_apart", "__control_corners", "_sprite_turn_corners_sincos")):
+			("sprite_turn_apart", "__control_corners", "_sprite_turn_corners_sincos")) + tuple(
+			# LTO puts sprite_turn_fine_corners inside sprite_turn_corners_sincos: the library's is that one.
+			(name, "_sprite_turn_corners_sincos", "__control_corners") for name, _rounding in OPTION_DISCS):
 		if present in have[name] and absent not in have[name]:
 			print("ok   nm %s: %s, no %s" % (name, present, absent))
 		else:
@@ -397,6 +494,18 @@ def main(argv):
 	dump = chipcheck.read_dump("sprite_turn", (pathlib.Path(args.out) / "sprite_turn") if args.out
 		else build / "sprite_turn.sprite_turn", "")
 	ok &= expect("corners_apart", check_grid(scene, dump["vdp1-vram"], corners_apart, table), ["grid"])
+	# The other rule put back: its disc's dump against the default rule fails in exactly the entries the two
+	# rules give apart here.
+	for name, rounding in OPTION_DISCS:
+		rule = corners_rule(rounding)
+		differ = sum(1 for w, h, sx, sy, zoom, angle in grid_entries(scene) if rule(table, scene["GRID_X"],
+			scene["GRID_Y"], zoom, sx, sy, angle, w, h) != corners_header(table, scene["GRID_X"], scene["GRID_Y"],
+			zoom, sx, sy, angle, w, h))
+		print("== %s's dump against corners_header (%d entries predicted)" % (name, differ))
+		dump = chipcheck.read_dump(name, (pathlib.Path(args.out) / name) if args.out
+			else build / (name + ".sprite_turn"), "")
+		lines = check_grid(scene, dump["vdp1-vram"], corners_header, table, true_rule(rounding))
+		ok &= expect("%s without its rule" % name, lines, ["FAIL grid: %d of " % differ])
 	print("ok   sprite_turn and its controls" if ok else "FAIL")
 	return 0 if ok else 1
 

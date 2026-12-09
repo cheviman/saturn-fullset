@@ -408,6 +408,11 @@ function(_saturn_program caller name)
 		list(REMOVE_ITEM arg_LIBRARIES layer2d)
 		list(APPEND arg_LIBRARIES layer2d)
 	endif()
+	# libsgl stands on liblayer2d too (#577: slDispSpriteHV's turn is sprite_turn_fine's), the same way.
+	if("sgl" IN_LIST arg_LIBRARIES)
+		list(REMOVE_ITEM arg_LIBRARIES layer2d)
+		list(APPEND arg_LIBRARIES layer2d)
+	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
 	_saturn_config_folder(_config_out)
