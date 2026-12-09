@@ -9923,3 +9923,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       twice, empty and word controls, and to `--intf-only`. It is as in round s484: mid's six slSynch calls see
       SynchCount move 12, where records/intf.txt gives 6. Open on #551.
   - **Not measured:** macOS; the console.
+- **Round s484c of 09-12-2026, being joined** (#582-#587 and #613-#616: the third part of #484's libraries under
+  libsgl; #612, #621 and #622: the checks made shorter). This entry is kept up to date as each branch is merged and
+  gets its run's numbers at the end.
+  - **The branches:** eight sessions over 4b824e92 (round s484b's push), one per independent issue; #613-#616 in one
+    session (all in scroll.c), #612, #621 and #622 in another:
+    - #582: Janus's frame pacing and V-blank hand-over with options, under slSynch, slIntFunction and SGL's V-blank
+      handlers;
+    - #583: Janus's start with options, under libsgl's start, which no longer has code of its own;
+    - #584: a system's first state given by the program, under slInitSystem;
+    - #585: gamemath's matrices in rows or columns, the turn about an axis, the inverse, the look-at and the integer
+      square root, under the rest of libsgl's math.c;
+    - #586: libmic3d's points, faces, culling and depth with options, under libsgl's polygon pipeline;
+    - #587: liblayer2d's sprite from a texture table, its limits and its dots, under libsgl's sprite.c;
+    - #613-#616: Janus's VDP2 settings, maps, rotation parameters and cycle-pattern placement, under scroll.c;
+    - #612, #621, #622: sdk/tests' builds once per tree and threads, the headless stopping on the program's last SCI
+      line, Janus built once per tree.
+  - **Sebas's rulings this round** (09-12-2026; the kinds the sessions couldn't settle, CLAUDE.md's "OUR LIBRARIES
+    REPLACE SEGA'S"):
+    - #585: each product floored to 16.16 on its own inside a sum (slRotAX's turn, slInversMatrix's cofactors and
+      determinant) is a choice, as #577's SPRITE_TURN_CORNERS_SIDES_16_16: gamemath's option
+      FIX16_MAT43_SUM_PRODUCTS_16_16, the exact 64-bit sum floored once the default, libsgl passing the option.
+    - #615: slScrMatSet's ramp over half the width and half the height less one in the 640 and 704 modes is an
+      `SGL exception:` in libsgl. Janus's ramp spans the screen it is given (width-1, height-1). //? whether the VDP2
+      reads RBG0's dots at half rate in hi-res: ST-058-R2 doesn't say; a console probe is proposed.
+    - #616: slScrAutoDisp's F in a split bank (no access after the row's last timing, the other half giving up the
+      timings the row reads) is a choice: Janus's placement option, E the default, libsgl passing F.
+  - **The join's run** (`build/s484c/lanes.py`, `run_linux.py`):
+    - **The baseline hashes:** round s484b's last Windows build (tree 8b0a53e1). That tree differs from 4b824e92 only
+      in CLAUDE.md and this file, and a program's hash doesn't depend on the build folder (s484b's 621 programs hashed
+      the same on Linux and Windows).
+    - **The emulator:** #621 changes emu/, so both platforms build the join's emulator, run the SDK's checks on it
+      and run its ctest. The ctest's generated case files are copied in before the configure, so all 47 cases
+      register.
+    - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
+      changed" is then close to the whole emulator list; its estimate is said before the run.
+  - **Merged so far:**
+    - #583 (e9e9e4ef, merge 31a1f705). Measured by its session (Windows, s484c-base's native, BIOS 1.01a U):
+      start_options.py 50 of 50, its control 50 of 50 right (the 23 checks the swapped description changes fail).
+      Against 4b824e92, sgl_system, sgl_events, sgl_names, main_args, tls, stack, sgl_handover, sgl_cubes, sgl_list,
+      sgl_math, crash and crash_symbols_default give what they gave. The hashes that moved (sgl_cubes' and sgl_system's
+      VDP1 VRAM, sgl_events' FNVs, crash's NMI entry) differ only in addresses the new layout moved. Janus's own fix:
+      janus-crt0 loaded SR FFFFFFF0 (mov #0xF0 sign-extends) and now loads 000000F0.
+  - **Not measured yet:** the join's runs on Windows and Linux; macOS; the console.
