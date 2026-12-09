@@ -4,10 +4,11 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.9.0
+Version:      0.9.1
 Created:      28-11-2026
 Modified:     07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
+              09-12-2026 (0.9.1: the cell set is Janus's, first-state-cells.bin, #584)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -30,9 +31,9 @@ Zbuffer variables (read from its ELF), and the five after them, SGL's link's, ar
 a verdict doesn't compare them (spec/README.md, #412). The whole VDP1 VRAM's hash system.md gives for m224 is only shown
 since then: no bytes put back can make it, those longwords being the record's own program's.
 
-SGL's own cells (#362): the two 9664-byte regions system.md gives only by hash hold libsgl's own block,
-sdk/janus/libsgl/cells.bin, after slInitSystem, and every mode's disc holds that block exactly once, the one the judge
-finds and replaces with SGL's (#362).
+SGL's own cells (#362): the two 9664-byte regions system.md gives only by hash hold Janus's cell set,
+sdk/janus/libjanus/kernel/sys/first-state-cells.bin (#584), after slInitSystem, and every mode's disc holds that block
+exactly once, the one the judge finds and replaces with SGL's (#362).
 
 The controls, each of which must fail: --control twice builds the discs with a second copy of the block in the
 program, --control empty clears the region at 0x25E60040 after slInitSystem (#362), --control word writes after
@@ -102,7 +103,7 @@ from sci_out import read_cache
 FRAMES = 1200
 
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
-CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "cells.bin"
+CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libjanus" / "kernel" / "sys" / "first-state-cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
 CONTROLS = ("twice", "empty", "whole", "word", "order", "intf_once", "intf_null", "intf_ist")
 

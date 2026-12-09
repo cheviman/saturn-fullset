@@ -112,8 +112,8 @@
 
 /* The first window's two tables as slInitSystem writes them and the frames write again (system.md, "VDP1 VRAM", m224
  * and "Which of those words SGL writes", #350): user clipping CMDCTRL 1008 CMDLINK 0008, local coordinates 100A
- * and 000C, and their coordinates; the other words stay as they are (#319). gen_base_state.py checks them against
- * system.md. */
+ * and 000C, and their coordinates; the other words stay as they are (#319). sgl_interface.py checks them against
+ * Janus's base state, which gen_first_state_base.py checks against system.md (#584). */
 #define SGL_FIRST_USER_CLIP_CTRL	0x1008
 #define SGL_FIRST_USER_CLIP_LINK	0x0008
 #define SGL_FIRST_LOCAL_CTRL		0x100A

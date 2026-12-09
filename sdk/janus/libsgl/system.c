@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -12,23 +12,27 @@
  *                  08-12-2026 (0.7.0: slIntFunction, from Janus's last V-blank-in callback, #547)
  *                  08-12-2026 (0.8.0: SGL's copy is Janus's register shadow, sent by the V-blank-in itself, #571)
  *                  08-12-2026 (0.8.1: slTVOff through Janus's register-level calls, #581)
+ *                  09-12-2026 (0.9.0: slInitSystem's state is Janus's first state, SGL's description of it, #584)
  *    Author:       Sebastian Toyos
  *
- *    The base state is base_state.inc, written by gen_base_state.py from system.md's "The state slInitSystem
- *    and the frames leave" (#255). What it leaves open is //? at its place. Of VDP1's command tables it writes
- *    only the words system.md says slInitSystem writes (#319, #350).
+ *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
+ *    Janus's base state, which gen_first_state_base.py writes from system.md's "The state slInitSystem and the frames
+ *    leave" (#255), and the changes system.md gives for the tv argument, in system.md's order. What it leaves open is
+ *    //? at its place. Of VDP1's command tables it writes only the words system.md says slInitSystem writes (#319,
+ *    #350).
  *
  *    What the BIOS left in VDP1 VRAM and color RAM is kept: a program on libsgl starts through libsgl's start, not
  *    Janus's, and slInitSystem starts Janus's chips without its clears (#269). SGL's own 19552 bytes of
  *    character data in VDP2 VRAM are not libsgl's to give: system.md gives them only as places, sizes and hashes.
- *    The two 9664-byte regions get libsgl's own cells instead (cells.inc, gen_cells.py, #362), one block in the
- *    program that the judge can find and replace with SGL's on the spec side's machine; the two small tables are
- *    base_state.inc's.
+ *    The two 9664-byte regions get Janus's cell set instead (first_state_cells, gen_first_state_cells.py, #362,
+ *    #584), one block in the program that the judge can find and replace with SGL's on the spec side's machine; the
+ *    two small tables are the base state's.
  *
  *    The 352 family of modes (352 and 704 dots) runs on the 352 mode's system clock, which slInitSystem sets through
  *    the boot ROM's clock change routine before Janus's chips start (#269).
  */
 
+#include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -42,16 +46,16 @@
 #include <scu/dma.h>
 #include <scu/ic.h>
 #include <smpc/smc.h>
+#include <sys/first-state.h>
 #include <vdp.h>
+
+#include <gamemath/math3d.h>
 
 #include "list_internal.h"
 #include "math_internal.h"
 #include "sgl_internal.h"
 
 #include "include/libsgl.h"
-
-#include "base_state.inc"
-#include "cells.inc"
 
 /* Janus's chips without its clears (kernel/sys/init.c, #269) */
 extern void __sys_init_kept(void);
@@ -122,71 +126,66 @@ uint8_t SynchConst;
 int8_t SynchCount;
 FIXED MsScreenDist;
 
-/* The system clock a mode runs on (SMPC User's Manual ST-169-R1, 1.1 and Table 1.1, p. 3): the 320 mode's,
- * 26.8741 MHz on NTSC, for HRESO's 320 and 640 dots, and the 352 mode's, 28.6364 MHz, for 352 and 704, which the
- * clock change command switches between (it toggles the horizontal resolution between 320 and 352 dot widths). The
- * console's field takes 1708 cycles a line in the first and 1820 in the second (sdk/tests/field_length, #197),
- * NTSC's 63.56 us line on both clocks; the 352 family on the 320 mode's clock gives a line of 67.72 us (14.77 kHz),
- * a field of 17.81 ms instead of 16.72. bit 2 of slInitSystem's first argument is HRESO's bit 0 (system.md's
- * sweep): set in the 352 family. Janus's bios.h names the two (CPU_CLOCK_SPEED_26MHZ and _28MHZ). */
-#define SGL_CLOCK_FOR(tv)	(((tv) & SGL_TV_HRESO_352) ? CPU_CLOCK_SPEED_28MHZ : CPU_CLOCK_SPEED_26MHZ)
-
 /* An interlaced frame's two fields (ST-058-R2, TVMD LSMD). */
 #define SGL_INTERLACE_FIELDS	2
 
-/* TVMD's fields (VDP2 User's Manual ST-058-R2, TVMD): DISP bit 15, LSMD bits 7 and 6, VRESO bits 5 and 4,
- * HRESO bits 2 to 0. */
+/* TVMD's fields (VDP2 User's Manual ST-058-R2, TVMD): DISP bit 15, LSMD bits 7 and 6. */
 #define TVMD_DISP		0x8000
 #define TVMD_LSMD_DOUBLE	0x00C0
-#define TVMD_VRESO_240		0x0010
-#define TVMD_VRESO_256		0x0020
-#define TVMD_HRESO_352		0x0001
-#define TVMD_HRESO_640		0x0002
-#define TVMD_VRESO_MASK		0x0030
-#define TVMD_HRESO_MASK		0x0003
 
-/* SPCTL with an HRESO of 640 or 704 dots, and without (system.md: m224's 0023, m704's 000C). */
-#define SPCTL_NORMAL		0x0023
-#define SPCTL_HIGH		0x000C
-
-/* The display's sizes by HRESO (320, 352, 640, 704 dots) and VRESO (224, 240, 256 lines), ST-058-R2 TVMD. */
-static const uint16_t _sgl_widths[] = { 320, 352, 640, 704 };
-static const uint16_t _sgl_heights[] = { 224, 240, 256, 256 };
-
-/* VDP1's registers slInitSystem writes (system.md, "What slInitSystem writes", m224): TVMR 0000, FBCR 0000,
- * PTMR 0002 (draw at the frame change), EWDR 0000, EWLR 0000, EWRR 58FF. //? EWRR for the other modes is
- * not in spec/ (#255): m224's here. */
-#define SGL_VDP1_TVMR		0x0000
+/* FBCR's word at every V-blank-out (system.md, "One frame"), slInitSystem's too (Janus's base state, #584). */
 #define SGL_VDP1_FBCR		0x0000
-#define SGL_VDP1_PTMR		0x0002
-#define SGL_VDP1_EWDR		0x0000
-#define SGL_VDP1_EWLR		0x0000
-#define SGL_VDP1_EWRR		0x58FF
-
-/* The command tables' place and size: 32 bytes each from VDP1 VRAM's start (ST-013-R3, chapter 6). */
-#define SGL_VDP1_TABLE_BYTES	32
-#define SGL_VDP1_TABLE_COUNT	4
-#define SGL_VDP1_TABLE_WORDS	15
-#define SGL_VDP1_CMDXC		10
-#define SGL_VDP1_CMDYC		11
-#define SGL_VDP1_CMDXA		6
-#define SGL_VDP1_CMDYA		7
-#define SGL_VDP1_SYSTEM_CLIP	0
-#define SGL_VDP1_USER_CLIP	1
-#define SGL_VDP1_LOCAL		2
-
-/* The grey ramp at VDP1 VRAM 0x7FF00: 32 groups of 4 words (system.md). */
-#define SGL_GREY_ADDRESS	0x0007FF00
-#define SGL_GREY_GROUP_WORDS	4
 
 #define SGL_VDP2_VRAM_BYTES	0x00080000
 
+/* SGL's description of the first state (Janus's first_state_set, #584): which steps, with which data, by the tv
+ * argument. Each value is the base state's (first-state.h) or system.md's: libsgl only chooses among them. */
+
+/* The tv argument's bits as a TV mode (sgl_internal.h, system.md's sweep): bits 2 and 3 are HRESO's bits 0 and 1
+ * (ST-058-R2 TVMD, p. 17), 320, 352, 640 and 704 dots; bits 0 and 1 give 240 and 256 lines; bit 4 double-density
+ * interlace. Bit 2 also picks the 352 mode's system clock (SMPC User's Manual ST-169-R1, 1.1 and Table 1.1, p. 3:
+ * 28.6364 MHz on NTSC for 352 and 704 dots, 26.8741 MHz for 320 and 640, which the clock change switches between).
+ * The console's field takes 1708 cycles a line on the first clock and 1820 on the second (sdk/tests/field_length,
+ * #197), NTSC's 63.56 us line on both; the 352 family on the 320 mode's clock gives a line of 67.72 us (14.77 kHz),
+ * a field of 17.81 ms instead of 16.72. //? Bits 0 and 1 together aren't measured: VRESO 11 is "Not Allowed"
+ * (ST-058-R2 TVMD, p. 17), and 256 lines stand for it, as the height did before #584 (TVMD's VRESO was 11 then). */
+#define SGL_TV_HRESO_SHIFT	2
+#define SGL_TV_HRESO_BITS	(SGL_TV_HRESO_352 | SGL_TV_HRESO_640)
+#define SGL_TV_VRESO_BITS	(SGL_TV_VRESO_240 | SGL_TV_VRESO_256)
+
+static const vdp2_tvmd_horz_t _sgl_tv_horizontals[] = {
+	VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_HORZ_NORMAL_B, VDP2_TVMD_HORZ_HIRESO_A, VDP2_TVMD_HORZ_HIRESO_B
+};
+static const vdp2_tvmd_vert_t _sgl_tv_verticals[] = {
+	VDP2_TVMD_VERT_224, VDP2_TVMD_VERT_240, VDP2_TVMD_VERT_256, VDP2_TVMD_VERT_256
+};
+
 /* The two regions slInitSystem fills with the same 9664 bytes of 8 by 8 cells (system.md, "VDP2 VRAM":
- * 0x25E00040-0x25E025FF and 0x25E60040-0x25E625FF): libsgl's own cells there (#362). */
+ * 0x25E00040-0x25E025FF and 0x25E60040-0x25E625FF): Janus's cell set there (#362, #584), from its one copy in the
+ * program, which the judge finds by its bytes (so it must not be built twice). Nothing in libsgl reads it back. */
 #define SGL_CELLS_ADDRESS0	0x25E00040
 #define SGL_CELLS_ADDRESS1	0x25E60040
 #define SGL_CELLS_REGION_BYTES	9664
-_Static_assert(SGL_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "cells.inc must fill a region exactly (gen_cells.py)");
+_Static_assert(FIRST_STATE_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "the cell set must fill a region exactly");
+
+static const first_state_bytes_t _sgl_cells[] = {
+	{ SGL_CELLS_ADDRESS0, first_state_cells, FIRST_STATE_CELLS_BYTES },
+	{ SGL_CELLS_ADDRESS1, first_state_cells, FIRST_STATE_CELLS_BYTES }
+};
+
+/* The base state's VDP2 VRAM block that holds the rotation parameter tables where RPTA points: its first, at
+ * 25E3FF00H (first-state-base.inc). */
+#define SGL_ROTATION_BLOCK	0
+
+/* The command tables the base state writes word by word, 0 to 2; table 3, END, is list.c's (#319). */
+#define SGL_CMDT_FIRST		FIRST_STATE_BASE_VDP1_SYSTEM_CLIP
+#define SGL_CMDT_COUNT		FIRST_STATE_BASE_VDP1_END
+
+/* The most steps _sgl_first_state gives. */
+#define SGL_FIRST_STEPS_MAX	15
+
+/* MsScreenDist's field of view: 90 degrees, tan 45 = 1 (system.md, MsScreenDist: half the width). */
+#define SGL_SCREEN_TAN_HALF	FIX16(1.0)
 
 /* The DMA copies: the SH-2's DMA controller, channel 0. //? Which controller and channel SGL uses is not in
  * spec/ (#255); a DMA, not a CPU copy, is what slDMACopy's records need: its destination read back as it was
@@ -301,168 +300,169 @@ _sgl_vblank_out(void *work __unused)
 	_sgl_system.vblank_out_count++;
 }
 
+/* SGL's copy of the rotation parameter tables starts as the tables the base state just wrote where RPTA points
+ * (scroll.md, slRparaInitSet, #521), between the mode's bytes and the registers' write, where system.md's order has
+ * it. */
 static void
-_sgl_apply_regs(const sgl_base_reg_t *regs, uint32_t count)
+_sgl_first_rotation(void *work __unused)
 {
-	for (uint32_t k = 0; k < count; k++) {
-		*_sgl_vdp2_reg(regs[k].offset) = regs[k].value;
+	const uint32_t address = first_state_base_vdp2_vram[SGL_ROTATION_BLOCK].address;
+
+	_sgl_rotation_init(address, (const uint8_t *)address);
+}
+
+/* Table 3, END: its 15 words list.c's, which the frames write the same way (#319). */
+static void
+_sgl_first_end(void *work __unused)
+{
+	_sgl_list_end_write(FIRST_STATE_BASE_VDP1_END);
+}
+
+/* The clock step alone: the 352 family's clock for bit 2 (sgl_internal.h). The slave isn't started again: Janus's
+ * chips aren't started yet, and their start starts it (__sys_init_kept, below in slInitSystem). */
+static void
+_sgl_first_clock(uint16_t tv)
+{
+	const first_state_step_t step = {
+		.kind = FIRST_STATE_CLOCK,
+		.clock = {
+			.horizontal = _sgl_tv_horizontals[(tv & SGL_TV_HRESO_BITS) >> SGL_TV_HRESO_SHIFT],
+			.slave_restart = false
+		}
+	};
+
+	first_state_set(&step, 1);
+}
+
+/* The rest of slInitSystem's state, in system.md's order (#255, #319, #350): the base state's VDP2 registers to the
+ * shadow; VDP2 VRAM cleared; the base state's rotation parameter tables; the cell set in both regions; for the tv
+ * argument, SPCTL's high-resolution sprite type (bit 3: 640 or 704 dots, system.md's sweep: 000C, which is m704's
+ * list) and the bytes system.md gives for the three other modes it measured; the TV mode; the rotation tables'
+ * copy; the shadow to the VDP2; VDP1's command tables 0 to 2, the words system.md says slInitSystem writes, then
+ * their corner and centre for the display's size; END; the 32 grey Gouraud tables; color RAM; VDP1's registers.
+ * The display's corner and centre are the rule all four measured modes keep (gen_first_state_base.py checks it
+ * against system.md), the measured ones' own values; //? the other modes' command tables and VDP2 VRAM bytes are
+ * not measured (#255): the rule for the first and the base state for the second. */
+static uint32_t
+_sgl_first_state(uint16_t tv, first_state_step_t *steps)
+{
+	uint32_t n = 0;
+
+	steps[n++] = (first_state_step_t){ .kind = FIRST_STATE_VDP2_REGS, .vdp2_regs = first_state_base_vdp2_regs };
+	steps[n++] = (first_state_step_t){ .kind = FIRST_STATE_VDP2_VRAM_CLEAR };
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_BYTES,
+		.bytes = { first_state_base_vdp2_vram, first_state_base_vdp2_vram_count }
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_BYTES,
+		.bytes = { _sgl_cells, sizeof(_sgl_cells) / sizeof(_sgl_cells[0]) }
+	};
+
+	if ((tv & SGL_TV_HRESO_640) != 0) {
+		steps[n++] = (first_state_step_t){
+			.kind = FIRST_STATE_VDP2_REG_WORDS,
+			.regs = { first_state_base_vdp2_regs_704x480, first_state_base_vdp2_regs_704x480_count }
+		};
 	}
-}
-
-static void
-_sgl_apply_cmdt(uint16_t tables[SGL_VDP1_TABLE_COUNT][SGL_VDP1_TABLE_WORDS], const sgl_base_cmdt_t *d,
-    uint32_t count)
-{
-	for (uint32_t k = 0; k < count; k++) {
-		tables[d[k].table][d[k].word] = d[k].value;
-	}
-}
-
-static void
-_sgl_apply_vram(const sgl_base_vram_t *d, uint32_t count)
-{
-	for (uint32_t k = 0; k < count; k++) {
-		memcpy((void *)d[k].address, d[k].bytes, d[k].count);
-	}
-}
-
-/* TVMD and SPCTL from the tv argument, by the bits system.md's sweep gives. */
-static void
-_sgl_tv_regs(uint16_t tv)
-{
-	uint16_t tvmd = *_sgl_vdp2_reg(TVMD) & ~(TVMD_LSMD_DOUBLE | TVMD_VRESO_MASK | TVMD_HRESO_MASK);
-
-	tvmd |= (tv & SGL_TV_VRESO_240) ? TVMD_VRESO_240 : 0;
-	tvmd |= (tv & SGL_TV_VRESO_256) ? TVMD_VRESO_256 : 0;
-	tvmd |= (tv & SGL_TV_HRESO_352) ? TVMD_HRESO_352 : 0;
-	tvmd |= (tv & SGL_TV_HRESO_640) ? TVMD_HRESO_640 : 0;
-	tvmd |= (tv & SGL_TV_INTERLACE) ? TVMD_LSMD_DOUBLE : 0;
-	*_sgl_vdp2_reg(TVMD) = tvmd;
-	*_sgl_vdp2_reg(SPCTL) = (tv & SGL_TV_HRESO_640) ? SPCTL_HIGH : SPCTL_NORMAL;
-
-	_sgl_system.width = _sgl_widths[tvmd & TVMD_HRESO_MASK];
-	_sgl_system.height = _sgl_heights[(tvmd & TVMD_VRESO_MASK) >> 4] << ((tv & SGL_TV_INTERLACE) ? 1 : 0);
-}
-
-/* The base state, the mode's changes against m224 where system.md measured the mode, and for the others the
- * clipping corner (width - 1, height - 1) and the local origin (width / 2, height / 2), which all four
- * measured modes keep. //? The other modes' tables and VDP2 VRAM bytes are not measured (#255). */
-static void
-_sgl_base_state(uint16_t tv)
-{
-	uint16_t tables[SGL_VDP1_TABLE_COUNT][SGL_VDP1_TABLE_WORDS];
-
-	_Static_assert(sizeof(_sgl_base_vdp2_regs) == sizeof(vdp2_ioregs_t), "the base state is the whole shadow");
-	memcpy(_sgl_vdp2_words, _sgl_base_vdp2_regs, sizeof(_sgl_base_vdp2_regs));
-	memcpy(tables, _sgl_base_vdp1_tables, sizeof(tables));
-
-	(void)memset((void *)VDP2_VRAM(0), 0, SGL_VDP2_VRAM_BYTES);
-	memcpy((void *)SGL_BASE_VRAM0_ADDRESS, _sgl_base_vram0, sizeof(_sgl_base_vram0));
-	memcpy((void *)SGL_BASE_VRAM1_ADDRESS, _sgl_base_vram1, sizeof(_sgl_base_vram1));
-	/* The same block to both regions, from its one copy in the program (#362): the judge finds it there by its
-	 * bytes, so it must not be built twice. Nothing in libsgl reads it back. */
-	memcpy((void *)SGL_CELLS_ADDRESS0, _sgl_cells, sizeof(_sgl_cells));
-	memcpy((void *)SGL_CELLS_ADDRESS1, _sgl_cells, sizeof(_sgl_cells));
 
 	switch (tv) {
-	case SGL_TV_320X224:
-		break;
 	case SGL_TV_320X240:
-		_sgl_apply_regs(_sgl_base_regs_tv_320x240, SGL_BASE_REGS_TV_320X240_COUNT);
-		_sgl_apply_cmdt(tables, _sgl_base_cmdt_tv_320x240, SGL_BASE_CMDT_TV_320X240_COUNT);
-		_sgl_apply_vram(_sgl_base_vram_tv_320x240, SGL_BASE_VRAM_TV_320X240_COUNT);
+		steps[n++] = (first_state_step_t){
+			.kind = FIRST_STATE_BYTES,
+			.bytes = { first_state_base_vdp2_vram_320x240, first_state_base_vdp2_vram_320x240_count }
+		};
 		break;
 	case SGL_TV_320X256:
-		_sgl_apply_regs(_sgl_base_regs_tv_320x256, SGL_BASE_REGS_TV_320X256_COUNT);
-		_sgl_apply_cmdt(tables, _sgl_base_cmdt_tv_320x256, SGL_BASE_CMDT_TV_320X256_COUNT);
-		_sgl_apply_vram(_sgl_base_vram_tv_320x256, SGL_BASE_VRAM_TV_320X256_COUNT);
+		steps[n++] = (first_state_step_t){
+			.kind = FIRST_STATE_BYTES,
+			.bytes = { first_state_base_vdp2_vram_320x256, first_state_base_vdp2_vram_320x256_count }
+		};
 		break;
 	case SGL_TV_704X480:
-		_sgl_apply_regs(_sgl_base_regs_tv_704x480, SGL_BASE_REGS_TV_704X480_COUNT);
-		_sgl_apply_cmdt(tables, _sgl_base_cmdt_tv_704x480, SGL_BASE_CMDT_TV_704X480_COUNT);
-		_sgl_apply_vram(_sgl_base_vram_tv_704x480, SGL_BASE_VRAM_TV_704X480_COUNT);
+		steps[n++] = (first_state_step_t){
+			.kind = FIRST_STATE_BYTES,
+			.bytes = { first_state_base_vdp2_vram_704x480, first_state_base_vdp2_vram_704x480_count }
+		};
 		break;
 	default:
 		break;
 	}
 
-	_sgl_tv_regs(tv);
-
-	/* SGL's copy of the rotation parameter tables starts as the tables just written where RPTA points (scroll.md,
-	 * slRparaInitSet, #521). */
-	_sgl_rotation_init(SGL_BASE_VRAM0_ADDRESS, (const uint8_t *)SGL_BASE_VRAM0_ADDRESS);
-
-	if ((tv != SGL_TV_320X224) && (tv != SGL_TV_320X240) && (tv != SGL_TV_320X256) && (tv != SGL_TV_704X480)) {
-		const uint16_t right = _sgl_system.width - 1;
-		const uint16_t bottom = _sgl_system.height - 1;
-
-		tables[SGL_VDP1_SYSTEM_CLIP][SGL_VDP1_CMDXC] = right;
-		tables[SGL_VDP1_SYSTEM_CLIP][SGL_VDP1_CMDYC] = bottom;
-		tables[SGL_VDP1_USER_CLIP][SGL_VDP1_CMDXC] = right;
-		tables[SGL_VDP1_USER_CLIP][SGL_VDP1_CMDYC] = bottom;
-		tables[SGL_VDP1_LOCAL][SGL_VDP1_CMDXA] = _sgl_system.width / 2;
-		tables[SGL_VDP1_LOCAL][SGL_VDP1_CMDYA] = _sgl_system.height / 2;
-	}
-
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_TV_MODE,
+		.tv_mode = {
+			.interlace = ((tv & SGL_TV_INTERLACE) != 0) ? VDP2_TVMD_INTERLACE_DOUBLE : VDP2_TVMD_INTERLACE_NONE,
+			.horizontal = _sgl_tv_horizontals[(tv & SGL_TV_HRESO_BITS) >> SGL_TV_HRESO_SHIFT],
+			.vertical = _sgl_tv_verticals[tv & SGL_TV_VRESO_BITS]
+		}
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_CALL,
+		.call = { .handler = _sgl_first_rotation, .work = NULL }
+	};
 	/* "8 of 8 variants wrote VDP2 during the call" (system.md, slInitSystem): the copy goes to VDP2 now. */
-	_sgl_vdp2_send();
-
+	steps[n++] = (first_state_step_t){ .kind = FIRST_STATE_VDP2_REGS_WRITE };
 	/* Only the words system.md says slInitSystem writes (#319, #350): the others, table 2's that follow the IP and
 	 * every table's 16th among them, keep what was in VDP1 VRAM, which libsgl's start leaves as the BIOS left it
-	 * (#269). Table 3 is END, its 15 words list.c's, which the frames write the same way. */
-	for (uint32_t t = 0; t < SGL_VDP1_TABLE_COUNT; t++) {
-		volatile uint16_t * const table = (volatile uint16_t *)VDP1_VRAM(t * SGL_VDP1_TABLE_BYTES);
-
-		if (t == SGL_BASE_END_TABLE) {
-			_sgl_list_end_write(t);
-			continue;
+	 * (#269). */
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_VDP1_CMDT,
+		.cmdt = {
+			.first = SGL_CMDT_FIRST,
+			.count = SGL_CMDT_COUNT,
+			.words = first_state_base_vdp1_cmdt,
+			.masks = first_state_base_vdp1_cmdt_masks
 		}
-
-		for (uint32_t w = 0; w < SGL_VDP1_TABLE_WORDS; w++) {
-			if ((_sgl_base_vdp1_written[t] & (1U << w)) != 0) {
-				table[w] = tables[t][w];
-			}
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_VDP1_CMDT_DISPLAY,
+		.cmdt_display = {
+			.system_clip = FIRST_STATE_BASE_VDP1_SYSTEM_CLIP,
+			.user_clip = FIRST_STATE_BASE_VDP1_USER_CLIP,
+			.local = FIRST_STATE_BASE_VDP1_LOCAL
 		}
-	}
-
-	volatile uint16_t * const grey = (volatile uint16_t *)VDP1_VRAM(SGL_GREY_ADDRESS);
-
-	for (uint32_t k = 0; k < SGL_BASE_GREY_COUNT; k++) {
-		for (uint32_t w = 0; w < SGL_GREY_GROUP_WORDS; w++) {
-			grey[k * SGL_GREY_GROUP_WORDS + w] = (uint16_t)(k * SGL_BASE_GREY_STEP);
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_CALL,
+		.call = { .handler = _sgl_first_end, .work = NULL }
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_WORDS,
+		.words = {
+			first_state_base_vdp1_greys_address, first_state_base_vdp1_greys, first_state_base_vdp1_greys_count
 		}
-	}
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_BYTES,
+		.bytes = { first_state_base_cram, first_state_base_cram_count }
+	};
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_VDP1_REGS,
+		.regs = { first_state_base_vdp1_regs, first_state_base_vdp1_regs_count }
+	};
 
-	memcpy((void *)SGL_BASE_CRAM_ADDRESS, _sgl_base_cram, sizeof(_sgl_base_cram));
+	assert(n <= SGL_FIRST_STEPS_MAX);
 
-	MEMORY_WRITE(16, VDP1(TVMR), SGL_VDP1_TVMR);
-	MEMORY_WRITE(16, VDP1(FBCR), SGL_VDP1_FBCR);
-	MEMORY_WRITE(16, VDP1(PTMR), SGL_VDP1_PTMR);
-	MEMORY_WRITE(16, VDP1(EWDR), SGL_VDP1_EWDR);
-	MEMORY_WRITE(16, VDP1(EWLR), SGL_VDP1_EWLR);
-	MEMORY_WRITE(16, VDP1(EWRR), SGL_VDP1_EWRR);
+	return n;
 }
 
 void
 slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 {
-	/* The clock the mode runs on (SGL_CLOCK_FOR, #269), changed only through the boot ROM's routine: an application
-	 * may not issue this command itself; the SATURN boot ROM's clock change routine must be called instead (ST-169-R1,
-	 * CKCHG352 p. 30, CKCHG320 p. 31). It is the first thing slInitSystem does, before its own code writes any chip
-	 * register (system.md, "TV_704x480: the clock change", #435, #514): the boot ROM's code sends RESDISA, sets the
-	 * SCU's AIACK and AREF to 0 and sends CKCHG352; after the command's end it sets the SCU up again, and the BIOS's
-	 * code in low work RAM masks and clears the SCU's interrupts and sends RESENAB. The routine leaves VDP1, VDP2, the
-	 * SCU and the SCSP at their power-on values and the slave off (ST-169-R1, the same pages), so it goes before
-	 * Janus's chips start, which __sys_init_kept does below, the slave included; __vdp_init_kept doesn't change the
-	 * clock back. Without it TV_704x480 ran on the 320 mode's clock, every field 6.6% longer than NTSC's, and the sound
-	 * CPU ran that much more in each (#269). Until #514 libsgl sent its RESENAB first, and the verdict had its
-	 * CKCHG352 35,889 master cycles before SGL's. //? Only TV_704x480 is measured (system.md): the other modes of the
-	 * 352 family, and a second slInitSystem, change the clock here too. */
-	const uint32_t clock = SGL_CLOCK_FOR(tv);
-
-	if (bios_clock_speed_get() != clock) {
-		bios_clock_speed_chg((uint8_t)clock);
-	}
+	/* The clock the mode runs on (_sgl_first_clock, #269), changed only through the boot ROM's routine: the manual says
+	 * that applications must not issue this command themselves, and must instead use the SATURN boot ROM's clock
+	 * change routine (ST-169-R1, CKCHG352 p. 30, CKCHG320 p. 31). It is the first thing slInitSystem does, before its
+	 * own code writes any chip register (system.md, "TV_704x480: the clock change", #435, #514): the boot ROM's code
+	 * sends RESDISA, sets the SCU's AIACK and AREF to 0 and sends CKCHG352; after the command's end it sets the SCU up
+	 * again, and the BIOS's code in low work RAM masks and clears the SCU's interrupts and sends RESENAB. The routine
+	 * leaves VDP1, VDP2, the SCU and the SCSP at their power-on values and the slave off (ST-169-R1, the same pages),
+	 * so it goes before Janus's chips start, which __sys_init_kept does below, the slave included; __vdp_init_kept
+	 * doesn't change the clock back. Without it TV_704x480 ran on the 320 mode's clock, every field 6.6% longer than
+	 * NTSC's, and the sound CPU ran that much more in each (#269). Until #514 libsgl sent its RESENAB first, and the
+	 * verdict had its CKCHG352 35,889 master cycles before SGL's. //? Only TV_704x480 is measured (system.md): the
+	 * other modes of the 352 family, and a second slInitSystem, change the clock here too. */
+	_sgl_first_clock(tv);
 
 	_sgl_system.tv = tv;
 	_sgl_system.textures = textures;
@@ -512,11 +512,15 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 		cpu_ubc_stack_guard_clear();
 	}
 
-	_sgl_base_state(tv);
+	first_state_step_t steps[SGL_FIRST_STEPS_MAX];
 
-	/* Half the screen's width: 160.0 with 320 dots, 352.0 with 704 (system.md, MsScreenDist). //? The other
-	 * widths are not measured (#257): half of them too. */
-	_sgl_system.screen_dist = (FIXED)(_sgl_system.width / 2) << SGL_FIXED_SHIFT;
+	first_state_set(steps, _sgl_first_state(tv, steps));
+	vdp2_tvmd_display_res_get(&_sgl_system.width, &_sgl_system.height);
+
+	/* Half the screen's width: 160.0 with 320 dots, 352.0 with 704 (system.md, MsScreenDist), the distance of a
+	 * field of view of 90 degrees, whose half's tangent is 1. //? The other widths are not measured (#257): half of
+	 * them too. */
+	_sgl_system.screen_dist = math3d_view_distance_tan_calc((int16_t)_sgl_system.width, SGL_SCREEN_TAN_HALF);
 	MsScreenDist = _sgl_system.screen_dist;
 
 	_sgl_list_init(_sgl_system.width, _sgl_system.height);

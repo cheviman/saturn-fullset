@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.17.0
+	Version:      0.17.1
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -17,7 +17,8 @@
 	              SGL's size an exception, #577; 0.14.0: the events over libtask, #578)
 	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
 	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
-	              slPerspective's distance are gamemath's, SGL's errors over them, #576)
+	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.17.1: slInitSystem's
+	              state is Janus's first state, the base state and the cells Janus's, #584)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -236,15 +237,18 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine's exceptions, the depth and the start level
     (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
     returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
-  - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
+  - **system** (`system.c`, `sgl_internal.h`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
     declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).
-    `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
+    slInitSystem's state is Janus's `first_state_set` (`kernel/sys/first-state.h`, #584) with SGL's description:
+    the clock step before Janus's chips start, then Janus's base state and what system.md gives for the tv
+    argument, in system.md's order. Janus's `gen_first_state_base.py` writes the base state from system.md (#255),
+    and `sdk/tests/first_state.py` checks the init itself; `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
     system.md's. Of VDP1's four command tables it writes only the words slInitSystem writes (#319): tables 0 and
     1 whole, table 2's CMDCTRL, CMDLINK, CMDXA and CMDYA, table 3's CMDCTRL; the other 25 of the 60 words
-    system.md gives keep what was in VDP1 VRAM (`gen_base_state.py`, `VDP1_WRITTEN`; which words SGL writes is
+    system.md gives keep what was in VDP1 VRAM (`gen_first_state_base.py`, `VDP1_WRITTEN`; which words SGL writes is
     not settled word by word in `spec/`, #350). `sgl_system.py`'s `fill` disc marks the tables before
     slInitSystem and finds the mark in every word left and system.md's value in every word written.
   - **the start** (`sgl-crt0.sx`, `preload.c`, `start.sx`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`,
@@ -255,12 +259,13 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     file) and its `pre` disc (stopped at `main`) hold the same VDP1 VRAM, VDP2 VRAM, color RAM and sound RAM, and
     its `start` disc reads SR 000000F0 and GBR 060FFC00 at `main` and a thread-local variable's initializer where
     GBR points. Color RAM follows the IP the disc boots with (docs/decisions.md).
-  - **the cells** (`cells.bin`, `cells.inc`, `gen_cells.py`, #362): SGL's own 19552 bytes of VDP2 VRAM data are
+  - **the cells** (Janus's cell set, `kernel/sys/first-state-cells.bin`, `first-state-cells.inc`,
+    `gen_first_state_cells.py`, #362, #584): SGL's own 19552 bytes of VDP2 VRAM data are
     SGL's, given in system.md only by place, size and hash, so the two 9664-byte regions (0x25E00040 and
-    0x25E60040) get libsgl's own cells: 151 cells of 256 colors drawn from Janus's dbgio font (libyaul's, MIT),
+    0x25E60040) get Janus's cell set: 151 cells of 256 colors drawn from Janus's dbgio font (libyaul's, MIT),
     character k + 1 in cell k, a lit pixel color 1. `slInitSystem` copies the block, in the program once, to both;
     nothing else reads it, so the judge can replace it with SGL's on the spec side's machine (#362).
-    `sgl_system.py` checks both regions against `cells.bin` and finds the block once in every mode's ISO; its
+    `sgl_system.py` checks both regions against `first-state-cells.bin` and finds the block once in every mode's ISO; its
     controls, `--control twice` (the block twice in the program) and `--control empty` (the second region cleared
     after slInitSystem), must fail:
 

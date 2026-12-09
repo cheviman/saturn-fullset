@@ -1947,6 +1947,26 @@ python3 sdk/tests/field_length.py build/sdk
 python3 sdk/tests/field_length.py build/sdk --control swapped
 ```
 
+A program's first state (#584): `first_state_set` (`<sys/first-state.h>`) runs a description, a list of steps in
+the program's order: the clock through the BIOS's clock change routine, VDP2 VRAM cleared, bytes copied and words
+written where the program says, VDP2's register shadow whole or word by word, the TV mode (TVMD's LSMD, VRESO and
+HRESO, and the size `vdp2_tvmd_display_res_get` gives), the shadow to VDP2, VDP1's command tables by a mask of
+their words, their clipping corner and local origin for the display's size, VDP1's registers, and a call of the
+program's at its place. Janus's base state (`first_state_base_*`, written by `kernel/sys/gen_first_state_base.py`
+from spec/sgl/system.md) and its cell set (`first_state_cells`, `gen_first_state_cells.py`, 151 cells of 256 colors
+from dbgio's font) are data any program can describe with; libsgl's slInitSystem is one such description.
+[`tests/first_state.py`](tests/first_state.py) runs both generators with `--check`, builds
+[`tests/first_state`](tests/first_state) from the SDK's build and runs its disc on the native emulator: VDP2 VRAM,
+VDP2's registers, VDP1's tables and grey tables, color RAM (the dump at frame 1200), VDP1's registers (`--events`
+between two marks around the init) and the clock (`--audio`'s samples over 300 fields, the console's field on the
+352 mode's clock, #197) must be the description's, computed from its sources and the manuals' rules. Its control,
+built and run by the same command, changes one thing of each part after the init and asks for the 320 mode's clock:
+every part must fail, and its `main` must differ in size (nm).
+
+```
+python3 sdk/tests/first_state.py build/sdk
+```
+
 Waiting for fields with the display off (#416): with TVMD's DISP 0, TVSTAT's VBLANK reads 1 all the time (ST-058-R2,
 TVSTAT, p.21), so `vdp2_tvmd_vblank_in_next_wait` counts them by the V counter then, latched by reading EXTEN, against
 the lines VRESO says the display has. `vdp2_tvmd_vblank_in_wait` returns at once with the display off, and

@@ -3,9 +3,10 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.7.0: the marks around slInitSystem and the order control, #514)
+ *                  09-12-2026 (0.7.1: the controls take Janus's cell set and base state, #584)
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
@@ -70,11 +71,13 @@ static __thread volatile uint32_t _tls_word = TEST_TLS_VALUE;
 #endif
 
 #ifdef SGL_SYSTEM_CONTROL_TWICE
-/* libsgl's cells.inc a second time: its static array, kept by its address in a volatile pointer, which the
- * compiler can't fold away, so the disc holds the block twice. */
-#include "cells.inc"
+/* Janus's cell set a second time (first-state-cells.inc, #584): an array of its bytes, kept by its address in a
+ * volatile pointer, which the compiler can't fold away, so the disc holds the block twice. */
+static const uint8_t _cells_again_block[] __aligned(4) = {
+#include "first-state-cells.inc"
+};
 
-static const uint8_t * volatile _cells_again = _sgl_cells;
+static const uint8_t * volatile _cells_again = _cells_again_block;
 #endif
 
 #ifdef SGL_SYSTEM_CONTROL_EMPTY
@@ -84,9 +87,10 @@ static const uint8_t * volatile _cells_again = _sgl_cells;
 #endif
 
 #ifdef SGL_SYSTEM_CONTROL_WHOLE
-/* libsgl's own mask of the words it writes (base_state.inc, bit w of a table's mask is its word w): the control
- * writes the others, 0000, each table's 16th word (the dummy, bit 15 never set) among them. */
-#include "base_state.inc"
+/* The mask of the words slInitSystem writes, Janus's base state's (first-state.h, bit w of a table's mask is its
+ * word w, #584): the control writes the others, 0000, each table's 16th word (the dummy, bit 15 never set) among
+ * them. */
+#include <sys/first-state.h>
 
 #define TEST_TABLE_ADDRESS	0x25C00000
 #define TEST_TABLE_COUNT	4
@@ -153,7 +157,7 @@ main(void)
 
 	for (uint32_t t = 0; t < TEST_TABLE_COUNT; t++) {
 		for (uint32_t w = 0; w < TEST_TABLE_WORDS; w++) {
-			if ((_sgl_base_vdp1_written[t] & (1U << w)) == 0) {
+			if ((first_state_base_vdp1_cmdt_masks[t] & (1U << w)) == 0) {
 				words[t * TEST_TABLE_WORDS + w] = 0x0000;
 			}
 		}

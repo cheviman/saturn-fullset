@@ -4,9 +4,10 @@
 #	              spec/sgl/interface.json, their layouts and values hold (interface_check.c, C), their macros do
 #	              what interface.json says (macro_check.cpp, C++), every header compiles from C and from C++,
 #	              and, given a SaturnRingLib checkout, every one of its samples compiles against them.
-#	Version:      0.1.3
+#	Version:      0.1.4
 #	Created:      28-11-2026
 #	Modified:     07-12-2026
+#	              09-12-2026 (0.1.4: the base state's and the cells' generators are Janus's, #584)
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/tests/sgl_interface.py [--toolchain <dir with bin/sh2eb-elf-gcc>] [--srl <SaturnRingLib checkout>]
@@ -87,12 +88,34 @@ def run(cmd):
 def check_generated():
 	# The headers from interface.json, the sine table from math.md's rule (gen_sine.py checks it against the
 	# SHA-256 math.md gives before it compares the file), slPerspective's tangents from polygon.md's rule and
-	# records/slPerspective.txt (gen_tan.py checks the distances' SHA-256 the record gives, #506), libsgl's own
-	# cells from dbgio's font (#362).
-	for script in ("gen_interface.py", "gen_sine.py", "gen_tan.py", "gen_base_state.py", "gen_cells.py"):
+	# records/slPerspective.txt (gen_tan.py checks the distances' SHA-256 the record gives, #506). Janus's base
+	# state and cell set, which slInitSystem sets, are sdk/tests/first_state.py's (#584).
+	for script in ("gen_interface.py", "gen_sine.py", "gen_tan.py"):
 		code, out = run([sys.executable, os.path.join(LIBSGL, script), "--check"])
 		if code:
 			return False, out
+	return check_list_first()
+
+
+# list.c writes the first window's CMDCTRL and CMDLINK in every frame (system.md: the frames write the words of
+# tables 1 and 2 again): its macros must be the base state's that slInitSystem writes, Janus's (#319, #584), as
+# (macro, table, word).
+FIRST_STATE_BASE = os.path.join(ROOT, "sdk", "janus", "libjanus", "kernel", "sys", "first-state-base.inc")
+LIST_FIRST = (("SGL_FIRST_USER_CLIP_CTRL", 1, 0), ("SGL_FIRST_USER_CLIP_LINK", 1, 1), ("SGL_FIRST_LOCAL_CTRL", 2, 0),
+	("SGL_FIRST_LOCAL_LINK", 2, 1))
+
+
+def check_list_first():
+	base = open(FIRST_STATE_BASE, encoding="utf-8").read()
+	body = re.search(r"first_state_base_vdp1_cmdt\[[^=]*= \{(.*?)\n\};", base, re.S)
+	if body is None:
+		return False, "first-state-base.inc has no first_state_base_vdp1_cmdt"
+	tables = [[int(v, 16) for v in re.findall(r"0x([0-9A-F]{4})", row)] for row in re.findall(r"\{([^{}]*)\}", body.group(1))]
+	text = open(os.path.join(LIBSGL, "list.c"), encoding="utf-8").read()
+	for name, t, w in LIST_FIRST:
+		m = re.search(rf"#define {name}\s+0x([0-9A-F]{{4}})", text)
+		if not m or int(m.group(1), 16) != tables[t][w]:
+			return False, f"list.c's {name} isn't the base state's table {t} word {w}"
 	return True, ""
 
 
@@ -191,7 +214,8 @@ def main():
 		return 1
 	bad = 0
 	ok, out = check_generated()
-	print(("ok   " if ok else "FAIL ") + "headers are gen_interface.py's" + ("" if ok else ": " + out))
+	print(("ok   " if ok else "FAIL ") + "headers are gen_interface.py's, list.c's first tables the base state's" +
+		("" if ok else ": " + out))
 	bad += not ok
 	scratch = tempfile.mkdtemp()
 	try:

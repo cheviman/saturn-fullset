@@ -6,10 +6,11 @@
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
 #               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
 #               the clock change's order (#514).
-# Version:      0.8.0
+# Version:      0.8.1
 # Created:      28-11-2026
 # Modified:     07-12-2026 (0.7.0: the order control, #514)
 #               08-12-2026 (0.8.0: slIntFunction's discs from records/intf.txt and their two controls, #547)
+#               09-12-2026 (0.8.1: the twice control's include is Janus's cell set, #584)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -110,9 +111,9 @@ foreach(_mode IN ITEMS "224:0x0000" "240:0x0001" "256:0x0002" "704:0x001D" "pre:
 	target_compile_definitions(sgl_system_${_name} PRIVATE SGL_SYSTEM_TV=${_tv})
 	if(_control)
 		target_compile_definitions(sgl_system_${_name} PRIVATE ${_control})
-		# The twice control includes libsgl's cells.inc, the block's one copy in libsgl, a second time, and the whole
-		# one its base_state.inc, for the mask of the table words it writes.
-		target_include_directories(sgl_system_${_name} PRIVATE "${SATURN_SDK}/janus/libsgl")
+		# The twice control includes Janus's first-state-cells.inc, the block's one copy in the program, a second
+		# time (#584).
+		target_include_directories(sgl_system_${_name} PRIVATE "${SATURN_SDK}/janus/libjanus/kernel/sys")
 	endif()
 	if(_name STREQUAL "pre")
 		target_compile_definitions(sgl_system_${_name} PRIVATE SGL_SYSTEM_PRE)

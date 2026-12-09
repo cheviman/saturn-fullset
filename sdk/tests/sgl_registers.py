@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.5.1
+Version:      0.5.2
 Created:      28-11-2026
-Modified:     08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
+Modified:     09-12-2026 (0.5.2: the base state is Janus's, first-state-base.inc, #584),
+              08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
               08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
               with it on the PC, #571), 08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
               lines scroll.md says each misses, #531), 07-12-2026 (0.3.0: the rotation parameter functions, #380's
@@ -67,6 +68,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 SPEC_ROOT = os.path.join(ROOT, "spec")
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
+# Janus's base state, which slInitSystem sets (#584).
+FIRST_STATE_BASE = os.path.join(ROOT, "sdk", "janus", "libjanus", "kernel", "sys", "first-state-base.inc")
 JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "vdp")
 # math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
 GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
@@ -1152,15 +1155,15 @@ def read_runs(spec, module, regs, known, only):
 
 
 def base_regs():
-	text = open(os.path.join(LIBSGL, "base_state.inc"), encoding="utf-8").read()
-	body = re.search(r"_sgl_base_vdp2_regs\[\d+\] = \{(.*?)\};", text, re.S).group(1)
+	text = open(FIRST_STATE_BASE, encoding="utf-8").read()
+	body = re.search(r"first_state_base_vdp2_regs\[\d+\] = \{(.*?)\};", text, re.S).group(1)
 	return [int(v, 16) for v in re.findall(r"0x([0-9A-F]{4})", body)]
 
 
 def base_vram0():
 	"""The 224 bytes slInitSystem leaves at 0x25E3FF00 in m224: both rotation parameter tables (system.md)."""
-	text = open(os.path.join(LIBSGL, "base_state.inc"), encoding="utf-8").read()
-	body = re.search(r"_sgl_base_vram0\[\d+\] = \{(.*?)\};", text, re.S).group(1)
+	text = open(FIRST_STATE_BASE, encoding="utf-8").read()
+	body = re.search(r"_first_state_base_vdp2_vram_0\[\d+\][^=]*= \{(.*?)\};", text, re.S).group(1)
 	return [int(v, 16) for v in re.findall(r"0x([0-9A-F]{2})", body)]
 
 
