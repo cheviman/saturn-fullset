@@ -2,9 +2,9 @@
  *    Name:         fix16_trig_trunc.h
  *    Description:  The sine, cosine and tangent of a 16-bit angle at every one of its 65536 steps, truncated toward
  *                  zero, and a value read from the program's own table at the angle's nearest step (#576)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026 (0.1.1: the table's read builds in C++, where angle_t is a struct)
  *    Author:       Sebastian Toyos
  *
  *    The rule, the same for the three: for the angle a (angle_t's 16 bits, 0 to 65535, 65536 a turn) and
@@ -88,8 +88,13 @@ extern fix16_t fix16_tan_trunc(angle_t angle);
 static inline fix16_t __always_inline
 fix16_angle_table_nearest_get(const fix16_t *table, uint32_t step_shift, angle_t angle)
 {
-	/* angle_t is signed: its 16 bits are taken as 0 to 65535, a turn. */
+	/* angle_t is signed: its 16 bits are taken as 0 to 65535, a turn. In C++ angle_t is a struct whose 16 bits are
+	 * its value (gamemath/angle.h). */
+#if defined(__cplusplus)
+	const uint32_t steps = (uint32_t)(uint16_t)angle.value + ((1UL << step_shift) >> 1);
+#else
 	const uint32_t steps = (uint32_t)(uint16_t)angle + ((1UL << step_shift) >> 1);
+#endif /* __cplusplus */
 
 	return table[steps >> step_shift];
 }
