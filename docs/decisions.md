@@ -9254,6 +9254,65 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   addresses the new layout moved: the two work-RAM words after VDP1's end command (4 bytes), the register dump of
   sgl_events' dbgio assertion, the NMI entry's address.
 
+### gamemath's words by layout, turn about any axis, cofactor inverse and look-at; libsgl's last matrix functions over them (#585, 09-12-2026)
+
+- **gamemath has what libsgl's `math.c` still computed** (`gamemath/fix16/fix16_mat43_affine.h`, `gamemath/uint64.h`,
+  `fix16_mat43_stack.h`): `fix16_mat43_words_load` and `_store` (12 words by rows or by columns,
+  `fix16_mat43_layout_t`), `fix16_mat43_inplace_axis_sincos_rotate` (Rodrigues' turn about any axis by a given sine
+  and cosine, the axis taken as it is), `fix16_mat43_cofactor_invert` (the inverse of any rotation part whose
+  determinant isn't 0, and of the translation; false and the result untouched at 0),
+  `fix16_mat43_inplace_lookat_sincos` (the view from a point to a point, turned about the direction; false at H = 0
+  and at L of 2^31 or more), `uint64_sqrt` (floor of the root of 64 bits) and `fix16_mat43_stack_level_init` (a
+  stack started at a level, the levels below it unit matrices). The ratio is `fix16_div`, whose header now states the
+  division unit's rule: (a << 16) / b signed, truncated toward zero, saturated past 32 bits (SH7604 Hardware Manual
+  10.3.1 p.292, 10.3.3 p.293, #519). What gamemath had is called, not redone: `fix16_mul`, `fix16_div`, the stack's
+  `fix16_mat43_inplace_mul` and `_translate`. The file is plain C, so the PC checks build it as it is over
+  `sdk/tests/gamemath_host/`, which gained `fix16_div`.
+- **The rounding the header states:** a sum of products is one exact 64-bit sum floored by 2^16 (the #569 rule); a
+  lone product is `fix16_mul`; a quotient `fix16_div`; a root `uint64_sqrt`; a negation and a word sum wrap modulo
+  2^32 (-32768.0 negated stays itself). In the turn the axis's products are rounded before they enter an element.
+  The inverse's minors take their main diagonal first, its determinant runs down the first column, and its
+  translation is floor(-S / 2^16).
+- **The choices, options of ours** (libsgl passes the option's name and computes nothing): the layout
+  (`FIX16_MAT43_LAYOUT_COLUMNS` is SGL's `MATRIX`); the stack's depth and start level (SGL's, #255); the sine (SGL's
+  32768 steps, #576); and `FIX16_MAT43_SUM_PRODUCTS_16_16`, each product floored on its own as a program written
+  with `fix16_mul` alone does, which slRotAX and slInversMatrix pass. That last one is a choice by #577's precedent
+  (Sebas ruled `SPRITE_TURN_CORNERS_SIDES_16_16` one); the question was put to Sebas for this case too.
+- **SGL's error kept over the call:** slInversMatrix's translation is -(trunc(S / 2^24) << 8), its low 8 bits lost
+  and rounded toward zero, where gamemath's is floor(-S / 2^16) with the products floored apart. Against gamemath's
+  it changes 403 words in 154 of `records/slInversMatrix.txt`'s 646 cases, and it gives SGL's word in 1709 of their
+  1938 translation words where gamemath's gives 1548. It is the only `SGL exception:` #585 adds. slLookAt's last bit
+  of the turn and its short-vector roots stay `//?` (#256): no rule is known for them, so they can't be exceptions.
+- **The model that gives the most of the records is the one passed.** Python models of the records (exact
+  integers): the products floored apart with SGL's translation give slInversMatrix 492 of 646 (6904 of 7752 words),
+  as libsgl's own code did; one exact sum with SGL's translation 492 (6817 words); exact 128-bit cofactors 494
+  (6839 words, fewer words). No record has a quotient that overflows or a determinant of 0.
+- **On the PC, libsgl's controls:** without the translation exception `sgl_math_records.py` gives slInversMatrix 454
+  of 646 (6743 words), and with `FIX16_MAT43_SUM_EXACT` 492 (6860 words), both against 492 (6904 words) with them.
+  slLookAt stays 46 of 83 in all three.
+- **Measured** (Windows, the native emulator of `build/s484c-base`, 09-12-2026): `py sdk/tests/fix16_mat43_affine.py
+  <build>` 589 cases over 12 runs, each gamemath's words exactly as Python works them out under the header's rule
+  (sqrt 147, div 72, the four layouts 10 each, the stack's start 14, each turn 62, each inverse 62, the look-at 68),
+  and each control missing exactly the cases Python predicts: the root to the nearest (73) and up (112); the quotient
+  floored (37) and wrapped (6); the other layout (9 of 10); the start one level less (6), without pushes (6) and
+  without the refusal (6); in the turns the other rule (55, 52), each sum to the nearest (56) or truncated (54), each
+  product truncated (48), the axis products not rounded first (53, 51) and 1.0 - c saturated (2, 2); in the inverses
+  the other rule (56, 56), the quotient floored (55, 54) or wrapped (1, 1), the translation as -floor(S / 2^16) (56)
+  or one exact sum (56), the determinant along the first row (25, 34) and the negation saturated (1, 2); in the
+  look-at the roots to the nearest (4), the ratios floored (55), the products to the nearest (59), the turn's two
+  products apart (64) and the negation saturated (1). The disc links libjanus's fix16_mat43_affine.c, uint64.c,
+  fix16.c and fix16_mat43_stack.c (its map); LTO inlines them but `fix16_mat43_cofactor_invert`. Built on the PC over
+  `gamemath_host` (`gcc`), the same main.c gives the same lines. `fix16_mat43_stack.py`: its 507 cases and the
+  stack's sequence as before. `sgl_math.py`: FAIL 7 of 30, the same seven differences word for word and the same
+  costsum before and after; its slRotY + slTranslate + slCalcPoint loop 479.1 cycles before, 487.5 after (+8.4,
+  +1.8%), because LTO now keeps `fix16_mat43_inplace_translate` out of line (slTranslate inlined it before; the
+  look-at is its second caller: `sh2eb-elf-nm` over both discs). `sgl_list.py` on the native: the same 58 lines
+  before and after. On the PC (`--cc gcc`) `sgl_math_records.py` (3 lines, its exit 1), `sgl_registers.py` (89 lines,
+  the #270 5928 states) and `sgl_list.py` (34 lines) are byte for byte the same before and after. `sgl_names.py`
+  passes (no SGL name in any library, its five controls fail). Not measured: the cycles of slRotAX, slInversMatrix
+  and slLookAt (the quotients are now the division unit's, not `__divdi3`); the PC controls of `sgl_registers.py`
+  and `sgl_list.py`; Linux and macOS (the join's).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

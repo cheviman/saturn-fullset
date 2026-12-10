@@ -2,9 +2,9 @@
  *    Name:         fix16_mat43_stack.h
  *    Description:  A stack of fix16_mat43_t and the transforms that change a matrix in place: multiplied, moved,
  *                  scaled and turned about x, y or z by a given sine and cosine (#569)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026 (0.2.0: the stack started at a level, fix16_mat43_stack_level_init, #585)
  *    Author:       Sebastian Toyos
  *
  *    A fix16_mat43_t takes a point p to rotation p + translation, p a column (fix16_mat43_mul's convention). Every
@@ -66,6 +66,19 @@ typedef struct fix16_mat43_stack {
 /// @param matrices Its levels: @p depth matrices, at least one.
 /// @param depth    How many.
 extern void fix16_mat43_stack_init(fix16_mat43_stack_t *stack, fix16_mat43_t *matrices, uint32_t depth);
+
+/// @brief The stack starts at level @p level, every level from 0 to it the unit matrix: @p level pops go back
+/// to level 0 before one fails.
+///
+/// @param stack    The stack.
+/// @param matrices Its levels: @p depth matrices.
+/// @param depth    How many, more than @p level.
+/// @param level    The level it starts at.
+///
+/// @returns false, and the stack at level 0 as fix16_mat43_stack_init leaves it, when @p level isn't under
+/// @p depth.
+extern bool fix16_mat43_stack_level_init(fix16_mat43_stack_t *stack, fix16_mat43_t *matrices, uint32_t depth,
+    uint32_t level);
 
 /// @brief The current matrix.
 static inline fix16_mat43_t *

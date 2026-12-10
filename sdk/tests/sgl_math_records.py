@@ -97,7 +97,8 @@ def main():
 			cmd = [args.cc, "-std=c11", "-O1", "-o", exe, "-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL,
 				"-I", GAMEMATH_HOST, "-I", GAMEMATH, src, os.path.join(LIBSGL, "math.c"),
 				os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c"),
-				os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c")]
+				os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c"),
+				os.path.join(GAMEMATH, "fix16", "fix16_mat43_affine.c"), os.path.join(GAMEMATH, "uint64.c")]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(f"BUILD {name}\n{r.stderr[-2000:]}")

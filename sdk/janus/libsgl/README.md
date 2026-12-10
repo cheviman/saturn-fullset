@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.17.0
+	Version:      0.18.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -17,7 +17,9 @@
 	              SGL's size an exception, #577; 0.14.0: the events over libtask, #578)
 	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
 	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
-	              slPerspective's distance are gamemath's, SGL's errors over them, #576)
+	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.18.0: the layout, the
+	              stack's start, slRotAX, slInversMatrix and slLookAt are gamemath's, slInversMatrix's translation an
+	              exception, #585)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -233,9 +235,14 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     slMultiMatrix, slTranslate, slScale, slRotXSC, slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's
     rotation, slCalcPoint and slCalcVector call it, with SGL's layout turned where a matrix crosses the face
     (gamemath's `fix16_mat43_t` holds the same transform transposed); polygon.c and scroll.c read the current
-    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine's exceptions, the depth and the start level
-    (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
-    returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
+    matrix with slGetMatrix. The rest is gamemath's too (#585, `fix16_mat43_affine.h`), with SGL's choices passed:
+    the words by columns (`fix16_mat43_words_load`/`_store`, `FIX16_MAT43_LAYOUT_COLUMNS`), the stack's depth and
+    start level (#255, `fix16_mat43_stack_level_init`), slRotAX's turn about any axis
+    (`fix16_mat43_inplace_axis_sincos_rotate`), slInversMatrix's inverse (`fix16_mat43_cofactor_invert`), both with
+    each product floored on its own (`FIX16_MAT43_SUM_PRODUCTS_16_16`), and slLookAt
+    (`fix16_mat43_inplace_lookat_sincos`). What stays SGL's own, marked in `math.c`: the sine's exceptions,
+    slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 403 words in 154 of the record's 646
+    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
     declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).
