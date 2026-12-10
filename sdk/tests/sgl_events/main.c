@@ -4,11 +4,12 @@
  *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
  *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
  *                  them from --sci-out and compares them with event.md.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      29-11-2026
  *    Modified:     30-11-2026 (0.2.0: the lines on the screen too, for the console)
  *                  05-12-2026 (0.3.0: the master's vector table before slInitSystem and after the frames, #364)
  *                  07-12-2026 (0.4.0: TEST_JANUS_SERVICES, the on-chip vectors' control, #504)
+ *                  09-12-2026 (0.4.1: the crash screen through Janus's sys_crash_screen_set, #583)
  *    Author:       Sebastian Toyos
  *
  *    0.2.0: every line still goes out over the SCI as 0.1.0 printed it, and a copy stays in _store: the console
@@ -26,8 +27,8 @@
  *
  *    0.3.0 (#364): the 128 longwords of the master's vector table (at VBR) are read before slInitSystem and again
  *    after the 8 frames, and "<scenario> frames vectors changed=" lists the vectors that differ (system.md, "The
- *    exception vectors": none). TEST_CRASH_SCREEN 1 asks libsgl for Janus's crash screen first (libsgl.h): the
- *    vectors control, whose line must list the exceptions Janus writes.
+ *    exception vectors": none). TEST_CRASH_SCREEN 1 asks for Janus's crash screen first (sys_crash_screen_set,
+ *    #583): the vectors control, whose line must list the exceptions Janus writes.
  *
  *    0.4.0 (#504): TEST_JANUS_SERVICES 1 asks, right after slInitSystem and before anything is printed, for each of
  *    Janus's services that runs on one of the master's on-chip interrupts, with a handler that does nothing, and
@@ -65,7 +66,6 @@
 #include <janus.h>
 
 #include <sgl.h>
-#include <libsgl.h>
 
 #ifndef TEST_SCENARIO
 #error "TEST_SCENARIO is set by CMakeLists.txt: the scenario of event.md's records"
@@ -1065,7 +1065,7 @@ main(void)
 	_fill();
 #endif
 #if TEST_CRASH_SCREEN
-	sgl_crash_screen_set();
+	sys_crash_screen_set();
 #endif
 	_vectors_keep();
 

@@ -67,10 +67,13 @@ cpu_frt_init(uint8_t clock_div)
     cpu_ioregs->tier &= ~0x8E;
     cpu_ioregs->ftcsr &= ~0x8F;
 
-    cpu_ioregs->vcrc = (CPU_INTC_INTERRUPT_FRT_ICI << 8) | CPU_INTC_INTERRUPT_FRT_OCI;
-    cpu_ioregs->vcrd = CPU_INTC_INTERRUPT_FRT_OVI << 8;
+    /* The master's only as the start's description says (sys_start.intc, #583) */
+    if (__cpu_intc_start_writes()) {
+        cpu_ioregs->vcrc = (CPU_INTC_INTERRUPT_FRT_ICI << 8) | CPU_INTC_INTERRUPT_FRT_OCI;
+        cpu_ioregs->vcrd = CPU_INTC_INTERRUPT_FRT_OVI << 8;
 
-    cpu_frt_interrupt_priority_set(15);
+        cpu_frt_interrupt_priority_set(15);
+    }
 
     /* Set internal clock (divisor) */
     cpu_ioregs->tcr &= ~0x83;

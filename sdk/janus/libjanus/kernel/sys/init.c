@@ -4,6 +4,9 @@
  *
  * Israel Jacquez <mrkotfw@gmail.com>
  * Joe Fenton <jlfenton65@gmail.com>
+ *
+ * Modified:     09-12-2026 (Sebastian Toyos: the start's description, sys_start, and main entered from
+ *               janus-crt0's __sys_main_enter, #583)
  */
 
 #include <sys/cdefs.h>
@@ -20,7 +23,10 @@
 
 #include <cpu/cache.h>
 #include <cpu/intc.h>
+#include <cpu/registers.h>
 #include <stdbool.h>
+
+#include <sys/init.h>
 
 void user_init(void) __weak;
 
@@ -32,22 +38,26 @@ static void _tls_init(void);
 /* main's arguments (#499): the Saturn has no command line, and C17 5.1.2.2.1 gives a host without one argc 0 and
  * argv[argc] a null pointer, so argv is an array of that one null pointer. Not const: the standard lets a program
  * modify argc, argv and what argv points to, so it is the program's own writable array, as a host's is. A program
- * declaring main(void) ignores both, as on any host (r4 and r5, the SH calling convention's first two arguments) */
+ * declaring main(void) ignores both, as on any host (r4 and r5, the SH calling convention's first two arguments).
+ * argc is 0 in janus-crt0's __sys_main_enter, which calls main (#583) */
 #define MAIN_ARGC 0
 
 static char *_main_argv[MAIN_ARGC + 1] = {
     NULL
 };
 
+/* SR's interrupt mask, I3-I0, as a level (SH7604 hardware manual, figure 2.2, p. 16) */
+#define SR_I_SHIFT 4
+
+/* janus-crt0.sx (#583): SR loaded whole from sr, R15 from *stack unless stack is NULL, then main(0, argv); when main
+ * returns, every interrupt masked and exit with its value, as __sys_init did. In assembly, and called through a
+ * pointer GCC can't see through, so LTO can't put main's code in here: a crash's frames had no main, only
+ * __sys_init with main's lines (#25). A crash's list of frames ends there (crash_trace.c's _base) */
+extern void __sys_main_enter(uint32_t sr, const void *stack, char **argv) __noreturn;
+
 void __noreturn
 __sys_init(void)
 {
-    /* Without a prototype: C17 6.7.6.3p15 makes it compatible with both of 5.1.2.2.1's forms, main(void) and
-     * main(int, char *[]), so LTO, which sees the program's definition beside it, takes either without a type
-     * mismatch (a prototype with the two arguments gave -Wlto-type-mismatch on every main(void), #499). The call
-     * passes an int and a char **, which the default argument promotions leave as they are */
-    extern int main();
-
     /* crti.o's and crtn.o's, with crtbegin.o's and crtend.o's parts between (janus-main.specs, #48) */
     extern void _init(void);
     extern void _fini(void);
@@ -59,15 +69,25 @@ __sys_init(void)
         user_early_init();
     }
 
-    __mm_init();
+    if (sys_start.heap_end == NULL) {
+        __mm_init();
+    } else {
+        __mm_init_heap_end(sys_start.heap_end);
+    }
 
-    __cpu_init();
-    __scu_init();
-    __smpc_init();
+    /* SYS_START_CHIPS_LEFT: no chip's register before main, the CPU's cache control among them (the purges here and
+     * after user_init, CCR), as SGL's start accesses none (sys/init.h); the program starts them, __sys_init_kept */
+    const bool chips = (sys_start.chips == SYS_START_CHIPS_STARTED);
 
-    __vdp_init();
+    if (chips) {
+        __cpu_init();
+        __scu_init();
+        __smpc_init();
 
-    cpu_cache_purge();
+        __vdp_init();
+
+        cpu_cache_purge();
+    }
 
     /* _fini goes to atexit before _init runs, as newlib's crt0 does: exit runs the atexit functions last in
      * first, so the static objects' destructors, which their constructors register (__cxa_atexit), run before
@@ -76,25 +96,27 @@ __sys_init(void)
     atexit(_fini);
     _init();
 
-    cpu_intc_mask_set(0);
+    /* Janus's own start unmasks every interrupt here (sr 0), before user_init */
+    cpu_intc_mask_set((uint8_t)((sys_start.sr & CPU_SR_I_BITS_MASK) >> SR_I_SHIFT));
 
     if (user_init != NULL) {
         user_init();
     }
 
-    cpu_cache_purge();
+    if (chips) {
+        cpu_cache_purge();
+    }
 
-    /* Through a pointer GCC can't see through: LTO put main's code in here, and a crash's frames had no main,
-     * only __sys_init with main's lines (#25) */
-    int (*main_entry)() = main;
+    const void * const stack = (sys_start.stack != NULL) ? *sys_start.stack : NULL;
 
-    __asm__ ("" : "+r" (main_entry));
+    /* Through a pointer GCC can't see through (#25, above) */
+    void (*enter)(uint32_t, const void *, char **) = __sys_main_enter;
 
-    const int ret = main_entry(MAIN_ARGC, _main_argv);
+    __asm__ ("" : "+r" (enter));
 
-    cpu_intc_mask_set(15);
+    enter(sys_start.sr, stack, _main_argv);
 
-    exit(ret);
+    __builtin_unreachable();
 }
 
 static void
@@ -111,13 +133,23 @@ _bss_clear(void)
     }
 }
 
-/* The master's thread-local block (janus.x), filled from .tdata and .tbss, and GBR at it before anything
- * can touch picolibc's state (errno among it), user_early_init included (#48) */
+/* The master's thread-local block, filled from .tdata and .tbss, and GBR at it before anything can touch picolibc's
+ * state (errno among it), user_early_init included (#48): janus.x's in the BSS, or where the start's description
+ * puts GBR (#583). picolibc's _set_tls puts GBR ___sh32_tls_tcb_offset below the block it is given (bfd's SH TLS
+ * offset, janus-tls.x), so the block goes that far above the GBR asked for: given the GBR itself, GBR was 060FFBF8
+ * and a thread-local variable read 00000000, not its initializer (libsgl's start, #269) */
 static void
 _tls_init(void)
 {
     extern char __master_tls[];
+    extern char __sh32_tls_tcb_offset[];
 
-    _init_tls(__master_tls);
-    _set_tls(__master_tls);
+    void *block = __master_tls;
+
+    if (sys_start.gbr != NULL) {
+        block = (void *)((uintptr_t)*sys_start.gbr + (uintptr_t)__sh32_tls_tcb_offset);
+    }
+
+    _init_tls(block);
+    _set_tls(block);
 }

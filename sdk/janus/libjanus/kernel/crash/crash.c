@@ -2,9 +2,10 @@
  *    Name:         crash.c
  *    Description:  A program's failure on either SH-2 (#25, #368): its report, the hand-off of the slave's to the
  *                  master, and its text, the same on the SCI and on the screen
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (#25: SF_PASSES, the notification taken by cpu_dual too)
+ *                  09-12-2026 (0.4.0, #583: the NMI's entry only when the start's description asks for the screen)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU that fails goes through the same steps: its frames, its text on its own SCI, and then, the master, the
@@ -422,10 +423,8 @@ _slave_wait(void)
 }
 
 void
-__crash_init(void)
+__crash_init(bool nmi)
 {
-	extern void __exception_nmi(void);
-
 	// janus.x loads .uncached with the program. A program's own script may not, and what is in memory then must
 	// not look like a crash.
 	__crash_slave_failed = 0;
@@ -433,6 +432,18 @@ __crash_init(void)
 	_slave_sent = 0;
 	_progress[CPU_MASTER].step = STEP_NONE;
 	_progress[CPU_SLAVE].step = STEP_NONE;
+
+	// Without it the NMI stays the BIOS's (SYS_START_EXCEPTIONS_BIOS, #583): the slave's failure is still shown on its
+	// own SCI, and the master's screen waits for sys_crash_screen_set.
+	if (nmi) {
+		__crash_nmi_set();
+	}
+}
+
+void
+__crash_nmi_set(void)
+{
+	extern void __exception_nmi(void);
 
 	const cpu_intc_ihr_t previous = cpu_intc_ihr_get(CPU_INTC_INTERRUPT_NMI);
 

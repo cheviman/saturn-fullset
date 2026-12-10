@@ -1,13 +1,15 @@
 /**
  *    Name:         sgl_layout.h
- *    Description:  SGL's start and memory map (#269), shared by libsgl's start, its start file and its default work
- *                  area, from spec/sgl/system.md (#260)
+ *    Description:  SGL's start and memory map (#269), shared by libsgl's description of the start (start.c, #583)
+ *                  and its default work area, from spec/sgl/system.md (#260)
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
+ *                  09-12-2026 (start.c, Janus's start's description, in place of libsgl's start files, #583)
  *    Author:       Sebastian Toyos
  *
- *    Plain #defines only: the assembler's preprocessor reads this file too (start.sx, sgl-crt0.sx).
+ *    Plain #defines only: the assembler's preprocessor read this file too until #583 (start.sx, sgl-crt0.sx), and a
+ *    linker script or a probe in assembly still may.
  */
 
 #ifndef _JANUS_SGL_LAYOUT_H_

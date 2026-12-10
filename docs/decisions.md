@@ -9207,6 +9207,53 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
+
+- **The description** (`kernel/sys/init.h`): a program defines `const sys_start_t sys_start`, and every field it
+  doesn't name is Janus's own start (0 or NULL), which libjanus.a's `kernel/sys/start.c` gives when it defines
+  none, in an archive member of its own so that the program's or libsgl's takes its place. `chips`: started
+  before main, the VDPs' memories cleared (Janus's), or left: no chip register written before main, the CPU's
+  cache control included, and every memory but work RAM as the BIOS left it, for the program to start with
+  `__sys_init_kept`. `exceptions`: the master's vectors 4 to 12 Janus's screen with the stack guard on channel A
+  (Janus's), or the BIOS's (`sys_crash_screen_set` puts the screen there later). `intc`: the master's VCRs and
+  IPRs Janus's numbers and levels (Janus's), or the BIOS's, which a service still changes when the program asks
+  for its interrupt (#504). `stack` and `gbr`: main's R15 and GBR, the thread-local block `___sh32_tls_tcb_offset`
+  above that GBR. `sr`: main's SR, loaded whole (figure 2.2, p. 16), and the mask from the constructors' end on.
+  `heap_end`. main always gets argc 0 and argv {NULL} (#499). The start's own steps keep their order: janus-crt0
+  masks every interrupt (SR 000000F0) on the IP's master stack, `__sys_init` clears the BSS, sets the
+  thread-local block, runs `user_early_init`, the heap, the chips, `atexit(_fini)`, `_init`, the mask and
+  `user_init`, and janus-crt0's `__sys_main_enter` loads SR and R15 right before it calls main; a crash's list of
+  frames ends there (`crash_trace.c`). VBR is never written.
+- **libsgl has no start code of its own** (Sebas, 08-12-2026: libsgl passes options, computes nothing). Its
+  `start.c` is SGL's description, each value an option of ours stated by spec/sgl/system.md: chips left and the
+  BIOS's exception vectors ("What SGL's start does before main", "The exception vectors"), R15 and GBR at
+  `MasterStack` and SR 000000F0, the heap to 060FB800 ("The memory map"). `sgl-main.specs` links Janus's
+  janus-crt0 and init.o, and libsgl.a's `start.o` before libjanus.a's (-lsgl first in the group). `start.sx`,
+  `sgl-crt0.sx`, `preload.c`, `sgl_crash_screen_set` and slInitSystem's saving and putting back of vectors 4 to 12
+  are gone; `sys_crash_screen_set` replaces `sgl_crash_screen_set`. This replaces the start files of #269's entry
+  and the mechanism of #364's above. Six choices, no SGL error; //? the VCRs and IPRs SGL leaves are not in spec/
+  (#536): libsgl's description keeps Janus's. What differs from before for a program on SGL: its start runs on
+  Janus's IP stack with every interrupt masked from janus-crt0 on (SaturnRingLib's start file, which isn't SGL's,
+  ran on the BIOS's with SR 00000001), and main gets argc 0 and argv {NULL} (#567).
+- **Janus's own start's SR**: janus-crt0 loaded FFFFFFF0 (`mov #0xF0` sign-extends), M, Q and the reserved bits
+  at 1, which figure 2.2 says are written 0, and main got that SR with I3-I0 cleared: now 000000F0, and main
+  starts with the description's SR loaded whole, 00000000 for Janus's own. //? What main's SR read before is not
+  measured: the reserved bits may read 0 whatever was written.
+- **What the BIOS leaves** (native, BIOS 1.01a (U), read in `user_early_init`, the same on every disc): vectors 4,
+  6, 9 and 10 0600094E, 5, 7, 8 and 12 0600094A, 11 (NMI) 00000420; VCRA 6061, VCRB 6263, VCRC 6465, VCRD 6600,
+  VCRWDT 6869, VCRDIV 6E, VCRDMA0 6D, VCRDMA1 6C, IPRA 0000, IPRB 0F00; channel A 0. Janus's numbers differ only in
+  VCRDMA0 and VCRDMA1 (6C and 6D) and its levels only in IPRA's DMAC field (15): those are what `intc` changes.
+- **Measured** (Windows, the native emulator of `build/s484c-base`, BIOS 1.01a (U), 09-12-2026): `py
+  sdk/tests/start_options.py <build>`: 50 of 50 (five discs, nine checks each and the start.c each link took); the
+  bios disc's color RAM FNV-1a fcb56c79 and VDP1 VRAM 41f325fe, which the three discs with chips left read at main,
+  and 76efddc5 (4096 zero bytes) with chips started. `--control default`: 50 of 50 right, the 23 checks whose option
+  the swap changed failing (each option and each of its values at least once) and the 22 others passing.
+  Against base 4b824e92: sgl_system (71 ok, the one DIFF of #551), sgl_events (PASS), sgl_names, main_args, tls,
+  stack, sgl_handover, sgl_cubes, sgl_list, sgl_math (FAIL 7 of 30, the same lines), crash and
+  crash_symbols_default give what they gave. The dumps that moved were kept on both sides and differ only in
+  addresses the new layout moved: the two work-RAM words after VDP1's end command (4 bytes), the register dump of
+  sgl_events' dbgio assertion, the NMI entry's address.
+
 ### Janus's frame: the count, the wait and the V-blank steps, each an option; libsgl's frame over it (#582, 09-12-2026)
 
 - **What Janus gains** (`vdp_frame.h`, `vdp_frame.c`, in `<vdp.h>`): a frame of N fields that a program starts with
