@@ -6,9 +6,9 @@ Description:  Builds sdk/tests/sound_console, runs the disc it makes in the nati
               its kind says (a tone in both, one, or none of the speakers; the tones' level, place and pitch; the
               CD track's channels; the song's sound), and the program's results in VDP2 VRAM must say it ran to the
               end with nothing refused.
-Version:      0.1.0
+Version:      0.1.1
 Created:      27-11-2026
-Modified:     27-11-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #13): the test plays a sound disc through the SCSP. The reference is the program's
@@ -40,6 +40,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sound_console_analysis as sca
 
@@ -165,6 +166,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)

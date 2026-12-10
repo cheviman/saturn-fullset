@@ -4,9 +4,9 @@ Description:  The slave's entry set just before each notification (#391), on the
               sdk/tests/cpu_dual_entry from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that the disc's four rounds each
               ran their own entry ("rounds ABAB") and that the control's did not.
-Version:      0.1.0
+Version:      0.2.0
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The reference is external: the entries main.c sets, A, B, A, B, which the slave must run in that order. The
@@ -26,12 +26,17 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the four rounds take well under a second, and a
 # round of the control that waits in vain gives up after TEST_WAIT_POLLS (main.c), over a second each.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # main.c's entries, in the order its rounds set them.
 EXPECTED = "rounds ABAB"
@@ -46,7 +51,8 @@ def run_disc(run, out, base, disc):
 	if not cue.is_file():
 		return None, f"{cue} not found"
 	out_file = base / f"{disc}-sci-out.txt"
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+		*sci_project.until_args(run, LAST_LINE)]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode != 0:
 		return None, f"exit {r.returncode}\n{r.stderr[-2000:]}"
@@ -55,7 +61,7 @@ def run_disc(run, out, base, disc):
 	except (ValueError, OSError) as e:
 		return None, str(e)
 	text = bytes(b for (_frame, cpu, _cycle, b) in sci if cpu == "master").decode("ascii", errors="replace")
-	if "done" not in text.splitlines():
+	if LAST_LINE not in text.splitlines():
 		return None, f"the program did not reach its end\n{text[-200:]}"
 	return text, None
 
@@ -118,6 +124,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:

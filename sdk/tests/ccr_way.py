@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/ccr_way and runs its disc on the emulator (#422):
               way of one address array entry, select way 1, write way 2 to CCR's W1-W0 and read the entry after the
               case's step, cached and through the cache-through partition. This script checks the way each read saw
               against what the console gave (ccr_way_test.h's CCR_WAY_<case>_CACHED and _THROUGH).
-Version:      0.2.0
+Version:      0.2.1
 Created:      04-12-2026
-Modified:     04-12-2026
+Modified:     09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The reference is the console, not the emulator (SAROO, 04-12-2026, #422): through the cache-through partition the read
@@ -33,6 +33,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from frt_perf import read_cache
 from sh2_cache import read_header, run_disc
@@ -97,6 +98,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

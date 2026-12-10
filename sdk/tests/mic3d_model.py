@@ -1,0 +1,530 @@
+#!/usr/bin/env python3
+"""
+Name:         mic3d_model.py
+Description:  libmic3d's model_draw (#586), each of its options on the PC: the points turned and moved by the matrix
+              and projected by perspective (the distance whole or not) or by a shift, a face's back by its normal's z
+              or by its normal times its corner A, its depth the least, the greatest or the mean of its corners or
+              the key before it, the near and far limits on its key with the near shifted for a near-clip face, and
+              its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
+              records where their layout says. Each run's output is compared with what this script works out from
+              mic3d/model_draw.h's arithmetic, line by line.
+Version:      0.1.0
+Created:      09-12-2026
+Modified:     09-12-2026
+Author:       Sebastian Toyos
+
+    py sdk/tests/mic3d_model.py [--cc gcc] [--keep DIR]
+    py sdk/tests/mic3d_model.py --controls [--cc gcc]
+
+mic3d_model/host.c is the program: it reads the models below, draws each with model_draw and prints each point
+placed and each command written. What this script expects is worked out from what mic3d/model_draw.h says, in Python's
+exact integers, not from a run:
+
+- a point after the matrix: each component a row of the rotation dotted with the point, the 64-bit sum rounded
+  down by 2^16 and kept to 32 bits, plus the translation's;
+- with perspective: the scale the distance (its low 16 bits cleared if whole) times 2^16 over z, cut towards zero,
+  and x and y times it, rounded down by 2^32, their low 16 bits; with the shift: x and y rounded down by 2^16;
+- a face's back: its normal turned as a point is, without the translation, then its z at 0 or more, or its 64-bit
+  product with corner A at 0 or more; a one-sided face whose back is seen is left out;
+- a face's depth: the least, the greatest, or the four's sum shifted right by 2; its key the depth's whole part,
+  rounded down, 16 bits; or the last drawn face's key, and none drawn, the face left out;
+- kept when key * 2^16 >= near, or > near >> shift with the near-clip bit, and <= far;
+- the command: the attribute's CMDCTRL, CMDPMOD, CMDCOLR, CMDGRDA; the texture's CMDSRCA and CMDSIZE; a lit face's
+  colour by mic3d/shade_rules.h's one level, the light turned by the rotation transposed, from the back if its back
+  is seen; a cued face's Gouraud bit and level by the shift; corners A to D; put once after; the other words as
+  the list gave them.
+
+The models are random, from a fixed seed, with runs that put keys on the limits. Each run prints how many faces
+took each path, so a path no model takes shows.
+
+--controls breaks one rule at a time in a copy of libmic3d's model_draw.c or mic3d/model_draw.h (CONTROLS) and checks that
+the run then differs, and that the copy's object isn't the original's (a control that changed nothing proves
+nothing).
+"""
+
+import argparse
+import math
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+MIC3D = ROOT / "sdk" / "janus" / "libmic3d"
+HOST = HERE / "mic3d_model" / "host.c"
+# gamemath on the PC: its stand-ins of the SH-2's code (gamemath_host, #569), first on the path.
+GAMEMATH_HOST = HERE / "gamemath_host"
+GAMEMATH = ROOT / "sdk" / "janus" / "libjanus" / "gamemath"
+
+# mic3d/model_draw.h's.
+PROJECTION_PERSPECTIVE = 0
+PROJECTION_SHIFT = 1
+CULL_NORMAL_POINT = 0
+CULL_NORMAL_Z = 1
+DEPTH_PREVIOUS = 0
+DEPTH_LEAST = 1
+DEPTH_GREATEST = 2
+DEPTH_MEAN = 3
+FIX16_SHIFT = 16
+FIX16_ONE = 1 << FIX16_SHIFT
+FRACTION = 0xFFFF
+WORD_CTRL = 0
+WORD_PMOD = 2
+WORD_COLR = 3
+WORD_SRCA = 4
+WORD_SIZE = 5
+WORD_XA = 6
+WORD_GRDA = 14
+PMOD_GOURAUD = 0x0004
+# mic3d/shade_rules.h's.
+LEVEL_SHIFT = 12
+CHANNEL_BITS = 5
+CHANNEL_MAX = 0x1F
+ENTRY_NEUTRAL = 0x10
+RGB_CODE = 0x8000
+
+# host.c's.
+COMMAND_WORDS = 16
+COMMAND_BASE = 0xA000
+COMMAND_STEP = 0x10
+BITS_DEPTH = 0x03
+BIT_TEXTURE = 0x10
+BIT_LIGHT = 0x20
+BIT_CUE = 0x40
+BIT_NEAR_CLIP = 0x80
+BIT_DOUBLE = 0x02
+# Bits no mask of host.c's layout holds: set at random, they must change nothing.
+NOISE_OPTIONS = 0x0C
+NOISE_PLANE = 0x81
+POINTS_MAX = 64
+FACES_MAX = 64
+
+SEED = 586
+
+# A rule broken in a copy: (what it is, the file in libmic3d's folder, the text, what it becomes).
+CONTROLS = [
+	("the translation", "model_draw.c", "fix16_mat43_pos3_mul(view->matrix, &model->points[k], &point->view);",
+		"fix16_mat43_vec3_mul(view->matrix, &model->points[k], &point->view);"),
+	("the perspective's scale cut to 16.16", "model_draw.c", "\t\t\tpoint->x = screen.screen_point.x;\n",
+		"\t\t\tpoint->x = (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n"),
+	("the distance's fraction cleared", "model_draw.c", "view->distance_whole ? (fix16_t)", "false ? (fix16_t)"),
+	("the shift rounded down", "mic3d/model_draw.h", "return (int16_t)(v >> MODEL_FIX16_SHIFT);",
+		"return (int16_t)((v + 0x8000) >> MODEL_FIX16_SHIFT);"),
+	("the normal against corner A", "mic3d/model_draw.h", "return (dot >= 0);", "(void)dot;\n\treturn (normal->z >= 0);"),
+	("the normal's z", "mic3d/model_draw.h", "if (cull == MODEL_CULL_NORMAL_Z) {", "if (false) {"),
+	("the normal turned by the rotation", "model_draw.c",
+		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);",
+		"fix16_mat33_vec3_mul(&turn, &face->normal, &normal);"),
+	("corner A", "model_draw.c", "back = model_face_back(view->cull, &normal, &corners[0]->view);",
+		"back = model_face_back(view->cull, &normal, &corners[1]->view);"),
+	("the least", "mic3d/model_draw.h", "\tcase MODEL_DEPTH_LEAST:\n\t\treturn least;", "\tcase MODEL_DEPTH_LEAST:\n\t\treturn depths[0];"),
+	("the greatest", "mic3d/model_draw.h", "\tcase MODEL_DEPTH_GREATEST:\n\t\treturn greatest;",
+		"\tcase MODEL_DEPTH_GREATEST:\n\t\treturn depths[0];"),
+	("the mean of the four", "mic3d/model_draw.h", "return (fix16_t)(sum >> 2);",
+		"(void)sum;\n\treturn (fix16_t)(((int64_t)least + greatest) >> 1);"),
+	("the key rounded down", "mic3d/model_draw.h", "return (uint16_t)(depth >> MODEL_FIX16_SHIFT);",
+		"return (uint16_t)((depth + 0x8000) >> MODEL_FIX16_SHIFT);"),
+	("the key before", "model_draw.c", "(rule == MODEL_DEPTH_PREVIOUS) ? key :", "(rule == MODEL_DEPTH_PREVIOUS) ? (uint16_t)(key + 1) :"),
+	("no key before, not drawn", "model_draw.c", "if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tcontinue;",
+		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tkey = (uint16_t)((view->near >> MODEL_FIX16_SHIFT) + 1);"),
+	("at least the near limit", "mic3d/model_draw.h", "} else if (depth < near) {", "} else if (depth <= near) {"),
+	("the near limit shifted for a near-clip face", "mic3d/model_draw.h", "if (depth <= (int64_t)(near >> near_clip_shift)) {",
+		"if (depth < near) {"),
+	("the far limit kept", "mic3d/model_draw.h", "return (depth <= far);", "return (depth < far);"),
+	("the near-clip bit", "model_draw.c", "(options & layout->near_clip) != 0", "false"),
+	("the face's record size", "model_draw.c", "_record(model->faces, k,\n\t\t    model->face_bytes)",
+		"_record(model->faces, k,\n\t\t    sizeof(model_face_t))"),
+	("each face's own attribute", "model_draw.c", "_record(model->attributes, k, model->attribute_bytes)",
+		"_record(model->attributes, 0, model->attribute_bytes)"),
+	("the plane's bits", "model_draw.c", "(attribute[layout->plane_at] & layout->plane_double) != 0",
+		"(attribute[layout->plane_at] & 1) != 0"),
+	("the attribute's CMDCTRL", "model_draw.c", "command[MODEL_WORD_CTRL] = _word(attribute, layout->ctrl_at);",
+		"command[MODEL_WORD_CTRL] = _word(attribute, layout->pmod_at);"),
+	("the texture's CMDSRCA", "model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", ""),
+	("the texture's CMDSIZE after CMDSRCA", "model_draw.c", "model->texture_words_at + sizeof(uint16_t));",
+		"model->texture_words_at);"),
+	("the light from the back", "model_draw.c", "light_level_one_color(&turn, view->light, &face->normal, back, color)",
+		"light_level_one_color(&turn, view->light, &face->normal, false, color)"),
+	("the light turned by the rotation transposed", "model_draw.c", "\tfix16_mat33_inplace_transpose(&turn);\n", "\n"),
+	("the depth cue's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", ""),
+	("the depth cue's level from the key", "model_draw.c", "render_depth_shift_grda(key, cue->near,",
+		"render_depth_shift_grda((uint16_t)(key + 1), cue->near,"),
+	("put after the words", "model_draw.c", "\t\tif (list->put != NULL) {\n\t\t\tlist->put(list->list, command);\n\t\t}\n", ""),
+	("only the words it says", "model_draw.c", "\t\tconst uint16_t color = _word(attribute, layout->colr_at);\n",
+		"\t\tconst uint16_t color = _word(attribute, layout->colr_at);\n\n\t\tcommand[1] = 0;\n"),
+]
+
+
+def s32(v):
+	v &= 0xFFFFFFFF
+	return v - (1 << 32) if v & 0x80000000 else v
+
+
+def s16(v):
+	v &= 0xFFFF
+	return v - 0x10000 if v & 0x8000 else v
+
+
+def dot_floor(a, b):
+	"""fix16_vec3_dot: the 64-bit sum of the three products, rounded down by 2^16, kept to 32 bits."""
+	return s32((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >> FIX16_SHIFT)
+
+
+def toward_zero(a, b):
+	q = abs(a) // abs(b)
+	return q if (a < 0) == (b < 0) else -q
+
+
+def light_color(rotation, light, normal, back, color):
+	"""mic3d/shade_rules.h's light_level_one_color with the turn the rotation transposed."""
+	turned = [dot_floor([rotation[j][k] for j in range(3)], light) for k in range(3)]
+	d = dot_floor(turned, normal)
+	level = ((FIX16_ONE + d) if back else (FIX16_ONE - d)) >> LEVEL_SHIFT
+	level = min(max(level, 0), CHANNEL_MAX)
+	out = RGB_CODE
+	for c in range(3):
+		shift = c * CHANNEL_BITS
+		channel = (color >> shift) & CHANNEL_MAX
+		out |= min(max(channel + level - ENTRY_NEUTRAL, 0), CHANNEL_MAX) << shift
+	return out
+
+
+def depth_grda(key, near, range_log2, levels_log2, table):
+	"""mic3d/shade_rules.h's render_depth_shift_grda."""
+	top = (1 << levels_log2) - 1 if levels_log2 < 32 else 0xFFFFFFFF
+	shift = range_log2 - levels_log2
+	over = key - near
+	if over <= 0:
+		level = 0
+	elif shift >= 0:
+		level = 0 if shift > 63 else over >> shift
+	else:
+		level = top if -shift > 31 else over << -shift
+	return (table + min(level, top)) & 0xFFFF
+
+
+def expected(model, counts):
+	"""What model_draw gives for a model, as mic3d/model_draw.h states it: host.c's lines."""
+	rotation, translation = model["rotation"], model["translation"]
+	out = []
+	placed = []
+	for k, p in enumerate(model["points"]):
+		view = [s32(dot_floor(rotation[j], p) + translation[j]) for j in range(3)]
+		if model["projection"] == PROJECTION_PERSPECTIVE:
+			d = s32(model["distance"] & ~FRACTION) if model["whole"] else model["distance"]
+			scale = toward_zero(d * FIX16_ONE, view[2])
+			assert -(1 << 31) <= scale < (1 << 31), "a scale past the divider's 32 bits: no rule (#519)"
+			x, y = s16((view[0] * scale) >> 32), s16((view[1] * scale) >> 32)
+		else:
+			x, y = s16(view[0] >> FIX16_SHIFT), s16(view[1] >> FIX16_SHIFT)
+		placed.append((view, x, y))
+		out.append(f"P {k} {view[0] & 0xFFFFFFFF:08X} {view[1] & 0xFFFFFFFF:08X} {view[2] & 0xFFFFFFFF:08X} "
+			f"{x & 0xFFFF:04X} {y & 0xFFFF:04X}")
+
+	drawn = False
+	key = 0
+	commands = 0
+	for k, face in enumerate(model["faces"]):
+		attribute = model["attributes"][k if model["own"] else 0]
+		options = attribute["options"]
+		rule = options & BITS_DEPTH
+		if rule == DEPTH_PREVIOUS and not drawn:
+			counts["previous, none before"] += 1
+			continue
+		depths = [placed[c][0][2] for c in face["corners"]]
+		if rule == DEPTH_PREVIOUS:
+			face_key = key
+			counts["previous"] += 1
+		else:
+			depth = {DEPTH_LEAST: min(depths), DEPTH_GREATEST: max(depths)}.get(rule, sum(depths) >> 2)
+			face_key = (depth >> FIX16_SHIFT) & 0xFFFF
+		at = face_key << FIX16_SHIFT
+		near_clip = (options & BIT_NEAR_CLIP) != 0
+		if near_clip:
+			near_ok = at > (model["near"] >> model["near_clip_shift"])
+		else:
+			near_ok = at >= model["near"]
+		if not near_ok:
+			counts["near clip, left out" if near_clip else "near, left out"] += 1
+			continue
+		if at > model["far"]:
+			counts["far, left out"] += 1
+			continue
+		if at == model["far"]:
+			counts["key at the far limit, kept"] += 1
+		if (not near_clip) and at == model["near"]:
+			counts["key at the near limit, kept"] += 1
+		both = (attribute["plane"] & BIT_DOUBLE) != 0
+		lit = (options & BIT_LIGHT) != 0 and model["light"] is not None
+		back = False
+		if (not both) or lit:
+			normal = [dot_floor(rotation[j], face["normal"]) for j in range(3)]
+			if model["cull"] == CULL_NORMAL_Z:
+				back = normal[2] >= 0
+			else:
+				a = placed[face["corners"][0]][0]
+				back = (normal[0] * a[0] + normal[1] * a[1] + normal[2] * a[2]) >= 0
+		if back and not both:
+			counts["back, left out"] += 1
+			continue
+		key = face_key
+		drawn = True
+		words = [(COMMAND_BASE + COMMAND_STEP * commands + w) & 0xFFFF for w in range(COMMAND_WORDS)]
+		words[WORD_CTRL] = attribute["ctrl"]
+		words[WORD_PMOD] = attribute["pmod"]
+		words[WORD_COLR] = attribute["colr"]
+		if lit:
+			words[WORD_COLR] = light_color(rotation, model["light"], face["normal"], back, attribute["colr"])
+			counts["lit from the back" if back else "lit from the front"] += 1
+		words[WORD_GRDA] = attribute["grda"]
+		if options & BIT_TEXTURE:
+			words[WORD_SRCA], words[WORD_SIZE] = model["textures"][attribute["texture"]]
+			counts["textured"] += 1
+		if (options & BIT_CUE) and model["cue"] is not None:
+			cue = model["cue"]
+			words[WORD_PMOD] |= PMOD_GOURAUD
+			words[WORD_GRDA] = depth_grda(key, cue["near"], cue["range"], cue["levels"], cue["table"])
+			counts["depth cue"] += 1
+		for c, corner in enumerate(face["corners"]):
+			words[WORD_XA + 2 * c] = placed[corner][1] & 0xFFFF
+			words[WORD_XA + 2 * c + 1] = placed[corner][2] & 0xFFFF
+		out.append(f"C {key:04X} " + " ".join(f"{w:04X}" for w in words) + " 1")
+		counts["drawn"] += 1
+		commands += 1
+	out.append("end")
+	return out
+
+
+def fix16(v):
+	return int(math.floor(v * FIX16_ONE + 0.5))
+
+
+def rotation_matrix(rng, scale=1.0):
+	a, b, c = (rng.uniform(-math.pi, math.pi) for _ in range(3))
+	ca, sa, cb, sb, cc, sc = math.cos(a), math.sin(a), math.cos(b), math.sin(b), math.cos(c), math.sin(c)
+	r = [[cb * cc, -cb * sc, sb],
+		[sa * sb * cc + ca * sc, -sa * sb * sc + ca * cc, -sa * cb],
+		[-ca * sb * cc + sa * sc, ca * sb * sc + sa * cc, ca * cb]]
+	return [[fix16(x * scale) for x in row] for row in r]
+
+
+def unit(rng):
+	while True:
+		v = [rng.uniform(-1, 1) for _ in range(3)]
+		n = math.sqrt(sum(x * x for x in v))
+		if 0.2 < n <= 1:
+			return [fix16(x / n) for x in v]
+
+
+def model_random(rng, run):
+	"""A model for a run: its kind says which options it takes."""
+	kind = run["kind"]
+	identity = kind == "limits"
+	rotation = [[FIX16_ONE if i == j else 0 for j in range(3)] for i in range(3)] if identity else \
+		rotation_matrix(rng, rng.choice((1.0, 1.0, 0.5, 1.75)))
+	projection = run.get("projection", PROJECTION_PERSPECTIVE)
+	near_units = rng.randint(8, 90)
+	near = (near_units << FIX16_SHIFT) + (0 if (identity and rng.random() < 0.6) else rng.randint(0, FRACTION))
+	far_units = near_units + rng.randint(40, 260)
+	far = (far_units << FIX16_SHIFT) + (0 if (identity and rng.random() < 0.6) else rng.randint(0, FRACTION))
+	if identity:
+		translation = [rng.randint(-30, 30) << FIX16_SHIFT, rng.randint(-30, 30) << FIX16_SHIFT, 0]
+	else:
+		translation = [rng.randint(-40 * FIX16_ONE, 40 * FIX16_ONE), rng.randint(-40 * FIX16_ONE, 40 * FIX16_ONE),
+			rng.randint(40 * FIX16_ONE, 320 * FIX16_ONE)]
+	points = []
+	count = rng.randint(4, 10)
+	while len(points) < count:
+		if identity:
+			# whole units around the limits, so keys fall on them
+			z = rng.choice((near_units - 1, near_units, near_units + 1, (near_units >> 1), (near_units >> 1) + 1,
+				(near_units >> 2), (near_units >> 2) + 1, far_units - 1, far_units, far_units + 1,
+				rng.randint(near_units, far_units)))
+			p = [rng.randint(-40, 40) << FIX16_SHIFT, rng.randint(-40, 40) << FIX16_SHIFT, max(z, 1) << FIX16_SHIFT]
+		else:
+			p = [rng.randint(-40 * FIX16_ONE, 40 * FIX16_ONE) for _ in range(3)]
+		view_z = dot_floor(rotation[2], p) + translation[2]
+		if projection == PROJECTION_PERSPECTIVE and abs(view_z) < FIX16_ONE:
+			continue
+		points.append(p)
+	faces = []
+	for _ in range(rng.randint(3, 8)):
+		corners = rng.sample(range(count), 4) if identity is False or rng.random() < 0.5 else [rng.randrange(count)] * 4
+		faces.append({"normal": unit(rng), "corners": corners})
+	textures = [(rng.randrange(0x10000), rng.randrange(0x10000)) for _ in range(rng.randint(2, 6))]
+	attributes = []
+	for _ in faces:
+		options = rng.randrange(4)
+		for bit, share in ((BIT_TEXTURE, 0.4), (BIT_LIGHT, 0.5), (BIT_CUE, 0.4), (BIT_NEAR_CLIP, 0.35)):
+			if rng.random() < share:
+				options |= bit
+		options |= rng.randrange(0x100) & NOISE_OPTIONS
+		attributes.append({
+			"plane": (BIT_DOUBLE if rng.random() < 0.4 else 0) | (rng.randrange(0x100) & NOISE_PLANE),
+			"options": options,
+			"texture": rng.randrange(len(textures)),
+			"pmod": rng.randrange(0x10000), "colr": rng.randrange(0x10000), "grda": rng.randrange(0x10000),
+			"ctrl": rng.randrange(0x10000)})
+	levels = rng.randint(2, 6)
+	return {
+		"rotation": rotation, "translation": translation,
+		"projection": projection,
+		"distance": rng.randint(100 * FIX16_ONE, 300 * FIX16_ONE),
+		"whole": run.get("whole", True),
+		"cull": run.get("cull", CULL_NORMAL_POINT),
+		"near": near, "near_clip_shift": run.get("near_clip_shift", 1), "far": far,
+		"light": None if run.get("dark") else unit(rng),
+		"cue": None if run.get("dark") else {"near": rng.randint(0, 120), "range": rng.randint(levels - 2, levels + 6),
+			"levels": levels, "table": rng.randrange(0x2000)},
+		"own": run.get("own", True),
+		"points": points, "faces": faces, "attributes": attributes, "textures": textures}
+
+
+def model_lines(m):
+	r = m["rotation"]
+	lines = ["matrix " + " ".join(str(v) for v in (*r[0], *r[1], *r[2], *m["translation"])),
+		f"view {m['projection']} {m['distance']} {int(m['whole'])} {m['cull']} {m['near']} {m['near_clip_shift']} {m['far']}",
+		"light " + ("0 0 0 0" if m["light"] is None else "1 " + " ".join(str(v) for v in m["light"])),
+		"cue " + ("0 0 0 0 0" if m["cue"] is None else
+			f"1 {m['cue']['near']} {m['cue']['range']} {m['cue']['levels']} {m['cue']['table']}"),
+		f"stride {int(m['own'])}",
+		f"points {len(m['points'])}", *(" ".join(str(v) for v in p) for p in m["points"]),
+		f"faces {len(m['faces'])}", *(" ".join(str(v) for v in (*f["normal"], *f["corners"])) for f in m["faces"]),
+		f"attributes {len(m['attributes'])}",
+		*(" ".join(str(a[k]) for k in ("plane", "options", "texture", "pmod", "colr", "grda", "ctrl")) for a in m["attributes"]),
+		f"textures {len(m['textures'])}", *(f"{s} {z}" for s, z in m["textures"]),
+		"draw"]
+	return lines
+
+
+# Each run: its models' options, and how many models.
+RUNS = {
+	"perspective": ({"kind": "random"}, 60),
+	"fraction": ({"kind": "random", "whole": False}, 30),
+	"shift": ({"kind": "random", "projection": PROJECTION_SHIFT, "cull": CULL_NORMAL_Z}, 40),
+	"crossed": ({"kind": "random", "cull": CULL_NORMAL_Z}, 20),
+	"shift_point": ({"kind": "random", "projection": PROJECTION_SHIFT, "cull": CULL_NORMAL_POINT}, 20),
+	"first": ({"kind": "random", "own": False}, 20),
+	"limits": ({"kind": "limits"}, 80),
+	"limits_quarter": ({"kind": "limits", "near_clip_shift": 2}, 40),
+	"dark": ({"kind": "random", "dark": True}, 15),
+}
+
+
+def runs():
+	rng = random.Random(SEED)
+	out = {}
+	for name, (run, count) in RUNS.items():
+		models = [model_random(rng, run) for _ in range(count)]
+		out[name] = models
+	return out
+
+
+def build(cc, folder, mic3d, name):
+	exe = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
+	obj = os.path.join(folder, name + ".o")
+	flags = ["-std=c11", "-Wall", "-Werror", "-O1", "-I", str(GAMEMATH_HOST), "-I", str(GAMEMATH), "-I", str(mic3d)]
+	r = subprocess.run([cc] + flags + ["-c", "-o", obj, str(Path(mic3d) / "model_draw.c")], capture_output=True, text=True)
+	if r.returncode:
+		return None, None, (r.stdout + r.stderr)[-3000:]
+	r = subprocess.run([cc] + flags + ["-o", exe, str(HOST), obj, str(GAMEMATH_HOST / "gamemath_host.c")],
+		capture_output=True, text=True)
+	if r.returncode:
+		return None, None, (r.stdout + r.stderr)[-3000:]
+	return exe, obj, ""
+
+
+def check(exe, models_by_run, errors=20, quiet=False):
+	"""The runs' differences: [(run, line, got, expected)]."""
+	found = []
+	for name, models in models_by_run.items():
+		counts = {k: 0 for k in ("drawn", "back, left out", "near, left out", "near clip, left out", "far, left out",
+			"key at the near limit, kept", "key at the far limit, kept", "previous", "previous, none before",
+			"lit from the front", "lit from the back", "textured", "depth cue")}
+		lines = [line for m in models for line in model_lines(m)]
+		want = [line for m in models for line in expected(m, counts)]
+		r = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True)
+		got = r.stdout.splitlines()
+		if r.returncode:
+			found.append((name, 0, f"exit {r.returncode}", "exit 0"))
+		before = len(found)
+		for i in range(max(len(got), len(want))):
+			g = got[i] if i < len(got) else "(nothing)"
+			w = want[i] if i < len(want) else "(nothing)"
+			if g != w:
+				found.append((name, i + 1, g, w))
+		if not quiet:
+			print(f"{name}: {len(models)} models, {len(want)} lines, {len(found) - before} differences; "
+				+ ", ".join(f"{k} {v}" for k, v in counts.items()))
+	if not quiet:
+		for name, i, g, w in found[:errors]:
+			print(f"  {name} line {i}: got '{g}', expected '{w}'")
+	return found
+
+
+def main():
+	parser = argparse.ArgumentParser(description=__doc__.split("\n")[3].strip(), formatter_class=argparse.RawDescriptionHelpFormatter)
+	parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
+	parser.add_argument("--mic3d", default=str(MIC3D), help="this copy of libmic3d's folder (a control's)")
+	parser.add_argument("--keep", help="work in this folder and keep it")
+	parser.add_argument("--controls", action="store_true", help="break each rule in a copy: each must differ")
+	args = parser.parse_args()
+
+	models = runs()
+	folder = os.path.abspath(args.keep or tempfile.mkdtemp(prefix="mic3d_model_"))
+	os.makedirs(folder, exist_ok=True)
+	try:
+		exe, obj, log = build(args.cc, folder, args.mic3d, "t")
+		if exe is None:
+			print(log)
+			print("FAIL mic3d_model: doesn't build")
+			return 2
+		if not args.controls:
+			found = check(exe, models)
+			print("FAIL mic3d_model" if found else "ok mic3d_model")
+			return 1 if found else 0
+
+		failed = 0
+		original = open(obj, "rb").read()
+		for i, (name, file, old, new) in enumerate(CONTROLS):
+			source = (Path(args.mic3d) / file).read_text(encoding="utf-8")
+			if source.count(old) != 1:
+				print(f"FAIL control {name}: its text is in {file} {source.count(old)} times")
+				failed += 1
+				continue
+			copy = Path(folder) / f"control{i}"
+			(copy / "mic3d").mkdir(parents=True, exist_ok=True)
+			shutil.copy2(Path(args.mic3d) / "model_draw.c", copy / "model_draw.c")
+			for header in ("model_draw.h", "shade_rules.h"):
+				shutil.copy2(Path(args.mic3d) / "mic3d" / header, copy / "mic3d" / header)
+			(copy / file).write_text(source.replace(old, new), encoding="utf-8", newline="\n")
+			exe_c, obj_c, log = build(args.cc, str(copy), copy, "c")
+			if exe_c is None:
+				print(log)
+				print(f"FAIL control {name}: doesn't build")
+				failed += 1
+				continue
+			if open(obj_c, "rb").read() == original:
+				print(f"FAIL control {name}: its object is the original's, it changed nothing")
+				failed += 1
+				continue
+			found = check(exe_c, models, quiet=True)
+			runs_hit = sorted({f[0] for f in found})
+			if found:
+				print(f"ok control {name}: {len(found)} differences, in {', '.join(runs_hit)}")
+			else:
+				print(f"FAIL control {name}: no difference")
+				failed += 1
+		print("FAIL mic3d_model controls" if failed else f"ok mic3d_model controls: {len(CONTROLS)}")
+		return 1 if failed else 0
+	finally:
+		if not args.keep:
+			shutil.rmtree(folder, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

@@ -7,9 +7,9 @@ Description:  The C++ runtime without exceptions (#193) on the native emulator: 
               own operator new replacing Janus's, a throw caught in a program built with -fexceptions, std::string
               and std::wstring), each with its control; and reads cxx_new's and cxx_new_string's maps, which
               must hold none of libsupc++'s exception runtime nor libgcc's unwinder, where their controls' must.
-Version:      0.3.1
+Version:      0.4.0
 Created:      27-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #193): the expected text comes from the standard, as new.cxx's and own.cxx's
@@ -43,7 +43,9 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from cxx_runtime import check_cpu
 from sci_out import parse_sci_out, read_cache
 
@@ -207,6 +209,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
@@ -228,7 +232,11 @@ def main():
 
 		for name, cue in discs.items():
 			out_file = base / f"{Path(name).stem}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			# The run stops at the end of the frame of the disc's last expected line, FRAMES only the cap (#621):
+			# terminate and _Exit, or main's return with no destructor that prints, so nothing comes after it.
+			last = EXPECTED[name].rstrip(b"\n").rsplit(b"\n", 1)[-1].decode()
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, last)]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL: {name}: exit {r.returncode}\n{r.stderr[-2000:]}")

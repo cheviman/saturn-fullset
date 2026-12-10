@@ -4,9 +4,9 @@ Description:  A program outside Janus that calls abort(), linked with -specs=nos
               links with the toolchain and runs in the emulator to a known stop (nosys.specs' _exit: interrupt
               mask 15 and a loop); the control, the same link without the specs file, fails to link on __exit.
               No cmake project is built: the toolchain is called directly.
-Version:      0.1.0
+Version:      0.1.1
 Created:      03-12-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.1.1: hello's build in the reference tree under its lock, buildtree.py, #612)
 Author:       Sebastian Toyos
 
     py sdk/tests/nosys.py <reference build of the sdk> [--emulator ...]
@@ -22,6 +22,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -188,21 +189,23 @@ def main():
 		# Copy IP.BIN, ABS.TXT, BIB.TXT, CPY.TXT from hello.cd
 		hello_cd = build / "samples" / "hello" / "hello.cd"
 		ip_bin = hello_cd / "IP.BIN"
-		if not ip_bin.is_file():
-			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
-			cmd = [cmake, "--build", str(build), "--target", "hello_disc"]
-			r = subprocess.run(cmd, capture_output=True, text=True)
-			if r.returncode:
-				print(buildlog.command_failure(cmd, r))
-				return 1
+		# One build at a time in the reference tree, held until hello's files are copied out of it (#612).
+		with buildtree.lock(build):
+			if not ip_bin.is_file():
+				cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+				cmd = [cmake, "--build", str(build), "--target", "hello_disc"]
+				r = subprocess.run(cmd, capture_output=True, text=True)
+				if r.returncode:
+					print(buildlog.command_failure(cmd, r))
+					return 1
 
-		for name in ("IP.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT"):
-			src = hello_cd / name
-			if src.is_file():
-				shutil.copy2(src, disc / name)
-			else:
-				print(f"FAIL: {src} not found")
-				return 1
+			for name in ("IP.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT"):
+				src = hello_cd / name
+				if src.is_file():
+					shutil.copy2(src, disc / name)
+				else:
+					print(f"FAIL: {src} not found")
+					return 1
 
 		# Run emulator
 		debug_file = base / "debug.txt"

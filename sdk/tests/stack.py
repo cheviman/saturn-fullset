@@ -6,9 +6,9 @@ Description:  The stack guard's test (#194) on the native emulator: runs the fiv
               stack's end, with the guard and, as the test's own control, without it) with --sci-out and checks the
               bytes each CPU wrote. The guard's report comes from cpu_ubc.c's __exception_user_break; the stacks'
               bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
-Version:      0.2.0
+Version:      0.3.0
 Created:      27-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #194): the guard is channel A of each CPU's user break controller, set to the
@@ -55,7 +55,9 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
@@ -69,6 +71,9 @@ START = b"stack test start\n"
 # main.c's STACK_TEST_DEPTH and the sum it must get back: 0 + 1 + ... + 99.
 DEPTH = 100
 SUM = sum(range(DEPTH))
+# stack_within's last line, the recursion's end: its run stops at the end of the frame it went out in, FRAMES only
+# the cap (#621). The other discs end on the guard's report, whose values are measured: they run their frames.
+WITHIN_LAST = f"stack test done depth={DEPTH} sum={SUM}"
 
 # The stacks' bounds are the defaults of saturn_add_disc (sdk/cmake/saturn.cmake, docs/decisions.md).
 MASTER_STACK_END = 0x06001E00
@@ -243,6 +248,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
@@ -264,6 +271,8 @@ def main():
 			# A file of an earlier run (--keep) would be read as this one's.
 			out_file.unlink(missing_ok=True)
 			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			if name == "stack_within":
+				cmd += sci_project.until_args(run, WITHIN_LAST)
 			why = run_disc(name, cmd, CONTROL_LIMIT_S if args.control else LIMITS[name])
 			if why:
 				print(f"FAIL {name}: {why}")
@@ -305,7 +314,7 @@ def main():
 					failed = True
 
 			elif name == "stack_within":
-				expected = START + f"stack test done depth={DEPTH} sum={SUM}\n".encode("ascii")
+				expected = START + (WITHIN_LAST + "\n").encode("ascii")
 				ok = True
 				if master != expected:
 					print(f"FAIL {name}: master: expected {expected!r}, got {master!r}")

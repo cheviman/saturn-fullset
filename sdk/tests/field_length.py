@@ -4,9 +4,9 @@ Name:         field_length.py
 Description:  Builds sdk/tests/field_length and runs its two discs (320 and 352 mode) on the native emulator (issue
               #197): each sums the FRT at phi/32 over 600 VBLANK-INs and prints the cycles a field takes, and this
               script checks the ticks against the console's.
-Version:      0.2.1
+Version:      0.2.2
 Created:      27-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #197): the reference is external. The ticks are the console's field, measured on a US
@@ -47,6 +47,7 @@ import threading
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import parse_sci_out, read_cache
 
@@ -185,6 +186,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		# Always given, so a kept folder configured with a pad doesn't keep it (0: no pad).
 		configure.append(f"-DFIELD_LENGTH_PAD={args.pad or 0}")
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):

@@ -41,6 +41,36 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
+   The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
+   `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
+   another. Each piece works in its own folder and what it prints comes out whole, in the pieces' order, so the
+   output is the one-thread output but for the `time: ` lines each stage ends with. A check that builds in the
+   tree it is given (`compress.py`, `fs_load.py` and `nosys.py` build hello in it) holds that tree's lock while it
+   builds and copies out, the file `.tests-build.lock` in the tree ([`tests/buildtree.py`](tests/buildtree.py)), so
+   two checks at once never build in one tree together. Its test makes two builds of one tree race, and its
+   control turns the lock off, which must let the second build read the first one's wrong disc:
+
+   ```
+   py sdk/tests/build_lock.py build/sdk
+   py sdk/tests/build_lock.py build/sdk --control
+   ```
+
+   The checks that build a program of their own link the Janus of the tree they are given (#622), as a project links
+   an installed one: `-DSATURN_JANUS_TREE=<tree>` makes the sdk link `<tree>/janus` and build no Janus of its own.
+   `buildtree.janus_args` gives it, after building the tree's `janus_stage` under the tree's lock, so a Janus
+   source changed since is compiled again, or its build fails and the check with it. A check whose project gets an
+   sdk, a toolchain file, a configuration or a `LIBJANUS_` option other than the tree's builds its own, as do the
+   checks whose subject is that build (`relink.py`, `reproducible.py`, `subdir_project.py` and the ones that build
+   an installed Janus); so does every check with `SATURN_JANUS_TREE=off` in the environment. `shared_janus.py`
+   builds the SCI project both ways and must find the same A.BIN, and times them; its control puts an `#error` in a
+   Janus source after the tree's build, which the check must fail on (run it alone: it changes the tree's sources
+   until it ends):
+
+   ```
+   py sdk/tests/shared_janus.py build/sdk
+   py sdk/tests/shared_janus.py build/sdk --control
+   ```
+
    The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
    its IP.BIN), so the loop is change, build, run, with no image step (#70):
 
@@ -900,6 +930,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/face_shade.py build/sdk --control
    ```
 
+   libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
+   as points and faces, read from records where a layout says, each option against what the script works out
+   from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
+   projected by perspective (the distance whole or not) or by a shift, a face's back by its normal's z or by its
+   normal times corner A, a face's depth the least, the greatest or the mean of its corners or the key before
+   it, the near and far limits on its key with the near shifted for a near-clip face, and its command's words
+   (the attribute's, the texture's, one light's level, the depth cue's shift), every point placed and every word
+   of every command. Nine runs of 325 random models from a fixed seed, two of them with keys put on the limits.
+   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 30 must differ, and its
+   object must not be the original's. libsgl's models run over it (`sgl_list.py`), and `render_mesh_xform` doesn't
+   use it, so the discs above are what they were:
+
+   ```
+   py sdk/tests/mic3d_model.py --cc gcc
+   py sdk/tests/mic3d_model.py --cc gcc --controls
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
    distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4
@@ -1694,6 +1741,21 @@ native emulator only: htmlsaturn stays as it is.
 
 ```
 python3 sdk/tests/sci_out.py build/sdk --emulator native
+```
+
+Most of a check's frames come after its program has printed its last line (#621): `chevoz_headless --sci-until
+<line>`, with `--sci-out`, stops the run at the end of the frame in which either CPU's SCI sends that line whole,
+the frame count only a cap, and a `HEADLESS: --sci-until:` line on stderr says whether the line or the cap ended it. It is the
+same run cut sooner, so what came before is the same, cycle for cycle. The checks that read nothing but the SCI's
+file pass their program's last line (`tests/sci_project.py`'s `until_args`); a check that reads the last frame's
+picture or a dump keeps its frames, and so does any check on htmlsaturn, which has no such option. With
+`SATURN_SCI_UNTIL=off` in the environment every run goes to its frame count, as before: the other side of the
+comparison that shows a check prints the same both ways. `sci_until.py` runs the SCI disc with its fixed frames and
+then cut on the master's line and on the slave's: each cut run must end in the frame the line came in, its file the
+fixed run's up to there; its control, a line the program never sends, must run to the cap and say so:
+
+```
+python3 sdk/tests/sci_until.py build/sdk
 ```
 
 ### The SH-2's exceptions, on the console

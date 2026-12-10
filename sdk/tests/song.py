@@ -8,9 +8,9 @@ Description:  Builds sdk/tests/song, runs the four discs it makes in the native 
               and what changes a sounding note (#203): track 5's pitch bends, sustain pedal, fade and pan reach the
               slots of the notes they change, in their releases too (#208: the bell bent and faded in its 2 s
               release), and nothing else does.
-Version:      0.3.0
+Version:      0.3.1
 Created:      25-11-2026
-Modified:     27-11-2026
+Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #107): the test plays a song through the SCSP's slots. The reference is external:
@@ -46,6 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import song_analysis
 import song_reference
@@ -125,6 +126,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)

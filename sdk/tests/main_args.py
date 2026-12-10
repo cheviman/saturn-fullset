@@ -3,9 +3,9 @@
 Name:         main_args.py
 Description:  The test of main's arguments (#499) on the native emulator: builds sdk/tests/main_args, runs the disc
               whose main is main(int, char *[]) with --sci-out and checks argc and argv against C17 5.1.2.2.1
-Version:      0.1.0
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (#499): the reference is C17 5.1.2.2.1, a host with no command line, as the Saturn is:
@@ -44,6 +44,7 @@ ARGV0 = re.compile(r'^argv\[0\] (?:0x([0-9a-f]{8})|(unread))$')
 WRITABLE = re.compile(r'^argv\[0\] writable (ok|bad)$')
 VOID = "main(void) ran"
 DONE = "main_args: done"
+# The runs stop at the end of the frame DONE went out in, FRAMES only the cap (#621).
 
 
 def in_work_ram(address):
@@ -101,12 +102,12 @@ def main():
 		# Every disc is built: main_args_void's build, with -Werror at its link, is the check of main(void).
 		sci_project.build(entries, sdk / "tests" / "main_args", base)
 		print("ok   main_args_void: built with -Werror at the link")
-		void_lines = sci_project.run_disc(run, base, "main_args_void", FRAMES)
+		void_lines = sci_project.run_disc(run, base, "main_args_void", FRAMES, until=DONE)
 		void_ok = void_lines[:2] == [VOID, DONE]
 		print(f"{'ok  ' if void_ok else 'FAIL'} main_args_void: main(void) ran" + ("" if void_ok else
 			f": got {void_lines[:2]!r}"))
 		disc = "main_args_control" if args.control else "main_args"
-		lines = sci_project.run_disc(run, base, disc, FRAMES)
+		lines = sci_project.run_disc(run, base, disc, FRAMES, until=DONE)
 	except sci_project.ProjectError as e:
 		print(e)
 		return 1

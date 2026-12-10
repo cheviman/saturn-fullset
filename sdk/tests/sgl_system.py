@@ -4,11 +4,12 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.9.1
+Version:      0.9.2
 Created:      28-11-2026
-Modified:     07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
+Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
+              07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
-              09-12-2026 (0.9.1: the cell set is Janus's, first-state-cells.bin, #584)
+              09-12-2026 (0.9.2: the cell set is Janus's, first-state-cells.bin, #584)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -97,6 +98,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -907,6 +909,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)

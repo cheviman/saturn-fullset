@@ -7,14 +7,16 @@
 #               another's must fail naming the system clip, and the frame of a double-density mode with the lines of
 #               one field blanked must fail in a face's region on a line of that field and in none of the other's.
 #
-#                   py sdk/tests/mic3d/modes.py <build>/tests/mic3d [--mode N] [--control] [emulator options]
-# Version:      0.1.0
+#               The modes run in threads, a mode's discs a piece, each disc in its own folder, and print in the
+#               modes' order; then the late disc and the controls, each a piece too (#612).
+#
+#                   py sdk/tests/mic3d/modes.py <build>/tests/mic3d [--mode N] [--control] [--jobs N] [emulator options]
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     01-12-2026
+# Modified:     09-12-2026 (0.2.0: the modes, the late disc and the controls in threads, --jobs, #612)
 # Author:       Sebastian Toyos
 
 import argparse
-import contextlib
 import copy
 import io
 import json
@@ -25,6 +27,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 import framecheck
+import pieces
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mic3d
@@ -56,7 +59,8 @@ def check_mode(args, case, ortho, cue, out):
 			argv += ["--" + name.replace("_", "-"), str(getattr(args, name))]
 	text = io.StringIO()
 	try:
-		with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+		# This thread's output alone (#612): contextlib.redirect_stdout would take every thread's.
+		with pieces.capture(text):
 			code = mic3d.main(argv)
 	except SystemExit as e:
 		code = e.code if isinstance(e.code, int) else 2
@@ -164,6 +168,7 @@ def main(argv):
 	parser.add_argument("--control", action="store_true", help="check the test itself; see above")
 	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <build>/modes.out)")
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args(argv)
 
 	s = chipcheck.read_scene(str(HERE / "scene.h"))
@@ -175,11 +180,13 @@ def main(argv):
 		return 0 if ok else 1
 
 	count = len(s["mode_cases"]) // s["MODE_CASE_FIELDS"]
-	bad = ran = 0
-	known = {}
-	for case in args.mode if args.mode is not None else range(count):
+
+	# A mode is a piece (#612): its perspective and orthographic discs, each in its own folder, its lines printed
+	# together in the modes' order. It gives its counts and its known lines, which are added up in that order.
+	def one_mode(case):
 		mode = mic3d.scene_mode(s, case)
-		results, lines = [], []
+		results, lines, found = [], [], []
+		bad = ran = 0
 		for ortho in (False, True):
 			if ortho and case not in s["mode_ortho_modes"]:
 				results.append("orthographic -")
@@ -192,15 +199,26 @@ def main(argv):
 			lines += ["%s: %s" % (name, l) for l in kept if not l.startswith("known")][:6]
 			summary = known_summary(name, [l for l in kept if l.startswith("known")])
 			lines += summary
-			for line in summary:
-				known.setdefault(line.split(": known ")[1].split(":")[0], []).append(name)
+			found += [(line.split(": known ")[1].split(":")[0], name) for line in summary]
 		print("%s mode %2d  %-42s %s" % ("FAIL" if any("FAILED" in r for r in results) else "ok  ", case,
 			mic3d.mode_name(mode), ", ".join(results)), flush=True)
 		for line in lines:
 			print("       %s" % line[:190])
+		return bad, ran, found
+
+	bad = ran = 0
+	known = {}
+	for mode_bad, mode_ran, found in pieces.run("modes", args.mode if args.mode is not None else range(count),
+			one_mode, args.jobs):
+		bad += mode_bad
+		ran += mode_ran
+		for issue, name in found:
+			known.setdefault(issue, []).append(name)
 	if args.mode is None:
-		bad += not check_late(args, s, build, out)
-		bad += sum(not check_control(args, s, number, build, out) for number in sorted(CONTROLS))
+		# The late disc and each control are pieces too, in this order.
+		checks = [lambda: check_late(args, s, build, out)]
+		checks += [lambda number=number: check_control(args, s, number, build, out) for number in sorted(CONTROLS)]
+		bad += sum(not passed for passed in pieces.run("modes late and controls", checks, lambda c: c(), args.jobs))
 	for issue, names in sorted(known.items()):
 		print("known %s: %d discs: %s" % (issue, len(names), " ".join(n[len("mic3d_"):] for n in names)))
 	print("modes: %d discs of modes, %d with a known difference, %s" % (ran,

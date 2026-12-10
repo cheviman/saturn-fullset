@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.21.0
+	Version:      0.22.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -21,8 +21,9 @@
 	              stack's start, slRotAX, slInversMatrix and slLookAt are gamemath's, slInversMatrix's translation an
 	              exception, #585; 0.19.0: a sprite's words, dots, scaled size and limits are liblayer2d's
 	              sprite_command, SGL's errors at angle 0 over it, #587; 0.20.0: the frame's pacing
-	              and V-blank steps are Janus's vdp_frame, given SGL's choices, #582; 0.21.0: slInitSystem's
-	              state is Janus's first state, the base state and the cells Janus's, #584)
+	              and V-blank steps are Janus's vdp_frame, given SGL's choices, #582; 0.21.0: the models are libmic3d's
+	              model_draw with SGL's choices as its options, #586; 0.22.0:
+	              slInitSystem's state is Janus's first state, the base state and the cells Janus's, #584)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -63,7 +64,8 @@ counted the other way from the back, kept in 0..31, each channel moved by it les
 cue, beside the even spread, levels by a shift (`render_depth_cue_shift_set`): 2 to the levels over 2 to the
 range keys from near, so the key less near shifted right by their difference, kept below 2 to the levels, added
 to a table number. Both are functions of their inputs alone in `mic3d/shade_rules.h` (`light_level_one_color`,
-`render_depth_shift_grda`), which `polygon.c` calls for each UseLight and UseDepth face with SGL's values as they
+`render_depth_shift_grda`), which libmic3d's `model_draw` calls (#586) for each UseLight and UseDepth face of
+`polygon.c`'s models with SGL's values as they
 were given: the model's matrix, slLight's light, the face's normal, the side its Single_Plane test finds and its
 colour; slSetDepthLimit's near, depth and step, and slSetDepthTbl's table number (0, polygon.md). libsgl computes
 none of it; what stays libsgl's is SGL's: its light and limits, their defaults before any call, and which faces
@@ -403,7 +405,13 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     which Single_Plane faces it draws and near and far by the face's key are polygon.md's (#386, #507). Textured,
     lit and depth-shaded faces follow polygon.md's "Options in a model", slLight and slSetDepthLimit (#386, #508):
     the texture table entry's words, each color channel moved by the light's index, and the depth's level in
-    CMDGRDA with Gouraud's bit. `sdk/tests/sgl_cubes` holds the discs for the judge's verdict on cubes with each
+    CMDGRDA with Gouraud's bit. Since #586 `polygon.c` computes none of it: a model is libmic3d's `model_draw`
+    (`mic3d/model_draw.h`), handed SGL's choices as its options (the perspective with the distance whole, else the
+    shift; the back by the normal times corner A, else by its z; SORT_BFR, SORT_MIN, SORT_MAX and SORT_CEN as
+    the key before, the least, the greatest and the mean; the near clip as a shift of 1; slDispPolygon's faces
+    all taking the first attribute), its records' layout as offsets and masks and the current matrix in
+    gamemath's layout; each command goes back to `list.c`, whose corner exception runs on it. A program on SGL's
+    face links libmic3d after libsgl (`saturn.cmake`). `sdk/tests/sgl_cubes` holds the discs for the judge's verdict on cubes with each
     option (`sgl_cubes.py` builds and runs them).
     `py sdk/tests/sgl_list.py` replays the records, on the PC and on the native, with no difference: their 5555
     cases as it counts them (with polygon.md's own quads, #507 and #508), 260,625 words of 20,812 commands (each

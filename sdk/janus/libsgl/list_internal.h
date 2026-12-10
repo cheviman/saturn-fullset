@@ -1,7 +1,7 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
@@ -12,6 +12,8 @@
  *                  draw_list's, SGL's work area read again by the PC test, #579)
  *                  08-12-2026 (0.5.0: a model is a record of draw_list_work's reserve, its place in the call order
  *                  draw_list_work's, #579)
+ *                  09-12-2026 (0.6.0: a model keeps the matrix in gamemath's layout, which libmic3d's model_draw
+ *                  takes, #586)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579), in SGL's work area. A sprite's command is built in an entry of
@@ -26,6 +28,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include <gamemath/fix16/fix16_mat43.h>
 
 #include "math_internal.h"
 #include "../liblayer2d/draw_list_work.h"
@@ -76,7 +80,7 @@ _Static_assert(sizeof(sgl_entry_t) == SGL_ENTRY_BYTES, "an entry is not the 36 b
  * so the model can't wait in its faces' entries, as a 72-byte slot of SpriteBuf did before. */
 typedef struct {
 	draw_list_work_record_t record;	/* draw_list_work's part: where it goes in the call order */
-	sgl_matrix_t matrix;
+	fix16_mat43_t matrix;	/* the current matrix, in gamemath's layout: libmic3d's model reads it (#586) */
 	const void *data;	/* a PDATA, or an XPDATA, which starts the same way */
 	FIXED screen_dist;
 	FIXED near;

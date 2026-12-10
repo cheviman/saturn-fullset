@@ -6,9 +6,9 @@ Description:  Runs libmic3d's test discs that have a MIC3D_SPLIT twin, and their
               byte, vdp2-vram.bin but for the frame-time record (frame_time.h's FRAME_TIME_RECORD_OFFSET,
               FRAME_TIME_WORDS longwords). A twin draws the same frame with each mesh's points split between
               the master and the slave; it must leave what its master-only disc leaves.
-Version:      0.1.2
+Version:      0.2.0
 Created:      27-11-2026
-Modified:     02-12-2026
+Modified:     09-12-2026 (0.2.0: each pair a piece, in threads, --jobs, #612)
 Author:       Sebastian Toyos
 
 Why it is built this way: CMakeLists.txt builds, for each disc of main.c, each subdivision disc and
@@ -21,7 +21,8 @@ records and printed as info. A disc that stops on an assert shows its registers 
 them the master's own crash may say that the slave failed too, with the slave's failure and its title, and then the
 slave's calls: the line and the title are compared as well (#407), the calls aren't. The script's own controls,
 built from the first crash screen of the run, are three pairs that must differ: another first failure, the second
-failure in one twin only, and another title for it.
+failure in one twin only, and another title for it. Each pair is a piece run in a thread, in its own two folders, and
+the pairs print in their order (#612).
 
     py sdk/tests/mic3d/split.py <the SDK's build folder> [--out FOLDER] [emulator options]
 """
@@ -39,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import chipcheck
 import framecheck
+import pieces
 
 # The twins are the build's own: every <disc>_split.cue beside its <disc>.cue (CMakeLists.txt's foreach makes them),
 # so a disc added to the foreach is checked with no list kept here.
@@ -209,6 +211,7 @@ def main():
 	parser.add_argument("build", help="the SDK's build folder")
 	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args()
 	try:
 		run = framecheck.resolve_run(args)
@@ -246,17 +249,17 @@ def main():
 		if not discs:
 			print(f"split: no twin (*{SPLIT_SUFFIX}.cue) in {mic3d_dir}")
 			return 2
-		bad = 0
-		screen = None
-		for disc in discs:
+
+		# A pair is a piece (#612): its two runs in its own two folders. A return out of the loop is a pieces.Stop.
+		def one(disc):
 			cue_a = mic3d_dir / f"{disc}.cue"
 			cue_b = mic3d_dir / f"{disc}{SPLIT_SUFFIX}.cue"
 			if not cue_a.is_file():
 				print(f"split: not found: {cue_a}")
-				return 2
+				raise pieces.Stop(2)
 			if not cue_b.is_file():
 				print(f"split: not found: {cue_b}")
-				return 2
+				raise pieces.Stop(2)
 
 			dir_a = base / f"{disc}_master"
 			dir_b = base / f"{disc}_split"
@@ -269,14 +272,13 @@ def main():
 			code_a, lines_a, stderr_a = framecheck.run_emulator(run, cue_a, FRAMES, png_a, None, dir_a, extra_args=[])
 			if code_a not in (0, 1):
 				print(f"FAIL: {disc} master: {run.kind} on {cue_a.name}, {FRAMES} frames (exit {code_a})")
-				return 1
+				raise pieces.Stop(1)
 
 			code_b, lines_b, stderr_b = framecheck.run_emulator(run, cue_b, FRAMES, png_b, None, dir_b, extra_args=[])
 			if code_b not in (0, 1):
 				print(f"FAIL: {disc} split: {run.kind} on {cue_b.name}, {FRAMES} frames (exit {code_b})")
-				return 1
+				raise pieces.Stop(1)
 
-			screen = screen or crash_lines(dir_a)
 			ok, diff_msg, times_a, times_b = compare_dumps(dir_a, dir_b, vram2_skip)
 			if ok:
 				ta = f"alone {times_a[0]} us" if times_a else "alone ?"
@@ -284,8 +286,15 @@ def main():
 				print(f"ok   {disc}: the same as {disc}_split ({ta} | {tb})")
 			else:
 				print(f"FAIL {disc}: {diff_msg}")
-				bad += 1
+			return (not ok), crash_lines(dir_a)
 
+		try:
+			results = pieces.run("split pairs", discs, one, args.jobs)
+		except pieces.Stop as stop:
+			return stop.code
+		bad = sum(failed for failed, _ in results)
+		# The first crash screen in the discs' order, as the loop kept it.
+		screen = next((lines for _, lines in results if lines), None)
 		if screen is None:
 			print("FAIL control: no disc stopped on a crash, and the controls are built from one's screen")
 			bad += 1

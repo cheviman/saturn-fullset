@@ -5,9 +5,10 @@ Description:  The fs_load test (#34) on the native emulator: writes the corpus (
               samples' CC0 assets and hello's A.BIN) and the controls, builds the disc, runs it and checks
               every file's status, size, CRC and the controls' expected failures, and prints the results.
               --build-only leaves the disc for a console.
-Version:      0.1.1
+Version:      0.1.2
 Created:      29-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.1.2: hello's build in the reference tree under its lock, buildtree.py, #612; the project links the
+              tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #34): the reference is the file itself; the controls prove fs_load() fails
@@ -25,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 from compress import CORPUS, corpus_raw, crc8, read_header
@@ -216,14 +218,17 @@ def main():
 		cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 		ref_build = Path(args.reference).resolve()
 		cmd = [cmake, "--build", str(ref_build), "--target", "hello_disc"]
-		r = subprocess.run(cmd, capture_output=True, text=True)
-		if r.returncode != 0:
-			print(f"FAIL: {buildlog.command_failure(cmd, r)}")
-			return 1
-		abin = ref_build / "samples" / "hello" / "hello.cd" / "A.BIN"
-		if not abin.is_file():
-			print(f"FAIL: {abin} not found")
-			return 1
+		# One build at a time in the reference tree, held until hello's A.BIN is copied out of it (#612).
+		with buildtree.lock(ref_build):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode != 0:
+				print(f"FAIL: {buildlog.command_failure(cmd, r)}")
+				return 1
+			abin = ref_build / "samples" / "hello" / "hello.cd" / "A.BIN"
+			if not abin.is_file():
+				print(f"FAIL: {abin} not found")
+				return 1
+			abin = Path(shutil.copy2(abin, base / "hello-A.BIN"))
 
 		# c. Write the corpus and the controls
 		h = read_header(sdk / "tests" / "fs_load" / "fs_load_test.h", "FSLOAD")
@@ -242,6 +247,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		for cmd in (configure, [cmake, "--build", str(base / "build"), "--target", "fs_load_disc"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)

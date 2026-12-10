@@ -4,9 +4,9 @@ Description:  gamemath's fix16 cross magnitude test (#303) on the native emulato
               from a reference build of the sdk, runs the disc with --sci-out, and checks what
               fix16_vec3_cross_mag gave for each case's pair of vectors against the pair's squared cross product
               worked out in exact integer math.
-Version:      0.1.1
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC, as fix16_vec3.py (#136): the function is the SH-2's own code (dmuls.l and
@@ -27,12 +27,17 @@ from fractions import Fraction
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 2.3 KB at the SCI's
 # 9600 bit/s, take about two seconds more.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # fix16: 16 fraction bits. A product of two fix16 words is in units of 2^-32, so the squared magnitude of a cross
 # product of them is in units of 2^-64, and in fix16 steps it is that over 2^48.
@@ -196,6 +201,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
@@ -210,7 +217,8 @@ def main():
 			return 1
 
 		out_file = base / "fix16_cross-sci-out.txt"
-		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+			*sci_project.until_args(run, LAST_LINE)]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode != 0:
 			print(f"FAIL: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -226,7 +234,7 @@ def main():
 			return 1
 
 		text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-		if "done" not in text.splitlines():
+		if LAST_LINE not in text.splitlines():
 			print(f"FAIL the program did not reach its end\n{text[-200:]}")
 			return 1
 
