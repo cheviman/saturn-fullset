@@ -9872,6 +9872,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Championship's 3600 is its clock check screen, which read 1996-01-01 12:00 before and reads 12:01 now: the RTC
   passes the minute seven fields sooner. 30 frames later both read 12:01 and the pictures are identical.
 
+### No game of the set asks for the SCI's TXI or TEI (#351, measured 09-12-2026)
+
+- **The part left:** #351's A/B compared pictures, not whole traces, so a game whose trace the two requests change
+  could have been missed. #26 (the SDK's log drained by TXI) waited on it.
+- **Method** (Windows, 3374a5e2): every field of every frame line of `--trace` (both SH-2s' cycles and PCs, the work
+  RAMs', VDPs' and CD buffer's hashes, the sound, the RTC), on the base, on a probe of the base that logs the SCR
+  writes setting TIE or TEIE and the TXI and TEI taken, and on the same probe with the two requests off. The probe
+  with the log gives the base's trace in every game (its control). Its switch with the requests off is not empty: on
+  `emu/tests/sh2/sci.cpp` it fails 26 checks, and the log prints 15 lines there.
+
+| Game | Frames | Frames differing with TXI and TEI off | SCR writes with TIE or TEIE | TXI or TEI taken |
+|------|--------|---------------------------------------|-----------------------------|------------------|
+| Daytona USA | 3600 | 0 | none | none |
+| Daytona USA C.C.E. Net Link Edition | 3600 | 0 | none | none |
+| Sega Rally Championship Plus Netlink Edition | 3600 | 0 | none | none |
+| Sega Touring Car Championship | 3600 | 0 | none | none |
+| Sonic 3D Blast | 3600 | 0 | none | none |
+| Street Fighter Alpha | 3600 | 0 | none | none |
+| Virtua Cop | 3600 | 0 | none | none |
+| Virtua Fighter 2 | 3600 | 0 | none | none |
+| X-Men: Children of the Atom | 3600 | 0 | none | none |
+| X-Men vs. Street Fighter | 3600 | 0 | none | none |
+| Daytona USA, in the race (input script) | 9000 | 0 | none | none |
+| Sonic R | 3600 | 0 | none | none |
+
+- **So no trace of the set changes with #351:** in these frames none of its games writes TIE or TEIE. //? Frames
+  past these, other games, a game played over a link cable, Linux, macOS and the console: not measured.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
