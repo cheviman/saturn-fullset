@@ -10616,6 +10616,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   folder; it files only with `file` in the call and in a server started with `--gh <program> --gh-repo <owner/name>`,
   so a client with the tool allowed can't publish from a server set up without them.
 - **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
+  Windows runs a `.bat` or `.cmd` through cmd.exe all the same, so one given as `--gh` is refused: with the first
+  version, a title ran a command that way (found by the commit's security review, reproduced by `debug_mcp`).
 - **GitHub's CLI attaches no files**: the body carries the registers, the PCs and each dump's first 256 bytes; the
   dumps and the screenshot stay in the folder.
 - Measured: `tests/debug/mcp.py` (Windows): a proposal's dumps are `--trace`'s bytes, its screenshot `--png`'s
