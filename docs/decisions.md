@@ -12294,3 +12294,42 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
       took the background of 1.01a's animation as well as 1.003's, unseen until now because the games' A/B starts at
       frame 900.
   - **Not measured:** macOS; the two new discs on Linux's native.
+- **Round sdk-r13 of 10-12-2026, joined and checked once for each platform** (#590, #627, #628, #624 and #542: the
+  library tickets of SDK 0.1 Sebas gave on 10-12-2026; #604 and #593 wait for the console and join later). Four
+  branches over main's 3ff51cfd, merged in `r13-join`, then main's emu-r13 (844724cb) and its second join (ef2e4e7a).
+  - **The branches:**
+    - #590 (r13-rot: ab2894c9): every gamemath function that turns by an angle has an entry that takes its sine and
+      cosine: `fix16_mat33_*_sincos_rotate`, `fix16_mat33_*_rotation_sincos_create`,
+      `fix16_mat33_rotation_sincos_create`, `fix16_mat43_*_sincos_rotate`, `fix16_quat_euler_sincos` and
+      `fix16_quat_axis_sincos`. Each angle function reads `fix16_sincos` and calls its entry; each header states the
+      entry's arithmetic. Test: `fix16_rotation_sincos`, 24 sweeps exact against Python integers, each of its controls
+      missing 16 of 16 blocks. Two old behaviours stay, marked `//?`, each with its issue: mat33's turn into another
+      matrix leaves a column, mat43's turn doubles the translation.
+    - #627 (r13-vec: 95042234): the vector scale no longer calls libgcc's shifts by a count (the SH-2 shifts by 1, 2,
+      8 or 16 only, SH7604 Hardware Manual, table 2.15, p. 38); it multiplies by powers of two instead. The same words
+      over 327 vectors of each size at every scale (test `fix16_vec_scale`); faster in all 48 interleaved pairs, the
+      3-vector unit 555 -> 443 cycles in [16.0, 32.0).
+    - #628 (r13-vec: 2aaadd45, 839c5018): `fix16_vec3.h` and `fix16_vec2.h` state the bound their arithmetic gives,
+      0.63 and 0.61 steps a component, with its derivation (Sebas's option A: say the bound). Test
+      `fix16_vec_unit_bound`: 0.5345 and 0.5201 measured on 1096 vectors, its control (cut instead of rounded) 1.034
+      and 1.041. Half a step exactly was measured and rejected: 1.44 to 1.59 times the cycles.
+    - #624 (r13-send: 0df4b88a, 53ddcffa): the send goes 2198 -> 1142 cycles (the entry above).
+    - #542 (r13-fields: 8aadf942): `sdk/tests/vdp2_fields`, a host test of every function in Janus's `vdp2/fields.h`
+      against ST-058-R2's tables, 6,816,215 cases, 27 controls. No rule was wrong, so fields.h is unchanged; three
+      page citations are, filed as an issue.
+  - **The join:** no conflicts, no fix. 222 of the 637 programs' hashes moved against s484c's join (753b9597): every
+    mic3d and model disc, the hires and viewer samples (all through gamemath's turns and vectors) and scu_dma_illegal
+    (#461's 3ff51cfd). No program in build/sdk links draw_list_work: libsgl's checks build their own. Linux's 637
+    hashes are Windows's.
+  - **The checks** (CLAUDE.md's rule for a round's join: what the round changed):
+    - Windows: every check of the 222 moved programs, the round's own tests, the vector and matrix tests, sgl_list
+      (PC with gcc and MinGW, native, `--wrong`, controls), sgl_names, sgl_math, sgl_cubes, sgl_list_cost,
+      draw_list_work and vdp2_fields (gcc and MinGW, with controls), sprite_command, mic3d_model and both
+      `examples.py` (vdp1-mic3d calls the changed functions): 130 steps, 125 ok and 5 known (three controls that
+      fail as they must; sgl_math's #256, 7 of 30; sgl_math_records 492 of 646 and 46 of 83, the base's lines).
+      `sgl_janus_candidates` was left out: the round changed nothing it covers.
+    - Linux (WSL): the build, the hashes and 42 steps (the round's tests, sgl_list, sgl_janus_candidates, both
+      `examples.py`): 42 ok.
+    - After main's second emu-r13 join was merged (ef2e4e7a: emulator only, and two console discs), the build and
+      the hashes ran again on both platforms: the 637 the same, pn_timing's new, 638 alike on Windows and Linux.
+  - **Not measured:** macOS (no access this round); the console.
