@@ -1009,13 +1009,40 @@ come on top of this (the SDK milestone's issues).
    every 8 rows and a longer one every 32. There must be one bar from top to bottom, or in double-density
    interlace two, a step apart, one on the even lines and one on the odd ones; a row that keeps the frame before
    shows more of them, and the ruler says which row that starts at. At 352x224 (6 and 7) the clear polygon starts at
-   row 175 (171 in 7) since #381, where it was 182: a disc built at c3b772fd shows whether rows 175 to 181 kept the
-   frame before. They run in the variable interval, whose erase is the
-   V-blank's, except in double-density interlace, which takes the automatic one. The exclusive monitor's modes
+   row 175 (171 in 7) since #381, where it was 182. Whether rows 175 to 181 kept the frame before with row 182 is
+   what `mic3d_clear_erase6` (below) shows. They run in the variable interval, whose erase is the V-blank's, except in double-density interlace, which takes the automatic one. The exclusive monitor's modes
    (24 to 27) need a 31 kHz monitor, so they have no such disc:
 
    ```
    cmake --build build/sdk --target mic3d_clear_rows6_disc
+   ```
+
+   On the console, modes 6 and 7 kept no row (08-12-2026, #381). Their clear polygon covers rows past the erase's
+   reach, so the erase's own reach doesn't show there. The probe discs show it.
+
+   `mic3d_clear_erase0`, `6`, `7` and `9` (320x224, 352x224, 352x224 with single-density interlace, and 352x240)
+   call the polygon with every corner below the screen. It draws nothing, so the rows the erase doesn't reach keep
+   their buffer's bars and turn white: the ruler gives the row where that starts. The manual's figures give 179,
+   175, 171 (as libmic3d takes interlace) and 103.
+
+   libmic3d's polygon has ECD and SPD on, as chapter 9 asks of a part with no character
+   (`vdp1_cmdt_draw_mode_set` sets them in every command with none), and that's the polygon the console ran.
+   `mic3d_clear_nospd6` draws it with both off. If its rows past the erase's reach keep the frame before, SPD 0
+   leaves a polygon of colour 0 undrawn.
+
+   The emulators can't show any of this. `clear_probe.py` only checks that each disc leaves the polygon's table as
+   it says, and its control checks the plain discs as the probes, which must fail:
+
+   ```
+   py sdk/tests/mic3d/clear_probe.py build/sdk/tests/mic3d
+   ```
+
+   Before a batch of `mic3d_clear_rows<N>` discs goes to the console, `--rows` checks all 24: each must leave
+   libmic3d's polygon for its mode, and its control checks each as the mode of the same lines and interlace at the
+   next width, which must fail naming the corners (about 8 minutes on the native):
+
+   ```
+   py sdk/tests/mic3d/clear_probe.py build/sdk/tests/mic3d --rows
    ```
 
    The pieces' limit discs (#375), `mic3d_pieces_limit0` to `mic3d_pieces_limit3`, give a texture's pieces more
@@ -1084,14 +1111,20 @@ come on top of this (the SDK milestone's issues).
    console both give 7AE2063A and 4B9F85C8, equal in 32 of 32, 18,246 us alone against 16,006 us split with the
    slave at 4,534 us on the console (1.13); the native charges the slave's fetches from the bus since #323, and
    the split master's remaining step is #328. Since #381 moved the clear polygon's first row, which the hashes
-   include, the native gives 8495AA7A and E476C468; the console hasn't run that disc yet:
+   include, the native gives 8495AA7A and E476C468, and so did the console on 08-12-2026 (19,368 us alone, 17,307
+   split, the slave 4,610, 1.11), with `mic3d_dual_stale`'s 4F578417 and C73AA111, equal in 0 of 32, as the
+   native's; `--console` checks those two pairs. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
+   the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
+   notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
+   `mic3d_dual_costs_pad`, its control, spins the slave 20,000 FRT ticks after each job, so the master's wait must
+   grow by those four pads and its own work stay:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
-   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual.cue --console
-   py sdk/tests/mic3d/dual.py <be84574's build>/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
@@ -1447,8 +1480,9 @@ python3 sdk/tests/sound_stream.py build/sdk
 ```
 
 A sound played again on the slot that just played it starts from its first sample (#403). The driver follows a
-stream's or a feed's slot by its CA, and after a key on it waits until CA has given 0: when the console's CA stops
-giving the last play's isn't known. The check, [`tests/sound_replay`](tests/sound_replay), native only: a stream and
+stream's or a feed's slot by its CA, and after a key on it waits until CA has given 0. On the console CA gives 0 from
+the first read after the key on (`tests/sound_ca`, below), so the wait never holds there; it stays as a guard. The
+check, [`tests/sound_replay`](tests/sound_replay), native only: a stream and
 a feed, each stopped with its CA past 0 and played again on the same slot beside a slot that never played, with four
 builds of the driver, one of them with a model of a CA that keeps the last play's value, and the control, the model
 with the driver as it was before #403, which must lose the replay's start on the slot that played and not on the
@@ -1475,7 +1509,13 @@ On a console, `--build-only --keep <folder>` leaves `<folder>/build/sound_ca.cue
 program starts: "done", and for each case the CA before the key off, the first word read, the reads, the read the
 first tick came at and the changes of CA, each with its read and tick. A replay whose first change is not to CA 0
 kept the old play's CA for that many reads; the reads from the first tick to the end over 23 ticks give a read's time
-(the native's 68000: 496 reads a tick).
+(the native's 68000: 496 reads a tick). The "at key on" of the case keyed off and on at once is not a read: it repeats
+the CA before its key off.
+
+The console's answer (08-12-2026, a US Model 2 with a SAROO): every case's first read gave CA 0 and CA went to 1 at
+tick 16, so no read kept an old CA; the slot replayed after its release read CA 0 before its key on, its release
+over (#517); the console's 68000 made 353 reads a tick. The check now holds the native to those figures:
+`docs/decisions.md` has the run.
 
 ### A song from a .mid and its .sf2
 
@@ -1784,14 +1824,25 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_exceptions/sh2_exceptions_co
 
 [`tests/sh2_write_error`](tests/sh2_write_error) is a disc for the console (#364), on `sh2_exceptions`' harness: where
 a longword write that takes a CPU address error lands and what runs after it, the questions libsgl's `slCloseEvent`
-leans on (`spec/sgl/event.md`'s s9: SGL's write at 0xa5a5a5a9, on the native in sound RAM at 0x5A5A8, and no second
-write). Each row fills three longwords with 80818283 84858687 88898A8B, makes its write (C1C2C3C4) at the middle one,
-and shows the vector, R6 (how many of the three ADD #1,R6 after the write ran) and the three longwords as its own
-vector 9 handler read them back, then puts them back. `W` is high work RAM through the cache-through partition, `S`
-sound RAM at 0x25A5A5A8; `+n` the write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND`
-a second longword write (D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as
-the plain C `slCloseEvent` compiled; row 13 is s9's own address, 0xA5A5A5A9. Judged: TRAPA, `W+1 LW` (#233's
-console: aligned down, vector 09, R6 01) and `S+0 LW` (aligned: no exception, R6 03); the rest is shown with `?`.
+leans on (`spec/sgl/event.md`'s s9: SGL's write at 0xa5a5a5a9, and no second write). Each row fills three longwords
+with 80818283 84858687 88898A8B, makes its write (C1C2C3C4) at the middle one, and shows the vector, R6 (how many of
+the three ADD #1,R6 after the write ran) and the three longwords as its own vector 9 handler read them back, then puts
+them back. `W` is high work RAM through the cache-through partition, `S` sound RAM at 0x25A5A5A8; `+n` (or `n`) the
+write's offset into the middle longword; `SL` the write in a BRA's delay slot; `2ND` a second longword write
+(D1D2D3D4) four bytes on right after it, `SL2` both, the second at the branch's target, as the plain C `slCloseEvent`
+compiled; `S9` s9's own address, 0xA5A5A5A9; 14 `S1 SL2L` and 15 `S9 SL2L`, rows 12 and 13 read back two frames after
+the handler; 16 `S9A LW` and 17 `W9A LW`, an aligned write through the 101 partition, to 0xA5A5A5A8 and to high work
+RAM; 18 `W1 2NDH`, 2ND with the first write in the second half of its fetch longword; 19 `W1 SL2H`, SL2 with both
+writes in one fetch longword; 20 `W1 SLR`, a longword read in a slot; 21 `W1 2NDA`, the faulting write, then an
+aligned write that doesn't err. Version 0.3.0 (after the photos of 0.1.0 and 0.2.0, 08-12-2026) judges every row by
+the console's rule: sound RAM takes a misaligned longword as two words from the address with A0 dropped; the 101
+partition's writes reach no memory; R6 is 1, one more when the faulting access is first in its fetch longword (A1
+clear) and in a delay slot or followed by an access of its own (rows 09-10, 19 and 21), the instruction after it
+counted among those that ran.
+The `SUM` line ends with `SCAN BB AA FFFFFFFF`: how many times C1C2C3C4 sits (as two words) in
+sound RAM, VDP1 VRAM, VDP2 VRAM and low work RAM before the rows (BB) and after them (AA), and the first address after
+them that held none before (on the native the BIOS's sound driver leaves a byte ramp with C1C2C3C4 at 0x25A03848: BB 01;
+the console showed BB 02 and AA 02).
 The back screen is green when the judged rows are as expected; the control, `sh2_write_error_control`, expects
 TRAPA's vector one off and must come out red. The rows go over the SCI too (`wr NN ...`), for the native.
 
@@ -1801,9 +1852,9 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_write_error/sh2_write_error_
 ```
 
 On the console: burn `sh2_write_error.iso` (or put it in its own SAROO folder, with first characters no other folder
-shares), boot it, and once the back screen is green or red (the rows take a fraction of a second after the BIOS) take
-one photo of the whole screen: the rows 01-13, the summary and the `SUM` line. A console that hangs shows `NN>` on
-the row it hung on. Read each row against the native's frame of the same disc (`--png`), longword by longword.
+shares), boot it, and once the back screen is green or red (the scan takes a few seconds after the rows) take one
+photo of the whole screen: the rows 01-21, the summary and the `SUM` line. A console that hangs shows `NN>` on the
+row it hung on. Read each row against the native's frame of the same disc (framecheck's `out_png`), longword by longword.
 
 ### The interrupt hold after LDC, STC, LDS and STS, on the console
 
@@ -1826,28 +1877,32 @@ python3 sdk/tests/framecheck.py build/sdk/tests/sh2_irq_hold/sh2_irq_hold_contro
 ### The division unit's overflow, on the console
 
 [`tests/sh2_divu`](tests/sh2_divu) is a disc for the console (#519): which divisions set the division unit's OVF and
-what DVDNTH, DVDNTL and DVDNT hold after them. The SH7604 manual says a quotient outside signed 32 bits overflows, and
-a division of two negative numbers whose quotient is H'7FFFFFFF with a negative remainder (10.3.3, p. 293); with
-OVFIE at 0 DVDNTL takes H'7FFFFFFF to the plus side and H'80000000 to the minus side, and the rest of the result
-registers hold an intermediate value it doesn't give (table 10.2, p. 294). Each row is one division with the
-interrupts masked: its number, a label, OVF, DVDNTH, DVDNTL and DVDNT. Rows 01-03 and 13 fit (the controls: quotient
-and remainder judged), 04-07 and 14 are the quotients from -2^31-1 down to -2^32 the native flagged only since #519
-(2^32 / -1 first), 08-09 overflowed before as well, 10 and 15 are the manual's two negatives, 11 is -2^63 / -1 and 12
-H'80000000 / -1 in a 32/32 division. OVF is judged everywhere and DVDNTL where the manual states it; the rest is
-shown. The back screen is green when every judged value is as expected; the control, `sh2_divu_control`, expects the
-native's rule before #519 (rows 04-07 and 14 not flagged) and must come out red. The rows go over the SCI too (`dv NN
-...`), for the native.
+what DVDNTH, DVDNTL and DVDNT hold after them. Each row is one division with the interrupts masked: its number, a
+label, OVF, DVDNTH, DVDNTL and DVDNT. Rows 01-03 and 13 fit, 04-08 are quotients from -2^31-1 down to -2^32-1, 09 is
+2^31 / 1, 10 and 15 the manual's two negatives (10.3.3, p. 293), 11 -2^63 / -1, 12 H'80000000 / -1 in a 32/32
+division, 14 and 15 rows 04 and 10 with OVFIE at 1. V1.0 ran on the console on 08-12-2026 (SUM 571865D6), and since
+V1.1 every register of every row is judged against that run (`docs/decisions.md`, #519): the native that follows
+the console turns it green with the same SUM. The control, `sh2_divu_control`, expects what the native gave before
+(123c00b7's divider, SUM 025B1EED) and must come out red. The rows go over the SCI too (`dv NN ...`).
+
+`sh2_divu_edges`, from the same `main.c`: rows 16-30, cases V1.0 didn't run, judged against the native's rule, which
+the console then gave value for value (08-12-2026, SUM 95983909). Rows 16-18, a negative 64/32 dividend of exactly
+-2^31 times a positive divisor, are where that rule and a quotient-range test (Mednafen's) disagree; its control,
+`sh2_divu_edges_control`, expects the quotient-range test and must come out red.
 
 ```
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu.cue sdk/tests/sh2_divu/expected.json
 python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu_control.cue sdk/tests/sh2_divu/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu_edges.cue sdk/tests/sh2_divu/expected.json
+python3 sdk/tests/framecheck.py build/sdk/tests/sh2_divu/sh2_divu_edges_control.cue sdk/tests/sh2_divu/expected.json
 ```
 
-On the console: burn `sh2_divu.iso` (or put it in its own SAROO folder, with first characters no other folder shares),
-boot it, and once the back screen is green or red take one photo of the whole screen: rows 01-15, the summary and the
-`SUM` line. A console that hangs shows `NN>` on the row it hung on. Read each row against the native's frame of the
-same disc (`--png`), register by register: DVDNTH and DVDNT of the rows that overflow, and DVDNTL of rows 14 and 15,
-are what the native's `//?` in `Sh2::divide64` and `Sh2::divide32` wait for.
+On the console: burn the disc's `.iso` (or put it in its own SAROO folder, with first characters no other folder
+shares), boot it, and once the back screen is green or red take one photo of the whole screen: the rows, the summary
+and the `SUM` line. A console that hangs shows `NN>` on the row it hung on. A green `sh2_divu_edges` says the rule
+holds on all fifteen rows; a red one marks the rows that differ (`*`), each to be read register by register against
+the native's frame of the same disc (`--png`), and the SUM checks the reading (each register of each row XORed into
+the sum rotated left by 5).
 
 ### The colour calculation ratio, on the console
 
@@ -2118,7 +2173,8 @@ python3 sdk/tests/jobs.py build/sdk --control out
 
 `--keep <folder>` leaves `jobs.cue` in `<folder>/build` for a console. Its first page must say `results equal: 24 of
 24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
-two speedups there are what #49 asks for.
+two speedups there are what #49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
+1.59 with the slave and 2.02 with the DSP, which takes 14 of a step's 32 jobs there (`docs/decisions.md`).
 
 `cpu_jobs_perf_set(true)` starts the FRT's counting (`cpu_perf_init`) only on a CPU where it isn't counting yet
 (`cpu_perf_counting`), so a program's `cpu_perf` interval on the master across the call keeps its wraps (#390), and
@@ -2461,12 +2517,13 @@ picolibc's `sys/features.h` does only for RTEMS. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
 display off's `EAGAIN` within 12 ms, and the monotonic time between two of the RTC's seconds five apart within three
-frames of 5 s, on a disc that asks the SMPC and one that reads the pads; the control, `--control none`, has the
-clocks Janus had before, none, and every check but the last line must fail.
+frames of 5 s (`--span` times another span), on a disc that asks the SMPC and one that reads the pads; the control,
+`--control none`, has the clocks Janus had before, none, and every check but the last line must fail.
 
 ```
 python3 sdk/tests/clocks.py build/sdk
 python3 sdk/tests/clocks.py build/sdk --control none
+python3 sdk/tests/clocks.py build/sdk --span 30
 ```
 
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the
@@ -3155,6 +3212,33 @@ cmake -S sdk/tests/smpc -B build/smpc
 cmake --build build/smpc --config Release
 ctest --test-dir build/smpc -C Release --output-on-failure
 ```
+
+The check of libjanus's RAM cartridge detection, built the same way over a modelled A-bus: a 4 MB cartridge (ID
+5CH, what a SAROO answers by default) and a 1 MB one with its DRAM mirrored are found with their size and first byte,
+an ID that is neither touches no DRAM and puts the SCU's A-bus settings back, and the settings written for a cartridge
+have CS0's external wait on, so a cartridge that holds a read with WAIT, as the SAROO does while its SDRAM is late,
+gives its data and not the previous read's (#29; [`tests/dram_cart/dram_cart_test.c`](tests/dram_cart/dram_cart_test.c)).
+`DRAM_CART_DIR` points it at another copy of `dram-cart.c`: the control is 83546f08's, which fails the external wait:
+
+```
+cmake -S sdk/tests/dram_cart -B build/dram_cart
+cmake --build build/dram_cart --config Release
+ctest --test-dir build/dram_cart -C Release --output-on-failure
+```
+
+Its console side, [`tests/cart_reads`](tests/cart_reads), a disc for a console with a RAM cartridge in the slot (a
+SAROO is one by default). It lays the cartridge's heap out as perf_meter_times_console's (one block of 54,321 bytes
+taken, the rest free, TLSF's last block at the cartridge's last word) and reads it as tlsf_pool_walk does, each size
+word twice with a walker call between, and reads the last size word twice right after a word far away in the free
+block. Each of six conditions, three ASR0 settings (CS0's external wait off as 83546f08's, on as Janus's since #29, and
+the SAROO firmware's own) with the CD idle and with the slave reading the disc, takes every position once in six reps.
+The control is the same reads of a copy in low work RAM, whose answer is known: none wrong; a self-check against a
+planted wrong answer must catch every read before the reps start. The screen gives each rep's wrong reads, and the
+totals by kind (the walk's first read, its second, the far pairs) with those that gave the previous read's data
+(stale), and the first wrong read. Built as a project (its CMakeLists.txt says how); on the native every count is 0,
+as it models no cartridge that holds a read, and it ends by frame 4,820 with the US BIOS. On a SAROO (#29, two runs)
+the wait off gave wrong reads in every rep, about 30 with the CD idle and 1,650 with it reading, and the other two
+settings and the control none; version 0.1.0, the whole cartridge read word after word, found no read wrong.
 
 The check of libjanus's VDP2 scroll screen setters, built the same way: a screen set as cells after
 being a bitmap, or after other cells, must be left with the same VDP2 registers as the same screen set

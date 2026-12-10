@@ -16,6 +16,7 @@
 // and string.h need glibc's sys/cdefs.h (__THROW, __nonnull...), and without it they don't parse. Where
 // the host has one (glibc, macOS), it comes first and only Janus's missing macros are added on top.
 // MSVC has none.
+//? #include_next is a GCC extension: MinGW's gcc 16 fails it under -pedantic -Werror (#606).
 #if defined(__GNUC__) && defined(__has_include_next)
 #if __has_include_next(<sys/cdefs.h>)
 #include_next <sys/cdefs.h>

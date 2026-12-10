@@ -3,9 +3,9 @@
  *    Description:  The job system (#49): work posted by the master and run by whichever worker is free, the master
  *                  itself, the slave SH-2 and the SCU DSP, with the caches' coherence between the two SH-2 taken
  *                  care of at the hand-off.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -162,6 +162,33 @@ const cpu_perf_t *cpu_jobs_perf_get(cpu_jobs_worker_t worker);
 
 /// @brief The jobs a worker has done since cpu_jobs_perf_clear.
 uint32_t cpu_jobs_count_get(cpu_jobs_worker_t worker);
+
+/// @brief What the hand-off itself costs, as cpu_jobs_cost_get names it (#328): the time around the jobs, not in them.
+typedef enum cpu_jobs_cost {
+	/// The master waiting for the slave or the DSP: no job of its own left to run and the workers' not done
+	/// (cpu_jobs_wait, cpu_jobs_job_wait), on the master's FRT.
+	CPU_JOBS_COST_MASTER_WAIT,
+	/// The master purging from its cache what a job the slave or the DSP did wrote (the job's out), on its FRT.
+	CPU_JOBS_COST_MASTER_PURGE,
+	/// The slave purging a job's argument block from its cache before it runs it, on the slave's FRT.
+	CPU_JOBS_COST_SLAVE_PURGE,
+	CPU_JOBS_COSTS
+} cpu_jobs_cost_t;
+
+/// @brief A hand-off cost's time since cpu_jobs_perf_clear, counted while the counters are on (cpu_jobs_perf_set),
+/// for cpu_perf_ticks_get and cpu_perf_us_get.
+const cpu_perf_t *cpu_jobs_cost_get(cpu_jobs_cost_t cost);
+
+/// @brief The slave's start: from the master's notification to the slave starting the first job it finds, in the
+/// slave's FRT ticks, summed since cpu_jobs_perf_clear while the counters are on. The notification is the slave's
+/// FRT input capture (cpu/dual.h), so its moment is the capture register's, latched by the slave's own hardware.
+///
+/// @details A notification that comes while the slave is still running jobs leaves the next start counted from
+/// that one: what the slave's queue waited is in the figure.
+///
+/// @param[out] starts The starts counted, or NULL.
+/// @returns The ticks.
+uint32_t cpu_jobs_slave_start_get(uint32_t *starts);
 
 /// @}
 

@@ -23,7 +23,8 @@
 #               twin (#115, #375), which draws the same with each mesh's points split between the master and the
 #               slave; dual.c draws dual.h's grids both ways and measures them, and mic3d_dual_stale is its
 #               control. The slave's part of a mesh is a job of Janus's job system (#49), so the control leaves
-#               out the job system's purge. The points discs (#396) mark each point of a mesh with
+#               out the job system's purge. mic3d_dual_costs times the split's hand-off (#328), and its control
+#               pads the slave's jobs. The points discs (#396) mark each point of a mesh with
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed.
@@ -187,6 +188,24 @@ foreach(_case RANGE 23)
 	target_compile_definitions(mic3d_clear_rows${_case} PRIVATE MIC3D_MODE_CASE=${_case})
 endforeach()
 
+# Its probes for the console (#381): with no clear polygon, where the VDP1's V-blank erase stops (the manual's figures
+# give row 179 at 320x224, 175 at 352x224, 171 with single-density interlace as libmic3d takes it, 103 at 352x240);
+# and with the polygon's ECD and SPD off (libmic3d's has them on). clear_probe.py checks what each leaves in the polygon's table.
+foreach(_case 0 6 7 9)
+	saturn_add_disc(mic3d_clear_erase${_case}
+		SOURCES clear_rows.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D ERASE"
+	)
+	target_compile_definitions(mic3d_clear_erase${_case} PRIVATE MIC3D_MODE_CASE=${_case} CLEAR_PROBE_ERASE_ONLY)
+endforeach()
+saturn_add_disc(mic3d_clear_nospd6
+	SOURCES clear_rows.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D NOSPD"
+)
+target_compile_definitions(mic3d_clear_nospd6 PRIVATE MIC3D_MODE_CASE=6 CLEAR_PROBE_ECD_SPD_OFF)
+
 # render_cmdt_insert's commands (#335): insert.c inserts insert.h's normal sprites, scaled sprites and lines, which
 # don't have four vertices, and as the controls the commands that do; insert.py checks them.
 saturn_add_disc(mic3d_insert
@@ -294,6 +313,7 @@ saturn_add_disc(mic3d_dual
 set(_job_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libjanus/scu/bus/cpu/cpu_job.c")
 set(_job_purge "cpu_cache_area_purge(arg, arg_size);")
 file(READ "${_job_source}" _job)
+set(_job_source_text "${_job}")
 string(FIND "${_job}" "${_job_purge}" _at)
 if(_at EQUAL -1)
 	message(FATAL_ERROR "mic3d_dual_stale: ${_job_source} has no '${_job_purge}' to leave out")
@@ -309,6 +329,33 @@ saturn_add_disc(mic3d_dual_stale
 )
 target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
 
+# The split's hand-off timed (#328): mic3d_dual with the job system's counters on and its costs on page 1 (dual.c's
+# MIC3D_DUAL_COSTS). Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose slave spins DUAL_PAD_TICKS
+# after each job (dual.c's dual_slave_pad): the slave's half then outlasts the master's, so what the split master
+# gains over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not move.
+saturn_add_disc(mic3d_dual_costs
+	SOURCES dual.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
+)
+target_compile_definitions(mic3d_dual_costs PRIVATE MIC3D_DUAL_COSTS=1)
+set(_job_run "\t\trun(arg);\n")
+set(_job_extern "extern void __crash_slave_check(void);")
+foreach(_needed IN ITEMS "${_job_run}" "${_job_extern}")
+	string(FIND "${_job_source_text}" "${_needed}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "mic3d_dual_costs_pad: ${_job_source} has no '${_needed}' to pad the slave's jobs at")
+	endif()
+endforeach()
+string(REPLACE "${_job_run}" "${_job_run}\t\tdual_slave_pad();\n" _job_pad "${_job_source_text}")
+string(REPLACE "${_job_extern}" "${_job_extern}\nextern void dual_slave_pad(void);" _job_pad "${_job_pad}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_pad.c" CONTENT "${_job_pad}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_dual_costs_pad
+	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_pad.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
+)
+target_compile_definitions(mic3d_dual_costs_pad PRIVATE MIC3D_DUAL_COSTS=1 MIC3D_DUAL_COSTS_PAD=1)
 # libmic3d's faces lit flat and depth cued (#574): face_shade.c draws face_shade.h's faces, and face_shade.py checks
 # each one's CMDCOLR, CMDPMOD and CMDGRDA against mic3d.h's arithmetic. Its two controls link the program with a copy
 # of libmic3d's shade.c with one line changed, in place of the library's: mic3d_face_shade_unturned lights each face

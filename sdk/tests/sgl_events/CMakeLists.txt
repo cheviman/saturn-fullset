@@ -4,12 +4,14 @@
 #               --dump, makes the control from the s2 disc, and compares the lines with event.md. The open disc
 #               (#402) makes each part of spec/sgl/records/event_open.txt again with libsgl, and its control links
 #               a copy of event.c with no SGL exception, which must fail.
-# Version:      0.5.1
+# Version:      0.6.0
 # Created:      29-11-2026
 # Modified:     05-12-2026 (0.3.0: s9's two controls, plain link stores and the crash screen asked for, #364)
 #               07-12-2026 (0.4.0: sgl_events_s2_services, the on-chip vectors' control, #504)
+#               08-12-2026 (0.5.0: sgl_events_s9_sound and its control in place of sgl_events_s9_plain, #364)
 #               08-12-2026 (0.5.0: both event.c controls change what event.c hands to libtask, #578)
 #               09-12-2026 (0.5.1: s9_plain writes both unlink links side by side, #578)
+#               09-12-2026 (0.6.0: the merge: s9_sound's control makes #578's plain stores, #364, #578)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -78,34 +80,44 @@ saturn_add_disc(sgl_events_open_control
 )
 target_include_directories(sgl_events_open_control PRIVATE "${_libsgl}")
 
-# s9's controls (#364). sgl_events_s9_plain: event.c with its list's link writes as plain C stores, as before
-# #364: the second one must go out and fail s9's sound RAM check. Since #578 that is libtask's list without
+# slCloseEvent's guard (#364, main.c 0.5.0). sgl_events_s9_sound: s9 with the entry's links one byte past two
+# longwords of sound RAM, where the console showed a second write going out; the second link write must not.
+# sgl_events_s9_sound_plain: the same with event.c's list's link writes as plain C stores, as before #364: the
+# second one must go out and fail the check. Since #578 that is libtask's list without
 # TASK_LIST_LINK_WRITES_ALONE, and slCloseEvent's unlink, when the entry has both neighbours, two plain stores side
 # by side after both tests: without the option GCC may put a branch between the two writes (it did after #578's
-# capacity, s9_plain then passing s9's check) and a late address error lets one instruction out, not three. The
-# copy is made the same way as the open disc's control's.
+# capacity) and a late address error lets one instruction out, not three. The copy is made the same way as the
+# open disc's control's. (Until the native followed the console's 101 partition, s9's own run was the
+# check and sgl_events_s9_plain its control: s9's writes now reach no memory, so it can't tell.)
+saturn_add_disc(sgl_events_s9_sound
+	SOURCES main.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET SGL EVENTS"
+)
+target_compile_definitions(sgl_events_s9_sound PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1 TEST_S9_SOUND=1)
+
 file(READ "${_event_source}" _event_plain)
 set(_alone " | TASK_LIST_LINK_WRITES_ALONE")
 string(FIND "${_event_plain}" "${_alone}" _at)
 if(_at EQUAL -1)
-	message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_alone}' to change")
+	message(FATAL_ERROR "sgl_events_s9_sound_plain: ${_event_source} has no '${_alone}' to change")
 endif()
-string(REPLACE "${_alone}" " /* sgl_events_s9_plain: plain stores */" _event_plain "${_event_plain}")
+string(REPLACE "${_alone}" " /* sgl_events_s9_sound_plain: plain stores */" _event_plain "${_event_plain}")
 set(_unlink "task_list_memory_unlink(&_sgl_events, event);")
 string(FIND "${_event_plain}" "${_unlink}" _at)
 if(_at EQUAL -1)
-	message(FATAL_ERROR "sgl_events_s9_plain: ${_event_source} has no '${_unlink}' to change")
+	message(FATAL_ERROR "sgl_events_s9_sound_plain: ${_event_source} has no '${_unlink}' to change")
 endif()
-string(REPLACE "${_unlink}" "if ((event->before != NULL) && (event->next != NULL)) { EVENT * const before = event->before; EVENT * const next = event->next; before->next = next; next->before = before; } else { ${_unlink} } /* sgl_events_s9_plain: side by side */" _event_plain "${_event_plain}")
+string(REPLACE "${_unlink}" "if ((event->before != NULL) && (event->next != NULL)) { EVENT * const before = event->before; EVENT * const next = event->next; before->next = next; next->before = before; } else { ${_unlink} } /* sgl_events_s9_sound_plain: side by side */" _event_plain "${_event_plain}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/event_plain_links.c" CONTENT "${_event_plain}" @ONLY
 	NEWLINE_STYLE UNIX)
-saturn_add_disc(sgl_events_s9_plain
+saturn_add_disc(sgl_events_s9_sound_plain
 	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/event_plain_links.c"
 	LIBRARIES sgl
 	IP_TITLE "SATURN-FULLSET SGL EVENTS"
 )
-target_include_directories(sgl_events_s9_plain PRIVATE "${_libsgl}")
-target_compile_definitions(sgl_events_s9_plain PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1)
+target_include_directories(sgl_events_s9_sound_plain PRIVATE "${_libsgl}")
+target_compile_definitions(sgl_events_s9_sound_plain PRIVATE TEST_SCENARIO=9 TEST_SCENARIO_FILL=1 TEST_S9_SOUND=1)
 
 # sgl_events_s9_crash: s9 with Janus's crash screen asked for before slInitSystem (sys_crash_screen_set, #583): the
 # vector table changes, which system.md says SGL doesn't do, and its line must fail.

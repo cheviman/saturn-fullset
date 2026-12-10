@@ -2,9 +2,9 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,7 @@
 
 #include <cpu/cache.h>
 #include <cpu/dual.h>
+#include <cpu/frt.h>
 #include <cpu/job.h>
 #include <cpu/map.h>
 #include <cpu/perf.h>
@@ -71,6 +72,8 @@ static uint32_t _dsp_job;
 static uint32_t _counts[CPU_JOBS_WORKERS];
 // Read and written through the cache-through partition by cpu_perf's own functions (cpu/perf.h).
 static cpu_perf_t _perfs[CPU_JOBS_WORKERS];
+// The hand-off's own costs (#328), the same way: the master's two on its FRT, the slave's purge on the slave's.
+static cpu_perf_t _costs[CPU_JOBS_COSTS];
 
 typedef struct {
 	cpu_job_run_t run;
@@ -90,6 +93,10 @@ static volatile struct {
 	uint32_t done;
 	// The counters are on.
 	uint32_t perf;
+	// The slave's starts (#328): the slave's FRT ticks from a notification to the first job it starts, and how
+	// many. The slave writes them, the master sets them to 0 with no job running.
+	uint32_t start_ticks;
+	uint32_t starts;
 } _shared __uncached;
 
 static void _slave_entry(void);
@@ -107,7 +114,13 @@ _job_finish(uint32_t number, cpu_jobs_worker_t worker)
 	entry_t * const e = _entry(number);
 
 	if (e->job.out_size != 0) {
+		if (_perf) {
+			cpu_perf_start(&_costs[CPU_JOBS_COST_MASTER_PURGE]);
+		}
 		cpu_cache_area_purge(e->job.out, e->job.out_size);
+		if (_perf) {
+			cpu_perf_stop(&_costs[CPU_JOBS_COST_MASTER_PURGE]);
+		}
 	}
 	e->state = JOB_DONE;
 	_counts[worker]++;
@@ -254,19 +267,26 @@ _idle(void)
 
 	__crash_slave_check();
 
+	if (_perf) {
+		cpu_perf_start(&_costs[CPU_JOBS_COST_MASTER_WAIT]);
+	}
 	for (;;) {
 		if ((cpu_ioregs->ftcsr & FTCSR_ICF) != 0) {
 			cpu_ioregs->ftcsr &= ~FTCSR_ICF;
-			__crash_slave_check();
-			return;
+			break;
 		}
 		//? The DSP's end is polled at its control port, a read on the bus the slave works through, every
 		// turn of this loop while the DSP runs. ENDI's interrupt would tell the master without it; what the
-		// polling costs the slave on the console is not measured.
+		// polling costs the slave on the console is not measured (#602: on the native the DSP takes no time, so the polling never runs).
 		if (_dsp_running && scu_dsp_program_end()) {
-			return;
+			break;
 		}
 	}
+	if (_perf) {
+		cpu_perf_stop(&_costs[CPU_JOBS_COST_MASTER_WAIT]);
+	}
+	// Checked again whatever ended the wait: a slave's crash that came as the notification (#368).
+	__crash_slave_check();
 }
 
 // Whether the job is among the table's and not done yet.
@@ -424,6 +444,11 @@ cpu_jobs_perf_clear(void)
 		cpu_perf_clear(&_perfs[w]);
 		_counts[w] = 0;
 	}
+	for (uint32_t c = 0; c < CPU_JOBS_COSTS; c++) {
+		cpu_perf_clear(&_costs[c]);
+	}
+	_shared.start_ticks = 0;
+	_shared.starts = 0;
 }
 
 bool
@@ -444,11 +469,31 @@ cpu_jobs_count_get(cpu_jobs_worker_t worker)
 	return _counts[worker];
 }
 
+const cpu_perf_t *
+cpu_jobs_cost_get(cpu_jobs_cost_t cost)
+{
+	return &_costs[cost];
+}
+
+uint32_t
+cpu_jobs_slave_start_get(uint32_t *starts)
+{
+	if (starts != NULL) {
+		*starts = _shared.starts;
+	}
+	return _shared.start_ticks;
+}
+
 // The slave's side: cpu_dual calls it at each notification (cpu_dual.c's polling loop). It runs every job in its
 // queue, and goes back to wait once there is none.
 static void
 _slave_entry(void)
 {
+	// The notification's moment, which this CPU's FRT latched in its input capture register (SH7604 hardware
+	// manual 11.2.3, p.299): read first, before another notification can latch a later one.
+	const uint16_t notified = cpu_frt_input_capture_get();
+	bool first = true;
+
 	for (;;) {
 		const uint32_t done = _shared.done;
 
@@ -469,13 +514,25 @@ _slave_entry(void)
 			if (!cpu_perf_counting()) {
 				cpu_perf_init();
 			}
+			// FRC counts on from the capture by 16 bits' wrap: a start is far below 2^16 ticks.
+			if (first) {
+				_shared.start_ticks += (uint16_t)(cpu_frt_count_get() - notified);
+				_shared.starts++;
+			}
 			cpu_perf_start(&_perfs[CPU_JOBS_WORKER_SLAVE]);
 		}
+		first = false;
 
 		// The argument block's lines: this CPU's cache can hold them from an earlier job (no snoop function,
 		// SH7604 hardware manual 8.5.2 and 8.5.3, p.227).
 		if (arg_size != 0) {
+			if (perf) {
+				cpu_perf_start(&_costs[CPU_JOBS_COST_SLAVE_PURGE]);
+			}
 			cpu_cache_area_purge(arg, arg_size);
+			if (perf) {
+				cpu_perf_stop(&_costs[CPU_JOBS_COST_SLAVE_PURGE]);
+			}
 		}
 
 		run(arg);

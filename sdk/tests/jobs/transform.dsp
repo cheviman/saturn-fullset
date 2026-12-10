@@ -4,7 +4,7 @@
 ;               SH-2 does in jobs.h's words (main.c's _transform), bit for bit.
 ; Version:      0.1.0
 ; Created:      29-11-2026
-; Modified:     29-11-2026
+; Modified:     08-12-2026
 ; Author:       Sebastian Toyos
 ;
 ; The parameters, in data RAM 3 from word 0 (main.c writes them through the job system, cpu/job.h):
@@ -12,13 +12,16 @@
 ;   1  the results' address / 4      48 words a block: the 16 first results, the 16 second, the 16 third
 ;   2  the blocks to do, 1 or more
 ;   3  the matrix's address / 4      12 words, row by row
-; RA0 and WA0 count long words (SCU User's Manual p. 87: the external memory transfer begin address; the
+; RA0 and WA0 count long words (SCU User's Manual p. 87: "the external memory transfer begin address"; the
 ; emulators read the address as the register times 4).
 ;
-; The DMAs use the address add number 2. The manual counts a B-bus transfer in 16-bit units (p. 134: a 16bit
-; unit, and 32bit data split into two halves), so 2 is the next long word. //? It gives no rule for work RAM: MAME's
+; The DMAs use the address add number 2. The manual counts a B-bus transfer in 16-bit units (p. 134: a write is
+; 16bit, and 32bit data goes in two halves), so 2 is the next long word. It gives no rule for work RAM: MAME's
 ; scudsp.cpp steps a work RAM read 4 bytes only with the add code's bit 1 set and leaves it in place with number 1,
-; and the native steps it by half the number, so the two agree on 2 and the console hasn't been asked.
+; and the native steps it by half the number, so the two agree on 2. So does the console (this disc, 0.1.0, SD folder
+; "J-49 jobs 83546f0", 08-12-2026): its DSP did 336 of the 768 jobs and every step's results were the model's, so 2
+; moves one long word in work RAM-H both ways, the points read in and the results written out. The other add numbers
+; there are #559's and #560's.
 ;
 ; A DMA sets T0 and the program runs on (p. 87): each one is waited for before the RAM it fills is read.
 ; A jump is taken after the command that follows it (4.3, p. 85), so each has a NOP behind it, or a command the

@@ -2,9 +2,9 @@
  *    Name:         display.c
  *    Description:  libmic3d's display mode (#111): the VDP1's screen, its dots' shape, the rows its erase reaches
  *                  and what its frame buffer can draw, in every mode the VDP2 and VDP1 manuals allow.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,9 +45,9 @@
 #define ERASE_RASTERS_NTSC	263
 #define ERASE_RASTERS_PAL	313
 #define ERASE_AREA_UNIT		8
-//? Table 4.5's figures are "in Non-Interlace Display" (p. 50). With interlace two fields share a raster, so each has
-//? half a raster less than Table 4.4's, which neither manual says: a whole one is taken off. It can only leave the
-//? polygon rows the erase reaches too. Not measured on the console.
+//? Table 4.5's figures are "in Non-Interlace Display" (p. 50); with interlace a whole raster is taken off. On the
+//? console (#111, #381, 08-12-2026) single-density interlace's erase fit 262 rasters in four modes (one in 263), as
+//? NTSC's fields alternate; every reach was past these figures' rows, which stay as the time the manual guarantees.
 #define ERASE_INTERLACED_RASTERS 1
 
 // What render_orthographic_set divides by its scale (render.c): the screen's width times its width over its height,

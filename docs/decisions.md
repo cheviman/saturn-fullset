@@ -348,6 +348,65 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   console: whether sound RAM, on the B-bus, takes the misaligned longword at all, and where; whether a slot write's
   error lets two run as a slot read's does (#162 row 17); whether the 101 partition reaches sound RAM. So the guard's
   4 is more than any count measured or shown on the native (2), and the photo of the probe says whether it is enough.
+- **A misaligned longword write on the B-bus is two words from the address with A0 dropped; a faulting access first
+  in its fetch longword lets one more instruction complete when it is a delay slot's or the next instruction makes an
+  access; the 101 partition's writes reach no memory** (08-12-2026, #364). The console (US console + SAROO;
+  `sdk/tests/sh2_write_error` 0.1.0 from 83546f08, folder `C-364 wrerr 83546f0`, one photo; green, OK 03 BAD 00 OPEN
+  10, SUM ACE229A8, the native at 83546f08 547DD0C8): rows 01-04 as the native; rows 05 and 06 (sound RAM, +2 and +3)
+  `80818283 8485C1C2 C3C48A8B`, where the native put the longword at +0; R6 1 in the slot rows 07-08 (native 2), 1 in
+  the second-write rows 09-10 (native 0), 0 in SL2 rows 11-13 (native 1); both writes out in rows 09-12; row 13 (s9
+  at 0xA5A5A5A9, partition 101) neither write in sound RAM at 0x5A5A8-0x5A5AF, where row 12, the same code and timing
+  through the cache-through partition, shows both (the coordinator's first table had row 12 as the fill; corrected
+  on #364). Then 0.2.0 (from fb0e9e85, folder `C-364 wrerr2 fb0e9e8`, one photo, read upscaled digit by digit): green,
+  OK 13 BAD 00 OPEN 08, SUM 631EC331 (the native at fb0e9e85 671E4033), SCAN 02 02 FFFFFFFF (the native 01 01); rows
+  01-17 as the native: 14 and 15 (rows 12 and 13 read two frames later) unchanged, 16 and 17 (aligned writes through
+  101, to 0xA5A5A5A8 and to high work RAM) `-- 03`, nothing landed; R6 in rows 18-21 0, 1, 1, 1 (the native 1, 0, 2,
+  0), their bytes as the native's. The SUM of that reading, the native's rows with those four R6, is 631EC331: the
+  photo's.
+  - **Sound RAM** (`Sh2::_busWrite`, `busIsB`): a longword write with A1 set on the B-bus (0x05A00000-0x05FBFFFF, SCU
+    User's Manual figure 1.3, p. 4) writes its upper word at the address with A0 dropped and its lower word + 2. Why:
+    the B-bus is 16 bits and the SCU writes a longword as two words ("32bit data is divided in half", the DSP's DMA
+    command, p. 132). `//?` Only sound RAM measured; reads there, the cached path and the A-bus not.
+  - **R6** (`_aeLate`, `_addressError`, `_aeNextAccess`, `AE_LATE_NEXT_ON_BUS`): one instruction completes after a
+    faulting access (#162), and one more when the access's PC has A1 clear (the first half of its fetch longword)
+    and it is a delay slot's (#162's row 17, a word read, R6 2; row 19) or the next instruction makes a data access of
+    its own, a write that errs (rows 09-10) or not (row 21); with A1 set, one, whatever follows (rows 07-08, 11-13,
+    18, 20, #162's rows 08-14 and 16). A second error while one waits is not accepted. #233's word write at A1 clear
+    (two) and the module write (two) keep their counts. Every measured row fits: #162's 08-17, #233's 53-82 (A1
+    clear, an ADD next: one, but the word writes' two) and these 21. `//?` Why is not known (what is common: F came
+    first in its fetch and a bus cycle comes right after its access, figure 5.7, p. 100, where the fetch and the
+    access contend); a read as the next access, a PC-relative one, the next a branch, a word or module write with an
+    access next, a slot at A1 clear whose target makes no access in its own longword: not measured.
+  - **Dead: the rule fitted to 0.1.0 alone** (fb0e9e85): a slot write takes no extra one where a slot read does
+    (the write buffer, 7.11.2), and a second error re-arms the wait outside a slot. 0.2.0 killed it: row 18 (a second
+    error, not in a slot) 0 where it gave 1, row 19 1 where it gave 0, row 20 (a slot read at A1 set) 1 where it
+    gave 2, row 21 (no second error) 1 where it gave 0. `test_sh2_write_error` keeps it as a control.
+  - **Partition 101** (`Sh2::_memWrite`, `PART_RESERVED_101`): a write there is dropped. SH7604 table 7.3, p. 135,
+    gives H'80000000-H'BFFFFFFF as reserved; the console showed it is not sound RAM at 0x5A5A8 (row 13 against row
+    12), not two frames later either (row 15), and an aligned write there reaches neither sound RAM nor high work RAM
+    at its A26-A0 (rows 16, 17), nor anywhere in sound RAM, VDP1 VRAM, VDP2 VRAM or low work RAM (the scan: 02 before
+    the rows, 02 after). `//?` What the bus does with it is not known (0xA5A5A5A9's A26-A25 select CS2; the A-bus
+    and high work RAM away from the target were not read); reads there still decode A26-A0 and no bus time is
+    charged; partition 100 wasn't measured and still writes through A26-A0, as before.
+  - **sgl_events** (0.6.0): s9's writes now reach no memory on the native, so s9 and its old control
+    `sgl_events_s9_plain` both left 0x5A5AC-0x5A5AF at 0 and could no longer tell the guard apart. s9 now checks that
+    event.md's two sound RAM ranges stay 0 (only event.md's addresses are read; its A5A5A5A5 is the old native's).
+    The guard is checked by `sgl_events_s9_sound`: s9 with the links one byte past two longwords of sound RAM
+    (0x25A40000 and 0x25A40010), where the console lands the first write at its longword and lets a second right
+    after it go out (rows 04, 10 and 12): the first must land, the second must leave its fill. Its control
+    `sgl_events_s9_sound_plain` links event.c with plain C stores (objdump: the first in `bt.s`'s slot, the second
+    the next instruction) and must fail. `SGL_LINK_GUARD` stays 4.
+  - **Measured on the native** (this branch over 83546f08, BIOS 1.01a (U), frame 1900): sh2_write_error 0.3.0 green,
+    OK 21 BAD 00 OPEN 00, SUM 631EC331, the console's for 0.2.0's same code; scan before 1 after 1 (the BIOS's sound
+    driver leaves a byte ramp holding C1C2C3C4 at 0x25A03848; the scan shows the first match that wasn't there
+    before; the console has two), the control red; the old native (r11-join's) gives BAD 15 on the same disc.
+    `test_sh2_write_error` (ctest `sh2_write_error`) runs rows 02-21 but 14-15 (the late readback) on the core
+    against the console's values, and checks that the rule before #364 fails in the 13 rows where the console
+    differs and the rule fitted to 0.1.0 in rows 18-21; `test_sh2_exceptions` adds the slot at either half and the
+    next access at either half, erring or not; the 67 emulator tests pass. sgl_events passes (s9_sound: the first link write
+    lands, the second doesn't go out; its control s9_sound_plain red). Ten games against r11-join's native (frames
+    900-3600, Daytona's race at 9000): 45 frames, the same picture in all 45.
+    `//?` Not measured: Linux and macOS (not built here); 0.3.0 on the console (the same code as 0.2.0).
 - **libsgl's own cells in SGL's two cell regions of VDP2 VRAM, one block the judge can replace** (03-12-2026,
   #362). system.md gives the 9664 bytes at 0x25E00040 and at 0x25E60040 by place, size and hash only (SGL's data,
   #255), so libsgl had left them zero and every verdict differed there. Sebas (30-11-2026, #16): libsgl gets cells of
@@ -1173,6 +1232,81 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   built at c3b772fd the old one.
   //? The polygon's ECD and SPD are still 0, where chapter 9 (p. 157) asks for 1 in a part with no character. What
   that draws with colour 0 is the console's to say, so it's left as it was (#381).
+  **On the console, with row 175 (171), no row keeps the frame before** (08-12-2026, #381, #111). The discs were
+  built at 83546f08, `mic3d_clear_rows6` (SD folder `L-111 clear6 83546f0`) and `mic3d_clear_rows7`, and filmed
+  off the TV by phone at 30 fps: 226 and 137 frames.
+  - Every frame shows the bar at two positions one step apart, both from row 0 to row 223. The program changes
+    frame every two fields, and the exposure spans one change.
+  - A kept row would hold the bar its buffer drew two frames earlier, and it would build up into white. None does.
+  - From about row 181 (182 in mode 7) down, the older position is as bright as the newer one. That adds no
+    position and keeps nothing; it is at row 187 in a third video of the same 352x224 picture, so it is not the
+    polygon's row. //? Whether it is the TV's or the phone's isn't measured.
+  **The //? above was wrong: the polygon has ECD and SPD on** (CMDPMOD 08C0). `vdp1_cmdt_draw_mode_set` sets
+  both in every command with no character. That is the table `mic3d_clear_rows6` leaves on the native, and it's
+  the same binary the console ran. So the console has run the polygon with them on, as chapter 9 asks.
+  These runs can't show how far the erase reaches, since the polygon covers what lies past it. The probe discs ask
+  that (`clear_rows.c`'s CLEAR_PROBE_*): `mic3d_clear_erase0`, `6`, `7` and `9` call the polygon with every corner
+  below the screen, so the rows the erase misses fill with the bar. The manual's figures give 179, 175, 171 and
+  103. `mic3d_clear_nospd6` has ECD and SPD off: what SPD 0 does to a polygon of colour 0. `clear_probe.py` checks
+  the tables they leave on the native, which can't show the rows. The plain discs built here are the console's
+  byte for byte (`mic3d_clear_rows6` and `7`, the `.bin`).
+  **At 352x224 the V-blank erase reaches row 184 whole and row 185 up to about dot 268**. This is the console:
+  `mic3d_clear_erase6`, SD folder `F-111 erase6 5939fd7`, 08-12-2026, one photo.
+  - From there down, the screen is a comb of every bar position. Its top edge is at row 186 by the ruler (half a
+    row unsure), and one row higher right of a step at about dot 268 (±15, the photo's perspective).
+  - So the erase goes row by row from the left and stops partway through a row: about 185.76 rows, where the
+    manual's figures give 175.5.
+  - Rows 175 to 181 were erased, so libyaul's 182 left none on this console, and neither does 175. libmic3d keeps
+    the manual's 175, the time the manual guarantees.
+  **The rule, from the four erase probes** (SD folders `F-111 erase6`, `H-111 erase0`, `I-111 erase7` and
+  `J-111 erase9`, all 5939fd7, one photo each):
+  - The first rows kept are 186, 191, 186 and 108, read against the ruler at the left. erase6 and erase9 step one
+    row higher partway along, at about dot 265 and between dots 168 and 176.
+  - That is about 185.75 rows at 352x224, 191 at 320x224, 186 with single-density interlace and 107.49 at 352x240.
+  - rows = (the raster's dots - 60) x (the field's rasters - the lines displayed - 1) / (the width + 8) gives
+    185.8, 190.9 and 107.6. The manual's Table 4.4 form has 200 for the 60 and no - 1.
+  - The two 352 points alone need the - 1: their ratio, 1.728, is 38 rasters to 22, not 39 to 23. From the three
+    points the dots lost a raster are 60.3, 61.1 and 59.4.
+  - With interlace nothing more is lost, against libmic3d's ERASE_INTERLACED_RASTERS. (Corrected below: that is
+    one field of two.)
+  So every row libmic3d's polygon starts at is past the last erased row, by about 10 rows at 224 lines and 4 at
+  240. libmic3d keeps the manual's figures, the time it guarantees, since nothing was kept.
+  //? The same points fit 352 or 320 dots a row with about 100 dots lost a raster; every NTSC mode's width in units
+  is one of the two, so it changes no row by half a row. Double density and 640/704: #111's batch, below.
+  **SPD 0 leaves the clear polygon undrawn** (`mic3d_clear_nospd6`, SD folder `K-111 nospd6 5939fd7`, phone video,
+  08-12-2026). It is libmic3d's polygon from row 175 with ECD and SPD off. Every frame has the comb from row 186
+  down (by the ruler, 185.6 to 186.2 in seven frames), the rows erase6 leaves with no polygon at all, so a polygon
+  of colour 0 with SPD 0 writes no dot (chapter 9's rule, p. 157). libmic3d's has SPD on, set by
+  `vdp1_cmdt_draw_mode_set`, and with it the console kept no row in modes 6 and 7. That closes #381.
+  **#111's console batch: no row keeps the frame before** (`mic3d_clear_rows<N>` from 3f7457e, SD folders
+  `<c>-111 rows<N> 3f7457e`, 08-12-2026, a photo each, and a video of 2, 5, 8, 9, 11, 14, 15, 17, 20 and 23, at
+  240 fps from 9 on). No picture has a comb in any of the 22 modes, with 6 and 7 from con-r5 all 24 NTSC modes of an
+  ordinary TV, double density included. The native check of every disc's polygon is `clear_probe.py --rows`
+  (24 of 24, each with its control).
+  - In every mode but double density, a bar of the frame before shows from one row down: the V-blank erase's reach
+    (below). Double density takes the automatic erase and shows no such row.
+  - That row measures the erase in more modes: 193.6 at 320x224, 111.05 at 320x240, 108.3 at 352x240, 191.3 at
+    640x224, 110.7 at 640x240, 186.3 at 704x224 and 108.0 at 704x240. 640 and 704 erase as 320 and 352, as
+    libmic3d takes them.
+  - Single-density interlace: 184.7 (320x224), 105.1 (320x240), 102.8 (352x240), 184.4 (640x224), 105.6
+    (640x240), 181.6 (704x224) and 103.4 (704x240) fit the rule with one raster less: 185.9, 105.5, 102.7, 185.9,
+    105.5, 180.9 and 102.7. erase7's 186 fits the whole 263. NTSC's interlaced fields alternate 263 and 262
+    rasters, and a picture catches one. So libmic3d's ERASE_INTERLACED_RASTERS is right for the short field, and
+    it stays. //? Which field each picture caught isn't measured; nor why 320x224 gave 193.6 in `rows0` and 191
+    in `erase0`.
+  - Double density's pictures (2, 5, 8, 11, 14, 17, 20, 23) have two or three bars a step apart, full height.
+    Their cuts and fades are where the TV's scan crosses: they move from capture to capture, and fade over tens of
+    rows where the erase's row is one.
+  - Every reach is past libmic3d's polygon rows (179, 174, 105, 101, 175, 171, 103, 99), so nothing changes in it.
+  That closes #111's console part: libmic3d's clear row is right on the console in every NTSC mode. //? PAL (the
+  erase reaches every row there, by the manual and the rule) and the exclusive monitor's modes aren't filmed.
+  **The row is a flicker of Janus's variable interval, not a kept row.** The 240 fps video of `rows9` (456 captures
+  of 1/240 s) has, over about a field, the frame before's bar alone from row 108 down with nothing above it; of the
+  bars starting mid-screen in captures with the whole ruler, 19 of 60 start at rows 108-110, the rest where the
+  TV's scan crosses. So in a field with no change the V-blank erase blanked rows 0 to its reach of the buffer on
+  screen: a 30 fps program shows those rows one field of two. #46's hold disc saw the same with libgame2d's erase
+  area, and its fields probe found CEF still 1 at the VBLANK-OUT after 300 of 600 changes, which is where
+  `_vdp1_mode_variable_vblank_out` keeps VBE a field longer (#527). It's its own issue, in Janus's sync.
 - **libmic3d follows the VDP2's display mode, in units of the dots of 320 and 352** (01-12-2026, #111). It had one
   mode, 352x224, in two macros (`SCREEN_WIDTH` and `SCREEN_HEIGHT`, gone). `sdk/janus/libmic3d/display.c` works out
   each mode from TVMD.
@@ -4125,8 +4259,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     With NOPs linked ahead of the kernels (`cache_timing.py --pad`: 4, 8, 12, 16, 32, 64, 1024, 4096, 8192, 8244
     bytes) the native gives 2.074 or 2.078 and passes all; the build before, whose model is the same for this case,
     fails it (2.070) with 32, 64 and 8192 bytes and passes with 4, 1024, 4096 and 8244.
-    `//?` The console's own move with the layout isn't measured: its disc has to run with two
-    layouts, so #404 stays open.
+    The console's own move was measured on 08-12-2026: one tick (the decision "`cache_timing`'s console figure is
+    the range of its runs").
 - **The 68000's address error frame stacks the full 32-bit access address; the native core and the
   differential's oracle both do now** (28-11-2026, #222). M68000UM (Motorola 1993, as Freescale serves it): the
   bus error frame saves "the address being accessed by the aborted bus cycle" (6.3.9.1, p.6-16) as two words,
@@ -5339,6 +5473,48 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     old CA lasted a whole block (4,096 samples), CA alone can't tell the two plays apart and `ca_is_new()` needs
     another clock (the entry above's `//?`). `//?` The console's 68000 reads $408 at its own speed: the 496 reads a
     tick are the native's.
+- **On the console CA is the new play's from the first read after a key on, and a slot whose release has ended reads
+  CA 0** (08-12-2026, #403, #517). `sdk/tests/sound_ca` 0.1.0 (the entry above), built from 83546f08, on a US Model 2
+  with a SAROO (folder `E-403 soundca 83546f0`, con-r5); sound was heard while it ran. The photo, every digit clear,
+  against the native (63888e98's shared build, BIOS 1.01a (U)):
+
+  | case | CA before / at key on | first word | reads, first tick's read | CA 1 at (read, tick) |
+  |---|---|---|---|---|
+  | never played, slot 31 | 0 / 0 (native 0 / 0) | 0014 (native 000C) | 8457, 347 | 5642, 16 (native 7932, 16) |
+  | replayed, slot 1 | 2 / **0** (native 2 / **2**) | 0014 (native 000C) | 8467, 348 | 5647, 16 (native 7933, 16) |
+  | at once, slot 2 | 2 / 2, a copy (native the same) | 0014 (native 000A) | 8451, 331 | 5647, 16 (native 7931, 16) |
+
+  Every case's first change is CA 0 at read 0, tick 0; the line's closing ", 2" is the change count.
+  - **#403: no read keeps an old CA.** The "at once" case was at CA 2 when keyed off, and its first read after the key
+    on, some 470 cycles of the 68000's instruction times after the KYONEX write (the calls and the loop's set-up;
+    waits not counted), gave 0. The driver reads CA later than that after its KYONEX, so `ca_is_new()` never holds on
+    the console: it stays as a guard, and `feed_start()`'s comment gives this run in place of its `//?`.
+    `sound_ca.py` 0.2.0 holds the plain disc to 0 stale reads in every case; its control is still the model disc,
+    whose 4 stale reads replay the read before the key on: found in "at once", and none in "replayed" now that its
+    old CA is 0, as on the console (the check expects them where that read wasn't 0).
+  - **#517: a slot keyed off reads CA 0 once its release has ended.** "Replayed" read slot 1 before its key on, 1,792
+    to 2,048 samples after a key off with RR 1FH, MSLC on slot 1 since before the key off: 0, where a phase that ran
+    on would give 2 and the native, whose slot stops where its release ended, gave 2. It is #291's 007F too (slot 0,
+    keyed off by the BIOS). ST-077-R2 p. 20: at 3FFH the generator "does not access memory"; p. 89 says nothing of an
+    idle slot's CA. The native follows since then: `SystemBus::_scspRefreshCa` reads CA 0 for a slot in its release
+    whose envelope is off, on the read, not by clearing the phase (a key on clears it anyway). `//?` CA while the
+    release still sounds, and that of a slot keyed on whose one-pass sample passed LEA, aren't measured: the native
+    gives its phase. `//?` Whether a read right after an MSLC write that changes the slot gives the old slot: no
+    case changes MSLC.
+  - **The check**: `emu/tests/scsp/readback.cpp` 0.3.0, `console_408_ca_*` (playing at CA 2, after the release, at
+    the key on, a unit on); `sound_ca.py` 0.2.0 holds "replayed" to CA 0 before its key on in both discs (the model's
+    acts only after a key on).
+  - **The run** (Windows, MSVC, 08-12-2026): `test_scsp_readback` 0 failed; its control, the old rule put back
+    (`released` forced false), fails `console_408_ca_after_release` on both CPUs, 0100 (CA 2) against 0000. ctest
+    66/66. `sound_ca.py` on the con-r5 discs (83546f08) with this build: passed, "replayed" 2 before and 0 at the key
+    on, the model's 4 stale reads in "at once" only; with 63888e98's shared build, the before: fails "replayed", CA 2
+    with its release over, on both discs. The 496 reads a tick and the first words 000C, 000C, 000A are unchanged.
+    The ten games A/B (before the shared build, after this one): frames 900, 1,800, 2,700 and 3,600 of the eleven
+    runs and Daytona's race at 9,000, same 45, differ 0.
+  - **Not this ticket's**, each an issue of its own: the first word 0014 is the attack (segment 0) at level 14H, the
+    start (280H): on the console the attack at AR 1FH hadn't stepped at a read about 1.8 samples or more after
+    KYONEX; the native's 000C and 000A are 7 to 10 of its steps (#595). And the console's 68000 loop makes 353 reads a tick
+    to the native's 496 (#594): 185.7 cycles a pass where the native charges the instruction times alone, 132.
 - **A song's tick waits for one slot's step of a feed or a stream, not for all of them** (05-12-2026, #17). The
   driver's loop gives each streaming slot a step (256 samples copied or cleared) and then looks at timer A's request
   (`song_service()`, polled: scsp/song.h). The review of 01-12 guessed that notes could start up to 26 samples late
@@ -5434,12 +5610,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     lists need a new run on the console; `mic3d_dual`'s must still be equal in 32 of 32.
   - Measured on Windows (MSVC, the native, BIOS 1.01a (U)), on the merge with c80a1d8: `jobs.py` and its two controls
     pass; a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50, faster in 24 of 24), and with
-    the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time. At 186e456
+    the DSP 2,889 us (3.38), a figure that is the native's alone, since it runs a DSP program in no time (#602). At 186e456
     plus #49 the same on Windows and on Linux (9,763, 6,452 and 2,832 us), with `dual.py`, `dual.py --stale` and
     `split.py` passing on both. `mic3d_dual` on the merge is in #346's entry below. macOS not run.
-    //? On the console nothing is measured yet: the speedups, the DSP's DMA add number 2 between work RAM and its
-    data RAM (`transform.dsp`), and what polling the DSP's end costs the slave (`cpu_job.c`). The disc is ready
-    (`sdk/README.md` says what its first page must show), and #49 stays open until it runs there.
+    The console ran it on 08-12-2026: the speedups and the DMA's add number 2 are in "The job system on the
+    console" below. //? What polling the DSP's end costs (`cpu_job.c`) is still not measured.
 - **The performance meter compiles Janus's `vdp_sync.c` again, with its waits renamed, because ld's `--wrap` does
   nothing with LTO** (30-11-2026, #29). libmeter (`sdk/janus/libmeter`) has to time the waits, the start of the VDP1's
   drawing and Janus's V-blank handlers in any program, liblayer2d's and libgame2d's calls among them, and a program
@@ -5842,6 +6017,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     in 0.2.0: one tenth, a reading off a photo), Huffman's 205 now printed whole. The bars, then black with the SAROO's
     light blinking, then the pages, as 0.2.0, the first page at 1:58 from the launch (by hand). The photos are beside
     the disc in `build/console-1130/34/photos` (outside the repo).
+  - **The console's run of 08-12-2026** (`I-392 compress 83546f0`, 0.2.1 built from 83546f08: #392's one sector per
+    0x63 and #389's RAMCTL; 70 of the 84 streams byte for byte 30-11's, A.BIN 107,372 bytes and SPR4 changed; the
+    table and the native beside it on #34). `files 12 failures 0`, every status `00`, the flipped byte LZ4 1 and
+    LZSA2 2. **The CPU figures are 30-11's**: on the long identical files to the tenth, on the 32-128 byte ones
+    within 3%. **The decision stands, LZSA2**, with A.BIN's margin moved toward LZ4: LZSA2 23.0 c/B into high work
+    RAM against LZ4's 16.5 (+39%, 26.0 ms at 26.85 MHz), 79.8 against 74.3 into VDP1 VRAM and 65.3 against 60.2
+    into VDP2 VRAM, for a stream 11.5% smaller (39,804 against 44,991). The break-even is 134.6 cycles a stream
+    byte, so at a 2x drive's nominal 87.4 LZ4 loads A.BIN ~9 ms sooner (~4%), and the native's drive model agrees
+    (219.0 against 231.4 ms; 30-11's A.BIN gave LZSA2 the 1.8 ms). The corpus, weighed by bytes: LZ4 13.13 against
+    LZSA2 14.56 into high work RAM, 70.0 against 53.5 into VDP1 VRAM, 56.2 against 43.5 into VDP2 VRAM, LZSA2 12.0%
+    less disc. #324 decides as before.
+    - **The native against the console**: 210 of 252 unpack figures within 5% (and the last digit shown), 59 within
+      1%. Beyond 5%: the copies from a source not in the cache (into high work RAM the native 7-13% fast, into VDP1
+      VRAM 11-23% slow, where the control with its source in the cache agrees within 0.8%: the console's line fill
+      is paid in full before a high work RAM store and hidden under a VDP1 VRAM one, the native adds it to both);
+      the LZ decoders into VDP1 VRAM, whose back references read what they just wrote (the native 5-13% fast, LZ77
+      on PCM8, PCM16 and MTEX ~12%); six figures of RLE and LZSA2 on files of 32 to 576 bytes, and PCM16's LZSA2
+      into high work RAM (8%, `//?`). No open Emulator issue covered the first two (#116 and #117 closed, #227 the
+      cache hits, #478 low work RAM): #592.
+    - **The memcpy control into VDP2 VRAM read 6.15 against its 6.22 (1.13%, OFF)**, with high work RAM (6.15) and
+      VDP1 VRAM (12.15) where they were. The 6.22 of 29-11 and 30-11 was measured with RAMCTL 0301H, the 6.15 with
+      1300H (#389: CRMD 0 -> 1, RDBSA0 01B -> 00B, A0 no longer RBG0's coefficient table bank; A0 is the copy's
+      destination); the cycle patterns are the same in both (`__vdp_init`'s clear). ST-058-R2 p. 45: the RDBS bits
+      apply only while the rotation scroll screen is shown, and nothing is. `sdk/tests/rdbs_cpu`
+      times the same copy into high work RAM, A0, A1 and B0 under 1300H, 1301H, 0300H and 0301H in turn, for the
+      console to say which field, if either; `COMPRESS_CTL_CYCLES_X100_VDP2` stayed 0301H's 622 until it had run.
+      On the native the four arms give one figure (6.09 into high work RAM, 6.22 into A0, A1 and B0: its CPU access
+      to VDP2 VRAM has no RDBS rule), and the copy's figure moves with the program: compress's disc gives 6.12 and
+      6.20 there, with memcpy at the same 16-byte alignment (060045C0H; 30-11's at 060043A0H). So the console's 6.22
+      -> 6.15 may be the program as well: if the four arms agree on the console, it is (`//?` what in the program),
+      and the control's reference is per program.
+    - **rdbs_cpu on the console: RAMCTL isn't it, the program is** (`E-34 rdbs 2aea864`, SAROO, 08-12-2026, one
+      photo of the page, every arm's RAMCTL read back as written). Medians of 8, cycles a longword:
+
+      | RAMCTL | high work RAM | A0 | A1 | B0 |
+      |---|---|---|---|---|
+      | 1300H | 6.12 | 6.18 | 6.18 | 6.19 |
+      | 1301H | 6.12 | 6.18 | 6.19 | 6.18 |
+      | 0300H | 6.12 | 6.18 | 6.19 | 6.19 |
+      | 0301H | 6.12 | 6.19 | 6.19 | 6.19 |
+
+      The arms are at most 0.01 apart, inside each cell's spread (0.03-0.06): neither CRMD nor RDBSA0 moves the
+      copy with the display off, as ST-058-R2 p. 45 says. The bank doesn't either. What moves is the program:
+      VDP2 VRAM is 0.06-0.07 over high work RAM on this disc, 0.06 on compress built before #389, level on compress
+      built from 83546f08, memcpy at the same 16-byte alignment in all three (`//?` what else in the program). The
+      native gives 6.09 and 6.22 here, -0.5% and +0.5-0.65% of the console: within the control's 1%, and it
+      doesn't reproduce the 08-12 compress's level figures either (6.12 and 6.20). **Decision**: the control's
+      reference is the console's run of the program as it is built, so `COMPRESS_CTL_CYCLES_X100_*` are now the
+      08-12 run's 615, 1215 and 615 (the native's 6.12, 12.20 and 6.20 within 0.5%, 0.4% and 0.8%); a change to
+      compress that moves the control past 1% on the native wants a console run before its reference changes.
+    - **The SAROO's reads**: ~1.06 ms a sector on long streams (#392's entry); MAP8's RLE and LZSA2 streams each had
+      one rep of the 7 at ~19 and ~9 ms against a 0.2 ms median (spreads 9708% and 4506%; MAP8's LZSA2 did it in
+      all three console runs, at LBA 240 then and 299 now). The same code makes the 453 other reads of the 65
+      one-sector streams without it, and the native spreads 2.5-5.5% on MAP8: the SAROO's (`//?` its SD or its
+      firmware).
   - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
     LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
     taken for the "LZSA2 or ZX0" slot); the native's run to the second (compress.py runs 6,000 frames and doubles
@@ -6733,7 +6963,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     libmenu are written, not sent.
   - **Measured, on the emulator of 8e1ebd45:** `sdk/tests/files_sample.py`, discs of 8 and 154 entries, passes; its
     control (the SDK of 65586d8e) passes the first listings and shows the scrolled 154-entry listing wrong.
-  - **Not measured:** the console.
+  - **The console (08-12-2026, SAROO, discs of 83546f08, SD folders `T-80 files8 83546f0` and `U-80 files154
+    83546f0`):** every name is the ISO 9660 root's, in record order. 8 entries (A.BIN to Z.TXT, "8 entries");
+    ABCDEFGH.TXT opened reads "13 bytes" and its text, the file's 13 bytes. 154 entries: the first page A.BIN, ABS.TXT,
+    BIB.TXT, CPY.TXT, G100-G111.DAT; scrolled to the end G234-G249.DAT with the cursor on G249, "154 entries" on both.
+    The same as the native's run of the same discs. The upstream PR is yaul-org/libyaul#123.
 - **#79, libyaul-examples' vdp1-software-blending: Janus and libyaul called the VDP1 render callback again at every
   VBLANK-IN until the frame buffer change (03-12-2026).** The fixed and variable modes' VBLANK-IN handlers copy
   `_state.vdp1.flags`, call the sprite end, which sets `VDP1_FLAG_LIST_COMMITTED` and runs the callback, and wrote
@@ -7823,6 +8057,102 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   games' A/B (`build/i117_games_ab.py`, #464's build against this one, 45 frames) is 45 the same picture, 0 differ.
   Not measured: macOS, and a commercial disc on the board (that needs #466's firmware).
 
+### The CD block board's clock: five values read against the manuals (#472, 09-12-2026)
+
+- **No value changes.** Sources: SH-1/SH-2/SH-DSP Software Manual REJ09B0171-0500O Rev. 5.00 (SW) and SH7032/SH7034
+  Hardware Manual REJ09B0272-0700 Rev. 7.00 (HW), pages as printed.
+- **The multiplier's states.** MULS.W and MULU.W keep it three states past their MA (SW p. 465, Figures 7.56 and
+  7.57), as the library has it and as its author measured on a console for MULS.W back to back; STS waits until the
+  multiplier ends, STS.L a state more (pp. 469-470). `//?` MAC.W: p. 440 says the multiplier runs two states after
+  the final MA and Figure 7.23 draws two, Figures 7.24 and 7.25 draw three: three is kept. To measure: MAC.W then
+  STS MACL,Rn in the on-chip RAM, timed with the ITU against the same with other instructions between them.
+- **The MPEG card's access.** The card's registers are in area 2 and its ROM in area 6 with A27 set, always external
+  memory space whatever BCR's IOE says (HW p. 137): each cycle is one state and WCR3's long wait of 1 to 4
+  (pp. 115-116), which is what the board charges. `//?` What the card adds on WAIT: the library has pin 56 tied high
+  on the console's board and set to PA3 by the firmware, so nothing; not checked here, and none of the CD block
+  captures is of a card access (`docs/srg320-captures.md`). To measure: CS2 or CS6, RD and WAIT on a console with
+  the card while the firmware reads it.
+- **The wait of an IRQ.** Kept: the priority decision takes two states for NMI and the on-chip modules and three
+  for an IRQ (HW Table 5.5, p. 80), so an IRQ waits one more (4 against 3).
+- **The wait of a user break on data.** `//?` HW p. 92: where it breaks "cannot be specified exactly", and Table 5.5
+  names only NMI and the modules; the library gives it a module's wait. To measure: a UBC data break on a load in a
+  run of NOPs, reading the stacked PC, on an SH7032/SH7034 or the CD block's own SH-1.
+- **The exception entry's fetch.** Kept: Figure 7.95 (SW p. 498) draws the entry as IF ID EX EX MA MA EX MA EX EX,
+  the IF being the fetch of the instruction it replaces, and a console's compare match reached its handler a cycle
+  later under code in the buffer DRAM (the library author's measurement, not reproduced here). Table 5.5's
+  5 + m1 + m2 + m3 has no term for that fetch: where the two disagree, the figure and the console are taken.
+
+### The CD block board's DMA takes bus cycles (#469, 09-12-2026)
+
+- **A DMA unit holds the bus** (HW sections 9.3.4 and 9.3.5, pp. 201-208): a dual address unit a read and a write
+  bus cycle at the CPU's states (WCR1), a single address one (DREQ with DACK) one cycle of the memory at WCR2's
+  states (Tables 8.5 and 8.6, pp. 114-115; area 1 only differs: 1 or 2 states a column, and at short pitch in burst
+  operation a silent cycle more on each write, p. 154). The CPU's next bus cycle waits until the cycles end.
+- **Burst mode** moves the whole count at once and the CPU waits the total. **Cycle-steal auto-request** moves one
+  unit after each of the CPU's bus cycles (Figure 9.10, p. 205), and while the CPU sleeps each unit is an event of
+  the board's clock; a higher-priority cycle-steal channel takes a unit between a burst's (Figure 9.12, p. 208).
+  A DREQ's unit and a timer request's hold the bus as they move. A write from outside the CPU (the C API's bus
+  write) moves every unit left.
+- **Without the clock nothing changes**: no bus is held and an auto-request moves at the write that starts it.
+- **Measured with the library's tests** (`cycles: a DMA unit's bus cycles hold the bus`): from the buffer DRAM, the
+  1200 instructions after the write that starts the transfer take 2 cycles a word more on chip to chip and 10 a
+  word from DRAM to DRAM (13 in cycle-steal, where the code's row opens again after each unit), in both modes, for
+  1, 16 and 1024 words; written 0, DMAOR moves nothing. `//?` The states are the manual's: no console measured a
+  DMA's cycles on the CD block.
+- `//?` Not modelled: how soon the DMAC takes the bus after an auto-request or a DREQ (p. 208: a DREQ's cycle two
+  states later at the earliest); the CPU's instructions already fetched run on until its next bus cycle; the
+  silent cycle of a short-pitch write after an access in its row (p. 154), which the CPU's writes don't count
+  either; the decoder's sector moves its DREQ units at one instant, as the drive model hands it the sector.
+- **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
+
+### The CD block board's DRAM is refreshed, and the CPU waits (#470, 09-12-2026)
+
+- **The refresh timer counts** (HW 8.2.6-8.2.9 and 8.5.6, pp. 119-123 and 157-161): with CKS selecting φ/2 to φ/4096
+  RTCNT counts to RTCOR and clears, CMF set and, with CMIE, the compare match interrupt requested (vector 113, IPRE
+  bits 7-4); CMF clears by a 0 written after it read 1. A count written past RTCOR goes through FF first.
+- **Each match takes a CAS-before-RAS refresh** with RFSHE set and RMODE clear: TRp, TRr and TRc, three states, plus
+  RLW's one to four waits when WCR1's RW1 is set (p. 159). The DRAM's cycles and the writes to external space wait for
+  it; reads of other external spaces and on-chip accesses go in parallel (Table 8.11, p. 161); RAS rises, so the next
+  DRAM access is a full one (p. 157). A burst under way halts for it (p. 171). Self-refresh (RMODE set) takes no
+  cycle.
+- **Without the clock nothing counts**, as before; with RFSHE clear a program takes the cycles it took.
+- **A match while the last refresh is under way is taken as that one**, so a period shorter than a refresh still
+  leaves the CPU a bus cycle between them (a test runs RTCOR 0 at φ/2). `//?` The manual does not say what such a
+  period does.
+- **A load refuses times no board reaches**: a next match no later than the clock, a refresh ending more than seven
+  states past it or a DMA holding the bus more than 2^28 cycles past it, each of which would walk matches or events
+  without end.
+- **Measured with the library's tests**: 200 NOPs from the buffer DRAM, RTCOR 49 at φ/2, take 4 times 7 cycles more
+  with RLW 0 (4 states and the row's reopening) and 4 times 10 with RLW 3, 2 times 6 at short pitch; the same with
+  self-refresh as off, and from the on-chip ROM the same with refresh as without. A burst of 64 words holds 24 cycles
+  more with six refreshes in it. `//?` No console measured the CD block's refresh.
+- `//?` Not settled by the manual: whether RTCNT clears at the match or at the next count (taken as the ITU's, at the
+  next, so a period is RTCOR+1 counts), and the divider's phase (taken as running from reset, as the ITU's).
+- **A save state changes**: the timer's next match and the refresh's hold are saved. `STATE_VERSION` 33.
+
+### The CD block drive's times, read against the captures (#471, 09-12-2026)
+
+- **Read**: srg320's 26 captures of the CD block's side (40 MHz, `docs/srg320-captures.md`, "The CD block's side"),
+  their names and four of the images. They hold the CD data stream at double speed and the report bytes, and nothing
+  of the drive's link (COMREQ, COMSYNC, SCI0) or of a command's timing.
+- **The library's times** (`src/drive/disc.h`, `DiscDriveConfig`; φ 20 MHz, which the captures' 100 ns DRAM word and
+  the CD's rate agree with), each against the captures:
+
+  | Time | The library's | The captures | Verdict |
+  |---|---|---|---|
+  | Sector, double speed | 133,333 cycles (6.667 ms) | a word every 5.67 µs, 1176 a sector: 6.667 ms | the same |
+  | Sector, single speed | 266,667 cycles (13.33 ms, 75 a second) | none | `//?` the CD's rate |
+  | Link frame period | the sector's, 332,520 cycles (16.626 ms) with no disc turning | none | `//?` |
+  | Byte spacing (strobes) | 4,000 cycles (200 µs) | none | `//?` a guess |
+  | Seek, read, ring seek to its address | 1,333,333 cycles (66.7 ms), whatever the distance | none | `//?` |
+  | Where a read lands | 4 frames before | none | `//?` Ymir's |
+  | Scan | 15 frames a sector period | none | `//?` |
+  | Looking for a disc | 64,000,000 cycles (3.2 s) | none | `//?` a JVC ENR-013A's |
+  | Command to report | the next link frame | none | `//?` |
+
+  No value differs from a capture, so none changes. To measure the rest: from the SH-2 on a console, the sector period
+  at both speeds, a seek's time against its distance and a read's start (the issue proposed with this).
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
@@ -8064,6 +8394,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `sh2_differential` passes, and ctest is 63 of 63 (of the six case files only sh2-differential.txt copied). The ten
   games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture, 0 differ. Not
   measured: the result registers on the console (the disc is on #439's list), Linux and macOS (the round's join).
+- **Superseded on 08-12-2026** by the console's run, the next entry: the console doesn't follow this reading of the
+  manual at three points.
+
+### The division unit follows the console: a ones'-complement overflow test and three steps after it (#519, 08-12-2026)
+
+- **What the console read** (US console + SAROO, `sh2_divu.iso` V1.0 built from 83546f08, folder
+  `B-519 divu 83546f0`, 08-12-2026): red, OK 11 BAD 04, SUM **571865D6**. The table on #519 folds to exactly that
+  SUM, so every digit of it is the console's (the first reading of the SUM, 571365D6, was a misread 8).
+  - 2^31 / -1 in 64/32 **overflows**, though its quotient, -2^31, fits; DVDNTL 80000000.
+  - Two negatives with the quotient H'7FFFFFFF and a remainder (rows 10, 15) **don't overflow**: OVF 0, the
+    quotient and the remainder as the arithmetic gives them. The manual names this case as an overflow (10.3.3).
+  - H'80000000 / -1 in 32/32 **doesn't overflow**: the quotient wraps to H'80000000, the remainder is 0.
+  - After an overflow DVDNTH is FFFFFFFE for 2^31, 2^31+1 and 2^32 by -1 and 2^31 by 1; FFFFFFFC for 2^32+6, 2^33 and
+    2^33+2 by -2; 0000000A for -2^63 / -1. With OVFIE 1, 2^32 / -1 leaves DVDNTL and DVDNT at 00000003.
+  - DVDNT and DVDNTL read the same after every division, 64/32 and 32/32.
+- **The overflow rule** that gives all fifteen rows: a divisor of 0, or the dividend's magnitude in ones' complement
+  (the dividend when positive, ~dividend when negative) at or past 2^31 times the divisor's magnitude. It is what a
+  non-restoring divider that takes a negative dividend in ones' complement checks before its steps, and it gives the
+  three points above: 2^31 reaches 2^31 * 1; ~(-(2^32-1)) = 2^32-2 is under 2^32; ~(-2^31) = 2^31-1 is under 2^31.
+  The 32/32 division is the same datapath on the dividend sign-extended into DVDNTH (10.2.2, 10.2.5), so it only
+  overflows on a divisor of 0. Mednafen's test is the same but for one case the run didn't have in 64/32: a
+  negative dividend of exactly -2^31 times a positive divisor (Mednafen: overflow; this rule: fits, as the 32/32
+  H'80000000 / 1 fitted on the console). The console's run of `sh2_divu_edges` settled it for this rule (below).
+- **The registers after an overflow**: 10.3.3 says an overflow ends in 6 cycles, three for the flags and three for
+  division. Three non-restoring steps on the 64-bit dividend, the divisor aligned to the high word (subtract it when
+  the partial result's sign is the divisor's, add it when not, shift left with the quotient bit), give every
+  DVDNTH the console showed and row 14's DVDNTL = 3; two or four steps each miss a row. The steps are Mednafen's
+  `DIVU64_Partial` (credited in `emu/CREDITS.md`), checked against the console here. With OVFIE at 0 DVDNTL is
+  H'80000000 when the dividend's and the divisor's signs differ, H'7FFFFFFF when they agree, as table 10.2.
+- **Now** `Sh2::_divide` is that datapath for both divisions; 123c00b7's quotient-range branches are gone.
+- **Measured** (Windows): `emu/tests/sh2/divu.cpp` (ctest `sh2_divu`) checks the console's fifteen rows, all four
+  registers each, and five divisions that fit against the arithmetic: 80 checks pass. Its control, 123c00b7's
+  `sh2.cpp` put back (the test exe's hash changes), fails 16 checks on rows 01, 04-08, 10-12, 14 and 15 and passes
+  the arithmetic ones. ctest 67 of 67 (sh2-differential.txt the one case file copied). The disc `sh2_divu` V1.1,
+  every register of every row judged against the console: on the native green, OK 15, SUM **571865D6**, the
+  console's; its control (123c00b7's table) red, 11 bad. On the round's base exe the disc is red, 11 bad, SUM
+  025B1EED, and the control green, 15 of 15, so the control's table is that exe's. framecheck.py agrees on both.
+  The ten games' A/B (`build/i117_games_ab.py`, the round's base exe against this one): 45 the same picture,
+  0 differ. Not measured: Linux and macOS (the round's join).
+- **The second console disc**, `sh2_divu_edges` (from the same `main.c`, `SH2_DIVU_EDGES`): fifteen divisions
+  judged against this rule. Rows 16-18 were the open case; the rest are three-step results with negative dividends,
+  a divisor of 0 (64/32 and 32/32, OVFIE 0 and 1) and the divisor H'80000000. Its control,
+  `sh2_divu_edges_control`, expects Mednafen's test. On the native: green, 15 of 15, SUM 95983909; its control red
+  on rows 16-18 only; on the round's base exe red, 10 bad.
+- **The console's run of it** (US console + SAROO, disc built from 977b98ff, folder `C-519 divuedges 977b98f`,
+  08-12-2026): **green**, OK 15 BAD 00, SUM **95983909**, the native's, every digit read on the photo the native's
+  too. Rows 16-18 (-2^31 / 1, -2^32 / 2, -2^33 / 4 with OVFIE 1): OVF 0, DVDNTH 0, DVDNTL and DVDNT H'80000000, so a
+  negative 64/32 dividend of exactly -2^31 times a positive divisor fits, as this rule says and Mednafen's test
+  doesn't. A divisor of 0 (rows 23-26) leaves the three steps' values: DVDNTH 91A2B3C4 (64/32), FFFFFFFC and
+  00000000 (32/32), DVDNTL D5E6F787 and 91A2B3C7 with OVFIE 1. `Sh2::_divide` has no `//?` left, and
+  `emu/tests/sh2/divu.cpp` checks these fifteen rows as console figures too.
 
 ### A level-2 DMA into sound RAM takes the console's time (#520, 07-12-2026)
 
@@ -8592,6 +8973,359 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   call to slSynch added to liblayer2d's `fade.c` failed the build at liblayer2d.a naming it, and the build passed
   again once it was taken out. Linux (WSL, cmake 3.28.3, the same toolchain built for Linux, the sources
   from the Windows tree) gives the same lines. **Not measured:** macOS.
+- **`cache_timing`'s console figure is the range of its runs, and the check allows the one tick they move by**
+  (08-12-2026, #404). The console ran cache_timing 0.2.0, built from 83546f08, twice: with no padding and with
+  `--pad 1024` (con-r5: `build/con-r5/photos/F-404-cache-pad0.jpg` and `H-404-cache-pad1024.jpg`; the SAROO, the
+  master alone, CCR 01). Every digit of both pages reads clearly. 2N − N in ticks:
+  | case | console 29-11 (0.1.0) | console pad 0 | console pad 1024 | native pad 0 | native pad 1024 |
+  | --- | --- | --- | --- | --- | --- |
+  | CACHED_L0 / L1 / L2 / L3 | 507 / 893 / 1020 / 1404 | 507 / 892 / 1020 / 1404 | the same | 507 / 892 / 1021 / 1404 | 506 / 893 / 1021 / 1404 |
+  | CACHED_S0 / S1 / S2 / S3 | 1052 / 1051 / 1069 / 1434 | 1052 / 1050 / 1035 / 1434 | 1052 / 1051 / 1036 / 1433 | 1048 / 1050 / 1064 / 1427 | 1049 / 1051 / 1064 / 1428 |
+  | ARRAY_L0 / L1 / L2 / L3 | 512 / 896 / 1024 / 1408 | 512 / 896 / 1024 / 1407 | 512 / 896 / 1024 / 1408 | 512 / 895 / 1024 / 1408 | 512 / 896 / 1024 / 1408 |
+  The native's columns are 63888e98's emulator on the same discs (BIOS 1.01a (U)). A tick is 0.0039 cycles an
+  access.
+  - **`--pad 1024` is the same layout for the cache, another start.** It moves the whole program by 0x400 bytes (nm:
+    the kernels 0x06004120 → 0x06004520), and an entry is A9-A4 (SH7604 hardware manual 8.1, p. 213). Between the
+    two, the console's difference moves by one tick at most (S1, S2, S3, ARRAY_L3), and so does the native's: each
+    run's tick phase, as the #404 bullet of the #325 decision says. Against 0.1.0's disc, another program around the
+    same kernels, it moves by one tick again (L1, S1, ARRAY_L3), except S2.
+  - **The check** (`cache_timing.py` 0.4.0): a case's console figure is the range of the console's runs
+    (`CONSOLE_RUNS`). The native must be within 1% of it (#227's) plus one tick (`CONSOLE_SPREAD_TICKS`, the spread
+    measured here). That replaces one run's figure with bus_timing's two ticks, which were a guess.
+  - **CACHED_S3's 5 to 8 ticks under the console are outside its one-tick spread, so they aren't the layout.**
+    That's #227's gap (0.9-1.3%). It passes the check at 2.074 and 2.078. Its 2.070 (1426, the disc that failed in
+    #404) fails, being 7 ticks from the console's range.
+  - **The N run pays the kernel's misses on the console too** (#446). Each CACHED_Lk's 2N run is its ARRAY_Lk's to
+    the tick in all three console runs, and its N run is 3 to 5 ticks longer. The ARRAY cases run the same kernels
+    later, warm. The native gives the same (3 to 6 ticks). For the stores the console's misses aren't measured.
+  - `//?` **CACHED_S2 isn't a steady rate at N = 256 on the console:** 1.676 on 0.1.0's disc, 1.543 and 1.547 on
+    0.2.0's. Its N run got longer (1070 → 1081) and its 2N run shorter (2139 → 2116). Its N − (2N − N) is 1 tick,
+    then 46, where the other stores give 17-25. The native's is steady: 1.656, N − (2N − N) 16. The check takes the
+    console's range, so the native's S2 passes inside it. Why the console's runs move isn't known. The loop is at
+    the bus's pace (S0 and S1 at 32.85 cycles an iteration, S2 at 33.4 or 32.3), and the refresh's phase is one
+    candidate; #446's disc (warm-up, N repeated, N = 1024, pad 32) is what measures it.
+  - **Measured with the new check** (Windows, 63888e98's emulator, BIOS 1.01a (U), 08-12-2026). The programs of
+    no padding and `--pad 1024` are the console's discs' byte for byte (`cache_timing.bin`). Each passes all 12
+    cases, and so does `--pad 32`, which moves each kernel two entries (nm: 0x06004140). S3 gives 2.074, 2.078 and
+    2.074, 1.12%, 0.93% and 1.12% under the console's range. S2 gives 1.656, 1.656 and 1.652. `--control flat`
+    fails 12 of 12. Not measured: Linux and macOS, and bus_timing, which this doesn't touch.
+
+- **dram_cart_init turns on CS0's external wait: a SAROO late on a read holds it with WAIT and, without the wait, the
+  SCU takes the bus's last half-word** (08-12-2026, #29, console round con-r5; measured with `cart_reads` 0.2). The console run of `perf_meter_times_console` (from 83546f08,
+  SAROO folder `R-29 perfmeter 83546f0`, US Saturn with a SAROO, photo `R-29-perfmeter-start-assert.jpg`) stopped
+  after START on tlsf.c's `"!block_is_last(block)"` (line 453, `block_next`, master). With the disc's ELF: pc
+  06004160 `__assert_func`, caller 06013F0E in `tlsf_pool_walk`, r10 0600FAAC `_tlsf_walker` of
+  `dram_cart_heap.c`, r9 22800000 and r8 227FFFFC: the walk of the cartridge's 4 MB heap reached its last block
+  (0x227FFFF8), and the loop's guard and `block_next` read that block's size word twice in a row, the first > 3 and
+  the second 2 (r2 0 after the flags). Every size before it was read right.
+  - **The cartridge is there.** The SAROO's firmware leaves the slot as a 4 MB RAM cartridge by default
+    (`cdblock_on`/`cdblock_off` write `CS0_RAM4M`, tpunix/SAROO `Firm_Saturn/cdblock.c`); its FPGA answers FF5CH at
+    the ID (`FPGA/SSMaster.v`) and serves CS0 from SDRAM. Sebas's `saroocfg.txt` has no `exmem_*`. The detection was
+    right (ID 5C, 4 MB at 22400000); the lead "a heap in a cartridge that isn't there" is dead.
+  - **The cause, from the SAROO's source and measured below**: it serves the A-bus through an 8-byte line (`FPGA/cachebus.v`); on a miss
+    it pulls WAIT low until the SDRAM answers and its `rdata` register keeps the previous read's data meanwhile.
+    libyaul's ASR0, 23301FF0H, has CS0's external wait off (A0EWT, bit 28: SCU User's Manual p.13, Figure 1.20, item
+    4), so the SCU takes the data after 3 waits whatever WAIT says. The last block is a new line: read late, it gives
+    the free block's size, read just before. The SAROO's own firmware writes 38803880H, A0EWT on.
+  - **The fix**: `DRAM_CART_ASR0` = libyaul's value with A0EWT, 33301FF0H; the rest of libyaul's waits and AREF
+    kept, `//?` (no manual page gives the RAM cartridge's DRAM timing). A cartridge that never pulls WAIT low is
+    unchanged: WAIT is one pin for CS0 and CS1, and libyaul's value already had CS1's on. `//?` whether A0EWT costs a
+    real cartridge a clock (Figure 3.29's chart is lost to the md's OCR), and what a read of the write-only ASR0 and
+    AREF returns (libyaul puts them back from those reads).
+  - **Native**: it has no SAROO and no ASR0 model, so it can't show it: the 83546f08 disc with START at 1500, 1800
+    and 2100 runs on with `--cart ram-4m` (meter `CART 57524 used 4136780 free`), `ram-1m` and `none`.
+  - **Measured**: `sdk/tests/dram_cart`'s host test (MSVC, 08-12-2026) passes 20 of 20 and its control, 83546f08's `dram-cart.c` built in the same test, fails 18 of 20, on the two A0EWT checks (4 MB and 1 MB). The native (r11-join's chevoz_headless, BIOS 1.01a (U)): `cart_reads` with `--cart ram-4m` reaches `complete` within 4,000 frames with every count 0, wait off included (12,582,912 reads a setting, control 786,432), the answer of a cartridge that never holds WAIT; with `--cart none` it says `no RAM cartridge`. The rebuilt `perf_meter_times_console`, START pressed twice (1500, 1800), shows the meter at frame 2000 with `--cart ram-4m` (`CART 57524 used 4136780 free`), `ram-1m` (991052 free) and `none` (no CART row), as 83546f08's disc does; with its symbols, WRAM-H's use goes from 240,548 to 325,636 bytes
+  - **Measured on the console** (`#issuecomment-7525557047`).
+    - `cart_reads` 0.1.0 (SAROO folder `A-29 cartreads 0212134`) read the whole cartridge word after word under A0EWT
+      off, on and the SAROO's 38803880H: no read wrong in reps 1-5 (10,485,760 reads a setting, control 0; rep 6 not
+      photographed). Each of its misses was the next line of an open SDRAM row with the drive idle: that read doesn't
+      show it.
+    - `cart_reads` 0.2.0 (`A-29 cartreads2 1437846`) reads the crash's own pattern: tlsf_pool_walk's two reads of each
+      size word over perf_meter's heap (`0000D434 003F1F4D 00000002` at `22400C74 2240E0AC 227FFFFC`), and the last
+      size word twice after a far read, under the three settings with the CD idle and with the slave reading the disc,
+      each condition in every position, a low work RAM control and a self-check (800 of 800). Two runs (reps 1-5,
+      then all six): **wait off gave wrong reads in every rep**, 149 and 173 with the CD idle, 8,316 and 9,869 with
+      it reading (about 30 and 1,650 a rep); **wait on and the SAROO's value gave none** (over 5.1M reads each on run
+      2, idle and reading), control 0. The second read of a word was never wrong; the first after a jump was, as the
+      crash's guard read. Both runs' first wrong read was the last size word, 00000002 read as 802A0002 after
+      B444802A and as BE710002 after 9BA9BE71: the upper half the previous read's lower half, the lower half right.
+      98 % of the wrong reads are of that kind; the rest, only with the CD reading, are `//?` (the slave's CS2 reads
+      on the bus is the likely source, not measured).
+    - **perf_meter on the console, three discs, 08-12-2026**:
+      - E: 83546f08's disc, A0EWT off, no symbols.
+      - W: `perf_meter_times_console_wait_off`, the A0EWT disc with ASR0 put back to 23301FF0H, its one-bit control.
+      - F: the A0EWT disc.
+
+      Every SD folder and file had a name of its own. E is told apart by its meter (WRAM-H 240,848 used against
+      329,696) and W from F by the crash screen (`_tlsf_walker` r10 0600FAAC on E and F, 0600FABC on W).
+
+      Results:
+      - Last batch, interleaved E, W, F, F, W, E, fresh boot each, about 10 START presses then a minute unattended:
+        - E crashed unattended in `light` and about 30 s in.
+        - W crashed unattended in `light` and at the first START.
+        - F ran clean both times.
+      - With the earlier runs: **wait off crashed in 6 runs of 6 (E 4, W 2), wait on in none of 3** (one-sided
+        Fisher p = 1/84; 1/15 for the counterbalanced batch alone).
+      - Every crash was the same assert with r8 227FFFFC, r9 22800000.
+      - One crash, after `heavier`, came from a disc not known (two folders then shared a file name) and is not
+        counted.
+
+      W's named backtrace gives the path: `perf_meter_update` → `_text_step` → `_row_make` → `_zone_put` →
+      `perf_meter_memory_get` → `_heap_free_get` → `mm_stats_walk` → `__mm_stats_dram_cart_walk` → `tlsf_pool_walk`
+      (tlsf.c:935) → `block_next`. Every page redraw walks the cartridge heap three times, since `mm_stats_walk` walks
+      every heap for each of the WRAM-H, WRAM-L and CART rows and only the walker filters. W's two crashes were in the
+      WRAM-H row's walk (perf_meter.c:782) and in the WRAM-L row's (:786). That is why it crashes with nothing
+      pressed.
+  - **The steps on the console** (videos `R-29-perfmeter-1/2/3.mp4`, the same disc without START, read at 2 frames a
+    second): work light 3,164-3,173 us (native 3,165), heavier 6,142-6,143 (6,142), late_list 12,094-12,104
+    (12,102), job 6,216-6,228 (6,209), longer_job 6,167 (6,206), long_frame 24,739-24,747 (24,780); SLAVE
+    light_marked 1,496-1,497 (1,492), heavier 2,985 (2,980), longer_job 4,474 (4,469); VDP1 181-182 (205); FRC reads
+    that go back 0; CART 57,524 used, 4,136,780 free on both. Between steps the loops cost 0.2975-0.2978 us an
+    iteration on both CPUs (heavier - light over 10,000, late_list - heavier over 20,000, longer_job - light_marked
+    on the slave): 8 cycles at 26.8741 MHz, as the README's figures assume. The README's minimums are each step's
+    loops alone; master's work is ~190 us above them on the console and on the native alike (330 in long_frame), more
+    than the "few tens" the README says. **Every step with a VDP1 list took 2 fields on the console** (FRAME
+    33,423-33,437 us, sync 216-225 us), where the native takes 1 (16,715 us, sync 118-119) but in long_frame and cut;
+    `nothing`, with no list, took 1 on both (B-29's photos, `#issuecomment-7525120242`): left to the VDP1 sync's
+    issues (#527's CEF guard, #551), not worked here. B-29's photos also give the VDP1's own times against the
+    native's model, few polygons 181-183 us (205), many 8,188 (9,559), end_only 18 (14), for #428; and `automatic`,
+    right after `cut`, read `>27653` on the console and 14,238 on the native: the console's VDP1 seems to go on with
+    the cut list's self-linked polygon (perf_meter_test.h's `//?` on CUT), free again by `shown`'s second page.
+  - The console discs carry their crash symbols (`CRASH_SYMBOLS ON`): perf_meter's console disc said "this program
+    has no symbols", as Release builds have none by default.
+
+### The job system on the console: 1.59 with the slave, 2.02 with the DSP (#49, 08-12-2026)
+
+- **The run:** `jobs` 0.1.0 built from 83546f08, SD folder `J-49 jobs 83546f0`, a US Model 2 with the SAROO, four
+  pages photographed (con-r5). The 24 rows of pages 2-3 give page 1's means to the microsecond.
+- **The figures, the console against the native** (63888e98's `chevoz_headless`, the same emulator code, BIOS 1.01a
+  (U)), a step's mean:
+
+  | | console | native |
+  |---|---|---|
+  | master alone | 11,918 us | 9,721 us |
+  | with the slave | 7,453 us, 1.59, faster in 24 of 24; jobs m/s/d 358/410/0 | 6,357 us, 1.53; 288/480/0 |
+  | with the DSP | 5,875 us, 2.02, faster in 24 of 24; jobs m/s/d 144/288/336 | 2,885 us, 3.37; 0/0/768 |
+
+  Results the model's in 24 of 24 each way, the probes slave 8 and DSP 8 of 8, the hashes 5EC6D1CA and 38C9E27C:
+  the same on both. The screen's speedup is the ratio of the means cut to two decimals (1.599, 2.028).
+- **The DSP's DMA with add number 2 moves one long word in work RAM-H, both ways** (`transform.dsp`): the console's
+  DSP did 336 jobs, reading its points and writing its results that way, and every result was right. That is the
+  case #560 names as its control; the other add numbers and areas stay #559's and #560's.
+- **What it shows of the native** (Emulator, not changed here: no cause measured):
+  - The master alone is 18 % faster on the native. The job is loads and stores from the cache in high work RAM;
+    #227 (a cached read costs 1.48 cycles on the console, the tables' 1 on the native) is the candidate, its share
+    not measured. This run is a reference for #227's fix.
+  - The native runs a DSP program whole at the PPAF write (`system_bus.cpp`, "HLE, without cycle timing"), so its
+    DSP takes all 32 jobs a step where the console's takes 14 (6 the master, 12 the slave). Proposed as an issue,
+    this run its reference.
+  - **The PC after END:** page 4 (the DSP after the last job, nothing writing PPAF after its END at 33) reads PC 35 on
+    the console and 34 on the native's first showing, every other field equal (EX 0, E 1, S 0, Z 1, C 0, V 0, T0 0).
+    The photo is the first showing: the photo before it is from 11:51:38, page 1 from 11:52:14, and the pages go
+    round in 32 s. E 1 is libjanus's end latch ORed in (`scu_dsp_status_get`): END doesn't set E (p. 157). RAM3
+    (01807801 01809265 00000000 01807B3F on the console) is job 30's parameters, the native's job 31's, in the same
+    run: on the console job 31 went to an SH-2. A command fetched ahead (a jump takes effect after the next command,
+    4.3 p. 85) would give END + 2; one point isn't the rule: proposed as an issue with a probe disc.
+- `mic3d_dual` on the same day (SD folder `K-111 mic3ddual 83546f0`): lists equal 32 of 32, hashes 8495AA7A and
+  E476C468, page 4's scene the native's as far as the photo tells. A step: the master alone 19,368 us (the native
+  18,026), split master 17,307 (15,768), slave 4,610 (4,279), speedup 1.11 (1.14). Were the native short on the split
+  master by its master-alone ratio (0.931) it would give 16,108 us: the 340 us it lacks are #328's. **Not run on the console:**
+  the cost of polling the DSP's end. macOS not run.
+- `mic3d_dual_stale` on the same day (SD folder `R-49 dualstale 83546f0`, four pages): lists equal 0 of 32, first hash
+  4F578417, fold C73AA111, the native's (the same disc on r11-join's `chevoz_headless`, frames 1300 to 2700: the same
+  four values, and page 4's two shapes where the photo has them). A step: the master alone 19,187 us (19,177 to
+  19,196; the native 17,953), split master 16,897 (16,880 to 16,919; 15,609), slave 2,280 (2,139): 0 in the 16 steps
+  drawn split first on both, 4,561 on average in the other 16 (4,279). Speedup 1.13 (1.15). `dual.py`'s CONSOLE
+  takes this run's two pairs in place of be84574's, so `--console` checks the discs as they are built now.
+- **The split's hand-off timed: `mic3d_dual_costs` and its control (#328, 08-12-2026; the native, then the
+  console below).** `cpu_job.c` 0.3.0 counts, with the job system's counters on: the master's wait in `_idle` for the
+  slave or the DSP, its purge of a job's out, the slave's purge of a job's argument block, and the slave's start,
+  from the master's notification (the slave's FRT latches FRC in its input capture register on the notification's
+  edge, SH7604 manual 11.2.3, p. 299; the slave reads it first and FRC at its first job's start). The costs disc
+  keeps them for each step's split frame and times render.c's three purges of a mesh's slave half apart, 64 times.
+  On the native (r11-join's `chevoz_headless`, frame 1300): lists equal 32 of 32, 8495AA7A and E476C468; the master
+  alone 18,756 us, split master 16,840 (1.11), of which the wait 267 and its own work 16,573; the job system's
+  purges 0 on the master (libmic3d's jobs have no out) and 149 us on the slave; 4 starts a step, 33.42 ticks each;
+  the mesh purge x64 10,654 ticks (46 us a mesh, 186 a step). The control, `mic3d_dual_costs_pad`, spins the slave
+  20,000 ticks after each job: the wait grows by 22,362 us, the four pads' 80,000 ticks (22,349 us) and 13 more;
+  the split master 38,609, its own work 15,981, 592 us under the costs disc, as its master alone (18,190, 566 under),
+  whose code is the same: the two builds' code falls in other cache lines (the native moves that much with
+  placement, above). The start has no control of its own: the pad moves it from 33.42 to 38.20 ticks. `mic3d_dual`
+  with this `cpu_job.c`: 18,086 / 15,874 / 4,272 us (1.14), the same hashes; at 83546f08 18,026 / 15,768 / 4,279,
+  0.3% and 0.7% apart, inside what placement moves here.
+  - **On the console** (SD folders `U-328 costs 89674af` and `V-328 costspad 89674af`, 08-12-2026; the costs disc's
+    four pages, the pad's first), a step, the native in brackets: lists equal 32 of 32, 8495AA7A and E476C468, every
+    step's hashes equal; the master alone 20,142 us (18,756; 20,132 to 20,161 step by step), split master 18,143
+    (16,840), slave 4,587 (4,175), speedup 1.11 (1.11); the wait 983 (267), its own work 17,160 (16,573); the
+    job system's purges 0 and 122 us (0 and 149); a start 50.59 ticks (33.42); the mesh purge x64 11,068 ticks
+    (10,654). The control passes there too: the pad's wait is 23,336 us, the costs disc's plus 22,353 against the
+    pads' 22,349, and its own work 16,426 moves by -734 us as its master alone, 19,388, by -754 (the native's -592
+    and -566: the same placement, the same sign). The start moves with the pad on both (56.61 ticks, the native
+    38.20), so it has no control of its own.
+  - **What #328's gap is:** the native's master waits 716 us a step less than the console's, and its own work is
+    3.4% short of the console's where its master alone is 6.9% short. The two nearly cancel on this disc, whose
+    speedup is the console's; on `mic3d_dual`, whose code falls elsewhere, they don't (1.14 against 1.11). Of the
+    716 us, the parts measured apart: the slave 9.0% short (412 us, 96 more than at the master's 6.9%), its starts
+    19 us short, its purges 27 us long, render.c's purges within 4%. The rest, about 600 us, is the master's own
+    half of the points ending earlier on the console than the slave's same half: the slave's half against the
+    master's whole own work is 0.267 on the console and 0.252 on the native. `//?` Taking the start, the purges
+    and the notification back to cost the same on both CPUs, the console's master does its half of a mesh's
+    points in about 900 us where its slave takes 1,147, and the native's in about 977 against 1,044: the console's
+    slave about 27% slower than its master on the same code, the native's about 7%. Why is not measured; the
+    slave's lower bus priority while both run is one candidate, a probe of the same loop on both CPUs at once
+    is what would tell. The native is within 5% on its own work and render.c's purges, not on the wait, the slave
+    (9%) or the start, so #328 stays open with this as its cause to find. Not run: the costs discs at 0d9b6e9's
+    code (#328's Done when asks for both sides of #244), and the 171b543 control.
+
+### The console runs libgame2d's Pong at 30 frames a second; a probe disc for why (#46, 08-12-2026)
+
+- **The console run** (08-12-2026, SAROO, discs from 83546f08, SD folders `O-46 primitives 83546f0` and
+  `P-46 pong 83546f0`). The primitives sample's photo, warped onto the 320 x 224 grid and read region by region,
+  draws what `still.png` draws: every shape, cut and flip in its place, `[caf?]` for the font's missing é, the
+  left edge's 4 dots and the right edge's `t` on the TV. The colours can't be judged to 5 bits; the phone washes
+  them all alike. The A-held screen isn't photographed: the first video showed another disc. The Pong's video
+  (22.3 s, 29.8 phone frames a second, with sound): no trail in the last 48 lines, and a 459 Hz tone at each of its
+  11 bounces and its point (#46's comments have the tables).
+- **30 frames a second.** The ball's 4-dot steps come 29.6 to 29.9 times a second: on paddle-to-paddle stretches
+  (67.25 updates whatever the slope, the tones 2.25 to 2.28 s apart), and in the track (119 to 124 dots a second over
+  the clean stretches). The native runs the same disc at 60 since #357. game2d.h's `//?` at endFrame says so now.
+- **Why is open.** Janus's variable sync (`vdp_sync.c`) keeps a frame a second field in two ways, and the native
+  takes neither with this list:
+  - **LATE:** the VBLANK-IN handler writes FCM and FCT (after the SMPC's INTBACK, #527), and the VDP1 takes them at
+    a point of the blank the manual doesn't give (ST-013-R3 4.2, p. 38). The native's point is one line after
+    VBLANK-IN (#387), after the write. If the console's point comes before the write, the change lands in the next
+    blank, CEF still reads 1 at this VBLANK-OUT, and #527's guard keeps the sync a field. #527 saw exactly that on
+    the native with the write after the line: "two fields a frame". This is #554's question.
+  - **TVSTAT:** `_vdp1_change_requested` reads TVSTAT's VBLANK right after the write. If it reads 0, the change is
+    taken for one written in the display (#437), and the sync is kept a field although the change came.
+- **The probe** (`sdk/tests/game2d/fields.c`, discs `game2d_fields` and `game2d_fields_control`, script
+  `fields.py`). It draws the Pong's court and ball with libgame2d, then measures 600 fields from Janus's VBLANK-IN
+  and VBLANK-OUT callbacks: the fields each frame takes, the VBLANK-INs met inside endFrame (where the change is
+  asked for), and at the VBLANK-OUT after each of those, whether CEF still reads 1. It also counts the VBLANK-INs
+  whose callback reads TVSTAT's VBLANK 0, and the least and most VCNT at both callbacks and before endFrame. It shows
+  the record on the screen and writes it to VDP2 VRAM-B0's last 4 KB. On the console, LATE reads 2 fields a frame
+  and CEF 1 at the VBLANK-OUT after about half the changes asked. TVSTAT reads 2 fields a frame, CEF 0 after every
+  asked change, and VBLANK 0 at about half the VBLANK-INs. The control waits for a VBLANK-IN before each
+  endFrame: its frames take two fields by construction, with the change asked for in the display.
+- **Measured on the native** (Windows, the round's shared chevoz_headless of 63888e98, BIOS 1.01a (U)): `fields.py`
+  passes on both discs. `game2d_fields`: 600 frames in 600 fields, all of one field; 600 changes asked, CEF 0 at each VBLANK-OUT after
+  (CEF 1 at none), TVSTAT's VBLANK 1 at every VBLANK-IN callback; VCNT 225 at the VBLANK-IN callback, 0 at the
+  VBLANK-OUT callback (after Janus's wait for line 0), 9 before endFrame. `game2d_fields_control`: 300 frames of
+  two fields, 300 changes asked, CEF 1 at 300 VBLANK-OUTs (its lists, drawn in the blank) and 0 at the 300 after a
+  change. The probe disc copied under a `_control` name fails all three control checks (control word, frames of one
+  field, CEF 1 at no VBLANK-OUT); objdump shows the extra wait's call in the control's `main` only.
+- **Not measured:** the console's run of the probe (next console disc), Linux and macOS (the coordinator's join).
+
+### The console's Pong blinks, all of it; a hold probe for the erase FCM leaves (#46, 08-12-2026)
+
+- **What Sebas sees:** the Pong blinks, everything on the screen; primitives, the same library at one field a frame,
+  doesn't. The phone's 30 fps clip hides it.
+- **The slow-motion clip** (`P-46-pong-slowmo.mp4`, 240 fps capture, about 4 stored frames a 60 Hz field) doesn't
+  settle it: the TV's light comes in zones, left, centre and right and top and bottom apart, each lit at its own
+  phase over an 8-frame cycle, so a stored frame shows the paddles (edges lit) or the net, ball and serve bar (centre
+  lit), and yellow overexposes to white in the bright phase. The court line, measured along x in 24 frames, is
+  never dark across its whole width. A blank field can't be told from an unlit zone in it.
+- **The candidate, from the manual** (ST-013-R3 4.2, p. 38-39): the FCT bit value is only in effect during the
+  frame that follows, FCT's contents are refreshed internally whenever the frame changes, and FCM 1 with FCT 0 is
+  the manual erase, clearing the display frame buffer. Janus's variable mode writes FCM and FCT at the VBLANK-IN
+  that ends a list and nothing in the fields between. If the change's cleared FCT makes each field after it a manual
+  erase, a frame of two fields shows its second field with the erase area (lines 0 to 175, frame.c's ERASE_LINES)
+  blank: everything blinks at 30 Hz but the last 48 lines, and a game at one field a frame never meets it. The native
+  takes erase and change from FBCR's write alone (Yabause's and Mednafen's reading too), so it can't show it.
+- **The hold probe** (`sdk/tests/game2d/hold.c`, discs `game2d_hold` and `game2d_hold_control`). It draws three
+  lines (one at the top and one in the middle of the erase area, one under it) and a frame counter, and stops calling
+  endFrame at frame 120; nothing writes FBCR after that. The control never stops. On the native (shared
+  chevoz_headless of 63888e98, BIOS 1.01a (U), 1,400 frames): the probe's last 300 frames hash alike and show the
+  three lines at FRAME 120; the control counts 713 frames in 713 fields. On the console, the three lines on the
+  stopped probe rule the candidate out; the line under the erase area alone confirms it.
+- **The console's answer** (08-12-2026, SD folders `L-46 hold` and `N-46 holdcontrol`, 2d0e8a8). During the count
+  everything blinked but `UNDER THE ERASE AREA` (Sebas), and once the counter stopped only that line was left, on
+  black (`L-46-hold.jpg`): the console erased the displayed frame buffer's erase area with no change and no FBCR
+  write after the last one. The control counted about 3.7 frames a second (FRAME 1124 to 1199 in 20 s of
+  `N-46-holdcontrol.mp4`; 60 on the native), a list of three lines of text: what keeps a libgame2d frame so many
+  fields on the console is #554's question. Its lines stayed on the screen most of the time.
+- **Not every field with no change erases.** The native tried that reading (FCM 1 with FCT used up at the change, the
+  manual erase, at every field with no change) and the games A/B ruled it out. Daytona USA and Virtua Cop lost their
+  3D pictures at 1800, 2700, 3600 and the race's 9000 (Sonic R moved too), and on the console they don't blink. Traced
+  on the native, Daytona writes FBCR 3 once a frame of three fields, TVMR 0 (no VBE), with the erase area over the
+  whole screen (EWLR 0000H, EWRR 50DFH). The holdcontrol's lines, on the screen through about 16 fields a frame,
+  say the same. The change was reverted.
+- **What is left open.** Old libgame2d set VBE with each change, and Janus keeps VBE a field more when it takes a
+  change for late (`vdp_sync.c`, #437, #527). VBE still 1 at a blank with no change fits the photo and the games.
+  FCM 1 with FCT used up, with VBE 0, fits the photo only if the games avoid it in a way not seen yet.
+  `game2d_hold_erase` (below) tells them apart. The native stays as it was until the console says. (The second run
+  below: VBE.)
+- **The fix, in libgame2d** (`frame.c`). It avoids both readings. It runs Janus's variable mode with
+  `VDP1_SYNC_MODE_CHANGE_ONLY` (no VBE), puts its erase area on dots 0 to 7 of frame buffer line 255, which the
+  224-line display never shows, and opens each list with a polygon over the whole 320 x 224 screen. What that polygon
+  costs the VDP1 on the console isn't measured (#428 has the drawing's times); on the native it doesn't fit in the
+  blank. Pong and the fields probe still run one field a frame there. `primitives.py`, `pong.py`, `features.py`,
+  `cost.py`, `limits.py` and `meter.py` pass on the native.
+- **fields.py's control.** With the old clear its list was drawn inside the blank and read CEF 1 at its VBLANK-OUT;
+  the new polygon doesn't fit there. The control now reads BEF 1 at the VBLANK-OUT after each change asked: the
+  change copies CEF to BEF (ST-013-R3 4.6, p. 52), word 19 of the record. Reading CEF there in its place, done once
+  by hand, makes the control fail (0 of 300). Words 0 to 18 keep their meaning.
+- **The next console run.** `game2d_hold`, `game2d_hold_erase` and `game2d_hold_control`, each frame now waiting a
+  field before endFrame, and the Pong. `game2d_hold` must keep its three lines and not blink. If `game2d_hold_erase`
+  (no VBE, erase area over lines 0 to 175) keeps its three lines, VBE was the cause. If it is left with the bottom
+  line and blinks, FCM 1 with FCT used up erases. The Pong must no longer blink.
+- **The second console run settles it: VBE** (08-12-2026, SD folders `W-46 hold`, `Y-46 holderase` and
+  `Z-46 holdcontrol`, 8174aa6).
+  - `W-46-hold.jpg`: stopped at FRAME 120, all three lines on the screen; Sebas: no blink.
+  - `Y-46-holderase.jpg`: no VBE and the erase area back over lines 0 to 175, the rectangle that left `L-46` black:
+    stopped at FRAME 120 with all three lines on the screen, and Sebas: it never blinked, counting (a field with no
+    change every frame, FCM|FCT written in the next) or stopped. A field with no change and VBE 0 doesn't erase the
+    displayed frame buffer, so the FCM 1 with FCT used up reading is dead, and the old blink was VBE kept set at a
+    blank with no change. That is Janus's `vdp_sync.c` keeping VBE a field more when CEF still reads 1 at VBLANK-OUT
+    (#527's guard; O-554 read TVSTAT's VBLANK 0 at no VBLANK-IN, so #437's check never fired), which #111 has
+    (mic3d's top rows blank one field in two, seen in a 240 fps capture). In the photo "FRAME" is dim and "120"
+    bright on the same line, and "AREA", under the erase area, is dim too (glyph peaks about 140 against 240 in the
+    same photo): the camera or the TV, not an erase, which would take the whole line.
+  - `Z-46-holdcontrol.mp4`: no flicker. Text pixels counted in each of the clip's 606 frames, per line: no frame of
+    any line under half its median. The same count on `N-46-holdcontrol.mp4`, the control of this measure: the top
+    line under half in 127 of 614 frames and the counter in 280; the line under the erase area in none.
+  - The control counts FRAME 25 at 0.5 s, 214 at 10 s and 413 at 20 s: 19.9 frames a second, three fields a frame.
+    One is the wait before endFrame and one the change Janus asks for late (#554, the same three fields as
+    `P-554 fieldscontrol`); the native runs the disc at two. From about 3.7 frames a second with VBE (N) to 19.9
+    without it.
+  - `A-46 pong` (8174aa6): Sebas, "it works perfectly now, it doesn't blink". Its rate, from `A-46-pong.mp4`: the ball,
+    tracked frame by frame and placed in screen dots by the two paddles' centres in the same video frame (dots 19 and
+    301, main.c), crosses at 124, 121.5 and 112 dots a second over three straight runs of 23 to 30 video frames. At
+    BALL_SPEED 4 dots a frame that is 28 to 31 frames a second: two fields a frame, the late change (#554). The native
+    runs it at 60.
+  - `B-46 fields` (8174aa6): the page steady, and Sebas: no blink. The same counts as `O-554` (300 frames of two
+    fields, CEF 1 at the VBLANK-OUT after 300 of the 600 changes asked, VBLANK 0 at IN 0, VCNT at IN 224 to 225), and
+    the new last line, BEF 1 at the VBLANK-OUT after a change asked, 600: all of them, as the change copies CEF to BEF
+    and a change not made yet leaves the last one's BEF, also 1.
+  - `C-46 fieldscontrol` (8174aa6): the page steady, neither faint nor upside down as `P-554` was (the old erase area
+    over its last line). 200 frames, all of three fields or more, 400 changes asked, CEF 1 at the VBLANK-OUT after 200
+    of them, VBLANK 0 at IN 0, VCNT at endFrame 224 to 224, and BEF 1 after a change asked 400 of 400: the control's
+    condition (fields.py) holds on the console. Three fields a frame: the field it waits, and the late change.
+  - **"The picture is shifted down"** (Sebas, on A, B and C; "when the paddle goes all the way down it disappears").
+    8174aa6 changes nothing in the VDP2's display (frame.c: the sync mode, the erase area and the clear polygon). The
+    Pong's net, measured in both console videos, says the frame buffer's lines sit where they did: its dashes start
+    every 16 lines from 28, and in `A-46-pong.mp4` (8174aa6) and in `P-46-pong.mp4` (the old libgame2d) alike the
+    same 13 show, the last cut to under half, as the 224-line display cuts the dash at lines 220 to 227 to 4. The
+    TV's screen ends at line 235 in the first and 234 in the second, by a fit of the dash starts (error up to 10 rows
+    of 1,072). In A-46 the paddles never go below about line 190, so the clip doesn't show the paddle at the bottom.
+    On the native, pong.py holds the paddle at the bottom (lines 188 to 223) and every frame matches the reference.
+    Sebas corrected it: the Pong is fine, B and C went past the margin. The clip with the paddle held down
+    (`A-46-pong-paddledown.mp4`) shows it at the bottom, whole, about 11 lines over the screen's edge (36 lines tall
+    at about 3.3 rows a line), and at the top touching the court line from under it: the clamps at
+    GAME_HEIGHT - PADDLE_HEIGHT and COURT_TOP (main.c), which pong.py's rules have too. B's page, from its text grid
+    (12 lines a row, 8 dots a letter), shows the TV's screen from about dot -28 to 341 and line -17 to 234, the Pong's
+    -23 to 343 and -20 to 235, and `O-554`'s left edge at about dot -26: the same framing. The pages draw nothing
+    outside 320 x 224 (text from dot 8, lines 16 to 191).
+    A commercial game on the same TV (Golden Axe The Duel's intro, `goldenaxe-frame.jpg`) fills it with a black band
+    of about 5.2% of the screen's height at the top and 3.7% at the bottom; B's page puts its 224 lines with 6.7% and
+    4.4%. The picture's centre sits within about a line and a half of the game's, under what the photos measure.
+    Frame by frame at the bottom (`A-46-pong-paddledown.mp4`, frames 82 to 106 at rest, 960 wide): the paddle is 61
+    rows tall and the net's full dashes 12 to 14 rows for 8 lines, 26.5 rows apart for 16: the paddle shows 36.7 lines
+    of its 36, whole, and the last dash 6 rows, the 4 lines (220 to 223) the display leaves of it. Nothing is cut; the
+    native draws the same (pong.py). The court has no bottom wall, so the paddle stops at the picture's last line with
+    nothing under it but the TV's black band.
+    Sebas meant lower: "B and C looked lower to me", "because the paddle was cut". To the eye lower, measured within the photos' error (about two
+    lines). The pages' text starts at dot 8 and line 16, outside the usual title-safe inset of a tenth of the picture.
 
 ### A frame's task list is libtask, a library of its own over memb (#570, 08-12-2026)
 
@@ -9271,6 +10005,262 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+- **A write to ENDR ends the VDP1's drawing at the write** (09-12-2026, #429). ST-013-R3 4.5, p. 51: It forces the
+  drawing now being processed to stop, and an interrupted drawing cannot be resumed. The draw end
+  command isn't fetched, so CEF stays 0 and no draw end interrupt comes (4.6, p. 52), and COPR keeps the abnormally
+  ended table's address (4.8, p. 55). The tables whose fetch starts by the write are drawn; a drawing whose draw end
+  command's fetch has ended by then raises CEF as usual. A change or a new start ends it the same way, so the same
+  path does it.
+  - **Not known** (`//?` at `Vdp1::forceEnd`): the manual says the stop comes about 30 clock cycles after the write,
+    not which cycle; the native takes the write's. A table whose fetch has started is
+    drawn whole, where the console stops among its dots. Data other than 0000H is taken as the same trigger. A console
+    disc would settle them.
+  - **Measured** (Windows, `test_vdp1_draw_time`): ENDR written once COPR reaches the sixth of 16 polygons gives the
+    five before it, none after it, no draw end, CEF 0 and COPR at that table through three fields; a two-field list cut
+    in the same way is never resumed. Control: the same list with no ENDR draws all 16 and ends. On the base's sources
+    the cut cases fail.
+- **The save state takes the walk's own limit** (09-12-2026, #455). A drawing on the system clock counts the tables it
+  walks up to `VDP1_VRAM_TABLES` (16384, what VDP1 VRAM holds), but the state's check read the untimed walk's 4000, so
+  a state saved mid-draw past it couldn't be loaded. The check now takes `VDP1_VRAM_TABLES` when the machine has a
+  scheduler. The walk's count also stays at that limit: a looping list in manual mode counted one more on every field it
+  resumed, past any limit. No new field: `STATE_VERSION` stays.
+  - **Measured** (Windows): Sega Rally Championship Plus Netlink Edition (USA) at frame 2096, where its list loops: the
+    base saves a state it then refuses to load; this build loads it, and frames 2097-2396 have the same hashes as the
+    run that didn't stop. The ticket's frame 2100 loads on both: it was reported before the drawing's time (#428).
+    `test_vdp1_draw_time` saves past 4000 tables and loads to the same state. Linux and macOS: not measured here.
+
+### The sound side runs on the 68000's own clock: the SH-2's segment cuts no longer move it (#485, 09-12-2026)
+
+- **What was wrong**: two discs whose programs never touch the sound side once they start ended up with different
+  sound RAM in some frames, then equal again. The machine brings the sound side up to date at the end of every SH-2
+  segment (`advancePeripherals`), and the chip stepped at the start of the segment's share: all of its samples
+  before the 68000's cycles, and since #289 each sample before an even share of them. So the 68000's cycle at which a
+  sample's edge or a timer's request reached it was wherever the segment started, and some of the segment's cuts are
+  set by what the SH-2 program does: an SCU DMA's end (#326) and the VDP1's list end (#387). The BIOS's sound driver,
+  running on in the 68000, took its interrupts at other instructions. No path from the SH-2 to the 68000 exists when
+  the SH-2 doesn't touch the sound side: the 68000 runs from sound RAM on its own bus, at 11.2896 MHz, and the chip
+  samples at 44.1 kHz (ST-077-R2 p. 10, Table 2.1; p. 9). The cause is the native's.
+- **The pairs** (SDK test discs already built, copied out of the main checkout's `build/`: `build/sdk/` was deleted
+  on 09-12): `mic3d_cmdt0` / `mic3d_cmdt1` (old-wave1-jobs-codecs-build, 30-11) and `sprite_types_0` /
+  `sprite_types_1` (sdk-35, 29-11); `mic3d_cmdt0` / `mic3d_dual` as a third. Their programs start at frame 679;
+  `--events` from there to the last frame shows no access to 05A00000-05BFFFFF, no SCU DMA register written with an
+  address there, and no SMPC command but SSHOFF, SSHON, RESDISA, CKCHG352, MSHON and RESENAB (no SNDON or SNDOFF),
+  the same on both discs of a pair; their link maps hold no sound code (sound RAM is a direct page for the SH-2, so
+  its accesses aren't in the event log). Sound RAM keeps changing every frame: the BIOS's driver runs all along.
+  Each disc against itself: 0 frames. Measured again on the same discs as `con-r5-join/build/sdk` built them from
+  3374a5e2's tree (copied out; the same event log, programs from 679, SMPC commands 00H, 02H, 03H, 0EH, 19H and 1AH
+  only): there the sprite_types pair is already equal on 3374a5e2, and the mic3d pairs show the dependence.
+- **Bisected** (Windows, `--trace`'s sr= per frame over 1,500 frames; `D:/vs-cheviman/r12-bisect`, incremental
+  builds):
+  - `mic3d_cmdt0` / `mic3d_cmdt1` already differs at f2c4ca2 (16 frames, 760-1456), where #16's pair gave 0: its
+    first SH-2-set cut is older. ec74dfd7 (f2c4ca2's first parent) 0 frames; ecfdf073 0 and its child a8f324e9 (#329,
+    from #326: the SCU DMA's end interrupt at its own cycle, `segmentCut`) 16; 9b621fac 1 (1458); 3374a5e2 96
+    (1075-1496). At 1075 one word of sound RAM differs: 07842H, 3DE7H against 3DE9H, the BIOS driver's work area
+    below its stack (SSP A000H).
+  - `sprite_types_0` / `sprite_types_1`: f2c4ca2 0, 9b621fac 12 (973-1416). `git bisect run` over the 133 commits
+    that touch `emu/`: e4c18169 0, 0360c1ee 12, 242f5ff6 1, cb827f5e 1 (1299), 40bf8198 didn't build (skipped),
+    8e1ebd45 0, e06cbd91 0: **the first bad commit is cb827f5e, #387** (the VDP1 draws its list on the system clock,
+    `EV_VDP1_END` at the list's end: the two discs draw other sprites). 3374a5e2: 3 frames (1059-1061).
+  - The count is not monotonic along the history (16, 1, 96 frames for one pair): it depends on where the cuts fall
+    against the driver's interrupts. A pair shows the dependence from the first commit that cuts the segment at a
+    time its programs set; #16's s2 pair at f2c4ca2 had none of #326's cuts that moved its interrupts.
+- **The choice: the sound side keeps its own clock.** `SystemBus::scspRun` takes the 68000's cycles alone, runs the
+  68000 up to each sample's end (`SCSP_M68K_CYCLES_PER_SAMPLE`, 256 a sample) and steps the chip there; the SH-2's
+  side only says how far that clock goes. The clock's position inside the sample is the SCSP's state (`phase68k`;
+  STATE_VERSION 32), the machine's separate count of samples is gone (the samples are the clock's), and
+  `cyclesToNextSample` reads the same clock, so the SH-2s still see the chip at sample grain (#515). M68k::run carries
+  an instruction's overshoot to its next call and the core takes its interrupts between instructions, so the same
+  cycles in two calls are the same instructions as in one. The other way, keeping the SH-2's events from cutting the
+  segment, was not taken: those cuts put an SCU DMA's end interrupt and the VDP1's end at their cycle, which the SH-2
+  side needs.
+- **What moves for the 68000**: it sees sample n after its own cycle 256 n, where before it saw it at the start of
+  the segment that held it, up to a sample earlier. The SCSP DMA's share of the 68000's cycles (`_scspDma`) is taken
+  a whole sample at a time, the samples the transfer is still running at their start (`stealFrac`), where before the
+  share was read at each segment's start; `//?` a transfer started inside a sample costs the 68000 nothing until the
+  next one. Neither the share nor when it starts is measured on the console.
+- **Measured** (Windows, this commit against 3374a5e2's exe, `build/control-3374a5e2`):
+  - The pairs (the older builds): `mic3d_cmdt0` / `mic3d_cmdt1` 0 frames of 1,500 (base 96); `sprite_types_0` /
+    `sprite_types_1` 0 of 1,500 (base 3); `mic3d_cmdt0` / `mic3d_dual` 0 of 3,000 (base 2,210, 697-2999). Each disc against itself: 0.
+    The control that writes sound RAM, `pcm` (i139's samples/pcm) against `mic3d_cmdt0`: 820 of 1,500 frames differ,
+    from 680.
+  - `emu/tests/scsp/sound_clock` (new): the schedule, by the arithmetic, under four ways of cutting 3,000 samples (one
+    call, a call a sample, a sample cut once more inside, calls of 1-700 cycles): every call that runs the 68000
+    starts after exactly floor(G / 256) samples, G its cycles before it, and ends in that sample; its control, the
+    rule before #485, is off in 3,000 of 3,000 calls cut a sample at a time. A 68000 program written from the M68000's
+    code tables takes timer A's interrupt 375 times in 3,000 samples and logs every interrupted address in sound
+    RAM: its registers, sound RAM and the chip's registers are byte for byte the same under the four cuts; with the
+    rule before #485, a sample cut once more inside puts 188 of the 375 at another address. `scsp_timers`'s two
+    scspRun cases take the new call (one more poll after the last sample; 8 calls, 7 samples, 5 cycles into the
+    next), and `machine_state_corrupt` refuses the two new fields out of range.
+  - The pairs as 3374a5e2's tree builds them (`con-r5-join/build/sdk`): `mic3d_cmdt0` / `mic3d_cmdt1` 4 frames of
+    1,500 on 3374a5e2 (856-1181), 0 with this commit; `mic3d_cmdt0` / `mic3d_dual` 1,522 of 3,000 (703-2999), 0;
+    `sprite_types_0` / `sprite_types_1` 0 and 0; each disc against itself 0; `pcm` against `mic3d_cmdt0` 819 of
+    1,500 on both, from 681.
+  - The SDK's sound checks that build holds, on 3374a5e2's exe and on this commit's, each passing on both:
+    `pcm_sample.py` (and its control failing on slots 0 and 1), `framecheck.py` on `pcm_dma_end` (green at 1,200, the
+    two frames byte for byte), `game2d/features.py --only music`, `game2d/limits.py --only sounds --only sound_ram`
+    and `game2d/pong.py` (its 9 sounds). The music's key log (`--scsp-keys`, 274 lines) has the same frames, slots,
+    kinds and registers on both; only the sample index moves: 1 or 2 samples earlier for 224 of them (a 68000
+    write now lands in the sample it is made in, not after the samples the segment stepped first), 0 for 47, and
+    29 to 50 later for the sound effect's stop at frame 552 and the two writes after it (the driver takes the SH-2's
+    command at another of its timer interrupts).
+  - ctest: 74 of 74 (the six generated case files from `build/emu-msvc`).
+  - The games A/B (`build/i117_games_ab.py`, 3374a5e2's exe as before): 41 frames the same picture, 4 differ.
+    `--trace` over 3,600 frames of each game says why. Sound RAM differs from frame 53-54 in every game and the
+    frame's audio from 103-107: the BIOS's driver takes its interrupts on the 68000's own clock now. The SH-2 side
+    follows later, in ten of the eleven games (Daytona USA C.C.E. never), and only where the game reads the sound
+    driver's state. In Touring Car the master's cycles and every logged access are the same through frame 873, and the
+    master parts inside 874, between two equal events with no logged access between them. Of what the SH-2 reads
+    unlogged, work RAM is equal until 875 and VRAM until 902; sound RAM differs from 54. The master's first difference
+    in the others: Daytona 1146, Rally 1127, Sonic 3D 2488, Street Fighter Alpha 709 (its slave from 704), Virtua Cop
+    690, VF2 963, X-Men 1304, X-Men vs. Street Fighter 1325, Sonic R 808. Their sample frames are the same picture, but
+    these:
+    - Touring Car 3,600: the clock screen shows 12:01 where the base shows 12:00. The RTC is the same in both runs
+      (rt= frame for frame) and turns the minute at 3,596. In 1,330 of the 1,377 frames whose VDP blocks differ, the
+      game's picture is the base's next frame, so it redrew the minute one frame sooner.
+    - X-Men vs. Street Fighter 2,700 is the base's frame 2,701 pixel for pixel (a white flash). Its 3,600 is the title
+      screen, which the base shows at 2,545-2,598. The attract loop runs at another phase: of the 965 frames whose
+      composed picture differs (`--frame-hashes`, the first at 2,422), 870 are pictures the base shows within 900
+      frames (at ±1, 46-48, 487 and 731 frames' distance), and 95 are fight-demo frames.
+    - Daytona's scripted race at 9,000: the car is at the same place at 0 mph, with the race clock 0.15 s on (lap
+      0'34"10 against 0'33"95, time left 20 against 21). The race started some frames apart.
+  - Not measured: Linux and macOS (the join's); `scsp_timers`, `song` and `sound_*`, whose discs aren't in
+    `con-r5-join/build/sdk` either; the console (no run this round: no path from the SH-2 to the 68000 is known to
+    probe).
+
+### The native's RTC counts the emulated time of its fields (#563, 09-12-2026)
+
+- **The cause:** `SystemBus::rtcTick` added a fixed figure a frame, 1001/60 ms on NTSC and 20 ms on PAL, while a field
+  of the native is its cycles at `clockHz()`: 263 lines of 1708 (320 family) or 1820 (352) on NTSC, 313 on PAL, in
+  every screen mode, interlaced too. That is 16.715 ms and 20.032 ms, so the RTC read 0.19 % (NTSC) or 0.16 % (PAL)
+  less than the time the SH-2s had run.
+- **The rule:** the loop calls `rtcTick(cycles)` with every segment, before `smpcTick` (a SYSRES there powers the
+  console on and keeps the RTC), and the RTC adds those cycles at the clock in force. The sum is taken in Hz-ths of a
+  millisecond, whole numbers: with a sum of doubles, PAL 320's field 125, which ends on 2504 ms exactly, read 2503.
+  `rtcRemainderMs` keeps its meaning, so the save state doesn't change. The RTC now moves within a frame, and a frame
+  SYSRES cuts short counts what it ran.
+- **Why both clocks come from the cycles:** the console's RTC is the SMPC's. It counts up a second at a time (ST-169-R1
+  p. 19) and keeps counting with the main power off, on its battery (p. 3, Table 1.2): its time base is its own, not
+  the CPU's. The native has no time but the cycles, and ties both to their nominal rates. //? ST-169-R1 names no
+  crystal, and how far the console's RTC drifts against its CPU isn't measured.
+- **The check:** `emu/tests/machine/rtc_frame.cpp` (ctest `machine_rtc_frame`): a program that spins, NTSC and PAL in
+  the 320 and 352 families, 600 fields each; after every field the RTC reads floor(fields x cycles a field x 1000 /
+  clock) ms. NTSC's 600 fields give 10029 ms (10010 before), PAL's 12019 (12000 before). The same test on the code of
+  3374a5e2 fails the four RTC checks, from field 7 on NTSC and field 32 on PAL.
+- **Measured** (Windows, 09-12-2026; ctest 74 of 74): over 30 of the RTC's seconds, CLOCK_MONOTONIC counts
+  30.003652 s asking the SMPC and 30.003636 s with the pads' collection (`sdk/tests/clocks.py --span 30`, +3.6 ms,
+  within one frame's 16.7 ms). With 3374a5e2's emulator the same discs count 30.053788 s and 30.053751 s (+53.8 ms)
+  and the check fails. The default 5 s span passes its 28 checks.
+- **The games' A/B** (the ten, Sonic R and Daytona's race; 45 frames): 44 are identical. Sega Touring Car
+  Championship's 3600 is its clock check screen, which read 1996-01-01 12:00 before and reads 12:01 now: the RTC
+  passes the minute seven fields sooner. 30 frames later both read 12:01 and the pictures are identical.
+
+### No game of the set asks for the SCI's TXI or TEI (#351, measured 09-12-2026)
+
+- **The part left:** #351's A/B compared pictures, not whole traces, so a game whose trace the two requests change
+  could have been missed. #26 (the SDK's log drained by TXI) waited on it.
+- **Method** (Windows, 3374a5e2): every field of every frame line of `--trace` (both SH-2s' cycles and PCs, the work
+  RAMs', VDPs' and CD buffer's hashes, the sound, the RTC), on the base, on a probe of the base that logs the SCR
+  writes setting TIE or TEIE and the TXI and TEI taken, and on the same probe with the two requests off. The probe
+  with the log gives the base's trace in every game (its control). Its switch with the requests off is not empty: on
+  `emu/tests/sh2/sci.cpp` it fails 26 checks, and the log prints 15 lines there.
+
+| Game | Frames | Frames differing with TXI and TEI off | SCR writes with TIE or TEIE | TXI or TEI taken |
+|------|--------|---------------------------------------|-----------------------------|------------------|
+| Daytona USA | 3600 | 0 | none | none |
+| Daytona USA C.C.E. Net Link Edition | 3600 | 0 | none | none |
+| Sega Rally Championship Plus Netlink Edition | 3600 | 0 | none | none |
+| Sega Touring Car Championship | 3600 | 0 | none | none |
+| Sonic 3D Blast | 3600 | 0 | none | none |
+| Street Fighter Alpha | 3600 | 0 | none | none |
+| Virtua Cop | 3600 | 0 | none | none |
+| Virtua Fighter 2 | 3600 | 0 | none | none |
+| X-Men: Children of the Atom | 3600 | 0 | none | none |
+| X-Men vs. Street Fighter | 3600 | 0 | none | none |
+| Daytona USA, in the race (input script) | 9000 | 0 | none | none |
+| Sonic R | 3600 | 0 | none | none |
+
+- **So no trace of the set changes with #351:** in these frames none of its games writes TIE or TEIE. //? Frames
+  past these, other games, a game played over a link cable, Linux, macOS and the console: not measured.
+
+### The SCU DSP's DMA reads one long word a step at add 1 off the B-bus (#559, 09-12-2026)
+
+- **What was wrong:** from the bus to data RAM, off the A-bus, the native stepped RA0 by add / 2 long words
+  (htmlsaturn's, `_dspDma01` and `_dspDma03`). Add 1, which the assembler takes when the add is omitted (SCU User's
+  Manual, pp. 132, 134), gave 0: every word of the transfer came from the first address.
+- **What the pages give:** the bulletin's item 16 (read add values, for the DSP's DMA instruction too):
+  add 0 or 1 in the A-bus I/O area, only 1 everywhere else; p. 134, the count from data RAM: add 0 or 1, "32bit
+  units"; item 27: from the B-bus the add must be 010B. The console (#49) had already shown add 2 (immediate count)
+  moving one long word in work RAM-H.
+- **Now** (`scu.cpp`, `_dmaReadStep`, one for both counts, held or not): work RAM-H at add 1 steps one long word, as at
+  add 2; the A-bus as before (0 stays, any other add one long word); the B-bus at 010B one long word, as before.
+- **Not known, marked `//?` there:** the adds those pages don't allow (add 0 and 4-64 on work RAM-H, add 0 on A-bus
+  areas 1-3, 2-64 on the A-bus, every add but 010B on the B-bus). They keep the old step. MAME keeps RA0 with add 1 on
+  work RAM; item 16 is taken over an emulator. No console run of add 1 (a disc is proposed).
+- **Measured** (Windows, MSVC, Release, over the round's base 3374a5e2): `emu/tests/scu/dma_read.cpp` 22 of 22 (both
+  counts, held or not, per area), its control (the step before #559 put back) fails 4, the work RAM-H add 1 cases.
+  htmlsaturn's case file has the old step in its four `wramh_add1` cases (DMA01, 03, 05, 07), left out by name; with
+  those names removed the four differ. ctest 74 of 74. The test games at 900, 1800, 2700 and 3600 and Daytona's race
+  against the base's native: 45 of 45 frames the same. The A/B doesn't see the change: temporary counters on those
+  games found no read at add 1 off the A-bus and the B-bus (their control: on `dma_read.cpp` they print its 22
+  transfers by area, add and count). The games' DSP reads are VDP1 at add 2 (count from data RAM) in every one, and
+  work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?` above. Not run:
+  Linux and macOS, the console.
+
+### The core reads what it used to refuse (#449, 09-12-2026)
+
+- **A register is read through the chip's own read, and what the read changes is put back**, not by a copy of its
+  logic: VDP2's counter latches, TVSTAT's flags and the CPUs' polling mark; the CD block's data port position and
+  CR4's "response read"; the SCSP's register bank, which its computed bits are written into. VDP1's COPR with a
+  drawing walk pending is the one read with the whole machine saved and loaded around it, and the SCU DSP's two ports
+  have a read of their own.
+- **Each SH-2's areas are read from its own state** (`Sh2::peekByte`): FRC and FICR through a copy of TEMP, SSR
+  computed from what the SCI has shifted without moving it, CCR without its purge bit. `readMemory` takes the CPU.
+- **The CD block board (#465) has no read of CR4 or of the data port without an effect** (its library offers none):
+  both are refused with that reason.
+- Measured: `tests/debug/peek.cpp` (51 checks, Windows): a boot ROM sets the chips up and stores 39 registers
+  and areas as a program reads them, and the core's reads give the same; at several instants the core's read equals
+  the SH-2's own on the saved machine; a session reading everything at every frame ends byte for byte as one nobody
+  looked at. Controls: a real read of the CD data port, of CR4 and of the DSP's data port leaves a difference, and
+  HCNT's and DMEA's stores are not what a program reads.
+
+### load takes a program just built (#448, 09-12-2026)
+
+- **A program goes on a disc and the BIOS boots it; it isn't copied into RAM.** The BIOS leaves work areas and a
+  machine state a program starts from, and the rule is LLE: nothing of the boot is skipped. The cost is the boot's
+  time, as for any disc.
+- **The disc is the SDK's `<name>.cd` beside the program, with its first file replaced** by the program; without
+  one, an IP.BIN (`ip`, `<name>.ip/IP.BIN` or beside the file) and the program. The IP.BIN's 1st read address is the
+  program's.
+- **An ELF is its loadable segments by physical address**, the gaps 0 (what `objcopy -O binary` writes), and its
+  entry must be its lowest address, where the IP.BIN's loader jumps. A bare binary takes its `address`.
+- Measured: the SDK's `hello` and `files` examples through the MCP (US BIOS 1.01a, frame 1500): the ELF and the
+  `.cue` give the same bytes in both work RAMs, VDP1's and VDP2's VRAM and colour RAM, and the same screenshot. The
+  ELF's disc is dated 1996-01-01 and the examples' `.iso` at its build; `files` reads the dates off the disc, so 80
+  bytes differ (the directory records' and the volume's dates) with the default date, and none with
+  SOURCE_DATE_EPOCH at the `.iso`'s. Control: `hello`'s ELF against `files`' differs. `tests/debug/program.cpp`: the
+  segments, the disc folder and the refusals. The Japanese BIOS 1.003 leaves `hello`'s disc black, as the base's
+  emulator does.
+
+### Proposing what is missing, from the MCP (#11, 09-12-2026)
+
+- **A folder first, GitHub only when asked twice**: `propose_issue` writes the proposal and its evidence in a new
+  folder; it files only with `file` in the call and in a server started with `--gh <full path> --gh-repo <owner/name>`,
+  so a client with the tool allowed can't publish from a server set up without them: there the call is an error that
+  says so, and the proposal is in its folder all the same. **Filing for real needs Sebas's OK.**
+- **`--gh` is a full path**: Windows looks for a bare name in the current folder before PATH, so a `gh.exe` lying in
+  a project would have been run.
+- **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
+  Windows runs a `.bat` or `.cmd` through cmd.exe all the same, so one given as `--gh` is refused: with the first
+  version, a title ran a command that way (found by the commit's security review, reproduced by `debug_mcp`).
+- **GitHub's CLI attaches no files**: the body carries the registers, the PCs and each dump's first 256 bytes; the
+  dumps and the screenshot stay in the folder.
+- Measured: `tests/debug/mcp.py` (Windows): a proposal's dumps are `--trace`'s bytes, its screenshot `--png`'s
+  file, its registers the `registers` tool's; a refused one writes nothing. Filing ran against a stand-in for gh
+  given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
+  arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
+  other code, not run here.
+
 ### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
 
 - **The description** (`kernel/sys/init.h`): a program defines `const sys_start_t sys_start`, and every field it
@@ -9877,6 +10867,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 
 ## Dead hypotheses
 
+- **The DIVU overflows on a quotient outside signed 32 bits, and on two negatives with the maximum quotient and a
+  remainder, as 10.3.3 of the SH7604 manual reads** (123c00b7, 07-12-2026, #519). The console's run of `sh2_divu`
+  (08-12-2026, SUM 571865D6) overflowed 2^31 / -1 (quotient -2^31, which fits), didn't overflow -(2^32-1) / -2
+  (quotient H'7FFFFFFF, remainder -1) nor the 32/32 H'80000000 / -1, which wraps to H'80000000. The rule is a
+  ones'-complement magnitude test (the #519 entry above).
+
 - **The SCSP timers' count set at the TIMx write, as ST-077-R2 p. 94 reads** (06-12-2026, #289). b6de3b72 made it
   so, and `scsp_timers` on the console put every first request one count later: 255.28-255.98 samples for TIMA 00H
   at TACTL 0, where the count from the write gives 254-255. The write is taken by the timer's next count.
@@ -10039,7 +11035,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The times don't move**: `cd_block_sectors_read()`'s three reads 671.5, 299.9 and 677.5 ms before and after. #34's
     reads (`compress.py`, medians of 7 reps, read ms, before -> after): A.BIN (106,780 bytes today) copy 360.7 -> 360.7,
     PCM8 275.2 -> 275.2, the corpus copy 815.6 -> 816.3 (+0.09%, inside the files' spreads), LZSA2 261.0 -> 260.6.
-  - Not measured: the SAROO with this code, left to a console session (#439); Linux and macOS.
+  - **On the SAROO (08-12-2026, closes #392)**: `compress` 0.2.1 built from 83546f08 (this code), SD folder `I-392
+    compress 83546f0`, 13 photos. Every read gave the build's bytes: `files 12 failures 0`, all 84 streams' status
+    `00` (7 reads each, the 12 opening reads and the flipped byte's 2, each against the CRC). The race was never
+    seen, with the old code either. Each sector costs ~0.1 ms more on long streams: A.BIN as it is 56.2 ms for 53
+    sectors, 1.060 ms a sector, against 0.2.0's 41.9 for 44 (0.952, +11.4%); on streams byte for byte 30-11's
+    (`R-34 compress af55f4f0`, old code) PCM8's copy 38.6 -> 43.2 ms (40 sectors, +11.9%), its Huffman 34.2 -> 38.2
+    (+11.7%), MTEX's copy 11.0 -> 11.7 (8 sectors). Their unpacking into high work RAM and VDP1 VRAM is 30-11's to
+    the tenth, so the reads alone moved. At a 2x drive's 6.7 ms a sector the same 0.1 ms is ~1.6%: not measured
+    without a drive (#324). Not measured either: an interleaved A/B (the two discs are 8 days apart, same console,
+    SAROO and SD); Linux and macOS.
 - **#325's queued write buffer and separate refresh are SDRAM's; any other write keeps the buffer to its end**
   (03-12-2026, #228, r6's join). On the join (499f1f38) `sdk/tests/compress.py`'s control failed: a memcpy into VDP2
   VRAM, display off, 6.08 cycles a longword against the console's 6.22 (29-11-2026). The same disc on five builds:
@@ -10538,6 +11543,87 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       twice, empty and word controls, and to `--intf-only`. It is as in round s484: mid's six slSynch calls see
       SynchCount move 12, where records/intf.txt gives 6. Open on #551.
   - **Not measured:** macOS; the console.
+- **The console round 5 of 08/09-12-2026, joined and checked once for each platform** (#29, #46, #49, #80, #111,
+  #328, #34, #364, #381, #392, #403, #404, #517, #519). Ten branches over emu-native-core 2e8dd4de, each carrying its
+  own SAROO runs of 08-12-2026: the DIVU's edge cases (#519), the ISO 9660 root listing (#80), cache_timing's range
+  (#404), CS0's external wait for a SAROO cart (#29), the SCSP's CA after a key on and after a release (#403, #517),
+  compress's memcpy reference (#34, #392), the SH-2's write error by its place in the fetch longword (#364), the
+  dual-CPU mic3d costs (#49, #328), the 24 NTSC modes' erase (#111, #381) and the Pong frames (#46). The merges met
+  machine.h's state version: 30 for #286, 31 for #364. After the merges, four commits name the issues the sessions
+  opened (#591-#611) at their `//?` lines. The joint run was on tree a97cf89c.
+  - **What ran:** the list was cut to what the round changes (CLAUDE.md, #612). It ran the commands whose programs
+    hash differently from round 11's verified build (343 of 626, every mic3d program among them through libmic3d's
+    display.c), the round's own tests and controls, and the self-building checks of the files the round touched
+    (cache_timing, sgl_events, jobs, compress, song, sound_console, sound_pcm, sound_stream, cart_intback).
+  - **Windows** (MSVC, Ninja SDK): the emulator builds and its ctest passes; the SDK builds and its 626 programs are
+    hashed. 104 commands: 99 pass and 5 are controls that fail for their own reason: sh2_write_error's control and
+    sh2_divu's two (#364, #519), mic3d_dual_costs_pad (#328) and sound_ca on 2e8dd4de's emulator. That one failed first
+    under the run's own judge, which asked for three copies of its FAIL line. The control prints two, one per
+    disc, both "replayed after its release (slot 1): CA 2" (#517). The judge was fixed and the step ran again.
+  - **Linux** (WSL, GCC 13.3, Ninja): the emulator builds and its ctest passes; the 626 programs hash the same as on
+    Windows (0 differing or missing); the 11 self-building checks pass.
+  - **The source-edit controls** (`build/con-r5/extra.py`, 26 steps, all as expected): dram_cart.c from 83546f08
+    loses #29's wait and its check fails. cart_reads gives "complete", 800 of 800, every total 0, on no cart, 1 MB
+    and 4 MB. perf_meter's console times give the CART row as 57524 used and 4136780 free, the same with the wait
+    off. The divider from 83546f08 fails #519's tests, and the CA never released fails #517's.
+  - **The merges with origin.** emu-native-core moved twice while the round was checked, so the round went in over
+    both. db96f626 took round s484 (42f966b4) and #612's CLAUDE.md. Its conflicts were mic3d's CMakeLists.txt, where
+    #328's costs discs and #574's shade discs are both kept, and this file. 070bff92 took round s484b (4b824e92).
+    There, event.c is s484b's, since #578 moved its link writes into libtask, and this round's comment on the guard,
+    after the console's answer, went to task_list.h 0.2.2. sgl_events keeps s9_sound and its control (#364), the
+    control's plain stores made as #578's s9_plain made them. Each merged tree builds on both platforms and was
+    hashed. A program that hashes as in a verified run (this round's tree, s484's, s484b's or the first merge's)
+    was not run again, by the same rule as the round's own run against r11's. The rest ran on this round's emulator.
+    - **First merge:** 93 on Windows, 90 pass and 3 known (hires's two controls and sgl_math, the s484 run's known
+      failure). Linux ran 3: 2 pass, 1 known (sgl_math). Its last three host checks were stopped when origin moved
+      again: they are the --cc ones below.
+    - **Second merge** (tree 3aae65ad, 637 programs, 267 new to every verified run, nearly all mic3d's: both rounds
+      changed libmic3d): 104 on Windows in three lanes at once, 95 pass and 9 controls and known failures (hires's
+      two, mic3d_dual_costs_pad, sound_ca on 2e8dd4de's emulator, sgl_handover's three, sgl_math, sgl_math_records).
+      The emulator and SDK build steps aside, Linux ran 26 that build their own programs: 21 pass, 5 known.
+    - **Not run again:** the --cc host checks (sgl_list's and sgl_registers' and their controls, libsgl's candidates).
+      They compile libsgl, libtask and gamemath alone on the PC, which differ from s484b's verified tree only in
+      comments, so their input is the one s484b's run passed.
+  - **Not measured:** macOS. Also not run: the games' A/B against 2e8dd4de, save_state, the host tests, the
+    installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
+    MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
+    own runs.
+- **Round emu-r12 of 09/10-12-2026, joined and checked once for each platform** (#11, #351, #429, #448, #449, #455,
+  #469, #470, #471, #472, #485, #559, #563: the emulator's short tickets that need no console).
+  - **The branches:** six, over emu-r12-base (3374a5e2, main as console round 5 left it):
+    - #485: the sound side on the 68000's own clock (r12-sound, 94dfd088 and f06a04cd);
+    - #449, #448, #11: the debugging core's reads, `load` of an ELF, and `propose_issue` in the MCP (r12-debug,
+      d7001ec2 to fa39f7bd);
+    - #429, #455: ENDR ends the VDP1's drawing, and the state check takes the timed walk's limit (r12-vdp1, 564a6ac0
+      and a7a81f77);
+    - #472, #469, #470, #471: the CD block board's SH-1 timings, its DMA's and its refresh's bus cycles, and the
+      drive's times against the captures (r12-sh1, 305d4d3c to 8f6e1fd7);
+    - #563, #351: the RTC counts the emulated time of its fields, and no game of the set asks for TXI or TEI
+      (r12-clock, 7ffc32b9 and 5d089f66);
+    - #559: the SCU DSP's DMA read step (r12-dsp, a5e644d0 and 49582acd).
+  - **The merges:** the conflicts were entries of this file (both sides kept), state_corrupt.cpp's header, and
+    STATE_VERSION, which #485 and #469/#470 each raised from 31: #485 keeps 32, and #469 and #470 take 33 and 34
+    (87dadf4e). #559's, #449's, #448's and #11's entries were written at the file's end and were moved to the
+    decisions in force (2684fa01). The tree checked is 8a0a9c14 (2684fa01).
+  - **Windows** (MSVC 19.50, Release): the build and ctest, 78 of 78. With the first five branches it was 77 of 77
+    once cd_listing had its image: the join's own build folder was given cd-listing.txt without cd-listing.iso, and
+    the test failed reading it on both platforms until it was copied.
+  - **Linux** (WSL, GCC 13.3, Ninja, Release): the build and ctest, 78 of 78 (77 of 77 with five, the same
+    cd_listing setup).
+  - **sdk/tests/clocks.py** (#563 changed its program), with the join's emulator on both platforms: 28 checks pass
+    over 5 s, 28 over 30 s (`--span 30`), and its control fails 13 of 14 as it must. On Linux the program was built
+    with Janus and the host tools of console round 5's Linux run (3374a5e2's, which this round doesn't change).
+  - **The games' A/B** against 3374a5e2's emulator (`build/control-3374a5e2`), Windows: 41 frames the same and 4
+    differ, with five branches and with six: Touring Car 3600, X-Men vs. Street Fighter 2700 and 3600, and Daytona's
+    race at 9000. The six branches' 45 frames are the five's pixel for pixel, and the five's are r12-sound's own run
+    of #485 alone pixel for pixel: the other branches move no frame of the set. Touring Car 3600 is also r12-clock's
+    own run of #563 alone: its clock screen reads 12:01 where the base's reads 12:00, with #485 alone (the minute
+    redrawn a frame sooner, see #485's entry), with #563 alone (the RTC no longer 0.19 % slow), and with both. The
+    other three are #485's, explained in its entry. The control: the same comparison of the join's frames against
+    the base's finds those four apart.
+  - **Not run:** macOS; the console; the SDK's build and its programs' hashes, since the round changes no library or
+    program of build/sdk (emu/, this file, sdk/tests/clocks* and sdk/README.md's line on `--span`); `propose_issue`
+    against the real gh (only the stand-in of `emu/tests/debug/mcp.py`: filing needs Sebas's OK).
 - **Round s484c of 09-12-2026, being joined** (#582-#587 and #613-#616: the third part of #484's libraries under
   libsgl; #612, #621 and #622: the checks made shorter). This entry is kept up to date as each branch is merged and
   gets its run's numbers at the end.

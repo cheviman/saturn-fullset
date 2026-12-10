@@ -4,12 +4,14 @@
  *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
  *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
  *                  them from --sci-out and compares them with event.md.
- *    Version:      0.4.1
+ *    Version:      0.5.1
  *    Created:      29-11-2026
  *    Modified:     30-11-2026 (0.2.0: the lines on the screen too, for the console)
  *                  05-12-2026 (0.3.0: the master's vector table before slInitSystem and after the frames, #364)
  *                  07-12-2026 (0.4.0: TEST_JANUS_SERVICES, the on-chip vectors' control, #504)
- *                  09-12-2026 (0.4.1: the crash screen through Janus's sys_crash_screen_set, #583)
+ *                  08-12-2026 (0.5.0: TEST_S9_SOUND, slCloseEvent's guard where the console showed a second write,
+ *                  #364)
+ *                  09-12-2026 (0.5.1: the crash screen through Janus's sys_crash_screen_set, #583)
  *    Author:       Sebastian Toyos
  *
  *    0.2.0: every line still goes out over the SCI as 0.1.0 printed it, and a copy stays in _store: the console
@@ -37,6 +39,14 @@
  *    wrote those 11 vectors itself; since then the service writes its own when asked, so this disc's line must list
  *    exactly those 11 (sgl_events.py's VECTORS_JANUS) where the others list none.
  *
+ *    0.5.0 (#364): TEST_S9_SOUND 1 is s9 with the entry's links pointing into sound RAM, each link one byte past a
+ *    longword, so both link writes take an address error there, where the console showed that a second write right
+ *    after the one that errs goes out (sdk/tests/sh2_write_error 0.1.0, rows 10 and 12, con-r5 of 08-12-2026). It is
+ *    not one of event.md's scenarios (its name is s9_sound): s9's own pointer, 0xA5A5A5A5, makes both writes through
+ *    the 101 partition, which on the console reach no memory (row 13), so s9 can't tell whether the second write
+ *    went out. Before closing it prints where the writes aim and what each would write; sgl_events.py reads sound
+ *    RAM's dump: the first lands, the second must not.
+ *
  *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
  *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
  *    entry of RemainEvent and RemainWork get the A5 pattern (TEST_SCENARIO_FILL 0 leaves them: s0_nofill), so
@@ -59,6 +69,7 @@
  */
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,6 +93,17 @@
 #ifndef TEST_JANUS_SERVICES
 #define TEST_JANUS_SERVICES	0
 #endif
+
+#ifndef TEST_S9_SOUND
+#define TEST_S9_SOUND		0
+#endif
+
+/* s9_sound (0.5.0): the two longwords the link writes aim at, in sound RAM through the cache-through partition
+ * (SCU User's Manual, figure 1.5, p. 6: 0x25A00000), away from s9's 0x5A5A8; each write one byte past its longword,
+ * where the console lands a longword write whole at the longword (sh2_write_error 0.1.0, rows 04, 10 and 12). */
+#define TEST_S9_SOUND_FIRST	0x25A40000UL
+#define TEST_S9_SOUND_SECOND	0x25A40010UL
+#define TEST_S9_SOUND_OFF	1UL
 
 /* The master's vector table: 128 longwords at VBR (SH7604 hardware manual, 4.1.3 and table 4.3, pp. 64-66). */
 #define TEST_VECTORS		128
@@ -161,7 +183,9 @@ static volatile const struct {
 /* The scenario's name as event.md writes it: s0 ... s17, and s0_nofill without the pattern. */
 #define TEST_STR(x)		#x
 #define TEST_XSTR(x)		TEST_STR(x)
-#if TEST_SCENARIO_FILL
+#if TEST_S9_SOUND
+#define TEST_NAME		"s" TEST_XSTR(TEST_SCENARIO) "_sound"
+#elif TEST_SCENARIO_FILL
 #define TEST_NAME		"s" TEST_XSTR(TEST_SCENARIO)
 #else
 #define TEST_NAME		"s" TEST_XSTR(TEST_SCENARIO) "_nofill"
@@ -973,6 +997,21 @@ _case(void)
 		slInitEvent();
 		r[0] = slGetEvent();
 		_print_events("get", "ret", r, 1);
+#if TEST_S9_SOUND
+		{
+			volatile uint32_t * const first = (volatile uint32_t *)TEST_S9_SOUND_FIRST;
+			volatile uint32_t * const second = (volatile uint32_t *)TEST_S9_SOUND_SECOND;
+
+			*first = TEST_FILL_POINTER;
+			*second = TEST_FILL_POINTER;
+			/* before->next is the first write's address, next->before the second's. */
+			r[0]->before = (EVENT *)(TEST_S9_SOUND_FIRST + TEST_S9_SOUND_OFF - offsetof(EVENT, next));
+			r[0]->next = (EVENT *)(TEST_S9_SOUND_SECOND + TEST_S9_SOUND_OFF - offsetof(EVENT, before));
+			_say("%s links first=%08lX second=%08lX next=%08lX before=%08lX\n", TEST_NAME,
+			    (unsigned long)TEST_S9_SOUND_FIRST, (unsigned long)TEST_S9_SOUND_SECOND,
+			    (unsigned long)r[0]->next, (unsigned long)r[0]->before);
+		}
+#endif
 		_say("%s close\n", TEST_NAME);
 		slCloseEvent(r[0]);
 		_say("%s after\n", TEST_NAME);

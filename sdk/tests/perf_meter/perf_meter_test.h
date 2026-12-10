@@ -3,9 +3,9 @@
  *    Description:  The performance meter's test (#29): the steps of its program, the marks it leaves for the
  *                  emulator and where it leaves what the meter said. The one source for times.c, screen.c and
  *                  sdk/tests/perf_meter.py, which reads it.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#388: VDP2 VRAM, colour RAM, sound RAM and the cartridge)
+ *    Modified:     08-12-2026 (#29: the console control's ASR0)
  *    Author:       Sebastian Toyos
  */
 
@@ -40,7 +40,7 @@
 //	MANY	TEST_MANY of them
 //	CUT	one whose end is never fetched: an invalid command (code CH), and then a polygon that links to itself.
 //		The native stops at the invalid command, with no draw end (emu/src/vdp1/vdp1.cpp).
-//		//? What the console does with it isn't known. If it goes on, the loop has no end either.
+//		//? What the console does with it isn't known (#608). If it goes on, the loop has no end either.
 // and the slave's work:
 //	NONE	nothing, and nothing has told the meter about the slave yet
 //	MARKED	the loop between perf_meter_slave_begin and _end
@@ -109,6 +109,10 @@
 #define TEST_CRAM_OWN		166
 // The RAM cartridge's heap, when there is one.
 #define TEST_CART		54321
+// The console's control for #29: what 83546f08's dram_cart_init wrote to the SCU's ASR0, CS0's external wait off
+// (A0EWT, bit 28: SCU User's Manual p.13, Figure 1.20, item 4). perf_meter_times_console_wait_off writes it right
+// after dram_cart_init, so it differs from perf_meter_times_console in that write alone.
+#define TEST_CART_ASR0_WAIT_OFF	0x23301FF0UL
 
 // The reads of FRC that look for one that goes back, masked and one after another. FRC is read a byte at a time, the
 // upper one first, and its TEMP register keeps the lower one meanwhile (SH7604 hardware manual 11.3, p. 304). With

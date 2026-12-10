@@ -5,10 +5,11 @@
  *                  a pool of work blocks of one size that a task takes and gives back. Both pools are Janus's memb
  *                  (mm/memb.h) over memory the program gives. And a list over the caller's memory (#578): its links
  *                  at the caller's offsets, its pools the caller's free stacks, its run from the running entry's link.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      08-12-2026
  *    Modified:     08-12-2026 (0.2.0: a list over the caller's memory, #578)
  *                  09-12-2026 (0.2.1: each free stack bounded by its capacity, an add's link a call of its own, #578)
+ *                  09-12-2026 (0.2.2: the guard's comment, after the console's answer, #364)
  *    Author:       Sebastian Toyos
  *
  *    A program links it with LIBRARIES task:
@@ -322,8 +323,10 @@ typedef struct task_list_layout {
 #define TASK_LIST_FUNC_NO_ARGUMENT	0x0001	// the function is called with no argument
 #define TASK_LIST_LINK_WRITES_ALONE	0x0002	// a neighbour's link written alone, the last write before an error
 
-// The instructions that write nothing after a link write alone. //? 4 is more than any count measured (two, three
-// in a delay slot); what the console completes after an erring write in sound RAM is #364's console probe.
+// The instructions that write nothing after a link write alone. The console's answer (#364, sdk/tests/sh2_write_error
+// 0.1.0, 08-12-2026): a second write right after the one that errs goes out, in work RAM and in sound RAM, in a
+// slot's branch target too, so the guard is needed; a longword write lets one instruction complete, in a slot too,
+// and one more when a second write errs right after it. //? 4 is more than any count measured (two).
 #define TASK_LIST_LINK_GUARD		4
 
 // A function of a list over the caller's memory, as func_at holds it.

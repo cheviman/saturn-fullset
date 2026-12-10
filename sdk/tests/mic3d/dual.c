@@ -3,10 +3,11 @@
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): draws dual.h's scene one step at a time, the
  *                  step twice, by the master alone and split in the order dual.h's parity gives, and writes each
  *                  step's times and VDP1 VRAM hashes to VDP2 VRAM, which dual.py reads; the pages show the same
- *                  for a console.
- *    Version:      0.1.0
+ *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
+ *                  costs) and shows them on page 1.
+ *    Version:      0.2.0
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,6 +34,10 @@
 // The title: the control (CMakeLists.txt's mic3d_dual_stale, the slave's job not purged) says so on every page.
 #ifdef MIC3D_DUAL_STALE
 #define DUAL_TITLE "mic3d_dual 0.1.0 (#115) CONTROL: stale job"
+#elif defined(MIC3D_DUAL_COSTS_PAD)
+#define DUAL_TITLE "mic3d_dual 0.2.0 (#328) COSTS, CONTROL: pad"
+#elif defined(MIC3D_DUAL_COSTS)
+#define DUAL_TITLE "mic3d_dual 0.2.0 (#328) COSTS"
 #else
 #define DUAL_TITLE "mic3d_dual 0.1.0 (#115)"
 #endif
@@ -106,10 +111,62 @@ _fnv_hash(uint32_t h, vdp1_vram_t base, uint32_t bytes)
 	return h;
 }
 
+#ifdef MIC3D_DUAL_COSTS
+// The last split frame's hand-off costs, in the record's order (dual.h's DUAL_C_*).
+static uint32_t _frame_costs[DUAL_COSTS_WORDS];
+
+// The slave's half of a mesh (render.c's _points_xform): DUAL_POINTS less the master's (count + 1) / 2.
+#define DUAL_SLAVE_POINTS	(DUAL_POINTS - (DUAL_POINTS + 1) / 2)
+// What render.c purges from the master's cache after the slave's half of a mesh, timed apart (#328): the same
+// three area purges, the same sizes and places in the work area's pools (a screen point 4 bytes, a Z value 2, a
+// lit colour 2), this many times, after the steps. render.c's purges aren't the job system's, which counts none
+// for libmic3d's jobs (slave.c posts them with no out).
+#define DUAL_PURGE_REPS		64
+#define DUAL_SCREEN_POINT_BYTES	4
+#define DUAL_Z_VALUE_BYTES	2
+#define DUAL_COLOR_BYTES	2
+
+static uint32_t
+_purge_time(void)
+{
+	cpu_perf_t perf;
+	uint8_t * const screen = _screen_points.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_SCREEN_POINT_BYTES;
+	uint8_t * const z = _z_values.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_Z_VALUE_BYTES;
+	uint8_t * const colors = _colors.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_COLOR_BYTES;
+
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+	for (uint32_t r = 0; r < DUAL_PURGE_REPS; r++) {
+		cpu_cache_area_purge(screen, DUAL_SLAVE_POINTS * DUAL_SCREEN_POINT_BYTES);
+		cpu_cache_area_purge(z, DUAL_SLAVE_POINTS * DUAL_Z_VALUE_BYTES);
+		cpu_cache_area_purge(colors, DUAL_SLAVE_POINTS * DUAL_COLOR_BYTES);
+	}
+	cpu_perf_stop(&perf);
+
+	return cpu_perf_ticks_get(&perf);
+}
+#endif
+
+#ifdef MIC3D_DUAL_COSTS_PAD
+// The control's pad (CMakeLists.txt's mic3d_dual_costs_pad calls it on the slave after each job): DUAL_PAD_TICKS
+// of the slave's FRC, which counts on by 16 bits' wrap.
+void
+dual_slave_pad(void)
+{
+	const uint16_t start = cpu_frt_count_get();
+
+	while ((uint16_t)(cpu_frt_count_get() - start) < DUAL_PAD_TICKS) {
+	}
+}
+#endif
+
 static void
 _frame_draw(uint32_t step, render_cpus_t cpus, uint32_t *master_ticks, uint32_t *slave_ticks, uint32_t *hash)
 {
 	render_cpus_set(cpus);
+#ifdef MIC3D_DUAL_COSTS
+	cpu_jobs_perf_clear();
+#endif
 
 	for (uint32_t g = 0; g < DUAL_GRIDS; g++) {
 		fix16_mat43_t * const world = &_worlds[g];
@@ -136,6 +193,16 @@ _frame_draw(uint32_t step, render_cpus_t cpus, uint32_t *master_ticks, uint32_t 
 
 	*master_ticks = cpu_perf_ticks_get(&_master_time);
 	*slave_ticks = (cpus == RENDER_CPUS_SPLIT) ? cpu_perf_ticks_get(render_slave_perf_get()) : 0;
+#ifdef MIC3D_DUAL_COSTS
+	if (cpus == RENDER_CPUS_SPLIT) {
+		uint32_t starts;
+		_frame_costs[DUAL_C_WAIT] = cpu_perf_ticks_get(cpu_jobs_cost_get(CPU_JOBS_COST_MASTER_WAIT));
+		_frame_costs[DUAL_C_MASTER_PURGE] = cpu_perf_ticks_get(cpu_jobs_cost_get(CPU_JOBS_COST_MASTER_PURGE));
+		_frame_costs[DUAL_C_SLAVE_PURGE] = cpu_perf_ticks_get(cpu_jobs_cost_get(CPU_JOBS_COST_SLAVE_PURGE));
+		_frame_costs[DUAL_C_START] = cpu_jobs_slave_start_get(&starts);
+		_frame_costs[DUAL_C_STARTS] = starts;
+	}
+#endif
 	// The command tables, then on over the Gouraud tables: one hash of both (dual.h).
 	const uint32_t h = _fnv_hash(DUAL_FNV_OFFSET, VDP1_VRAM(0), DUAL_CMDT_BYTES);
 	*hash = _fnv_hash(h, VDP1_VRAM(DUAL_LIGHT_GST_VRAM), DUAL_GST_BYTES);
@@ -229,6 +296,35 @@ _page_summary(uint32_t page)
 	    (unsigned long)first_hash);
 	dbgio_printf("\x1b[11;1Hfold hash:  %08lX",
 	    (unsigned long)fold);
+#ifdef MIC3D_DUAL_COSTS
+	// The split frame's hand-off, a step's mean (dual.h's DUAL_C_*), and the purge render.c does, timed apart.
+	uint32_t sums[DUAL_COSTS_WORDS] = { 0 };
+	for (uint32_t k = 0; k < steps; k++) {
+		for (uint32_t c = 0; c < DUAL_COSTS_WORDS; c++) {
+			sums[c] += RECORD[DUAL_W_COSTS + k * DUAL_COSTS_WORDS + c];
+		}
+	}
+	const uint32_t purge_ticks = RECORD[DUAL_W_PURGE];
+	// The ticks of one start, in hundredths: a start is a few ticks.
+	const uint32_t start_x100 = (sums[DUAL_C_STARTS] != 0) ? (sums[DUAL_C_START] * SPEEDUP_SCALE) / sums[DUAL_C_STARTS] : 0;
+	dbgio_printf("\x1b[13;1Hthe split's hand-off, a step:");
+	dbgio_printf("\x1b[14;1Hmaster wait:  %lu us",
+	    (unsigned long)cpu_perf_ticks_us(sums[DUAL_C_WAIT] / steps, clock_div, (cpu_perf_clock_t)clock));
+	dbgio_printf("\x1b[15;1Hmaster own:   %lu us",
+	    (unsigned long)cpu_perf_ticks_us((master_split_sum - sums[DUAL_C_WAIT]) / steps, clock_div,
+	    (cpu_perf_clock_t)clock));
+	dbgio_printf("\x1b[16;1Hjob purges m/s: %lu %lu us",
+	    (unsigned long)cpu_perf_ticks_us(sums[DUAL_C_MASTER_PURGE] / steps, clock_div, (cpu_perf_clock_t)clock),
+	    (unsigned long)cpu_perf_ticks_us(sums[DUAL_C_SLAVE_PURGE] / steps, clock_div, (cpu_perf_clock_t)clock));
+	dbgio_printf("\x1b[17;1Hslave starts: %lu a step",
+	    (unsigned long)(sums[DUAL_C_STARTS] / steps));
+	dbgio_printf("\x1b[18;1Ha start:      %lu.%02lu ticks",
+	    (unsigned long)(start_x100 / SPEEDUP_SCALE),
+	    (unsigned long)(start_x100 % SPEEDUP_SCALE));
+	dbgio_printf("\x1b[19;1Hmesh purge x%lu: %lu ticks",
+	    (unsigned long)DUAL_PURGE_REPS,
+	    (unsigned long)purge_ticks);
+#endif
 	dbgio_printf("\x1b[27;1Hcomplete! page %lu of %lu",
 	    (unsigned long)page,
 	    (unsigned long)DUAL_PAGES);
@@ -388,6 +484,12 @@ main(void)
 
 	cpu_perf_init();
 
+#ifdef MIC3D_DUAL_COSTS
+	// Started here, with its counters on, before render_cpus_set would start it with them off (slave.c).
+	cpu_jobs_init();
+	cpu_jobs_perf_set(true);
+#endif
+
 	// The warm-up steps: the first frames pay the caches' first misses, so they aren't recorded (dual.h).
 	for (uint32_t w = 0; w < DUAL_WARMUP_STEPS; w++) {
 		uint32_t ticks;
@@ -419,7 +521,16 @@ main(void)
 		RECORD[base + DUAL_S_CLOCK_DIV] = _master_time.clock_div;
 		RECORD[base + DUAL_S_HASH_ALONE] = ha_hash;
 		RECORD[base + DUAL_S_HASH_SPLIT] = hs_hash;
+#ifdef MIC3D_DUAL_COSTS
+		for (uint32_t c = 0; c < DUAL_COSTS_WORDS; c++) {
+			RECORD[DUAL_W_COSTS + k * DUAL_COSTS_WORDS + c] = _frame_costs[c];
+		}
+#endif
 	}
+
+#ifdef MIC3D_DUAL_COSTS
+	RECORD[DUAL_W_PURGE] = _purge_time();
+#endif
 
 	RECORD[DUAL_W_CLOCK] = cpu_perf_clock_get();
 	RECORD[DUAL_W_STEPS] = DUAL_STEPS;
