@@ -2,9 +2,9 @@
  *    Name:         fix16_mat43.h
  *    Description:  What libsgl's math.c and gamemath's fix16_mat43_stack.c take from gamemath, for building them on
  *                  the PC (sgl_list.py, sgl_registers.py and sgl_math_records.py with --cc, #569)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026 (0.2.0: fix16_div, the division unit's quotient, for fix16_mat43_affine.c, #585)
  *    Author:       Sebastian Toyos
  *
  *    gamemath's headers are written for GCC on the SH-2: fix16_mul and fix16_vec3_inline_dot are dmuls.l and mac.l
@@ -70,6 +70,8 @@ fix16_vec3_inline_dot(const fix16_vec3_t *a, const fix16_vec3_t *b)
 	return _gamemath_host_middle(sum);
 }
 
+/* The division unit's (dividend << 16) / divisor, gamemath's fix16.h: in gamemath_host.c. */
+fix16_t fix16_div(fix16_t dividend, fix16_t divisor);
 void fix16_vec3_zero(fix16_vec3_t *result);
 fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
 void fix16_mat33_identity(fix16_mat33_t *m0);

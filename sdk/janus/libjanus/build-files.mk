@@ -158,6 +158,7 @@ LIB_SRCS+= \
 	gamemath/fix16/fix16.c \
 	gamemath/fix16/fix16_mat33.c \
 	gamemath/fix16/fix16_mat43.c \
+	gamemath/fix16/fix16_mat43_affine.c \
 	gamemath/fix16/fix16_mat43_stack.c \
 	gamemath/fix16/fix16_plane.c \
 	gamemath/fix16/fix16_sqrt.c \
@@ -177,6 +178,7 @@ LIB_SRCS+= \
 	gamemath/int32.c \
 	gamemath/uint16.c \
 	gamemath/uint32.c \
+	gamemath/uint64.c \
 	gamemath/math3d.c \
 	gamemath/math3d_view.c \
 \
@@ -300,6 +302,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/:fix16.h:janus/gamemath/ \
 	./gamemath/gamemath/fix16/:fix16_mat33.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_mat43.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_mat43_affine.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_mat43_stack.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_quat.h:janus/gamemath/fix16/ \
@@ -316,7 +319,8 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/:math3d.h:janus/gamemath/ \
 	./gamemath/gamemath/:uint8.h:janus/gamemath/ \
 	./gamemath/gamemath/:uint16.h:janus/gamemath/ \
-	./gamemath/gamemath/:uint32.h:janus/gamemath/
+	./gamemath/gamemath/:uint32.h:janus/gamemath/ \
+	./gamemath/gamemath/:uint64.h:janus/gamemath/
 
 INSTALL_HEADER_FILES+= \
 	./ip/:ip.h:janus/
