@@ -77,6 +77,7 @@ _control_after(void)
 	MEMORY_WRITE(16, VDP2(FS_CONTROL_REG_OFFSET), FS_CONTROL_REG_VALUE);
 
 	((volatile uint16_t *)FS_FILL_ADDRESS)[FS_CONTROL_TABLE_WORD] = FS_CONTROL_TABLE_VALUE;
+	((volatile uint16_t *)first_state_base_vdp1_greys_address)[FS_CONTROL_GREY_WORD] = FS_CONTROL_GREY_VALUE;
 	*(volatile uint16_t *)FS_CONTROL_CRAM_ADDRESS = FS_CONTROL_CRAM_VALUE;
 }
 #endif

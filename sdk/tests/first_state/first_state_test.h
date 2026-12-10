@@ -51,14 +51,17 @@
 // ---------- The control ----------
 // After the init the control writes one word of each part the script checks, and its clock step asks for the 320
 // family's clock: every part must fail. VDP2 VRAM's word at the call's address plus 2, VDP2's BKTAL, table 2's
-// CMDSRCA (word 4, which the base state leaves), the first color RAM word the base state writes (at 2), and a
-// seventh VDP1 register write, EWRR again, before the end mark.
+// CMDSRCA (word 4, which the base state leaves), the grey tables' first word (the base state's 0000H, its first
+// grey's), the first color RAM word the base state writes (at 2), and a seventh VDP1 register write, EWRR again,
+// before the end mark.
 #define FS_CONTROL_VRAM_ADDRESS	0x25E70002
 #define FS_CONTROL_VRAM_VALUE	0x1234
 #define FS_CONTROL_REG_OFFSET	0x0AE
 #define FS_CONTROL_REG_VALUE	0x0000
 #define FS_CONTROL_TABLE_WORD	36	// table 2 (16 words a table), word 4
 #define FS_CONTROL_TABLE_VALUE	0x0000
+#define FS_CONTROL_GREY_WORD	0
+#define FS_CONTROL_GREY_VALUE	0x7FFF
 #define FS_CONTROL_CRAM_ADDRESS	0x25F00002
 #define FS_CONTROL_CRAM_VALUE	0x7FFF
 #define FS_CONTROL_VDP1_OFFSET	0x000A
