@@ -2560,7 +2560,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     pattern names in A0, B0 can take none and B1 can, and the old symmetry refused a set that has a plan. The
     script works another way: it picks the two banks first, in each of the four ways, and places the data for
     each. Both end on the first placement in the search's order, so a plan that keeps the rule stays as it was.
-  - //? Which pattern names the console loses when a cycle breaks the rule, by bank or by screen, is #342's.
+  - Which pattern names the console loses when a cycle breaks the rule: the A bank's, and only at a timing the B
+    bank reads pattern names too (#342, #648).
     `cc_ratio_swapped` asks it, with cycle patterns written by hand, so `plane_banks` never sees them.
   - //? Whether RBG0's and RBG1's pattern names count. Figure 3.3 is drawn in the cycle pattern registers'
     timings, which their banks don't use, and p. 33 doesn't say. `plane_banks` doesn't plan those screens.
@@ -7486,7 +7487,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   transparent (ST-058-R2 p. 57). With `dbgio_vdp2_background_set` the next font load draws them in entry 8 of dbgio's
   own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
   transparent.
-- **Pattern names are read from two banks at most, and the console drops the A bank's** (04-12-2026, #342). ST-058-R2
+- **Pattern names are read from two banks at most, and the console drops the A bank's** (04-12-2026, #342), **and
+  reads the B bank's at the OR of the two addresses** (10-12-2026, #648). ST-058-R2
   p. 33 (Figure 3.3) allows pattern name reads in one of VRAM-A0 and B0 and one of A1 and B1. What the chip does
   when a program breaks it is not in the manual; the console, with `cc_ratio`'s scene (four NBGs at 16 colours, each
   with its pattern name read at T0 and its character read at T1 of one bank, VRAM divided):
@@ -7497,17 +7499,121 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     marker or white balance grey, no NBG2 patch on page 0), NBG0 (B0) and NBG1 (B1) are drawn. **So the A bank of
     the pair loses, whichever screen reads there.** The control, the same scene keeping the rule (`cc_ratio`,
     `a30bc67a…`, `342b-ccrule d3d71f5`), draws every patch, strip, marker and grey on the console, as the native.
-  - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens,
-    the A bank's are not counted, with a `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and
-    left out of the frame, as the other short counts. `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
+  - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens
+    at the same timing (since #648; before, at any timing), the A bank's read there is not counted, with a
+    `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and left out of the frame, as the other
+    short counts. The B bank's screen's plane addresses are ORed with the A bank's screen's (since 648b), with a
+    `pattern-name-or` line when that moves one; `pn-same-or` (648b's page 1) fails without it.
+    `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
     (the two photos) fail without it; `pn-two-banks` is the control. Ten older cases (Table 5.2's two, p. 61's eight) had
     pattern names in A0 and B0 and now keep p. 33, with the same answers.
   - The ten test games (`build/i117_games_ab.py`, MSVC, before d3d71f50 and after): 41 frames the same, none differ.
-  - `//?` Not measured: reads at different timings of a pair (both photos have T0 in both banks), an undivided
-    VRAM, a screen with reads in both banks of a pair, a pattern name command of a screen that is off (not counted).
-  - `//?` What the losing screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at address
-    0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its character
-    reads in A0 as well, drew nothing. The native draws nothing, as on 04-12 and as NBG1 and NBG3 did both days.
+  - **At different timings of a pair nothing is lost** (10-12-2026, #648). `sdk/tests/pn_timing` 0.1.0 (5218329b's
+    build, ISO sha256 `d6c3f347…`, SAROO folder `P-648a pn_timing 5218329`), eight of its nine pages photographed on
+    the US Model 2: four NBGs at 256 colours (one pattern name and two character reads each), VRAM divided, each
+    NBG's page in the bank of its pattern name read, a checker block in its own column when its names are read.
+
+    | page | pattern names (screen: bank timing) | the native before | the console |
+    |---|---|---|---|
+    | 1 | 1.003's logo: N3 A1 T2, N2 B1 T0 | N2 | N2 N3 |
+    | 2 | the same, the four on: N0 A1 T3, N1 B1 T1 | N1 N2 | N0 N1 N2 N3 |
+    | 3 | reverse: N3 A1 T0, N2 B1 T2, N0 A1 T1, N1 B1 T3 | N1 N2 | N0 N1 N2 N3 |
+    | 4 | control, same timing: N3 A1 T0, N2 B1 T0, N0 A1 T1, N1 B1 T1 | N1 N2 | **N2's block** |
+    | 5 | pair A0/B0: N3 A0 T2, N2 B0 T0, N0 A0 T3, N1 B0 T1 | N1 N2 | N0 N1 N2 N3 |
+    | 6 | control, the rule kept: N3 A1 T2, N2 B0 T0, N0 A1 T3, N1 B0 T1 | all | all |
+    | 7 | 1.003's logo, only N2's and N3's reads | N2 | N2 N3 |
+    | 8 | adjacent: N3 A1 T1, N2 B1 T0 | N2 | not photographed |
+    | 9 | far: N3 A1 T4, N2 B1 T0 | N2 | N2 N3 |
+
+    The screens that lost their names drew nothing: the columns are the back screen, no stripes, in every photo
+    (page 4's lit up and read by colour: the room's reflection, no checker). So the native cuts the A bank's read
+    only at a timing where the B bank reads pattern names too; `test_vdp2_cycles` `pn-1003-logo`,
+    `pn-1003-logo-four`, `pn-reverse`, `pn-pair-a0-b0`, `pn-1003-logo-alone` and `pn-far` (the photos) fail with
+    the cut at any timing, and `pn-rule-kept` is the control. The disc on the native gives the console's answer on
+    every page but 4; Mednafen 1.32.1 draws every screen on every page, page 4's included: it has no p. 33 cut.
+  - **At the same timing the B bank's read is made at the OR of the two screens' addresses** (10-12-2026, #648).
+    Page 4 drew NBG2's block, so the second disc asked which screen drew it: `sdk/tests/pn_timing` 0.2.0 (b8ac4db's
+    build, ISO sha256 `be211f65…`, SAROO folder `Q-648b pn_timing b8ac4db`), twelve of its thirteen pages
+    photographed on the US Model 2, the same layout (NBG k's page at (k + 1) x 4000H of the bank of its pattern name
+    read, its block in column k) and every colour RAM code no character uses grey.
+
+    | page | pattern names (screen: bank timing, page) | the console | the native since |
+    |---|---|---|---|
+    | 1 | T1 pair: N0 A1 T1 4000H, N1 B1 T1 8000H | first pass: lines, no block (*); second: block 2 | none, lines |
+    | 2 | T1 pair: N3 A1 T1 10000H, N2 B1 T1 C000H | none, grey stripes | none, lines (**) |
+    | 3 | T0 pair: N0 A1, N1 B1 | block 2 (NBG2 off), magenta lines in front | block 2 |
+    | 4 | T0 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 5 | T2 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 6 | T3 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 7 | the first disc's page 4 | block 2, grey stripes behind it, magenta lines in front | block 2 |
+    | 8 | N3 A1 T0, N2 B1 T0, N0 A1 T2, N1 B1 T2, the four on | block 2, grey stripes, magenta lines | block 2 |
+    | 9 | T1 pair swapped: N1 A1 8000H, N0 B1 4000H | block 2 (NBG2 off) | block 2 |
+    | 10 | T1 pair of A0/B0: N0 A0 4000H, N1 B0 8000H | nothing | none, lines (**) |
+    | 11 | adjacent: N3 A1 T1, N2 B1 T0 | blocks 2 and 3 | blocks 2 and 3 |
+    | 12 | adjacent: N3 A1 T0, N2 B1 T1 | not photographed | blocks 2 and 3 |
+    | 13 | control, 1.003's logo with the four on | the four | the four |
+
+    (*) Sebas, 10-12-2026, no photo: the disc's first pass drew page 1 as the native's frame does, lines of the
+    character at VRAM address 0 over the screen, and the second, photographed, block 2, the page case 13 leaves at
+    C000H of B1. A0 held NBG2's page at C000H on both passes (case 1 writes it there, NBG2 being off), so **the
+    A1/B1 pair reads B1, the B screen's own bank**, not A0. (**) Where the disc never writes (1C000H of B1 on pages 2 and
+    4 to 6, C000H of B0 on page 10), the native's VRAM is 0, whose pattern names point at the character at address
+    0: magenta lines every 8 lines, where the console drew grey stripes or nothing. That is what the console's VRAM
+    held, not the rule. The run: `pn_timing.py --rule same` on the native, PASS (every case as the rule, the
+    controls as the console drew them).
+
+    No same-timing pair draws its own screens' blocks. NBG0's 4000H with NBG1's 8000H, either way round and at T0,
+    T1 or T2, draws block 2, NBG2's page at C000H, with NBG2 off; NBG3's 10000H with NBG2's C000H, at T0 to T3, draws
+    grey stripes over the screen: 1C000H, which the disc never writes, its words read as dots of unused codes. On
+    pages 7 and 8 the stripes stop at block 2's edge, so the screen in front of NBG2, NBG1, drew the block. Page 10's
+    C000H of B0 is never written either, and nothing was drawn, while A0 held NBG2's page at C000H: the read is not
+    in A0. **So the B bank's screen reads at the OR (or the sum) of the two pages' offsets, in its bank, and the A
+    bank's screen draws none of its page.** #342's answer is the same rule: `cc_ratio`'s pages are at offset 0 of
+    each bank, where the OR is the B screen's own page. And the first disc's page 4 reads the same: NBG1 drew NBG2's
+    page and NBG2 drew 1C000H's in black, the colour that disc gave every code no character uses.
+  - **It is the OR, and the A0/B0 pair reads B0** (10-12-2026, #648). The third disc, `sdk/tests/pn_timing` 0.3.0
+    (d75a9e12's build, ISO sha256 `1d6c58fb…`, SAROO folder `R-648c pn_timing d75a9e1`), all thirteen pages
+    photographed on the US Model 2: slots 1 to 6 (4000H each) of every bank hold a tag page whose one block, in a
+    grid, names its bank (the row and colour) and its slot (the column), so the block drawn is the page read.
+
+    | page | pattern names (screen: bank timing, slot) | OR | sum | the console | the native |
+    |---|---|---|---|---|---|
+    | 1 | control: N0 A1 T3 1, N1 B1 T1 2 | A1 1, B1 2 | = | A1 1, B1 2 | A1 1, B1 2 |
+    | 2 | control, 648b's page 1: N0 A1 T1 1, N1 B1 T1 2 | B1 3 | 3 | B1 3 | B1 3 |
+    | 3 | N0 A1 T1 1, N1 B1 T1 3 | B1 3 | 4 | B1 3 | B1 3 |
+    | 4 | N0 A1 T1 3, N1 B1 T1 1 | B1 3 | 4 | B1 3 | B1 3 |
+    | 5 | N0 A1 T1 2, N1 B1 T1 3 | B1 3 | 5 | B1 3 | B1 3 |
+    | 6 | N0 A1 T1 2, N1 B1 T1 2 | B1 2 | 4 | B1 2 | B1 2 |
+    | 7 | N0 A1 T1 1, N1 B1 T1 5 | B1 5 | 6 | B1 5 | B1 5 |
+    | 8 | N0 A1 T1 3, N1 B1 T1 3 | B1 3 | 6 | B1 3 | B1 3 |
+    | 9 | control: N1 alone, A1 T1 3 | A1 3 | = | A1 3 | A1 3 |
+    | 10 | control: N0 A0 T3 1, N1 B0 T1 2 | A0 1, B0 2 | = | A0 1, B0 2 | A0 1, B0 2 |
+    | 11 | N0 A0 T1 1, N1 B0 T1 2 | B0 3 (or A1 3) | 3 | B0 3 | B0 3 |
+    | 12 | N0 A0 T1 1, N1 B0 T1 3 | B0 3 (or A1 3) | 4 | B0 3 | B0 3 |
+    | 13 | adjacent the other way: N3 A1 T0 4, N2 B1 T1 5 | A1 4, B1 5 | = | A1 4, B1 5 | A1 4, B1 5 |
+
+    Pages 3 to 8 drew the OR's slot every time, never the sum's; pages 3 and 4 rule out either screen's own slot
+    (3 and 1 the B screen's, 1 and 3 the A screen's, the console drew 3 both times). Pages 11 and 12 drew B0's
+    block, none in A1's row: **the A0/B0 pair reads B0, the B screen's own bank, as A1/B1 reads B1.** Page 13, which
+    648b had and no photo showed, draws both screens: adjacent timings either way lose nothing. No page drew anything
+    of the A screen's, nor any line of the character at VRAM address 0 (A0 held it), and the four controls drew as
+    the earlier discs did. The native gives every page (`pn_timing.py --rule or`, PASS, the thirteen pages now the
+    console's answers in `pn_timing.h`); Mednafen draws each screen's own page on every page, as it did on the other
+    two discs.
+  - **The native** since 648b: the B screen's plane addresses are ORed with the A screen's (`pattern-name-or`); the
+    discs give the console's answer on every page the console showed, 648b's page 1's first pass included (tables).
+    Not drawn: the A screen's lines below.
+  - `//?` The fetch address is ORed per cell on the console; the native ORs the plane addresses, which is the same
+    when the two screens share their plane, page and pattern name sizes and their scroll, as on every page measured,
+    and not otherwise: not measured (#681).
+  - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
+    screen that is off (not counted).
+  - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
+    address 0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its
+    character reads in A0 as well, drew nothing. On 648b's pages 3, 7 and 8, where a pair's read at T0 of A1 was
+    lost, lines of the character at VRAM address 0 (its top row, magenta) crossed the screen and block 2: page 3 has
+    only NBG0 and NBG1 on, so NBG0 drew them; on pages 1 and 9 (T1 alone) nothing, nor on 648c's eight T1 pairs, and
+    the first disc's page 4, page 7's words, drew no such lines. The native draws nothing.
 
 ### Libraries and start files are the same between two builds (#442, 03-12-2026)
 
@@ -11042,14 +11148,104 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     and show only their edges. Both read their pattern names in VRAM-A1 while NBG2 reads its own in B1 at another
     timing, against p.33's two banks, and #342's cut takes A1's. The cut is measured only for reads at the same
     timing; a build cutting only those draws Mednafen's frames. Sebas: the cut stays until the console says (#648).
+    The console said so on 10-12-2026 (#648, the #342 entry): reads at different timings are all made. With the
+    cut only at the same timing the native draws the flare at frame 360 and the metal background at 420. Each
+    frame was set beside the Mednafen frame that differs least within 16 frames, with Mednafen's 8 border lines
+    cut off. At 420 the mean difference is 17.4 of 255 (m413), against 175.1 with the cut. At 300, before the
+    logo, both builds give 9.4. At 360 the flare is small: 3.0 against 2.7 with the cut, a matter of alignment.
+    The pictures show it.
   - **Sound**: the envelopes correlate at 0.948 and the strongest frequencies match second by second, but the
     native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
     16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
     after a SYSRES (#650).
-- **Open, #651**: past the logo no disc starts on 1.003, in Mednafen either. The ROM never sends Auth Device (E0H),
-  which 1.00 (J) sends before the same reads, and the native's CD block gives no data sector to an unauthenticated
-  disc, so its 15 reads of FAD 150 on find 0 sectors. How a console with this ROM read its disc is `//?` until one
-  is measured.
+- **#651: past the logo no disc starts on 1.003, and the console's CD block agrees with the native's**. The ROM
+  never sends Auth Device (E0H), which 1.00 (J) sends before the same reads, and the native's CD block gives no data
+  sector to an unauthenticated disc, so its 15 reads of FAD 150 on find 0 sectors.
+  - **The console** (US Model 2, its own CD block through SAROO's switch, an original disc in its drive, the
+    console's BIOS; `sdk/tests/cd_auth` 0.1.0, photographed 10-12-2026): after CDOFF and CDON the block showed its
+    signature in 25 fields and the drive paused in 190, Get Hardware Info `0100 0002 0000 0700`, the disc's TOC track
+    1 `41 000096`, lead-out `01 02B776`. 1.003's read, command for command (48FC, `0400 0000 0000 050F`, `3000`,
+    `1080 0096 0080 0010`, `5100`): CSCT 16 times, PEND in 16 fields, the pickup at FAD 0000A6, **partition 0 with
+    0 sectors**, and Get Auth Status **type 0** after it. The control: Auth Device, EFLS in 283 fields, type 4, and
+    the same read left **16 sectors**.
+  - **The native's gate stays** (`_cdDriveStep`, `if(cd.authType)`, its comment with this measurement): CSCT comes
+    for every sector read, and a sector reaches the filters only once the disc is authenticated. On the native
+    (emu-631's build, US BIOS 1.01a, 3000 frames) the disc gives the same rows: 16 CSCT, 0 sectors, type 0; after
+    Auth Device, type 4 and 16 sectors that begin "SEGA SEGASATURN ".
+  - `//?` Which CD block 1.003, dated before the Japanese launch, went with is not known: on the Model 2's block its
+    reads find nothing, as on the native, so 1.003 boots no disc here and that is not taken for a fault. Whether a
+    disc of type 1-3 (a data CD, a copy) gets its sectors is not measured; the native gives them, as Mednafen does.
+  - 0.1.0's control said "BAD" on the console for its bytes alone (`........v....` where "SEGA SEGASATURN " is):
+    the disc never cleared DRDY, which Janus's `cd_block_cmd_data_transfer_end` clears itself after End Data
+    Transfer, so it read DTR before the sector was there. 0.1.1 clears it before each transfer, keeps HIRQ before
+    it, and reads 1.003's sectors a second time with no Auth Device (a block that gave nothing to its first read
+    after CDON alone would give that one's).
+  - **0.1.1 on the same console** (photographed 10-12-2026): the first read with no Auth Device CSCT 16, PEND in 14
+    fields, 0 sectors, type 0; the second the same, CSCT 16, 0 sectors, type 0; the control EFLS in 268 fields,
+    type 4, 16 sectors beginning "SEGA SEGASATURN", control ok. HIRQ `0FE3` after the TOC's End Data Transfer and
+    `0FF3` before each pass's data command, as on the native: the block leaves DRDY set after End Data Transfer, and
+    clearing it is the host's.
+  - The times differ and are not this gate's: the drive paused after CDON in 184-190 fields (native 60), a 16-sector
+    play from the pause at FAD 150 ended (PEND) in 14-16 fields (native 6-7), both posted on #634; Auth Device
+    ended (EFLS) in 268-283 fields (native 0), #653.
+  - Mednafen is no reference here. Its `cdb.c` (beetle-saturn, read 10-12-2026) gates a data sector on the same
+    rule, `if(AuthDiscType)` before `FilterBuf` in its play phase, where the native's comes from, and its own TODO
+    says it doesn't respect the auth type fully. Its SMPC CDOFF and CDON are a TODO too, so on Mednafen 1.32.1 the
+    disc's block never shows its signature after CDON and the read with no Auth Device gets 16 sectors with type 4:
+    the BIOS's Auth Device is still in force.
+
+### OutRunners on the Saturn: the port's targets (#24, 10-12-2026)
+
+Sebas's letter of intent for the first port: the targets #24's measurements are judged against (10-12-2026: "1
+jugador a full screen, 2 jugadores a pantalla partida (recortando plano de la pantalla), 2 jugadores en lan. y todos
+los modos que tiene la consola, en 60fps 1 jugador"; "y que se pueda usar sin y con el cartucho de 4mb"; "tiene que
+ir por hard los sprites").
+
+- **One player, full screen, at 60 frames a second.** The only frame rate set. A PAL console shows 50 (#37).
+- **Two players on one console, the screen split**: each view is cropped from its player's screen, not scaled down.
+  Which way the screen is split, and its frame rate, are not set yet.
+- **Every mode of outrunners-port's console game**: ARCADE, 2 PLAYERS, and & KNUCKLES's CLASSIC, TIME ATTACK (its
+  ghost saved), FULL (the 31 courses in one race) and REVERSE, with its menus and the options the Saturn has an
+  equivalent for.
+- **With and without the 4 MB RAM cartridge.** Without it is the case that binds: 2 MB of work RAM, and the next
+  course read from the CD during the race, since the course changes at every fork. Plugged in, the cartridge is a
+  cache.
+- **The sprites by hardware**: the game's sprite list becomes VDP1 commands every frame, and no sprite is drawn by
+  software.
+- **Two players on two consoles linked by serial, last** (Sebas: "el lan me referia al serial", "pero eso al
+  final"): it stands for the port's NETWORK and waits for every other target.
+- **Before the port** (Sebas: "primero tendria que llevar el decomp al port y partir de ahi"): the decompilation is
+  merged into outrunners-port and the Saturn port starts from there. The decompilation's sound side is taken apart
+  first (Sebas: "nos falta terminar de desarmar el audio en el decomp"): the drive reads the courses during the
+  race, so the music can't be CD audio, and the SCSP has to play the game's own music and effects, not the arcade
+  chips' registers.
+- **Nothing is measured yet**: #24 gives the numbers, and the port's approach is decided from them.
+
+### Sound in a decompiled or recompiled game: a layer of events, never the chips (#62, 10-12-2026)
+
+Sebas, 10-12-2026, from OutRunners' sound: "esto ponelo en el docu de la sdk, para cuando se descompile o haga un
+recomp, si se haga asi". The rule for every game that comes to the Saturn, decompiled or recompiled
+([`recomp.md`](recomp.md), "Sound: a layer of events, never the chips"):
+
+- **The game's sound reaches the platform as events, never as its chips' registers**: a voice (the layer's number,
+  not a chip channel), note and bend, level, pan, patch, sample, modulation, key on and key off, each with its tick.
+  The sound program's tempo is the layer's tick at a fixed rate, not a source chip's timer. Patches and samples are
+  assets: a patch is its operators by name, a sample is its number.
+- **A decompiled game calls the layer.** The functions of its sound program that wrote the chips call it with
+  musical values instead, and its C names no register, chip, chip channel or CPU cycle. Until then the sound is a
+  pseudo-emulation: the game writes the registers and an emulation of the chips plays them. OutRunners is that
+  case today: 33 functions write the YM3438 and the MultiPCM, about a thousand calls keep the Z80's cycles, and the
+  YM3438's timer A gives the tempo. Its decompilation takes them apart before the port (phase 2, step 8).
+- **A recompiled game reaches the same layer through a decoder.** Its code is not changed, so a decoder per source
+  chip turns its register writes into the same events: the sound half of #62's board layer.
+- **The 1:1 is kept by lowering, not by leaving the chips in the game.** One back-end lowers the events back to the
+  source chips' registers and runs their emulation, so the comparison with the reference (MAME, the console) stays
+  identical; the registers exist only in that back-end. Each platform has its own back-ends: on the Saturn, the
+  source's PCM voices become SCSP slots, and its FM becomes the SCSP's FM or samples, decided per game by measurement
+  (voices at once, sound RAM).
+- **The time:** while the lowering has to be exact, an event keeps the cycle its writes fell on. Taking the cycles
+  out (the writes at their tick) is a decision taken with its measurement.
+- **Out of the Saturn the rule is the same**, with the SCSP as the source chip. Not designed yet.
 
 ### draw_list_work's send costs 1142 cycles, not the 910 of libsgl's own before #579 (#624, 10-12-2026)
 
@@ -12065,3 +12261,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       sound_pcm, sound_replay, sound_stream, sgl_system and jo_engine. 23 of 23 pass (30 min). On the first join
       build, audio_stream's broken disc failed: that is the fix above.
   - **Not measured:** macOS; the console (#648, #651, #652 and #654 are its probes).
+- **Round emu-r13's second join, 10-12-2026** (#648 and #651, the console probes #631 opened, both answered by the
+  console the same day). Two branches merged into `emu-join` over the first join's 844724cb, in the same worktree,
+  so that the builds stayed incremental (Windows 32 s, Linux 13 s):
+  - **#648** (emu-648: 5218329b, 772ee910, b8ac4db7, d787dd51, 195ef155, d75a9e12, d0e743f9, 7065fb14): the console
+    reads every pattern name in both banks of a pair at different timings. #342's cut of the A bank's read is now
+    made only at the same timing. There the B screen reads its pattern name at the OR of the two screens' addresses,
+    and the A0/B0 pair reads B0. The three `pn_timing` discs and their photos are in #342's entry. 1.003's logo now
+    draws its flare and metal background. #681 asks whether the console's OR is per cell or on the plane address.
+  - **#651** (emu-651: 7fa97f61, 81af7379, 7e255443): with no Auth Device, the console's own CD block gives 1.003's
+    read of FAD 150 no sectors, twice; after Auth Device it gives 16. The native's gate on the data sector stays as
+    it was, and only its comment changed (#631's entry).
+  - **The join:** one header conflict (system_bus.cpp, renumbered after both sides); the rest merged by itself.
+  - **The checks:**
+    - ctest 81 of 81 on Windows (MSVC) and on Linux (WSL). #648's cases are in the existing `vdp2_cycles`.
+    - The SDK built on both platforms: 638 programs, Linux's hashes equal to Windows's. Against the first join's
+      build, two programs differ: `pn_timing`, new, and `scu_dma_illegal`, by main's 3ff51cfd (#461, measured at
+      its own commit; no check of ours runs that disc).
+    - The two new checks on the joined native, Windows: `cd_auth.py` and `pn_timing.py --rule or` pass.
+    - The 12 games' A/B, 844724cb's emulator against this one: 45 of 45 frames byte-identical.
+    - Every SDK disc (638) on 844724cb's emulator and on this one, 1200 frames each with the US BIOS 1.01a, every
+      frame's hash (the join's `sdk_frames_ab.py`, kept outside the repo; control: the same emulator twice, 26
+      samples identical, and `pn_timing` must differ). On every disc frames 343-558 differ and all the others are
+      identical: those are the boot ROM's power-on animation, before any program runs. `pn_timing` alone differs
+      after it, as it must. So no SDK program draws differently, and no check of theirs was run again.
+    - **The boot ROM 1.01a's animation, beside Mednafen 1.32.1** (`hello`, recorded with the same file; each native
+      frame, every 15th from 350 to 545, beside the recording's frame that differs least). With #342's cut at any
+      timing, the animation was drawn on black with no white flash or brushed-metal background, and its copyright
+      line broken: a mean difference of 23.5 of 255, the best match always the recording's frame 341 or 343, before
+      its background comes up. With #648's rule it follows the recording frame by frame (the best match within 2
+      frames of the same number while it moves, 350-425; the held logo after it) at 4.0 (0.02 to 5.4). #342's cut
+      took the background of 1.01a's animation as well as 1.003's, unseen until now because the games' A/B starts at
+      frame 900.
+  - **Not measured:** macOS; the two new discs on Linux's native.

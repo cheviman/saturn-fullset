@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1790,6 +1790,30 @@ for the console's SAROO.
 python3 sdk/tests/cr_latches.py build/sdk
 ```
 
+### A data read with no Auth Device, asked of the console
+
+[`tests/cd_auth`](tests/cd_auth) asks the console's own CD block whether it hands a data sector to its filters before
+any Auth Device (E0H) (#651): the boot ROM 1.003 never sends one, and the native and Mednafen give it no sector. With
+SAROO in the slot the disc first hands the A-bus back to the console's block, as cr_latches does; on every path it
+then turns the block off and on (CDOFF, CDON), so the block comes up from reset with whatever disc its drive holds and
+nothing sent to it, as when a boot ROM starts. On a console that disc is the one in the console's own drive, an
+original Saturn disc for the control to pass. Then the read 1.003 makes, command for command (Reset Selector, Initialize
+CD System, Set CD Device Connection to filter 0, Play from FAD 150 for 16 sectors, Get Sector Number on partition 0),
+the first sector's first bytes when one arrived, and Get Auth Status; the same read once more, as 1.003 reads again;
+then the control: Auth Device and the same read, which must leave 16 sectors whose first bytes are
+"SEGA SEGASATURN ". The disc clears DRDY before each transfer and keeps HIRQ there: 0.1.0 didn't, and on the console
+it read its control's bytes before the sector was there. The screen shows each pass's sectors, its
+first bytes and the auth type; the back screen is grey when done. `tests/cd_auth.py` builds it, runs it, prints
+every step and judges only the controls (the SMPC's answers and the control pass). With `--keep <folder>` the disc
+stays in `<folder>/build`, for the console's SAROO. On Mednafen the disc can't ask its question: Mednafen's CDOFF and
+CDON leave its CD block as it was (a TODO in its `cdb.c`), so the read finds the BIOS's Auth Device still in force. A US Model 2's own block answered as the native does (0.1.0 and
+0.1.1, 10-12-2026): no sector and auth type 0 without Auth Device, twice, and 16 sectors after it
+(`docs/decisions.md`, #651).
+
+```
+python3 sdk/tests/cd_auth.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
@@ -1981,6 +2005,40 @@ native does the same since #342, so the script sees no page and must fail with
 
 ```
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
+```
+
+### Pattern name reads in both banks of a pair, on the console
+
+[`tests/pn_timing`](tests/pn_timing) is a disc for the console (#648). The VDP2 reads pattern names from two banks at
+most in a cycle, one of A0 and B0 and one of A1 and B1 (ST-058-R2 p. 33). The first two discs (648a and 648b, photos of
+10-12-2026 in `docs/decisions.md`) found what the console does when both banks of a pair read them:
+- at different timings, every read is made;
+- at the same timing, the A bank's screen draws nothing;
+- at the same timing, the B bank's screen draws the page at the OR, or the sum, of the two pages' offsets, in its own
+  bank for A1/B1.
+
+The third disc (648c, 0.3.0) asks which of the two it is, and which bank the A0/B0 pair reads. It has thirteen cases, a
+page of 8 s each (`pn_timing.h` lists them):
+- the A1/B1 pair at T1 with six pairs of slots, where the OR and the sum differ;
+- the A0/B0 pair at T1 with two pairs of slots;
+- the adjacent timings T0 and T1, which the second disc had and no photo showed;
+- controls: the pairs at different timings, one screen alone, and 648b's page 1.
+
+Every case fills slots 1 to 6 of every bank (16 KB each) with a tag page. Each tag page is blank but for one block in a
+grid: its bank's row and colour (A0 red, A1 green, B0 cyan, B1 yellow) and its slot's column. So the blocks on the
+screen name the pages the screens read.
+
+Its photos (10-12-2026, `docs/decisions.md`) answered both: the B screen draws the page at the OR of the two slots, never
+the sum, and the A0/B0 pair reads B0, as A1/B1 reads B1. The adjacent timings lose nothing either way. `pn_timing.h`
+now holds the console's answer for all thirteen cases.
+
+The text (the disc, the case, its cycle pattern words, each screen's page, the grid's labels) and the case marker are
+VDP1 sprites, which no cycle pattern touches. `pn_timing.py` runs the disc at a frame of each page and lists the pages
+drawn beside what the two rules give: `or`, the native's, and `sum`. It fails when a case isn't the console's answer,
+and, with `--rule`, when a case isn't that rule's. With `--png` it reads frames taken elsewhere, such as Mednafen's:
+
+```
+py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule or
 ```
 
 ### Each SH-2's cache, and what the other CPU writes
