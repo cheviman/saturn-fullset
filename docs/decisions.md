@@ -11853,10 +11853,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       sgl_math, crash and crash_symbols_default give what they gave. The hashes that moved (sgl_cubes' and sgl_system's
       VDP1 VRAM, sgl_events' FNVs, crash's NMI entry) differ only in addresses the new layout moved. Janus's own fix:
       janus-crt0 loaded SR FFFFFFF0 (mov #0xF0 sign-extends) and now loads 000000F0.
-  - **Main merged in twice:** 7af2a5eb (round emu-r12 and the console round 5's entry; merge 73730a02) and ca3231ae
-    (emu-r12's #641, #643 and #644 in the CD block's SH-1 board; merge 7effd6bb), main's side first in this file. The
-    second changes only `emu/third_party/cdblock/` and its notes, which no SDK check runs (no CD block firmware is
-    configured), so the SDK's hashes stand from 6f3ed136.
+  - **Main merged in three times:**
+    - 7af2a5eb (round emu-r12 and the console round 5's entry; merge 73730a02);
+    - ca3231ae (emu-r12's #641, #643 and #644 in the CD block's SH-1 board; merge 7effd6bb);
+    - 678c9240 (#644, #645 and #647 in the same board, and its VENDORED.md; merge 72b06c6b).
+    Main's side comes first in this file. The last two change only `emu/third_party/cdblock/`, `machine.h` and
+    their notes, which no SDK check runs (no CD block firmware is configured), so the SDK's hashes stand from
+    6f3ed136. At 72b06c6b the emulator was built again and its ctest passes 79 of 79 on Windows (40 s and 36 s) and
+    on Linux (WSL, 12 s and 20 s).
   - **The join's own fixes:**
     - 368739df (#612): `framecheck.py` loaded `make_expected.py` into a module it published before running it, so a
       second thread could take a half-built module. On Linux, modes.py failed with "module 'make_expected' has no
