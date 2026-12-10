@@ -12143,3 +12143,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       sound_pcm, sound_replay, sound_stream, sgl_system and jo_engine. 23 of 23 pass (30 min). On the first join
       build, audio_stream's broken disc failed: that is the fix above.
   - **Not measured:** macOS; the console (#648, #651, #652 and #654 are its probes).
+- **Round emu-r13's second join, 10-12-2026** (#648 and #651, the console probes #631 opened, both answered by the
+  console the same day). Two branches merged into `emu-join` over the first join's 844724cb, in the same worktree,
+  so that the builds stayed incremental (Windows 32 s, Linux 13 s):
+  - **#648** (emu-648: 5218329b, 772ee910, b8ac4db7, d787dd51, 195ef155, d75a9e12, d0e743f9, 7065fb14): the console
+    reads every pattern name in both banks of a pair at different timings. #342's cut of the A bank's read is now
+    made only at the same timing. There the B screen reads its pattern name at the OR of the two screens' addresses,
+    and the A0/B0 pair reads B0. The three `pn_timing` discs and their photos are in #342's entry. 1.003's logo now
+    draws its flare and metal background. #681 asks whether the console's OR is per cell or on the plane address.
+  - **#651** (emu-651: 7fa97f61, 81af7379, 7e255443): with no Auth Device, the console's own CD block gives 1.003's
+    read of FAD 150 no sectors, twice; after Auth Device it gives 16. The native's gate on the data sector stays as
+    it was, and only its comment changed (#631's entry).
+  - **The join:** one header conflict (system_bus.cpp, renumbered after both sides); the rest merged by itself.
+  - **The checks:**
+    - ctest 81 of 81 on Windows (MSVC) and on Linux (WSL). #648's cases are in the existing `vdp2_cycles`.
+    - The SDK built on both platforms: 638 programs, Linux's hashes equal to Windows's. Against the first join's
+      build, two programs differ: `pn_timing`, new, and `scu_dma_illegal`, by main's 3ff51cfd (#461, measured at
+      its own commit; no check of ours runs that disc).
+    - The two new checks on the joined native, Windows: `cd_auth.py` and `pn_timing.py --rule or` pass.
+    - The 12 games' A/B, 844724cb's emulator against this one: 45 of 45 frames byte-identical.
+    - Every SDK disc (638) on 844724cb's emulator and on this one, 1200 frames each with the US BIOS 1.01a, every
+      frame's hash (the join's `sdk_frames_ab.py`, kept outside the repo; control: the same emulator twice, 26
+      samples identical, and `pn_timing` must differ). On every disc frames 343-558 differ and all the others are
+      identical: those are the boot ROM's power-on animation, before any program runs. `pn_timing` alone differs
+      after it, as it must. So no SDK program draws differently, and no check of theirs was run again.
+    - **The boot ROM 1.01a's animation, beside Mednafen 1.32.1** (`hello`, recorded with the same file; each native
+      frame, every 15th from 350 to 545, beside the recording's frame that differs least). With #342's cut at any
+      timing, the animation was drawn on black with no white flash or brushed-metal background, and its copyright
+      line broken: a mean difference of 23.5 of 255, the best match always the recording's frame 341 or 343, before
+      its background comes up. With #648's rule it follows the recording frame by frame (the best match within 2
+      frames of the same number while it moves, 350-425; the held logo after it) at 4.0 (0.02 to 5.4). #342's cut
+      took the background of 1.01a's animation as well as 1.003's, unseen until now because the games' A/B starts at
+      frame 900.
+  - **Not measured:** macOS; the two new discs on Linux's native.
