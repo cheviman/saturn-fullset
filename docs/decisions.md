@@ -9859,6 +9859,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     five before it, none after it, no draw end, CEF 0 and COPR at that table through three fields; a two-field list cut
     in the same way is never resumed. Control: the same list with no ENDR draws all 16 and ends. On the base's sources
     the cut cases fail.
+- **The save state takes the walk's own limit** (09-12-2026, #455). A drawing on the system clock counts the tables it
+  walks up to `VDP1_VRAM_TABLES` (16384, what VDP1 VRAM holds), but the state's check read the untimed walk's 4000, so
+  a state saved mid-draw past it couldn't be loaded. The check now takes `VDP1_VRAM_TABLES` when the machine has a
+  scheduler. The walk's count also stays at that limit: a looping list in manual mode counted one more on every field it
+  resumed, past any limit. No new field: `STATE_VERSION` stays.
+  - **Measured** (Windows): Sega Rally Championship Plus Netlink Edition (USA) at frame 2096, where its list loops: the
+    base saves a state it then refuses to load; this build loads it, and frames 2097-2396 have the same hashes as the
+    run that didn't stop. The ticket's frame 2100 loads on both: it was reported before the drawing's time (#428).
+    `test_vdp1_draw_time` saves past 4000 tables and loads to the same state. Linux and macOS: not measured here.
 
 ## Hardware on the bench
 
