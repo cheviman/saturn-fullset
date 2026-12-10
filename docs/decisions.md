@@ -8057,6 +8057,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   games' A/B (`build/i117_games_ab.py`, #464's build against this one, 45 frames) is 45 the same picture, 0 differ.
   Not measured: macOS, and a commercial disc on the board (that needs #466's firmware).
 
+### The CD block board's clock: five values read against the manuals (#472, 09-12-2026)
+
+- **No value changes.** Sources: SH-1/SH-2/SH-DSP Software Manual REJ09B0171-0500O Rev. 5.00 (SW) and SH7032/SH7034
+  Hardware Manual REJ09B0272-0700 Rev. 7.00 (HW), pages as printed.
+- **The multiplier's states.** MULS.W and MULU.W keep it three states past their MA (SW p. 465, Figures 7.56 and
+  7.57), as the library has it and as its author measured on a console for MULS.W back to back; STS waits until the
+  multiplier ends, STS.L a state more (pp. 469-470). `//?` MAC.W: p. 440 says the multiplier runs two states after
+  the final MA and Figure 7.23 draws two, Figures 7.24 and 7.25 draw three: three is kept. To measure: MAC.W then
+  STS MACL,Rn in the on-chip RAM, timed with the ITU against the same with other instructions between them.
+- **The MPEG card's access.** The card's registers are in area 2 and its ROM in area 6 with A27 set, always external
+  memory space whatever BCR's IOE says (HW p. 137): each cycle is one state and WCR3's long wait of 1 to 4
+  (pp. 115-116), which is what the board charges. `//?` What the card adds on WAIT: the library has pin 56 tied high
+  on the console's board and set to PA3 by the firmware, so nothing; not checked here, and none of the CD block
+  captures is of a card access (`docs/srg320-captures.md`). To measure: CS2 or CS6, RD and WAIT on a console with
+  the card while the firmware reads it.
+- **The wait of an IRQ.** Kept: the priority decision takes two states for NMI and the on-chip modules and three
+  for an IRQ (HW Table 5.5, p. 80), so an IRQ waits one more (4 against 3).
+- **The wait of a user break on data.** `//?` HW p. 92: where it breaks "cannot be specified exactly", and Table 5.5
+  names only NMI and the modules; the library gives it a module's wait. To measure: a UBC data break on a load in a
+  run of NOPs, reading the stacked PC, on an SH7032/SH7034 or the CD block's own SH-1.
+- **The exception entry's fetch.** Kept: Figure 7.95 (SW p. 498) draws the entry as IF ID EX EX MA MA EX MA EX EX,
+  the IF being the fetch of the instruction it replaces, and a console's compare match reached its handler a cycle
+  later under code in the buffer DRAM (the library author's measurement, not reproduced here). Table 5.5's
+  5 + m1 + m2 + m3 has no term for that fetch: where the two disagree, the figure and the console are taken.
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
