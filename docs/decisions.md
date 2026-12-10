@@ -10574,3 +10574,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
     MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
     own runs.
+
+### The core reads what it used to refuse (#449, 09-12-2026)
+
+- **A register is read through the chip's own read, and what the read changes is put back**, not by a copy of its
+  logic: VDP2's counter latches, TVSTAT's flags and the CPUs' polling mark; the CD block's data port position and
+  CR4's "response read"; the SCSP's register bank, which its computed bits are written into. VDP1's COPR with a
+  drawing walk pending is the one read with the whole machine saved and loaded around it, and the SCU DSP's two ports
+  have a read of their own.
+- **Each SH-2's areas are read from its own state** (`Sh2::peekByte`): FRC and FICR through a copy of TEMP, SSR
+  computed from what the SCI has shifted without moving it, CCR without its purge bit. `readMemory` takes the CPU.
+- **The CD block board (#465) has no read of CR4 or of the data port without an effect** (its library offers none):
+  both are refused with that reason.
+- Measured: `tests/debug/peek.cpp` (51 checks, Windows): a boot ROM sets the chips up and stores 39 registers
+  and areas as a program reads them, and the core's reads give the same; at several instants the core's read equals
+  the SH-2's own on the saved machine; a session reading everything at every frame ends byte for byte as one nobody
+  looked at. Controls: a real read of the CD data port, of CR4 and of the DSP's data port leaves a difference, and
+  HCNT's and DMEA's stores are not what a program reads.
