@@ -6,6 +6,7 @@ LIB_SRCS:= \
 	gst.c \
 	light.c \
 	mic3d.c \
+	model_draw.c \
 	render.c \
 	shade.c \
 	slave.c \
@@ -19,6 +20,7 @@ INSTALL_HEADER_FILES:= \
 	./mic3d/:types.h:./mic3d/ \
 	./mic3d/:workarea.h:./mic3d/ \
 	./mic3d/:shade_rules.h:./mic3d/ \
+	./mic3d/:model_draw.h:./mic3d/ \
 	./:mic3d.h:./ \
 
 USER_FILES:= \

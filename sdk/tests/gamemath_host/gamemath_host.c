@@ -3,15 +3,18 @@
  *    Description:  gamemath's functions that libsgl's math.c and fix16_mat43_stack.c call, for building them on the
  *                  PC (#569): the same arithmetic as fix16_mat43.c, fix16_mat33.c and fix16_vec3.c, over this
  *                  folder's fix16_mat43.h
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
+ *                  09-12-2026 (0.2.0: math3d_view_point_project, the SH-2's divider as C's, for libmic3d's model_draw.c,
+ *                  #586)
  *    Author:       Sebastian Toyos
  */
 
 #include <stdint.h>
 
 #include <gamemath/fix16/fix16_mat43.h>
+#include <gamemath/math3d.h>
 
 /* A vector's component j, 0 to 2. */
 static fix16_t
@@ -141,4 +144,22 @@ fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1, fix16_mat43_t 
 {
 	fix16_mat33_mul(&m0->rotation, &m1->rotation, &result->rotation);
 	fix16_mat43_pos3_mul(m0, &m1->translation, &result->translation);
+}
+
+/* math3d_view_point_project (math3d.c, #507): the scale the distance times 65536 over z, and each coordinate times
+ * the scale, its high 32 bits, of which the screen point keeps the low 16 (dmuls.l's MACH). The SH-2's divider cuts
+ * its quotient towards zero, as C's does. //? The divider's overflow, z 0 or a quotient past 32 bits, isn't measured
+ * on the console (#519): here it is held at the end the quotient's sign gives, as libsgl's polygon.c held it on the
+ * PC before #586. */
+void
+math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t *view_point, xform_t *result)
+{
+	const fix16_t z = view_point->z;
+	const int64_t dividend = (int64_t)view_distance * 65536;
+	int64_t scale = (z == 0) ? ((dividend < 0) ? INT32_MIN : INT32_MAX) : (dividend / z);
+
+	scale = (scale > INT32_MAX) ? INT32_MAX : ((scale < INT32_MIN) ? INT32_MIN : scale);
+	result->depth_value = (fix16_t)scale;
+	result->screen_point.x = (int16_t)(((int64_t)view_point->x * scale) >> 32);
+	result->screen_point.y = (int16_t)(((int64_t)view_point->y * scale) >> 32);
 }
