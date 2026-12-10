@@ -7,7 +7,7 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               disc says what libGimbal's type registry takes against the baseline.
 Version:      0.3.0
 Created:      05-12-2026
-Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #95): the judge is libGimbal's own suite and its own host run, never the emulator.
@@ -42,6 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
@@ -273,6 +274,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				defines.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		defines += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], defines)
 		saturn_dir = base / "saturn"
 		control_dir = base / "control"
 		for build_dir, extra in ((saturn_dir, []), (control_dir, ["-DLIBGIMBAL_CONTROL=ON"])):

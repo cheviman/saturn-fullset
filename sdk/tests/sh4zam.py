@@ -7,7 +7,7 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               one unit in the last place off, must fail the scalar suite.
 Version:      0.4.0
 Created:      05-12-2026
-Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
@@ -40,6 +40,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import buildtree
 import framecheck
 from libgimbal import PASS_LINE, VERDICT_LINE, build, parse_report, run_disc
 from sci_out import read_cache
@@ -201,6 +202,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				defines.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		defines += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], defines)
 		saturn_dir = base / "saturn"
 		control_dir = base / "control"
 		places = [n for n in sorted(suites) if n not in NOT_RUN]

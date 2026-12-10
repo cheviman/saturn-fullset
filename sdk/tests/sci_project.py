@@ -2,10 +2,10 @@
 Name:         sci_project.py
 Description:  Builds a test project of sdk/tests as the repository's build of the sdk was built, runs its discs on the
               native emulator with --sci-out and gives back the lines each disc's master printed; until_args()
-              stops a run on its program's last line (#621)
+              stops a run on its program's last line (#621); the project links the reference tree's Janus (#622)
 Version:      0.2.0
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: until_args() and run_disc's until, #621)
+Modified:     09-12-2026 (0.2.0: until_args() and run_disc's until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 memalign.py's steps (#334), taken out for the start and C library tests of #497, #498 and #499, which build one
@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 from sci_out import parse_sci_out, read_cache
 
 # The environment variable, and its value, that send every run to its frame count (#621's comparison).
@@ -60,14 +61,19 @@ def sdk_folder(build):
 
 
 def build(entries, project, base, extra=()):
-	"""Configures and builds the project in base/build. Raises ProjectError."""
+	"""Configures and builds the project in base/build, linking the reference tree's Janus (#622) unless extra
+	changes Janus (buildtree.janus_args). Raises ProjectError."""
 	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	try:
+		janus = buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], extra)
+	except buildtree.JanusError as e:
+		raise ProjectError(f"FAIL: {e}")
 	configure = [cmake, "-S", str(project), "-B", str(base / "build"),
 		"-G", entries["CMAKE_GENERATOR"],
 		"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],
 		f"-DSATURN_SDK={sdk.as_posix()}",
-		"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", *extra]
+		"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", *extra, *janus]
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")

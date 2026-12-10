@@ -4,9 +4,9 @@ Description:  libsgl's hand-over of the VDP2 registers on the native emulator (#
               from a reference build of the sdk, runs each disc to frame 1200 with --dump and --events over its last
               frames, and compares the VDP2 writes of each frame and the registers in the dump with
               spec/sgl/system.md; the tv run's slTVOff and slTVOn calls against #250's steps.
-Version:      0.1.0
+Version:      0.1.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 What is expected is read from spec/sgl/system.md at run time, never copied here, because the spec is the reference
@@ -44,6 +44,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -305,6 +306,8 @@ def main():
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(base / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:

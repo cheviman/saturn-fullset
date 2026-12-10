@@ -8,7 +8,8 @@ Description:  Measures a modern standard video decoder on the SH-2 (issue #50): 
               are encoded in threads and come out in the settings' order (#612).
 Version:      0.2.0
 Created:      30-11-2026
-Modified:     09-12-2026 (0.2.0: the clips encoded in threads, --jobs, x264 in one thread so its stream repeats, #612)
+Modified:     09-12-2026 (0.2.0: the clips encoded in threads, --jobs, x264 in one thread so its stream repeats, #612;
+              the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #50): H.264 decodes to the same bits in every decoder, so ffmpeg's frames are the
@@ -44,6 +45,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import pieces
 from audio_codecs import BYTES_A_KB, Run, disc_run, fetch, read_header, third_party_check
@@ -215,6 +217,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

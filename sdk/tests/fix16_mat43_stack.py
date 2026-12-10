@@ -8,7 +8,7 @@ Description:  gamemath's matrix stack and in-place transforms test (#569) on the
               to the nearest step instead) missing.
 Version:      0.2.0
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC: the products are the SH-2's own code (mac.l, dmuls.l, xtrct), and a PC build
@@ -43,6 +43,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
@@ -304,6 +305,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
 				if r.returncode:

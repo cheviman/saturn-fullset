@@ -7,7 +7,7 @@ Description:  gamemath's C++ vec3 normalization pair test (#304) on the native e
               must fail that check around 181, 1000 and 30000.
 Version:      0.2.0
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 On the emulator and not the PC for fix16_vec3.py's reason: the pair is the SH-2's own code (dmuls.l, mac.l, the
@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from fix16_vec3 import vec3
@@ -208,6 +209,8 @@ def build(reference, base):
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 	for cmd in (configure, [cmake, "--build", str(base / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)

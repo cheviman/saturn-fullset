@@ -10,6 +10,7 @@ Description:  The compression test (#34) on the native emulator: writes the corp
 Version:      0.2.4
 Created:      29-11-2026
 Modified:     09-12-2026 (0.2.4: hello's build in the reference tree under its lock, buildtree.py, #612;
+              the projects link the tree's Janus, #622;
               0.2.3: --trace's console checks, #228; 0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
               0.2.2: SATURN_BUILD_TESTS=OFF, #343)
 Author:       Sebastian Toyos
@@ -551,6 +552,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		for cmd in (configure, [cmake, "--build", str(base / "build"), "--target", "compress_disc"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)

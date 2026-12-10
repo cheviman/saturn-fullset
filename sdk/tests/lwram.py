@@ -4,9 +4,9 @@ Name:         lwram.py
 Description:  Builds sdk/tests/lwram and runs its discs on the native emulator (#39): the low work RAM allocator
               gives out blocks, and this script checks that the blocks are in the pool, that the patterns hold, and
               that the control on malloc fails exactly the checks that need low work RAM.
-Version:      0.2.1
+Version:      0.2.2
 Created:      25-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): the reference is external: TLSF's own layout read from tlsf.c and the block sizes
@@ -35,6 +35,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 
 
@@ -252,6 +253,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

@@ -8,7 +8,7 @@ Description:  The stack guard's test (#194) on the native emulator: runs the fiv
               bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
 Version:      0.3.0
 Created:      27-11-2026
-Modified:     09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621)
+Modified:     09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #194): the guard is channel A of each CPU's user break controller, set to the
@@ -55,6 +55,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
@@ -247,6 +248,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)

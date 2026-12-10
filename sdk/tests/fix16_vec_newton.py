@@ -7,7 +7,7 @@ Description:  gamemath's fast unit vector test (#588) on the native emulator: bu
               unit vector, exact against the option, pass by pass.
 Version:      0.2.0
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The reference is external: the exact unit vector of the vector the disc was given, each component v * 2^16 / |v|
@@ -48,6 +48,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
@@ -444,6 +445,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if cache_entries.get(name):
 					configure.append(f"-D{name}={cache_entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(cache_entries["CMAKE_CACHEFILE_DIR"], configure)
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
 				if r.returncode:

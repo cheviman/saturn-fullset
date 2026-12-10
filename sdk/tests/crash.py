@@ -7,9 +7,10 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.2.3
+Version:      0.2.4
 Created:      30-11-2026
-Modified:     05-12-2026 (#25: crash_slave_own_entry, the make build's discs)
+Modified:     09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
+              05-12-2026 (#25: crash_slave_own_entry, the make build's discs)
 Author:       Sebastian Toyos
 
 Why it is built this way: what must be shown is worked out from the sources, never from a run.
@@ -62,6 +63,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import chipcheck
 import framecheck
 from sci_out import parse_sci_out, read_cache
@@ -793,6 +795,8 @@ def build_project(reference, base, jobs, config, sdk):
 	for name in ("CMAKE_MAKE_PROGRAM", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append("-D%s=%s" % (name, entries[name]))
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(build)] + (["-j", str(jobs)] if jobs else [])):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:

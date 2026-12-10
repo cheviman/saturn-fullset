@@ -6,7 +6,7 @@ Description:  Prints what libsgl's list costs the master SH-2 (#579), from sgl_l
               SH7604's manual gives, must come out right.
 Version:      0.2.0
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Each row is the least of 8 passes, less the empty call's, with the code in the cache after the first pass (game2d's
@@ -50,6 +50,7 @@ ROWS = [CONTROL, NOTHING, "slSetSprite", "slDispSprite4P", "slDispSpriteHV angle
 def main():
 	sys.path.insert(0, str(HERE))
 	import buildlog
+	import buildtree
 	import framecheck
 	import sci_project
 	from sci_out import parse_sci_out, read_cache
@@ -77,6 +78,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(folder / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

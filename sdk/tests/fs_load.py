@@ -7,7 +7,8 @@ Description:  The fs_load test (#34) on the native emulator: writes the corpus (
               --build-only leaves the disc for a console.
 Version:      0.1.2
 Created:      29-11-2026
-Modified:     09-12-2026 (0.1.2: hello's build in the reference tree under its lock, buildtree.py, #612)
+Modified:     09-12-2026 (0.1.2: hello's build in the reference tree under its lock, buildtree.py, #612; the project links the
+              tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #34): the reference is the file itself; the controls prove fs_load() fails
@@ -246,6 +247,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		for cmd in (configure, [cmake, "--build", str(base / "build"), "--target", "fs_load_disc"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)

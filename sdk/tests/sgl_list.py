@@ -36,7 +36,8 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               slPerspective's controls broken on its call and SGL's exceptions, #576)
               09-12-2026 (0.16.1: the tangent's 16 KB table of every 4th angle, fix16_tan_trunc_step4.c, on the PC
               and in the true-tangent control, #623)
-              09-12-2026 (0.17.0: the controls in threads, --jobs, each a piece of pieces.py's, #612)
+              09-12-2026 (0.17.0: the controls in threads, --jobs, each a piece of pieces.py's, #612; the tree's
+              Janus, #622)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -1912,6 +1913,8 @@ def run_native(args, folder):
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(folder / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:

@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/frt_perf and runs its disc on the native emulator
               calibrated loops on each SH-2 with the FRT counters and writes the ticks, the cache's copy, the
               microseconds and the conversions to VDP2 VRAM, and this script checks the ticks against the cycles
               the loops take and the conversions against the clock's frequency.
-Version:      0.2.1
+Version:      0.2.2
 Created:      23-11-2026
-Modified:     29-11-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #114): the reference is external. The loops' cycles per iteration are the SH7604
@@ -48,6 +48,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 
 
@@ -205,6 +206,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

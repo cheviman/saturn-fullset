@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/cartcode and runs its disc on the native emulator
               --cart backup cartridge, and with the slot the disc's own product ID leaves (issue #156, #167): the
               program reads OREG8 through INTBACK and the cartridge's ID register on the A-bus, and this script
               checks OREG8 is the two-bit cartridge code and the ID is the cartridge's own byte.
-Version:      0.2.1
+Version:      0.2.2
 Created:      23-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #156): OREG8 gives only CTG1 and CTG0, in bits 1-0, with bits 7-2 at 0 (ST-169-R1,
@@ -39,6 +39,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from smem_intback import read_cache
 
@@ -111,6 +112,9 @@ def build_disc(entries, project, build_dir, extra=()):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
 	configure += list(extra)
+	# The reference tree's Janus, built once per tree, unless these options change it (#622): after extra, as save.py's
+	# disc without libjanus's asserts gives LIBJANUS_DEBUG_RELEASE there, and builds its own.
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(build_dir)]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:

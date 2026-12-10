@@ -4,9 +4,9 @@ Name:         sci_out.py
 Description:  The SCI test (#149) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the characters the SCI sent: the master sends TEXT at 9600 and then
               at 600 bit/s, the slave sends SLAVE_TEXT at 9600, and the control sends nothing.
-Version:      0.1.1
+Version:      0.1.2
 Created:      22-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #149): the SH-2's SCI is the hardware, and the emulator's --sci-out file is
@@ -33,6 +33,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 
 
@@ -249,6 +250,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)

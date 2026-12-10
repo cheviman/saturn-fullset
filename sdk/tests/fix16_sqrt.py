@@ -5,7 +5,7 @@ Description:  gamemath's fix16_sqrt test (#301) on the native emulator: builds s
               the exact integer root of the value, and reports the FRT ticks a pass of the roots took.
 Version:      0.2.0
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The reference is external: the root of a fix16 v is sqrt(v / 2^16) * 2^16 = sqrt(v * 2^16), and its floor to the
@@ -34,6 +34,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
@@ -214,6 +215,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)

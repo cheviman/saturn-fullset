@@ -9,7 +9,7 @@ Description:  The C++ runtime without exceptions (#193) on the native emulator: 
               must hold none of libsupc++'s exception runtime nor libgcc's unwinder, where their controls' must.
 Version:      0.4.0
 Created:      27-11-2026
-Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #193): the expected text comes from the standard, as new.cxx's and own.cxx's
@@ -43,6 +43,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from cxx_runtime import check_cpu
@@ -208,6 +209,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)

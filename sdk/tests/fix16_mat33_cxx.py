@@ -9,7 +9,7 @@ Description:  janus.h in a C++ program under C++20 and C++17 (#339) on the nativ
               from three rows (#354), put each of the nine values in its place.
 Version:      0.3.0
 Created:      30-11-2026
-Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
               07-12-2026 (#502: the rows control is a disc)
 Author:       Sebastian Toyos
 
@@ -35,6 +35,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
@@ -186,6 +187,9 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		janus = buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
+		configure += janus
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:
@@ -193,12 +197,14 @@ def main():
 			return 1
 
 		# The library first (its own sources and flags, not what a program sees), then each program on its own, so
-		# its compile's warnings are in its own output, then the discs.
-		cmd = [cmake, "--build", str(out), "--target", "janus_stage"]
-		r = subprocess.run(cmd, capture_output=True, text=True)
-		if r.returncode:
-			print(buildlog.command_failure(cmd, r))
-			return 1
+		# its compile's warnings are in its own output, then the discs. With the tree's Janus (#622) the library is
+		# the tree's, built by janus_args, and this project has no janus_stage.
+		if not janus:
+			cmd = [cmake, "--build", str(out), "--target", "janus_stage"]
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(buildlog.command_failure(cmd, r))
+				return 1
 		# A disc that does not build is a failure, and the other is still built and checked.
 		failed = 0
 		built = []

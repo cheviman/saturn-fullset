@@ -3,9 +3,9 @@ Name:         sgl_cubes.py
 Description:  libsgl's options in a model, the discs for the judge (#508, #259): builds sdk/tests/sgl_cubes from a
               reference build of the sdk, runs each disc on the native with --dump, and checks that each option's
               disc and its control differ in VDP1 VRAM, so the option reaches the chips.
-Version:      0.1.0
+Version:      0.1.1
 Created:      07-12-2026
-Modified:     07-12-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_cubes.py [reference] [--discs DIR] [--keep FOLDER] [--frames N] [emulator options]
@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -56,6 +57,8 @@ def build(args, base):
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(base / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:

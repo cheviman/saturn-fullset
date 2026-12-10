@@ -10,7 +10,8 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               The discs run in threads, each in its own folder, and print in their order (#612).
 Version:      0.3.0
 Created:      23-11-2026
-Modified:     09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612)
+Modified:     09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612; the tree's Janus,
+              #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #108): the CD block sends an audio track's samples straight to the SCSP, so
@@ -45,6 +46,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import cdda_analysis
 import framecheck
 import pieces
@@ -508,6 +510,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		dated = dict(os.environ, SOURCE_DATE_EPOCH=str(DISC_DATE))
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True, env=dated)

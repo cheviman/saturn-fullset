@@ -4,9 +4,9 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.3.0
+Version:      0.3.1
 Created:      30-11-2026
-Modified:     05-12-2026
+Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #17): the reference is the files decoded here by the decoder written from QOA's
@@ -69,6 +69,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from audio_codecs import read_header, wav_write
 from frt_perf import read_cache
@@ -838,6 +839,11 @@ def main():
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622); never for the
+		# controls that put their own code in Janus's place, which no option says to janus_args: AST_FEED changes the
+		# janus target's sources and AST_DRIVER's driver waits on janus_stage, targets only a Janus of its own has.
+		if replaced not in ("driver", "feed"):
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
 		if args.build_only:

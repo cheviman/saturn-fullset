@@ -55,6 +55,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/build_lock.py build/sdk --control
    ```
 
+   The checks that build a program of their own link the Janus of the tree they are given (#622), as a project links
+   an installed one: `-DSATURN_JANUS_TREE=<tree>` makes the sdk link `<tree>/janus` and build no Janus of its own.
+   `buildtree.janus_args` gives it, after building the tree's `janus_stage` under the tree's lock, so a Janus
+   source changed since is compiled again, or its build fails and the check with it. A check whose project gets an
+   sdk, a toolchain file, a configuration or a `LIBJANUS_` option other than the tree's builds its own, as do the
+   checks whose subject is that build (`relink.py`, `reproducible.py`, `subdir_project.py` and the ones that build
+   an installed Janus); so does every check with `SATURN_JANUS_TREE=off` in the environment. `shared_janus.py`
+   builds the SCI project both ways and must find the same A.BIN, and times them; its control puts an `#error` in a
+   Janus source after the tree's build, which the check must fail on (run it alone: it changes the tree's sources
+   until it ends):
+
+   ```
+   py sdk/tests/shared_janus.py build/sdk
+   py sdk/tests/shared_janus.py build/sdk --control
+   ```
+
    The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
    its IP.BIN), so the loop is change, build, run, with no image step (#70):
 

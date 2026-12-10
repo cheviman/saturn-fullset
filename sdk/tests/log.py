@@ -8,7 +8,8 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
 Version:      0.4.0
 Created:      30-11-2026
-Modified:     09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612)
+Modified:     09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
+              the tree's Janus where a build's options leave it the tree's, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way: what the SCI must send is worked out here from the test's own sources and the level
@@ -41,6 +42,7 @@ import threading
 from pathlib import Path
 
 import buildlog
+import buildtree
 import chipcheck
 import framecheck
 import pieces
@@ -571,8 +573,11 @@ def build_all(reference, base, jobs):
 	for config, (build_type, options, _, _) in BUILDS.items():
 		build = base / config
 		build_command = [cmake, "--build", str(build)] + (["-j", str(jobs)] if jobs else [])
-		for cmd in ([cmake, "-S", str(PROJECT), "-B", str(build), "-DCMAKE_BUILD_TYPE=" + build_type] + common + options,
-				build_command):
+		configure = [cmake, "-S", str(PROJECT), "-B", str(build), "-DCMAKE_BUILD_TYPE=" + build_type] + common + options
+		# The reference tree's Janus, built once per tree, unless this build's options change it (#622): the whole
+		# line, its type and options too, as debug's Debug and noassert's LIBJANUS_ options make a Janus of their own.
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
+		for cmd in (configure, build_command):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
@@ -594,6 +599,7 @@ def check_bad_level(base, builds):
 	for name in ("CMAKE_MAKE_PROGRAM", "SATURN_SDK", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			cmd.append("-D%s=%s" % (name, entries[name]))
+	# No Janus of the tree's (#622): the configure must stop on the level, before any Janus is built.
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	message = " ".join((r.stdout + r.stderr).split())
 	check(r.returncode != 0 and "the log level is 'loud', not one of error, warn, info, debug, trace" in message,

@@ -5,9 +5,9 @@ Description:  Measures the audio codecs a Saturn could play (issue #50): encodes
               lowered setting, decodes it on this machine and on the native emulator with the same decoders, checks
               that both give the same samples, and prints the table: bit rate, CPU for each second of sound, RAM, and
               the quality against the original. --build-only leaves the discs for a console.
-Version:      0.1.1
+Version:      0.1.2
 Created:      30-11-2026
-Modified:     05-12-2026
+Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #50): each disc's samples are checked by a hash of them all against the host's
@@ -46,6 +46,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from frt_perf import CLOCK_HZ, read_cache
 
@@ -431,6 +432,8 @@ def main():
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
