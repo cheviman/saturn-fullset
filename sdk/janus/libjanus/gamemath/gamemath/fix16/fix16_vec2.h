@@ -199,7 +199,7 @@ extern fix16_t fix16_vec2_sqr_length(const fix16_vec2_t *v0);
 /// (sdk/tests/fix16_vec_unit_bound.py, 10-12-2026): 0.52 steps at most over 1096 vectors on the native
 /// (0.51 at #588's (-500, -404)), 21 of them past half a step, and 0.57 over a million more in the same arithmetic
 /// worked out in Python. Exactly half a step needs each component near a tie checked against the exact unit vector
-/// in integers: 1.41 times the cycles on average for the test's variant, open in #628.
+/// in integers: 1.41 times the cycles on average for the test's variant, so the bound stands (Sebas, #628).
 /// The zero vector stays the zero vector.
 ///
 /// @param v0 The vector, made unit in place.

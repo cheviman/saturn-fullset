@@ -291,7 +291,7 @@ extern fix16_t fix16_vec3_sqr_length(const fix16_vec3_t *v0);
 /// over 1096 vectors on the native, at #588's (100616314, -57557076, 23909852), 31 of them past half a step, and
 /// 0.56 over a million more in the same arithmetic worked out in Python. Exactly half a step needs each component
 /// near a tie checked against the exact unit vector in integers: 1.44 times the cycles on average for the test's
-/// variant, open in #628.
+/// variant, so the bound stands (Sebas, #628, 10-12-2026).
 /// The zero vector stays the zero vector.
 ///
 /// @param v0 The vector, made unit in place.

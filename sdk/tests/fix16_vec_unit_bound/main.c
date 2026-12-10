@@ -3,7 +3,7 @@
  *    Description:  The bound gamemath's exact unit vectors meet (#628) on the SH-2: fix16_vec3_normalized,
  *                  fix16_vec3_normalize, fix16_vec3_normalize_start/_end, fix16_vec2_normalized and
  *                  fix16_vec2_normalize over a sweep across fix16's range, a control and a variant rounded to the
- *                  nearest step exactly (half a step, the choice #628 leaves to Sebas), written to VDP2 VRAM for
+ *                  nearest step exactly (half a step, which #628 measured and left out), written to VDP2 VRAM for
  *                  fix16_vec_unit_bound.py to check against the exact unit vector; and the cycles of one unit
  *                  vector, the library's against the variant's, in interleaved passes over the master's FRT.
  *    Version:      0.1.0

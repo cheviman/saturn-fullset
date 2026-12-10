@@ -8,8 +8,8 @@ Description:  The bound gamemath's exact unit vectors meet (#628) on the native 
               exactly, and each component is within the bound fix16_vec3.h and fix16_vec2.h state, which must be
               at least the one this script derives from the arithmetic's three parts; the control (the components
               cut instead of rounded) must pass that bound. The same arithmetic, modelled here, is swept over many
-              more vectors. And the variant rounded to the nearest step exactly (#628's choice for Sebas): within
-              half a step, and its cycles against the library's.
+              more vectors. And the variant rounded to the nearest step exactly (#628's rejected option, kept as
+              the test's reference for its cost): within half a step, and its cycles against the library's.
 Version:      0.1.0
 Created:      10-12-2026
 Modified:     10-12-2026
