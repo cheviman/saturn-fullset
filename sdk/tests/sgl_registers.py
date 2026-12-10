@@ -82,7 +82,7 @@ MM_TEST_HOST = os.path.join(HERE, "mm", "host")
 # Janus's VDP2 setters scroll.c calls, built with it on the PC (#571): they write the same shadow.
 JANUS_SOURCES = ["vdp2_regs.c", "vdp2_scrn_cell.c", "vdp2_scrn_scroll.c", "vdp2_scrn_reduction.c", "vdp2_scrn_rotation.c",
 	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c", "vdp2_vram_tables.c",
-	"vdp2_scrn_fields.c"]
+	"vdp2_scrn_fields.c", "vdp2_access.c"]
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
 SKIP_REGS = {"HCNT", "VCNT", "TVSTAT"}
@@ -1354,13 +1354,17 @@ def wide_members():
 	return names
 
 
+# The copies --janus gives of Janus's sources, by name: a control's broken copy of slScrAutoDisp's placement (#616).
+JANUS_COPIES = {}
+
+
 def janus_sources(folder):
 	"""Janus's setters scroll.c may call, copied beside the harness: each includes "vdp-internal.h" in quotes, which
 	the compiler looks for beside the source first, where Janus's real one sits (as sdk/tests/vdp2 does)."""
 	copies = []
 	for name in JANUS_SOURCES:
 		copy = os.path.join(folder, name)
-		shutil.copyfile(os.path.join(JANUS_VDP, name), copy)
+		shutil.copyfile(JANUS_COPIES.get(name, os.path.join(JANUS_VDP, name)), copy)
 		copies.append(copy)
 	return copies
 
@@ -1432,7 +1436,9 @@ def main():
 	parser.add_argument("--keep")
 	parser.add_argument("--errors", type=int, default=12)
 	parser.add_argument("--controls", action="store_true", help="run the controls")
+	parser.add_argument("--janus", action="append", default=[], help="compile this copy of one of Janus's sources")
 	args = parser.parse_args()
+	JANUS_COPIES.update({os.path.basename(p): p for p in args.janus})
 	if args.controls:
 		return controls(args)
 	regs = offsets()
@@ -1634,19 +1640,21 @@ def controls(args):
 			and r"^FAIL scroll\.md:\d+: slPlaneNbg1 has no record of registers$"], [], 0, 2)
 
 	# Copies of libsgl's scroll.c with one rule broken in each (#521): the runs of the function must find it.
-	def source_control(name, functions, old, new, expect, lines=None):
+	def source_control(name, functions, old, new, expect, lines=None, janus=None):
 		"""lines: how many distinct lines of slScrAutoDisp's records the broken copy must miss, as scroll.md
-		gives it for that copy."""
+		gives it for that copy. janus: the Janus source the copy breaks instead of scroll.c (#616)."""
 		nonlocal bad
 		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
 		try:
-			text = open(os.path.join(LIBSGL, "scroll.c"), encoding="utf-8").read()
+			path = os.path.join(JANUS_VDP, janus) if janus else os.path.join(LIBSGL, "scroll.c")
+			text = open(path, encoding="utf-8").read()
 			problems = []
 			if text.count(old) != 1:
-				problems.append(f"scroll.c has {text.count(old)} of the text it changes")
-			source = os.path.join(folder, "scroll.c")
+				problems.append(f"{os.path.basename(path)} has {text.count(old)} of the text it changes")
+			source = os.path.join(folder, os.path.basename(path))
 			open(source, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
-			command = [sys.executable, os.path.abspath(__file__), "--source", source, "--cc", args.cc]
+			command = [sys.executable, os.path.abspath(__file__), "--janus" if janus else "--source", source, "--cc",
+				args.cc]
 			for function in functions:
 				command += ["--function", function]
 			if lines is not None:
@@ -1734,35 +1742,38 @@ def controls(args):
 		return int(m.group(1))
 
 	auto_diff = [r"DIFF slScrAutoDisp .*records/slScrAutoDisp"]
+	# Since #616 the rule is Janus's placement (vdp2_access.c) under scroll.c's options and exceptions: a copy
+	# breaks the one that holds the step.
 	source_control("slScrAutoDisp, VRAM-B with the manual's table", ["slScrAutoDisp"],
-		"if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {", "if (0) {", auto_diff,
-		auto_misses("VRAM-B with the manual's table"))
+		"\t_sgl_auto_t3(after_b, setup.timings);\n", "", auto_diff, auto_misses("VRAM-B with the manual's table"))
 	source_control("slScrAutoDisp, VRAM-A with VRAM-B's table", ["slScrAutoDisp"],
-		"if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {", "if (!four && (pnd == SGL_AUTO_B_EXTRA_PND)) {",
+		"\t_sgl_auto_t3(after_b, setup.timings);\n",
+		"\t_sgl_auto_t3(after_b, setup.timings);\n\t_sgl_auto_t3(after_a, setup.timings);\n",
 		auto_diff, auto_misses("VRAM-A with VRAM-B's table"))
 	source_control("slScrAutoDisp, a character read against its screen's last pattern name read", ["slScrAutoDisp"],
 		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(pnd - 1)", auto_diff,
-		auto_misses("or against the last one"))
+		auto_misses("or against the last one"), "vdp2_access.c")
 	source_control("slScrAutoDisp, a timing a read leaves set back to E", ["slScrAutoDisp"],
-		"\t\t\ttaken &= ~(1UL << at[i]);\n",
-		"\t\t\ttaken &= ~(1UL << at[i]);\n\t\t\trow[at[i]] = VDP2_VRAM_CYCP_CPU_RW;\n",
+		"\t_sgl_auto_tried(row_a, tried_a);\n\t_sgl_auto_tried(row_b, tried_b);\n", "",
 		auto_diff, auto_misses("a timing a read leaves set back to E"))
 	source_control("slScrAutoDisp without F", ["slScrAutoDisp"],
-		"\t\trow[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;\n", "", auto_diff, auto_misses("no F"))
+		"\t\town[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;\n", "", auto_diff, auto_misses("no F"), "vdp2_access.c")
 	source_control("slScrAutoDisp with VRAM-B's row in CYCB0", ["slScrAutoDisp"],
-		"_sgl_auto_write(CYCB0L, CYCB0U, other_b);\n\t_sgl_auto_write(CYCB1L, CYCB1U, row_b);",
-		"_sgl_auto_write(CYCB1L, CYCB1U, other_b);\n\t_sgl_auto_write(CYCB0L, CYCB0U, row_b);", auto_diff,
+		"VDP2_ACCESS_ROW_IN_SECOND, VDP2_ACCESS_FILL_NO_ACCESS);\n"
+		"\t_sgl_auto_b1(&pattern, setup.split[VDP2_ACCESS_VRAM_B]);\n",
+		"VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_NO_ACCESS);\n", auto_diff,
 		auto_misses("VRAM-B's row in CYCB0"))
 	source_control("slScrAutoDisp with 1/2 winning over 1/4", ["slScrAutoDisp"],
-		"*reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
-		"*reduction = half ? VDP2_ACCESS_REDUCTION_HALF : (quarter ? VDP2_ACCESS_REDUCTION_QUARTER :", auto_diff,
-		auto_misses("the reduction bit for 1/2 winning over the one for 1/4"))
+		"screen->reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
+		"screen->reduction = half ? VDP2_ACCESS_REDUCTION_HALF : (quarter ? VDP2_ACCESS_REDUCTION_QUARTER :",
+		auto_diff, auto_misses("the reduction bit for 1/2 winning over the one for 1/4"), "vdp2_access.c")
 	source_control("slScrAutoDisp with eight timings whatever the width", ["slScrAutoDisp"],
-		"== VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS_HIRES :", "== VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS :",
+		"\tvdp2_access_setup_get(screens, &setup);\n",
+		"\tvdp2_access_setup_get(screens, &setup);\n\tsetup.timings = VDP2_ACCESS_TIMINGS;\n",
 		auto_diff, auto_misses("eight timings whatever the width"))
 	source_control("slScrAutoDisp with the blocks interleaved", ["slScrAutoDisp"],
 		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(k % pnd)", auto_diff,
-		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"))
+		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"), "vdp2_access.c")
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

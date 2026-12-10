@@ -4,7 +4,7 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      07-12-2026
  *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531),
  *                  09-12-2026 (0.3.0: the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's
@@ -14,7 +14,8 @@
  *                  pair, a bit map's map offset, the pattern name control register's supplement, a screen's
  *                  character control read back, #614),
  *                  09-12-2026 (0.5.0: the coordinate increment for a scale, a rotation parameter table's pairs,
- *                  RPTA's and KTCTL's fields and a perspective coefficient table's longword, #615)
+ *                  RPTA's and KTCTL's fields and a perspective coefficient table's longword, #615),
+ *                  09-12-2026 (0.6.0: BGON's display enables, #616)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here keeps state, writes a register or checks what it is given: a value out of a field's range
@@ -372,6 +373,10 @@ vdp2_fields_char_control_get(uint32_t screen, uint16_t chctl)
 #define VDP2_FIELDS_CHCTL_CHCN		0x70
 
 /* -- Fields of one register each (#613) -- */
+
+/// BGON's display enables, NBG0 to RBG1 in bits 0 to 5 (N0ON to R1ON); bits 7 and 6 are no screen's (ST-058-R2
+/// 4.1, Screen Display Enable Register, p. 48) (#616).
+#define VDP2_FIELDS_BGON_ON		0x3F
 
 /// BGON's transparent display enables, NBG0 to RBG0 in bits 8 to 12 (N0TPON to R0TPON); bits 15 to 13 are no
 /// screen's (ST-058-R2 4.1, Screen Display Enable Register, p. 48).

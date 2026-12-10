@@ -202,6 +202,7 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_scrn_color_offset.c \
 	scu/bus/b/vdp/vdp2_scrn_display.c \
 	scu/bus/b/vdp/vdp2_scrn_fields.c \
+	scu/bus/b/vdp/vdp2_access.c \
 	scu/bus/b/vdp/vdp2_scrn_lncl.c \
 	scu/bus/b/vdp/vdp2_scrn_ls.c \
 	scu/bus/b/vdp/vdp2_scrn_mosaic.c \

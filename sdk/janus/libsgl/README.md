@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.20.0
+	Version:      0.21.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -21,7 +21,8 @@
 	              plane and byte-wide settings are Janus's fields, SGL's exceptions on top, #613; 0.19.0: the maps,
 	              pages and bit maps from addresses, the bank policy the caller's, #614; the shared files' counts
 	              and the map offset's fourth bit, #614; 0.20.0: the reduction, the rotation parameter tables,
-	              the coefficient tables and the perspective table through Janus and gamemath, #615)
+	              the coefficient tables and the perspective table through Janus and gamemath, #615; 0.21.0:
+	              slScrAutoDisp over Janus's placement of the cycle patterns, #616)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -153,7 +154,7 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`, `vdp2_scrn_rotation_bank_set` (new, #615, #614) | KTCTL's and KTAOF's bytes as #380's rule gives them; `vdp2_scrn_rotation_coeff_params_set` writes KTCTL from a whole parameter set. Ours writes the parameter's fields and offset from the place in VRAM and gives KAst, the rest an exception (the #615 rows below) |
 | slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | `vdp2_scrn_rotation_table_read`, `vdp2_scrn_rotation_table_init`, `vdp2_scrn_rotation_table_address_set`, `vdp2_scrn_rotation_matrix_set` (new, #615), gamemath's `fix16_screen_plane.h` | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM. Ours fills the tables, RPTA and the matrix, and gamemath gives the exact ramp; SGL's rounding, whole address and half screen are exceptions |
 | slMakeKtable | `vdp2_fields_coeff_perspective` (new, #615) | the coefficient table written to VDP2 VRAM during the call (#380). Ours gives 128 / n to the nearest; SGL's rounded down is an exception |
-| slScrAutoDisp | SGL's | SGL's choice of cycle patterns (scroll.md, #522, #531); the VDP2's access limits are Janus's `vdp2/access.h`, which it calls |
+| slScrAutoDisp | `vdp2_access_setup_get`, `vdp2_access_row_place`, `vdp2_access_vram_rows`, `vdp2_access_cycp_write` (new, #616), `vdp2_regs_field_set` | SGL's choice of cycle patterns (scroll.md, #522, #531) within the VDP2's access limits (`vdp2/access.h`) is Janus's placement, `vdp2_access_place` its whole call; SGL's two other choices are its options, SGL's errors the exceptions below |
 
 ### Every write through Janus (#581)
 
@@ -165,7 +166,7 @@ of Janus's, or an `SGL exception:` step where SGL is against the field or ST-058
 
 | SGL's rule | Janus's call |
 |---|---|
-| a field cleared and a value ORed in under a mask: slPage*'s CHCTLA and MPOFN, slBitMap*, slOverPat*, slKtableRA, slKtableRB, slScrAutoDisp's BGON | `vdp2_regs_bits_set` (`vdp2/map.h`) |
+| a field cleared and a value ORed in under a mask: slPage*'s CHCTLA and MPOFN, slBitMap*, slOverPat*, slKtableRA, slKtableRB | `vdp2_regs_bits_set` (`vdp2/map.h`) |
 | a register written whole: the maps, MPOFR, RPTA, the cycle patterns, RAMCTL's banks | `vdp2_regs_word_set`, and `vdp2_regs_word_get` for every read |
 | slTVOff: TVMD with DISP cleared, written during the call | `vdp2_regs_bits_set(TVMD, ...)`, then `vdp2_regs_write_now(TVMD)` |
 | slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv: the tables' copy in libsgl's memory | `vdp2_scrn_rotation_tables_set`, copied by `vdp2_scrn_rotation_tables_sync` at each V-blank-in (`vdp2/scrn_rotation.h`) |
@@ -177,11 +178,12 @@ where the VDP2 reads table B (RPTA6 set, ST-058-R2 6.3, p. 158-159). Janus's cal
 so that SGL's choice stays libsgl's (`docs/decisions.md`, #581). `sdk/tests/vdp2/vdp2_test.c` checks the calls
 against the manual, and `py sdk/tests/vdp2/regs_controls.py` breaks each rule in a copy and expects its checks to fail.
 
-### Ours first, SGL's exceptions on top (#484, #613, #614, #615)
+### Ours first, SGL's exceptions on top (#484, #613, #614, #615, #616)
 
-Since #613 the character, plane and byte-wide settings are ours, since #614 the maps, pages and bit maps, and since
-#615 the reduction, the rotation parameter tables, the coefficient tables and the perspective table: each function hands its arguments to a Janus call
-that writes the fields ST-058-R2 gives (`vdp2/fields.h`) and nothing else, and where SGL's registers come out
+Since #613 the character, plane and byte-wide settings are ours, since #614 the maps, pages and bit maps, since #615
+the reduction, the rotation parameter tables, the coefficient tables and the perspective table, and since #616
+slScrAutoDisp's cycle patterns: each function hands its arguments to a Janus call that writes the fields ST-058-R2
+gives (`vdp2/fields.h`) and nothing else, and where SGL's registers come out
 otherwise, libsgl keeps an `SGL exception:` step on top of it, so a program made for SGL still gets SGL's registers
 (CLAUDE.md, "OUR LIBRARIES REPLACE SEGA'S"). The last column is what a copy of `scroll.c` without the exception misses
 of `spec/`'s records, a register of a state each (`py sdk/tests/sgl_exceptions.py --cc gcc`): first in the
@@ -221,6 +223,10 @@ functions' own runs, then, from #614, in the runs of the files of several functi
 | slKtableRA, slKtableRB | as above | KTAOF's byte cleared past its 3 bits | 538, 538 |
 | slKtableRA, slKtableRB | as above | RxKTAOS from the CPU's whole address: only an address outside VRAM differs | 17, 0 |
 | slMakeKtable | `vdp2_fields_coeff_perspective`: 128 / n to the nearest, within half a unit of 1/65536, and the line color 127 - (n + 6) / 8 (Figure 6.7) | 800000H / n rounded down: a unit lower in 8146 of the 16382 | 2 (both tables' SHA-256) |
+| slScrAutoDisp | Janus's placement (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); VRAM-A NBG2 and NBG3, VRAM-B NBG0 and NBG1, VRAM-B's row in its second half when it is split and a split bank's free timings F as SGL fills them (SGL's choices, `VDP2_ACCESS_ROW_IN_SECOND` and `VDP2_ACCESS_FILL_NO_ACCESS`) | with eight timings, VRAM-B's character read may also take T3 after its pattern name read in T0 | 1004 |
+| slScrAutoDisp | as above | a timing a read leaves keeps its code: reads no screen needs | 800 |
+| slScrAutoDisp | as above | VRAM-B's row in CYCB1 also when the bank isn't split, where the VDP2 reads CYCB0 (p. 33) | 4416 |
+| slScrAutoDisp | `vdp2_regs_field_set` with BGON's display enables, bits 5 to 0 (p. 48) | BGON's low byte the argument's whole, bits 7 and 6 too | 408 |
 
 The bank a rotation screen's data is in is the caller's to say (`vdp2_scrn_rotation_bank_set`): `VDP2_SCRN_BANK_KEEP`,
 the default, gives the address's bank the use and leaves the other banks as they are, which the VDP2 allows (it reads
@@ -360,7 +366,8 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     broken in each, which must fail. slScrAutoDisp (#531): both of its records, every line from the base state in the
     resolution it names, forward and reversed, its return and all 144 registers; the cycle patterns' rule is SGL's
     choice within the VDP2's limits, which are Janus's `vdp2/access.h`; `--controls` runs nine broken copies of it,
-    each of which must miss as many lines as scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38).
+    each of which must miss as many lines as scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38): since
+    #616 five of `scroll.c` and four of Janus's `vdp2_access.c`, where the rule is (`--janus`).
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's

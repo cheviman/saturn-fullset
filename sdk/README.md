@@ -3046,6 +3046,7 @@ cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
 py sdk/tests/vdp2/regs_controls.py              (54 controls of the register-level calls, #581, #613 to #615)
 py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
+py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)
 ```
 
 On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s

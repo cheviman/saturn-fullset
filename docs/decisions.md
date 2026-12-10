@@ -9359,6 +9359,61 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   scroll.c (#616's entry). **Not measured:** Linux and macOS (the join's), the console, and how SGL halves the span at
   640 and 704 dots in spec/'s records (no record has it: scroll.md's #380 run).
 
+### slScrAutoDisp's cycle patterns are Janus's placement, an option; SGL's choices are its options, SGL's errors exceptions in libsgl (#616, 09-12-2026)
+
+- **Janus places the reads** (`vdp2/access.h` 0.2.0, `vdp2_access.c`, new). `vdp2_access_place(screens)` reads TVMD,
+  RAMCTL, CHCTLA, CHCTLB and ZMCTL from Janus's copy of the registers, places the NBGs' reads and writes the eight
+  cycle pattern registers. It returns false when a VRAM has no pattern, and writes nothing then. Its steps are calls
+  of their own:
+  - `vdp2_access_setup_get`: the screens' settings and the timings;
+  - `vdp2_access_row_place`: a VRAM's row, with the table a character read keeps (the manual's by default) and,
+    if asked, the codes the search left;
+  - `vdp2_access_vram_rows`: which half of a split VRAM takes the row, and what its free timings get;
+  - `vdp2_access_cycp_write`.
+  `vdp2_access_timings` gives four timings at HRESO 2 to 7 (Figure 3.3). The placement is an option beside the
+  patterns a program writes by hand (`vdp2_vram_cycp_set`), which stay Janus's default: only slScrAutoDisp calls it.
+- **#581's first reading, row by row.** Each figure is the registers that a copy of scroll.c without the exception
+  misses of the records' 6707 states.
+  - Janus's, the hardware's rules:
+    - the screens' settings read back, both reduction bits of a screen being "up to 1/4" (p. 129);
+    - the reads per screen (Tables 3.2 and 3.3);
+    - no pattern with more reads than timings or a reserved color count.
+  - Choices, the placement's way of choosing: VRAM-A NBG2 then NBG3, VRAM-B NBG0 then NBG1; the blocks; the
+    earliest timing; the search backing up.
+  - Choices, options:
+    - VRAM-B's row in the second half when VRAM-B is split (`VDP2_ACCESS_ROW_IN_SECOND`; Janus's default is the
+      first);
+    - a split bank's free timings F as SGL fills them (`VDP2_ACCESS_FILL_NO_ACCESS`; Janus's default is E). This is
+      the kind asked of Sebas, written as option (a) until he says otherwise.
+  - Errors, exceptions in libsgl:
+    - VRAM-B's character read in T3 after T0 with eight timings, against Table 3.4: 1004;
+    - a timing a read leaves keeps its code, so the pattern has reads no screen needs: 800;
+    - VRAM-B's row in CYCB1 also when the bank isn't split, where the VDP2 reads CYCB0 (p. 33): 4416;
+    - BGON's low byte the argument's whole, bits 7 and 6 being no screen's (p. 48): 408.
+  - Not measured (//?): HRESO 4 to 7. Janus gives four timings; SGL's isn't known, so there is no exception.
+- **The host test** `sdk/tests/access_place.py` runs the 3344 lines of both records, 3228 distinct cases:
+  - 1936 patterns, all within access.h's limits;
+  - 1292 cases without a pattern by their reads' count or a reserved color count, 0 by Table 3.4, and nothing
+    written in them.
+  Its four controls each break a limit:
+  - Table 3.4 left out: 778 times;
+  - eight timings at every resolution: 2500;
+  - 1/2 winning over 1/4: 304;
+  - CYCB0L and CYCB1L swapped: 4155.
+- **sgl_registers.py's nine broken copies of the rule follow it.** Five break scroll.c and four break Janus's
+  `vdp2_access.c` through `--janus`, a copy of one of Janus's sources. Each gives the base's differences (1004, 32,
+  352, 800, 11380, 10498, 1640, 7012 and 104) and scroll.md's lines.
+- **Not checked** (//?, proposed as an issue): the screens Table 5.2 (p. 130) says can't be displayed with a reduction,
+  and the color counts p. 129 allows with one. The program sets them; the placement takes what is set.
+- **Measured** (PC, Windows, 09-12-2026): `sgl_registers.py --cc gcc` the same 88 lines as at base, byte for byte;
+  `sgl_exceptions.py` 47 runs, every count as written (the four new 1004, 800, 4416 and 408), the control 0 in every
+  function and shared file; `access_place.py` ok, its four controls failing and the copy passing; the nine slScrAutoDisp
+  controls of `sgl_registers.py --controls`, run alone, each with the base's differences; `vdp2_test` (MSVC) 146 checks
+  ok; `sgl_names.py` passes with its five controls; the SH-2 libraries build without a warning. **Not measured on this
+  change:** `sgl_registers.py --controls` whole and `sgl_janus_candidates.py`, running on a copy of this tree as it is
+  committed (the base took 95 and 123 minutes): the commit after this one adds them here. **Not measured:** Linux and
+  macOS (the join's), the console, and HRESO 4 to 7.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
