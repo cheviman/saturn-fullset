@@ -10233,6 +10233,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
   other code, not run here.
 
+### A SYSRES keeps OREG31, the code the boot ROM reads after it (#631, 10-12-2026)
+
+- **The Japanese boot ROM 1.003 hung at power-on, before any picture, with or without a disc**: at its reset vector
+  it reads OREG31 and goes on only on 0DH or F0H; on anything else it issues SYSRES and waits in an endless loop
+  (H'232) for the reset. The native's SYSRES (#278) built the SMPC anew with the rest of the console, so OREG31 read
+  0 after it and the ROM reset the console every 100 ms for good. #448's note that 1.003 leaves `hello` black was
+  this.
+- **Chosen: OREG31 goes over a SYSRES, holding 0DH.** It is SYSRES's result parameter (ST-169-R1 p.29); SYSRES is a
+  type A command, whose flow ends with the master in an endless loop waiting for the exception (Table 2.4, p.13;
+  Figure 2.1, p.14), so the result is read by what the exception starts, the boot ROM at the power-on vector; and
+  the SMPC gives the reset, it doesn't take it (Figure 1.1, p.2: SYSRES is one of its outputs). `//?` Whether the
+  SMPC's other registers (OREG0-30, the IREGs, the parallel I/O's settings) keep theirs is not stated: they are
+  built as power-on builds them. `//?` What OREG31 reads at a cold power-on, and what F0H stands for, isn't stated
+  either: 0 here, so the ROM resets the console once, 100 ms after power-on.
+- **Not the dump, not the CD block, not the disc's IP.BIN**: the loop is the ROM's first instructions, before it
+  reaches the CD block, and Mednafen 1.32.1 runs the same file to its logo (#631's comments).
+- Measured (Windows, MSVC Release, 1800 frames, every frame's hash): with the 1.003 file, Virtua Fighter 2 (Japan)
+  (Rev C) and `hello` (also on its copy named Oct 12, 1994) were black for all 1800 frames and now show a picture
+  from frame 119 and the SEGA SATURN logo with "Ver.1.003" from frame 419 to the end. The other eight boot ROMs and the EUR one with
+  `hello`, Virtua Fighter 2 on 1.01 (J) and Daytona USA on 1.01a (U) are identical frame by frame before and after.
+  `smpc_commands` checks OREG31 after a SYSRES on the machine; the native before this change fails it (0x00).
+- **Open**: past the logo no disc starts on 1.003 in Mednafen either; whether one does on a console with this ROM is
+  `//?` until one is measured.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
