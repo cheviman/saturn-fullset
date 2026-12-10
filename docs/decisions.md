@@ -8130,6 +8130,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   next, so a period is RTCOR+1 counts), and the divider's phase (taken as running from reset, as the ITU's).
 - **A save state changes**: the timer's next match and the refresh's hold are saved. `STATE_VERSION` 33.
 
+### The CD block drive's times, read against the captures (#471, 09-12-2026)
+
+- **Read**: srg320's 26 captures of the CD block's side (40 MHz, `docs/srg320-captures.md`, "The CD block's side"),
+  their names and four of the images. They hold the CD data stream at double speed and the report bytes, and nothing
+  of the drive's link (COMREQ, COMSYNC, SCI0) or of a command's timing.
+- **The library's times** (`src/drive/disc.h`, `DiscDriveConfig`; φ 20 MHz, which the captures' 100 ns DRAM word and
+  the CD's rate agree with), each against the captures:
+
+  | Time | The library's | The captures | Verdict |
+  |---|---|---|---|
+  | Sector, double speed | 133,333 cycles (6.667 ms) | a word every 5.67 µs, 1176 a sector: 6.667 ms | the same |
+  | Sector, single speed | 266,667 cycles (13.33 ms, 75 a second) | none | `//?` the CD's rate |
+  | Link frame period | the sector's, 332,520 cycles (16.626 ms) with no disc turning | none | `//?` |
+  | Byte spacing (strobes) | 4,000 cycles (200 µs) | none | `//?` a guess |
+  | Seek, read, ring seek to its address | 1,333,333 cycles (66.7 ms), whatever the distance | none | `//?` |
+  | Where a read lands | 4 frames before | none | `//?` Ymir's |
+  | Scan | 15 frames a sector period | none | `//?` |
+  | Looking for a disc | 64,000,000 cycles (3.2 s) | none | `//?` a JVC ENR-013A's |
+  | Command to report | the next link frame | none | `//?` |
+
+  No value differs from a capture, so none changes. To measure the rest: from the SH-2 on a console, the sector period
+  at both speeds, a seek's time against its distance and a read's start (the issue proposed with this).
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
