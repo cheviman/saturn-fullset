@@ -10697,3 +10697,27 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
     MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
     own runs.
+
+### The SCU DSP's DMA reads one long word a step at add 1 off the B-bus (#559, 09-12-2026)
+
+- **What was wrong:** from the bus to data RAM, off the A-bus, the native stepped RA0 by add / 2 long words
+  (htmlsaturn's, `_dspDma01` and `_dspDma03`). Add 1, which the assembler takes when the add is omitted (SCU User's
+  Manual, pp. 132, 134), gave 0: every word of the transfer came from the first address.
+- **What the pages give:** the bulletin's item 16 (read add values, for the DSP's DMA instruction too):
+  add 0 or 1 in the A-bus I/O area, only 1 everywhere else; p. 134, the count from data RAM: add 0 or 1, "32bit
+  units"; item 27: from the B-bus the add must be 010B. The console (#49) had already shown add 2 (immediate count)
+  moving one long word in work RAM-H.
+- **Now** (`scu.cpp`, `_dmaReadStep`, one for both counts, held or not): work RAM-H at add 1 steps one long word, as at
+  add 2; the A-bus as before (0 stays, any other add one long word); the B-bus at 010B one long word, as before.
+- **Not known, marked `//?` there:** the adds those pages don't allow (add 0 and 4-64 on work RAM-H, add 0 on A-bus
+  areas 1-3, 2-64 on the A-bus, every add but 010B on the B-bus). They keep the old step. MAME keeps RA0 with add 1 on
+  work RAM; item 16 is taken over an emulator. No console run of add 1 (a disc is proposed).
+- **Measured** (Windows, MSVC, Release, over the round's base 3374a5e2): `emu/tests/scu/dma_read.cpp` 22 of 22 (both
+  counts, held or not, per area), its control (the step before #559 put back) fails 4, the work RAM-H add 1 cases.
+  htmlsaturn's case file has the old step in its four `wramh_add1` cases (DMA01, 03, 05, 07), left out by name; with
+  those names removed the four differ. ctest 74 of 74. The test games at 900, 1800, 2700 and 3600 and Daytona's race
+  against the base's native: 45 of 45 frames the same. The A/B doesn't see the change: temporary counters on those
+  games found no read at add 1 off the A-bus and the B-bus (their control: on `dma_read.cpp` they print its 22
+  transfers by area, add and count). The games' DSP reads are VDP1 at add 2 (count from data RAM) in every one, and
+  work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?` above. Not run:
+  Linux and macOS, the console.
