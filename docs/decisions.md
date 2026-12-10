@@ -7605,7 +7605,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Not drawn: the A screen's lines below.
   - `//?` The fetch address is ORed per cell on the console; the native ORs the plane addresses, which is the same
     when the two screens share their plane, page and pattern name sizes and their scroll, as on every page measured,
-    and not otherwise: not measured.
+    and not otherwise: not measured (#681).
   - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
     screen that is off (not counted).
   - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
