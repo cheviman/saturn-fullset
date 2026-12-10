@@ -15,6 +15,30 @@
 #include <mic3d/sizes.h>
 #include <mic3d/workarea.h>
 #include <mic3d/shade_rules.h>
+/* A model drawn into the program's own command list (#586), beside
+ * render_mesh_xform and without its state: model_draw and model_points_place,
+ * with their options, each stated by its arithmetic in mic3d/model_draw.h:
+ *
+ *   model_view_t's projection  MODEL_PROJECTION_PERSPECTIVE (gamemath's
+ *                              math3d_view_point_project) or _SHIFT (one unit
+ *                              one dot), distance_whole its distance's
+ *                              fraction cleared
+ *   model_view_t's cull        a face's back by its turned normal dotted with
+ *                              its corner A (MODEL_CULL_NORMAL_POINT) or by
+ *                              its z (MODEL_CULL_NORMAL_Z)
+ *   an attribute's depth rule  MODEL_DEPTH_LEAST, _GREATEST, _MEAN of its
+ *                              corners, or _PREVIOUS, the face before's key
+ *   near, far, near_clip_shift a face kept by its key alone, the near limit
+ *                              shifted by near_clip_shift for a face with the
+ *                              near clip bit
+ *   model_list_t               the command written in the memory the program's
+ *                              list gives (draw_list_work_drawn, liblayer2d)
+ *
+ * with one light's level and the depth cue by a shift (#580) for the faces
+ * whose bits ask. The model's records are read where the program's layout
+ * says (model_attribute_layout_t). render_mesh_xform doesn't call them, and
+ * what it draws is as it was */
+#include <mic3d/model_draw.h>
 
 #define TEXTURE_SIZE(w, h)       ((uint16_t)((((w) >> 3) << 8) | ((h) & 255)))
 #define TEXTURE_VRAM_INDEX(addr) ((uint16_t)((uintptr_t)(addr) >> 3))
