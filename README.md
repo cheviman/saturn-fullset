@@ -39,9 +39,25 @@ everything is shared.
 
 — Sebastian Toyos, 16-11-2026
 
-**Status:** founding, 16-11-2026. No code yet. What exists out there and the gaps are in
-[`docs/research.md`](docs/research.md); the work, in the repository's issues; the map by stages, in
-[`docs/plan.md`](docs/plan.md); the decisions in force, in [`docs/decisions.md`](docs/decisions.md).
+**Status, 09-12-2026:** the SDK builds discs that run on the emulator and boot on a console through a SAROO.
+Start at [`sdk/README.md`](sdk/README.md): [from nothing to a disc](sdk/README.md#from-nothing-to-a-disc) builds
+the SDK from this repository, and [a project of your own](sdk/README.md#installing-and-a-project-of-your-own)
+installs it and makes a project with `janus new`. The toolchain, GCC for the SH-2 and for the 68000, is built from
+its sources ([`sdk/toolchain`](sdk/toolchain/README.md)). The SDK's checks run its discs on the native emulator in
+[`emu/`](emu/README.md), headless, and compare each frame with the one expected. The work is in the repository's
+[issues, by milestone](https://github.com/cheviman/saturn-fullset/milestones); what exists out there and the gaps,
+in [`docs/research.md`](docs/research.md); the map by stages, in [`docs/plan.md`](docs/plan.md); the decisions in
+force, in [`docs/decisions.md`](docs/decisions.md).
+
+**The first release is the SDK 0.1**, a developer preview of the SDK alone
+([its milestone](https://github.com/cheviman/saturn-fullset/milestone/9)), not out yet: a prebuilt toolchain for
+Windows, Linux and macOS, so nobody compiles GCC ([#19](https://github.com/cheviman/saturn-fullset/issues/19));
+one getting started page from a clean machine to a `janus new` project whose disc passes its check in the emulator
+and boots on a console through a SAROO ([#474](https://github.com/cheviman/saturn-fullset/issues/474)); and our
+libraries in place of SGL's, with libsgl only SGL's names over them
+([#484](https://github.com/cheviman/saturn-fullset/issues/484)). The emulator, the BIOS, the SAROO work and the
+recompilation will move to projects of their own, and the SDK 0.1 doesn't depend on any of them being released.
+The emulator will stay linked here for development only: the SDK's checks run on it.
 
 ---
 
@@ -92,26 +108,23 @@ to the Saturn on this SDK. It is the real program that tells the SDK what it nee
 
 ## Layout
 
-Folders appear when their work starts.
+Folders appear when their work starts; the rest of the map is in [`docs/plan.md`](docs/plan.md).
 
 | folder | what |
 |---|---|
-| `emu/` | the native LLE debugging emulator, with the MCP server inside |
-| `sdk/` | the middle layer and the SGL face, on top of Janus, libyaul renamed (clean side only) |
+| `sdk/` | the SDK: Janus (libyaul renamed) and its libraries, libsgl (SGL's names over ours), the samples, the project template, the toolchain's recipe and the checks (clean side only) |
+| `tools/` | the programs the SDK's build runs on the PC: `janus` (new projects, libraries added), the disc (`satdisc`), the assets (`satasset`), the SCU DSP's assembler (`satdsp`), compression (`satpack`) and the crash screen's symbols (`satsym`) |
+| `emu/` | the native LLE debugging emulator, with its MCP server: the SDK's checks run on it. It moves to a project of its own |
 | `spec/` | the clean-room specification of SGL and SBL (spec side only) |
-| `manual/` | the hardware manual (every claim with how it was verified) and the SDK manual |
-| `tests/hw/` | hardware test programs, run on the console and in the emulator |
-| `tools/` | asset tools: images, models, audio, disc |
-| `hardware/` | the serial cable, the SAROO dev firmware, the Wi-Fi cartridge |
-| `skill/` | the Claude skill |
-| `ports/outrunners/` | the Saturn port of OutRunners |
-| `any2saturn/` | static recompilation into the Saturn: other machines' games without decompiling them ([`docs/recomp.md`](docs/recomp.md)) |
-| `recomp/` | the recompiler: Saturn games to native executables, on the emulator's core ([`docs/recomp.md`](docs/recomp.md)) |
+| `recomp/` | static recompilation of Saturn code, for now sh2c, the SH-2 to C++ translator ([`docs/recomp.md`](docs/recomp.md)). It moves to a project of its own |
+| `docs/` | the decisions in force, the research, the plan by stages, the clean room's rules and the debugging contract |
 
 ## Platforms
 
-Windows, Linux and macOS from day one: each change is built and tested on all three (Windows x64,
-Linux x64, macOS ARM). One left for later never arrives.
+Windows, Linux and macOS, each change built and tested on all three: one left for later never arrives. Today the
+changes are built and checked on Windows x64 and Linux x64. macOS hasn't run yet, because the toolchain isn't built
+there: the prebuilt toolchains, macOS's one universal binary for Intel and Apple silicon, and the CI on the three
+are [#19](https://github.com/cheviman/saturn-fullset/issues/19), part of the SDK 0.1.
 
 ## Supporting it
 
