@@ -554,6 +554,11 @@ draw_list_work_words_write(uint32_t table, const draw_list_words_t *words)
 void
 draw_list_work_send(void)
 {
+	// 1142 cycles on the native for libsgl's list of 32 sprites and a cube (sgl_list_cost.py, #624), against 910 for
+	// libsgl's own send before #579. Already cut, not to be looked at again: libgcc's shift for each word's mask bit
+	// and the DMA level chosen at each send (draw_list_work_words_write, _draw_list_work_bus_send). //? #680: the
+	// rest is the head's and END's words and masks read from the program's memory and the level from the work area;
+	// the cuts not taken, each with what it costs, are there.
 	for (uint32_t k = 0; k < _work.head_count; k++) {
 		draw_list_work_words_write(DRAW_LIST_WORK_HEAD_TABLE + k, &_work.head[k]);
 	}
