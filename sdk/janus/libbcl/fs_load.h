@@ -2,9 +2,10 @@
  *    Name:         fs_load.h
  *    Description:  fs_load(): one call that reads a file the build packed (saturn_add_disc's COMPRESSED) from the
  *                  disc and unpacks it to memory (#34). The file's header and its format: fs_pack.h.
- *    Version:      0.2.2
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.2.2: an example for every function, #44);
+ *    Modified:     20-12-2026 (0.3.0: fs_unpack(), #682);
+ *                  18-12-2026 (0.2.2: an example for every function, #44);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
@@ -78,6 +79,28 @@ typedef enum fs_load_status {
  * @endcode
  */
 extern fs_load_status_t fs_load(const char *path, void *destination, size_t destination_size, size_t *size);
+
+/** What fs_load() does once the file is read, for a packed file already whole in memory: file_size bytes at file, read
+ * in the background with cd_read_start() (cd-block/read.h, #682) or any other way. The same checks and statuses, but
+ * FS_LOAD_NOT_FOUND, FS_LOAD_READ_FAILED and FS_LOAD_NO_MEMORY, which only the read gives. file is only read.
+ *
+ * @param file The packed file's bytes, whole, as the disc holds them.
+ * @param file_size Its bytes.
+ * @param destination Where to unpack into.
+ * @param destination_size The destination's capacity in bytes; the file must unpack to no more than this.
+ * @param size Set to the bytes written on FS_LOAD_OK; NULL to skip it.
+ * @return FS_LOAD_OK on success, or the status saying what went wrong.
+ *
+ * ### Example
+ * @code{.c}
+ * // packed: a COMPRESSED file read whole with cd_read_start(), packed_size bytes
+ * static uint8_t level[65536];
+ * size_t size;
+ * fs_load_status_t status = fs_unpack(packed, packed_size, level, sizeof level, &size);
+ * @endcode
+ */
+extern fs_load_status_t fs_unpack(const void *file, size_t file_size, void *destination, size_t destination_size,
+    size_t *size);
 
 /** The size the packed file at path unpacks to, from its header (one sector read), so a program can allocate its
  * destination: FS_LOAD_OK, FS_LOAD_NOT_FOUND, FS_LOAD_READ_FAILED, FS_LOAD_NOT_PACKED, FS_LOAD_OTHER_FORMAT or

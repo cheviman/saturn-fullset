@@ -12782,6 +12782,51 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   before, 1,800-3,600 frames: 27 frames the same, 18 moved by the later PEND, all on the same attract, title or race,
   a few frames on or behind (xvsf at 3600 in the fade to its logo); the race's cars drawn whole on both.
 
+### Reading the disc in the background: steps on the master's FRT compare, a slice of sectors a frame (#682, 10-12-2026)
+
+- **What a game needs**: files read while it runs at 60 frames a second. `cd_block_sectors_read()` spins on every
+  command and sector with every interrupt masked: 668 sectors (64 KB, 300 KB and 1 MB) took 4.47 s in one frame on the
+  native (`cd_read`'s sync disc: 269 fields), about 1 ms a sector on the console (#392's SAROO run).
+- **What Janus does** (`cd-block/read.h`, `cd-block_read.c`): a read is queued (`cd_read_start()`) and taken by a
+  state machine whose every step sends a command or reads an answer and returns; the master SH-2's FRT compare B
+  (`cpu_frt_ocb_set()`) runs a few steps and sets the next look, 100 us ahead while an answer is awaited and 2 ms while
+  the drive reads. A sector's copy is the one long step, with the mask lowered to 7. At most `sectors_per_update` (3)
+  sectors are taken between two `cd_read_update()`s, once a frame: 180 a second at 60 frames. Ranges of 64 sectors,
+  the next asked for at 32 left (codec/stream.c's), one sector a 0x63 (#392), partition 22.
+- **Why the FRT and not the others**:
+  - The CD block's own interrupt (SCU external 0) never reaches the SH-2 with a SAROO (#288): it would work on a
+    drive and not on the board half the tests run on. The FRT is the SH-2's own.
+  - Steps from `cd_read_update()` alone, once a frame, would read one command's answer a frame, and a sector takes
+    three at least (Get Sector Number, 0x63, End Data Transfer): under 20 sectors a second.
+  - The slave SH-2 reading with `cd_block_sectors_read()` takes the slave from the game, and the CD block's commands
+    and HIRQ would be the two CPUs' to share: cd-block's functions hold no lock between the CPUs.
+- **The drive is one**: a sound from the disc (`codec/stream.h`) and a read refuse each other (`CD_READ_ERROR_STREAM`,
+  `CODEC_STREAM_ERROR_BUSY`), so neither cuts the other in silence; a `cd_block_sectors_read()` in the middle of a read
+  (`fs_load()`, `fopen()`) is served through the CD block's read hook: the read's sector ends, the drive stops, the
+  other read is made, and the read asks for the rest. `fs_unpack()` (libbcl) unpacks a packed file read this way.
+- **Measured on the native** (r13-base's, BIOS 1.01a (U), Windows; `py sdk/tests/cd_read.py`):
+  - bg: the workload (24,000 turns of the master and 48 squares of 32 dots) a field a frame with no read (60 frames
+    in 60 fields), and with the three files read: 273 frames in 273 fields, none missed; 668 sectors in 4.56 s, 146.4
+    a second (the sync control: 149.4, the native's 2x drive).
+  - The ticks' own time (`cd_read_stats_t.frt`): 506 and 508 us of the master a sector in two runs, 24 us a tick, 21
+    ticks and 5.2 commands a sector. The wait's turns (each 0.745 us, timed in an empty frame's wait) fell from 12,197 to 9,871 a
+    frame: 1.73 ms, 10.4% of a frame, 708 us a sector. The 200 us between the two are the interrupt's entry and exit
+    and what the ticks cost the loop around them; the turns are what the game sees.
+  - drive: the byte range (12,345 to 112,345 of F1M.BIN), the read cancelled at 200,704 bytes and the one after it, the
+    `cd_block_sectors_read()` in the middle (one yield, both files whole), the refusals both ways, and the packed file
+    against `fs_load()`: all pass. The DRIVE disc's ticks: 495 us a sector.
+  - The first run (40,000 turns, squares of 48) took two fields a frame with no read, the master's work and the VDP1's
+    list not fitting before VBLANK-IN; at 30 frames the slice gave 89 sectors a second, its 3 a frame. The header says
+    so: a game at 30 sets 6.
+- **Open**:
+  - The console: `7-682 bg`, `8-682 sync` and `9-682 drive` on the SD, beside #604's batch 2 (bg needs #604's change to
+    run a frame a field). Its screen gives the frames, the fields, the rate and the ticks' time a sector.
+  - //? The answer's look every 100 us against the native's answer in 333 us makes some 3 ticks a command that find
+    nothing; the console's answer time isn't measured. Its run says how many ticks a sector it takes.
+  - The copy by the CPU: an SH-2 DMAC copy (`cd_block_transfer_data_dmac()`'s) would free the master during it.
+  - Linux (WSL): the libraries and the three discs built, each program (A.BIN) identical to Windows' by sha256; not
+    run there. macOS: not built.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

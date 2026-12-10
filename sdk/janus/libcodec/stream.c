@@ -2,9 +2,10 @@
  *    Name:         stream.c
  *    Description:  Streamed sound (#17): see stream.h. The drive's reads, the window in work RAM, the decoding and
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
- *    Version:      0.2.4
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     16-12-2026 (0.2.4: the flags HIRQ has before each sector's transfer, #821);
+ *    Modified:     20-12-2026 (0.3.0: a play is refused while a background read is queued, #682);
+ *                  16-12-2026 (0.2.4: the flags HIRQ has before each sector's transfer, #821);
  *                  15-12-2026 (0.2.3: the WAITs that came after the data, and where the first bad header was; 0.2.2: a
  *                  transfer the block answers WAIT is asked again; 0.2.1: read_again counted by its reason, and the
  *                  last failed transfer, #821);
@@ -23,6 +24,7 @@
 #include <string.h>
 
 #include <cpu/cache.h>
+#include <cd-block/read.h>
 #include <cpu/frt.h>
 #include <fs/cd/cdfs.h>
 
@@ -926,6 +928,10 @@ codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *pl
 	if (play->loop && (play->loop_start >= file->info.samples ||
 	    file->info.samples - play->loop_start < CODEC_QOA_FRAME_SAMPLES)) {
 		return CODEC_STREAM_ERROR_ARGUMENT;
+	}
+	// The drive is the background reads' while one is queued (cd-block/read.h, #682): refused, not cut.
+	if (cd_read_busy()) {
+		return CODEC_STREAM_ERROR_BUSY;
 	}
 
 	codec_stream_stop();

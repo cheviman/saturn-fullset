@@ -2,9 +2,10 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.6
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     18-12-2026 (0.2.6: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *    Modified:     20-12-2026 (0.3.0: CODEC_STREAM_ERROR_BUSY, #682);
+ *                  18-12-2026 (0.2.6: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.2.4: the WAITs after the data, and where the first bad header was; 0.2.3: the
@@ -116,6 +117,8 @@ extern "C" {
 #define CODEC_STREAM_ERROR_FORMAT	(-4)
 /// @brief The sound driver isn't loaded (scsp_sound_init()), or there is no sound RAM for the feed.
 #define CODEC_STREAM_ERROR_SOUND	(-5)
+/// @brief A background read is queued (cd-block/read.h, #682): the drive is the reads' until they end.
+#define CODEC_STREAM_ERROR_BUSY		(-6)
 
 /// @brief How every sound plays.
 typedef struct codec_stream_config {
@@ -305,7 +308,8 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 /// half the feed is decoded, at twice the speed it plays (with 8 blocks and an update each 60th of a second, some 160
 /// ms at 44.1 kHz and 310 at 22), and the drive has come to the file.
 ///
-/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, or _SOUND before codec_stream_init.
+/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, _SOUND before codec_stream_init, or _BUSY while a background
+/// read is queued (cd_read_busy()).
 ///
 /// @param file The opened sound to play.
 /// @param play The level, pan, loop and loop_start for the sound.

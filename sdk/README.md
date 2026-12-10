@@ -3402,6 +3402,48 @@ python3 sdk/tests/cd_load.py build/sdk
 python3 sdk/tests/cd_load.py <build of the SDK before #392> --control --disc sectors
 ```
 
+Files are read in the background with `cd-block/read.h` (#682): `cd_read_start(&read)` queues a read (a file's
+first FAD, from `cdfs_path_find`, a byte offset, a length and a buffer) and returns at once; the program calls
+`cd_read_update()` once a frame, and each read that has ended since is told through its `done`, in the order they
+ended. Its `bytes` grows as sectors come and its `state` says where it is (queued, reading, done, cancelled or
+failed); `cd_read_cancel` takes one back. The sectors are taken by the master SH-2's free-running timer (its compare
+B): each tick sends a command or reads an answer and returns, never waits, and a sector's copy runs with the mask
+lowered to 7, so the VDPs' interrupts are taken during it. The CD block's own interrupt would be the natural trigger,
+but with a SAROO none reaches the SH-2 (#288). At most `sectors_per_update` sectors (3) are taken between two updates:
+180 a second at 60 frames, over a 2x drive's 150; a game at 30 frames sets 6 (`cd_read_config_set`). The drive is
+one: while a sound plays from the disc `cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a read is queued
+`codec_stream_play()` does (`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a read (`fs_load`,
+`fopen`) is made, the read stopping for it and going on after. A packed file read this way is unpacked with
+`fs_unpack(file, file_size, destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
+
+```c
+static void level_ready(cd_read_t *read, void *work) { /* read->state, read->bytes */ }
+
+cdfs_path_entry_t entry;
+cdfs_path_find("LEVEL2.BIN", &entry);
+static cd_read_t level;
+level = (cd_read_t){ .fad = entry.starting_fad, .length = entry.size, .buffer = buffer, .done = level_ready };
+cd_read_start(&level);
+while (true) {
+	cd_read_update();                       /* once a frame */
+	...
+}
+```
+
+The check, [`tests/cd_read`](tests/cd_read), builds three discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
+while a fixed workload draws a frame a field; `sync`, its control, reads the same files with `cd_block_sectors_read()`
+and must lose frames; `drive` reads a byte range, cancels a read halfway and reads another, makes a
+`cd_block_sectors_read()` in the middle of a read, plays a sound against a read both ways, and reads and unpacks a
+packed file against `fs_load()`. On the native (10-12-2026): `bg` ran 273 frames in 273 fields while it read 668
+sectors at 146 a second (`sync`: 149, and 269 fields in its one frame); the ticks took 506 us of the master a sector
+(`cd_read_stats_get`'s `frt`), and the game's free time fell 1.7 ms a frame, 10% of it (docs/decisions.md). Each
+disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo:
+
+```
+python3 sdk/tests/cd_read.py build/sdk
+python3 sdk/tests/cd_read.py build/sdk --build-only --tag <name> --keep <folder>
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it

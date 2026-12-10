@@ -36,6 +36,7 @@
 
 /* CS2 */
 #include <cd-block.h>
+#include <cd-block/read.h>
 
 #include <vdp.h>
 #include <scsp.h>

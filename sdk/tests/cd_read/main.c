@@ -1,0 +1,671 @@
+/**
+ *    Name:         main.c
+ *    Description:  The background read test's discs (#682): files of 64 KB to 1 MB read in the background while a fixed
+ *                  workload draws at 60 frames a second (BG), the same files read with cd_block_sectors_read() as its
+ *                  control (SYNC), and what a read does against the drive's other users (DRIVE). cd_read_test.h says
+ *                  what each disc does; the record in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console
+ *                  photo: it names the build (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
+ *    Version:      0.1.0
+ *    Created:      10-12-2026
+ *    Modified:     10-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+
+#include <codec/stream.h>
+#include <draw_list.h>
+#include <fs/cd/cdfs.h>
+#include <fs_load.h>
+#include <mm/lwram.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cd_read_test.h"
+
+#define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(0, CDR_RECORD_OFFSET))
+#define BACK_VRAM	VDP2_VRAM_ADDR(3, 0x1FFFE)
+
+_Static_assert(CDR_RECORD_OFFSET + CDR_RECORD_WORDS * sizeof(uint32_t) <= 0x60000, "the record ends in its bank");
+_Static_assert(CDR_W_FILES + CDR_FILES * CDR_FILE_WORDS <= CDR_W_DRIVE, "the files' words end before DRIVE's");
+_Static_assert(CDR_STATE_QUEUED == CD_READ_STATE_QUEUED && CDR_STATE_READING == CD_READ_STATE_READING &&
+    CDR_STATE_DONE == CD_READ_STATE_DONE && CDR_STATE_CANCELLED == CD_READ_STATE_CANCELLED &&
+    CDR_STATE_FAILED == CD_READ_STATE_FAILED, "cd_read_test.h's states are cd_read_state_t's");
+_Static_assert(CDR_STREAM_PLAYING == CODEC_STREAM_PLAYING && CDR_ERROR_STREAM == CD_READ_ERROR_STREAM &&
+    CDR_ERROR_BUSY == CODEC_STREAM_ERROR_BUSY, "cd_read_test.h's values are Janus's");
+_Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "the stats are CDR_STATS_WORDS words");
+
+// The build's name for the photo, and the hashes the files must give (cd_read.py's, 0 for none: the screen's verdict
+// then leaves them out).
+#ifndef CDR_TAG
+#define CDR_TAG			"?"
+#endif
+#ifndef CDR_EXPECT_F64
+#define CDR_EXPECT_F64		0
+#endif
+#ifndef CDR_EXPECT_F300
+#define CDR_EXPECT_F300		0
+#endif
+#ifndef CDR_EXPECT_F1M
+#define CDR_EXPECT_F1M		0
+#endif
+#ifndef CDR_EXPECT_RANGE
+#define CDR_EXPECT_RANGE	0
+#endif
+#ifndef CDR_EXPECT_PACKED
+#define CDR_EXPECT_PACKED	0
+#endif
+
+#define F64			0
+#define F300			1
+#define F1M			2
+
+// The polygons' place: a grid over the 320 x 224 screen, CDR_POLYGON_SIZE apart.
+#define SCREEN_WIDTH		320
+#define SCREEN_HEIGHT		224
+#define GRID_COLUMNS		8
+#define POLYGON_COLOR		RGB1555(1, 31, 16, 0).raw
+// The sprite layer hidden: priority 0, which the VDP2 takes as transparent (ST-058-R2 p.224, as tests/vdp1_endcode
+// reads it). The VDP1 still draws the workload; the screen shows the text on the back screen.
+#define SPRITE_PRIORITY		0
+
+// The sound DRIVE plays: cd_load's slot and blocks.
+#define SLOT			4
+#define BLOCKS			8
+
+#define CHECK(condition)	_check((condition), __LINE__)
+
+static const char * const _names[CDR_FILES] = { "F64.BIN", "F300.BIN", "F1M.BIN" };
+static const uint32_t _sizes[CDR_FILES] = { CDR_F64_SIZE, CDR_F300_SIZE, CDR_F1M_SIZE };
+static const uint32_t _expect[CDR_FILES] = { CDR_EXPECT_F64, CDR_EXPECT_F300, CDR_EXPECT_F1M };
+
+static uint8_t _buf64[CDR_F64_SIZE] __aligned(16);
+static uint8_t _buf300[CDR_F300_SIZE] __aligned(16);
+static uint8_t *_buffers[CDR_FILES];
+
+static cdfs_path_entry_t _entries[CDR_FILES];
+static cd_read_t _reads[CDR_FILES];
+
+// VBLANK-INs since the start (the fields), and the program's frames.
+static volatile uint32_t _fields = 0;
+static uint32_t _frames = 0;
+static uint32_t _done_calls = 0;
+
+static void
+_check(bool good, uint32_t line)
+{
+	if (!good && RECORD[CDR_W_FAILED] == 0) {
+		RECORD[CDR_W_FAILED] = line;
+	}
+}
+
+// What size bytes hash to: whole words, the last one with zeros after the end; nothing past the end is read.
+static uint32_t
+_bytes_hash(const uint8_t *bytes, uint32_t size)
+{
+	uint32_t hash = CDR_FNV_OFFSET;
+	uint32_t i = 0;
+
+	for (; i + 4 <= size; i += 4) {
+		const uint32_t word = ((uint32_t)bytes[i] << 24) | ((uint32_t)bytes[i + 1] << 16) |
+		    ((uint32_t)bytes[i + 2] << 8) | bytes[i + 3];
+
+		hash = (hash ^ word) * CDR_FNV_PRIME;
+	}
+	if (i < size) {
+		uint32_t word = 0;
+
+		for (uint32_t k = 0; k < 4; k++) {
+			word = (word << 8) | ((i + k < size) ? bytes[i + k] : 0);
+		}
+		hash = (hash ^ word) * CDR_FNV_PRIME;
+	}
+	return hash;
+}
+
+static void
+_vblank_in(void *work __unused)
+{
+	_fields++;
+}
+
+static void
+_done(cd_read_t *read __unused, void *work __unused)
+{
+	_done_calls++;
+}
+
+static bool
+_ended(const cd_read_t *read)
+{
+	return read->state != CD_READ_STATE_QUEUED && read->state != CD_READ_STATE_READING;
+}
+
+static void
+_stats_record(void)
+{
+	cd_read_stats_t stats;
+
+	cd_read_stats_get(&stats);
+
+	const uint32_t * const words = (const uint32_t *)&stats;
+
+	for (uint32_t i = 0; i < CDR_STATS_WORDS; i++) {
+		RECORD[CDR_W_STATS + i] = words[i];
+	}
+}
+
+// ---------- BG and SYNC: the workload ----------
+
+// The master's share of the workload.
+static void
+_work(void)
+{
+	for (volatile uint32_t i = 0; i < CDR_WORK_LOOPS; i++) {
+	}
+}
+
+// The VDP1's: CDR_POLYGONS squares.
+static void
+_draw(void)
+{
+	draw_list_begin(NULL);
+
+	for (uint32_t i = 0; i < CDR_POLYGONS; i++) {
+		const int16_t x = (int16_t)((i % GRID_COLUMNS) * (SCREEN_WIDTH - CDR_POLYGON_SIZE) / (GRID_COLUMNS - 1));
+		const int16_t y = (int16_t)((i / GRID_COLUMNS) * (SCREEN_HEIGHT - CDR_POLYGON_SIZE) /
+		    ((CDR_POLYGONS + GRID_COLUMNS - 1) / GRID_COLUMNS));
+
+		draw_list_shape_t shape = {
+			.kind = DRAW_LIST_SHAPE_POLYGON,
+			.color = POLYGON_COLOR,
+			.draw_mode = { .cc_mode = VDP1_CMDT_CC_REPLACE }
+		};
+
+		shape.points[0] = (int16_vec2_t){ .x = x, .y = y };
+		shape.points[1] = (int16_vec2_t){ .x = x + CDR_POLYGON_SIZE - 1, .y = y };
+		shape.points[2] = (int16_vec2_t){ .x = x + CDR_POLYGON_SIZE - 1, .y = y + CDR_POLYGON_SIZE - 1 };
+		shape.points[3] = (int16_vec2_t){ .x = x, .y = y + CDR_POLYGON_SIZE - 1 };
+		(void)draw_list_shape_add(&shape, 1);
+	}
+
+	draw_list_submit();
+}
+
+// The wait for the sync, counted in turns: the master's free time. Stops at turns_max, for the calibration.
+static uint32_t
+_wait(uint32_t turns_max)
+{
+	uint32_t idle = 0;
+
+	while (vdp1_sync_busy() && idle < turns_max) {
+		idle++;
+	}
+	return idle;
+}
+
+// A turn's time: the same loop timed for CDR_CALIBRATE_TURNS turns of a frame's wait, an empty frame's (the VDP1 draws
+// nothing and the master waits for the change, longer than the turns). The record says 0 if the wait ended first.
+static void
+_calibrate(void)
+{
+	cpu_perf_t perf;
+
+	draw_list_begin(NULL);
+	draw_list_submit();
+	vdp1_sync();
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+
+	const uint32_t turns = _wait(CDR_CALIBRATE_TURNS);
+
+	cpu_perf_stop(&perf);
+	RECORD[CDR_W_TURN_US] = (turns == CDR_CALIBRATE_TURNS) ? cpu_perf_us_get(&perf) : 0;
+	CHECK(turns == CDR_CALIBRATE_TURNS);
+	vdp1_sync_wait();
+}
+
+// One frame of the workload: the reads' update, the master's work, the VDP1's list, and the wait for the sync.
+// Returns the wait's turns.
+static uint32_t
+_frame(void)
+{
+	cd_read_update();
+	_work();
+	_draw();
+	vdp1_sync();
+
+	const uint32_t idle = _wait(UINT32_MAX);
+
+	_frames++;
+	return idle;
+}
+
+// A window of frames: the fields each took and the free time, into the record from base.
+static void
+_window_frame(uint32_t *fields_before, uint32_t w_frames, uint32_t w_fields, uint32_t w_missed, uint32_t w_fields_max,
+    uint32_t w_idle_min, uint32_t w_idle_sum)
+{
+	const uint32_t idle = _frame();
+	const uint32_t fields = _fields;
+	const uint32_t took = fields - *fields_before;
+
+	*fields_before = fields;
+
+	RECORD[w_frames]++;
+	if (w_fields != 0) {
+		RECORD[w_fields] += took;
+	}
+	if (w_missed != 0 && took > 1) {
+		RECORD[w_missed]++;
+	}
+	if (w_fields_max != 0 && took > RECORD[w_fields_max]) {
+		RECORD[w_fields_max] = took;
+	}
+	if (RECORD[w_frames] == 1 || idle < RECORD[w_idle_min]) {
+		RECORD[w_idle_min] = idle;
+	}
+	RECORD[w_idle_sum] += idle;
+}
+
+static void
+_files_find(void)
+{
+	for (uint32_t f = 0; f < CDR_FILES; f++) {
+		CHECK(cdfs_path_find(_names[f], &_entries[f]) == 0 && _entries[f].size == _sizes[f]);
+	}
+}
+
+static void
+_workload(void)
+{
+	draw_list_init();
+	vdp1_sync_interval_set(-1);
+
+	_buffers[F64] = _buf64;
+	_buffers[F300] = _buf300;
+	_buffers[F1M] = lwram_malloc(CDR_F1M_SIZE);
+	CHECK(_buffers[F1M] != NULL);
+	if (_buffers[F1M] == NULL) {
+		return;
+	}
+	_files_find();
+
+	_calibrate();
+	// A frame begun at a field's start: the calibration's sync ends at a change, as every frame's does.
+	(void)_frame();
+
+	uint32_t fields_before = _fields;
+
+	for (uint32_t i = 0; i < CDR_BASE_FRAMES; i++) {
+		_window_frame(&fields_before, CDR_W_BASE_FRAMES, CDR_W_BASE_FIELDS, 0, 0, CDR_W_BASE_IDLE_MIN,
+		    CDR_W_BASE_IDLE_SUM);
+	}
+
+	cpu_perf_t perf;
+
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+
+#if CDR_DISC == CDR_BG
+	for (uint32_t f = 0; f < CDR_FILES; f++) {
+		_reads[f] = (cd_read_t){
+			.fad = _entries[f].starting_fad, .offset = 0, .length = _sizes[f], .buffer = _buffers[f],
+			.done = _done, .work = NULL
+		};
+		CHECK(cd_read_start(&_reads[f]) == CD_READ_OK);
+	}
+
+	for (uint32_t frame = 0; frame < CDR_READ_FRAMES_MAX; frame++) {
+		bool all = true;
+
+		_window_frame(&fields_before, CDR_W_FRAMES, CDR_W_FIELDS, CDR_W_MISSED, CDR_W_FIELDS_MAX, CDR_W_IDLE_MIN,
+		    CDR_W_IDLE_SUM);
+		for (uint32_t f = 0; f < CDR_FILES; f++) {
+			const uint32_t at = CDR_W_FILES + f * CDR_FILE_WORDS;
+
+			if (_ended(&_reads[f])) {
+				if (RECORD[at + CDR_FILE_FRAME] == 0) {
+					RECORD[at + CDR_FILE_FRAME] = frame + 1;
+				}
+			} else {
+				all = false;
+			}
+		}
+		if (all) {
+			break;
+		}
+	}
+	cpu_perf_stop(&perf);
+	// The ends told, as a game's next frame does.
+	cd_read_update();
+#else
+	// The control: the same files in one frame, each with cd_block_sectors_read().
+	{
+		const uint32_t frame_fields = _fields;
+
+		for (uint32_t f = 0; f < CDR_FILES; f++) {
+			const int ret = cd_block_sectors_read(_entries[f].starting_fad, _buffers[f], _sizes[f]);
+
+			_reads[f].state = (ret == 0) ? CD_READ_STATE_DONE : CD_READ_STATE_FAILED;
+			_reads[f].bytes = (ret == 0) ? _sizes[f] : 0;
+			RECORD[CDR_W_FILES + f * CDR_FILE_WORDS + CDR_FILE_FRAME] = 1;
+		}
+		cpu_perf_stop(&perf);
+		(void)frame_fields;
+		_window_frame(&fields_before, CDR_W_FRAMES, CDR_W_FIELDS, CDR_W_MISSED, CDR_W_FIELDS_MAX, CDR_W_IDLE_MIN,
+		    CDR_W_IDLE_SUM);
+		// The frame the reads were in counts what they took: fields_before was read before them.
+	}
+#endif
+
+	RECORD[CDR_W_READ_US] = cpu_perf_us_get(&perf);
+
+	uint32_t sectors = 0;
+
+	for (uint32_t f = 0; f < CDR_FILES; f++) {
+		const uint32_t at = CDR_W_FILES + f * CDR_FILE_WORDS;
+
+		sectors += (_sizes[f] + CDFS_SECTOR_SIZE - 1) / CDFS_SECTOR_SIZE;
+		RECORD[at + CDR_FILE_HASH] = _bytes_hash(_buffers[f], _sizes[f]);
+		RECORD[at + CDR_FILE_BYTES] = _reads[f].bytes;
+		RECORD[at + CDR_FILE_STATE] = _reads[f].state;
+		CHECK(_reads[f].state == CD_READ_STATE_DONE && _reads[f].bytes == _sizes[f]);
+		if (_expect[f] != 0) {
+			CHECK(RECORD[at + CDR_FILE_HASH] == _expect[f]);
+		}
+	}
+	RECORD[CDR_W_READ_SECTORS] = sectors;
+
+	// The workload a field a frame with no read: what the reads are measured against.
+	CHECK(RECORD[CDR_W_BASE_FIELDS] == RECORD[CDR_W_BASE_FRAMES]);
+
+#if CDR_DISC == CDR_BG
+	// No frame of two fields, and the drive's pace: the screen's verdict, the script's too.
+	CHECK(RECORD[CDR_W_MISSED] == 0);
+	CHECK((uint64_t)sectors * 1000000ULL * 100ULL >=
+	    (uint64_t)RECORD[CDR_W_READ_US] * CDR_DRIVE_SECTORS_PER_SECOND * CDR_THROUGHPUT_MIN_PERCENT);
+	CHECK(_done_calls == CDR_FILES);
+#else
+	// The control must miss frames.
+	CHECK(RECORD[CDR_W_MISSED] != 0);
+#endif
+
+	// The VDP1 draws nothing more: the text is all the screen has.
+	draw_list_begin(NULL);
+	draw_list_submit();
+	vdp1_sync();
+	vdp1_sync_wait();
+}
+
+// ---------- DRIVE ----------
+
+// Frames of the update alone until the read has ended, and one more for its end to be told; not for ever.
+static void
+_until(const cd_read_t *read, uint32_t bytes)
+{
+	for (uint32_t i = 0; i < CDR_DRIVE_FRAMES_MAX; i++) {
+		if (_ended(read) || (bytes != 0 && read->bytes >= bytes)) {
+			break;
+		}
+		cd_read_update();
+		codec_stream_update();
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+	cd_read_update();
+}
+
+static void
+_drive(void)
+{
+	uint8_t * const big = lwram_malloc(CDR_F1M_SIZE);
+
+	CHECK(big != NULL);
+	if (big == NULL) {
+		return;
+	}
+	_files_find();
+
+	volatile uint32_t * const d = &RECORD[CDR_W_DRIVE];
+
+	// A byte range: neither end on a sector's.
+	cd_read_t range = {
+		.fad = _entries[F1M].starting_fad, .offset = CDR_RANGE_OFFSET, .length = CDR_RANGE_LENGTH,
+		.buffer = _buf300, .done = _done
+	};
+
+	CHECK(cd_read_start(&range) == CD_READ_OK);
+	_until(&range, 0);
+	d[CDR_D_RANGE_HASH] = _bytes_hash(_buf300, CDR_RANGE_LENGTH);
+	d[CDR_D_RANGE_STATE] = range.state;
+	CHECK(range.state == CD_READ_STATE_DONE && range.bytes == CDR_RANGE_LENGTH);
+	if (CDR_EXPECT_RANGE != 0) {
+		CHECK(d[CDR_D_RANGE_HASH] == CDR_EXPECT_RANGE);
+	}
+
+	// Taken back halfway, and another read after it.
+	cd_read_t whole = {
+		.fad = _entries[F1M].starting_fad, .offset = 0, .length = CDR_F1M_SIZE, .buffer = big, .done = _done
+	};
+
+	CHECK(cd_read_start(&whole) == CD_READ_OK);
+	_until(&whole, CDR_CANCEL_AT);
+	cd_read_cancel(&whole);
+	d[CDR_D_CANCEL_STATE] = whole.state;
+	d[CDR_D_CANCEL_BYTES] = whole.bytes;
+	CHECK(whole.state == CD_READ_STATE_CANCELLED && whole.bytes >= CDR_CANCEL_AT && whole.bytes < CDR_F1M_SIZE);
+
+	cd_read_t after = {
+		.fad = _entries[F300].starting_fad, .offset = 0, .length = CDR_F300_SIZE, .buffer = _buf300, .done = _done
+	};
+
+	CHECK(cd_read_start(&after) == CD_READ_OK);
+	_until(&after, 0);
+	d[CDR_D_AFTER_HASH] = _bytes_hash(_buf300, CDR_F300_SIZE);
+	d[CDR_D_AFTER_STATE] = after.state;
+	CHECK(after.state == CD_READ_STATE_DONE);
+	if (CDR_EXPECT_F300 != 0) {
+		CHECK(d[CDR_D_AFTER_HASH] == CDR_EXPECT_F300);
+	}
+
+	// A cd_block_sectors_read() in the middle of a read: both whole.
+	cd_read_stats_t stats;
+
+	CHECK(cd_read_start(&whole) == CD_READ_OK);
+	_until(&whole, CDR_MIDDLE_AT);
+	CHECK(!_ended(&whole));
+	d[CDR_D_MIDDLE_RET] = (uint32_t)cd_block_sectors_read(_entries[F64].starting_fad, _buf64, CDR_F64_SIZE);
+	d[CDR_D_MIDDLE_HASH] = _bytes_hash(_buf64, CDR_F64_SIZE);
+	_until(&whole, 0);
+	d[CDR_D_BIG_HASH] = _bytes_hash(big, CDR_F1M_SIZE);
+	d[CDR_D_BIG_STATE] = whole.state;
+	cd_read_stats_get(&stats);
+	d[CDR_D_YIELDED] = stats.yielded;
+	CHECK(d[CDR_D_MIDDLE_RET] == 0 && whole.state == CD_READ_STATE_DONE && stats.yielded >= 1);
+	if (CDR_EXPECT_F64 != 0 && CDR_EXPECT_F1M != 0) {
+		CHECK(d[CDR_D_MIDDLE_HASH] == CDR_EXPECT_F64 && d[CDR_D_BIG_HASH] == CDR_EXPECT_F1M);
+	}
+
+	// A sound from the disc: a read is refused while it plays, and a play while a read is queued.
+	codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
+	codec_stream_file_t file;
+	const codec_stream_play_t play = { .level = 0, .pan = 0, .loop = true, .loop_start = CDR_LOOP_START };
+
+	config.slot = SLOT;
+	config.blocks = BLOCKS;
+	scsp_sound_init();
+	CHECK(codec_stream_init(&config) == CODEC_STREAM_OK);
+	CHECK(codec_stream_file_open("LONG.QOA", &file) == CODEC_STREAM_OK);
+	CHECK(codec_stream_play(&file, &play) == CODEC_STREAM_OK);
+
+	cd_read_t small = {
+		.fad = _entries[F64].starting_fad, .offset = 0, .length = CDR_F64_SIZE, .buffer = _buf64, .done = _done
+	};
+
+	for (uint32_t i = 0; i < CDR_DRIVE_FRAMES_MAX && codec_stream_state_get() != CODEC_STREAM_PLAYING; i++) {
+		codec_stream_update();
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+	d[CDR_D_STREAM_PLAY] = codec_stream_state_get();
+	d[CDR_D_START_STREAM] = (uint32_t)cd_read_start(&small);
+	codec_stream_stop();
+	d[CDR_D_START_AFTER] = (uint32_t)cd_read_start(&small);
+	d[CDR_D_PLAY_BUSY] = (uint32_t)codec_stream_play(&file, &play);
+	_until(&small, 0);
+	CHECK(d[CDR_D_STREAM_PLAY] == CODEC_STREAM_PLAYING);
+	CHECK((int32_t)d[CDR_D_START_STREAM] == CD_READ_ERROR_STREAM);
+	CHECK((int32_t)d[CDR_D_START_AFTER] == CD_READ_OK);
+	CHECK((int32_t)d[CDR_D_PLAY_BUSY] == CODEC_STREAM_ERROR_BUSY);
+	CHECK(small.state == CD_READ_STATE_DONE);
+
+	// A packed file read in the background and unpacked, against fs_load().
+	cdfs_path_entry_t packed_entry;
+
+	CHECK(cdfs_path_find("BIG.BIN", &packed_entry) == 0);
+
+	uint8_t * const packed = malloc(packed_entry.size);
+
+	CHECK(packed != NULL);
+	if (packed != NULL) {
+		cd_read_t read = {
+			.fad = packed_entry.starting_fad, .offset = 0, .length = packed_entry.size, .buffer = packed,
+			.done = _done
+		};
+		size_t size = 0;
+		size_t load_size = 0;
+
+		CHECK(cd_read_start(&read) == CD_READ_OK);
+		_until(&read, 0);
+		CHECK(read.state == CD_READ_STATE_DONE);
+		d[CDR_D_PACKED_STATUS] = fs_unpack(packed, packed_entry.size, _buf300, CDR_F300_SIZE, &size);
+		d[CDR_D_PACKED_HASH] = _bytes_hash(_buf300, (uint32_t)size);
+		free(packed);
+
+		d[CDR_D_LOAD_STATUS] = fs_load("BIG.BIN", big, CDR_F1M_SIZE, &load_size);
+		d[CDR_D_LOAD_HASH] = _bytes_hash(big, (uint32_t)load_size);
+		CHECK(d[CDR_D_PACKED_STATUS] == FS_LOAD_OK && d[CDR_D_LOAD_STATUS] == FS_LOAD_OK);
+		CHECK(size == CDR_PACKED_SIZE && load_size == CDR_PACKED_SIZE);
+		CHECK(d[CDR_D_PACKED_HASH] == d[CDR_D_LOAD_HASH]);
+		if (CDR_EXPECT_PACKED != 0) {
+			CHECK(d[CDR_D_PACKED_HASH] == CDR_EXPECT_PACKED);
+		}
+	}
+
+	// The range, the read taken back, the one after it, the one with the read in its middle, the small one and the
+	// packed one.
+	d[CDR_D_DONE_CALLS] = _done_calls;
+	CHECK(_done_calls == 6);
+}
+
+// ---------- The screen ----------
+
+static const char *
+_verdict(void)
+{
+	return (RECORD[CDR_W_FAILED] == 0) ? "PASS" : "FAIL";
+}
+
+static void
+_show(void)
+{
+	dbgio_printf("\x1b[2J\x1b[1;1Hcd_read 0.1.0 (#682) %s\n", CDR_TAG);
+	dbgio_printf("disc %s\n\n", (CDR_DISC == CDR_BG) ? "BG" : (CDR_DISC == CDR_SYNC) ? "SYNC (control)" : "DRIVE");
+
+#if CDR_DISC != CDR_DRIVE
+	const uint32_t base_frames = RECORD[CDR_W_BASE_FRAMES];
+	const uint32_t frames = RECORD[CDR_W_FRAMES];
+
+	dbgio_printf("base frames %lu fields %lu\n", (unsigned long)base_frames,
+	    (unsigned long)RECORD[CDR_W_BASE_FIELDS]);
+	dbgio_printf("base idle min %lu avg %lu\n", (unsigned long)RECORD[CDR_W_BASE_IDLE_MIN],
+	    (unsigned long)((base_frames != 0) ? RECORD[CDR_W_BASE_IDLE_SUM] / base_frames : 0));
+	dbgio_printf("read frames %lu fields %lu\n", (unsigned long)frames, (unsigned long)RECORD[CDR_W_FIELDS]);
+	dbgio_printf("missed %lu  max fields %lu\n", (unsigned long)RECORD[CDR_W_MISSED],
+	    (unsigned long)RECORD[CDR_W_FIELDS_MAX]);
+	dbgio_printf("read idle min %lu avg %lu\n", (unsigned long)RECORD[CDR_W_IDLE_MIN],
+	    (unsigned long)((frames != 0) ? RECORD[CDR_W_IDLE_SUM] / frames : 0));
+	dbgio_printf("read %lu us, %lu sectors\n", (unsigned long)RECORD[CDR_W_READ_US],
+	    (unsigned long)RECORD[CDR_W_READ_SECTORS]);
+	if (RECORD[CDR_W_READ_US] != 0) {
+		dbgio_printf("rate %lu sectors/s\n",
+		    (unsigned long)((uint64_t)RECORD[CDR_W_READ_SECTORS] * 1000000ULL / RECORD[CDR_W_READ_US]));
+	}
+	for (uint32_t f = 0; f < CDR_FILES; f++) {
+		const uint32_t at = CDR_W_FILES + f * CDR_FILE_WORDS;
+
+		dbgio_printf("%-8s %08lX %s st %lu fr %lu\n", _names[f], (unsigned long)RECORD[at + CDR_FILE_HASH],
+		    (_expect[f] == 0) ? "?" : (RECORD[at + CDR_FILE_HASH] == _expect[f]) ? "ok" : "BAD",
+		    (unsigned long)RECORD[at + CDR_FILE_STATE], (unsigned long)RECORD[at + CDR_FILE_FRAME]);
+	}
+#else
+	for (uint32_t i = 0; i < CDR_DRIVE_WORDS; i++) {
+		dbgio_printf("%2lu %08lX%s", (unsigned long)i, (unsigned long)RECORD[CDR_W_DRIVE + i],
+		    ((i & 1) != 0) ? "\n" : "   ");
+	}
+#endif
+	dbgio_printf("\nticks %lu cmds %lu sectors %lu\n", (unsigned long)RECORD[CDR_W_STATS + 4],
+	    (unsigned long)RECORD[CDR_W_STATS + 5], (unsigned long)RECORD[CDR_W_STATS + 0]);
+	dbgio_printf("yield %lu resume %lu again %lu full %lu\n", (unsigned long)RECORD[CDR_W_STATS + 6],
+	    (unsigned long)RECORD[CDR_W_STATS + 7], (unsigned long)RECORD[CDR_W_STATS + 8],
+	    (unsigned long)RECORD[CDR_W_STATS + 9]);
+	// The ticks' CPU time a sector, in microseconds: the stats' frt at the FRT's counts a millisecond.
+	if (RECORD[CDR_W_STATS + 0] != 0 && RECORD[CDR_W_FRT_1MS] != 0) {
+		dbgio_printf("cpu %lu us/sector\n", (unsigned long)((uint64_t)RECORD[CDR_W_STATS + 10] * 1000ULL /
+		    RECORD[CDR_W_FRT_1MS] / RECORD[CDR_W_STATS + 0]));
+	}
+	dbgio_printf("\n%s  line %lu\n", _verdict(), (unsigned long)RECORD[CDR_W_FAILED]);
+	dbgio_flush();
+}
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(BACK_VRAM, RGB1555(1, 0, 4, 8));
+	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);
+	vdp2_tvmd_display_set();
+}
+
+void
+main(void)
+{
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	dbgio_printf("\x1b[2J\x1b[1;1Hcd_read 0.1.0 (#682) %s\nrunning...\n", CDR_TAG);
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	for (uint32_t i = 0; i < CDR_RECORD_WORDS; i++) {
+		RECORD[i] = 0;
+	}
+	RECORD[CDR_W_MAGIC] = CDR_MAGIC;
+	RECORD[CDR_W_DISC] = CDR_DISC;
+	RECORD[CDR_W_FRT_1MS] = cpu_frt_count_1ms_get();
+
+	cpu_perf_init();
+	vdp_sync_vblank_in_set(_vblank_in, NULL);
+	CHECK(cd_block_init() == 0);
+
+#if CDR_DISC == CDR_DRIVE
+	_drive();
+#else
+	_workload();
+#endif
+
+	_stats_record();
+	RECORD[CDR_W_DONE] = CDR_DONE;
+
+	while (true) {
+		_show();
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+}
