@@ -8,9 +8,9 @@ Description:  Full ISO 9660 names on a disc (#248) on the native emulator: build
               fopen of every file by its name in the build's folder. Built here, each disc runs twice: its image,
               and its disc folder (<name>.cd, #70), which the emulator masters in memory, with --full-names for
               long_names; control: long_names's folder without it is refused, as satdisc refuses it in Level 1.
-Version:      0.3.1
+Version:      0.4.0
 Created:      29-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#248): the names the primary volume must hold are written here from docs/decisions.md's
@@ -29,12 +29,17 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
 # The program prints its lines a few hundred frames after the BIOS hands over at about frame 664 (file.py's 1800).
 FRAMES = 1800
+# main.c's last line, before it loops: the SCI runs stop at the end of the frame it went out in, FRAMES only the cap
+# (#621). The refusal run has no --sci-out, and so no --sci-until.
+LAST_LINE = "long_names: done"
 
 # The data folder's files (long_names/CMakeLists.txt): each holds its own name and a newline.
 FILES = ["CLOUDS.bin", "GROUND.bin", "TILE.bin", "testgrass.aseprite", "testgrass2.aseprite",
@@ -74,7 +79,7 @@ def expected_lines(disc):
 		lines.append(f"find {iso}: {name}")
 	for name in FILES:
 		lines.append(f"fopen data/{name}: {name}" if name in PRIMARY[disc] else f"fopen data/{name}: none")
-	lines.append("long_names: done")
+	lines.append(LAST_LINE)
 	return sorted(lines)
 
 
@@ -136,6 +141,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 			# Only its two discs: the sdk's own tests and samples are other checks' to build.
 			targets = ["--target"] + [f"{disc}_disc" for disc in PRIMARY]
 			for cmd in (configure, [cmake, "--build", str(base / "build")] + targets):
@@ -172,7 +179,8 @@ def main():
 				print(f"PASS long_names folder without --full-names: refused ({LEVEL1_REFUSAL})")
 		for label, disc, cue, extra in runs:
 			out_file = base / f"{label.replace(' ', '-')}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)] + extra
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, LAST_LINE)] + extra
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0 or not out_file.is_file():
 				print(f"FAIL {label}: exit {r.returncode}\n{r.stderr[-4096:]}")

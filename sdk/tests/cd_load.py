@@ -5,9 +5,9 @@ Description:  The CD block and loading test (#392, #393, #394, #409) on the nati
               sdk/tests/cd_load's discs against a reference build of the SDK, runs them and checks their records.
               Against a reference of the SDK before those issues, --control checks that each disc's check fails as
               it must there.
-Version:      0.2.0
+Version:      0.2.1
 Created:      01-12-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The controls are the same discs built on the SDK before the fix; the reference for the filters and the 0x63 commands
@@ -27,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 from audio_codecs import read_header
@@ -466,6 +467,8 @@ def main():
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
 		if args.build_only:

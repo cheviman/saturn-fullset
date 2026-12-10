@@ -4,9 +4,9 @@ Name:         qoa_frames.py
 Description:  libcodec's QOA decoder on files whose frames say a size it can't follow (issue #369): walks good files
               and malformed ones on the SH-2 (sdk/tests/qoa_frames, on the native emulator) and on this machine, and
               checks each against the specification's decoder and against the other.
-Version:      0.1.0
+Version:      0.1.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #369): a frame says where the next one is, so a size that isn't a multiple of 4 sent
@@ -39,6 +39,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from frt_perf import read_cache
 
@@ -221,6 +222,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
 		dump = base / "dump"

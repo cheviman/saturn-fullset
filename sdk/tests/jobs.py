@@ -6,9 +6,9 @@ Description:  Builds sdk/tests/jobs and runs its disc on the native emulator (is
               and the SCU DSP, whose program satdsp assembles, and this script checks what each way left against
               its own model of the workload, each worker's part, the times, and the SCU DSP as the emulator's
               debugging face shows it: its program, its trace and its state at a breakpoint.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #49): the reference is external. The results each way must leave are worked out
@@ -47,6 +47,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from frt_perf import CLOCK_HZ, read_cache
 
@@ -446,6 +447,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

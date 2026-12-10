@@ -1,0 +1,337 @@
+/**
+ *    Name:         host.c
+ *    Description:  libmic3d's model_draw on the PC (#586), for sdk/tests/mic3d_model.py: reads models and their
+ *                  options from stdin, draws each into a list of its own, and prints the points placed and every
+ *                  command written, word by word, for the script to compare with what mic3d/model_draw.h's arithmetic
+ *                  gives
+ *    Version:      0.1.0
+ *    Created:      09-12-2026
+ *    Modified:     09-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The records are laid out here as no other program lays them out, so that model_draw reads them only where
+ *    their layout says: a face record of FACE_BYTES with a model_face_t at its start, an attribute record of
+ *    ATTRIBUTE_BYTES with its fields at the offsets below and the option bits in other places than bit 0, a
+ *    texture record of TEXTURE_BYTES with its two words after a pad word. A command's words start as the pattern
+ *    COMMAND_BASE + COMMAND_STEP * n + w, so a word model_draw doesn't write shows as it was.
+ *
+ *    stdin, one model after another (numbers in decimal):
+ *        matrix r00 r01 r02 r10 r11 r12 r20 r21 r22 tx ty tz
+ *        view projection distance whole cull near near_clip_shift far
+ *        light given x y z
+ *        cue given near range_log2 levels_log2 table
+ *        stride own          (own 0: every face takes the first attribute record)
+ *        points n            then n lines: x y z
+ *        faces n             then n lines: nx ny nz a b c d
+ *        attributes n        then n lines: plane options texture pmod colr grda ctrl
+ *        textures n          then n lines: srca size
+ *        draw
+ *    stdout, for each model:
+ *        P k vx vy vz x y    each point placed (vx, vy, vz 8 hex digits, x and y 4)
+ *        C key w0 ... w15 puts   each command taken, in order, and how many times put was called on it
+ *        end
+ */
+
+#include <inttypes.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <mic3d/model_draw.h>
+
+#define POINTS_MAX		64
+#define FACES_MAX		64
+#define TEXTURES_MAX		16
+#define COMMANDS_MAX		FACES_MAX
+#define COMMAND_WORDS		16
+#define COMMAND_BASE		0xA000
+#define COMMAND_STEP		0x10
+
+/* A face record: model_face_t and a pad of PAD_BYTES. */
+#define FACE_BYTES		24
+/* An attribute record and its fields. */
+#define ATTRIBUTE_BYTES		16
+#define AT_CTRL			0
+#define AT_COLR			2
+#define AT_OPTIONS		4
+#define AT_PLANE		5
+#define AT_TEXTURE		6
+#define AT_GRDA			8
+#define AT_PMOD			10
+/* The option bits, and the plane's: none of them bit 0, but the depth rule's two. */
+#define BITS_DEPTH		0x03
+#define BIT_TEXTURE		0x10
+#define BIT_LIGHT		0x20
+#define BIT_CUE			0x40
+#define BIT_NEAR_CLIP		0x80
+#define BIT_DOUBLE		0x02
+/* A texture record: a pad word, then CMDSRCA's and CMDSIZE's. */
+#define TEXTURE_BYTES		6
+#define TEXTURE_WORDS_AT	2
+/* What the pads hold. */
+#define PAD_BYTE		0x5A
+
+static const model_attribute_layout_t _layout = {
+	.plane_at = AT_PLANE,
+	.plane_double = BIT_DOUBLE,
+	.options_at = AT_OPTIONS,
+	.depth_mask = BITS_DEPTH,
+	.texture = BIT_TEXTURE,
+	.light = BIT_LIGHT,
+	.depth_cue = BIT_CUE,
+	.near_clip = BIT_NEAR_CLIP,
+	.texture_at = AT_TEXTURE,
+	.ctrl_at = AT_CTRL,
+	.pmod_at = AT_PMOD,
+	.colr_at = AT_COLR,
+	.grda_at = AT_GRDA
+};
+
+static fix16_vec3_t _points[POINTS_MAX];
+static model_point_t _placed[POINTS_MAX];
+static uint8_t _faces[FACES_MAX * FACE_BYTES] __attribute__((aligned(4)));
+static uint8_t _attributes[FACES_MAX * ATTRIBUTE_BYTES] __attribute__((aligned(4)));
+static uint8_t _textures[TEXTURES_MAX * TEXTURE_BYTES] __attribute__((aligned(4)));
+
+static struct {
+	uint16_t words[COMMANDS_MAX][COMMAND_WORDS];
+	uint16_t keys[COMMANDS_MAX];
+	uint32_t puts[COMMANDS_MAX];
+	uint32_t count;
+} _list;
+
+static void
+_word_set(uint8_t *record, uint32_t at, uint16_t value)
+{
+	memcpy(record + at, &value, sizeof(value));
+}
+
+static uint16_t *
+_take(void *list, uint16_t key)
+{
+	(void)list;
+	if (_list.count >= COMMANDS_MAX) {
+		printf("FAIL more than %d commands\n", COMMANDS_MAX);
+		return _list.words[COMMANDS_MAX - 1];
+	}
+	_list.keys[_list.count] = key;
+
+	return _list.words[_list.count++];
+}
+
+static void
+_put(void *list, uint16_t *command)
+{
+	(void)list;
+	for (uint32_t n = 0; n < _list.count; n++) {
+		if (_list.words[n] == command) {
+			_list.puts[n]++;
+		}
+	}
+}
+
+static int
+_read(const char *word)
+{
+	char got[32];
+
+	if (scanf("%31s", got) != 1) {
+		return 0;
+	}
+	if (strcmp(got, word) != 0) {
+		printf("FAIL expected %s, read %s\n", word, got);
+		return 0;
+	}
+
+	return 1;
+}
+
+static int
+_count(const char *word, uint32_t max, uint32_t *count)
+{
+	if (!_read(word) || (scanf("%" SCNu32, count) != 1) || (*count > max)) {
+		printf("FAIL %s: no count, or more than %" PRIu32 "\n", word, max);
+		return 0;
+	}
+
+	return 1;
+}
+
+int
+main(void)
+{
+	char first[32];
+
+	while (scanf("%31s", first) == 1) {
+		int64_t m[12];
+		int64_t projection, distance, whole, cull, near, near_clip_shift, far;
+		int64_t light_given, lx, ly, lz;
+		int64_t cue_given, cue_near, cue_range, cue_levels, cue_table;
+		int64_t own;
+		uint32_t points, faces, attributes, textures;
+
+		if (strcmp(first, "matrix") != 0) {
+			printf("FAIL expected matrix, read %s\n", first);
+			return 1;
+		}
+		for (int k = 0; k < 12; k++) {
+			if (scanf("%" SCNd64, &m[k]) != 1) {
+				return 1;
+			}
+		}
+		if (!_read("view") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64,
+		    &projection, &distance, &whole, &cull, &near, &near_clip_shift, &far) != 7)) {
+			return 1;
+		}
+		if (!_read("light") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &light_given, &lx, &ly, &lz) != 4)) {
+			return 1;
+		}
+		if (!_read("cue") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &cue_given, &cue_near,
+		    &cue_range, &cue_levels, &cue_table) != 5)) {
+			return 1;
+		}
+		if (!_read("stride") || (scanf("%" SCNd64, &own) != 1)) {
+			return 1;
+		}
+
+		if (!_count("points", POINTS_MAX, &points)) {
+			return 1;
+		}
+		for (uint32_t k = 0; k < points; k++) {
+			int64_t x, y, z;
+
+			if (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64, &x, &y, &z) != 3) {
+				return 1;
+			}
+			_points[k] = (fix16_vec3_t){ .x = (fix16_t)x, .y = (fix16_t)y, .z = (fix16_t)z };
+		}
+
+		memset(_faces, PAD_BYTE, sizeof(_faces));
+		if (!_count("faces", FACES_MAX, &faces)) {
+			return 1;
+		}
+		for (uint32_t k = 0; k < faces; k++) {
+			int64_t nx, ny, nz, a, b, c, d;
+			model_face_t face;
+
+			if (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &nx, &ny, &nz,
+			    &a, &b, &c, &d) != 7) {
+				return 1;
+			}
+			face = (model_face_t){
+				.normal = { .x = (fix16_t)nx, .y = (fix16_t)ny, .z = (fix16_t)nz },
+				.corners = { (uint16_t)a, (uint16_t)b, (uint16_t)c, (uint16_t)d }
+			};
+			memcpy(&_faces[k * FACE_BYTES], &face, sizeof(face));
+		}
+
+		memset(_attributes, PAD_BYTE, sizeof(_attributes));
+		if (!_count("attributes", FACES_MAX, &attributes)) {
+			return 1;
+		}
+		for (uint32_t k = 0; k < attributes; k++) {
+			int64_t plane, options, texture, pmod, colr, grda, ctrl;
+			uint8_t * const record = &_attributes[k * ATTRIBUTE_BYTES];
+
+			if (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &plane, &options,
+			    &texture, &pmod, &colr, &grda, &ctrl) != 7) {
+				return 1;
+			}
+			record[AT_PLANE] = (uint8_t)plane;
+			record[AT_OPTIONS] = (uint8_t)options;
+			_word_set(record, AT_TEXTURE, (uint16_t)texture);
+			_word_set(record, AT_PMOD, (uint16_t)pmod);
+			_word_set(record, AT_COLR, (uint16_t)colr);
+			_word_set(record, AT_GRDA, (uint16_t)grda);
+			_word_set(record, AT_CTRL, (uint16_t)ctrl);
+		}
+
+		memset(_textures, PAD_BYTE, sizeof(_textures));
+		if (!_count("textures", TEXTURES_MAX, &textures)) {
+			return 1;
+		}
+		for (uint32_t k = 0; k < textures; k++) {
+			int64_t srca, size;
+
+			if (scanf("%" SCNd64 " %" SCNd64, &srca, &size) != 2) {
+				return 1;
+			}
+			_word_set(&_textures[k * TEXTURE_BYTES], TEXTURE_WORDS_AT, (uint16_t)srca);
+			_word_set(&_textures[k * TEXTURE_BYTES], TEXTURE_WORDS_AT + sizeof(uint16_t), (uint16_t)size);
+		}
+		if (!_read("draw")) {
+			return 1;
+		}
+
+		const fix16_mat43_t matrix = {
+			.rotation = { .row = {
+				{ .x = (fix16_t)m[0], .y = (fix16_t)m[1], .z = (fix16_t)m[2] },
+				{ .x = (fix16_t)m[3], .y = (fix16_t)m[4], .z = (fix16_t)m[5] },
+				{ .x = (fix16_t)m[6], .y = (fix16_t)m[7], .z = (fix16_t)m[8] }
+			} },
+			.translation = { .x = (fix16_t)m[9], .y = (fix16_t)m[10], .z = (fix16_t)m[11] }
+		};
+		const fix16_vec3_t light = { .x = (fix16_t)lx, .y = (fix16_t)ly, .z = (fix16_t)lz };
+		const model_depth_cue_t cue = {
+			.near = cue_near,
+			.range_log2 = (uint32_t)cue_range,
+			.levels_log2 = (uint32_t)cue_levels,
+			.table = (uint16_t)cue_table
+		};
+		const model_t model = {
+			.points = _points,
+			.points_count = points,
+			.faces = _faces,
+			.faces_count = faces,
+			.face_bytes = FACE_BYTES,
+			.attributes = _attributes,
+			.attribute_bytes = own ? ATTRIBUTE_BYTES : 0,
+			.layout = &_layout,
+			.textures = _textures,
+			.texture_bytes = TEXTURE_BYTES,
+			.texture_words_at = TEXTURE_WORDS_AT
+		};
+		const model_view_t view = {
+			.matrix = &matrix,
+			.projection = (model_projection_t)projection,
+			.distance = (fix16_t)distance,
+			.distance_whole = (whole != 0),
+			.cull = (model_cull_t)cull,
+			.near = (fix16_t)near,
+			.near_clip_shift = (uint32_t)near_clip_shift,
+			.far = far,
+			.light = light_given ? &light : NULL,
+			.depth_cue = cue_given ? &cue : NULL,
+			.placed = _placed
+		};
+		const model_list_t list = { .take = _take, .put = _put, .list = NULL };
+
+		memset(_placed, PAD_BYTE, sizeof(_placed));
+		for (uint32_t n = 0; n < COMMANDS_MAX; n++) {
+			for (uint32_t w = 0; w < COMMAND_WORDS; w++) {
+				_list.words[n][w] = (uint16_t)(COMMAND_BASE + (COMMAND_STEP * n) + w);
+			}
+			_list.puts[n] = 0;
+		}
+		_list.count = 0;
+
+		model_draw(&model, &view, &list);
+
+		for (uint32_t k = 0; k < points; k++) {
+			printf("P %" PRIu32 " %08" PRIX32 " %08" PRIX32 " %08" PRIX32 " %04X %04X\n", k, (uint32_t)_placed[k].view.x,
+			    (uint32_t)_placed[k].view.y, (uint32_t)_placed[k].view.z, (unsigned int)(uint16_t)_placed[k].x,
+			    (unsigned int)(uint16_t)_placed[k].y);
+		}
+		for (uint32_t n = 0; n < _list.count; n++) {
+			printf("C %04X", (unsigned int)_list.keys[n]);
+			for (uint32_t w = 0; w < COMMAND_WORDS; w++) {
+				printf(" %04X", (unsigned int)_list.words[n][w]);
+			}
+			printf(" %" PRIu32 "\n", _list.puts[n]);
+		}
+		printf("end\n");
+	}
+
+	return 0;
+}

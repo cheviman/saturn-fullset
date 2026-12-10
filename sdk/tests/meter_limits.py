@@ -7,9 +7,10 @@ Description:  The performance meter's limits (#29) on the native emulator: build
               without it (#415 kept it so in libmic3d built with MIC3D_PERF=1, a build gone since #430). Its
               control, which calls cpu_perf_init() after mic3d_init(), must not.
               Control of the fields: --sdk a tree whose libmeter writes the count as it is; it must fail.
-Version:      0.2.1
+Version:      0.2.2
 Created:      03-12-2026
-Modified:     05-12-2026 (#29: the make build's discs)
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+              05-12-2026 (#29: the make build's discs)
 Author:       Sebastian Toyos
 
     py sdk/tests/meter_limits.py reference [--sdk FOLDER] [--keep FOLDER] [--make FOLDER] [emulator options]
@@ -31,6 +32,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -195,6 +197,8 @@ def main():
 				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:
 			print(buildlog.command_failure(configure, r))

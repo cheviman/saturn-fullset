@@ -4,9 +4,9 @@ Name:         clocks.py
 Description:  The test of the C library's clocks on Janus (#498) on the native emulator: builds sdk/tests/clocks, runs
               its discs with --sci-out and checks time(), gettimeofday, timespec_get, gmtime, clock_getres and the
               monotonic clock against the emulator's RTC and the frame each line left the master's SCI in
-Version:      0.1.0
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (#498): the reference is external, the emulator's RTC, never what the program read. chevoz
@@ -85,6 +85,7 @@ MONO_BASE = re.compile(r'^timespec_get monotonic (-?\d+)$')
 SPAN = re.compile(r'^span (\d+) (\d+) (\d+)\.(\d{9}) (\d+)\.(\d{9})$')
 MONOTONIC = re.compile(r'^monotonic (\d+) (\d+)$')
 DONE = "clocks: done"
+# The runs stop at the end of the frame DONE went out in, FRAMES only the cap (#621).
 
 
 def rtc_seconds(frame, standard):
@@ -230,7 +231,7 @@ def main():
 		base = sci_project.folder(args.keep, "janus-clocks-")
 		sci_project.build(entries, sdk / "tests" / "clocks", base)
 		for disc in discs:
-			outputs[disc] = sci_project.run_disc_frames(run, base, disc, FRAMES)
+			outputs[disc] = sci_project.run_disc_frames(run, base, disc, FRAMES, until=DONE)
 	except (sci_project.ProjectError, OSError) as e:
 		print(e)
 		return 1

@@ -5,9 +5,9 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.3.0
+Version:      0.4.0
 Created:      05-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
@@ -40,14 +40,18 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import buildtree
 import framecheck
-from libgimbal import build, parse_report, run_disc
+from libgimbal import PASS_LINE, VERDICT_LINE, build, parse_report, run_disc
 from sci_out import read_cache
 
 # The discs start about frame 691 and the slowest's last line leaves at frame 4144 (the memory suite, whose
 # memcpy_alignment_sweep_full alone takes 1,224 frames; r11-base's chevoz_headless, 08-12-2026): FRAMES gives some
 # 1300 frames more, as it did over the complex suite's 2861 before the memory suite ran (#532).
 FRAMES = 5500
+# The runs stop at the end of the frame of the scenario's verdict, FRAMES only the cap (#621): PASS for the suites,
+# FAIL for the control, which must fail.
+FAIL_LINE = VERDICT_LINE.format("FAIL")
 
 # The suites whose discs don't run, by their place in the scenario, with why (issues proposed in #96's report).
 # The XMTRX suite (4) runs since #502, its xmtrx functions and tables in low work RAM, and the memory suite (6) since
@@ -198,6 +202,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				defines.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		defines += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], defines)
 		saturn_dir = base / "saturn"
 		control_dir = base / "control"
 		places = [n for n in sorted(suites) if n not in NOT_RUN]
@@ -232,14 +238,14 @@ def main():
 			host_text = (host_run.stdout or "") + (host_run.stderr or "")
 		except subprocess.TimeoutExpired:
 			host_text = ""
-		jobs = [(f"Sh4zamTests_{n}", cues[n]) for n in places] + [("control", control_cue)]
+		jobs = [(f"Sh4zamTests_{n}", cues[n], PASS_LINE) for n in places] + [("control", control_cue, FAIL_LINE)]
 		results = {}
 		with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-			futures = {pool.submit(run_disc, run, name, cue, FRAMES, base): name for name, cue in jobs}
+			futures = {pool.submit(run_disc, run, name, cue, FRAMES, base, until): name for name, cue, until in jobs}
 			for fut in futures:
 				results[futures[fut]] = fut.result()
 		failed = False
-		for name, _ in jobs:
+		for name, _, _ in jobs:
 			f, report, _ = results[name]
 			print(report)
 			failed |= f

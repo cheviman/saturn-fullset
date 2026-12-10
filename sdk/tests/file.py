@@ -4,9 +4,9 @@ Name:         file.py
 Description:  The disc's files test (#195) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the lines the program prints: 19 checks of fopen, fread, fseek, ftell,
               and the errors for missing files, folders, writes, and too many files, plus a summary.
-Version:      0.1.1
+Version:      0.2.0
 Created:      26-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #195): the judge is main.c's own checks, the long file's reference is the
@@ -24,7 +24,9 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
@@ -128,6 +130,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
@@ -146,7 +150,11 @@ def main():
 		for name, cue in discs.items():
 			control = name == "file_read_control.cue"
 			out_file = base / f"{Path(name).stem}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			# The run stops at the end of the frame of the disc's last expected line, the count of its checks, FRAMES
+			# only the cap (#621): main loops after it. A disc that ends otherwise runs to the cap and fails as before.
+			last = expected_lines(control)[-1].rstrip(b"\n").decode()
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, last)]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL {name}: exit {r.returncode}\n{r.stderr[-4096:]}")

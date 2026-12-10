@@ -6,9 +6,10 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
               dbgio, the slave, the lines still in the FIFO when the program ends, an assert's text on the
               SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
-Version:      0.3.0
+Version:      0.4.0
 Created:      30-11-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
+              the tree's Janus where a build's options leave it the tree's, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way: what the SCI must send is worked out here from the test's own sources and the level
@@ -23,7 +24,10 @@ through stdout, and the build that keeps libjanus's asserts.
 
 The native emulator needs the SCI's interrupts (#351). htmlsaturn has neither them nor --sci-out.
 
-    py sdk/tests/log.py <reference> [--keep <folder>] [--jobs N] [--emulator native|PATH]
+After the builds, each check of each build is a piece run in a thread (#612), its discs in their own files, and the
+checks print in their order; each check's failures are its own until they are added up in that order.
+
+    py sdk/tests/log.py <reference> [--keep <folder>] [--jobs N] [--build-jobs N] [--emulator native|PATH]
         [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 """
 
@@ -34,11 +38,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import buildlog
+import buildtree
 import chipcheck
 import framecheck
+import pieces
 from sci_out import BITS_8N1, cycles_per_char, parse_sci_out, read_cache
 
 HERE = Path(__file__).resolve().parent
@@ -123,6 +130,8 @@ ASSERTS_MIN = 5
 ASSERT_LENGTH_MIN = 12
 
 failures = []
+# The failures of the check a thread runs (#612): its own list, added to failures in the checks' order after them.
+_local = threading.local()
 
 
 def check(ok, name, why=""):
@@ -131,8 +140,18 @@ def check(ok, name, why=""):
 		print("ok   %s" % name)
 	else:
 		print("FAIL %s%s" % (name, ": " + why if why else ""))
-		failures.append(name)
+		getattr(_local, "failures", failures).append(name)
 	return ok
+
+
+def own_failures(work):
+	"""Runs one check, a piece, and gives the failures it found."""
+	_local.failures = []
+	try:
+		work()
+		return _local.failures
+	finally:
+		del _local.failures
 
 
 def kept(level, threshold):
@@ -554,8 +573,11 @@ def build_all(reference, base, jobs):
 	for config, (build_type, options, _, _) in BUILDS.items():
 		build = base / config
 		build_command = [cmake, "--build", str(build)] + (["-j", str(jobs)] if jobs else [])
-		for cmd in ([cmake, "-S", str(PROJECT), "-B", str(build), "-DCMAKE_BUILD_TYPE=" + build_type] + common + options,
-				build_command):
+		configure = [cmake, "-S", str(PROJECT), "-B", str(build), "-DCMAKE_BUILD_TYPE=" + build_type] + common + options
+		# The reference tree's Janus, built once per tree, unless this build's options change it (#622): the whole
+		# line, its type and options too, as debug's Debug and noassert's LIBJANUS_ options make a Janus of their own.
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
+		for cmd in (configure, build_command):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
@@ -577,6 +599,7 @@ def check_bad_level(base, builds):
 	for name in ("CMAKE_MAKE_PROGRAM", "SATURN_SDK", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			cmd.append("-D%s=%s" % (name, entries[name]))
+	# No Janus of the tree's (#622): the configure must stop on the level, before any Janus is built.
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	message = " ".join((r.stdout + r.stderr).split())
 	check(r.returncode != 0 and "the log level is 'loud', not one of error, warn, info, debug, trace" in message,
@@ -587,7 +610,8 @@ def main():
 	parser = argparse.ArgumentParser(description="The log test (#26) on the native emulator.")
 	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
-	parser.add_argument("--jobs", type=int, metavar="N", help="cmake --build's -j")
+	parser.add_argument("--build-jobs", type=int, metavar="N", help="cmake --build's -j")
+	pieces.add_jobs_arg(parser)
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -604,20 +628,19 @@ def main():
 	base = Path(args.keep).resolve() if args.keep else Path(tempfile.mkdtemp(prefix="janus-log-"))
 	base.mkdir(parents=True, exist_ok=True)
 	try:
-		builds = build_all(Path(args.reference).resolve(), base, args.jobs)
+		builds = build_all(Path(args.reference).resolve(), base, args.build_jobs)
 		if builds is None:
 			return 1
-		check_bad_level(base, builds)
+		# Each check of each build is a piece, in the order they ran one after another (#612).
+		checks = [lambda: check_bad_level(base, builds)]
 		for config in ("debug", "release"):
-			check_quiet(builds[config], config)
-			check_levels(run, builds[config], config, base)
-			check_buffer(run, builds[config], config, base)
-			check_order(run, builds[config], config, base)
-			check_screen(run, builds[config], config, base)
-			check_silent(run, builds[config], config, base)
-			check_cxx(run, builds[config], config, base)
-		check_order(run, builds["noassert"], "noassert", base)
-		check_asserts(builds)
+			checks.append(lambda config=config: check_quiet(builds[config], config))
+			for one in (check_levels, check_buffer, check_order, check_screen, check_silent, check_cxx):
+				checks.append(lambda one=one, config=config: one(run, builds[config], config, base))
+		checks.append(lambda: check_order(run, builds["noassert"], "noassert", base))
+		checks.append(lambda: check_asserts(builds))
+		for found in pieces.run("log checks", checks, own_failures, args.jobs):
+			failures.extend(found)
 	except (RuntimeError, ValueError, OSError) as e:
 		print("FAIL: %s" % e)
 		return 1

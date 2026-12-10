@@ -9477,6 +9477,77 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - `sgl_names.py`: PASS.
   - **Not measured:** Linux and macOS (the join's), and the console: what the CPU loses to the transfer on its bus.
 
+### libmic3d draws a model of points and faces; libsgl's models over it (#586, 09-12-2026)
+
+- **`model_draw` is a second way to draw in libmic3d, beside `render_mesh_xform`, not a change of it**
+  (`mic3d/model_draw.h`, `model_draw.c`): a model given as points and faces with their attributes, in the caller's records
+  where a layout says (a face's normal and four corner numbers at the start of a record of `face_bytes`, an
+  attribute's bytes and words at the offsets of a `model_attribute_layout_t`, a texture's two words at an offset),
+  drawn through a `fix16_mat43_t` into the commands a list of the caller's gives (`take` for a face's key, `put` once
+  its words are written). It reads no state of libmic3d's and needs no `mic3d_init`; `render_mesh_xform` doesn't
+  call it, and it is its own object in libmic3d.a, so a program that doesn't call it links none of it. Each choice
+  is an option stated by its arithmetic: the projection, perspective through gamemath's
+  `math3d_view_point_project` (the distance's fraction cleared with `distance_whole`) or a shift right by 16; the
+  back of a face by its turned normal's z or by its 64-bit product with corner A; the depth the least, the greatest,
+  the mean of the four corners (their sum shifted right by 2) or the key of the face drawn before; the key the
+  depth's whole part; kept when key * 2^16 is at least `near`, or above `near >> near_clip_shift` for a face with
+  the near-clip bit, and at most `far`; the command's CMDCTRL, CMDPMOD, CMDCOLR and CMDGRDA the attribute's, CMDSRCA
+  and CMDSIZE the texture's, one light's level (#580's `light_level_one_color`) and the depth cue by a shift (#580's
+  `render_depth_shift_grda`, with the Gouraud bit, ST-013-R3, CMDPMOD bits 2-0 at 100B). The rules are
+  functions of their inputs alone in the header (`model_face_depth`, `model_face_key`, `model_key_drawn`,
+  `model_face_back`, `model_shift_coord`), so a program that works its faces out itself calls them alone.
+- **libsgl's models are `model_draw` with SGL's choices** (`polygon.c`, the s484b rule): the perspective with
+  `distance_whole` for slPutPolygon, slPutPolygonS and slPutPolygonX and the shift for slDispPolygon; the back by
+  normal times corner A with perspective, by z without; SORT_BFR, SORT_MIN, SORT_MAX and SORT_CEN as
+  MODEL_DEPTH_PREVIOUS, _LEAST, _GREATEST and _MEAN (static asserts check the order); UseNearClip a shift of 1;
+  slDispPolygon(..., 0) every face's attribute the first, `attribute_bytes` 0; slLight's light and slSetDepthLimit's
+  values as #580 passes them. SGL's types are handed as they are: a POLYGON is a `model_face_t` (static asserts on
+  its offsets), ATTR's fields by `offsetof`, TEXTURE's CGadr and HVsize, Pbuffer for the placed points (16 bytes
+  each, `model_point_t`). The current matrix is kept in gamemath's layout (`sgl_model_t`'s `fix16_mat43_t`):
+  slGetMatrix's twelve words are SGL's layout, the rotation transposed, and gamemath's
+  `fix16_mat33_inplace_transpose` turns it. `polygon.c` computes nothing: no loop and no arithmetic of its own, and
+  no `SGL exception:` either, as every rule polygon.md states is one of `model_draw`'s options. The one exception a
+  face's command takes, the corner put first with all four outside the window (#526), stays `list.c`'s
+  (`_sgl_list_corners_turn`), called for each face as `put`. A program on libsgl links libmic3d after it
+  (`saturn.cmake`, as liblayer2d since #577).
+- **The header is `model_draw.h`, not `model.h`.** libmic3d's headers are installed in `include/mic3d/`, and
+  `saturn_add_program` puts that folder on a mic3d program's include path by itself (`-I include/mic3d`), before
+  the folders the program adds. Named `model.h`, it was what `samples/viewer`'s `#include "model.h"` (its asset
+  named model) found, and the sample didn't build. The same holds for libmic3d's other bare names (`types.h`,
+  `config.h`, ...) and for liblayer2d's, and since this change a libsgl program takes `-I include/mic3d` as it
+  takes `-I include/layer2d` (#577): proposed as an issue of its own.
+- **Kinds**: 6 choices made options (the projection, `distance_whole`, the cull, the depth rule, the near clip's
+  shift, the first attribute for every face), 0 errors, 0 SGL exceptions added.
+- **Measured** (09-12-2026, Windows, MinGW-w64's gcc on the PC): `mic3d_model.py --cc gcc` gives what `model_draw.h`
+  states, worked out in Python's whole numbers, for 325 random models in nine runs (perspective, the distance's
+  fraction kept, the shift, both culls with both projections, every face the first attribute, keys on the limits
+  with the near clip's shift 1 and 2, no light and no cue): 3261 lines, 0 differences; its 30 controls (one rule
+  broken in a copy of `model_draw.c` or `model_draw.h`, the object checked to differ) each differ, from 13 to 3270 lines.
+  `sgl_list.py --cc gcc` gives what it gave at 4b824e92, every line (CR and its exit line aside), and its 95 controls
+  fail as they must, each in the same files as at 4b824e92 (the polygon ones now break `model_draw.c` and
+  `model_draw.h`; the 14 on libmic3d's files and polygon.c run again once the files had their names: the same
+  lines). `sgl_registers.py --cc gcc` (93 lines) and `sgl_math_records.py` (its exit 1 of before: slInversMatrix 492
+  of 646, slLookAt 46 of 83) are byte for byte the same over the changed `gamemath_host`.
+  On the native (s484c-base's chevoz_headless): the 264 programs of tests/mic3d, tests/model, samples/hires and
+  samples/viewer, built before and after, are byte for byte the same (`.bin`; the `.iso`s all differ, the untouched
+  tests/sprite_turn's too: the image's date), so sdk/README.md's mic3d checks and `face_shade.py` give what they gave
+  and **mic3d's frame ticks are the same**: f0 2482, f1 2565 FRT ticks before and after; `mic3d_perf`'s two
+  programs are the same too, and its check passes. A libsgl program is not (`sgl_cubes_depth.bin` differs): it links
+  `model_draw`. `sgl_list.py <build>` gives before's 58 lines and `--wrong` finds each file's wrong value;
+  `sgl_cubes.py`, `sgl_names.py`, `sgl_events.py` and `sgl_handover.py` pass; `sgl_math.py` "FAIL 7 of 30" and
+  `sgl_system.py`'s `intf_f1_6400` (#551) as at the base.
+- **sgl_cubes' VDP1 VRAM moved in 4 bytes**, in each disc and its control alike: table 21's words 1 to 4, which the
+  table doesn't write and which keep work RAM addresses (0601xxxx) of a buffer of the program's, moved with its
+  layout. Every cube's command is the same word for word; depth differs from its control in 56 bytes where it was 58,
+  light in 35 and texture in 66 as before.
+- **The cost** (`sgl_list_cost.py`, cycles, one run each, the emulator deterministic): slPutPolygon of a cube 566 ->
+  694 (+128): its one change is the current matrix turned into gamemath's layout, `fix16_mat33_inplace_transpose`
+  out of line (one `jsr` more in the inlined call); //? the share of the call and of the layout isn't measured. The
+  close with 32 sprites and the cube 23478 -> 22758 (-720), with 256 sprites 87302 -> 87342 (+40); slSetSprite 233 ->
+  231, slDispSprite4P 706 -> 705, slDispSpriteHV 316 -> 315, the send 2174 as before. An option for a matrix given
+  with its rotation transposed would spare the call: proposed as an issue.
+- **Not measured:** Linux and macOS (the join's); the console.
+
 ### The VDP2's character, plane and byte-wide settings are Janus's fields; SGL's exceptions on top in libsgl (#613, 09-12-2026)
 
 - **Janus writes a field and nothing past it.** `vdp2/fields.h` names each field these settings touch, at its
@@ -10401,6 +10472,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #612, #621, #622 (c2e1b37e, 831710c3, c7616290; merge e195e78c). Measured by their session (Windows):
+      - #612: build_lock.py passes in processes and threads, its control shows the clash; compress, fs_load and nosys
+        built one tree at once and gave what each gives alone. Ten slow checks run in threads with output identical to
+        --jobs 1 (lines and exits; half the pairs threads first): sgl_list --cc gcc --controls 10467.8 -> 1006.7 s,
+        sgl_registers --controls 4940.7 -> 1312.5 s, mic3d/modes 2669.6 -> 345.1 s, log 1399.2 -> 309.6 s, modes/modes
+        831.9 -> 81.3 s, mic3d/split 1296.3 -> 136.2 s, game2d/limits 295.9 -> 35.2 s, video 874.0 -> 467.9 s,
+        perf_meter 274.8 -> 202.9 s; cdda 374.6 -> 404.8 s (its builds). Emulated cycles unchanged.
+      - #621: `chevoz_headless --sci-until`; 30 SCI checks and 4 README controls stop on their program's last line,
+        every output the same in A B B A, all 34 runs 12107.9 -> 9884.6 s (0.82); sci_until.py and its control, the
+        ctest cases headless_sci_until and sh2_sci pass; bus_timing, cache_timing and perf_meter print the same on
+        s484c-base's emulator and this one.
+      - #622: `SATURN_JANUS_TREE`: 81 checks link the tree's Janus, built once per tree. 453 A.BIN in 100 check runs:
+        430 identical, 23 (libgimbal 14, sh4zam 9) differ only in the fork's 19-byte build timestamp. Found by the
+        hashes: log.py's debug and noassert builds linked a Release Janus with asserts; sdk/CMakeLists.txt now refuses
+        a tree Janus of another build type or LIBJANUS_ options. The SCI project builds in 14.3 s, 38.5 s with its
+        own Janus.
+      - Interfaces that changed: log.py's --jobs is the checks' threads (--build-jobs the builds'); game2d/limits.py's
+        --jobs defaults to half the cores; video.py's x264 runs with -threads 1 (two serial runs differed with its own
+        threads), so its figures move a little; cdda.py's images are dated by SOURCE_DATE_EPOCH.
+      - Not run by the session: README's whole check before and after (about 11.5 h and an estimated 6 to 8 h on
+        Windows); Linux.
+      Join: sgl_list.py numbered 0.19.0 and sgl_handover.py 0.1.2; the 190 sdk/tests scripts compile.
+    - #586 (40686028; merge e0b8948f). Measured by its session (Windows, s484c-base's native): mic3d_model.py 325
+      random models in 9 runs, 3261 lines, 0 differences against model_draw.h's arithmetic in Python, its 30 controls
+      differing; the 264 programs of tests/mic3d, tests/model, samples/hires and samples/viewer byte for byte the same
+      (model_draw is a second path beside render_mesh_xform, untouched), so mic3d's frame ticks f0 2482 and f1 2565
+      don't move; sgl_list on the PC and on the native (58 lines), sgl_cubes, sgl_registers, sgl_math_records,
+      sgl_names, sgl_events, sgl_handover, sgl_math and sgl_system as before. 6 SGL choices passed as options, no SGL
+      error. Cost: slPutPolygon of a cube 566 -> 694 cycles (+128: fix16_mat33_inplace_transpose turns the current
+      matrix into gamemath's layout; an option for a transposed matrix is proposed). Found on the way: a header named
+      mic3d/model.h hid samples/viewer's asset model.h (janus/include/mic3d is on the -I path first): model_draw.h; a
+      library's bare include folder shadowing a program's headers is proposed as an issue.
+      Join: libsgl's README numbered 0.21.0, sgl_list.py 0.18.0 and gamemath_host.c 0.3.0 (both sessions had taken the
+      same number); the joined libraries build.
     - #582 (59a4f096, 46813fbf, over #583's e9e9e4ef; merge 6a6df334). Measured by its session (Windows, s484c-base's
       native): vdp_frame.py's 13 phases with 0 differences, its 14 controls failing at their own step; sgl_handover,
       sgl_events (PASS, 34 ok), sgl_list (31 ok on the native, the same bytes with --cc gcc) and sgl_names as before.

@@ -6,9 +6,9 @@ Description:  The test of a lost INTBACK answer (#443): builds sdk/tests/intback
               (the SMPC's interrupt masked across a VBLANK-IN) the pads are read again: collections complete in
               the fields after it and Down's release is read. Before #443 _intback_pending stayed set for ever and
               no INTBACK went out again.
-Version:      0.1.0
+Version:      0.1.1
 Created:      03-12-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Two discs: drop masks the SMPC's interrupt across one VBLANK-IN, none doesn't and must pass on any SDK, so that drop
@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -180,6 +181,8 @@ def main():
 				"LIBYAUL_IP_DIR", "SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
 

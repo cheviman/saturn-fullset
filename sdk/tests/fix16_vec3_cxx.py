@@ -5,9 +5,9 @@ Description:  gamemath's C++ vec3 normalization pair test (#304) on the native e
               checks what fix16_vec3_t's start_normalization and end_normalization gave for each case's vector
               against the same vector's direction in floating point; the control, the pair as it was before #304,
               must fail that check around 181, 1000 and 30000.
-Version:      0.1.1
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 On the emulator and not the PC for fix16_vec3.py's reason: the pair is the SH-2's own code (dmuls.l, mac.l, the
@@ -26,13 +26,18 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from fix16_vec3 import vec3
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 1.6 KB at the SCI's
 # 9600 bit/s, take under two seconds more.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # fix16: 16 fraction bits.
 FIX16_ONE = 65536
@@ -156,7 +161,8 @@ def run_disc(run, dirs, base, name):
 		return None
 
 	out_file = base / f"{name}-sci-out.txt"
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+		*sci_project.until_args(run, LAST_LINE)]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode != 0:
 		print(f"FAIL {name}: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -172,7 +178,7 @@ def run_disc(run, dirs, base, name):
 		return None
 
 	text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-	if "done" not in text.splitlines():
+	if LAST_LINE not in text.splitlines():
 		print(f"FAIL {name}: the program did not reach its end\n{text[-200:]}")
 		return None
 	return text
@@ -203,6 +209,8 @@ def build(reference, base):
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 	for cmd in (configure, [cmake, "--build", str(base / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)

@@ -4,9 +4,9 @@ Name:         memalign.py
 Description:  The memalign and aligned_alloc test (#334) on the native emulator: builds sdk/tests/memalign, a program
               that calls both with no declaration of its own under -Werror, runs its disc with --sci-out and checks
               each block the program printed: where it is, its alignment, that it overlaps no other and reads back.
-Version:      0.1.1
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#334): the build itself is the first check, since an implicit declaration stops a
@@ -33,7 +33,9 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
@@ -50,6 +52,9 @@ FUNCTIONS = ("memalign", "aligned_alloc")
 
 LINE = re.compile(r'^(memalign|aligned_alloc) (\d+) (\d+) (?:(NULL)|0x([0-9a-f]{8}) (ok|bad (\d+)))$')
 DONE = re.compile(r'^memalign: (\d+) cases$')
+# The same line as the runs' end, with memalign_test.h's count of cases: they stop at the end of the frame it went
+# out in, FRAMES only the cap (#621).
+LAST_LINE = "memalign: {} cases"
 
 
 def read_cases(header):
@@ -189,6 +194,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
@@ -201,7 +208,8 @@ def main():
 			print(f"FAIL: {cue} was not built")
 			return 1
 		out_file = base / f"{disc}-sci-out.txt"
-		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+			*sci_project.until_args(run, LAST_LINE.format(len(cases)))]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode != 0:
 			print(f"FAIL {disc}: exit {r.returncode}\n{r.stderr[-4096:]}")

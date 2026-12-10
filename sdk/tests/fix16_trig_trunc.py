@@ -5,9 +5,10 @@ Description:  gamemath's 16-bit sine, cosine and tangent test (#576) on the nati
               sdk/tests/fix16_trig_trunc from a reference build of the sdk, runs the disc with --sci-out, and compares
               the hashes the disc printed, every one of the 65536 angles through each function, with the hashes of
               the exact values under fix16_trig_trunc.h's rule; each control must miss.
-Version:      0.1.2
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026 (0.1.1: the fov sweep, math3d_view_distance_fov_calc)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+              08-12-2026 (0.1.1: the fov sweep, math3d_view_distance_fov_calc)
               09-12-2026 (0.1.2: the tan4 sweep, fix16_tan_trunc_step4, whose control is fix16_tan_trunc, #623)
 Author:       Sebastian Toyos
 
@@ -46,13 +47,18 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the hashes take about two million calls and
 # their 3.5 KB of lines about four seconds at the SCI's 9600 bit/s. With the fov sweep, 1500 frames ended at the
 # fov control's ninth block (08-12-2026): 2400 leave room.
 FRAMES = 2400
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 TURN = 65536
 BLOCK_ANGLES = 4096
@@ -333,6 +339,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
 				if r.returncode:
@@ -346,7 +354,8 @@ def main():
 			return 1
 
 		out_file = base / "fix16_trig_trunc-sci-out.txt"
-		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+			*sci_project.until_args(run, LAST_LINE)]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode != 0:
 			print(f"FAIL: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -361,7 +370,7 @@ def main():
 			return 1
 
 		text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-		if "done" not in text.splitlines():
+		if LAST_LINE not in text.splitlines():
 			print(f"FAIL the program did not reach its end\n{text[-200:]}")
 			return 1
 

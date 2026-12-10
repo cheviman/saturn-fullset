@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.17.0
+Version:      0.19.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -38,7 +38,10 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               and in the true-tangent control, #623)
               09-12-2026 (0.17.0: sprite.c's words, dots, scaled sizes and limits are liblayer2d's
               sprite_command.c, built on the PC; the controls on them break it, and two more take out slDispSpriteHV's
-              new SGL exceptions at angle 0, #587)
+              new SGL exceptions at angle 0, #587; 0.18.0: polygon.c's models are libmic3d's model_draw:
+              model_draw.c on the PC, and the controls that broke polygon.c's rules break them in libmic3d's
+              model_draw.c and mic3d/model_draw.h, #586; 0.19.0: the controls in threads,
+              --jobs, each a piece of pieces.py's, #612; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -114,6 +117,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildtree
+import pieces
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -1852,7 +1858,7 @@ def run_pc(args, folder):
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
 		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")],
-		*layer2d_host_sources(args), *GAMEMATH_HOST_SOURCES]
+		*layer2d_host_sources(args), *mic3d_host_sources(args), *GAMEMATH_HOST_SOURCES]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -1878,6 +1884,11 @@ def layer2d_host_sources(args):
 	(#587)."""
 	return [str(Path(args.layer2d) / "draw_list_work.c"), str(PROJECT / "draw_list_work_host.c"),
 		str(Path(args.layer2d) / "sprite_command.c")]
+
+
+def mic3d_host_sources(args):
+	"""libmic3d's model_draw.c, which draws polygon.c's models (#586): plain C over gamemath_host."""
+	return [str(Path(args.mic3d) / "model_draw.c")]
 
 
 def run_native(args, folder):
@@ -1914,6 +1925,8 @@ def run_native(args, folder):
 	for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(folder / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
@@ -2082,7 +2095,7 @@ def run_negative_pc(args, folder, libsgl, includes):
 			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
 			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
 			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")],
-			*layer2d_host_sources(args), *GAMEMATH_HOST_SOURCES]
+			*layer2d_host_sources(args), *mic3d_host_sources(args), *GAMEMATH_HOST_SOURCES]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
 			print(f"FAIL negative: {name} doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -2317,17 +2330,19 @@ BROKEN = (
 		"list_corners"),
 	("SortListSize", "layer2d/draw_list_work.c",
 		"if (count >= _work.transfer_limit) {", "if (count > _work.transfer_limit) {", "list_limits:sort_list"),
-	("the perspective's scale cut to 16.16", "polygon.c", "point->x = (int16_t)(((int64_t)point->view[SGL_X] * scale) >> 32);",
-		"point->x = (int16_t)((int64_t)point->view[SGL_X] * dist / point->view[SGL_Z] >> SGL_FIXED_SHIFT);",
+	# polygon.c's rules are libmic3d's model_draw since #586: each broken in its model_draw.c or mic3d/model_draw.h.
+	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\t\tpoint->x = screen.screen_point.x;\n",
+		"\t\t\tpoint->x = (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n",
 		"list_models"),
 	# Near and far by the key alone (#507, polygon.md): the rule before it left out a face with any corner at the near
 	# plane or nearer, or past the far limit; and UseNearClip's half of the near plane.
-	("near and far by the key", "polygon.c", "if (!_sgl_key_drawn(face_key,",
-		"if ((depths[0] <= model.near) || (depths[1] <= model.near) || (depths[2] <= model.near) || (depths[3] <= model.near)"
-		" || (depths[0] > far) || (depths[1] > far) || (depths[2] > far) || (depths[3] > far) || !_sgl_key_drawn(face_key,",
+	("near and far by the key", "mic3d/model_draw.c", "if (!model_key_drawn(face_key,",
+		"if ((depths[0] <= view->near) || (depths[1] <= view->near) || (depths[2] <= view->near) || (depths[3] <= view->near)"
+		" || (depths[0] > view->far) || (depths[1] > view->far) || (depths[2] > view->far) || (depths[3] > view->far)"
+		" || !model_key_drawn(face_key,",
 		"list_models"),
-	("UseNearClip above half the near plane", "polygon.c", "(attr->sort & UseNearClip) != 0", "false", "list_models"),
-	("the far limit by the key", "polygon.c", "return (depth <= far);", "return true;", "list_models"),
+	("UseNearClip above half the near plane", "mic3d/model_draw.c", "(options & layout->near_clip) != 0", "false", "list_models"),
+	("the far limit by the key", "mic3d/mic3d/model_draw.h", "return (depth <= far);", "return true;", "list_models"),
 	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
 	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
@@ -2336,17 +2351,20 @@ BROKEN = (
 	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "+ (int32_t)level - SHADE_RULES_ENTRY_NEUTRAL;",
 		"+ (int32_t)level;", "list_models"),
 	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(over >> shift)", "over", "list_models"),
-	("Gouraud's bit with UseDepth", "polygon.c", "command[SGL_CMD_PMOD] |= CL_Gouraud;", "", "list_models"),
-	("the texture's words", "polygon.c", "command[SGL_CMD_SRCA] = texture->CGadr;", "", "list_models"),
-	("the normal against the first point", "polygon.c", "return (dot >= 0);", "return (normal[SGL_Z] >= 0);", "list_models"),
+	("Gouraud's bit with UseDepth", "mic3d/model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", "", "list_models"),
+	("the texture's words", "mic3d/model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", "",
+		"list_models"),
+	("the normal against the first point", "mic3d/mic3d/model_draw.h", "return (dot >= 0);", "return (normal->z >= 0);",
+		"list_models"),
 	("slDispPolygon without perspective", "polygon.c", "return _sgl_model_add(model, false,", "return _sgl_model_add(model, true,",
 		"list_models"),
-	("SORT_CEN, the mean of the four", "polygon.c", "return (FIXED)(sum >> 2);", "return (FIXED)(((int64_t)least + greatest) >> 1);",
-		"list_depth"),
+	("SORT_CEN, the mean of the four", "mic3d/mic3d/model_draw.h", "return (fix16_t)(sum >> 2);",
+		"return (fix16_t)(((int64_t)least + greatest) >> 1);", "list_depth"),
 	# A SORT_BFR face with no drawn face before it has key 0, which the near plane leaves out too since #507: the
 	# control draws it with a key just past the near plane instead, as if it had one.
-	("SORT_BFR without a face before", "polygon.c", "if ((sort == SORT_BFR) && !drawn) {\n\t\t\tcontinue;",
-		"if ((sort == SORT_BFR) && !drawn) {\n\t\t\tkey = (uint16_t)((model.near >> SGL_FIXED_SHIFT) + 1);", "list_depth"),
+	("SORT_BFR without a face before", "mic3d/model_draw.c", "if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tcontinue;",
+		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tkey = (uint16_t)((view->near >> MODEL_FIX16_SHIFT) + 1);",
+		"list_depth"),
 	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
 	# (gamemath's, #576) and SGL's exceptions above, and the levels 1 to 7 only (the rule before #506 took any level,
 	# up to 31). list_z's 60 and 120 degrees are j = 1365, where SGL's tangent is gamemath's, and j = 2731, where it
@@ -2379,10 +2397,14 @@ BROKEN = (
 
 
 def controls(args):
-	bad = 0
+	# Each control is a piece of its own (#612): a run of this script on copies in a folder of its own, all of them in
+	# threads (pieces.py), each returning 1 if it didn't fail as it must; they print in this order whichever ends first.
+	pending = []
+
+	def later(work, *a, **kw):
+		pending.append(lambda: work(*a, **kw))
 
 	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None, mic3d=None, layer2d=None):
-		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
 			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), "--janus-vdp",
 			str(janus_vdp or args.janus_vdp), "--mic3d", str(mic3d or args.mic3d), "--layer2d",
@@ -2397,14 +2419,15 @@ def controls(args):
 		found = re.findall(r"^FAIL (\S+): ", out, re.M)
 		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 			f"it fails as it must{', in ' + ', '.join(found) if found else ''}"))
-		bad += bool(problems)
+		return int(bool(problems))
 
-	for rule, file, old, new, where in BROKEN:
+	def broken(rule, file, old, new, where):
 		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
 		try:
 			shutil.copytree(args.libsgl, folder / "libsgl")
 			shutil.copytree(args.janus_vdp, folder / "vdp")
 			shutil.copytree(Path(args.mic3d) / "mic3d", folder / "mic3d" / "mic3d")
+			shutil.copy2(Path(args.mic3d) / "model_draw.c", folder / "mic3d" / "model_draw.c")
 			# Beside libsgl, where list.c finds draw_list_work.h (../liblayer2d), as in the tree (#579).
 			shutil.copytree(args.layer2d, folder / "liblayer2d")
 			# "janus/..." is a file of Janus's VDP headers (the generic part, #484), "mic3d/..." of libmic3d's folder
@@ -2420,23 +2443,28 @@ def controls(args):
 			text = source.read_text(encoding="utf-8")
 			if text.count(old) != 1:
 				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
-				bad += 1
-				continue
+				return 1
 			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
-			run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
+			return run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
 				libsgl=folder / "libsgl", janus_vdp=folder / "vdp", mic3d=folder / "mic3d",
 				layer2d=folder / "liblayer2d")
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
-	def on_records(name, change, expect, code=2):
+	for rule, file, old, new, where in BROKEN:
+		later(broken, rule, file, old, new, where)
+
+	def records_control(name, change, expect, code=2):
 		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
 		try:
 			shutil.copytree(args.spec, folder / "spec")
 			change(folder / "spec" / "sgl" / "records")
-			run_on(name, expect, spec=folder / "spec", code=code)
+			return run_on(name, expect, spec=folder / "spec", code=code)
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
+
+	def on_records(name, change, expect, code=2):
+		later(records_control, name, change, expect, code)
 
 	def replace_line(records, name, find, new):
 		path = records / f"{name}.txt"
@@ -2449,7 +2477,7 @@ def controls(args):
 		on_records(f"records/{name}.txt left out", lambda records, n=name: (records / f"{n}.txt").unlink(),
 			[rf"^FAIL records/{name}\.txt is missing$"])
 	for name in NOT_REPLAYED:
-		run_on(f"records/{name}.txt out of NOT_REPLAYED", [rf"^FAIL records/{name}\.txt: nothing replays it$"], code=2,
+		later(run_on, f"records/{name}.txt out of NOT_REPLAYED", [rf"^FAIL records/{name}\.txt: nothing replays it$"], code=2,
 			extra=("--drop-not-replayed", name))
 	on_records("a file of the list's that nothing replays",
 		lambda records: shutil.copy(records / "list_z.txt", records / "list_more.txt"),
@@ -2505,24 +2533,30 @@ def controls(args):
 		[r"^DIFF list_sprites ", r"^FAIL list_sprites: "], code=1)
 
 	# What is left out, one more of one pair than LEFT_EXPECTED has (#18): the check must report it.
-	writer = new_writer(args)
-	for name in FILES:
-		write_run(writer, name)
-	totals = left_totals([writer])
-	first = sorted(totals)[0]
-	totals[first] += 1
-	found = check_left(totals, native=False, quiet=True)
-	print(f"{'ok  ' if found == 1 else 'FAIL'} control one more {first[0]} left out than LEFT_EXPECTED says: "
-		f"{found} problems, where it must be 1")
-	bad += found != 1
+	def left_control():
+		writer = new_writer(args)
+		for name in FILES:
+			write_run(writer, name)
+		totals = left_totals([writer])
+		first = sorted(totals)[0]
+		totals[first] += 1
+		found = check_left(totals, native=False, quiet=True)
+		print(f"{'ok  ' if found == 1 else 'FAIL'} control one more {first[0]} left out than LEFT_EXPECTED says: "
+			f"{found} problems, where it must be 1")
+		return int(found != 1)
 
-	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
-		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp), "--mic3d", str(args.mic3d),
-		"--layer2d", str(args.layer2d)],
-		capture_output=True, text=True)
-	print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
-	print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
-	bad += r.returncode != 0
+	def wrong_control():
+		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec",
+			str(args.spec), "--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp), "--mic3d", str(args.mic3d),
+			"--layer2d", str(args.layer2d)],
+			capture_output=True, text=True)
+		print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
+		print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
+		return int(r.returncode != 0)
+
+	later(left_control)
+	later(wrong_control)
+	bad = sum(pieces.run("sgl_list controls", pending, lambda work: work(), args.jobs))
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 
@@ -2544,6 +2578,7 @@ def main():
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")
 	parser.add_argument("--controls", action="store_true", help="run the controls, on the PC")
 	parser.add_argument("--drop-not-replayed", metavar="NAME", help="a control's: the run without NAME in NOT_REPLAYED")
+	pieces.add_jobs_arg(parser)
 	if "--cc" not in sys.argv:
 		import framecheck
 		framecheck.add_emulator_args(parser)

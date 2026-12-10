@@ -10,9 +10,10 @@ Description:  libtask's task list and work blocks (#570) on the native emulator:
               must differ from the copy's, or it changed nothing. task_list_over and task_list_over_control do
               the same for a list over the caller's memory (over.c, EXPECTED_OVER, #578): the control, over a copy
               of task_list.h whose free stack is taken as a queue, must fail, and its program differ.
-Version:      0.2.1
+Version:      0.2.2
 Created:      08-12-2026
-Modified:     08-12-2026 (0.2.0: the list over the caller's memory, #578)
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+              08-12-2026 (0.2.0: the list over the caller's memory, #578)
               09-12-2026 (0.2.1: task_list_over's refusals at the capacity, 46 lines, #578)
 Author:       Sebastian Toyos
 
@@ -30,6 +31,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -340,6 +342,8 @@ def main():
 				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:
 			print(buildlog.command_failure(configure, r))

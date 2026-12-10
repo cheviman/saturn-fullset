@@ -7,9 +7,9 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.15.1
+# Version:      0.16.0
 # Created:      17-11-2026
-# Modified:     09-12-2026 (0.15.1: libsgl's two layer2d blocks, from #577 and #579, are one)
+# Modified:     09-12-2026 (0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -408,6 +408,12 @@ function(_saturn_program caller name)
 	if(("game2d" IN_LIST arg_LIBRARIES) OR ("sgl" IN_LIST arg_LIBRARIES))
 		list(REMOVE_ITEM arg_LIBRARIES layer2d)
 		list(APPEND arg_LIBRARIES layer2d)
+	endif()
+	# libsgl's models are libmic3d's model_draw (#586): mic3d after sgl too. A program that draws no model links
+	# none of it: model_draw.c is the only file of libmic3d's libsgl calls, and its own object in the archive.
+	if("sgl" IN_LIST arg_LIBRARIES)
+		list(REMOVE_ITEM arg_LIBRARIES mic3d)
+		list(APPEND arg_LIBRARIES mic3d)
 	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")

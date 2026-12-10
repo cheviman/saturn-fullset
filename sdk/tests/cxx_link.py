@@ -3,9 +3,9 @@
 Name:         cxx_link.py
 Description:  A C++ program links with sh2eb-elf-gcc, the specs in build.post.bin.mk's order, and no library
               g++ adds; a C program links the same way it always did.
-Version:      0.2.2
+Version:      0.2.3
 Created:      20-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.3: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it checks the link line: CMake links a target with the compiler of the language with the highest linker
@@ -35,6 +35,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 
 # build.post.bin.mk's SH_SPECS, then SH_CXX_SPECS when the program has C++ sources; janus-stage.specs is the
 # repository's, right after janus.specs (sdk/cmake/saturn.cmake says why).
@@ -171,6 +172,8 @@ def main():
 				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:

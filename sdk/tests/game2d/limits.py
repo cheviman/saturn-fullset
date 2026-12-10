@@ -3,10 +3,11 @@
 Name:         limits.py
 Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must stop on the assert that names what it
               went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
-              other's control: the same program, one step apart.
-Version:      0.3.1
+              other's control: the same program, one step apart. The discs run in threads through pieces.py,
+              half the cores by default (#612).
+Version:      0.4.0
 Created:      30-11-2026
-Modified:     02-12-2026 (#352: sheet_align)
+Modified:     09-12-2026 (0.4.0: --jobs is pieces.py's, its default half the cores, not 1, #612)
 Author:       Sebastian Toyos
 
 An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read from VDP2 VRAM (chipcheck.py).
@@ -16,7 +17,6 @@ An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read
 """
 
 import argparse
-import concurrent.futures
 import pathlib
 import shutil
 import sys
@@ -24,6 +24,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import chipcheck
 import framecheck
+import pieces
 
 # Each limit and what its assert says (the library's sources; liblayer2d's draw_list.c for the commands, and for the
 # tiles that don't fit its plane_banks.c, whose assert names the screen: the fourth map of a bank's tiles is NBG3's,
@@ -85,8 +86,8 @@ def main(argv):
 	parser = argparse.ArgumentParser(description="Check libgame2d's limits.")
 	parser.add_argument("folder", help="the build's folder with the discs (tests/game2d)")
 	parser.add_argument("--only", action="append", choices=sorted(LIMITS), help="one limit (default: all)")
-	parser.add_argument("--jobs", type=int, default=1, help="discs run at once (default: 1)")
 	framecheck.add_emulator_args(parser)
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args(argv)
 	try:
 		run = framecheck.resolve_run(args)
@@ -98,8 +99,8 @@ def main(argv):
 	folder = pathlib.Path(args.folder).resolve()
 	names = args.only or list(LIMITS)
 	discs = [prefix % name for name in names for prefix in ("game2d_%s", "game2d_%s_in")]
-	with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-		results = dict(zip(discs, pool.map(lambda disc: run_disc(run, folder, disc), discs)))
+	# A disc is a piece (#612): it prints nothing, and its run is in its own <disc>.check folder.
+	results = dict(zip(discs, pieces.run("limits discs", discs, lambda disc: run_disc(run, folder, disc), args.jobs)))
 
 	failed = False
 	for name in names:
