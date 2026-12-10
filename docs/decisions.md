@@ -9809,6 +9809,32 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   reach these functions (its look-at is `fix16_mat43`'s). **Not measured:** Linux and macOS (the join's), the
   console.
 
+### gamemath's exact unit vectors state the bound their arithmetic gives (#628, 10-12-2026)
+
+- **0.63 steps for a 3-vector and 0.61 for a 2-vector, not half a step.** `fix16_vec3.h` and `fix16_vec2.h` said
+  each component of `fix16_vec3_normalize`'s unit vector (and `normalized`, `normalize_end`, the 2-vector's) was
+  within half a step of the exact one; #588 measured 0.53 and 0.51. The bound is derived from the arithmetic's
+  parts: the rounding, half a step; the length, cut by the root and by the squared length's own step, under
+  1 + 2^-5 steps short of a scaled length of 2^20 or more, a component up to 0.0645 steps over; the scale's cut to 21
+  bits when the vector is scaled down, under sqrt(n) / 2^20 of the direction (Dunkl and Williams), at right angles
+  to the unit vector, so a component moves by sqrt(n) / 16 * sqrt(1 - u^2) steps; those two together under
+  sqrt(n / 256 + 0.0645^2) (0.126 and 0.110); and the reciprocal's cut, under 2^-11. In all 0.6265 and 0.6099.
+- **Measured** (`py sdk/tests/fix16_vec_unit_bound.py build/sdk`, Windows, r13-base's chevoz_headless,
+  10-12-2026), against the exact unit vector worked out with Python's integers, over 1096 vectors of each size (a
+  sweep of 1024 across fix16's range, 64 in [16.0, 32.0) and the named ends): every unit vector is the arithmetic
+  exactly (normalized, normalize, start and end); the largest component error 0.5345 steps (3-vector, at #588's
+  vector) and 0.5201 (2-vector), 31 and 21 vectors past half a step; the arithmetic modelled over 2^20 more
+  vectors, 0.5632 and 0.5723. The control, the components cut instead of rounded, 1.034 and 1.041. A hill-climbing
+  search on the model (scratch, not in the repository) found 0.586 and 0.582 as the largest.
+- **Half a step exactly is Sebas's choice, open in #628.** It needs each component whose pre-rounding value is
+  within the bound's 0.127 of a tie checked against the exact unit vector: v_i * 2^17 against (2k + 1) * |v|, both
+  squared, whose difference is small enough near a tie to be taken modulo 2^96. The test's variant does that: within
+  half a step on every vector (0.5000 and 0.4995); its cycles against the library's, interleaved, the call taken out:
+  3-vector 535 -> 770 over every scale (1.44), 438 -> 694 in [16.0, 32.0) (1.59); 2-vector 451 -> 637 (1.41),
+  388 -> 573 (1.48); with every component checked, its slowest, 535 -> 1583 and 451 -> 1152. The variant is
+  straight C; a version in assembly may cost less, not measured. Meanwhile the headers state the bound.
+- **Not measured:** Linux and macOS (the join's), the console.
+
 ### libmic3d's one light's level and levels by a shift; slLight and slSetDepthLimit over them (#580, 08-12-2026)
 
 - **Two rules more, each an option stated by its arithmetic, the defaults as they were.** Flat lighting takes

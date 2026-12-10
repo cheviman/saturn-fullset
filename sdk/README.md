@@ -667,6 +667,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec_scale.py build/sdk
    ```
 
+   The bound gamemath's exact unit vectors meet (#628), [`tests/fix16_vec_unit_bound`](tests/fix16_vec_unit_bound):
+   `fix16_vec3_normalized`, `fix16_vec3_normalize`, `fix16_vec3_normalize_start`/`_end`, `fix16_vec2_normalized`
+   and `fix16_vec2_normalize` on a sweep of 1024 vectors across fix16's range, 64 already in [16.0, 32.0) and the
+   named ends (#588's two largest errors among them), written to VDP2 VRAM and read from `--dump`.
+   `fix16_vec_unit_bound.py` checks each unit vector as `fix16_vec-internal.h`'s arithmetic gives it, and each
+   component against the exact unit vector worked out with Python's integers, within the bound `fix16_vec3.h` and
+   `fix16_vec2.h` state, which must be at least the one the script derives from the arithmetic's three parts; some
+   vector must pass half a step. The same arithmetic, modelled, is swept over a million more vectors. Its control,
+   the components cut instead of rounded, must pass the stated bound. A variant rounded exactly to the nearest step
+   (each component near a tie checked in integers) must stay within half a step, and its cycles are reported
+   against the library's in interleaved passes:
+
+   ```
+   py sdk/tests/fix16_vec_unit_bound.py build/sdk
+   ```
+
    gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
    the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
    past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,

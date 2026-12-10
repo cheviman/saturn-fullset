@@ -192,8 +192,15 @@ extern fix16_t fix16_vec2_sqr_length(const fix16_vec2_t *v0);
 
 /// @brief Turns a vector into its unit vector, for any vector fix16 holds (#302).
 ///
-/// @details Each component within half a step of the vector's own divided by its length. The zero vector stays
-/// the zero vector.
+/// @details Each component within 0.61 steps of the vector's own divided by its length (#628), from the same three
+/// parts as fix16_vec3_normalize's (fix16_vec3.h): half a step of rounding, up to 0.065 of the length cut to its
+/// step and sqrt(2) / 16 = 0.088 of the scale's cut to 21 bits, at right angles to the unit vector, the two under
+/// sqrt(0.088^2 + 0.065^2) = 0.110 together, and under 2^-11 of the reciprocal's cut: 0.610. Measured
+/// (sdk/tests/fix16_vec_unit_bound.py, 10-12-2026): 0.52 steps at most over 1096 vectors on the native
+/// (0.51 at #588's (-500, -404)), 21 of them past half a step, and 0.57 over a million more in the same arithmetic
+/// worked out in Python. Exactly half a step needs each component near a tie checked against the exact unit vector
+/// in integers: 1.41 times the cycles on average for the test's variant, open in #628.
+/// The zero vector stays the zero vector.
 ///
 /// @param v0 The vector, made unit in place.
 extern void fix16_vec2_normalize(fix16_vec2_t *v0);

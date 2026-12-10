@@ -278,8 +278,21 @@ extern fix16_t fix16_vec3_sqr_length(const fix16_vec3_t *v0);
 
 /// @brief Turns a vector into its unit vector, for any vector fix16 holds (#136).
 ///
-/// @details Each component within half a step of the vector's own divided by its length. The zero vector stays
-/// the zero vector.
+/// @details Each component within 0.63 steps of the vector's own divided by its length (#628), from three parts:
+/// - the rounding to the nearest step, half a step;
+/// - the length, which the root cuts to the step below it (and the squared length to its own step before it): the
+///   scaled vector's length, 2^20 or more, under 1 + 2^-5 of a step short, so a component is up to 0.065 steps
+///   over (at a unit component, less as the component is less);
+/// - the scale, which cuts each component to 21 bits when the vector is scaled down (largest past 32.0): the
+///   direction moves by under sqrt(3) / 16 = 0.11 steps, at right angles to the unit vector, so a component moves
+///   by that times sqrt(1 - u^2) for its unit component u.
+/// The last two add up to under sqrt(0.11^2 + 0.065^2) = 0.126 steps for any u, and the reciprocal's own cut to
+/// under 2^-11 of a step more: 0.627. Measured (sdk/tests/fix16_vec_unit_bound.py, 10-12-2026): 0.53 steps at most
+/// over 1096 vectors on the native, at #588's (100616314, -57557076, 23909852), 31 of them past half a step, and
+/// 0.56 over a million more in the same arithmetic worked out in Python. Exactly half a step needs each component
+/// near a tie checked against the exact unit vector in integers: 1.44 times the cycles on average for the test's
+/// variant, open in #628.
+/// The zero vector stays the zero vector.
 ///
 /// @param v0 The vector, made unit in place.
 extern void fix16_vec3_normalize(fix16_vec3_t *v0);
@@ -304,7 +317,7 @@ extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
 extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
 
 /// @brief The second half of @ref fix16_vec3_normalize: turns the vector @ref fix16_vec3_normalize_start left
-/// into the unit vector, within half a step at any length, as @ref fix16_vec3_normalize (#304).
+/// into the unit vector, within 0.63 steps at any length, as @ref fix16_vec3_normalize (#304, #628).
 ///
 /// @param v0 The vector @ref fix16_vec3_normalize_start was given, unchanged since; made unit in place.
 extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
