@@ -11664,9 +11664,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **Not run:** macOS; the console; the SDK's build and its programs' hashes, since the round changes no library or
     program of build/sdk (emu/, this file, sdk/tests/clocks* and sdk/README.md's line on `--span`); `propose_issue`
     against the real gh (only the stand-in of `emu/tests/debug/mcp.py`: filing needs Sebas's OK).
-- **Round s484c of 09-12-2026, being joined** (#582-#587 and #613-#616: the third part of #484's libraries under
-  libsgl; #612, #621 and #622: the checks made shorter). This entry is kept up to date as each branch is merged and
-  gets its run's numbers at the end.
+- **Round s484c of 09/10-12-2026, joined and checked once for each platform** (#582-#587 and #613-#616: the third
+  part of #484's libraries under libsgl; #612, #621 and #622: the checks made shorter).
   - **The branches:** eight sessions over 4b824e92 (round s484b's push), one per independent issue; #613-#616 in one
     session (all in scroll.c), #612, #621 and #622 in another:
     - #582: Janus's frame pacing and V-blank hand-over with options, under slSynch, slIntFunction and SGL's V-blank
@@ -11699,7 +11698,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       register.
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
-  - **Merged so far:**
+  - **Merged:**
     - #584 (dd3e8d8c, 3f324a1c, baee14db, and the join merged in three times, f9b7dd39, e1d8fe2d and b1f8804a, its
       numbers 8ba297d3; merge 02b5755e). Measured by its session (Windows, s484c-base's native): first_state.py's disc
       gives its 7 parts (VDP2's 141 registers, VDP2 VRAM whole, VDP1's 64 table words, 128 grey words, 15 CRAM words,
@@ -11797,4 +11796,47 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       sgl_math, crash and crash_symbols_default give what they gave. The hashes that moved (sgl_cubes' and sgl_system's
       VDP1 VRAM, sgl_events' FNVs, crash's NMI entry) differ only in addresses the new layout moved. Janus's own fix:
       janus-crt0 loaded SR FFFFFFF0 (mov #0xF0 sign-extends) and now loads 000000F0.
-  - **Not measured yet:** the join's runs on Windows and Linux; macOS; the console.
+  - **Main merged in twice:** 7af2a5eb (round emu-r12 and the console round 5's entry; merge 73730a02) and ca3231ae
+    (emu-r12's #641, #643 and #644 in the CD block's SH-1 board; merge 7effd6bb), main's side first in this file. The
+    second changes only `emu/third_party/cdblock/` and its notes, which no SDK check runs (no CD block firmware is
+    configured), so the SDK's hashes stand from 6f3ed136.
+  - **The join's own fixes:**
+    - 368739df (#612): `framecheck.py` loaded `make_expected.py` into a module it published before running it, so a
+      second thread could take a half-built module. On Linux, modes.py failed with "module 'make_expected' has no
+      attribute 'read_png'". The reader is now loaded once under a lock and published only after it ran.
+    - 6f3ed136 (#585 against #519): `fix16_mat43_affine.py`'s model of fix16_div wrapped every quotient. The console's
+      division unit gives its overflow value instead: overflow when the dividend's magnitude in ones' complement (n, or
+      ~n when negative) is at least 2^31 times the divisor's, H'7FFFFFFF when the signs agree and H'80000000 when not
+      (#519). Its case 13, -32768.0 / -1.0, is H'80000000. With 0.1.1: 589 cases, 0 failing on the join's emulator;
+      on s484c-base's, the one case #519's rule decides differs. fix16.h's fix16_div states the rule; gamemath's code
+      doesn't change.
+    - In the round's scripts (not in the repository): lanes.py's installed lane copies the toolchain first, and
+      run.py and run_linux.py name the generators where #584 moved them.
+  - **Windows** (73730a02, `lanes.py` in one queue slot, 145 min):
+    - The build: tools, the emulator 93 s, the SDK 797 s; 637 programs, every hash moved against 4b824e92 (#583's
+      janus-crt0), so the whole emulator list ran.
+    - The emulator lanes: emu1 105 ok, 10 known, 1 FAIL; emu2 99, 16, 2; emu3 109, 8, 1.
+    - The PC lane: 55 ok and 1 known after the generators' paths. The installed lane: 13 ok after the toolchain copy.
+    - ctest: 79 of 79.
+    - The FAILs:
+      - fix16_mat43_affine, fixed in 6f3ed136;
+      - sh2_divu_edges_control, a control that is red on rows 25 and 28 as it must be (run.py's judge only knew
+        sh2_divu_control);
+      - crash.py and bus_timing.py, not this round's (below).
+    - The final pass at 6f3ed136 (18 min): the SDK 832 s and 637 hashes; modes.py with its three controls and
+      fix16_mat43_affine.py, 5 of 5 ok. The emulator at 7effd6bb: ctest 79 of 79.
+  - **Linux** (73730a02, `run_linux.py` in WSL): ctest 79 of 79; the SDK 672 s; 637 hashes, every one Windows'.
+    359 steps in 5 h 29 min: 332 ok, 21 known, 6 FAIL.. The FAILs:
+    - modes.py, fixed in 368739df;
+    - crash.py and bus_timing.py, as on Windows;
+    - the generators' old paths in the script.
+    The final pass at 7effd6bb (14 steps, about 13 min): the emulator built and its ctest 79 of 79; the SDK 526 s and
+    637 hashes, every one Windows' at 6f3ed136; modes.py with its three controls, the two first-state generators'
+    --check and fix16_mat43_affine.py, 7 of 7 ok.
+  - **Not this round's:**
+    - crash.py: the crash discs pass on s484c-base's emulator and fail on control-3374a5e2's, emu-r12's and the
+      join's. Con-r5's #364 rule (one more instruction completes after a faulting access whose PC has A1 clear,
+      when it is in a slot or the next instruction accesses) moved the instruction Janus's crash screen reports
+      against `_access_find`'s counts. Proposed as an issue.
+    - bus_timing.py: #347, 16.64 on all four emulators.
+  - **Not measured:** macOS; the console; README's whole check (CLAUDE.md's rule for a round's join).
