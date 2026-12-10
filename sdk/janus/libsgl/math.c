@@ -2,12 +2,13 @@
  *    Name:         math.c
  *    Description:  SGL's math module (#18): the matrix stack, the transforms and the point and vector
  *                  products, from spec/sgl/math.md, over gamemath's fix16_mat43_stack_t (#569)
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      28-11-2026
  *    Modified:     08-12-2026 (0.2.0: the stack and its products are gamemath's, #569; 0.3.0: the sine is
  *                  gamemath's with SGL's exceptions over it, #576)
  *                  09-12-2026 (0.4.0: the layout, the stack's start, slRotAX, slInversMatrix and slLookAt are
- *                  gamemath's, with SGL's choices passed and slInversMatrix's translation an exception, #585)
+ *                  gamemath's, with SGL's choices passed and slInversMatrix's translation an exception, #585;
+ *                  0.4.1: the products floored apart a choice, Sebas's ruling, #585)
  *    Author:       Sebastian Toyos
  *
  *    The conventions are math_internal.h's. What math.md doesn't settle is //? at its place, with its issue:
@@ -16,7 +17,8 @@
  *    Everything here is gamemath's (fix16_mat43_stack.h, fix16_mat43_affine.h), called with SGL's choices: its
  *    matrix by columns (FIX16_MAT43_LAYOUT_COLUMNS, where a matrix crosses the face), its stack's depth and start
  *    level, its sine at 32768 steps (fix16_sincos_trunc_step), and each product floored on its own in slRotAX and
- *    slInversMatrix (FIX16_MAT43_SUM_PRODUCTS_16_16). Where SGL is wrong, libsgl keeps SGL's value over the call,
+ *    slInversMatrix (FIX16_MAT43_SUM_PRODUCTS_16_16: a choice by Sebas's ruling of 09-12-2026, as #577's
+ *    SPRITE_TURN_CORNERS_SIDES_16_16 was). Where SGL is wrong, libsgl keeps SGL's value over the call,
  *    marked `SGL exception:` and counted: the sine's and cosine's steps (#576) and slInversMatrix's translation.
  *    slTransposeMatrix's cleared translation and the address slCalcPoint returns are SGL's interface, two calls
  *    and a return.
