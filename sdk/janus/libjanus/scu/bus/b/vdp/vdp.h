@@ -10,6 +10,7 @@
 
 #include <vdp1.h>
 #include <vdp2.h>
+#include <vdp_frame.h>
 
 #include <sys/callback-list.h>
 

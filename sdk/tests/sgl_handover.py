@@ -4,9 +4,9 @@ Description:  libsgl's hand-over of the VDP2 registers on the native emulator (#
               from a reference build of the sdk, runs each disc to frame 1200 with --dump and --events over its last
               frames, and compares the VDP2 writes of each frame and the registers in the dump with
               spec/sgl/system.md; the tv run's slTVOff and slTVOn calls against #250's steps.
-Version:      0.1.0
+Version:      0.1.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.1.1: lost is the frame without its register step, #582)
 Author:       Sebastian Toyos
 
 What is expected is read from spec/sgl/system.md at run time, never copied here, because the spec is the reference
@@ -24,14 +24,15 @@ registers are scroll.md's rules for those arguments (sgl_registers.py checks the
 system.md's 0100 for TVMD; it shows a scroll function's registers reach VDP2, as every register of the copy does.
 
 Not judged, printed: when each transfer starts after its V-blank-in, against system.md's 152 (SGL's own handler; libsgl
-sends from Janus's V-blank-in callback, //? the console's cost of either isn't measured, decisions.md), and the
+starts an SCU DMA from Janus's V-blank-in callback, vdp_frame.c, #582; //? the console's cost of either isn't
+measured, decisions.md), and the
 V-blank-in handler's length in master cycles, from the interrupt to the handler's second IMS write, the one that
 puts the mask back, in the frames with a transfer and the frames without.
 
     py sdk/tests/sgl_handover.py <reference> [--keep FOLDER] [--control lost|quiet|clear] [--sdk DIR] [emulator options]
 
-The controls, each of which must fail: lost, the V-blank-in hands the shadow to Janus's vdp2_sync from its callback
-(libsgl before #571, whose request Janus's handler loses); quiet, slTVOff without its write during the call; clear,
+The controls, each of which must fail: lost, the frame sends no registers at the V-blank-in (what libsgl before #571
+gave: a vdp2_sync from Janus's V-blank-in callback, whose request Janus's handler loses); quiet, slTVOff without its write during the call; clear,
 slTVOff as Janus's vdp2_tvmd_display_clear (TVMD 0000).
 """
 

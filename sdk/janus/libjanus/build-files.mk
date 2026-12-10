@@ -220,6 +220,7 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_usage.c \
 	scu/bus/b/vdp/vdp2_vram.c \
 	scu/bus/b/vdp/vdp2_vram_tables.c \
+	scu/bus/b/vdp/vdp_frame.c \
 	scu/bus/b/vdp/vdp_init.c \
 	scu/bus/b/vdp/vdp_sync.c \
 	\
@@ -396,6 +397,7 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/:vdp.h:janus/ \
+	./scu/bus/b/vdp/:vdp_frame.h:janus/ \
 	./scu/bus/b/vdp/:vdp1.h:janus/ \
 	./scu/bus/b/vdp/vdp1/:cmdt.h:janus/vdp1/ \
 	./scu/bus/b/vdp/vdp1/:corners.h:janus/vdp1/ \
