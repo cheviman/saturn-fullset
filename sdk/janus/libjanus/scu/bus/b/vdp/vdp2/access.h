@@ -4,10 +4,11 @@
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
  *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
  *                  placement of the normal scroll screens' reads within them, as an option (#616).
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
  *    Modified:     08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
- *                  placement's types and calls, vdp2_access.c, #616)
+ *                  placement's types and calls, vdp2_access.c, #616), 09-12-2026 (0.2.1: the F fill a choice,
+ *                  Sebas's ruling, #616)
  *    Author:       Sebastian Toyos
  *
  *    The hardware's rules, and one way of choosing a pattern within them: which pattern a program uses is the
@@ -212,7 +213,8 @@ typedef enum vdp2_access_fill {
 	/// The CPU's (E) in both halves: the default.
 	VDP2_ACCESS_FILL_CPU,
 	/// No access (F) in the row's timing right after its last code that isn't E (none when that is T7), and in
-	/// the other half wherever the row then has a code that isn't E; E elsewhere. SGL's slScrAutoDisp's.
+	/// the other half wherever the row then has a code that isn't E; E elsewhere. SGL's slScrAutoDisp's, a choice
+	/// (Sebas's ruling of 09-12-2026, #616).
 	VDP2_ACCESS_FILL_NO_ACCESS
 } vdp2_access_fill_t;
 

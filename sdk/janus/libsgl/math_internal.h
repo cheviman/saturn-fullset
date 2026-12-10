@@ -2,9 +2,10 @@
  *    Name:         math_internal.h
  *    Description:  The math module's state and helpers (#18): SGL's matrix layout, the stack's depth and start level,
  *                  and the 16.16 products of the functions whose arithmetic is SGL's own, from spec/sgl/math.md
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      28-11-2026
  *    Modified:     08-12-2026 (0.2.0: the stack is gamemath's fix16_mat43_stack_t, #569)
+ *                  09-12-2026 (0.3.0: _sgl_mul gone, math.c's products are gamemath's, #585)
  *    Author:       Sebastian Toyos
  *
  *    A matrix is FIXED [4][3] (the records print four rows of three): rows 0 to 2 the rotation and scale, row 3
@@ -51,23 +52,9 @@ typedef FIXED sgl_matrix_t[SGL_MATRIX_ROWS][SGL_MATRIX_COLS];
  * slInitSystem puts it back (system.md, "The matrix stack"). */
 void _sgl_matrix_reset(void);
 
-/* SGL's MATRIX into gamemath's layout and back (math.c): scroll.c's slScrMatSet and slScrMatConv hand the current
- * matrix to gamemath (#615). */
-struct fix16_mat43;
-void _sgl_matrix_from(struct fix16_mat43 *out, FIXED (*m)[SGL_MATRIX_COLS]);
-void _sgl_matrix_to(FIXED (*m)[SGL_MATRIX_COLS], const struct fix16_mat43 *in);
-
 /* A sum of products is one 64-bit sum shifted right by 16, rounding towards minus infinity: math.md's
  * slMultiMatrix and slCalcPoint (#256), and gamemath's fix16_mat43_stack.h rounding, through which the stack's
- * functions go (#569). A lone product is taken the same way. These two are for the arithmetic that stays SGL's
- * (slRotAX, slInversMatrix, slLookAt) and polygon.c's points. //? Whether slInversMatrix's and slLookAt's products
- * are made the same way is not in spec/ (#256). */
-static inline FIXED
-_sgl_mul(FIXED a, FIXED b)
-{
-	return (FIXED)(((int64_t)a * (int64_t)b) >> SGL_FIXED_SHIFT);
-}
-
+ * functions go (#569). math.c's arithmetic is all gamemath's (#585); this one is polygon.c's points. */
 static inline FIXED
 _sgl_dot3(FIXED a0, FIXED b0, FIXED a1, FIXED b1, FIXED a2, FIXED b2)
 {

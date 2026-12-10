@@ -9,6 +9,8 @@
 #define _CPU_INTERNAL_H_
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include <scu-internal.h>
 
@@ -17,20 +19,89 @@
 #include <cpu/map.h>
 #include <cpu/registers.h>
 
+#include <sys/init.h>
+
+/* Whether this CPU's on-chip modules write Janus's vector numbers in their VCRs and Janus's levels in IPRA and IPRB
+ * as they start: the slave's always, the master's as the start's description says (sys_start.intc, sys/init.h,
+ * #583). With SYS_START_INTC_BIOS the master's stay as the BIOS left them and each service writes its own number
+ * when it is asked for (__cpu_intc_master_claim) */
+static inline bool __always_inline
+__cpu_intc_start_writes(void)
+{
+    return ((cpu_dual_executor_get() != CPU_MASTER) || (sys_start.intc == SYS_START_INTC_JANUS));
+}
+
+/* The master's VCR field that holds a source's vector number set to the one Janus gives it (cpu/intc.h), when it
+ * holds another: each field is 7 bits (SH7604 hardware manual 5.3.3-5.3.7, pp. 91-94: VCRWDT's WITV and BCMV, VCRA's
+ * SERV and SRXV, VCRB's STXV and STEV, VCRC's FICV and FOCV, VCRD's FOVV; 9.2.5, p. 241: VCRDMA0 and VCRDMA1; 10.2.4,
+ * p. 291: VCRDIV), in bits 14-8 or 6-0 of a 16-bit register or 6-0 of a 32-bit one. With SYS_START_INTC_JANUS the
+ * start wrote them already, and this only reads (#583). vector is a constant where it is called, so the switch goes */
+#define CPU_INTC_VCR_FIELD      0x7F
+#define CPU_INTC_VCR_HIGH_SHIFT 8
+
+static inline void __always_inline
+__cpu_intc_master_vcr_set(cpu_intc_interrupt_t vector)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    volatile uint16_t *vcr16 = NULL;
+    volatile uint32_t *vcr32 = NULL;
+    uint32_t shift = 0;
+
+    switch (vector) {
+    case CPU_INTC_INTERRUPT_SCI_ERI:  vcr16 = &cpu_ioregs->vcra;   shift = CPU_INTC_VCR_HIGH_SHIFT; break;
+    case CPU_INTC_INTERRUPT_SCI_RXI:  vcr16 = &cpu_ioregs->vcra;   break;
+    case CPU_INTC_INTERRUPT_SCI_TXI:  vcr16 = &cpu_ioregs->vcrb;   shift = CPU_INTC_VCR_HIGH_SHIFT; break;
+    case CPU_INTC_INTERRUPT_SCI_TEI:  vcr16 = &cpu_ioregs->vcrb;   break;
+    case CPU_INTC_INTERRUPT_FRT_ICI:  vcr16 = &cpu_ioregs->vcrc;   shift = CPU_INTC_VCR_HIGH_SHIFT; break;
+    case CPU_INTC_INTERRUPT_FRT_OCI:  vcr16 = &cpu_ioregs->vcrc;   break;
+    case CPU_INTC_INTERRUPT_FRT_OVI:  vcr16 = &cpu_ioregs->vcrd;   shift = CPU_INTC_VCR_HIGH_SHIFT; break;
+    case CPU_INTC_INTERRUPT_WDT_ITI:  vcr16 = &cpu_ioregs->vcrwdt; shift = CPU_INTC_VCR_HIGH_SHIFT; break;
+    case CPU_INTC_INTERRUPT_BSC:      vcr16 = &cpu_ioregs->vcrwdt; break;
+    case CPU_INTC_INTERRUPT_DMAC0:    vcr32 = &cpu_ioregs->vcrdma0; break;
+    case CPU_INTC_INTERRUPT_DMAC1:    vcr32 = &cpu_ioregs->vcrdma1; break;
+    case CPU_INTC_INTERRUPT_DIVU_OVFI: vcr32 = &cpu_ioregs->vcrdiv; break;
+    default:
+        return;
+    }
+
+    if (vcr16 != NULL) {
+        const uint16_t value = *vcr16;
+
+        if (((value >> shift) & CPU_INTC_VCR_FIELD) != (uint32_t)vector) {
+            *vcr16 = (uint16_t)((value & ~(CPU_INTC_VCR_FIELD << shift)) | ((uint32_t)vector << shift));
+        }
+    } else if ((*vcr32 & CPU_INTC_VCR_FIELD) != (uint32_t)vector) {
+        *vcr32 = (uint32_t)vector;
+    }
+}
+
 /* A vector of the master's on-chip modules (SCI, FRT, WDT, DMAC, DIVU: 0x60-0x66, 0x68, 0x6C-0x6E, the numbers
  * Janus gives their VCRs) is Janus's from the call that asks for its service on, not from Janus's start: so a program
  * that asks for none of them keeps the BIOS's there, as SGL keeps all 128 of the master's vectors (spec/sgl/system.md,
  * "The exception vectors", #504). A service asks before it turns its interrupt on, so its interrupt never reaches
  * the BIOS's handler. The slave's table still gets Janus's handlers at the start, from the master: set from the
  * slave, the BIOS's call leaves the slave's table as it was (#26). On the slave this does nothing. Through the BIOS's
- * calls, as Janus writes every vector, and only when the vector holds another handler */
+ * calls, as Janus writes every vector, and only when the vector holds another handler. The source's VCR too, which
+ * the start leaves as the BIOS had it with SYS_START_INTC_BIOS (#583): the BIOS's VCRDMA0 and VCRDMA1 hold 6D and 6C
+ * where Janus's DMAC0 and DMAC1 are 6C and 6D (native, BIOS 1.01a (U), sdk/tests/start_options) */
 static inline void __always_inline
 __cpu_intc_master_claim(cpu_intc_interrupt_t vector, cpu_intc_ihr_t ihr)
 {
-    if ((cpu_dual_executor_get() == CPU_MASTER) && (cpu_intc_ihr_get(vector) != ihr)) {
+    if (cpu_dual_executor_get() != CPU_MASTER) {
+        return;
+    }
+
+    __cpu_intc_master_vcr_set(vector);
+
+    if (cpu_intc_ihr_get(vector) != ihr) {
         cpu_intc_ihr_set(vector, ihr);
     }
 }
+
+/* Whether the master's CPU exceptions go to Janus's exception screen: the start's description's choice
+ * (sys_start.exceptions), or sys_crash_screen_set's (cpu_init.c, #583) */
+extern bool __cpu_crash_screen(void);
 
 extern void __cpu_init(void);
 extern void __cpu_divu_init(void);

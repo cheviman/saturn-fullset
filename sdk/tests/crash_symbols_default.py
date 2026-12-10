@@ -101,7 +101,7 @@ def stops(line):
 # configuration's folder of the stage (libjanus.cmake: lib/<config>): the archives and the start file.
 MULTI_PROGRAMS = {
 	"plain": ("libjanus.a", "janus-crt0.o"),
-	"sgl_plain": ("libjanus.a", "libsgl.a", "sgl-crt0.o"),
+	"sgl_plain": ("libjanus.a", "libsgl.a", "janus-crt0.o"),
 }
 MULTI_CONFIGS = ("Debug", "Release")
 # jsym.h's JSYM_EMBED_MARK, and the anchor as objcopy leaves it: the mark, a u32 size and a u32 sum, both 0.

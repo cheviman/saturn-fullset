@@ -2,9 +2,9 @@
  *    Name:         fix16_mat43_stack.c
  *    Description:  A stack of fix16_mat43_t and the transforms that change a matrix in place (#569): the rounding
  *                  is fix16_mat43_stack.h's
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026 (0.2.0: the stack started at a level, fix16_mat43_stack_level_init, #585)
  *    Author:       Sebastian Toyos
  *
  *    The products are gamemath's own: the multiplication and the move are fix16_mat43_mul and fix16_mat43_pos3_mul
@@ -22,6 +22,22 @@ fix16_mat43_stack_init(fix16_mat43_stack_t *stack, fix16_mat43_t *matrices, uint
 	stack->level = 0;
 
 	fix16_mat43_identity(&matrices[0]);
+}
+
+bool
+fix16_mat43_stack_level_init(fix16_mat43_stack_t *stack, fix16_mat43_t *matrices, uint32_t depth, uint32_t level)
+{
+	fix16_mat43_stack_init(stack, matrices, depth);
+
+	if (level >= depth) {
+		return false;
+	}
+
+	for (uint32_t i = 0; i < level; i++) {
+		(void)fix16_mat43_stack_identity_push(stack);
+	}
+
+	return true;
 }
 
 bool

@@ -321,12 +321,17 @@ extern bool fix16_overflow_add(fix16_t a, fix16_t b, fix16_t *sum);
 /// @returns If overflow occurred.
 extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 
-/// @brief Not yet documented.
+/// @brief The fixed-point ratio @p dividend / @p divisor: (dividend << 16) / divisor by the division unit, 64 by
+/// 32 bits and signed (SH7604 Hardware Manual 10.3.1, p.292), the quotient truncated toward zero, its remainder
+/// with the dividend's sign as 10.3.3 (p.293) has it for two negatives (#585).
+///
+/// @details A quotient outside signed 32 bits overflows to H'7FFFFFFF when positive and H'80000000 when negative,
+/// with DVCR's OVFIE at 0 as Janus leaves it (10.3.3, p.293); a divisor of 0 overflows too (#519).
 ///
 /// @param dividend Operand.
 /// @param divisor  Operand.
 ///
-/// @returns The value.
+/// @returns The quotient.
 extern fix16_t fix16_div(fix16_t dividend, fix16_t divisor);
 
 /// @brief Not yet documented.

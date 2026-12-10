@@ -47,10 +47,13 @@ __cpu_dmac_init(void)
 
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    cpu_ioregs->vcrdma0 = CPU_INTC_INTERRUPT_DMAC0;
-    cpu_ioregs->vcrdma1 = CPU_INTC_INTERRUPT_DMAC1;
+    /* The master's only as the start's description says (sys_start.intc, #583) */
+    if (__cpu_intc_start_writes()) {
+        cpu_ioregs->vcrdma0 = CPU_INTC_INTERRUPT_DMAC0;
+        cpu_ioregs->vcrdma1 = CPU_INTC_INTERRUPT_DMAC1;
 
-    cpu_dmac_interrupt_priority_set(15);
+        cpu_dmac_interrupt_priority_set(15);
+    }
 
     cpu_ioregs->drcr0 = 0x00;
     cpu_ioregs->drcr1 = 0x00;

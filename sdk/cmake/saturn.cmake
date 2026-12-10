@@ -623,8 +623,9 @@ function(_saturn_program caller name)
 	# janus-stage.specs wraps the link spec of the specs before it (it says why): Janus's scripts, which a
 	# program's own may INCLUDE (ldscripts/janus-c++.x), resolve in the stage.
 	list(APPEND _specs "-specs=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs")
-	# A program on the SGL face (LIBRARIES sgl) starts as SGL's start does, through libsgl's start file and not
-	# Janus's __sys_init, which clears what SGL keeps from the BIOS (#269): sgl-main.specs in janus-main.specs' place.
+	# A program on the SGL face (LIBRARIES sgl) starts as SGL's start does (#269): Janus's start with SGL's description
+	# of it, libsgl.a's start.o, which keeps what SGL keeps from the BIOS (#583): sgl-main.specs in janus-main.specs'
+	# place.
 	if(NOT arg_SPECS)
 		if("sgl" IN_LIST arg_LIBRARIES)
 			list(APPEND _specs -specs=sgl-main.specs)
@@ -654,10 +655,10 @@ function(_saturn_program caller name)
 	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
 		list(APPEND _stage_files "${_built}/${_file}")
 	endforeach()
-	# libsgl's start file, specs and link check too (#269, #533), staged with libsgl (libjanus.cmake).
+	# libsgl's specs and link check too (#269, #533), staged with libsgl (libjanus.cmake). Its start files are Janus's
+	# since #583 (libsgl.a's start.o describes SGL's start): libsgl.a is the optional libraries' (below).
 	if("sgl" IN_LIST arg_LIBRARIES)
-		list(APPEND _stage_files "${_built}/sgl-crt0.o" "${SATURN_JANUS_STAGE}/lib/sgl-main.specs"
-			"${SATURN_JANUS_STAGE}/lib/sgl.x")
+		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/sgl-main.specs" "${SATURN_JANUS_STAGE}/lib/sgl.x")
 	endif()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
@@ -746,9 +747,9 @@ function(_saturn_program caller name)
 			# The heap's end, which the program and its symbols must not pass (#410, satsym embed --limit): the
 			# end of high work RAM for Janus's heap (kernel/mm/internal.c: HWRAM(HWRAM_SIZE), 0x06000000 +
 			# 0x100000, scu/map.h), the start of SGL's system area for a program on the SGL face
-			# (libsgl/preload.c: SGL_SYSTEM_START, libsgl/sgl_layout.h). Set here and not beside SATURN_AS: a
-			# project that adds the sdk as a subdirectory calls this function from its own scope, where that one's
-			# variables aren't. //? Written a second time, as numbers: an installed Janus has neither header beside
+			# (libsgl/start.c's heap_end, #583: SGL_SYSTEM_START, libsgl/sgl_layout.h). Set here and not beside
+			# SATURN_AS: a project that adds the sdk as a subdirectory calls this function from its own scope, where
+			# that one's variables aren't. //? Written a second time, as numbers: an installed Janus has neither header beside
 			# this file to read them from.
 			if("sgl" IN_LIST arg_LIBRARIES)
 				set(_heap_end 0x060FB800)

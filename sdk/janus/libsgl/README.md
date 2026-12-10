@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.21.0
+	Version:      0.25.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -17,12 +17,17 @@
 	              SGL's size an exception, #577; 0.14.0: the events over libtask, #578)
 	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
 	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
-	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.18.0: the character,
-	              plane and byte-wide settings are Janus's fields, SGL's exceptions on top, #613; 0.19.0: the maps,
+	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.18.0: the layout, the
+	              stack's start, slRotAX, slInversMatrix and slLookAt are gamemath's, slInversMatrix's translation an
+	              exception, #585; 0.19.0: a sprite's words, dots, scaled size and limits are liblayer2d's
+	              sprite_command, SGL's errors at angle 0 over it, #587; 0.20.0: the frame's pacing
+	              and V-blank steps are Janus's vdp_frame, given SGL's choices, #582; 0.22.0: the character,
+	              plane and byte-wide settings are Janus's fields, SGL's exceptions on top, #613; 0.23.0: the maps,
 	              pages and bit maps from addresses, the bank policy the caller's, #614; the shared files' counts
-	              and the map offset's fourth bit, #614; 0.20.0: the reduction, the rotation parameter tables,
-	              the coefficient tables and the perspective table through Janus and gamemath, #615; 0.21.0:
-	              slScrAutoDisp over Janus's placement of the cycle patterns, #616)
+	              and the map offset's fourth bit, #614; 0.24.0: the reduction, the rotation parameter tables,
+	              the coefficient tables and the perspective table through Janus and gamemath, #615; 0.25.0:
+	              slScrAutoDisp over Janus's placement of the cycle patterns, #616; Sebas's rulings on #615's 640
+	              and 704 span and #616's F, #615, #616)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -40,7 +45,7 @@ hardware manuals and Janus, never from Sega's material.
 | `include/<header>_macros.h` | each header's macros, included at its end | written by hand from the behavior `interface.json` gives each macro in words |
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
 | `sgl_names.txt` | the SGL face's headers and its functions' and variables' names, which the build keeps out of every other library (#484) | `gen_interface.py`; read by `sdk/cmake/sgl_names_check.cmake` |
-| `include/libsgl.h` | libsgl's own functions, which SGL doesn't have: `sgl_crash_screen_set` (#364), and what the drawing calls wait for (#18) | by hand; `gen_interface.py` doesn't write or check it |
+| `include/libsgl.h` | libsgl's own notes, which SGL doesn't have: what the drawing calls wait for (#18), and Janus's `sys_crash_screen_set` for its crash screen (#364, #583) | by hand; `gen_interface.py` doesn't write or check it |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
@@ -76,10 +81,11 @@ layer's setters, not on them:
 
 - **The VDP2's registers.** SGL's copy of registers 0x000 to 0x11E is Janus's register shadow (`vdp2_regs_shadow`,
   `vdp2_ioregs_t`: the same 288 bytes in the same order), not a second image (#571). Every scroll function changes
-  the shadow, never the VDP2 during the call, and the V-blank-in after `slSynch` sends its 144 words to the VDP2
-  from libsgl's own callback (`system.c`), as `spec/sgl/system.md`'s transfer gives them; Janus's `vdp2_sync` isn't
-  used, because a request made inside Janus's V-blank-in callback is lost and it would add an FBCR write SGL's frame
-  doesn't have (`docs/decisions.md`). A register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*`
+  the shadow, never the VDP2 during the call, and the V-blank-in after `slSynch` sends its 144 words to the VDP2,
+  as `spec/sgl/system.md`'s transfer gives them: the register step of Janus's frame (`vdp_frame.h`, #582), an SCU
+  DMA on level 2 started from Janus's V-blank-in handler and not waited for, SGL's choice in `system.c`. Janus's
+  `vdp2_sync` isn't used, because a request made inside Janus's V-blank-in callback is lost and it would add an
+  FBCR write SGL's frame doesn't have (`docs/decisions.md`). A register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*`
   or `fade_*` put in the shadow is the same word SGL's functions change, and goes out with SGL's frame.
 - **What it takes from the layer** is what is the hardware's rule and keeps no state, called instead of
   written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
@@ -217,13 +223,13 @@ functions' own runs, then, from #614, in the runs of the files of several functi
 | slScrScaleNbg0, slScrScaleNbg1 | `vdp2_fields_reduction_step`: 2^32 / scale cut toward zero, the nearest that fits past 32 bits (5.2, p. 120-121) | none: SGL's step is the same in every state | 0 |
 | slRparaInitSet | `vdp2_scrn_rotation_table_init` (the plane as it is, centered, KAst to dKAx kept) and `vdp2_scrn_rotation_table_address_set` (RPTA from the place in words, p. 159) | RPTAU and RPTAL the CPU's whole address in words, all 32 bits | 4 |
 | slScrMatSet | `vdp2_scrn_rotation_matrix_set` (A to F, Mx and My the translation less the center, p. 147); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, and 7FFFFFFF with q at 0 | 450 |
-| slScrMatSet | as above | half the width and height at 640 and 704 dots | 55 of 198 in scroll.md's #380 run, no record in spec/ |
+| slScrMatSet | as above | half the width and height at 640 and 704 dots (Sebas's ruling of 09-12-2026; //? whether the VDP2 reads RBG0's dots at half rate there, a console probe proposed) | 55 of 198 in scroll.md's #380 run, no record in spec/ |
 | slScrMatConv | slInversMatrix, then gamemath's `fix16_screen_plane_mirror_z` | none | 0 |
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`: KTCTL's bits 4 to 0 and RxKTAOS for the parameter, KAst (6.4, p. 165-169); `vdp2_scrn_rotation_bank_set` with `VDP2_SCRN_BANK_MOVE` for the mode's bit 5, SGL's choice | KTCTL's byte cleared and the mode ORed over it, bits 7 to 5 and for A all 16 bits | 1885, 1813 |
 | slKtableRA, slKtableRB | as above | KTAOF's byte cleared past its 3 bits | 538, 538 |
 | slKtableRA, slKtableRB | as above | RxKTAOS from the CPU's whole address: only an address outside VRAM differs | 17, 0 |
 | slMakeKtable | `vdp2_fields_coeff_perspective`: 128 / n to the nearest, within half a unit of 1/65536, and the line color 127 - (n + 6) / 8 (Figure 6.7) | 800000H / n rounded down: a unit lower in 8146 of the 16382 | 2 (both tables' SHA-256) |
-| slScrAutoDisp | Janus's placement (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); VRAM-A NBG2 and NBG3, VRAM-B NBG0 and NBG1, VRAM-B's row in its second half when it is split and a split bank's free timings F as SGL fills them (SGL's choices, `VDP2_ACCESS_ROW_IN_SECOND` and `VDP2_ACCESS_FILL_NO_ACCESS`) | with eight timings, VRAM-B's character read may also take T3 after its pattern name read in T0 | 1004 |
+| slScrAutoDisp | Janus's placement (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); VRAM-A NBG2 and NBG3, VRAM-B NBG0 and NBG1, VRAM-B's row in its second half when it is split and a split bank's free timings F as SGL fills them (SGL's choices, the F a choice by Sebas's ruling of 09-12-2026; `VDP2_ACCESS_ROW_IN_SECOND` and `VDP2_ACCESS_FILL_NO_ACCESS`) | with eight timings, VRAM-B's character read may also take T3 after its pattern name read in T0 | 1004 |
 | slScrAutoDisp | as above | a timing a read leaves keeps its code: reads no screen needs | 800 |
 | slScrAutoDisp | as above | VRAM-B's row in CYCB1 also when the bank isn't split, where the VDP2 reads CYCB0 (p. 33) | 4416 |
 | slScrAutoDisp | `vdp2_regs_field_set` with BGON's display enables, bits 5 to 0 (p. 48) | BGON's low byte the argument's whole, bits 7 and 6 too | 408 |
@@ -298,12 +304,24 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     slMultiMatrix, slTranslate, slScale, slRotXSC, slRotYSC, slRotZSC, slRotX, slRotY, slRotZ, slTransposeMatrix's
     rotation, slCalcPoint and slCalcVector call it, with SGL's layout turned where a matrix crosses the face
     (gamemath's `fix16_mat43_t` holds the same transform transposed); polygon.c and scroll.c read the current
-    matrix with slGetMatrix. What stays SGL's own, marked in `math.c`: the sine's exceptions, the depth and the start level
-    (#255), the translation slTransposeMatrix clears, slRotAX, slInversMatrix, slLookAt, and slCalcPoint's
-    returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
+    matrix with slGetMatrix. The rest is gamemath's too (#585, `fix16_mat43_affine.h`), with SGL's choices passed:
+    the words by columns (`fix16_mat43_words_load`/`_store`, `FIX16_MAT43_LAYOUT_COLUMNS`), the stack's depth and
+    start level (#255, `fix16_mat43_stack_level_init`), slRotAX's turn about any axis
+    (`fix16_mat43_inplace_axis_sincos_rotate`), slInversMatrix's inverse (`fix16_mat43_cofactor_invert`), both with
+    each product floored on its own (`FIX16_MAT43_SUM_PRODUCTS_16_16`), and slLookAt
+    (`fix16_mat43_inplace_lookat_sincos`). What stays SGL's own, marked in `math.c`: the sine's exceptions,
+    slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 403 words in 154 of the record's 646
+    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
-    declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).
+    declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257). The frame is Janus's
+    `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
+    SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
+    argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
+    by the DMA above; the rotation tables at every V-blank-in; slIntFunction's function at mask 0 and then 0080 to
+    the SCU's IST; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
+    slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
+    checks each option of the frame on the native, and a control for each.
     `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
@@ -312,9 +330,12 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     system.md gives keep what was in VDP1 VRAM (`gen_base_state.py`, `VDP1_WRITTEN`; which words SGL writes is
     not settled word by word in `spec/`, #350). `sgl_system.py`'s `fill` disc marks the tables before
     slInitSystem and finds the mark in every word left and system.md's value in every word written.
-  - **the start** (`sgl-crt0.sx`, `preload.c`, `start.sx`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`,
-    #269): a program with `LIBRARIES sgl` starts as SGL's does, not through Janus's `__sys_init`, so what the BIOS
-    left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips (`__sys_init_kept`). m224's whole
+  - **the start** (`start.c`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`, #269, #583): a program with
+    `LIBRARIES sgl` starts through Janus's start (`janus-crt0`, `__sys_init`) with SGL's description of it,
+    `start.c`'s `sys_start` (Janus's `sys/init.h`): R15 and GBR at `MasterStack`, SR 000000F0, the heap to
+    060FB800, no chip started before `main` and the master's exception vectors the BIOS's; libsgl has no start code
+    of its own. So what the BIOS left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips
+    (`__sys_init_kept`). Janus's crash screen is `sys_crash_screen_set`, before `slInitSystem` or after it. m224's whole
     VDP1 VRAM has the reference's SHA-256 with the record's values put in the 25 table words libsgl leaves (#319:
     they hold the BIOS's bytes, which follow the IP, and the record's program's own). `sgl_system.py` checks the start too: its `bios` disc (no start
     file) and its `pre` disc (stopped at `main`) hold the same VDP1 VRAM, VDP2 VRAM, color RAM and sound RAM, and
@@ -345,8 +366,8 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     ```
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
-    `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (`vdp.h`,
-    `vdp_sync_vblank_in_after_set`), after the VDP2 registers' commit, at interrupt mask 0, then 0080 to the SCU's
+    `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (the frame's step
+    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0, then 0080 to the SCU's
     IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
     `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
@@ -424,9 +445,18 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     #576), passed as the sine and cosine; the corners come back to 1/65536 of a dot, the limits are checked on them,
     and `sprite_turn_fine_dot` rounds each down to the command's dot. SGL's B at A plus the whole scaled size and
     its middle zoom point at half the size are an `SGL exception:` over the call: the texture passed one dot wider
-    and taller (`SGL_HV_EXCEPTION_DOTS`). What stays in sprite.c is SGL's: that exception, its sine's (over our table), and until #587 its
-    zoom point code (an invalid one is the center), its limits, CMDCTRL and the corner put first. A program on
-    SGL's face links liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's
+    and taller (`SGL_HV_EXCEPTION_DOTS`). The rest of a sprite's command is liblayer2d's sprite's words (#587,
+    `liblayer2d/sprite_command.h`): the texture table's entry and SPR_ATTR, which are its texture and look word for
+    word, as PMOD, COLR, SRCA, SIZE and GRDA; a 16.16 position as its dot, rounded down; the scaled size, the
+    texture's times the scale less 1 (ST-013-R3 Figure 6.2, p. 75); the zoom point read from dir; and the limits a
+    corner must be inside. SGL's choices are passed: the window's edges with 320 dots across and 512 down past them,
+    the center for a code that isn't a zoom point, and the turned sprite started on the zoom point's side
+    (`SPRITE_COMMAND_START_ZOOM_SIDE`, an option of ours; the default starts at A). With angle 0 slDispSpriteHV keeps
+    three `SGL exception:`s over the call: x compared by its whole part and y as it is (taken out, 12 returns in
+    list_z differ), CMDCTRL's command dir's XOR 3 where ours writes the scaled sprite's 0001B, Table 6.1 (72 words in
+    list_sprites), and a code in dir that isn't a zoom point kept where ours gives the center, p. 73 (56 words). What
+    stays in sprite.c is SGL's: those, the size's and its sine's (over our table). A program on SGL's face links
+    liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's
     rule through gamemath's `math3d_view_distance_fov_calc` (#576: steps of 8, the half's tangent truncated toward
     zero), with SGL's wrong tangents above 45 degrees, 5622 of the 8193, kept over the call as the `SGL exception:`
     table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the

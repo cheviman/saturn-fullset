@@ -1,9 +1,12 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      28-11-2026
- *    Modified:     09-12-2026 (0.10.0: slScrAutoDisp over Janus's placement of the cycle patterns, SGL's choices
+ *    Modified:     09-12-2026 (0.11.0: the matrix's words through gamemath's fix16_mat43_words_load and _store, as
+ *                  math.c's since #585; Sebas's rulings of 09-12-2026 on #615's 640 and 704 span and #616's F,
+ *                  #615, #616),
+ *                  09-12-2026 (0.10.0: slScrAutoDisp over Janus's placement of the cycle patterns, SGL's choices
  *                  as its options and SGL's errors on top, counted, #616),
  *                  09-12-2026 (0.9.0: the reduction step, the rotation parameter tables, RPTA, the matrix and the
  *                  coefficient tables through Janus, the plane's ramp and turn through gamemath's
@@ -69,6 +72,7 @@
 #include <stdint.h>
 
 #include <gamemath/color/rgb1555.h>
+#include <gamemath/fix16/fix16_mat43_affine.h>
 #include <gamemath/fix16/fix16_screen_plane.h>
 
 #include <vdp2/access.h>
@@ -1021,11 +1025,12 @@ _sgl_ramp_q(uint32_t *r, FIXED x, FIXED y, FIXED tz, uint32_t w, uint32_t h)
  * address from 0 to 511 over the screen, along M02 and M12, the other way when tz is above 0
  * (fix16_screen_plane.h, #615); the rest of the table stays. Whether Mx reads the table's Cx or a center kept beside
  * it isn't measured (the same in every case).
- * SGL exception, half the screen at 640 and 704 dots: there the ramp spans half the width and half the height, so
- * it reaches 511 at the screen's middle (scroll.md, #380's 22 resolutions: the width and height less 1 everywhere
- * misses 55 of the 198 tables; that run has no record in spec/, so sdk/tests/sgl_exceptions.py can't measure it
- * again, and records/slScrMatSet.txt's 320 by 224 doesn't show it). //? Whether the VDP2 reads RBG0 at half the dots
- * in those modes isn't measured, and nothing in the manual halves the lines: Sebas's call (#615). */
+ * SGL exception, half the screen at 640 and 704 dots (Sebas's ruling of 09-12-2026, #615): there SGL's ramp spans
+ * half the width and half the height, so it reaches 511 at the screen's middle, where gamemath's spans the screen it
+ * is given (scroll.md, #380's 22 resolutions: the width and height less 1 everywhere misses 55 of the 198 tables;
+ * that run has no record in spec/, so sdk/tests/sgl_exceptions.py can't measure it again, and
+ * records/slScrMatSet.txt's 320 by 224 doesn't show it). //? Whether the VDP2 reads RBG0's dots at half rate in
+ * those modes: ST-058-R2 doesn't say, and nothing in it halves the lines; a console probe is proposed (#615). */
 void
 slScrMatSet(void)
 {
@@ -1037,7 +1042,7 @@ slScrMatSet(void)
 	uint32_t height = _sgl_system.height;
 
 	slGetMatrix(m);
-	_sgl_matrix_from(&plane, m);
+	fix16_mat43_words_load(&plane, &m[0][0], FIX16_MAT43_LAYOUT_COLUMNS);
 
 	const fix16_t rows[2][3] = {
 		{ plane.rotation.row[0].x, plane.rotation.row[0].y, plane.rotation.row[0].z },
@@ -1068,9 +1073,9 @@ slScrMatConv(void)
 
 	slInversMatrix();
 	slGetMatrix(m);
-	_sgl_matrix_from(&plane, m);
+	fix16_mat43_words_load(&plane, &m[0][0], FIX16_MAT43_LAYOUT_COLUMNS);
 	fix16_screen_plane_mirror_z(&plane);
-	_sgl_matrix_to(m, &plane);
+	fix16_mat43_words_store(&plane, &m[0][0], FIX16_MAT43_LAYOUT_COLUMNS);
 	slLoadMatrix(m);
 }
 
@@ -1181,8 +1186,8 @@ slMakeKtable(void *address)
 /* slScrAutoDisp (scroll.md, "How it chooses the patterns", #522; #531): Janus's placement (vdp2/access.h,
  * vdp2_access.c, #616), which reads the screens' settings and places their reads as SGL's rule does, with SGL's
  * choices as its options (VRAM-B's row in the bank's second half when it is split, and a split bank's free timings
- * filled as SGL fills them, VDP2_ACCESS_FILL_NO_ACCESS) and SGL's errors as the exceptions below. BGON's display
- * enables take the argument's.
+ * filled as SGL fills them, VDP2_ACCESS_FILL_NO_ACCESS, a choice by Sebas's ruling of 09-12-2026) and SGL's errors
+ * as the exceptions below. BGON's display enables take the argument's.
  *
  * It returns FFFFFFFFH when a bank has no pattern, and writes nothing then; 0 otherwise. As the header's bool that is
  * true and false, which is what this returns (R0 1 where SGL's has FFFFFFFF: a program sees bool's value).
