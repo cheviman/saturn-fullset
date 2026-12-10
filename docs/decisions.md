@@ -9277,7 +9277,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   (`FIX16_MAT43_LAYOUT_COLUMNS` is SGL's `MATRIX`); the stack's depth and start level (SGL's, #255); the sine (SGL's
   32768 steps, #576); and `FIX16_MAT43_SUM_PRODUCTS_16_16`, each product floored on its own as a program written
   with `fix16_mul` alone does, which slRotAX and slInversMatrix pass. That last one is a choice by #577's precedent
-  (Sebas ruled `SPRITE_TURN_CORNERS_SIDES_16_16` one); the question was put to Sebas for this case too.
+  (Sebas ruled `SPRITE_TURN_CORNERS_SIDES_16_16` one), and Sebas ruled this case a choice too (09-12-2026).
 - **SGL's error kept over the call:** slInversMatrix's translation is -(trunc(S / 2^24) << 8), its low 8 bits lost
   and rounded toward zero, where gamemath's is floor(-S / 2^16) with the products floored apart. Against gamemath's
   it changes 403 words in 154 of `records/slInversMatrix.txt`'s 646 cases, and it gives SGL's word in 1709 of their
@@ -10018,6 +10018,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #585 (053fbccf, 37a6580c; merge c178ea8f). Measured by its session (Windows): fix16_mat43_affine.py 589 cases
+      in 12 runs, 0 failing the rule, its 29 controls failing exactly as planned; sgl_math FAIL 7 of 30 before and
+      after, the same seven differences word for word; sgl_math_records slInversMatrix 492 of 646 (6904 words) and
+      slLookAt 46 of 83 (856) before and after; sgl_names PASS; sgl_registers, sgl_list on the PC and on the native,
+      and fix16_mat43_stack.py byte for byte the same. The new `SGL exception:` is slInversMatrix's translation
+      (-(trunc(S/2^24)<<8)): 403 words in 154 of 646 cases. Cost: sgl_math's slRotY+slTranslate+slCalcPoint loop
+      479.1 -> 487.5 cycles (+1.8%), LTO no longer inlining fix16_mat43_inplace_translate (the look-at is its second
+      caller); the hash is the same. Not measured: slRotAX's, slInversMatrix's and slLookAt's cycles.
     - #583 (e9e9e4ef, merge 31a1f705). Measured by its session (Windows, s484c-base's native, BIOS 1.01a U):
       start_options.py 50 of 50, its control 50 of 50 right (the 23 checks the swapped description changes fail).
       Against 4b824e92, sgl_system, sgl_events, sgl_names, main_args, tls, stack, sgl_handover, sgl_cubes, sgl_list,
