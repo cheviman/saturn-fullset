@@ -9413,6 +9413,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   change:** `sgl_registers.py --controls` whole and `sgl_janus_candidates.py`, running on a copy of this tree as it is
   committed (the base took 95 and 123 minutes): the commit after this one adds them here. **Not measured:** Linux and
   macOS (the join's), the console, and HRESO 4 to 7.
+- **Measured after the commit** (PC, Windows, 09-12-2026, on a copy of fe2b8024): `sgl_registers.py --controls` (2112 s)
+  gives the base's 53 lines, every control failing with the base's differences; two names changed on purpose,
+  "slColOffsetAUse leaving CLOFSL's screens alone" (#613: the control breaks Janus's field call) and "slScrMatSet taking
+  the translation's y for Mx" (#615). `sgl_janus_candidates.py` (2576 s) gives the base's 44 lines but slScrScaleNbg0's
+  and slScrScaleNbg1's: their bodies named scroll.c's `_sgl_scale_step`, which #615 replaced with Janus's
+  `vdp2_fields_reduction_step`, so their copies didn't build (FAIL 2). The candidate list follows the rule since its
+  0.1.1, and the two run alone (`--only`, 219 s) give the base's lines: same states, scroll.c calls it. The other
+  candidates and the control are the base's line for line, and the change reaches nothing else, so the whole list isn't
+  run again.
 
 ## Hardware on the bench
 
