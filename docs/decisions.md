@@ -10253,6 +10253,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #586 (40686028; merge e0b8948f). Measured by its session (Windows, s484c-base's native): mic3d_model.py 325
+      random models in 9 runs, 3261 lines, 0 differences against model_draw.h's arithmetic in Python, its 30 controls
+      differing; the 264 programs of tests/mic3d, tests/model, samples/hires and samples/viewer byte for byte the same
+      (model_draw is a second path beside render_mesh_xform, untouched), so mic3d's frame ticks f0 2482 and f1 2565
+      don't move; sgl_list on the PC and on the native (58 lines), sgl_cubes, sgl_registers, sgl_math_records,
+      sgl_names, sgl_events, sgl_handover, sgl_math and sgl_system as before. 6 SGL choices passed as options, no SGL
+      error. Cost: slPutPolygon of a cube 566 -> 694 cycles (+128: fix16_mat33_inplace_transpose turns the current
+      matrix into gamemath's layout; an option for a transposed matrix is proposed). Found on the way: a header named
+      mic3d/model.h hid samples/viewer's asset model.h (janus/include/mic3d is on the -I path first): model_draw.h; a
+      library's bare include folder shadowing a program's headers is proposed as an issue.
+      Join: libsgl's README numbered 0.21.0, sgl_list.py 0.18.0 and gamemath_host.c 0.3.0 (both sessions had taken the
+      same number); the joined libraries build.
     - #582 (59a4f096, 46813fbf, over #583's e9e9e4ef; merge 6a6df334). Measured by its session (Windows, s484c-base's
       native): vdp_frame.py's 13 phases with 0 differences, its 14 controls failing at their own step; sgl_handover,
       sgl_events (PASS, 34 ok), sgl_list (31 ok on the native, the same bytes with --cc gcc) and sgl_names as before.
