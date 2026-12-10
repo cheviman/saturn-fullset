@@ -10085,6 +10085,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #587 (7595e315, b9e8575d; merge de206bbd). Measured by its session (Windows, s484c-base's native): sprite_command.py
+      13995 lines with 0 differences, its 28 controls failing; sgl_list.py on the PC and on the native gives 4b824e92's
+      output line for line (list_sprites 1602 commands and 25206 words, list_z 19807 values); sgl_list's controls 97
+      ok (95 before, and 2 new ones failing in list_sprites); sgl_names PASS. New option: the corner a turned sprite
+      starts at (A the default, libsgl passing the zoom point's side). Three new `SGL exception:`s in slDispSpriteHV
+      at angle 0, each counted by taking it out: x compared by its whole part (12 returns in list_z); CMDCTRL's
+      command dir XOR 3, some of whose codes Table 6.1 prohibits (72 words, 18 calls); a code that isn't a zoom point
+      kept as it is, where ours gives the centre (56 words, 14 calls). libsgl's README numbered 0.18.0 (#585) and
+      0.19.0 (#587) at the join.
     - #585 (053fbccf, 37a6580c; merge c178ea8f). Measured by its session (Windows): fix16_mat43_affine.py 589 cases
       in 12 runs, 0 failing the rule, its 29 controls failing exactly as planned; sgl_math FAIL 7 of 30 before and
       after, the same seven differences word for word; sgl_math_records slInversMatrix 492 of 646 (6904 words) and
