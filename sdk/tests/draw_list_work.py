@@ -7,9 +7,9 @@ Description:  liblayer2d's draw_list_work (#579), each of its options on the PC:
               the caller gives written word by word, a near limit as a shift of a distance the caller keeps, a
               command limit and a window's far limit. Each run's output is compared with what this script works
               out from the options, line by line.
-Version:      0.1.0
+Version:      0.1.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     10-12-2026 (0.1.1: the head words control follows the loop that shifts the mask, #624)
 Author:       Sebastian Toyos
 
     py sdk/tests/draw_list_work.py [--cc gcc] [--keep DIR]
@@ -257,7 +257,7 @@ CONTROLS = [
 	("the SCU's table length", "if (count >= _work.transfer_limit) {", "if (count > _work.transfer_limit) {"),
 	("a transfer's 12 bytes", "\tuint32_t source;\n} draw_list_transfer_t;", "\tuintptr_t source;\n} draw_list_transfer_t;",
 		"draw_list_work.h"),
-	("head words given", "if ((words->mask & (1U << w)) != 0) {", "if ((words->mask | 1U) != 0) {"),
+	("head words given", "if ((mask & 1U) != 0) {", "if (mask != 0) {"),
 	("head tables given", "_work.first_table = DRAW_LIST_WORK_HEAD_TABLE + head_count + (",
 		"_work.first_table = DRAW_LIST_WORK_HEAD_TABLE + 2 + ("),
 	("entry words kept", "\tcommand[DRAW_LIST_WORK_KEY_WORD] = key;\n",

@@ -1,9 +1,10 @@
 /**
  *    Name:         draw_list_work.c
  *    Description:  draw_list in the program's memory (#579): the implementation of draw_list_work.h
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (0.2.0: draw_list_work.h's 0.2.0, #579)
+ *    Modified:     10-12-2026 (0.2.1: a table's words without a shift by a count, in one copy of the loop, #624;
+ *                  0.2.0: draw_list_work.h's 0.2.0, #579)
  *    Author:       Sebastian Toyos
  *
  *    The frame's state is here; the memory is the program's (draw_list_work_t). A window's order links its entries
@@ -35,6 +36,15 @@
 #define _SORT_BUCKETS	256
 #define _SORT_PASSES	2
 #define _SORT_BITS	8
+
+// draw_list_work_words_write kept as one function: the send calls it for the head, the clear and END, and inlined at
+// each call its loop was three copies of code to bring into the cache; one copy took 16 cycles off the send on the
+// native (#624, sgl_list_cost.py: 1158 to 1142). Only a hint to GCC and Clang; another compiler builds it as it is.
+#if defined(__GNUC__)
+#define _ONE_COPY	__attribute__((noinline))
+#else
+#define _ONE_COPY
+#endif
 
 // The two tables of a window after the first (ST-013-R3 §7.2, p. 112; §7.3, p. 116): CMDCTRL's command select
 // bits 1000B and 1010B, its end bit and jump mode 0 (next), CMDLINK 0, the coordinates where the fields are, and
@@ -525,14 +535,18 @@ draw_list_work_close(const draw_list_words_t *head, uint16_t head_count)
 	}
 }
 
-void
+_ONE_COPY void
 draw_list_work_words_write(uint32_t table, const draw_list_words_t *words)
 {
-	const uint32_t address = DRAW_LIST_WORK_VDP1_VRAM + table * DRAW_LIST_WORK_TABLE_BYTES;
+	uint32_t address = DRAW_LIST_WORK_VDP1_VRAM + table * DRAW_LIST_WORK_TABLE_BYTES;
+	const uint16_t *word = words->words;
 
-	for (uint32_t w = 0; w < DRAW_LIST_WORK_TABLE_WORDS; w++) {
-		if ((words->mask & (1U << w)) != 0) {
-			_draw_list_work_bus_write16(address + w * (uint32_t)sizeof(uint16_t), words->words[w]);
+	// The mask moves a bit a word, and the loop ends after its last word. The SH-2 shifts by a count only of 1, 2, 8
+	// or 16 (SH7604 Hardware Manual, Table 2.15, p. 38): mask & (1 << w) was libgcc's __lshrsi3 called for each
+	// of the 16 words, and the frame's send went from 910 cycles to 2198 on the native (#624, sgl_list_cost.py).
+	for (uint32_t mask = words->mask; mask != 0; mask >>= 1, word++, address += (uint32_t)sizeof(uint16_t)) {
+		if ((mask & 1U) != 0) {
+			_draw_list_work_bus_write16(address, *word);
 		}
 	}
 }
@@ -540,6 +554,11 @@ draw_list_work_words_write(uint32_t table, const draw_list_words_t *words)
 void
 draw_list_work_send(void)
 {
+	// 1142 cycles on the native for libsgl's list of 32 sprites and a cube (sgl_list_cost.py, #624), against 910 for
+	// libsgl's own send before #579. Already cut, not to be looked at again: libgcc's shift for each word's mask bit
+	// and the DMA level chosen at each send (draw_list_work_words_write, _draw_list_work_bus_send). //? #680: the
+	// rest is the head's and END's words and masks read from the program's memory and the level from the work area;
+	// the cuts not taken, each with what it costs, are there.
 	for (uint32_t k = 0; k < _work.head_count; k++) {
 		draw_list_work_words_write(DRAW_LIST_WORK_HEAD_TABLE + k, &_work.head[k]);
 	}

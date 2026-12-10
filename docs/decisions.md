@@ -11013,6 +11013,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - `first_state.py` PASS.
   - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
 
+### draw_list_work's send costs 1142 cycles, not the 910 of libsgl's own before #579 (#624, 10-12-2026)
+
+- Sebas chose to keep the list as it is (option A): `draw_list_work_send` sends libsgl's list of 32 sprites and a cube
+  in 1142 cycles on the native (`sgl_list_cost.py`; 2198 at 3ff51cfd, 910 at cd610b07 on the same emulator). Cut
+  already: libgcc's `__lshrsi3` for each word's mask bit (2198 to 1230), the DMA level chosen at each send (to 1158),
+  the word loop inlined three times (to 1142). Marking the SCU table's end at the close instead moved nothing. Where
+  the rest goes, measured by part, and what each cut not taken would cost: #680.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
