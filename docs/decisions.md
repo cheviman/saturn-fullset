@@ -9207,6 +9207,95 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+### Janus's frame: the count, the wait and the V-blank steps, each an option; libsgl's frame over it (#582, 09-12-2026)
+
+- **What Janus gains** (`vdp_frame.h`, `vdp_frame.c`, in `<vdp.h>`): a frame of N fields that a program starts with
+  `vdp_frame_start` and that takes over Janus's V-blank callbacks (`vdp_sync_vblank_in_set`, `_after_set`,
+  `vdp_sync_vblank_out_set`) until `vdp_frame_stop`. A program that doesn't start one keeps `vdp_sync`'s pacing:
+  nothing of Janus's default changes. Each step is one option of `vdp_frame_t`:
+  - **The count** runs down by one at each V-blank-in. At 0 its rule (`late`) is one of three: KEPT (stays at 0),
+    MADE_UP (goes below 0, only with `fields` at `late_fields` or more, so the next waits return at once until the
+    frame is made up), or RELOAD (to `reload`). Interlace has a rule of its own (`late_interlaced`), read from the
+    shadow's TVMD LSMD (ST-058-R2, TVMD, p. 17).
+  - **The wait** (`vdp_frame_wait`) closes the frame (the program's `close` callback) and asks for the registers and
+    the list. With the count below 0 it returns false at once, the count put up by `fields`. Otherwise it waits for
+    count + 1 V-blank-ins and then the next V-blank-out, and puts the count back to `fields` - 1. When the count is
+    at 0 and stays, and the V blank has begun, it waits only for that blank's V-blank-out.
+  - **The V-blank-in, in order:**
+    - the registers (`regs`): none, the CPU's 144 writes, or one SCU DMA on `regs_level`, waited for or not
+      (`regs_wait`);
+    - the rotation tables (`rotation`): never, at each V-blank-in, or with the registers;
+    - the count's step.
+  - **After Janus's handler:** the program's function at a mask of its own (`after_mask`, or the handler's kept),
+    an IST write if asked (`after_ist`; SCU User's Manual Table 3.8, p. 59: a 0 resets that status), then the mask
+    back.
+  - **The V-blank-out:** FBCR if asked (`fbcr`; ST-013-R3 4.2, p. 38: written immediately after the V-blank-out),
+    then the program's list when a wait asked for it.
+- **libsgl is SGL's choices over it** (`system.c`): SynchConst and SynchCount are the frame's `fields` and `count`.
+  They are symbols at its offsets 0 and 1, checked by static asserts; the frame is `used, externally_visible` so LTO
+  keeps it.
+  - slSynch is `vdp_frame_wait`, slIntFunction is `vdp_frame_after_set`, and slDynamicFrame does nothing and returns
+    1. Every value returned 1 in system.md's round 2; what ON changes in the pacing is not measured (#255).
+  - **SGL's choices**, each an option: MADE_UP where slInitSystem's frames is positive and KEPT otherwise, made up
+    only in frames of 2 fields or more; in interlace RELOAD to 1 (system.md's SynchCount comment, //? #257); the
+    registers by DMA on level 2, not waited for; the rotation tables at every V-blank-in; the function at mask 0 and
+    then 0080 to IST; FBCR 0000 at every V-blank-out; the list after a wait that waited.
+  - **Kinds:** 11 options given SGL's values (late, late_fields, late_interlaced, reload, regs, regs_level,
+    regs_wait, rotation, after_mask, after_ist, fbcr), 0 SGL errors, no `SGL exception:`.
+- **The registers by DMA on level 2, not waited for.** system.md's trace has the block of 144 writes at 152 cycles
+  and no SCU DMA register written at the V-blank-in, so how SGL sends them is //? (not in spec/).
+  - The choice follows #551: the CPU's 144 writes kept the handler about 1200 cycles longer than SGL's frame. Level 2
+    is the highest priority (SCU User's Manual 3.2, p. 41), so the transfer goes ahead of the queue's level 1.
+  - The step is `scu_dma_transfer`, which waits for a transfer still running on the level and, on level 2, for level
+    1's.
+  - It doesn't purge the shadow from the cache as Janus's own commit does (`__vdp2_commit`): the cache writes
+    through (SH7604 8.4.2, p. 219), and the purge, an uncached function, cost the handler about 600 cycles on the
+    native (proposed issue).
+- **The test** (`sdk/tests/vdp_frame`, `vdp_frame.py`): thirteen phases on the native, judged against the rule in
+  `vdp_frame.h` and the manuals.
+  - Three hand-over phases: registers by DMA, waited, with the function at mask 7 and an IST write; by the CPU; and
+    none.
+  - Seven of the count's rule: kept, made up, made up with frames too short, reloaded, interlace's rule, and a wait
+    in the V blank with a count that stays and one that goes on.
+  - Three of the rotation tables, and the DMA's end with and without the wait.
+  - The bus events (`--events`) give the 144 writes in order inside the V blank, the function's mark after them, the
+    IST write after it, FBCR within a line of the V-blank-out, and the list after FBCR.
+  - Fourteen controls change one step each in a copy of `vdp_frame.c`.
+  - Two of the test's own errors were found and fixed while it was written. Its model gave one V-blank-out a wait
+    where the rule gives one for each V-blank-in. And its gap between phases polled TVSTAT, whose counter latch
+    writes EXTEN inside the phase's last frame.
+- **Measured** (09-12-2026, Windows, the native of `build/s484c-base`, BIOS 1.01a (U); before is 4b824e92):
+  - `py sdk/tests/vdp_frame.py <reference>`: ok, 13 phases, 0 differences. `--controls`: all 14 fail, each
+    at its own step (kept 13 differences, made_up 2, reload 2, interlaced 2, wait 17, blank 2, regs 13, regs_cpu 6,
+    regs_wait 1, rotation 1, mask 1, ist 12, fbcr 24, list 16).
+  - `sgl_handover.py`: all seven runs before and after. Its controls lost, quiet and clear fail after as before
+    (every run; the tv run; the scroll and tv runs).
+    - The block starts 526 to 570 master cycles after the V-blank-in. Before (the CPU's 144 writes) it started at
+      135 to 169; system.md's SGL starts at 152 (//?).
+    - The V-blank-in handler, from the interrupt to its mask put back, is 1186 to 1297 cycles in frames with the
+      block and 934 to 941 without. Before it was 2082 to 2227 and 914 to 923.
+    - With Janus's own commit (its purge first) it was 1788 to 1962, with the block starting at 1126 to 1189. The
+      purge is the 600 between them.
+    - #551's second ask, the handler within some tens of cycles of the one without the block, is not met: about 250
+      to 360 more. They are the transfer's start: from the callback to the level's first register write, Janus's
+      `scu_dma_transfer` and `scu_dma_config_set` (about 200 cycles), and the seven SCU register writes (about 70).
+      That is a proposed issue.
+  - `sgl_system.py`:
+    - Before: 71 ok and intf_f1_6400's DIFF, with mid's six slSynch moving SynchCount 12 (#551).
+    - After: 73 ok, all six of slIntFunction's runs, intf_f1_6400's mid at 6 as the record gives it.
+    - Its controls intf_once, intf_null and intf_ist fail after (6, 3 and 4 runs).
+    - Only informational lines moved: the cells block's place in each ISO (0x122A0 to 0x12460 and the like) and
+      m224's VDP1 VRAM SHA.
+  - `sgl_events.py`: PASS, 34 ok before and after. The one line that moved: 16 bytes differ inside the screen's page
+    where 15 did, the printed lines.
+  - `sgl_list.py`: on the native, 31 ok, the same lines before and after. With `--cc gcc`, the same output byte for
+    byte. Its PC controls weren't run: they build list.c, sprite.c, polygon.c, perspective.c and math.c, none of them
+    changed.
+  - `sgl_names.py`: PASS, its five controls failing.
+  - A linked disc (sgl_handover_f1.elf) has `_SynchConst` and `__sgl_frame` at 06059AD4 and `_SynchCount` at
+    06059AD5.
+  - **Not measured:** Linux and macOS (the join's), and the console: what the CPU loses to the transfer on its bus.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

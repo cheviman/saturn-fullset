@@ -2,12 +2,13 @@
 # Description:  libsgl's VDP1 list test (#18, #271): a disc for each program sgl_list.py writes from
 #               spec/sgl/records/list_*.txt (SGL_LIST_CASES, a folder with a cases_<name>.c for each of them, and
 #               programs.cmake, which names them with their work area's sizes).
-# Version:      0.5.0
+# Version:      0.5.1
 # Created:      30-11-2026
 # Modified:     06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
 #               07-12-2026 (0.3.0: the late frame's disc and its two controls, #510)
 #               07-12-2026 (0.4.0: negative.c's discs and three controls, #505)
 #               08-12-2026 (0.5.0: the clearing command's controls break the options list.c passes, #579)
+#               09-12-2026 (0.5.1: the late controls over slSynch's call of Janus's vdp_frame_wait, #582)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -50,16 +51,17 @@ endforeach()
 # by the next one's), and sgl_list_late_now sends it and copies it to VDP1 VRAM at once. Both must fail.
 set(_late_work WORK_MAX_POLYGONS=1700 WORK_MAX_VERTICES=2500 WORK_SORT_LIST_SIZE=20472 WORK_SPRITE_BUF_SIZE=122832)
 set(_system_source "${_libsgl}/system.c")
-set(_system_at_once "\t\tSynchCount = (int8_t)(c + k);\n\t\treturn;")
+set(_system_at_once "\t(void)vdp_frame_wait(&_sgl_frame);\n")
 file(READ "${_system_source}" _system)
 string(FIND "${_system}" "${_system_at_once}" _at)
 if(_at EQUAL -1)
 	message(FATAL_ERROR "sgl_list_late's controls: ${_system_source} has no slSynch return at once to change")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_system_source}")
-set(_late_sent "\t\tSynchCount = (int8_t)(c + k);\n\t\t_sgl_list_send(); /* sgl_list_late_sent */\n\t\treturn;")
+set(_late_sent
+	"\tif (!vdp_frame_wait(&_sgl_frame)) {\n\t\t_sgl_frame.list_due = true; /* sgl_list_late_sent */\n\t}\n")
 set(_late_now
-	"\t\tSynchCount = (int8_t)(c + k);\n\t\t_sgl_list_send(); _sgl_list_upload(); /* sgl_list_late_now */\n\t\treturn;")
+	"\tif (!vdp_frame_wait(&_sgl_frame)) {\n\t\t_sgl_list_send(); _sgl_list_upload(); /* sgl_list_late_now */\n\t}\n")
 saturn_add_disc(sgl_list_late
 	SOURCES late.c work.c
 	LIBRARIES sgl

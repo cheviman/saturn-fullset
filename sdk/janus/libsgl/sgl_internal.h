@@ -2,12 +2,13 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.4.0: the copy between guard words on the PC, the rotation tables' copy, #521)
  *                  07-12-2026 (0.4.1: the tv modes, from system.c, which list.c reads too, #505)
  *                  08-12-2026 (0.4.2: slIntFunction's function in the system state, #547)
  *                  08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, one image, #571)
+ *                  09-12-2026 (0.6.0: the frame's count, wait and V-blank steps are Janus's vdp_frame, #582)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -68,6 +69,10 @@ extern uint8_t _sgl_host_word[SGL_VDP2_REG_COUNT];
 /* Janus's register shadow, word by word (#571), in the registers' order. */
 #define _sgl_vdp2_words		(vdp2_regs_shadow.buffer)
 #define SGL_HOST_WORD(k)	(k)
+
+/* The frame: Janus's vdp_frame with SGL's choices (system.c, #582). SynchConst and SynchCount are its fields and
+ * count. */
+extern vdp_frame_t _sgl_frame;
 #endif
 
 /* SGL's copy of the two rotation parameter tables, which every V-blank-in takes to VDP2 VRAM (scroll.md,
@@ -106,14 +111,9 @@ typedef struct {
 	uint16_t tv;			/* slInitSystem's first argument */
 	TEXTURE *textures;		/* its second: kept, not copied (system.md, "The texture table") */
 	int8_t frames;			/* its third */
-	bool dynamic_frame;		/* slDynamicFrame's last argument */
 	uint16_t width;			/* the display's size the tv mode gives */
 	uint16_t height;
 	FIXED screen_dist;		/* the distance slPerspective last left, which slSynch puts back (#257) */
-	volatile uint32_t vblank_in_count;
-	volatile uint32_t vblank_out_count;
-	volatile bool commit_due;	/* slSynch asked for the registers at the next V-blank-in */
-	void (*volatile int_function)(void);	/* slIntFunction's, or NULL (system.md, #547) */
 } sgl_system_t;
 
 extern sgl_system_t _sgl_system;

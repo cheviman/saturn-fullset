@@ -2,9 +2,10 @@
  *    Name:         late.c
  *    Description:  libsgl's list after a late frame with SynchConst 2 (#510): spec/sgl/system.md's run of "A slSynch
  *                  that returns at once" made again, which sgl_list.py runs on the native and judges
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      07-12-2026
  *    Modified:     08-12-2026 (0.2.0: the V-blank-ins counted with slIntFunction, as the spec's run, #547)
+ *                  09-12-2026 (0.2.1: the V-blank-outs are the frame's, Janus's vdp_frame, #582)
  *    Author:       Sebastian Toyos
  *
  *    As the spec's run: slInitSystem with a frame count of 2 (SynchConst 2, where SynchCount goes on below 0), one
@@ -98,9 +99,9 @@ _wait_count(int8_t count)
 static void
 _wait_vblank_out(void)
 {
-	const uint32_t out = _sgl_system.vblank_out_count;
+	const uint32_t out = _sgl_frame.vblank_outs;
 
-	while (_sgl_system.vblank_out_count == out) {
+	while (_sgl_frame.vblank_outs == out) {
 	}
 	scu_dma_level_wait(DMA_LEVEL);
 }

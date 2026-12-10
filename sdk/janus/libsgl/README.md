@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.17.0
+	Version:      0.18.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -17,7 +17,8 @@
 	              SGL's size an exception, #577; 0.14.0: the events over libtask, #578)
 	              09-12-2026 (0.15.0: libtask's stacks bounded, SGL's exceptions over them counted, #578; 0.16.0:
 	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
-	              slPerspective's distance are gamemath's, SGL's errors over them, #576)
+	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.18.0: the frame's pacing
+	              and V-blank steps are Janus's vdp_frame, given SGL's choices, #582)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -71,10 +72,11 @@ layer's setters, not on them:
 
 - **The VDP2's registers.** SGL's copy of registers 0x000 to 0x11E is Janus's register shadow (`vdp2_regs_shadow`,
   `vdp2_ioregs_t`: the same 288 bytes in the same order), not a second image (#571). Every scroll function changes
-  the shadow, never the VDP2 during the call, and the V-blank-in after `slSynch` sends its 144 words to the VDP2
-  from libsgl's own callback (`system.c`), as `spec/sgl/system.md`'s transfer gives them; Janus's `vdp2_sync` isn't
-  used, because a request made inside Janus's V-blank-in callback is lost and it would add an FBCR write SGL's frame
-  doesn't have (`docs/decisions.md`). A register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*`
+  the shadow, never the VDP2 during the call, and the V-blank-in after `slSynch` sends its 144 words to the VDP2,
+  as `spec/sgl/system.md`'s transfer gives them: the register step of Janus's frame (`vdp_frame.h`, #582), an SCU
+  DMA on level 2 started from Janus's V-blank-in handler and not waited for, SGL's choice in `system.c`. Janus's
+  `vdp2_sync` isn't used, because a request made inside Janus's V-blank-in callback is lost and it would add an
+  FBCR write SGL's frame doesn't have (`docs/decisions.md`). A register the layer's `plane_layer_set`, `rotation_layer_set`, `window_*`
   or `fade_*` put in the shadow is the same word SGL's functions change, and goes out with SGL's frame.
 - **What it takes from the layer** is what is the hardware's rule and keeps no state, called instead of
   written again: the pattern name words and their supplement (`pattern_name.h`), a sprite's colour word for
@@ -238,7 +240,14 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`, `base_state.inc`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
-    declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257).
+    declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257). The frame is Janus's
+    `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
+    SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
+    argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
+    by the DMA above; the rotation tables at every V-blank-in; slIntFunction's function at mask 0 and then 0080 to
+    the SCU's IST; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
+    slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
+    checks each option of the frame on the native, and a control for each.
     `gen_base_state.py` writes the base state from system.md (#255); `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
@@ -280,8 +289,8 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     ```
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
-    `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (`vdp.h`,
-    `vdp_sync_vblank_in_after_set`), after the VDP2 registers' commit, at interrupt mask 0, then 0080 to the SCU's
+    `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (the frame's step
+    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0, then 0080 to the SCU's
     IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
     `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
