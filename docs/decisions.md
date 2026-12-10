@@ -2560,7 +2560,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     pattern names in A0, B0 can take none and B1 can, and the old symmetry refused a set that has a plan. The
     script works another way: it picks the two banks first, in each of the four ways, and places the data for
     each. Both end on the first placement in the search's order, so a plan that keeps the rule stays as it was.
-  - //? Which pattern names the console loses when a cycle breaks the rule, by bank or by screen, is #342's.
+  - Which pattern names the console loses when a cycle breaks the rule: the A bank's, and only at a timing the B
+    bank reads pattern names too (#342, #648).
     `cc_ratio_swapped` asks it, with cycle patterns written by hand, so `plane_banks` never sees them.
   - //? Whether RBG0's and RBG1's pattern names count. Figure 3.3 is drawn in the cycle pattern registers'
     timings, which their banks don't use, and p. 33 doesn't say. `plane_banks` doesn't plan those screens.
@@ -7497,14 +7498,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     marker or white balance grey, no NBG2 patch on page 0), NBG0 (B0) and NBG1 (B1) are drawn. **So the A bank of
     the pair loses, whichever screen reads there.** The control, the same scene keeping the rule (`cc_ratio`,
     `a30bc67a…`, `342b-ccrule d3d71f5`), draws every patch, strip, marker and grey on the console, as the native.
-  - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens,
-    the A bank's are not counted, with a `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and
-    left out of the frame, as the other short counts. `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
+  - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens
+    at the same timing (since #648; before, at any timing), the A bank's read there is not counted, with a
+    `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and left out of the frame, as the other
+    short counts. `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
     (the two photos) fail without it; `pn-two-banks` is the control. Ten older cases (Table 5.2's two, p. 61's eight) had
     pattern names in A0 and B0 and now keep p. 33, with the same answers.
   - The ten test games (`build/i117_games_ab.py`, MSVC, before d3d71f50 and after): 41 frames the same, none differ.
-  - `//?` Not measured: reads at different timings of a pair (both photos have T0 in both banks), an undivided
-    VRAM, a screen with reads in both banks of a pair, a pattern name command of a screen that is off (not counted).
+  - **At different timings of a pair nothing is lost** (10-12-2026, #648). `sdk/tests/pn_timing` 0.1.0 (5218329b's
+    build, ISO sha256 `d6c3f347…`, SAROO folder `P-648a pn_timing 5218329`), eight of its nine pages photographed on
+    the US Model 2: four NBGs at 256 colours (one pattern name and two character reads each), VRAM divided, each
+    NBG's page in the bank of its pattern name read, a checker block in its own column when its names are read.
+
+    | page | pattern names (screen: bank timing) | the native before | the console |
+    |---|---|---|---|
+    | 1 | 1.003's logo: N3 A1 T2, N2 B1 T0 | N2 | N2 N3 |
+    | 2 | the same, the four on: N0 A1 T3, N1 B1 T1 | N1 N2 | N0 N1 N2 N3 |
+    | 3 | reverse: N3 A1 T0, N2 B1 T2, N0 A1 T1, N1 B1 T3 | N1 N2 | N0 N1 N2 N3 |
+    | 4 | control, same timing: N3 A1 T0, N2 B1 T0, N0 A1 T1, N1 B1 T1 | N1 N2 | **N2** |
+    | 5 | pair A0/B0: N3 A0 T2, N2 B0 T0, N0 A0 T3, N1 B0 T1 | N1 N2 | N0 N1 N2 N3 |
+    | 6 | control, the rule kept: N3 A1 T2, N2 B0 T0, N0 A1 T3, N1 B0 T1 | all | all |
+    | 7 | 1.003's logo, only N2's and N3's reads | N2 | N2 N3 |
+    | 8 | adjacent: N3 A1 T1, N2 B1 T0 | N2 | not photographed |
+    | 9 | far: N3 A1 T4, N2 B1 T0 | N2 | N2 N3 |
+
+    The screens that lost their names drew nothing: the columns are the back screen, no stripes, in every photo
+    (page 4's lit up and read by colour: the room's reflection, no checker). So the native cuts the A bank's read
+    only at a timing where the B bank reads pattern names too; `test_vdp2_cycles` `pn-1003-logo`,
+    `pn-1003-logo-four`, `pn-reverse`, `pn-pair-a0-b0`, `pn-1003-logo-alone` and `pn-far` (the photos) fail with
+    the cut at any timing, and `pn-rule-kept` is the control. The disc on the native gives the console's answer on
+    every page but 4; Mednafen 1.32.1 draws every screen on every page, page 4's included: it has no p. 33 cut.
+  - `//?` **Page 4 lost NBG1 too**, the B bank's screen at T1, which the native draws: #342's photos had the B bank
+    keep its screen at T0, and so does page 4's T0 pair (NBG2). Whether a pair at T1 loses both screens, or a bank's
+    second same-timing pair does, or the screens matter, is #648's second disc (648b); page 4 stays out of
+    `test_vdp2_cycles` until it is known.
+  - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
+    screen that is off (not counted), adjacent timings (page 8 was not photographed).
   - `//?` What the losing screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at address
     0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its character
     reads in A0 as well, drew nothing. The native draws nothing, as on 04-12 and as NBG1 and NBG3 did both days.
@@ -10263,6 +10292,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     and show only their edges. Both read their pattern names in VRAM-A1 while NBG2 reads its own in B1 at another
     timing, against p.33's two banks, and #342's cut takes A1's. The cut is measured only for reads at the same
     timing; a build cutting only those draws Mednafen's frames. Sebas: the cut stays until the console says (#648).
+    The console said so on 10-12-2026 (#648, the #342 entry): reads at different timings are all made. With the
+    cut only at the same timing the native draws the flare at frame 360 and the metal background at 420. Each
+    frame was set beside the Mednafen frame that differs least within 16 frames, with Mednafen's 8 border lines
+    cut off. At 420 the mean difference is 17.4 of 255 (m413), against 175.1 with the cut. At 300, before the
+    logo, both builds give 9.4. At 360 the flare is small: 3.0 against 2.7 with the cut, a matter of alignment.
+    The pictures show it.
   - **Sound**: the envelopes correlate at 0.948 and the strongest frequencies match second by second, but the
     native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
     16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
