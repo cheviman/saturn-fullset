@@ -10267,8 +10267,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
     16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
     after a SYSRES (#650).
-- **Open**: past the logo no disc starts on 1.003 in Mednafen either; whether one does on a console with this ROM is
-  `//?` until one is measured.
+- **Open, #651**: past the logo no disc starts on 1.003, in Mednafen either. The ROM never sends Auth Device (E0H),
+  which 1.00 (J) sends before the same reads, and the native's CD block gives no data sector to an unauthenticated
+  disc, so its 15 reads of FAD 150 on find 0 sectors. How a console with this ROM read its disc is `//?` until one
+  is measured.
 
 ## Hardware on the bench
 
