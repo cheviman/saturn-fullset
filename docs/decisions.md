@@ -9845,6 +9845,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+### The native's RTC counts the emulated time of its fields (#563, 09-12-2026)
+
+- **The cause:** `SystemBus::rtcTick` added a fixed figure a frame, 1001/60 ms on NTSC and 20 ms on PAL, while a field
+  of the native is its cycles at `clockHz()`: 263 lines of 1708 (320 family) or 1820 (352) on NTSC, 313 on PAL, in
+  every screen mode, interlaced too. That is 16.715 ms and 20.032 ms, so the RTC read 0.19 % (NTSC) or 0.16 % (PAL)
+  less than the time the SH-2s had run.
+- **The rule:** the loop calls `rtcTick(cycles)` with every segment, before `smpcTick` (a SYSRES there powers the
+  console on and keeps the RTC), and the RTC adds those cycles at the clock in force. The sum is taken in Hz-ths of a
+  millisecond, whole numbers: with a sum of doubles, PAL 320's field 125, which ends on 2504 ms exactly, read 2503.
+  `rtcRemainderMs` keeps its meaning, so the save state doesn't change. The RTC now moves within a frame, and a frame
+  SYSRES cuts short counts what it ran.
+- **Why both clocks come from the cycles:** the console's RTC is the SMPC's. It counts up a second at a time (ST-169-R1
+  p. 19) and keeps counting with the main power off, on its battery (p. 3, Table 1.2): its time base is its own, not
+  the CPU's. The native has no time but the cycles, and ties both to their nominal rates. //? ST-169-R1 names no
+  crystal, and how far the console's RTC drifts against its CPU isn't measured.
+- **The check:** `emu/tests/machine/rtc_frame.cpp` (ctest `machine_rtc_frame`): a program that spins, NTSC and PAL in
+  the 320 and 352 families, 600 fields each; after every field the RTC reads floor(fields x cycles a field x 1000 /
+  clock) ms. NTSC's 600 fields give 10029 ms (10010 before), PAL's 12019 (12000 before). The same test on the code of
+  3374a5e2 fails the four RTC checks, from field 7 on NTSC and field 32 on PAL.
+- **Measured** (Windows, 09-12-2026; ctest 74 of 74): over 30 of the RTC's seconds, CLOCK_MONOTONIC counts
+  30.003652 s asking the SMPC and 30.003636 s with the pads' collection (`sdk/tests/clocks.py --span 30`, +3.6 ms,
+  within one frame's 16.7 ms). With 3374a5e2's emulator the same discs count 30.053788 s and 30.053751 s (+53.8 ms)
+  and the check fails. The default 5 s span passes its 28 checks.
+- **The games' A/B** (the ten, Sonic R and Daytona's race; 45 frames): 44 are identical. Sega Touring Car
+  Championship's 3600 is its clock check screen, which read 1996-01-01 12:00 before and reads 12:01 now: the RTC
+  passes the minute seven fields sooner. 30 frames later both read 12:01 and the pictures are identical.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

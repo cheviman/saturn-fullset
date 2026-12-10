@@ -2398,12 +2398,13 @@ picolibc's `sys/features.h` does only for RTEMS. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
 display off's `EAGAIN` within 12 ms, and the monotonic time between two of the RTC's seconds five apart within three
-frames of 5 s, on a disc that asks the SMPC and one that reads the pads; the control, `--control none`, has the
-clocks Janus had before, none, and every check but the last line must fail.
+frames of 5 s (`--span` times another span), on a disc that asks the SMPC and one that reads the pads; the control,
+`--control none`, has the clocks Janus had before, none, and every check but the last line must fail.
 
 ```
 python3 sdk/tests/clocks.py build/sdk
 python3 sdk/tests/clocks.py build/sdk --control none
+python3 sdk/tests/clocks.py build/sdk --span 30
 ```
 
 An existing C library builds against Janus as it is and its own tests pass (#48): cJSON (MIT), at the commit the

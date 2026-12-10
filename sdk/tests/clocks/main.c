@@ -4,9 +4,9 @@
  *                  RTC, clock_gettime(CLOCK_MONOTONIC) from the FRT, clock_getres, and the monotonic time between
  *                  two of the RTC's seconds, printed through stdout (the master's SCI), which clocks.py checks
  *                  against the emulator's RTC. CLOCKS_CONTROL links the clocks as Janus had them before, none.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The program judges nothing: every value goes out as it came, and clocks.py holds the references (the
@@ -29,8 +29,10 @@
 #include <janus.h>
 
 // The RTC's seconds the monotonic clock is timed over: the longer, the smaller the share of the frame or so each end
-// of it is seen late by (clocks.py's tolerance).
+// of it is seen late by (clocks.py's tolerance). CLOCKS_SPAN_SECONDS (clocks.py --span) gives another.
+#ifndef SPAN_SECONDS
 #define SPAN_SECONDS		5
+#endif /* SPAN_SECONDS */
 
 // How long a wait for the RTC's next second goes on before it gives up (the control's RTC never ticks): a little
 // over the span, counted on the FRT by cpu_frt_count_1ms_get, which needs no clock of the C library.
