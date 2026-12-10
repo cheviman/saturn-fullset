@@ -8087,7 +8087,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **A DMA unit holds the bus** (HW sections 9.3.4 and 9.3.5, pp. 201-208): a dual address unit a read and a write
   bus cycle at the CPU's states (WCR1), a single address one (DREQ with DACK) one cycle of the memory at WCR2's
   states (Tables 8.5 and 8.6, pp. 114-115; area 1 only differs: 1 or 2 states a column, and at short pitch in burst
-  operation a silent cycle more on each write, p. 154). The CPU's next bus cycle waits until the cycles end.
+  operation a silent cycle more on each write, p. 154). The CPU stands still until the cycles end: its next bus
+  cycle waits, and since #641 so do its states without one.
 - **Burst mode** moves the whole count at once and the CPU waits the total. **Cycle-steal auto-request** moves one
   unit after each of the CPU's bus cycles (Figure 9.10, p. 205), and while the CPU sleeps each unit is an event of
   the board's clock; a higher-priority cycle-steal channel takes a unit between a burst's (Figure 9.12, p. 208).
@@ -8097,12 +8098,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Measured with the library's tests** (`cycles: a DMA unit's bus cycles hold the bus`): from the buffer DRAM, the
   1200 instructions after the write that starts the transfer take 2 cycles a word more on chip to chip and 10 a
   word from DRAM to DRAM (13 in cycle-steal, where the code's row opens again after each unit), in both modes, for
-  1, 16 and 1024 words; written 0, DMAOR moves nothing. `//?` The states are the manual's: no console measured a
-  DMA's cycles on the CD block.
+  1, 16 and 1024 words; written 0, DMAOR moves nothing.
+- **Against a console** (#641): LysergicWarp's table in upstream's LysergicWarp/Sega-Saturn-CDB-Emulator#17 holds
+  auto-requested dual address words beside a loop in on-chip RAM or in the buffer DRAM, in burst and cycle steal
+  mode, five moves each: a word's cost from 8 words against 4. All 20 cells match (`cycles: DMA units against a
+  console's figures`). Before #641 the on-chip cycle-steal row came out a cycle short, because the CPU ran its
+  states without a bus cycle beside a unit, where the console's stands still.
 - `//?` Not modelled: how soon the DMAC takes the bus after an auto-request or a DREQ (p. 208: a DREQ's cycle two
-  states later at the earliest); the CPU's instructions already fetched run on until its next bus cycle; the
-  silent cycle of a short-pitch write after an access in its row (p. 154), which the CPU's writes don't count
-  either; the decoder's sector moves its DREQ units at one instant, as the drive model hands it the sector.
+  states later at the earliest); the silent cycle of a short-pitch write after an access in its row (p. 154),
+  which the CPU's writes don't count either; the decoder's sector moves its DREQ units at one instant, as the
+  drive model hands it the sector.
 - **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
 
 ### The CD block board's DRAM is refreshed, and the CPU waits (#470, 09-12-2026)
@@ -8125,7 +8130,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Measured with the library's tests**: 200 NOPs from the buffer DRAM, RTCOR 49 at φ/2, take 4 times 7 cycles more
   with RLW 0 (4 states and the row's reopening) and 4 times 10 with RLW 3, 2 times 6 at short pitch; the same with
   self-refresh as off, and from the on-chip ROM the same with refresh as without. A burst of 64 words holds 24 cycles
-  more with six refreshes in it. `//?` No console measured the CD block's refresh.
+  more with six refreshes in it.
+- **Against a console** (LysergicWarp, on LysergicWarp/Sega-Saturn-CDB-Emulator#25): a refresh costs code in
+  on-chip memory nothing, as here, and code in the buffer DRAM 8 cycles where this gives 7, the manual's sum.
+  `//?` Where the 8th cycle comes from is not known (#642); the model keeps the manual's 7.
 - `//?` Not settled by the manual: whether RTCNT clears at the match or at the next count (taken as the ITU's, at the
   next, so a period is RTCOR+1 counts), and the divider's phase (taken as running from reset, as the ITU's).
 - **A save state changes**: the timer's next match and the refresh's hold are saved. `STATE_VERSION` 33.
