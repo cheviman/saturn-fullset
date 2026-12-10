@@ -10721,3 +10721,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   transfers by area, add and count). The games' DSP reads are VDP1 at add 2 (count from data RAM) in every one, and
   work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?` above. Not run:
   Linux and macOS, the console.
+
+### The core reads what it used to refuse (#449, 09-12-2026)
+
+- **A register is read through the chip's own read, and what the read changes is put back**, not by a copy of its
+  logic: VDP2's counter latches, TVSTAT's flags and the CPUs' polling mark; the CD block's data port position and
+  CR4's "response read"; the SCSP's register bank, which its computed bits are written into. VDP1's COPR with a
+  drawing walk pending is the one read with the whole machine saved and loaded around it, and the SCU DSP's two ports
+  have a read of their own.
+- **Each SH-2's areas are read from its own state** (`Sh2::peekByte`): FRC and FICR through a copy of TEMP, SSR
+  computed from what the SCI has shifted without moving it, CCR without its purge bit. `readMemory` takes the CPU.
+- **The CD block board (#465) has no read of CR4 or of the data port without an effect** (its library offers none):
+  both are refused with that reason.
+- Measured: `tests/debug/peek.cpp` (51 checks, Windows): a boot ROM sets the chips up and stores 39 registers
+  and areas as a program reads them, and the core's reads give the same; at several instants the core's read equals
+  the SH-2's own on the saved machine; a session reading everything at every frame ends byte for byte as one nobody
+  looked at. Controls: a real read of the CD data port, of CR4 and of the DSP's data port leaves a difference, and
+  HCNT's and DMEA's stores are not what a program reads.
+
+### load takes a program just built (#448, 09-12-2026)
+
+- **A program goes on a disc and the BIOS boots it; it isn't copied into RAM.** The BIOS leaves work areas and a
+  machine state a program starts from, and the rule is LLE: nothing of the boot is skipped. The cost is the boot's
+  time, as for any disc.
+- **The disc is the SDK's `<name>.cd` beside the program, with its first file replaced** by the program; without
+  one, an IP.BIN (`ip`, `<name>.ip/IP.BIN` or beside the file) and the program. The IP.BIN's 1st read address is the
+  program's.
+- **An ELF is its loadable segments by physical address**, the gaps 0 (what `objcopy -O binary` writes), and its
+  entry must be its lowest address, where the IP.BIN's loader jumps. A bare binary takes its `address`.
+- Measured: the SDK's `hello` and `files` examples through the MCP (US BIOS 1.01a, frame 1500): the ELF and the
+  `.cue` give the same bytes in both work RAMs, VDP1's and VDP2's VRAM and colour RAM, and the same screenshot. The
+  ELF's disc is dated 1996-01-01 and the examples' `.iso` at its build; `files` reads the dates off the disc, so 80
+  bytes differ (the directory records' and the volume's dates) with the default date, and none with
+  SOURCE_DATE_EPOCH at the `.iso`'s. Control: `hello`'s ELF against `files`' differs. `tests/debug/program.cpp`: the
+  segments, the disc folder and the refusals. The Japanese BIOS 1.003 leaves `hello`'s disc black, as the base's
+  emulator does.
+
+### Proposing what is missing, from the MCP (#11, 09-12-2026)
+
+- **A folder first, GitHub only when asked twice**: `propose_issue` writes the proposal and its evidence in a new
+  folder; it files only with `file` in the call and in a server started with `--gh <full path> --gh-repo <owner/name>`,
+  so a client with the tool allowed can't publish from a server set up without them: there the call is an error that
+  says so, and the proposal is in its folder all the same. **Filing for real needs Sebas's OK.**
+- **`--gh` is a full path**: Windows looks for a bare name in the current folder before PATH, so a `gh.exe` lying in
+  a project would have been run.
+- **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
+  Windows runs a `.bat` or `.cmd` through cmd.exe all the same, so one given as `--gh` is refused: with the first
+  version, a title ran a command that way (found by the commit's security review, reproduced by `debug_mcp`).
+- **GitHub's CLI attaches no files**: the body carries the registers, the PCs and each dump's first 256 bytes; the
+  dumps and the screenshot stay in the folder.
+- Measured: `tests/debug/mcp.py` (Windows): a proposal's dumps are `--trace`'s bytes, its screenshot `--png`'s
+  file, its registers the `registers` tool's; a refused one writes nothing. Filing ran against a stand-in for gh
+  given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
+  arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
+  other code, not run here.
