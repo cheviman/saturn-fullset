@@ -1682,6 +1682,26 @@ for the console's SAROO.
 python3 sdk/tests/cr_latches.py build/sdk
 ```
 
+### A data read with no Auth Device, asked of the console
+
+[`tests/cd_auth`](tests/cd_auth) asks the console's own CD block whether it hands a data sector to its filters before
+any Auth Device (E0H) (#651): the boot ROM 1.003 never sends one, and the native and Mednafen give it no sector. With
+SAROO in the slot the disc first hands the A-bus back to the console's block, as cr_latches does; on every path it
+then turns the block off and on (CDOFF, CDON), so the block comes up from reset with whatever disc its drive holds and
+nothing sent to it, as when a boot ROM starts. On a console that disc is the one in the console's own drive, an
+original Saturn disc for the control to pass. Then the read 1.003 makes, command for command (Reset Selector, Initialize
+CD System, Set CD Device Connection to filter 0, Play from FAD 150 for 16 sectors, Get Sector Number on partition 0),
+the first sector's first bytes when one arrived, and Get Auth Status; then the control: Auth Device and the same
+read, which must leave 16 sectors whose first bytes are "SEGA SEGASATURN ". The screen shows each pass's sectors, its
+first bytes and the auth type; the back screen is grey when done. `tests/cd_auth.py` builds it, runs it, prints
+every step and judges only the controls (the SMPC's answers and the control pass). With `--keep <folder>` the disc
+stays in `<folder>/build`, for the console's SAROO. On Mednafen the disc can't ask its question: Mednafen's CDOFF and
+CDON leave its CD block as it was (a TODO in its `cdb.c`), so the read finds the BIOS's Auth Device still in force.
+
+```
+python3 sdk/tests/cd_auth.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console

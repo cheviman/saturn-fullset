@@ -10271,6 +10271,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   which 1.00 (J) sends before the same reads, and the native's CD block gives no data sector to an unauthenticated
   disc, so its 15 reads of FAD 150 on find 0 sectors. How a console with this ROM read its disc is `//?` until one
   is measured.
+  - The question goes to the console with `sdk/tests/cd_auth` 0.1.0 (10-12-2026): CDOFF and CDON (through SAROO's
+    switch on a console), 1.003's read command for command, Get Auth Status, then Auth Device and the same read as
+    the control. On the native (emu-631's build, US BIOS 1.01a, 3000 frames): no Auth Device, the drive reads the
+    16 sectors (16 CSCT, PEND) and partition 0 holds 0, auth type 0; after Auth Device, type 4 and 16 sectors that
+    begin "SEGA SEGASATURN ".
+  - Mednafen is no reference here. Its `cdb.c` (beetle-saturn, read 10-12-2026) gates a data sector on the same
+    rule, `if(AuthDiscType)` before `FilterBuf` in its play phase, where the native's comes from, and its own TODO
+    says it doesn't respect the auth type fully. Its SMPC CDOFF and CDON are a TODO too, so on Mednafen 1.32.1 the
+    disc's block never shows its signature after CDON and the read with no Auth Device gets 16 sectors with type 4:
+    the BIOS's Auth Device is still in force.
 
 ## Hardware on the bench
 
