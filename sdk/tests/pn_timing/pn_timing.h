@@ -35,9 +35,10 @@
  *
  *                  KNOWN is the console's answer where it is known: the columns whose block was drawn, bit k
  *                  column k, where NBG k's page has its block (the NBG drawing it is another at a same-timing
- *                  pair). -1 on page 1, whose block is the page case 13 left at C000H of B1 (the photo came after
- *                  page 13, the emulator's frame before any page), and on page 12, not photographed.
- *    Version:      0.2.1
+ *                  pair). Page 1's is its first pass, the one the emulator's frame shows: lines of the character
+ *                  at VRAM address 0 and no block (Sebas, 10-12-2026, no photo); its photo, on the second pass,
+ *                  has block 2, the page case 13 left at C000H of B1. -1 on page 12, not photographed.
+ *    Version:      0.2.2
  *    Created:      10-12-2026
  *    Modified:     10-12-2026
  *    Author:       Sebastian Toyos
@@ -117,7 +118,7 @@
 #define PN_TIMING_CASE1_B0 0xFF55FFFFUL
 #define PN_TIMING_CASE1_B1 0xF1FFFFFFUL
 #define PN_TIMING_CASE1_ON 3
-#define PN_TIMING_CASE1_KNOWN -1
+#define PN_TIMING_CASE1_KNOWN 0
 
 // 2: the same pair at T1 with page 4's T0 screens: NBG3 at T1 of A1, NBG2 at T1 of B1. With 1, it
 // tells the timing from the screens.

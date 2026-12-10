@@ -7539,7 +7539,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 
     | page | pattern names (screen: bank timing, page) | the console | the native since |
     |---|---|---|---|
-    | 1 | T1 pair: N0 A1 T1 4000H, N1 B1 T1 8000H | block 2 (NBG2 off) | none, lines (*) |
+    | 1 | T1 pair: N0 A1 T1 4000H, N1 B1 T1 8000H | first pass: lines, no block (*); second: block 2 | none, lines |
     | 2 | T1 pair: N3 A1 T1 10000H, N2 B1 T1 C000H | none, grey stripes | none, lines (**) |
     | 3 | T0 pair: N0 A1, N1 B1 | block 2 (NBG2 off), magenta lines in front | block 2 |
     | 4 | T0 pair: N3 A1, N2 B1 | none, grey stripes | none |
@@ -7553,8 +7553,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     | 12 | adjacent: N3 A1 T0, N2 B1 T1 | not photographed | blocks 2 and 3 |
     | 13 | control, 1.003's logo with the four on | the four | the four |
 
-    (*) Page 1's block is the page case 13 left at C000H of B1: the photo came after page 13, the emulator's frame
-    before any page, so C000H of B1 is still 0 there. (**) Where the disc never writes (1C000H of B1 on pages 2 and
+    (*) Sebas, 10-12-2026, no photo: the disc's first pass drew page 1 as the native's frame does, lines of the
+    character at VRAM address 0 over the screen, and the second, photographed, block 2, the page case 13 leaves at
+    C000H of B1. A0 held NBG2's page at C000H on both passes (case 1 writes it there, NBG2 being off), so **the
+    A1/B1 pair reads B1, the B screen's own bank**, not A0. (**) Where the disc never writes (1C000H of B1 on pages 2 and
     4 to 6, C000H of B0 on page 10), the native's VRAM is 0, whose pattern names point at the character at address
     0: magenta lines every 8 lines, where the console drew grey stripes or nothing. That is what the console's VRAM
     held, not the rule. The run: `pn_timing.py --rule same` on the native, PASS (every case as the rule, the
@@ -7570,12 +7572,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     each bank, where the OR is the B screen's own page. And the first disc's page 4 reads the same: NBG1 drew NBG2's
     page and NBG2 drew 1C000H's in black, the colour that disc gave every code no character uses.
   - **The native** since 648b: the B screen's plane addresses are ORed with the A screen's (`pattern-name-or`); the
-    disc gives the console's answer on every page photographed but 1 (table). Not drawn: the A screen's lines below.
+    disc gives the console's answer on every page the console showed, page 1's first pass included (table). Not
+    drawn: the A screen's lines below.
   - `//?` An OR or a sum: no pair measured shares an address bit. The fetch address is ORed per cell on the
     console; the native ORs the plane addresses, which is the same when the two screens share their sizes and
-    scroll, as measured, and not otherwise. Every NBG2 page the disc wrote has the same block, so the bank read is
-    known only from where C000H held one: the B screen's bank fits, and so would the other pair's A bank (A0 for
-    A1/B1, A1 for A0/B0).
+    scroll, as measured, and not otherwise. The A0/B0 pair's bank is B0 or A1, the two whose C000H held no page
+    (page 10 drew nothing; A0 and B1 held one): the native takes B0, the B screen's own as the A1/B1 pair's; A1 is
+    not ruled out.
   - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
     screen that is off (not counted), the adjacent timings the other way (648b's page 12 was not photographed).
   - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
