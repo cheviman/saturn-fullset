@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads at different timings of a bank pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1858,6 +1858,32 @@ native does the same since #342, so the script sees no page and must fail with
 
 ```
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
+```
+
+### Pattern name reads at different timings, on the console
+
+[`tests/pn_timing`](tests/pn_timing) is a disc for the console (#648). The VDP2 reads pattern names from two banks at
+most in a cycle, one of A0 and B0 and one of A1 and B1 (ST-058-R2 p. 33); #342 measured that with both banks of a pair
+reading them at T0, the A bank's reads are lost. The disc asks what happens when the two reads are at different
+timings. It has nine cases, a page of 8 s each (`pn_timing.h` lists them):
+- 1.003's logo screen as the native dumps it: NBG3's pattern names at T2 of A1, NBG2's at T0 of B1;
+- the same with the four screens on;
+- the reverse, A at T0 and B at T2;
+- the logo's timings on the A0/B0 pair;
+- the logo with only its two screens' reads;
+- the nearest timings (T1 and T0) and two far apart (T4 and T0);
+- two controls whose answer is known: the same timing (#342: the A bank's reads are lost) and the rule kept (every
+  screen drawn).
+
+NBGk draws a checker of its colour in column k (red, green, cyan, yellow) when its pattern names are read. The text
+(the disc, the case, its cycle pattern words, each screen's reads) and the case marker are VDP1 sprites, which no
+cycle pattern touches. `pn_timing.py` runs the disc at a frame of each page and lists every screen beside what two
+rules give: the native's, which cuts at any timing, and a same-timing one. It fails when a control isn't the console's
+answer, and, with `--rule`, when a case isn't that rule's. With `--png` it reads frames taken elsewhere, such as
+Mednafen's:
+
+```
+py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule any
 ```
 
 ### Each SH-2's cache, and what the other CPU writes
