@@ -10609,3 +10609,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   SOURCE_DATE_EPOCH at the `.iso`'s. Control: `hello`'s ELF against `files`' differs. `tests/debug/program.cpp`: the
   segments, the disc folder and the refusals. The Japanese BIOS 1.003 leaves `hello`'s disc black, as the base's
   emulator does.
+
+### Proposing what is missing, from the MCP (#11, 09-12-2026)
+
+- **A folder first, GitHub only when asked twice**: `propose_issue` writes the proposal and its evidence in a new
+  folder; it files only with `file` in the call and in a server started with `--gh <program> --gh-repo <owner/name>`,
+  so a client with the tool allowed can't publish from a server set up without them.
+- **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
+- **GitHub's CLI attaches no files**: the body carries the registers, the PCs and each dump's first 256 bytes; the
+  dumps and the screenshot stay in the folder.
+- Measured: `tests/debug/mcp.py` (Windows): a proposal's dumps are `--trace`'s bytes, its screenshot `--png`'s
+  file, its registers the `registers` tool's; a refused one writes nothing. Filing ran against a stand-in for gh
+  given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
+  arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
+  other code, not run here.
