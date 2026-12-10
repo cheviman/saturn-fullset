@@ -9845,6 +9845,105 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+### The sound side runs on the 68000's own clock: the SH-2's segment cuts no longer move it (#485, 09-12-2026)
+
+- **What was wrong**: two discs whose programs never touch the sound side once they start ended up with different
+  sound RAM in some frames, then equal again. The machine brings the sound side up to date at the end of every SH-2
+  segment (`advancePeripherals`), and the chip stepped at the start of the segment's share: all of its samples
+  before the 68000's cycles, and since #289 each sample before an even share of them. So the 68000's cycle at which a
+  sample's edge or a timer's request reached it was wherever the segment started, and some of the segment's cuts are
+  set by what the SH-2 program does: an SCU DMA's end (#326) and the VDP1's list end (#387). The BIOS's sound driver,
+  running on in the 68000, took its interrupts at other instructions. No path from the SH-2 to the 68000 exists when
+  the SH-2 doesn't touch the sound side: the 68000 runs from sound RAM on its own bus, at 11.2896 MHz, and the chip
+  samples at 44.1 kHz (ST-077-R2 p. 10, Table 2.1; p. 9). The cause is the native's.
+- **The pairs** (SDK test discs already built, copied out of the main checkout's `build/`: `build/sdk/` was deleted
+  on 09-12): `mic3d_cmdt0` / `mic3d_cmdt1` (old-wave1-jobs-codecs-build, 30-11) and `sprite_types_0` /
+  `sprite_types_1` (sdk-35, 29-11); `mic3d_cmdt0` / `mic3d_dual` as a third. Their programs start at frame 679;
+  `--events` from there to the last frame shows no access to 05A00000-05BFFFFF, no SCU DMA register written with an
+  address there, and no SMPC command but SSHOFF, SSHON, RESDISA, CKCHG352, MSHON and RESENAB (no SNDON or SNDOFF),
+  the same on both discs of a pair; their link maps hold no sound code (sound RAM is a direct page for the SH-2, so
+  its accesses aren't in the event log). Sound RAM keeps changing every frame: the BIOS's driver runs all along.
+  Each disc against itself: 0 frames. Measured again on the same discs as `con-r5-join/build/sdk` built them from
+  3374a5e2's tree (copied out; the same event log, programs from 679, SMPC commands 00H, 02H, 03H, 0EH, 19H and 1AH
+  only): there the sprite_types pair is already equal on 3374a5e2, and the mic3d pairs show the dependence.
+- **Bisected** (Windows, `--trace`'s sr= per frame over 1,500 frames; `D:/vs-cheviman/r12-bisect`, incremental
+  builds):
+  - `mic3d_cmdt0` / `mic3d_cmdt1` already differs at f2c4ca2 (16 frames, 760-1456), where #16's pair gave 0: its
+    first SH-2-set cut is older. ec74dfd7 (f2c4ca2's first parent) 0 frames; ecfdf073 0 and its child a8f324e9 (#329,
+    from #326: the SCU DMA's end interrupt at its own cycle, `segmentCut`) 16; 9b621fac 1 (1458); 3374a5e2 96
+    (1075-1496). At 1075 one word of sound RAM differs: 07842H, 3DE7H against 3DE9H, the BIOS driver's work area
+    below its stack (SSP A000H).
+  - `sprite_types_0` / `sprite_types_1`: f2c4ca2 0, 9b621fac 12 (973-1416). `git bisect run` over the 133 commits
+    that touch `emu/`: e4c18169 0, 0360c1ee 12, 242f5ff6 1, cb827f5e 1 (1299), 40bf8198 didn't build (skipped),
+    8e1ebd45 0, e06cbd91 0: **the first bad commit is cb827f5e, #387** (the VDP1 draws its list on the system clock,
+    `EV_VDP1_END` at the list's end: the two discs draw other sprites). 3374a5e2: 3 frames (1059-1061).
+  - The count is not monotonic along the history (16, 1, 96 frames for one pair): it depends on where the cuts fall
+    against the driver's interrupts. A pair shows the dependence from the first commit that cuts the segment at a
+    time its programs set; #16's s2 pair at f2c4ca2 had none of #326's cuts that moved its interrupts.
+- **The choice: the sound side keeps its own clock.** `SystemBus::scspRun` takes the 68000's cycles alone, runs the
+  68000 up to each sample's end (`SCSP_M68K_CYCLES_PER_SAMPLE`, 256 a sample) and steps the chip there; the SH-2's
+  side only says how far that clock goes. The clock's position inside the sample is the SCSP's state (`phase68k`;
+  STATE_VERSION 32), the machine's separate count of samples is gone (the samples are the clock's), and
+  `cyclesToNextSample` reads the same clock, so the SH-2s still see the chip at sample grain (#515). M68k::run carries
+  an instruction's overshoot to its next call and the core takes its interrupts between instructions, so the same
+  cycles in two calls are the same instructions as in one. The other way, keeping the SH-2's events from cutting the
+  segment, was not taken: those cuts put an SCU DMA's end interrupt and the VDP1's end at their cycle, which the SH-2
+  side needs.
+- **What moves for the 68000**: it sees sample n after its own cycle 256 n, where before it saw it at the start of
+  the segment that held it, up to a sample earlier. The SCSP DMA's share of the 68000's cycles (`_scspDma`) is taken
+  a whole sample at a time, the samples the transfer is still running at their start (`stealFrac`), where before the
+  share was read at each segment's start; `//?` a transfer started inside a sample costs the 68000 nothing until the
+  next one. Neither the share nor when it starts is measured on the console.
+- **Measured** (Windows, this commit against 3374a5e2's exe, `build/control-3374a5e2`):
+  - The pairs (the older builds): `mic3d_cmdt0` / `mic3d_cmdt1` 0 frames of 1,500 (base 96); `sprite_types_0` /
+    `sprite_types_1` 0 of 1,500 (base 3); `mic3d_cmdt0` / `mic3d_dual` 0 of 3,000 (base 2,210, 697-2999). Each disc against itself: 0.
+    The control that writes sound RAM, `pcm` (i139's samples/pcm) against `mic3d_cmdt0`: 820 of 1,500 frames differ,
+    from 680.
+  - `emu/tests/scsp/sound_clock` (new): the schedule, by the arithmetic, under four ways of cutting 3,000 samples (one
+    call, a call a sample, a sample cut once more inside, calls of 1-700 cycles): every call that runs the 68000
+    starts after exactly floor(G / 256) samples, G its cycles before it, and ends in that sample; its control, the
+    rule before #485, is off in 3,000 of 3,000 calls cut a sample at a time. A 68000 program written from the M68000's
+    code tables takes timer A's interrupt 375 times in 3,000 samples and logs every interrupted address in sound
+    RAM: its registers, sound RAM and the chip's registers are byte for byte the same under the four cuts; with the
+    rule before #485, a sample cut once more inside puts 188 of the 375 at another address. `scsp_timers`'s two
+    scspRun cases take the new call (one more poll after the last sample; 8 calls, 7 samples, 5 cycles into the
+    next), and `machine_state_corrupt` refuses the two new fields out of range.
+  - The pairs as 3374a5e2's tree builds them (`con-r5-join/build/sdk`): `mic3d_cmdt0` / `mic3d_cmdt1` 4 frames of
+    1,500 on 3374a5e2 (856-1181), 0 with this commit; `mic3d_cmdt0` / `mic3d_dual` 1,522 of 3,000 (703-2999), 0;
+    `sprite_types_0` / `sprite_types_1` 0 and 0; each disc against itself 0; `pcm` against `mic3d_cmdt0` 819 of
+    1,500 on both, from 681.
+  - The SDK's sound checks that build holds, on 3374a5e2's exe and on this commit's, each passing on both:
+    `pcm_sample.py` (and its control failing on slots 0 and 1), `framecheck.py` on `pcm_dma_end` (green at 1,200, the
+    two frames byte for byte), `game2d/features.py --only music`, `game2d/limits.py --only sounds --only sound_ram`
+    and `game2d/pong.py` (its 9 sounds). The music's key log (`--scsp-keys`, 274 lines) has the same frames, slots,
+    kinds and registers on both; only the sample index moves: 1 or 2 samples earlier for 224 of them (a 68000
+    write now lands in the sample it is made in, not after the samples the segment stepped first), 0 for 47, and
+    29 to 50 later for the sound effect's stop at frame 552 and the two writes after it (the driver takes the SH-2's
+    command at another of its timer interrupts).
+  - ctest: 74 of 74 (the six generated case files from `build/emu-msvc`).
+  - The games A/B (`build/i117_games_ab.py`, 3374a5e2's exe as before): 41 frames the same picture, 4 differ.
+    `--trace` over 3,600 frames of each game says why. Sound RAM differs from frame 53-54 in every game and the
+    frame's audio from 103-107: the BIOS's driver takes its interrupts on the 68000's own clock now. The SH-2 side
+    follows later, in ten of the eleven games (Daytona USA C.C.E. never), and only where the game reads the sound
+    driver's state. In Touring Car the master's cycles and every logged access are the same through frame 873, and the
+    master parts inside 874, between two equal events with no logged access between them. Of what the SH-2 reads
+    unlogged, work RAM is equal until 875 and VRAM until 902; sound RAM differs from 54. The master's first difference
+    in the others: Daytona 1146, Rally 1127, Sonic 3D 2488, Street Fighter Alpha 709 (its slave from 704), Virtua Cop
+    690, VF2 963, X-Men 1304, X-Men vs. Street Fighter 1325, Sonic R 808. Their sample frames are the same picture, but
+    these:
+    - Touring Car 3,600: the clock screen shows 12:01 where the base shows 12:00. The RTC is the same in both runs
+      (rt= frame for frame) and turns the minute at 3,596. In 1,330 of the 1,377 frames whose VDP blocks differ, the
+      game's picture is the base's next frame, so it redrew the minute one frame sooner.
+    - X-Men vs. Street Fighter 2,700 is the base's frame 2,701 pixel for pixel (a white flash). Its 3,600 is the title
+      screen, which the base shows at 2,545-2,598. The attract loop runs at another phase: of the 965 frames whose
+      composed picture differs (`--frame-hashes`, the first at 2,422), 870 are pictures the base shows within 900
+      frames (at ±1, 46-48, 487 and 731 frames' distance), and 95 are fight-demo frames.
+    - Daytona's scripted race at 9,000: the car is at the same place at 0 mph, with the race clock 0.15 s on (lap
+      0'34"10 against 0'33"95, time left 20 against 21). The race started some frames apart.
+  - Not measured: Linux and macOS (the join's); `scsp_timers`, `song` and `sound_*`, whose discs aren't in
+    `con-r5-join/build/sdk` either; the console (no run this round: no path from the SH-2 to the 68000 is known to
+    probe).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
