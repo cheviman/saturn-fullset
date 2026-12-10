@@ -11164,6 +11164,32 @@ ir por hard los sprites").
   chips' registers.
 - **Nothing is measured yet**: #24 gives the numbers, and the port's approach is decided from them.
 
+### Sound in a decompiled or recompiled game: a layer of events, never the chips (#62, 10-12-2026)
+
+Sebas, 10-12-2026, from OutRunners' sound: "esto ponelo en el docu de la sdk, para cuando se descompile o haga un
+recomp, si se haga asi". The rule for every game that comes to the Saturn, decompiled or recompiled
+([`recomp.md`](recomp.md), "Sound: a layer of events, never the chips"):
+
+- **The game's sound reaches the platform as events, never as its chips' registers**: a voice (the layer's number,
+  not a chip channel), note and bend, level, pan, patch, sample, modulation, key on and key off, each with its tick.
+  The sound program's tempo is the layer's tick at a fixed rate, not a source chip's timer. Patches and samples are
+  assets: a patch is its operators by name, a sample is its number.
+- **A decompiled game calls the layer.** The functions of its sound program that wrote the chips call it with
+  musical values instead, and its C names no register, chip, chip channel or CPU cycle. Until then the sound is a
+  pseudo-emulation: the game writes the registers and an emulation of the chips plays them. OutRunners is that
+  case today: 33 functions write the YM3438 and the MultiPCM, about a thousand calls keep the Z80's cycles, and the
+  YM3438's timer A gives the tempo. Its decompilation takes them apart before the port (phase 2, step 8).
+- **A recompiled game reaches the same layer through a decoder.** Its code is not changed, so a decoder per source
+  chip turns its register writes into the same events: the sound half of #62's board layer.
+- **The 1:1 is kept by lowering, not by leaving the chips in the game.** One back-end lowers the events back to the
+  source chips' registers and runs their emulation, so the comparison with the reference (MAME, the console) stays
+  identical; the registers exist only in that back-end. Each platform has its own back-ends: on the Saturn, the
+  source's PCM voices become SCSP slots, and its FM becomes the SCSP's FM or samples, decided per game by measurement
+  (voices at once, sound RAM).
+- **The time:** while the lowering has to be exact, an event keeps the cycle its writes fell on. Taking the cycles
+  out (the writes at their tick) is a decision taken with its measurement.
+- **Out of the Saturn the rule is the same**, with the SCSP as the source chip. Not designed yet.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
