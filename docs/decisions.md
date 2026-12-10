@@ -9229,8 +9229,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The choices, options of ours** (libsgl passes the option's name and computes nothing): the layout
   (`FIX16_MAT43_LAYOUT_COLUMNS` is SGL's `MATRIX`); the stack's depth and start level (SGL's, #255); the sine (SGL's
   32768 steps, #576); and `FIX16_MAT43_SUM_PRODUCTS_16_16`, each product floored on its own as a program written
-  with `fix16_mul` alone does, which slRotAX and slInversMatrix pass. That last one is a choice by #577's precedent
-  (Sebas ruled `SPRITE_TURN_CORNERS_SIDES_16_16` one); the question was put to Sebas for this case too.
+  with `fix16_mul` alone does, which slRotAX and slInversMatrix pass. That last one is a choice by Sebas's ruling
+  (09-12-2026, "Elección (opción)"), as `SPRITE_TURN_CORNERS_SIDES_16_16` was in #577 (08-12-2026): each product
+  floored to 16.16 inside a sum (slRotAX's turn, slInversMatrix's minors and determinant) is an option of ours,
+  stated by its arithmetic, the words a program gets by composing `fix16_mul`; the exact sum floored once stays the
+  default.
 - **SGL's error kept over the call:** slInversMatrix's translation is -(trunc(S / 2^24) << 8), its low 8 bits lost
   and rounded toward zero, where gamemath's is floor(-S / 2^16) with the products floored apart. Against gamemath's
   it changes 403 words in 154 of `records/slInversMatrix.txt`'s 646 cases, and it gives SGL's word in 1709 of their
