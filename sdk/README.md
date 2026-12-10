@@ -1698,8 +1698,9 @@ it read its control's bytes before the sector was there. The screen shows each p
 first bytes and the auth type; the back screen is grey when done. `tests/cd_auth.py` builds it, runs it, prints
 every step and judges only the controls (the SMPC's answers and the control pass). With `--keep <folder>` the disc
 stays in `<folder>/build`, for the console's SAROO. On Mednafen the disc can't ask its question: Mednafen's CDOFF and
-CDON leave its CD block as it was (a TODO in its `cdb.c`), so the read finds the BIOS's Auth Device still in force. A US Model 2's own block answered as the native does (0.1.0,
-10-12-2026): no sector and auth type 0 without Auth Device, 16 sectors after it (`docs/decisions.md`, #651).
+CDON leave its CD block as it was (a TODO in its `cdb.c`), so the read finds the BIOS's Auth Device still in force. A US Model 2's own block answered as the native does (0.1.0 and
+0.1.1, 10-12-2026): no sector and auth type 0 without Auth Device, twice, and 16 sectors after it
+(`docs/decisions.md`, #651).
 
 ```
 python3 sdk/tests/cd_auth.py build/sdk

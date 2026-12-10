@@ -10289,6 +10289,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Transfer, so it read DTR before the sector was there. 0.1.1 clears it before each transfer, keeps HIRQ before
     it, and reads 1.003's sectors a second time with no Auth Device (a block that gave nothing to its first read
     after CDON alone would give that one's).
+  - **0.1.1 on the same console** (photographed 10-12-2026): the first read with no Auth Device CSCT 16, PEND in 14
+    fields, 0 sectors, type 0; the second the same, CSCT 16, 0 sectors, type 0; the control EFLS in 268 fields,
+    type 4, 16 sectors beginning "SEGA SEGASATURN", control ok. HIRQ `0FE3` after the TOC's End Data Transfer and
+    `0FF3` before each pass's data command, as on the native: the block leaves DRDY set after End Data Transfer, and
+    clearing it is the host's.
+  - The times differ and are not this gate's: the drive paused after CDON in 184-190 fields (native 60), a 16-sector
+    play from the pause at FAD 150 ended (PEND) in 14-16 fields (native 6-7), both posted on #634; Auth Device
+    ended (EFLS) in 268-283 fields (native 0), #653.
   - Mednafen is no reference here. Its `cdb.c` (beetle-saturn, read 10-12-2026) gates a data sector on the same
     rule, `if(AuthDiscType)` before `FilterBuf` in its play phase, where the native's comes from, and its own TODO
     says it doesn't respect the auth type fully. Its SMPC CDOFF and CDON are a TODO too, so on Mednafen 1.32.1 the
