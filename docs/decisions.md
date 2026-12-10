@@ -10956,6 +10956,54 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - `first_state.py` PASS.
   - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
 
+### The console changes the VDP1's frame buffers at VBLANK-OUT; Janus reads CEF past it and clears VBE then (#604, #593, #554, 10-12-2026)
+
+- **The measure** (`sdk/tests/vdp1_change`, 0145660a; console: US Model 2, SAROO, SD folder `1-604 vdp1change`, one
+  photo, 10-12-2026). With interrupts masked, one draw end plotted at line 4, then FBCR = FCM|FCT written at one of 19
+  points (display lines 0, 1, 8, 100, 200, 216, 220, 222 and 223, and the 0th to 38th H-blank-in after VBLANK-IN), 8
+  trials each. The change is seen two ways: CEF going to 0 in EDSR, and a word written to the drawn frame buffer
+  through the VDP1's frame buffer window that reads back once that buffer is the one drawn to again (independent of
+  CEF).
+  - **Every write in the display, line 0 included**, changes at the VBLANK-OUT after the next VBLANK-IN, the
+    change seen at that VBLANK-OUT's line 0 or 1 (`O2+000` to `O2+001`).
+  - **Every write in the blank**, from VBLANK-IN's own line (VCNT 224) to its last (VCNT 511), changes at that
+    blank's VBLANK-OUT, line 0 or 1 (`O1+000` to `O1+001`).
+  - CEF and the mark agree in all 152 trials; no trial timed out; the blank had 39 H-blank-ins, VCNT 224 after
+    VBLANK-IN and 0 after VBLANK-OUT; in the blank VCNT runs 224 to about 232, then 489 to 511.
+  - The control disc, which writes nothing, sees no change in 152 trials (native).
+- **What it says**: the console makes the change at VBLANK-OUT, within its first line, and takes FBCR until then.
+  Janus's write at VBLANK-IN (line about 225, after #527's order) was never late on the console. What took two fields a
+  frame (#604, the Pong at 30, `O-554`'s "CEF 1 at the VBLANK-OUT after 300 of 600 changes") was the variable mode's
+  CEF read at the VBLANK-OUT interrupt, at line 0, before the change: it kept the sync, and VBE, a field more. VBE
+  kept over that blank, which has no change, is #593's erase of the frame buffer on the screen (#46's `L-46 hold`).
+- **What Janus does** (`vdp_sync.c`):
+  - `VDP1_CHANGE_DONE_LINE` 2: the variable mode's VBLANK-OUT handler waits, after a change asked, until VCNT is out
+    of the blank and at line 2 or past it (`_vdp1_change_wait`, a loop, not a wait for the line itself), then reads
+    CEF. #527's guard stays: CEF still 1 there is a change not made, and the sync is kept.
+  - VBE is cleared there, with the sync's end (#593).
+  - #437's `change_late` stays: a write after VBLANK-OUT is the next blank's on the console too.
+  - //? VBE written at VBLANK-IN reaching this blank's erase is not measured (the manual has TVMR taken after the
+    display's last line, ST-013-R3 p. 34): `mic3d_clear_rows9`'s film tells.
+- **libgame2d** (`frame.c` 0.4.0): 8174aa67's workaround is reverted: the erase with VBE over lines 0 to 175 again,
+  and the clearing polygon over lines 176 to 223 only (15,360 dots instead of 71,680). Its reason was VBE kept over a
+  blank with no change, which Janus no longer does. 8174aa67's own measure, `W-46 hold`/`Y-46 holderase` (no VBE, the
+  erase area on the screen, no erase), agrees: the erase needs VBE.
+- **The native is not the console here**: it changes one line after VBLANK-IN (`emu/src/vdp1/vdp1.h`,
+  `VDP1_CHANGE_LINE`), so writes from blank line 2 on go to the next blank there, and its VCNT doesn't jump in the
+  blank. That is the emulator issue proposed in this round. Until then no native run tells Janus's old read from the
+  new by the frames: `fields.py` checks instead that the probe's VBLANK-OUTs are read at line 2 or later (base
+  3ff51cfd: line 0, FAIL; this change: line 2, pass).
+- **Measured on Windows** (native of r13-base, BIOS 1.01a (U)), base 3ff51cfd against this change, each pass on both:
+  `primitives.py`, `pong.py` and its control, `features.py` (#527's text with A down), `limits.py`, `cost.py`,
+  `meter.py`, `fields.py` and its control, `clear_probe.py --rows`, `vdp1_callback.py --set all` (#437, #527),
+  `blend_sample.py` and `--control-clamp`, `intback_drop.py`, `perf_meter.py`. Differences: `fields` reads VCNT 2 at
+  its VBLANK-OUTs (0 before) and 11 at endFrame (9); its control reads CEF 1 at all 300 VBLANK-OUTs (0), its list
+  fitting in the blank again with the shorter polygon; `perf_meter`'s master sync rises from about 2,750 to 5,800
+  cycles a frame (the wait to line 2, under 1% of a field); `cost.py`'s figures move by 0 to 0.5%. The games A/B is
+  not run: no emulator file changes and no commercial game runs Janus.
+- **Not measured**: the console with this change (batch 2: `game2d_fields` and its control, the Pong at 60,
+  `mic3d_clear_rows9` at 240 fps, `game2d_hold`), interlace, 240 and 256 lines, PAL, Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

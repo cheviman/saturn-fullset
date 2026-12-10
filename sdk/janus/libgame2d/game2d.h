@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.2
+ *    Version:      0.3.3
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon; 02-12: #379, #385, #406, #423 60 on the native)
+ *    Modified:     10-12-2026 (#604 the change at VBLANK-OUT, #593 the erase back; 08-12: #46 the Pong at 30; 02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -169,16 +169,19 @@ extern void initGame(void);
  * blank, where the frame buffers change and the VDP2 takes its registers (the background, the tile maps) in the same
  * one, and reads the input layer's devices. The VDP1 draws while this call waits, not while the game runs: a frame
  * takes the fields the game's code and the VDP1's drawing need one after the other, and it is shown whole, never
- * cut. With both in a field, the native runs the game at 60 frames a second (50 on PAL); the console, at 30.
- * //? The console runs the Pong at 30 frames a second, two fields a frame (08-12-2026, SAROO, SD folder
- * P-46 pong 83546f0: the ball's 4-dot steps come 29.6 to 29.9 times a second), and the native at 60, since its VCNT
- * counts from the display's first line (#357). The console takes the change Janus asks for at VBLANK-IN only at the
- * next blank (fields.c, SD O-554), so every frame takes two fields (#604). At 60 the pads are read every field (#423).
+ * cut. With both in a field, the game runs at 60 frames a second (50 on PAL), and the pads are read every field (#423).
+ * The console makes the change at VBLANK-OUT, within a line, for a change asked anywhere in the blank before it
+ * (sdk/tests/vdp1_change, SD folder 1-604 vdp1change, 10-12-2026). It ran the Pong at 30 frames a second, two fields
+ * a frame (08-12-2026, SD folder P-46 pong 83546f0: the ball's 4-dot steps 29.6 to 29.9 times a second), because
+ * Janus read CEF at the VBLANK-OUT interrupt, before that change, and kept the sync a field more (#604); it reads it
+ * past the change's line since.
+ * //? The Pong's 60 on the console with that read is not measured yet (#604's console batch).
  *
- * The frame buffer is cleared by a polygon of 320 x 224 dots, the list's first command. Not by the VDP1's erase: with
- * it the console erased the frame buffer on the screen, and frames of more than a field blinked (frame.c, #46).
+ * The frame buffer is cleared by the VDP1's erase in the blank, lines 0 to 175, and a polygon over the 48 lines under
+ * them, the list's first command (frame.c). From 8174aa67 to #593 it was a polygon over the whole screen, no erase:
+ * with Janus's VBE kept over a blank with no change, the console erased the frame buffer on the screen (#46).
  *
- * Cost: the wait; a command and 71,680 dots for the clear; a read of work RAM a command.
+ * Cost: the wait; a command and 15,360 dots for the polygon; a read of work RAM a command.
  *
  * Example: the one at this file's start.
  */

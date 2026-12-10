@@ -8,12 +8,14 @@ Description:  The VDP1 change disc's script (#554, #604, #593): runs sdk/tests/v
               (the L points but L0, the line the manual keeps FBCR's writes out of) is taken at the change of the
               blank that ends its field, after the first VBLANK-IN and before the second (ST-013-R3 4.2, p. 38); CEF and the mark see the change at the same line, and BEF
               reads 1 there (the change copies CEF, 1, to BEF, 4.6, p. 52). The B points, writes inside the V blank,
-              are printed and not judged: which change they reach is the console's to say (#554).
+              are printed and not judged: the console takes every one of them at that blank's VBLANK-OUT, O1+000 to
+              O1+001 (SD folder 1-604 vdp1change, 10-12-2026, docs/decisions.md), and the native, which changes one
+              line after VBLANK-IN, from B2 on at the next blank; they are judged once the native agrees.
               --control runs vdp1_change_no_write, whose trials write nothing: no change may come, and the script
               must say so.
-Version:      0.1.0
+Version:      0.1.1
 Created:      10-12-2026
-Modified:     10-12-2026
+Modified:     10-12-2026 (the console's answer for the B points)
 Author:       Sebastian Toyos
 """
 

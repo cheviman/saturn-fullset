@@ -6,9 +6,9 @@ Description:  The fields probe's record (#46, #554): runs the disc, reads its re
               that enough fields were measured, that the VBLANK-OUTs cover the frames, that every VBLANK-OUT after
               a change request is counted as late or on time, and that the control's frames took two fields or more
               and read BEF 1 at the VBLANK-OUT after each change asked.
-Version:      0.2.0
+Version:      0.3.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     10-12-2026 (#604: the probe's VBLANK-OUTs read past the change's line)
 Author:       Sebastian Toyos
 
 Nothing here checks what the numbers say about the VDP1's change: the console's photo of the results' screen is the
@@ -31,6 +31,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import framecheck
 
+# Where the console's change is over: two H-blank-ins after VBLANK-OUT (vdp_sync.c's VDP1_CHANGE_DONE_LINE, measured
+# on the console by sdk/tests/vdp1_change, #604). Janus's VBLANK-OUT work after a change asked waits for it before it
+# reads CEF, so the disc's own VBLANK-OUT callback, after Janus's, reads VCNT at this line or later at every VBLANK-OUT
+# of the probe, whose frames all ask for a change. Until #604 it read line 0, before the console's change: the
+# native, which changes one line after VBLANK-IN, can't tell, and this check does.
+CHANGE_DONE_LINE = 2
 # An SDK disc boots at about frame 700 on the native (664 measured); the warm-up's 60 frames and the 600 fields
 # measured end before 1,500, and the rest shows the results.
 FRAMES = 2400
@@ -148,6 +154,12 @@ def main(argv=None):
 	if control and bef_out != asked:
 		fails.append("FAIL: the control read BEF 1 at %d VBLANK-OUTs after a change asked, not at its %d: the EDSR read "
 			"doesn't see a 1" % (bef_out, asked))
+
+	# The probe: every VBLANK-OUT comes after a change asked, so every one is read past the change's line.
+	vcnt_out_min = words[d["FIELDS_W_VCNT_OUT_MIN"]]
+	if not control and vcnt_out_min < CHANGE_DONE_LINE:
+		fails.append("FAIL: a VBLANK-OUT read at line %d, before the console's change is over at line %d: Janus reads "
+			"CEF before the change (#604)" % (vcnt_out_min, CHANGE_DONE_LINE))
 
 	print("fields per frame: %.2f" % (outs / frames if frames else 0.0))
 
