@@ -10250,10 +10250,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **Not the dump, not the CD block, not the disc's IP.BIN**: the loop is the ROM's first instructions, before it
   reaches the CD block, and Mednafen 1.32.1 runs the same file to its logo (#631's comments).
 - Measured (Windows, MSVC Release, 1800 frames, every frame's hash): with the 1.003 file, Virtua Fighter 2 (Japan)
-  (Rev C) and `hello` (also on its copy named Oct 12, 1994) were black for all 1800 frames and now show a picture
-  from frame 119 and the SEGA SATURN logo with "Ver.1.003" from frame 419 to the end. The other eight boot ROMs and the EUR one with
-  `hello`, Virtua Fighter 2 on 1.01 (J) and Daytona USA on 1.01a (U) are identical frame by frame before and after.
-  `smpc_commands` checks OREG31 after a SYSRES on the machine; the native before this change fails it (0x00).
+  (Rev C) and `hello` (also on its copy named Oct 12, 1994) were black for all 1800 frames; now the ROM runs its
+  power-on animation from frame 119 and its logo screen from frame 419 to the end. The other eight boot ROMs and the
+  EUR one with `hello`, Virtua Fighter 2 on 1.01 (J) and Daytona USA on 1.01a (U) are identical frame by frame
+  before and after. `smpc_commands` checks OREG31 after a SYSRES on the machine; the native before this change
+  fails it (0x00).
+- **Against Mednafen 1.32.1** (VF2 on 1.003, 35 s, picture and sound recorded; Sebas, 10-12-2026: "que arranque no
+  quiere decir que este ok"). The first logo frame was read as right without a reference; it isn't.
+  - **Picture**: the animation matches once lined up (the native 6 to 8 frames ahead of Mednafen's recording, mean
+    difference 2.2 to 6.5 of 255 at the best frames). Two layers are left out: the flare over the logo (NBG0, frames
+    113-377) and the brushed-metal background (NBG3, 113-348 and 378 on), so the logo's black letters sit on black
+    and show only their edges. Both read their pattern names in VRAM-A1 while NBG2 reads its own in B1 at another
+    timing, against p.33's two banks, and #342's cut takes A1's. The cut is measured only for reads at the same
+    timing; a build cutting only those draws Mednafen's frames. Sebas: the cut stays until the console says (#648).
+  - **Sound**: the envelopes correlate at 0.948 and the strongest frequencies match second by second, but the
+    native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
+    16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
+    after a SYSRES (#650).
 - **Open**: past the logo no disc starts on 1.003 in Mednafen either; whether one does on a console with this ROM is
   `//?` until one is measured.
 
