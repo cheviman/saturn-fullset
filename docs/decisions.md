@@ -9845,6 +9845,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+- **A write to ENDR ends the VDP1's drawing at the write** (09-12-2026, #429). ST-013-R3 4.5, p. 51: It forces the
+  drawing now being processed to stop, and an interrupted drawing cannot be resumed. The draw end
+  command isn't fetched, so CEF stays 0 and no draw end interrupt comes (4.6, p. 52), and COPR keeps the abnormally
+  ended table's address (4.8, p. 55). The tables whose fetch starts by the write are drawn; a drawing whose draw end
+  command's fetch has ended by then raises CEF as usual. A change or a new start ends it the same way, so the same
+  path does it.
+  - **Not known** (`//?` at `Vdp1::forceEnd`): the manual says the stop comes about 30 clock cycles after the write,
+    not which cycle; the native takes the write's. A table whose fetch has started is
+    drawn whole, where the console stops among its dots. Data other than 0000H is taken as the same trigger. A console
+    disc would settle them.
+  - **Measured** (Windows, `test_vdp1_draw_time`): ENDR written once COPR reaches the sixth of 16 polygons gives the
+    five before it, none after it, no draw end, CEF 0 and COPR at that table through three fields; a two-field list cut
+    in the same way is never resumed. Control: the same list with no ENDR draws all 16 and ends. On the base's sources
+    the cut cases fail.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
