@@ -10613,8 +10613,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 ### Proposing what is missing, from the MCP (#11, 09-12-2026)
 
 - **A folder first, GitHub only when asked twice**: `propose_issue` writes the proposal and its evidence in a new
-  folder; it files only with `file` in the call and in a server started with `--gh <program> --gh-repo <owner/name>`,
-  so a client with the tool allowed can't publish from a server set up without them.
+  folder; it files only with `file` in the call and in a server started with `--gh <full path> --gh-repo <owner/name>`,
+  so a client with the tool allowed can't publish from a server set up without them: there the call is an error that
+  says so, and the proposal is in its folder all the same. **Filing for real needs Sebas's OK.**
+- **`--gh` is a full path**: Windows looks for a bare name in the current folder before PATH, so a `gh.exe` lying in
+  a project would have been run.
 - **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
   Windows runs a `.bat` or `.cmd` through cmd.exe all the same, so one given as `--gh` is refused: with the first
   version, a title ran a command that way (found by the commit's security review, reproduced by `debug_mcp`).
