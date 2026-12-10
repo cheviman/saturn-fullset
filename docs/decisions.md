@@ -10182,6 +10182,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #582 (59a4f096, 46813fbf, over #583's e9e9e4ef; merge 6a6df334). Measured by its session (Windows, s484c-base's
+      native): vdp_frame.py's 13 phases with 0 differences, its 14 controls failing at their own step; sgl_handover,
+      sgl_events (PASS, 34 ok), sgl_list (31 ok on the native, the same bytes with --cc gcc) and sgl_names as before.
+      **sgl_system goes from 71 ok and intf_f1_6400's DIFF to 73 ok**: mid's six slSynch calls now see SynchCount move
+      6, records/intf.txt's value, where rounds s484 and s484b read 12 (#551's first ask). #551's second ask, the
+      handler's cycles, is not met: 1186-1297 cycles with the block and 934-941 without (2082-2227 and 914-923
+      before), about 270 of it the transfer's start through scu_dma_transfer; proposed as an issue. 11 SGL choices
+      passed as options, no SGL error.
+      Join's check: the joined libraries (#583, #585, #587, #582) build (janus_stage, 239 steps).
     - #587 (7595e315, b9e8575d; merge de206bbd). Measured by its session (Windows, s484c-base's native): sprite_command.py
       13995 lines with 0 differences, its 28 controls failing; sgl_list.py on the PC and on the native gives 4b824e92's
       output line for line (list_sprites 1602 commands and 25206 words, list_z 19807 values); sgl_list's controls 97
