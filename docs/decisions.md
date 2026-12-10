@@ -11012,6 +11012,44 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       for: sgl_cubes.py prints sound RAM's hash, the judge's file, but checks only VDP1 VRAM;
     - `first_state.py` PASS.
   - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
+### A SYSRES keeps OREG31, the code the boot ROM reads after it (#631, 10-12-2026)
+
+- **The Japanese boot ROM 1.003 hung at power-on, before any picture, with or without a disc**: at its reset vector
+  it reads OREG31 and goes on only on 0DH or F0H; on anything else it issues SYSRES and waits in an endless loop
+  (H'232) for the reset. The native's SYSRES (#278) built the SMPC anew with the rest of the console, so OREG31 read
+  0 after it and the ROM reset the console every 100 ms for good. #448's note that 1.003 leaves `hello` black was
+  this.
+- **Chosen: OREG31 goes over a SYSRES, holding 0DH.** It is SYSRES's result parameter (ST-169-R1 p.29); SYSRES is a
+  type A command, whose flow ends with the master in an endless loop waiting for the exception (Table 2.4, p.13;
+  Figure 2.1, p.14), so the result is read by what the exception starts, the boot ROM at the power-on vector; and
+  the SMPC gives the reset, it doesn't take it (Figure 1.1, p.2: SYSRES is one of its outputs). `//?` Whether the
+  SMPC's other registers (OREG0-30, the IREGs, the parallel I/O's settings) keep theirs is not stated: they are
+  built as power-on builds them. `//?` What OREG31 reads at a cold power-on, and what F0H stands for, isn't stated
+  either: 0 here, so the ROM resets the console once, 100 ms after power-on.
+- **Not the dump, not the CD block, not the disc's IP.BIN**: the loop is the ROM's first instructions, before it
+  reaches the CD block, and Mednafen 1.32.1 runs the same file to its logo (#631's comments).
+- Measured (Windows, MSVC Release, 1800 frames, every frame's hash): with the 1.003 file, Virtua Fighter 2 (Japan)
+  (Rev C) and `hello` (also on its copy named Oct 12, 1994) were black for all 1800 frames; now the ROM runs its
+  power-on animation from frame 119 and its logo screen from frame 419 to the end. The other eight boot ROMs and the
+  EUR one with `hello`, Virtua Fighter 2 on 1.01 (J) and Daytona USA on 1.01a (U) are identical frame by frame
+  before and after. `smpc_commands` checks OREG31 after a SYSRES on the machine; the native before this change
+  fails it (0x00).
+- **Against Mednafen 1.32.1** (VF2 on 1.003, 35 s, picture and sound recorded; Sebas, 10-12-2026: "que arranque no
+  quiere decir que este ok"). The first logo frame was read as right without a reference; it isn't.
+  - **Picture**: the animation matches once lined up (the native 6 to 8 frames ahead of Mednafen's recording, mean
+    difference 2.2 to 6.5 of 255 at the best frames). Two layers are left out: the flare over the logo (NBG0, frames
+    113-377) and the brushed-metal background (NBG3, 113-348 and 378 on), so the logo's black letters sit on black
+    and show only their edges. Both read their pattern names in VRAM-A1 while NBG2 reads its own in B1 at another
+    timing, against p.33's two banks, and #342's cut takes A1's. The cut is measured only for reads at the same
+    timing; a build cutting only those draws Mednafen's frames. Sebas: the cut stays until the console says (#648).
+  - **Sound**: the envelopes correlate at 0.948 and the strongest frequencies match second by second, but the
+    native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
+    16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
+    after a SYSRES (#650).
+- **Open, #651**: past the logo no disc starts on 1.003, in Mednafen either. The ROM never sends Auth Device (E0H),
+  which 1.00 (J) sends before the same reads, and the native's CD block gives no data sector to an unauthenticated
+  disc, so its 15 reads of FAD 150 on find 0 sectors. How a console with this ROM read its disc is `//?` until one
+  is measured.
 
 ### draw_list_work's send costs 1142 cycles, not the 910 of libsgl's own before #579 (#624, 10-12-2026)
 
@@ -11966,3 +12004,64 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       against `_access_find`'s counts. Proposed as an issue.
     - bus_timing.py: #347, 16.64 on all four emulators.
   - **Not measured:** macOS; the console; README's whole check (CLAUDE.md's rule for a round's join).
+- **Round emu-r13 of 10-12-2026, joined and checked once for each platform** (#631, #632, #365, #650 and #649: the
+  emulator tickets Sebas gave on 10-12-2026, and two that #631 found). Four branches over main's ca3231ae, merged on
+  top of round s484c's push (753b9597) in `emu-join`, in the s484c join's worktree, so that both platforms' emulator
+  builds were incremental (Sebas: "organiza para compilar la menor cantidad de veces"). Each session built the
+  emulator on Windows only; Linux was built once, at the join.
+  - **The branches:**
+    - #631 (emu-631: be6f94d9, ad16318e, 8da120da): a SYSRES keeps OREG31, so the Japanese boot ROM 1.003 reaches its
+      logo; the entry above ("A SYSRES keeps OREG31") has the cause and the measurements. What stops past the logo
+      is #651 (the ROM never sends Auth Device). #648 (#342's cut at other timings) needs the console.
+    - #650 and #649 (emu-650-649, cut from emu-631: 327e596b, 376c2480):
+      - #650: `--scsp-keys`, `--scu-dsp-trace` and `--scu-dsp-break` went on logging the engines a SYSRES had
+        replaced. Now the hooks are given the engine that calls them and a SYSRES carries them over (test:
+        `tests/smpc/commands.cpp` section 15). The key log's sample index matches the WAV, where it ran about 3,700
+        samples early.
+      - #649: the boot ROM's second power-on sound was silent for its first lap (1.88-3.01 s). The cause was the SCU
+        DSP, not the SCSP's: its DMA from VDP1 VRAM H'20000 to sound RAM H'50000 ran at once, before the level-0 DMA
+        into that VRAM had written. A DSP DMA command now waits behind the SCU DMA engine's transfers, T0 set and
+        DSTA's DDWT on while it waits: the DSP's DMA is a channel of the same controller as levels 2-0 (the SCU
+        manual's "total 4 channel DMA transfer", 1.1, pp. 2-3), and DDWT is its standby flag (Figure 3.13,
+        pp. 48-49). //? Where the DSP's channel stands among the levels' priorities: #654, a console probe. Test:
+        `scu_dsp_dma_wait`, which fails 5 of 8 checks with the wait off.
+      - Against Mednafen's boot sound, the correlation goes 0.937 -> 1.000 on 1.01 (J), 0.906 -> 0.995 on 1.01a (U)
+        and 0.899 -> 0.983 on 1.003. The level difference to Mednafen (16 %, now 19 %) stays unexplained.
+      - The master now waits on PPAF (32,663 cycles on 1.01a). Frames 117-118 move on 1.01a (U), and 1736-1769 with
+        VF2 on 1.01 (J); neither build is closer to Mednafen there. Every disc's WAV changes from about 1.7-1.9 s.
+      - #655 was filed: `--audio` loses the samples not yet drained at a SYSRES or a clock change.
+    - #632 (emu-632: 6acd54f4): a disc path that is neither a folder nor a .cue, .chd, .iso, .bin or .img is
+      refused with the reason, in the headless (exit 1) and in the window. The headless used to mount the first .cue
+      beside it. `machine.h`'s `discFileOf` holds the five extensions for the loader and #448's check alike. Tests:
+      `machine_not_a_disc`, whose three refusals fail on the base headless while its four controls pass, and
+      `app_core_thread`.
+    - #365 (emu-365: 416572ba): Daytona USA's broken car textures came from the CD block, not the VDP1.
+      - The game plays a file of N sectors from S. When it sees k of them buffered, it plays S again for N-k
+        without deleting them. The high-level CD block restarted the read at S, so sectors 524 and 525 reached
+        WRAM-L twice and the LZSS streams ran past their ends.
+      - Now a Play with the same start while that read goes on keeps the pickup, and the count runs from the next
+        sector.
+      - //? The CD block has no manual: #652 is the console probe.
+      - At frame 1300, the 43,000 bytes the load writes are the disc's.
+      - The headless race had already been unblocked by #346.
+      - **Narrowed in the join (07080f09):** libcodec's stream.c reads a broken frame again with Reset Selector and
+        a Play from the frame's sector, the same start as its last Play. When the range had all come, the native's
+        drive was still "playing" until its next step found the end, so the rule kept the pickup past the play's
+        end. audio_stream's broken disc counted 4 reads again, where FRAME_TRIES makes 3. The rule now also needs
+        the play's end not reached: a play whose count has all been read no longer reads. Daytona's frames are
+        byte-identical to the first form's.
+  - **The join:** one fix (07080f09, #365's rule, above); header conflicts, the versions renumbered after both
+    sides; #631's entry kept beside s484c's in this file. No library or SDK file changed, so the SDK's programs and
+    their hashes are s484c's.
+  - **The checks:**
+    - ctest 81 of 81 on Windows (incremental build 98 s) and on Linux (WSL, 19 s): s484c's 79, `scu_dsp_dma_wait`
+      and `machine_not_a_disc`.
+    - The 12 games' A/B, s484c's emulator against the joined one (`build/i117_games_ab.py`): 41 the same picture,
+      4 differ, all Daytona's (1800, 2700, 3600 and the race at 9000). They are #365's own four: the load ends
+      sooner and the scene moves in time.
+    - The SDK's checks whose programs play sound or read the CD, on the joined emulator, because #649 changes every
+      disc's boot sound and #365 the CD block's Play: audio_stream with its four controls, cdda, cd_load, fs_load,
+      first_state, music_sample and stream_sample with their controls, song, sound_ca, sound_console (twice),
+      sound_pcm, sound_replay, sound_stream, sgl_system and jo_engine. 23 of 23 pass (30 min). On the first join
+      build, audio_stream's broken disc failed: that is the fix above.
+  - **Not measured:** macOS; the console (#648, #651, #652 and #654 are its probes).
