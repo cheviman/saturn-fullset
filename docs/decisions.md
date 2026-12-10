@@ -8189,6 +8189,59 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   macOS, the console, the games' A/B (the games run the high-level CD block; the board runs only with
   `--cdblock-firmware`).
 
+### The CD block board: the card's requests in cycles, a multisession TOC, a sector's words at the drive's pace (#646, #647, #645, 10-12-2026)
+
+- **The last three of upstream's open issues with a fix of ours** went upstream and are local changes in
+  `emu/third_party/cdblock/VENDORED.md` until merged:
+
+  | Ours | Upstream | PR | Fix |
+  |---|---|---|---|
+  | #646 | #16 | LysergicWarp/Sega-Saturn-CDB-Emulator#32 | The MPEG card's video and audio data requests become clock events, each at its own period in cycles, in place of a tick counted in instructions |
+  | #647 | #10 | LysergicWarp/Sega-Saturn-CDB-Emulator#33 | The drive gives a disc's sessions: the TOC is read by session, with B0 and the TOC's end |
+  | #645 | #18 | LysergicWarp/Sega-Saturn-CDB-Emulator#34, stacked on #28 | Next bullet |
+
+- **A sector's words at the drive's pace** (#645). The 1,170 words go on DREQ0 at (k + 1) / 1176 of the sector period
+  from the header flag: 113 cycles apart at double speed, the last 6 word times before the next header. That is
+  upstream's console measurement with a MODE drive, 113.3 cycles a word. Bit 7 of `0x0a00001a` gates them: the chip
+  sets it at the header and a 0 written stops the words until the next one. `//?` Unconfirmed:
+  - the pace with the stock drive;
+  - what the chip does with a word the channel doesn't take (here it is lost).
+- **A DMA unit asked for inside a CPU bus cycle waits for that cycle's end** (Hardware Manual 9.3.4). DREQ0's words
+  found the gap: a word arriving mid-access held the bus from its own cycle, overlapping the CPU's access. It went
+  upstream as a second commit of #28. Upstream's version also bounds the bus hold in a loaded state; here the
+  refresh's check (#470) already does that.
+- **The cost of the words to code in the DRAM is not the console's** (taken from upstream's #18; not tuned):
+
+  | Kernel | Console | Model |
+  |---|---|---|
+  | BT to itself | 7.2% | 7.6% |
+  | Word load from another row + BT | 3.9% | 6.3% |
+
+  The model's unit takes its 5 states (precharge, row, long-pitch column), plus the row's 3 again when it falls among
+  the code's accesses in one row. The console's load pays about 4.4 cycles a word, less than those 5 states. As if
+  part of each unit passed in the CPU's cycles without the bus: `//?` which cycles, unknown. The test checks only
+  what the two agree on: both cost, and the BT more.
+- **A save state changes**: the card's two request times, the disc's sessions and the session whose TOC is read, and
+  the sector in flight. `STATE_VERSION` 36.
+- **Measured upstream**: `make test CXX=g++-14` (`-Werror`, ASan, UBSan), each branch alone:
+
+  | Branch | Assertions | Failed |
+  |---|---|---|
+  | #32 | 18,869 | 0 |
+  | #33 | 19,358 | 0 |
+  | #28 with its new commit | 19,105 | 0 |
+  | #34 | 19,645 | 0 |
+
+  #28's new test fails without the change: the control. #32, #33 and #34 have no control against main, because their
+  tests use what main doesn't have.
+- **Measured here**: Windows (MSVC 19.50, Release) and Linux (WSL, GCC 13.3, Release). The emulator built; ctest
+  `cdblock|cd_host_board|cd_cr_latches|state` 7 of 7; `test_cdblock_board` 20,213 assertions, 0 failed.
+- **Not run**:
+  - macOS;
+  - the console;
+  - CDB105's firmware tests (no ROM on the implementation side);
+  - the games' A/B (they run the high-level CD block).
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
