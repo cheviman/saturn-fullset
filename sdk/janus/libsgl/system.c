@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -14,7 +14,9 @@
  *                  08-12-2026 (0.8.1: slTVOff through Janus's register-level calls, #581)
  *                  09-12-2026 (0.9.0: the BIOS's exception vectors and the crash screen are Janus's start's
  *                  description, start.c, and sys_crash_screen_set, #583)
- *                  09-12-2026 (0.10.0: slInitSystem's state is Janus's first state, SGL's description of it, #584)
+ *                  09-12-2026 (0.10.0: the frame's count, slSynch's wait and the V-blank steps are Janus's vdp_frame,
+ *                              given SGL's choices; the registers go by an SCU DMA, #582)
+ *                  09-12-2026 (0.11.0: slInitSystem's state is Janus's first state, SGL's description of it, #584)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -81,9 +83,8 @@ __asm__(".global " SGL_SYM(VDP2_EXTEN) "\n"
 _Static_assert(offsetof(vdp2_ioregs_t, exten) == SGL_EXTEN_OFFSET, "VDP2_EXTEN is EXTEN's word of the shadow");
 _Static_assert(offsetof(vdp2_ioregs_t, ramctl) == SGL_RAMCTL_OFFSET, "VDP2_RAMCTL is RAMCTL's word of the shadow");
 
-/* The variables SaturnRingLib declares itself (system.md, #257): their type and size are interface.json's. */
-uint8_t SynchConst;
-int8_t SynchCount;
+/* The variables SaturnRingLib declares itself (system.md, #257): their type and size are interface.json's.
+ * SynchConst and SynchCount are the frame's (_sgl_frame, below). */
 FIXED MsScreenDist;
 
 /* An interlaced frame's two fields (ST-058-R2, TVMD LSMD). */
@@ -153,111 +154,139 @@ static const first_state_bytes_t _sgl_cells[] = {
 #define SGL_DMA_CHANNEL		0
 #define SGL_SCU_DMA_LEVEL	0
 
-/* SynchCount at a V-blank-in (system.md, SynchCount): it goes down by one while above 0; at 0 it stays, or goes
- * on below 0 as a signed byte where slInitSystem's third argument was positive and SynchConst is above 1, or,
- * in the one interlaced mode measured (TV_704x480), goes back to 1. //? What decides it beyond those runs is
- * not measured (#257). */
-static bool
-_sgl_synch_count_goes_on(void)
-{
-	/* Below 0 or back to 1, rather than staying at 0 (system.md, SynchCount). */
-	return ((*_sgl_vdp2_reg(TVMD) & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) ||
-	    ((_sgl_system.frames > 0) && (SynchConst > 1));
-}
+/* The frame (#582): Janus's vdp_frame (vdp_frame.h), given SGL's choices below (_sgl_frame_init). SynchConst and
+ * SynchCount (system.md, #257; interface.json's uint8_t and int8_t) are its fields and its count: symbols inside it,
+ * as VDP2_EXTEN and VDP2_RAMCTL are inside the shadow above, so a program's write to one is the frame's. The asm's
+ * reference to _sgl_frame is one LTO doesn't see: externally_visible keeps the name it refers to. */
+vdp_frame_t _sgl_frame __attribute__((used, externally_visible));
+#define SGL_SYNCH_CONST_OFFSET	0
+#define SGL_SYNCH_COUNT_OFFSET	1
+__asm__(".global " SGL_SYM(SynchConst) "\n"
+	".set " SGL_SYM(SynchConst) ", " SGL_SYM(_sgl_frame) " + " SGL_XSTR(SGL_SYNCH_CONST_OFFSET) "\n"
+	".global " SGL_SYM(SynchCount) "\n"
+	".set " SGL_SYM(SynchCount) ", " SGL_SYM(_sgl_frame) " + " SGL_XSTR(SGL_SYNCH_COUNT_OFFSET) "\n");
+_Static_assert(offsetof(vdp_frame_t, fields) == SGL_SYNCH_CONST_OFFSET, "SynchConst is the frame's fields");
+_Static_assert(offsetof(vdp_frame_t, count) == SGL_SYNCH_COUNT_OFFSET, "SynchCount is the frame's count");
+_Static_assert(sizeof(_sgl_frame.fields) == sizeof(uint8_t), "SynchConst is a uint8_t");
+_Static_assert(sizeof(_sgl_frame.count) == sizeof(int8_t), "SynchCount is an int8_t");
 
-static void
-_sgl_synch_count_step(void)
-{
-	if (SynchCount > 0) {
-		SynchCount--;
-	} else if ((*_sgl_vdp2_reg(TVMD) & TVMD_LSMD_DOUBLE) == TVMD_LSMD_DOUBLE) {
-		SynchCount = 1;
-	} else if (_sgl_synch_count_goes_on() && (SynchCount > INT8_MIN)) {
-		SynchCount--;
-	}
-}
+/* SynchCount at a V-blank-in (system.md, SynchCount): it goes down by one while above 0; at 0 it stays
+ * (VDP_FRAME_LATE_KEPT), or goes on below 0 as a signed byte where slInitSystem's third argument was positive and
+ * SynchConst is above 1 (VDP_FRAME_LATE_MADE_UP in frames of SGL_LATE_FIELDS or more), or, in the one interlaced mode
+ * measured (TV_704x480), goes back to 1 (VDP_FRAME_LATE_RELOAD to SGL_INTERLACE_RELOAD). //? What decides it beyond
+ * those runs is not measured (#257). */
+#define SGL_LATE_FIELDS		2
+#define SGL_INTERLACE_RELOAD	1
 
-/* SGL's copy, Janus's shadow, to VDP2's registers: 144 writes of a word, 0x000 to 0x11E in order, each the value
- * the copy holds, as the frame's transfer gives them (system.md, "One frame with nothing drawn"), the read-only
- * TVSTAT, HCNT and VCNT among them, as there. */
-static void
-_sgl_vdp2_send(void)
-{
-	volatile uint16_t * const regs = (volatile uint16_t *)VDP2(0);
-
-	for (uint32_t k = 0; k < SGL_VDP2_REG_COUNT; k++) {
-		regs[k] = _sgl_vdp2_words[k];
-	}
-}
-
-static void
-_sgl_vblank_in(void *work __unused)
-{
-	/* The copy goes to VDP2 in the transfer after this V-blank-in when slSynch asked for it (system.md), sent from
-	 * here and not through Janus's vdp2_sync, which can't stand for it (#571): its request, made in this callback,
-	 * is lost (Janus's handler reads its flags before the callback and writes them back after it: nothing reached
-	 * VDP2 after slInitSystem until 0.8.0, measured on the native), and it keeps the shadow's interlace mode for
-	 * Janus's VDP1 frame, which then writes FBCR at each V-blank-out of TV_704x480, a write SGL's frame doesn't have
-	 * (system.md: FBCR 0000 alone). //? SGL's transfer starts 152 master cycles after the V-blank-in (system.md);
-	 * this one when Janus's handler calls this callback (sgl_handover.py prints it). */
-	if (_sgl_system.commit_due) {
-		_sgl_vdp2_send();
-		_sgl_system.commit_due = false;
-	}
-
-	/* The rotation parameter tables go to VDP2 VRAM in every V-blank, slSynch or not (scroll.md, slRparaInitSet;
-	 * scroll.c, #521). //? Where in V-blank SGL copies them isn't measured: here before Janus commits the
-	 * registers. */
-	_sgl_rotation_commit();
-
-	_sgl_synch_count_step();
-	_sgl_system.vblank_in_count++;
-}
+/* The copy, Janus's shadow, goes to VDP2 in the transfer after the V-blank-in that follows a slSynch: 144 writes of a
+ * word, 0x000 to 0x11E in order, each the value the copy holds, the read-only TVSTAT, HCNT and VCNT among them,
+ * starting 152 master cycles after the V-blank-in (system.md, "One frame with nothing drawn"), and SGL's last ends
+ * 155 to 176 cycles after it (#551's comment on #582). 144 CPU writes in Janus's handler kept it some 1200 cycles
+ * longer and slIntFunction's function as late (#551): an SCU DMA (vdp_frame.h), on level 2, not waited for, ends
+ * as SGL's do, the 144 writes going on beside the handler. //? Which transfer SGL's own is isn't in system.md, whose
+ * trace writes no SCU DMA register at the V-blank-in: the DMA's own register writes are this one's. Before #571 it
+ * went through Janus's vdp2_sync, whose request made in the callback Janus's handler loses (nothing reached VDP2
+ * after slInitSystem, measured on the native; sgl_handover.py's control lost). */
+#define SGL_REGS		VDP_FRAME_REGS_DMA
+#define SGL_REGS_LEVEL		2
+#define SGL_REGS_WAIT		false
 
 /* What SGL writes to the SCU's IST after slIntFunction's function: 0080 (system.md, slIntFunction, #250), the SMPC's
  * System Manager bit alone (SCU User's Manual, 3.5 Interrupt Status Register, Figure 3.22, p.58: IST7). */
 #define SGL_INTF_IST		SCU_IC_IST_SYSTEM_MANAGER
 /* The interrupt mask the function runs at: 0, "so any interrupt can come in" (system.md). */
 #define SGL_INTF_MASK		0
+/* Every interrupt but the NMI held (SR's I3-I0, SH7604 Hardware Manual 2.1.2, p. 16): slIntFunction's change. */
+#define SGL_MASK_ALL		15
 
-/* slIntFunction's function, from the end of Janus's V-blank-in handler, after the VDP2 registers' commit: SGL's
- * order is the interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547).
- * The function runs at interrupt mask 0, then SGL writes 0080 to the SCU's IST. //? Whether SGL writes the IST with
- * no function set, and whether its mask goes back before or after that write, aren't measured: here only after a
- * function, and the mask back after the write. What follows a function that ends past the V-blank-out (system.md:
- * the program stops) is the chips' answer to these writes, not modelled here. */
+/* slIntFunction's function, or NULL: Janus's callback takes a work pointer, SGL's function nothing. */
+static void (*_sgl_int_function)(void);
+
 static void
-_sgl_vblank_in_after(void *work __unused)
+_sgl_int_function_call(void *work __unused)
 {
-	void (* const function)(void) = _sgl_system.int_function;
+	_sgl_int_function();
+}
 
-	if (function == NULL) {
-		return;
+/* slSynch's work at the frame's end, before the registers are asked for: the list closed in this frame's half, so
+ * that the registers and the list are one frame's; and MsScreenDist written by the program does not last, slSynch
+ * puts back slPerspective's (#257). */
+static void
+_sgl_frame_close(void *work __unused)
+{
+	_sgl_list_close();
+	MsScreenDist = _sgl_system.screen_dist;
+}
+
+/* At the V-blank-out after a slSynch that waited, after FBCR (system.md, "One frame", at 66767): the list slSynch
+ * closed goes to VDP1 VRAM. A slSynch that returns at once leaves its list unsent (system.md, slSynch, "A slSynch
+ * that returns at once", #510): the frame asks for this step only after a wait. list.c's ready flag is set and taken
+ * at once: the frame says when. //? Measured with the next slSynch made before any V-blank; that a V-blank-out
+ * between the two sends nothing is the spec's sentence. */
+static void
+_sgl_frame_list(void *work __unused)
+{
+	_sgl_list_send();
+	_sgl_list_upload();
+}
+
+/* SGL's frame, each choice an option of Janus's vdp_frame:
+ * - SynchConst is the third argument's size, 1, 2, 3 for 1, 2, 3 and 1, 2 for -1, -2, and SynchCount one less
+ *   (system.md, #257). TV_704x480 with 1 gave 2: the interlaced mode's two fields. //? 0, and the other interlaced
+ *   modes, are not measured (#257): one, and two fields for every interlaced mode.
+ * - the late rules above;
+ * - the registers by the DMA above, and the rotation parameter tables to VDP2 VRAM at every V-blank-in, slSynch or
+ *   not (scroll.md, slRparaInitSet; scroll.c, #521). //? Where in V-blank SGL copies them isn't measured: here after
+ *   the registers' transfer starts;
+ * - slIntFunction's function at the end of Janus's V-blank-in handler, after the registers: SGL's order is the
+ *   interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547), at interrupt
+ *   mask 0, then 0080 written to the SCU's IST, then the mask put back. //? Whether SGL writes the IST with no function
+ *   set, and whether its mask goes back before or after that write, aren't measured: here only after a function, and
+ *   the mask back after the write. What follows a function that ends past the V-blank-out (system.md: the program
+ *   stops) is the chips' answer to these writes, not modelled here;
+ * - every V-blank-out writes FBCR 0000 (system.md, "One frame", at 66745), and then the list.
+ * slIntFunction's function lasts across slInitSystem. */
+static void
+_sgl_frame_init(uint16_t tv, int8_t frames)
+{
+	uint8_t fields = (frames == 0) ? 1 : (uint8_t)abs(frames);
+
+	if ((tv & SGL_TV_INTERLACE) == SGL_TV_INTERLACE) {
+		fields *= SGL_INTERLACE_FIELDS;
 	}
 
-	const uint8_t mask = cpu_intc_mask_get();
+	vdp_frame_init(&_sgl_frame, fields);
 
-	cpu_intc_mask_set(SGL_INTF_MASK);
-	function();
-	scu_ic_status_set(SGL_INTF_IST);
-	cpu_intc_mask_set(mask);
+	_sgl_frame.late = (frames > 0) ? VDP_FRAME_LATE_MADE_UP : VDP_FRAME_LATE_KEPT;
+	_sgl_frame.late_interlaced = VDP_FRAME_LATE_RELOAD;
+	_sgl_frame.late_fields = SGL_LATE_FIELDS;
+	_sgl_frame.reload = SGL_INTERLACE_RELOAD;
+	_sgl_frame.regs = SGL_REGS;
+	_sgl_frame.regs_level = SGL_REGS_LEVEL;
+	_sgl_frame.regs_wait = SGL_REGS_WAIT;
+	_sgl_frame.rotation = VDP_FRAME_ROTATION_EACH;
+	_sgl_frame.after_mask = SGL_INTF_MASK;
+	_sgl_frame.after_ist_write = true;
+	_sgl_frame.after_ist = SGL_INTF_IST;
+	_sgl_frame.fbcr_write = true;
+	_sgl_frame.fbcr = SGL_VDP1_FBCR;
+
+	vdp_frame_close_set(&_sgl_frame, _sgl_frame_close, NULL);
+	vdp_frame_after_set(&_sgl_frame, (_sgl_int_function != NULL) ? _sgl_int_function_call : NULL, NULL);
+	vdp_frame_list_set(&_sgl_frame, _sgl_frame_list, NULL);
 }
 
 void
 slIntFunction(void (*function)(void))
 {
-	/* Another call replaces it; NULL leaves none (system.md). */
-	_sgl_system.int_function = function;
-}
+	/* Another call replaces it; NULL leaves none (system.md). Both under the mask, so no V-blank-in calls the handler
+	 * without its function. */
+	const uint8_t mask = cpu_intc_mask_get();
 
-static void
-_sgl_vblank_out(void *work __unused)
-{
-	/* Every V-blank-out SGL writes FBCR 0000 (system.md, "One frame", at 66745). */
-	MEMORY_WRITE(16, VDP1(FBCR), SGL_VDP1_FBCR);
-	/* And then its DMA (at 66767): the list slSynch closed goes to VDP1 VRAM. */
-	_sgl_list_upload();
-	_sgl_system.vblank_out_count++;
+	cpu_intc_mask_set(SGL_MASK_ALL);
+	_sgl_int_function = function;
+	vdp_frame_after_set(&_sgl_frame, (function != NULL) ? _sgl_int_function_call : NULL, NULL);
+	cpu_intc_mask_set(mask);
 }
 
 /* SGL's copy of the rotation parameter tables starts as the tables the base state just wrote where RPTA points
@@ -427,17 +456,9 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_system.tv = tv;
 	_sgl_system.textures = textures;
 	_sgl_system.frames = frames;
-	_sgl_system.dynamic_frame = false;
-	_sgl_system.commit_due = false;
 
-	/* SynchConst is the third argument's size, 1, 2, 3 for 1, 2, 3 and 1, 2 for -1, -2, and SynchCount one less
-	 * (system.md, #257). TV_704x480 with 1 gave 2: the interlaced mode's two fields. //? 0, and the other
-	 * interlaced modes, are not measured (#257): one, and two fields for every interlaced mode. */
-	SynchConst = (frames == 0) ? 1 : (uint8_t)abs(frames);
-	if ((tv & SGL_TV_INTERLACE) == SGL_TV_INTERLACE) {
-		SynchConst *= SGL_INTERLACE_FIELDS;
-	}
-	SynchCount = (int8_t)(SynchConst - 1);
+	/* SynchConst and SynchCount, and the frame's other options: SGL's (_sgl_frame_init). */
+	_sgl_frame_init(tv, frames);
 
 	/* The stack holds only the current matrix, the unit one (system.md, "The matrix stack"). */
 	_sgl_matrix_reset();
@@ -468,65 +489,28 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 
 	_sgl_list_init(_sgl_system.width, _sgl_system.height);
 
-	vdp_sync_vblank_in_set(_sgl_vblank_in, NULL);
-	vdp_sync_vblank_in_after_set(_sgl_vblank_in_after, NULL);
-	vdp_sync_vblank_out_set(_sgl_vblank_out, NULL);
+	vdp_frame_start(&_sgl_frame);
 }
 
 void
 slSynch(void)
 {
-	/* system.md, SynchCount, checked there on 110 calls: with SynchCount at c (a signed byte) and SynchConst at
-	 * k, c of 0 or more waits c + 1 V-blank-ins and returns after the V-blank-out that follows the last, leaving
-	 * k - 1; c below 0 returns at once, leaving c + k. The copy of the registers goes to VDP2 at the first
-	 * V-blank-in. Called inside the vertical blank (after a V-blank-in, before its V-blank-out) with c at 0, in
-	 * the runs where SynchCount stays at 0, it returns at that V-blank-out with no V-blank-in (system.md, 9
-	 * runs). //? The same call where SynchCount goes below 0 or back to 1, and which V-blank-in carries the copy
-	 * against the slSynch, are not measured (#257): those wait a V-blank-in. */
-	const int8_t c = SynchCount;
-	const uint8_t k = SynchConst;
-
-	/* First, so that the registers and the list are one frame's. */
-	_sgl_list_close();
-
-	_sgl_system.commit_due = true;
-
-	/* MsScreenDist written by the program does not last: slSynch puts back slPerspective's (#257). */
-	MsScreenDist = _sgl_system.screen_dist;
-
-	/* A slSynch that returns at once leaves its list unsent: only one that waits for a V-blank gets its frame's
-	 * list to the VDP1 (system.md, slSynch, "A slSynch that returns at once", #510). //? Measured with the next
-	 * slSynch made before any V-blank; that a V-blank-out between the two sends nothing is the spec's sentence. */
-	if (c < 0) {
-		SynchCount = (int8_t)(c + k);
-		return;
-	}
-
-	_sgl_list_send();
-
-	const bool stays_at_zero = !_sgl_synch_count_goes_on();
-
-	if (!((c == 0) && stays_at_zero && vdp2_tvmd_vblank_in())) {
-		const uint32_t target = _sgl_system.vblank_in_count + (uint32_t)c + 1;
-
-		while ((int32_t)(_sgl_system.vblank_in_count - target) < 0) {
-		}
-	}
-
-	const uint32_t out = _sgl_system.vblank_out_count;
-
-	while (_sgl_system.vblank_out_count == out) {
-	}
-
-	SynchCount = (int8_t)(k - 1);
+	/* Janus's frame end with SGL's choices (_sgl_frame_init), against system.md's SynchCount, checked there on 110
+	 * calls: with SynchCount at c (a signed byte) and SynchConst at k, c of 0 or more waits c + 1 V-blank-ins and
+	 * returns after the V-blank-out that follows the last, leaving k - 1; c below 0 returns at once, leaving c + k,
+	 * its list unsent. The copy of the registers goes to VDP2 at the first V-blank-in. Called inside the vertical
+	 * blank (after a V-blank-in, before its V-blank-out) with c at 0, in the runs where SynchCount stays at 0, it
+	 * returns at that V-blank-out with no V-blank-in (system.md, 9 runs). //? The same call where SynchCount goes below
+	 * 0 or back to 1, and which V-blank-in carries the copy against the slSynch, are not measured (#257): those wait a
+	 * V-blank-in. */
+	(void)vdp_frame_wait(&_sgl_frame);
 }
 
 bool
-slDynamicFrame(uint16_t on)
+slDynamicFrame(uint16_t on __unused)
 {
 	/* Every value returned 1 (system.md, round 2). //? What ON changes in the frames' pacing is not measured
-	 * (#255): kept, not used. */
-	_sgl_system.dynamic_frame = (on != OFF);
+	 * (#255): nothing here. */
 	return true;
 }
 

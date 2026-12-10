@@ -2,9 +2,9 @@
  *    Name:         first-state.c
  *    Description:  first_state_set: a system's first state as the program describes it, step by step in its order
  *                  (#584, first-state.h)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     09-12-2026 (0.1.1: the registers' write is Janus's frame's, vdp_frame_regs_send, #582)
  *    Author:       Sebastian Toyos
  *
  *    Each step is what first-state.h says of its kind, written by the CPU during the call. The writes of each are the
@@ -27,6 +27,7 @@
 #include <vdp1/map.h>
 #include <vdp1/vram.h>
 #include <vdp2/vram.h>
+#include <vdp_frame.h>
 
 #include <sys/first-state.h>
 
@@ -66,6 +67,9 @@ static const uint16_t _heights[] = { 224, 240, 256 };
  * 2.1, System Registers, p. 23). */
 #define FIRST_STATE_VDP2_REGS_BYTES     (FIRST_STATE_VDP2_REG_COUNT * sizeof(uint16_t))
 #define FIRST_STATE_VDP1_REGS_BYTES     0x18
+
+/* vdp_frame_regs_send's SCU DMA level, which its CPU write doesn't use: level 0's. */
+#define FIRST_STATE_REGS_LEVEL          0
 
 _Static_assert(sizeof(vdp2_ioregs_t) == FIRST_STATE_VDP2_REGS_BYTES, "the shadow is VDP2's 144 registers");
 
@@ -153,17 +157,6 @@ _tv_mode_set(const first_state_step_t *step)
 }
 
 static void
-_vdp2_regs_write(void)
-{
-	volatile uint16_t * const regs = (volatile uint16_t *)VDP2_IOREG_BASE;
-	const uint16_t * const shadow = _state_vdp2()->shadow_regs.buffer;
-
-	for (uint32_t k = 0; k < FIRST_STATE_VDP2_REG_COUNT; k++) {
-		regs[k] = shadow[k];
-	}
-}
-
-static void
 _vdp1_cmdt_write(const first_state_step_t *step)
 {
 	for (uint32_t t = 0; t < step->cmdt.count; t++) {
@@ -243,7 +236,8 @@ first_state_set(const first_state_step_t *steps, uint32_t count)
 			_tv_mode_set(step);
 			break;
 		case FIRST_STATE_VDP2_REGS_WRITE:
-			_vdp2_regs_write();
+			/* Janus's frame's write of the shadow by the CPU (vdp_frame.h, #582), which takes no DMA level. */
+			vdp_frame_regs_send(VDP_FRAME_REGS_CPU, FIRST_STATE_REGS_LEVEL, false);
 			break;
 		case FIRST_STATE_VDP1_CMDT:
 			_vdp1_cmdt_write(step);

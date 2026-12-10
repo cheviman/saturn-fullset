@@ -76,7 +76,9 @@ GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
 GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 # math.c's sine is gamemath's too (#576): fix16_trig_trunc.c is plain C, built as it is.
 GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c"),
-	os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c")]
+	os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c"),
+	# math.c's matrices are gamemath's fix16_mat43_affine.c and uint64.c too (#585), plain C as well.
+	os.path.join(GAMEMATH, "fix16", "fix16_mat43_affine.c"), os.path.join(GAMEMATH, "uint64.c")]
 VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
 JANUS_GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 SGL_REGISTERS_HOST = os.path.join(HERE, "sgl_registers", "host")

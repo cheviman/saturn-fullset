@@ -507,6 +507,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_work.py --cc gcc --controls
    ```
 
+   `sprite_command`, a sprite's words (#587), [`tests/sprite_command`](tests/sprite_command), on the PC: a
+   sprite's character from an entry of the program's texture table (PMOD, COLR, SRCA, SIZE, GRDA), a 16.16
+   position's dot, a scaled size from a scale and a texture's size, the zoom point a code gives or the one given in
+   its place, the limits a corner must be inside (the window's edges and the program's margins, both ends in), a
+   table copied with its 16th word left, and the four-corner, scaled and turned sprites, the turned one with each
+   start, against what the script works out from `sprite_command.h`'s arithmetic, 13995 lines. `--controls` breaks
+   one rule at a time in a copy of liblayer2d: each of the 28 runs must differ, and its objects must not be the
+   original's. libsgl's sprite.c runs over it (`sgl_list.py`):
+
+   ```
+   py sdk/tests/sprite_command.py --cc gcc
+   py sdk/tests/sprite_command.py --cc gcc --controls
+   ```
+
    liblayer2d's turned sprite (#573), [`tests/sprite_turn`](tests/sprite_turn): the corners `sprite_turn_corners`
    gives over 18432 cases (every 256th angle, the nine zoom points, four scale pairs, two sizes) against
    `sprite_turn.h`'s rounding worked out in Python and the true rotation, and six sprites drawn through
@@ -2543,6 +2557,27 @@ The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (
 ```
 python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
 python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
+```
+
+The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
+(a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
+VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
+at the VBLANK-OUT (FBCR, the program's list), and calls the program's function after Janus's VBLANK-IN handler at
+a mask of its own, each an option. A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
+runs thirteen phases: three of the hand-over (registers by DMA and by the CPU, and none), seven of the count's rule
+at 0 (kept, made up, made up with frames too short for it, reloaded, interlace's own rule, and a wait in the V blank
+with a count that stays and one that goes on), three of the rotation tables, and the DMA's end with and without the
+wait. `vdp_frame.py` runs it on the native with `--sci-out` and `--events`, and judges what it prints against the
+rule in `vdp_frame.h` (each wait's V-blank-ins and V-blank-outs, the count at every VBLANK-IN, the mask the
+function runs at, the tables' first longword) and the hand-over phases' bus events against the manuals: the 144
+register writes in order inside the V blank (ST-058-R2), the function's mark after them and the SCU's IST write
+after it (SCU User's Manual Table 3.8, p. 59), FBCR within a line of the VBLANK-OUT (ST-013-R3 4.2, p. 38), and the
+list after FBCR at the first VBLANK-OUT after a frame's end. `--controls` builds fourteen discs, each with one
+option's step changed in a copy of `vdp_frame.c`, and every one must fail.
+
+```
+py sdk/tests/vdp_frame.py build/sdk
+py sdk/tests/vdp_frame.py build/sdk --controls
 ```
 
 A file can go on the disc compressed (#34): `saturn_add_disc(... COMPRESSED <file>...)` packs each with

@@ -2,27 +2,31 @@
  *    Name:         math.c
  *    Description:  SGL's math module (#18): the matrix stack, the transforms and the point and vector
  *                  products, from spec/sgl/math.md, over gamemath's fix16_mat43_stack_t (#569)
- *    Version:      0.3.0
+ *    Version:      0.4.1
  *    Created:      28-11-2026
  *    Modified:     08-12-2026 (0.2.0: the stack and its products are gamemath's, #569; 0.3.0: the sine is
  *                  gamemath's with SGL's exceptions over it, #576)
+ *                  09-12-2026 (0.4.0: the layout, the stack's start, slRotAX, slInversMatrix and slLookAt are
+ *                  gamemath's, with SGL's choices passed and slInversMatrix's translation an exception, #585;
+ *                  0.4.1: the products floored apart a choice, Sebas's ruling, #585)
  *    Author:       Sebastian Toyos
  *
  *    The conventions are math_internal.h's. What math.md doesn't settle is //? at its place, with its issue:
  *    the rounding and the sine are #256, the stack's depth and starting level #255.
  *
- *    The stack, the transforms, and the point and vector products are gamemath's (fix16_mat43_stack.h): each of
- *    their elements is one exact sum of products floored by 2^16, as SGL's are (math.md's slMultiMatrix and
- *    slCalcPoint, #256), so SGL's matrix comes out bit for bit with its layout turned where it crosses the face
- *    (_sgl_matrix_from, _sgl_matrix_to). The sine and cosine are gamemath's too, at SGL's 32768 steps, with SGL's
- *    errors over them marked `SGL exception:` (#576). What stays SGL's own is marked where it is: the depth and
- *    the start level (#255), slTransposeMatrix's cleared translation, slRotAX, slInversMatrix and slLookAt (their
- *    arithmetic isn't gamemath's: fix16_quat_axis_angle normalizes the axis, fix16_mat43_invert transposes, and
- *    fix16_mat43_lookat takes an up vector), and the address slCalcPoint returns.
+ *    Everything here is gamemath's (fix16_mat43_stack.h, fix16_mat43_affine.h), called with SGL's choices: its
+ *    matrix by columns (FIX16_MAT43_LAYOUT_COLUMNS, where a matrix crosses the face), its stack's depth and start
+ *    level, its sine at 32768 steps (fix16_sincos_trunc_step), and each product floored on its own in slRotAX and
+ *    slInversMatrix (FIX16_MAT43_SUM_PRODUCTS_16_16: a choice by Sebas's ruling of 09-12-2026, as #577's
+ *    SPRITE_TURN_CORNERS_SIDES_16_16 was). Where SGL is wrong, libsgl keeps SGL's value over the call,
+ *    marked `SGL exception:` and counted: the sine's and cosine's steps (#576) and slInversMatrix's translation.
+ *    slTransposeMatrix's cleared translation and the address slCalcPoint returns are SGL's interface, two calls
+ *    and a return.
  */
 
 #include <stddef.h>
 
+#include <gamemath/fix16/fix16_mat43_affine.h>
 #include <gamemath/fix16/fix16_mat43_stack.h>
 #include <gamemath/fix16/fix16_trig_trunc.h>
 
@@ -105,10 +109,8 @@ static fix16_mat43_stack_t _sgl_matrix_stack = {
 void
 _sgl_matrix_reset(void)
 {
-	fix16_mat43_stack_init(&_sgl_matrix_stack, _sgl_matrices, SGL_MATRIX_STACK_DEPTH);
-	for (uint32_t i = 0; i < SGL_MATRIX_START_LEVEL; i++) {
-		(void)fix16_mat43_stack_identity_push(&_sgl_matrix_stack);
-	}
+	(void)fix16_mat43_stack_level_init(&_sgl_matrix_stack, _sgl_matrices, SGL_MATRIX_STACK_DEPTH,
+	    SGL_MATRIX_START_LEVEL);
 }
 
 static fix16_mat43_t *
@@ -117,37 +119,18 @@ _sgl_current(void)
 	return fix16_mat43_stack_top(&_sgl_matrix_stack);
 }
 
-/* SGL's MATRIX into gamemath's layout: m[i][j] (i < 3) is the rotation's row j, component i; row 3 the
- * translation. */
+/* SGL's MATRIX is gamemath's layout by columns: m[i][j] (i < 3) is the rotation's row j, component i; row 3 the
+ * translation (math_internal.h). */
 static void
 _sgl_matrix_from(fix16_mat43_t *out, FIXED (*m)[SGL_MATRIX_COLS])
 {
-	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-		fix16_vec3_t * const row = &out->rotation.row[j];
-
-		row->x = m[0][j];
-		row->y = m[1][j];
-		row->z = m[2][j];
-	}
-	out->translation.x = m[SGL_MATRIX_ROW_T][0];
-	out->translation.y = m[SGL_MATRIX_ROW_T][1];
-	out->translation.z = m[SGL_MATRIX_ROW_T][2];
+	fix16_mat43_words_load(out, &m[0][0], FIX16_MAT43_LAYOUT_COLUMNS);
 }
 
-/* gamemath's layout into SGL's MATRIX. */
 static void
 _sgl_matrix_to(FIXED (*m)[SGL_MATRIX_COLS], const fix16_mat43_t *in)
 {
-	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-		const fix16_vec3_t * const row = &in->rotation.row[j];
-
-		m[0][j] = row->x;
-		m[1][j] = row->y;
-		m[2][j] = row->z;
-	}
-	m[SGL_MATRIX_ROW_T][0] = in->translation.x;
-	m[SGL_MATRIX_ROW_T][1] = in->translation.y;
-	m[SGL_MATRIX_ROW_T][2] = in->translation.z;
+	fix16_mat43_words_store(in, &m[0][0], FIX16_MAT43_LAYOUT_COLUMNS);
 }
 
 /* The current matrix becomes t x current, t in SGL's layout: gamemath's current x t, t's transform first. */
@@ -323,36 +306,14 @@ slRotZ(ANGLE a)
 void
 slRotAX(FIXED x, FIXED y, FIXED z, ANGLE a)
 {
-	sgl_matrix_t r;
-	FIXED s, c, t;
-	FIXED xy, yz, xz;
+	const fix16_vec3_t axis = { x, y, z };
+	FIXED s, c;
 
-	/* Rodrigues' formula, the axis taken as it is (math.md: (1,0,1) leaves 1.0 on the diagonal;
-	 * axis (12.75, 0, 1) gives 22.6350 as R[0][0]). */
+	/* Rodrigues' turn, the axis taken as it is (math.md: (1,0,1) leaves 1.0 on the diagonal; axis (12.75, 0, 1)
+	 * gives 22.6350 as R[0][0]): gamemath's, with SGL's sine and each product floored on its own (SGL's choice,
+	 * FIX16_MAT43_SUM_PRODUCTS_16_16, #585). */
 	_sgl_sincos(a, &s, &c);
-	t = SGL_FIXED_ONE - c;
-
-	xy = _sgl_mul(x, y);
-	yz = _sgl_mul(y, z);
-	xz = _sgl_mul(x, z);
-
-	r[0][0] = c + _sgl_mul(_sgl_mul(x, x), t);
-	r[0][1] = _sgl_mul(xy, t) + _sgl_mul(z, s);
-	r[0][2] = _sgl_mul(xz, t) - _sgl_mul(y, s);
-
-	r[1][0] = _sgl_mul(xy, t) - _sgl_mul(z, s);
-	r[1][1] = c + _sgl_mul(_sgl_mul(y, y), t);
-	r[1][2] = _sgl_mul(yz, t) + _sgl_mul(x, s);
-
-	r[2][0] = _sgl_mul(xz, t) + _sgl_mul(y, s);
-	r[2][1] = _sgl_mul(yz, t) - _sgl_mul(x, s);
-	r[2][2] = c + _sgl_mul(_sgl_mul(z, z), t);
-
-	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-		r[SGL_MATRIX_ROW_T][j] = 0;
-	}
-
-	_sgl_matrix_apply(r);
+	fix16_mat43_inplace_axis_sincos_rotate(_sgl_current(), &axis, s, c, FIX16_MAT43_SUM_PRODUCTS_16_16);
 }
 /* The rotation part is transposed in place and the translation is dropped (record: rows 1..9 with
  * translation 10, 11, 12 become 1,4,7; 2,5,8; 3,6,9 and a zero row 3). The transpose is gamemath's, of the same
@@ -370,76 +331,43 @@ slTransposeMatrix(void)
  * slRotY(30 degrees) the rotation read back is the transpose, with DDB9 where DDB8 was in row 2, and the
  * translation (-7.1601, 4.0, -7.5938)). */
 
-/* slInversMatrix's translation keeps the sum's bits from 24 up (math.md, #256). */
+/* SGL exception: slInversMatrix's translation keeps the sum's bits from 24 up (math.md, #256). */
 #define SGL_INV_T_DIVISOR	((int64_t)1 << 24)
 #define SGL_INV_T_LOST_BITS	8
 
 void
 slInversMatrix(void)
 {
-	sgl_matrix_t m;
+	fix16_mat43_t * const m = _sgl_current();
+	const fix16_vec3_t t = m->translation;
 
-	_sgl_matrix_to(m, _sgl_current());
-
-	FIXED a00 = m[0][0], a01 = m[0][1], a02 = m[0][2];
-	FIXED a10 = m[1][0], a11 = m[1][1], a12 = m[1][2];
-	FIXED a20 = m[2][0], a21 = m[2][1], a22 = m[2][2];
-	FIXED t0 = m[SGL_MATRIX_ROW_T][0], t1 = m[SGL_MATRIX_ROW_T][1], t2 = m[SGL_MATRIX_ROW_T][2];
-	FIXED det;
-
-	det = _sgl_mul(a00, _sgl_mul(a11, a22) - _sgl_mul(a12, a21))
-	    - _sgl_mul(a01, _sgl_mul(a10, a22) - _sgl_mul(a12, a20))
-	    + _sgl_mul(a02, _sgl_mul(a10, a21) - _sgl_mul(a11, a20));
-
-	//? Not measured: whether SGL touches the matrix when the determinant is zero (#256).
-	if (det == 0) {
+	/* gamemath's inverse by the cofactors over the determinant along the first column, the quotients truncated,
+	 * with each product floored on its own (SGL's choice, FIX16_MAT43_SUM_PRODUCTS_16_16, #585). //? The rotation
+	 * part's arithmetic is not found for the general matrix (math.md lists the dead models): this is the model
+	 * that gives the most of records/slInversMatrix.txt. //? Not measured: whether SGL touches the matrix when the
+	 * determinant is zero (#256): gamemath leaves it. */
+	if (!fix16_mat43_cofactor_invert(m, m, FIX16_MAT43_SUM_PRODUCTS_16_16)) {
 		return;
 	}
 
-	/* Cofactors of A, cof[i][j] = (-1)^(i+j) times the minor. */
-	FIXED c00 = _sgl_mul(a11, a22) - _sgl_mul(a12, a21);
-	FIXED c01 = -(_sgl_mul(a10, a22) - _sgl_mul(a12, a20));
-	FIXED c02 = _sgl_mul(a10, a21) - _sgl_mul(a11, a20);
-	FIXED c10 = -(_sgl_mul(a01, a22) - _sgl_mul(a02, a21));
-	FIXED c11 = _sgl_mul(a00, a22) - _sgl_mul(a02, a20);
-	FIXED c12 = -(_sgl_mul(a00, a21) - _sgl_mul(a01, a20));
-	FIXED c20 = _sgl_mul(a01, a12) - _sgl_mul(a02, a11);
-	FIXED c21 = -(_sgl_mul(a00, a12) - _sgl_mul(a02, a10));
-	FIXED c22 = _sgl_mul(a00, a11) - _sgl_mul(a01, a10);
+	/* SGL exception: the translation is -(trunc(S / 2^24) << 8), S the exact sum of row j of the inverse times the
+	 * old translation, so its low 8 bits are lost and it rounds toward zero, where gamemath's is floor(-S / 2^16)
+	 * with its products floored apart: math.md's rule for a diagonal's translation (#256). Against gamemath's,
+	 * it changes 403 words in 154 of records/slInversMatrix.txt's 646 cases, and gives SGL's word in 1709 of their
+	 * 1938 translation words where gamemath's gives 1548. */
+	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
+		const fix16_vec3_t * const row = &m->rotation.row[j];
+		const int64_t sum = (int64_t)t.x * row->x + (int64_t)t.y * row->y + (int64_t)t.z * row->z;
+		const FIXED word = -(FIXED)((sum / SGL_INV_T_DIVISOR) << SGL_INV_T_LOST_BITS);
 
-	/* inv[i][j] = cof[j][i] * 65536 / det: the adjugate (cofactor transposed) scaled by 1/det. */
-	for (uint32_t i = 0; i < SGL_MATRIX_ROW_T; i++) {
-		for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-			FIXED cof;
-
-			switch (i * SGL_MATRIX_COLS + j) {
-			case 0: cof = c00; break;
-			case 1: cof = c10; break;
-			case 2: cof = c20; break;
-			case 3: cof = c01; break;
-			case 4: cof = c11; break;
-			case 5: cof = c21; break;
-			case 6: cof = c02; break;
-			case 7: cof = c12; break;
-			case 8: cof = c22; break;
-			default: cof = 0; break;
-			}
-
-			m[i][j] = (FIXED)(((int64_t)cof << SGL_FIXED_SHIFT) / (int64_t)det);
+		if (j == 0) {
+			m->translation.x = word;
+		} else if (j == 1) {
+			m->translation.y = word;
+		} else {
+			m->translation.z = word;
 		}
 	}
-
-	/* The new translation: -(t . inv) with its low 8 bits lost, -(trunc(sum / 2^24) << 8): math.md's rule for
-	 * a diagonal's translation (#256), which gives 488 of records/slInversMatrix.txt's 646 cases where the
-	 * whole sum shifted by 16 gives 453. //? The rotation part's arithmetic is not found for the general
-	 * matrix (math.md lists the dead models): cofactors over the determinant here. */
-	for (uint32_t j = 0; j < SGL_MATRIX_COLS; j++) {
-		const int64_t sum = (int64_t)t0 * m[0][j] + (int64_t)t1 * m[1][j] + (int64_t)t2 * m[2][j];
-
-		m[SGL_MATRIX_ROW_T][j] = -(FIXED)((sum / SGL_INV_T_DIVISOR) << SGL_INV_T_LOST_BITS);
-	}
-
-	_sgl_matrix_from(_sgl_current(), m);
 }
 
 /* The current matrix applied to the point (x, y, z): out[j] = x*row0[j] + y*row1[j] + z*row2[j] + row3[j]
@@ -477,86 +405,26 @@ slCalcVector(FIXED *src, FIXED *dst)
 	return (FIXED)(uintptr_t)dst;
 }
 
-/* slLookAt (math.md, #256): with d = target - camera, H and L the integer roots of the 64-bit sums of the
- * squares of (dx, dz) and of (dx, dy, dz), cy = trunc(dz 2^16 / H), sy = trunc(dx 2^16 / H), cp = trunc(H 2^16
- * / L), sp = trunc(dy 2^16 / L), the view is rows (cy, f(-sy sp), f(sy cp)), (0, cp, sp), (-sy, f(-cy sp),
- * f(cy cp)), f the product floored with the sign taken first. The angle turns its columns 0 and 1 by the sine
- * table, and the camera is taken off as slTranslate does: after a unit matrix that is math.md's translation,
- * floor(sum of -camera[i] M[i][j] / 2^16), and after another matrix it gives case 5 word for word. */
-static uint64_t
-_sgl_isqrt64(uint64_t v)
-{
-	uint64_t result = 0;
-	uint64_t bit = (uint64_t)1 << 62;
-
-	while (bit > v) {
-		bit >>= 2;
-	}
-
-	/* floor(sqrt(v)) bit by bit: result holds the root found so far, shifted left by the bits still to find. */
-	while (bit != 0) {
-		const uint64_t candidate = result + bit;
-
-		result >>= 1;
-		if (v >= candidate) {
-			v -= candidate;
-			result += bit;
-		}
-
-		bit >>= 2;
-	}
-
-	return result;
-}
-
-static FIXED
-_sgl_ratio(FIXED a, FIXED b)
-{
-	return (FIXED)(((int64_t)a << SGL_FIXED_SHIFT) / b);
-}
-
+/* slLookAt (math.md, #256) is gamemath's look-at with SGL's sine: with d = target - camera, H and L the integer
+ * roots of the 64-bit sums of the squares of (dx, dz) and of (dx, dy, dz), cy = trunc(dz 2^16 / H), sy = trunc(dx
+ * 2^16 / H), cp = trunc(H 2^16 / L), sp = trunc(dy 2^16 / L), the view is rows (cy, f(-sy sp), f(sy cp)), (0, cp,
+ * sp), (-sy, f(-cy sp), f(cy cp)), f the product floored with the sign taken first, which is
+ * fix16_mat43_inplace_lookat_sincos's view by its columns. The angle turns its columns 0 and 1, each element one
+ * 64-bit sum floored, and the camera is taken off as slTranslate does: after a unit matrix that is math.md's
+ * translation, floor(sum of -camera[i] M[i][j] / 2^16), and after another matrix it gives case 5 word for word. */
 void
 slLookAt(FIXED *cam, FIXED *target, ANGLE angle)
 {
-	const FIXED dx = target[0] - cam[0];
-	const FIXED dy = target[1] - cam[1];
-	const FIXED dz = target[2] - cam[2];
-	const FIXED h = (FIXED)_sgl_isqrt64((uint64_t)((int64_t)dx * dx + (int64_t)dz * dz));
-	const FIXED l = (FIXED)_sgl_isqrt64((uint64_t)((int64_t)dx * dx + (int64_t)dy * dy + (int64_t)dz * dz));
-
-	//? The view straight up or down (H = 0) and SGL's root for directions under a unit are not reached
-	//? (math.md, #256): left as the current matrix here.
-	if ((h == 0) || (l == 0)) {
-		return;
-	}
-
-	const FIXED cy = _sgl_ratio(dz, h);
-	const FIXED sy = _sgl_ratio(dx, h);
-	const FIXED cp = _sgl_ratio(h, l);
-	const FIXED sp = _sgl_ratio(dy, l);
-
-	sgl_matrix_t v = {
-		{ cy, _sgl_mul(-sy, sp), _sgl_mul(sy, cp) },
-		{ 0, cp, sp },
-		{ -sy, _sgl_mul(-cy, sp), _sgl_mul(cy, cp) },
-		{ 0, 0, 0 },
-	};
-
-	/* The turn: V times the rows (c, s, 0), (-s, c, 0), (0, 0, 1), each element one 64-bit sum floored. //? It
-	 * misses the last bit in 58 of math.md's 258 turned words (#256). */
+	const fix16_vec3_t from = { cam[0], cam[1], cam[2] };
+	const fix16_vec3_t to = { target[0], target[1], target[2] };
 	FIXED s;
 	FIXED c;
 
+	/* //? The turn by the angle misses the last bit in 58 of math.md's 258 turned words, and SGL's root is one or
+	 * two below floor(sqrt) for directions under a unit (#256): neither SGL rule is found, so neither is an
+	 * exception here. //? The view straight up or down (H = 0), whose words are SGL's overflow (7FFFFFFF and
+	 * 80000001, records/slLookAt.txt), isn't derived (#256): gamemath refuses a view with no yaw and the current
+	 * matrix stays, as before. //? A direction of 32768.0 or more, which gamemath refuses too, is not measured. */
 	_sgl_sincos(angle, &s, &c);
-
-	for (uint32_t i = 0; i < SGL_MATRIX_ROW_T; i++) {
-		const FIXED col0 = v[i][0];
-		const FIXED col1 = v[i][1];
-
-		v[i][0] = _sgl_dot3(col0, c, col1, -s, 0, 0);
-		v[i][1] = _sgl_dot3(col0, s, col1, c, 0, 0);
-	}
-
-	_sgl_matrix_apply(v);
-	slTranslate(-cam[0], -cam[1], -cam[2]);
+	(void)fix16_mat43_inplace_lookat_sincos(_sgl_current(), &from, &to, s, c);
 }

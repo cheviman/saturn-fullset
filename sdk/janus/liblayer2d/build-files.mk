@@ -9,6 +9,7 @@ LIB_SRCS:= \
 	draw_list_work_bus.c \
 	sprite_turn.c \
 	sprite_turn_fine.c \
+	sprite_command.c \
 	fade.c \
 	window.c \
 	back_lines.c \
@@ -27,6 +28,7 @@ INSTALL_HEADER_FILES:= \
 	./:draw_list_work.h:./layer2d/ \
 	./:sprite_turn.h:./layer2d/ \
 	./:sprite_turn_fine.h:./layer2d/ \
+	./:sprite_command.h:./layer2d/ \
 	./:fade.h:./layer2d/ \
 	./:window.h:./layer2d/ \
 	./:back_lines.h:./layer2d/ \

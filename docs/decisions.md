@@ -9081,6 +9081,70 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   calls through a function and checks which multiply each call takes; its products were all 64 x 32 before, and are
   32 x 32 now when they fit).
 
+### A sprite's words, dots, scaled size and limits are liblayer2d's; SGL's errors at angle 0 are exceptions in slDispSpriteHV (#587, 09-12-2026)
+
+- **The arithmetic is `liblayer2d/sprite_command.h`**, beside `sprite_turn_fine.h`, and includes only
+  `<stdbool.h>`, `<stdint.h>`, `vdp1/corners.h` and `sprite_turn_fine.h`, so it builds on the PC as it is, which
+  `sgl_list.py`'s PC run needs. Each function is pure: it writes only the words it names, keeps no state and takes
+  no entry (the program takes it, `draw_list_work_take`, and checks the limits first). Every rule is stated by its
+  arithmetic and ST-013-R3:
+  - a sprite's character from an entry of a texture table the program gives (`sprite_command_texture_t`: width,
+    height, address, size) and its look (`sprite_command_look_t`: texture, draw mode, color, gouraud, ctrl):
+    CMDPMOD, CMDCOLR and CMDGRDA as given, CMDSRCA and CMDSIZE the entry's (6.3 to 6.6 and 6.8, pp. 79-106);
+  - a 16.16 position's dot, floor(p / 2^16), its low 16 bits (a coordinate field, 6.7, p. 105);
+  - a scaled size, floor(size * |scale| / 2^16) - 1, 0 below that, its low 16 bits: the display width is the dots
+    drawn less one (Figure 6.2, p. 75) and can't be negative (p. 74);
+  - a zoom point: a code whose column (bits 1-0) and row (bits 3-2) are each 1 to 3 (Figure 6.1, p. 73); any other
+    code, where "drawing cannot be guaranteed", is the one the program gives in its place;
+  - the limits: a point is inside when (left - local - margin) * 2^16 <= p <= (right + 1 - local + margin) * 2^16
+    across, and the same down, both ends in, in 64 bits; the window and the margins are the program's;
+  - a table's 15 read words copied, the 16th left (1EH bytes, p. 24); the four-corner sprite (CMDCTRL the ctrl as
+    it is, the corners' dots); the scaled sprite (the ctrl's low byte with Comm 0001B, Table 6.1, p. 71, the zoom
+    point in ZP, 7.5, p. 122, Dir turned over for a negative scale, Figure 6.4, p. 77); the turned sprite (the
+    ctrl's low byte with the zoom point in ZP, each corner's dot by #577's rule).
+- **One new option, the corner a turned sprite starts at** (`sprite_command_start_t`): `SPRITE_COMMAND_START_A`,
+  the default, or `SPRITE_COMMAND_START_ZOOM_SIDE`, B for a zoom point on the right, D at the bottom, C for both.
+  The command draws the same from any corner (`vdp1_corners_start_at`: the order of the vertices and Dir both
+  invert the character, 7.6, p. 124), so it is a choice: what it changes is which corner a later rule looks at first
+  (`draw_list_work_corners_start`). libsgl passes the zoom point's side, SGL's.
+- **SGL's other choices are passed, not computed in libsgl**: the window's edges with 320 dots across and 512 down
+  past them as the margins (`SGL_LIMIT_X`, `SGL_LIMIT_Y`); the center, AH, for a code that isn't a zoom point; its
+  texture table and SPR_ATTR, which are sprite_command's texture and look word for word (sprite.c's static asserts),
+  handed over by cast (the types are may_alias).
+- **SGL's three errors at angle 0 are exceptions over the call** (Sebas, 08-12-2026: ours is right, SGL's errors
+  are exceptions in libsgl, counted). Each was measured by taking it out of sprite.c and running
+  `py sdk/tests/sgl_list.py --cc gcc --errors 1000000`:
+  - x compared by its whole part and y as it is (sprite.md: 480.99998 across is still in, 624.0 down is the last):
+    one position's two coordinates by two rules, which no fact of the hardware's asks for; ours compares the
+    position given. Taken out: 12 returns in list_z.
+  - CMDCTRL's command dir's XOR 3, where ours writes the scaled sprite's 0001B whatever dir's is: they agree for
+    0010B, and SGL's turns the others into commands dir didn't name, among them 0011B, 0111B and 1011B, which Table
+    6.1 prohibits. Taken out: 72 CMDCTRL words in list_sprites (18 calls).
+  - a code in dir's bits 11 to 8 that isn't a zoom point but 0 (1 to 4, 8 and C) written as it is, where ours gives
+    the center, as SGL does with a turn and with 0. Taken out: 56 CMDCTRL words in list_sprites (14 calls).
+- **libsgl's sprite.c does no work of its own**: slSetSprite is `sprite_command_table_set`; slDispSprite4P
+  `sprite_command_corners_inside` and `sprite_command_corners_set`; slDispSpriteHV's turn `sprite_turn_fine_corners`,
+  `sprite_command_turned_inside` and `sprite_command_turned_set`, and at angle 0 `sprite_command_inside` and
+  `sprite_command_scaled_set`. What stays is SGL's: the three exceptions above and #577's two (the size, the sine).
+- **Measured** (Windows, 09-12-2026, gcc on the PC):
+  `py sdk/tests/sprite_command.py --cc gcc`: ok, 13995 lines (dots, zoom points, sizes, limits, tables, characters,
+  the four-corner, scaled and turned sprites, the starts) with 0 differences from the header's arithmetic worked out in
+  the script; `--controls`: ok, each of the 28 differs and none has the original's objects.
+  `py sdk/tests/sgl_list.py --cc gcc`: 0 differences in every record; the output is the base's (4b824e92) line for
+  line, list_turns' 65535 angles' SHA-256 among it.
+  `py sdk/tests/sgl_list.py --cc gcc --controls`: ok, 97 controls and no FAIL (95 at 4b824e92, each failing in the
+  same records as there): the two new ones take out the command's XOR and the codes kept, and fail in list_sprites;
+  the ones that moved to sprite_command.c (the scaled size less 1, slSetSprite's LINK, the zoom point on the right)
+  and the ones that follow sprite.c's calls (x by its whole part, the turned four outside after the zoom point's
+  turn) fail where they failed.
+  `py sdk/tests/sgl_names.py build/sdk`: PASS, liblayer2d has no SGL name. The libraries build without a warning
+  in the new and changed files.
+  `py sdk/tests/sgl_list.py build/sdk` (native, the round's base chevoz_headless): ok, every record 0 differences,
+  list_sprites' 1602 commands and 25206 words and list_z's 19807 values among them; the output is the one 4b824e92
+  gives, line for line.
+  **Not measured:** Linux and macOS (the join's); the console; the cycles of slDispSpriteHV and slDispSprite4P
+  before and after (each word now goes through a call).
+
 ### draw_list in the program's memory; libsgl's list over it (#579, 08-12-2026)
 
 - **`draw_list_work` is a second way into liblayer2d's list, not a change of `draw_list`'s** (`draw_list_work.h`): the
@@ -9253,6 +9317,165 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   crash_symbols_default give what they gave. The dumps that moved were kept on both sides and differ only in
   addresses the new layout moved: the two work-RAM words after VDP1's end command (4 bytes), the register dump of
   sgl_events' dbgio assertion, the NMI entry's address.
+
+### gamemath's words by layout, turn about any axis, cofactor inverse and look-at; libsgl's last matrix functions over them (#585, 09-12-2026)
+
+- **gamemath has what libsgl's `math.c` still computed** (`gamemath/fix16/fix16_mat43_affine.h`, `gamemath/uint64.h`,
+  `fix16_mat43_stack.h`): `fix16_mat43_words_load` and `_store` (12 words by rows or by columns,
+  `fix16_mat43_layout_t`), `fix16_mat43_inplace_axis_sincos_rotate` (Rodrigues' turn about any axis by a given sine
+  and cosine, the axis taken as it is), `fix16_mat43_cofactor_invert` (the inverse of any rotation part whose
+  determinant isn't 0, and of the translation; false and the result untouched at 0),
+  `fix16_mat43_inplace_lookat_sincos` (the view from a point to a point, turned about the direction; false at H = 0
+  and at L of 2^31 or more), `uint64_sqrt` (floor of the root of 64 bits) and `fix16_mat43_stack_level_init` (a
+  stack started at a level, the levels below it unit matrices). The ratio is `fix16_div`, whose header now states the
+  division unit's rule: (a << 16) / b signed, truncated toward zero, saturated past 32 bits (SH7604 Hardware Manual
+  10.3.1 p.292, 10.3.3 p.293, #519). What gamemath had is called, not redone: `fix16_mul`, `fix16_div`, the stack's
+  `fix16_mat43_inplace_mul` and `_translate`. The file is plain C, so the PC checks build it as it is over
+  `sdk/tests/gamemath_host/`, which gained `fix16_div`.
+- **The rounding the header states:** a sum of products is one exact 64-bit sum floored by 2^16 (the #569 rule); a
+  lone product is `fix16_mul`; a quotient `fix16_div`; a root `uint64_sqrt`; a negation and a word sum wrap modulo
+  2^32 (-32768.0 negated stays itself). In the turn the axis's products are rounded before they enter an element.
+  The inverse's minors take their main diagonal first, its determinant runs down the first column, and its
+  translation is floor(-S / 2^16).
+- **The choices, options of ours** (libsgl passes the option's name and computes nothing): the layout
+  (`FIX16_MAT43_LAYOUT_COLUMNS` is SGL's `MATRIX`); the stack's depth and start level (SGL's, #255); the sine (SGL's
+  32768 steps, #576); and `FIX16_MAT43_SUM_PRODUCTS_16_16`, each product floored on its own as a program written
+  with `fix16_mul` alone does, which slRotAX and slInversMatrix pass. That last one is a choice by Sebas's ruling
+  (09-12-2026, "Elección (opción)"), as `SPRITE_TURN_CORNERS_SIDES_16_16` was in #577 (08-12-2026): each product
+  floored to 16.16 inside a sum (slRotAX's turn, slInversMatrix's minors and determinant) is an option of ours,
+  stated by its arithmetic, the words a program gets by composing `fix16_mul`; the exact sum floored once stays the
+  default.
+- **SGL's error kept over the call:** slInversMatrix's translation is -(trunc(S / 2^24) << 8), its low 8 bits lost
+  and rounded toward zero, where gamemath's is floor(-S / 2^16) with the products floored apart. Against gamemath's
+  it changes 403 words in 154 of `records/slInversMatrix.txt`'s 646 cases, and it gives SGL's word in 1709 of their
+  1938 translation words where gamemath's gives 1548. It is the only `SGL exception:` #585 adds. slLookAt's last bit
+  of the turn and its short-vector roots stay `//?` (#256): no rule is known for them, so they can't be exceptions.
+- **The model that gives the most of the records is the one passed.** Python models of the records (exact
+  integers): the products floored apart with SGL's translation give slInversMatrix 492 of 646 (6904 of 7752 words),
+  as libsgl's own code did; one exact sum with SGL's translation 492 (6817 words); exact 128-bit cofactors 494
+  (6839 words, fewer words). No record has a quotient that overflows or a determinant of 0.
+- **On the PC, libsgl's controls:** without the translation exception `sgl_math_records.py` gives slInversMatrix 454
+  of 646 (6743 words), and with `FIX16_MAT43_SUM_EXACT` 492 (6860 words), both against 492 (6904 words) with them.
+  slLookAt stays 46 of 83 in all three.
+- **Measured** (Windows, the native emulator of `build/s484c-base`, 09-12-2026): `py sdk/tests/fix16_mat43_affine.py
+  <build>` 589 cases over 12 runs, each gamemath's words exactly as Python works them out under the header's rule
+  (sqrt 147, div 72, the four layouts 10 each, the stack's start 14, each turn 62, each inverse 62, the look-at 68),
+  and each control missing exactly the cases Python predicts: the root to the nearest (73) and up (112); the quotient
+  floored (37) and wrapped (6); the other layout (9 of 10); the start one level less (6), without pushes (6) and
+  without the refusal (6); in the turns the other rule (55, 52), each sum to the nearest (56) or truncated (54), each
+  product truncated (48), the axis products not rounded first (53, 51) and 1.0 - c saturated (2, 2); in the inverses
+  the other rule (56, 56), the quotient floored (55, 54) or wrapped (1, 1), the translation as -floor(S / 2^16) (56)
+  or one exact sum (56), the determinant along the first row (25, 34) and the negation saturated (1, 2); in the
+  look-at the roots to the nearest (4), the ratios floored (55), the products to the nearest (59), the turn's two
+  products apart (64) and the negation saturated (1). The disc links libjanus's fix16_mat43_affine.c, uint64.c,
+  fix16.c and fix16_mat43_stack.c (its map); LTO inlines them but `fix16_mat43_cofactor_invert`. Built on the PC over
+  `gamemath_host` (`gcc`), the same main.c gives the same lines. `fix16_mat43_stack.py`: its 507 cases and the
+  stack's sequence as before. `sgl_math.py`: FAIL 7 of 30, the same seven differences word for word and the same
+  costsum before and after; its slRotY + slTranslate + slCalcPoint loop 479.1 cycles before, 487.5 after (+8.4,
+  +1.8%), because LTO now keeps `fix16_mat43_inplace_translate` out of line (slTranslate inlined it before; the
+  look-at is its second caller: `sh2eb-elf-nm` over both discs). `sgl_list.py` on the native: the same 58 lines
+  before and after. On the PC (`--cc gcc`) `sgl_math_records.py` (3 lines, its exit 1), `sgl_registers.py` (89 lines,
+  the #270 5928 states) and `sgl_list.py` (34 lines) are byte for byte the same before and after. `sgl_names.py`
+  passes (no SGL name in any library, its five controls fail). Not measured: the cycles of slRotAX, slInversMatrix
+  and slLookAt (the quotients are now the division unit's, not `__divdi3`); the PC controls of `sgl_registers.py`
+  and `sgl_list.py`; Linux and macOS (the join's).
+
+### Janus's frame: the count, the wait and the V-blank steps, each an option; libsgl's frame over it (#582, 09-12-2026)
+
+- **What Janus gains** (`vdp_frame.h`, `vdp_frame.c`, in `<vdp.h>`): a frame of N fields that a program starts with
+  `vdp_frame_start` and that takes over Janus's V-blank callbacks (`vdp_sync_vblank_in_set`, `_after_set`,
+  `vdp_sync_vblank_out_set`) until `vdp_frame_stop`. A program that doesn't start one keeps `vdp_sync`'s pacing:
+  nothing of Janus's default changes. Each step is one option of `vdp_frame_t`:
+  - **The count** runs down by one at each V-blank-in. At 0 its rule (`late`) is one of three: KEPT (stays at 0),
+    MADE_UP (goes below 0, only with `fields` at `late_fields` or more, so the next waits return at once until the
+    frame is made up), or RELOAD (to `reload`). Interlace has a rule of its own (`late_interlaced`), read from the
+    shadow's TVMD LSMD (ST-058-R2, TVMD, p. 17).
+  - **The wait** (`vdp_frame_wait`) closes the frame (the program's `close` callback) and asks for the registers and
+    the list. With the count below 0 it returns false at once, the count put up by `fields`. Otherwise it waits for
+    count + 1 V-blank-ins and then the next V-blank-out, and puts the count back to `fields` - 1. When the count is
+    at 0 and stays, and the V blank has begun, it waits only for that blank's V-blank-out.
+  - **The V-blank-in, in order:**
+    - the registers (`regs`): none, the CPU's 144 writes, or one SCU DMA on `regs_level`, waited for or not
+      (`regs_wait`);
+    - the rotation tables (`rotation`): never, at each V-blank-in, or with the registers;
+    - the count's step.
+  - **After Janus's handler:** the program's function at a mask of its own (`after_mask`, or the handler's kept),
+    an IST write if asked (`after_ist`; SCU User's Manual Table 3.8, p. 59: a 0 resets that status), then the mask
+    back.
+  - **The V-blank-out:** FBCR if asked (`fbcr`; ST-013-R3 4.2, p. 38: written immediately after the V-blank-out),
+    then the program's list when a wait asked for it.
+- **libsgl is SGL's choices over it** (`system.c`): SynchConst and SynchCount are the frame's `fields` and `count`.
+  They are symbols at its offsets 0 and 1, checked by static asserts; the frame is `used, externally_visible` so LTO
+  keeps it.
+  - slSynch is `vdp_frame_wait`, slIntFunction is `vdp_frame_after_set`, and slDynamicFrame does nothing and returns
+    1. Every value returned 1 in system.md's round 2; what ON changes in the pacing is not measured (#255).
+  - **SGL's choices**, each an option: MADE_UP where slInitSystem's frames is positive and KEPT otherwise, made up
+    only in frames of 2 fields or more; in interlace RELOAD to 1 (system.md's SynchCount comment, //? #257); the
+    registers by DMA on level 2, not waited for; the rotation tables at every V-blank-in; the function at mask 0 and
+    then 0080 to IST; FBCR 0000 at every V-blank-out; the list after a wait that waited.
+  - **Kinds:** 11 options given SGL's values (late, late_fields, late_interlaced, reload, regs, regs_level,
+    regs_wait, rotation, after_mask, after_ist, fbcr), 0 SGL errors, no `SGL exception:`.
+- **The registers by DMA on level 2, not waited for.** system.md's trace has the block of 144 writes at 152 cycles
+  and no SCU DMA register written at the V-blank-in, so how SGL sends them is //? (not in spec/).
+  - The choice follows #551: the CPU's 144 writes kept the handler about 1200 cycles longer than SGL's frame. Level 2
+    is the highest priority (SCU User's Manual 3.2, p. 41), so the transfer goes ahead of the queue's level 1.
+  - The step is `scu_dma_transfer`, which waits for a transfer still running on the level and, on level 2, for level
+    1's.
+  - It doesn't purge the shadow from the cache as Janus's own commit does (`__vdp2_commit`): the cache writes
+    through (SH7604 8.4.2, p. 219), and the purge, an uncached function, cost the handler about 600 cycles on the
+    native (proposed issue).
+- **The test** (`sdk/tests/vdp_frame`, `vdp_frame.py`): thirteen phases on the native, judged against the rule in
+  `vdp_frame.h` and the manuals.
+  - Three hand-over phases: registers by DMA, waited, with the function at mask 7 and an IST write; by the CPU; and
+    none.
+  - Seven of the count's rule: kept, made up, made up with frames too short, reloaded, interlace's rule, and a wait
+    in the V blank with a count that stays and one that goes on.
+  - Three of the rotation tables, and the DMA's end with and without the wait.
+  - The bus events (`--events`) give the 144 writes in order inside the V blank, the function's mark after them, the
+    IST write after it, FBCR within a line of the V-blank-out, and the list after FBCR.
+  - Fourteen controls change one step each in a copy of `vdp_frame.c`.
+  - Two of the test's own errors were found and fixed while it was written. Its model gave one V-blank-out a wait
+    where the rule gives one for each V-blank-in. And its gap between phases polled TVSTAT, whose counter latch
+    writes EXTEN inside the phase's last frame.
+- **Measured** (09-12-2026, Windows, the native of `build/s484c-base`, BIOS 1.01a (U); before is 4b824e92):
+  - `py sdk/tests/vdp_frame.py <reference>`: ok, 13 phases, 0 differences. `--controls`: all 14 fail, each
+    at its own step (kept 13 differences, made_up 2, reload 2, interlaced 2, wait 17, blank 2, regs 13, regs_cpu 6,
+    regs_wait 1, rotation 1, mask 1, ist 12, fbcr 24, list 16).
+  - `sgl_handover.py`: all seven runs before and after. Its controls lost, quiet and clear fail after as before
+    (every run; the tv run; the scroll and tv runs).
+    - The block starts 526 to 570 master cycles after the V-blank-in. Before (the CPU's 144 writes) it started at
+      135 to 169; system.md's SGL starts at 152 (//?).
+    - The V-blank-in handler, from the interrupt to its mask put back, is 1186 to 1297 cycles in frames with the
+      block and 934 to 941 without. Before it was 2082 to 2227 and 914 to 923.
+    - With Janus's own commit (its purge first) it was 1788 to 1962, with the block starting at 1126 to 1189. The
+      purge is the 600 between them.
+    - #551's second ask, the handler within some tens of cycles of the one without the block, is not met: about 250
+      to 360 more. They are the transfer's start: from the callback to the level's first register write, Janus's
+      `scu_dma_transfer` and `scu_dma_config_set` (about 200 cycles), and the seven SCU register writes (about 70).
+      That is a proposed issue.
+  - `sgl_system.py`:
+    - Before: 71 ok and intf_f1_6400's DIFF, with mid's six slSynch moving SynchCount 12 (#551).
+    - After: 73 ok, all six of slIntFunction's runs, intf_f1_6400's mid at 6 as the record gives it.
+    - Its controls intf_once, intf_null and intf_ist fail after (6, 3 and 4 runs).
+    - Only informational lines moved: the cells block's place in each ISO (0x122A0 to 0x12460 and the like) and
+      m224's VDP1 VRAM SHA.
+  - `sgl_events.py`: PASS, 34 ok before and after. The one line that moved: 16 bytes differ inside the screen's page
+    where 15 did, the printed lines.
+  - `sgl_list.py`: on the native, 31 ok, the same lines before and after. With `--cc gcc`, the same output byte for
+    byte. Its PC controls weren't run: they build list.c, sprite.c, polygon.c, perspective.c and math.c, none of them
+    changed.
+  - `sgl_names.py`: PASS, its five controls failing.
+  - A linked disc (sgl_handover_f1.elf) has `_SynchConst` and `__sgl_frame` at 06059AD4 and `_SynchCount` at
+    06059AD5.
+  - **With #583 merged** (a7de1119), the same checks again:
+    - `vdp_frame.py`: ok.
+    - `sgl_handover.py`: ok. The block starts 564 to 617 cycles after the V-blank-in. The handler is 1240 to 1354
+      cycles with the block and 948 to 952 without.
+    - `sgl_system.py`: 73 ok, intf_f1_6400's mid at 6.
+    - `sgl_events.py`: PASS, 34 ok (21 bytes inside the screen's page).
+    - `sgl_list.py`: the same 31 ok lines.
+    - `sgl_names.py`: PASS.
+  - **Not measured:** Linux and macOS (the join's), and the console: what the CPU loses to the transfer on its bus.
 
 ## Hardware on the bench
 
@@ -9923,3 +10146,72 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       twice, empty and word controls, and to `--intf-only`. It is as in round s484: mid's six slSynch calls see
       SynchCount move 12, where records/intf.txt gives 6. Open on #551.
   - **Not measured:** macOS; the console.
+- **Round s484c of 09-12-2026, being joined** (#582-#587 and #613-#616: the third part of #484's libraries under
+  libsgl; #612, #621 and #622: the checks made shorter). This entry is kept up to date as each branch is merged and
+  gets its run's numbers at the end.
+  - **The branches:** eight sessions over 4b824e92 (round s484b's push), one per independent issue; #613-#616 in one
+    session (all in scroll.c), #612, #621 and #622 in another:
+    - #582: Janus's frame pacing and V-blank hand-over with options, under slSynch, slIntFunction and SGL's V-blank
+      handlers;
+    - #583: Janus's start with options, under libsgl's start, which no longer has code of its own;
+    - #584: a system's first state given by the program, under slInitSystem;
+    - #585: gamemath's matrices in rows or columns, the turn about an axis, the inverse, the look-at and the integer
+      square root, under the rest of libsgl's math.c;
+    - #586: libmic3d's points, faces, culling and depth with options, under libsgl's polygon pipeline;
+    - #587: liblayer2d's sprite from a texture table, its limits and its dots, under libsgl's sprite.c;
+    - #613-#616: Janus's VDP2 settings, maps, rotation parameters and cycle-pattern placement, under scroll.c;
+    - #612, #621, #622: sdk/tests' builds once per tree and threads, the headless stopping on the program's last SCI
+      line, Janus built once per tree.
+  - **Sebas's rulings this round** (09-12-2026; the kinds the sessions couldn't settle, CLAUDE.md's "OUR LIBRARIES
+    REPLACE SEGA'S"):
+    - #585: each product floored to 16.16 on its own inside a sum (slRotAX's turn, slInversMatrix's cofactors and
+      determinant) is a choice, as #577's SPRITE_TURN_CORNERS_SIDES_16_16: gamemath's option
+      FIX16_MAT43_SUM_PRODUCTS_16_16, the exact 64-bit sum floored once the default, libsgl passing the option.
+    - #615: slScrMatSet's ramp over half the width and half the height less one in the 640 and 704 modes is an
+      `SGL exception:` in libsgl. Janus's ramp spans the screen it is given (width-1, height-1). //? whether the VDP2
+      reads RBG0's dots at half rate in hi-res: ST-058-R2 doesn't say; a console probe is proposed.
+    - #616: slScrAutoDisp's F in a split bank (no access after the row's last timing, the other half giving up the
+      timings the row reads) is a choice: Janus's placement option, E the default, libsgl passing F.
+  - **The join's run** (`build/s484c/lanes.py`, `run_linux.py`):
+    - **The baseline hashes:** round s484b's last Windows build (tree 8b0a53e1). That tree differs from 4b824e92 only
+      in CLAUDE.md and this file, and a program's hash doesn't depend on the build folder (s484b's 621 programs hashed
+      the same on Linux and Windows).
+    - **The emulator:** #621 changes emu/, so both platforms build the join's emulator, run the SDK's checks on it
+      and run its ctest. The ctest's generated case files are copied in before the configure, so all 47 cases
+      register.
+    - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
+      changed" is then close to the whole emulator list; its estimate is said before the run.
+  - **Merged so far:**
+    - #582 (59a4f096, 46813fbf, over #583's e9e9e4ef; merge 6a6df334). Measured by its session (Windows, s484c-base's
+      native): vdp_frame.py's 13 phases with 0 differences, its 14 controls failing at their own step; sgl_handover,
+      sgl_events (PASS, 34 ok), sgl_list (31 ok on the native, the same bytes with --cc gcc) and sgl_names as before.
+      **sgl_system goes from 71 ok and intf_f1_6400's DIFF to 73 ok**: mid's six slSynch calls now see SynchCount move
+      6, records/intf.txt's value, where rounds s484 and s484b read 12 (#551's first ask). #551's second ask, the
+      handler's cycles, is not met: 1186-1297 cycles with the block and 934-941 without (2082-2227 and 914-923
+      before), about 270 of it the transfer's start through scu_dma_transfer; proposed as an issue. 11 SGL choices
+      passed as options, no SGL error.
+      Join's check: the joined libraries (#583, #585, #587, #582) build (janus_stage, 239 steps).
+    - #587 (7595e315, b9e8575d; merge de206bbd). Measured by its session (Windows, s484c-base's native): sprite_command.py
+      13995 lines with 0 differences, its 28 controls failing; sgl_list.py on the PC and on the native gives 4b824e92's
+      output line for line (list_sprites 1602 commands and 25206 words, list_z 19807 values); sgl_list's controls 97
+      ok (95 before, and 2 new ones failing in list_sprites); sgl_names PASS. New option: the corner a turned sprite
+      starts at (A the default, libsgl passing the zoom point's side). Three new `SGL exception:`s in slDispSpriteHV
+      at angle 0, each counted by taking it out: x compared by its whole part (12 returns in list_z); CMDCTRL's
+      command dir XOR 3, some of whose codes Table 6.1 prohibits (72 words, 18 calls); a code that isn't a zoom point
+      kept as it is, where ours gives the centre (56 words, 14 calls). libsgl's README numbered 0.18.0 (#585) and
+      0.19.0 (#587) at the join.
+    - #585 (053fbccf, 37a6580c; merge c178ea8f). Measured by its session (Windows): fix16_mat43_affine.py 589 cases
+      in 12 runs, 0 failing the rule, its 29 controls failing exactly as planned; sgl_math FAIL 7 of 30 before and
+      after, the same seven differences word for word; sgl_math_records slInversMatrix 492 of 646 (6904 words) and
+      slLookAt 46 of 83 (856) before and after; sgl_names PASS; sgl_registers, sgl_list on the PC and on the native,
+      and fix16_mat43_stack.py byte for byte the same. The new `SGL exception:` is slInversMatrix's translation
+      (-(trunc(S/2^24)<<8)): 403 words in 154 of 646 cases. Cost: sgl_math's slRotY+slTranslate+slCalcPoint loop
+      479.1 -> 487.5 cycles (+1.8%), LTO no longer inlining fix16_mat43_inplace_translate (the look-at is its second
+      caller); the hash is the same. Not measured: slRotAX's, slInversMatrix's and slLookAt's cycles.
+    - #583 (e9e9e4ef, merge 31a1f705). Measured by its session (Windows, s484c-base's native, BIOS 1.01a U):
+      start_options.py 50 of 50, its control 50 of 50 right (the 23 checks the swapped description changes fail).
+      Against 4b824e92, sgl_system, sgl_events, sgl_names, main_args, tls, stack, sgl_handover, sgl_cubes, sgl_list,
+      sgl_math, crash and crash_symbols_default give what they gave. The hashes that moved (sgl_cubes' and sgl_system's
+      VDP1 VRAM, sgl_events' FNVs, crash's NMI entry) differ only in addresses the new layout moved. Janus's own fix:
+      janus-crt0 loaded SR FFFFFFF0 (mov #0xF0 sign-extends) and now loads 000000F0.
+  - **Not measured yet:** the join's runs on Windows and Linux; macOS; the console.

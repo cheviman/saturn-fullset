@@ -4,9 +4,10 @@
 #               tv_steps.h sgl_handover.py writes); sgl_handover.py builds this project, dumps each disc at frame
 #               1200 and reads the frames' VDP2 writes in the native's --events. SGL_HANDOVER_CONTROL builds them as
 #               one of its controls.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      08-12-2026
 # Modified:     08-12-2026 (0.1.1: quiet and clear over slTVOff's Janus calls, #581)
+#               09-12-2026 (0.1.2: lost over the frame's register step, Janus's vdp_frame, #582)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -24,16 +25,16 @@ endif()
 
 # The controls, each of which sgl_handover.py must fail, link a copy of libsgl's system.c changed at configure time,
 # as sgl_system's intf controls do (a system.c without the text stops the configure):
-# - lost: the V-blank-in hands the shadow to Janus's vdp2_sync from its callback, libsgl's way before #571, a request
-#   Janus's handler loses: nothing reaches VDP2;
+# - lost: the frame sends no registers at the V-blank-in (VDP_FRAME_REGS_NONE): nothing reaches VDP2, as with
+#   libsgl's way before #571, a vdp2_sync from the V-blank-in's callback, whose request Janus's handler loses;
 # - quiet: slTVOff writes the shadow alone, no TVMD write during the call (system.md, #250);
 # - clear: slTVOff is Janus's vdp2_tvmd_display_clear, which clears BDCLMD with DISP (TVMD 0000, where system.md
 #   gives 0100), and writes no TVMD during the call either.
 set(SGL_HANDOVER_CONTROL "" CACHE STRING "a control: lost, quiet, clear, or nothing")
 set(_system "")
 if(SGL_HANDOVER_CONTROL)
-	set(_lost_from "\t\t_sgl_vdp2_send();\n\t\t_sgl_system.commit_due = false;")
-	set(_lost_to "\t\tvdp2_sync(); /* lost */\n\t\t_sgl_system.commit_due = false;")
+	set(_lost_from "\t_sgl_frame.regs = SGL_REGS;\n")
+	set(_lost_to "\t_sgl_frame.regs = VDP_FRAME_REGS_NONE; /* lost */\n")
 	set(_quiet_from "\tvdp2_regs_bits_set(TVMD, TVMD_DISP, 0);\n\tvdp2_regs_write_now(TVMD);")
 	set(_quiet_to "\tvdp2_regs_bits_set(TVMD, TVMD_DISP, 0); /* quiet */")
 	set(_clear_from "\tvdp2_regs_bits_set(TVMD, TVMD_DISP, 0);\n\tvdp2_regs_write_now(TVMD);")

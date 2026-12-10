@@ -2,16 +2,47 @@
  *    Name:         gamemath_host.c
  *    Description:  gamemath's functions that libsgl's math.c and fix16_mat43_stack.c call, for building them on the
  *                  PC (#569): the same arithmetic as fix16_mat43.c, fix16_mat33.c and fix16_vec3.c, over this
- *                  folder's fix16_mat43.h
- *    Version:      0.1.0
+ *                  folder's fix16_mat43.h; fix16_div as the division unit gives it
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585)
  *    Author:       Sebastian Toyos
  */
 
 #include <stdint.h>
 
 #include <gamemath/fix16/fix16_mat43.h>
+
+/* The division unit's overflows (SH7604 Hardware Manual 10.3.3, p.293, OVFIE at 0): a positive quotient past
+ * signed 32 bits gives H'7FFFFFFF, a negative one H'80000000. */
+#define HOST_DIVU_PLUS_SIDE	((int64_t)0x7FFFFFFF)
+#define HOST_DIVU_MINUS_SIDE	(-HOST_DIVU_PLUS_SIDE - 1)
+/* fix16's fraction: the dividend is shifted left by 16. */
+#define HOST_FIX16_ONE		((int64_t)0x00010000)
+
+/* fix16.h's fix16_div: (dividend << 16) / divisor, signed, the quotient truncated toward zero (C's division), past
+ * signed 32 bits the side's value. //? A divisor of 0 overflows (#519) to a side the manual doesn't give: the
+ * dividend's here, as the native's divide64 takes it from DVDNTH's sign. */
+fix16_t
+fix16_div(fix16_t dividend, fix16_t divisor)
+{
+	const int64_t shifted = (int64_t)dividend * HOST_FIX16_ONE;
+
+	if (divisor == 0) {
+		return (fix16_t)((dividend < 0) ? HOST_DIVU_MINUS_SIDE : HOST_DIVU_PLUS_SIDE);
+	}
+
+	const int64_t quotient = shifted / divisor;
+
+	if (quotient > HOST_DIVU_PLUS_SIDE) {
+		return (fix16_t)HOST_DIVU_PLUS_SIDE;
+	}
+	if (quotient < HOST_DIVU_MINUS_SIDE) {
+		return (fix16_t)HOST_DIVU_MINUS_SIDE;
+	}
+
+	return (fix16_t)quotient;
+}
 
 /* A vector's component j, 0 to 2. */
 static fix16_t
