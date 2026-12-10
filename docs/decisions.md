@@ -10552,6 +10552,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     loses #29's wait and its check fails. cart_reads gives "complete", 800 of 800, every total 0, on no cart, 1 MB
     and 4 MB. perf_meter's console times give the CART row as 57524 used and 4136780 free, the same with the wait
     off. The divider from 83546f08 fails #519's tests, and the CA never released fails #517's.
+  - **The merges with origin.** emu-native-core moved twice while the round was checked, so the round went in over
+    both. db96f626 took round s484 (42f966b4) and #612's CLAUDE.md. Its conflicts were mic3d's CMakeLists.txt, where
+    #328's costs discs and #574's shade discs are both kept, and this file. 070bff92 took round s484b (4b824e92).
+    There, event.c is s484b's, since #578 moved its link writes into libtask, and this round's comment on the guard,
+    after the console's answer, went to task_list.h 0.2.2. sgl_events keeps s9_sound and its control (#364), the
+    control's plain stores made as #578's s9_plain made them. Each merged tree builds on both platforms and was
+    hashed. A program that hashes as in a verified run (this round's tree, s484's, s484b's or the first merge's)
+    was not run again, by the same rule as the round's own run against r11's. The rest ran on this round's emulator.
+    - **First merge:** 93 on Windows, 90 pass and 3 known (hires's two controls and sgl_math, the s484 run's known
+      failure). Linux ran 3: 2 pass, 1 known (sgl_math). Its last three host checks were stopped when origin moved
+      again: they are the --cc ones below.
+    - **Second merge** (tree 3aae65ad, 637 programs, 267 new to every verified run, nearly all mic3d's: both rounds
+      changed libmic3d): 104 on Windows in three lanes at once, 95 pass and 9 controls and known failures (hires's
+      two, mic3d_dual_costs_pad, sound_ca on 2e8dd4de's emulator, sgl_handover's three, sgl_math, sgl_math_records).
+      The emulator and SDK build steps aside, Linux ran 26 that build their own programs: 21 pass, 5 known.
+    - **Not run again:** the --cc host checks (sgl_list's and sgl_registers' and their controls, libsgl's candidates).
+      They compile libsgl, libtask and gamemath alone on the PC, which differ from s484b's verified tree only in
+      comments, so their input is the one s484b's run passed.
   - **Not measured:** macOS. Also not run: the games' A/B against 2e8dd4de, save_state, the host tests, the
     installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
     MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
