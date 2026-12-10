@@ -8057,6 +8057,102 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   games' A/B (`build/i117_games_ab.py`, #464's build against this one, 45 frames) is 45 the same picture, 0 differ.
   Not measured: macOS, and a commercial disc on the board (that needs #466's firmware).
 
+### The CD block board's clock: five values read against the manuals (#472, 09-12-2026)
+
+- **No value changes.** Sources: SH-1/SH-2/SH-DSP Software Manual REJ09B0171-0500O Rev. 5.00 (SW) and SH7032/SH7034
+  Hardware Manual REJ09B0272-0700 Rev. 7.00 (HW), pages as printed.
+- **The multiplier's states.** MULS.W and MULU.W keep it three states past their MA (SW p. 465, Figures 7.56 and
+  7.57), as the library has it and as its author measured on a console for MULS.W back to back; STS waits until the
+  multiplier ends, STS.L a state more (pp. 469-470). `//?` MAC.W: p. 440 says the multiplier runs two states after
+  the final MA and Figure 7.23 draws two, Figures 7.24 and 7.25 draw three: three is kept. To measure: MAC.W then
+  STS MACL,Rn in the on-chip RAM, timed with the ITU against the same with other instructions between them.
+- **The MPEG card's access.** The card's registers are in area 2 and its ROM in area 6 with A27 set, always external
+  memory space whatever BCR's IOE says (HW p. 137): each cycle is one state and WCR3's long wait of 1 to 4
+  (pp. 115-116), which is what the board charges. `//?` What the card adds on WAIT: the library has pin 56 tied high
+  on the console's board and set to PA3 by the firmware, so nothing; not checked here, and none of the CD block
+  captures is of a card access (`docs/srg320-captures.md`). To measure: CS2 or CS6, RD and WAIT on a console with
+  the card while the firmware reads it.
+- **The wait of an IRQ.** Kept: the priority decision takes two states for NMI and the on-chip modules and three
+  for an IRQ (HW Table 5.5, p. 80), so an IRQ waits one more (4 against 3).
+- **The wait of a user break on data.** `//?` HW p. 92: where it breaks "cannot be specified exactly", and Table 5.5
+  names only NMI and the modules; the library gives it a module's wait. To measure: a UBC data break on a load in a
+  run of NOPs, reading the stacked PC, on an SH7032/SH7034 or the CD block's own SH-1.
+- **The exception entry's fetch.** Kept: Figure 7.95 (SW p. 498) draws the entry as IF ID EX EX MA MA EX MA EX EX,
+  the IF being the fetch of the instruction it replaces, and a console's compare match reached its handler a cycle
+  later under code in the buffer DRAM (the library author's measurement, not reproduced here). Table 5.5's
+  5 + m1 + m2 + m3 has no term for that fetch: where the two disagree, the figure and the console are taken.
+
+### The CD block board's DMA takes bus cycles (#469, 09-12-2026)
+
+- **A DMA unit holds the bus** (HW sections 9.3.4 and 9.3.5, pp. 201-208): a dual address unit a read and a write
+  bus cycle at the CPU's states (WCR1), a single address one (DREQ with DACK) one cycle of the memory at WCR2's
+  states (Tables 8.5 and 8.6, pp. 114-115; area 1 only differs: 1 or 2 states a column, and at short pitch in burst
+  operation a silent cycle more on each write, p. 154). The CPU's next bus cycle waits until the cycles end.
+- **Burst mode** moves the whole count at once and the CPU waits the total. **Cycle-steal auto-request** moves one
+  unit after each of the CPU's bus cycles (Figure 9.10, p. 205), and while the CPU sleeps each unit is an event of
+  the board's clock; a higher-priority cycle-steal channel takes a unit between a burst's (Figure 9.12, p. 208).
+  A DREQ's unit and a timer request's hold the bus as they move. A write from outside the CPU (the C API's bus
+  write) moves every unit left.
+- **Without the clock nothing changes**: no bus is held and an auto-request moves at the write that starts it.
+- **Measured with the library's tests** (`cycles: a DMA unit's bus cycles hold the bus`): from the buffer DRAM, the
+  1200 instructions after the write that starts the transfer take 2 cycles a word more on chip to chip and 10 a
+  word from DRAM to DRAM (13 in cycle-steal, where the code's row opens again after each unit), in both modes, for
+  1, 16 and 1024 words; written 0, DMAOR moves nothing. `//?` The states are the manual's: no console measured a
+  DMA's cycles on the CD block.
+- `//?` Not modelled: how soon the DMAC takes the bus after an auto-request or a DREQ (p. 208: a DREQ's cycle two
+  states later at the earliest); the CPU's instructions already fetched run on until its next bus cycle; the
+  silent cycle of a short-pitch write after an access in its row (p. 154), which the CPU's writes don't count
+  either; the decoder's sector moves its DREQ units at one instant, as the drive model hands it the sector.
+- **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
+
+### The CD block board's DRAM is refreshed, and the CPU waits (#470, 09-12-2026)
+
+- **The refresh timer counts** (HW 8.2.6-8.2.9 and 8.5.6, pp. 119-123 and 157-161): with CKS selecting φ/2 to φ/4096
+  RTCNT counts to RTCOR and clears, CMF set and, with CMIE, the compare match interrupt requested (vector 113, IPRE
+  bits 7-4); CMF clears by a 0 written after it read 1. A count written past RTCOR goes through FF first.
+- **Each match takes a CAS-before-RAS refresh** with RFSHE set and RMODE clear: TRp, TRr and TRc, three states, plus
+  RLW's one to four waits when WCR1's RW1 is set (p. 159). The DRAM's cycles and the writes to external space wait for
+  it; reads of other external spaces and on-chip accesses go in parallel (Table 8.11, p. 161); RAS rises, so the next
+  DRAM access is a full one (p. 157). A burst under way halts for it (p. 171). Self-refresh (RMODE set) takes no
+  cycle.
+- **Without the clock nothing counts**, as before; with RFSHE clear a program takes the cycles it took.
+- **A match while the last refresh is under way is taken as that one**, so a period shorter than a refresh still
+  leaves the CPU a bus cycle between them (a test runs RTCOR 0 at φ/2). `//?` The manual does not say what such a
+  period does.
+- **A load refuses times no board reaches**: a next match no later than the clock, a refresh ending more than seven
+  states past it or a DMA holding the bus more than 2^28 cycles past it, each of which would walk matches or events
+  without end.
+- **Measured with the library's tests**: 200 NOPs from the buffer DRAM, RTCOR 49 at φ/2, take 4 times 7 cycles more
+  with RLW 0 (4 states and the row's reopening) and 4 times 10 with RLW 3, 2 times 6 at short pitch; the same with
+  self-refresh as off, and from the on-chip ROM the same with refresh as without. A burst of 64 words holds 24 cycles
+  more with six refreshes in it. `//?` No console measured the CD block's refresh.
+- `//?` Not settled by the manual: whether RTCNT clears at the match or at the next count (taken as the ITU's, at the
+  next, so a period is RTCOR+1 counts), and the divider's phase (taken as running from reset, as the ITU's).
+- **A save state changes**: the timer's next match and the refresh's hold are saved. `STATE_VERSION` 33.
+
+### The CD block drive's times, read against the captures (#471, 09-12-2026)
+
+- **Read**: srg320's 26 captures of the CD block's side (40 MHz, `docs/srg320-captures.md`, "The CD block's side"),
+  their names and four of the images. They hold the CD data stream at double speed and the report bytes, and nothing
+  of the drive's link (COMREQ, COMSYNC, SCI0) or of a command's timing.
+- **The library's times** (`src/drive/disc.h`, `DiscDriveConfig`; φ 20 MHz, which the captures' 100 ns DRAM word and
+  the CD's rate agree with), each against the captures:
+
+  | Time | The library's | The captures | Verdict |
+  |---|---|---|---|
+  | Sector, double speed | 133,333 cycles (6.667 ms) | a word every 5.67 µs, 1176 a sector: 6.667 ms | the same |
+  | Sector, single speed | 266,667 cycles (13.33 ms, 75 a second) | none | `//?` the CD's rate |
+  | Link frame period | the sector's, 332,520 cycles (16.626 ms) with no disc turning | none | `//?` |
+  | Byte spacing (strobes) | 4,000 cycles (200 µs) | none | `//?` a guess |
+  | Seek, read, ring seek to its address | 1,333,333 cycles (66.7 ms), whatever the distance | none | `//?` |
+  | Where a read lands | 4 frames before | none | `//?` Ymir's |
+  | Scan | 15 frames a sector period | none | `//?` |
+  | Looking for a disc | 64,000,000 cycles (3.2 s) | none | `//?` a JVC ENR-013A's |
+  | Command to report | the next link frame | none | `//?` |
+
+  No value differs from a capture, so none changes. To measure the rest: from the SH-2 on a console, the sector period
+  at both speeds, a seek's time against its distance and a read's start (the issue proposed with this).
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
