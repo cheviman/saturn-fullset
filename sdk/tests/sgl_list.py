@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.16.1
+Version:      0.17.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -36,6 +36,9 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               slPerspective's controls broken on its call and SGL's exceptions, #576)
               09-12-2026 (0.16.1: the tangent's 16 KB table of every 4th angle, fix16_tan_trunc_step4.c, on the PC
               and in the true-tangent control, #623)
+              09-12-2026 (0.17.0: sprite.c's words, dots, scaled sizes and limits are liblayer2d's
+              sprite_command.c, built on the PC; the controls on them break it, and two more take out slDispSpriteHV's
+              new SGL exceptions at angle 0, #587)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -1871,8 +1874,10 @@ def run_pc(args, folder):
 
 
 def layer2d_host_sources(args):
-	"""draw_list_work.c and the PC's bus in draw_list_work_bus.c's place (#579)."""
-	return [str(Path(args.layer2d) / "draw_list_work.c"), str(PROJECT / "draw_list_work_host.c")]
+	"""draw_list_work.c and the PC's bus in draw_list_work_bus.c's place (#579); sprite_command.c, sprite.c's words
+	(#587)."""
+	return [str(Path(args.layer2d) / "draw_list_work.c"), str(PROJECT / "draw_list_work_host.c"),
+		str(Path(args.layer2d) / "sprite_command.c")]
 
 
 def run_native(args, folder):
@@ -2219,8 +2224,8 @@ BROKEN = (
 	("slWindow's depth", "layer2d/draw_list_work.c", "(near + ((int64_t)far << _FIXED_SHIFT))",
 		"((int64_t)far << _FIXED_SHIFT)", "list_z"),
 	("the limit across", "sprite.c", "#define SGL_LIMIT_X\t320", "#define SGL_LIMIT_X\t321", "list_z"),
-	("slDispSpriteHV's x by its whole part", "sprite.c", "_sgl_x_allowed(whole_x, window)",
-		"_sgl_x_allowed(pos[SGL_POS_X], window)", "list_z"),
+	("slDispSpriteHV's x by its whole part", "sprite.c", "sprite_command_inside(&limits, whole_x, pos[SGL_POS_Y])",
+		"sprite_command_inside(&limits, pos[SGL_POS_X], pos[SGL_POS_Y])", "list_z"),
 	("the corner inside the window", "janus/vdp1/corners.h", "(x <= right) && (y >= top)", "(x < right) && (y >= top)",
 		"list_corners"),
 	("CMDCTRL turned over across", "janus/vdp1/corners.h", "table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "",
@@ -2240,13 +2245,12 @@ BROKEN = (
 		"list_corners_turned"),
 	("the turned four outside: the earliest on a tie", "list.c", "if (weight < least) {", "if (weight <= least) {",
 		"list_corners_turned"),
+	# Since #587 liblayer2d's sprite_command starts the command on the zoom point's side: the control starts it at A
+	# and turns it after the rule.
 	("the turned four outside: after the zoom point's turn", "sprite.c",
-		"\tif (column == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_B);\n\t}\n"
-		"\tif (row == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_D);\n\t}\n"
-		"\t_sgl_list_corners_turn(command, window, false);\n",
-		"\t_sgl_list_corners_turn(command, window, false);\n"
-		"\tif (column == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_B);\n\t}\n"
-		"\tif (row == SGL_HV_ZOOM_FAR) {\n\t\tvdp1_corners_start_at(command, VDP1_CORNERS_D);\n\t}\n",
+		"\t    SPRITE_COMMAND_START_ZOOM_SIDE);\n\t_sgl_list_corners_turn(command, window, false);\n",
+		"\t    SPRITE_COMMAND_START_A);\n\t_sgl_list_corners_turn(command, window, false);\n"
+		"\tsprite_command_zoom_start(command, code);\n",
 		"list_corners_turned"),
 	("the quads' four outside: -v - 1 below 0", "list.c", "return (v >= 0) ? v : (-v - 1);", "return (v >= 0) ? v : -v;",
 		"list_corners_quads"),
@@ -2260,8 +2264,19 @@ BROKEN = (
 		"vdp1_corners_start_at(command, _sgl_corner_outside_sprite(command));", "list_corners_quads"),
 	("the first corner inside", "list.c", ".corners = DRAW_LIST_WORK_CORNERS_FIRST_INSIDE,",
 		".corners = DRAW_LIST_WORK_CORNERS_AS_GIVEN,", "list_corners"),
-	("a scaled size less 1", "sprite.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0", "list_sprites"),
-	("slSetSprite's own LINK", "sprite.c", "command[SGL_CMD_LINK] = sprite->LINK;", "", "list_sprites"),
+	# A sprite's words are liblayer2d's sprite_command since #587, its scaled size and slSetSprite's table among them.
+	("a scaled size less 1", "layer2d/sprite_command.c", "(uint16_t)(dots - 1) : 0", "(uint16_t)dots : 0",
+		"list_sprites"),
+	("slSetSprite's own LINK", "layer2d/sprite_command.c", "\t\tcommand[w] = table[w];",
+		"\t\tcommand[w] = (w == SPRITE_COMMAND_LINK_WORD) ? command[w] : table[w];", "list_sprites"),
+	# Angle 0's SGL exceptions over sprite_command_scaled_set (#587): its command dir's XOR 3, and the codes that aren't
+	# a zoom point but 0 kept.
+	("SGL's exception, angle 0's command dir's XOR 3", "sprite.c",
+		"\tcommand[SGL_CMD_CTRL] ^= (uint16_t)(((attr->dir & SGL_HV_COMM_MASK) ^ SGL_HV_SCALED) ^ SPRITE_COMMAND_COMM_SCALED);\n",
+		"", "list_sprites"),
+	("SGL's exception, angle 0's codes that aren't a zoom point kept", "sprite.c",
+		"if ((code != 0) && !sprite_command_zoom_point_valid(code)) {",
+		"if (code > SPRITE_COMMAND_ZOOM_CODE_MASK) {", "list_sprites"),
 	# The 16th word (#509, sprite.md): written 0 as #386 item 14 read it. No record fails it, as their VRAM held 0
 	# there: write_vram's mark does.
 	("the 16th word not written", "list.c", ".sent_words = SGL_SENT_WORDS,", ".sent_words = SGL_CMD_WORDS,", "list_sprites"),
@@ -2358,7 +2373,8 @@ BROKEN = (
 	("a negative value the NOT of the positive one", "sprite.c", "return (quarter < 2) ? v : ~v;", "return (quarter < 2) ? v : -v;",
 		"list_turns"),
 	("v plus 2 below 4096", "sprite.c", "#define SGL_HV_LOW_ADD\t\t2", "#define SGL_HV_LOW_ADD\t\t1", "list_sines"),
-	("the zoom point on the right turns across", "sprite.c", "if (column == SGL_HV_ZOOM_FAR) {", "if (false) {", "list_turns"),
+	("the zoom point on the right turns across", "layer2d/sprite_command.c", "if (column == SPRITE_COMMAND_ZOOM_FAR) {",
+		"if (column > SPRITE_COMMAND_ZOOM_FAR) {", "list_turns"),
 )
 
 

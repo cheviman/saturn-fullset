@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.18.0
+	Version:      0.19.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -19,7 +19,8 @@
 	              the VDP1's list is liblayer2d's draw_list_work, #579; 0.17.0: the sine, the cosine and
 	              slPerspective's distance are gamemath's, SGL's errors over them, #576; 0.18.0: the layout, the
 	              stack's start, slRotAX, slInversMatrix and slLookAt are gamemath's, slInversMatrix's translation an
-	              exception, #585)
+	              exception, #585; 0.19.0: a sprite's words, dots, scaled size and limits are liblayer2d's
+	              sprite_command, SGL's errors at angle 0 over it, #587)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -368,9 +369,18 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     #576), passed as the sine and cosine; the corners come back to 1/65536 of a dot, the limits are checked on them,
     and `sprite_turn_fine_dot` rounds each down to the command's dot. SGL's B at A plus the whole scaled size and
     its middle zoom point at half the size are an `SGL exception:` over the call: the texture passed one dot wider
-    and taller (`SGL_HV_EXCEPTION_DOTS`). What stays in sprite.c is SGL's: that exception, its sine's (over our table), and until #587 its
-    zoom point code (an invalid one is the center), its limits, CMDCTRL and the corner put first. A program on
-    SGL's face links liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's
+    and taller (`SGL_HV_EXCEPTION_DOTS`). The rest of a sprite's command is liblayer2d's sprite's words (#587,
+    `liblayer2d/sprite_command.h`): the texture table's entry and SPR_ATTR, which are its texture and look word for
+    word, as PMOD, COLR, SRCA, SIZE and GRDA; a 16.16 position as its dot, rounded down; the scaled size, the
+    texture's times the scale less 1 (ST-013-R3 Figure 6.2, p. 75); the zoom point read from dir; and the limits a
+    corner must be inside. SGL's choices are passed: the window's edges with 320 dots across and 512 down past them,
+    the center for a code that isn't a zoom point, and the turned sprite started on the zoom point's side
+    (`SPRITE_COMMAND_START_ZOOM_SIDE`, an option of ours; the default starts at A). With angle 0 slDispSpriteHV keeps
+    three `SGL exception:`s over the call: x compared by its whole part and y as it is (taken out, 12 returns in
+    list_z differ), CMDCTRL's command dir's XOR 3 where ours writes the scaled sprite's 0001B, Table 6.1 (72 words in
+    list_sprites), and a code in dir that isn't a zoom point kept where ours gives the center, p. 73 (56 words). What
+    stays in sprite.c is SGL's: those, the size's and its sine's (over our table). A program on SGL's face links
+    liblayer2d with libsgl (`saturn.cmake`). slPerspective (`perspective.c`, #506) is polygon.md's
     rule through gamemath's `math3d_view_distance_fov_calc` (#576: steps of 8, the half's tangent truncated toward
     zero), with SGL's wrong tangents above 45 degrees, 5622 of the 8193, kept over the call as the `SGL exception:`
     table `gen_tan.py` writes from `records/slPerspective.txt`; slZdspLevel takes 1 to 7. `polygon.c` has the

@@ -9081,6 +9081,70 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   calls through a function and checks which multiply each call takes; its products were all 64 x 32 before, and are
   32 x 32 now when they fit).
 
+### A sprite's words, dots, scaled size and limits are liblayer2d's; SGL's errors at angle 0 are exceptions in slDispSpriteHV (#587, 09-12-2026)
+
+- **The arithmetic is `liblayer2d/sprite_command.h`**, beside `sprite_turn_fine.h`, and includes only
+  `<stdbool.h>`, `<stdint.h>`, `vdp1/corners.h` and `sprite_turn_fine.h`, so it builds on the PC as it is, which
+  `sgl_list.py`'s PC run needs. Each function is pure: it writes only the words it names, keeps no state and takes
+  no entry (the program takes it, `draw_list_work_take`, and checks the limits first). Every rule is stated by its
+  arithmetic and ST-013-R3:
+  - a sprite's character from an entry of a texture table the program gives (`sprite_command_texture_t`: width,
+    height, address, size) and its look (`sprite_command_look_t`: texture, draw mode, color, gouraud, ctrl):
+    CMDPMOD, CMDCOLR and CMDGRDA as given, CMDSRCA and CMDSIZE the entry's (6.3 to 6.6 and 6.8, pp. 79-106);
+  - a 16.16 position's dot, floor(p / 2^16), its low 16 bits (a coordinate field, 6.7, p. 105);
+  - a scaled size, floor(size * |scale| / 2^16) - 1, 0 below that, its low 16 bits: the display width is the dots
+    drawn less one (Figure 6.2, p. 75) and can't be negative (p. 74);
+  - a zoom point: a code whose column (bits 1-0) and row (bits 3-2) are each 1 to 3 (Figure 6.1, p. 73); any other
+    code, where "drawing cannot be guaranteed", is the one the program gives in its place;
+  - the limits: a point is inside when (left - local - margin) * 2^16 <= p <= (right + 1 - local + margin) * 2^16
+    across, and the same down, both ends in, in 64 bits; the window and the margins are the program's;
+  - a table's 15 read words copied, the 16th left (1EH bytes, p. 24); the four-corner sprite (CMDCTRL the ctrl as
+    it is, the corners' dots); the scaled sprite (the ctrl's low byte with Comm 0001B, Table 6.1, p. 71, the zoom
+    point in ZP, 7.5, p. 122, Dir turned over for a negative scale, Figure 6.4, p. 77); the turned sprite (the
+    ctrl's low byte with the zoom point in ZP, each corner's dot by #577's rule).
+- **One new option, the corner a turned sprite starts at** (`sprite_command_start_t`): `SPRITE_COMMAND_START_A`,
+  the default, or `SPRITE_COMMAND_START_ZOOM_SIDE`, B for a zoom point on the right, D at the bottom, C for both.
+  The command draws the same from any corner (`vdp1_corners_start_at`: the order of the vertices and Dir both
+  invert the character, 7.6, p. 124), so it is a choice: what it changes is which corner a later rule looks at first
+  (`draw_list_work_corners_start`). libsgl passes the zoom point's side, SGL's.
+- **SGL's other choices are passed, not computed in libsgl**: the window's edges with 320 dots across and 512 down
+  past them as the margins (`SGL_LIMIT_X`, `SGL_LIMIT_Y`); the center, AH, for a code that isn't a zoom point; its
+  texture table and SPR_ATTR, which are sprite_command's texture and look word for word (sprite.c's static asserts),
+  handed over by cast (the types are may_alias).
+- **SGL's three errors at angle 0 are exceptions over the call** (Sebas, 08-12-2026: ours is right, SGL's errors
+  are exceptions in libsgl, counted). Each was measured by taking it out of sprite.c and running
+  `py sdk/tests/sgl_list.py --cc gcc --errors 1000000`:
+  - x compared by its whole part and y as it is (sprite.md: 480.99998 across is still in, 624.0 down is the last):
+    one position's two coordinates by two rules, which no fact of the hardware's asks for; ours compares the
+    position given. Taken out: 12 returns in list_z.
+  - CMDCTRL's command dir's XOR 3, where ours writes the scaled sprite's 0001B whatever dir's is: they agree for
+    0010B, and SGL's turns the others into commands dir didn't name, among them 0011B, 0111B and 1011B, which Table
+    6.1 prohibits. Taken out: 72 CMDCTRL words in list_sprites (18 calls).
+  - a code in dir's bits 11 to 8 that isn't a zoom point but 0 (1 to 4, 8 and C) written as it is, where ours gives
+    the center, as SGL does with a turn and with 0. Taken out: 56 CMDCTRL words in list_sprites (14 calls).
+- **libsgl's sprite.c does no work of its own**: slSetSprite is `sprite_command_table_set`; slDispSprite4P
+  `sprite_command_corners_inside` and `sprite_command_corners_set`; slDispSpriteHV's turn `sprite_turn_fine_corners`,
+  `sprite_command_turned_inside` and `sprite_command_turned_set`, and at angle 0 `sprite_command_inside` and
+  `sprite_command_scaled_set`. What stays is SGL's: the three exceptions above and #577's two (the size, the sine).
+- **Measured** (Windows, 09-12-2026, gcc on the PC):
+  `py sdk/tests/sprite_command.py --cc gcc`: ok, 13995 lines (dots, zoom points, sizes, limits, tables, characters,
+  the four-corner, scaled and turned sprites, the starts) with 0 differences from the header's arithmetic worked out in
+  the script; `--controls`: ok, each of the 28 differs and none has the original's objects.
+  `py sdk/tests/sgl_list.py --cc gcc`: 0 differences in every record; the output is the base's (4b824e92) line for
+  line, list_turns' 65535 angles' SHA-256 among it.
+  `py sdk/tests/sgl_list.py --cc gcc --controls`: ok, 97 controls and no FAIL (95 at 4b824e92, each failing in the
+  same records as there): the two new ones take out the command's XOR and the codes kept, and fail in list_sprites;
+  the ones that moved to sprite_command.c (the scaled size less 1, slSetSprite's LINK, the zoom point on the right)
+  and the ones that follow sprite.c's calls (x by its whole part, the turned four outside after the zoom point's
+  turn) fail where they failed.
+  `py sdk/tests/sgl_names.py build/sdk`: PASS, liblayer2d has no SGL name. The libraries build without a warning
+  in the new and changed files.
+  `py sdk/tests/sgl_list.py build/sdk` (native, the round's base chevoz_headless): ok, every record 0 differences,
+  list_sprites' 1602 commands and 25206 words and list_z's 19807 values among them; the output is the one 4b824e92
+  gives, line for line.
+  **Not measured:** Linux and macOS (the join's); the console; the cycles of slDispSpriteHV and slDispSprite4P
+  before and after (each word now goes through a call).
+
 ### draw_list in the program's memory; libsgl's list over it (#579, 08-12-2026)
 
 - **`draw_list_work` is a second way into liblayer2d's list, not a change of `draw_list`'s** (`draw_list_work.h`): the
