@@ -5,9 +5,9 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               tests as the control: the Saturn discs, one per range of suites, must give the host's cases in the
               same order and with the same status, the control disc must stop inside GblHashTestSuite, and the ram
               disc says what libGimbal's type registry takes against the baseline.
-Version:      0.2.0
+Version:      0.3.0
 Created:      05-12-2026
-Modified:     07-12-2026
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #95): the judge is libGimbal's own suite and its own host run, never the emulator.
@@ -43,6 +43,7 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # The programs start about frame 690, and the slowest range's last line leaves at frame 3012 (GimbalTests_0_6,
@@ -54,6 +55,13 @@ from sci_out import parse_sci_out, read_cache
 FRAMES = 4200
 FRAMES_LONG = {"GimbalTests_48_48": 21500}
 FRAMES_RAM = 1500
+# Each disc's last line, the runs stopping at the end of the frame it went out in, the frames above only caps (#621).
+# A range disc and the control end on the scenario's verdict (the fork's gimbal_test_scenario.c, through the logger's
+# "* " for its information lines, colours off with no arguments): the control never prints it, as it stops within
+# its suite, and runs to its cap as before. The ram discs end on ram.c's LIBGIMBAL_RAM_END.
+VERDICT_LINE = "* ********************* [   {}   ] *********************"
+PASS_LINE = VERDICT_LINE.format("PASS")
+RAM_END_LINE = "LIBGIMBAL_RAM_END"
 
 # A suite whose INIT skips it on the Saturn runs none of its cases, which the host does run: each such suite, with
 # why. Any other suite skipped whole is a failure. None is expected: GblBitViewTestSuite skipped itself on a
@@ -141,11 +149,14 @@ def control_place(libgimbal):
 	return int(m.group(1)) if m else None
 
 
-def run_disc(run, disc, cue, frames, base):
-	"""Run a disc with --sci-out. Returns (failed, report, text): text is the master's bytes decoded latin-1, and is
-	empty when the disc did not run, so that a disc that crashed is not compared as an empty report."""
+def run_disc(run, disc, cue, frames, base, until=None):
+	"""Run a disc with --sci-out, stopping at the end of the frame until went out in when given (#621). Returns
+	(failed, report, text): text is the master's bytes decoded latin-1, and is empty when the disc did not run, so
+	that a disc that crashed is not compared as an empty report."""
 	out_file = base / f"{disc}-sci-out.txt"
 	cmd = [str(run.path), str(cue), str(frames), run.bios, "--sci-out", str(out_file)]
+	if until is not None:
+		cmd += sci_project.until_args(run, until)
 
 	# A program that crashes into an exception loop makes the emulator log every instruction it can't execute, and on
 	# 24-11-2026 such a run filled 11 GB of a script's memory through capture_output (#196): only the last 4096
@@ -305,17 +316,19 @@ def main():
 		except subprocess.TimeoutExpired:
 			host_text = ""
 
-		jobs = [(f"GimbalTests_{a}_{b}", cue, FRAMES_LONG.get(f"GimbalTests_{a}_{b}", FRAMES)) for a, b, cue in ranges]
-		jobs += [("control", control_cue, FRAMES), ("libgimbal_ram", ram_cue, FRAMES_RAM),
-			("libgimbal_ram_baseline", baseline_cue, FRAMES_RAM)]
+		jobs = [(f"GimbalTests_{a}_{b}", cue, FRAMES_LONG.get(f"GimbalTests_{a}_{b}", FRAMES), PASS_LINE)
+			for a, b, cue in ranges]
+		jobs += [("control", control_cue, FRAMES, PASS_LINE), ("libgimbal_ram", ram_cue, FRAMES_RAM, RAM_END_LINE),
+			("libgimbal_ram_baseline", baseline_cue, FRAMES_RAM, RAM_END_LINE)]
 		results = {}
 		with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-			futures = {pool.submit(run_disc, run, name, cue, frames, base): name for (name, cue, frames) in jobs}
+			futures = {pool.submit(run_disc, run, name, cue, frames, base, until): name
+				for (name, cue, frames, until) in jobs}
 			for fut in futures:
 				results[futures[fut]] = fut.result()
 
 		failed = False
-		for name, _, _ in jobs:
+		for name, _, _, _ in jobs:
 			f, report, _ = results[name]
 			print(report)
 			failed |= f

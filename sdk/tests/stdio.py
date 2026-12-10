@@ -4,9 +4,9 @@ Name:         stdio.py
 Description:  The stdout test (#48, step 3) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
-Version:      0.1.1
+Version:      0.2.0
 Created:      24-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 3): libjanus's stdout and stderr go out through the SCI of the CPU
@@ -36,6 +36,7 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import BITS_8N1, cycles_per_char, parse_sci_out, read_cache
 
 
@@ -46,6 +47,10 @@ FRAMES = 1000
 # These must match main.c and cpu_sci.c.
 MASTER_TEXT = b"stdout -42 janus -12.375000\n" b"3.14     7|ab   |z\n" b"stderr 4000000000 beef\n" b"puts\n"
 SLAVE_TEXT = b"slave 2 0.500000\n"
+# The master's last line, "puts": the runs stop at the end of the frame it went out in, FRAMES only the cap (#621).
+# The slave has sent its line long before: main.c notifies it first, and its 17 characters are done while the master
+# still sends its 75 (the comparison with the fixed frames, #621's, checks it).
+LAST_LINE = MASTER_TEXT.rstrip(b"\n").rsplit(b"\n", 1)[-1].decode()
 RATE_9600 = (0, 22)	# table 13.3's 28.7 MHz column, p. 348
 CHAR_CYCLES = cycles_per_char(*RATE_9600, BITS_8N1)
 
@@ -175,7 +180,8 @@ def main():
 		failed = False
 		for name, cue in discs.items():
 			out_file = base / f"{Path(name).stem}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, LAST_LINE)]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL: {name}: exit {r.returncode}\n{r.stderr[-2000:]}")

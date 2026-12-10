@@ -3,9 +3,10 @@ Name:         sgl_math.py
 Description:  libsgl's math test (#18) on the native emulator: builds sdk/tests/sgl_math from a reference build
               of the sdk, runs the disc with --sci-out, and compares each case's line with the record
               spec/sgl/math.md gives for it.
-Version:      0.1.2
+Version:      0.2.0
 Created:      28-11-2026
-Modified:     08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+              08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/math.md at run time, never copied into this script, because the
@@ -29,11 +30,15 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS and math.md's probe took its dump at 1200;
 # the cases print right after main starts.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 CASES = (
 	"slPopMatrix",
@@ -309,7 +314,8 @@ def main():
 		expected = expected_records(math_md)
 
 		out_file = base / "sgl_math-sci-out.txt"
-		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+			*sci_project.until_args(run, LAST_LINE)]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode != 0:
 			print(f"FAIL: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -325,7 +331,7 @@ def main():
 			return 1
 
 		text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-		if "done" not in text.splitlines():
+		if LAST_LINE not in text.splitlines():
 			print(f"FAIL the program did not reach its end\n{text[-200:]}")
 			return 1
 

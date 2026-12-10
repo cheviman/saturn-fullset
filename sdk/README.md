@@ -1696,6 +1696,21 @@ native emulator only: htmlsaturn stays as it is.
 python3 sdk/tests/sci_out.py build/sdk --emulator native
 ```
 
+Most of a check's frames come after its program has printed its last line (#621): `chevoz_headless --sci-until
+<line>`, with `--sci-out`, stops the run at the end of the frame in which either CPU's SCI sends that line whole,
+the frame count only a cap, and a `HEADLESS: --sci-until:` line on stderr says whether the line or the cap ended it. It is the
+same run cut sooner, so what came before is the same, cycle for cycle. The checks that read nothing but the SCI's
+file pass their program's last line (`tests/sci_project.py`'s `until_args`); a check that reads the last frame's
+picture or a dump keeps its frames, and so does any check on htmlsaturn, which has no such option. With
+`SATURN_SCI_UNTIL=off` in the environment every run goes to its frame count, as before: the other side of the
+comparison that shows a check prints the same both ways. `sci_until.py` runs the SCI disc with its fixed frames and
+then cut on the master's line and on the slave's: each cut run must end in the frame the line came in, its file the
+fixed run's up to there; its control, a line the program never sends, must run to the cap and say so:
+
+```
+python3 sdk/tests/sci_until.py build/sdk
+```
+
 ### The SH-2's exceptions, on the console
 
 [`tests/sh2_exceptions`](tests/sh2_exceptions) is a disc for the console as much as for the emulator (#161): it runs

@@ -4,9 +4,9 @@ Name:         file.py
 Description:  The disc's files test (#195) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the lines the program prints: 19 checks of fopen, fread, fseek, ftell,
               and the errors for missing files, folders, writes, and too many files, plus a summary.
-Version:      0.1.1
+Version:      0.2.0
 Created:      26-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #195): the judge is main.c's own checks, the long file's reference is the
@@ -25,6 +25,7 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
@@ -146,7 +147,11 @@ def main():
 		for name, cue in discs.items():
 			control = name == "file_read_control.cue"
 			out_file = base / f"{Path(name).stem}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			# The run stops at the end of the frame of the disc's last expected line, the count of its checks, FRAMES
+			# only the cap (#621): main loops after it. A disc that ends otherwise runs to the cap and fails as before.
+			last = expected_lines(control)[-1].rstrip(b"\n").decode()
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, last)]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL {name}: exit {r.returncode}\n{r.stderr[-4096:]}")

@@ -6,9 +6,9 @@ Description:  The C library test (#48, step 5) on the native emulator: runs cJSO
               docs/decisions.md expects to fail, and the control fails as the same control fails on the host.
               parse_examples and json_patch_tests read their inputs from the disc with fopen, and a second control
               changes one of them there (#195).
-Version:      0.2.2
+Version:      0.3.0
 Created:      24-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 5): the judge is cJSON's suite itself, never the emulator. The expected
@@ -41,6 +41,7 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # The programs start about frame 667; parse_hex4 runs through all 65,536 values before it prints, so its first line
@@ -50,6 +51,11 @@ from sci_out import parse_sci_out, read_cache
 # 1893 (the rest by 1043, json_patch_tests by 1530): FRAMES_LONG for it too, with the same margin of some 500 frames.
 FRAMES = 1800
 FRAMES_LONG = {"cjson_json_patch_tests": 3000, "cjson_parse_hex4": 2400}
+# A disc's run stops at the end of the frame of its last line, Unity's verdict (OK, or FAIL where failures are
+# expected), the frames above only caps (#621): every test returns UNITY_END(), and nothing comes after it.
+# json_patch_tests prints OK for each of its cases too (json_patch_tests.c), so its first would stop it: it runs its
+# frames.
+UNTIL_NOT = {"cjson_json_patch_tests"}
 
 TESTS_DIR = Path(__file__).resolve().parent / "cjson" / "cJSON" / "tests"
 
@@ -173,6 +179,13 @@ def run_disc(run, disc, cue, base):
 	"""Run a disc with --sci-out and compare the master's text with the expected one. Returns (failed, report)."""
 	out_file = base / f"{disc}-sci-out.txt"
 	cmd = [str(run.path), str(cue), str(FRAMES_LONG.get(disc, FRAMES)), run.bios, "--sci-out", str(out_file)]
+	if disc not in UNTIL_NOT:
+		try:
+			test = dict(DISCS).get(disc)
+			last = [line for line in expected_text(test, CONTROLS.get(disc, KNOWN.get(test, {})))[0].split("\n") if line][-1]
+			cmd += sci_project.until_args(run, last)
+		except ValueError:
+			pass  # no test source: the run goes to its frames, and the check below says why it fails
 
 	# A program that crashes into an exception loop makes the emulator log every instruction it can't execute, and on
 	# 24-11-2026 such a run filled 11 GB of a script's memory through capture_output (#196): only the last 4096

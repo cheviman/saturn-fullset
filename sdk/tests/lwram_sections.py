@@ -6,9 +6,9 @@ Description:  A program's code and data placed in low work RAM (#502), in the so
               janus.x gives, without the zeroed data, and on the native emulator libjanus loads it before the
               constructors. The control, the same program with nothing there, fails exactly the checks only the
               loader passes; the as_data control's LWRAM.BIN holds the zeroed array. Two programs must not link.
-Version:      0.2.0
+Version:      0.3.0
 Created:      07-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (#502): low work RAM is 1 MB at 00200000H (SCU User's Manual, third version, 1.2 "SCU
@@ -81,6 +81,8 @@ NO_LINK = (("lwram_sections_no_loader", "janus.x: sections in low work RAM need 
 AMBIGUOUS_MESSAGE = "'*lwram_sections_by_name*' may name zeroed sections and loaded ones"
 # SDK discs reach the program near frame 664 (measure at 1200 and up).
 FRAMES = 1500
+# main.c's last line: the runs stop at the end of the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "lwram_sections: end"
 LINE = re.compile(r"^lwram_sections: (\w+) (PASS|FAIL) ([0-9A-F]{8})$")
 
 
@@ -284,7 +286,7 @@ def main():
 		for name, want in (("lwram_sections", CHECKS), ("lwram_sections_control", CHECKS)):
 			cue = out / f"{name}.cue"
 			try:
-				failed_run, report, text = run_disc(run, name, cue, FRAMES, base)
+				failed_run, report, text = run_disc(run, name, cue, FRAMES, base, LAST_LINE)
 			except Exception as e:
 				failed = True
 				print(f"FAIL {name}: {e}")

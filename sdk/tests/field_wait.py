@@ -4,9 +4,9 @@ Description:  vdp2_tvmd_vblank_in_next_wait with the display off (#416): builds
               sdk/tests/field_wait from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that the wait counts the
               fields with the display on and off, and that the control (old code) waits for no field.
-Version:      0.1.0
+Version:      0.2.0
 Created:      03-12-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 The disc's wait is vdp2_tvmd_vblank_in_next_wait. With the display on, TVSTAT's VBLANK alternates; with the
@@ -28,10 +28,14 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the waits are short.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # Six NTSC fields at phi/8 in 320 mode (the figure the issue #416 gives; about 56,150 a field).
 FIELD_TICKS_6 = 336900
@@ -49,7 +53,8 @@ def run_disc(run, out, base, disc):
 	if not cue.is_file():
 		return None, f"{cue} not found"
 	out_file = base / f"{disc}-sci-out.txt"
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+		*sci_project.until_args(run, LAST_LINE)]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode != 0:
 		return None, f"exit {r.returncode}\n{r.stderr[-2000:]}"
@@ -58,7 +63,7 @@ def run_disc(run, out, base, disc):
 	except (ValueError, OSError) as e:
 		return None, str(e)
 	text = bytes(b for (_frame, cpu, _cycle, b) in sci if cpu == "master").decode("ascii", errors="replace")
-	if "done" not in text.splitlines():
+	if LAST_LINE not in text.splitlines():
 		return None, f"the program did not reach its end\n{text[-200:]}"
 	return text, None
 

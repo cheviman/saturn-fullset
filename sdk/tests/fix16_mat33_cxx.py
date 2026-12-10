@@ -7,9 +7,10 @@ Description:  janus.h in a C++ program under C++20 and C++17 (#339) on the nativ
               constructor as it was before #339) fail to build for the reason the issue names, and so do #353's
               and #354's, runs the discs with --sci-out and checks that the constructors, from nine values and
               from three rows (#354), put each of the nine values in its place.
-Version:      0.2.1
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     07-12-2026 (#502: the rows control is a disc)
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621)
+              07-12-2026 (#502: the rows control is a disc)
 Author:       Sebastian Toyos
 
 The reference is external: the nine values main.cxx gives the constructor, all different, which must come back
@@ -35,10 +36,14 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the lines take a fraction of a second more.
 FRAMES = 1200
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # main.cxx's TEST_M00 to TEST_M22, row by row.
 ROWS = (
@@ -238,7 +243,8 @@ def main():
 				print(f"FAIL: {cue} not found")
 				return 1
 			out_file = base / f"{disc}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, LAST_LINE)]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL {disc}: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -251,7 +257,7 @@ def main():
 				failed += 1
 				continue
 			text = bytes(b for (_frame, cpu, _cycle, b) in sci if cpu == "master").decode("ascii", errors="replace")
-			if "done" not in text.splitlines():
+			if LAST_LINE not in text.splitlines():
 				print(f"FAIL {disc}: the program did not reach its end\n{text[-200:]}")
 				failed += 1
 				continue

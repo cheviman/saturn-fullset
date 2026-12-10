@@ -4,9 +4,9 @@ Description:  gamemath's fix16 vec2 test (#302) on the native emulator: builds s
               build of the sdk, runs the disc with --sci-out, and checks what fix16_vec2_normalize,
               fix16_vec2_normalized, fix16_vec2_length and fix16_vec2_sqr_length gave for each case's vector against
               the same vector's direction, length and squared length in floating point.
-Version:      0.1.1
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Modelled on fix16_vec3.py (#136). On the emulator and not on the PC for the same reason: the functions are the
@@ -28,11 +28,15 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 2 KB at the SCI's
 # 9600 bit/s, take about two seconds more.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # fix16: 16 fraction bits.
 FIX16_ONE = 65536
@@ -234,7 +238,8 @@ def main():
 			return 1
 
 		out_file = base / "fix16_vec2-sci-out.txt"
-		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+			*sci_project.until_args(run, LAST_LINE)]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode != 0:
 			print(f"FAIL: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -250,7 +255,7 @@ def main():
 			return 1
 
 		text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-		if "done" not in text.splitlines():
+		if LAST_LINE not in text.splitlines():
 			print(f"FAIL the program did not reach its end\n{text[-200:]}")
 			return 1
 
