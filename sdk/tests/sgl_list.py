@@ -130,7 +130,8 @@ GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / 
 # math.c's sine and perspective.c's distance are gamemath's too (#576): their sources are plain C, built as they are.
 GAMEMATH_HOST_SOURCES = [str(HERE / "gamemath_host" / "gamemath_host.c"),
 	*[str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / f) for f in ("fix16/fix16_mat43_stack.c",
-		"fix16/fix16_trig_trunc.c", "fix16/fix16_tan_trunc.c", "fix16/fix16_tan_trunc_step4.c", "math3d_view.c")]]
+		"fix16/fix16_trig_trunc.c", "fix16/fix16_tan_trunc.c", "fix16/fix16_tan_trunc_step4.c", "math3d_view.c",
+		"fix16/fix16_mat43_affine.c", "uint64.c")]]
 # sprite.c's turn is liblayer2d's sprite_turn_fine.c (#577), which includes <stdint.h> and vdp1/corners.h only, so
 # it builds on the PC as it is. sprite.c includes "../liblayer2d/sprite_turn_fine.h": from a copy of libsgl (the
 # controls') gcc finds it through this folder on the path.
