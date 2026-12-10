@@ -8228,14 +8228,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   | Branch | Assertions | Failed |
   |---|---|---|
   | #32 | 18,869 | 0 |
-  | #33 | 19,358 | 0 |
+  | #33, with the session bound below | 19,359 | 0 |
   | #28 with its new commit | 19,105 | 0 |
   | #34 | 19,645 | 0 |
 
   #28's new test fails without the change: the control. #32, #33 and #34 have no control against main, because their
   tests use what main doesn't have.
 - **Measured here**: Windows (MSVC 19.50, Release) and Linux (WSL, GCC 13.3, Release). The emulator built; ctest
-  `cdblock|cd_host_board|cd_cr_latches|state` 7 of 7; `test_cdblock_board` 20,213 assertions, 0 failed.
+  `cdblock|cd_host_board|cd_cr_latches|state` 7 of 7; `test_cdblock_board` 20,214 assertions, 0 failed.
+- **A session check read past the tracks** (found by an automated review of the commit): a session before the last
+  that ended at the disc's last track had the check read the track after it, one past the list, before the next
+  session was refused. It is now refused there, in #33 too. The case aborts under `_GLIBCXX_ASSERTIONS` without the
+  change (the control).
 - **Not run**:
   - macOS;
   - the console;
