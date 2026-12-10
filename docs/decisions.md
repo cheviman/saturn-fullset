@@ -10119,6 +10119,84 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **So no trace of the set changes with #351:** in these frames none of its games writes TIE or TEIE. //? Frames
   past these, other games, a game played over a link cable, Linux, macOS and the console: not measured.
 
+### The SCU DSP's DMA reads one long word a step at add 1 off the B-bus (#559, 09-12-2026)
+
+- **What was wrong:** from the bus to data RAM, off the A-bus, the native stepped RA0 by add / 2 long words
+  (htmlsaturn's, `_dspDma01` and `_dspDma03`). Add 1, which the assembler takes when the add is omitted (SCU User's
+  Manual, pp. 132, 134), gave 0: every word of the transfer came from the first address.
+- **What the pages give:** the bulletin's item 16 (read add values, for the DSP's DMA instruction too):
+  add 0 or 1 in the A-bus I/O area, only 1 everywhere else; p. 134, the count from data RAM: add 0 or 1, "32bit
+  units"; item 27: from the B-bus the add must be 010B. The console (#49) had already shown add 2 (immediate count)
+  moving one long word in work RAM-H.
+- **Now** (`scu.cpp`, `_dmaReadStep`, one for both counts, held or not): work RAM-H at add 1 steps one long word, as at
+  add 2; the A-bus as before (0 stays, any other add one long word); the B-bus at 010B one long word, as before.
+- **Not known, marked `//?` there:** the adds those pages don't allow (add 0 and 4-64 on work RAM-H, add 0 on A-bus
+  areas 1-3, 2-64 on the A-bus, every add but 010B on the B-bus). They keep the old step. MAME keeps RA0 with add 1 on
+  work RAM; item 16 is taken over an emulator. No console run of add 1 (a disc is proposed).
+- **Measured** (Windows, MSVC, Release, over the round's base 3374a5e2): `emu/tests/scu/dma_read.cpp` 22 of 22 (both
+  counts, held or not, per area), its control (the step before #559 put back) fails 4, the work RAM-H add 1 cases.
+  htmlsaturn's case file has the old step in its four `wramh_add1` cases (DMA01, 03, 05, 07), left out by name; with
+  those names removed the four differ. ctest 74 of 74. The test games at 900, 1800, 2700 and 3600 and Daytona's race
+  against the base's native: 45 of 45 frames the same. The A/B doesn't see the change: temporary counters on those
+  games found no read at add 1 off the A-bus and the B-bus (their control: on `dma_read.cpp` they print its 22
+  transfers by area, add and count). The games' DSP reads are VDP1 at add 2 (count from data RAM) in every one, and
+  work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?` above. Not run:
+  Linux and macOS, the console.
+
+### The core reads what it used to refuse (#449, 09-12-2026)
+
+- **A register is read through the chip's own read, and what the read changes is put back**, not by a copy of its
+  logic: VDP2's counter latches, TVSTAT's flags and the CPUs' polling mark; the CD block's data port position and
+  CR4's "response read"; the SCSP's register bank, which its computed bits are written into. VDP1's COPR with a
+  drawing walk pending is the one read with the whole machine saved and loaded around it, and the SCU DSP's two ports
+  have a read of their own.
+- **Each SH-2's areas are read from its own state** (`Sh2::peekByte`): FRC and FICR through a copy of TEMP, SSR
+  computed from what the SCI has shifted without moving it, CCR without its purge bit. `readMemory` takes the CPU.
+- **The CD block board (#465) has no read of CR4 or of the data port without an effect** (its library offers none):
+  both are refused with that reason.
+- Measured: `tests/debug/peek.cpp` (51 checks, Windows): a boot ROM sets the chips up and stores 39 registers
+  and areas as a program reads them, and the core's reads give the same; at several instants the core's read equals
+  the SH-2's own on the saved machine; a session reading everything at every frame ends byte for byte as one nobody
+  looked at. Controls: a real read of the CD data port, of CR4 and of the DSP's data port leaves a difference, and
+  HCNT's and DMEA's stores are not what a program reads.
+
+### load takes a program just built (#448, 09-12-2026)
+
+- **A program goes on a disc and the BIOS boots it; it isn't copied into RAM.** The BIOS leaves work areas and a
+  machine state a program starts from, and the rule is LLE: nothing of the boot is skipped. The cost is the boot's
+  time, as for any disc.
+- **The disc is the SDK's `<name>.cd` beside the program, with its first file replaced** by the program; without
+  one, an IP.BIN (`ip`, `<name>.ip/IP.BIN` or beside the file) and the program. The IP.BIN's 1st read address is the
+  program's.
+- **An ELF is its loadable segments by physical address**, the gaps 0 (what `objcopy -O binary` writes), and its
+  entry must be its lowest address, where the IP.BIN's loader jumps. A bare binary takes its `address`.
+- Measured: the SDK's `hello` and `files` examples through the MCP (US BIOS 1.01a, frame 1500): the ELF and the
+  `.cue` give the same bytes in both work RAMs, VDP1's and VDP2's VRAM and colour RAM, and the same screenshot. The
+  ELF's disc is dated 1996-01-01 and the examples' `.iso` at its build; `files` reads the dates off the disc, so 80
+  bytes differ (the directory records' and the volume's dates) with the default date, and none with
+  SOURCE_DATE_EPOCH at the `.iso`'s. Control: `hello`'s ELF against `files`' differs. `tests/debug/program.cpp`: the
+  segments, the disc folder and the refusals. The Japanese BIOS 1.003 leaves `hello`'s disc black, as the base's
+  emulator does.
+
+### Proposing what is missing, from the MCP (#11, 09-12-2026)
+
+- **A folder first, GitHub only when asked twice**: `propose_issue` writes the proposal and its evidence in a new
+  folder; it files only with `file` in the call and in a server started with `--gh <full path> --gh-repo <owner/name>`,
+  so a client with the tool allowed can't publish from a server set up without them: there the call is an error that
+  says so, and the proposal is in its folder all the same. **Filing for real needs Sebas's OK.**
+- **`--gh` is a full path**: Windows looks for a bare name in the current folder before PATH, so a `gh.exe` lying in
+  a project would have been run.
+- **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
+  Windows runs a `.bat` or `.cmd` through cmd.exe all the same, so one given as `--gh` is refused: with the first
+  version, a title ran a command that way (found by the commit's security review, reproduced by `debug_mcp`).
+- **GitHub's CLI attaches no files**: the body carries the registers, the PCs and each dump's first 256 bytes; the
+  dumps and the screenshot stay in the folder.
+- Measured: `tests/debug/mcp.py` (Windows): a proposal's dumps are `--trace`'s bytes, its screenshot `--png`'s
+  file, its registers the `registers` tool's; a refused one writes nothing. Filing ran against a stand-in for gh
+  given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
+  arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
+  other code, not run here.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -10848,81 +10926,3 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
     MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
     own runs.
-
-### The SCU DSP's DMA reads one long word a step at add 1 off the B-bus (#559, 09-12-2026)
-
-- **What was wrong:** from the bus to data RAM, off the A-bus, the native stepped RA0 by add / 2 long words
-  (htmlsaturn's, `_dspDma01` and `_dspDma03`). Add 1, which the assembler takes when the add is omitted (SCU User's
-  Manual, pp. 132, 134), gave 0: every word of the transfer came from the first address.
-- **What the pages give:** the bulletin's item 16 (read add values, for the DSP's DMA instruction too):
-  add 0 or 1 in the A-bus I/O area, only 1 everywhere else; p. 134, the count from data RAM: add 0 or 1, "32bit
-  units"; item 27: from the B-bus the add must be 010B. The console (#49) had already shown add 2 (immediate count)
-  moving one long word in work RAM-H.
-- **Now** (`scu.cpp`, `_dmaReadStep`, one for both counts, held or not): work RAM-H at add 1 steps one long word, as at
-  add 2; the A-bus as before (0 stays, any other add one long word); the B-bus at 010B one long word, as before.
-- **Not known, marked `//?` there:** the adds those pages don't allow (add 0 and 4-64 on work RAM-H, add 0 on A-bus
-  areas 1-3, 2-64 on the A-bus, every add but 010B on the B-bus). They keep the old step. MAME keeps RA0 with add 1 on
-  work RAM; item 16 is taken over an emulator. No console run of add 1 (a disc is proposed).
-- **Measured** (Windows, MSVC, Release, over the round's base 3374a5e2): `emu/tests/scu/dma_read.cpp` 22 of 22 (both
-  counts, held or not, per area), its control (the step before #559 put back) fails 4, the work RAM-H add 1 cases.
-  htmlsaturn's case file has the old step in its four `wramh_add1` cases (DMA01, 03, 05, 07), left out by name; with
-  those names removed the four differ. ctest 74 of 74. The test games at 900, 1800, 2700 and 3600 and Daytona's race
-  against the base's native: 45 of 45 frames the same. The A/B doesn't see the change: temporary counters on those
-  games found no read at add 1 off the A-bus and the B-bus (their control: on `dma_read.cpp` they print its 22
-  transfers by area, add and count). The games' DSP reads are VDP1 at add 2 (count from data RAM) in every one, and
-  work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?` above. Not run:
-  Linux and macOS, the console.
-
-### The core reads what it used to refuse (#449, 09-12-2026)
-
-- **A register is read through the chip's own read, and what the read changes is put back**, not by a copy of its
-  logic: VDP2's counter latches, TVSTAT's flags and the CPUs' polling mark; the CD block's data port position and
-  CR4's "response read"; the SCSP's register bank, which its computed bits are written into. VDP1's COPR with a
-  drawing walk pending is the one read with the whole machine saved and loaded around it, and the SCU DSP's two ports
-  have a read of their own.
-- **Each SH-2's areas are read from its own state** (`Sh2::peekByte`): FRC and FICR through a copy of TEMP, SSR
-  computed from what the SCI has shifted without moving it, CCR without its purge bit. `readMemory` takes the CPU.
-- **The CD block board (#465) has no read of CR4 or of the data port without an effect** (its library offers none):
-  both are refused with that reason.
-- Measured: `tests/debug/peek.cpp` (51 checks, Windows): a boot ROM sets the chips up and stores 39 registers
-  and areas as a program reads them, and the core's reads give the same; at several instants the core's read equals
-  the SH-2's own on the saved machine; a session reading everything at every frame ends byte for byte as one nobody
-  looked at. Controls: a real read of the CD data port, of CR4 and of the DSP's data port leaves a difference, and
-  HCNT's and DMEA's stores are not what a program reads.
-
-### load takes a program just built (#448, 09-12-2026)
-
-- **A program goes on a disc and the BIOS boots it; it isn't copied into RAM.** The BIOS leaves work areas and a
-  machine state a program starts from, and the rule is LLE: nothing of the boot is skipped. The cost is the boot's
-  time, as for any disc.
-- **The disc is the SDK's `<name>.cd` beside the program, with its first file replaced** by the program; without
-  one, an IP.BIN (`ip`, `<name>.ip/IP.BIN` or beside the file) and the program. The IP.BIN's 1st read address is the
-  program's.
-- **An ELF is its loadable segments by physical address**, the gaps 0 (what `objcopy -O binary` writes), and its
-  entry must be its lowest address, where the IP.BIN's loader jumps. A bare binary takes its `address`.
-- Measured: the SDK's `hello` and `files` examples through the MCP (US BIOS 1.01a, frame 1500): the ELF and the
-  `.cue` give the same bytes in both work RAMs, VDP1's and VDP2's VRAM and colour RAM, and the same screenshot. The
-  ELF's disc is dated 1996-01-01 and the examples' `.iso` at its build; `files` reads the dates off the disc, so 80
-  bytes differ (the directory records' and the volume's dates) with the default date, and none with
-  SOURCE_DATE_EPOCH at the `.iso`'s. Control: `hello`'s ELF against `files`' differs. `tests/debug/program.cpp`: the
-  segments, the disc folder and the refusals. The Japanese BIOS 1.003 leaves `hello`'s disc black, as the base's
-  emulator does.
-
-### Proposing what is missing, from the MCP (#11, 09-12-2026)
-
-- **A folder first, GitHub only when asked twice**: `propose_issue` writes the proposal and its evidence in a new
-  folder; it files only with `file` in the call and in a server started with `--gh <full path> --gh-repo <owner/name>`,
-  so a client with the tool allowed can't publish from a server set up without them: there the call is an error that
-  says so, and the proposal is in its folder all the same. **Filing for real needs Sebas's OK.**
-- **`--gh` is a full path**: Windows looks for a bare name in the current folder before PATH, so a `gh.exe` lying in
-  a project would have been run.
-- **The program is run directly, with its arguments as a list and no shell**: a title is never read as a command.
-  Windows runs a `.bat` or `.cmd` through cmd.exe all the same, so one given as `--gh` is refused: with the first
-  version, a title ran a command that way (found by the commit's security review, reproduced by `debug_mcp`).
-- **GitHub's CLI attaches no files**: the body carries the registers, the PCs and each dump's first 256 bytes; the
-  dumps and the screenshot stay in the folder.
-- Measured: `tests/debug/mcp.py` (Windows): a proposal's dumps are `--trace`'s bytes, its screenshot `--png`'s
-  file, its registers the `registers` tool's; a refused one writes nothing. Filing ran against a stand-in for gh
-  given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
-  arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
-  other code, not run here.
