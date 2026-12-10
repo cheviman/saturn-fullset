@@ -10574,6 +10574,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #584 (dd3e8d8c, 3f324a1c, baee14db, and the join merged in three times, f9b7dd39, e1d8fe2d and b1f8804a, its
+      numbers 8ba297d3; merge 02b5755e). Measured by its session (Windows, s484c-base's native): first_state.py's disc
+      gives its 7 parts (VDP2's 141 registers, VDP2 VRAM whole, VDP1's 64 table words, 128 grey words, 15 CRAM words,
+      VDP1's 6 register writes, the clock: 221141 samples against 221140.6 +/- 73.7) and its control fails all 7, its
+      `main` 388 bytes against the disc's 324 (nm); the control first left the greys as they were, fixed in 3f324a1c.
+      Pairs a6ee3eeb against a6ee3eeb with #584, and e195e78c against b1f8804a: sgl_system 73 ok and its controls
+      failing the same parts on both (twice 4, empty 4, whole 7, word 1, order 1), sgl_cubes 4 ok, sgl_handover ok; in
+      all 14 kept sgl_system dumps VDP2 VRAM, CRAM and VDP2's registers identical, VDP1 VRAM differing only in two
+      work-RAM addresses (.text +1120 B, .data +880 B). RESDISA's mark +83 -> +314 cycles; the handler's cycles
+      1252-1355 -> 1172-1334, its 30 functions the same sizes. //? 2 bytes of sound RAM at 09FB0H differ in
+      sgl_cubes's light and depth controls in the e195 pair (one disc); sgl_cubes doesn't check sound RAM and what
+      writes them wasn't looked for. sgl_names PASS with its 5 controls failing; sgl_registers --cc gcc the same 89
+      lines and its controls the same 54; sgl_interface and install_collision ok. 0 SGL choices new to ours, 0 SGL
+      errors. One value nobody measured: TV mode bits 0 and 1 together gave VRESO 11 ("Not Allowed", ST-058-R2
+      p. 17) and now give 10, 256 lines as before, marked //? in system.c. Found on the way: sgl_handover's exten and
+      ramctl discs didn't link after #584 (LTO lost the last C reference to `_vdp2_regs_shadow`); system.c names it.
+      Join: libsgl's README 0.26.0 and sgl_registers.py 0.6.2 after #613-#616; access_place.py's docstring names the
+      base state's new place.
     - #613-#616 (1ad08113, c0c8f19d, 03ea9403, fe2b8024, 74734e89, and the join merged in twice, 2510c631 and
       4c44b25a; merge 5c550927). Measured by its session (Windows; the native of s484c-base): vdp2_test 146 checks;
       regs_controls 54 controls, each failing only its own checks; screen_plane.py 32588 ramps and 1001 turns exact,
