@@ -11137,6 +11137,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     disc's block never shows its signature after CDON and the read with no Auth Device gets 16 sectors with type 4:
     the BIOS's Auth Device is still in force.
 
+### OutRunners on the Saturn: the port's targets (#24, 10-12-2026)
+
+Sebas's letter of intent for the first port: the targets #24's measurements are judged against (10-12-2026: "1
+jugador a full screen, 2 jugadores a pantalla partida (recortando plano de la pantalla), 2 jugadores en lan. y todos
+los modos que tiene la consola, en 60fps 1 jugador"; "y que se pueda usar sin y con el cartucho de 4mb"; "tiene que
+ir por hard los sprites").
+
+- **One player, full screen, at 60 frames a second.** The only frame rate set. A PAL console shows 50 (#37).
+- **Two players on one console, the screen split**: each view is cropped from its player's screen, not scaled down.
+  Which way the screen is split, and its frame rate, are not set yet.
+- **Every mode of outrunners-port's console game**: ARCADE, 2 PLAYERS, and & KNUCKLES's CLASSIC, TIME ATTACK (its
+  ghost saved), FULL (the 31 courses in one race) and REVERSE, with its menus and the options the Saturn has an
+  equivalent for.
+- **With and without the 4 MB RAM cartridge.** Without it is the case that binds: 2 MB of work RAM, and the next
+  course read from the CD during the race, since the course changes at every fork. Plugged in, the cartridge is a
+  cache.
+- **The sprites by hardware**: the game's sprite list becomes VDP1 commands every frame, and no sprite is drawn by
+  software.
+- **Two players on two consoles linked by serial, last** (Sebas: "el lan me referia al serial", "pero eso al
+  final"): it stands for the port's NETWORK and waits for every other target.
+- **Before the port** (Sebas: "primero tendria que llevar el decomp al port y partir de ahi"): the decompilation is
+  merged into outrunners-port and the Saturn port starts from there. The decompilation's sound side is taken apart
+  first (Sebas: "nos falta terminar de desarmar el audio en el decomp"): the drive reads the courses during the
+  race, so the music can't be CD audio, and the SCSP has to play the game's own music and effects, not the arcade
+  chips' registers.
+- **Nothing is measured yet**: #24 gives the numbers, and the port's approach is decided from them.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
