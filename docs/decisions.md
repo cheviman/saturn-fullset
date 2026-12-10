@@ -8082,6 +8082,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   later under code in the buffer DRAM (the library author's measurement, not reproduced here). Table 5.5's
   5 + m1 + m2 + m3 has no term for that fetch: where the two disagree, the figure and the console are taken.
 
+### The CD block board's DMA takes bus cycles (#469, 09-12-2026)
+
+- **A DMA unit holds the bus** (HW sections 9.3.4 and 9.3.5, pp. 201-208): a dual address unit a read and a write
+  bus cycle at the CPU's states (WCR1), a single address one (DREQ with DACK) one cycle of the memory at WCR2's
+  states (Tables 8.5 and 8.6, pp. 114-115; area 1 only differs: 1 or 2 states a column, and at short pitch in burst
+  operation a silent cycle more on each write, p. 154). The CPU's next bus cycle waits until the cycles end.
+- **Burst mode** moves the whole count at once and the CPU waits the total. **Cycle-steal auto-request** moves one
+  unit after each of the CPU's bus cycles (Figure 9.10, p. 205), and while the CPU sleeps each unit is an event of
+  the board's clock; a higher-priority cycle-steal channel takes a unit between a burst's (Figure 9.12, p. 208).
+  A DREQ's unit and a timer request's hold the bus as they move. A write from outside the CPU (the C API's bus
+  write) moves every unit left.
+- **Without the clock nothing changes**: no bus is held and an auto-request moves at the write that starts it.
+- **Measured with the library's tests** (`cycles: a DMA unit's bus cycles hold the bus`): from the buffer DRAM, the
+  1200 instructions after the write that starts the transfer take 2 cycles a word more on chip to chip and 10 a
+  word from DRAM to DRAM (13 in cycle-steal, where the code's row opens again after each unit), in both modes, for
+  1, 16 and 1024 words; written 0, DMAOR moves nothing. `//?` The states are the manual's: no console measured a
+  DMA's cycles on the CD block.
+- `//?` Not modelled: how soon the DMAC takes the bus after an auto-request or a DREQ (p. 208: a DREQ's cycle two
+  states later at the earliest); the CPU's instructions already fetched run on until its next bus cycle; the
+  silent cycle of a short-pitch write after an access in its row (p. 154), which the CPU's writes don't count
+  either; the decoder's sector moves its DREQ units at one instant, as the drive model hands it the sector.
+- **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
