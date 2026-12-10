@@ -5,9 +5,10 @@
 #               channel. The emulator only runs the disc and writes the frame, the dump and the input steps; the
 #               check is here once, so htmlsaturn's frame.mjs and the native chevoz_headless are judged alike.
 #               Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      22-11-2026
-# Modified:     06-12-2026
+# Modified:     10-12-2026 (0.1.4: the PNG reader loaded once under a lock, whole before any thread sees it, #612),
+#               06-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -20,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import zlib
 from pathlib import Path
 
@@ -27,15 +29,21 @@ import chipcheck
 
 # The PNG reader is the asset sample's (sdk/samples/asset/make_expected.py), as emu/tests/compare/frame_png.py's:
 # one reader of the format, so the frames, the reference PNGs and the sample's picture are read alike.
+# Loaded once, under a lock, and published only once it has run: the slow checks call read_rgba from threads (#612),
+# and a module published before its code ran had no read_png yet for the thread that came second (modes.py on Linux,
+# the join of round s484c).
 _make_expected_module = None
+_make_expected_lock = threading.Lock()
 
 def _get_make_expected():
 	global _make_expected_module
-	if _make_expected_module is None:
-		path = Path(__file__).resolve().parent.parent / "samples" / "asset" / "make_expected.py"
-		spec = importlib.util.spec_from_file_location("make_expected", path)
-		_make_expected_module = importlib.util.module_from_spec(spec)
-		spec.loader.exec_module(_make_expected_module)
+	with _make_expected_lock:
+		if _make_expected_module is None:
+			path = Path(__file__).resolve().parent.parent / "samples" / "asset" / "make_expected.py"
+			spec = importlib.util.spec_from_file_location("make_expected", path)
+			module = importlib.util.module_from_spec(spec)
+			spec.loader.exec_module(module)
+			_make_expected_module = module
 	return _make_expected_module
 
 def read_rgba(path):
