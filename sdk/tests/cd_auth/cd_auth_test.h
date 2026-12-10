@@ -3,9 +3,9 @@
  *    Description:  A data read with no Auth Device, asked of the console's own CD block (#651): the registers, the
  *                  commands as the boot ROM 1.003 sends them, the waits, the passes and where the disc leaves what it
  *                  read. The one source for main.c and sdk/tests/cd_auth.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      10-12-2026
- *    Modified:     10-12-2026
+ *    Modified:     10-12-2026 (0.1.1: DRDY cleared before a transfer, HIRQ kept, a second read with no Auth Device)
  *    Author:       Sebastian Toyos
  */
 
@@ -24,6 +24,10 @@
 // HIRQ's bits the disc looks at (emu/src/system_bus/system_bus.h, CD_HIRQ_*, as Janus's cd-block uses them): CMOK,
 // the block takes a command; DRDY, data ready to transfer; CSCT, a sector was read; PEND, the play ended; EFLS, a
 // file system operation (Auth Device's) ended. A write to HIRQ clears the bits written 0 (cr_latches).
+// The host clears DRDY before Get TOC and Get Sector Data: Janus's cd_block_cmd_data_transfer_end clears it itself
+// after End Data Transfer, and 0.1.0, which didn't, read its control's bytes on the console before they were there
+// ("........v...." for "SEGA SEGASATURN ", 16 sectors counted). HIRQ is kept as the block left it after the TOC's
+// End Data Transfer and before each pass's data command, to see whether DRDY was still set.
 #define CA_HIRQ_CMOK			0x0001UL
 #define CA_HIRQ_DRDY			0x0002UL
 #define CA_HIRQ_CSCT			0x0004UL
@@ -163,8 +167,8 @@
 #define CA_S_OREG11			4
 
 // A pass: Reset Selector (FC), Initialize CD System, Set CD Device Connection, Get Session Info 0 and 1, Play Disc;
-// the fields to PEND and the CSCTs seen on the way; Get CD Status (where the pickup is); Get Sector Number; and when
-// partition 0 holds a sector, Set Sector Length, Get Sector Data, the fields to DRDY, the first CA_DATA_WORDS words
+// the fields to PEND and the CSCTs seen on the way; Get CD Status (where the pickup is); Get Sector Number; HIRQ; and
+// when partition 0 holds a sector, Set Sector Length, Get Sector Data, the fields to DRDY, the first CA_DATA_WORDS words
 // as two words a record word, End Data Transfer.
 #define CA_P_SELECTOR			0
 #define CA_P_INIT			(CA_P_SELECTOR + CA_CMD_WORDS)
@@ -176,7 +180,8 @@
 #define CA_P_CSCT			(CA_P_PEND_FIELDS + 1)
 #define CA_P_STATUS			(CA_P_CSCT + 1)
 #define CA_P_SECTORS			(CA_P_STATUS + CA_CMD_WORDS)
-#define CA_P_LENGTH			(CA_P_SECTORS + CA_CMD_WORDS)
+#define CA_P_HIRQ_DATA			(CA_P_SECTORS + CA_CMD_WORDS)
+#define CA_P_LENGTH			(CA_P_HIRQ_DATA + 1)
 #define CA_P_DATA_CMD			(CA_P_LENGTH + CA_CMD_WORDS)
 #define CA_P_DATA_FIELDS		(CA_P_DATA_CMD + CA_CMD_WORDS)
 #define CA_P_DATA			(CA_P_DATA_FIELDS + 1)
@@ -203,14 +208,18 @@
 #define CA_W_TOC_TRACK1			(CA_W_TOC_FIELDS + 1)
 #define CA_W_TOC_LEADOUT		(CA_W_TOC_TRACK1 + 1)
 #define CA_W_END_2			(CA_W_TOC_LEADOUT + 1)
-#define CA_W_SESSION_0			(CA_W_END_2 + CA_CMD_WORDS)
+#define CA_W_TOC_END_HIRQ		(CA_W_END_2 + CA_CMD_WORDS)
+#define CA_W_SESSION_0			(CA_W_TOC_END_HIRQ + 1)
 #define CA_W_SESSION_1			(CA_W_SESSION_0 + CA_CMD_WORDS)
-// Pass N: 1.003's read, no Auth Device; then Get Auth Status, what the block holds after it.
+// Pass N: 1.003's read, no Auth Device; then Get Auth Status, what the block holds after it. Pass N2 is the same
+// again (as 1.003 reads again): a block that gave nothing to its first read after CDON alone would give N2's.
 #define CA_W_PASS_N			(CA_W_SESSION_1 + CA_CMD_WORDS)
 #define CA_W_AUTH_N			(CA_W_PASS_N + CA_PASS_WORDS)
+#define CA_W_PASS_N2			(CA_W_AUTH_N + CA_CMD_WORDS)
+#define CA_W_AUTH_N2			(CA_W_PASS_N2 + CA_PASS_WORDS)
 // Pass A, the control: Reset Selector (FC: pass N's sectors go, as 1.00 (J) resets before its Auth Device), Auth
 // Device, the fields to EFLS, Get Auth Status, then the same read.
-#define CA_W_SELECTOR_A			(CA_W_AUTH_N + CA_CMD_WORDS)
+#define CA_W_SELECTOR_A			(CA_W_AUTH_N2 + CA_CMD_WORDS)
 #define CA_W_AUTH_DEVICE		(CA_W_SELECTOR_A + CA_CMD_WORDS)
 #define CA_W_EFLS_FIELDS		(CA_W_AUTH_DEVICE + CA_CMD_WORDS)
 #define CA_W_AUTH_A			(CA_W_EFLS_FIELDS + 1)

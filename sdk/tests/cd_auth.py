@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/cd_auth and runs its disc on the emulator (#651):
               the boot ROM 1.003 makes it, asked of the console's own CD block after CDOFF and CDON (through SAROO's
               switch on a console), then the same read after Auth Device, the control. Prints each step and judges
               only the controls.
-Version:      0.1.0
+Version:      0.1.1
 Created:      10-12-2026
-Modified:     10-12-2026
+Modified:     10-12-2026 (0.1.1: the second read with no Auth Device, HIRQ before each transfer)
 Author:       Sebastian Toyos
 
 Why it judges only the controls (#651): the reference is the console's CD block, whose answer to a read with no Auth
@@ -131,6 +131,7 @@ def print_pass(h, record, p, title):
 		print(f"   first sector's first bytes: {hex_str} '{ascii_str}'")
 	else:
 		print("   first sector: not read")
+	print(f"   HIRQ before the data command {record[p + h['CA_P_HIRQ_DATA']]:04X}")
 
 
 def print_steps(h, record):
@@ -156,11 +157,14 @@ def print_steps(h, record):
 	leadout_fad = leadout_word & 0xFFFFFF
 	print(f"   Get TOC {cmd_text(h, record, h['CA_W_TOC'])}, DRDY in {ft(h, record[h['CA_W_TOC_FIELDS']])}, "
 		f"track 1 ctrl/adr {toc_ctrl:02X} FAD {toc_fad:06X}, lead-out FAD {leadout_fad:06X}")
-	print(f"   End Data Transfer {cmd_text(h, record, h['CA_W_END_2'])}")
+	print(f"   End Data Transfer {cmd_text(h, record, h['CA_W_END_2'])}, HIRQ after it "
+		f"{record[h['CA_W_TOC_END_HIRQ']]:04X}")
 	print(f"   Get Session Info 0 {cmd_text(h, record, h['CA_W_SESSION_0'])}")
 	print(f"   Get Session Info 1 {cmd_text(h, record, h['CA_W_SESSION_1'])}")
 	print_pass(h, record, h["CA_W_PASS_N"], "N: 1.003's read, no Auth Device")
 	print(f"   Get Auth Status after it: {auth_text(h, record, h['CA_W_AUTH_N'])}")
+	print_pass(h, record, h["CA_W_PASS_N2"], "N2: the same read again, no Auth Device")
+	print(f"   Get Auth Status after it: {auth_text(h, record, h['CA_W_AUTH_N2'])}")
 	print("A: the control, Auth Device first")
 	print(f"   Reset Selector {cmd_text(h, record, h['CA_W_SELECTOR_A'])}")
 	print(f"   Auth Device {cmd_text(h, record, h['CA_W_AUTH_DEVICE'])}, EFLS in {ft(h, record[h['CA_W_EFLS_FIELDS']])}")
@@ -291,10 +295,12 @@ def main():
 		if failures:
 			return 1
 		n_n = sectors(h, record, h["CA_W_PASS_N"])
+		n_n2 = sectors(h, record, h["CA_W_PASS_N2"])
 		n_a = sectors(h, record, h["CA_W_PASS_A"])
 		t_n = record[h["CA_W_AUTH_N"] + h["CA_C_CR"] + 1]
 		t_a = record[h["CA_W_AUTH_A"] + h["CA_C_CR"] + 1]
-		print(f"without Auth Device: {n_n} sectors, auth type {t_n:04X} after; with: {n_a} sectors, auth type {t_a:04X}")
+		print(f"without Auth Device: {n_n} sectors, auth type {t_n:04X} after, again {n_n2}; with: {n_a} sectors, "
+			f"auth type {t_a:04X}")
 		print("COMPLETE (controls hold; the block's answer with no Auth Device is the console's to give, #651)")
 		return 0
 	finally:

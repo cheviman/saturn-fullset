@@ -10267,15 +10267,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
     16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
     after a SYSRES (#650).
-- **Open, #651**: past the logo no disc starts on 1.003, in Mednafen either. The ROM never sends Auth Device (E0H),
-  which 1.00 (J) sends before the same reads, and the native's CD block gives no data sector to an unauthenticated
-  disc, so its 15 reads of FAD 150 on find 0 sectors. How a console with this ROM read its disc is `//?` until one
-  is measured.
-  - The question goes to the console with `sdk/tests/cd_auth` 0.1.0 (10-12-2026): CDOFF and CDON (through SAROO's
-    switch on a console), 1.003's read command for command, Get Auth Status, then Auth Device and the same read as
-    the control. On the native (emu-631's build, US BIOS 1.01a, 3000 frames): no Auth Device, the drive reads the
-    16 sectors (16 CSCT, PEND) and partition 0 holds 0, auth type 0; after Auth Device, type 4 and 16 sectors that
-    begin "SEGA SEGASATURN ".
+- **#651: past the logo no disc starts on 1.003, and the console's CD block agrees with the native's**. The ROM
+  never sends Auth Device (E0H), which 1.00 (J) sends before the same reads, and the native's CD block gives no data
+  sector to an unauthenticated disc, so its 15 reads of FAD 150 on find 0 sectors.
+  - **The console** (US Model 2, its own CD block through SAROO's switch, an original disc in its drive, the
+    console's BIOS; `sdk/tests/cd_auth` 0.1.0, photographed 10-12-2026): after CDOFF and CDON the block showed its
+    signature in 25 fields and the drive paused in 190, Get Hardware Info `0100 0002 0000 0700`, the disc's TOC track
+    1 `41 000096`, lead-out `01 02B776`. 1.003's read, command for command (48FC, `0400 0000 0000 050F`, `3000`,
+    `1080 0096 0080 0010`, `5100`): CSCT 16 times, PEND in 16 fields, the pickup at FAD 0000A6, **partition 0 with
+    0 sectors**, and Get Auth Status **type 0** after it. The control: Auth Device, EFLS in 283 fields, type 4, and
+    the same read left **16 sectors**.
+  - **The native's gate stays** (`_cdDriveStep`, `if(cd.authType)`, its comment with this measurement): CSCT comes
+    for every sector read, and a sector reaches the filters only once the disc is authenticated. On the native
+    (emu-631's build, US BIOS 1.01a, 3000 frames) the disc gives the same rows: 16 CSCT, 0 sectors, type 0; after
+    Auth Device, type 4 and 16 sectors that begin "SEGA SEGASATURN ".
+  - `//?` Which CD block 1.003, dated before the Japanese launch, went with is not known: on the Model 2's block its
+    reads find nothing, as on the native, so 1.003 boots no disc here and that is not taken for a fault. Whether a
+    disc of type 1-3 (a data CD, a copy) gets its sectors is not measured; the native gives them, as Mednafen does.
+  - 0.1.0's control said "BAD" on the console for its bytes alone (`........v....` where "SEGA SEGASATURN " is):
+    the disc never cleared DRDY, which Janus's `cd_block_cmd_data_transfer_end` clears itself after End Data
+    Transfer, so it read DTR before the sector was there. 0.1.1 clears it before each transfer, keeps HIRQ before
+    it, and reads 1.003's sectors a second time with no Auth Device (a block that gave nothing to its first read
+    after CDON alone would give that one's).
   - Mednafen is no reference here. Its `cdb.c` (beetle-saturn, read 10-12-2026) gates a data sector on the same
     rule, `if(AuthDiscType)` before `FilterBuf` in its play phase, where the native's comes from, and its own TODO
     says it doesn't respect the auth type fully. Its SMPC CDOFF and CDON are a TODO too, so on Mednafen 1.32.1 the

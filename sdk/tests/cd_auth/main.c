@@ -7,9 +7,9 @@
  *                  command for command, and Get Auth Status; then the control: Auth Device and the same read, which
  *                  must leave the disc's first 16 sectors in partition 0. It writes what it read to VDP2 VRAM, which
  *                  sdk/tests/cd_auth.py reads.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      10-12-2026
- *    Modified:     10-12-2026
+ *    Modified:     10-12-2026 (0.1.1: DRDY cleared before a transfer, HIRQ kept, a second read with no Auth Device)
  *    Author:       Sebastian Toyos
  *
  *    The registers, the commands, the waits, the passes and the record are in cd_auth_test.h. The disc judges only its
@@ -23,7 +23,7 @@
 
 #include "cd_auth_test.h"
 
-#define VERSION			"cd_auth 0.1.0 (#651)"
+#define VERSION			"cd_auth 0.1.1 (#651)"
 
 #define REG16(off)		(*(volatile uint16_t *)CD_BLOCK(off))
 #define SAROO_ID		(*(volatile uint16_t *)CA_SAROO_ID_ADDR)
@@ -224,6 +224,7 @@ _toc(void)
 {
 	uint32_t * const slot = &_record[CA_W_TOC];
 
+	_hirq_clear(CA_HIRQ_DRDY);
 	_plain(slot, CA_CMD_GET_TOC);
 
 	const uint32_t size = slot[CA_C_CR + 1];
@@ -254,6 +255,7 @@ _toc(void)
 		}
 	}
 	_plain(&_record[CA_W_END_2], CA_CMD_END_TRANSFER);
+	_record[CA_W_TOC_END_HIRQ] = REG16(CA_HIRQ);
 }
 
 // The read 1.003 makes (cd_auth_test.h), at the pass's words p: Reset Selector, Initialize CD System, Set CD Device
@@ -302,6 +304,8 @@ _pass(uint32_t p)
 	_command(&pass[CA_P_SECTORS], CA_CMD_GET_SECTOR_NUMBER, 0, CA_PARTITION << CA_OPERAND_SHIFT, 0,
 	    CA_CMD_WAIT_FIELDS);
 
+	pass[CA_P_HIRQ_DATA] = REG16(CA_HIRQ);
+
 	const bool any = (pass[CA_P_SECTORS + CA_C_FIELDS] != CA_TIMEOUT) &&
 	    (_status(&pass[CA_P_SECTORS]) != CA_STATUS_REJECT) && (pass[CA_P_SECTORS + CA_C_CR + 3] != 0);
 
@@ -316,6 +320,7 @@ _pass(uint32_t p)
 		return;
 	}
 
+	_hirq_clear(CA_HIRQ_DRDY);
 	_command(&pass[CA_P_LENGTH], CA_CMD_SET_SECTOR_LENGTH | CA_SECTOR_LENGTH_2048,
 	    CA_SECTOR_LENGTH_2048 << CA_OPERAND_SHIFT, 0, 0, CA_CMD_WAIT_FIELDS);
 	_command(&pass[CA_P_DATA_CMD], CA_CMD_GET_SECTOR_DATA, 0, CA_PARTITION << CA_OPERAND_SHIFT, CA_DATA_SECTORS,
@@ -455,6 +460,9 @@ _step_no_auth(void)
 	_pass(CA_W_PASS_N);
 	_step("N: Get Auth Status");
 	_plain(&_record[CA_W_AUTH_N], CA_CMD_GET_AUTH_STATUS);
+	_step("N2: the same read again");
+	_pass(CA_W_PASS_N2);
+	_plain(&_record[CA_W_AUTH_N2], CA_CMD_GET_AUTH_STATUS);
 }
 
 static void
@@ -648,6 +656,9 @@ _page(void)
 	_pass_lines(CA_W_PASS_N, 9, 10, 11);
 	s = &_record[CA_W_AUTH_N];
 	dbgio_printf(AT(12, 1) " then Get Auth Status: type %04lX", s[2]);
+	s = &_record[CA_W_PASS_N2];
+	dbgio_printf(AT(13, 1) "N2 again: CSCT %lu sectors %lu type %04lX", s[CA_P_CSCT], _sectors(CA_W_PASS_N2),
+	    _record[CA_W_AUTH_N2 + CA_C_CR + 1]);
 
 	dbgio_printf(AT(14, 1) "A: Auth Device first (control)");
 	s = &_record[CA_W_AUTH_A];
@@ -655,6 +666,8 @@ _page(void)
 	    _ft(_record[CA_W_EFLS_FIELDS], t2), s[2]);
 	_pass_lines(CA_W_PASS_A, 16, 17, 18);
 	dbgio_printf(AT(19, 1) " control: %s", _control_ok() ? "ok" : "BAD");
+	dbgio_printf(AT(20, 1) "HIRQ TOC end %04lX data N %04lX A %04lX", _record[CA_W_TOC_END_HIRQ],
+	    _record[CA_W_PASS_N + CA_P_HIRQ_DATA], _record[CA_W_PASS_A + CA_P_HIRQ_DATA]);
 
 	dbgio_printf(AT(22, 1) "fields: --- timed out");
 	dbgio_printf(AT(24, 1) "complete! page 1 of 1");
