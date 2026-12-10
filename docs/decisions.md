@@ -9139,8 +9139,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   turn) fail where they failed.
   `py sdk/tests/sgl_names.py build/sdk`: PASS, liblayer2d has no SGL name. The libraries build without a warning
   in the new and changed files.
+  `py sdk/tests/sgl_list.py build/sdk` (native, the round's base chevoz_headless): ok, every record 0 differences,
+  list_sprites' 1602 commands and 25206 words and list_z's 19807 values among them; the output is the one 4b824e92
+  gives, line for line.
   **Not measured:** Linux and macOS (the join's); the console; the cycles of slDispSpriteHV and slDispSprite4P
-  before and after (each word now goes through a call); the native run is the next commit's.
+  before and after (each word now goes through a call).
 
 ### draw_list in the program's memory; libsgl's list over it (#579, 08-12-2026)
 
