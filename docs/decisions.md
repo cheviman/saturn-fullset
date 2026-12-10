@@ -9845,6 +9845,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   byte the same before and after. Linux and macOS: not measured here, the join's.
   `sgl_names.py` passes (no SGL name in any library, its five controls fail).
 
+- **A write to ENDR ends the VDP1's drawing at the write** (09-12-2026, #429). ST-013-R3 4.5, p. 51: It forces the
+  drawing now being processed to stop, and an interrupted drawing cannot be resumed. The draw end
+  command isn't fetched, so CEF stays 0 and no draw end interrupt comes (4.6, p. 52), and COPR keeps the abnormally
+  ended table's address (4.8, p. 55). The tables whose fetch starts by the write are drawn; a drawing whose draw end
+  command's fetch has ended by then raises CEF as usual. A change or a new start ends it the same way, so the same
+  path does it.
+  - **Not known** (`//?` at `Vdp1::forceEnd`): the manual says the stop comes about 30 clock cycles after the write,
+    not which cycle; the native takes the write's. A table whose fetch has started is
+    drawn whole, where the console stops among its dots. Data other than 0000H is taken as the same trigger. A console
+    disc would settle them.
+  - **Measured** (Windows, `test_vdp1_draw_time`): ENDR written once COPR reaches the sixth of 16 polygons gives the
+    five before it, none after it, no draw end, CEF 0 and COPR at that table through three fields; a two-field list cut
+    in the same way is never resumed. Control: the same list with no ENDR draws all 16 and ends. On the base's sources
+    the cut cases fail.
+- **The save state takes the walk's own limit** (09-12-2026, #455). A drawing on the system clock counts the tables it
+  walks up to `VDP1_VRAM_TABLES` (16384, what VDP1 VRAM holds), but the state's check read the untimed walk's 4000, so
+  a state saved mid-draw past it couldn't be loaded. The check now takes `VDP1_VRAM_TABLES` when the machine has a
+  scheduler. The walk's count also stays at that limit: a looping list in manual mode counted one more on every field it
+  resumed, past any limit. No new field: `STATE_VERSION` stays.
+  - **Measured** (Windows): Sega Rally Championship Plus Netlink Edition (USA) at frame 2096, where its list loops: the
+    base saves a state it then refuses to load; this build loads it, and frames 2097-2396 have the same hashes as the
+    run that didn't stop. The ticket's frame 2100 loads on both: it was reported before the drawing's time (#428).
+    `test_vdp1_draw_time` saves past 4000 tables and loads to the same state. Linux and macOS: not measured here.
+
 ### The sound side runs on the 68000's own clock: the SH-2's segment cuts no longer move it (#485, 09-12-2026)
 
 - **What was wrong**: two discs whose programs never touch the sound side once they start ended up with different
