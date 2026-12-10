@@ -10591,3 +10591,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the SH-2's own on the saved machine; a session reading everything at every frame ends byte for byte as one nobody
   looked at. Controls: a real read of the CD data port, of CR4 and of the DSP's data port leaves a difference, and
   HCNT's and DMEA's stores are not what a program reads.
+
+### load takes a program just built (#448, 09-12-2026)
+
+- **A program goes on a disc and the BIOS boots it; it isn't copied into RAM.** The BIOS leaves work areas and a
+  machine state a program starts from, and the rule is LLE: nothing of the boot is skipped. The cost is the boot's
+  time, as for any disc.
+- **The disc is the SDK's `<name>.cd` beside the program, with its first file replaced** by the program; without
+  one, an IP.BIN (`ip`, `<name>.ip/IP.BIN` or beside the file) and the program. The IP.BIN's 1st read address is the
+  program's.
+- **An ELF is its loadable segments by physical address**, the gaps 0 (what `objcopy -O binary` writes), and its
+  entry must be its lowest address, where the IP.BIN's loader jumps. A bare binary takes its `address`.
+- Measured: the SDK's `hello` and `files` examples through the MCP (US BIOS 1.01a, frame 1500): the ELF and the
+  `.cue` give the same bytes in both work RAMs, VDP1's and VDP2's VRAM and colour RAM, and the same screenshot. The
+  ELF's disc is dated 1996-01-01 and the examples' `.iso` at its build; `files` reads the dates off the disc, so 80
+  bytes differ (the directory records' and the volume's dates) with the default date, and none with
+  SOURCE_DATE_EPOCH at the `.iso`'s. Control: `hello`'s ELF against `files`' differs. `tests/debug/program.cpp`: the
+  segments, the disc folder and the refusals. The Japanese BIOS 1.003 leaves `hello`'s disc black, as the base's
+  emulator does.
