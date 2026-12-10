@@ -9641,6 +9641,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     swapped it fails).
   - `install_collision.py`: ok, the install's 268 files overwrite none of the toolchain's 1447, the new
     `janus/sys/first-state.h` among them.
+  - **On s484c-join e195e78c** (#586, #612, #621, #622 too), e195e78c before against b1f8804a after:
+    - `sgl_system.py`, `sgl_cubes.py` and `sgl_handover.py` are ok on both sides, with the same differences as on
+      a6ee3eeb, but one;
+    - the exception: 2 bytes of sound RAM at 09FB0H differ, 469C to 3EE2, in sgl_cubes's light and depth controls
+      (one disc), and in none of its other four discs nor in a6ee3eeb's pair. //? What writes them isn't looked
+      for: sgl_cubes.py prints sound RAM's hash, the judge's file, but checks only VDP1 VRAM;
+    - `first_state.py` PASS.
   - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
 
 ## Hardware on the bench
