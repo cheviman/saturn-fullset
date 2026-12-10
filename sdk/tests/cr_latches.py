@@ -4,9 +4,9 @@ Name:         cr_latches.py
 Description:  Builds sdk/tests/cr_latches and runs its disc on the emulator (#234): the CD block's CR1-CR4 latches and
               address decode, as the disc asks them of the console's own CD block through SAROO's switch. Prints
               each row's values and what they say; it judges nothing.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it judges nothing (#234): the reference is the console's CD block, and what it answers is what the disc is for.
@@ -42,6 +42,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from frt_perf import read_cache
 from sh2_cache import read_header
@@ -186,6 +187,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

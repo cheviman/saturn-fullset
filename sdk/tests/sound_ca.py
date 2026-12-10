@@ -4,9 +4,9 @@ Name:         sound_ca.py
 Description:  Builds sdk/tests/sound_ca, the CA probe (#403), runs its two discs in the native emulator and reads
               what the 68000 read: how many reads of CA, right after a slot that played is keyed on again, still give
               the last play's value, beside a slot that never played. --build-only leaves the disc for the console.
-Version:      0.1.1
+Version:      0.1.2
 Created:      05-12-2026
-Modified:     05-12-2026
+Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #403): the sound driver finds where a slot reads by its CA (ST-077-R2 p. 88-89), and
@@ -45,6 +45,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from audio_codecs import read_header
 from frt_perf import read_cache
@@ -192,6 +193,8 @@ def main():
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

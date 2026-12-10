@@ -5,9 +5,9 @@ Description:  A program that runs past high work RAM's end doesn't link (#501): 
               partition loaded after .bss, which janus.x's ASSERT on ___end stops. One that fits links. The control
               is janus.x as it was before #501: the same two programs link there. A program on the SGL face that
               runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so.
-Version:      0.3.0
+Version:      0.3.1
 Created:      07-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#501): janus.x placed .bss at an explicit address and in no memory region, so ld never
@@ -50,6 +50,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 from sci_out import read_cache
 
 # High work RAM's end: 1 MB at 06000000H (SCU User's Manual, third version, figure 1.3, p. 4).
@@ -214,6 +215,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		linked = ["fits", "past_before_501", "uncached_before_501"]
 		for cmd in (configure, [cmake, "--build", str(out), "--target"] + [f"bss_overflow_{n}_bin" for n in linked]):
 			r = subprocess.run(cmd, capture_output=True, text=True)

@@ -4,9 +4,9 @@ Name:         sgl_list_cost.py
 Description:  Prints what libsgl's list costs the master SH-2 (#579), from sgl_list_cost/cost.c's disc: the calls that
               put a command in the list, and slSynch's close and send of it. Its control, a loop whose cycles the
               SH7604's manual gives, must come out right.
-Version:      0.1.0
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Each row is the least of 8 passes, less the empty call's, with the code in the cache after the first pass (game2d's
@@ -33,6 +33,9 @@ PROJECT = HERE / "sgl_list_cost"
 CLOCK_DIV = 8
 # The boot, slInitSystem's warm-up, and 9 rows of 8 passes of a frame or two each.
 FRAMES = 1800
+# cost.c's last line, before it loops: the run stops at the end of the frame it went out in, FRAMES only the cap
+# (#621).
+LAST_LINE = "done"
 
 CONTROL = "control"
 NOTHING = "nothing"
@@ -47,7 +50,9 @@ ROWS = [CONTROL, NOTHING, "slSetSprite", "slDispSprite4P", "slDispSpriteHV angle
 def main():
 	sys.path.insert(0, str(HERE))
 	import buildlog
+	import buildtree
 	import framecheck
+	import sci_project
 	from sci_out import parse_sci_out, read_cache
 
 	parser = argparse.ArgumentParser(description="Print the cost of libsgl's list.")
@@ -73,6 +78,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(folder / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
@@ -81,7 +88,7 @@ def main():
 
 		out = folder / "sci-cost.txt"
 		r = subprocess.run([str(run.path), str(folder / "build" / "sgl_list_cost.cue"), str(FRAMES), run.bios,
-			"--sci-out", str(out)], capture_output=True, text=True)
+			"--sci-out", str(out), *sci_project.until_args(run, LAST_LINE)], capture_output=True, text=True)
 		if r.returncode or not out.is_file():
 			print(f"FAIL the emulator ended with code {r.returncode}\n{r.stderr[-1000:]}")
 			return 1

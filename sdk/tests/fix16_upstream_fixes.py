@@ -3,9 +3,9 @@ Name:         fix16_upstream_fixes.py
 Description:  The four gamemath fixes Janus took from libyaul (#496) on the native emulator: builds
               sdk/tests/fix16_upstream_fixes from a reference build of the sdk, runs the disc with --sci-out and
               checks what fix16_overflow_add/_sub, fix16_lerp8, fix16_high_mul and fix16_atan2 gave on each case.
-Version:      0.1.0
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The references are external, each the function's contract worked out in Python:
@@ -43,12 +43,17 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the lines, about 4 KB at the SCI's 9600 bit/s,
 # take about four seconds more.
 FRAMES = 1800
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 WORD = 1 << 32
 WORD_MASK = WORD - 1
@@ -232,6 +237,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)
@@ -246,7 +253,8 @@ def main():
 			return 1
 
 		out_file = base / "fix16_upstream_fixes-sci-out.txt"
-		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+		cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+			*sci_project.until_args(run, LAST_LINE)]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode != 0:
 			print(f"FAIL: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -262,7 +270,7 @@ def main():
 			return 1
 
 		text = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master").decode("ascii", errors="replace")
-		if "done" not in text.splitlines():
+		if LAST_LINE not in text.splitlines():
 			print(f"FAIL the program did not reach its end\n{text[-200:]}")
 			return 1
 

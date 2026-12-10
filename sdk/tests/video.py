@@ -4,10 +4,12 @@ Name:         video.py
 Description:  Measures a modern standard video decoder on the SH-2 (issue #50): encodes a clip as H.264 baseline at
               lower and lower settings, decodes it on the native emulator with h264bsd (Android's decoder), checks
               every frame against ffmpeg's decoder, and prints each setting's CPU, RAM and quality, with Cinepak's
-              quality at the same rate beside it. --build-only leaves the disc for a console.
-Version:      0.1.0
+              quality at the same rate beside it. --build-only leaves the disc for a console. The settings' clips
+              are encoded in threads and come out in the settings' order (#612).
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.0: the clips encoded in threads, --jobs, x264 in one thread so its stream repeats, #612;
+              the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #50): H.264 decodes to the same bits in every decoder, so ffmpeg's frames are the
@@ -25,7 +27,7 @@ The control: --control flip flips a byte in the middle of the first clip, on the
 ffmpeg's, or its decoder must refuse it.
 
     py sdk/tests/video.py <repository's build of the sdk> [--third-party FOLDER] [--fetch] [--movie FILE]
-        [--start SECONDS] [--seconds N] [--build-only] [--control flip] [--keep FOLDER]
+        [--start SECONDS] [--seconds N] [--build-only] [--control flip] [--keep FOLDER] [--jobs N]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
 It needs ffmpeg on PATH, with libx264. --fetch clones h264bsd at the commit below into the third-party folder
@@ -43,7 +45,9 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import pieces
 from audio_codecs import BYTES_A_KB, Run, disc_run, fetch, read_header, third_party_check
 from frt_perf import CLOCK_HZ, read_cache
 
@@ -64,6 +68,9 @@ SECONDS = 2
 # The clip made here, at a size and rate above every setting's.
 MADE = "mandelbrot=size=640x448:rate=30:start_scale=0.2:end_scale=0.002:end_pts=120"
 
+
+# x264's threads: one, so that its stream is the same on every run (main(), #612).
+X264_THREADS = 1
 
 # ffmpeg's Cinepak quality setting (-q:v, lower is better), from the best to the one that gave its least rate here.
 CINEPAK_Q_BEST = 1
@@ -122,6 +129,7 @@ def main():
 	parser.add_argument("--control", choices=["flip"], help="flip a byte of the first clip on the disc: its frames must differ")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args()
 	try:
 		run = None if args.build_only else framecheck.resolve_run(args)
@@ -161,8 +169,11 @@ def main():
 		clips_dir = base / "clips"
 		(clips_dir / "CLIPS").mkdir(parents=True, exist_ok=True)
 		source = (["-ss", args.start, "-i", args.movie] if args.movie else ["-f", "lavfi", "-i", MADE]) + ["-t", args.seconds]
-		clips = []
-		for name, width, height, rate, kbps, tuning in SETTINGS:
+
+		# A setting is a piece (#612): its files are named by it, and ffmpeg's output for the same input and options
+		# doesn't depend on what else runs (x264's threads are as many as the machine's cores, not as the load).
+		def encode_setting(setting):
+			name, width, height, rate, kbps, tuning = setting
 			original = base / f"{name}.original.mkv"
 			encoded = clips_dir / "CLIPS" / f"{name}.264"
 			cinepak = base / f"{name}.cinepak.avi"
@@ -170,16 +181,22 @@ def main():
 			Run.out(ffmpeg, "-v", "error", "-y", *source, "-an", "-vf", f"fps={rate},scale={width}:{height}:flags=lanczos",
 				"-pix_fmt", "yuv420p", "-c:v", "ffv1", original)
 			# One I frame, no B frames, one reference frame: what baseline has and what takes the least memory.
-			Run.out(ffmpeg, "-v", "error", "-y", "-i", original, "-c:v", "libx264", "-profile:v", "baseline",
-				"-preset", "veryslow", *tuning, "-refs", "1", "-g", "9999", "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 2}k",
-				"-bufsize", f"{kbps * 2}k", "-f", "h264", encoded)
+			# x264 in one thread (X264_THREADS): with its own threads and the rate limits its stream differed from one
+			# run to the next, the frames too, alone or beside other encodes (measured 09-12-2026, ffmpeg 8.0.1: two
+			# runs in series, two different streams; with one thread, six runs, two in series and four at once, the
+			# same bytes). The settings are encoded at once in threads instead (#612).
+			Run.out(ffmpeg, "-v", "error", "-y", "-i", original, "-c:v", "libx264", "-threads", X264_THREADS,
+				"-profile:v", "baseline", "-preset", "veryslow", *tuning, "-refs", "1", "-g", "9999", "-b:v", f"{kbps}k",
+				"-maxrate", f"{kbps * 2}k", "-bufsize", f"{kbps * 2}k", "-f", "h264", encoded)
 			size, digest = ffmpeg_frames(ffmpeg, encoded, h)
 			frames = size // (width * height * 3 // 2)
 			encoded_kbps = encoded.stat().st_size * 8 * rate / frames / 1000
 			cinepak_kbps = cinepak_encode(ffmpeg, original, cinepak, frames, rate, encoded_kbps)
-			clips.append({"name": name, "rate": rate, "width": width, "height": height, "frames": frames, "hash": digest,
+			return {"name": name, "rate": rate, "width": width, "height": height, "frames": frames, "hash": digest,
 				"kbps": encoded_kbps, "quality": quality(ffmpeg, encoded, original),
-				"cinepak": quality(ffmpeg, cinepak, original), "cinepak_kbps": cinepak_kbps})
+				"cinepak": quality(ffmpeg, cinepak, original), "cinepak_kbps": cinepak_kbps}
+
+		clips = pieces.run("video clips", SETTINGS, encode_setting, args.jobs)
 
 		lines = ["/* Written by video.py */", "#ifndef CLIPS_H", "#define CLIPS_H", "", "#include <stdint.h>", "",
 			"typedef struct { const char *name; const char *path; uint32_t rate; uint32_t hash; } clip_t;", "",
@@ -200,6 +217,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

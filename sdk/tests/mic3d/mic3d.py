@@ -37,9 +37,10 @@
 #               (projection.py display_mode): besides what a near disc checks, each line of the frame's regions on
 #               its own in double-density interlace, and the colours through colour RAM where the frame buffer has
 #               8 bits a dot. Every disc that draws has its clear polygon's corners checked (#381).
-# Version:      0.11.0
+# Version:      0.12.0
 # Created:      21-11-2026
-# Modified:     02-12-2026
+# Modified:     09-12-2026 (0.12.0: the screen set_screen sets is the thread's, so modes.py checks discs in threads,
+#               #612)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -49,6 +50,7 @@ import os
 import pathlib
 import re
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
@@ -374,16 +376,23 @@ def apply_control(vram, proj, control):
 # from its edges and from every face drawn after it, whose every pixel is the face's CMDCOLR. The VDP1 draws
 # the pixels whose centre is inside the quad; the margin keeps the box clear of where fix16 and float
 # could disagree on an edge (#109's one pixel).
-SCREEN_WIDTH = projection.SCREEN_WIDTH
-SCREEN_HEIGHT = projection.SCREEN_HEIGHT
 REGION_SIZE = 3
 REGION_MARGIN = 2
 
 
+class _Screen(threading.local):
+	"""The screen the frame's regions are looked for in, set_screen's: each thread's own, since modes.py checks
+	discs of several modes at once in threads (#612). A thread that sets none has projection's."""
+	width = projection.SCREEN_WIDTH
+	height = projection.SCREEN_HEIGHT
+
+
+_screen = _Screen()
+
+
 def set_screen(mode):
 	"""The screen the frame's regions are looked for in: the VDP1's, in its own dots (#111)."""
-	global SCREEN_WIDTH, SCREEN_HEIGHT
-	SCREEN_WIDTH, SCREEN_HEIGHT = mode["width"], mode["height"]
+	_screen.width, _screen.height = mode["width"], mode["height"]
 
 
 def display_regions(regions, mode):
@@ -507,15 +516,15 @@ def _candidate_toplefts(vertices):
 	xs = [vertex[0] for vertex in vertices]
 	ys = [vertex[1] for vertex in vertices]
 
-	first_px = max(0, math.floor(min(xs) + SCREEN_WIDTH / 2))
+	first_px = max(0, math.floor(min(xs) + _screen.width / 2))
 	last_px = min(
-		SCREEN_WIDTH - REGION_SIZE,
-		math.ceil(max(xs) + SCREEN_WIDTH / 2),
+		_screen.width - REGION_SIZE,
+		math.ceil(max(xs) + _screen.width / 2),
 	)
-	first_py = max(0, math.floor(min(ys) + SCREEN_HEIGHT / 2))
+	first_py = max(0, math.floor(min(ys) + _screen.height / 2))
 	last_py = min(
-		SCREEN_HEIGHT - REGION_SIZE,
-		math.ceil(max(ys) + SCREEN_HEIGHT / 2),
+		_screen.height - REGION_SIZE,
+		math.ceil(max(ys) + _screen.height / 2),
 	)
 
 	candidates = []
@@ -528,8 +537,8 @@ def _candidate_toplefts(vertices):
 def _centre_distance(topleft, centroid):
 	"""Squared distance from the box's centre to the centroid; squared is enough to sort."""
 	px, py = topleft
-	centre_x = px + REGION_SIZE / 2 - SCREEN_WIDTH / 2
-	centre_y = py + REGION_SIZE / 2 - SCREEN_HEIGHT / 2
+	centre_x = px + REGION_SIZE / 2 - _screen.width / 2
+	centre_y = py + REGION_SIZE / 2 - _screen.height / 2
 	dx = centre_x - centroid[0]
 	dy = centre_y - centroid[1]
 	return dx * dx + dy * dy
@@ -542,8 +551,8 @@ def _box_corners(px, py):
 	(px + 0.5 - SCREEN_WIDTH / 2, py + 0.5 - SCREEN_HEIGHT / 2). The box covers
 	REGION_SIZE pixels, hence its outer edges at px and px + REGION_SIZE.
 	"""
-	left = px - SCREEN_WIDTH / 2
-	top = py - SCREEN_HEIGHT / 2
+	left = px - _screen.width / 2
+	top = py - _screen.height / 2
 	right = left + REGION_SIZE
 	bottom = top + REGION_SIZE
 	return ((left, top), (right, top), (right, bottom), (left, bottom))
@@ -868,7 +877,7 @@ def turn_regions(face, later_faces, table):
 		model = face["order"][k]
 		letter = "ABCD"[model]
 		vx, vy = vertices[k]
-		if not (-SCREEN_WIDTH / 2 <= vx <= SCREEN_WIDTH / 2 and -SCREEN_HEIGHT / 2 <= vy <= SCREEN_HEIGHT / 2):
+		if not (-_screen.width / 2 <= vx <= _screen.width / 2 and -_screen.height / 2 <= vy <= _screen.height / 2):
 			continue
 		# The quad seen from this corner: it, its two neighbours, the opposite one.
 		quad = [vertices[(k + i) % CORNERS] for i in range(CORNERS)]
@@ -876,9 +885,9 @@ def turn_regions(face, later_faces, table):
 		for f in TURN_REGION_FRACTIONS:
 			cx = vx + f * (centroid[0] - vx)
 			cy = vy + f * (centroid[1] - vy)
-			px = int(round(cx + SCREEN_WIDTH / 2 - REGION_SIZE / 2))
-			py = int(round(cy + SCREEN_HEIGHT / 2 - REGION_SIZE / 2))
-			if px < 0 or py < 0 or px + REGION_SIZE > SCREEN_WIDTH or py + REGION_SIZE > SCREEN_HEIGHT:
+			px = int(round(cx + _screen.width / 2 - REGION_SIZE / 2))
+			py = int(round(cy + _screen.height / 2 - REGION_SIZE / 2))
+			if px < 0 or py < 0 or px + REGION_SIZE > _screen.width or py + REGION_SIZE > _screen.height:
 				continue
 			corners = _box_corners(px, py)
 			if not _box_inside_quad(corners, vertices, REGION_MARGIN):

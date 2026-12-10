@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.5.1
+Version:      0.6.0
 Created:      28-11-2026
-Modified:     08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
+Modified:     09-12-2026 (0.6.0: the controls in threads, --jobs, each a piece of pieces.py's, #612),
+              08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
               08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
               with it on the PC, #571), 08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
               lines scroll.md says each misses, #531), 07-12-2026 (0.3.0: the rotation parameter functions, #380's
@@ -62,6 +63,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import pieces
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -1428,6 +1431,7 @@ def main():
 	parser.add_argument("--keep")
 	parser.add_argument("--errors", type=int, default=12)
 	parser.add_argument("--controls", action="store_true", help="run the controls")
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args()
 	if args.controls:
 		return controls(args)
@@ -1535,10 +1539,17 @@ def controls(args):
 	secs = sections(SPEC_ROOT, "scroll")
 	functions = sorted(name for name, (_s, lines) in secs.items() if any(l.startswith("Measured (#270)") for l in lines))
 	files = functions + sorted(SHARED)
-	bad = 0
+	# Each control is a piece of its own (#612): a run of this script on a copy in a folder of its own, all of them in
+	# threads (pieces.py), each returning 1 if it didn't fail as it must; they print in this order whichever ends first.
+	pending = []
 
-	def run_on(name, change, expect, count=None, code=None):
-		nonlocal bad
+	def later(work, *a, **kw):
+		pending.append(lambda: work(*a, **kw))
+
+	def run_on(*a, **kw):
+		later(spec_control, *a, **kw)
+
+	def spec_control(name, change, expect, count=None, code=None):
 		folder = tempfile.mkdtemp(prefix="sgl-registers-control-")
 		try:
 			spec = os.path.join(folder, "spec")
@@ -1557,7 +1568,7 @@ def controls(args):
 			print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 				f"it fails as it must, for {len(expect)} of {len(expect)} reasons"
 				+ (f", {differences} differences" if differences else "")))
-			bad += bool(problems)
+			return int(bool(problems))
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
@@ -1630,10 +1641,12 @@ def controls(args):
 			and r"^FAIL scroll\.md:\d+: slPlaneNbg1 has no record of registers$"], [], 0, 2)
 
 	# Copies of libsgl's scroll.c with one rule broken in each (#521): the runs of the function must find it.
-	def source_control(name, functions, old, new, expect, lines=None):
+	def source_control(*a, **kw):
+		later(source_copy_control, *a, **kw)
+
+	def source_copy_control(name, functions, old, new, expect, lines=None):
 		"""lines: how many distinct lines of slScrAutoDisp's records the broken copy must miss, as scroll.md
 		gives it for that copy."""
-		nonlocal bad
 		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
 		try:
 			text = open(os.path.join(LIBSGL, "scroll.c"), encoding="utf-8").read()
@@ -1659,7 +1672,7 @@ def controls(args):
 			differences = len(re.findall(r"^ +DIFF ", out, re.M))
 			print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 				f"it fails as it must, {differences} differences"))
-			bad += bool(problems)
+			return int(bool(problems))
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
@@ -1751,6 +1764,7 @@ def controls(args):
 	source_control("slScrAutoDisp with the blocks interleaved", ["slScrAutoDisp"],
 		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(k % pnd)", auto_diff,
 		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"))
+	bad = sum(pieces.run("sgl_registers controls", pending, lambda work: work(), args.jobs))
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

@@ -4,9 +4,10 @@ Name:         region.py
 Description:  Builds sdk/tests/region and runs its four discs (IP_AREAS J, U, E, JUE) and its control on the native
               emulator with the JP, US and European BIOSes: each disc must boot on exactly the consoles its field
               names, and the control, the IP.BIN the build gave before #39, must boot on none.
-Version:      0.1.1
+Version:      0.1.2
 Created:      25-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args; the control's IP.BIN from the stage the
+              project links, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): a console boots a disc when the IP.BIN's areas field holds the console's area
@@ -35,6 +36,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 
 # 512 KB, the size of vdp2-vram.bin in the dump.
@@ -188,8 +190,9 @@ def build_control(base, toolchain, libyaul_ip_dir, host_tools, project_build):
 		return None
 
 	# Link.
-	# ip.specs and ip.x are Janus's, staged by the project's build beside its libraries (saturn_add_disc's -B).
-	stage_lib = Path(project_build) / "janus" / "lib"
+	# ip.specs and ip.x are Janus's, staged beside its libraries (saturn_add_disc's -B): the project's own Janus's
+	# stage, or the tree's it links (#622), as the project's cache says.
+	stage_lib = Path(read_cache(Path(project_build) / "CMakeCache.txt")["SATURN_JANUS_STAGE_BUILT"])
 	cmd = [str(gcc_path), "-nostdlib", "-m2", "-mb", "-nostartfiles", f"-B{stage_lib}",
 		"-specs=ip.specs", "-o", "IP.BIN", "ip.o"]
 	r = subprocess.run(cmd, cwd=str(control_dir), capture_output=True, text=True)
@@ -290,6 +293,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/sound_stream, runs the five discs it makes in the
               checks the audio it writes and the results the program leaves in VDP2 VRAM: the samples
               come out as they were generated, interpolated, the ring wraps, and the controls play only
               the first part, and without interpolation.
-Version:      0.2.1
+Version:      0.2.2
 Created:      23-11-2026
-Modified:     01-12-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #175): the test plays a sample longer than a slot's capacity through a
@@ -51,6 +51,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sound_analysis
 import sound_stream_analysis
@@ -292,6 +293,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		disc_dir = Path(args.discs).resolve() if args.discs else base / "build"
 		for cmd in () if args.discs else (configure, [cmake, "--build", str(base / "build")]):

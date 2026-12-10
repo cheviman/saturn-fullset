@@ -4,9 +4,9 @@ Name:         m68k_counter.py
 Description:  Builds sdk/tests/m68k, runs the two discs it makes (one starts the 68000 with SMPC's SNDON,
               the other is the control) in one of two emulators, and checks the counter the 68000 writes in
               sound RAM: it advances with SNDON and stays still without it.
-Version:      0.2.1
+Version:      0.2.2
 Created:      21-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #104): the same 68000 program is embedded in two SH-2 discs that differ only
@@ -43,6 +43,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 
 
@@ -125,6 +126,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		# The 68000 toolchain is the one setting the reference's cache may not carry: it comes from the
 		# environment when the 68000 compiler is somewhere else.
 		if os.environ.get("SATURN_M68K_TOOLCHAIN"):

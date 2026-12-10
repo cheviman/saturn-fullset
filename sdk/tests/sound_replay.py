@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/sound_replay, runs its eight discs in the native 
               that a sound played again on the slot that just played it starts from its first sample, as it does
               on a slot that never played: a stream and a feed, each with four builds of the 68000 driver, one of
               them the control that must lose the replay's start.
-Version:      0.1.1
+Version:      0.1.2
 Created:      02-12-2026
-Modified:     07-12-2026 (#515: the stream's window, a pass of the driver's loop between its two commands)
+Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
+              07-12-2026 (#515: the stream's window, a pass of the driver's loop between its two commands)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #403): the driver follows where a slot reads by its CA (ST-077-R2 p. 89), and
@@ -44,6 +45,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 import sound_stream_analysis as ssa
 
@@ -229,6 +231,8 @@ def main():
 			"SATURN_M68K_TOOLCHAIN"):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
+	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	disc_dir = Path(args.discs).resolve() if args.discs else base / "build"
 	for cmd in () if args.discs else (configure, [cmake, "--build", str(base / "build")]):
 		r = subprocess.run(cmd, capture_output=True, text=True)

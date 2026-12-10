@@ -4,9 +4,9 @@ Description:  libmic3d not resetting the master's FRC wrap count in mic3d_init()
               sdk/tests/mic3d_perf from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that an interval spanning the call keeps
               its ticks, and that the control (old code) loses wraps.
-Version:      0.2.0
+Version:      0.3.0
 Created:      03-12-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The disc's interval A has no call in it; interval B has mic3d_init() in its middle. Since #415, that call does not reset
@@ -27,12 +27,17 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program around frame 664 with the US BIOS; the two intervals take well under
 # a second, and the waits are short.
 FRAMES = 1500
+# The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
+# the frame it went out in, FRAMES only the cap (#621).
+LAST_LINE = "done"
 
 # A wrap is 65,536 ticks (cpu/perf.h).
 WRAP = 65536
@@ -51,7 +56,8 @@ def run_disc(run, out, base, disc):
 	if not cue.is_file():
 		return None, f"{cue} not found"
 	out_file = base / f"{disc}-sci-out.txt"
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+		*sci_project.until_args(run, LAST_LINE)]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode != 0:
 		return None, f"exit {r.returncode}\n{r.stderr[-2000:]}"
@@ -60,7 +66,7 @@ def run_disc(run, out, base, disc):
 	except (ValueError, OSError) as e:
 		return None, str(e)
 	text = bytes(b for (_frame, cpu, _cycle, b) in sci if cpu == "master").decode("ascii", errors="replace")
-	if "done" not in text.splitlines():
+	if LAST_LINE not in text.splitlines():
 		return None, f"the program did not reach its end\n{text[-200:]}"
 	return text, None
 
@@ -124,6 +130,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:

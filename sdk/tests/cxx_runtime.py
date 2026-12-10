@@ -5,9 +5,9 @@ Description:  The C++ runtime test (#48, step 4) on the native emulator: runs th
               --sci-out and compares what each CPU wrote with what main.cxx must write; and the same program
               linked with a script of its own that takes Janus's fragments, and that script without
               janus-exit.x, whose exit runs no atexit function (#206).
-Version:      0.2.1
+Version:      0.2.2
 Created:      24-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 4): the expected text comes from the standard and GCC's manual as
@@ -33,6 +33,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import parse_sci_out, read_cache
 
@@ -176,6 +177,8 @@ def main():
 			for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 				if entries.get(name):
 					configure.append(f"-D{name}={entries[name]}")
+			# The reference tree's Janus, built once per tree, unless these options change it (#622).
+			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 			for cmd in (configure, [cmake, "--build", str(base / "build")]):
 				r = subprocess.run(cmd, capture_output=True, text=True)

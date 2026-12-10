@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237
               reads X through its cache, the master changes X, and the slave reads it again after the case's step;
               then the slave reads its cache's four ways with cpu_cache_data_way_read. This script checks each case's
               two reads, and each way's entry 0, against what the console must give.
-Version:      0.4.2
+Version:      0.4.3
 Created:      27-11-2026
-Modified:     02-12-2026
+Modified:     09-12-2026 (0.4.3: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#237): the reference is the SH7604 hardware manual, not what an emulator gives: the cache
@@ -59,6 +59,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from frt_perf import read_cache
 
@@ -220,6 +221,8 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:

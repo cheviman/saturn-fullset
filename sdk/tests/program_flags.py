@@ -3,9 +3,9 @@
 Name:         program_flags.py
 Description:  A program's own -O is the one in effect, with nothing of Janus's after it on its compile line,
               and a program that sets none still gets Janus's Release (or Debug) flags.
-Version:      0.1.2
+Version:      0.1.3
 Created:      20-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.1.3: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it checks the compile line: CMake writes a target's own compile options before those its dependencies'
@@ -31,6 +31,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import buildtree
 
 # sdk/cmake/janus_flags.cmake, LIBJANUS_FLAGS_DEBUG
 JANUS_DEBUG_O = "-Og"
@@ -155,6 +156,8 @@ def main():
 				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		r = subprocess.run(configure, capture_output=True, text=True)
 		if r.returncode:

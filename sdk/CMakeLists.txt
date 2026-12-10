@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.1.5
+# Version:      0.2.0
 # Created:      17-11-2026
-# Modified:     07-12-2026 (#520's PCM end DMA disc)
+# Modified:     09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -27,7 +27,44 @@ set(LIBYAUL_IP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libyaul/libyaul/ip" CACHE PATH
 	"libyaul's ip folder, whose blobs/ holds the IP.BIN's security and area codes")
 set(SATURN_HOST_TOOLS "" CACHE PATH "Where the host tools (satdisc) were built")
 
-include(cmake/libjanus.cmake)
+# A Janus another build tree of this sdk built (#622): a project that adds sdk/ links <tree>/janus, the stage that
+# tree's janus_stage target makes, as it would link an installed Janus, and builds no Janus of its own. The SDK's
+# checks that build a program of their own pass their reference tree here (tests/buildtree.py's janus_args), after
+# building its janus_stage under the tree's lock: whether the stage is up to date is the tree's own build's answer, so
+# a Janus source changed since makes that build compile it again, or fail. One configuration only: a tree of a
+# generator with several keeps each one's archives in lib/<config>, which this doesn't pick.
+set(SATURN_JANUS_TREE "" CACHE PATH "A build tree of this sdk whose built Janus (its janus/ stage) to link, instead of building Janus here")
+if(SATURN_JANUS_TREE)
+	if(CMAKE_CONFIGURATION_TYPES)
+		message(FATAL_ERROR "SATURN_JANUS_TREE: a generator with several configurations builds its own Janus")
+	endif()
+	if(NOT EXISTS "${SATURN_JANUS_TREE}/janus/lib/libjanus.a")
+		message(FATAL_ERROR "SATURN_JANUS_TREE: no janus/lib/libjanus.a in ${SATURN_JANUS_TREE}: build its janus_stage first")
+	endif()
+	# The tree's Janus is built with the tree's configuration and Janus options: a project that asks for others can't
+	# link it, and must say so rather than link it (#622: log.py's debug and noassert builds passed SATURN_JANUS_TREE
+	# before their own -DCMAKE_BUILD_TYPE=Debug and -DLIBJANUS_DEBUG_RELEASE=0, and linked a Release Janus with
+	# asserts; their A.BIN differed from their own Janus's). Here only what the project was given is in its cache, as
+	# libjanus.cmake isn't read; LIBJANUS_DIR is a path, which buildtree's check of SATURN_SDK answers for.
+	get_cmake_property(_saturn_cache CACHE_VARIABLES)
+	set(_saturn_janus_entries CMAKE_BUILD_TYPE)
+	foreach(_entry IN LISTS _saturn_cache)
+		if(_entry MATCHES "^LIBJANUS_" AND NOT _entry STREQUAL "LIBJANUS_DIR")
+			list(APPEND _saturn_janus_entries ${_entry})
+		endif()
+	endforeach()
+	load_cache("${SATURN_JANUS_TREE}" READ_WITH_PREFIX _saturn_tree_ ${_saturn_janus_entries})
+	foreach(_entry IN LISTS _saturn_janus_entries)
+		if(NOT "${${_entry}}" STREQUAL "${_saturn_tree_${_entry}}")
+			message(FATAL_ERROR "SATURN_JANUS_TREE: ${_entry} is '${${_entry}}' here and '${_saturn_tree_${_entry}}' in "
+				"${SATURN_JANUS_TREE}, whose Janus was built with it: this project builds its own Janus (no SATURN_JANUS_TREE)")
+		endif()
+	endforeach()
+	set(SATURN_JANUS_STAGE "${SATURN_JANUS_TREE}/janus" CACHE INTERNAL "")
+	set(SATURN_JANUS_STAGE_BUILT "${SATURN_JANUS_STAGE}/lib" CACHE INTERNAL "")
+else()
+	include(cmake/libjanus.cmake)
+endif()
 set(SATURN_IP_SX "${LIBJANUS_DIR}/libjanus/ip/ip.sx")
 set(SATURN_IP_DIR "${LIBYAUL_IP_DIR}")
 include(cmake/saturn.cmake)

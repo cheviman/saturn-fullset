@@ -4,9 +4,9 @@ Name:         files_sample.py
 Description:  The test of sdk/samples/files (#80): builds the sample's discs against a reference build of the SDK,
               runs them on the native emulator and checks the root folder listing on screen against the ISO 9660
               root directory, and the sample's bounds check against a filled entry pool.
-Version:      0.1.0
+Version:      0.1.1
 Created:      03-12-2026
-Modified:     03-12-2026
+Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The reference for the listing is the disc's own ISO 9660 root directory (its record order and names); the reference
@@ -26,6 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 
@@ -326,6 +327,8 @@ def main():
 				"LIBYAUL_IP_DIR", "SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
 

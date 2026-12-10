@@ -7,9 +7,9 @@ Description:  The build-level control of #38's strings: a PO string with a chara
               it builds, then changes es.po's "Prueba de texto" to "Prueba de texto ç" (U+00E7, not in font.txt),
               checks that the build fails naming the code point and the file, and checks that the build passes
               again with the string fixed.
-Version:      0.1.1
+Version:      0.1.2
 Created:      25-11-2026
-Modified:     30-11-2026
+Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way: the strings are built into the disc by satasset at build time, so a string with a
@@ -38,6 +38,7 @@ from pathlib import Path
 # buildlog.py is in sdk/tests, this script's parent folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import buildlog  # noqa: E402
+import buildtree  # noqa: E402
 
 
 # The string in es.po that the test changes: "Prueba de texto" becomes "Prueba de texto ç" (U+00E7).
@@ -126,6 +127,8 @@ def main():
 				"LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 
 		# The control: the fixture builds.
 		r = subprocess.run(configure, capture_output=True, text=True)

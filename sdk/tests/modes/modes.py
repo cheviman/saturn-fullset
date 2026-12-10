@@ -3,10 +3,11 @@
 #               the others on an NTSC one, and checks its frame against what modes_rules.py works out from scenes.h
 #               alone, dot for dot. The controls must stop with an assert: the layer's for the RGB sprite in an 8-bit
 #               frame buffer and the list on the exclusive monitor, Janus's for 256 lines on an NTSC console; its
-#               screen must leave dbgio's reads only in the cycle patterns (#344).
-# Version:      0.1.1
+#               screen must leave dbgio's reads only in the cycle patterns (#344). The scenes run in threads, each
+#               in its own folder, and print in their order (#612).
+# Version:      0.2.0
 # Created:      26-11-2026
-# Modified:     29-11-2026
+# Modified:     09-12-2026 (0.2.0: the scenes in threads, --jobs, #612)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 import modes_rules as rules
+import pieces
 
 # SDK discs leave the BIOS at about frame 664; the scene is set at once and held.
 FRAMES = 1200
@@ -63,6 +65,7 @@ def main(argv):
 	parser.add_argument("--control", choices=sorted(CONTROLS), default=None)
 	parser.add_argument("--out", default=None)
 	chipcheck.add_emulator_args(parser)
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args(argv)
 
 	here = pathlib.Path(__file__).resolve().parent
@@ -83,14 +86,18 @@ def main(argv):
 			return 0
 		print("control %s: no assert naming %s" % (args.control, text))
 		return 1
-	failed = False
-	for n in (args.scene if args.scene is not None else range(scene["COUNT"])):
+
+	# A scene is a piece (#612): its disc, its own folder, its lines printed together in the scenes' order.
+	def one(n):
 		f, l = run_scene(args, scene, n, build / ("modes_%d.cue" % n), out_dir / ("scene_%d" % n))
 		print(("FAIL scene %d (%s)" % (n, describe(scene, n))) if f else ("ok   scene %d (%s)" % (n, describe(scene, n))))
 		for line in l:
 			if line.startswith("FAIL"):
 				print("     " + line[:160])
-		failed = failed or f
+		return f
+
+	scenes = args.scene if args.scene is not None else range(scene["COUNT"])
+	failed = any(pieces.run("modes scenes", scenes, one, args.jobs))
 	print("modes: passed" if not failed else "modes: failed")
 	return 1 if failed else 0
 

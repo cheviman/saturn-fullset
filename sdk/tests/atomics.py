@@ -4,9 +4,9 @@ Name:         atomics.py
 Description:  The test of C11's atomics on Janus (#497) on the native emulator: builds sdk/tests/atomics, runs its
               disc with --sci-out and checks each case of libjanus's __atomic and __sync functions and the two
               races of atomic_fetch_add, against an interrupt and against the other CPU
-Version:      0.1.0
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (#497): the build is the first check, since a C11 program's atomics on the SH-2 are calls
@@ -37,6 +37,7 @@ CASES = re.compile(r'^cases (\d+)$')
 IRQ = re.compile(r'^irq (\d+) (\d+) (\d+)$')
 CPUS = re.compile(r'^cpus (\d+) (\d+) (\d+) (\d+) (\d+)$')
 DONE = "atomics: done"
+# The runs stop at the end of the frame DONE went out in, FRAMES only the cap (#621).
 
 
 def count_cases(main_c):
@@ -114,7 +115,7 @@ def main():
 		want_cases = count_cases(project / "main.c")
 		base = sci_project.folder(args.keep, "janus-atomics-")
 		sci_project.build(entries, project, base)
-		lines = sci_project.run_disc(run, base, disc, FRAMES)
+		lines = sci_project.run_disc(run, base, disc, FRAMES, until=DONE)
 	except (sci_project.ProjectError, OSError, ValueError) as e:
 		print(e)
 		return 1
