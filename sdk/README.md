@@ -3276,6 +3276,23 @@ py sdk/tests/access_place.py                    (Janus's cycle pattern placement
 On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s
 `#include_next` under `-pedantic`.
 
+Janus's `vdp2/fields.h` on its own (#542), [`tests/vdp2_fields`](tests/vdp2_fields), on the PC: every function in
+the header, and its field macros, against ST-058-R2's tables, each case naming its section and page: the VRAM banks
+at each bank's ends, RAMCTL's four RDBS fields with each value, Table 4.8's twelve rows at every plane boundary in
+VRAM (each page size, plane size and character size), the map and map offset registers, Figure 4.10's eight
+supplement layouts for every character number, each screen's character control fields both ways, BGON's
+transparency bits, the color RAM modes, the rotation parameter and back screen table addresses at every place a
+table can start, the coefficient sizes, KTAOS and KAst, the reduction step and the perspective coefficient. A
+function the header gains with no cases fails the run. `--controls` breaks one rule of each of the 26 functions (and
+one field macro) in a copy of `fields.h`: each of the 27 runs must fail in that function, and its object must not be
+the original's. The rest of Janus's VDP2 runs over it through `vdp2_test` and libsgl's scroll module through
+`sgl_registers.py`:
+
+```
+py sdk/tests/vdp2_fields.py --cc gcc
+py sdk/tests/vdp2_fields.py --cc gcc --controls
+```
+
 The check of gamemath's `abs` in C, built the same way: the macro `gamemath/defs.h` defines after the C
 library's `stdlib.h` must give each type's magnitude, which libyaul's gave as 0 for every number not
 negative (#187; [`tests/gamemath/gamemath_test.c`](tests/gamemath/gamemath_test.c)). `LIBJANUS` points it
