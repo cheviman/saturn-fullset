@@ -6,9 +6,10 @@
  *                  saturated at fix16's largest. Private to gamemath: not installed.
  *                  Also the fast unit vector's reciprocal (#588): a table's guess of 1 / length and Newton steps,
  *                  multiplications only, instead of the square root's loop and the DIVU.
- *    Version:      0.2.0
+ *                  The scale as products by powers of two, without libgcc's shifts by a count (#627).
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     09-12-2026
+ *    Modified:     10-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -18,6 +19,7 @@
 #include <stdint.h>
 
 #include <cpu/divu.h>
+#include <cpu/instructions.h>
 
 #include <gamemath/fix16.h>
 
@@ -61,38 +63,89 @@ __fix16_vec_magnitude(fix16_t value)
 	return ((value < 0) ? (0U - (uint32_t)value) : (uint32_t)value);
 }
 
+/* #627: the scale is a product by a power of two, not a shift by a count. The SH-2 shifts a register by 1, 2, 8
+ * or 16 bits only (SH7604 Hardware Manual, table 2.15, p.38), so GCC turned `value >> shift` and `value << shift`,
+ * whose count is known only at run time, into calls to libgcc's __ashrsi3 and __ashlsi3, one a component, each
+ * call costing the caller the registers it clobbers (#588 measured the scale as most of the fast unit vector's 290
+ * cycles). The loop that finds the scale doubles or halves two powers of two instead of counting, and each
+ * component is then one product: dmuls.l or mul.l, 2 to 4 states each (table 2.13, pp.35-36), and the result is
+ * the shift's own, bit for bit:
+ * - scaled down by 2^n (n from 1 to 11: from 2^31 to 2^20): the component times 2^(16 - n), the 64-bit product's
+ *   middle word (xtrct) is the component over 2^n rounded down, as the arithmetic shift right gives it; the length
+ *   is scaled back up by the product with 2^n, past fix16 when the product passes INT32_MAX;
+ * - scaled up by 2^n (n from 1 to 20: from one step to 2^20): the component times 2^n, the product's low word
+ *   (mul.l), exact since the scaled component fits; the length is scaled back down by the high word of
+ *   (2 * length) times 2^(31 - n), the length over 2^n rounded down, as the logical shift right gives it (2^(32 - n)
+ *   would need 33 bits when n is 0, and the length doubled is under 2^23). */
+#define FIX16_VEC_SCALE_DOWN_ONE        0x00010000UL
+#define FIX16_VEC_SCALE_UP_ONE          0x80000000UL
+
+/* Which way the vector is scaled. */
+#define FIX16_VEC_SCALE_NONE            0
+#define FIX16_VEC_SCALE_DOWN            1
+#define FIX16_VEC_SCALE_UP              2
+
+typedef struct {
+	/* FIX16_VEC_SCALE_NONE, _DOWN or _UP. */
+	uint32_t direction;
+	/* 2^n, n the number of halvings or doublings: the length's multiplier scaled down, the components' up. */
+	uint32_t power;
+	/* 2^(16 - n) scaled down, the components' multiplier; 2^(31 - n) scaled up, the length's. */
+	uint32_t complement;
+} __fix16_vec_scale_t;
+
 /* The power of two that brings a vector whose largest component's magnitude is largest (not 0) into
- * [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT): the vector is scaled by 2^-shift. */
-static inline int32_t __always_inline
-__fix16_vec_scale_shift(uint32_t largest)
+ * [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT). A caller that uses one multiplier only leaves GCC to drop the
+ * other one's shifts. */
+static inline __fix16_vec_scale_t __always_inline
+__fix16_vec_scale_get(uint32_t largest)
 {
-	int32_t shift = 0;
+	__fix16_vec_scale_t scale = {
+		.direction = FIX16_VEC_SCALE_NONE,
+		.power = 1,
+		.complement = 0
+	};
 
 	/* At most 11 steps down (from 2^31) or 20 up (from one step): the SH-2 has no count of leading zeros. */
-	while (largest >= FIX16_VEC_SCALED_LIMIT) {
-		largest >>= 1;
-		shift++;
+	if (largest >= FIX16_VEC_SCALED_LIMIT) {
+		scale.direction = FIX16_VEC_SCALE_DOWN;
+		scale.complement = FIX16_VEC_SCALE_DOWN_ONE;
+
+		do {
+			largest >>= 1;
+			scale.power <<= 1;
+			scale.complement >>= 1;
+		} while (largest >= FIX16_VEC_SCALED_LIMIT);
+	} else if (largest < FIX16_VEC_SCALED_MIN) {
+		scale.direction = FIX16_VEC_SCALE_UP;
+		scale.complement = FIX16_VEC_SCALE_UP_ONE;
+
+		do {
+			largest <<= 1;
+			scale.power <<= 1;
+			scale.complement >>= 1;
+		} while (largest < FIX16_VEC_SCALED_MIN);
 	}
 
-	while (largest < FIX16_VEC_SCALED_MIN) {
-		largest <<= 1;
-		shift--;
-	}
-
-	return shift;
+	return scale;
 }
 
+/* A component scaled down: value * 2^(16 - n) over 2^16, the dmuls.l product's middle word. The product is under
+ * 2^47 in magnitude, so its middle word is the whole quotient. */
 static inline fix16_t __always_inline
-__fix16_vec_shifted(fix16_t value, int32_t shift)
+__fix16_vec_scaled_down(fix16_t value, uint32_t complement)
 {
-	if (shift >= 0) {
-		/* Arithmetic: a negative component stays negative (GCC's >> on a signed value). */
-		return (value >> shift);
-	}
+	const int64_t product = (int64_t)value * (int64_t)(int32_t)complement;
 
-	/* Left as unsigned: shifting a negative value left is undefined in C. The scaled value fits, since the
-	 * largest component's magnitude ends under FIX16_VEC_SCALED_LIMIT. */
-	return (fix16_t)((uint32_t)value << (uint32_t)(-shift));
+	return (fix16_t)cpu_instr_xtrct((uint32_t)((uint64_t)product >> 32), (uint32_t)product);
+}
+
+/* A component scaled up: value * 2^n, as unsigned since a negative value's product is its low word all the same,
+ * and the scaled value fits, the largest component's magnitude ending under FIX16_VEC_SCALED_LIMIT. */
+static inline fix16_t __always_inline
+__fix16_vec_scaled_up(fix16_t value, uint32_t power)
+{
+	return (fix16_t)((uint32_t)value * power);
 }
 
 /* Starts the DIVU on 2^48 / length for the scaled vector's length; __fix16_vec_reciprocal_get reads the quotient.
@@ -191,17 +244,27 @@ __fix16_vec_reciprocal_newton(fix16_t sqr_length, const int32_t *table, uint32_t
 
 /* The scaled vector's length back at the vector's scale, fix16's largest when it is past it. */
 static inline fix16_t __always_inline
-__fix16_vec_length_unscaled(fix16_t length, int32_t shift)
+__fix16_vec_length_unscaled(fix16_t length, const __fix16_vec_scale_t *scale)
 {
-	if (shift < 0) {
-		return (length >> (-shift));
+	if (scale->direction == FIX16_VEC_SCALE_UP) {
+		/* (2 * length) * 2^(31 - n) / 2^32, dmulu.l's MACH. */
+		const uint64_t product = (uint64_t)((uint32_t)length << 1) * (uint64_t)scale->complement;
+
+		return (fix16_t)(uint32_t)(product >> 32);
 	}
 
-	if (length > (FIX16_VEC_LENGTH_MAX >> shift)) {
-		return FIX16_VEC_LENGTH_MAX;
+	if (scale->direction == FIX16_VEC_SCALE_DOWN) {
+		/* length * 2^n, dmulu.l: past fix16 when it passes INT32_MAX, as length > (INT32_MAX >> n) told. */
+		const uint64_t product = (uint64_t)(uint32_t)length * (uint64_t)scale->power;
+
+		if (product > (uint64_t)FIX16_VEC_LENGTH_MAX) {
+			return FIX16_VEC_LENGTH_MAX;
+		}
+
+		return (fix16_t)(uint32_t)product;
 	}
 
-	return (length << shift);
+	return length;
 }
 
 #endif /* !_JANUS_GAMEMATH_FIX16_VEC_INTERNAL_H_ */

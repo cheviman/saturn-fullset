@@ -278,8 +278,21 @@ extern fix16_t fix16_vec3_sqr_length(const fix16_vec3_t *v0);
 
 /// @brief Turns a vector into its unit vector, for any vector fix16 holds (#136).
 ///
-/// @details Each component within half a step of the vector's own divided by its length. The zero vector stays
-/// the zero vector.
+/// @details Each component within 0.63 steps of the vector's own divided by its length (#628), from three parts:
+/// - the rounding to the nearest step, half a step;
+/// - the length, which the root cuts to the step below it (and the squared length to its own step before it): the
+///   scaled vector's length, 2^20 or more, under 1 + 2^-5 of a step short, so a component is up to 0.065 steps
+///   over (at a unit component, less as the component is less);
+/// - the scale, which cuts each component to 21 bits when the vector is scaled down (largest past 32.0): the
+///   direction moves by under sqrt(3) / 16 = 0.11 steps, at right angles to the unit vector, so a component moves
+///   by that times sqrt(1 - u^2) for its unit component u.
+/// The last two add up to under sqrt(0.11^2 + 0.065^2) = 0.126 steps for any u, and the reciprocal's own cut to
+/// under 2^-11 of a step more: 0.627. Measured (sdk/tests/fix16_vec_unit_bound.py, 10-12-2026): 0.53 steps at most
+/// over 1096 vectors on the native, at #588's (100616314, -57557076, 23909852), 31 of them past half a step, and
+/// 0.56 over a million more in the same arithmetic worked out in Python. Exactly half a step needs each component
+/// near a tie checked against the exact unit vector in integers: 1.44 times the cycles on average for the test's
+/// variant, so the bound stands (Sebas, #628, 10-12-2026).
+/// The zero vector stays the zero vector.
 ///
 /// @param v0 The vector, made unit in place.
 extern void fix16_vec3_normalize(fix16_vec3_t *v0);
@@ -304,7 +317,7 @@ extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
 extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
 
 /// @brief The second half of @ref fix16_vec3_normalize: turns the vector @ref fix16_vec3_normalize_start left
-/// into the unit vector, within half a step at any length, as @ref fix16_vec3_normalize (#304).
+/// into the unit vector, within 0.63 steps at any length, as @ref fix16_vec3_normalize (#304, #628).
 ///
 /// @param v0 The vector @ref fix16_vec3_normalize_start was given, unchanged since; made unit in place.
 extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
@@ -326,9 +339,10 @@ extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 /// other cuts; the unit vector's length within 1.04 steps of 1.0. Measured over the test's 439 vectors: 0.53 steps
 /// and 0.70, the exact one's the same 0.53 and 0.69.
 ///
-/// Its cost on the native (fix16_vec_newton.py, 09-12-2026, passes of the exact and the option interleaved, the
-/// option faster in every pair): 290 cycles a unit vector against the exact one's 555 for vectors already in
-/// [16.0, 32.0), 350 against 615 over every scale of fix16, the call taken out. Both pay the same scale.
+/// Its cost on the native (fix16_vec_newton.py, 10-12-2026, passes of the exact and the option interleaved, the
+/// option faster in every pair): 181 cycles a unit vector against the exact one's 443 for vectors already in
+/// [16.0, 32.0), 251 against 512 over every scale of fix16, the call taken out. Both pay the same scale, products
+/// by powers of two since #627 (290 and 555, 350 and 615 before it, when the scale called libgcc's shifts).
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
 extern void fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0);
