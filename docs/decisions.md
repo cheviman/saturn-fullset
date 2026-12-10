@@ -9548,6 +9548,225 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   with its rotation transposed would spare the call: proposed as an issue.
 - **Not measured:** Linux and macOS (the join's); the console.
 
+### The VDP2's character, plane and byte-wide settings are Janus's fields; SGL's exceptions on top in libsgl (#613, 09-12-2026)
+
+- **Janus writes a field and nothing past it.** `vdp2/fields.h` names each field these settings touch, at its
+  place in ST-058-R2: CHCTLA and CHCTLB (4.5, p. 60), PLSZ, BGON's TPON (4.1, p. 48), SPCTL's SPCCN and SPCCCS (9.2,
+  p. 207), CCCTL (12, p. 240), RAMCTL's CRMD (3.4, p. 45), RPMD (6.3, p. 162), CLOFEN and CLOFSL (13.1, p. 251-252),
+  a color offset's 9 bits (p. 253), the priority (9.2, p. 209; 11.1, p. 225), color calculation ratio (12, p. 243),
+  zoom (5.2, p. 129) and bitmap palette (4.9, p. 112) groups. Three register-level calls in `vdp2/map.h` write
+  them: `vdp2_regs_field_set` (a value at a field's place, its bits past the field dropped),
+  `vdp2_regs_field_bits_set` (a field's bits named by a mask set or cleared) and `vdp2_regs_number_byte_bits_set`
+  (the byte of a group's number, a number outside the group writing nothing and answering false). One setter,
+  `vdp2_scrn_char_control_set` (`vdp2/scrn_fields.h`), takes a screen's character control from a byte laid out as
+  NBG0's and puts each field at that screen's place; it stops on a screen CHCTLA and CHCTLB don't hold.
+- **#581's first reading, row by row** (#613's table): the ORs past the field (`_sgl_field_or`, `_sgl_byte_or`)
+  are errors, confirmed; libsgl's `_sgl_past_field` and `_sgl_byte_past` write them now, each call marked. slChar*'s
+  shift to the screen's place is the register's (Janus's setter); the OR past the field is an error, confirmed, and
+  NBG2's and NBG3's type shifts are worse than the first reading had them: SGL's nibble lands on the other screen's
+  bits, so nothing of ours stays (35 and 33 states). slPlane*: error past the field, confirmed (14, 15, 14, 0, 15,
+  14: NBG3's field is its byte's top two bits). The byte by number is a choice (`vdp2_regs_number_byte_bits_set`),
+  running past the group an error (#521), confirmed; slBMPalette's bits 5 and 4 kept from before are an error too
+  (68). slScrTransparent's field is a choice (`vdp2_fields_bgon_tpon` through `vdp2_scrn_display_set`), confirmed,
+  and its bits 15 to 13 of BGON written whole are an error (3). slSpriteCCalc*'s byte swap is the field's place in
+  SGL's argument, confirmed; the OR past the field an error (13, 14). slColorCalc and slColorCalcOn: errors,
+  confirmed (6, 1). slColRAMMode's write at the next V-blank is a choice (the field in the shadow), confirmed; its
+  argument's bits 2 and 3 reaching RAMCTL's 15 and 14 an error (14). The color offsets (29, 26), slColOffsetOn (9),
+  the screens' bits (90, 84) and slRparaMode (15): errors, confirmed. The figure in brackets is what a copy of
+  scroll.c without the exception misses of spec/'s records, a register of a state each:
+  `py sdk/tests/sgl_exceptions.py --cc gcc` measures every one again, and its control (nothing taken out) must
+  miss nothing.
+- **Not done in #613:** the maps, pages and bitmaps (#614), the rotation parameters and coefficient tables (#615),
+  slScrAutoDisp's cycle patterns (#616): `_sgl_field_or` stays for them until then.
+- **Measured** (PC, Windows, 09-12-2026, on a copy of 4b824e92 and a copy of this change): `sgl_registers.py --cc
+  gcc` gives the same 88 lines byte for byte; `sgl_exceptions.py` 24 runs, every count as written and the control 0
+  in all 27 functions; `vdp2_test` (MSVC) 119 checks ok; `regs_controls.py` 17 controls each failing only
+  its checks (6 before), the 11 new ones a field one bit off, a field's bits past it, the group's ends one byte
+  short, NBG2 and NBG3 in CHCTLA and RBG0's field one bit wide; `sgl_names.py` passes with its five controls; the
+  libraries build without a warning. **Not measured on this change:** `sgl_registers.py --controls` and
+  `sgl_janus_candidates.py`, which take hours on a shared machine: they run once on the round's last change of
+  scroll.c (#616's entry) against the base's. **Not measured:** Linux and macOS (the join's), the console, and the
+  cost in cycles of a field call against the direct write it replaces.
+
+### A screen's maps, pattern name control and bit maps come from an address's place in VRAM; the bank policy is the caller's (#614, 09-12-2026)
+
+- **Janus takes an address's place in VRAM's 512 KB** (`vdp2_fields_vram_place`, as `vdp2_scrn_cell.c`'s planes
+  take it; ST-058-R2 3.1) and the page size the registers give when the call is made (Table 4.8, p. 83-84):
+  `vdp2_scrn_map_planes_set` writes a screen's planes, two to a register, and the map offset of plane A's page (4.8,
+  p. 85-89; four planes for NBG0 to NBG3, 16 for a rotation parameter); `vdp2_scrn_map_units_set` takes the 16 planes
+  in units of 800H, the smallest page; `vdp2_scrn_pnc_set` writes the pattern name control register's control bits
+  and, with one-word names, the supplement of the cells' character number (the place over 20H, Table 4.2, p. 53) and
+  the colors' palette number (over 20H or 40H by the color RAM mode, p. 74) in the form the registers give: the cell
+  size, the color count and the supplement mode (Figure 4.10, p. 71-73). `vdp2_fields_pnc_supplement` is
+  `vdp2_scrn_pnd_set`'s rule, which keeps its own copy: vdp2_test checks the two give the same for every character in
+  all eight forms. `vdp2_scrn_bitmap_control_set` writes the bit map's fields of CHCTLA or CHCTLB (4.5, p. 60-63) and
+  `vdp2_scrn_bitmap_map_offset_set` the place over 20000H (Bit Map Pattern, p. 95).
+- **The bank policy is a caller's argument, with the current behaviour of Janus's own programs as the default.**
+  `vdp2_scrn_rotation_bank_set(address, usage, policy)` gives the address's bank the use in RAMCTL's RDBS (p. 45 and
+  167). `VDP2_SCRN_BANK_KEEP`, the default, leaves the other banks as they are: the VDP2 reads a rotation screen's
+  data from every bank given that use, nothing limits a use to one bank, and Janus's `vdp2_vram_usage_set` and
+  liblayer2d give each bank the use its caller names. `VDP2_SCRN_BANK_MOVE` first takes the use from every other bank:
+  SGL's choice, which libsgl passes for sl1Map, sl16Map and slPageRbg0.
+- **#581's first reading, row by row** (#614's table; the figure is what a copy of scroll.c without the exception misses
+  of spec/'s records). The planes from the address divided by the page size: the VDP2's rule, Janus's, confirmed. The
+  whole address: an error, confirmed and wider than the first reading had it: SGL divides the CPU's address, so the map
+  offset gets VRAM's base's bits (4 with pages of 2000H, 6 with 4000H, where the place gives 0) and an address from
+  25E80000H on gives a plane the bits past 512 KB, which the VDP2 doesn't use with 4 Mbit of VRAM (Table 4.8's note):
+  slMapNbg0 to slMapNbg3 224, 224, 14, 224, sl1MapRA and sl1MapRB 200 each. The map offset's unused fourth bit cleared:
+  an error, kept as an exception; a function's own records never set it, but the files of several functions do (a copy
+  without it misses 14 of scroll_kept's and 152 of scroll_mixed's). sl1Map's bank taken from every other bank first:
+  changed, a choice, `VDP2_SCRN_BANK_MOVE`. sl16Map's units of 800H: a choice (`vdp2_scrn_map_units_set`); a plane past
+  its six bits an error (120 each); sl16MapRB's first byte read as signed for the map offset an error, measured against
+  scroll.md (the same 16 bytes, 80H and then 0, with 2000H-byte pages, leave MPOFR 0070 after sl16MapRB and MPOFR as it
+  was after sl16MapRA; a unit is 0 to 255): 28. slPage's form from the registers: the VDP2's (Janus's); SGL's one form
+  whatever the registers say, from the whole address, an error, confirmed (162, 128, 57, 16, 162 for NBG0 to NBG3 and
+  RBG0); the third argument ORed in whole an error (12, 12, 12, 10, 12). slBitMap's fields: the VDP2's (Janus's); the
+  arguments ORed past them and RBG0's bit 11 cleared an error (145, 123, 123: a bit set so stays in every state after
+  it); the map offset from the whole address's bits 20 to 17 an error (8, 8) and RBG0's MPOFR the whole address from bit
+  17 on an error (145). The files of several functions (scroll_mixed, scroll_kept, scroll_color_mode) count too, where a
+  function's states come after others': the whole address mixed 174 and kept 6 for slMapNbg, 31 and 4 for sl1Map; the
+  planes past six bits mixed 1159, kept 416; the signed byte mixed 37, kept 2; slPage's one form mixed 616, color_mode
+  120; slBitMap's fields past mixed 645, 672 and 2899 (and kept 2 for RBG0), its map offset mixed 29, 53, 159 and kept
+  2, 2, 4. `py sdk/tests/sgl_exceptions.py --cc gcc` measures every one again: `--function` of sgl_registers.py now
+  takes a file of several functions' name too, since an exception those files alone show was missed by counting only the
+  functions' runs.
+- **Not done in #614:** `vdp2_scrn_pnd_set` and liblayer2d's pattern name supplement keep their own copies of the
+  supplement rule (proposed as an issue: calling `vdp2_fields_pnc_supplement` changes no program's registers but must
+  be shown by their hashes); the rotation parameters and coefficient tables (#615) and slScrAutoDisp (#616).
+- **Measured** (PC, Windows, 09-12-2026): `sgl_registers.py --cc gcc` the same 88 lines as after #613, byte for byte;
+  `sgl_exceptions.py` 37 runs, every count as written, the control 0 in all 43 functions and the three shared files;
+  `vdp2_test` (MSVC) 138 checks ok; `regs_controls.py` 38 controls, each failing only its checks (17 before);
+  `sgl_names.py` passes with its five controls; the libraries build without a warning. **Not measured on this change:**
+  `sgl_registers.py --controls` and `sgl_janus_candidates.py`, run once on the round's last change of scroll.c (#616's
+  entry). **Not measured:** Linux and macOS (the join's), the console, and an address past VRAM's 512 KB on the console
+  (whether the VDP2 or the CPU's bus wraps it).
+
+### The reduction step, the rotation parameter tables, the coefficient tables and the perspective table are Janus's and gamemath's; SGL's exceptions on top in libsgl (#615, 09-12-2026)
+
+- **Janus writes what the VDP2 reads** (`vdp2/fields.h`, `vdp2/scrn_fields.h`, `vdp2_scrn_fields.c`):
+  - `vdp2_fields_reduction_step`: the coordinate increment for a scale, 2^32 / scale cut toward zero (5.2,
+    p. 120-121). Cutting at bit 16 and then at the register's bit 8 is cutting the exact value at bit 8. A quotient
+    past 32 bits is the nearest that fits, and 0 gives 7FFFFFFFH.
+  - `vdp2_scrn_rotation_table_read`: a table from VRAM's bytes, each longword's high byte first.
+  - `vdp2_scrn_rotation_table_init`: the plane as it is, centered on the screen at the distance's whole dots; KAst
+    to dKAx are kept (Figure 6.3, p. 154-155).
+  - `vdp2_scrn_rotation_table_address_set`: RPTAU and RPTAL from the table's place in words (p. 159).
+  - `vdp2_scrn_rotation_matrix_set`: A to F from a matrix's first two rows, and Mx and My the translation less the
+    table's center (Xp = A (Px - Cx) + ... + Cx + Mx, p. 147).
+  - `vdp2_scrn_rotation_coeff_set`: KTCTL's bits 4 to 0 and RxKTAOS for a parameter, and the KAst its table needs
+    (6.4, p. 165-169).
+  - `vdp2_fields_coeff_perspective`: a perspective table's longword, 128 / n to the nearest.
+- **gamemath gains `fix16_screen_plane.h`:**
+  - `fix16_screen_plane_ramp_calc`: the plane's coefficient ramp over the screen, from 0 to a span at its corners,
+    exact and then rounded to the nearest fix16, with a split product that never passes 64 bits.
+  - `fix16_screen_plane_mirror_z`: a matrix's z column turned.
+  - `sdk/tests/screen_plane.py` checks 32588 ramps (the records' matrices at every SGL resolution, the edges and
+    20000 seeded ones) and 1001 turns against exact fractions, with three controls.
+- **#581's first reading, row by row** (the figure is what a copy of scroll.c without the exception misses of
+  spec/'s records; the rotation functions are in no file of several functions):
+  - The scale step: confirmed as a choice. Janus's step gives every state SGL's, so there is no exception.
+  - The tables' init and their pairs: a choice, Janus's.
+  - The table read from VRAM's bytes: Janus's.
+  - slCurRpara: interface only.
+  - slScrMatSet's A to F, Mx and My: a choice, Janus's.
+  - The ramp: gamemath's, exact. The sign turned when tz is above 0: a choice, inside gamemath.
+  - slScrMatConv's mirror: gamemath's. The inverse stays slInversMatrix's (#256).
+  - The bank taken for the mode's bit 5: a choice, `VDP2_SCRN_BANK_MOVE`.
+  - Errors, kept as exceptions:
+    - RPTAU and RPTAL from the CPU's whole address in words: 4.
+    - q = (W |x| + H |y|) / 511 rounded down before dividing, with NONE at q 0: 450 of the 480. It leaves SGL's
+      KAst, dKAst and dKAx off the exact ramp by up to 28542, 730.6 and 607.3 units of 1/65536; the exact ramp is
+      SGL's in 29 of 479.
+    - KTCTL's byte cleared and the mode ORed over it: 1885 and 1813.
+    - KTAOF's byte cleared past its 3 bits: 538 and 538.
+    - RxKTAOS from the CPU's whole address: 17 and 0. It differs only outside VRAM: round 2's 05100000H.
+    - slMakeKtable's 800000H / n rounded down: 2, both tables' SHA-256. It is a unit lower in 8146 of the 16382.
+  - Sebas's ruling of 09-12-2026 (option 1): half the width and height at 640 and 704 dots is an `SGL exception:`,
+    and gamemath's ramp spans the screen it is given (width - 1, height - 1). scroll.md's #380 run: the width and
+    height less 1 everywhere misses 55 of 198 tables. That run has no record in spec/, so sgl_exceptions.py doesn't
+    measure it again; spec/'s records answer for none of it. //? Whether the VDP2 reads RBG0's dots at half rate at
+    640 and 704: ST-058-R2 doesn't say, and nothing in it halves the lines. A console probe is proposed as an issue.
+- **The coefficient table maker's largest error against exact 1/n.** Janus's 128 / n is within 0.499968 of a unit
+  of 1/65536 for every n of 2 to 16383 (n = 15665), and SGL's rounded down within 0.999811 (n = 10565).
+  `vdp2_test` prints Janus's figure and checks the half unit.
+- **Found:** libyaul's `vdp2_scrn_rotation_rp_table_set` writes RPTAL from the byte address (`rp_table_base &
+  0xFFFE`) and RPTAU from the word address's bits (`VDP2_VRAM_BANK`). A table at 7FF00H gets FF00 where p. 159 gives
+  FF80. It is proposed as an issue.
+- **Measured** (PC, Windows, 09-12-2026): `sgl_registers.py --cc gcc` the same 88 lines as after #614, byte for byte;
+  `sgl_exceptions.py` 43 runs, every count as written, the control 0 in every function and shared file; `vdp2_test`
+  (MSVC) 146 checks ok; `regs_controls.py` 54 controls, each failing only its checks (38 before); `screen_plane.py` ok
+  with its three controls failing; `sgl_names.py` passes with its five controls; the SH-2 libraries build without a
+  warning; the rotation controls of `sgl_registers.py --controls` whose text moved, run alone on a copy, each fail as
+  they must (five texts changed, one renamed: "slScrMatSet taking the translation's y for Mx"). **Not measured on this
+  change:** `sgl_registers.py --controls` whole and `sgl_janus_candidates.py`, run once on the round's last change of
+  scroll.c (#616's entry). **Not measured:** Linux and macOS (the join's), the console, and how SGL halves the span at
+  640 and 704 dots in spec/'s records (no record has it: scroll.md's #380 run).
+
+### slScrAutoDisp's cycle patterns are Janus's placement, an option; SGL's choices are its options, SGL's errors exceptions in libsgl (#616, 09-12-2026)
+
+- **Janus places the reads** (`vdp2/access.h` 0.2.0, `vdp2_access.c`, new). `vdp2_access_place(screens)` reads TVMD,
+  RAMCTL, CHCTLA, CHCTLB and ZMCTL from Janus's copy of the registers, places the NBGs' reads and writes the eight
+  cycle pattern registers. It returns false when a VRAM has no pattern, and writes nothing then. Its steps are calls
+  of their own:
+  - `vdp2_access_setup_get`: the screens' settings and the timings;
+  - `vdp2_access_row_place`: a VRAM's row, with the table a character read keeps (the manual's by default) and,
+    if asked, the codes the search left;
+  - `vdp2_access_vram_rows`: which half of a split VRAM takes the row, and what its free timings get;
+  - `vdp2_access_cycp_write`.
+  `vdp2_access_timings` gives four timings at HRESO 2 to 7 (Figure 3.3). The placement is an option beside the
+  patterns a program writes by hand (`vdp2_vram_cycp_set`), which stay Janus's default: only slScrAutoDisp calls it.
+- **#581's first reading, row by row.** Each figure is the registers that a copy of scroll.c without the exception
+  misses of the records' 6707 states.
+  - Janus's, the hardware's rules:
+    - the screens' settings read back, both reduction bits of a screen being "up to 1/4" (p. 129);
+    - the reads per screen (Tables 3.2 and 3.3);
+    - no pattern with more reads than timings or a reserved color count.
+  - Choices, the placement's way of choosing: VRAM-A NBG2 then NBG3, VRAM-B NBG0 then NBG1; the blocks; the
+    earliest timing; the search backing up.
+  - Choices, options:
+    - VRAM-B's row in the second half when VRAM-B is split (`VDP2_ACCESS_ROW_IN_SECOND`; Janus's default is the
+      first);
+    - a split bank's free timings F as SGL fills them (`VDP2_ACCESS_FILL_NO_ACCESS`; Janus's default is E): a
+      choice, Sebas's ruling of 09-12-2026 (option (a); no access after the row's last timing, the other half giving
+      up the timings the row reads).
+  - Errors, exceptions in libsgl:
+    - VRAM-B's character read in T3 after T0 with eight timings, against Table 3.4: 1004;
+    - a timing a read leaves keeps its code, so the pattern has reads no screen needs: 800;
+    - VRAM-B's row in CYCB1 also when the bank isn't split, where the VDP2 reads CYCB0 (p. 33): 4416;
+    - BGON's low byte the argument's whole, bits 7 and 6 being no screen's (p. 48): 408.
+  - Not measured (//?): HRESO 4 to 7. Janus gives four timings; SGL's isn't known, so there is no exception.
+- **The host test** `sdk/tests/access_place.py` runs the 3344 lines of both records, 3228 distinct cases:
+  - 1936 patterns, all within access.h's limits;
+  - 1292 cases without a pattern by their reads' count or a reserved color count, 0 by Table 3.4, and nothing
+    written in them.
+  Its four controls each break a limit:
+  - Table 3.4 left out: 778 times;
+  - eight timings at every resolution: 2500;
+  - 1/2 winning over 1/4: 304;
+  - CYCB0L and CYCB1L swapped: 4155.
+- **sgl_registers.py's nine broken copies of the rule follow it.** Five break scroll.c and four break Janus's
+  `vdp2_access.c` through `--janus`, a copy of one of Janus's sources. Each gives the base's differences (1004, 32,
+  352, 800, 11380, 10498, 1640, 7012 and 104) and scroll.md's lines.
+- **Not checked** (//?, proposed as an issue): the screens Table 5.2 (p. 130) says can't be displayed with a reduction,
+  and the color counts p. 129 allows with one. The program sets them; the placement takes what is set.
+- **Measured** (PC, Windows, 09-12-2026): `sgl_registers.py --cc gcc` the same 88 lines as at base, byte for byte;
+  `sgl_exceptions.py` 47 runs, every count as written (the four new 1004, 800, 4416 and 408), the control 0 in every
+  function and shared file; `access_place.py` ok, its four controls failing and the copy passing; the nine slScrAutoDisp
+  controls of `sgl_registers.py --controls`, run alone, each with the base's differences; `vdp2_test` (MSVC) 146 checks
+  ok; `sgl_names.py` passes with its five controls; the SH-2 libraries build without a warning. **Not measured on this
+  change:** `sgl_registers.py --controls` whole and `sgl_janus_candidates.py`, running on a copy of this tree as it is
+  committed (the base took 95 and 123 minutes): the commit after this one adds them here. **Not measured:** Linux and
+  macOS (the join's), the console, and HRESO 4 to 7.
+- **Measured after the commit** (PC, Windows, 09-12-2026, on a copy of fe2b8024): `sgl_registers.py --controls` (2112 s)
+  gives the base's 53 lines, every control failing with the base's differences; two names changed on purpose,
+  "slColOffsetAUse leaving CLOFSL's screens alone" (#613: the control breaks Janus's field call) and "slScrMatSet taking
+  the translation's y for Mx" (#615). `sgl_janus_candidates.py` (2576 s) gives the base's 44 lines but slScrScaleNbg0's
+  and slScrScaleNbg1's: their bodies named scroll.c's `_sgl_scale_step`, which #615 replaced with Janus's
+  `vdp2_fields_reduction_step`, so their copies didn't build (FAIL 2). The candidate list follows the rule since its
+  0.1.1, and the two run alone (`--only`, 219 s) give the base's lines: same states, scroll.c calls it. The other
+  candidates and the control are the base's line for line, and the change reaches nothing else, so the whole list isn't
+  run again.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

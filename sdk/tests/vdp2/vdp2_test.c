@@ -12,11 +12,16 @@
  *                  vdp2_vram_control_set leaves RAMCTL's colour RAM mode and RDBS fields alone (#389), and that
  *                  vdp2_scrn_rotation_over_pattern_set writes OVPNRA or OVPNRB whole, nothing else (#571), and
  *                  that the register-level calls write the bits, byte or word they name and nothing else, and the
- *                  tables go to VRAM where and as they are given (#581).
- *    Version:      0.9.0
+ *                  tables go to VRAM where and as they are given (#581), and that a screen's fields from the
+ *                  manual's values and the calls by field and by byte number write those bits alone, where
+ *                  ST-058-R2 puts them (#613), and that a screen's maps, pattern name control and bit map from
+ *                  addresses and a bank's use are the VDP2's rules (#614).
+ *    Version:      0.11.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
+ *                  09-12-2026 (0.10.0: a screen's fields and the calls by field and by byte number, #613)
+ *                  09-12-2026 (0.11.0: maps, pages, bit maps and the rotation banks from addresses, #614)
  *    Author:       Sebastian Toyos
  */
 
@@ -1203,6 +1208,629 @@ static void regs_checks(void) {
 }
 #endif
 
+#ifdef VDP2_TEST_FIELDS
+// A scroll screen's fields from the manual's values and the register-level calls by field and by byte number
+// (#613), from REGS_START in every register as the register-level checks. The registers' places and the fields' bits
+// are ST-058-R2's, written out here, so a wrong one in vdp2/fields.h shows.
+#define REG_BGON		0x020	// 180020H
+#define REG_CHCTLA		0x028	// 180028H
+#define REG_BMPNB		0x02E	// 18002EH
+#define REG_ZMCTL		0x098	// 180098H
+#define REG_PRISA		0x0F0	// 1800F0H
+#define REG_PRISD		0x0F6	// 1800F6H
+#define REG_PRIR		0x0FC	// 1800FCH
+#define REG_CCRSA		0x100	// 180100H
+#define REG_CCRNA		0x108	// 180108H
+#define REG_CCRLB		0x10E	// 18010EH
+// A group of the test's own: PRISA's high byte (-8) to PRIR's low one (5), from PRINA's high byte.
+#define GROUP_FIRST		(-8)
+#define GROUP_LAST		5
+
+static bool field_value(void) {
+	regs_reset();
+	vdp2_regs_field_set(REG_PLSZ, 0x3, 4, 0x2);
+	// (5A5A AND NOT 0030) OR 0020
+	return regs_one(REG_PLSZ, 0x5A6A);
+}
+
+static bool field_past(void) {
+	regs_reset();
+	vdp2_regs_field_set(REG_PLSZ, 0x3, 4, 0xFF);
+	// FFH's bits past the field's two aren't written: (5A5A AND NOT 0030) OR 0030
+	return regs_one(REG_PLSZ, 0x5A7A);
+}
+
+static bool field_bits_on(void) {
+	regs_reset();
+	vdp2_regs_field_bits_set(REG_CLOFEN, 0x7F, 0x0185, 0xFFFF);
+	// Bits 2 and 0, the ones of 0185 in the field: bit 8 and bit 7 aren't the field's
+	return regs_one(REG_CLOFEN, 0x5A5F);
+}
+
+static bool field_bits_off(void) {
+	regs_reset();
+	vdp2_regs_field_bits_set(REG_CLOFEN, 0x7F, 0x0203, 0);
+	// Bits 1 and 0 cleared, bit 9 (set in 5A5A) kept, past the field
+	return regs_one(REG_CLOFEN, 0x5A58);
+}
+
+static bool number_ends(void) {
+	regs_reset();
+	bool in = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_FIRST, 0xFF, 0x01);
+	in = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, -1, 0xFF, 0x03) && in;
+	in = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_LAST, 0xFF, 0x02) && in;
+	// -8 is PRISA's high byte, -1 PRISD's low one and 5 PRIR's low one
+	const size_t offsets[] = { REG_PRISA, REG_PRISD, REG_PRIR };
+	const uint16_t words[] = { 0x015A, 0x5A03, 0x5A02 };
+	return regs_only(3, offsets, words) && in;
+}
+
+static bool number_mask(void) {
+	regs_reset();
+	const bool in = vdp2_regs_number_byte_bits_set(REG_BMPNA, 0, 3, 1, 0xCF, 0xFF);
+	// BMPNA's low byte: (5A AND 30) OR (FF AND CF)
+	return regs_one(REG_BMPNA, 0x5ADF) && in;
+}
+
+static bool number_outside(void) {
+	regs_reset();
+	const bool after = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_LAST + 1, 0xFF, 0);
+	const bool before = vdp2_regs_number_byte_bits_set(REG_PRINA, GROUP_FIRST, GROUP_LAST, GROUP_FIRST - 1, 0xFF, 0);
+	return regs_only(0, NULL, NULL) && !after && !before;
+}
+
+static void number_odd(void) {
+	regs_reset();
+	vdp2_regs_number_byte_bits_set(REG_PRINA + 1, GROUP_FIRST, GROUP_LAST, 0, 0xFF, 0);
+}
+static void field_shift_past(void) { regs_reset(); vdp2_regs_field_set(REG_PLSZ, 0x1, 16, 1); }
+static void char_sprite(void) { regs_reset(); vdp2_scrn_char_control_set(VDP2_SCRN_SPRITE, 0); }
+
+// The control byte has NBG0's layout, CHCTLA's low byte (ST-058-R2 4.5, Character Control Register, p. 60): color
+// count bits 6 to 4, bit map size 3 and 2, bit map 1, character size 0. Each screen gets the bits it has.
+static bool char_control(vdp2_scrn_t scrn, uint32_t control, size_t offset, uint16_t word) {
+	regs_reset();
+	vdp2_scrn_char_control_set(scrn, control);
+	return regs_one(offset, word);
+}
+
+// Maps, pattern name control, bit maps and the rotation banks from addresses (#614), from REGS_START. The registers'
+// places are ST-058-R2's (16.1): PNCN0 180030H to PNCR 180038H, MPOFN 18003CH, MPOFR 18003EH, MPABN0 180040H,
+// MPABRA 180050H, MPABRB 180060H.
+#define REG_PNCN0		0x030
+#define REG_PNCN1		0x032
+#define REG_PNCN2		0x034
+#define REG_PNCN3		0x036
+#define REG_PNCR		0x038
+#define REG_MPOFN		0x03C
+#define REG_MPOFR		0x03E
+#define REG_MPABN0		0x040
+#define REG_MPCDN0		0x042
+#define REG_MPABN1		0x044
+#define REG_MPCDN1		0x046
+#define REG_MPABRA		0x050
+#define REG_MPABRB		0x060
+#define VRAM_CPU		0x25E00000UL	// VRAM's address for the CPU (ST-058-R2 2.1)
+#define CRAM_CPU		0x25F00000UL	// color RAM's
+#define ROTATION_PLANES		16
+#define ROTATION_REGS		8
+
+// NBG0 with 2000H-byte pages (one-word names, PNCN0 bit 15; 1 by 1 cells, CHCTLA bit 0 clear; Table 4.8, p. 84):
+// a plane is its place over 2000H, plane B in MPABN0's high byte, the map offset plane A's page over 64. A's page is
+// 1, so the offset is 0 where the CPU's address would give 4 (25E00000H over 2000H is 12F00H); MPOFN's bit 3 (set in
+// 5A5A) is kept.
+static bool map_nbg0(void) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, REG_PNCN0, 0x8000);
+	regs_put(&__state_vdp2.shadow_regs, REG_CHCTLA, 0x5A00);
+	const vdp2_vram_t planes[4] = { VRAM_CPU + 0x2000, VRAM_CPU + 0x4000, VRAM_CPU + 0x7E000, VRAM_CPU };
+	vdp2_scrn_map_planes_set(VDP2_SCRN_NBG0, planes);
+	const size_t offsets[] = { REG_PNCN0, REG_CHCTLA, REG_MPABN0, REG_MPCDN0, REG_MPOFN };
+	const uint16_t words[] = { 0x8000, 0x5A00, 0x0201, 0x003F, 0x5A58 };
+	return regs_only(5, offsets, words);
+}
+
+// NBG1 with 800H-byte pages (one-word names, 2 by 2 cells: CHCTLA bit 8): plane A at 70000H is page E0H, plane 20H
+// and map offset 3 (MPOFN bits 6 to 4); B, C and D are pages 1, 2 and FFH (plane 3FH).
+static bool map_nbg1(void) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, REG_PNCN1, 0x8000);
+	regs_put(&__state_vdp2.shadow_regs, REG_CHCTLA, 0x5B5A);
+	const vdp2_vram_t planes[4] = { VRAM_CPU + 0x70000, 0x800, VRAM_CPU + 0x1000, 0x7F800 };
+	vdp2_scrn_map_planes_set(VDP2_SCRN_NBG1, planes);
+	const size_t offsets[] = { REG_PNCN1, REG_CHCTLA, REG_MPABN1, REG_MPCDN1, REG_MPOFN };
+	const uint16_t words[] = { 0x8000, 0x5B5A, 0x0120, 0x3F02, 0x5A3A };
+	return regs_only(5, offsets, words);
+}
+
+// Rotation parameter B's 16 planes with 4000H-byte pages (two-word names: PNCR bit 15 clear in 5A5A; 1 by 1 cells:
+// CHCTLB bit 8 clear): planes 10H to 1FH from 40000H on, two to a register from MPABRB, B's map offset (MPOFR bits
+// 6 to 4) 0.
+static bool map_rotation_b(void) {
+	regs_reset();
+	vdp2_vram_t planes[ROTATION_PLANES];
+	for (uint32_t k = 0; k < ROTATION_PLANES; k++) {
+		planes[k] = VRAM_CPU + 0x40000 + k * 0x4000;
+	}
+	vdp2_scrn_map_planes_set(VDP2_SCRN_RBG0_PB, planes);
+	size_t offsets[ROTATION_REGS + 1];
+	uint16_t words[ROTATION_REGS + 1];
+	for (uint32_t r = 0; r < ROTATION_REGS; r++) {
+		offsets[r] = REG_MPABRB + 2 * r;
+		words[r] = (uint16_t)(((0x11 + 2 * r) << 8) | (0x10 + 2 * r));
+	}
+	offsets[ROTATION_REGS] = REG_MPOFR;
+	words[ROTATION_REGS] = 0x5A0A;
+	return regs_only(ROTATION_REGS + 1, offsets, words);
+}
+
+// Rotation parameter A's 16 planes in units of 800H with 800H-byte pages (PNCR bit 15 and CHCTLB bit 8 set): a unit
+// is a page; C1H is plane 1 with map offset 3 (MPOFR bits 2 to 0), FFH plane 3FH (six bits).
+static bool map_units_a(void) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, REG_PNCR, 0x8000);
+	regs_put(&__state_vdp2.shadow_regs, REG_CHCTLB, 0x5B5A);
+	uint8_t units[ROTATION_PLANES] = { 0xC1, 0xFF };
+	for (uint32_t k = 2; k < ROTATION_PLANES; k++) {
+		units[k] = (uint8_t)k;
+	}
+	vdp2_scrn_map_units_set(VDP2_SCRN_RBG0_PA, units);
+	const size_t offsets[] = { REG_PNCR, REG_CHCTLB, REG_MPABRA, REG_MPABRA + 2, REG_MPABRA + 4, REG_MPABRA + 6,
+	    REG_MPABRA + 8, REG_MPABRA + 10, REG_MPABRA + 12, REG_MPABRA + 14, REG_MPOFR };
+	const uint16_t words[] = { 0x8000, 0x5B5A, 0x3F01, 0x0302, 0x0504, 0x0706, 0x0908, 0x0B0A, 0x0D0C, 0x0F0E,
+	    0x5A5B };
+	return regs_only(11, offsets, words);
+}
+
+// Rotation parameter B's 16 planes in units of 800H with 4000H-byte pages (PNCR bit 15 and CHCTLB bit 8 clear in
+// 5A5A): unit 8k is at 4000H times k, page k, plane k; the map offset (MPOFR bits 6 to 4) 0.
+static bool map_units_b(void) {
+	regs_reset();
+	uint8_t units[ROTATION_PLANES];
+	for (uint32_t k = 0; k < ROTATION_PLANES; k++) {
+		units[k] = (uint8_t)(8 * k);
+	}
+	vdp2_scrn_map_units_set(VDP2_SCRN_RBG0_PB, units);
+	size_t offsets[ROTATION_REGS + 1];
+	uint16_t words[ROTATION_REGS + 1];
+	for (uint32_t r = 0; r < ROTATION_REGS; r++) {
+		offsets[r] = REG_MPABRB + 2 * r;
+		words[r] = (uint16_t)(((2 * r + 1) << 8) | (2 * r));
+	}
+	offsets[ROTATION_REGS] = REG_MPOFR;
+	words[ROTATION_REGS] = 0x5A0A;
+	return regs_only(ROTATION_REGS + 1, offsets, words);
+}
+
+// The pattern name control register (Pattern Name Control Register, p. 76-77; Figure 4.10, p. 71-73).
+static bool pnc_case(vdp2_scrn_t scrn, size_t chctl, uint16_t chctl_word, uint16_t ramctl, uint16_t control,
+    vdp2_vram_t cells, vdp2_cram_t colors, size_t pnc, uint16_t word) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, chctl, chctl_word);
+	regs_put(&__state_vdp2.shadow_regs, REG_RAMCTL, ramctl);
+	vdp2_scrn_pnc_set(scrn, control, cells, colors);
+	const size_t offsets[] = { chctl, REG_RAMCTL, pnc };
+	const uint16_t words[] = { chctl_word, ramctl, word };
+	return regs_only(3, offsets, words);
+}
+
+// The bit map's fields (4.5, p. 60-63): NBG1's 13 to 9 cleared from 00H, its character size (bit 8, set) kept;
+// RBG0's 14 to 12, 10 and 9 set from FFH, bit 11 (no one's, set in 5A5A) and bit 8 (clear) kept.
+static bool bitmap_nbg1(void) {
+	regs_reset();
+	regs_put(&__state_vdp2.shadow_regs, REG_CHCTLA, 0x5B5A);
+	vdp2_scrn_bitmap_control_set(VDP2_SCRN_NBG1, 0x00);
+	return regs_one(REG_CHCTLA, 0x415A);
+}
+
+static bool bitmap_rbg0(void) {
+	regs_reset();
+	vdp2_scrn_bitmap_control_set(VDP2_SCRN_RBG0, 0xFF);
+	return regs_one(REG_CHCTLB, 0x7E5A);
+}
+
+// A bit map's map offset, its place over 20000H (Bit Map Pattern, p. 95): 60000H is 3 in NBG1's bits 6 to 4 of
+// MPOFN, 40000H 2 in rotation parameter B's of MPOFR, 20000H 1 in A's.
+static bool bitmap_offsets(void) {
+	regs_reset();
+	vdp2_scrn_bitmap_map_offset_set(VDP2_SCRN_NBG1, VRAM_CPU + 0x60000);
+	vdp2_scrn_bitmap_map_offset_set(VDP2_SCRN_RBG0_PB, VRAM_CPU + 0x40000);
+	const size_t offsets[] = { REG_MPOFN, REG_MPOFR };
+	const uint16_t words[] = { 0x5A3A, 0x5A2A };
+	const bool nbg1_pb = regs_only(2, offsets, words);
+	regs_reset();
+	vdp2_scrn_bitmap_map_offset_set(VDP2_SCRN_RBG0, 0x20000);
+	return nbg1_pb && regs_one(REG_MPOFR, 0x5A59);
+}
+
+static void bitmap_nbg2(void) { regs_reset(); vdp2_scrn_bitmap_control_set(VDP2_SCRN_NBG2, 0); }
+
+// RAMCTL's rotation data bank selects (p. 45, p. 167): 5A5A's low byte gives A0 and A1 the pattern names (10B) and
+// B0 and B1 the coefficients (01B). Bank B1 (60000H) gets the pattern names: kept, A0 and A1 keep theirs (9AH);
+// moved, theirs go to 0 first (90H). The high byte stays.
+static bool bank_case(vdp2_scrn_bank_policy_t policy, uint16_t word) {
+	regs_reset();
+	vdp2_scrn_rotation_bank_set(VRAM_CPU + 0x60000, VDP2_VRAM_USAGE_TYPE_PND, policy);
+	return regs_one(REG_RAMCTL, word);
+}
+
+// vdp2_fields_pnc_supplement against vdp2_scrn_pnd_set, whose rule it is: every character number, its low 7 bits as
+// the palette number, each cell size, supplement mode, 16 or 256 colors, color RAM mode 1; the supplement is
+// PNCN0's bits 7 to 0 after vdp2_scrn_pnd_set.
+static uint32_t supplement_mismatches(void) {
+	uint32_t bad = 0;
+	regs_reset();
+	for (uint32_t form = 0; form < 8; form++) {
+		const bool big = (form & 1) != 0, mode1 = (form & 2) != 0, sixteen = (form & 4) != 0;
+		for (uint32_t chr = 0; chr < 0x8000; chr++) {
+			vdp2_scrn_cell_format_t format = {
+				.scroll_screen = VDP2_SCRN_NBG0,
+				.ccc = sixteen ? VDP2_SCRN_CCC_PALETTE_16 : VDP2_SCRN_CCC_PALETTE_256,
+				.char_size = big ? VDP2_SCRN_CHAR_SIZE_2X2 : VDP2_SCRN_CHAR_SIZE_1X1,
+				.pnd_size = 1,
+				.aux_mode = mode1 ? VDP2_SCRN_AUX_MODE_1 : VDP2_SCRN_AUX_MODE_0,
+				.cpd_base = VRAM_CPU + (chr << 5),
+				.palette_base = CRAM_CPU + ((chr & 0x7F) << 5),
+			};
+			vdp2_scrn_pnd_set(&format);
+			const uint16_t pnc = __state_vdp2.shadow_regs.pncn0;
+			if ((pnc & 0x00FF) != vdp2_fields_pnc_supplement(chr, chr & 0x7F, big, mode1, sixteen)) {
+				bad++;
+			}
+		}
+	}
+	return bad;
+}
+
+// vdp2_fields_char_control_get gives back what vdp2_fields_char_control put, for every byte and screen, the
+// screen's bits only: NBG0 7FH, NBG1 3FH, NBG2 and NBG3 11H (one bit of the color count, the character size), RBG0
+// 77H (ST-058-R2 4.5, p. 60-63).
+static bool char_control_round_trip(void) {
+	const uint32_t bits[5] = { 0x7F, 0x3F, 0x11, 0x11, 0x77 };
+	for (uint32_t screen = 0; screen < 5; screen++) {
+		for (uint32_t control = 0; control < 0x100; control++) {
+			uint16_t field;
+			const uint16_t chctl = vdp2_fields_char_control(screen, control, &field);
+			if (vdp2_fields_char_control_get(screen, chctl) != (control & bits[screen])) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static void maps_checks(void) {
+	check("FIELDS", "vdp2_scrn_map_planes_set, NBG0: planes and map offset from the places in VRAM", map_nbg0());
+	check("FIELDS", "vdp2_scrn_map_planes_set, NBG1: 800H-byte pages, map offset from plane A", map_nbg1());
+	check("FIELDS", "vdp2_scrn_map_planes_set, rotation parameter B: 16 planes, 4000H-byte pages", map_rotation_b());
+	check("FIELDS", "vdp2_scrn_map_units_set, rotation parameter A: units of 800H, six bits a plane", map_units_a());
+	check("FIELDS", "vdp2_scrn_map_units_set, rotation parameter B: units of 800H in 4000H-byte pages", map_units_b());
+	// NBG0, 16 colors (CHCTLA 5A00), 1 by 1, mode 0, color RAM mode 1 (2 bytes): control BFFFH keeps 15, 9 and 8;
+	// cells at 7FC00H are character 3FE0H, bits 14 to 10 0FH; colors at E00H are palette 70H, bits 6 to 4 7
+	check("FIELDS", "vdp2_scrn_pnc_set, NBG0: 16 colors, mode 0",
+	    pnc_case(VDP2_SCRN_NBG0, REG_CHCTLA, 0x5A00, 0x5A5A, 0xBFFF, VRAM_CPU + 0x7FC00, CRAM_CPU + 0xE00,
+	    REG_PNCN0, 0x83EF));
+	// NBG1, 16 colors (CHCTLA 4A5A: bits 13 and 12 clear), 1 by 1, mode 1: character bits 14 to 12 (3) in 4 to 2
+	check("FIELDS", "vdp2_scrn_pnc_set, NBG1: 16 colors, mode 1, 1 by 1",
+	    pnc_case(VDP2_SCRN_NBG1, REG_CHCTLA, 0x4A5A, 0x5A5A, 0xC000, VRAM_CPU + 0x7FC00, CRAM_CPU + 0xE00,
+	    REG_PNCN1, 0xC0EC));
+	// NBG3, 16 colors and 2 by 2 (CHCTLB 5A5A: bit 5 clear, bit 4 set), color RAM mode 2 (4 bytes): character 3FFFH
+	// gives 0FH; colors at FC0H are palette 3FH over 40H, bits 6 to 4 3 (over 20H they would be 7)
+	check("FIELDS", "vdp2_scrn_pnc_set, NBG3: 16 colors, 2 by 2, 4-byte colors",
+	    pnc_case(VDP2_SCRN_NBG3, REG_CHCTLB, 0x5A5A, 0x2000, 0x8000, 0x7FFE0, CRAM_CPU + 0xFC0, REG_PNCN3, 0x806F));
+	// RBG0, 256 colors and 2 by 2 (CHCTLB 1B5A), mode 1: no palette bits
+	check("FIELDS", "vdp2_scrn_pnc_set, RBG0: 256 colors, no supplementary palette",
+	    pnc_case(VDP2_SCRN_RBG0, REG_CHCTLB, 0x1B5A, 0x2000, 0xC000, 0x7FFE0, CRAM_CPU + 0xFC0, REG_PNCR, 0xC00F));
+	// NBG2, two-word names: the supplement isn't read, 0
+	check("FIELDS", "vdp2_scrn_pnc_set, NBG2: two-word names, no supplement",
+	    pnc_case(VDP2_SCRN_NBG2, REG_CHCTLB, 0x5A5A, 0x5A5A, 0x7FFF, 0x7FFE0, CRAM_CPU + 0xFC0, REG_PNCN2, 0x4300));
+	check("FIELDS", "vdp2_scrn_bitmap_control_set, NBG1: bits 13 to 9, the character size kept", bitmap_nbg1());
+	check("FIELDS", "vdp2_scrn_bitmap_control_set, RBG0: bits 14 to 12, 10 and 9", bitmap_rbg0());
+	check("FIELDS", "vdp2_scrn_bitmap_control_set asserts on a screen without bit maps",
+	    asserts(bitmap_nbg2, "NBG0, NBG1 and RBG0 have bit maps"));
+	check("FIELDS", "vdp2_scrn_bitmap_map_offset_set: the place over 20000H in the screen's field", bitmap_offsets());
+	check("FIELDS", "vdp2_scrn_rotation_bank_set, kept: the other banks keep the use",
+	    bank_case(VDP2_SCRN_BANK_KEEP, 0x5A9A));
+	check("FIELDS", "vdp2_scrn_rotation_bank_set, moved: the use leaves the other banks",
+	    bank_case(VDP2_SCRN_BANK_MOVE, 0x5A90));
+	const uint32_t mismatches = supplement_mismatches();
+	if (mismatches != 0) {
+		printf("     %u of 262144 supplements differ from vdp2_scrn_pnd_set's\n", (unsigned)mismatches);
+	}
+	check("FIELDS", "vdp2_fields_pnc_supplement is vdp2_scrn_pnd_set's supplement", mismatches == 0);
+	check("FIELDS", "vdp2_fields_char_control_get reads back vdp2_fields_char_control", char_control_round_trip());
+
+	// The fields' places: VRAM's 512 KB (3.1), the smallest page 800H (Table 4.8, p. 84), a bit map's boundary 20000H
+	// (p. 95), a character number's unit 20H (Table 4.2, p. 53), a palette number's 16 colors of 2 or 4 bytes (p. 74,
+	// Figure 3.10), PNC's CNSM bit 14, SPR and SCC 9 and 8, the supplement 7 to 0 (p. 76).
+	const struct { const char *name; uint32_t got, manual; } places[] = {
+		{ "VRAM", VDP2_FIELDS_VRAM_MASK + 1, 0x80000 },
+		{ "the map unit", 1U << VDP2_FIELDS_MAP_UNIT_SHIFT, 0x800 },
+		{ "the bit map boundary", 1U << VDP2_FIELDS_BITMAP_OFFSET_SHIFT, 0x20000 },
+		{ "the character unit", 1U << VDP2_FIELDS_CHAR_UNIT_SHIFT, 0x20 },
+		{ "a palette of 2-byte colors", 1U << VDP2_FIELDS_PALETTE_SHIFT, 16 * 2 },
+		{ "a palette of 4-byte colors", 1U << VDP2_FIELDS_PALETTE_4BYTE_SHIFT, 16 * 4 },
+		{ "PNC's control bits", VDP2_FIELDS_PNC_CONTROL, 0xC300 },
+		{ "PNC's supplement", VDP2_FIELDS_PNC_SUPPLEMENT, 0x00FF },
+	};
+	bool right = true;
+	for (size_t i = 0; i < sizeof places / sizeof places[0]; i++) {
+		if (places[i].got != places[i].manual) {
+			printf("     %s: %X where ST-058-R2 gives %X\n", places[i].name, (unsigned)places[i].got,
+			    (unsigned)places[i].manual);
+			right = false;
+		}
+	}
+	check("FIELDS", "vdp2/fields.h's sizes and fields of #614 are ST-058-R2's", right);
+}
+
+// -- #615: the reduction step, the rotation parameter tables, RPTA, the coefficient table and a perspective table --
+
+#define REG_KTCTL		0x0B4	// 1800B4H
+#define REG_KTAOF		0x0B6	// 1800B6H
+#define REG_RPTAU		0x0BC	// 1800BCH
+#define REG_RPTAL		0x0BE	// 1800BEH
+#define TABLE_FILL		0xA5A5A5A5UL
+
+// 2^32 / scale, cut toward zero, the nearest that fits past 32 signed bits (ST-058-R2 5.2, p. 120-121): 1.5 gives
+// 0000.AAAA, -100.25 FFFF.FD73, 1.0 1.0, 2.0 0.5, 3 units 55555555H; 0, 1 and 2 units 7FFFFFFFH; -2 units
+// 80000000H, which fits, and -1 unit 80000000H, the nearest.
+static bool reduction_steps(void) {
+	const struct { int32_t scale; uint32_t step; } cases[] = {
+		{ 0x00018000, 0x0000AAAA }, { -0x00644000, 0xFFFFFD73 }, { 0x00010000, 0x00010000 },
+		{ 0x00020000, 0x00008000 }, { 3, 0x55555555 }, { 0, 0x7FFFFFFF }, { 1, 0x7FFFFFFF }, { 2, 0x7FFFFFFF },
+		{ -2, 0x80000000 }, { -1, 0x80000000 },
+	};
+	bool right = true;
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		const uint32_t got = (uint32_t)vdp2_fields_reduction_step(cases[i].scale);
+		if (got != cases[i].step) {
+			printf("     scale %08X: %08X where 2^32 / scale gives %08X\n", (unsigned)cases[i].scale, (unsigned)got,
+			    (unsigned)cases[i].step);
+			right = false;
+		}
+	}
+	return right;
+}
+
+static bool table_equal(const uint32_t *got, const uint32_t *want) {
+	bool right = true;
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		if (got[k] != want[k]) {
+			printf("     longword %u: %08X where the rule gives %08X\n", (unsigned)k, (unsigned)got[k],
+			    (unsigned)want[k]);
+			right = false;
+		}
+	}
+	return right;
+}
+
+// The table's bytes 00H to 5FH, as VRAM holds them, give longword k (4k << 24) | (4k + 1 << 16) | ...: the high
+// byte first (Figure 6.3, p. 155).
+static bool table_read(void) {
+	uint8_t bytes[VDP2_FIELDS_RPT_LONGS * 4];
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	vdp2_scrn_rotation_table_t got;
+	for (uint32_t b = 0; b < sizeof bytes; b++) {
+		bytes[b] = (uint8_t)b;
+	}
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		want[k] = ((4 * k) << 24) | ((4 * k + 1) << 16) | ((4 * k + 2) << 8) | (4 * k + 3);
+	}
+	vdp2_scrn_rotation_table_read(got, bytes);
+	return table_equal(got, want);
+}
+
+// 320 by 224 at the distance 123H and a half: dYst, dX, A, E, kx and ky 1.0; Px:Py and Cx:Cy 00A0:0070; Pz and
+// Cz 0123:0000 (whole dots); 0 in the rest up to KAst, and KAst, dKAst and dKAx as they were.
+static bool table_init(void) {
+	vdp2_scrn_rotation_table_t got;
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		got[k] = TABLE_FILL;
+		want[k] = (k < VDP2_FIELDS_RPT_KAST) ? 0 : TABLE_FILL;
+	}
+	want[VDP2_FIELDS_RPT_DYST] = want[VDP2_FIELDS_RPT_DX] = want[VDP2_FIELDS_RPT_A] = 0x00010000;
+	want[VDP2_FIELDS_RPT_E] = want[VDP2_FIELDS_RPT_KX] = want[VDP2_FIELDS_RPT_KY] = 0x00010000;
+	want[VDP2_FIELDS_RPT_PX_PY] = want[VDP2_FIELDS_RPT_CX_CY] = 0x00A00070;
+	want[VDP2_FIELDS_RPT_PZ] = want[VDP2_FIELDS_RPT_CZ] = 0x01230000;
+	vdp2_scrn_rotation_table_init(got, 320, 224, 0x01238000);
+	return table_equal(got, want) && (vdp2_fields_rpt_pair(0x12345, 0xABCDE) == 0x2345BCDE);
+}
+
+// Table A at 25E7FF00H: its place 7FF00H is word 3FF80H, RPTAU's bits 2 to 0 3 and RPTAL's 15 to 1 FF80H; the other
+// bits of 5A5A stay (5A5B and FF80: 5A5A's bit 0 is 0). At 25E7FF02H, word 3FF81H, RPTAL's bit 0 isn't RPTA's: FF80
+// again.
+static bool table_address(void) {
+	const size_t offsets[2] = { REG_RPTAU, REG_RPTAL };
+	const uint16_t words[2] = { 0x5A5B, 0xFF80 };
+	regs_reset();
+	vdp2_scrn_rotation_table_address_set(VRAM_CPU + 0x7FF00);
+	const bool aligned = regs_only(2, offsets, words);
+	regs_reset();
+	vdp2_scrn_rotation_table_address_set(VRAM_CPU + 0x7FF02);
+	return aligned && regs_only(2, offsets, words);
+}
+
+// The rows 1 to 6 units into A to F; the center 00A0:0070, so Mx = 50.0 - 160.0 = FFB0.0000 and My = 1.0 - 112.0 =
+// FF91.0000 (p. 147); a center at -1 (FFFF) moves the translation by 1.0. The rest of the table stays.
+static bool matrix_set(void) {
+	const fix16_t rows[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+	vdp2_scrn_rotation_table_t got;
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		got[k] = want[k] = TABLE_FILL;
+	}
+	got[VDP2_FIELDS_RPT_CX_CY] = want[VDP2_FIELDS_RPT_CX_CY] = 0x00A00070;
+	want[VDP2_FIELDS_RPT_A] = 1;
+	want[VDP2_FIELDS_RPT_B] = 2;
+	want[VDP2_FIELDS_RPT_C] = 3;
+	want[VDP2_FIELDS_RPT_D] = 4;
+	want[VDP2_FIELDS_RPT_E] = 5;
+	want[VDP2_FIELDS_RPT_F] = 6;
+	want[VDP2_FIELDS_RPT_MX] = 0xFFB00000;
+	want[VDP2_FIELDS_RPT_MY] = 0xFF910000;
+	vdp2_scrn_rotation_matrix_set(got, rows, 0x00500000, 0x00010000);
+	const bool centered = table_equal(got, want);
+	got[VDP2_FIELDS_RPT_CX_CY] = 0xFFFF0000;
+	vdp2_scrn_rotation_matrix_set(got, rows, 0x00500000, 0x00010000);
+	return centered && (got[VDP2_FIELDS_RPT_MX] == 0x00510000) && (got[VDP2_FIELDS_RPT_MY] == 0x00010000);
+}
+
+// Rotation parameter A, two-word coefficients (control 01H) at 25E40000H: number 10000H, KTAOF's bits 2 to 0 1, KTCTL's
+// bits 4 to 0 01H, KAst 0. B, control 3FH (one word, bit 5 no one's) at 25E7FFFEH: number 3FFFFH, KTAOF's bits 10 to
+// 8 3, KTCTL's bits 12 to 8 1FH, KAst FFFF0000H (p. 168-169).
+static bool coeff_set(void) {
+	const size_t offsets[2] = { REG_KTCTL, REG_KTAOF };
+	const uint16_t a_words[2] = { 0x5A41, 0x5A59 };
+	const uint16_t b_words[2] = { 0x5F5A, 0x5B5A };
+	regs_reset();
+	const uint32_t a_kast = vdp2_scrn_rotation_coeff_set(VDP2_SCRN_RBG0_PA, VRAM_CPU + 0x40000, 0x01);
+	const bool a = regs_only(2, offsets, a_words) && (a_kast == 0);
+	regs_reset();
+	const uint32_t b_kast = vdp2_scrn_rotation_coeff_set(VDP2_SCRN_RBG0_PB, VRAM_CPU + 0x7FFFE, 0x3F);
+	return a && regs_only(2, offsets, b_words) && (b_kast == 0xFFFF0000);
+}
+
+// A perspective table centered on 16384, as slMakeKtable's: n = 1 transparent with all seven line color bits
+// (FF000000H), n = 2 64.0 with line 126 (7E400000H), n = 3 42.6667 rounded up to 2AAAABH (7E2AAAABH), n = 9 14.2222
+// (0E38E4H) with line 127 - 15 / 8 = 126, the last before 125 (7E0E38E4H), n = 16383 with line 0 (0 and 128 / 16383 =
+// 200H, 0.0078127 to the nearest: 00000200H).
+static bool perspective_values(void) {
+	const struct { uint32_t number; uint32_t value; } cases[] = {
+		{ 16385, 0xFF000000 }, { 0, 0xFF000000 }, { 16386, 0x7E400000 }, { 16387, 0x7E2AAAAB }, { 16393, 0x7E0E38E4 },
+		{ 32767, 0x00000200 },
+	};
+	bool right = true;
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		const uint32_t got = vdp2_fields_coeff_perspective(cases[i].number, 16384);
+		if (got != cases[i].value) {
+			printf("     coefficient %u: %08X where the rule gives %08X\n", (unsigned)cases[i].number, (unsigned)got,
+			    (unsigned)cases[i].value);
+			right = false;
+		}
+	}
+	return right;
+}
+
+// The largest error of the table's coefficients against the exact 128 / n, n = 2 to 16383, in units of 1/65536:
+// |v n - 2^23| / n. Rounded to the nearest it is at most half a unit; how many are a unit above rounded down is
+// what SGL's rounding down changes (libsgl/scroll.c's exception).
+static bool perspective_error(void) {
+	double largest = 0.0;
+	uint32_t above_floor = 0;
+	bool half = true;
+	for (int32_t n = 2; n < 16384; n++) {
+		const uint32_t v = vdp2_fields_coeff_perspective((uint32_t)(n + 16384), 16384) & VDP2_FIELDS_COEFF_VALUE_MASK;
+		const int64_t off = (int64_t)v * n - 0x800000;
+		const int64_t size = (off < 0) ? -off : off;
+		if (2 * size > n) {
+			half = false;
+		}
+		if ((double)size / n > largest) {
+			largest = (double)size / n;
+		}
+		above_floor += (v != (uint32_t)(0x800000 / n));
+	}
+	printf("     the largest error against 128 / n is %.6f of 1/65536; %u of the 16382 are above 800000H / n rounded "
+	    "down\n", largest, (unsigned)above_floor);
+	return half;
+}
+
+static void rotation_checks(void) {
+	check("FIELDS", "vdp2_fields_reduction_step: 2^32 / scale, cut toward zero, the nearest that fits", reduction_steps());
+	check("FIELDS", "vdp2_scrn_rotation_table_read: each longword's high byte first", table_read());
+	check("FIELDS", "vdp2_scrn_rotation_table_init: the plane as it is, centered, KAst to dKAx kept", table_init());
+	check("FIELDS", "vdp2_scrn_rotation_table_address_set: the place in words, RPTAU bits 2-0, RPTAL 15-1",
+	    table_address());
+	check("FIELDS", "vdp2_scrn_rotation_matrix_set: A to F, Mx and My the translation less the center", matrix_set());
+	check("FIELDS", "vdp2_scrn_rotation_coeff_set: KTCTL's and KTAOF's fields for A and B, KAst", coeff_set());
+	check("FIELDS", "vdp2_fields_coeff_perspective: transparent below 2, 128 / n, the line color", perspective_values());
+	check("FIELDS", "vdp2_fields_coeff_perspective: within half a unit of the exact 128 / n", perspective_error());
+}
+
+static void fields_checks(void) {
+	check("FIELDS", "vdp2_regs_field_set writes the value at the field's place", field_value());
+	check("FIELDS", "vdp2_regs_field_set leaves the value's bits past the field", field_past());
+	check("FIELDS", "a shift past bit 15 to vdp2_regs_field_set asserts",
+	    asserts(field_shift_past, "VDP2_REGS_WORD_BITS"));
+	check("FIELDS", "vdp2_regs_field_bits_set sets the field's bits named, no other", field_bits_on());
+	check("FIELDS", "vdp2_regs_field_bits_set clears the field's bits named, no other", field_bits_off());
+	check("FIELDS", "vdp2_regs_number_byte_bits_set writes the byte at base + number, the group's ends too",
+	    number_ends());
+	check("FIELDS", "vdp2_regs_number_byte_bits_set writes the byte's bits under the mask", number_mask());
+	check("FIELDS", "a number outside the group to vdp2_regs_number_byte_bits_set writes nothing", number_outside());
+	check("FIELDS", "an odd base to vdp2_regs_number_byte_bits_set asserts",
+	    asserts(number_odd, "VDP2_REGS_WORD_OFFSET"));
+	// NBG0: bits 6 to 0 of CHCTLA, bit 7 (clear in 5A) not
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG0: CHCTLA bits 6 to 0",
+	    char_control(VDP2_SCRN_NBG0, 0xFF, REG_CHCTLA, 0x5A7F));
+	// NBG1: bits 13 to 8 from the byte's 5 to 0; bit 15 (clear in 5A5A) and 14 (set) not
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG1: CHCTLA bits 13 to 8",
+	    char_control(VDP2_SCRN_NBG1, 0xBF, REG_CHCTLA, 0x7F5A));
+	// NBG2: N2CHCN (bit 1) from the color count's low bit, N2CHSZ (bit 0)
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG2: CHCTLB bits 1 and 0",
+	    char_control(VDP2_SCRN_NBG2, 0x13, REG_CHCTLB, 0x5A5B));
+	// NBG3: N3CHCN (bit 5) and N3CHSZ (bit 4)
+	check("FIELDS", "vdp2_scrn_char_control_set, NBG3: CHCTLB bits 5 and 4",
+	    char_control(VDP2_SCRN_NBG3, 0x10, REG_CHCTLB, 0x5A6A));
+	// RBG0: bits 14 to 12 and 10 to 8 from the byte's 6 to 4 and 2 to 0; bit 15 (clear) and 11 (set) not
+	check("FIELDS", "vdp2_scrn_char_control_set, RBG0: CHCTLB bits 14 to 12 and 10 to 8",
+	    char_control(VDP2_SCRN_RBG0, 0xF7, REG_CHCTLB, 0x7F5A));
+	check("FIELDS", "vdp2_scrn_char_control_set asserts on a screen CHCTLA and CHCTLB don't hold",
+	    asserts(char_sprite, "CHCTLA and CHCTLB hold"));
+	// BGON's TPON, bits 12 to 8 (ST-058-R2 4.1, Screen Display Enable Register, p. 48)
+	check("FIELDS", "vdp2_fields_bgon_tpon writes bits 12 to 8, every other kept",
+	    (vdp2_fields_bgon_tpon(0x5A5A, 0xFF) == 0x5F5A) && (vdp2_fields_bgon_tpon(0xFFFF, 0) == 0xE0FF));
+
+	// The fields' bits: SPCTL's SPCCN 10 to 8 and SPCCCS 13 and 12 (ST-058-R2 9.2, p. 207); CCCTL's enables 6 to 0 and
+	// modes 10 to 8 (12, p. 240); RAMCTL's CRMD 13 and 12 (3.4, p. 45); RPMD 1 and 0 (6.3, p. 162); CLOFEN's and
+	// CLOFSL's 6 to 0 (13.1, p. 251-252); a color offset's 8 to 0 (13.1, p. 253).
+	const struct { const char *name; uint32_t got, manual; } fields[] = {
+		{ "SPCCN", (uint32_t)VDP2_FIELDS_SPCTL_SPCCN << VDP2_FIELDS_SPCTL_SPCCN_SHIFT, 0x0700 },
+		{ "SPCCCS", (uint32_t)VDP2_FIELDS_SPCTL_SPCCCS << VDP2_FIELDS_SPCTL_SPCCCS_SHIFT, 0x3000 },
+		{ "CCCTL's enables", VDP2_FIELDS_CCCTL_ENABLES, 0x007F },
+		{ "CCCTL's enables and modes", VDP2_FIELDS_CCCTL_ENABLES_MODES, 0x077F },
+		{ "CRMD", (uint32_t)VDP2_FIELDS_RAMCTL_CRMD << VDP2_FIELDS_RAMCTL_CRMD_SHIFT, 0x3000 },
+		{ "RPMD", VDP2_FIELDS_RPMD, 0x0003 },
+		{ "CLOFEN's and CLOFSL's", VDP2_FIELDS_CLOF_SCREENS, 0x007F },
+		{ "a color offset", VDP2_FIELDS_COLOR_OFFSET, 0x01FF },
+	};
+	bool places = true;
+	for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+		if (fields[i].got != fields[i].manual) {
+			printf("     %s: %04X where ST-058-R2 gives %04X\n", fields[i].name, (unsigned)fields[i].got,
+			    (unsigned)fields[i].manual);
+			places = false;
+		}
+	}
+	check("FIELDS", "vdp2/fields.h's fields of #613 are where ST-058-R2 puts them", places);
+
+	// The groups by number: PRISA's high byte to PRIR's low one, from PRINA's high byte (ST-058-R2 9.2, p. 209, and
+	// 11.1, p. 225); CCRSA's high byte to CCRLB's low one, from CCRNA's (12, p. 243); ZMCTL's two (5.2, p. 129);
+	// BMPNA's high byte to BMPNB's low one (4.9, p. 112).
+	const struct { const char *name; int32_t base, first, last, from, to; } groups[] = {
+		{ "priority", REG_PRINA, VDP2_FIELDS_PRI_FIRST, VDP2_FIELDS_PRI_LAST, REG_PRISA, REG_PRIR + 1 },
+		{ "color calculation ratio", REG_CCRNA, VDP2_FIELDS_CCR_FIRST, VDP2_FIELDS_CCR_LAST, REG_CCRSA, REG_CCRLB + 1 },
+		{ "reduction enable", REG_ZMCTL, VDP2_FIELDS_ZMCTL_FIRST, VDP2_FIELDS_ZMCTL_LAST, REG_ZMCTL, REG_ZMCTL + 1 },
+		{ "bit map palette", REG_BMPNA, VDP2_FIELDS_BMPN_FIRST, VDP2_FIELDS_BMPN_LAST, REG_BMPNA, REG_BMPNB + 1 },
+	};
+	bool ends = true;
+	for (size_t i = 0; i < sizeof groups / sizeof groups[0]; i++) {
+		if ((groups[i].base + groups[i].first != groups[i].from) || (groups[i].base + groups[i].last != groups[i].to)) {
+			printf("     %s: bytes %03X to %03X where ST-058-R2 gives %03X to %03X\n", groups[i].name,
+			    (unsigned)(groups[i].base + groups[i].first), (unsigned)(groups[i].base + groups[i].last),
+			    (unsigned)groups[i].from, (unsigned)groups[i].to);
+			ends = false;
+		}
+	}
+	check("FIELDS", "vdp2/fields.h's byte groups start and end at ST-058-R2's registers", ends);
+
+	maps_checks();
+	rotation_checks();
+}
+#endif
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -1294,6 +1922,13 @@ int main(void) {
 	regs_checks();
 #else
 	printf("skipped: the register-level checks (no vdp2_regs_bits_set or vdp2_vram_tables.c in VDP_DIR)\n");
+#endif
+
+	// A screen's fields and the register-level calls by field and by byte number (#613), when the setters have them.
+#ifdef VDP2_TEST_FIELDS
+	fields_checks();
+#else
+	printf("skipped: the field checks (no vdp2_scrn_fields.c in VDP_DIR)\n");
 #endif
 
 	if (g_failures == 0) {

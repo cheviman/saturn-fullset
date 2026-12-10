@@ -2,16 +2,23 @@
  *    Name:         access.h
  *    Description:  The VDP2's VRAM access timings (#484, #531): the access commands a cycle pattern register holds,
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
- *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values.
- *    Version:      0.1.0
+ *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
+ *                  placement of the normal scroll screens' reads within them, as an option (#616).
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
+ *                  placement's types and calls, vdp2_access.c, #616), 09-12-2026 (0.2.1: the F fill a choice,
+ *                  Sebas's ruling, #616)
  *    Author:       Sebastian Toyos
  *
- *    The hardware's rules alone: which pattern a program picks within them is the program's (libsgl's
- *    slScrAutoDisp has SGL's way, spec/sgl/scroll.md). Nothing here keeps state, writes a register or checks what
- *    it is given. Only <stdint.h> and <stdbool.h> are included, so the PC builds it too
- *    (sdk/tests/sgl_registers.py compiles libsgl's scroll module against it).
+ *    The hardware's rules, and one way of choosing a pattern within them: which pattern a program uses is the
+ *    program's, written by hand (vdp2/vram.h's vdp2_vram_cycp_set, Janus's default) or placed by
+ *    vdp2_access_place, whose way of choosing is the one SGL's slScrAutoDisp has (spec/sgl/scroll.md; libsgl calls
+ *    its steps with SGL's errors on top). The inline functions keep no state, write no register and check nothing
+ *    they are given; of the calls, vdp2_access_setup_get reads Janus's copy of the registers and
+ *    vdp2_access_cycp_write and vdp2_access_place write it. Only <stdint.h> and <stdbool.h> are included, so the
+ *    PC builds it too (sdk/tests/sgl_registers.py compiles libsgl's scroll module against it, and
+ *    sdk/tests/access_place.py the placement).
  */
 
 #ifndef _JANUS_VDP2_ACCESS_H_
@@ -131,6 +138,113 @@ vdp2_access_cpd_timings(uint32_t pnd, bool hires)
 
 	return (pnd < VDP2_ACCESS_TIMINGS) ? normal[pnd] : 0;
 }
+
+/// The timings a cycle has at a resolution, from TVMD: four in hi-res and exclusive monitor modes (HRESO 2 to 7),
+/// eight otherwise (Figure 3.3, p.33).
+static inline uint32_t
+vdp2_access_timings(uint16_t tvmd)
+{
+	return ((tvmd & VDP2_ACCESS_TVMD_HRESO_MASK) >= VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS_HIRES :
+	    VDP2_ACCESS_TIMINGS;
+}
+
+/// The manual's table whole for @p timings (4 or 8): one byte for each timing of a pattern name read, the timings
+/// a character read may take after it, as vdp2_access_cpd_timings gives them (Table 3.4, p.34).
+static inline void
+vdp2_access_after_get(uint32_t timings, uint8_t *after)
+{
+	for (uint32_t pnd = 0; pnd < VDP2_ACCESS_TIMINGS; pnd++) {
+		after[pnd] = (uint8_t)vdp2_access_cpd_timings(pnd, timings == VDP2_ACCESS_TIMINGS_HIRES);
+	}
+}
+
+/* -- A placement of the normal scroll screens' reads, an option (#616) -- */
+
+/// The NBGs, and the VRAM a placement gives each: VRAM-A NBG2's and NBG3's reads, VRAM-B NBG0's and NBG1's. Which
+/// bank holds a screen's maps and characters is the program's; this is the placement's choice (SGL's
+/// slScrAutoDisp's), so a program that uses it keeps NBG0's and NBG1's in VRAM-B and NBG2's and NBG3's in VRAM-A.
+#define VDP2_ACCESS_NBG_COUNT		4
+#define VDP2_ACCESS_NBG_PER_VRAM	2
+#define VDP2_ACCESS_VRAM_A		0
+#define VDP2_ACCESS_VRAM_B		1
+#define VDP2_ACCESS_VRAM_COUNT		2
+#define VDP2_ACCESS_FIRST_NBG_A		2
+#define VDP2_ACCESS_FIRST_NBG_B		0
+
+/// The four cycle pattern registers in their order, VRAM-A's halves and then VRAM-B's (CYCA0, CYCA1, CYCB0 and
+/// CYCB1, ST-058-R2 3.2, VRAM Cycle Pattern Register).
+#define VDP2_ACCESS_HALVES		4
+#define VDP2_ACCESS_HALVES_PER_VRAM	2
+#define VDP2_ACCESS_HALF_A0		0
+#define VDP2_ACCESS_HALF_A1		1
+#define VDP2_ACCESS_HALF_B0		2
+#define VDP2_ACCESS_HALF_B1		3
+
+/// A normal scroll screen as a placement takes it.
+typedef struct vdp2_access_screen {
+	uint8_t nbg;		/* 0 to 3: the access commands it reads with */
+	bool on;		/* its reads are placed */
+	bool bitmap;		/* no pattern name reads, and its character reads may take any timing */
+	uint8_t chcn;		/* VDP2_ACCESS_CHCN_*, or a reserved code (NBG0's 5 to 7), which no placement takes */
+	uint8_t reduction;	/* VDP2_ACCESS_REDUCTION_* */
+} vdp2_access_screen_t;
+
+/// What a placement reads of the VDP2's settings (vdp2_access_setup_get).
+typedef struct vdp2_access_setup {
+	uint32_t timings;				/* vdp2_access_timings of TVMD */
+	bool split[VDP2_ACCESS_VRAM_COUNT];		/* RAMCTL's VRAMD and VRBMD */
+	vdp2_access_screen_t screen[VDP2_ACCESS_NBG_COUNT];
+} vdp2_access_setup_t;
+
+/// The codes of the four cycle pattern registers, eight timings each, T0 first.
+typedef struct vdp2_access_pattern {
+	uint8_t half[VDP2_ACCESS_HALVES][VDP2_ACCESS_TIMINGS];
+} vdp2_access_pattern_t;
+
+/// The register of a split VRAM that takes its row: the first half's (A0 or B0) or the second's (A1 or B1), where
+/// the screens' maps and characters are. A VRAM that isn't split is read through its first (p.33).
+typedef enum vdp2_access_row_in {
+	VDP2_ACCESS_ROW_IN_FIRST,
+	VDP2_ACCESS_ROW_IN_SECOND
+} vdp2_access_row_in_t;
+
+/// What a split VRAM's timings without a read get.
+typedef enum vdp2_access_fill {
+	/// The CPU's (E) in both halves: the default.
+	VDP2_ACCESS_FILL_CPU,
+	/// No access (F) in the row's timing right after its last code that isn't E (none when that is T7), and in
+	/// the other half wherever the row then has a code that isn't E; E elsewhere. SGL's slScrAutoDisp's, a choice
+	/// (Sebas's ruling of 09-12-2026, #616).
+	VDP2_ACCESS_FILL_NO_ACCESS
+} vdp2_access_fill_t;
+
+/// @brief The placement's settings from Janus's copy of TVMD, RAMCTL, CHCTLA, CHCTLB and ZMCTL, with the NBGs of
+/// @p screens (bit n for NBGn) on.
+extern void vdp2_access_setup_get(uint32_t screens, vdp2_access_setup_t *setup);
+
+/// @brief A VRAM's row: the reads of @p count screens in order, placed in @p timings timings (4 or 8).
+/// @param after The timings a character read may take after its pattern name read in each timing, one byte each,
+/// or NULL for the manual's (vdp2_access_after_get).
+/// @param row Each timing's code: the read placed there, E where none is.
+/// @param tried NULL, or each timing's last code the search wrote there, E where it wrote none: a timing a read
+/// left keeps the read's code there.
+/// @returns false when there is no pattern: a reserved color count, more reads than timings, or no timing left for
+/// the first read; @p row is then all E.
+extern bool vdp2_access_row_place(const vdp2_access_screen_t *screens, uint32_t count, uint32_t timings,
+    const uint8_t *after, uint8_t *row, uint8_t *tried);
+
+/// @brief A VRAM's two registers in @p pattern from its row: the row in the register @p row_in names when @p split,
+/// in the first otherwise, and the other half's timings as @p fill says.
+extern void vdp2_access_vram_rows(vdp2_access_pattern_t *pattern, uint32_t vram, const uint8_t *row, bool split,
+    vdp2_access_row_in_t row_in, vdp2_access_fill_t fill);
+
+/// @brief The eight cycle pattern registers in Janus's copy, CYCA0L to CYCB1U, from @p pattern.
+extern void vdp2_access_cycp_write(const vdp2_access_pattern_t *pattern);
+
+/// @brief The cycle patterns for the NBGs of @p screens (bit n for NBGn), placed by the steps above with the
+/// manual's table, each row in its VRAM's first half and the free timings the CPU's, and written in Janus's copy.
+/// @returns false when a VRAM has no pattern, and nothing is written then.
+extern bool vdp2_access_place(uint32_t screens);
 
 /// @}
 

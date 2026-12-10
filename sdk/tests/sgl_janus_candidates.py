@@ -6,9 +6,10 @@ Description:  Which of libsgl's scroll functions call a Janus setter (#571): eac
               sgl_registers.py replays all of spec/'s 25570 states against that copy. A candidate that leaves
               every state as the records give it is the one scroll.c must call; one that misses any stays out,
               with the states it misses.
-Version:      0.1.0
+Version:      0.1.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     08-12-2026, 09-12-2026 (0.1.1: slScrScaleNbg's candidates take Janus's
+              vdp2_fields_reduction_step, scroll.c's step since #615)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_janus_candidates.py [--cc gcc] [--jobs 3] [--only slScrPosNbg0]
@@ -53,10 +54,10 @@ CANDIDATES = [
 	 "vdp2_scrn_scroll_x_set/y_set"),
 	("slScrPosNbg3", "vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG3, x);\n\tvdp2_scrn_scroll_y_set(VDP2_SCRN_NBG3, y);",
 	 "vdp2_scrn_scroll_x_set/y_set"),
-	("slScrScaleNbg0", "vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG0, _sgl_scale_step(x));\n"
-	 "\tvdp2_scrn_reduction_y_set(VDP2_SCRN_NBG0, _sgl_scale_step(y));", "vdp2_scrn_reduction_x_set/y_set"),
-	("slScrScaleNbg1", "vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG1, _sgl_scale_step(x));\n"
-	 "\tvdp2_scrn_reduction_y_set(VDP2_SCRN_NBG1, _sgl_scale_step(y));", "vdp2_scrn_reduction_x_set/y_set"),
+	("slScrScaleNbg0", "vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG0, vdp2_fields_reduction_step(x));\n"
+	 "\tvdp2_scrn_reduction_y_set(VDP2_SCRN_NBG0, vdp2_fields_reduction_step(y));", "vdp2_scrn_reduction_x_set/y_set"),
+	("slScrScaleNbg1", "vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG1, vdp2_fields_reduction_step(x));\n"
+	 "\tvdp2_scrn_reduction_y_set(VDP2_SCRN_NBG1, vdp2_fields_reduction_step(y));", "vdp2_scrn_reduction_x_set/y_set"),
 	("slColOffsetA", "const vdp2_scrn_coff_rgb_t rgb = { .r = red, .g = green, .b = blue };\n\n"
 	 "\tvdp2_scrn_coff_rgb_set(VDP2_SCRN_COFF_A, &rgb);", "vdp2_scrn_coff_rgb_set"),
 	("slColOffsetB", "const vdp2_scrn_coff_rgb_t rgb = { .r = red, .g = green, .b = blue };\n\n"

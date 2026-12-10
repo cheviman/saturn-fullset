@@ -5,9 +5,11 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.6.0
+Version:      0.6.1
 Created:      28-11-2026
-Modified:     09-12-2026 (0.6.0: the controls in threads, --jobs, each a piece of pieces.py's, #612),
+Modified:     09-12-2026 (0.6.1: --janus, a copy of one of Janus's sources, and the controls that break Janus's
+              vdp2_scrn_fields.c and vdp2_access.c, #613 to #616), 09-12-2026 (0.6.0: the controls in threads,
+              --jobs, each a piece of pieces.py's, #612),
               08-12-2026 (0.5.1: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576),
               08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, and scroll.c's Janus setters are built
               with it on the PC, #571), 08-12-2026 (0.4.0: slScrAutoDisp's two records, forward and reversed, and its broken copies with the
@@ -86,7 +88,8 @@ VDP2_TEST_HOST = os.path.join(HERE, "vdp2", "host")
 MM_TEST_HOST = os.path.join(HERE, "mm", "host")
 # Janus's VDP2 setters scroll.c calls, built with it on the PC (#571): they write the same shadow.
 JANUS_SOURCES = ["vdp2_regs.c", "vdp2_scrn_cell.c", "vdp2_scrn_scroll.c", "vdp2_scrn_reduction.c", "vdp2_scrn_rotation.c",
-	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c", "vdp2_vram_tables.c"]
+	"vdp2_scrn_display.c", "vdp2_scrn_color_offset.c", "vdp2_scrn_cc.c", "vdp2_cram.c", "vdp2_vram_tables.c",
+	"vdp2_scrn_fields.c", "vdp2_access.c"]
 
 # Counters and status, read at the dump's moment, not part of SGL's copy (system.md).
 SKIP_REGS = {"HCNT", "VCNT", "TVSTAT"}
@@ -1065,7 +1068,8 @@ def read_runs(spec, module, regs, known, only):
 	runs, notes, errors = [], [], []
 	secs = sections(spec, module)
 	for name in only or []:
-		if name not in secs:
+		# A file of several functions (SHARED) may be named too: its run alone (sgl_exceptions.py, #614).
+		if name not in secs and name not in SHARED:
 			errors.append(f"{module}.md has no section of {name}")
 	named = []		# the functions of #270
 	left = LEFT.get(module, {})
@@ -1128,6 +1132,10 @@ def read_runs(spec, module, regs, known, only):
 	# The files of several functions, and #270's total.
 	texts = {name: "\n".join(secs[name][1]) for name in named}
 	total = None
+	# A file of several functions named alone (--function scroll_kept): its run as below (sgl_exceptions.py, #614).
+	for shared in [name for name in SHARED if only and name in only]:
+		runs.append(Run(shared, "#270", record_file(spec, shared, regs, known),
+			max({int(n) for text in texts.values() for n in re.findall(SHARED[shared], text)}), "the sections in scroll.md"))
 	if not only:
 		for shared, says in SHARED.items():
 			counts = {int(n) for text in texts.values() for n in re.findall(says, text)}
@@ -1353,13 +1361,17 @@ def wide_members():
 	return names
 
 
+# The copies --janus gives of Janus's sources, by name: a control's broken copy of slScrAutoDisp's placement (#616).
+JANUS_COPIES = {}
+
+
 def janus_sources(folder):
 	"""Janus's setters scroll.c may call, copied beside the harness: each includes "vdp-internal.h" in quotes, which
 	the compiler looks for beside the source first, where Janus's real one sits (as sdk/tests/vdp2 does)."""
 	copies = []
 	for name in JANUS_SOURCES:
 		copy = os.path.join(folder, name)
-		shutil.copyfile(os.path.join(JANUS_VDP, name), copy)
+		shutil.copyfile(JANUS_COPIES.get(name, os.path.join(JANUS_VDP, name)), copy)
 		copies.append(copy)
 	return copies
 
@@ -1431,8 +1443,10 @@ def main():
 	parser.add_argument("--keep")
 	parser.add_argument("--errors", type=int, default=12)
 	parser.add_argument("--controls", action="store_true", help="run the controls")
+	parser.add_argument("--janus", action="append", default=[], help="compile this copy of one of Janus's sources")
 	pieces.add_jobs_arg(parser)
 	args = parser.parse_args()
+	JANUS_COPIES.update({os.path.basename(p): p for p in args.janus})
 	if args.controls:
 		return controls(args)
 	regs = offsets()
@@ -1644,18 +1658,20 @@ def controls(args):
 	def source_control(*a, **kw):
 		later(source_copy_control, *a, **kw)
 
-	def source_copy_control(name, functions, old, new, expect, lines=None):
+	def source_copy_control(name, functions, old, new, expect, lines=None, janus=None):
 		"""lines: how many distinct lines of slScrAutoDisp's records the broken copy must miss, as scroll.md
-		gives it for that copy."""
+		gives it for that copy. janus: the Janus source the copy breaks instead of scroll.c (#616)."""
 		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
 		try:
-			text = open(os.path.join(LIBSGL, "scroll.c"), encoding="utf-8").read()
+			path = os.path.join(JANUS_VDP, janus) if janus else os.path.join(LIBSGL, "scroll.c")
+			text = open(path, encoding="utf-8").read()
 			problems = []
 			if text.count(old) != 1:
-				problems.append(f"scroll.c has {text.count(old)} of the text it changes")
-			source = os.path.join(folder, "scroll.c")
+				problems.append(f"{os.path.basename(path)} has {text.count(old)} of the text it changes")
+			source = os.path.join(folder, os.path.basename(path))
 			open(source, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
-			command = [sys.executable, os.path.abspath(__file__), "--source", source, "--cc", args.cc]
+			command = [sys.executable, os.path.abspath(__file__), "--janus" if janus else "--source", source, "--cc",
+				args.cc]
 			for function in functions:
 				command += ["--function", function]
 			if lines is not None:
@@ -1677,7 +1693,8 @@ def controls(args):
 			shutil.rmtree(folder, ignore_errors=True)
 
 	source_control("slKtableRA and RB leave RAMCTL alone", ["slKtableRA", "slKtableRB"],
-		"\t\t_sgl_bank_use(vdp2_fields_vram_bank(a), VDP2_FIELDS_RDBS_COEFFICIENT);\n\t}\n\t_sgl_rotation[table]",
+		"\t\tvdp2_scrn_rotation_bank_set((vdp2_vram_t)address, VDP2_VRAM_USAGE_TYPE_COEFF_TBL, VDP2_SCRN_BANK_MOVE);"
+		"\n\t}\n\t_sgl_rotation[table]",
 		"\t}\n\t_sgl_rotation[table]",
 		[r"DIFF slKtableRA .*register 0x00E", r"DIFF slKtableRB .*register 0x00E"])
 	source_control("slKtableRA and RB with the word size turned over", ["slKtableRA", "slKtableRB"],
@@ -1687,42 +1704,49 @@ def controls(args):
 		"VDP2_FIELDS_KTCTL_RB_SHIFT,\n\t    SGL_BYTE_MASK, address, mode);", "0,\n\t    SGL_BYTE_MASK, address, mode);",
 		[r"DIFF slKtableRB .*register 0x0B4"])
 	source_control("slMakeKtable's line colour one step off", ["slMakeKtable"],
-		"(n + SGL_KTABLE_LINE_ROUND) / SGL_KTABLE_LINE_STEP", "(n + SGL_KTABLE_LINE_ROUND + 1) / SGL_KTABLE_LINE_STEP",
+		"value = _sgl_ktable_floor(value, i);",
+		"value = _sgl_ktable_floor(value, i) + (1UL << VDP2_FIELDS_COEFF_LINE_SHIFT);",
 		[r"DIFF slMakeKtable .*ktable_0\.bin's SHA-256", r"DIFF slMakeKtable .*ktable_1\.bin's SHA-256"])
 	source_control("slMakeKtable writing past its table", ["slMakeKtable"],
 		"i < SGL_KTABLE_LONGS;", "i <= SGL_KTABLE_LONGS;", [r"DIFF slMakeKtable .*outside the table"])
 	source_control("slMapNbg2 with NBG3's map offset field", ["slMapNbg2"],
-		"_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(2),", "_sgl_map_nbg(MPABN2, VDP2_FIELDS_MPOFN_SHIFT(3),",
+		"_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(2),", "_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(3),",
 		[r"DIFF slMapNbg2 .*register 0x03C"])
 	source_control("slRparaInitSet writing KAst, dKAst and dKAx", ["slRparaInitSet"],
-		"k < VDP2_FIELDS_RPT_KAST; k++", "k < VDP2_FIELDS_RPT_LONGS; k++",
+		"\t\t    _sgl_system.screen_dist);\n",
+		"\t\t    _sgl_system.screen_dist);\n"
+		"\t\tfor (uint32_t k = VDP2_FIELDS_RPT_KAST; k < VDP2_FIELDS_RPT_LONGS; k++) {\n"
+		"\t\t\t_sgl_rotation[t][k] = 0;\n\t\t}\n",
 		[r"DIFF slRparaInitSet .*longword 2[123],"])
 	source_control("slRparaInitSet without the screen's distance", ["slRparaInitSet"],
-		"r[VDP2_FIELDS_RPT_PZ] = _sgl_rpt_pair(distance, 0);", "r[VDP2_FIELDS_RPT_PZ] = 0;",
+		"_sgl_system.height,\n\t\t    _sgl_system.screen_dist);", "_sgl_system.height,\n\t\t    0);",
 		[r"DIFF slRparaInitSet .*longword 14,"])
 	source_control("slCurRpara taking 2 for table A", ["slCurRpara"],
 		"(which == 0) ? SGL_RPARA_A", "(which != 1) ? SGL_RPARA_A",
 		[r"DIFF slCurRpara .*must write table B"])
 	source_control("slScrMatConv without the third row's sign", ["slScrMatConv"],
-		"m[2][j] = (FIXED)((uint32_t)0 - (uint32_t)m[2][j]);", "m[2][j] = m[2][j];",
+		"\tfix16_screen_plane_mirror_z(&plane);\n", "",
 		[r"DIFF slScrMatConv .*element [678] "])
 	source_control("slScrMatSet with q one more", ["slScrMatSet"],
 		"/ SGL_KTABLE_SPAN;", "/ SGL_KTABLE_SPAN + 1;", [r"DIFF slScrMatSet .*longword 2[123],"])
 	source_control("slScrMatSet without tz's sign", ["slScrMatSet"],
-		"if (m[SGL_MATRIX_ROW_T][2] > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
-	source_control("slScrMatSet taking Cy for Mx", ["slScrMatSet"],
-		"(uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cx << SGL_FIXED_BITS)",
-		"(uint32_t)m[SGL_MATRIX_ROW_T][0] - ((uint32_t)cy << SGL_FIXED_BITS)", [r"DIFF slScrMatSet .*longword 17,"])
+		"if (tz > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
+	source_control("slScrMatSet taking the translation's y for Mx", ["slScrMatSet"],
+		"plane.translation.x, plane.translation.y);", "plane.translation.y, plane.translation.y);",
+		[r"DIFF slScrMatSet .*longword 17,"])
 	source_control("past 11FH written into the memory after the copy",
 		["slBMPalette", "slColRate", "slPriority", "slZoomMode"],
 		"if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {", "if (offset < 0) {",
 		[r"DIFF slBMPalette .*written outside it", r"DIFF slColRate .*written outside it",
 			r"DIFF slPriority .*written outside it", r"DIFF slZoomMode .*written outside it"])
-	source_control("slColOffsetAUse leaving CLOFSL alone", ["slColOffsetAUse"],
-		"\tvdp2_regs_bits_set(CLOFSL, screens, 0);\n", "", [r"DIFF slColOffsetAUse #380 .*register 0x112"])
+	source_control("slColOffsetAUse leaving CLOFSL's screens alone", ["slColOffsetAUse"],
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, 0);\n", "",
+		[r"DIFF slColOffsetAUse #380 .*register 0x112"])
 	source_control("slColOffsetBUse as round 2 saw it, CLOFEN the argument alone", ["slColOffsetBUse"],
-		"\tvdp2_regs_bits_set(CLOFEN, screens, screens);\n\tvdp2_regs_bits_set(CLOFSL, screens, screens);",
-		"\tvdp2_regs_word_set(CLOFEN, screens);\n\tvdp2_regs_bits_set(CLOFSL, screens, screens);",
+		"\tvdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);\n"
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);",
+		"\tvdp2_regs_word_set(CLOFEN, screens);\n"
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);",
 		[r"DIFF slColOffsetBUse #380 .*register 0x110"])
 	# slScrAutoDisp (#531): the broken copies of its rule that scroll.md's "Measured (#522)" names, each with the
 	# number of lines of the two records it says that copy misses.
@@ -1735,35 +1759,38 @@ def controls(args):
 		return int(m.group(1))
 
 	auto_diff = [r"DIFF slScrAutoDisp .*records/slScrAutoDisp"]
+	# Since #616 the rule is Janus's placement (vdp2_access.c) under scroll.c's options and exceptions: a copy
+	# breaks the one that holds the step.
 	source_control("slScrAutoDisp, VRAM-B with the manual's table", ["slScrAutoDisp"],
-		"if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {", "if (0) {", auto_diff,
-		auto_misses("VRAM-B with the manual's table"))
+		"\t_sgl_auto_t3(after_b, setup.timings);\n", "", auto_diff, auto_misses("VRAM-B with the manual's table"))
 	source_control("slScrAutoDisp, VRAM-A with VRAM-B's table", ["slScrAutoDisp"],
-		"if (bank_b && !four && (pnd == SGL_AUTO_B_EXTRA_PND)) {", "if (!four && (pnd == SGL_AUTO_B_EXTRA_PND)) {",
+		"\t_sgl_auto_t3(after_b, setup.timings);\n",
+		"\t_sgl_auto_t3(after_b, setup.timings);\n\t_sgl_auto_t3(after_a, setup.timings);\n",
 		auto_diff, auto_misses("VRAM-A with VRAM-B's table"))
 	source_control("slScrAutoDisp, a character read against its screen's last pattern name read", ["slScrAutoDisp"],
 		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(pnd - 1)", auto_diff,
-		auto_misses("or against the last one"))
+		auto_misses("or against the last one"), "vdp2_access.c")
 	source_control("slScrAutoDisp, a timing a read leaves set back to E", ["slScrAutoDisp"],
-		"\t\t\ttaken &= ~(1UL << at[i]);\n",
-		"\t\t\ttaken &= ~(1UL << at[i]);\n\t\t\trow[at[i]] = VDP2_VRAM_CYCP_CPU_RW;\n",
+		"\t_sgl_auto_tried(row_a, tried_a);\n\t_sgl_auto_tried(row_b, tried_b);\n", "",
 		auto_diff, auto_misses("a timing a read leaves set back to E"))
 	source_control("slScrAutoDisp without F", ["slScrAutoDisp"],
-		"\t\trow[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;\n", "", auto_diff, auto_misses("no F"))
+		"\t\town[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;\n", "", auto_diff, auto_misses("no F"), "vdp2_access.c")
 	source_control("slScrAutoDisp with VRAM-B's row in CYCB0", ["slScrAutoDisp"],
-		"_sgl_auto_write(CYCB0L, CYCB0U, other_b);\n\t_sgl_auto_write(CYCB1L, CYCB1U, row_b);",
-		"_sgl_auto_write(CYCB1L, CYCB1U, other_b);\n\t_sgl_auto_write(CYCB0L, CYCB0U, row_b);", auto_diff,
+		"VDP2_ACCESS_ROW_IN_SECOND, VDP2_ACCESS_FILL_NO_ACCESS);\n"
+		"\t_sgl_auto_b1(&pattern, setup.split[VDP2_ACCESS_VRAM_B]);\n",
+		"VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_NO_ACCESS);\n", auto_diff,
 		auto_misses("VRAM-B's row in CYCB0"))
 	source_control("slScrAutoDisp with 1/2 winning over 1/4", ["slScrAutoDisp"],
-		"*reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
-		"*reduction = half ? VDP2_ACCESS_REDUCTION_HALF : (quarter ? VDP2_ACCESS_REDUCTION_QUARTER :", auto_diff,
-		auto_misses("the reduction bit for 1/2 winning over the one for 1/4"))
+		"screen->reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
+		"screen->reduction = half ? VDP2_ACCESS_REDUCTION_HALF : (quarter ? VDP2_ACCESS_REDUCTION_QUARTER :",
+		auto_diff, auto_misses("the reduction bit for 1/2 winning over the one for 1/4"), "vdp2_access.c")
 	source_control("slScrAutoDisp with eight timings whatever the width", ["slScrAutoDisp"],
-		"== VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS_HIRES :", "== VDP2_ACCESS_HRESO_HIRES) ? VDP2_ACCESS_TIMINGS :",
+		"\tvdp2_access_setup_get(screens, &setup);\n",
+		"\tvdp2_access_setup_get(screens, &setup);\n\tsetup.timings = VDP2_ACCESS_TIMINGS;\n",
 		auto_diff, auto_misses("eight timings whatever the width"))
 	source_control("slScrAutoDisp with the blocks interleaved", ["slScrAutoDisp"],
 		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(k % pnd)", auto_diff,
-		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"))
+		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"), "vdp2_access.c")
 	bad = sum(pieces.run("sgl_registers controls", pending, lambda work: work(), args.jobs))
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0

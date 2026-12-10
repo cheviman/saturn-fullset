@@ -3148,7 +3148,14 @@ calculation setters must write each field where ST-058-R2 puts it and nothing el
 bits for (#69), and the register-level calls must change only the bits under their mask, put an even
 offset's byte in the word's high byte, write the register named during the call, and put the rotation parameter
 tables, the coefficient table and the back colour where they are told, each longword high word first, with BKTAU
-and BKTAL the whole address in words (#581;
+and BKTAL the whole address in words (#581), and the field calls must write a field's value at its place and no
+bit past it, a priority group's bytes from its first number to its last and none outside, and each scroll screen's
+character control field where ST-058-R2 4.5 puts it (#613), and a screen's planes, map offset, pattern name
+control and bit map must come from an address's place in VRAM by the VDP2's page sizes and supplement rule, with
+the supplement the same as `vdp2_scrn_pnd_set`'s for every character, and a bank given a use must keep or take it
+from the other banks as the caller says (#614), and the reduction step must be 2^32 / scale, the rotation parameter
+tables, RPTA, a matrix's A to F, Mx and My, KTCTL, KTAOF and KAst where ST-058-R2 6 puts them, and a perspective
+coefficient within half a unit of 1/65536 of 128 / n (#615;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
 as libyaul's (which has no `vdp2_scrn_cc.c` and no register-level calls: the test then skips those checks, and
 says so):
@@ -3157,7 +3164,9 @@ says so):
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
-py sdk/tests/vdp2/regs_controls.py              (six controls of the register-level calls, #581)
+py sdk/tests/vdp2/regs_controls.py              (54 controls of the register-level calls, #581, #613 to #615)
+py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
+py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)
 ```
 
 On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s

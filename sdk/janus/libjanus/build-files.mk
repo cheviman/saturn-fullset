@@ -206,6 +206,8 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_scrn_cell.c \
 	scu/bus/b/vdp/vdp2_scrn_color_offset.c \
 	scu/bus/b/vdp/vdp2_scrn_display.c \
+	scu/bus/b/vdp/vdp2_scrn_fields.c \
+	scu/bus/b/vdp/vdp2_access.c \
 	scu/bus/b/vdp/vdp2_scrn_lncl.c \
 	scu/bus/b/vdp/vdp2_scrn_ls.c \
 	scu/bus/b/vdp/vdp2_scrn_mosaic.c \
@@ -310,6 +312,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/fix16/:fix16_mat43_stack.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_quat.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_screen_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_trig.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_trig_trunc.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_vec2.h:janus/gamemath/fix16/ \
@@ -412,6 +415,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/vdp2/:scrn.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn_bitmap.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn_cell.h:janus/vdp2/ \
+	./scu/bus/b/vdp/vdp2/:scrn_fields.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn_funcs.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn_macros.h:janus/vdp2/ \
 	./scu/bus/b/vdp/vdp2/:scrn_rotation.h:janus/vdp2/ \
