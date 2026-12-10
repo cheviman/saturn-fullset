@@ -10472,6 +10472,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #613-#616 (1ad08113, c0c8f19d, 03ea9403, fe2b8024, 74734e89, and the join merged in twice, 2510c631 and
+      4c44b25a; merge 5c550927). Measured by its session (Windows; the native of s484c-base): vdp2_test 146 checks;
+      regs_controls 54 controls, each failing only its own checks; screen_plane.py 32588 ramps and 1001 turns exact,
+      3 controls; access_place.py 3344 lines, 3228 cases, 1936 patterns within access.h's limits, 4 controls;
+      sgl_exceptions.py 47 counted runs, control 0; sgl_registers 88 lines byte for byte 4b824e92's, its controls the
+      same 52 (two renamed on purpose), the candidates the same with 0.1.1's bodies; sgl_names PASS. On the join
+      a6ee3eeb before and after: sgl_system, sgl_events, sgl_cubes, sgl_handover and sgl_list the same verdicts,
+      sgl_math the same seven; where the native output differs it is layout (work-RAM addresses, the draw-end
+      command's unused words, 2 bytes of dead 68000 stack), each with a control. The coefficient table maker: Janus's
+      128/n within 0.499968 of a unit of 1/65536, SGL's floor within 0.999811 and a unit lower in 8146 of 16382. The
+      `SGL exception:`s are counted per row in the issue comments; the choices made options: VDP2_SCRN_BANK_MOVE, the
+      number-byte writer, sl16Map's units, VDP2_ACCESS_ROW_IN_SECOND and VDP2_ACCESS_FILL_NO_ACCESS. A console probe
+      for #615's //? is proposed. Not run on 4c44b25a: the native checks.
     - #612, #621, #622 (c2e1b37e, 831710c3, c7616290; merge e195e78c). Measured by their session (Windows):
       - #612: build_lock.py passes in processes and threads, its control shows the clash; compress, fs_load and nosys
         built one tree at once and gave what each gives alone. Ten slow checks run in threads with output identical to
