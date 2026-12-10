@@ -1881,9 +1881,13 @@ Every case fills slots 1 to 6 of every bank (16 KB each) with a tag page. Each t
 grid: its bank's row and colour (A0 red, A1 green, B0 cyan, B1 yellow) and its slot's column. So the blocks on the
 screen name the pages the screens read.
 
+Its photos (10-12-2026, `docs/decisions.md`) answered both: the B screen draws the page at the OR of the two slots, never
+the sum, and the A0/B0 pair reads B0, as A1/B1 reads B1. The adjacent timings lose nothing either way. `pn_timing.h`
+now holds the console's answer for all thirteen cases.
+
 The text (the disc, the case, its cycle pattern words, each screen's page, the grid's labels) and the case marker are
 VDP1 sprites, which no cycle pattern touches. `pn_timing.py` runs the disc at a frame of each page and lists the pages
-drawn beside what the two rules give: `or`, the native's, and `sum`. It fails when a control isn't the console's answer,
+drawn beside what the two rules give: `or`, the native's, and `sum`. It fails when a case isn't the console's answer,
 and, with `--rule`, when a case isn't that rule's. With `--png` it reads frames taken elsewhere, such as Mednafen's:
 
 ```

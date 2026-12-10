@@ -7571,27 +7571,49 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     bank's screen draws none of its page.** #342's answer is the same rule: `cc_ratio`'s pages are at offset 0 of
     each bank, where the OR is the B screen's own page. And the first disc's page 4 reads the same: NBG1 drew NBG2's
     page and NBG2 drew 1C000H's in black, the colour that disc gave every code no character uses.
+  - **It is the OR, and the A0/B0 pair reads B0** (10-12-2026, #648). The third disc, `sdk/tests/pn_timing` 0.3.0
+    (d75a9e12's build, ISO sha256 `1d6c58fb…`, SAROO folder `R-648c pn_timing d75a9e1`), all thirteen pages
+    photographed on the US Model 2: slots 1 to 6 (4000H each) of every bank hold a tag page whose one block, in a
+    grid, names its bank (the row and colour) and its slot (the column), so the block drawn is the page read.
+
+    | page | pattern names (screen: bank timing, slot) | OR | sum | the console | the native |
+    |---|---|---|---|---|---|
+    | 1 | control: N0 A1 T3 1, N1 B1 T1 2 | A1 1, B1 2 | = | A1 1, B1 2 | A1 1, B1 2 |
+    | 2 | control, 648b's page 1: N0 A1 T1 1, N1 B1 T1 2 | B1 3 | 3 | B1 3 | B1 3 |
+    | 3 | N0 A1 T1 1, N1 B1 T1 3 | B1 3 | 4 | B1 3 | B1 3 |
+    | 4 | N0 A1 T1 3, N1 B1 T1 1 | B1 3 | 4 | B1 3 | B1 3 |
+    | 5 | N0 A1 T1 2, N1 B1 T1 3 | B1 3 | 5 | B1 3 | B1 3 |
+    | 6 | N0 A1 T1 2, N1 B1 T1 2 | B1 2 | 4 | B1 2 | B1 2 |
+    | 7 | N0 A1 T1 1, N1 B1 T1 5 | B1 5 | 6 | B1 5 | B1 5 |
+    | 8 | N0 A1 T1 3, N1 B1 T1 3 | B1 3 | 6 | B1 3 | B1 3 |
+    | 9 | control: N1 alone, A1 T1 3 | A1 3 | = | A1 3 | A1 3 |
+    | 10 | control: N0 A0 T3 1, N1 B0 T1 2 | A0 1, B0 2 | = | A0 1, B0 2 | A0 1, B0 2 |
+    | 11 | N0 A0 T1 1, N1 B0 T1 2 | B0 3 (or A1 3) | 3 | B0 3 | B0 3 |
+    | 12 | N0 A0 T1 1, N1 B0 T1 3 | B0 3 (or A1 3) | 4 | B0 3 | B0 3 |
+    | 13 | adjacent the other way: N3 A1 T0 4, N2 B1 T1 5 | A1 4, B1 5 | = | A1 4, B1 5 | A1 4, B1 5 |
+
+    Pages 3 to 8 drew the OR's slot every time, never the sum's; pages 3 and 4 rule out either screen's own slot
+    (3 and 1 the B screen's, 1 and 3 the A screen's, the console drew 3 both times). Pages 11 and 12 drew B0's
+    block, none in A1's row: **the A0/B0 pair reads B0, the B screen's own bank, as A1/B1 reads B1.** Page 13, which
+    648b had and no photo showed, draws both screens: adjacent timings either way lose nothing. No page drew anything
+    of the A screen's, nor any line of the character at VRAM address 0 (A0 held it), and the four controls drew as
+    the earlier discs did. The native gives every page (`pn_timing.py --rule or`, PASS, the thirteen pages now the
+    console's answers in `pn_timing.h`); Mednafen draws each screen's own page on every page, as it did on the other
+    two discs.
   - **The native** since 648b: the B screen's plane addresses are ORed with the A screen's (`pattern-name-or`); the
-    disc gives the console's answer on every page the console showed, page 1's first pass included (table). Not
-    drawn: the A screen's lines below.
-  - `//?` An OR or a sum: no pair measured shares an address bit. The fetch address is ORed per cell on the
-    console; the native ORs the plane addresses, which is the same when the two screens share their sizes and
-    scroll, as measured, and not otherwise. The A0/B0 pair's bank is B0 or A1, the two whose C000H held no page
-    (page 10 drew nothing; A0 and B1 held one): the native takes B0, the B screen's own as the A1/B1 pair's; A1 is
-    not ruled out. The third disc asks both: `sdk/tests/pn_timing` 0.3.0 (648c) fills slots 1 to 6 (4000H each) of
-    every bank with a tag page, one block in a grid by bank and slot, and pairs slots whose OR and sum differ (1 and
-    3, 3 and 1, 2 and 3, 2 and 2, 1 and 5, 3 and 3 in A1/B1; 1 and 2, 1 and 3 in A0/B0). The native draws the OR's
-    page in B1 or B0 on every case and Mednafen each screen's own (it doesn't cut the pair), the controls of known
-    pages as the console drew them on both, except 648b's page 1 on Mednafen.
+    discs give the console's answer on every page the console showed, 648b's page 1's first pass included (tables).
+    Not drawn: the A screen's lines below.
+  - `//?` The fetch address is ORed per cell on the console; the native ORs the plane addresses, which is the same
+    when the two screens share their plane, page and pattern name sizes and their scroll, as on every page measured,
+    and not otherwise: not measured.
   - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
-    screen that is off (not counted), the adjacent timings the other way (648b's page 12 was not photographed; 648c's
-    page 13 has it again).
+    screen that is off (not counted).
   - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
     address 0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its
     character reads in A0 as well, drew nothing. On 648b's pages 3, 7 and 8, where a pair's read at T0 of A1 was
     lost, lines of the character at VRAM address 0 (its top row, magenta) crossed the screen and block 2: page 3 has
-    only NBG0 and NBG1 on, so NBG0 drew them; on pages 1 and 9 (T1 alone) nothing, and the first disc's page 4,
-    page 7's words, drew no such lines. The native draws nothing.
+    only NBG0 and NBG1 on, so NBG0 drew them; on pages 1 and 9 (T1 alone) nothing, nor on 648c's eight T1 pairs, and
+    the first disc's page 4, page 7's words, drew no such lines. The native draws nothing.
 
 ### Libraries and start files are the same between two builds (#442, 03-12-2026)
 

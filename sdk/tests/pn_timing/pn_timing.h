@@ -34,10 +34,12 @@
  *                  read and two character reads (Tables 3.2 and 3.3, pp. 33-34), the character reads in Table
  *                  3.4's range (p. 34) of the pattern name read. The pairs' words are 648b's, measured.
  *
- *                  KNOWN is the console's answer where it is known, -1 where it is the question: the tag pages
- *                  drawn, bit 8 x b + s for slot s of bank b. The controls: two screens at different timings of
- *                  a pair draw their own pages (648a); one screen alone does; and 648b's page 1 again, (B1, 3).
- *    Version:      0.3.0
+ *                  KNOWN is the console's answer, the tag pages drawn, bit 8 x b + s for slot s of bank b: -1
+ *                  while it was the question. The controls: two screens at different timings of a pair draw
+ *                  their own pages (648a); one screen alone does; and 648b's page 1 again, (B1, 3). The other
+ *                  nine are this disc's photos of 10-12-2026 (docs/decisions.md): the OR's slot on every pair,
+ *                  in B1 for A1/B1 and in B0 for A0/B0, and both pages at the adjacent timings of case 13.
+ *    Version:      0.3.1
  *    Created:      10-12-2026
  *    Modified:     10-12-2026
  *    Author:       Sebastian Toyos
@@ -146,7 +148,7 @@
 #define PN_TIMING_CASE3_ON 3
 #define PN_TIMING_CASE3_SLOTS 0x1300UL
 #define PN_TIMING_CASE3_CHARS 0x2022UL
-#define PN_TIMING_CASE3_KNOWN -1
+#define PN_TIMING_CASE3_KNOWN 134217728
 
 // 4: slots 3 and 1, the sides of 3 swapped: the OR 3 (NBG0's slot, in B1), the sum 4.
 #define PN_TIMING_CASE4_NAME "OR/sum: A1 s3, B1 s1"
@@ -157,7 +159,7 @@
 #define PN_TIMING_CASE4_ON 3
 #define PN_TIMING_CASE4_SLOTS 0x3100UL
 #define PN_TIMING_CASE4_CHARS 0x2022UL
-#define PN_TIMING_CASE4_KNOWN -1
+#define PN_TIMING_CASE4_KNOWN 134217728
 
 // 5: slots 2 and 3: the OR 3, the sum 5.
 #define PN_TIMING_CASE5_NAME "OR/sum: A1 s2, B1 s3"
@@ -168,7 +170,7 @@
 #define PN_TIMING_CASE5_ON 3
 #define PN_TIMING_CASE5_SLOTS 0x2300UL
 #define PN_TIMING_CASE5_CHARS 0x2022UL
-#define PN_TIMING_CASE5_KNOWN -1
+#define PN_TIMING_CASE5_KNOWN 134217728
 
 // 6: slots 2 and 2, the same offset: the OR 2 (NBG1's own page), the sum 4.
 #define PN_TIMING_CASE6_NAME "OR/sum: A1 s2, B1 s2"
@@ -179,7 +181,7 @@
 #define PN_TIMING_CASE6_ON 3
 #define PN_TIMING_CASE6_SLOTS 0x2200UL
 #define PN_TIMING_CASE6_CHARS 0x2022UL
-#define PN_TIMING_CASE6_KNOWN -1
+#define PN_TIMING_CASE6_KNOWN 67108864
 
 // 7: slots 1 and 5: the OR 5 (NBG1's own page), the sum 6.
 #define PN_TIMING_CASE7_NAME "OR/sum: A1 s1, B1 s5"
@@ -190,7 +192,7 @@
 #define PN_TIMING_CASE7_ON 3
 #define PN_TIMING_CASE7_SLOTS 0x1500UL
 #define PN_TIMING_CASE7_CHARS 0x2022UL
-#define PN_TIMING_CASE7_KNOWN -1
+#define PN_TIMING_CASE7_KNOWN 536870912
 
 // 8: slots 3 and 3: the OR 3, the sum 6.
 #define PN_TIMING_CASE8_NAME "OR/sum: A1 s3, B1 s3"
@@ -201,7 +203,7 @@
 #define PN_TIMING_CASE8_ON 3
 #define PN_TIMING_CASE8_SLOTS 0x3300UL
 #define PN_TIMING_CASE8_CHARS 0x2022UL
-#define PN_TIMING_CASE8_KNOWN -1
+#define PN_TIMING_CASE8_KNOWN 134217728
 
 // 9: control for 11 and 12: NBG1 alone, its pattern names at T1 of A1 (slot 3) and its characters at T2-T3 of
 // B1, as a screen reading A1 for the A0/B0 pair would: (A1, 3).
@@ -237,7 +239,7 @@
 #define PN_TIMING_CASE11_ON 3
 #define PN_TIMING_CASE11_SLOTS 0x1200UL
 #define PN_TIMING_CASE11_CHARS 0x1333UL
-#define PN_TIMING_CASE11_KNOWN -1
+#define PN_TIMING_CASE11_KNOWN 524288
 
 // 12: the same pair, slots 1 and 3: the OR 3, the sum 4, in B0 or A1.
 #define PN_TIMING_CASE12_NAME "A0/B0 pair: A0 s1, B0 s3"
@@ -248,7 +250,7 @@
 #define PN_TIMING_CASE12_ON 3
 #define PN_TIMING_CASE12_SLOTS 0x1300UL
 #define PN_TIMING_CASE12_CHARS 0x1333UL
-#define PN_TIMING_CASE12_KNOWN -1
+#define PN_TIMING_CASE12_KNOWN 524288
 
 // 13: 648b's page 12, the adjacent timings the other way: NBG3 at T0 of A1 (slot 4), NBG2 at T1 of B1 (slot 5),
 // their characters at T0-T1 of A0 and B0. Both draw their own pages if adjacent timings are apart, as 648b's
@@ -261,6 +263,6 @@
 #define PN_TIMING_CASE13_ON 12
 #define PN_TIMING_CASE13_SLOTS 0x0054UL
 #define PN_TIMING_CASE13_CHARS 0x2022UL
-#define PN_TIMING_CASE13_KNOWN -1
+#define PN_TIMING_CASE13_KNOWN 536875008
 
 #endif /* !PN_TIMING_H */
