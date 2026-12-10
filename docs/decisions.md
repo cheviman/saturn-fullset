@@ -9341,6 +9341,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - `sgl_names.py`: PASS, its five controls failing.
   - A linked disc (sgl_handover_f1.elf) has `_SynchConst` and `__sgl_frame` at 06059AD4 and `_SynchCount` at
     06059AD5.
+  - **With #583 merged** (a7de1119), the same checks again:
+    - `vdp_frame.py`: ok.
+    - `sgl_handover.py`: ok. The block starts 564 to 617 cycles after the V-blank-in. The handler is 1240 to 1354
+      cycles with the block and 948 to 952 without.
+    - `sgl_system.py`: 73 ok, intf_f1_6400's mid at 6.
+    - `sgl_events.py`: PASS, 34 ok (21 bytes inside the screen's page).
+    - `sgl_list.py`: the same 31 ok lines.
+    - `sgl_names.py`: PASS.
   - **Not measured:** Linux and macOS (the join's), and the console: what the CPU loses to the transfer on its bus.
 
 ## Hardware on the bench
