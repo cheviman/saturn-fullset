@@ -99,7 +99,19 @@ void
 fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
     fix16_mat43_t *result)
 {
-    fix16_mat33_x_rotate(&m0->rotation, angle, &result->rotation);
+    fix16_t sin_value;
+    fix16_t cos_value;
+
+    fix16_sincos(angle, &sin_value, &cos_value);
+    fix16_mat43_x_sincos_rotate(m0, sin_value, cos_value, result);
+}
+
+void
+fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0, fix16_t sin_value,
+    fix16_t cos_value, fix16_mat43_t *result)
+{
+    fix16_mat33_x_sincos_rotate(&m0->rotation, sin_value, cos_value,
+        &result->rotation);
     fix16_mat43_pos3_mul(result, &m0->translation, &result->translation);
 }
 
@@ -107,7 +119,19 @@ void
 fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
     fix16_mat43_t *result)
 {
-    fix16_mat33_y_rotate(&m0->rotation, angle, &result->rotation);
+    fix16_t sin_value;
+    fix16_t cos_value;
+
+    fix16_sincos(angle, &sin_value, &cos_value);
+    fix16_mat43_y_sincos_rotate(m0, sin_value, cos_value, result);
+}
+
+void
+fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0, fix16_t sin_value,
+    fix16_t cos_value, fix16_mat43_t *result)
+{
+    fix16_mat33_y_sincos_rotate(&m0->rotation, sin_value, cos_value,
+        &result->rotation);
     fix16_mat43_pos3_mul(result, &m0->translation, &result->translation);
 }
 
@@ -115,7 +139,19 @@ void
 fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
     fix16_mat43_t *result)
 {
-    fix16_mat33_z_rotate(&m0->rotation, angle, &result->rotation);
+    fix16_t sin_value;
+    fix16_t cos_value;
+
+    fix16_sincos(angle, &sin_value, &cos_value);
+    fix16_mat43_z_sincos_rotate(m0, sin_value, cos_value, result);
+}
+
+void
+fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0, fix16_t sin_value,
+    fix16_t cos_value, fix16_mat43_t *result)
+{
+    fix16_mat33_z_sincos_rotate(&m0->rotation, sin_value, cos_value,
+        &result->rotation);
     fix16_mat43_pos3_mul(result, &m0->translation, &result->translation);
 }
 

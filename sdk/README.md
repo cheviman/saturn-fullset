@@ -718,6 +718,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_trig_trunc.py build/sdk
    ```
 
+   gamemath's entries that take the sine and cosine from the caller (#590),
+   [`tests/fix16_rotation_sincos`](tests/fix16_rotation_sincos): `fix16_mat33_x/_y/_z_sincos_rotate`,
+   `fix16_mat33_x/_y/_z_rotation_sincos_create`, `fix16_mat33_rotation_sincos_create`,
+   `fix16_mat43_x/_y/_z_sincos_rotate`, `fix16_quat_euler_sincos` and `fix16_quat_axis_sincos`, each over 4096 cases
+   of its words (whole, and sign-extended from 18, 20 and 24 bits; in place and into another matrix), and the twelve
+   angle functions that call them over the 65536 angles, hashed by blocks and printed through `--sci-out`.
+   `fix16_rotation_sincos.py` works the same hashes out from the arithmetic the headers state, in Python integers
+   (`fix16_mul`'s product bits 16 to 47, `mac.l`'s sum modulo 2^64; the angle functions with `fix16_sin.inc`'s 1024
+   steps) and needs every block exact. Each control, on the same disc, must miss: the entry with its first sine one
+   step larger, and the angle function's entry given `fix16_sincos_trunc`'s values; and, worked out on the PC, the
+   products rounded to the nearest. `--angles-only` builds the angle sweep alone, so a tree before #590 checks the
+   same arithmetic and their cycles compare:
+
+   ```
+   py sdk/tests/fix16_rotation_sincos.py build/sdk
+   ```
+
    How many of SGL's sine, cosine and tangent entries gamemath's rule gives (#576), from `spec/sgl/math.md` and
    `records/slPerspective.txt` against gamemath's tables, on the PC (those that differ are SGL's errors, libsgl's
    `SGL exception:` lists over the call, gen_sine.py and gen_tan.py); `--list` prints every entry that differs:
