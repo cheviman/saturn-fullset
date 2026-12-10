@@ -9767,6 +9767,108 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   candidates and the control are the base's line for line, and the change reaches nothing else, so the whole list isn't
   run again.
 
+### A program's first state is Janus's first_state_set and its description; slInitSystem is one with SGL's (#584, #484, 09-12-2026)
+
+- **What Janus gains** (`kernel/sys/first-state.h`, `first-state.c`, installed as `<sys/first-state.h>`):
+  `first_state_set(steps, count)` runs a description, the steps in the program's order, each a kind and its data:
+  - **the clock** (`FIRST_STATE_CLOCK`): the 352 family's for HRESO's bit 0, else the 320 family's, through the
+    BIOS's clock change routine and only when it differs (ST-169-R1 Table 1.1 p. 3, CKCHG352 p. 30, CKCHG320 p. 31),
+    the slave started again when the program asks;
+  - **memory**: VDP2 VRAM cleared, blocks of bytes copied where the program says, 16-bit words written one by one
+    (VDP1 VRAM);
+  - **VDP2's registers**: the shadow whole (144 words) or by register, the TV mode (TVMD's LSMD, VRESO and HRESO,
+    ST-058-R2 p. 17, and the size `vdp2_tvmd_display_res_get` gives), and the shadow to the 144 registers, which is
+    #582's `vdp_frame_regs_send` with `VDP_FRAME_REGS_CPU` (nothing twice);
+  - **VDP1**: command tables by a mask of their words (ST-013-R3 5.4, p. 66), the clipping corner and local origin
+    for the display's size (7.1 to 7.3, pp. 110-116), and its registers (chapter 4);
+  - **a call** of the program's at its place.
+  Every program keeps Janus's own start: a description runs only when the program calls it.
+- **The TV mode is its own step, not `vdp2_tvmd_display_res_set`.** That one refuses 256 lines on NTSC (an assert,
+  #37) and changes the clock and restarts the slave as it sets the mode, which SGL's order can't take (the clock
+  first, before the chips start, #514). Moving it onto the new code would change every Janus program at the join:
+  proposed as its own issue. //? 256 lines on an NTSC console are not measured: the step writes what the program
+  describes.
+- **Janus's base state and cell set are data of ours in libjanus**, moved from libsgl (#255, #362):
+  `first-state-base.inc` by `gen_first_state_base.py`, and `first-state-cells.inc` and `.bin` by
+  `gen_first_state_cells.py`. The base state is what system.md measured for 320 by 224, with what changes for 320 by
+  240, 320 by 256 and 704 by 480. For every measured size the generator now also checks TVMD against the TV mode's
+  rule and the clipping corner and local origin against the display's rule, so the base state gives them by the
+  rule. The cell set's bytes are unchanged (SHA-256 fbeb840c...02ba): **the judge's block is now
+  `sdk/janus/libjanus/kernel/sys/first-state-cells.bin`.** libsgl holds neither.
+- **slInitSystem is two calls with SGL's description** (`system.c`'s `_sgl_first_clock` and `_sgl_first_state`):
+  - the clock step first, as system.md orders it (#514);
+  - after Janus's chips start, the base state and what the tv argument changes, in system.md's order: the shadow,
+    VDP2 VRAM cleared, the rotation parameter tables, the cell set in its two regions, SPCTL 000C with bit 3, the
+    measured mode's bytes, the TV mode, scroll.c's copy of the rotation tables (a call), the shadow to VDP2, tables
+    0 to 2 by their masks with their corner and origin, END (list.c's, a call), the grey tables, color RAM, VDP1's
+    registers.
+  libsgl chooses among the base state's data by the tv argument and computes nothing: the size is Janus's, and
+  MsScreenDist is gamemath's distance for a 90-degree field of view (half the width). `_sgl_apply_*`, `_sgl_tv_regs`
+  and `_sgl_base_state` are gone, and with them `_sgl_vdp2_send` (#582's), which only the base state called.
+  **Kinds:** no SGL choice that ours lacked and no SGL error: no `SGL exception:`. One change, in a tv value nobody
+  measured: bits 0 and 1 together gave TVMD's VRESO 11 ("Not Allowed", ST-058-R2 p. 17) and now give 10, 256 lines,
+  the height they gave before (//? in system.c).
+- **system.c names the shadow in C** (`_sgl_shadow_named`): VDP2_EXTEN and VDP2_RAMCTL are asm symbols inside
+  `vdp2_regs_shadow`, an alias LTO keeps only when C code names it. The old base state's copy into the shadow was
+  that name, so without it sgl_handover's exten and ramctl discs didn't link (`undefined reference to
+  _vdp2_regs_shadow`, measured).
+- **The check of list.c's first tables** (SGL_FIRST_USER_CLIP_CTRL and the three others against the base state's
+  words) moved from the generator, which no longer reads libsgl, to `sgl_interface.py`.
+- **The test**, `sdk/tests/first_state.py` with `sdk/tests/first_state/`: both generators with `--check`, then a disc
+  whose description has every step kind. It uses 352 by 240, the base state, the cell set at the disc's own
+  addresses, BKTAU and BKTAL of its own, and a call that records the shadow's TVMD. The disc runs on the native
+  between two marks (reads of the SCU's VER), interrupts masked. The script checks it against what the description
+  gives:
+  - VDP2's 141 writable registers;
+  - VDP2 VRAM whole;
+  - VDP1's four tables, filled with a mark first;
+  - the grey tables;
+  - color RAM;
+  - VDP1's write-only registers, from the native's `--events` between the marks;
+  - the clock, by the sound's samples over 300 fields (sgl_system.py's rule).
+  The control writes one word of each part after the init and asks for the other clock: every part must fail. Its
+  main is 388 bytes where the disc's is 324 (nm).
+- **Measured** (Windows, native, s484c-join a6ee3eeb before, the same with #584 merged after, 09-12-2026):
+  - `first_state.py`: **PASS** in 69 s.
+    - The disc's 7 parts ok: VDP1's registers 00H 0000, 02H 0000, 04H 0002, 06H 0000, 08H 0000, 0AH 58FF; the
+      clock 221141 samples in 300 fields, the 352 family's 221140.6 within 73.7.
+    - The control's 7 parts DIFF, among them BKTAL 0000 where FFFE, table 2's CMDSRCA 0000 where A524, the grey
+      tables' first word 7FFF where 0000, a seventh VDP1 write, and 235642 samples.
+    - Before the grey tables' word was in the control, that part passed on the control: added.
+  - `sgl_system.py`: 73 ok before and after, with the same checks. Changed, all informational:
+    - the cells block's place in each ISO, 0x124d0 to 0x13570 and the like: the program's .text is 1120 bytes
+      longer and its .data 880;
+    - COMREG from the mark to the boot ROM's RESDISA, +83 to +314 cycles: the clock step goes through
+      first_state_set;
+    - m224's VDP1 VRAM hash. Kept with `--keep` on both sides: in all 14 dumps VDP2 VRAM, color RAM and VDP2's
+      registers are the same, and VDP1 VRAM differs only in 4 to 6 bytes at 063H-069H, two work-RAM addresses
+      (0600FCBC and 0600FCB8 to 06010858 and 06010854): the program's layout.
+  - Its controls fail the same parts before and after: twice 4, empty 4, whole 7, word 1, order 1. In order, m704's
+    samples go from 221140 to 221141.
+  - `sgl_cubes.py`: 4 ok before and after. VDP1 VRAM's hash changed on all six discs, controls included: 4 bytes at
+    2A4H-2A9H, two work-RAM addresses (06019558 and 06019554 to 0601A0BC and 0601A0B8), the program's layout; depth
+    differs from its control in 56 bytes, was 58.
+  - `sgl_handover.py`: ok before and after (after with `_sgl_shadow_named`). Informational:
+    - the block starts 493 to 555 cycles after its V-blank-in, was 575 to 612;
+    - TVMD is written 513 to 546 cycles after it, was 596 to 627;
+    - the handler takes 1172 to 1334 cycles with the block, was 1252 to 1355, and 936 to 940 without, was 949 to 952.
+    The handler's 30 functions have the same sizes on both sides (nm -S); //? what makes them faster isn't found:
+    only their addresses moved.
+  - `sgl_registers.py --cc gcc` (at 4b824e92, before the join merge): the base's 89 lines byte for byte, and
+    `--controls` its 54.
+  - Host checks: `sgl_names.py` PASS (its 5 controls fail), and `sgl_interface.py` ok (with list.c's first tables
+    swapped it fails).
+  - `install_collision.py`: ok, the install's 268 files overwrite none of the toolchain's 1447, the new
+    `janus/sys/first-state.h` among them.
+  - **On s484c-join e195e78c** (#586, #612, #621, #622 too), e195e78c before against b1f8804a after:
+    - `sgl_system.py`, `sgl_cubes.py` and `sgl_handover.py` are ok on both sides, with the same differences as on
+      a6ee3eeb, but one;
+    - the exception: 2 bytes of sound RAM at 09FB0H differ, 469C to 3EE2, in sgl_cubes's light and depth controls
+      (one disc), and in none of its other four discs nor in a6ee3eeb's pair. //? What writes them isn't looked
+      for: sgl_cubes.py prints sound RAM's hash, the judge's file, but checks only VDP1 VRAM;
+    - `first_state.py` PASS.
+  - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

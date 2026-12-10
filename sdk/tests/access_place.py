@@ -3,16 +3,16 @@
 Name:         access_place.py
 Description:  Janus's placement of the cycle patterns (vdp2/access.h, vdp2_access.c, #484, #616) on every case of
               slScrAutoDisp's records, each pattern checked against access.h's limits, with controls that break one
-Version:      0.1.0
+Version:      0.1.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     09-12-2026 (0.1.1: the base state is Janus's first-state-base.inc, #584's, at the join)
 Author:       Sebastian Toyos
 
     py sdk/tests/access_place.py [--cc gcc]
 
 The cases: every line of spec/sgl/records/slScrAutoDisp.txt and slScrAutoDisp_banks.txt, the state slInitSystem
-leaves (libsgl's base_state.inc, as sgl_registers.py replays them) with the line's resolution and registers over it,
-and the line's argument as the screens; the same state twice is one case. The driver (access_place/
+leaves (Janus's first-state-base.inc since #584, as sgl_registers.py replays it) with the line's resolution and
+registers over it, and the line's argument as the screens; the same state twice is one case. The driver (access_place/
 access_place_driver.c) sets TVMD, RAMCTL, CHCTLA, CHCTLB and ZMCTL in Janus's copy of the registers, calls
 vdp2_access_place and checks the pattern it writes against access.h's limits: the reads each screen needs (Tables
 3.2 and 3.3), the timings a character read may take after its pattern name read (Table 3.4), the timings the

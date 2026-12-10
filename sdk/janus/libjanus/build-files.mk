@@ -85,6 +85,9 @@ LIB_SRCS+= \
 	kernel/sys/log.c \
 	kernel/sys/callback-list.c \
 	kernel/sys/callback-list-internal.c \
+	kernel/sys/first-state.c \
+	kernel/sys/first-state-base.c \
+	kernel/sys/first-state-cells.c \
 	\
 	kernel/mm/arena.c \
 	kernel/mm/memb.c \
@@ -358,6 +361,10 @@ INSTALL_HEADER_FILES+= 	./kernel/sys/:log.h:janus/sys/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/sys/:callback-list.h:janus/sys/
+
+# A system's first state as the program describes it, Janus's base state and its cell set (#584)
+INSTALL_HEADER_FILES+= \
+	./kernel/sys/:first-state.h:janus/sys/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/fs/cd/:cdfs.h:janus/fs/cd/

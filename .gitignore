@@ -10,8 +10,8 @@ out/
 *.bin
 # except the glTF test model's buffer, a source file (#141)
 !sdk/tests/model/house_tri.bin
-# except libsgl's own cells, the block the judge is given by path and SHA-256 (#362)
-!sdk/janus/libsgl/cells.bin
+# except Janus's cell set, the block the judge is given by path and SHA-256 (#362, #584)
+!sdk/janus/libjanus/kernel/sys/first-state-cells.bin
 *.iso
 *.cue
 
