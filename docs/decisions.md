@@ -9780,6 +9780,35 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   lines, fix16_sqrt's 306.1 cycles a root included); `fix16_vec3_cxx.py` and `fix16_mat33_cxx.py` pass with the new
   prototypes. **Not measured:** Linux and macOS (the join's), the console.
 
+### gamemath's vector scale by products, without libgcc's shifts by a count (#627, 10-12-2026)
+
+- **The scale is a product by a power of two.** The SH-2 shifts a register by 1, 2, 8 or 16 bits only (SH7604
+  Hardware Manual, table 2.15, p.38), so `value >> shift` with a count known at run time was a call to libgcc's
+  `__ashrsi3` or `__ashlsi3`, one a component. The loop that finds the scale now doubles or halves two powers of
+  two instead of counting: scaled down by 2^n (1 to 11), a component is the `dmuls.l` product with 2^(16 - n), its
+  middle word (`xtrct`), and the length goes back up by the product with 2^n, saturating past INT32_MAX; scaled up
+  (1 to 20), a component is the `mul.l` product with 2^n and the length goes back down by the high word of
+  (2 * length) times 2^(31 - n). Each is the shift's own result, bit for bit. `_vec3_scale` and `_vec2_scale` are
+  inlined, so each caller keeps only the multiplier it uses: called, they took 19 to 43 cycles more a call. The
+  code grows: `fix16_vec3.c` 2152 bytes before #627, 2968 after, every function linked; `fix16_vec2.c` 992 and
+  1060.
+- **Measured** (`py sdk/tests/fix16_vec_scale.py build/sdk`, Windows, r13-base's chevoz_headless, 10-12-2026): the
+  library against a copy of the same functions with the scale before #627, on one disc, 327 vectors of each size
+  reaching every scale from down by 2^11 to up by 2^20: the same words for every exact unit vector, option and
+  length; the control (the copy's down scale rounded instead of cut) differs on 5 unit vectors and 39 lengths of
+  the 80 scaled down. The disassembly: no library function the disc calls reaches a libgcc shift, the copy's all
+  reach `__ashrsi3` and `__ashlsi3_r0`. Cycles a call, before and after, pairs b a, a b, a b, b a, after faster in
+  every one of the 48 pairs (the last pair given): over every scale, the 3-vector's exact unit vector 579 -> 510,
+  the option 320 -> 249, the length 501 -> 448; the 2-vector's 489 -> 431, 238 -> 178, 455 -> 421. Vectors already
+  in [16.0, 32.0): 518 -> 436, 256 -> 172, 450 -> 380; 437 -> 383, 182 -> 127, 405 -> 365.
+- **`fix16_vec_newton.py`'s own cost** (separate runs, the emulator gives the same cycles each run): the exact
+  3-vector 555 -> 443 and the option 290 -> 181 in [16.0, 32.0), 615 -> 512 and 350 -> 251 over every scale; the
+  2-vector 434 -> 381 and 180 -> 130, 517 -> 432 and 265 -> 182. The headers' figures are these.
+- **Unchanged:** `fix16_vec3.py`, `fix16_vec2.py`, `fix16_vec3_cxx.py` and `fix16_vec_newton.py` print the same
+  before and after but for the cost lines, the last one's unit vectors and controls included. libsgl does not
+  reach these functions (its look-at is `fix16_mat43`'s). **Not measured:** Linux and macOS (the join's), the
+  console.
+
 ### libmic3d's one light's level and levels by a shift; slLight and slSetDepthLimit over them (#580, 08-12-2026)
 
 - **Two rules more, each an option stated by its arithmetic, the defaults as they were.** Flat lighting takes

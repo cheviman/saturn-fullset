@@ -18,10 +18,14 @@
  * the vector is scaled by a power of two into [16, 32) and its unit vector is one DIVU reciprocal 2^48 / length
  * (#136). The scaled 3-vector's squared length is under 3 * 32^2 = 3072. */
 
-/* The vector scaled by 2^-shift, its largest component in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT). False for
- * the zero vector, which has no such scale. */
-static bool
-_vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, int32_t *shift)
+/* The vector scaled by a power of two, its largest component in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT), by
+ * products and not shifts by a count (#627, fix16_vec-internal.h). False for the zero vector, which has no such
+ * scale. In place when scaled is v0: each component is read before it is written. Inlined, so each caller keeps
+ * only the multiplier it uses and its scaled vector stays in registers: called, it took 19 to 43 cycles more a call
+ * than inlined (fix16_vec_scale.py, 10-12-2026, the same words either way). fix16_vec3.c's code is 2968 bytes with
+ * every function linked, 2152 before #627. */
+static inline bool __always_inline
+_vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, __fix16_vec_scale_t *scale)
 {
     uint32_t largest = __fix16_vec_magnitude(v0->x);
     const uint32_t y = __fix16_vec_magnitude(v0->y);
@@ -39,13 +43,19 @@ _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, int32_t *shift)
         return false;
     }
 
-    const int32_t s = __fix16_vec_scale_shift(largest);
+    *scale = __fix16_vec_scale_get(largest);
 
-    scaled->x = __fix16_vec_shifted(v0->x, s);
-    scaled->y = __fix16_vec_shifted(v0->y, s);
-    scaled->z = __fix16_vec_shifted(v0->z, s);
-
-    *shift = s;
+    if (scale->direction == FIX16_VEC_SCALE_DOWN) {
+        scaled->x = __fix16_vec_scaled_down(v0->x, scale->complement);
+        scaled->y = __fix16_vec_scaled_down(v0->y, scale->complement);
+        scaled->z = __fix16_vec_scaled_down(v0->z, scale->complement);
+    } else if (scale->direction == FIX16_VEC_SCALE_UP) {
+        scaled->x = __fix16_vec_scaled_up(v0->x, scale->power);
+        scaled->y = __fix16_vec_scaled_up(v0->y, scale->power);
+        scaled->z = __fix16_vec_scaled_up(v0->z, scale->power);
+    } else if (scaled != v0) {
+        *scaled = *v0;
+    }
 
     return true;
 }
@@ -60,10 +70,10 @@ _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, int32_t *shift)
 static inline void __always_inline
 _vec3_unit_start(fix16_vec3_t *v0)
 {
-    int32_t shift;
+    __fix16_vec_scale_t scale;
 
     /* In place: _vec3_scale reads each component before it writes it. */
-    if (!_vec3_scale(v0, v0, &shift)) {
+    if (!_vec3_scale(v0, v0, &scale)) {
         return;
     }
 
@@ -121,9 +131,9 @@ fix16_vec3_normalize_end(fix16_vec3_t *v0)
 static inline void __always_inline
 _vec3_unit_table_newton2(fix16_vec3_t *v0)
 {
-    int32_t shift;
+    __fix16_vec_scale_t scale;
 
-    if (!_vec3_scale(v0, v0, &shift)) {
+    if (!_vec3_scale(v0, v0, &scale)) {
         return;
     }
 
@@ -156,16 +166,16 @@ fix16_t
 fix16_vec3_length(const fix16_vec3_t *v0)
 {
     fix16_vec3_t scaled;
-    int32_t shift;
+    __fix16_vec_scale_t scale;
 
-    if (!_vec3_scale(v0, &scaled, &shift)) {
+    if (!_vec3_scale(v0, &scaled, &scale)) {
         return FIX16(0.0);
     }
 
     /* Under 2^21.8: the scaled vector's largest component is under 32.0, so its length under 32 * sqrt(3). */
     const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(&scaled));
 
-    return __fix16_vec_length_unscaled(length, shift);
+    return __fix16_vec_length_unscaled(length, &scale);
 }
 
 fix16_t

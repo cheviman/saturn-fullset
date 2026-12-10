@@ -326,9 +326,10 @@ extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 /// other cuts; the unit vector's length within 1.04 steps of 1.0. Measured over the test's 439 vectors: 0.53 steps
 /// and 0.70, the exact one's the same 0.53 and 0.69.
 ///
-/// Its cost on the native (fix16_vec_newton.py, 09-12-2026, passes of the exact and the option interleaved, the
-/// option faster in every pair): 290 cycles a unit vector against the exact one's 555 for vectors already in
-/// [16.0, 32.0), 350 against 615 over every scale of fix16, the call taken out. Both pay the same scale.
+/// Its cost on the native (fix16_vec_newton.py, 10-12-2026, passes of the exact and the option interleaved, the
+/// option faster in every pair): 181 cycles a unit vector against the exact one's 443 for vectors already in
+/// [16.0, 32.0), 251 against 512 over every scale of fix16, the call taken out. Both pay the same scale, products
+/// by powers of two since #627 (290 and 555, 350 and 615 before it, when the scale called libgcc's shifts).
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
 extern void fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0);

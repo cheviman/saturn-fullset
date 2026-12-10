@@ -653,6 +653,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec_newton.py build/sdk
    ```
 
+   gamemath's vector scale without libgcc's shifts by a count (#627), [`tests/fix16_vec_scale`](tests/fix16_vec_scale):
+   the exact unit vectors, the fast ones (#588) and the lengths of `fix16_vec3` and `fix16_vec2` against a copy of
+   them with the scale as it was before #627 (shifts by a count, which GCC calls `__ashrsi3` and `__ashlsi3` for),
+   on a sweep that reaches every scale, from down by 2^11 to up by 2^20, vectors already in [16.0, 32.0) and the
+   named ends, written to VDP2 VRAM and read from `--dump`. `fix16_vec_scale.py` checks that both give the same
+   words; its control, the copy with its down scale rounded instead of cut, must differ. In the ELF's disassembly
+   no library function the disc calls may reach a libgcc shift, and the copy must (the disassembly's control).
+   It reports the cycles of each, before against after, in interleaved passes, and fails if after is not faster in
+   every pair:
+
+   ```
+   py sdk/tests/fix16_vec_scale.py build/sdk
+   ```
+
    gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
    the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
    past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,

@@ -216,9 +216,9 @@ extern void fix16_vec2_normalized(const fix16_vec2_t * __restrict v0, fix16_vec2
 /// the scale and 0.01 of the other cuts; the unit vector's length within 0.88 steps of 1.0. Measured over the
 /// test's 375 vectors: 0.52 steps and 0.62, the exact one's 0.51 and 0.60.
 ///
-/// Its cost on the native (fix16_vec_newton.py, 09-12-2026, passes interleaved, the option faster in every pair):
-/// 180 cycles a unit vector against the exact one's 434 for vectors already in [16.0, 32.0), 265 against 517 over
-/// every scale of fix16, the call taken out.
+/// Its cost on the native (fix16_vec_newton.py, 10-12-2026, passes interleaved, the option faster in every pair):
+/// 130 cycles a unit vector against the exact one's 381 for vectors already in [16.0, 32.0), 182 against 432 over
+/// every scale of fix16, the call taken out (180 and 434, 265 and 517 before #627's scale by products).
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
 extern void fix16_vec2_normalize_table_newton2(fix16_vec2_t *v0);
