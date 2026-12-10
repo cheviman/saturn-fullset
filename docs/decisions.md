@@ -10926,3 +10926,39 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     installed build, and the steps whose programs' hashes didn't change. The host tests include mm's, which
     MinGW's gcc 16 fails under -pedantic (#606). The console is not measured at the join: each branch carries its
     own runs.
+- **Round emu-r12 of 09/10-12-2026, joined and checked once for each platform** (#11, #351, #429, #448, #449, #455,
+  #469, #470, #471, #472, #485, #559, #563: the emulator's short tickets that need no console).
+  - **The branches:** six, over emu-r12-base (3374a5e2, main as console round 5 left it):
+    - #485: the sound side on the 68000's own clock (r12-sound, 94dfd088 and f06a04cd);
+    - #449, #448, #11: the debugging core's reads, `load` of an ELF, and `propose_issue` in the MCP (r12-debug,
+      d7001ec2 to fa39f7bd);
+    - #429, #455: ENDR ends the VDP1's drawing, and the state check takes the timed walk's limit (r12-vdp1, 564a6ac0
+      and a7a81f77);
+    - #472, #469, #470, #471: the CD block board's SH-1 timings, its DMA's and its refresh's bus cycles, and the
+      drive's times against the captures (r12-sh1, 305d4d3c to 8f6e1fd7);
+    - #563, #351: the RTC counts the emulated time of its fields, and no game of the set asks for TXI or TEI
+      (r12-clock, 7ffc32b9 and 5d089f66);
+    - #559: the SCU DSP's DMA read step (r12-dsp, a5e644d0 and 49582acd).
+  - **The merges:** the conflicts were entries of this file (both sides kept), state_corrupt.cpp's header, and
+    STATE_VERSION, which #485 and #469/#470 each raised from 31: #485 keeps 32, and #469 and #470 take 33 and 34
+    (87dadf4e). #559's, #449's, #448's and #11's entries were written at the file's end and were moved to the
+    decisions in force (2684fa01). The tree checked is 8a0a9c14 (2684fa01).
+  - **Windows** (MSVC 19.50, Release): the build and ctest, 78 of 78. With the first five branches it was 77 of 77
+    once cd_listing had its image: the join's own build folder was given cd-listing.txt without cd-listing.iso, and
+    the test failed reading it on both platforms until it was copied.
+  - **Linux** (WSL, GCC 13.3, Ninja, Release): the build and ctest, 78 of 78 (77 of 77 with five, the same
+    cd_listing setup).
+  - **sdk/tests/clocks.py** (#563 changed its program), with the join's emulator on both platforms: 28 checks pass
+    over 5 s, 28 over 30 s (`--span 30`), and its control fails 13 of 14 as it must. On Linux the program was built
+    with Janus and the host tools of console round 5's Linux run (3374a5e2's, which this round doesn't change).
+  - **The games' A/B** against 3374a5e2's emulator (`build/control-3374a5e2`), Windows: 41 frames the same and 4
+    differ, with five branches and with six: Touring Car 3600, X-Men vs. Street Fighter 2700 and 3600, and Daytona's
+    race at 9000. The six branches' 45 frames are the five's pixel for pixel, and the five's are r12-sound's own run
+    of #485 alone pixel for pixel: the other branches move no frame of the set. Touring Car 3600 is also r12-clock's
+    own run of #563 alone: its clock screen reads 12:01 where the base's reads 12:00, with #485 alone (the minute
+    redrawn a frame sooner, see #485's entry), with #563 alone (the RTC no longer 0.19 % slow), and with both. The
+    other three are #485's, explained in its entry. The control: the same comparison of the join's frames against
+    the base's finds those four apart.
+  - **Not run:** macOS; the console; the SDK's build and its programs' hashes, since the round changes no library or
+    program of build/sdk (emu/, this file, sdk/tests/clocks* and sdk/README.md's line on `--span`); `propose_issue`
+    against the real gh (only the stand-in of `emu/tests/debug/mcp.py`: filing needs Sebas's OK).
