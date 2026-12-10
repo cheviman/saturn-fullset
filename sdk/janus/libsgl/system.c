@@ -83,6 +83,12 @@ __asm__(".global " SGL_SYM(VDP2_EXTEN) "\n"
 _Static_assert(offsetof(vdp2_ioregs_t, exten) == SGL_EXTEN_OFFSET, "VDP2_EXTEN is EXTEN's word of the shadow");
 _Static_assert(offsetof(vdp2_ioregs_t, ramctl) == SGL_RAMCTL_OFFSET, "VDP2_RAMCTL is RAMCTL's word of the shadow");
 
+/* The asm's references to vdp2_regs_shadow are ones LTO doesn't see, and Janus's name for the shadow is an alias
+ * (vdp-internal.c): with no reference of C's to it, a program that calls nothing else naming the shadow links
+ * without the name, and VDP2_EXTEN and VDP2_RAMCTL are undefined (sgl_handover's exten and ramctl discs, #584).
+ * Until #584 slInitSystem's copy of the base state into the shadow was that reference. */
+static vdp2_ioregs_t * const _sgl_shadow_named __attribute__((used)) = &vdp2_regs_shadow;
+
 /* The variables SaturnRingLib declares itself (system.md, #257): their type and size are interface.json's.
  * SynchConst and SynchCount are the frame's (_sgl_frame, below). */
 FIXED MsScreenDist;
