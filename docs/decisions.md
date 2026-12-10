@@ -10594,6 +10594,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   htmlsaturn's case file has the old step in its four `wramh_add1` cases (DMA01, 03, 05, 07), left out by name; with
   those names removed the four differ. ctest 74 of 74. The test games at 900, 1800, 2700 and 3600 and Daytona's race
   against the base's native: 45 of 45 frames the same. The A/B doesn't see the change: temporary counters on those
-  games found no read at add 1 off the A-bus and the B-bus. Their DSP reads are VDP1 at add 2 (count from data RAM) in
-  every game, and work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?`
-  above. Not run: Linux and macOS, the console.
+  games found no read at add 1 off the A-bus and the B-bus (their control: on `dma_read.cpp` they print its 22
+  transfers by area, add and count). The games' DSP reads are VDP1 at add 2 (count from data RAM) in every one, and
+  work RAM-H at add 2 (Sonic R) and at add 4 (X-Men vs Street Fighter), the last one of the `//?` above. Not run:
+  Linux and macOS, the console.
