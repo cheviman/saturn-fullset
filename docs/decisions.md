@@ -8105,6 +8105,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   either; the decoder's sector moves its DREQ units at one instant, as the drive model hands it the sector.
 - **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
 
+### The CD block board's DRAM is refreshed, and the CPU waits (#470, 09-12-2026)
+
+- **The refresh timer counts** (HW 8.2.6-8.2.9 and 8.5.6, pp. 119-123 and 157-161): with CKS selecting φ/2 to φ/4096
+  RTCNT counts to RTCOR and clears, CMF set and, with CMIE, the compare match interrupt requested (vector 113, IPRE
+  bits 7-4); CMF clears by a 0 written after it read 1. A count written past RTCOR goes through FF first.
+- **Each match takes a CAS-before-RAS refresh** with RFSHE set and RMODE clear: TRp, TRr and TRc, three states, plus
+  RLW's one to four waits when WCR1's RW1 is set (p. 159). The DRAM's cycles and the writes to external space wait for
+  it; reads of other external spaces and on-chip accesses go in parallel (Table 8.11, p. 161); RAS rises, so the next
+  DRAM access is a full one (p. 157). A burst under way halts for it (p. 171). Self-refresh (RMODE set) takes no
+  cycle.
+- **Without the clock nothing counts**, as before; with RFSHE clear a program takes the cycles it took.
+- **A match while the last refresh is under way is taken as that one**, so a period shorter than a refresh still
+  leaves the CPU a bus cycle between them (a test runs RTCOR 0 at φ/2). `//?` The manual does not say what such a
+  period does.
+- **A load refuses times no board reaches**: a next match no later than the clock, a refresh ending more than seven
+  states past it or a DMA holding the bus more than 2^28 cycles past it, each of which would walk matches or events
+  without end.
+- **Measured with the library's tests**: 200 NOPs from the buffer DRAM, RTCOR 49 at φ/2, take 4 times 7 cycles more
+  with RLW 0 (4 states and the row's reopening) and 4 times 10 with RLW 3, 2 times 6 at short pitch; the same with
+  self-refresh as off, and from the on-chip ROM the same with refresh as without. A burst of 64 words holds 24 cycles
+  more with six refreshes in it. `//?` No console measured the CD block's refresh.
+- `//?` Not settled by the manual: whether RTCNT clears at the match or at the next count (taken as the ITU's, at the
+  next, so a period is RTCOR+1 counts), and the divider's phase (taken as running from reset, as the ITU's).
+- **A save state changes**: the timer's next match and the refresh's hold are saved. `STATE_VERSION` 33.
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
