@@ -2,20 +2,20 @@
 # Description:  #648's probe: runs the pn_timing disc on an emulator at one frame in the middle of each page,
 #               reads which NBGs were drawn (the block in column k is drawn when every dot inside it has the
 #               hue of NBG k), and says per case and NBG whether the block was drawn beside what two rules
-#               predict: the native's (a bank holds pattern names when any timing of it has a command 0..3 of an
-#               NBG that is on; NBG k is lost when one of its pattern name reads is in an A bank a and both a and
-#               a + 2 hold pattern names) and the same-timing rule (NBG k is lost when one of its pattern name
-#               reads is in an A bank and the paired B bank has, at the same timing, a command 0..3 of an NBG
-#               that is on). The controls are judged always (cases whose KNOWN is not -1: the console's answer
+#               predict: the any-timing rule (the native's before #648: a bank holds pattern names when any
+#               timing of it has a command 0..3 of an NBG that is on; NBG k is lost when one of its pattern name
+#               reads is in an A bank a and both a and a + 2 hold pattern names) and the same-timing rule (the
+#               native's since: NBG k is lost when one of its pattern name reads is in an A bank and the paired
+#               B bank has, at the same timing, a command 0..3 of an NBG that is on). The controls are judged always (cases whose KNOWN is not -1: the console's answer
 #               where it is already known), the rule only with --rule. With --png, classify the given frames
 #               instead of running an emulator (for Mednafen's frames, whose case is read from the marker).
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      10-12-2026
 # Modified:     10-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue
-#   py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule any
+#   py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule same
 
 import argparse
 import collections
@@ -102,7 +102,7 @@ def decode(words):
 
 
 def holds_pattern_names(words, b, on):
-	"""Whether bank b has a command 0..3 of an NBG that is on at any timing: the native's "holds pattern names"."""
+	"""Whether bank b has a command 0..3 of an NBG that is on at any timing: the any-timing rule's "holds pattern names"."""
 	return any(nibble(words[b], t) < 4 and (on >> nibble(words[b], t)) & 1 for t in range(TIMINGS))
 
 

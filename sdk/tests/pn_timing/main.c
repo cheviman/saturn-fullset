@@ -1,16 +1,18 @@
 /**
  *    Name:         main.c
- *    Description:  #648's probe for the console: does the VDP2 still lose the A bank's pattern name reads when both
- *                  banks of a pair (A0/B0, A1/B1) hold pattern name reads at DIFFERENT timings? #342 measured the
- *                  same timing (T0 in both banks): the A bank's are lost. pn_timing.h has the nine cases (1.003's logo
- *                  screen, the reverse, the A0/B0 pair, a same-timing and a rule-kept control, and three more) and
- *                  how a page is read. A case a page, 8 s each, in turn: NBGk draws a checker of its colour in
- *                  column k (NBG0 red, NBG1 green, NBG2 cyan, NBG3 yellow) when its pattern names are read; nothing,
- *                  or magenta lines every 8 lines (the character a pattern name of 0 points to), when they are not.
+ *    Description:  #648's probe for the console: which pattern name reads does the VDP2 lose when both banks of a
+ *                  pair (A0/B0, A1/B1) hold pattern name reads? #342 measured the same timing (T0 in both banks):
+ *                  the A bank's are lost. The first disc (648a, 0.1.0) found that at different timings none is, and
+ *                  that its control, two same-timing pairs at T0 and T1, lost the B bank's screen at T1 too. This
+ *                  one (648b, 0.2.0) asks which same-timing pairs lose both screens: pn_timing.h has its thirteen
+ *                  cases and how a page is read. A case a page, 8 s each, in turn: NBGk draws a checker of its
+ *                  colour in column k (NBG0 red, NBG1 green, NBG2 cyan, NBG3 yellow) when its pattern names are
+ *                  read; nothing, magenta lines every 8 lines (the character a pattern name of 0 points to), or grey
+ *                  (a colour RAM entry no character uses) when they are not.
  *                  The text (the disc, the case, its cycle pattern words, each NBG's reads) and the case marker are
  *                  VDP1 sprites: the VDP1's frame buffer is not VDP2 VRAM, so the cycle patterns under test can't
  *                  take them away. pn_timing.py runs the disc on an emulator and reads every block.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      10-12-2026
  *    Modified:     10-12-2026
  *    Author:       Sebastian Toyos
@@ -27,7 +29,7 @@
 #include "font.h"
 #include "pn_timing.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 
 // The VDP2 VRAM divided in four banks of 128 KB, in the order of the cycle pattern registers and of
 // VDP2_VRAM_ADDR's bank: A0, A1, B0, B1 (Figure 3.1, p. 27; RAMCTL VRAMD and VRBMD, p. 45).
@@ -114,7 +116,8 @@ typedef struct pn_case {
 	  PN_TIMING_CASE##n##_ON }
 
 static const pn_case_t _cases[PN_TIMING_CASES] = {
-	CASE(1), CASE(2), CASE(3), CASE(4), CASE(5), CASE(6), CASE(7), CASE(8), CASE(9)
+	CASE(1), CASE(2), CASE(3), CASE(4), CASE(5), CASE(6), CASE(7), CASE(8), CASE(9), CASE(10), CASE(11), CASE(12),
+	CASE(13)
 };
 static const vdp2_scrn_t _nbgs[NBGS] = { VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SCRN_NBG2, VDP2_SCRN_NBG3 };
 static const vdp2_scrn_disp_t _disp[NBGS] = {
@@ -197,15 +200,17 @@ _cell_fill(uint32_t bank, uint32_t offset, uint8_t code)
 }
 
 // The colours and the characters, the same in every bank, and the character at VRAM address 0. Once: no case
-// moves them.
+// moves them. Every entry no character uses is grey, so a screen that draws dots from them shows (code 0 is
+// transparent, 4.3 p. 53, whatever its entry holds).
 static void
 _chars_write(void)
 {
 	vdp2_cram_mode_set(CRAM_MODE_RGB555_1024);
 	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(0);
+	const uint16_t unused = RGB1555(0, PN_TIMING_UNUSED, PN_TIMING_UNUSED, PN_TIMING_UNUSED).raw;
 
 	for (uint32_t e = 0; e < CRAM_LOW_CODES; e++) {
-		cram[e] = 0;
+		cram[e] = unused;
 	}
 	for (uint32_t k = 0; k < NBGS; k++) {
 		cram[CODE_BRIGHT(k)] = _colour(_hues[k], PN_TIMING_BRIGHT);

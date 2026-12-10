@@ -1,8 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  #648's probe for the console: pattern name reads in both banks of a VDP2 VRAM pair (A0/B0, A1/B1)
-#               at different timings, nine cases a page each (pn_timing.h), the text in the text test's font as
-#               VDP1 sprites. pn_timing.py runs it on an emulator and reads every NBG's block.
-# Version:      0.1.0
+#               at the same and at different timings, thirteen cases a page each (pn_timing.h), the text in the text
+#               test's font as VDP1 sprites. pn_timing.py runs it on an emulator and reads every NBG's block.
+# Version:      0.2.0
 # Created:      10-12-2026
 # Modified:     10-12-2026
 # Author:       Sebastian Toyos
