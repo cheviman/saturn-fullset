@@ -1,23 +1,21 @@
 # Name:         pn_timing.py
 # Description:  #648's probe: runs the pn_timing disc on an emulator at one frame in the middle of each page,
-#               reads which NBGs were drawn (the block in column k is drawn when every dot inside it has the
-#               hue of NBG k), and says per case and column whether the block was drawn beside what two rules
-#               predict: the any-timing rule (the native's before #648: a bank holds pattern names when any
-#               timing of it has a command 0..3 of an NBG that is on; NBG k is lost when one of its pattern name
-#               reads is in an A bank a and both a and a + 2 hold pattern names) and the same-timing rule (the
-#               native's since, as the console's second disc showed it: at a timing where both banks of a pair
-#               have a command 0..3 of an NBG that is on, the A bank's screen draws nothing and the B bank's
-#               reads at the OR of the two pages' offsets, drawing the block of the page there). The controls
-#               are judged always (cases whose KNOWN is not -1: the console's answer where it is already known),
-#               the rule only with --rule. With --png, classify the given frames instead of running an emulator
-#               (for Mednafen's frames, whose case is read from the marker).
-# Version:      0.2.0
+#               reads which tag pages were drawn (the grid's block of slot s of bank b is drawn when every dot
+#               inside it has bank b's hue, in two colours) and says per case which pages were drawn beside what
+#               two rules predict for a same-timing pair (both banks of A0/B0 or A1/B1 with a command 0..3 of
+#               an NBG that is on at one timing): the A bank's screen draws nothing and the B bank's draws the
+#               page of its own bank at the OR ("or", the native's since #648) or the sum ("sum") of the two
+#               screens' slots; any other screen draws its own page. The controls are judged always (cases whose
+#               KNOWN is not -1: the console's answer where it is already known), a rule only with --rule. With
+#               --png, classify the given frames instead of running an emulator (for Mednafen's frames, whose
+#               case is read from the marker).
+# Version:      0.3.0
 # Created:      10-12-2026
 # Modified:     10-12-2026
 # Author:       Sebastian Toyos
 #
 #   py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue
-#   py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule same
+#   py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule or
 
 import argparse
 import collections
@@ -52,13 +50,22 @@ RAMCTL_VALUE = 0x0300
 DETAIL_COUNT = 6
 # A bank's pair partner: A0 (0) with B0 (2), A1 (1) with B1 (3) (ST-058-R2 p. 33).
 PAIR_OTHER = 2
-# main.c's pages: NBG k's 64 x 64 two-word pattern names at (k + 1) x PAGE_BYTES of its bank (its PAGE_OFFSET).
-PAGE_BYTES = 64 * 64 * 4
+# A case's SLOTS and CHARS: four nibbles, NBG0's (or A0's) the top one.
+FIELDS = 4
+NIBBLE = 4
+# A page's bit in a mask of pages: 8 x bank + slot (pn_timing.h's KNOWN).
+SLOTS_A_BANK = 8
+RULES = ("or", "sum")
 
 
-def page_offset(k):
-	"""Where main.c puts NBG k's page in a bank."""
-	return PAGE_BYTES * (k + 1)
+def field(word, i):
+	"""The i-th nibble of a case's SLOTS or CHARS, the top one first."""
+	return (word >> ((FIELDS - 1 - i) * NIBBLE)) & 0xF
+
+
+def page_bit(b, s):
+	"""The bit of slot s of bank b in a mask of pages."""
+	return 1 << (SLOTS_A_BANK * b + s)
 
 
 def defines():
@@ -82,14 +89,15 @@ def defines():
 
 
 def cases(d):
-	"""The cases of the disc, one dict each: n, name, the four cycle pattern words, the NBGs on, the console's
-	answer."""
+	"""The cases of the disc, one dict each: n, name, the four cycle pattern words, the NBGs on, each NBG's slot,
+	the tag pages' character banks, the console's answer."""
 	out = []
 	for n in range(1, d["CASES"] + 1):
 		p = "CASE%d_" % n
 		out.append({"n": n, "name": d[p + "NAME"],
 		            "words": [d[p + w] for w in ("A0", "A1", "B0", "B1")],
-		            "on": d[p + "ON"], "known": d[p + "KNOWN"]})
+		            "on": d[p + "ON"], "slots": d[p + "SLOTS"], "chars": d[p + "CHARS"],
+		            "known": d[p + "KNOWN"]})
 	return out
 
 
@@ -112,11 +120,6 @@ def decode(words):
 	return out
 
 
-def holds_pattern_names(words, b, on):
-	"""Whether bank b has a command 0..3 of an NBG that is on at any timing: the any-timing rule's "holds pattern names"."""
-	return any(nibble(words[b], t) < 4 and (on >> nibble(words[b], t)) & 1 for t in range(TIMINGS))
-
-
 def partner(case, names, k):
 	"""The NBG that is on and reads its pattern names at the same timing in the other bank of NBG k's pair
 	(A0/B0, A1/B1), or None."""
@@ -127,49 +130,28 @@ def partner(case, names, k):
 	return None
 
 
-def predict(case):
-	"""(any, same, unknown): the columns drawn under each rule (bit k column k, where NBG k's page has its
-	block), and the columns the same rule can't tell. The any-timing rule: an NBG that is on draws its own
-	block unless it loses its pattern names. The same-timing rule as the console showed it (#648): the A
-	bank's screen of a same-timing pair draws nothing, the B bank's reads its pattern names at the OR of the
-	two pages' offsets in its own bank, and draws the block of the page there: NBG j's when this case wrote
-	NBG j's page in that bank (main.c puts it in the bank of j's first pattern name read, or in bank 0), an
-	unknown one when an earlier case did, none at an offset no page has."""
-	words, on = case["words"], case["on"]
-	names = decode(words)
-	any_mask = on
-	same_mask = unknown = 0
+def predict(d, case):
+	"""{rule: the pages drawn under it, a mask of page_bit}. An NBG that is on and reads pattern names draws the
+	page at its slot in the bank of its first read, unless it is in a same-timing pair: then the A bank's draws
+	nothing and the B bank's the page of its own bank at the OR or the sum of the two slots, if a tag page is
+	there (SLOT_FIRST to SLOT_LAST)."""
+	names = decode(case["words"])
+	out = {rule: 0 for rule in RULES}
 	for k in range(NBGS):
-		if not (on >> k) & 1:
-			continue
-		for a in (0, 1):
-			if any(b == a for b, _ in names[k]["pn"]) and holds_pattern_names(words, a, on) \
-			   and holds_pattern_names(words, a + PAIR_OTHER, on):
-				any_mask &= ~(1 << k)
-		if not names[k]["pn"]:
+		if not (case["on"] >> k) & 1 or not names[k]["pn"]:
 			continue
 		bank = names[k]["pn"][0][0]
 		other = partner(case, names, k)
-		offset = page_offset(k)
-		if other is not None:
-			if bank < PAIR_OTHER:
-				continue
-			offset |= page_offset(other)
-		j = next((j for j in range(NBGS) if page_offset(j) == offset), None)
-		if j is None:
-			continue
-		page_bank = names[j]["pn"][0][0] if names[j]["pn"] else 0
-		if page_bank == bank:
-			same_mask |= 1 << j
-		else:
-			unknown |= 1 << j
-	return any_mask, same_mask, unknown
-
-
-def has_pair(case):
-	"""Whether two NBGs that are on read pattern names at the same timing in the two banks of a pair."""
-	names = decode(case["words"])
-	return any(partner(case, names, k) is not None for k in range(NBGS) if (case["on"] >> k) & 1)
+		for rule in RULES:
+			slot = field(case["slots"], k)
+			if other is not None:
+				if bank < PAIR_OTHER:
+					continue
+				j = field(case["slots"], other)
+				slot = (slot | j) if rule == "or" else (slot + j)
+			if d["SLOT_FIRST"] <= slot <= d["SLOT_LAST"]:
+				out[rule] |= page_bit(bank, slot)
+	return out
 
 
 def case_of(d, w, rgba):
@@ -194,17 +176,18 @@ def hue(rgb):
 	return h
 
 
-def classify(d, w, rgba, k):
-	"""The block of NBG k as (state, detail): "drawn" (every dot of its hue and exactly two colours), "empty"
-	(every dot dark), "lines" (dark dots and dots of the hue of the character at VRAM address 0, some of the
-	latter), else "other" with the most common colours and their counts."""
+def classify(d, w, rgba, b, s):
+	"""The grid's block of slot s of bank b as (state, detail): "drawn" (every dot of bank b's hue and exactly two
+	colours), "empty" (every dot dark), "lines" (dark dots and dots of the hue of the character at VRAM address 0,
+	some of the latter), else "other" with the most common colours and their counts."""
 	count = collections.Counter()
-	x0 = d["BLOCK_LEFT"] + k * d["BLOCK_PITCH"]
-	for yy in range(d["BLOCK_Y"] + INSET, d["BLOCK_Y"] + d["BLOCK_H"] - INSET):
+	x0 = d["GRID_LEFT"] + (s - d["SLOT_FIRST"]) * d["GRID_PITCH_X"]
+	y0 = d["GRID_TOP"] + b * d["GRID_PITCH_Y"]
+	for yy in range(y0 + INSET, y0 + d["BLOCK_H"] - INSET):
 		for xx in range(x0 + INSET, x0 + d["BLOCK_W"] - INSET):
 			i = (yy * w + xx) * 4
 			count[(rgba[i], rgba[i + 1], rgba[i + 2])] += 1
-	want = d["HUE_NBG%d" % k]
+	want = d["HUE_" + BANKS[b]]
 	if len(count) == 2 and all(hue(c) == want for c in count):
 		return "drawn", ""
 	if all(max(c) < DARK_MAX for c in count):
@@ -268,27 +251,34 @@ def run_one(d, run, cue, out, i):
 	return code, png, dump, reads, stderr
 
 
-def mask_list(mask):
-	"""The NBGs of a mask, "N1 N2", "-" when there are none."""
-	return " ".join("N%d" % k for k in range(NBGS) if (mask >> k) & 1) or "-"
+def pages_list(mask):
+	"""The pages of a mask, "A1 1, B1 2", "-" when there are none."""
+	return ", ".join("%s %d" % (BANKS[b], s) for b in range(len(BANKS)) for s in range(SLOTS_A_BANK)
+	                 if mask & page_bit(b, s)) or "-"
 
 
-def reads_of(names, k, key):
-	"""One NBG's reads of one kind (key "pn" or "cg") as "A1 T2" (bank then timings, several banks joined by
-	"; "), "-" when it has none."""
-	reads = names[k][key]
-	if not reads:
-		return "-"
-	return "; ".join("%s T%s" % (BANKS[b], ",".join(str(t) for bb, t in reads if bb == b))
-	                 for b in range(len(BANKS)) if any(bb == b for bb, _ in reads))
+def screens_of(case, names):
+	"""Each NBG that is on: "N1 B1 T1 s2" (its first pattern name read's bank, its timings there, its slot)."""
+	out = []
+	for k in range(NBGS):
+		if not (case["on"] >> k) & 1:
+			continue
+		reads = names[k]["pn"]
+		if not reads:
+			out.append("N%d -" % k)
+			continue
+		b = reads[0][0]
+		out.append("N%d %s T%s s%d" % (k, BANKS[b], ",".join(str(t) for bb, t in reads if bb == b),
+		                              field(case["slots"], k)))
+	return " ".join(out)
 
 
 def main():
-	parser = argparse.ArgumentParser(description="Run the pn_timing disc and say, per case and NBG, whether its block was drawn.")
+	parser = argparse.ArgumentParser(description="Run the pn_timing disc and say, per case, which tag pages were drawn.")
 	parser.add_argument("cue", help="pn_timing.cue")
 	parser.add_argument("--out", metavar="DIR", help="where the frames go (default: beside the disc)")
 	parser.add_argument("--jobs", type=int, default=4, metavar="N", help="the runs at once (default 4)")
-	parser.add_argument("--rule", choices=("any", "same"), help="judge every case as the %s rule predicts" % "any or same")
+	parser.add_argument("--rule", choices=RULES, help="judge every case as the %s rule predicts" % " or ".join(RULES))
 	parser.add_argument("--png", action="append", metavar="FILE", help="classify this frame instead of running the emulator")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -337,23 +327,23 @@ def main():
 	observed = {}
 	names_by_case = {}
 	reads_by_case = {}
-	states_by_case = {}
+	marks_by_case = {}
 	for c, (png, dump, reads, w, rgba) in sorted(seen.items()):
 		case = all_cases[c]
 		names_by_case[c] = decode(case["words"])
 		if dump is not None:
 			faults.extend("case %d %s: %s" % (c + 1, case["name"], f) for f in read_dump(dump, case))
-		# Each case is read in its own frame.
-		states_by_case[c] = [classify(d, w, rgba, k) for k in range(NBGS)]
-		mask = 0
-		for k in range(NBGS):
-			state, detail = states_by_case[c][k]
-			if state == "drawn":
-				mask |= 1 << k
-			# A B screen of a same-timing pair draws another page (#648): an off NBG's column may hold it.
-			if not (case["on"] >> k) & 1 and state != "empty" and not has_pair(case):
-				faults.append("case %d NBG%d is off but its block is %s %s" % (c + 1, k, state, detail))
+		# Each case is read in its own frame: every block of the grid.
+		mask, marks = 0, []
+		for b in range(len(BANKS)):
+			for s in range(d["SLOT_FIRST"], d["SLOT_LAST"] + 1):
+				state, detail = classify(d, w, rgba, b, s)
+				if state == "drawn":
+					mask |= page_bit(b, s)
+				elif state != "empty":
+					marks.append("%s %d %s%s" % (BANKS[b], s, state, " (%s)" % detail if detail else ""))
 		observed[c] = mask
+		marks_by_case[c] = marks
 		if reads is not None:
 			# The quarter page before the frame read: FRAMES_* sit near the middle of a page, so it is all that page.
 			frames = int(re.search(r"\.f(\d+)\.reads\.txt$", str(reads)).group(1))
@@ -367,36 +357,23 @@ def main():
 			continue
 		if case["known"] != -1 and observed[c] != case["known"]:
 			faults.append("case %d (%s): drawn %s, the console drew %s" %
-			              (c + 1, case["name"], mask_list(observed[c]), mask_list(case["known"])))
+			              (c + 1, case["name"], pages_list(observed[c]), pages_list(case["known"])))
 		if args.rule:
-			any_mask, same_mask, unknown = predict(case)
-			want, free = (any_mask, 0) if args.rule == "any" else (same_mask, unknown)
-			if observed[c] & ~free != want & ~free:
+			want = predict(d, case)[args.rule]
+			if observed[c] != want:
 				faults.append("case %d (%s): drawn %s, the %s rule gives %s" %
-				              (c + 1, case["name"], mask_list(observed[c]), args.rule, mask_list(want)))
+				              (c + 1, case["name"], pages_list(observed[c]), args.rule, pages_list(want)))
 
 	print()
-	print("| case | name | NBG | on | pattern names | characters | seen | any timing | same timing | console |")
-	print("|---|---|---|---|---|---|---|---|---|---|")
+	print("| case | name | screens | drawn | other blocks | or | sum | console |")
+	print("|---|---|---|---|---|---|---|---|")
 	for c, case in enumerate(all_cases):
-		any_mask, same_mask, unknown = predict(case)
-		names = names_by_case.get(c)
-		for k in range(NBGS):
-			on = "on" if (case["on"] >> k) & 1 else "off"
-			if c in seen:
-				state, detail = states_by_case[c][k]
-				seen_text = state if not detail else "%s (%s)" % (state, detail)
-			else:
-				seen_text = "-"
-			any_text = "off" if on == "off" else ("drawn" if (any_mask >> k) & 1 else "lost")
-			same_text = ("drawn" if (same_mask >> k) & 1 else "?" if (unknown >> k) & 1
-			             else "off" if on == "off" else "lost")
-			console = "?" if case["known"] == -1 else ("drawn" if (case["known"] >> k) & 1 else "lost")
-			print("| %d | %s | N%d | %s | %s | %s | %s | %s | %s | %s |" %
-			      (c + 1, case["name"], k, on,
-			       reads_of(names, k, "pn") if names else "-",
-			       reads_of(names, k, "cg") if names else "-",
-			       seen_text, any_text, same_text, console))
+		want = predict(d, case)
+		console = "?" if case["known"] == -1 else pages_list(case["known"])
+		print("| %d | %s | %s | %s | %s | %s | %s | %s |" %
+		      (c + 1, case["name"], screens_of(case, decode(case["words"])),
+		       pages_list(observed[c]) if c in seen else "-", "; ".join(marks_by_case.get(c, [])) or "-",
+		       pages_list(want["or"]), pages_list(want["sum"]), console))
 	print()
 	for c, lines in sorted(reads_by_case.items()):
 		print("case %d: %s" % (c + 1, "; ".join(lines)))

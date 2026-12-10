@@ -7578,9 +7578,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     console; the native ORs the plane addresses, which is the same when the two screens share their sizes and
     scroll, as measured, and not otherwise. The A0/B0 pair's bank is B0 or A1, the two whose C000H held no page
     (page 10 drew nothing; A0 and B1 held one): the native takes B0, the B screen's own as the A1/B1 pair's; A1 is
-    not ruled out.
+    not ruled out. The third disc asks both: `sdk/tests/pn_timing` 0.3.0 (648c) fills slots 1 to 6 (4000H each) of
+    every bank with a tag page, one block in a grid by bank and slot, and pairs slots whose OR and sum differ (1 and
+    3, 3 and 1, 2 and 3, 2 and 2, 1 and 5, 3 and 3 in A1/B1; 1 and 2, 1 and 3 in A0/B0). The native draws the OR's
+    page in B1 or B0 on every case and Mednafen each screen's own (it doesn't cut the pair), the controls of known
+    pages as the console drew them on both, except 648b's page 1 on Mednafen.
   - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
-    screen that is off (not counted), the adjacent timings the other way (648b's page 12 was not photographed).
+    screen that is off (not counted), the adjacent timings the other way (648b's page 12 was not photographed; 648c's
+    page 13 has it again).
   - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
     address 0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its
     character reads in A0 as well, drew nothing. On 648b's pages 3, 7 and 8, where a pair's read at T0 of A1 was

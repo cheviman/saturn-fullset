@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads at different timings of a bank pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1863,29 +1863,31 @@ py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
 ### Pattern name reads in both banks of a pair, on the console
 
 [`tests/pn_timing`](tests/pn_timing) is a disc for the console (#648). The VDP2 reads pattern names from two banks at
-most in a cycle, one of A0 and B0 and one of A1 and B1 (ST-058-R2 p. 33); #342 measured that with both banks of a pair
-reading them at T0, the A bank's reads are lost. The first disc (648a, 0.1.0, photos of 10-12-2026 in
-`docs/decisions.md`) found that at different timings nothing is lost, and the native cuts only at the same timing since.
-Its control with two same-timing pairs (T0 and T1 of A1 and B1) lost the B bank's screen at T1 as well. The second
-disc (648b, 0.2.0) asks why. It has thirteen cases, a page of 8 s each (`pn_timing.h` lists them):
-- one same-timing pair alone at T0, T1, T2 and T3, with NBG2 and NBG3 and, at T0 and T1, with NBG0 and NBG1;
-- the T1 pair with its sides swapped, and in the A0/B0 pair;
-- two pairs in A1 and B1 at T0 and T2;
-- the adjacent timings both ways (T1 and T0, T0 and T1);
-- two controls from the first disc's photos: its two pairs at T0 and T1 (NBG2 alone drawn) and 1.003's logo with
-  the four screens on (every screen drawn).
+most in a cycle, one of A0 and B0 and one of A1 and B1 (ST-058-R2 p. 33). The first two discs (648a and 648b, photos of
+10-12-2026 in `docs/decisions.md`) found what the console does when both banks of a pair read them:
+- at different timings, every read is made;
+- at the same timing, the A bank's screen draws nothing;
+- at the same timing, the B bank's screen draws the page at the OR, or the sum, of the two pages' offsets, in its own
+  bank for A1/B1.
 
-NBGk draws a checker of its colour in column k (red, green, cyan, yellow) when its pattern names are read. Colour RAM
-entries no character uses are grey, so a screen that draws dots it shouldn't shows grey over the black back screen.
-The text
-(the disc, the case, its cycle pattern words, each screen's reads) and the case marker are VDP1 sprites, which no
-cycle pattern touches. `pn_timing.py` runs the disc at a frame of each page and lists every screen beside what two
-rules give: one that cuts at any timing, and the native's, which cuts at the same timing. It fails when a control isn't the console's
-answer, and, with `--rule`, when a case isn't that rule's. With `--png` it reads frames taken elsewhere, such as
-Mednafen's:
+The third disc (648c, 0.3.0) asks which of the two it is, and which bank the A0/B0 pair reads. It has thirteen cases, a
+page of 8 s each (`pn_timing.h` lists them):
+- the A1/B1 pair at T1 with six pairs of slots, where the OR and the sum differ;
+- the A0/B0 pair at T1 with two pairs of slots;
+- the adjacent timings T0 and T1, which the second disc had and no photo showed;
+- controls: the pairs at different timings, one screen alone, and 648b's page 1.
+
+Every case fills slots 1 to 6 of every bank (16 KB each) with a tag page. Each tag page is blank but for one block in a
+grid: its bank's row and colour (A0 red, A1 green, B0 cyan, B1 yellow) and its slot's column. So the blocks on the
+screen name the pages the screens read.
+
+The text (the disc, the case, its cycle pattern words, each screen's page, the grid's labels) and the case marker are
+VDP1 sprites, which no cycle pattern touches. `pn_timing.py` runs the disc at a frame of each page and lists the pages
+drawn beside what the two rules give: `or`, the native's, and `sum`. It fails when a control isn't the console's answer,
+and, with `--rule`, when a case isn't that rule's. With `--png` it reads frames taken elsewhere, such as Mednafen's:
 
 ```
-py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule same
+py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule or
 ```
 
 ### Each SH-2's cache, and what the other CPU writes

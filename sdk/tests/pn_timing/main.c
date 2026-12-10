@@ -1,18 +1,18 @@
 /**
  *    Name:         main.c
- *    Description:  #648's probe for the console: which pattern name reads does the VDP2 lose when both banks of a
- *                  pair (A0/B0, A1/B1) hold pattern name reads? #342 measured the same timing (T0 in both banks):
- *                  the A bank's are lost. The first disc (648a, 0.1.0) found that at different timings none is, and
- *                  that its control, two same-timing pairs at T0 and T1, lost the B bank's screen at T1 too. This
- *                  one (648b, 0.2.0) asks which same-timing pairs lose both screens: pn_timing.h has its thirteen
- *                  cases and how a page is read. A case a page, 8 s each, in turn: NBGk draws a checker of its
- *                  colour in column k (NBG0 red, NBG1 green, NBG2 cyan, NBG3 yellow) when its pattern names are
- *                  read; nothing, magenta lines every 8 lines (the character a pattern name of 0 points to), or grey
- *                  (a colour RAM entry no character uses) when they are not.
- *                  The text (the disc, the case, its cycle pattern words, each NBG's reads) and the case marker are
- *                  VDP1 sprites: the VDP1's frame buffer is not VDP2 VRAM, so the cycle patterns under test can't
- *                  take them away. pn_timing.py runs the disc on an emulator and reads every block.
- *    Version:      0.2.0
+ *    Description:  #648's probe for the console: what the VDP2 reads when both banks of a pair (A0/B0, A1/B1)
+ *                  hold pattern name reads. #342 and the first discs (648a 0.1.0, 648b 0.2.0) found: at different
+ *                  timings every read is made; at the same timing the A bank's screen draws nothing and the B
+ *                  bank's draws the page at the OR, or the sum, of the two pages' offsets. This one (648c) asks
+ *                  which, and which bank the A0/B0 pair reads: pn_timing.h has its thirteen cases and how a page is
+ *                  read. Every case fills slots 1 to 6 of every bank with tag pages, each one block in a grid (its
+ *                  bank's row and colour, its slot's column), so the blocks on the screen name the pages read; a
+ *                  case a page, 8 s each, in turn.
+ *                  The text (the disc, the case, its cycle pattern words, each NBG's page, the grid's labels) and
+ *                  the case marker are VDP1 sprites: the VDP1's frame buffer is not VDP2 VRAM, so the cycle
+ *                  patterns under test can't take them away. pn_timing.py runs the disc on an emulator and reads
+ *                  every block of the grid.
+ *    Version:      0.3.0
  *    Created:      10-12-2026
  *    Modified:     10-12-2026
  *    Author:       Sebastian Toyos
@@ -29,7 +29,7 @@
 #include "font.h"
 #include "pn_timing.h"
 
-#define VERSION "0.2.0"
+#define VERSION "0.3.0"
 
 // The VDP2 VRAM divided in four banks of 128 KB, in the order of the cycle pattern registers and of
 // VDP2_VRAM_ADDR's bank: A0, A1, B0, B1 (Figure 3.1, p. 27; RAMCTL VRAMD and VRBMD, p. 45).
@@ -67,22 +67,27 @@ static const char * const _bank_names[BANKS] = { "A0", "A1", "B0", "B1" };
 #define BYTE_SPLAT 0x01010101UL
 #define CRAM_LOW_CODES 256
 
-// Where things are in every bank: the bank's first 16 KB left for the character at VRAM address 0 (A0); NBGk's
-// page at (k + 1) x 16 KB, so two NBGs never share one; the characters after the four pages: the blank cell,
-// then NBGk's bright and dark cells. Each NBG's page goes in the bank of its pattern name read and points at the
-// characters of the bank of its character reads.
-#define PAGE_OFFSET(k) ((uint32_t)PAGE_BYTES * ((k) + 1))
-#define CHARS_OFFSET PAGE_OFFSET(NBGS)
+// Where things are in every bank (pn_timing.h): eight slots of a page each, the tag pages in SLOT_FIRST to
+// SLOT_LAST, the characters in SLOT_CHARS: the blank cell, then bank b's bright and dark cells. Slot 0 stays 0
+// (A0's holds the character at VRAM address 0). A tag page's cells point at the characters of the bank its
+// case's CHARS names for the page's bank.
+#define SLOT_OFFSET(s) ((uint32_t)PN_TIMING_SLOT_BYTES * (s))
+#define CHARS_OFFSET SLOT_OFFSET(PN_TIMING_SLOT_CHARS)
 #define CHAR_BLANK_OFFSET 0
-#define CHAR_BRIGHT_OFFSET(k) (CELL_BYTES + ((k) * 2 * CELL_BYTES))
-#define CHAR_DARK_OFFSET(k) (CHAR_BRIGHT_OFFSET(k) + CELL_BYTES)
+#define CHAR_BRIGHT_OFFSET(b) (CELL_BYTES + ((b) * 2 * CELL_BYTES))
+#define CHAR_DARK_OFFSET(b) (CHAR_BRIGHT_OFFSET(b) + CELL_BYTES)
 #define CHAR_NUMBER(bank, offset) ((((uint32_t)(bank) * BANK_SIZE) + CHARS_OFFSET + (offset)) / CHAR_UNIT)
+// All of VDP2 VRAM, cleared once so the slots no case writes are 0.
+#define VRAM_BYTES (BANKS * BANK_SIZE)
+// A case's SLOTS and CHARS: a nibble each, NBG0's (or A0's) the top one of four.
+#define FIELDS 4
+#define FIELD(word, i) (((word) >> ((FIELDS - 1 - (i)) * NIBBLE_BITS)) & NIBBLE_MASK)
 // The character at VRAM address 0: its top row ZERO_CODE, the rest transparent.
 #define ZERO_BANK 0
 #define ZERO_ROW_WORDS (CELL_DOTS / 4)
-// The dot codes: NBGk's two in its own row of 16 entries, the zero character's in the last row.
-#define CODE_BRIGHT(k) ((16 * ((k) + 1)) + 1)
-#define CODE_DARK(k) ((16 * ((k) + 1)) + 2)
+// The dot codes: bank b's two in its own row of 16 entries, the zero character's in the last row.
+#define CODE_BRIGHT(b) ((16 * ((b) + 1)) + 1)
+#define CODE_DARK(b) ((16 * ((b) + 1)) + 2)
 #define ZERO_CODE 0xF1
 // A hue's channels: red 4, green 2, blue 1.
 #define HUE_R 4
@@ -97,23 +102,25 @@ static const char * const _bank_names[BANKS] = { "A0", "A1", "B0", "B1" };
 // A marker square: white RGB, the MSB set (Table 6.3, VDP1 manual).
 #define MARK_COLOUR (RGB1555(1, 31, 31, 31).raw)
 #define TEXT_SPACING 1
-// The labels under the blocks without it: "CG A0 T2,3" then fits a column (BLOCK_PITCH) with a gap.
-#define LABEL_SPACING 0
-#define TEXT_LINES 4
-#define LABEL_LINES 3
+#define TEXT_LINES 5
 #define TEXT_SIZE 64
-#define LABEL_SIZE 24
+// A column's label: one digit, centred over its block (the font's glyphs are about 8 dots wide).
+#define COLUMN_LABEL_HALF 4
+#define ROW_LABEL_DROP 0
+#define LABEL_SIZE 4
 
 typedef struct pn_case {
 	const char *name;
 	uint32_t words[BANKS];
 	uint8_t on;
+	uint16_t slots;
+	uint16_t chars;
 } pn_case_t;
 
 #define CASE(n)                                                                                              \
 	{ PN_TIMING_CASE##n##_NAME,                                                                          \
 	  { PN_TIMING_CASE##n##_A0, PN_TIMING_CASE##n##_A1, PN_TIMING_CASE##n##_B0, PN_TIMING_CASE##n##_B1 }, \
-	  PN_TIMING_CASE##n##_ON }
+	  PN_TIMING_CASE##n##_ON, PN_TIMING_CASE##n##_SLOTS, PN_TIMING_CASE##n##_CHARS }
 
 static const pn_case_t _cases[PN_TIMING_CASES] = {
 	CASE(1), CASE(2), CASE(3), CASE(4), CASE(5), CASE(6), CASE(7), CASE(8), CASE(9), CASE(10), CASE(11), CASE(12),
@@ -123,18 +130,16 @@ static const vdp2_scrn_t _nbgs[NBGS] = { VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SC
 static const vdp2_scrn_disp_t _disp[NBGS] = {
 	VDP2_SCRN_DISPTP_NBG0, VDP2_SCRN_DISPTP_NBG1, VDP2_SCRN_DISPTP_NBG2, VDP2_SCRN_DISPTP_NBG3
 };
-static const uint8_t _hues[NBGS] = {
-	PN_TIMING_HUE_NBG0, PN_TIMING_HUE_NBG1, PN_TIMING_HUE_NBG2, PN_TIMING_HUE_NBG3
+static const uint8_t _hues[BANKS] = {
+	PN_TIMING_HUE_A0, PN_TIMING_HUE_A1, PN_TIMING_HUE_B0, PN_TIMING_HUE_B1
 };
 
 static const text_font_t _font = TEXT_FONT(font, FONT, font_widths);
 static text_vdp1_t _text;
-// The same glyphs in VRAM, drawn with LABEL_SPACING.
-static text_vdp1_t _label_text;
 static char _lines[TEXT_LINES][TEXT_SIZE];
-static char _labels[NBGS][LABEL_LINES][LABEL_SIZE];
 static uint32_t _shown;
 
+static void _vram_clear(void);
 static void _chars_write(void);
 static void _case_set(uint32_t c);
 static void _frame_draw(void);
@@ -161,9 +166,8 @@ main(void)
 	const bool loaded = text_vdp1_load(&_text, &_font, font_palette, TEXT_SPACING);
 	assert(loaded);
 	(void)loaded;
-	_label_text = _text;
-	_label_text.spacing = LABEL_SPACING;
 
+	_vram_clear();
 	_chars_write();
 	_case_set(0);
 
@@ -199,6 +203,19 @@ _cell_fill(uint32_t bank, uint32_t offset, uint8_t code)
 	}
 }
 
+// All of VDP2 VRAM to 0, once, before anything is written: the slots no case writes then hold pattern names of 0
+// (the character at VRAM address 0), not what the BIOS left. The back screen's colour, in B1's last word, again.
+static void
+_vram_clear(void)
+{
+	volatile uint32_t * const vram = (volatile uint32_t *)VDP2_VRAM_ADDR(0, 0);
+
+	for (uint32_t w = 0; w < (VRAM_BYTES / sizeof(uint32_t)); w++) {
+		vram[w] = 0;
+	}
+	vdp2_scrn_back_color_set(BACK_VRAM, RGB1555(1, 0, 0, 0));
+}
+
 // The colours and the characters, the same in every bank, and the character at VRAM address 0. Once: no case
 // moves them. Every entry no character uses is grey, so a screen that draws dots from them shows (code 0 is
 // transparent, 4.3 p. 53, whatever its entry holds).
@@ -212,17 +229,17 @@ _chars_write(void)
 	for (uint32_t e = 0; e < CRAM_LOW_CODES; e++) {
 		cram[e] = unused;
 	}
-	for (uint32_t k = 0; k < NBGS; k++) {
-		cram[CODE_BRIGHT(k)] = _colour(_hues[k], PN_TIMING_BRIGHT);
-		cram[CODE_DARK(k)] = _colour(_hues[k], PN_TIMING_DARK);
+	for (uint32_t b = 0; b < BANKS; b++) {
+		cram[CODE_BRIGHT(b)] = _colour(_hues[b], PN_TIMING_BRIGHT);
+		cram[CODE_DARK(b)] = _colour(_hues[b], PN_TIMING_DARK);
 	}
 	cram[ZERO_CODE] = _colour(PN_TIMING_HUE_ZERO, PN_TIMING_BRIGHT);
 
 	for (uint32_t b = 0; b < BANKS; b++) {
 		_cell_fill(b, CHARS_OFFSET + CHAR_BLANK_OFFSET, 0);
-		for (uint32_t k = 0; k < NBGS; k++) {
-			_cell_fill(b, CHARS_OFFSET + CHAR_BRIGHT_OFFSET(k), (uint8_t)CODE_BRIGHT(k));
-			_cell_fill(b, CHARS_OFFSET + CHAR_DARK_OFFSET(k), (uint8_t)CODE_DARK(k));
+		for (uint32_t h = 0; h < BANKS; h++) {
+			_cell_fill(b, CHARS_OFFSET + CHAR_BRIGHT_OFFSET(h), (uint8_t)CODE_BRIGHT(h));
+			_cell_fill(b, CHARS_OFFSET + CHAR_DARK_OFFSET(h), (uint8_t)CODE_DARK(h));
 		}
 	}
 	volatile uint32_t * const zero = (volatile uint32_t *)VDP2_VRAM_ADDR(ZERO_BANK, 0);
@@ -256,14 +273,14 @@ _reads_find(const pn_case_t *pc, uint8_t command, uint8_t *timings)
 	return bank;
 }
 
-// NBGk's page in pn_bank: every cell the blank character, its block a checker of its two characters, all in
-// cg_bank.
+// The tag page of slot s of bank b: every cell the blank character, its block, in the grid's column s - SLOT_FIRST
+// and row b, a checker of bank b's two characters; all in char_bank.
 static void
-_page_write(uint32_t k, uint8_t pn_bank, uint8_t cg_bank)
+_tag_write(uint32_t b, uint32_t s, uint8_t char_bank)
 {
-	volatile uint32_t * const pnd = (volatile uint32_t *)VDP2_VRAM_ADDR(pn_bank, PAGE_OFFSET(k));
-	const uint32_t x0 = (PN_TIMING_BLOCK_LEFT + (k * PN_TIMING_BLOCK_PITCH)) / CELL_DOTS;
-	const uint32_t y0 = PN_TIMING_BLOCK_Y / CELL_DOTS;
+	volatile uint32_t * const pnd = (volatile uint32_t *)VDP2_VRAM_ADDR(b, SLOT_OFFSET(s));
+	const uint32_t x0 = (PN_TIMING_GRID_LEFT + ((s - PN_TIMING_SLOT_FIRST) * PN_TIMING_GRID_PITCH_X)) / CELL_DOTS;
+	const uint32_t y0 = (PN_TIMING_GRID_TOP + (b * PN_TIMING_GRID_PITCH_Y)) / CELL_DOTS;
 	const uint32_t w = PN_TIMING_BLOCK_W / CELL_DOTS;
 	const uint32_t h = PN_TIMING_BLOCK_H / CELL_DOTS;
 
@@ -272,23 +289,9 @@ _page_write(uint32_t k, uint8_t pn_bank, uint8_t cg_bank)
 			uint32_t offset = CHAR_BLANK_OFFSET;
 
 			if ((x >= x0) && (x < (x0 + w)) && (y >= y0) && (y < (y0 + h))) {
-				offset = ((x + y) & 1) ? CHAR_DARK_OFFSET(k) : CHAR_BRIGHT_OFFSET(k);
+				offset = ((x + y) & 1) ? CHAR_DARK_OFFSET(b) : CHAR_BRIGHT_OFFSET(b);
 			}
-			pnd[(y * PAGE_CELLS) + x] = CHAR_NUMBER(cg_bank, offset);
-		}
-	}
-}
-
-// "T0,1" style: the timings set in a bit field.
-static void
-_timings_text(char *out, size_t size, uint8_t timings)
-{
-	size_t n = 0;
-
-	out[0] = '\0';
-	for (uint8_t t = 0; (t < TIMINGS) && (n < size); t++) {
-		if (timings & (1 << t)) {
-			n += (size_t)snprintf(out + n, size - n, (n == 0) ? "T%u" : ",%u", (unsigned)t);
+			pnd[(y * PAGE_CELLS) + x] = CHAR_NUMBER(char_bank, offset);
 		}
 	}
 }
@@ -311,19 +314,26 @@ _case_set(uint32_t c)
 	vdp2_vram_control_set(&vram_ctl);
 	vdp2_cram_mode_set(CRAM_MODE_RGB555_1024);
 
+	// Every tag page, its characters in the bank the case's CHARS names for its bank.
+	for (uint32_t b = 0; b < BANKS; b++) {
+		for (uint32_t s = PN_TIMING_SLOT_FIRST; s <= PN_TIMING_SLOT_LAST; s++) {
+			_tag_write(b, s, (uint8_t)FIELD(pc->chars, b));
+		}
+	}
+
 	uint16_t disp = VDP2_SCRN_DISPTP_NONE;
+	size_t n = (size_t)snprintf(_lines[4], TEXT_SIZE, "CH %04X ", (unsigned)pc->chars);
 
 	for (uint32_t k = 0; k < NBGS; k++) {
 		uint8_t pn_timings;
 		uint8_t cg_timings;
 		const uint8_t pn_bank = _reads_find(pc, (uint8_t)k, &pn_timings);
 		const uint8_t cg_bank = _reads_find(pc, (uint8_t)(CG_FIRST + k), &cg_timings);
-		// A screen without reads in this case is off: its data go to A0, which nothing reads for it.
+		// A screen without reads in this case is off: its map points at A0, which nothing reads for it.
 		const uint8_t page_bank = (pn_bank == NONE) ? 0 : pn_bank;
 		const uint8_t char_bank = (cg_bank == NONE) ? 0 : cg_bank;
+		const uint32_t slot = FIELD(pc->slots, k);
 		const bool on = (pc->on >> k) & 1;
-
-		_page_write(k, page_bank, char_bank);
 
 		const vdp2_scrn_cell_format_t format = {
 			.scroll_screen = _nbgs[k],
@@ -335,7 +345,7 @@ _case_set(uint32_t c)
 			.cpd_base = VDP2_VRAM_ADDR(char_bank, CHARS_OFFSET),
 			.palette_base = VDP2_CRAM_ADDR(0)
 		};
-		const vdp2_vram_t page = VDP2_VRAM_ADDR(page_bank, PAGE_OFFSET(k));
+		const vdp2_vram_t page = VDP2_VRAM_ADDR(page_bank, SLOT_OFFSET(slot));
 		const vdp2_scrn_normal_map_t map = {
 			.plane_a = page,
 			.plane_b = page,
@@ -346,16 +356,12 @@ _case_set(uint32_t c)
 		vdp2_scrn_priority_set(_nbgs[k], NBG_PRIORITY);
 		if (on) {
 			disp |= _disp[k];
+			// Each NBG on: its page, the bank of its pattern name reads and its slot.
+			if (n < TEXT_SIZE) {
+				n += (size_t)snprintf(_lines[4] + n, TEXT_SIZE - n, " N%lu %s s%lu", (unsigned long)k,
+				    (pn_bank == NONE) ? "-" : _bank_names[pn_bank], (unsigned long)slot);
+			}
 		}
-
-		// The NBG's three lines: its name, its pattern name read, its character reads.
-		char t[LABEL_SIZE];
-
-		snprintf(_labels[k][0], LABEL_SIZE, on ? "NBG%lu" : "NBG%lu off", (unsigned long)k);
-		_timings_text(t, sizeof(t), pn_timings);
-		snprintf(_labels[k][1], LABEL_SIZE, "PN %s %s", (pn_bank == NONE) ? "-" : _bank_names[pn_bank], t);
-		_timings_text(t, sizeof(t), cg_timings);
-		snprintf(_labels[k][2], LABEL_SIZE, "CG %s %s", (cg_bank == NONE) ? "-" : _bank_names[cg_bank], t);
 	}
 	vdp2_scrn_display_set((vdp2_scrn_disp_t)disp);
 
@@ -386,11 +392,17 @@ _frame_draw(void)
 	for (uint32_t i = 0; i < TEXT_LINES; i++) {
 		text_vdp1_draw(&_text, _lines[i], PN_TIMING_TEXT_X, (int16_t)(PN_TIMING_TEXT_Y + (i * PN_TIMING_LINE_H)), 0);
 	}
-	for (uint32_t k = 0; k < NBGS; k++) {
-		for (uint32_t i = 0; i < LABEL_LINES; i++) {
-			text_vdp1_draw(&_label_text, _labels[k][i], (int16_t)(PN_TIMING_LABEL_X + (k * PN_TIMING_BLOCK_PITCH)),
-			    (int16_t)(PN_TIMING_LABEL_Y + (i * PN_TIMING_LINE_H)), 0);
-		}
+	// The grid's labels: the slots over its columns, the banks left of its rows.
+	for (uint32_t s = PN_TIMING_SLOT_FIRST; s <= PN_TIMING_SLOT_LAST; s++) {
+		char label[LABEL_SIZE];
+
+		snprintf(label, sizeof(label), "%lu", (unsigned long)s);
+		text_vdp1_draw(&_text, label, (int16_t)(PN_TIMING_GRID_LEFT + ((s - PN_TIMING_SLOT_FIRST) * PN_TIMING_GRID_PITCH_X)
+		    + (PN_TIMING_BLOCK_W / 2) - COLUMN_LABEL_HALF), PN_TIMING_COLUMN_Y, 0);
+	}
+	for (uint32_t b = 0; b < BANKS; b++) {
+		text_vdp1_draw(&_text, _bank_names[b], PN_TIMING_ROW_X,
+		    (int16_t)(PN_TIMING_GRID_TOP + (b * PN_TIMING_GRID_PITCH_Y) + ROW_LABEL_DROP), 0);
 	}
 	for (uint32_t m = 0; m <= _shown; m++) {
 		const int16_t x = (int16_t)(PN_TIMING_MARK_X + (m * PN_TIMING_MARK_PITCH));
