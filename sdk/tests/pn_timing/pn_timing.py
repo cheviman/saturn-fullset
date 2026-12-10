@@ -1,15 +1,17 @@
 # Name:         pn_timing.py
 # Description:  #648's probe: runs the pn_timing disc on an emulator at one frame in the middle of each page,
 #               reads which NBGs were drawn (the block in column k is drawn when every dot inside it has the
-#               hue of NBG k), and says per case and NBG whether the block was drawn beside what two rules
+#               hue of NBG k), and says per case and column whether the block was drawn beside what two rules
 #               predict: the any-timing rule (the native's before #648: a bank holds pattern names when any
 #               timing of it has a command 0..3 of an NBG that is on; NBG k is lost when one of its pattern name
 #               reads is in an A bank a and both a and a + 2 hold pattern names) and the same-timing rule (the
-#               native's since: NBG k is lost when one of its pattern name reads is in an A bank and the paired
-#               B bank has, at the same timing, a command 0..3 of an NBG that is on). The controls are judged always (cases whose KNOWN is not -1: the console's answer
-#               where it is already known), the rule only with --rule. With --png, classify the given frames
-#               instead of running an emulator (for Mednafen's frames, whose case is read from the marker).
-# Version:      0.1.1
+#               native's since, as the console's second disc showed it: at a timing where both banks of a pair
+#               have a command 0..3 of an NBG that is on, the A bank's screen draws nothing and the B bank's
+#               reads at the OR of the two pages' offsets, drawing the block of the page there). The controls
+#               are judged always (cases whose KNOWN is not -1: the console's answer where it is already known),
+#               the rule only with --rule. With --png, classify the given frames instead of running an emulator
+#               (for Mednafen's frames, whose case is read from the marker).
+# Version:      0.2.0
 # Created:      10-12-2026
 # Modified:     10-12-2026
 # Author:       Sebastian Toyos
@@ -48,6 +50,15 @@ REG_BGON = 0x20
 RAMCTL_VALUE = 0x0300
 # The most common colours an "other" block names, with their counts.
 DETAIL_COUNT = 6
+# A bank's pair partner: A0 (0) with B0 (2), A1 (1) with B1 (3) (ST-058-R2 p. 33).
+PAIR_OTHER = 2
+# main.c's pages: NBG k's 64 x 64 two-word pattern names at (k + 1) x PAGE_BYTES of its bank (its PAGE_OFFSET).
+PAGE_BYTES = 64 * 64 * 4
+
+
+def page_offset(k):
+	"""Where main.c puts NBG k's page in a bank."""
+	return PAGE_BYTES * (k + 1)
 
 
 def defines():
@@ -106,24 +117,59 @@ def holds_pattern_names(words, b, on):
 	return any(nibble(words[b], t) < 4 and (on >> nibble(words[b], t)) & 1 for t in range(TIMINGS))
 
 
+def partner(case, names, k):
+	"""The NBG that is on and reads its pattern names at the same timing in the other bank of NBG k's pair
+	(A0/B0, A1/B1), or None."""
+	for b, t in names[k]["pn"]:
+		for j in range(NBGS):
+			if j != k and (case["on"] >> j) & 1 and (b ^ PAIR_OTHER, t) in names[j]["pn"]:
+				return j
+	return None
+
+
 def predict(case):
-	"""(any, same), the NBGs drawn under each rule (bit k NBG k), both starting from the case's NBGs on."""
+	"""(any, same, unknown): the columns drawn under each rule (bit k column k, where NBG k's page has its
+	block), and the columns the same rule can't tell. The any-timing rule: an NBG that is on draws its own
+	block unless it loses its pattern names. The same-timing rule as the console showed it (#648): the A
+	bank's screen of a same-timing pair draws nothing, the B bank's reads its pattern names at the OR of the
+	two pages' offsets in its own bank, and draws the block of the page there: NBG j's when this case wrote
+	NBG j's page in that bank (main.c puts it in the bank of j's first pattern name read, or in bank 0), an
+	unknown one when an earlier case did, none at an offset no page has."""
 	words, on = case["words"], case["on"]
 	names = decode(words)
-	any_mask = same_mask = on
+	any_mask = on
+	same_mask = unknown = 0
 	for k in range(NBGS):
 		if not (on >> k) & 1:
 			continue
 		for a in (0, 1):
-			reads = [(b, t) for b, t in names[k]["pn"] if b == a]
-			if not reads:
-				continue
-			if holds_pattern_names(words, a, on) and holds_pattern_names(words, a + 2, on):
+			if any(b == a for b, _ in names[k]["pn"]) and holds_pattern_names(words, a, on) \
+			   and holds_pattern_names(words, a + PAIR_OTHER, on):
 				any_mask &= ~(1 << k)
-			if any((a + 2, t) in names[j]["pn"] for j in range(NBGS) if (on >> j) & 1
-			       for _, t in reads):
-				same_mask &= ~(1 << k)
-	return any_mask, same_mask
+		if not names[k]["pn"]:
+			continue
+		bank = names[k]["pn"][0][0]
+		other = partner(case, names, k)
+		offset = page_offset(k)
+		if other is not None:
+			if bank < PAIR_OTHER:
+				continue
+			offset |= page_offset(other)
+		j = next((j for j in range(NBGS) if page_offset(j) == offset), None)
+		if j is None:
+			continue
+		page_bank = names[j]["pn"][0][0] if names[j]["pn"] else 0
+		if page_bank == bank:
+			same_mask |= 1 << j
+		else:
+			unknown |= 1 << j
+	return any_mask, same_mask, unknown
+
+
+def has_pair(case):
+	"""Whether two NBGs that are on read pattern names at the same timing in the two banks of a pair."""
+	names = decode(case["words"])
+	return any(partner(case, names, k) is not None for k in range(NBGS) if (case["on"] >> k) & 1)
 
 
 def case_of(d, w, rgba):
@@ -302,10 +348,10 @@ def main():
 		mask = 0
 		for k in range(NBGS):
 			state, detail = states_by_case[c][k]
-			if (case["on"] >> k) & 1:
-				if state == "drawn":
-					mask |= 1 << k
-			elif state != "empty":
+			if state == "drawn":
+				mask |= 1 << k
+			# A B screen of a same-timing pair draws another page (#648): an off NBG's column may hold it.
+			if not (case["on"] >> k) & 1 and state != "empty" and not has_pair(case):
 				faults.append("case %d NBG%d is off but its block is %s %s" % (c + 1, k, state, detail))
 		observed[c] = mask
 		if reads is not None:
@@ -323,8 +369,9 @@ def main():
 			faults.append("case %d (%s): drawn %s, the console drew %s" %
 			              (c + 1, case["name"], mask_list(observed[c]), mask_list(case["known"])))
 		if args.rule:
-			want = predict(case)[0 if args.rule == "any" else 1]
-			if observed[c] != want:
+			any_mask, same_mask, unknown = predict(case)
+			want, free = (any_mask, 0) if args.rule == "any" else (same_mask, unknown)
+			if observed[c] & ~free != want & ~free:
 				faults.append("case %d (%s): drawn %s, the %s rule gives %s" %
 				              (c + 1, case["name"], mask_list(observed[c]), args.rule, mask_list(want)))
 
@@ -332,7 +379,7 @@ def main():
 	print("| case | name | NBG | on | pattern names | characters | seen | any timing | same timing | console |")
 	print("|---|---|---|---|---|---|---|---|---|---|")
 	for c, case in enumerate(all_cases):
-		any_mask, same_mask = predict(case)
+		any_mask, same_mask, unknown = predict(case)
 		names = names_by_case.get(c)
 		for k in range(NBGS):
 			on = "on" if (case["on"] >> k) & 1 else "off"
@@ -342,7 +389,8 @@ def main():
 			else:
 				seen_text = "-"
 			any_text = "off" if on == "off" else ("drawn" if (any_mask >> k) & 1 else "lost")
-			same_text = "off" if on == "off" else ("drawn" if (same_mask >> k) & 1 else "lost")
+			same_text = ("drawn" if (same_mask >> k) & 1 else "?" if (unknown >> k) & 1
+			             else "off" if on == "off" else "lost")
 			console = "?" if case["known"] == -1 else ("drawn" if (case["known"] >> k) & 1 else "lost")
 			print("| %d | %s | N%d | %s | %s | %s | %s | %s | %s | %s |" %
 			      (c + 1, case["name"], k, on,

@@ -28,10 +28,16 @@
  *                  NBG's page in the bank of its pattern name read and its characters in the bank of its
  *                  character reads, so p. 33 is the only rule a case breaks.
  *
- *                  KNOWN is the console's answer where it is already known (the NBGs drawn, bit k NBGk), -1 where
- *                  it is the question: two pages of the first disc, its control at the same timings (page 4) and
- *                  1.003's logo with the four screens on (page 2).
- *    Version:      0.2.0
+ *                  The answer (photos of 10-12-2026, docs/decisions.md): at a same-timing pair the A bank's screen
+ *                  draws none of its page and the B bank's draws the page at the OR of the two pages' offsets, in
+ *                  its bank: NBG0's 4000H with NBG1's 8000H is C000H, NBG2's page, whose block is in column 2;
+ *                  NBG3's 10000H with NBG2's C000H is 1C000H, which the program never writes (grey stripes).
+ *
+ *                  KNOWN is the console's answer where it is known: the columns whose block was drawn, bit k
+ *                  column k, where NBG k's page has its block (the NBG drawing it is another at a same-timing
+ *                  pair). -1 on page 1, whose block is the page case 13 left at C000H of B1 (the photo came after
+ *                  page 13, the emulator's frame before any page), and on page 12, not photographed.
+ *    Version:      0.2.1
  *    Created:      10-12-2026
  *    Modified:     10-12-2026
  *    Author:       Sebastian Toyos
@@ -121,7 +127,7 @@
 #define PN_TIMING_CASE2_B0 0xFF66FFFFUL
 #define PN_TIMING_CASE2_B1 0xF2FFFFFFUL
 #define PN_TIMING_CASE2_ON 12
-#define PN_TIMING_CASE2_KNOWN -1
+#define PN_TIMING_CASE2_KNOWN 0
 
 // 3: page 4's T1 screens at T0: NBG0 at T0 of A1, NBG1 at T0 of B1, their characters at T0-T1.
 #define PN_TIMING_CASE3_NAME "T0 pair: N0 A1, N1 B1"
@@ -130,7 +136,7 @@
 #define PN_TIMING_CASE3_B0 0x55FFFFFFUL
 #define PN_TIMING_CASE3_B1 0x1FFFFFFFUL
 #define PN_TIMING_CASE3_ON 3
-#define PN_TIMING_CASE3_KNOWN -1
+#define PN_TIMING_CASE3_KNOWN 4
 
 // 4: page 4's T0 pair alone: NBG3 at T0 of A1, NBG2 at T0 of B1. #342's rule: NBG2 drawn.
 #define PN_TIMING_CASE4_NAME "T0 pair: N3 A1, N2 B1"
@@ -139,7 +145,7 @@
 #define PN_TIMING_CASE4_B0 0x66FFFFFFUL
 #define PN_TIMING_CASE4_B1 0x2FFFFFFFUL
 #define PN_TIMING_CASE4_ON 12
-#define PN_TIMING_CASE4_KNOWN -1
+#define PN_TIMING_CASE4_KNOWN 0
 
 // 5: a pair at T2: NBG3 at T2 of A1, NBG2 at T2 of B1, their characters at T0-T1 (Table 3.4's range
 // of T2).
@@ -149,7 +155,7 @@
 #define PN_TIMING_CASE5_B0 0x66FFFFFFUL
 #define PN_TIMING_CASE5_B1 0xFF2FFFFFUL
 #define PN_TIMING_CASE5_ON 12
-#define PN_TIMING_CASE5_KNOWN -1
+#define PN_TIMING_CASE5_KNOWN 0
 
 // 6: a pair at T3: NBG3 at T3 of A1, NBG2 at T3 of B1, their characters at T0-T1 (in the range of T3).
 #define PN_TIMING_CASE6_NAME "T3 pair: N3 A1, N2 B1"
@@ -158,7 +164,7 @@
 #define PN_TIMING_CASE6_B0 0x66FFFFFFUL
 #define PN_TIMING_CASE6_B1 0xFFF2FFFFUL
 #define PN_TIMING_CASE6_ON 12
-#define PN_TIMING_CASE6_KNOWN -1
+#define PN_TIMING_CASE6_KNOWN 0
 
 // 7: the first disc's page 4 again, its photo the answer: NBG2 alone.
 #define PN_TIMING_CASE7_NAME "control, 648a's 4: T0, T1 pairs"
@@ -177,7 +183,7 @@
 #define PN_TIMING_CASE8_B0 0x6655FFFFUL
 #define PN_TIMING_CASE8_B1 0x2F1FFFFFUL
 #define PN_TIMING_CASE8_ON 15
-#define PN_TIMING_CASE8_KNOWN -1
+#define PN_TIMING_CASE8_KNOWN 4
 
 // 9: 1 with the sides swapped: NBG1 at T1 of A1, NBG0 at T1 of B1, NBG1's characters in A0 and
 // NBG0's in B0.
@@ -187,7 +193,7 @@
 #define PN_TIMING_CASE9_B0 0xFF44FFFFUL
 #define PN_TIMING_CASE9_B1 0xF0FFFFFFUL
 #define PN_TIMING_CASE9_ON 3
-#define PN_TIMING_CASE9_KNOWN -1
+#define PN_TIMING_CASE9_KNOWN 4
 
 // 10: 1 in the other pair: NBG0 at T1 of A0, NBG1 at T1 of B0, the characters in A1 and B1.
 #define PN_TIMING_CASE10_NAME "T1 pair in A0/B0: N0 A0, N1 B0"
@@ -196,7 +202,7 @@
 #define PN_TIMING_CASE10_B0 0xF1FFFFFFUL
 #define PN_TIMING_CASE10_B1 0xFF55FFFFUL
 #define PN_TIMING_CASE10_ON 3
-#define PN_TIMING_CASE10_KNOWN -1
+#define PN_TIMING_CASE10_KNOWN 0
 
 // 11: the first disc's page 8, not photographed: NBG3 at T1 of A1, NBG2 at T0 of B1.
 #define PN_TIMING_CASE11_NAME "adjacent: N3 A1 T1, N2 B1 T0"
@@ -205,7 +211,7 @@
 #define PN_TIMING_CASE11_B0 0x66FFFFFFUL
 #define PN_TIMING_CASE11_B1 0x2FFFFFFFUL
 #define PN_TIMING_CASE11_ON 12
-#define PN_TIMING_CASE11_KNOWN -1
+#define PN_TIMING_CASE11_KNOWN 12
 
 // 12: the other way: NBG3 at T0 of A1, NBG2 at T1 of B1 (its characters at T0-T1, in the range of
 // T1).

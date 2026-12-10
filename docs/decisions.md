@@ -7487,7 +7487,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   transparent (ST-058-R2 p. 57). With `dbgio_vdp2_background_set` the next font load draws them in entry 8 of dbgio's
   own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
   transparent.
-- **Pattern names are read from two banks at most, and the console drops the A bank's** (04-12-2026, #342). ST-058-R2
+- **Pattern names are read from two banks at most, and the console drops the A bank's** (04-12-2026, #342), **and
+  reads the B bank's at the OR of the two addresses** (10-12-2026, #648). ST-058-R2
   p. 33 (Figure 3.3) allows pattern name reads in one of VRAM-A0 and B0 and one of A1 and B1. What the chip does
   when a program breaks it is not in the manual; the console, with `cc_ratio`'s scene (four NBGs at 16 colours, each
   with its pattern name read at T0 and its character read at T1 of one bank, VRAM divided):
@@ -7501,7 +7502,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens
     at the same timing (since #648; before, at any timing), the A bank's read there is not counted, with a
     `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and left out of the frame, as the other
-    short counts. `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
+    short counts. The B bank's screen's plane addresses are ORed with the A bank's screen's (since 648b), with a
+    `pattern-name-or` line when that moves one; `pn-same-or` (648b's page 1) fails without it.
+    `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
     (the two photos) fail without it; `pn-two-banks` is the control. Ten older cases (Table 5.2's two, p. 61's eight) had
     pattern names in A0 and B0 and now keep p. 33, with the same answers.
   - The ten test games (`build/i117_games_ab.py`, MSVC, before d3d71f50 and after): 41 frames the same, none differ.
@@ -7515,7 +7518,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     | 1 | 1.003's logo: N3 A1 T2, N2 B1 T0 | N2 | N2 N3 |
     | 2 | the same, the four on: N0 A1 T3, N1 B1 T1 | N1 N2 | N0 N1 N2 N3 |
     | 3 | reverse: N3 A1 T0, N2 B1 T2, N0 A1 T1, N1 B1 T3 | N1 N2 | N0 N1 N2 N3 |
-    | 4 | control, same timing: N3 A1 T0, N2 B1 T0, N0 A1 T1, N1 B1 T1 | N1 N2 | **N2** |
+    | 4 | control, same timing: N3 A1 T0, N2 B1 T0, N0 A1 T1, N1 B1 T1 | N1 N2 | **N2's block** |
     | 5 | pair A0/B0: N3 A0 T2, N2 B0 T0, N0 A0 T3, N1 B0 T1 | N1 N2 | N0 N1 N2 N3 |
     | 6 | control, the rule kept: N3 A1 T2, N2 B0 T0, N0 A1 T3, N1 B0 T1 | all | all |
     | 7 | 1.003's logo, only N2's and N3's reads | N2 | N2 N3 |
@@ -7528,15 +7531,59 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `pn-1003-logo-four`, `pn-reverse`, `pn-pair-a0-b0`, `pn-1003-logo-alone` and `pn-far` (the photos) fail with
     the cut at any timing, and `pn-rule-kept` is the control. The disc on the native gives the console's answer on
     every page but 4; Mednafen 1.32.1 draws every screen on every page, page 4's included: it has no p. 33 cut.
-  - `//?` **Page 4 lost NBG1 too**, the B bank's screen at T1, which the native draws: #342's photos had the B bank
-    keep its screen at T0, and so does page 4's T0 pair (NBG2). Whether a pair at T1 loses both screens, or a bank's
-    second same-timing pair does, or the screens matter, is #648's second disc (648b); page 4 stays out of
-    `test_vdp2_cycles` until it is known.
+  - **At the same timing the B bank's read is made at the OR of the two screens' addresses** (10-12-2026, #648).
+    Page 4 drew NBG2's block, so the second disc asked which screen drew it: `sdk/tests/pn_timing` 0.2.0 (b8ac4db's
+    build, ISO sha256 `be211f65…`, SAROO folder `Q-648b pn_timing b8ac4db`), twelve of its thirteen pages
+    photographed on the US Model 2, the same layout (NBG k's page at (k + 1) x 4000H of the bank of its pattern name
+    read, its block in column k) and every colour RAM code no character uses grey.
+
+    | page | pattern names (screen: bank timing, page) | the console | the native since |
+    |---|---|---|---|
+    | 1 | T1 pair: N0 A1 T1 4000H, N1 B1 T1 8000H | block 2 (NBG2 off) | none, lines (*) |
+    | 2 | T1 pair: N3 A1 T1 10000H, N2 B1 T1 C000H | none, grey stripes | none, lines (**) |
+    | 3 | T0 pair: N0 A1, N1 B1 | block 2 (NBG2 off), magenta lines in front | block 2 |
+    | 4 | T0 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 5 | T2 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 6 | T3 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 7 | the first disc's page 4 | block 2, grey stripes behind it, magenta lines in front | block 2 |
+    | 8 | N3 A1 T0, N2 B1 T0, N0 A1 T2, N1 B1 T2, the four on | block 2, grey stripes, magenta lines | block 2 |
+    | 9 | T1 pair swapped: N1 A1 8000H, N0 B1 4000H | block 2 (NBG2 off) | block 2 |
+    | 10 | T1 pair of A0/B0: N0 A0 4000H, N1 B0 8000H | nothing | none, lines (**) |
+    | 11 | adjacent: N3 A1 T1, N2 B1 T0 | blocks 2 and 3 | blocks 2 and 3 |
+    | 12 | adjacent: N3 A1 T0, N2 B1 T1 | not photographed | blocks 2 and 3 |
+    | 13 | control, 1.003's logo with the four on | the four | the four |
+
+    (*) Page 1's block is the page case 13 left at C000H of B1: the photo came after page 13, the emulator's frame
+    before any page, so C000H of B1 is still 0 there. (**) Where the disc never writes (1C000H of B1 on pages 2 and
+    4 to 6, C000H of B0 on page 10), the native's VRAM is 0, whose pattern names point at the character at address
+    0: magenta lines every 8 lines, where the console drew grey stripes or nothing. That is what the console's VRAM
+    held, not the rule. The run: `pn_timing.py --rule same` on the native, PASS (every case as the rule, the
+    controls as the console drew them).
+
+    No same-timing pair draws its own screens' blocks. NBG0's 4000H with NBG1's 8000H, either way round and at T0,
+    T1 or T2, draws block 2, NBG2's page at C000H, with NBG2 off; NBG3's 10000H with NBG2's C000H, at T0 to T3, draws
+    grey stripes over the screen: 1C000H, which the disc never writes, its words read as dots of unused codes. On
+    pages 7 and 8 the stripes stop at block 2's edge, so the screen in front of NBG2, NBG1, drew the block. Page 10's
+    C000H of B0 is never written either, and nothing was drawn, while A0 held NBG2's page at C000H: the read is not
+    in A0. **So the B bank's screen reads at the OR (or the sum) of the two pages' offsets, in its bank, and the A
+    bank's screen draws none of its page.** #342's answer is the same rule: `cc_ratio`'s pages are at offset 0 of
+    each bank, where the OR is the B screen's own page. And the first disc's page 4 reads the same: NBG1 drew NBG2's
+    page and NBG2 drew 1C000H's in black, the colour that disc gave every code no character uses.
+  - **The native** since 648b: the B screen's plane addresses are ORed with the A screen's (`pattern-name-or`); the
+    disc gives the console's answer on every page photographed but 1 (table). Not drawn: the A screen's lines below.
+  - `//?` An OR or a sum: no pair measured shares an address bit. The fetch address is ORed per cell on the
+    console; the native ORs the plane addresses, which is the same when the two screens share their sizes and
+    scroll, as measured, and not otherwise. Every NBG2 page the disc wrote has the same block, so the bank read is
+    known only from where C000H held one: the B screen's bank fits, and so would the other pair's A bank (A0 for
+    A1/B1, A1 for A0/B0).
   - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
-    screen that is off (not counted), adjacent timings (page 8 was not photographed).
-  - `//?` What the losing screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at address
-    0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its character
-    reads in A0 as well, drew nothing. The native draws nothing, as on 04-12 and as NBG1 and NBG3 did both days.
+    screen that is off (not counted), the adjacent timings the other way (648b's page 12 was not photographed).
+  - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
+    address 0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its
+    character reads in A0 as well, drew nothing. On 648b's pages 3, 7 and 8, where a pair's read at T0 of A1 was
+    lost, lines of the character at VRAM address 0 (its top row, magenta) crossed the screen and block 2: page 3 has
+    only NBG0 and NBG1 on, so NBG0 drew them; on pages 1 and 9 (T1 alone) nothing, and the first disc's page 4,
+    page 7's words, drew no such lines. The native draws nothing.
 
 ### Libraries and start files are the same between two builds (#442, 03-12-2026)
 
