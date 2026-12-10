@@ -10318,8 +10318,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `fix16_mat43_inplace_lookat_sincos` (the view from a point to a point, turned about the direction; false at H = 0
   and at L of 2^31 or more), `uint64_sqrt` (floor of the root of 64 bits) and `fix16_mat43_stack_level_init` (a
   stack started at a level, the levels below it unit matrices). The ratio is `fix16_div`, whose header now states the
-  division unit's rule: (a << 16) / b signed, truncated toward zero, saturated past 32 bits (SH7604 Hardware Manual
-  10.3.1 p.292, 10.3.3 p.293, #519). What gamemath had is called, not redone: `fix16_mul`, `fix16_div`, the stack's
+  division unit's rule: (a << 16) / b signed, truncated toward zero, with the overflow the console showed (#519: the
+  dividend's magnitude in ones' complement at or past 2^31 times the divisor's; SH7604 Hardware Manual 10.3.1 p.292,
+  10.3.3 p.293). So a quotient outside 32 bits gives the end its sign has, but two negatives whose quotient is exactly
+  2^31 (-32768.0 / -1.0) don't overflow and wrap to H'80000000: the session's first rule saturated them, which its
+  base's emulator (before #519) did too; the join's native, with #519, gave H'80000000, and `fix16_mat43_affine.py`
+  0.1.1 follows the console (on the base's emulator it then misses that one case). What gamemath had is called, not redone: `fix16_mul`, `fix16_div`, the stack's
   `fix16_mat43_inplace_mul` and `_translate`. The file is plain C, so the PC checks build it as it is over
   `sdk/tests/gamemath_host/`, which gained `fix16_div`.
 - **The rounding the header states:** a sum of products is one exact 64-bit sum floored by 2^16 (the #569 rule); a

@@ -6,21 +6,24 @@ Description:  gamemath's fix16_mat43_affine.h, the stack's start at a level, uin
               and under each control's, writes them into a header, builds sdk/tests/fix16_mat43_affine from a
               reference build of the sdk with it, runs the disc with --sci-out, and checks what the disc compared:
               gamemath's words those of the rule, and each control missing exactly the cases it was predicted to.
-Version:      0.1.0
+Version:      0.1.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     10-12-2026 (0.1.1: the quotient's overflow is the division unit's as the console runs it, #519's
+              ones'-complement test: two negatives whose quotient is exactly 2^31 don't overflow and wrap; the join of
+              round s484c, on the native with #519)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC: the lone products are fix16_mul (dmuls.l and xtrct), the quotients the
 division unit's and the sums GCC's code for the SH-2, and a PC build would replace exactly those. The reference is
 external: each word below is worked out from the header's sentences in Python's integers (a sum exact and floored by
-2^16, kept modulo 2^32; a lone product floored; a quotient truncated toward zero and saturated, SH7604 Hardware
-Manual 10.3.1 p.292 and 10.3.3 p.293; a root floored; a negated word modulo 2^32), never from what the disc gives.
+2^16, kept modulo 2^32; a lone product floored; a quotient truncated toward zero, with the division unit's overflow as
+the console runs it, SH7604 Hardware Manual 10.3.1 p.292 and #519; a root floored; a negated word modulo 2^32), never
+from what the disc gives.
 
 Each run has its rule's results and a control per rounding the header states, each a set of results the disc compares
 gamemath's words with. A control is the same function with one sentence of the header changed: a sum rounded to the
 nearest step or truncated, the other sum rule, the axis products not rounded first, the quotient floored or wrapped
-instead of saturated, the root rounded to the nearest or up, a negation that saturates, the other layout, a start
+instead of overflowing, the root rounded to the nearest or up, a negation that saturates, the other layout, a start
 that pushes one level less or none. Python counts the cases where each control's words differ from the rule's; the
 disc must print exactly that count for it (above 0, or the test could not tell the two apart), 0 for the rule, and
 the FNV-1a sum of the rule's words: a disc that compared nothing, or the wrong words, can't print them.
@@ -116,11 +119,19 @@ def trunc_div(n, d):
 	return q if (n >= 0) == (d > 0) else -q
 
 
-def div(a, b, quotient="trunc", overflow="saturate"):
-	"""fix16_div: (a << 16) / b, truncated toward zero, saturated past signed 32 bits (fix16.h)."""
+def div(a, b, quotient="trunc", overflow="unit"):
+	"""fix16_div: (a << 16) / b, truncated toward zero, by the division unit as the console runs it (fix16.h, #519):
+	it overflows when the dividend's magnitude in ones' complement (the dividend, or ~dividend when negative) is at or
+	past 2^31 times the divisor's, to H'7FFFFFFF when their signs agree and H'80000000 when not; otherwise the
+	quotient is kept in 32 bits, so two negatives whose quotient is exactly 2^31 give H'80000000."""
 	n = a * ONE
 	q = trunc_div(n, b) if quotient == "trunc" else n // b
-	return clamp(q) if overflow == "saturate" else wrap(q)
+	if overflow == "wrap":
+		return wrap(q)
+	magnitude = n if n >= 0 else -n - 1
+	if magnitude >= (1 << 31) * abs(b):
+		return MAX if (n >= 0) == (b > 0) else MIN
+	return wrap(q)
 
 
 def isqrt_nearest(v):
@@ -249,7 +260,7 @@ def model_invert(m, rule, variant):
 	if det == 0:
 		return list(m) + [0]
 	quotient = "floor" if variant == "quot_floor" else "trunc"
-	overflow = "wrap" if variant == "quot_wrap" else "saturate"
+	overflow = "wrap" if variant == "quot_wrap" else "unit"
 	rot = [div(cof[j][i], det, quotient, overflow) for i in range(3) for j in range(3)]
 	t = m[9:12]
 	trans = []

@@ -325,8 +325,11 @@ extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 /// 32 bits and signed (SH7604 Hardware Manual 10.3.1, p.292), the quotient truncated toward zero, its remainder
 /// with the dividend's sign as 10.3.3 (p.293) has it for two negatives (#585).
 ///
-/// @details A quotient outside signed 32 bits overflows to H'7FFFFFFF when positive and H'80000000 when negative,
-/// with DVCR's OVFIE at 0 as Janus leaves it (10.3.3, p.293); a divisor of 0 overflows too (#519).
+/// @details The division unit overflows when the dividend's magnitude in ones' complement (the dividend, or
+/// ~dividend when negative) is at or past 2^31 times the divisor's, and when the divisor is 0: the test the console
+/// showed (#519). With DVCR's OVFIE at 0, as Janus leaves it, the result is then H'7FFFFFFF when the signs agree and
+/// H'80000000 when not (10.3.3, p.293). So a quotient outside signed 32 bits gives the end its sign has, but for two
+/// negatives whose quotient is exactly 2^31 (-32768.0 / -1.0): that one doesn't overflow, and it wraps to H'80000000.
 ///
 /// @param dividend Operand.
 /// @param divisor  Operand.
