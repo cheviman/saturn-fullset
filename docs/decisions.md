@@ -9863,7 +9863,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   address there, and no SMPC command but SSHOFF, SSHON, RESDISA, CKCHG352, MSHON and RESENAB (no SNDON or SNDOFF),
   the same on both discs of a pair; their link maps hold no sound code (sound RAM is a direct page for the SH-2, so
   its accesses aren't in the event log). Sound RAM keeps changing every frame: the BIOS's driver runs all along.
-  Each disc against itself: 0 frames.
+  Each disc against itself: 0 frames. Measured again on the same discs as `con-r5-join/build/sdk` built them from
+  3374a5e2's tree (copied out; the same event log, programs from 679, SMPC commands 00H, 02H, 03H, 0EH, 19H and 1AH
+  only): there the sprite_types pair is already equal on 3374a5e2, and the mic3d pairs show the dependence.
 - **Bisected** (Windows, `--trace`'s sr= per frame over 1,500 frames; `D:/vs-cheviman/r12-bisect`, incremental
   builds):
   - `mic3d_cmdt0` / `mic3d_cmdt1` already differs at f2c4ca2 (16 frames, 760-1456), where #16's pair gave 0: its
@@ -9893,8 +9895,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   share was read at each segment's start; `//?` a transfer started inside a sample costs the 68000 nothing until the
   next one. Neither the share nor when it starts is measured on the console.
 - **Measured** (Windows, this commit against 3374a5e2's exe, `build/control-3374a5e2`):
-  - The pairs: `mic3d_cmdt0` / `mic3d_cmdt1` 0 frames of 1,500 (base 96); `sprite_types_0` / `sprite_types_1` 0
-    of 1,500 (base 3); `mic3d_cmdt0` / `mic3d_dual` 0 of 3,000 (base 2,210, 697-2999). Each disc against itself: 0.
+  - The pairs (the older builds): `mic3d_cmdt0` / `mic3d_cmdt1` 0 frames of 1,500 (base 96); `sprite_types_0` /
+    `sprite_types_1` 0 of 1,500 (base 3); `mic3d_cmdt0` / `mic3d_dual` 0 of 3,000 (base 2,210, 697-2999). Each disc against itself: 0.
     The control that writes sound RAM, `pcm` (i139's samples/pcm) against `mic3d_cmdt0`: 820 of 1,500 frames differ,
     from 680.
   - `emu/tests/scsp/sound_clock` (new): the schedule, by the arithmetic, under four ways of cutting 3,000 samples (one
@@ -9906,6 +9908,18 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     rule before #485, a sample cut once more inside puts 188 of the 375 at another address. `scsp_timers`'s two
     scspRun cases take the new call (one more poll after the last sample; 8 calls, 7 samples, 5 cycles into the
     next), and `machine_state_corrupt` refuses the two new fields out of range.
+  - The pairs as 3374a5e2's tree builds them (`con-r5-join/build/sdk`): `mic3d_cmdt0` / `mic3d_cmdt1` 4 frames of
+    1,500 on 3374a5e2 (856-1181), 0 with this commit; `mic3d_cmdt0` / `mic3d_dual` 1,522 of 3,000 (703-2999), 0;
+    `sprite_types_0` / `sprite_types_1` 0 and 0; each disc against itself 0; `pcm` against `mic3d_cmdt0` 819 of
+    1,500 on both, from 681.
+  - The SDK's sound checks that build holds, on 3374a5e2's exe and on this commit's, each passing on both:
+    `pcm_sample.py` (and its control failing on slots 0 and 1), `framecheck.py` on `pcm_dma_end` (green at 1,200, the
+    two frames byte for byte), `game2d/features.py --only music`, `game2d/limits.py --only sounds --only sound_ram`
+    and `game2d/pong.py` (its 9 sounds). The music's key log (`--scsp-keys`, 274 lines) has the same frames, slots,
+    kinds and registers on both; only the sample index moves: 1 or 2 samples earlier for 224 of them (a 68000
+    write now lands in the sample it is made in, not after the samples the segment stepped first), 0 for 47, and
+    29 to 50 later for the sound effect's stop at frame 552 and the two writes after it (the driver takes the SH-2's
+    command at another of its timer interrupts).
   - ctest: 74 of 74 (the six generated case files from `build/emu-msvc`).
   - The games A/B (`build/i117_games_ab.py`, 3374a5e2's exe as before): 41 frames the same picture, 4 differ.
     `--trace` over 3,600 frames of each game says why. Sound RAM differs from frame 53-54 in every game and the
@@ -9926,8 +9940,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       frames (at ±1, 46-48, 487 and 731 frames' distance), and 95 are fight-demo frames.
     - Daytona's scripted race at 9,000: the car is at the same place at 0 mph, with the race clock 0.15 s on (lap
       0'34"10 against 0'33"95, time left 20 against 21). The race started some frames apart.
-  - Not measured: Linux and macOS (the join's); the SDK's sound checks (`scsp_timers.py`, `song.py`, `sound_*`), no
-    disc of theirs was built here; the console (no run this round: no path from the SH-2 to the 68000 is known to
+  - Not measured: Linux and macOS (the join's); `scsp_timers`, `song` and `sound_*`, whose discs aren't in
+    `con-r5-join/build/sdk` either; the console (no run this round: no path from the SH-2 to the 68000 is known to
     probe).
 
 ## Hardware on the bench
