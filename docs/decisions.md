@@ -8161,6 +8161,34 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   No value differs from a capture, so none changes. To measure the rest: from the SH-2 on a console, the sector period
   at both speeds, a seek's time against its distance and a read's start (the issue proposed with this).
 
+### The CD block board: SLEEP's exit and MACH's width, and upstream's open issues (#643, #644, 10-12-2026)
+
+- **Upstream's tracker was read as libyaul's was** (#75-#80): its nine open issues, each with ours or why not, are a
+  table in `emu/third_party/cdblock/VENDORED.md`. #645, #646 and #647 are the open ones, so that #465 and #466 don't
+  take one of them for a fault of their own.
+- **An exception that ends SLEEP stacks the instruction after it** (#643, upstream's #27). The board stacked the
+  SLEEP's own address and ran the SLEEP a second time, untimed, as the handler returned; a handler that never
+  returned left the next SLEEP falling through. Chosen: the manual's general rule, the start of the instruction after
+  the one executed (Hardware Manual Figure 5.3, printed 79, and Table 4.10, printed 64), since 19.3.1 and 19.3.2
+  (printed 467) give the exit from sleep no case of its own; MAME's SH core made the same change (fda38ea). `//?` No
+  SH-1 has been measured out of SLEEP: a probe of ours on the CD block's SH-1 would read the stacked PC. The entry's
+  cycles don't change (the existing tests keep their counts).
+- **MACH holds 10 bits** (#644, upstream's #19): LDS, LDS.L and `cdblock_set_cpu` keep bits 9 to 0 with bit 9 above
+  them (Hardware Manual 2.1.3; Programming Manual 6.28), and a saturating MAC.W's overflow ORs 1 into MACH (6.30 and
+  6.31). Upstream measured the first on a console (`0x123451ff` reads back `0x000001ff`, `0x12345200` reads back
+  `0xfffffe00`), now a test. The overflow's condition is the saturation's own, taken from upstream's reading of 6.30:
+  this side did not have the page open.
+- **Both went upstream** as LysergicWarp/Sega-Saturn-CDB-Emulator#30 (MACH) and #31 (SLEEP), each from upstream's
+  main, and are local changes in `VENDORED.md` until merged.
+- **A save state changes**: a board state from before can hold the SLEEP's second pass or a MACH no SH-1 holds, and
+  the board's load now refuses both. `STATE_VERSION` 35.
+- **Measured**: upstream's tree under its Makefile (GCC 14, `-Werror`, ASan, UBSan), each branch alone: 18,866 and
+  18,861 assertions, 0 failed; the same tests against upstream's main library fail 4 and 9 checks (the control). Ours,
+  Windows (MSVC 19.50, Release) and Linux (WSL, GCC 13.3, Release): the emulator built, ctest
+  `cdblock|cd_host_board|cd_cr_latches` 5 of 5, `test_cdblock_board` 159 tests, 19,140 assertions, 0 failed. Not run:
+  macOS, the console, the games' A/B (the games run the high-level CD block; the board runs only with
+  `--cdblock-firmware`).
+
 ### The SCSP's timers take a TIMx write at their next count, as the console does (#289, 06-12-2026)
 
 - **What the console answered** (`sdk/tests/scsp_timers` 0.1.0, US Model 2, SAROO, photo of its screen): the first
