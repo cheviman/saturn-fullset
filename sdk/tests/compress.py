@@ -7,9 +7,10 @@ Description:  The compression test (#34) on the native emulator: writes the corp
               (against the console's run of the disc), and prints the table. --build-only leaves the disc for a
               console; --trace builds the disc that keeps the display on and names each step on the screen, and
               checks its writes into VDP2 VRAM against the console's run of it (#228).
-Version:      0.2.3
+Version:      0.2.4
 Created:      29-11-2026
-Modified:     03-12-2026 (0.2.3: --trace's console checks, #228; 0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
+Modified:     09-12-2026 (0.2.4: hello's build in the reference tree under its lock, buildtree.py, #612;
+              0.2.3: --trace's console checks, #228; 0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
               0.2.2: SATURN_BUILD_TESTS=OFF, #343)
 Author:       Sebastian Toyos
 
@@ -32,6 +33,7 @@ import statistics
 from pathlib import Path
 
 import buildlog
+import buildtree
 import framecheck
 from sci_out import read_cache
 from frt_perf import CLOCK_HZ
@@ -520,14 +522,17 @@ def main():
 		cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 		ref_build = Path(args.reference).resolve()
 		cmd = [cmake, "--build", str(ref_build), "--target", "hello_disc"]
-		r = subprocess.run(cmd, capture_output=True, text=True)
-		if r.returncode != 0:
-			print(f"FAIL: {buildlog.command_failure(cmd, r)}")
-			return 1
-		abin = ref_build / "samples" / "hello" / "hello.cd" / "A.BIN"
-		if not abin.is_file():
-			print(f"FAIL: {abin} not found")
-			return 1
+		# One build at a time in the reference tree, held until hello's A.BIN is copied out of it (#612).
+		with buildtree.lock(ref_build):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode != 0:
+				print(f"FAIL: {buildlog.command_failure(cmd, r)}")
+				return 1
+			abin = ref_build / "samples" / "hello" / "hello.cd" / "A.BIN"
+			if not abin.is_file():
+				print(f"FAIL: {abin} not found")
+				return 1
+			abin = Path(shutil.copy2(abin, base / "hello-A.BIN"))
 
 		# c. Write the corpus
 		corpus = corpus_write(base / "corpus", satasset, satpack, abin, repo)

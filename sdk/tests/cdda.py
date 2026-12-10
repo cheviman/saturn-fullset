@@ -7,9 +7,10 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               whole and in order, twice with its repeat, at half the amplitude a level step down, stops at a
               pause, a stop and a data read, and the controls are silent; and a command whose reply goes through the
               status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236).
-Version:      0.2.0
+              The discs run in threads, each in its own folder, and print in their order (#612).
+Version:      0.3.0
 Created:      23-11-2026
-Modified:     27-11-2026
+Modified:     09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #108): the CD block sends an audio track's samples straight to the SCSP, so
@@ -28,7 +29,7 @@ The test is native only: the native headless's --audio is the only one that writ
 the BIOS come from sdk/tests/emulator.ini, and --emulator, --config, --bios and --bios-dir override it.
 
     py sdk/tests/cdda.py <repository's build of the sdk> [--emulator native|PATH] [--config INI]
-        [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--frames N]
+        [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--frames N] [--jobs N]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, as sound_pcm.py takes
 them; the host tools too, so they must be a build with satdisc's track command (#177).
@@ -46,6 +47,7 @@ from pathlib import Path
 import buildlog
 import cdda_analysis
 import framecheck
+import pieces
 from sound_pcm import read_cache
 
 # The WAV's reader is emu/tests/compare/audio_hash.py's (#105).
@@ -131,6 +133,11 @@ READ_END_PLAY_MAX = 1
 READ_END_FAD = FAD_BASE + READ_LBA + 1
 # The silent control's disc, whose image the read's control takes its sector 16 from.
 SILENT_TEST = 5
+# The images' date, satdisc's SOURCE_DATE_EPOCH (#336): 01-12-2026 00:00 UTC, any fixed one. Sector 16 holds the
+# image's creation time, so without it the read's control printed FNVs of the second the discs were built and two
+# runs of this script never printed the same (#612's comparison of one thread against several). The controls don't
+# lean on the date: the silent disc's descriptor differs by its volume size.
+DISC_DATE = 1796083200
 
 TESTS = {
 	1: {"disc": "cdda_play", "events": 3, "levels": 2},
@@ -461,6 +468,7 @@ def main():
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	parser.add_argument("--frames", type=int, default=RUN_FRAMES, help=f"the frames to run (default {RUN_FRAMES})")
 	framecheck.add_emulator_args(parser)
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args()
 	keep = Path(args.keep).resolve() if args.keep else None
 	try:
@@ -500,8 +508,9 @@ def main():
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
+		dated = dict(os.environ, SOURCE_DATE_EPOCH=str(DISC_DATE))
 		for cmd in (configure, [cmake, "--build", str(base / "build")]):
-			r = subprocess.run(cmd, capture_output=True, text=True)
+			r = subprocess.run(cmd, capture_output=True, text=True, env=dated)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
 				return 1
@@ -509,20 +518,18 @@ def main():
 		failed = False
 		runs = {}
 		ctx = None
+		# The reference is worked out once, before the discs run, from the first disc that was built; its FAIL line
+		# is printed in that disc's place, where the loop printed it (#612).
+		first, track_bad = None, False
 		for test, spec in TESTS.items():
 			cue = base / "build" / f"{spec['disc']}.cue"
-			if not cue.is_file():
-				print(f"FAIL: {cue} was not built")
-				failed = True
-				continue
-			if ctx is None:
+			if cue.is_file():
+				first = test
 				# The reference, from the image the build wrote: track 2's samples as its cue and its file give
 				# them, and the data sector the read test reads, from the ISO.
 				track_left, track_right = cdda_analysis.read_track(cue, TRACK_AUDIO)
 				written = track_samples()
-				if list(track_left) != written[0::2] or list(track_right) != written[1::2]:
-					print("FAIL: the image's track 2 isn't the track the build was given")
-					failed = True
+				track_bad = list(track_left) != written[0::2] or list(track_right) != written[1::2]
 				iso = (base / "build" / f"{spec['disc']}.iso").read_bytes()
 				# The sector the read test reads comes from that test's own image: sector 16 is the primary
 				# volume descriptor, which holds the image's creation time (ECMA-119, byte 813), so two discs
@@ -538,32 +545,51 @@ def main():
 				if other.is_file():
 					other_sector = other.read_bytes()[READ_LBA * ISO_SECTOR:(READ_LBA + 1) * ISO_SECTOR]
 					ctx["other_sector"] = other_sector if other_sector != ctx["read_sector"] else None
+				break
 
+		# A disc is a piece (#612): its run in its own run-<disc> folder, and its own copy of the reference, as each
+		# run sets the samples a frame its audio has. Returns (failed, its run or None, its samples a frame or None).
+		def one(item):
+			test, spec = item
+			cue = base / "build" / f"{spec['disc']}.cue"
+			if not cue.is_file():
+				print(f"FAIL: {cue} was not built")
+				return True, None, None
+			bad = False
+			if test == first and track_bad:
+				print("FAIL: the image's track 2 isn't the track the build was given")
+				bad = True
 			out = base / f"run-{spec['disc']}"
 			out.mkdir(parents=True, exist_ok=True)
 			code, lines, stderr = framecheck.run_emulator(run, cue, args.frames, out / "frame.png", None, out / "dump",
 				extra_args=["--audio", str(out / "audio.wav")])
 			if code not in (0, 1):
 				print(f"FAIL: {run.kind} on {cue.name}, {args.frames} frames (exit {code})\n" + "\n".join(lines) + f"\n{stderr[-2000:]}")
-				failed = True
-				continue
+				return True, None, None
 			try:
 				data = parse_wav(out / "audio.wav")
 			except (OSError, ValueError) as e:
 				print(f"FAIL: {spec['disc']}: the audio: {e}")
-				failed = True
-				continue
+				return True, None, None
 			values = struct.unpack(f"<{len(data) // 4}f", data)
 			left, right = list(values[0::2]), list(values[1::2])
-			ctx["samples_per_frame"] = len(left) / args.frames
+			own = dict(ctx, samples_per_frame=len(left) / args.frames)
 			vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
 			results = list(struct.unpack(f">{RESULTS_COUNT}I", vram[RESULTS_OFFSET:RESULTS_OFFSET + RESULTS_COUNT * 4]))
-			failures, info = check(test, left, right, results, ctx)
-			runs[test] = (left, right, results)
+			failures, info = check(test, left, right, results, own)
 			print(f"{spec['disc']}: " + ", ".join(f"{k} {v:.6g}" if isinstance(v, float) else f"{k} {v}" for k, v in info.items()))
 			for failure in failures:
 				print(f"FAIL: {spec['disc']}: {failure}")
-			failed = failed or bool(failures)
+			return bad or bool(failures), (left, right, results), own["samples_per_frame"]
+
+		for (test, _), (bad, got, per_frame) in zip(TESTS.items(), pieces.run("cdda discs", TESTS.items(), one,
+				args.jobs)):
+			failed = failed or bad
+			if got is not None:
+				runs[test] = got
+			if per_frame is not None:
+				# The check's controls read the last run's, as when the loop set it on the one reference.
+				ctx["samples_per_frame"] = per_frame
 
 		if len(runs) == len(TESTS):
 			for name, failures in checker_controls(runs, ctx):

@@ -3,10 +3,11 @@
 Name:         perf_meter.py
 Description:  The performance meter's test (issue #29): builds sdk/tests/perf_meter, runs its discs on the native
               emulator and compares what the meter says with what the emulator measured, and checks that showing
-              and hiding it leaves the program's planes, sprites and colours as they were.
-Version:      0.3.1
+              and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
+              threads, each in its own folder with its own report, and print in their order (#612).
+Version:      0.4.0
 Created:      30-11-2026
-Modified:     05-12-2026 (#29: PAL's events window and clock; the heap after a Debug build's symbols)
+Modified:     09-12-2026 (0.4.0: the discs in threads, --jobs, the run's standard per thread, #612)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -57,7 +58,8 @@ THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names
 - shown: the last dump is taken with the text still shown, as A isn't pressed again.
 
     py sdk/tests/perf_meter.py <repository's build of the sdk> [--control NAME] [--keep FOLDER] [--build-only]
-        [--cart ram-1m|ram-4m|none] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+        [--cart ram-1m|ram-4m|none] [--jobs N] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
+        [--bios-dir DIR]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, as in frt_perf.py. It needs
 the native emulator: htmlsaturn has no --sci-out. --build-only stops after the discs, the console's among them.
@@ -73,11 +75,13 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import buildlog
 import chipcheck
 import framecheck
+import pieces
 from frt_perf import read_cache
 
 PROJECT = "perf_meter"
@@ -114,8 +118,15 @@ UNMARKED_CHANGES = 10
 # The clock at 320 dots, the mode the discs set, NTSC's and PAL's (ST-169-R1 p. 3, table 1.1; cpu/frt.h's
 # CPU_CLOCK_NTSC_320_HZ and CPU_CLOCK_PAL_320_HZ): the meter turns ticks into microseconds by the console's own.
 CLOCK_HZ = {False: 26874100, True: 26687500}
-# The run's standard: True for PAL. Set by run_times from the BIOS and checked against the run.
-pal = False
+
+
+class _Standard(threading.local):
+	"""The run's standard: pal is True for PAL. Set by run_times from the BIOS and checked against the run, and read
+	by us() in the same disc's checks. Per thread, as the discs run in threads (#612)."""
+	pal = False
+
+
+_standard = _Standard()
 
 # The addresses --events prints (27 bits): T0C, DMA level 2's registers and DSTA (SCU map.h), and PTMR.
 T0C = 0x05FE0090
@@ -303,9 +314,8 @@ def run_times(run, cue, out, cart):
 	"""Runs a figures disc, with that cartridge in the slot. The events that count, in order: (mc, kind, value),
 	kind one of "frame" (the frame's end), "irq", "mark", "ptmr" and "dma2". --events prints every register access,
 	some hundred megabytes, so it is read as it comes."""
-	global pal
 	out.mkdir(parents=True, exist_ok=True)
-	pal = Path(run.bios).name == framecheck.BIOS_FILES["eur"]
+	pal = _standard.pal = Path(run.bios).name == framecheck.BIOS_FILES["eur"]
 	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--trace", str(DUMP_FRAME),
 		f"--events={EVENTS_FROM[pal]}-{EVENTS_TO}", "--png", str(out / "frame.png"), "--dump", str(out / "dump"),
 		"--sci-out", str(out / "sci.txt"), "--cart", cart]
@@ -555,7 +565,8 @@ def cycles(time):
 
 
 def us(time):
-	return (cycles(time) * 1000000 * 2 + CLOCK_HZ[pal]) // (2 * CLOCK_HZ[pal])
+	clock = CLOCK_HZ[_standard.pal]
+	return (cycles(time) * 1000000 * 2 + clock) // (2 * clock)
 
 
 def check_counter(report, reference, frames):
@@ -995,6 +1006,7 @@ def main():
 	parser.add_argument("--cart", choices=sorted(CART_SIZES), default="ram-1m",
 		help="the cartridge in the slot for the figures disc (#388; default ram-1m)")
 	framecheck.add_emulator_args(parser)
+	pieces.add_jobs_arg(parser)
 	args = parser.parse_args()
 	keep = Path(args.keep).resolve() if args.keep else None
 
@@ -1022,20 +1034,32 @@ def main():
 			print(f"the discs are in {build_dir}")
 			return 0
 
-		report = Report()
 		discs = [CONTROLS[args.control][0]] if args.control else [
 			"perf_meter_times", "perf_meter_screen", "perf_meter_screen_mode0"]
-		for disc in discs:
+
+		# A disc is a piece (#612): its own folder (run-<disc>) and its own report, the reports' FAIL lines added up
+		# in the discs' order. A disc that can't be read ends the test, as the loop's return did.
+		def one(disc):
 			print(f"== {disc}")
 			out = base / ("run-" + disc)
+			own = Report()
 			try:
 				if disc.startswith("perf_meter_screen"):
-					screen(report, run, disc, out, build_dir, args.control)
+					screen(own, run, disc, out, build_dir, args.control)
 				else:
-					times(report, names, steps, run, disc, out, build_dir, entries, args.cart)
+					times(own, names, steps, run, disc, out, build_dir, entries, args.cart)
 			except (RuntimeError, OSError, StopIteration) as e:
 				print(f"perf_meter: {disc}: {e!r}")
-				return 2
+				raise pieces.Stop(2)
+			return own
+
+		try:
+			reports = pieces.run("perf_meter discs", discs, one, args.jobs)
+		except pieces.Stop as stop:
+			return stop.code
+		report = Report()
+		for own in reports:
+			report.fails += own.fails
 
 		if args.control:
 			missing = [p for p in CONTROLS[args.control][1] if not any(re.search(p, f) for f in report.fails)]

@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.16.1
+Version:      0.17.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -36,6 +36,7 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               slPerspective's controls broken on its call and SGL's exceptions, #576)
               09-12-2026 (0.16.1: the tangent's 16 KB table of every 4th angle, fix16_tan_trunc_step4.c, on the PC
               and in the true-tangent control, #623)
+              09-12-2026 (0.17.0: the controls in threads, --jobs, each a piece of pieces.py's, #612)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -111,6 +112,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import buildtree
+import pieces
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -2362,10 +2366,14 @@ BROKEN = (
 
 
 def controls(args):
-	bad = 0
+	# Each control is a piece of its own (#612): a run of this script on copies in a folder of its own, all of them in
+	# threads (pieces.py), each returning 1 if it didn't fail as it must; they print in this order whichever ends first.
+	pending = []
+
+	def later(work, *a, **kw):
+		pending.append(lambda: work(*a, **kw))
 
 	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None, mic3d=None, layer2d=None):
-		nonlocal bad
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
 			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), "--janus-vdp",
 			str(janus_vdp or args.janus_vdp), "--mic3d", str(mic3d or args.mic3d), "--layer2d",
@@ -2380,9 +2388,9 @@ def controls(args):
 		found = re.findall(r"^FAIL (\S+): ", out, re.M)
 		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 			f"it fails as it must{', in ' + ', '.join(found) if found else ''}"))
-		bad += bool(problems)
+		return int(bool(problems))
 
-	for rule, file, old, new, where in BROKEN:
+	def broken(rule, file, old, new, where):
 		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
 		try:
 			shutil.copytree(args.libsgl, folder / "libsgl")
@@ -2403,23 +2411,28 @@ def controls(args):
 			text = source.read_text(encoding="utf-8")
 			if text.count(old) != 1:
 				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
-				bad += 1
-				continue
+				return 1
 			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
-			run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
+			return run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
 				libsgl=folder / "libsgl", janus_vdp=folder / "vdp", mic3d=folder / "mic3d",
 				layer2d=folder / "liblayer2d")
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 
-	def on_records(name, change, expect, code=2):
+	for rule, file, old, new, where in BROKEN:
+		later(broken, rule, file, old, new, where)
+
+	def records_control(name, change, expect, code=2):
 		folder = Path(tempfile.mkdtemp(prefix="sgl-list-control-"))
 		try:
 			shutil.copytree(args.spec, folder / "spec")
 			change(folder / "spec" / "sgl" / "records")
-			run_on(name, expect, spec=folder / "spec", code=code)
+			return run_on(name, expect, spec=folder / "spec", code=code)
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
+
+	def on_records(name, change, expect, code=2):
+		later(records_control, name, change, expect, code)
 
 	def replace_line(records, name, find, new):
 		path = records / f"{name}.txt"
@@ -2432,7 +2445,7 @@ def controls(args):
 		on_records(f"records/{name}.txt left out", lambda records, n=name: (records / f"{n}.txt").unlink(),
 			[rf"^FAIL records/{name}\.txt is missing$"])
 	for name in NOT_REPLAYED:
-		run_on(f"records/{name}.txt out of NOT_REPLAYED", [rf"^FAIL records/{name}\.txt: nothing replays it$"], code=2,
+		later(run_on, f"records/{name}.txt out of NOT_REPLAYED", [rf"^FAIL records/{name}\.txt: nothing replays it$"], code=2,
 			extra=("--drop-not-replayed", name))
 	on_records("a file of the list's that nothing replays",
 		lambda records: shutil.copy(records / "list_z.txt", records / "list_more.txt"),
@@ -2488,24 +2501,30 @@ def controls(args):
 		[r"^DIFF list_sprites ", r"^FAIL list_sprites: "], code=1)
 
 	# What is left out, one more of one pair than LEFT_EXPECTED has (#18): the check must report it.
-	writer = new_writer(args)
-	for name in FILES:
-		write_run(writer, name)
-	totals = left_totals([writer])
-	first = sorted(totals)[0]
-	totals[first] += 1
-	found = check_left(totals, native=False, quiet=True)
-	print(f"{'ok  ' if found == 1 else 'FAIL'} control one more {first[0]} left out than LEFT_EXPECTED says: "
-		f"{found} problems, where it must be 1")
-	bad += found != 1
+	def left_control():
+		writer = new_writer(args)
+		for name in FILES:
+			write_run(writer, name)
+		totals = left_totals([writer])
+		first = sorted(totals)[0]
+		totals[first] += 1
+		found = check_left(totals, native=False, quiet=True)
+		print(f"{'ok  ' if found == 1 else 'FAIL'} control one more {first[0]} left out than LEFT_EXPECTED says: "
+			f"{found} problems, where it must be 1")
+		return int(found != 1)
 
-	r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec", str(args.spec),
-		"--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp), "--mic3d", str(args.mic3d),
-		"--layer2d", str(args.layer2d)],
-		capture_output=True, text=True)
-	print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
-	print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
-	bad += r.returncode != 0
+	def wrong_control():
+		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--wrong", "--spec",
+			str(args.spec), "--libsgl", str(args.libsgl), "--janus-vdp", str(args.janus_vdp), "--mic3d", str(args.mic3d),
+			"--layer2d", str(args.layer2d)],
+			capture_output=True, text=True)
+		print(f"{'FAIL' if r.returncode else 'ok  '} control a wrong value in each file:")
+		print("\n".join("     " + line for line in r.stdout.splitlines() if line.startswith(("ok", "FAIL", "     "))))
+		return int(r.returncode != 0)
+
+	later(left_control)
+	later(wrong_control)
+	bad = sum(pieces.run("sgl_list controls", pending, lambda work: work(), args.jobs))
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 
@@ -2527,6 +2546,7 @@ def main():
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")
 	parser.add_argument("--controls", action="store_true", help="run the controls, on the PC")
 	parser.add_argument("--drop-not-replayed", metavar="NAME", help="a control's: the run without NAME in NOT_REPLAYED")
+	pieces.add_jobs_arg(parser)
 	if "--cc" not in sys.argv:
 		import framecheck
 		framecheck.add_emulator_args(parser)

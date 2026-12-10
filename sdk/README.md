@@ -41,6 +41,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
+   The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
+   `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
+   another. Each piece works in its own folder and what it prints comes out whole, in the pieces' order, so the
+   output is the one-thread output but for the `time: ` lines each stage ends with. A check that builds in the
+   tree it is given (`compress.py`, `fs_load.py` and `nosys.py` build hello in it) holds that tree's lock while it
+   builds and copies out, the file `.tests-build.lock` in the tree ([`tests/buildtree.py`](tests/buildtree.py)), so
+   two checks at once never build in one tree together. Its test makes two builds of one tree race, and its
+   control turns the lock off, which must let the second build read the first one's wrong disc:
+
+   ```
+   py sdk/tests/build_lock.py build/sdk
+   py sdk/tests/build_lock.py build/sdk --control
+   ```
+
    The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
    its IP.BIN), so the loop is change, build, run, with no image step (#70):
 
