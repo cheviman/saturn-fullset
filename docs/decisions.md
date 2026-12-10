@@ -10955,6 +10955,44 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       for: sgl_cubes.py prints sound RAM's hash, the judge's file, but checks only VDP1 VRAM;
     - `first_state.py` PASS.
   - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
+### A SYSRES keeps OREG31, the code the boot ROM reads after it (#631, 10-12-2026)
+
+- **The Japanese boot ROM 1.003 hung at power-on, before any picture, with or without a disc**: at its reset vector
+  it reads OREG31 and goes on only on 0DH or F0H; on anything else it issues SYSRES and waits in an endless loop
+  (H'232) for the reset. The native's SYSRES (#278) built the SMPC anew with the rest of the console, so OREG31 read
+  0 after it and the ROM reset the console every 100 ms for good. #448's note that 1.003 leaves `hello` black was
+  this.
+- **Chosen: OREG31 goes over a SYSRES, holding 0DH.** It is SYSRES's result parameter (ST-169-R1 p.29); SYSRES is a
+  type A command, whose flow ends with the master in an endless loop waiting for the exception (Table 2.4, p.13;
+  Figure 2.1, p.14), so the result is read by what the exception starts, the boot ROM at the power-on vector; and
+  the SMPC gives the reset, it doesn't take it (Figure 1.1, p.2: SYSRES is one of its outputs). `//?` Whether the
+  SMPC's other registers (OREG0-30, the IREGs, the parallel I/O's settings) keep theirs is not stated: they are
+  built as power-on builds them. `//?` What OREG31 reads at a cold power-on, and what F0H stands for, isn't stated
+  either: 0 here, so the ROM resets the console once, 100 ms after power-on.
+- **Not the dump, not the CD block, not the disc's IP.BIN**: the loop is the ROM's first instructions, before it
+  reaches the CD block, and Mednafen 1.32.1 runs the same file to its logo (#631's comments).
+- Measured (Windows, MSVC Release, 1800 frames, every frame's hash): with the 1.003 file, Virtua Fighter 2 (Japan)
+  (Rev C) and `hello` (also on its copy named Oct 12, 1994) were black for all 1800 frames; now the ROM runs its
+  power-on animation from frame 119 and its logo screen from frame 419 to the end. The other eight boot ROMs and the
+  EUR one with `hello`, Virtua Fighter 2 on 1.01 (J) and Daytona USA on 1.01a (U) are identical frame by frame
+  before and after. `smpc_commands` checks OREG31 after a SYSRES on the machine; the native before this change
+  fails it (0x00).
+- **Against Mednafen 1.32.1** (VF2 on 1.003, 35 s, picture and sound recorded; Sebas, 10-12-2026: "que arranque no
+  quiere decir que este ok"). The first logo frame was read as right without a reference; it isn't.
+  - **Picture**: the animation matches once lined up (the native 6 to 8 frames ahead of Mednafen's recording, mean
+    difference 2.2 to 6.5 of 255 at the best frames). Two layers are left out: the flare over the logo (NBG0, frames
+    113-377) and the brushed-metal background (NBG3, 113-348 and 378 on), so the logo's black letters sit on black
+    and show only their edges. Both read their pattern names in VRAM-A1 while NBG2 reads its own in B1 at another
+    timing, against p.33's two banks, and #342's cut takes A1's. The cut is measured only for reads at the same
+    timing; a build cutting only those draws Mednafen's frames. Sebas: the cut stays until the console says (#648).
+  - **Sound**: the envelopes correlate at 0.948 and the strongest frequencies match second by second, but the
+    native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
+    16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
+    after a SYSRES (#650).
+- **Open, #651**: past the logo no disc starts on 1.003, in Mednafen either. The ROM never sends Auth Device (E0H),
+  which 1.00 (J) sends before the same reads, and the native's CD block gives no data sector to an unauthenticated
+  disc, so its 15 reads of FAD 150 on find 0 sectors. How a console with this ROM read its disc is `//?` until one
+  is measured.
 
 ## Hardware on the bench
 
