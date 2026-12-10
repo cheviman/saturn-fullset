@@ -10253,6 +10253,28 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - #583 changes janus-crt0, so nearly every program's hash is expected to move. "The checks whose programs' hashes
       changed" is then close to the whole emulator list; its estimate is said before the run.
   - **Merged so far:**
+    - #612, #621, #622 (c2e1b37e, 831710c3, c7616290; merge e195e78c). Measured by their session (Windows):
+      - #612: build_lock.py passes in processes and threads, its control shows the clash; compress, fs_load and nosys
+        built one tree at once and gave what each gives alone. Ten slow checks run in threads with output identical to
+        --jobs 1 (lines and exits; half the pairs threads first): sgl_list --cc gcc --controls 10467.8 -> 1006.7 s,
+        sgl_registers --controls 4940.7 -> 1312.5 s, mic3d/modes 2669.6 -> 345.1 s, log 1399.2 -> 309.6 s, modes/modes
+        831.9 -> 81.3 s, mic3d/split 1296.3 -> 136.2 s, game2d/limits 295.9 -> 35.2 s, video 874.0 -> 467.9 s,
+        perf_meter 274.8 -> 202.9 s; cdda 374.6 -> 404.8 s (its builds). Emulated cycles unchanged.
+      - #621: `chevoz_headless --sci-until`; 30 SCI checks and 4 README controls stop on their program's last line,
+        every output the same in A B B A, all 34 runs 12107.9 -> 9884.6 s (0.82); sci_until.py and its control, the
+        ctest cases headless_sci_until and sh2_sci pass; bus_timing, cache_timing and perf_meter print the same on
+        s484c-base's emulator and this one.
+      - #622: `SATURN_JANUS_TREE`: 81 checks link the tree's Janus, built once per tree. 453 A.BIN in 100 check runs:
+        430 identical, 23 (libgimbal 14, sh4zam 9) differ only in the fork's 19-byte build timestamp. Found by the
+        hashes: log.py's debug and noassert builds linked a Release Janus with asserts; sdk/CMakeLists.txt now refuses
+        a tree Janus of another build type or LIBJANUS_ options. The SCI project builds in 14.3 s, 38.5 s with its
+        own Janus.
+      - Interfaces that changed: log.py's --jobs is the checks' threads (--build-jobs the builds'); game2d/limits.py's
+        --jobs defaults to half the cores; video.py's x264 runs with -threads 1 (two serial runs differed with its own
+        threads), so its figures move a little; cdda.py's images are dated by SOURCE_DATE_EPOCH.
+      - Not run by the session: README's whole check before and after (about 11.5 h and an estimated 6 to 8 h on
+        Windows); Linux.
+      Join: sgl_list.py numbered 0.19.0 and sgl_handover.py 0.1.2; the 190 sdk/tests scripts compile.
     - #586 (40686028; merge e0b8948f). Measured by its session (Windows, s484c-base's native): mic3d_model.py 325
       random models in 9 runs, 3261 lines, 0 differences against model_draw.h's arithmetic in Python, its 30 controls
       differing; the 264 programs of tests/mic3d, tests/model, samples/hires and samples/viewer byte for byte the same
