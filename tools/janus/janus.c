@@ -41,6 +41,7 @@ extern char **environ;
 #include <stdint.h>
 
 #include "framecheck.h"
+#include "cJSON.h"
 #include "stb_image.h"
 
 /* ---- string helpers ---- */
@@ -1389,6 +1390,27 @@ static char *find_ini(const char *root, const char *project, const char *config)
 	return NULL;
 }
 
+/* The "png" of expected.json when it is a plain file name, which --accept writes beside expected.json in check/:
+   NULL when it is anything else (a folder in it, "..", an absolute path), so a project's expected.json cannot make
+   --accept write outside its check/ folder. */
+static char *accept_png_name(const char *expected)
+{
+	size_t size;
+	unsigned char *data = read_file(expected, &size);
+	if (!data) return NULL;
+	cJSON *root = cJSON_Parse((const char *)data);
+	free(data);
+	char *name = NULL;
+	const cJSON *png = root ? cJSON_GetObjectItemCaseSensitive(root, "png") : NULL;
+	if (png && cJSON_IsString(png)) {
+		const char *v = png->valuestring;
+		if (*v && strcmp(v, ".") != 0 && strcmp(v, "..") != 0 && !strchr(v, '/') && !strchr(v, '\\') && !strchr(v, ':'))
+			name = str_dup(v);
+	}
+	cJSON_Delete(root);
+	return name;
+}
+
 static int copy_file(const char *from, const char *to)
 {
 	size_t size;
@@ -1485,11 +1507,22 @@ static int cmd_check(const char *root, int argc, char **argv)
 			fprintf(stderr, "janus: %s is older than %s: run janus check again and look at the new frame\n", frame, cue);
 			goto out;
 		}
-		if (copy_file(frame, e.png_path) != 0) {
-			fprintf(stderr, "janus: cannot write %s\n", e.png_path);
+		char *name = accept_png_name(expected);
+		if (!name) {
+			fprintf(stderr, "janus: %s: --accept writes only a \"png\" that is a file name beside it in check/\n", expected);
 			goto out;
 		}
-		printf("accepted: %s is now %s\n", frame, e.png_path);
+		char *rel = str_join("check", name);
+		char *target = rel ? str_join(project, rel) : NULL;
+		free(rel);
+		free(name);
+		if (!target || copy_file(frame, target) != 0) {
+			fprintf(stderr, "janus: cannot write %s\n", target ? target : "check/");
+			free(target);
+			goto out;
+		}
+		printf("accepted: %s is now %s\n", frame, target);
+		free(target);
 		rc = 0;
 		goto out;
 	}
