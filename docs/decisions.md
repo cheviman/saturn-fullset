@@ -10517,6 +10517,37 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
   other code, not run here.
 
+### A stop inside a frame holds the frame on a thread of its own (#447, 12-12-2026)
+
+- **The session's frames run on a thread of their own, and a stop blocks that thread in a hook** of the frame loop:
+  before and after each SH-2 step of `stepsBlock`, before each 68000 instruction (`M68kCore::instructionHook`), before
+  each SCU DSP command (its #49 hook) and after each H-Blank-IN. The machine is handed to the calls there, and the frame
+  goes on from where it stood. Not taken: a frame loop that returns mid-segment (every local of `runFrame`,
+  `stepsBlock` and the SCSP's sample walk would have to become state) and a second copy of the loop for debugging (two
+  models of the timing). The two threads never run at once: the handover goes through a mutex.
+- **Nothing is called when nothing is looked for**: a run sets the hooks for what it can stop at (breakpoints of that
+  processor, a watchpoint, a step, a line) and leaves the others null. Breakpoints and watchpoints that never hit,
+  steps and states saved leave the run byte for byte as one nobody looked at.
+- **An SH-2's step stops after the instruction, the 68000's and the DSP's before the next one**: the SH-2's after-hook
+  sees whether an instruction ran (the PC moved, or the CPU wasn't resting in SLEEP or a proven idle loop both before
+  and after). A watchpoint is met inside the instruction and stops at its end, as gdb expects one.
+- **Registers in gdb's order** for the SH (R0-R15, PC, PR, GBR, VBR, MACH, MACL, SR) and the m68k (D0-D7, A0-A7, SR,
+  PC), so the gdb stub (#688) maps 'g' and 'P' straight onto them. SR bits a CPU has no place for and odd PCs are
+  refused, not dropped.
+- **States are taken between two frames only**: `machine::saveState` walks the chips' members, not the locals of a
+  frame in progress. Inside a held frame a save and a screenshot (which saves and loads around its composition) are
+  refused with that reason; a load or a power-on runs the held frame to its end first, unstopped.
+- **The DSP steps where the engine runs it**: the engine runs a program in one go at the PPAF write that starts it
+  (`_scuDspRun`, the //? of #649: no time of its own), so the DSP's steps and breakpoints stop inside that SH-2
+  write, and a program the SH-2 doesn't start again never steps again.
+- Measured: `tests/debug/mcp.py` (Windows), on its boot ROM, which now starts the slave, the 68000 and the DSP too: a
+  run stepped three instructions on each processor and two lines, with breakpoints and a watchpoint set that never
+  hit and a state saved in the middle, ends at frame 120 in the plain run's state, byte for byte; that state loaded
+  and run on gives it again. Each breakpoint set where its processor runs stops there (the cache-through address too),
+  write and read watchpoints stop the CPU that made the access, with its address, size and value, and not the other;
+  input set before a frame and at its start give the same state, not the plain one. Control (`--control`): a
+  register written at frame 60 is found in the end state. Linux and macOS not run here.
+
 ### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
 
 - **The description** (`kernel/sys/init.h`): a program defines `const sys_start_t sys_start`, and every field it
