@@ -1,2 +1,6 @@
 build/
+# Where this machine's Janus, toolchain, headless and BIOS are: janus new writes the first three, emulator.ini is yours.
 CMakeUserPresets.json
+emulator.ini
+.vscode/settings.json
+.mcp.json

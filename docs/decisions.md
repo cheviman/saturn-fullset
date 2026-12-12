@@ -2561,7 +2561,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     pattern names in A0, B0 can take none and B1 can, and the old symmetry refused a set that has a plan. The
     script works another way: it picks the two banks first, in each of the four ways, and places the data for
     each. Both end on the first placement in the search's order, so a plan that keeps the rule stays as it was.
-  - //? Which pattern names the console loses when a cycle breaks the rule, by bank or by screen, is #342's.
+  - Which pattern names the console loses when a cycle breaks the rule: the A bank's, and only at a timing the B
+    bank reads pattern names too (#342, #648).
     `cc_ratio_swapped` asks it, with cycle patterns written by hand, so `plane_banks` never sees them.
   - //? Whether RBG0's and RBG1's pattern names count. Figure 3.3 is drawn in the cycle pattern registers'
     timings, which their banks don't use, and p. 33 doesn't say. `plane_banks` doesn't plan those screens.
@@ -3092,10 +3093,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `satasset font <sheet.png> <chars.txt>` cuts the sheet as sprite4 cuts one (#129): left to right, top to bottom,
   4 bits a dot, the left dot in the high nibble, one bank of 15 colours and the transparent code for the whole font.
   Glyph i is the character at place i of `chars.txt`.
-  - **8 dots wide and no wider.** An 8-dot-wide VDP1 character's rows are the VDP2's 8x8 cells stacked, so an 8x16
-    glyph's 64 bytes are a VDP1 sprite and two VDP2 characters, the upper one first, with no second copy. A 16-dot
-    glyph would be a VDP2 2x2 character, upper left, upper right, lower left, lower right (#129), which is not a VDP1
-    character's row order. Wider glyphs (kanji) wait until a game needs them.
+  - **8 dots wide for the VDP2, any VDP1 character for the VDP1** (#695 replaced "8 dots wide and no wider"). An
+    8-dot-wide VDP1 character's rows are the VDP2's 8x8 cells stacked, so an 8x16 glyph's 64 bytes are a VDP1 sprite
+    and two VDP2 characters, the upper one first, with no second copy. A 16-dot glyph would be a VDP2 2x2 character,
+    upper left, upper right, lower left, lower right (#129), which is not a VDP1 character's row order, so a wider
+    glyph is drawn by the VDP1 only: `--glyph <w>x<h>` takes w a multiple of 8 up to 248 and h up to 255 (CMDSIZE,
+    ST-013-R3 Figure 6.19, p. 104; 248, not 504, because text.h's glyph_width is a byte), and text_vdp2_write
+    asserts a font 8 wide and whole cells high.
   - **`chars.txt`**: UTF-8 (The Unicode Standard, 3.9, Table 3-7), so it can be laid out like the sheet. A byte
     order mark at the start is skipped (Windows' Notepad writes one). LF and CR LF end lines and are no characters.
     A space is a character, so a space at a line's end is a glyph. Refused, naming the line and column: bytes that
@@ -3139,6 +3143,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     glyph; LF takes it back to the string's x, a glyph's height down.
   - **VDP2**: the string written into a plane's map (#122), a whole cell a glyph across and its height in cells
     down; the plane's tiles are the font's glyphs themselves. A glyph whose cells don't all fit is not written.
+- **A game's font may be a font file: a BDF font as it is, or a TrueType/OpenType font rasterized by stb_truetype**
+  (12-12-2026, #695). `satasset font <font.bdf|font.ttf|font.otf> <chars.txt> ...` (`tools/asset/fontfile.c`) gives
+  the same font a sheet gives (glyph i the character at place i of `chars.txt`, one bank, the table, `--widths`),
+  and two values more in the header: `<SYM>_BASELINE` and `<SYM>_ORIGIN_X`.
+  - **The rasterizer is stb_truetype 1.26** (public domain or MIT), the copy Dear ImGui keeps with three marked
+    fixes, from xemu's tree as stb_image came (NOTHING TWICE): a single file, no FreeType. Its coverage is float
+    arithmetic, so its object is built with contraction off (`-ffp-contract=off`, `/fp:precise`): a fused
+    multiply-add (Clang's default on ARM64) would change a dot's level from one host to another.
+  - **The size is dots to the em** (stb_truetype's ScaleForMappingEmToPixels), as a type size means, not the
+    ascender-to-descender height. **The advance** is hmtx's advanceWidth at that size rounded half up to a whole dot,
+    in integers, so every host gives the same; text.h moves the pen by it with spacing 0. A BDF glyph's advance is its
+    DWIDTH. An advance past 255 (text.h's byte) is refused, naming the glyph.
+  - **One baseline for the whole font.** text.h draws a glyph's top-left dot at the pen, so the glyph's cell holds it
+    as the pen puts it: `<SYM>_BASELINE` is the first row under the baseline, the font's ascent (BDF FONT_ASCENT, or
+    FONTBOUNDINGBOX's; hhea's ascender at the size, rounded up) or higher when a glyph of `chars.txt` reaches above
+    it, and the cell's height adds the font's descent the same way. A glyph that hangs left of the pen (DejaVu's 'j')
+    is kept whole: the pen is `<SYM>_ORIGIN_X` dots into the cell, the most any glyph reaches left of it, so a string
+    drawn at x has its pen at x + ORIGIN_X. Clipping that dot or refusing the font were the other choices; neither
+    keeps the font as its author drew it.
+  - **The cell** is the smallest that holds every glyph of `chars.txt` so placed, its width rounded up to a multiple of
+    8 (a VDP1 character's), or the one `--glyph` asks for, which must hold every glyph: one that doesn't is refused,
+    naming it and the rows and columns its dots reach.
+  - **Levels**: `--levels 16` (the default) cuts a dot's coverage (0 to 255) to the nearest of 16 levels, level k
+    being palette index k, a grey of k/15 (white at 15): a game wanting another colour gives text_vdp1_load its own
+    palette, in the same order. `--levels 2 --threshold T` (default 128) makes a dot index 1 from coverage T. A BDF
+    dot is index 1, white.
+  - **Refused, naming the character and its place in `chars.txt`**: a character the font file has no glyph for
+    (stb_truetype's glyph 0; no BDF ENCODING for it), so a PO string with a character the font lacks still fails the
+    build (its character is in `chars.txt`, as the strings format requires); a cell wider than 248 or higher than 255
+    dots; more glyphs than fit in VDP1 VRAM (512 KB, Figure 2.1, p. 18, less a command table and the font's lookup
+    table), naming the first that doesn't; more than 65535 glyphs (text.h's numbers).
+  - **The checks**: `sdk/tests/font_file` draws a BDF font (Spleen 12x24) and the sheet `make_sheet.py` made from
+    it with its own BDF reader, and `font_file.py` finds both frames equal to the BDF's bitmaps dot for dot; it
+    draws DejaVu Sans at 16 and 24 dots to the em with each glyph's advance and finds every glyph where the
+    advances `ttf_metrics.py` reads from the file put it (the glyphs' shapes are the frame's own, each drawn alone:
+    only the rasterizer knows them). The controls: a sheet with one dot moved, and the pen one dot more a glyph.
 - **Janus's VDP DMA queue moves at most 4 KB a transfer** (25-11-2026, #198). The queue runs on SCU DMA level 1,
   whose byte count is 12 bits: a longer count keeps its low 12 bits, a count of 0 is the 4 KB (the native emulator's
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
@@ -7487,7 +7527,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   transparent (ST-058-R2 p. 57). With `dbgio_vdp2_background_set` the next font load draws them in entry 8 of dbgio's
   own 16 colours, which no dot of the font reads, and writes the colour there. Cells nothing was written to stay
   transparent.
-- **Pattern names are read from two banks at most, and the console drops the A bank's** (04-12-2026, #342). ST-058-R2
+- **Pattern names are read from two banks at most, and the console drops the A bank's** (04-12-2026, #342), **and
+  reads the B bank's at the OR of the two addresses** (10-12-2026, #648). ST-058-R2
   p. 33 (Figure 3.3) allows pattern name reads in one of VRAM-A0 and B0 and one of A1 and B1. What the chip does
   when a program breaks it is not in the manual; the console, with `cc_ratio`'s scene (four NBGs at 16 colours, each
   with its pattern name read at T0 and its character read at T1 of one bank, VRAM divided):
@@ -7498,17 +7539,121 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     marker or white balance grey, no NBG2 patch on page 0), NBG0 (B0) and NBG1 (B1) are drawn. **So the A bank of
     the pair loses, whichever screen reads there.** The control, the same scene keeping the rule (`cc_ratio`,
     `a30bc67a…`, `342b-ccrule d3d71f5`), draws every patch, strip, marker and grey on the console, as the native.
-  - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens,
-    the A bank's are not counted, with a `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and
-    left out of the frame, as the other short counts. `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
+  - **The native** (`Vdp2::_checkCycles`): when both banks of a pair hold pattern name reads of displayed screens
+    at the same timing (since #648; before, at any timing), the A bank's read there is not counted, with a
+    `pattern-name-bank` line in `--vdp2-reads`; the screen is then short and left out of the frame, as the other
+    short counts. The B bank's screen's plane addresses are ORed with the A bank's screen's (since 648b), with a
+    `pattern-name-or` line when that moves one; `pn-same-or` (648b's page 1) fails without it.
+    `test_vdp2_cycles` `pn-four-banks` and `pn-four-banks-swapped`
     (the two photos) fail without it; `pn-two-banks` is the control. Ten older cases (Table 5.2's two, p. 61's eight) had
     pattern names in A0 and B0 and now keep p. 33, with the same answers.
   - The ten test games (`build/i117_games_ab.py`, MSVC, before d3d71f50 and after): 41 frames the same, none differ.
-  - `//?` Not measured: reads at different timings of a pair (both photos have T0 in both banks), an undivided
-    VRAM, a screen with reads in both banks of a pair, a pattern name command of a screen that is off (not counted).
-  - `//?` What the losing screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at address
-    0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its character
-    reads in A0 as well, drew nothing. The native draws nothing, as on 04-12 and as NBG1 and NBG3 did both days.
+  - **At different timings of a pair nothing is lost** (10-12-2026, #648). `sdk/tests/pn_timing` 0.1.0 (5218329b's
+    build, ISO sha256 `d6c3f347…`, SAROO folder `P-648a pn_timing 5218329`), eight of its nine pages photographed on
+    the US Model 2: four NBGs at 256 colours (one pattern name and two character reads each), VRAM divided, each
+    NBG's page in the bank of its pattern name read, a checker block in its own column when its names are read.
+
+    | page | pattern names (screen: bank timing) | the native before | the console |
+    |---|---|---|---|
+    | 1 | 1.003's logo: N3 A1 T2, N2 B1 T0 | N2 | N2 N3 |
+    | 2 | the same, the four on: N0 A1 T3, N1 B1 T1 | N1 N2 | N0 N1 N2 N3 |
+    | 3 | reverse: N3 A1 T0, N2 B1 T2, N0 A1 T1, N1 B1 T3 | N1 N2 | N0 N1 N2 N3 |
+    | 4 | control, same timing: N3 A1 T0, N2 B1 T0, N0 A1 T1, N1 B1 T1 | N1 N2 | **N2's block** |
+    | 5 | pair A0/B0: N3 A0 T2, N2 B0 T0, N0 A0 T3, N1 B0 T1 | N1 N2 | N0 N1 N2 N3 |
+    | 6 | control, the rule kept: N3 A1 T2, N2 B0 T0, N0 A1 T3, N1 B0 T1 | all | all |
+    | 7 | 1.003's logo, only N2's and N3's reads | N2 | N2 N3 |
+    | 8 | adjacent: N3 A1 T1, N2 B1 T0 | N2 | not photographed |
+    | 9 | far: N3 A1 T4, N2 B1 T0 | N2 | N2 N3 |
+
+    The screens that lost their names drew nothing: the columns are the back screen, no stripes, in every photo
+    (page 4's lit up and read by colour: the room's reflection, no checker). So the native cuts the A bank's read
+    only at a timing where the B bank reads pattern names too; `test_vdp2_cycles` `pn-1003-logo`,
+    `pn-1003-logo-four`, `pn-reverse`, `pn-pair-a0-b0`, `pn-1003-logo-alone` and `pn-far` (the photos) fail with
+    the cut at any timing, and `pn-rule-kept` is the control. The disc on the native gives the console's answer on
+    every page but 4; Mednafen 1.32.1 draws every screen on every page, page 4's included: it has no p. 33 cut.
+  - **At the same timing the B bank's read is made at the OR of the two screens' addresses** (10-12-2026, #648).
+    Page 4 drew NBG2's block, so the second disc asked which screen drew it: `sdk/tests/pn_timing` 0.2.0 (b8ac4db's
+    build, ISO sha256 `be211f65…`, SAROO folder `Q-648b pn_timing b8ac4db`), twelve of its thirteen pages
+    photographed on the US Model 2, the same layout (NBG k's page at (k + 1) x 4000H of the bank of its pattern name
+    read, its block in column k) and every colour RAM code no character uses grey.
+
+    | page | pattern names (screen: bank timing, page) | the console | the native since |
+    |---|---|---|---|
+    | 1 | T1 pair: N0 A1 T1 4000H, N1 B1 T1 8000H | first pass: lines, no block (*); second: block 2 | none, lines |
+    | 2 | T1 pair: N3 A1 T1 10000H, N2 B1 T1 C000H | none, grey stripes | none, lines (**) |
+    | 3 | T0 pair: N0 A1, N1 B1 | block 2 (NBG2 off), magenta lines in front | block 2 |
+    | 4 | T0 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 5 | T2 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 6 | T3 pair: N3 A1, N2 B1 | none, grey stripes | none |
+    | 7 | the first disc's page 4 | block 2, grey stripes behind it, magenta lines in front | block 2 |
+    | 8 | N3 A1 T0, N2 B1 T0, N0 A1 T2, N1 B1 T2, the four on | block 2, grey stripes, magenta lines | block 2 |
+    | 9 | T1 pair swapped: N1 A1 8000H, N0 B1 4000H | block 2 (NBG2 off) | block 2 |
+    | 10 | T1 pair of A0/B0: N0 A0 4000H, N1 B0 8000H | nothing | none, lines (**) |
+    | 11 | adjacent: N3 A1 T1, N2 B1 T0 | blocks 2 and 3 | blocks 2 and 3 |
+    | 12 | adjacent: N3 A1 T0, N2 B1 T1 | not photographed | blocks 2 and 3 |
+    | 13 | control, 1.003's logo with the four on | the four | the four |
+
+    (*) Sebas, 10-12-2026, no photo: the disc's first pass drew page 1 as the native's frame does, lines of the
+    character at VRAM address 0 over the screen, and the second, photographed, block 2, the page case 13 leaves at
+    C000H of B1. A0 held NBG2's page at C000H on both passes (case 1 writes it there, NBG2 being off), so **the
+    A1/B1 pair reads B1, the B screen's own bank**, not A0. (**) Where the disc never writes (1C000H of B1 on pages 2 and
+    4 to 6, C000H of B0 on page 10), the native's VRAM is 0, whose pattern names point at the character at address
+    0: magenta lines every 8 lines, where the console drew grey stripes or nothing. That is what the console's VRAM
+    held, not the rule. The run: `pn_timing.py --rule same` on the native, PASS (every case as the rule, the
+    controls as the console drew them).
+
+    No same-timing pair draws its own screens' blocks. NBG0's 4000H with NBG1's 8000H, either way round and at T0,
+    T1 or T2, draws block 2, NBG2's page at C000H, with NBG2 off; NBG3's 10000H with NBG2's C000H, at T0 to T3, draws
+    grey stripes over the screen: 1C000H, which the disc never writes, its words read as dots of unused codes. On
+    pages 7 and 8 the stripes stop at block 2's edge, so the screen in front of NBG2, NBG1, drew the block. Page 10's
+    C000H of B0 is never written either, and nothing was drawn, while A0 held NBG2's page at C000H: the read is not
+    in A0. **So the B bank's screen reads at the OR (or the sum) of the two pages' offsets, in its bank, and the A
+    bank's screen draws none of its page.** #342's answer is the same rule: `cc_ratio`'s pages are at offset 0 of
+    each bank, where the OR is the B screen's own page. And the first disc's page 4 reads the same: NBG1 drew NBG2's
+    page and NBG2 drew 1C000H's in black, the colour that disc gave every code no character uses.
+  - **It is the OR, and the A0/B0 pair reads B0** (10-12-2026, #648). The third disc, `sdk/tests/pn_timing` 0.3.0
+    (d75a9e12's build, ISO sha256 `1d6c58fb…`, SAROO folder `R-648c pn_timing d75a9e1`), all thirteen pages
+    photographed on the US Model 2: slots 1 to 6 (4000H each) of every bank hold a tag page whose one block, in a
+    grid, names its bank (the row and colour) and its slot (the column), so the block drawn is the page read.
+
+    | page | pattern names (screen: bank timing, slot) | OR | sum | the console | the native |
+    |---|---|---|---|---|---|
+    | 1 | control: N0 A1 T3 1, N1 B1 T1 2 | A1 1, B1 2 | = | A1 1, B1 2 | A1 1, B1 2 |
+    | 2 | control, 648b's page 1: N0 A1 T1 1, N1 B1 T1 2 | B1 3 | 3 | B1 3 | B1 3 |
+    | 3 | N0 A1 T1 1, N1 B1 T1 3 | B1 3 | 4 | B1 3 | B1 3 |
+    | 4 | N0 A1 T1 3, N1 B1 T1 1 | B1 3 | 4 | B1 3 | B1 3 |
+    | 5 | N0 A1 T1 2, N1 B1 T1 3 | B1 3 | 5 | B1 3 | B1 3 |
+    | 6 | N0 A1 T1 2, N1 B1 T1 2 | B1 2 | 4 | B1 2 | B1 2 |
+    | 7 | N0 A1 T1 1, N1 B1 T1 5 | B1 5 | 6 | B1 5 | B1 5 |
+    | 8 | N0 A1 T1 3, N1 B1 T1 3 | B1 3 | 6 | B1 3 | B1 3 |
+    | 9 | control: N1 alone, A1 T1 3 | A1 3 | = | A1 3 | A1 3 |
+    | 10 | control: N0 A0 T3 1, N1 B0 T1 2 | A0 1, B0 2 | = | A0 1, B0 2 | A0 1, B0 2 |
+    | 11 | N0 A0 T1 1, N1 B0 T1 2 | B0 3 (or A1 3) | 3 | B0 3 | B0 3 |
+    | 12 | N0 A0 T1 1, N1 B0 T1 3 | B0 3 (or A1 3) | 4 | B0 3 | B0 3 |
+    | 13 | adjacent the other way: N3 A1 T0 4, N2 B1 T1 5 | A1 4, B1 5 | = | A1 4, B1 5 | A1 4, B1 5 |
+
+    Pages 3 to 8 drew the OR's slot every time, never the sum's; pages 3 and 4 rule out either screen's own slot
+    (3 and 1 the B screen's, 1 and 3 the A screen's, the console drew 3 both times). Pages 11 and 12 drew B0's
+    block, none in A1's row: **the A0/B0 pair reads B0, the B screen's own bank, as A1/B1 reads B1.** Page 13, which
+    648b had and no photo showed, draws both screens: adjacent timings either way lose nothing. No page drew anything
+    of the A screen's, nor any line of the character at VRAM address 0 (A0 held it), and the four controls drew as
+    the earlier discs did. The native gives every page (`pn_timing.py --rule or`, PASS, the thirteen pages now the
+    console's answers in `pn_timing.h`); Mednafen draws each screen's own page on every page, as it did on the other
+    two discs.
+  - **The native** since 648b: the B screen's plane addresses are ORed with the A screen's (`pattern-name-or`); the
+    discs give the console's answer on every page the console showed, 648b's page 1's first pass included (tables).
+    Not drawn: the A screen's lines below.
+  - `//?` The fetch address is ORed per cell on the console; the native ORs the plane addresses, which is the same
+    when the two screens share their plane, page and pattern name sizes and their scroll, as on every page measured,
+    and not otherwise: not measured (#681).
+  - `//?` Not measured: an undivided VRAM, a screen with reads in both banks of a pair, a pattern name command of a
+    screen that is off (not counted).
+  - `//?` What the A bank's screen draws: on 29-11 NBG0 drew stripes, `00200200H` (the blank pattern name at
+    address 0) as dots, as if its pattern names read as 0; on 04-12 NBG2, with the same word at address 0 and its
+    character reads in A0 as well, drew nothing. On 648b's pages 3, 7 and 8, where a pair's read at T0 of A1 was
+    lost, lines of the character at VRAM address 0 (its top row, magenta) crossed the screen and block 2: page 3 has
+    only NBG0 and NBG1 on, so NBG0 drew them; on pages 1 and 9 (T1 alone) nothing, nor on 648c's eight T1 pairs, and
+    the first disc's page 4, page 7's words, drew no such lines. The native draws nothing.
 
 ### Libraries and start files are the same between two builds (#442, 03-12-2026)
 
@@ -9782,6 +9927,63 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   lines, fix16_sqrt's 306.1 cycles a root included); `fix16_vec3_cxx.py` and `fix16_mat33_cxx.py` pass with the new
   prototypes. **Not measured:** Linux and macOS (the join's), the console.
 
+### gamemath's vector scale by products, without libgcc's shifts by a count (#627, 10-12-2026)
+
+- **The scale is a product by a power of two.** The SH-2 shifts a register by 1, 2, 8 or 16 bits only (SH7604
+  Hardware Manual, table 2.15, p.38), so `value >> shift` with a count known at run time was a call to libgcc's
+  `__ashrsi3` or `__ashlsi3`, one a component. The loop that finds the scale now doubles or halves two powers of
+  two instead of counting: scaled down by 2^n (1 to 11), a component is the `dmuls.l` product with 2^(16 - n), its
+  middle word (`xtrct`), and the length goes back up by the product with 2^n, saturating past INT32_MAX; scaled up
+  (1 to 20), a component is the `mul.l` product with 2^n and the length goes back down by the high word of
+  (2 * length) times 2^(31 - n). Each is the shift's own result, bit for bit. `_vec3_scale` and `_vec2_scale` are
+  inlined, so each caller keeps only the multiplier it uses: called, they took 19 to 43 cycles more a call. The
+  code grows: `fix16_vec3.c` 2152 bytes before #627, 2968 after, every function linked; `fix16_vec2.c` 992 and
+  1060.
+- **Measured** (`py sdk/tests/fix16_vec_scale.py build/sdk`, Windows, r13-base's chevoz_headless, 10-12-2026): the
+  library against a copy of the same functions with the scale before #627, on one disc, 327 vectors of each size
+  reaching every scale from down by 2^11 to up by 2^20: the same words for every exact unit vector, option and
+  length; the control (the copy's down scale rounded instead of cut) differs on 5 unit vectors and 39 lengths of
+  the 80 scaled down. The disassembly: no library function the disc calls reaches a libgcc shift, the copy's all
+  reach `__ashrsi3` and `__ashlsi3_r0`. Cycles a call, before and after, pairs b a, a b, a b, b a, after faster in
+  every one of the 48 pairs (the last pair given): over every scale, the 3-vector's exact unit vector 579 -> 510,
+  the option 320 -> 249, the length 501 -> 448; the 2-vector's 489 -> 431, 238 -> 178, 455 -> 421. Vectors already
+  in [16.0, 32.0): 518 -> 436, 256 -> 172, 450 -> 380; 437 -> 383, 182 -> 127, 405 -> 365.
+- **`fix16_vec_newton.py`'s own cost** (separate runs, the emulator gives the same cycles each run): the exact
+  3-vector 555 -> 443 and the option 290 -> 181 in [16.0, 32.0), 615 -> 512 and 350 -> 251 over every scale; the
+  2-vector 434 -> 381 and 180 -> 130, 517 -> 432 and 265 -> 182. The headers' figures are these.
+- **Unchanged:** `fix16_vec3.py`, `fix16_vec2.py`, `fix16_vec3_cxx.py` and `fix16_vec_newton.py` print the same
+  before and after but for the cost lines, the last one's unit vectors and controls included. libsgl does not
+  reach these functions (its look-at is `fix16_mat43`'s). **Not measured:** Linux and macOS (the join's), the
+  console.
+
+### gamemath's exact unit vectors state the bound their arithmetic gives (#628, 10-12-2026)
+
+- **0.63 steps for a 3-vector and 0.61 for a 2-vector, not half a step.** `fix16_vec3.h` and `fix16_vec2.h` said
+  each component of `fix16_vec3_normalize`'s unit vector (and `normalized`, `normalize_end`, the 2-vector's) was
+  within half a step of the exact one; #588 measured 0.53 and 0.51. The bound is derived from the arithmetic's
+  parts: the rounding, half a step; the length, cut by the root and by the squared length's own step, under
+  1 + 2^-5 steps short of a scaled length of 2^20 or more, a component up to 0.0645 steps over; the scale's cut to 21
+  bits when the vector is scaled down, under sqrt(n) / 2^20 of the direction (Dunkl and Williams), at right angles
+  to the unit vector, so a component moves by sqrt(n) / 16 * sqrt(1 - u^2) steps; those two together under
+  sqrt(n / 256 + 0.0645^2) (0.126 and 0.110); and the reciprocal's cut, under 2^-11. In all 0.6265 and 0.6099.
+- **Measured** (`py sdk/tests/fix16_vec_unit_bound.py build/sdk`, Windows, r13-base's chevoz_headless,
+  10-12-2026), against the exact unit vector worked out with Python's integers, over 1096 vectors of each size (a
+  sweep of 1024 across fix16's range, 64 in [16.0, 32.0) and the named ends): every unit vector is the arithmetic
+  exactly (normalized, normalize, start and end); the largest component error 0.5345 steps (3-vector, at #588's
+  vector) and 0.5201 (2-vector), 31 and 21 vectors past half a step; the arithmetic modelled over 2^20 more
+  vectors, 0.5632 and 0.5723. The control, the components cut instead of rounded, 1.034 and 1.041. A hill-climbing
+  search on the model (scratch, not in the repository) found 0.586 and 0.582 as the largest.
+- **Half a step exactly was measured and rejected** (Sebas, 10-12-2026: the headers state the bound, with no
+  option and no issue for it; not to be proposed again without new numbers). It needs each component whose
+  pre-rounding value is within the bound's 0.127 of a tie checked against the exact unit vector: v_i * 2^17 against
+  (2k + 1) * |v|, both squared, whose difference is small enough near a tie to be taken modulo 2^96. The test's
+  variant does that: within half a step on every vector (0.5000 and 0.4995); its cycles against the library's,
+  interleaved, the call taken out: 3-vector 535 -> 770 over every scale (1.44), 438 -> 694 in [16.0, 32.0) (1.59);
+  2-vector 451 -> 637 (1.41), 388 -> 573 (1.48); with every component checked, its slowest, 535 -> 1583 and
+  451 -> 1152. The variant is straight C, kept in the test only as its reference, not as a library option; a
+  version in assembly may cost less, not measured.
+- **Not measured:** Linux and macOS (the join's), the console.
+
 ### libmic3d's one light's level and levels by a shift; slLight and slSetDepthLimit over them (#580, 08-12-2026)
 
 - **Two rules more, each an option stated by its arithmetic, the defaults as they were.** Flat lighting takes
@@ -10355,6 +10557,113 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
   arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
   other code, not run here.
+
+### A stop inside a frame holds the frame on a thread of its own (#447, 12-12-2026)
+
+- **The session's frames run on a thread of their own, and a stop blocks that thread in a hook** of the frame loop:
+  before and after each SH-2 step of `stepsBlock`, before each 68000 instruction (`M68kCore::instructionHook`), before
+  each SCU DSP command (its #49 hook) and after each H-Blank-IN. The machine is handed to the calls there, and the frame
+  goes on from where it stood. Not taken: a frame loop that returns mid-segment (every local of `runFrame`,
+  `stepsBlock` and the SCSP's sample walk would have to become state) and a second copy of the loop for debugging (two
+  models of the timing). The two threads never run at once: the handover goes through a mutex.
+- **Nothing is called when nothing is looked for**: a run sets the hooks for what it can stop at (breakpoints of that
+  processor, a watchpoint, a step, a line) and leaves the others null. Breakpoints and watchpoints that never hit,
+  steps and states saved leave the run byte for byte as one nobody looked at.
+- **An SH-2's step stops after the instruction, the 68000's and the DSP's before the next one**: the SH-2's after-hook
+  sees whether an instruction ran (the PC moved, or the CPU wasn't resting in SLEEP or a proven idle loop both before
+  and after). A watchpoint is met inside the instruction and stops at its end, as gdb expects one.
+- **Registers in gdb's order** for the SH (R0-R15, PC, PR, GBR, VBR, MACH, MACL, SR) and the m68k (D0-D7, A0-A7, SR,
+  PC), so the gdb stub (#688) maps 'g' and 'P' straight onto them. SR bits a CPU has no place for and odd PCs are
+  refused, not dropped.
+- **States are taken between two frames only**: `machine::saveState` walks the chips' members, not the locals of a
+  frame in progress. Inside a held frame a save and a screenshot (which saves and loads around its composition) are
+  refused with that reason; a load or a power-on runs the held frame to its end first, unstopped.
+- **The DSP steps where the engine runs it**: the engine runs a program in one go at the PPAF write that starts it
+  (`_scuDspRun`, the //? of #649: no time of its own), so the DSP's steps and breakpoints stop inside that SH-2
+  write, and a program the SH-2 doesn't start again never steps again.
+- Measured: `tests/debug/mcp.py` (Windows), on its boot ROM, which now starts the slave, the 68000 and the DSP too: a
+  run stepped three instructions on each processor and two lines, with breakpoints and a watchpoint set that never
+  hit and a state saved in the middle, ends at frame 120 in the plain run's state, byte for byte; that state loaded
+  and run on gives it again. Each breakpoint set where its processor runs stops there (the cache-through address too),
+  write and read watchpoints stop the CPU that made the access, with its address, size and value, and not the other;
+  input set before a frame and at its start give the same state, not the plain one. Control (`--control`): a
+  register written at frame 60 is found in the end state. Linux and macOS not run here.
+
+### The gdb stub serves the two SH-2s as threads of one program, on top of the session (#688, 12-12-2026)
+
+- **`chevoz_headless --gdb <port>` is gdb's remote serial protocol over a `debug::Session`** (`src/debug/gdb_stub.h`),
+  its socket apart (`gdb_socket.h`, Winsock and BSD sockets behind the same calls) so the window's development layer
+  (#266) can serve the same protocol. 127.0.0.1 only unless `--host` says otherwise.
+- **The target description names the architecture alone (`sh2`)**: sh-tdep defines the SH's registers itself and gdb
+  16 has no SH feature to describe them with, so the description fixes the gdbarch, and with it the 'g' layout:
+  sh2eb-elf-gdb 16.3's `maint print remote-registers` numbers R0-R15, PC, PR, GBR, VBR, MACH, MACL, SR 0-22 at offsets
+  0-88, the core's `registerLayout`; the 'g' reply ends there and gdb leaves its unnamed registers unavailable.
+- **`Z0` and `Z1` are one breakpoint, set on both SH-2s**: the core compares the PC and writes nothing into memory, and
+  gdb's Z names no thread. A watchpoint is reported with the address gdb set, not the access's, which may be its
+  cache-through mirror. A continue runs a frame at a time so a Ctrl-C between frames stops it (`Session::run` can't be
+  interrupted from another thread); a step is `Session::step` of the thread's SH-2, the other one running meanwhile.
+- **A long `monitor run-to` sends its progress as 'O' packets**: gdb waits for a qRcmd's reply only `remotetimeout`
+  seconds (2 by default). Measured without them, with the BIOS's 900 frames: gdb took the reply as lost ("Ignoring
+  packet error") and every later reply went to the wrong packet (the hash in the thread list, thread 1 "exited").
+- Measured (Windows, MSVC, sh2eb-elf-gdb 16.3): `tests/debug/gdb.py`, 25 checks, on `tests/debug/gdb/target.c` built as a
+  boot ROM; the control program's write elsewhere doesn't fire the watchpoint, and a frame more changes the state; the
+  state at frame 120 with every stop made and resumed is the run's without them; by hand, with an empty disc folder,
+  the stub's state is also `--mcp`'s for the same ROM (1b1eeb61), which differs from the command line's
+  `--save-state` by one byte (offset 4641667, 00 against 40: the Session's, not the stub's). With the BIOS 1.01a and an SDK example (cpu-dual, 23-11): a breakpoint in main
+  stops at frame 680, `next` steps C lines, the slave stops at its reset as thread 2. Its ICI job doesn't stop: the
+  doorbell's burst (`system_bus.cpp`, up to 400 slave steps inside the master's write) runs without the frame hooks
+  (issue proposed by #688). Linux and macOS not run here.
+
+### Time travel: a state every 60 frames and a run forward from it (#10, 12-12-2026)
+
+- **A step back loads a state and runs forward; nothing runs backwards and nothing is patched.** The session keeps a
+  save state at the start of every `interval` frames (`Session::setHistory`; the MCP server starts with 60 and 32 of
+  them). A step back loads the latest one at or before the point and runs the frames from it, with the scheduled
+  inputs, to the point: the machine is deterministic, so that run is the run that was made. Not taken: undo logs of
+  every write (a second model of every chip's state) and a frame loop that returns mid-segment (#447's decision above).
+- **A point inside a frame is its frame's start and a count.** In every run that can stop, each processor's
+  instructions are counted from its frame's start: an SH-2's when its after-hook says one ran, the 68000's and the
+  DSP's at their hook before each one. A step back of `p` undoes `p`'s last instruction: an SH-2 stands right after the
+  instruction before it (where a step that ran it started; the frame's start when it was the frame's first), the 68000
+  and the DSP at their hook before it. With no instruction of `p` in the frame, the frames before are run from the
+  history to count theirs (60 by default). A point inside a frame has no save state of its own: the frame loop's
+  locals aren't state (#447), so "a state inside a frame" is that pair, and a fresh machine reaches it by loading the
+  frame's start and stepping.
+- **What breaks the history begins it again** at the next frame's start: a write (`writeMemory`, `writeRegister`), an
+  input set now (`setInput`: no frame says when it came), a state loaded, a power-on. A scheduled input drops the
+  states after its frame (they are of a run without it). A rewind over a scheduled button replays it.
+- **The states are held deflated**, with the miniz libchdr already builds (its compressing half turned on), on a
+  thread of their own: deflating a Sonic R state takes longer than saving it, and the frames would wait. A saved
+  state is 9.6-10.1 MB; deflated (level 1) it is 102 KB on the SDK's stream sample, 174 KB on mic3d_fov0, 1.5-1.8 MB
+  on Sonic R and 1.9 MB on Daytona USA. 32 states, 32 seconds back, hold about 60 MB on those two games.
+- **`StateIo` copies an array of plain values in one go** (`std::array` and C arrays; bools and pointers keep their
+  walk). The work RAMs were walked a byte at a time: saving took 125 ms on the synthetic ROM, now 16 ms. The bytes are
+  the same: states saved by the build before and after are equal (sha-256) on the synthetic ROM at frame 120 and on
+  stream, mic3d_fov0 and Sonic R at frame 1200.
+- **`debug::frameHash`** gives a frame's picture hash, the number `--frame-hashes` writes, and the whole state's, with
+  the machine saved and put back around composing (as `screenshot`); the MCP's `run` gives them with `hashes`.
+- Measured (Windows, MSVC; `tests/debug/rewind.py`, N = 1200 on the discs, 120 on the synthetic ROM, then 600 frames):
+  on the SDK's stream sample (sound through Janus's 68000 driver) and mic3d_fov0 (3D), Sonic R (both SH-2s, CD reads,
+  sound) and Daytona USA (BIOS 1.00a (U)), and the synthetic ROM (all four processors):
+  - the uninterrupted run's 600 pictures are the headless's `--frame-hashes` lines; the state of frame N loaded into
+    the same machine, into a fresh process, and held inside frame N by 100 line steps and 3 master steps (in both
+    processes, which reach the same registers and memory there) gives the same 600 picture and state hashes. Nothing
+    diverged: no member was found missing from the state on these discs, over these frames.
+  - one instruction back on the master, the slave and the 68000 (and the DSP on the synthetic ROM: none of the discs
+    runs it at that point) lands where the step came from: every processor's registers and the first 64 KB of both
+    work RAMs and sound RAM equal; stepping again lands where the step did. One frame back, from inside a frame and
+    from two frames on, gives the frame's start's state byte for byte.
+  - nine frames back over a button scheduled at N + 3 and forward again gives the same hashes; without the button the
+    state differs from the frame it is set on, and is the same before it.
+  - control: frame N's state with the scheduler's clock taken from frame N + 600's (what a load that left that member
+    out would leave in the same machine) diverges at frame N + 1 on all five.
+  - cost on Sonic R: a step back 59 frames past a state 0.51-0.52 s, 2 frames past 0.06-0.10 s. 600 frames from 1200
+    with the history on and off, four pairs interleaved and counterbalanced: 14.89-15.29 s on, 14.60-15.06 s off,
+    signs +-++ (with the deflate on the frames' thread it was ++++, +1.4 s: why it moved).
+  - stream, mic3d_fov0 and Daytona USA ran on the build that still deflated on the frames' thread; the final build
+    ran Sonic R and the synthetic ROM again (PASS), and ctest: 76 of 76, `debug_rewind` (the synthetic ROM, 120
+    frames) among them.
+  - Not run: Linux and macOS; the window (CHEVOZ_WINDOW=OFF), which uses none of the new calls.
 
 ### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
 
@@ -10957,6 +11266,244 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       for: sgl_cubes.py prints sound RAM's hash, the judge's file, but checks only VDP1 VRAM;
     - `first_state.py` PASS.
   - **Not measured:** Linux and macOS (the join's), the console, and the tv values system.md doesn't measure.
+### A SYSRES keeps OREG31, the code the boot ROM reads after it (#631, 10-12-2026)
+
+- **The Japanese boot ROM 1.003 hung at power-on, before any picture, with or without a disc**: at its reset vector
+  it reads OREG31 and goes on only on 0DH or F0H; on anything else it issues SYSRES and waits in an endless loop
+  (H'232) for the reset. The native's SYSRES (#278) built the SMPC anew with the rest of the console, so OREG31 read
+  0 after it and the ROM reset the console every 100 ms for good. #448's note that 1.003 leaves `hello` black was
+  this.
+- **Chosen: OREG31 goes over a SYSRES, holding 0DH.** It is SYSRES's result parameter (ST-169-R1 p.29); SYSRES is a
+  type A command, whose flow ends with the master in an endless loop waiting for the exception (Table 2.4, p.13;
+  Figure 2.1, p.14), so the result is read by what the exception starts, the boot ROM at the power-on vector; and
+  the SMPC gives the reset, it doesn't take it (Figure 1.1, p.2: SYSRES is one of its outputs). `//?` Whether the
+  SMPC's other registers (OREG0-30, the IREGs, the parallel I/O's settings) keep theirs is not stated: they are
+  built as power-on builds them. `//?` What OREG31 reads at a cold power-on, and what F0H stands for, isn't stated
+  either: 0 here, so the ROM resets the console once, 100 ms after power-on.
+- **Not the dump, not the CD block, not the disc's IP.BIN**: the loop is the ROM's first instructions, before it
+  reaches the CD block, and Mednafen 1.32.1 runs the same file to its logo (#631's comments).
+- Measured (Windows, MSVC Release, 1800 frames, every frame's hash): with the 1.003 file, Virtua Fighter 2 (Japan)
+  (Rev C) and `hello` (also on its copy named Oct 12, 1994) were black for all 1800 frames; now the ROM runs its
+  power-on animation from frame 119 and its logo screen from frame 419 to the end. The other eight boot ROMs and the
+  EUR one with `hello`, Virtua Fighter 2 on 1.01 (J) and Daytona USA on 1.01a (U) are identical frame by frame
+  before and after. `smpc_commands` checks OREG31 after a SYSRES on the machine; the native before this change
+  fails it (0x00).
+- **Against Mednafen 1.32.1** (VF2 on 1.003, 35 s, picture and sound recorded; Sebas, 10-12-2026: "que arranque no
+  quiere decir que este ok"). The first logo frame was read as right without a reference; it isn't.
+  - **Picture**: the animation matches once lined up (the native 6 to 8 frames ahead of Mednafen's recording, mean
+    difference 2.2 to 6.5 of 255 at the best frames). Two layers are left out: the flare over the logo (NBG0, frames
+    113-377) and the brushed-metal background (NBG3, 113-348 and 378 on), so the logo's black letters sit on black
+    and show only their edges. Both read their pattern names in VRAM-A1 while NBG2 reads its own in B1 at another
+    timing, against p.33's two banks, and #342's cut takes A1's. The cut is measured only for reads at the same
+    timing; a build cutting only those draws Mednafen's frames. Sebas: the cut stays until the console says (#648).
+    The console said so on 10-12-2026 (#648, the #342 entry): reads at different timings are all made. With the
+    cut only at the same timing the native draws the flare at frame 360 and the metal background at 420. Each
+    frame was set beside the Mednafen frame that differs least within 16 frames, with Mednafen's 8 border lines
+    cut off. At 420 the mean difference is 17.4 of 255 (m413), against 175.1 with the cut. At 300, before the
+    logo, both builds give 9.4. At 360 the flare is small: 3.0 against 2.7 with the cut, a matter of alignment.
+    The pictures show it.
+  - **Sound**: the envelopes correlate at 0.948 and the strongest frequencies match second by second, but the
+    native lacks a second sound from 1.85 to 3.0 s, slot 0's stream through the SCSP's DSP (#649), and runs about
+    16 % louder than Mednafen's recording, which is not a reference for the level. `--scsp-keys` logs nothing
+    after a SYSRES (#650).
+- **#651: past the logo no disc starts on 1.003, and the console's CD block agrees with the native's**. The ROM
+  never sends Auth Device (E0H), which 1.00 (J) sends before the same reads, and the native's CD block gives no data
+  sector to an unauthenticated disc, so its 15 reads of FAD 150 on find 0 sectors.
+  - **The console** (US Model 2, its own CD block through SAROO's switch, an original disc in its drive, the
+    console's BIOS; `sdk/tests/cd_auth` 0.1.0, photographed 10-12-2026): after CDOFF and CDON the block showed its
+    signature in 25 fields and the drive paused in 190, Get Hardware Info `0100 0002 0000 0700`, the disc's TOC track
+    1 `41 000096`, lead-out `01 02B776`. 1.003's read, command for command (48FC, `0400 0000 0000 050F`, `3000`,
+    `1080 0096 0080 0010`, `5100`): CSCT 16 times, PEND in 16 fields, the pickup at FAD 0000A6, **partition 0 with
+    0 sectors**, and Get Auth Status **type 0** after it. The control: Auth Device, EFLS in 283 fields, type 4, and
+    the same read left **16 sectors**.
+  - **The native's gate stays** (`_cdDriveStep`, `if(cd.authType)`, its comment with this measurement): CSCT comes
+    for every sector read, and a sector reaches the filters only once the disc is authenticated. On the native
+    (emu-631's build, US BIOS 1.01a, 3000 frames) the disc gives the same rows: 16 CSCT, 0 sectors, type 0; after
+    Auth Device, type 4 and 16 sectors that begin "SEGA SEGASATURN ".
+  - `//?` Which CD block 1.003, dated before the Japanese launch, went with is not known: on the Model 2's block its
+    reads find nothing, as on the native, so 1.003 boots no disc here and that is not taken for a fault. Whether a
+    disc of type 1-3 (a data CD, a copy) gets its sectors is not measured; the native gives them, as Mednafen does.
+  - 0.1.0's control said "BAD" on the console for its bytes alone (`........v....` where "SEGA SEGASATURN " is):
+    the disc never cleared DRDY, which Janus's `cd_block_cmd_data_transfer_end` clears itself after End Data
+    Transfer, so it read DTR before the sector was there. 0.1.1 clears it before each transfer, keeps HIRQ before
+    it, and reads 1.003's sectors a second time with no Auth Device (a block that gave nothing to its first read
+    after CDON alone would give that one's).
+  - **0.1.1 on the same console** (photographed 10-12-2026): the first read with no Auth Device CSCT 16, PEND in 14
+    fields, 0 sectors, type 0; the second the same, CSCT 16, 0 sectors, type 0; the control EFLS in 268 fields,
+    type 4, 16 sectors beginning "SEGA SEGASATURN", control ok. HIRQ `0FE3` after the TOC's End Data Transfer and
+    `0FF3` before each pass's data command, as on the native: the block leaves DRDY set after End Data Transfer, and
+    clearing it is the host's.
+  - The times differ and are not this gate's: the drive paused after CDON in 184-190 fields (native 60), a 16-sector
+    play from the pause at FAD 150 ended (PEND) in 14-16 fields (native 6-7), both posted on #634; Auth Device
+    ended (EFLS) in 268-283 fields (native 0), #653.
+  - Mednafen is no reference here. Its `cdb.c` (beetle-saturn, read 10-12-2026) gates a data sector on the same
+    rule, `if(AuthDiscType)` before `FilterBuf` in its play phase, where the native's comes from, and its own TODO
+    says it doesn't respect the auth type fully. Its SMPC CDOFF and CDON are a TODO too, so on Mednafen 1.32.1 the
+    disc's block never shows its signature after CDON and the read with no Auth Device gets 16 sectors with type 4:
+    the BIOS's Auth Device is still in force.
+
+### OutRunners on the Saturn: the port's targets (#24, 10-12-2026)
+
+Sebas's letter of intent for the first port: the targets #24's measurements are judged against (10-12-2026: "1
+jugador a full screen, 2 jugadores a pantalla partida (recortando plano de la pantalla), 2 jugadores en lan. y todos
+los modos que tiene la consola, en 60fps 1 jugador"; "y que se pueda usar sin y con el cartucho de 4mb"; "tiene que
+ir por hard los sprites").
+
+- **One player, full screen, at 60 frames a second.** The only frame rate set. A PAL console shows 50 (#37).
+- **Two players on one console, the screen split**: each view is cropped from its player's screen, not scaled down.
+  Which way the screen is split, and its frame rate, are not set yet.
+- **Every mode of outrunners-port's console game**: ARCADE, 2 PLAYERS, and & KNUCKLES's CLASSIC, TIME ATTACK (its
+  ghost saved), FULL (the 31 courses in one race) and REVERSE, with its menus and the options the Saturn has an
+  equivalent for.
+- **With and without the 4 MB RAM cartridge.** Without it is the case that binds: 2 MB of work RAM, and the next
+  course read from the CD during the race, since the course changes at every fork. Plugged in, the cartridge is a
+  cache.
+- **The sprites by hardware**: the game's sprite list becomes VDP1 commands every frame, and no sprite is drawn by
+  software.
+- **Two players on two consoles linked by serial, last** (Sebas: "el lan me referia al serial", "pero eso al
+  final"): it stands for the port's NETWORK and waits for every other target.
+- **Before the port** (Sebas: "primero tendria que llevar el decomp al port y partir de ahi"): the decompilation is
+  merged into outrunners-port and the Saturn port starts from there. The decompilation's sound side is taken apart
+  first (Sebas: "nos falta terminar de desarmar el audio en el decomp"): the drive reads the courses during the
+  race, so the music can't be CD audio, and the SCSP has to play the game's own music and effects, not the arcade
+  chips' registers.
+- **Nothing is measured yet**: #24 gives the numbers, and the port's approach is decided from them.
+
+### Sound in a decompiled or recompiled game: a layer of events, never the chips (#62, 10-12-2026)
+
+Sebas, 10-12-2026, from OutRunners' sound: "esto ponelo en el docu de la sdk, para cuando se descompile o haga un
+recomp, si se haga asi". The rule for every game that comes to the Saturn, decompiled or recompiled
+([`recomp.md`](recomp.md), "Sound: a layer of events, never the chips"):
+
+- **The game's sound reaches the platform as events, never as its chips' registers**: a voice (the layer's number,
+  not a chip channel), note and bend, level, pan, patch, sample, modulation, key on and key off, each with its tick.
+  The sound program's tempo is the layer's tick at a fixed rate, not a source chip's timer. Patches and samples are
+  assets: a patch is its operators by name, a sample is its number.
+- **A decompiled game calls the layer.** The functions of its sound program that wrote the chips call it with
+  musical values instead, and its C names no register, chip, chip channel or CPU cycle. Until then the sound is a
+  pseudo-emulation: the game writes the registers and an emulation of the chips plays them. OutRunners is that
+  case today: 33 functions write the YM3438 and the MultiPCM, about a thousand calls keep the Z80's cycles, and the
+  YM3438's timer A gives the tempo. Its decompilation takes them apart before the port (phase 2, step 8).
+- **A recompiled game reaches the same layer through a decoder.** Its code is not changed, so a decoder per source
+  chip turns its register writes into the same events: the sound half of #62's board layer.
+- **The 1:1 is kept by lowering, not by leaving the chips in the game.** One back-end lowers the events back to the
+  source chips' registers and runs their emulation, so the comparison with the reference (MAME, the console) stays
+  identical; the registers exist only in that back-end. Each platform has its own back-ends: on the Saturn, the
+  source's PCM voices become SCSP slots, and its FM becomes the SCSP's FM or samples, decided per game by measurement
+  (voices at once, sound RAM).
+- **The time:** while the lowering has to be exact, an event keeps the cycle its writes fell on. Taking the cycles
+  out (the writes at their tick) is a decision taken with its measurement.
+- **Out of the Saturn the rule is the same**, with the SCSP as the source chip. Not designed yet.
+
+### draw_list_work's send costs 1142 cycles, not the 910 of libsgl's own before #579 (#624, 10-12-2026)
+
+- Sebas chose to keep the list as it is (option A): `draw_list_work_send` sends libsgl's list of 32 sprites and a cube
+  in 1142 cycles on the native (`sgl_list_cost.py`; 2198 at 3ff51cfd, 910 at cd610b07 on the same emulator). Cut
+  already: libgcc's `__lshrsi3` for each word's mask bit (2198 to 1230), the DMA level chosen at each send (to 1158),
+  the word loop inlined three times (to 1142). Marking the SCU table's end at the close instead moved nothing. Where
+  the rest goes, measured by part, and what each cut not taken would cost: #680.
+
+### janus check: a project's frame judged by the SDK's one frame check, in C (#658, 12-12-2026)
+
+- **The check moved from `sdk/tests/framecheck.py` into C** (`tools/frame/framecheck.c`), because the SDK's package
+  ships no Python (`sdk/CMakeLists.txt`'s install has no `.py`) and a user's project has to be checked with it.
+  `janus check` runs it in a project; `janus framecheck <expected.json> [<frame.png>]` is the same check alone, and
+  `framecheck.py`'s `check_disc` calls it (it finds janus in `SATURN_JANUS`, `[tools] janus` in `emulator.ini`, or
+  `build/tools/`). One check, not a copy: before `framecheck.py` lost its own, both judged 270 cases (every
+  `expected.json` of the repository and three made for the PNG's undecided pixels, a reference of another size, a
+  region past the frame; each with the matching frame, 1, 5, 40, 3000 and 60000 flipped bits and hello's real frames
+  at 600, 680, 683 and 2000) with the same lines and exit, 210 of them FAIL; the control, janus given another frame,
+  differed in 184. `framecheck.py`'s output on hello, asset (reference PNG), fade and timing is byte for byte the
+  one before. On Linux (WSL, gcc) the same comparison gave the same lines in its 310 cases (the list taken from
+  the tree with this change, so the template's `expected.json` too), and the r13 join's Linux headless wrote the
+  control's frame byte for byte as the Windows one.
+- **A project's check:** `check/expected.json` and `check/expected.png` beside its `CMakeLists.txt`; a run writes
+  `build/check/frame.png`, and on FAIL `build/check/diff.png` (the differing pixels in magenta over the frame at a
+  third of its brightness) and their count. `janus check --accept` copies the frame of the last check, the one the
+  user looked at, to the expected PNG; it refuses a frame older than the disc. Proposed for the 0.1: without it the
+  check fails on a user's first edit.
+- **1200 frames for the template**, measured 12-12-2026 on the native headless (r13 join's `chevoz_headless`, US
+  BIOS 1.01a) with the template's program (hello's `main.c`, the same A.BIN as `new_project.py` checks): the BIOS's
+  frame up to 679, a changing frame at 680-682, then the same frame from 683 to 2000 (every 20th frame from 600 to
+  1000, each frame from 660 to 700, and 1100, 1200, 1500, 2000). 1200 is the README's floor for SDK discs and leaves
+  517 frames past the first stable one.
+- **Where the headless is**: an `emulator.ini` with the sections and keys of `sdk/tests`' (relative paths from the
+  file's folder), found by `--config`, `JANUS_EMULATOR_INI`, the project's `emulator.ini` (the template's
+  `.gitignore` keeps it out) or the install's `share/janus/emulator.ini`; with no `[emulator] native`,
+  `bin/chevoz_headless` beside janus, where #657's package is to put it. The BIOS is the user's: `[bios]` as in
+  `sdk/tests`.
+- **Not yet:** the template's expected frame beside the same disc on the console through a SAROO (the issue's photo),
+  and the packaged headless (#657).
+
+### A project opens in VS Code: tasks, F5 over the gdb stub, the MCP server and hover from the headers (#45, 12-12-2026)
+
+- **`janus run` is what the editor and the agent start**, not the headless itself: it finds the headless and the BIOS
+  in the `emulator.ini` janus check reads (`resolve_emulator`, shared with `cmd_check`), so no JSON file of the
+  template names a headless or a BIOS. Plain, `--gdb <port>` and `--mcp` give the headless its own three modes. On
+  POSIX janus execs into the headless; on Windows the headless runs in a job that closes with janus and on janus's
+  standard handles, so a debug adapter or an MCP client that ends janus ends the headless.
+- **F5 is the C/C++ extension's `cppdbg`** with `debugServerPath` (janus run --gdb) and `serverStarted` on the stub's
+  "GDB: listening" line: gdb and its MI are the standard, and the extension runs on the three systems. The port is a
+  setting (`janus.gdbPort`, 2345), not 0: the adapter needs the address before the server starts. Not taken: a debug
+  adapter of our own (the issue's "later", for what gdb can't show).
+- **Machine paths go in files git ignores**: `.vscode/settings.json` (janus's folder, the toolchain's, cmake, the port)
+  and `.mcp.json` are written by `janus new` from `@JANUS_ROOT@`, as `CMakeUserPresets.json` already was; `tasks.json`
+  and `launch.json` read the settings (`${config:...}`) and can be shared.
+- **The VS Code flow builds `saturn-debug` (-Og -g)**, for stepping; its configure task configures `saturn` first,
+  whose folder holds the compile database `.clangd` reads. The debug build's frame after 1200 frames is the template's
+  `check/expected.png`, byte for byte (measured on Windows).
+- **Hover is a small extension of Janus's own reading the headers' comments**, not clangd: clangd 23.1 shows a
+  declaration's comment on hover but never a macro's (measured on the project and on a three-line file: a `const`
+  variable's hover had its comment, the macros beside it only their definition), and every register is a macro. The
+  extension (`sdk/vscode`, no dependencies) indexes the `///` block above each `#define` in the installed headers and
+  answers hovers on C and C++; CMake packs it into `share/janus/vscode/janus.vsix` (a zip with its manifest, no node
+  or vsce in the build), which `code --install-extension` installed into a scratch profile. Each of the 142 register
+  offsets of libjanus's `vdp2/map.h` now says its name, `VDP2(x)` address and bits. The names are ST-058-R2 16.1's headings (p. 296-314) joined by hand
+  from htmlsaturn's OCR of the manual, which splits words across table cells. The bits are taken from the layouts the
+  manual draws three times (15.3, 16.1, 16.3) and written only where two of those renderings give the same layout:
+  the OCR drops and adds tokens (16.1's RAMCTL has a stray "S" that shifts its low byte by one bit; the renderings of
+  four other registers disagree too), and a bit position read once from it would be a guess. 110 registers have their bits; 32 (TVMD, RAMCTL, BGON, PLSZ among them) say where in
+  the manual they are and no bits until a better copy of those pages is read. Checked against the emulator's own
+  constants where it has them: EXLTEN bit 9, VBLANK bit 3, SPCLMD bit 5. The extraction scripts stayed out of the
+  repository, as the manual does.
+- **The check runs without VS Code** (`sdk/tests/vscode_template.py`): the same commands the JSON files give, through
+  the same gdb MI commands the adapter sends (`-target-select remote`, `-break-insert -f main`, a line of `main.c`,
+  `-exec-continue`, `kill`), the MCP server's `tools/list`, and the extension's hover code (run with node) on two
+  registers against their `@brief` in the installed header, with a control (one register's hover doesn't carry the
+  other's text). It is a README test, as the SDK's other tests of an installed Janus are, not a ctest. Not done: F5
+  pressed in VS Code itself and a hover seen in its window (the C/C++ and clangd extensions aren't on the machine,
+  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb dies at
+  startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
+  environment has none, and the launch file says so, until #711.
+
+### Profiling zones: a longword to CS0 that the native times per SH-2, written for Perfetto (#693, 12-12-2026)
+
+- **The channel is a longword write to CS0 0x02100010 (begin) and 0x02100014 (end)**, beside the Mednafen debug
+  port's 0x02100001 (#207): an empty A-bus address that the console and the native both drop, so a PROFILE disc runs
+  on a console unchanged. The native sees it through #447's `Sh2::accessHook`, which hands it the CPU that wrote; no
+  new path in the bus. The value is the zone name's address, a `static const char[]` the macro makes, and the headless
+  reads the name from memory; an end matches the open zone by address or, failing that, by the name's text, and an end
+  with no match is counted and left out, never guessed. Not taken: a port of its own with a byte per call (a name
+  needs more than a byte) and `__FILE__` in the name (it would put the build's path in the binary).
+- **Without PROFILE the macros are `((void)0)`**: measured, the disc is byte-identical to one built from the source with
+  the macro lines removed (107728 bytes, Windows). With PROFILE it is not (107824 bytes), which is the binary check's
+  control.
+- **The trace is Chrome trace JSON** (`--zones <file>`), which Perfetto opens: pid 1, tid 1 master, 2 slave, 3 VDP1;
+  each zone an `X` slice with its cycles in its args, zones still open at the end as `B`, the V-blank in as an instant
+  and each frame's last VDP1 drawing as a slice. Microseconds come from the clock in force.
+- **Each CPU is placed by its own cycle counter, anchored to the system clock at every frame's end**, not by
+  `cycles + busClock`. With the latter the slave's zones drifted against the master's by about 800 cycles a frame
+  (the master matched exactly) and Perfetto refused two overlapping slices on the slave's thread
+  (`slice_spill_overlapping_complete_event`). Anchored, the times are monotonic per thread and the trace loads with 0
+  import errors (Perfetto v59.2, its stats table). The drift itself, the slave's counter against the bus clock, is not
+  explained here. A clock change inside a zone is not split. //?
+- **Measured on the native** (sdk/tests/profile_zones, frt_perf's loops of #114, 8 rounds a CPU): a zone costs 10-12
+  cycles over its loop (64011 against the tables' 63999 for 8000 NOPS iterations; 60011 against 59999 for 6000
+  BRANCHES; 128009 against 127999 for 16000 NOPS), within the 0.05% the native holds to the tables. The first round
+  runs with a cold cache and reads 30-95 cycles over: it is shown, not judged. The 1200 frames' hashes with the zones
+  are those without them. `--control length` (one cycle more an iteration) fails all 42 zone checks and nothing else.
+- **Not done**: the console's side (the CS0 write's cost on a console, the zones timed there by the FRT: #712); #619's
+  per-function samples on the same timeline; Linux and macOS (built and run on Windows only).
 
 ### The console changes the VDP1's frame buffers at VBLANK-OUT; Janus reads CEF past it and clears VBE then (#604, #593, #554, 10-12-2026)
 
@@ -11981,3 +12528,173 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       against `_access_find`'s counts. Proposed as an issue.
     - bus_timing.py: #347, 16.64 on all four emulators.
   - **Not measured:** macOS; the console; README's whole check (CLAUDE.md's rule for a round's join).
+- **Round emu-r13 of 10-12-2026, joined and checked once for each platform** (#631, #632, #365, #650 and #649: the
+  emulator tickets Sebas gave on 10-12-2026, and two that #631 found). Four branches over main's ca3231ae, merged on
+  top of round s484c's push (753b9597) in `emu-join`, in the s484c join's worktree, so that both platforms' emulator
+  builds were incremental (Sebas: "organiza para compilar la menor cantidad de veces"). Each session built the
+  emulator on Windows only; Linux was built once, at the join.
+  - **The branches:**
+    - #631 (emu-631: be6f94d9, ad16318e, 8da120da): a SYSRES keeps OREG31, so the Japanese boot ROM 1.003 reaches its
+      logo; the entry above ("A SYSRES keeps OREG31") has the cause and the measurements. What stops past the logo
+      is #651 (the ROM never sends Auth Device). #648 (#342's cut at other timings) needs the console.
+    - #650 and #649 (emu-650-649, cut from emu-631: 327e596b, 376c2480):
+      - #650: `--scsp-keys`, `--scu-dsp-trace` and `--scu-dsp-break` went on logging the engines a SYSRES had
+        replaced. Now the hooks are given the engine that calls them and a SYSRES carries them over (test:
+        `tests/smpc/commands.cpp` section 15). The key log's sample index matches the WAV, where it ran about 3,700
+        samples early.
+      - #649: the boot ROM's second power-on sound was silent for its first lap (1.88-3.01 s). The cause was the SCU
+        DSP, not the SCSP's: its DMA from VDP1 VRAM H'20000 to sound RAM H'50000 ran at once, before the level-0 DMA
+        into that VRAM had written. A DSP DMA command now waits behind the SCU DMA engine's transfers, T0 set and
+        DSTA's DDWT on while it waits: the DSP's DMA is a channel of the same controller as levels 2-0 (the SCU
+        manual's "total 4 channel DMA transfer", 1.1, pp. 2-3), and DDWT is its standby flag (Figure 3.13,
+        pp. 48-49). //? Where the DSP's channel stands among the levels' priorities: #654, a console probe. Test:
+        `scu_dsp_dma_wait`, which fails 5 of 8 checks with the wait off.
+      - Against Mednafen's boot sound, the correlation goes 0.937 -> 1.000 on 1.01 (J), 0.906 -> 0.995 on 1.01a (U)
+        and 0.899 -> 0.983 on 1.003. The level difference to Mednafen (16 %, now 19 %) stays unexplained.
+      - The master now waits on PPAF (32,663 cycles on 1.01a). Frames 117-118 move on 1.01a (U), and 1736-1769 with
+        VF2 on 1.01 (J); neither build is closer to Mednafen there. Every disc's WAV changes from about 1.7-1.9 s.
+      - #655 was filed: `--audio` loses the samples not yet drained at a SYSRES or a clock change.
+    - #632 (emu-632: 6acd54f4): a disc path that is neither a folder nor a .cue, .chd, .iso, .bin or .img is
+      refused with the reason, in the headless (exit 1) and in the window. The headless used to mount the first .cue
+      beside it. `machine.h`'s `discFileOf` holds the five extensions for the loader and #448's check alike. Tests:
+      `machine_not_a_disc`, whose three refusals fail on the base headless while its four controls pass, and
+      `app_core_thread`.
+    - #365 (emu-365: 416572ba): Daytona USA's broken car textures came from the CD block, not the VDP1.
+      - The game plays a file of N sectors from S. When it sees k of them buffered, it plays S again for N-k
+        without deleting them. The high-level CD block restarted the read at S, so sectors 524 and 525 reached
+        WRAM-L twice and the LZSS streams ran past their ends.
+      - Now a Play with the same start while that read goes on keeps the pickup, and the count runs from the next
+        sector.
+      - //? The CD block has no manual: #652 is the console probe.
+      - At frame 1300, the 43,000 bytes the load writes are the disc's.
+      - The headless race had already been unblocked by #346.
+      - **Narrowed in the join (07080f09):** libcodec's stream.c reads a broken frame again with Reset Selector and
+        a Play from the frame's sector, the same start as its last Play. When the range had all come, the native's
+        drive was still "playing" until its next step found the end, so the rule kept the pickup past the play's
+        end. audio_stream's broken disc counted 4 reads again, where FRAME_TRIES makes 3. The rule now also needs
+        the play's end not reached: a play whose count has all been read no longer reads. Daytona's frames are
+        byte-identical to the first form's.
+  - **The join:** one fix (07080f09, #365's rule, above); header conflicts, the versions renumbered after both
+    sides; #631's entry kept beside s484c's in this file. No library or SDK file changed, so the SDK's programs and
+    their hashes are s484c's.
+  - **The checks:**
+    - ctest 81 of 81 on Windows (incremental build 98 s) and on Linux (WSL, 19 s): s484c's 79, `scu_dsp_dma_wait`
+      and `machine_not_a_disc`.
+    - The 12 games' A/B, s484c's emulator against the joined one (`build/i117_games_ab.py`): 41 the same picture,
+      4 differ, all Daytona's (1800, 2700, 3600 and the race at 9000). They are #365's own four: the load ends
+      sooner and the scene moves in time.
+    - The SDK's checks whose programs play sound or read the CD, on the joined emulator, because #649 changes every
+      disc's boot sound and #365 the CD block's Play: audio_stream with its four controls, cdda, cd_load, fs_load,
+      first_state, music_sample and stream_sample with their controls, song, sound_ca, sound_console (twice),
+      sound_pcm, sound_replay, sound_stream, sgl_system and jo_engine. 23 of 23 pass (30 min). On the first join
+      build, audio_stream's broken disc failed: that is the fix above.
+  - **Not measured:** macOS; the console (#648, #651, #652 and #654 are its probes).
+- **Round emu-r13's second join, 10-12-2026** (#648 and #651, the console probes #631 opened, both answered by the
+  console the same day). Two branches merged into `emu-join` over the first join's 844724cb, in the same worktree,
+  so that the builds stayed incremental (Windows 32 s, Linux 13 s):
+  - **#648** (emu-648: 5218329b, 772ee910, b8ac4db7, d787dd51, 195ef155, d75a9e12, d0e743f9, 7065fb14): the console
+    reads every pattern name in both banks of a pair at different timings. #342's cut of the A bank's read is now
+    made only at the same timing. There the B screen reads its pattern name at the OR of the two screens' addresses,
+    and the A0/B0 pair reads B0. The three `pn_timing` discs and their photos are in #342's entry. 1.003's logo now
+    draws its flare and metal background. #681 asks whether the console's OR is per cell or on the plane address.
+  - **#651** (emu-651: 7fa97f61, 81af7379, 7e255443): with no Auth Device, the console's own CD block gives 1.003's
+    read of FAD 150 no sectors, twice; after Auth Device it gives 16. The native's gate on the data sector stays as
+    it was, and only its comment changed (#631's entry).
+  - **The join:** one header conflict (system_bus.cpp, renumbered after both sides); the rest merged by itself.
+  - **The checks:**
+    - ctest 81 of 81 on Windows (MSVC) and on Linux (WSL). #648's cases are in the existing `vdp2_cycles`.
+    - The SDK built on both platforms: 638 programs, Linux's hashes equal to Windows's. Against the first join's
+      build, two programs differ: `pn_timing`, new, and `scu_dma_illegal`, by main's 3ff51cfd (#461, measured at
+      its own commit; no check of ours runs that disc).
+    - The two new checks on the joined native, Windows: `cd_auth.py` and `pn_timing.py --rule or` pass.
+    - The 12 games' A/B, 844724cb's emulator against this one: 45 of 45 frames byte-identical.
+    - Every SDK disc (638) on 844724cb's emulator and on this one, 1200 frames each with the US BIOS 1.01a, every
+      frame's hash (the join's `sdk_frames_ab.py`, kept outside the repo; control: the same emulator twice, 26
+      samples identical, and `pn_timing` must differ). On every disc frames 343-558 differ and all the others are
+      identical: those are the boot ROM's power-on animation, before any program runs. `pn_timing` alone differs
+      after it, as it must. So no SDK program draws differently, and no check of theirs was run again.
+    - **The boot ROM 1.01a's animation, beside Mednafen 1.32.1** (`hello`, recorded with the same file; each native
+      frame, every 15th from 350 to 545, beside the recording's frame that differs least). With #342's cut at any
+      timing, the animation was drawn on black with no white flash or brushed-metal background, and its copyright
+      line broken: a mean difference of 23.5 of 255, the best match always the recording's frame 341 or 343, before
+      its background comes up. With #648's rule it follows the recording frame by frame (the best match within 2
+      frames of the same number while it moves, 350-425; the held logo after it) at 4.0 (0.02 to 5.4). #342's cut
+      took the background of 1.01a's animation as well as 1.003's, unseen until now because the games' A/B starts at
+      frame 900.
+  - **Not measured:** macOS; the two new discs on Linux's native.
+- **Round sdk-r13 of 10-12-2026, joined and checked once for each platform** (#590, #627, #628, #624 and #542: the
+  library tickets of SDK 0.1 Sebas gave on 10-12-2026; #604 and #593 wait for the console and join later). Four
+  branches over main's 3ff51cfd, merged in `r13-join`, then main's emu-r13 (844724cb) and its second join (ef2e4e7a).
+  - **The branches:**
+    - #590 (r13-rot: ab2894c9): every gamemath function that turns by an angle has an entry that takes its sine and
+      cosine: `fix16_mat33_*_sincos_rotate`, `fix16_mat33_*_rotation_sincos_create`,
+      `fix16_mat33_rotation_sincos_create`, `fix16_mat43_*_sincos_rotate`, `fix16_quat_euler_sincos` and
+      `fix16_quat_axis_sincos`. Each angle function reads `fix16_sincos` and calls its entry; each header states the
+      entry's arithmetic. Test: `fix16_rotation_sincos`, 24 sweeps exact against Python integers, each of its controls
+      missing 16 of 16 blocks. Two old behaviours stay, marked `//?`, each with its issue: mat33's turn into another
+      matrix leaves a column, mat43's turn doubles the translation.
+    - #627 (r13-vec: 95042234): the vector scale no longer calls libgcc's shifts by a count (the SH-2 shifts by 1, 2,
+      8 or 16 only, SH7604 Hardware Manual, table 2.15, p. 38); it multiplies by powers of two instead. The same words
+      over 327 vectors of each size at every scale (test `fix16_vec_scale`); faster in all 48 interleaved pairs, the
+      3-vector unit 555 -> 443 cycles in [16.0, 32.0).
+    - #628 (r13-vec: 2aaadd45, 839c5018): `fix16_vec3.h` and `fix16_vec2.h` state the bound their arithmetic gives,
+      0.63 and 0.61 steps a component, with its derivation (Sebas's option A: say the bound). Test
+      `fix16_vec_unit_bound`: 0.5345 and 0.5201 measured on 1096 vectors, its control (cut instead of rounded) 1.034
+      and 1.041. Half a step exactly was measured and rejected: 1.44 to 1.59 times the cycles.
+    - #624 (r13-send: 0df4b88a, 53ddcffa): the send goes 2198 -> 1142 cycles (the entry above).
+    - #542 (r13-fields: 8aadf942): `sdk/tests/vdp2_fields`, a host test of every function in Janus's `vdp2/fields.h`
+      against ST-058-R2's tables, 6,816,215 cases, 27 controls. No rule was wrong, so fields.h is unchanged; three
+      page citations are, filed as an issue.
+  - **The join:** no conflicts, no fix. 222 of the 637 programs' hashes moved against s484c's join (753b9597): every
+    mic3d and model disc, the hires and viewer samples (all through gamemath's turns and vectors) and scu_dma_illegal
+    (#461's 3ff51cfd). No program in build/sdk links draw_list_work: libsgl's checks build their own. Linux's 637
+    hashes are Windows's.
+  - **The checks** (CLAUDE.md's rule for a round's join: what the round changed):
+    - Windows: every check of the 222 moved programs, the round's own tests, the vector and matrix tests, sgl_list
+      (PC with gcc and MinGW, native, `--wrong`, controls), sgl_names, sgl_math, sgl_cubes, sgl_list_cost,
+      draw_list_work and vdp2_fields (gcc and MinGW, with controls), sprite_command, mic3d_model and both
+      `examples.py` (vdp1-mic3d calls the changed functions): 130 steps, 125 ok and 5 known (three controls that
+      fail as they must; sgl_math's #256, 7 of 30; sgl_math_records 492 of 646 and 46 of 83, the base's lines).
+      `sgl_janus_candidates` was left out: the round changed nothing it covers.
+    - Linux (WSL): the build, the hashes and 42 steps (the round's tests, sgl_list, sgl_janus_candidates, both
+      `examples.py`): 42 ok.
+    - After main's second emu-r13 join was merged (ef2e4e7a: emulator only, and two console discs), the build and
+      the hashes ran again on both platforms: the 637 the same, pn_timing's new, 638 alike on Windows and Linux.
+  - **Not measured:** macOS (no access this round); the console.
+- **Round dx-r1, 12-12-2026** (#447, #688, #10, #658, #45: the debugging and developer tools). Five branches over
+  b74ed4fd, merged into `emu-join` in s484c's join worktree: dx-45 (b6244fcd, which carries dx-447's cd09a21d,
+  dx-688's eab4ae54 and dx-658's 13d04c59) and dx-10 (b8abf8f4). The one conflict was this file, the two entries kept.
+  - **The join's fix:** GCC 13 refused #447's `?:` between a captureless lambda and `nullptr` (different types; MSVC
+    converts); the hooks' lambdas are made function pointers with unary `+` (6eb6c16e), the same pointers.
+  - **Measured:**
+    - ctest on Windows (MSVC Release) and Linux (WSL): every test passes, `debug_mcp`, `debug_gdb` and `debug_rewind`
+      among them; on Windows again after the fix, `debug_*` 7 of 7.
+    - The SDK on both platforms: 638 programs, Linux's hashes equal to Windows's. Against the worktree's previous
+      build 221 differ: that build predates sdk-r13 (b74ed4fd); this round's only library change is `vdp2/map.h`'s
+      comments.
+    - `janus_check.py` and `vscode_template.py` on an installed Janus pass on both platforms; janus_check's control
+      (another frame as the template's expected one) fails as it must.
+    - Every SDK disc, 1200 frames with the US BIOS 1.01a, on the emulator before the round and after it: 638 of 638
+      frame-hash lists identical.
+  - **Not measured:** macOS; F5 and the hover inside VS Code's own window; the console.
+  - **Still open:** #688 waits for #708 (the slave inside the doorbell burst); #658 waits for #657 (the packaged
+    headless) and its console photo through the SAROO. #709, #710 and #711 came from the round.
+- **Round sdk01-r1, 12-12-2026** (#693, #695, #685, #686, #687: the SDK 0.1 milestone). Three branches over f749f88d,
+  merged into `emu-join` in s484c's join worktree:
+  - s01-gamemath: 86e3ff6f (#685), 02e1fa45 (#687), b53e5b8e (#686; Sebas chose m0 times the rotation, translation unchanged);
+  - s01-693: e9162a74;
+  - s01-695: a40c557b and 0d2c387f.
+
+  The one conflict was `saturn.cmake`'s header, where both #693 and #695 raised the file to 0.17.0; it is now 0.18.0 with both changes.
+  - **The join's fix:** `mic3d/modes.py --control` called `framecheck.check_frame`, which #658 moved into `janus
+    framecheck` (AttributeError, exit 1; it came in with dx-r1). Its blanked frames now go to janus framecheck as
+    PNGs (58a04017).
+  - **Measured:**
+    - Builds and ctest pass on Windows (MSVC Release) and Linux (WSL).
+    - The SDK has 643 programs, Linux's hashes equal to Windows's, the TTF-rasterized fonts included. Against f749f88d's build, 64 differ: the 5 new font_file discs, and 59 mic3d and model discs that call the rotations #685/#686 changed.
+    - The round's tests pass on both platforms: satasset_test, the five font_file runs with their two controls, text, fix16_rotation_sincos, and profile_zones with its control.
+    - The README's 36 commands for the 59 changed discs pass on Windows, every control failing as its documentation says. mic3d_model and its controls, and modes --control, also pass on Linux.
+  - **Not measured:**
+    - macOS and the console (#712 is the zones' console side);
+    - the SDK discs' frames A/B for this round's emulator change: `--zones` acts only when given, and ctest passes;
+    - #713, the slave's cycle counter.

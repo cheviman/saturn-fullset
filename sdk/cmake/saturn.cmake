@@ -7,9 +7,9 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.16.0
+# Version:      0.18.0
 # Created:      17-11-2026
-# Modified:     09-12-2026 (0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -36,6 +36,7 @@
 #   	[LOW_WORK_RAM_SECTIONS <patterns>...]   # input sections put in low work RAM, by ld's patterns (#502)
 #   	[LOG_LEVEL error|warn|info|debug|trace]   # the log lines kept (#26); default: debug in Debug, else warn
 #   	[CRASH_SYMBOLS ON|OFF]            # a crash shows functions and lines (#25); default: ON in Debug, else OFF
+#   	[PROFILE]                         # the profiling zones are in the program (<sys/profile.h>, #693)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
@@ -65,7 +66,7 @@
 #   	SOURCES <files>...                # required
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
-#   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF])
+#   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
 # current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
@@ -112,6 +113,11 @@
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
 # specs the program has. libjanus's lines have their own (LIBJANUS_LOG_LEVEL, libjanus.cmake).
 #
+# PROFILE defines JANUS_PROFILE for the program's sources, which puts <sys/profile.h>'s zones in it (#693): each zone's
+# start and end, a longword store each, which chevoz_headless --zones writes as a Perfetto trace. Without it the macros
+# are nothing, and the program is byte for byte the one without them (sdk/tests/profile_zones.py). Only the program's
+# own sources: a library's zones would need the library built with it.
+#
 # CRASH_SYMBOLS puts the program's functions and source lines after it in its binary (satsym embed, #25), so that the
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
 # 80 bytes for each 100 of code. ON by default when the build is Debug, but not for a program with SPECS or a
@@ -144,7 +150,10 @@
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
 #   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
-#   	[GLYPH 8x8|8x16] [WIDTHS]         # font: the glyph's size (default 8x8); each glyph's width too
+#   	[GLYPH <w>x<h>] [WIDTHS]          # font: the glyph's size, w a multiple of 8 up to 248, h up to 255 (a sheet's
+#   	                                  # default 8x8, a font file's the smallest that holds it); each glyph's width
+#   	[SIZE <dots>] [LEVELS 2|16]       # font from a TTF/OTF: dots to the em, required; levels of coverage (16)
+#   	[THRESHOLD <1-255>]               # font from a TTF/OTF at LEVELS 2: the coverage from which a dot is on (128)
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
 #   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
 #   	[RATE <hz>] [CHANNELS 1|2])       # qoa: the most its rate and its channels may be (default 44100 and 2)
@@ -161,10 +170,13 @@
 # pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
 # play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two).
-# font (#38) takes a sheet of 8x8 or 8x16 glyphs and its characters file (CHARS) and gives the glyphs in
+# font (#38) takes a sheet of glyphs, a BDF bitmap font or a TrueType/OpenType font (#695, rasterized at SIZE by
+# stb_truetype), and its characters file (CHARS), and gives the glyphs in
 # const uint8_t <symbol>[<SYMBOL>_GLYPHS * <SYMBOL>_GLYPH_SIZE], their bank in <symbol>_palette, the code points
 # ascending in <symbol>_chars with each one's glyph in <symbol>_char_glyphs, and with WIDTHS <symbol>_widths;
-# liblayer2d's text.h draws it. strings (#38) takes the first language's PO file as the source and the others in
+# liblayer2d's text.h draws it. A font file's glyphs sit on its baseline, <SYMBOL>_BASELINE rows from a glyph's top,
+# the pen <SYMBOL>_ORIGIN_X dots into the glyph, and WIDTHS gives each glyph's advance as the file does; a character
+# the font file lacks fails the build, naming it. strings (#38) takes the first language's PO file as the source and the others in
 # LANGUAGES, each msgid a string's name, and gives const char *const <symbol>[<SYMBOL>_LANGUAGES][<SYMBOL>_STRINGS],
 # <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
 # character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"
@@ -392,7 +404,7 @@ endfunction()
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
@@ -481,6 +493,11 @@ function(_saturn_program caller name)
 	# The log's threshold (#26), with the program's own specs too: it isn't one of the flags they replace.
 	janus_log_level_flag(_log_level "${caller}(${name}): LOG_LEVEL" "${arg_LOG_LEVEL}")
 	target_compile_options(${name} PRIVATE "${_log_level}")
+	# The profiling zones (<sys/profile.h>, #693): without PROFILE nothing defines JANUS_PROFILE, so the program's
+	# compile line is the one it had before the option existed.
+	if(arg_PROFILE)
+		target_compile_definitions(${name} PRIVATE JANUS_PROFILE=1)
+	endif()
 
 	# The specs the compile reads, which gcc finds as it finds the link's, so CMake sees neither (#192):
 	# janus-assert.specs, and janus.specs (its cc1 and asm specs) when the program has no SPECS of its own, whose
@@ -800,7 +817,7 @@ function(_saturn_program caller name)
 endfunction()
 
 function(saturn_add_program name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -809,6 +826,9 @@ function(saturn_add_program name)
 		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
 	if(arg_LOW_WORK_RAM)
 		list(APPEND _args LOW_WORK_RAM)
+	endif()
+	if(arg_PROFILE)
+		list(APPEND _args PROFILE)
 	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)
@@ -827,7 +847,7 @@ function(saturn_add_program name)
 endfunction()
 
 function(saturn_add_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS")
 	if(arg_UNPARSED_ARGUMENTS)
@@ -878,6 +898,9 @@ function(saturn_add_disc name)
 		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
 	if(arg_LOW_WORK_RAM)
 		list(APPEND _args LOW_WORK_RAM)
+	endif()
+	if(arg_PROFILE)
+		list(APPEND _args PROFILE)
 	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)
@@ -1112,7 +1135,7 @@ function(saturn_target_compile)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SOUNDFONT;RATE;CHANNELS"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;CHANNELS"
 		"LANGUAGES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -1153,6 +1176,15 @@ function(saturn_add_asset name source)
 	endif()
 	if(arg_WIDTHS)
 		list(APPEND _options --widths)
+	endif()
+	if(arg_SIZE)
+		list(APPEND _options --size ${arg_SIZE})
+	endif()
+	if(arg_LEVELS)
+		list(APPEND _options --levels ${arg_LEVELS})
+	endif()
+	if(arg_THRESHOLD)
+		list(APPEND _options --threshold ${arg_THRESHOLD})
 	endif()
 	if(arg_RATE)
 		list(APPEND _options --rate ${arg_RATE})

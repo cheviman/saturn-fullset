@@ -146,55 +146,175 @@ extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
 extern void fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about X by an angle: fix16_mat33_x_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
-/// @param      m0     Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param      m0     The matrix.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result As fix16_mat33_x_sincos_rotate writes it.
 extern void fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
   fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about X by the caller's sine and cosine (#590): m0 times the matrix whose rows are
+/// (1, 0, 0), (0, c, -s) and (0, s, c).
 ///
-/// @param      m0     Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details For each row of m0, with s and c the sine and cosine:
+/// y' = fix16_mul(y, c) + fix16_mul(z, s) and z' = fix16_mul(z, c) - fix16_mul(y, s).
+/// fix16_mul is dmuls.l's exact 64-bit product of which bits 16 to 47 are kept: the product over 65536 rounded
+/// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
+/// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
+///
+/// All nine words of result are written: the y and z columns turned, the x column m0's own, which the turn keeps
+/// (#685). result is m0 times the rotation whether it is m0 itself or another matrix.
+///
+/// @param      m0        The matrix.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
+///                       written, and the kept column is copied from m0 only when result is another matrix.
+extern void fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0,
+  fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
+
+/// @brief m0 turned about Y by an angle: fix16_mat33_y_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      m0     The matrix.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result As fix16_mat33_y_sincos_rotate writes it.
 extern void fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
   fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about Y by the caller's sine and cosine (#590): m0 times the matrix whose rows are
+/// (c, 0, s), (0, 1, 0) and (-s, 0, c).
 ///
-/// @param      m0     Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details For each row of m0, with s and c the sine and cosine:
+/// x' = fix16_mul(x, c) - fix16_mul(z, s) and z' = fix16_mul(x, s) + fix16_mul(z, c).
+/// fix16_mul is dmuls.l's exact 64-bit product of which bits 16 to 47 are kept: the product over 65536 rounded
+/// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
+/// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
+///
+/// All nine words of result are written: the x and z columns turned, the y column m0's own, which the turn keeps
+/// (#685). result is m0 times the rotation whether it is m0 itself or another matrix.
+///
+/// @param      m0        The matrix.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
+///                       written, and the kept column is copied from m0 only when result is another matrix.
+extern void fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0,
+  fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
+
+/// @brief m0 turned about Z by an angle: fix16_mat33_z_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      m0     The matrix.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result As fix16_mat33_z_sincos_rotate writes it.
 extern void fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
   fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about Z by the caller's sine and cosine (#590): m0 times the matrix whose rows are
+/// (c, -s, 0), (s, c, 0) and (0, 0, 1).
 ///
-/// @param      rx     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details For each row of m0, with s and c the sine and cosine:
+/// x' = fix16_mul(x, c) + fix16_mul(y, s) and y' = fix16_mul(y, c) - fix16_mul(x, s).
+/// fix16_mul is dmuls.l's exact 64-bit product of which bits 16 to 47 are kept: the product over 65536 rounded
+/// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
+/// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
+///
+/// All nine words of result are written: the x and y columns turned, the z column m0's own, which the turn keeps
+/// (#685). result is m0 times the rotation whether it is m0 itself or another matrix.
+///
+/// @param      m0        The matrix.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
+///                       written, and the kept column is copied from m0 only when result is another matrix.
+extern void fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0,
+  fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
+
+/// @brief The matrix of a turn about X by an angle: fix16_mat33_x_rotation_sincos_create with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      rx     The angle, 65536 a turn.
+/// @param[out] result The matrix.
 extern void fix16_mat33_x_rotation_create(angle_t rx, fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief The matrix of a turn about X by the caller's sine and cosine (#590): its rows are
+/// (1, 0, 0), (0, c, s) and (0, -s, c), s and c the sine and cosine as they are, -s their negative modulo 2^32.
 ///
-/// @param      ry     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix, all nine words.
+extern void fix16_mat33_x_rotation_sincos_create(fix16_t sin_value,
+  fix16_t cos_value, fix16_mat33_t *result);
+
+/// @brief The matrix of a turn about Y by an angle: fix16_mat33_y_rotation_sincos_create with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      ry     The angle, 65536 a turn.
+/// @param[out] result The matrix.
 extern void fix16_mat33_y_rotation_create(angle_t ry, fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief The matrix of a turn about Y by the caller's sine and cosine (#590): its rows are
+/// (c, 0, -s), (0, 1, 0) and (s, 0, c), s and c the sine and cosine as they are, -s their negative modulo 2^32.
 ///
-/// @param      rz     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix, all nine words.
+extern void fix16_mat33_y_rotation_sincos_create(fix16_t sin_value,
+  fix16_t cos_value, fix16_mat33_t *result);
+
+/// @brief The matrix of a turn about Z by an angle: fix16_mat33_z_rotation_sincos_create with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      rz     The angle, 65536 a turn.
+/// @param[out] result The matrix.
 extern void fix16_mat33_z_rotation_create(angle_t rz, fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief The matrix of a turn about Z by the caller's sine and cosine (#590): its rows are
+/// (c, s, 0), (-s, c, 0) and (0, 0, 1), s and c the sine and cosine as they are, -s their negative modulo 2^32.
 ///
-/// @param      rx     Not yet documented.
-/// @param      ry     Not yet documented.
-/// @param      rz     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix, all nine words.
+extern void fix16_mat33_z_rotation_sincos_create(fix16_t sin_value,
+  fix16_t cos_value, fix16_mat33_t *result);
+
+/// @brief The matrix of turns about X, Y and Z by three angles: fix16_mat33_rotation_sincos_create with
+/// fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      rx     The angle about X, 65536 a turn.
+/// @param      ry     The angle about Y.
+/// @param      rz     The angle about Z.
+/// @param[out] result The matrix.
 extern void fix16_mat33_rotation_create(angle_t rx, angle_t ry, angle_t rz,
+  fix16_mat33_t *result);
+
+/// @brief The matrix of turns about X, Y and Z by the caller's sines and cosines (#590): (X Y) Z.
+///
+/// @details X, Y and Z are fix16_mat33_x/_y/_z_rotation_sincos_create's matrices of each pair, and each product
+/// is fix16_mat33_mul's: every word the dot of a row and a column, three mac.l, the exact products summed modulo
+/// 2^64 (SR's S bit clear, no saturation) of which bits 16 to 47 are kept, the sum over 65536 rounded down.
+/// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
+///
+/// @param      sin_x  The sine about X, 16.16.
+/// @param      cos_x  The cosine about X.
+/// @param      sin_y  The sine about Y.
+/// @param      cos_y  The cosine about Y.
+/// @param      sin_z  The sine about Z.
+/// @param      cos_z  The cosine about Z.
+/// @param[out] result The matrix, all nine words.
+extern void fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x,
+  fix16_t sin_y, fix16_t cos_y, fix16_t sin_z, fix16_t cos_z,
   fix16_mat33_t *result);
 
 /// @brief Not yet documented.

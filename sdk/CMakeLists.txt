@@ -143,7 +143,9 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/ramctl)
 	add_subdirectory(tests/rdbs_cpu)
 	add_subdirectory(tests/text)
+	add_subdirectory(tests/font_file)
 	add_subdirectory(tests/cc_ratio)
+	add_subdirectory(tests/pn_timing)
 	add_subdirectory(tests/dispoff)
 	add_subdirectory(tests/scu_mac)
 	add_subdirectory(tests/scu_ist)
@@ -168,6 +170,7 @@ endif()
 #   share/janus/ip                     ip.sx and the blobs of build-files.mk's IP_FILES
 #   share/janus/cmake                  the toolchain file, saturn_add_disc and find_package(Janus)
 #   share/janus/template               what janus new copies
+#   share/janus/vscode                 the VS Code extension (janus.vsix) and its files
 # The host tools (satdisc, janus) install from tools/ into bin/ of the same folder.
 include(CMakePackageConfigHelpers)
 # Under a generator with several configurations the stage holds each one's archives and start objects in
@@ -217,3 +220,16 @@ install(FILES sound/vectors.sx sound/driver.c sound/slot.h DESTINATION share/jan
 # already checks.
 install(DIRECTORY template/ DESTINATION share/janus/template)
 install(FILES samples/hello/main.c DESTINATION share/janus/template)
+# The VS Code extension a new project's hover comes from (#45), packed as a VSIX by CMake alone, and its files
+# as they are, so a test runs its hover with node: code --install-extension share/janus/vscode/janus.vsix
+set(_vsix_sources package.json extension.js docs.js hover_check.js extension.vsixmanifest "[Content_Types].xml")
+list(TRANSFORM _vsix_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/vscode/")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/janus.vsix"
+	COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/vscode"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/vsix" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/janus.vsix"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/vscode/vsix.cmake"
+	DEPENDS ${_vsix_sources} vscode/vsix.cmake
+	COMMENT "Packing the Janus VS Code extension")
+add_custom_target(janus_vsix ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/janus.vsix")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/janus.vsix" DESTINATION share/janus/vscode)
+install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/vsix/extension/" DESTINATION share/janus/vscode/extension)

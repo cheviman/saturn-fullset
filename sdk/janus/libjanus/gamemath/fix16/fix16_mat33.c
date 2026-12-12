@@ -166,7 +166,13 @@ fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
     fix16_t cos_value;
 
     fix16_sincos(angle, &sin_value, &cos_value);
+    fix16_mat33_x_sincos_rotate(m0, sin_value, cos_value, result);
+}
 
+void
+fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0, fix16_t sin_value,
+    fix16_t cos_value, fix16_mat33_t *result)
+{
     const fix16_t m01 = m0->row[0].y;
     const fix16_t m02 = m0->row[0].z;
     const fix16_t m11 = m0->row[1].y;
@@ -182,6 +188,15 @@ fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
 
     result->row[2].y =  fix16_mul(m21, cos_value) + fix16_mul(m22, sin_value);
     result->row[2].z = -fix16_mul(m21, sin_value) + fix16_mul(m22, cos_value);
+
+    /* The x column the turn keeps is m0's: written only into another matrix, as in place it already is, which
+     * keeps an in-place turn at its six words (#685, on the native: copying it always cost an in-place turn 18 to 31
+     * cycles, this test 4). */
+    if (result != m0) {
+        result->row[0].x = m0->row[0].x;
+        result->row[1].x = m0->row[1].x;
+        result->row[2].x = m0->row[2].x;
+    }
 }
 
 void
@@ -192,7 +207,13 @@ fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
     fix16_t cos_value;
 
     fix16_sincos(angle, &sin_value, &cos_value);
+    fix16_mat33_y_sincos_rotate(m0, sin_value, cos_value, result);
+}
 
+void
+fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0, fix16_t sin_value,
+    fix16_t cos_value, fix16_mat33_t *result)
+{
     const fix16_t m00 = m0->row[0].x;
     const fix16_t m02 = m0->row[0].z;
     const fix16_t m10 = m0->row[1].x;
@@ -206,6 +227,15 @@ fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
     result->row[1].z = fix16_mul(m10, sin_value) + fix16_mul(m12, cos_value);
     result->row[2].x = fix16_mul(m20, cos_value) - fix16_mul(m22, sin_value);
     result->row[2].z = fix16_mul(m20, sin_value) + fix16_mul(m22, cos_value);
+
+    /* The y column the turn keeps is m0's: written only into another matrix, as in place it already is, which
+     * keeps an in-place turn at its six words (#685, on the native: copying it always cost an in-place turn 18 to 31
+     * cycles, this test 4). */
+    if (result != m0) {
+        result->row[0].y = m0->row[0].y;
+        result->row[1].y = m0->row[1].y;
+        result->row[2].y = m0->row[2].y;
+    }
 }
 
 void
@@ -216,7 +246,13 @@ fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
     fix16_t cos_value;
 
     fix16_sincos(angle, &sin_value, &cos_value);
+    fix16_mat33_z_sincos_rotate(m0, sin_value, cos_value, result);
+}
 
+void
+fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0, fix16_t sin_value,
+    fix16_t cos_value, fix16_mat33_t *result)
+{
     const fix16_t m00 = m0->row[0].x;
     const fix16_t m01 = m0->row[0].y;
     const fix16_t m10 = m0->row[1].x;
@@ -230,6 +266,15 @@ fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
     result->row[1].y = -fix16_mul(m10, sin_value) + fix16_mul(m11, cos_value);
     result->row[2].x =  fix16_mul(m20, cos_value) + fix16_mul(m21, sin_value);
     result->row[2].y = -fix16_mul(m20, sin_value) + fix16_mul(m21, cos_value);
+
+    /* The z column the turn keeps is m0's: written only into another matrix, as in place it already is, which
+     * keeps an in-place turn at its six words (#685, on the native: copying it always cost an in-place turn 18 to 31
+     * cycles, this test 4). */
+    if (result != m0) {
+        result->row[0].z = m0->row[0].z;
+        result->row[1].z = m0->row[1].z;
+        result->row[2].z = m0->row[2].z;
+    }
 }
 
 void
@@ -239,7 +284,13 @@ fix16_mat33_x_rotation_create(angle_t rx, fix16_mat33_t *result)
     fix16_t cos_value;
 
     fix16_sincos(rx, &sin_value, &cos_value);
+    fix16_mat33_x_rotation_sincos_create(sin_value, cos_value, result);
+}
 
+void
+fix16_mat33_x_rotation_sincos_create(fix16_t sin_value, fix16_t cos_value,
+    fix16_mat33_t *result)
+{
     result->row[0].x =  FIX16(1.0);
     result->row[0].y =  FIX16(0.0);
     result->row[0].z =  FIX16(0.0);
@@ -260,7 +311,13 @@ fix16_mat33_y_rotation_create(angle_t ry, fix16_mat33_t *result)
     fix16_t cos_value;
 
     fix16_sincos(ry, &sin_value, &cos_value);
+    fix16_mat33_y_rotation_sincos_create(sin_value, cos_value, result);
+}
 
+void
+fix16_mat33_y_rotation_sincos_create(fix16_t sin_value, fix16_t cos_value,
+    fix16_mat33_t *result)
+{
     result->row[0].x =  cos_value;
     result->row[0].y =  FIX16(0.0);
     result->row[0].z = -sin_value;
@@ -281,7 +338,13 @@ fix16_mat33_z_rotation_create(angle_t rz, fix16_mat33_t *result)
     fix16_t cos_value;
 
     fix16_sincos(rz, &sin_value, &cos_value);
+    fix16_mat33_z_rotation_sincos_create(sin_value, cos_value, result);
+}
 
+void
+fix16_mat33_z_rotation_sincos_create(fix16_t sin_value, fix16_t cos_value,
+    fix16_mat33_t *result)
+{
     result->row[0].x =  cos_value;
     result->row[0].y =  sin_value;
     result->row[0].z =  FIX16(0.0);
@@ -299,14 +362,32 @@ void
 fix16_mat33_rotation_create(angle_t rx, angle_t ry, angle_t rz,
     fix16_mat33_t *result)
 {
+    fix16_t sin_x;
+    fix16_t cos_x;
+    fix16_t sin_y;
+    fix16_t cos_y;
+    fix16_t sin_z;
+    fix16_t cos_z;
+
+    fix16_sincos(rx, &sin_x, &cos_x);
+    fix16_sincos(ry, &sin_y, &cos_y);
+    fix16_sincos(rz, &sin_z, &cos_z);
+    fix16_mat33_rotation_sincos_create(sin_x, cos_x, sin_y, cos_y, sin_z, cos_z,
+        result);
+}
+
+void
+fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x, fix16_t sin_y,
+    fix16_t cos_y, fix16_t sin_z, fix16_t cos_z, fix16_mat33_t *result)
+{
     fix16_mat33_t mat_a;
-    fix16_mat33_x_rotation_create(rx, &mat_a);
+    fix16_mat33_x_rotation_sincos_create(sin_x, cos_x, &mat_a);
 
     fix16_mat33_t mat_b;
-    fix16_mat33_y_rotation_create(ry, &mat_b);
+    fix16_mat33_y_rotation_sincos_create(sin_y, cos_y, &mat_b);
 
     fix16_mat33_t mat_c;
-    fix16_mat33_z_rotation_create(rz, &mat_c);
+    fix16_mat33_z_rotation_sincos_create(sin_z, cos_z, &mat_c);
 
     fix16_mat33_t mat_tmp;
     fix16_mat33_mul(&mat_a, &mat_b, &mat_tmp);

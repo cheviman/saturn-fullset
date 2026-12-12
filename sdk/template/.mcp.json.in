@@ -1,0 +1,8 @@
+{
+	"mcpServers": {
+		"saturn": {
+			"command": "@JANUS_ROOT@/bin/janus",
+			"args": ["run", "--mcp"]
+		}
+	}
+}

@@ -35,6 +35,16 @@ if(MSVC)
 else()
 	target_compile_options(stb_image PRIVATE -w)
 endif()
+# stb_truetype (public domain or MIT, tools/third_party/stb/stb_truetype.c says which copy) rasterizes satasset's
+# TrueType and OpenType fonts (#695), a third party's code as stb_image is: built the same way. Its coverage is float
+# arithmetic, and a font is the same bytes on every host only if no compiler fuses a multiply and an add (Clang
+# does by default on ARM64, GCC on any FMA target): contraction is off.
+add_library(stb_truetype OBJECT third_party/stb/stb_truetype.c)
+if(MSVC)
+	target_compile_options(stb_truetype PRIVATE /W0 /utf-8 /fp:precise)
+else()
+	target_compile_options(stb_truetype PRIVATE -w -ffp-contract=off)
+endif()
 # cJSON (MIT, tools/third_party/cjson, the copy sdk/tests/cjson's submodule holds at v1.7.15-48-gc859b25) is
 # the JSON reader of satasset's glTF models (#141), a third party's code as stb_image is: built the same way.
 add_library(cjson OBJECT third_party/cjson/cJSON.c)
@@ -65,11 +75,11 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
 # pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/po.c
+add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/qoa.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
-	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
+	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:stb_truetype> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
 # The song format (#107) writes the image Janus's driver reads, so it reads the layout from the headers the driver and
 # libjanus read (scsp/song.h, scsp/sound.h): numbers only, the same for the host's compiler.
 target_include_directories(satasset PRIVATE third_party/stb third_party/cjson "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/scu/bus/b/scsp")
@@ -82,7 +92,14 @@ endif()
 # dsp_dis.c is its own file: emu/ compiles it too, for the DSP's program in its dumps and its trace.
 add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 
-add_executable(janus janus/janus.c)
+# janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
+# reads the PNGs, cJSON expected.json.
+add_executable(janus janus/janus.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
+if(NOT WIN32)
+	# stb_image's pow(), as for satasset.
+	target_link_libraries(janus PRIVATE m)
+endif()
 if(WIN32)
 	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (janus.c).
 	target_link_libraries(janus PRIVATE shell32)

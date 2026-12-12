@@ -3,9 +3,9 @@
  *    Description:  Text in a game's own font (#38): a UTF-8 string drawn with the glyphs satasset's font format
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     01-12-2026 (#379: text_vdp1_draw_cut)
+ *    Modified:     12-12-2026 (#695: glyphs wider than a cell go to the VDP1 only)
  *    Author:       Sebastian Toyos
  */
 
@@ -352,6 +352,10 @@ text_vdp2_write(const text_font_t *font, plane_cell_t *map, uint16_t map_width, 
     uint16_t column, uint16_t row, uint8_t palette, const char *utf8)
 {
 	assert((font != NULL) && (map != NULL) && (utf8 != NULL));
+	// A glyph is VDP2 cells only when it is a cell wide and whole cells high (text.h, #695): a wider one's rows are a
+	// VDP1 character's, not a VDP2 2x2 character's cells.
+	assert((font->glyph_width == PLANE_CELL_DOTS) && ((font->glyph_height % PLANE_CELL_DOTS) == 0) &&
+	    "text: text_vdp2_write takes a font 8 dots wide and whole cells high");
 
 	const uint16_t h = font->glyph_height / PLANE_CELL_DOTS;
 	uint16_t c = column;

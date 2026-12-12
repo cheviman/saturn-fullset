@@ -93,22 +93,60 @@ static_assert(sizeof(fix16_quat_t) == 16);
 
 __BEGIN_DECLS
 
-/// @brief Convert Euler angles to a quaternion in XYZ order.
+/// @brief Convert Euler angles to a quaternion: fix16_quat_euler_sincos with fix16_sincos's sine and cosine of
+/// each half angle, angle_int32_to(r) >> 1 (-32768 taken as 32768, the shift rounding down), gamemath's table of
+/// 1024 steps a turn read at the half's top 10 bits; a program that wants another sine calls the entry with it
+/// (#590).
 ///
-/// @param      rx     Not yet documented.
-/// @param      ry     Not yet documented.
-/// @param      rz     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param      rx     The angle about X, 65536 a turn.
+/// @param      ry     The angle about Y.
+/// @param      rz     The angle about Z.
+/// @param[out] result The quaternion.
 extern void fix16_quat_euler(angle_t rx, angle_t ry, angle_t rz,
   fix16_quat_t *result);
 
-/// @brief Convert an axis-angle representation to a quaternion.
+/// @brief The quaternion of Euler turns from the caller's sines and cosines of the half angles (#590).
 ///
-/// @param      axis   Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details The order is YZX, Y heading, Z attitude and X bank: with (s1, c1) Y's pair, (s2, c2) Z's and (s3, c3)
+/// X's, s1s2 = fix16_mul(s1, s2), s1c2 = fix16_mul(s1, c2), c1c2 = fix16_mul(c1, c2) and c1s2 = fix16_mul(c1, s2);
+/// then w = fix16_mul(c1c2, c3) - fix16_mul(s1s2, s3), x = fix16_mul(s1s2, c3) + fix16_mul(c1c2, s3),
+/// y = fix16_mul(s1c2, c3) + fix16_mul(c1s2, s3) and z = fix16_mul(c1s2, c3) - fix16_mul(s1c2, s3).
+/// fix16_mul is dmuls.l's exact 64-bit product of which bits 16 to 47 are kept: the product over 65536 rounded
+/// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
+/// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
+///
+/// @param      sin_x  The sine of half the angle about X, 16.16.
+/// @param      cos_x  Its cosine.
+/// @param      sin_y  The sine of half the angle about Y.
+/// @param      cos_y  Its cosine.
+/// @param      sin_z  The sine of half the angle about Z.
+/// @param      cos_z  Its cosine.
+/// @param[out] result The quaternion, all four words.
+extern void fix16_quat_euler_sincos(fix16_t sin_x, fix16_t cos_x, fix16_t sin_y,
+  fix16_t cos_y, fix16_t sin_z, fix16_t cos_z, fix16_quat_t *result);
+
+/// @brief Convert an axis-angle representation to a quaternion: fix16_quat_axis_sincos with fix16_sincos's sine
+/// and cosine of half the angle, taken as fix16_quat_euler takes it (#590).
+///
+/// @param      axis   The axis.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result The quaternion.
 extern void fix16_quat_axis_angle(const fix16_vec3_t *axis, angle_t angle,
   fix16_quat_t *result);
+
+/// @brief The quaternion of a turn about an axis from the caller's sine and cosine of the half angle (#590).
+///
+/// @details w is the cosine as it is; x, y and z are the axis scaled by the sine, fix16_vec3_scaled: each
+/// fix16_mul(sin_value, the axis's word).
+/// fix16_mul is dmuls.l's exact 64-bit product of which bits 16 to 47 are kept: the product over 65536 rounded
+/// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
+///
+/// @param      axis      The axis, as it is: a unit axis gives a unit quaternion.
+/// @param      sin_value The sine of half the angle, 16.16.
+/// @param      cos_value Its cosine.
+/// @param[out] result    The quaternion, all four words.
+extern void fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
+  fix16_t cos_value, fix16_quat_t *result);
 
 /// @brief Not yet documented.
 ///

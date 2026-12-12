@@ -11,9 +11,9 @@
 #               modes' order; then the late disc and the controls, each a piece too (#612).
 #
 #                   py sdk/tests/mic3d/modes.py <build>/tests/mic3d [--mode N] [--control] [--jobs N] [emulator options]
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      30-11-2026
-# Modified:     09-12-2026 (0.2.0: the modes, the late disc and the controls in threads, --jobs, #612)
+# Modified:     12-12-2026 (0.2.1: the blanked-field control checks its frame with janus framecheck, #658), 09-12-2026 (0.2.0: the modes, the late disc and the controls in threads, --jobs, #612)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -22,6 +22,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -148,7 +149,16 @@ def test_controls(args, s, build, out):
 		blanked = bytearray(rgba)
 		for y in range(field, h, 2):
 			blanked[y * w * 4:(y + 1) * w * 4] = BLANK * w
-		_, lines = framecheck.check_frame(w, h, bytes(blanked), regions, None)
+		# The frame check is janus framecheck's since #658 (framecheck.py lost check_frame): the blanked frame goes
+		# to it as a PNG, against the same expected.json.
+		png = where / ("blanked_%s.png" % name)
+		framecheck.write_rgba_png(str(png), w, h, bytes(blanked))
+		proc = subprocess.run([str(framecheck.find_janus(args.config)), "framecheck", str(where / "expected.json"),
+			str(png)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+		if proc.returncode not in (0, 1):
+			print("FAIL janus framecheck on the %s field blanked: %s" % (name, proc.stderr.strip()[:200]))
+			return False
+		lines = proc.stdout.splitlines()
 		fails = [l for l in lines if l.startswith("FAIL")]
 		missed = [r["name"] for r in regions if ", %s line" % name in r["name"]
 			and not any(r["name"] + ":" in l for l in fails)]

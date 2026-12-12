@@ -4,9 +4,9 @@
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
  *                  strings format) or are built at run time; both go through the same decoding.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     01-12-2026 (#379: text_vdp1_draw_cut)
+ *    Modified:     12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs wider than 8 dots)
  *    Author:       Sebastian Toyos
  *
  *    A font and the game's strings converted with
@@ -30,6 +30,15 @@
  *    spacing (with widths), or by the glyph's whole width (without). LF moves it back to the string's x and down
  *    a glyph's height. A character the font lacks draws the font's '?' when it has one, else nothing, and moves
  *    the pen as a glyph of the whole width would (docs/decisions.md).
+ *
+ *    A font from a font file (#695),
+ *        saturn_add_asset(<program> font.ttf FORMAT font CHARS font.txt SIZE 24 WIDTHS NAME title_font)
+ *        saturn_add_asset(<program> font.bdf FORMAT font CHARS font.txt WIDTHS NAME menu_font)
+ *    is drawn the same way: its glyphs share the font's baseline, TITLE_FONT_BASELINE rows under a glyph's top, and
+ *    the font's pen is TITLE_FONT_ORIGIN_X dots into the glyph, so a string drawn at x has its pen at x +
+ *    TITLE_FONT_ORIGIN_X; with widths each glyph moves the pen by its advance as the file gives it (spacing 0). A
+ *    glyph may be any multiple of 8 dots wide up to 248 and up to 255 high: text_vdp1_draw draws it as one sprite,
+ *    and text_vdp2_write takes only a font 8 dots wide and whole cells high.
  */
 
 #ifndef _LAYER2D_TEXT_H_
@@ -45,9 +54,9 @@
 
 __BEGIN_DECLS
 
-// A font as satasset's font format writes it (tools/asset/satasset.c, write_font; docs/decisions.md): 4 bits a
-// dot, rows of glyph_width dots, the left dot in the high nibble; an 8-dot-wide glyph is a VDP1 character and,
-// 8 rows at a time, VDP2 cells.
+// A font as satasset's font format writes it (tools/asset/satasset.c, font_emit; docs/decisions.md): 4 bits a
+// dot, rows of glyph_width dots, the left dot in the high nibble; a glyph is a VDP1 character and, when it is 8 dots
+// wide, 8 rows at a time VDP2 cells.
 typedef struct text_font {
 	// glyph_count glyphs of glyph_size bytes, in the sheet's order.
 	const uint8_t *glyphs;
@@ -136,7 +145,7 @@ typedef struct text_box {
 uint16_t text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t y, const text_box_t *box,
     uint16_t depth);
 
-// Writes the string into a plane's map, one glyph a column of cells: glyph g of an 8 x 8h font is tiles
+// Writes the string into a plane's map, one glyph a column of cells: glyph g of an 8 x 8h font (no other) is tiles
 // g * h to g * h + h - 1 of the plane's tile set, one under the other from row. The plane's tiles are the
 // font's glyphs (plane_t.tiles = font->glyphs, tile_count = glyph_count * h, 8x8 cells, 16 colours) and its
 // palette `palette`. A font with widths is drawn a whole cell a glyph all the same. The pen starts at cell

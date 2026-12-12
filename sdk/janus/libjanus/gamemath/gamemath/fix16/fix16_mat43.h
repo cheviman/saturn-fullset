@@ -193,29 +193,83 @@ extern void fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 extern void fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about X by an angle: fix16_mat43_x_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
-/// @param      m0     Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param      m0     The matrix.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result As fix16_mat43_x_sincos_rotate writes it.
 extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about X by the caller's sine and cosine (#590): m0 times the rotation, its translation
+/// unchanged (#686).
 ///
-/// @param      m0     Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details result's rotation is fix16_mat33_x_sincos_rotate's of m0's, all nine words as that function writes
+/// them; result's translation is m0's. A 4x3 matrix turned is m0 times the rotation, the meaning of
+/// fix16_mat33_x_sincos_rotate and of fix16_mat43_inplace_x_sincos_rotate: the rotation turns the matrix's own
+/// axes and leaves where it stands alone (Sebas's choice, #686).
+///
+/// @param      m0        The matrix.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
+///                       another matrix.
+extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
+  fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
+
+/// @brief m0 turned about Y by an angle: fix16_mat43_y_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      m0     The matrix.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result As fix16_mat43_y_sincos_rotate writes it.
 extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief m0 turned about Y by the caller's sine and cosine (#590): m0 times the rotation, its translation
+/// unchanged (#686).
 ///
-/// @param      m0     Not yet documented.
-/// @param      angle  Not yet documented.
-/// @param[out] result Not yet documented.
+/// @details result's rotation is fix16_mat33_y_sincos_rotate's of m0's, all nine words as that function writes
+/// them; result's translation is m0's. A 4x3 matrix turned is m0 times the rotation, the meaning of
+/// fix16_mat33_y_sincos_rotate and of fix16_mat43_inplace_y_sincos_rotate: the rotation turns the matrix's own
+/// axes and leaves where it stands alone (Sebas's choice, #686).
+///
+/// @param      m0        The matrix.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
+///                       another matrix.
+extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
+  fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
+
+/// @brief m0 turned about Z by an angle: fix16_mat43_z_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
+/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
+/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+///
+/// @param      m0     The matrix.
+/// @param      angle  The angle, 65536 a turn.
+/// @param[out] result As fix16_mat43_z_sincos_rotate writes it.
 extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
+
+/// @brief m0 turned about Z by the caller's sine and cosine (#590): m0 times the rotation, its translation
+/// unchanged (#686).
+///
+/// @details result's rotation is fix16_mat33_z_sincos_rotate's of m0's, all nine words as that function writes
+/// them; result's translation is m0's. A 4x3 matrix turned is m0 times the rotation, the meaning of
+/// fix16_mat33_z_sincos_rotate and of fix16_mat43_inplace_z_sincos_rotate: the rotation turns the matrix's own
+/// axes and leaves where it stands alone (Sebas's choice, #686).
+///
+/// @param      m0        The matrix.
+/// @param      sin_value The sine, 16.16.
+/// @param      cos_value The cosine, 16.16.
+/// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
+///                       another matrix.
+extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
+  fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
 /// @brief Not yet documented.
 ///
