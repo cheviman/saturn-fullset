@@ -3092,10 +3092,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `satasset font <sheet.png> <chars.txt>` cuts the sheet as sprite4 cuts one (#129): left to right, top to bottom,
   4 bits a dot, the left dot in the high nibble, one bank of 15 colours and the transparent code for the whole font.
   Glyph i is the character at place i of `chars.txt`.
-  - **8 dots wide and no wider.** An 8-dot-wide VDP1 character's rows are the VDP2's 8x8 cells stacked, so an 8x16
-    glyph's 64 bytes are a VDP1 sprite and two VDP2 characters, the upper one first, with no second copy. A 16-dot
-    glyph would be a VDP2 2x2 character, upper left, upper right, lower left, lower right (#129), which is not a VDP1
-    character's row order. Wider glyphs (kanji) wait until a game needs them.
+  - **8 dots wide for the VDP2, any VDP1 character for the VDP1** (#695 replaced "8 dots wide and no wider"). An
+    8-dot-wide VDP1 character's rows are the VDP2's 8x8 cells stacked, so an 8x16 glyph's 64 bytes are a VDP1 sprite
+    and two VDP2 characters, the upper one first, with no second copy. A 16-dot glyph would be a VDP2 2x2 character,
+    upper left, upper right, lower left, lower right (#129), which is not a VDP1 character's row order, so a wider
+    glyph is drawn by the VDP1 only: `--glyph <w>x<h>` takes w a multiple of 8 up to 248 and h up to 255 (CMDSIZE,
+    ST-013-R3 Figure 6.19, p. 104; 248, not 504, because text.h's glyph_width is a byte), and text_vdp2_write
+    asserts a font 8 wide and whole cells high.
   - **`chars.txt`**: UTF-8 (The Unicode Standard, 3.9, Table 3-7), so it can be laid out like the sheet. A byte
     order mark at the start is skipped (Windows' Notepad writes one). LF and CR LF end lines and are no characters.
     A space is a character, so a space at a line's end is a glyph. Refused, naming the line and column: bytes that
@@ -3139,6 +3142,42 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     glyph; LF takes it back to the string's x, a glyph's height down.
   - **VDP2**: the string written into a plane's map (#122), a whole cell a glyph across and its height in cells
     down; the plane's tiles are the font's glyphs themselves. A glyph whose cells don't all fit is not written.
+- **A game's font may be a font file: a BDF font as it is, or a TrueType/OpenType font rasterized by stb_truetype**
+  (12-12-2026, #695). `satasset font <font.bdf|font.ttf|font.otf> <chars.txt> ...` (`tools/asset/fontfile.c`) gives
+  the same font a sheet gives (glyph i the character at place i of `chars.txt`, one bank, the table, `--widths`),
+  and two values more in the header: `<SYM>_BASELINE` and `<SYM>_ORIGIN_X`.
+  - **The rasterizer is stb_truetype 1.26** (public domain or MIT), the copy Dear ImGui keeps with three marked
+    fixes, from xemu's tree as stb_image came (NOTHING TWICE): a single file, no FreeType. Its coverage is float
+    arithmetic, so its object is built with contraction off (`-ffp-contract=off`, `/fp:precise`): a fused
+    multiply-add (Clang's default on ARM64) would change a dot's level from one host to another.
+  - **The size is dots to the em** (stb_truetype's ScaleForMappingEmToPixels), as a type size means, not the
+    ascender-to-descender height. **The advance** is hmtx's advanceWidth at that size rounded half up to a whole dot,
+    in integers, so every host gives the same; text.h moves the pen by it with spacing 0. A BDF glyph's advance is its
+    DWIDTH. An advance past 255 (text.h's byte) is refused, naming the glyph.
+  - **One baseline for the whole font.** text.h draws a glyph's top-left dot at the pen, so the glyph's cell holds it
+    as the pen puts it: `<SYM>_BASELINE` is the first row under the baseline, the font's ascent (BDF FONT_ASCENT, or
+    FONTBOUNDINGBOX's; hhea's ascender at the size, rounded up) or higher when a glyph of `chars.txt` reaches above
+    it, and the cell's height adds the font's descent the same way. A glyph that hangs left of the pen (DejaVu's 'j')
+    is kept whole: the pen is `<SYM>_ORIGIN_X` dots into the cell, the most any glyph reaches left of it, so a string
+    drawn at x has its pen at x + ORIGIN_X. Clipping that dot or refusing the font were the other choices; neither
+    keeps the font as its author drew it.
+  - **The cell** is the smallest that holds every glyph of `chars.txt` so placed, its width rounded up to a multiple of
+    8 (a VDP1 character's), or the one `--glyph` asks for, which must hold every glyph: one that doesn't is refused,
+    naming it and the rows and columns its dots reach.
+  - **Levels**: `--levels 16` (the default) cuts a dot's coverage (0 to 255) to the nearest of 16 levels, level k
+    being palette index k, a grey of k/15 (white at 15): a game wanting another colour gives text_vdp1_load its own
+    palette, in the same order. `--levels 2 --threshold T` (default 128) makes a dot index 1 from coverage T. A BDF
+    dot is index 1, white.
+  - **Refused, naming the character and its place in `chars.txt`**: a character the font file has no glyph for
+    (stb_truetype's glyph 0; no BDF ENCODING for it), so a PO string with a character the font lacks still fails the
+    build (its character is in `chars.txt`, as the strings format requires); a cell wider than 248 or higher than 255
+    dots; more glyphs than fit in VDP1 VRAM (512 KB, Figure 2.1, p. 18, less a command table and the font's lookup
+    table), naming the first that doesn't; more than 65535 glyphs (text.h's numbers).
+  - **The checks**: `sdk/tests/font_file` draws a BDF font (Spleen 12x24) and the sheet `make_sheet.py` made from
+    it with its own BDF reader, and `font_file.py` finds both frames equal to the BDF's bitmaps dot for dot; it
+    draws DejaVu Sans at 16 and 24 dots to the em with each glyph's advance and finds every glyph where the
+    advances `ttf_metrics.py` reads from the file put it (the glyphs' shapes are the frame's own, each drawn alone:
+    only the rasterizer knows them). The controls: a sheet with one dot moved, and the pen one dot more a glyph.
 - **Janus's VDP DMA queue moves at most 4 KB a transfer** (25-11-2026, #198). The queue runs on SCU DMA level 1,
   whose byte count is 12 bits: a longer count keeps its low 12 bits, a count of 0 is the 4 KB (the native emulator's
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
