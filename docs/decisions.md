@@ -12513,3 +12513,21 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - After main's second emu-r13 join was merged (ef2e4e7a: emulator only, and two console discs), the build and
       the hashes ran again on both platforms: the 637 the same, pn_timing's new, 638 alike on Windows and Linux.
   - **Not measured:** macOS (no access this round); the console.
+- **Round dx-r1, 12-12-2026** (#447, #688, #10, #658, #45: the debugging and developer tools). Five branches over
+  b74ed4fd, merged into `emu-join` in s484c's join worktree: dx-45 (b6244fcd, which carries dx-447's cd09a21d,
+  dx-688's eab4ae54 and dx-658's 13d04c59) and dx-10 (b8abf8f4). The one conflict was this file, the two entries kept.
+  - **The join's fix:** GCC 13 refused #447's `?:` between a captureless lambda and `nullptr` (different types; MSVC
+    converts); the hooks' lambdas are made function pointers with unary `+` (6eb6c16e), the same pointers.
+  - **Measured:**
+    - ctest on Windows (MSVC Release) and Linux (WSL): every test passes, `debug_mcp`, `debug_gdb` and `debug_rewind`
+      among them; on Windows again after the fix, `debug_*` 7 of 7.
+    - The SDK on both platforms: 638 programs, Linux's hashes equal to Windows's. Against the worktree's previous
+      build 221 differ: that build predates sdk-r13 (b74ed4fd); this round's only library change is `vdp2/map.h`'s
+      comments.
+    - `janus_check.py` and `vscode_template.py` on an installed Janus pass on both platforms; janus_check's control
+      (another frame as the template's expected one) fails as it must.
+    - Every SDK disc, 1200 frames with the US BIOS 1.01a, on the emulator before the round and after it: 638 of 638
+      frame-hash lists identical.
+  - **Not measured:** macOS; F5 and the hover inside VS Code's own window; the console.
+  - **Still open:** #688 waits for #708 (the slave inside the doorbell burst); #658 waits for #657 (the packaged
+    headless) and its console photo through the SAROO. #709, #710 and #711 came from the round.
