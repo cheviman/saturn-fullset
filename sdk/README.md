@@ -2300,6 +2300,28 @@ python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
 ```
 
+### Profiling zones
+
+`janus/sys/profile.h` marks zones of a program for the native emulator to time on each SH-2 (#693):
+`PROFILE_ZONE("name")` times the rest of its block, `PROFILE_BEGIN("name")` and `PROFILE_END("name")` a stretch that
+crosses blocks. A disc built with `saturn_add_disc(... PROFILE)` has them; without `PROFILE` the macros are nothing and
+the binary is the one without them, byte for byte. The headless writes the zones with `--zones <file>` as a Chrome
+trace JSON that Perfetto (ui.perfetto.dev) opens: a thread for the master, one for the slave and one for the VDP1's
+drawings, the V-blank in marked, each zone with its cycles. A zone costs 10-12 cycles over what it times on the
+native. On a console the macros' writes go nowhere and nothing is timed yet (#712).
+
+The check, [`tests/profile_zones`](tests/profile_zones): three zones of loops whose cycles come from the SH7604
+manual's tables (frt_perf's) on the master and the slave, 8 rounds, each zone within 0.05% of the tables from the
+second round on (the first runs with a cold cache), the trace's times matching its cycles, no zone inside another;
+the binary without `PROFILE` must equal one built from the source with the macro lines removed, and the 1200 frames'
+hashes with the zones must equal those without them. `--control length` expects one cycle more an iteration and must
+fail every zone. It needs the native emulator.
+
+```
+python3 sdk/tests/profile_zones.py build/sdk
+python3 sdk/tests/profile_zones.py build/sdk --control length
+```
+
 ### Jobs on both SH-2 and the SCU DSP
 
 `cpu/job.h` shares work between the master, the slave and the SCU DSP (#49). The master posts jobs

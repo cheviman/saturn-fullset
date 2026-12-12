@@ -359,6 +359,8 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= 	./kernel/sys/:log.h:janus/sys/
 
+INSTALL_HEADER_FILES+= 	./kernel/sys/:profile.h:janus/sys/
+
 INSTALL_HEADER_FILES+= \
 	./kernel/sys/:callback-list.h:janus/sys/
 
