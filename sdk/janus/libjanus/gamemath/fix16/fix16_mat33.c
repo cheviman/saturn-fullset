@@ -188,6 +188,15 @@ fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0, fix16_t sin_value,
 
     result->row[2].y =  fix16_mul(m21, cos_value) + fix16_mul(m22, sin_value);
     result->row[2].z = -fix16_mul(m21, sin_value) + fix16_mul(m22, cos_value);
+
+    /* The x column the turn keeps is m0's: written only into another matrix, as in place it already is, which
+     * keeps an in-place turn at its six words (#685, on the native: copying it always cost an in-place turn 18 to 31
+     * cycles, this test 4). */
+    if (result != m0) {
+        result->row[0].x = m0->row[0].x;
+        result->row[1].x = m0->row[1].x;
+        result->row[2].x = m0->row[2].x;
+    }
 }
 
 void
@@ -218,6 +227,15 @@ fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0, fix16_t sin_value,
     result->row[1].z = fix16_mul(m10, sin_value) + fix16_mul(m12, cos_value);
     result->row[2].x = fix16_mul(m20, cos_value) - fix16_mul(m22, sin_value);
     result->row[2].z = fix16_mul(m20, sin_value) + fix16_mul(m22, cos_value);
+
+    /* The y column the turn keeps is m0's: written only into another matrix, as in place it already is, which
+     * keeps an in-place turn at its six words (#685, on the native: copying it always cost an in-place turn 18 to 31
+     * cycles, this test 4). */
+    if (result != m0) {
+        result->row[0].y = m0->row[0].y;
+        result->row[1].y = m0->row[1].y;
+        result->row[2].y = m0->row[2].y;
+    }
 }
 
 void
@@ -248,6 +266,15 @@ fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0, fix16_t sin_value,
     result->row[1].y = -fix16_mul(m10, sin_value) + fix16_mul(m11, cos_value);
     result->row[2].x =  fix16_mul(m20, cos_value) + fix16_mul(m21, sin_value);
     result->row[2].y = -fix16_mul(m20, sin_value) + fix16_mul(m21, cos_value);
+
+    /* The z column the turn keeps is m0's: written only into another matrix, as in place it already is, which
+     * keeps an in-place turn at its six words (#685, on the native: copying it always cost an in-place turn 18 to 31
+     * cycles, this test 4). */
+    if (result != m0) {
+        result->row[0].z = m0->row[0].z;
+        result->row[1].z = m0->row[1].z;
+        result->row[2].z = m0->row[2].z;
+    }
 }
 
 void

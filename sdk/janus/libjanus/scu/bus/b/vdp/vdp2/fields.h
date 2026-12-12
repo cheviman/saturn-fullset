@@ -4,7 +4,7 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.6.0
+ *    Version:      0.6.1
  *    Created:      07-12-2026
  *    Modified:     08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531),
  *                  09-12-2026 (0.3.0: the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's
@@ -15,7 +15,7 @@
  *                  character control read back, #614),
  *                  09-12-2026 (0.5.0: the coordinate increment for a scale, a rotation parameter table's pairs,
  *                  RPTA's and KTCTL's fields and a perspective coefficient table's longword, #615),
- *                  09-12-2026 (0.6.0: BGON's display enables, #616)
+ *                  09-12-2026 (0.6.0: BGON's display enables, #616), 12-12-2026 (0.6.1: three pages, #687)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here keeps state, writes a register or checks what it is given: a value out of a field's range
@@ -159,7 +159,7 @@ vdp2_fields_map_offset(uint32_t page_number)
 
 /// An address's place in VDP2 VRAM: 512 KB, so its low 19 bits (ST-058-R2 3.1, Figure 3.1). The CPU's address of
 /// VRAM (25E00000H) has bits above them, which the map number would take past what VRAM holds (Table 4.8's note,
-/// p. 84) (#614).
+/// p. 83) (#614).
 #define VDP2_FIELDS_VRAM_MASK		0x7FFFFUL
 
 static inline uint32_t
@@ -169,7 +169,7 @@ vdp2_fields_vram_place(uint32_t address)
 }
 
 /// A plane's place counted in units of 800H bytes, the smallest page (1-word pattern names, 2 by 2 cells; Table 4.8,
-/// p. 84): 256 units are the 512 KB of VRAM, so a byte names any of them (#614).
+/// p. 83): 256 units are the 512 KB of VRAM, so a byte names any of them (#614).
 #define VDP2_FIELDS_MAP_UNIT_SHIFT	11
 
 static inline uint32_t
@@ -223,7 +223,7 @@ vdp2_fields_character_number(uint32_t place)
 }
 
 /// The palette number of a color's address in color RAM: a palette number counts 16 colors (Palette Number, p. 74),
-/// a color 2 bytes in color RAM modes 0 and 1 and 4 bytes in mode 2 (3.4, Figure 3.10, p. 44), so the address over
+/// a color 2 bytes in color RAM modes 0 and 1 and 4 bytes in mode 2 (3.4, Figure 3.10, p. 45), so the address over
 /// 20H or 40H, 7 bits.
 #define VDP2_FIELDS_PALETTE_SHIFT	5
 #define VDP2_FIELDS_PALETTE_4BYTE_SHIFT	6
@@ -544,7 +544,7 @@ vdp2_fields_kast(uint32_t number)
 
 /* -- #615: the reduction, the rotation parameter table's address and a coefficient table's longword -- */
 
-/// The coordinate increment for a scale (ST-058-R2 5.2, Coordinate Increment Register, p. 120-121): one over the
+/// The coordinate increment for a scale (ST-058-R2 5.2, Coordinate Increment Register, p. 127): one over the
 /// scale, both 16.16 (2^32 / scale), cut toward zero as a 64 by 32 bit division gives it, so 1.5 gives 0000.AAAA and
 /// -100.25 FFFF.FD73. The register keeps 3 integer bits and 8 of the fraction and doesn't read the rest: cutting at
 /// bit 16 and then at bit 8 is cutting the exact value at bit 8, so the VDP2 gets the reciprocal as finely as the

@@ -165,14 +165,14 @@ extern void fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
 /// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
 /// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
 ///
-/// Only the y and z columns of result are written: the x column is what result held, so result is m0 turned when
-/// it is m0 itself or already holds m0's x column. //? Into another matrix that column is left unwritten; kept
-/// as it was (#590: the angle functions give what they gave before), see #590's comment.
+/// All nine words of result are written: the y and z columns turned, the x column m0's own, which the turn keeps
+/// (#685). result is m0 times the rotation whether it is m0 itself or another matrix.
 ///
 /// @param      m0        The matrix.
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
-/// @param[out] result    The matrix turned. It may be m0: m0's six words are read before any is written.
+/// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
+///                       written, and the kept column is copied from m0 only when result is another matrix.
 extern void fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
@@ -195,14 +195,14 @@ extern void fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
 /// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
 /// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
 ///
-/// Only the x and z columns of result are written: the y column is what result held, so result is m0 turned when
-/// it is m0 itself or already holds m0's y column. //? Into another matrix that column is left unwritten; kept
-/// as it was (#590: the angle functions give what they gave before), see #590's comment.
+/// All nine words of result are written: the x and z columns turned, the y column m0's own, which the turn keeps
+/// (#685). result is m0 times the rotation whether it is m0 itself or another matrix.
 ///
 /// @param      m0        The matrix.
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
-/// @param[out] result    The matrix turned. It may be m0: m0's six words are read before any is written.
+/// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
+///                       written, and the kept column is copied from m0 only when result is another matrix.
 extern void fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
@@ -225,14 +225,14 @@ extern void fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
 /// down, its low 32 bits. A sum or difference of two is kept modulo 2^32.
 /// Any two words are taken as the sine and cosine: a pair whose squares don't sum to 1.0 scales as it turns.
 ///
-/// Only the x and y columns of result are written: the z column is what result held, so result is m0 turned when
-/// it is m0 itself or already holds m0's z column. //? Into another matrix that column is left unwritten; kept
-/// as it was (#590: the angle functions give what they gave before), see #590's comment.
+/// All nine words of result are written: the x and y columns turned, the z column m0's own, which the turn keeps
+/// (#685). result is m0 times the rotation whether it is m0 itself or another matrix.
 ///
 /// @param      m0        The matrix.
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
-/// @param[out] result    The matrix turned. It may be m0: m0's six words are read before any is written.
+/// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
+///                       written, and the kept column is copied from m0 only when result is another matrix.
 extern void fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
