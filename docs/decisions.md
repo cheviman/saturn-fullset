@@ -9408,7 +9408,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     GAME_HEIGHT - PADDLE_HEIGHT and COURT_TOP (main.c), which pong.py's rules have too. B's page, from its text grid
     (12 lines a row, 8 dots a letter), shows the TV's screen from about dot -28 to 341 and line -17 to 234, the Pong's
     -23 to 343 and -20 to 235, and `O-554`'s left edge at about dot -26: the same framing. The pages draw nothing
-    outside 320 x 224 (text from dot 8, lines 16 to 191).
+    outside 320 x 224 (text from dot 8, lines 16 to 191). What went past was the court shown while they measure: its
+    paddles follow the ball with no limit (found 12-12-2026, the #604 entry).
     A commercial game on the same TV (Golden Axe The Duel's intro, `goldenaxe-frame.jpg`) fills it with a black band
     of about 5.2% of the screen's height at the top and 3.7% at the bottom; B's page puts its 224 lines with 6.7% and
     4.4%. The picture's centre sits within about a line and a half of the game's, under what the photos measure.
@@ -10982,8 +10983,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     CEF. #527's guard stays: CEF still 1 there is a change not made, and the sync is kept.
   - VBE is cleared there, with the sync's end (#593).
   - #437's `change_late` stays: a write after VBLANK-OUT is the next blank's on the console too.
-  - //? VBE written at VBLANK-IN reaching this blank's erase is not measured (the manual has TVMR taken after the
-    display's last line, ST-013-R3 p. 34): `mic3d_clear_rows9`'s film tells.
+  - VBE written at VBLANK-IN reaches this blank's erase (the manual has TVMR taken after the display's last line,
+    ST-013-R3 p. 34): batch 2 below.
 - **libgame2d** (`frame.c` 0.4.0): 8174aa67's workaround is reverted: the erase with VBE over lines 0 to 175 again,
   and the clearing polygon over lines 176 to 223 only (15,360 dots instead of 71,680). Its reason was VBE kept over a
   blank with no change, which Janus no longer does. 8174aa67's own measure, `W-46 hold`/`Y-46 holderase` (no VBE, the
@@ -11001,8 +11002,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   fitting in the blank again with the shorter polygon; `perf_meter`'s master sync rises from about 2,750 to 5,800
   cycles a frame (the wait to line 2, under 1% of a field); `cost.py`'s figures move by 0 to 0.5%. The games A/B is
   not run: no emulator file changes and no commercial game runs Janus.
-- **Not measured**: the console with this change (batch 2: `game2d_fields` and its control, the Pong at 60,
-  `mic3d_clear_rows9` at 240 fps, `game2d_hold`), interlace, 240 and 256 lines, PAL, Linux and macOS.
+- **The console with this change** (batch 2, 77577f14, 12-12-2026, US Model 2, SAROO; two photos and three videos at
+  about 30 frames a second, read frame by frame):
+  - `2-604 fields`: 600 frames, 600 of one field, none of two; CEF 0 at the VBLANK-OUT after all 600 changes; VCNT 225
+    at IN, 2 at OUT, 11 at endFrame; BEF 1 after all 600. Every number is the native's. In its video the ball crosses
+    at 233 to 240 dots a second over five whole runs (4 dots a step: 58 to 60 steps).
+  - `3-604 fieldsctl`: 300 frames, all of two fields (three before, `C-46`), CEF 0 after all 300 changes and 1 at 300
+    of the other VBLANK-OUTs. The native's numbers but one: VCNT at OUT is 2 to 511 (0 to 2 on the native). 511 is the
+    blank's last line: with no change asked Janus doesn't wait, and the console raises VBLANK-OUT there.
+  - `4-604 pong`: the ball crosses at 232 to 234 dots a second over its three whole runs, 58 to 59 steps; 112 to 124
+    before (`A-46`). Sebas: "it runs fast, fine".
+  - `6-593 hold`, the V-blank erase back: its three lines are in all 135 frames of the video (the fewest text pixels
+    of a frame are 89% of the line's median), and stay once it stops at FRAME 120. With VBE in `L-46` only the bottom
+    line did.
+  - VBE at VBLANK-IN reaches that blank's erase: lines 0 to 175 are cleared by it alone, it is 0 again from the next
+    line 2, and the ball leaves no trail there nor do the counter's digits pile up.
+- **The `fields` disc's paddles left the court** (Sebas, 08-12 on B and C, 12-12 again): they follow the ball with no
+  limit (fields.c), so they crossed the court's line and went past line 223. It was the probe, not the framing the
+  08-12 entry looked for. fields.c 0.2.1 keeps them in the court; its records and its control's are the same.
+- **Not measured**: `mic3d_clear_rows9` at 240 fps with this change, interlace, 240 and 256 lines, PAL, Linux and macOS.
 
 ## Hardware on the bench
 

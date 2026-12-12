@@ -1201,10 +1201,12 @@ _vdp1_mode_variable_vblank_in(void)
 
             _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
-            //? Whether VBE written here, at VBLANK-IN, reaches the erase of
-            //? this blank's change is not measured on the console: the manual
-            //? has TVMR taken after the display's last line (ST-013-R3, p.34).
-            //? mic3d_clear_rows9's film at 240 fps (#593) tells.
+            /* VBE written here, at VBLANK-IN, reaches the erase of this
+             * blank's change on the console: libgame2d clears lines 0 to 175
+             * with this erase alone, VBE is 0 again at the next line 2, and
+             * neither the Pong's ball leaves a trail nor the hold probe's
+             * counter piles up there (SD folders 4-604 pong and 6-593 hold,
+             * 77577f1, 12-12-2026). */
             if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
                 _state_vdp1()->shadow_ioregs.tvmr |= VDP1_TVMR_VBE;
             }
