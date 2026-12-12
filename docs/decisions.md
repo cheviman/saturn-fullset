@@ -1306,7 +1306,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   TV's scan crosses. So in a field with no change the V-blank erase blanked rows 0 to its reach of the buffer on
   screen: a 30 fps program shows those rows one field of two. #46's hold disc saw the same with libgame2d's erase
   area, and its fields probe found CEF still 1 at the VBLANK-OUT after 300 of 600 changes, which is where
-  `_vdp1_mode_variable_vblank_out` keeps VBE a field longer (#527). It's its own issue, in Janus's sync.
+  `_vdp1_mode_variable_vblank_out` keeps VBE a field longer (#527). It's its own issue, in Janus's sync: #593, gone
+  from the film of 12-12-2026 (the #604 entry).
 - **libmic3d follows the VDP2's display mode, in units of the dots of 320 and 352** (01-12-2026, #111). It had one
   mode, 352x224, in two macros (`SCREEN_WIDTH` and `SCREEN_HEIGHT`, gone). `sdk/janus/libmic3d/display.c` works out
   each mode from TVMD.
@@ -11017,10 +11018,23 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     line did.
   - VBE at VBLANK-IN reaches that blank's erase: lines 0 to 175 are cleared by it alone, it is 0 again from the next
     line 2, and the ball leaves no trail there nor do the counter's digits pile up.
+  - `5-593 rows9`, filmed at 240 fps (1,146 captures), against the film of the fault (con-r5's `rows9`, 456 captures)
+    with the same script: each capture straightened to 352 x 240 by the picture's corners, and each bar's contrast
+    read over rows 60 to 100 and 116 to 156, above and under the erase's reach (108).
+    - The fault, a bar under the reach with nothing above it for about a field (4 captures): 47 runs of two to seven
+      captures in a row in the old film, none in the new one.
+    - The row of a bar's sharpest step: 250 of 406 in rows 104 to 111 in the old film; in the new one 12 of 392,
+      spread over the whole screen (37 at most in eight rows, 120 to 127).
+    - 24 captures of the new film have a bar only under the reach, never two in a row. They are the TV's backlight,
+      dark by zones every other capture: in the ones looked at (45, 47, 172, 174) the ruler, which every frame draws,
+      goes dark at the bar's row too, and the capture after has the bar whole. The other 20 weren't looked at one by
+      one.
+    - The bar takes a step every 4 captures, a field (read over 12 captures in a row); every 8 in the old film.
 - **The `fields` disc's paddles left the court** (Sebas, 08-12 on B and C, 12-12 again): they follow the ball with no
   limit (fields.c), so they crossed the court's line and went past line 223. It was the probe, not the framing the
   08-12 entry looked for. fields.c 0.2.1 keeps them in the court; its records and its control's are the same.
-- **Not measured**: `mic3d_clear_rows9` at 240 fps with this change, interlace, 240 and 256 lines, PAL, Linux and macOS.
+- **Not measured**: interlace, PAL and its 256 lines, Linux and macOS. 240 lines only by `rows9`'s film, not by
+  `vdp1_change`.
 
 ## Hardware on the bench
 
