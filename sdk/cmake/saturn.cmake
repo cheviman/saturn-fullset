@@ -7,9 +7,9 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.16.0
+# Version:      0.17.0
 # Created:      17-11-2026
-# Modified:     09-12-2026 (0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     12-12-2026 (0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -36,6 +36,7 @@
 #   	[LOW_WORK_RAM_SECTIONS <patterns>...]   # input sections put in low work RAM, by ld's patterns (#502)
 #   	[LOG_LEVEL error|warn|info|debug|trace]   # the log lines kept (#26); default: debug in Debug, else warn
 #   	[CRASH_SYMBOLS ON|OFF]            # a crash shows functions and lines (#25); default: ON in Debug, else OFF
+#   	[PROFILE]                         # the profiling zones are in the program (<sys/profile.h>, #693)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
@@ -65,7 +66,7 @@
 #   	SOURCES <files>...                # required
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
-#   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF])
+#   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
 # current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
@@ -111,6 +112,11 @@
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
 # specs the program has. libjanus's lines have their own (LIBJANUS_LOG_LEVEL, libjanus.cmake).
+#
+# PROFILE defines JANUS_PROFILE for the program's sources, which puts <sys/profile.h>'s zones in it (#693): each zone's
+# start and end, a longword store each, which chevoz_headless --zones writes as a Perfetto trace. Without it the macros
+# are nothing, and the program is byte for byte the one without them (sdk/tests/profile_zones.py). Only the program's
+# own sources: a library's zones would need the library built with it.
 #
 # CRASH_SYMBOLS puts the program's functions and source lines after it in its binary (satsym embed, #25), so that the
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
@@ -392,7 +398,7 @@ endfunction()
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
@@ -481,6 +487,11 @@ function(_saturn_program caller name)
 	# The log's threshold (#26), with the program's own specs too: it isn't one of the flags they replace.
 	janus_log_level_flag(_log_level "${caller}(${name}): LOG_LEVEL" "${arg_LOG_LEVEL}")
 	target_compile_options(${name} PRIVATE "${_log_level}")
+	# The profiling zones (<sys/profile.h>, #693): without PROFILE nothing defines JANUS_PROFILE, so the program's
+	# compile line is the one it had before the option existed.
+	if(arg_PROFILE)
+		target_compile_definitions(${name} PRIVATE JANUS_PROFILE=1)
+	endif()
 
 	# The specs the compile reads, which gcc finds as it finds the link's, so CMake sees neither (#192):
 	# janus-assert.specs, and janus.specs (its cc1 and asm specs) when the program has no SPECS of its own, whose
@@ -800,7 +811,7 @@ function(_saturn_program caller name)
 endfunction()
 
 function(saturn_add_program name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -809,6 +820,9 @@ function(saturn_add_program name)
 		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
 	if(arg_LOW_WORK_RAM)
 		list(APPEND _args LOW_WORK_RAM)
+	endif()
+	if(arg_PROFILE)
+		list(APPEND _args PROFILE)
 	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)
@@ -827,7 +841,7 @@ function(saturn_add_program name)
 endfunction()
 
 function(saturn_add_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS")
 	if(arg_UNPARSED_ARGUMENTS)
@@ -878,6 +892,9 @@ function(saturn_add_disc name)
 		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
 	if(arg_LOW_WORK_RAM)
 		list(APPEND _args LOW_WORK_RAM)
+	endif()
+	if(arg_PROFILE)
+		list(APPEND _args PROFILE)
 	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)

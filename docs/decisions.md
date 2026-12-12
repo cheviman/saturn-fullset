@@ -11435,6 +11435,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
   environment has none, and the launch file says so, until #711.
 
+### Profiling zones: a longword to CS0 that the native times per SH-2, written for Perfetto (#693, 12-12-2026)
+
+- **The channel is a longword write to CS0 0x02100010 (begin) and 0x02100014 (end)**, beside the Mednafen debug
+  port's 0x02100001 (#207): an empty A-bus address that the console and the native both drop, so a PROFILE disc runs
+  on a console unchanged. The native sees it through #447's `Sh2::accessHook`, which hands it the CPU that wrote; no
+  new path in the bus. The value is the zone name's address, a `static const char[]` the macro makes, and the headless
+  reads the name from memory; an end matches the open zone by address or, failing that, by the name's text, and an end
+  with no match is counted and left out, never guessed. Not taken: a port of its own with a byte per call (a name
+  needs more than a byte) and `__FILE__` in the name (it would put the build's path in the binary).
+- **Without PROFILE the macros are `((void)0)`**: measured, the disc is byte-identical to one built from the source with
+  the macro lines removed (107728 bytes, Windows). With PROFILE it is not (107824 bytes), which is the binary check's
+  control.
+- **The trace is Chrome trace JSON** (`--zones <file>`), which Perfetto opens: pid 1, tid 1 master, 2 slave, 3 VDP1;
+  each zone an `X` slice with its cycles in its args, zones still open at the end as `B`, the V-blank in as an instant
+  and each frame's last VDP1 drawing as a slice. Microseconds come from the clock in force.
+- **Each CPU is placed by its own cycle counter, anchored to the system clock at every frame's end**, not by
+  `cycles + busClock`. With the latter the slave's zones drifted against the master's by about 800 cycles a frame
+  (the master matched exactly) and Perfetto refused two overlapping slices on the slave's thread
+  (`slice_spill_overlapping_complete_event`). Anchored, the times are monotonic per thread and the trace loads with 0
+  import errors (Perfetto v59.2, its stats table). The drift itself, the slave's counter against the bus clock, is not
+  explained here. A clock change inside a zone is not split. //?
+- **Measured on the native** (sdk/tests/profile_zones, frt_perf's loops of #114, 8 rounds a CPU): a zone costs 10-12
+  cycles over its loop (64011 against the tables' 63999 for 8000 NOPS iterations; 60011 against 59999 for 6000
+  BRANCHES; 128009 against 127999 for 16000 NOPS), within the 0.05% the native holds to the tables. The first round
+  runs with a cold cache and reads 30-95 cycles over: it is shown, not judged. The 1200 frames' hashes with the zones
+  are those without them. `--control length` (one cycle more an iteration) fails all 42 zone checks and nothing else.
+- **Not done**: the console's side (the CS0 write's cost on a console, the zones timed there by the FRT: #712); #619's
+  per-function samples on the same timeline; Linux and macOS (built and run on Windows only).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
