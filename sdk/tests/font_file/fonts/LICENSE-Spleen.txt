@@ -1,5 +1,7 @@
 spleen-12x24.bdf is Spleen 12x24 2.3.0 by Frederic Cambus (https://github.com/fcambus/spleen), copied unchanged
-from the repository's master branch on 12-12-2026. Its license, the repository's LICENSE file:
+from https://raw.githubusercontent.com/fcambus/spleen/master/spleen-12x24.bdf on 12-12-2026, master at
+commit 64aa9c9e106206d4b37d132d1dc6ee4336bf917e (01-12-2026); SHA-256
+c7c604cd669ae881427e633d790592bc4fd07b16044464b64c54f254397684a2. Its license, the repository's LICENSE file:
 
 Copyright (c) 2018-2026, Frederic Cambus
 All rights reserved.
