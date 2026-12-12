@@ -11311,6 +11311,38 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   the word loop inlined three times (to 1142). Marking the SCU table's end at the close instead moved nothing. Where
   the rest goes, measured by part, and what each cut not taken would cost: #680.
 
+### janus check: a project's frame judged by the SDK's one frame check, in C (#658, 12-12-2026)
+
+- **The check moved from `sdk/tests/framecheck.py` into C** (`tools/frame/framecheck.c`), because the SDK's package
+  ships no Python (`sdk/CMakeLists.txt`'s install has no `.py`) and a user's project has to be checked with it.
+  `janus check` runs it in a project; `janus framecheck <expected.json> [<frame.png>]` is the same check alone, and
+  `framecheck.py`'s `check_disc` calls it (it finds janus in `SATURN_JANUS`, `[tools] janus` in `emulator.ini`, or
+  `build/tools/`). One check, not a copy: before `framecheck.py` lost its own, both judged 270 cases (every
+  `expected.json` of the repository and three made for the PNG's undecided pixels, a reference of another size, a
+  region past the frame; each with the matching frame, 1, 5, 40, 3000 and 60000 flipped bits and hello's real frames
+  at 600, 680, 683 and 2000) with the same lines and exit, 210 of them FAIL; the control, janus given another frame,
+  differed in 184. `framecheck.py`'s output on hello, asset (reference PNG), fade and timing is byte for byte the
+  one before. On Linux (WSL, gcc) the same comparison gave the same lines in its 310 cases (the list taken from
+  the tree with this change, so the template's `expected.json` too), and the r13 join's Linux headless wrote the
+  control's frame byte for byte as the Windows one.
+- **A project's check:** `check/expected.json` and `check/expected.png` beside its `CMakeLists.txt`; a run writes
+  `build/check/frame.png`, and on FAIL `build/check/diff.png` (the differing pixels in magenta over the frame at a
+  third of its brightness) and their count. `janus check --accept` copies the frame of the last check, the one the
+  user looked at, to the expected PNG; it refuses a frame older than the disc. Proposed for the 0.1: without it the
+  check fails on a user's first edit.
+- **1200 frames for the template**, measured 12-12-2026 on the native headless (r13 join's `chevoz_headless`, US
+  BIOS 1.01a) with the template's program (hello's `main.c`, the same A.BIN as `new_project.py` checks): the BIOS's
+  frame up to 679, a changing frame at 680-682, then the same frame from 683 to 2000 (every 20th frame from 600 to
+  1000, each frame from 660 to 700, and 1100, 1200, 1500, 2000). 1200 is the README's floor for SDK discs and leaves
+  517 frames past the first stable one.
+- **Where the headless is**: an `emulator.ini` with the sections and keys of `sdk/tests`' (relative paths from the
+  file's folder), found by `--config`, `JANUS_EMULATOR_INI`, the project's `emulator.ini` (the template's
+  `.gitignore` keeps it out) or the install's `share/janus/emulator.ini`; with no `[emulator] native`,
+  `bin/chevoz_headless` beside janus, where #657's package is to put it. The BIOS is the user's: `[bios]` as in
+  `sdk/tests`.
+- **Not yet:** the template's expected frame beside the same disc on the console through a SAROO (the issue's photo),
+  and the packaged headless (#657).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
