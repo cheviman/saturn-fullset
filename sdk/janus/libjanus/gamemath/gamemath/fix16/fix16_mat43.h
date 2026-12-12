@@ -203,22 +203,19 @@ extern void fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
-/// @brief m0's rotation turned about X by the caller's sine and cosine, and a translation (#590).
+/// @brief m0 turned about X by the caller's sine and cosine (#590): m0 times the rotation, its translation
+/// unchanged (#686).
 ///
-/// @details result's rotation is fix16_mat33_x_sincos_rotate's of m0's, written as that function writes it.
-/// Then result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: its x, y and z
-/// in that order, each the dot of result's row (the new rotation, all nine words, #685) and m0's
-/// translation as memory holds it at that moment, three mac.l, the exact products summed modulo 2^64 of which bits
-/// 16 to 47 are kept; then each of the three added to itself modulo 2^32, the translation pos3_mul adds being the
-/// same words. When result is m0, the y and z dots read the x (and y) just written.
-///
-/// //? That is not m0 times a rotation, whose translation would be m0's own: kept as it was (#590: the angle
-/// functions give what they gave before), see #590's comment.
+/// @details result's rotation is fix16_mat33_x_sincos_rotate's of m0's, all nine words as that function writes
+/// them; result's translation is m0's. A 4x3 matrix turned is m0 times the rotation, the meaning of
+/// fix16_mat33_x_sincos_rotate and of fix16_mat43_inplace_x_sincos_rotate: the rotation turns the matrix's own
+/// axes and leaves where it stands alone (Sebas's choice, #686).
 ///
 /// @param      m0        The matrix.
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
-/// @param[out] result    The matrix. It may be m0.
+/// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
+///                       another matrix.
 extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -232,22 +229,19 @@ extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
 extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
-/// @brief m0's rotation turned about Y by the caller's sine and cosine, and a translation (#590).
+/// @brief m0 turned about Y by the caller's sine and cosine (#590): m0 times the rotation, its translation
+/// unchanged (#686).
 ///
-/// @details result's rotation is fix16_mat33_y_sincos_rotate's of m0's, written as that function writes it.
-/// Then result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: its x, y and z
-/// in that order, each the dot of result's row (the new rotation, all nine words, #685) and m0's
-/// translation as memory holds it at that moment, three mac.l, the exact products summed modulo 2^64 of which bits
-/// 16 to 47 are kept; then each of the three added to itself modulo 2^32, the translation pos3_mul adds being the
-/// same words. When result is m0, the y and z dots read the x (and y) just written.
-///
-/// //? That is not m0 times a rotation, whose translation would be m0's own: kept as it was (#590: the angle
-/// functions give what they gave before), see #590's comment.
+/// @details result's rotation is fix16_mat33_y_sincos_rotate's of m0's, all nine words as that function writes
+/// them; result's translation is m0's. A 4x3 matrix turned is m0 times the rotation, the meaning of
+/// fix16_mat33_y_sincos_rotate and of fix16_mat43_inplace_y_sincos_rotate: the rotation turns the matrix's own
+/// axes and leaves where it stands alone (Sebas's choice, #686).
 ///
 /// @param      m0        The matrix.
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
-/// @param[out] result    The matrix. It may be m0.
+/// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
+///                       another matrix.
 extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -261,22 +255,19 @@ extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
 extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
-/// @brief m0's rotation turned about Z by the caller's sine and cosine, and a translation (#590).
+/// @brief m0 turned about Z by the caller's sine and cosine (#590): m0 times the rotation, its translation
+/// unchanged (#686).
 ///
-/// @details result's rotation is fix16_mat33_z_sincos_rotate's of m0's, written as that function writes it.
-/// Then result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: its x, y and z
-/// in that order, each the dot of result's row (the new rotation, all nine words, #685) and m0's
-/// translation as memory holds it at that moment, three mac.l, the exact products summed modulo 2^64 of which bits
-/// 16 to 47 are kept; then each of the three added to itself modulo 2^32, the translation pos3_mul adds being the
-/// same words. When result is m0, the y and z dots read the x (and y) just written.
-///
-/// //? That is not m0 times a rotation, whose translation would be m0's own: kept as it was (#590: the angle
-/// functions give what they gave before), see #590's comment.
+/// @details result's rotation is fix16_mat33_z_sincos_rotate's of m0's, all nine words as that function writes
+/// them; result's translation is m0's. A 4x3 matrix turned is m0 times the rotation, the meaning of
+/// fix16_mat33_z_sincos_rotate and of fix16_mat43_inplace_z_sincos_rotate: the rotation turns the matrix's own
+/// axes and leaves where it stands alone (Sebas's choice, #686).
 ///
 /// @param      m0        The matrix.
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
-/// @param[out] result    The matrix. It may be m0.
+/// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
+///                       another matrix.
 extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 

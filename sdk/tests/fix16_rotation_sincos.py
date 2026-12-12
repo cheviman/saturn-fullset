@@ -6,9 +6,10 @@ Description:  gamemath's entries that take the sine and cosine from the caller (
               compares the hashes the disc printed, each entry over its 4096 cases and each angle function over the
               65536 angles, with the hashes of the arithmetic fix16_mat33.h, fix16_mat43.h and fix16_quat.h state;
               each control must miss.
-Version:      0.2.0
+Version:      0.3.0
 Created:      10-12-2026
-Modified:     12-12-2026 (0.2.0: the rotations of a 3x3 matrix write all nine words, #685)
+Modified:     12-12-2026 (0.2.0: the rotations of a 3x3 matrix write all nine words, #685;
+              0.3.0: a 4x3 matrix turned keeps its translation, #686)
 Author:       Sebastian Toyos
 
 The reference is the headers' arithmetic, in Python integers: fix16_mul is dmuls.l's exact 64-bit product, of which
@@ -190,14 +191,11 @@ def mat33_create_xyz(mul, sc, r):
 
 
 def mat43_rotate(mul, axis, m0, s, c, r):
-	"""fix16_mat43_<axis>_sincos_rotate: the rotation as fix16_mat33_<axis>_sincos_rotate gives it into result, then
-	result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: each word the dot of
-	result's row and m0's translation as memory holds it then (x, y, z in order), then each added to itself."""
+	"""fix16_mat43_<axis>_sincos_rotate: m0 times the rotation (#686), the rotation as fix16_mat33_<axis>_sincos_rotate
+	gives it into result, the translation m0's as it held it before the call."""
+	translation = list(m0[9:12])
 	mat33_rotate(mul, axis, m0, s, c, r)
-	for k in range(3):
-		r[9 + k] = dot(mul, r[3 * k:3 * k + 3], m0[9:12])
-	for k in range(3):
-		r[9 + k] = add(r[9 + k], r[9 + k])
+	r[9:12] = translation
 
 
 def quat_euler(mul, sc):

@@ -112,7 +112,12 @@ fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0, fix16_t sin_value,
 {
     fix16_mat33_x_sincos_rotate(&m0->rotation, sin_value, cos_value,
         &result->rotation);
-    fix16_mat43_pos3_mul(result, &m0->translation, &result->translation);
+
+    /* m0 times the rotation keeps m0's translation (#686): copied only into another matrix, as in place it already
+     * is m0's. */
+    if (result != m0) {
+        result->translation = m0->translation;
+    }
 }
 
 void
@@ -132,7 +137,12 @@ fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0, fix16_t sin_value,
 {
     fix16_mat33_y_sincos_rotate(&m0->rotation, sin_value, cos_value,
         &result->rotation);
-    fix16_mat43_pos3_mul(result, &m0->translation, &result->translation);
+
+    /* m0 times the rotation keeps m0's translation (#686): copied only into another matrix, as in place it already
+     * is m0's. */
+    if (result != m0) {
+        result->translation = m0->translation;
+    }
 }
 
 void
@@ -152,7 +162,12 @@ fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0, fix16_t sin_value,
 {
     fix16_mat33_z_sincos_rotate(&m0->rotation, sin_value, cos_value,
         &result->rotation);
-    fix16_mat43_pos3_mul(result, &m0->translation, &result->translation);
+
+    /* m0 times the rotation keeps m0's translation (#686): copied only into another matrix, as in place it already
+     * is m0's. */
+    if (result != m0) {
+        result->translation = m0->translation;
+    }
 }
 
 void
