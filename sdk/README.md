@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1230,6 +1230,23 @@ The disc is `mygame/build/saturn/mygame.cue`, and `saturn-debug` is the debug bu
 [`template/`](template/) with hello's `main.c`: a `CMakeLists.txt` that calls `find_package(Janus)`, the
 `CMakePresets.json` that says what the project is, and a `CMakeUserPresets.json` that says where this
 machine's Janus is (git ignores it).
+
+The project carries its check (#658): `check/expected.json` and `check/expected.png`, hello's frame after 1200
+frames (the program leaves the BIOS at frame 680). `janus check` runs the built disc in the headless and compares
+the last frame with it, with the same code `tests/framecheck.py` judges with (`janus framecheck`,
+[`../tools/frame/framecheck.c`](../tools/frame/framecheck.c)): PASS, or FAIL with `build/check/frame.png`, the
+frame it got, and `build/check/diff.png`, where it differs (in magenta), and the count of differing pixels. When the
+program changes, look at `build/check/frame.png` and `janus check --accept` makes it the expected frame. Where the
+headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
+`tests/emulator.example.ini`'s sections, paths relative to the file; `--config` or `JANUS_EMULATOR_INI` name another,
+and the install's `share/janus/emulator.ini` is the last one looked for. With no `[emulator] native` the headless is
+`bin/chevoz_headless` beside janus, where the package is to put it (#657).
+
+```
+cd mygame
+<folder>/bin/janus check
+<folder>/bin/janus check --accept
+```
 
 ```cmake
 find_package(Janus 0.1 REQUIRED)
@@ -3231,6 +3248,14 @@ The check that an install builds what the repository builds:
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
+
+That a `janus new` project passes `janus check`, and that the same project with its first line of text changed
+fails it, with every differing pixel in the text's row marked in `diff.png` and counted, and passes again after
+`janus check --accept` (#658). The emulator.ini is `janus check`'s, its paths absolute or from its own folder:
+
+```
+python3 sdk/tests/janus_check.py <folder> <emulator.ini>
 ```
 
 And that an install into the toolchain's own folder overwrites none of the toolchain's files, and that a

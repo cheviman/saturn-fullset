@@ -1,9 +1,11 @@
 /**
  *    Name:         janus.c
- *    Description:  The SDK's command line: janus new makes a project from the installed template, janus add adds an optional library to one.
- *    Version:      0.1.1
+ *    Description:  The SDK's command line: janus new makes a project from the installed template, janus add adds an optional library to one,
+ *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
+ *                  alone, which sdk/tests/framecheck.py runs.
+ *    Version:      0.2.0
  *    Created:      18-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     12-12-2026 (0.2.0: check and framecheck, #658), 26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -23,6 +25,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
+#include <spawn.h>
+extern char **environ;
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -34,6 +39,9 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdint.h>
+
+#include "framecheck.h"
+#include "stb_image.h"
 
 /* ---- string helpers ---- */
 
@@ -1021,12 +1029,583 @@ static int cmd_add(const char *root, const char *lib, const char *folder)
 	return 0;
 }
 
+/* ---- janus framecheck and janus check: the frame check (#658) ---- */
+
+static void print_usage(FILE *f);
+
+/* What janus check reads and writes in a project, beside its CMakeLists.txt. check/ is the project's (it goes in
+   its repository); build/check/ is what a run leaves, under build/ that the template's .gitignore keeps out. */
+#define CHECK_EXPECTED "check/expected.json"
+#define CHECK_DISC_DIR "build/saturn"
+#define CHECK_OUT_DIR "build/check"
+#define CHECK_FRAME "build/check/frame.png"
+#define CHECK_DIFF "build/check/diff.png"
+/* The settings' file name: sdk/tests' emulator.ini, the same sections and keys, so one file serves both. */
+#define CHECK_INI_NAME "emulator.ini"
+#define CHECK_INI_ENV "JANUS_EMULATOR_INI"
+/* framecheck.py's BIOS_FILES: the file names of the three regions' dumps in [bios] dir. */
+static const char *const check_bios_names[][2] = {
+	{ "us", "Bios Saturn 1.01a (U) [!].bin" },
+	{ "eur", "Sega Saturn BIOS (EUR).bin" },
+	{ "jp", "Bios Saturn 1.00 (J) [!].bin" },
+};
+#define CHECK_BIOS_DEFAULT "us"
+#ifdef _WIN32
+#define CHECK_HEADLESS_NAME "chevoz_headless.exe"
+#else
+#define CHECK_HEADLESS_NAME "chevoz_headless"
+#endif
+
+static void print_lines(const fc_lines *l)
+{
+	for (size_t i = 0; i < l->n; i++)
+		printf("%s\n", l->lines[i]);
+}
+
+/* Writes where the frame differs, from the marks fc_check left. 0, or -1. */
+static int write_diff(const char *path, int w, int h, const unsigned char *rgba, const unsigned char *marks,
+	size_t *count)
+{
+	size_t n = 0;
+	for (size_t i = 0; i < (size_t)w * (size_t)h; i++)
+		n += marks[i] ? 1 : 0;
+	*count = n;
+	unsigned char *pic = (unsigned char *)malloc((size_t)w * (size_t)h * 4);
+	if (!pic) return -1;
+	fc_diff_picture(w, h, rgba, marks, pic);
+	int rc = fc_write_png(path, w, h, pic);
+	free(pic);
+	return rc;
+}
+
+/* janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]: the check sdk/tests/framecheck.py runs.
+   With no frame it reads expected.json and prints its count of frames; with one it checks it and prints every
+   line. Exit 0 everything matches, 1 not, 2 expected.json or the frame cannot be read (its reason on stderr,
+   "framecheck: " in front, as framecheck.py printed it). */
+static int cmd_framecheck(int argc, char **argv)
+{
+	const char *expected = NULL, *frame = NULL, *diff = NULL;
+	for (int i = 2; i < argc; i++) {
+		if (strcmp(argv[i], "--diff") == 0) {
+			if (i + 1 >= argc) { fprintf(stderr, "janus: --diff requires a file\n"); return 2; }
+			diff = argv[++i];
+		} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
+			fprintf(stderr, "janus: unknown option %s\n", argv[i]);
+			return 2;
+		} else if (!expected) {
+			expected = argv[i];
+		} else if (!frame) {
+			frame = argv[i];
+		} else {
+			fprintf(stderr, "janus: too many arguments\n");
+			return 2;
+		}
+	}
+	if (!expected) {
+		print_usage(stderr);
+		return 2;
+	}
+	if (diff && !frame) {
+		fprintf(stderr, "janus: --diff needs a frame\n");
+		return 2;
+	}
+
+	char err[1024];
+	fc_expected e;
+	if (fc_load_expected(expected, &e, err, sizeof(err)) != 0) {
+		fprintf(stderr, "framecheck: %s\n", err);
+		return 2;
+	}
+	if (!frame) {
+		printf("frames %ld\n", e.frames);
+		fc_free_expected(&e);
+		return 0;
+	}
+
+	int w, h, rc = 2;
+	unsigned char *rgba = NULL, *marks = NULL;
+	fc_lines lines = { 0 };
+	if (fc_read_png(frame, &w, &h, &rgba, err, sizeof(err)) != 0) {
+		fprintf(stderr, "framecheck: %s\n", err);
+		goto out;
+	}
+	marks = (unsigned char *)calloc((size_t)w * (size_t)h, 1);
+	if (!marks) { fprintf(stderr, "framecheck: out of memory\n"); goto out; }
+	int ok = fc_check(&e, w, h, rgba, &lines, marks);
+	if (ok < 0) { fprintf(stderr, "framecheck: out of memory\n"); goto out; }
+	print_lines(&lines);
+	rc = ok ? 0 : 1;
+	if (!ok && diff) {
+		size_t count;
+		if (write_diff(diff, w, h, rgba, marks, &count) != 0) {
+			fprintf(stderr, "framecheck: cannot write %s\n", diff);
+			rc = 2;
+		}
+	}
+out:
+	fc_free_lines(&lines);
+	free(marks);
+	stbi_image_free(rgba);
+	fc_free_expected(&e);
+	return rc;
+}
+
+/* ---- the settings: an emulator.ini ---- */
+
+typedef struct {
+	char *dir;       /* the file's folder: relative paths in it are from there */
+	char *native;    /* [emulator] native */
+	char *bios;      /* [bios] default: us, eur, jp or a file */
+	char *bios_dir;  /* [bios] dir */
+	char *firmware;  /* [cdblock] firmware */
+} check_ini;
+
+static void free_ini(check_ini *ini)
+{
+	free(ini->dir); free(ini->native); free(ini->bios); free(ini->bios_dir); free(ini->firmware);
+	memset(ini, 0, sizeof(*ini));
+}
+
+/* configparser's keys are case-insensitive (its optionxform lowers them); its sections are not. */
+static void lower_ascii(char *s)
+{
+	for (; *s; s++) *s = (char)tolower((unsigned char)*s);
+}
+
+static char *trim(char *s)
+{
+	while (*s == ' ' || *s == '\t') s++;
+	size_t n = strlen(s);
+	while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' || s[n - 1] == '\n')) s[--n] = '\0';
+	return s;
+}
+
+/* Reads the keys janus check uses, as Python's configparser reads them for framecheck.py: [section], key = value,
+   lines that start with # or ; are comments, an empty value is no value. 0, or -1 when the file cannot be read. */
+static int read_ini(const char *path, check_ini *ini)
+{
+	size_t size;
+	unsigned char *data = read_file(path, &size);
+	if (!data) return -1;
+	char section[64] = "";
+	char *line = (char *)data;
+	while (line && *line) {
+		char *next = strchr(line, '\n');
+		if (next) *next++ = '\0';
+		char *t = trim(line);
+		if (*t == '[') {
+			char *end = strchr(t, ']');
+			if (end) {
+				*end = '\0';
+				snprintf(section, sizeof(section), "%s", trim(t + 1));
+			}
+		} else if (*t != '#' && *t != ';' && *t != '\0') {
+			char *eq = strchr(t, '=');
+			if (eq) {
+				*eq = '\0';
+				char *key = trim(t), *value = trim(eq + 1);
+				lower_ascii(key);
+				char **slot = NULL;
+				if (strcmp(section, "emulator") == 0 && strcmp(key, "native") == 0) slot = &ini->native;
+				else if (strcmp(section, "bios") == 0 && strcmp(key, "default") == 0) slot = &ini->bios;
+				else if (strcmp(section, "bios") == 0 && strcmp(key, "dir") == 0) slot = &ini->bios_dir;
+				else if (strcmp(section, "cdblock") == 0 && strcmp(key, "firmware") == 0) slot = &ini->firmware;
+				if (slot && *value) {
+					free(*slot);
+					*slot = str_dup(value);
+				}
+			}
+		}
+		line = next;
+	}
+	free(data);
+	char *dir = str_dup(path);
+	if (!dir) return -1;
+	char *s = strrchr(dir, '/');
+	char *b = strrchr(dir, '\\');
+	if (b && (!s || b > s)) s = b;
+	if (s) *s = '\0'; else { free(dir); dir = str_dup("."); }
+	ini->dir = dir;
+	return 0;
+}
+
+static int is_absolute(const char *p)
+{
+	if (p[0] == '/' || p[0] == '\\') return 1;
+	return isalpha((unsigned char)p[0]) && p[1] == ':';
+}
+
+/* A path from the settings: relative ones are from the file's folder (sdk/tests' are from the repository's root,
+   which an outside project doesn't have). */
+static char *ini_path(const check_ini *ini, const char *value)
+{
+	return is_absolute(value) ? str_dup(value) : str_join(ini->dir, value);
+}
+
+/* ---- running the headless ---- */
+
+#ifdef _WIN32
+/* One argument quoted for CommandLineToArgvW and the CRT, which is how the headless reads its command line:
+   backslashes before a quote doubled, quotes escaped, the whole in quotes. */
+static void append_quoted(wchar_t *out, size_t *pos, const wchar_t *arg)
+{
+	out[(*pos)++] = L'"';
+	for (const wchar_t *p = arg;; p++) {
+		size_t slashes = 0;
+		while (*p == L'\\') { slashes++; p++; }
+		if (*p == L'\0') {
+			for (size_t i = 0; i < slashes * 2; i++) out[(*pos)++] = L'\\';
+			break;
+		}
+		if (*p == L'"') {
+			for (size_t i = 0; i < slashes * 2 + 1; i++) out[(*pos)++] = L'\\';
+		} else {
+			for (size_t i = 0; i < slashes; i++) out[(*pos)++] = L'\\';
+		}
+		out[(*pos)++] = *p;
+	}
+	out[(*pos)++] = L'"';
+}
+
+/* Runs argv[0] with argv, its output on ours; its exit code, or -1 when it cannot start. */
+static int run_process(char *const *argv)
+{
+	size_t cap = 1, n = 0;
+	wchar_t **w = NULL;
+	for (n = 0; argv[n]; n++) {}
+	w = (wchar_t **)calloc(n, sizeof(*w));
+	if (!w) return -1;
+	for (size_t i = 0; i < n; i++) {
+		if (utf8_to_wide(argv[i], &w[i]) != 0) { cap = 0; break; }
+		cap += wcslen(w[i]) * 2 + 3;
+	}
+	int rc = -1;
+	wchar_t *cmd = cap ? (wchar_t *)malloc(cap * sizeof(wchar_t)) : NULL;
+	if (cmd) {
+		size_t pos = 0;
+		for (size_t i = 0; i < n; i++) {
+			if (i) cmd[pos++] = L' ';
+			append_quoted(cmd, &pos, w[i]);
+		}
+		cmd[pos] = L'\0';
+		STARTUPINFOW si;
+		PROCESS_INFORMATION pi;
+		memset(&si, 0, sizeof(si));
+		si.cb = sizeof(si);
+		if (CreateProcessW(w[0], cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+			DWORD code = 1;
+			WaitForSingleObject(pi.hProcess, INFINITE);
+			GetExitCodeProcess(pi.hProcess, &code);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			rc = (int)code;
+		}
+		free(cmd);
+	}
+	for (size_t i = 0; i < n; i++) free(w[i]);
+	free(w);
+	return rc;
+}
+
+static void remove_file(const char *path)
+{
+	wchar_t *w = NULL;
+	if (utf8_to_wide(path, &w) != 0) return;
+	_wremove(w);
+	free(w);
+}
+
+/* The file's last write time, in the platform's units: only compared with another of the same call. */
+static int file_mtime(const char *path, unsigned long long *t)
+{
+	wchar_t *w = NULL;
+	if (utf8_to_wide(path, &w) != 0) return -1;
+	WIN32_FILE_ATTRIBUTE_DATA a;
+	BOOL ok = GetFileAttributesExW(w, GetFileExInfoStandard, &a);
+	free(w);
+	if (!ok) return -1;
+	*t = ((unsigned long long)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
+	return 0;
+}
+#else
+static void remove_file(const char *path)
+{
+	remove(path);
+}
+
+static int run_process(char *const *argv)
+{
+	pid_t pid;
+	if (posix_spawn(&pid, argv[0], NULL, NULL, argv, environ) != 0) return -1;
+	int status;
+	if (waitpid(pid, &status, 0) < 0) return -1;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static int file_mtime(const char *path, unsigned long long *t)
+{
+	struct stat st;
+	if (stat(path, &st) != 0) return -1;
+#ifdef __APPLE__
+	*t = (unsigned long long)st.st_mtimespec.tv_sec * 1000000000ull + (unsigned long long)st.st_mtimespec.tv_nsec;
+#else
+	*t = (unsigned long long)st.st_mtim.tv_sec * 1000000000ull + (unsigned long long)st.st_mtim.tv_nsec;
+#endif
+	return 0;
+}
+#endif
+
+/* ---- janus check ---- */
+
+typedef struct {
+	char *cue;
+	int count;
+} cue_ctx;
+
+static int cue_cb(const char *name, int is_dir, void *user)
+{
+	cue_ctx *c = (cue_ctx *)user;
+	size_t n = strlen(name);
+	if (!is_dir && n > 4 && strcmp(name + n - 4, ".cue") == 0) {
+		c->count++;
+		if (!c->cue) c->cue = str_dup(name);
+	}
+	return 0;
+}
+
+/* The settings file: --config, then JANUS_EMULATOR_INI, then the project's emulator.ini, then the install's
+   share/janus/emulator.ini. NULL when there is none. */
+static char *find_ini(const char *root, const char *project, const char *config)
+{
+	if (config) return str_dup(config);
+	const char *env = getenv(CHECK_INI_ENV);
+	if (env && *env) return str_dup(env);
+	char *p = str_join(project, CHECK_INI_NAME);
+	if (p && path_exists(p)) return p;
+	free(p);
+	p = str_join(root, "share/janus/" CHECK_INI_NAME);
+	if (p && path_exists(p)) return p;
+	free(p);
+	return NULL;
+}
+
+static int copy_file(const char *from, const char *to)
+{
+	size_t size;
+	unsigned char *data = read_file(from, &size);
+	if (!data) return -1;
+	FILE *f = open_wb(to);
+	int rc = -1;
+	if (f) {
+		rc = (size == 0 || fwrite(data, 1, size, f) == size) ? 0 : -1;
+		if (fclose(f) != 0) rc = -1;
+	}
+	free(data);
+	return rc;
+}
+
+/* janus check [<project folder>] [--accept] [--config <ini>] [--disc <cue>]: runs the project's disc in the
+   headless for expected.json's count of frames and checks the last frame. 0 PASS, 1 FAIL, 2 the check cannot run.
+   With --accept, the frame the last check wrote (build/check/frame.png, which the user has looked at) becomes the
+   project's expected frame. */
+static int cmd_check(const char *root, int argc, char **argv)
+{
+	const char *project = ".", *config = NULL, *disc = NULL;
+	int accept = 0, have_project = 0;
+	for (int i = 2; i < argc; i++) {
+		if (strcmp(argv[i], "--accept") == 0) {
+			accept = 1;
+		} else if (strcmp(argv[i], "--config") == 0 || strcmp(argv[i], "--disc") == 0) {
+			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a file\n", argv[i]); return 2; }
+			if (argv[i][2] == 'c') config = argv[++i]; else disc = argv[++i];
+		} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
+			fprintf(stderr, "janus: unknown option %s\n", argv[i]);
+			return 2;
+		} else if (!have_project) {
+			project = argv[i];
+			have_project = 1;
+		} else {
+			fprintf(stderr, "janus: too many arguments\n");
+			return 2;
+		}
+	}
+
+	int rc = 2;
+	char err[1024];
+	fc_expected e;
+	memset(&e, 0, sizeof(e));
+	check_ini ini;
+	memset(&ini, 0, sizeof(ini));
+	char *expected = str_join(project, CHECK_EXPECTED);
+	char *frame = str_join(project, CHECK_FRAME);
+	char *diff = str_join(project, CHECK_DIFF);
+	char *out_dir = str_join(project, CHECK_OUT_DIR);
+	char *build_dir = str_join(project, "build");
+	char *cue = NULL, *ini_file = NULL, *headless = NULL, *bios = NULL, *firmware = NULL;
+	unsigned char *rgba = NULL, *marks = NULL;
+	fc_lines lines = { 0 };
+	if (!expected || !frame || !diff || !out_dir || !build_dir) goto out;
+
+	if (fc_load_expected(expected, &e, err, sizeof(err)) != 0) {
+		fprintf(stderr, "janus: %s\n", err);
+		goto out;
+	}
+
+	/* The disc: --disc, or the one .cue the project's build wrote. */
+	if (disc) {
+		cue = str_dup(disc);
+	} else {
+		char *disc_dir = str_join(project, CHECK_DISC_DIR);
+		cue_ctx cc = { NULL, 0 };
+		if (disc_dir && path_is_dir(disc_dir)) list_dir(disc_dir, cue_cb, &cc);
+		if (cc.count == 1) cue = str_join(disc_dir, cc.cue);
+		else if (cc.count == 0) fprintf(stderr, "janus: no disc in %s: build the project first (cmake --build --preset saturn)\n", disc_dir ? disc_dir : CHECK_DISC_DIR);
+		else fprintf(stderr, "janus: %d discs in %s: say which with --disc\n", cc.count, disc_dir);
+		free(cc.cue);
+		free(disc_dir);
+		if (!cue) goto out;
+	}
+	if (!path_exists(cue)) {
+		fprintf(stderr, "janus: %s: no such disc\n", cue);
+		goto out;
+	}
+
+	if (accept) {
+		/* The frame the user looked at, not a new run: a frame older than the disc is of another program. */
+		unsigned long long tf, tc;
+		if (!e.png_path) {
+			fprintf(stderr, "janus: %s names no \"png\": its check is by regions, which --accept cannot write\n", expected);
+			goto out;
+		}
+		if (file_mtime(frame, &tf) != 0) {
+			fprintf(stderr, "janus: no %s: run janus check first and look at the frame it writes\n", frame);
+			goto out;
+		}
+		if (file_mtime(cue, &tc) == 0 && tf < tc) {
+			fprintf(stderr, "janus: %s is older than %s: run janus check again and look at the new frame\n", frame, cue);
+			goto out;
+		}
+		if (copy_file(frame, e.png_path) != 0) {
+			fprintf(stderr, "janus: cannot write %s\n", e.png_path);
+			goto out;
+		}
+		printf("accepted: %s is now %s\n", frame, e.png_path);
+		rc = 0;
+		goto out;
+	}
+
+	/* Where the headless and the BIOS are. */
+	ini_file = find_ini(root, project, config);
+	if (ini_file && read_ini(ini_file, &ini) != 0) {
+		fprintf(stderr, "janus: cannot read %s\n", ini_file);
+		goto out;
+	}
+	if (ini.native) {
+		headless = ini_path(&ini, ini.native);
+	} else {
+		/*? #657: the package puts the headless beside janus, in the install's bin/; until it does, a build's
+		   chevoz_headless is named in emulator.ini's [emulator] native. */
+		headless = str_join(root, "bin/" CHECK_HEADLESS_NAME);
+	}
+	if (!headless || !path_exists(headless)) {
+		fprintf(stderr, "janus: no headless at %s: set [emulator] native in an %s (--config, %s, the project's or "
+			"the install's share/janus/)\n", headless ? headless : "?", CHECK_INI_NAME, CHECK_INI_ENV);
+		goto out;
+	}
+	const char *bios_choice = ini.bios ? ini.bios : CHECK_BIOS_DEFAULT;
+	for (size_t i = 0; i < sizeof(check_bios_names) / sizeof(check_bios_names[0]); i++) {
+		if (strcmp(bios_choice, check_bios_names[i][0]) == 0) {
+			if (!ini.bios_dir) {
+				fprintf(stderr, "janus: BIOS %s: no [bios] dir in %s\n", bios_choice, ini_file ? ini_file : "an " CHECK_INI_NAME);
+				goto out;
+			}
+			char *d = ini_path(&ini, ini.bios_dir);
+			bios = d ? str_join(d, check_bios_names[i][1]) : NULL;
+			free(d);
+			break;
+		}
+	}
+	if (!bios && ini.bios) bios = ini_path(&ini, ini.bios);
+	if (!bios || !path_exists(bios)) {
+		fprintf(stderr, "janus: %s: no such BIOS\n", bios ? bios : bios_choice);
+		goto out;
+	}
+	if (ini.firmware && strcmp(ini.firmware, "none") != 0) firmware = ini_path(&ini, ini.firmware);
+
+	if (!path_is_dir(build_dir)) make_dir(build_dir);
+	if (!path_is_dir(out_dir) && make_dir(out_dir) != 0) {
+		fprintf(stderr, "janus: cannot create %s\n", out_dir);
+		goto out;
+	}
+
+	/* The headless's arguments are framecheck.py's: <disc.cue> <frames> <bios> --png <file>
+	   [--cdblock-firmware <file>]. An earlier frame goes first, so a run that writes none isn't judged by it. */
+	char frames_text[24];
+	snprintf(frames_text, sizeof(frames_text), "%ld", e.frames);
+	char *args[9];
+	int na = 0;
+	args[na++] = headless;
+	args[na++] = cue;
+	args[na++] = frames_text;
+	args[na++] = bios;
+	args[na++] = "--png";
+	args[na++] = frame;
+	if (firmware) { args[na++] = "--cdblock-firmware"; args[na++] = firmware; }
+	args[na] = NULL;
+	remove_file(frame);
+	remove_file(diff);
+	fflush(stdout);
+	int code = run_process(args);
+	if (code != 0 || !path_exists(frame)) {
+		if (code < 0) printf("FAIL: %s did not start\n", headless);
+		else printf("FAIL: the headless ended with %d%s\n", code, path_exists(frame) ? "" : " and wrote no frame");
+		rc = 1;
+		goto out;
+	}
+
+	int w, h;
+	if (fc_read_png(frame, &w, &h, &rgba, err, sizeof(err)) != 0) {
+		fprintf(stderr, "janus: %s\n", err);
+		goto out;
+	}
+	marks = (unsigned char *)calloc((size_t)w * (size_t)h, 1);
+	if (!marks) goto out;
+	int ok = fc_check(&e, w, h, rgba, &lines, marks);
+	if (ok < 0) goto out;
+	print_lines(&lines);
+	if (ok) {
+		printf("PASS: %s, %ld frames, against %s\n", cue, e.frames, expected);
+		rc = 0;
+	} else {
+		size_t count = 0;
+		if (write_diff(diff, w, h, rgba, marks, &count) != 0) {
+			fprintf(stderr, "janus: cannot write %s\n", diff);
+			goto out;
+		}
+		printf("FAIL: %zu pixels differ. The frame: %s; where it differs (magenta): %s\n", count, frame, diff);
+		printf("      If the new frame is right, janus check --accept makes it the expected one.\n");
+		rc = 1;
+	}
+
+out:
+	fc_free_lines(&lines);
+	free(marks);
+	stbi_image_free(rgba);
+	fc_free_expected(&e);
+	free_ini(&ini);
+	free(expected); free(frame); free(diff); free(out_dir); free(build_dir);
+	free(cue); free(ini_file); free(headless); free(bios); free(firmware);
+	return rc;
+}
+
 /* ---- main ---- */
 
 static void print_usage(FILE *f)
 {
 	fprintf(f, "usage: janus new <folder> [--title <text>]\n");
 	fprintf(f, "       janus add <library> [<project folder>]\n");
+	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
+	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]\n");
 	fprintf(f, "       janus --version\n");
 	fprintf(f, "       janus --help\n");
 }
@@ -1077,7 +1656,7 @@ int main(int c_argc, char **c_argv)
 	const char *cmd = argv[1];
 
 	if (strcmp(cmd, "--version") == 0) {
-		printf("janus 0.1.0\n");
+		printf("janus 0.2.0\n");
 		rc = 0;
 		goto done;
 	}
@@ -1310,6 +1889,21 @@ int main(int c_argc, char **c_argv)
 		if (!folder) folder = ".";
 
 		rc = cmd_add(root, lib, folder);
+		goto done;
+	}
+
+	if (strcmp(cmd, "framecheck") == 0) {
+		rc = cmd_framecheck(argc, argv);
+		goto done;
+	}
+
+	if (strcmp(cmd, "check") == 0) {
+		root = get_root();
+		if (!root) {
+			fprintf(stderr, "janus: cannot determine executable path\n");
+			goto done;
+		}
+		rc = cmd_check(root, argc, argv);
 		goto done;
 	}
 
