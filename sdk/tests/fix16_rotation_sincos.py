@@ -6,16 +6,17 @@ Description:  gamemath's entries that take the sine and cosine from the caller (
               compares the hashes the disc printed, each entry over its 4096 cases and each angle function over the
               65536 angles, with the hashes of the arithmetic fix16_mat33.h, fix16_mat43.h and fix16_quat.h state;
               each control must miss.
-Version:      0.1.0
+Version:      0.2.0
 Created:      10-12-2026
-Modified:     10-12-2026
+Modified:     12-12-2026 (0.2.0: the rotations of a 3x3 matrix write all nine words, #685)
 Author:       Sebastian Toyos
 
 The reference is the headers' arithmetic, in Python integers: fix16_mul is dmuls.l's exact 64-bit product, of which
 bits 16 to 47 are kept (the product over 65536 rounded down, its low 32 bits); a sum or a difference of products is
 kept modulo 2^32; fix16_mat33_mul's dot of a row and a column is three mac.l, the exact products summed modulo 2^64
 (SR's S bit clear) and bits 16 to 47 of the sum kept. Each entry's words go in as they are written in the headers,
-in place or into another matrix, the words the entry doesn't write being what the result held before. The angle
+in place or into another matrix, the words the entry doesn't write being what the result held before (since #685
+the rotations of a 3x3 matrix write all nine, the axis's column being m0's). The angle
 functions are their entries given fix16_sincos's sine and cosine: gamemath's table of 1024 steps a turn
 (fix16_sin.inc, read from the tree), the angle's top 10 bits, the cosine a quarter turn on; the quaternions take
 them of the half angle, angle_int32_to(a) >> 1.
@@ -141,21 +142,23 @@ def neg(a):
 # the same list.
 
 def mat33_rotate(mul, axis, m0, s, c, r):
-	"""fix16_mat33_<axis>_sincos_rotate: m0 times the rotation, two columns of each row written."""
+	"""fix16_mat33_<axis>_sincos_rotate: m0 times the rotation, all nine words written: two columns of each row
+	turned, the axis's column m0's own (#685), as m0 held them before the call."""
+	src = list(m0[0:9])
+	r[0:9] = src
 	if axis == "x":
-		i, j = 1, 2
-		rows = [(m0[3 * k + 1], m0[3 * k + 2]) for k in range(3)]
-		for k, (p, q) in enumerate(rows):
-			r[3 * k + i] = add(mul(p, c), mul(q, s))
-			r[3 * k + j] = add(neg(mul(p, s)), mul(q, c))
+		for k in range(3):
+			p, q = src[3 * k + 1], src[3 * k + 2]
+			r[3 * k + 1] = add(mul(p, c), mul(q, s))
+			r[3 * k + 2] = add(neg(mul(p, s)), mul(q, c))
 	elif axis == "y":
-		rows = [(m0[3 * k], m0[3 * k + 2]) for k in range(3)]
-		for k, (p, q) in enumerate(rows):
+		for k in range(3):
+			p, q = src[3 * k], src[3 * k + 2]
 			r[3 * k] = sub(mul(p, c), mul(q, s))
 			r[3 * k + 2] = add(mul(p, s), mul(q, c))
 	else:
-		rows = [(m0[3 * k], m0[3 * k + 1]) for k in range(3)]
-		for k, (p, q) in enumerate(rows):
+		for k in range(3):
+			p, q = src[3 * k], src[3 * k + 1]
 			r[3 * k] = add(mul(p, c), mul(q, s))
 			r[3 * k + 1] = add(neg(mul(p, s)), mul(q, c))
 

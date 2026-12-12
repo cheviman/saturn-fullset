@@ -207,7 +207,7 @@ extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
 ///
 /// @details result's rotation is fix16_mat33_x_sincos_rotate's of m0's, written as that function writes it.
 /// Then result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: its x, y and z
-/// in that order, each the dot of result's row (the new rotation, its unwritten column included) and m0's
+/// in that order, each the dot of result's row (the new rotation, all nine words, #685) and m0's
 /// translation as memory holds it at that moment, three mac.l, the exact products summed modulo 2^64 of which bits
 /// 16 to 47 are kept; then each of the three added to itself modulo 2^32, the translation pos3_mul adds being the
 /// same words. When result is m0, the y and z dots read the x (and y) just written.
@@ -236,7 +236,7 @@ extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
 ///
 /// @details result's rotation is fix16_mat33_y_sincos_rotate's of m0's, written as that function writes it.
 /// Then result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: its x, y and z
-/// in that order, each the dot of result's row (the new rotation, its unwritten column included) and m0's
+/// in that order, each the dot of result's row (the new rotation, all nine words, #685) and m0's
 /// translation as memory holds it at that moment, three mac.l, the exact products summed modulo 2^64 of which bits
 /// 16 to 47 are kept; then each of the three added to itself modulo 2^32, the translation pos3_mul adds being the
 /// same words. When result is m0, the y and z dots read the x (and y) just written.
@@ -265,7 +265,7 @@ extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
 ///
 /// @details result's rotation is fix16_mat33_z_sincos_rotate's of m0's, written as that function writes it.
 /// Then result's translation is fix16_mat43_pos3_mul(result, m0's translation) written over itself: its x, y and z
-/// in that order, each the dot of result's row (the new rotation, its unwritten column included) and m0's
+/// in that order, each the dot of result's row (the new rotation, all nine words, #685) and m0's
 /// translation as memory holds it at that moment, three mac.l, the exact products summed modulo 2^64 of which bits
 /// 16 to 47 are kept; then each of the three added to itself modulo 2^32, the translation pos3_mul adds being the
 /// same words. When result is m0, the y and z dots read the x (and y) just written.
