@@ -10548,6 +10548,57 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   input set before a frame and at its start give the same state, not the plain one. Control (`--control`): a
   register written at frame 60 is found in the end state. Linux and macOS not run here.
 
+### Time travel: a state every 60 frames and a run forward from it (#10, 12-12-2026)
+
+- **A step back loads a state and runs forward; nothing runs backwards and nothing is patched.** The session keeps a
+  save state at the start of every `interval` frames (`Session::setHistory`; the MCP server starts with 60 and 32 of
+  them). A step back loads the latest one at or before the point and runs the frames from it, with the scheduled
+  inputs, to the point: the machine is deterministic, so that run is the run that was made. Not taken: undo logs of
+  every write (a second model of every chip's state) and a frame loop that returns mid-segment (#447's decision above).
+- **A point inside a frame is its frame's start and a count.** In every run that can stop, each processor's
+  instructions are counted from its frame's start: an SH-2's when its after-hook says one ran, the 68000's and the
+  DSP's at their hook before each one. A step back of `p` undoes `p`'s last instruction: an SH-2 stands right after the
+  instruction before it (where a step that ran it started; the frame's start when it was the frame's first), the 68000
+  and the DSP at their hook before it. With no instruction of `p` in the frame, the frames before are run from the
+  history to count theirs (60 by default). A point inside a frame has no save state of its own: the frame loop's
+  locals aren't state (#447), so "a state inside a frame" is that pair, and a fresh machine reaches it by loading the
+  frame's start and stepping.
+- **What breaks the history begins it again** at the next frame's start: a write (`writeMemory`, `writeRegister`), an
+  input set now (`setInput`: no frame says when it came), a state loaded, a power-on. A scheduled input drops the
+  states after its frame (they are of a run without it). A rewind over a scheduled button replays it.
+- **The states are held deflated**, with the miniz libchdr already builds (its compressing half turned on), on a
+  thread of their own: deflating a Sonic R state takes longer than saving it, and the frames would wait. A saved
+  state is 9.6-10.1 MB; deflated (level 1) it is 102 KB on the SDK's stream sample, 174 KB on mic3d_fov0, 1.5-1.8 MB
+  on Sonic R and 1.9 MB on Daytona USA. 32 states, 32 seconds back, hold about 60 MB on those two games.
+- **`StateIo` copies an array of plain values in one go** (`std::array` and C arrays; bools and pointers keep their
+  walk). The work RAMs were walked a byte at a time: saving took 125 ms on the synthetic ROM, now 16 ms. The bytes are
+  the same: states saved by the build before and after are equal (sha-256) on the synthetic ROM at frame 120 and on
+  stream, mic3d_fov0 and Sonic R at frame 1200.
+- **`debug::frameHash`** gives a frame's picture hash, the number `--frame-hashes` writes, and the whole state's, with
+  the machine saved and put back around composing (as `screenshot`); the MCP's `run` gives them with `hashes`.
+- Measured (Windows, MSVC; `tests/debug/rewind.py`, N = 1200 on the discs, 120 on the synthetic ROM, then 600 frames):
+  on the SDK's stream sample (sound through Janus's 68000 driver) and mic3d_fov0 (3D), Sonic R (both SH-2s, CD reads,
+  sound) and Daytona USA (BIOS 1.00a (U)), and the synthetic ROM (all four processors):
+  - the uninterrupted run's 600 pictures are the headless's `--frame-hashes` lines; the state of frame N loaded into
+    the same machine, into a fresh process, and held inside frame N by 100 line steps and 3 master steps (in both
+    processes, which reach the same registers and memory there) gives the same 600 picture and state hashes. Nothing
+    diverged: no member was found missing from the state on these discs, over these frames.
+  - one instruction back on the master, the slave and the 68000 (and the DSP on the synthetic ROM: none of the discs
+    runs it at that point) lands where the step came from: every processor's registers and the first 64 KB of both
+    work RAMs and sound RAM equal; stepping again lands where the step did. One frame back, from inside a frame and
+    from two frames on, gives the frame's start's state byte for byte.
+  - nine frames back over a button scheduled at N + 3 and forward again gives the same hashes; without the button the
+    state differs from the frame it is set on, and is the same before it.
+  - control: frame N's state with the scheduler's clock taken from frame N + 600's (what a load that left that member
+    out would leave in the same machine) diverges at frame N + 1 on all five.
+  - cost on Sonic R: a step back 59 frames past a state 0.51-0.52 s, 2 frames past 0.06-0.10 s. 600 frames from 1200
+    with the history on and off, four pairs interleaved and counterbalanced: 14.89-15.29 s on, 14.60-15.06 s off,
+    signs +-++ (with the deflate on the frames' thread it was ++++, +1.4 s: why it moved).
+  - stream, mic3d_fov0 and Daytona USA ran on the build that still deflated on the frames' thread; the final build
+    ran Sonic R and the synthetic ROM again (PASS), and ctest: 76 of 76, `debug_rewind` (the synthetic ROM, 120
+    frames) among them.
+  - Not run: Linux and macOS; the window (CHEVOZ_WINDOW=OFF), which uses none of the new calls.
+
 ### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
 
 - **The description** (`kernel/sys/init.h`): a program defines `const sys_start_t sys_start`, and every field it
