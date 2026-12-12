@@ -1248,6 +1248,44 @@ cd mygame
 <folder>/bin/janus check --accept
 ```
 
+`janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
+`build/run/frame.png`; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
+lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
+serves the headless's MCP tools (#447) on stdin and stdout. `--preset` picks the build folder whose disc it runs
+(`saturn` by default), `--disc` a disc of your own.
+
+```
+<folder>/bin/janus run --preset saturn-debug
+<folder>/bin/janus run --preset saturn-debug --gdb 2345
+sh2eb-elf-gdb -ex "target remote 127.0.0.1:2345" build/saturn-debug/mygame.elf
+```
+
+The project opens in VS Code as it is (#45). `.vscode/tasks.json` builds the `saturn-debug` preset (Terminal >
+Run Build Task) and runs its disc (`Janus: run in the emulator`); `.vscode/launch.json` is F5: it builds, starts
+`janus run --gdb`, connects sh2eb-elf-gdb with the C/C++ extension's debug adapter and stops at `main`, so a
+breakpoint in the C source stops there. clangd reads the project as the build compiles it (`.clangd`, below), but
+its hover on a macro shows only the definition, never its comment, and every register is a macro: Janus's own
+extension gives that hover, so one on a VDP2 register (`TVMD`, `VDP2(TVSTAT)`) shows its name, address and bits from
+Janus's `vdp2/map.h`. It is installed once from the Janus folder:
+
+```
+code --install-extension <folder>/share/janus/vscode/janus.vsix
+```
+
+The extensions are in `.vscode/extensions.json`; where janus, the toolchain and cmake are, and gdb's port, in
+`.vscode/settings.json`, which `janus new` writes and git ignores. `.mcp.json` gives Claude Code, opened in the
+project, the headless's tools through `janus run --mcp` (git ignores it too: it names this machine's Janus).
+The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
+task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
+server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):
+
+```
+python3 sdk/tests/vscode_template.py <folder> <emulator.ini>
+```
+
+On Windows the toolchain's gdb dies at startup unless `TERM` is `xterm`, `vt100` or `#win32con` (#711): until
+that is fixed, set `TERM=xterm` in the user's environment before VS Code starts; the check sets it for gdb itself.
+
 ```cmake
 find_package(Janus 0.1 REQUIRED)
 saturn_add_disc(mygame

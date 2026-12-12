@@ -1,0 +1,51 @@
+// Name:         .vscode/tasks.json
+// Description:  @JANUS_PROJECT@'s build and run in VS Code (#45): Terminal > Run Build Task builds the saturn-debug
+//               preset, "Janus: run in the emulator" runs its disc in the headless and writes the last frame to
+//               build/run/frame.png. The tools come from .vscode/settings.json; the headless and the BIOS from
+//               emulator.ini, as janus check finds them.
+// Version:      0.1.0
+// Created:      12-12-2026
+// Modified:     12-12-2026
+// Author:       Sebastian Toyos
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			// The saturn preset's folder holds the compile database .clangd reads, and the disc janus check runs.
+			"label": "Janus: configure saturn",
+			"type": "process",
+			"command": "${config:janus.cmake}",
+			"args": ["--preset", "saturn"],
+			"options": {"cwd": "${workspaceFolder}"},
+			"problemMatcher": []
+		},
+		{
+			"label": "Janus: configure",
+			"type": "process",
+			"command": "${config:janus.cmake}",
+			"args": ["--preset", "saturn-debug"],
+			"options": {"cwd": "${workspaceFolder}"},
+			"dependsOn": "Janus: configure saturn",
+			"problemMatcher": []
+		},
+		{
+			"label": "Janus: build",
+			"type": "process",
+			"command": "${config:janus.cmake}",
+			"args": ["--build", "--preset", "saturn-debug"],
+			"options": {"cwd": "${workspaceFolder}"},
+			"dependsOn": "Janus: configure",
+			"group": {"kind": "build", "isDefault": true},
+			"problemMatcher": {"base": "$gcc", "fileLocation": "absolute"}
+		},
+		{
+			"label": "Janus: run in the emulator",
+			"type": "process",
+			"command": "${config:janus.root}/bin/janus",
+			"args": ["run", "--preset", "saturn-debug"],
+			"options": {"cwd": "${workspaceFolder}"},
+			"dependsOn": "Janus: build",
+			"problemMatcher": []
+		}
+	]
+}

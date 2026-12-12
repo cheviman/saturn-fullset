@@ -1,0 +1,38 @@
+// Name:         .vscode/launch.json
+// Description:  F5 debugs @JANUS_PROJECT@ in the emulator (#45): builds the saturn-debug preset, starts janus run
+//               --gdb (the headless's gdb stub, #688: the disc loaded and held before its first frame), connects
+//               sh2eb-elf-gdb to it with the C/C++ extension's debug adapter and stops at main. The SH-2s are gdb's
+//               threads 1 (master) and 2 (slave). Ending the session kills the program and the headless ends.
+//               In the Debug Console: -exec monitor frame, -exec monitor hash, -exec monitor run-to <frame> (then
+//               -exec maint flush register-cache: gdb isn't told the machine ran).
+// Version:      0.1.0
+// Created:      12-12-2026
+// Modified:     12-12-2026
+// Author:       Sebastian Toyos
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "Janus: debug in the emulator",
+			"type": "cppdbg",
+			"request": "launch",
+			"program": "${workspaceFolder}/build/saturn-debug/@JANUS_PROJECT@.elf",
+			"cwd": "${workspaceFolder}",
+			"MIMode": "gdb",
+			"miDebuggerPath": "${config:janus.toolchain}/bin/sh2eb-elf-gdb",
+			// //? #711: on Windows the toolchain's gdb dies at startup unless TERM is xterm, vt100 or #win32con, and VS
+			// Code's environment usually has no TERM: until #711, set TERM=xterm in the user's environment.
+			"windows": {
+				"miDebuggerPath": "${config:janus.toolchain}/bin/sh2eb-elf-gdb.exe"
+			},
+			"miDebuggerServerAddress": "127.0.0.1:${config:janus.gdbPort}",
+			"debugServerPath": "${config:janus.root}/bin/janus",
+			"debugServerArgs": "run \"${workspaceFolder}\" --preset saturn-debug --gdb ${config:janus.gdbPort}",
+			"serverStarted": "GDB: listening on 127\\.0\\.0\\.1:",
+			"filterStderr": true,
+			"serverLaunchTimeout": 30000,
+			"stopAtEntry": true,
+			"preLaunchTask": "Janus: build"
+		}
+	]
+}

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+	Name:         extension.vsixmanifest
+	Description:  The VSIX package's manifest for the Janus extension (#45): what code --install-extension reads
+	              before package.json. Its identity and version are package.json's.
+	Version:      0.1.0
+	Created:      12-12-2026
+	Modified:     12-12-2026
+	Author:       Sebastian Toyos
+-->
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+	<Metadata>
+		<Identity Language="en-US" Id="janus" Version="0.1.0" Publisher="janus-sdk"/>
+		<DisplayName>Janus (Sega Saturn SDK)</DisplayName>
+		<Description xml:space="preserve">Hover on a register of Janus's headers shows its description from the hardware manual.</Description>
+		<Categories>Programming Languages</Categories>
+		<Properties>
+			<Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.75.0"/>
+			<Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/>
+		</Properties>
+	</Metadata>
+	<Installation>
+		<InstallationTarget Id="Microsoft.VisualStudio.Code"/>
+	</Installation>
+	<Dependencies/>
+	<Assets>
+		<Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
+	</Assets>
+</PackageManifest>

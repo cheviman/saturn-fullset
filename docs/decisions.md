@@ -11343,6 +11343,47 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Not yet:** the template's expected frame beside the same disc on the console through a SAROO (the issue's photo),
   and the packaged headless (#657).
 
+### A project opens in VS Code: tasks, F5 over the gdb stub, the MCP server and hover from the headers (#45, 12-12-2026)
+
+- **`janus run` is what the editor and the agent start**, not the headless itself: it finds the headless and the BIOS
+  in the `emulator.ini` janus check reads (`resolve_emulator`, shared with `cmd_check`), so no JSON file of the
+  template names a headless or a BIOS. Plain, `--gdb <port>` and `--mcp` give the headless its own three modes. On
+  POSIX janus execs into the headless; on Windows the headless runs in a job that closes with janus and on janus's
+  standard handles, so a debug adapter or an MCP client that ends janus ends the headless.
+- **F5 is the C/C++ extension's `cppdbg`** with `debugServerPath` (janus run --gdb) and `serverStarted` on the stub's
+  "GDB: listening" line: gdb and its MI are the standard, and the extension runs on the three systems. The port is a
+  setting (`janus.gdbPort`, 2345), not 0: the adapter needs the address before the server starts. Not taken: a debug
+  adapter of our own (the issue's "later", for what gdb can't show).
+- **Machine paths go in files git ignores**: `.vscode/settings.json` (janus's folder, the toolchain's, cmake, the port)
+  and `.mcp.json` are written by `janus new` from `@JANUS_ROOT@`, as `CMakeUserPresets.json` already was; `tasks.json`
+  and `launch.json` read the settings (`${config:...}`) and can be shared.
+- **The VS Code flow builds `saturn-debug` (-Og -g)**, for stepping; its configure task configures `saturn` first,
+  whose folder holds the compile database `.clangd` reads. The debug build's frame after 1200 frames is the template's
+  `check/expected.png`, byte for byte (measured on Windows).
+- **Hover is a small extension of Janus's own reading the headers' comments**, not clangd: clangd 23.1 shows a
+  declaration's comment on hover but never a macro's (measured on the project and on a three-line file: a `const`
+  variable's hover had its comment, the macros beside it only their definition), and every register is a macro. The
+  extension (`sdk/vscode`, no dependencies) indexes the `///` block above each `#define` in the installed headers and
+  answers hovers on C and C++; CMake packs it into `share/janus/vscode/janus.vsix` (a zip with its manifest, no node
+  or vsce in the build), which `code --install-extension` installed into a scratch profile. Each of the 142 register
+  offsets of libjanus's `vdp2/map.h` now says its name, `VDP2(x)` address and bits. The names are ST-058-R2 16.1's headings (p. 296-314) joined by hand
+  from htmlsaturn's OCR of the manual, which splits words across table cells. The bits are taken from the layouts the
+  manual draws three times (15.3, 16.1, 16.3) and written only where two of those renderings give the same layout:
+  the OCR drops and adds tokens (16.1's RAMCTL has a stray "S" that shifts its low byte by one bit; the renderings of
+  four other registers disagree too), and a bit position read once from it would be a guess. 110 registers have their bits; 32 (TVMD, RAMCTL, BGON, PLSZ among them) say where in
+  the manual they are and no bits until a better copy of those pages is read. Checked against the emulator's own
+  constants where it has them: EXLTEN bit 9, VBLANK bit 3, SPCLMD bit 5. The extraction scripts stayed out of the
+  repository, as the manual does.
+- **The check runs without VS Code** (`sdk/tests/vscode_template.py`): the same commands the JSON files give, through
+  the same gdb MI commands the adapter sends (`-target-select remote`, `-break-insert -f main`, a line of `main.c`,
+  `-exec-continue`, `kill`), the MCP server's `tools/list`, and the extension's hover code (run with node) on two
+  registers against their `@brief` in the installed header, with a control (one register's hover doesn't carry the
+  other's text). It is a README test, as the SDK's other tests of an installed Janus are, not a ctest. Not done: F5
+  pressed in VS Code itself and a hover seen in its window (the C/C++ and clangd extensions aren't on the machine,
+  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb dies at
+  startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
+  environment has none, and the launch file says so, until #711.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

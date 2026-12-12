@@ -2,10 +2,11 @@
  *    Name:         janus.c
  *    Description:  The SDK's command line: janus new makes a project from the installed template, janus add adds an optional library to one,
  *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
- *                  alone, which sdk/tests/framecheck.py runs.
- *    Version:      0.2.0
+ *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
+ *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45).
+ *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     12-12-2026 (0.2.0: check and framecheck, #658), 26-11-2026
+ *    Modified:     12-12-2026 (0.3.0: run, #45; 0.2.0: check and framecheck, #658), 26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -1390,6 +1391,87 @@ static char *find_ini(const char *root, const char *project, const char *config)
 	return NULL;
 }
 
+/* Where the headless, the BIOS and the CD block's firmware are: what janus check and janus run hand the headless. */
+typedef struct {
+	char *ini_file;	/* the emulator.ini read, NULL when there was none */
+	char *headless;
+	char *bios;
+	char *firmware;	/* NULL: the headless's own CD block */
+} emu_paths;
+
+static void free_emu_paths(emu_paths *p)
+{
+	free(p->ini_file); free(p->headless); free(p->bios); free(p->firmware);
+	memset(p, 0, sizeof(*p));
+}
+
+/* Fills out from the emulator.ini find_ini finds, or the install's bin/ for the headless. 0, or -1 with the reason on
+   stderr. */
+static int resolve_emulator(const char *root, const char *project, const char *config, emu_paths *out)
+{
+	int rc = -1;
+	check_ini ini;
+	memset(&ini, 0, sizeof(ini));
+	memset(out, 0, sizeof(*out));
+	out->ini_file = find_ini(root, project, config);
+	if (out->ini_file && read_ini(out->ini_file, &ini) != 0) {
+		fprintf(stderr, "janus: cannot read %s\n", out->ini_file);
+		goto out;
+	}
+	if (ini.native) {
+		out->headless = ini_path(&ini, ini.native);
+	} else {
+		/*? #657: the package puts the headless beside janus, in the install's bin/; until it does, a build's
+		   chevoz_headless is named in emulator.ini's [emulator] native. */
+		out->headless = str_join(root, "bin/" CHECK_HEADLESS_NAME);
+	}
+	if (!out->headless || !path_exists(out->headless)) {
+		fprintf(stderr, "janus: no headless at %s: set [emulator] native in an %s (--config, %s, the project's or "
+			"the install's share/janus/)\n", out->headless ? out->headless : "?", CHECK_INI_NAME, CHECK_INI_ENV);
+		goto out;
+	}
+	const char *bios_choice = ini.bios ? ini.bios : CHECK_BIOS_DEFAULT;
+	for (size_t i = 0; i < sizeof(check_bios_names) / sizeof(check_bios_names[0]); i++) {
+		if (strcmp(bios_choice, check_bios_names[i][0]) == 0) {
+			if (!ini.bios_dir) {
+				fprintf(stderr, "janus: BIOS %s: no [bios] dir in %s\n", bios_choice,
+					out->ini_file ? out->ini_file : "an " CHECK_INI_NAME);
+				goto out;
+			}
+			char *d = ini_path(&ini, ini.bios_dir);
+			out->bios = d ? str_join(d, check_bios_names[i][1]) : NULL;
+			free(d);
+			break;
+		}
+	}
+	if (!out->bios && ini.bios) out->bios = ini_path(&ini, ini.bios);
+	if (!out->bios || !path_exists(out->bios)) {
+		fprintf(stderr, "janus: %s: no such BIOS\n", out->bios ? out->bios : bios_choice);
+		goto out;
+	}
+	if (ini.firmware && strcmp(ini.firmware, "none") != 0) out->firmware = ini_path(&ini, ini.firmware);
+	rc = 0;
+out:
+	free_ini(&ini);
+	if (rc != 0) free_emu_paths(out);
+	return rc;
+}
+
+/* The disc: the one .cue in the project's disc_dir, or NULL with the reason on stderr. */
+static char *find_disc(const char *project, const char *disc_dir_rel, const char *build_hint)
+{
+	char *cue = NULL;
+	char *disc_dir = str_join(project, disc_dir_rel);
+	cue_ctx cc = { NULL, 0 };
+	if (disc_dir && path_is_dir(disc_dir)) list_dir(disc_dir, cue_cb, &cc);
+	if (cc.count == 1) cue = str_join(disc_dir, cc.cue);
+	else if (cc.count == 0) fprintf(stderr, "janus: no disc in %s: build the project first (%s)\n", disc_dir ? disc_dir : disc_dir_rel, build_hint);
+	else fprintf(stderr, "janus: %d discs in %s: say which with --disc\n", cc.count, disc_dir);
+	free(cc.cue);
+	free(disc_dir);
+	return cue;
+}
+
 /* The "png" of expected.json when it is a plain file name, which --accept writes beside expected.json in check/:
    NULL when it is anything else (a folder in it, "..", an absolute path), so a project's expected.json cannot make
    --accept write outside its check/ folder. */
@@ -1456,14 +1538,14 @@ static int cmd_check(const char *root, int argc, char **argv)
 	char err[1024];
 	fc_expected e;
 	memset(&e, 0, sizeof(e));
-	check_ini ini;
-	memset(&ini, 0, sizeof(ini));
+	emu_paths emu;
+	memset(&emu, 0, sizeof(emu));
 	char *expected = str_join(project, CHECK_EXPECTED);
 	char *frame = str_join(project, CHECK_FRAME);
 	char *diff = str_join(project, CHECK_DIFF);
 	char *out_dir = str_join(project, CHECK_OUT_DIR);
 	char *build_dir = str_join(project, "build");
-	char *cue = NULL, *ini_file = NULL, *headless = NULL, *bios = NULL, *firmware = NULL;
+	char *cue = NULL;
 	unsigned char *rgba = NULL, *marks = NULL;
 	fc_lines lines = { 0 };
 	if (!expected || !frame || !diff || !out_dir || !build_dir) goto out;
@@ -1477,14 +1559,7 @@ static int cmd_check(const char *root, int argc, char **argv)
 	if (disc) {
 		cue = str_dup(disc);
 	} else {
-		char *disc_dir = str_join(project, CHECK_DISC_DIR);
-		cue_ctx cc = { NULL, 0 };
-		if (disc_dir && path_is_dir(disc_dir)) list_dir(disc_dir, cue_cb, &cc);
-		if (cc.count == 1) cue = str_join(disc_dir, cc.cue);
-		else if (cc.count == 0) fprintf(stderr, "janus: no disc in %s: build the project first (cmake --build --preset saturn)\n", disc_dir ? disc_dir : CHECK_DISC_DIR);
-		else fprintf(stderr, "janus: %d discs in %s: say which with --disc\n", cc.count, disc_dir);
-		free(cc.cue);
-		free(disc_dir);
+		cue = find_disc(project, CHECK_DISC_DIR, "cmake --build --preset saturn");
 		if (!cue) goto out;
 	}
 	if (!path_exists(cue)) {
@@ -1528,42 +1603,7 @@ static int cmd_check(const char *root, int argc, char **argv)
 	}
 
 	/* Where the headless and the BIOS are. */
-	ini_file = find_ini(root, project, config);
-	if (ini_file && read_ini(ini_file, &ini) != 0) {
-		fprintf(stderr, "janus: cannot read %s\n", ini_file);
-		goto out;
-	}
-	if (ini.native) {
-		headless = ini_path(&ini, ini.native);
-	} else {
-		/*? #657: the package puts the headless beside janus, in the install's bin/; until it does, a build's
-		   chevoz_headless is named in emulator.ini's [emulator] native. */
-		headless = str_join(root, "bin/" CHECK_HEADLESS_NAME);
-	}
-	if (!headless || !path_exists(headless)) {
-		fprintf(stderr, "janus: no headless at %s: set [emulator] native in an %s (--config, %s, the project's or "
-			"the install's share/janus/)\n", headless ? headless : "?", CHECK_INI_NAME, CHECK_INI_ENV);
-		goto out;
-	}
-	const char *bios_choice = ini.bios ? ini.bios : CHECK_BIOS_DEFAULT;
-	for (size_t i = 0; i < sizeof(check_bios_names) / sizeof(check_bios_names[0]); i++) {
-		if (strcmp(bios_choice, check_bios_names[i][0]) == 0) {
-			if (!ini.bios_dir) {
-				fprintf(stderr, "janus: BIOS %s: no [bios] dir in %s\n", bios_choice, ini_file ? ini_file : "an " CHECK_INI_NAME);
-				goto out;
-			}
-			char *d = ini_path(&ini, ini.bios_dir);
-			bios = d ? str_join(d, check_bios_names[i][1]) : NULL;
-			free(d);
-			break;
-		}
-	}
-	if (!bios && ini.bios) bios = ini_path(&ini, ini.bios);
-	if (!bios || !path_exists(bios)) {
-		fprintf(stderr, "janus: %s: no such BIOS\n", bios ? bios : bios_choice);
-		goto out;
-	}
-	if (ini.firmware && strcmp(ini.firmware, "none") != 0) firmware = ini_path(&ini, ini.firmware);
+	if (resolve_emulator(root, project, config, &emu) != 0) goto out;
 
 	if (!path_is_dir(build_dir)) make_dir(build_dir);
 	if (!path_is_dir(out_dir) && make_dir(out_dir) != 0) {
@@ -1577,20 +1617,20 @@ static int cmd_check(const char *root, int argc, char **argv)
 	snprintf(frames_text, sizeof(frames_text), "%ld", e.frames);
 	char *args[9];
 	int na = 0;
-	args[na++] = headless;
+	args[na++] = emu.headless;
 	args[na++] = cue;
 	args[na++] = frames_text;
-	args[na++] = bios;
+	args[na++] = emu.bios;
 	args[na++] = "--png";
 	args[na++] = frame;
-	if (firmware) { args[na++] = "--cdblock-firmware"; args[na++] = firmware; }
+	if (emu.firmware) { args[na++] = "--cdblock-firmware"; args[na++] = emu.firmware; }
 	args[na] = NULL;
 	remove_file(frame);
 	remove_file(diff);
 	fflush(stdout);
 	int code = run_process(args);
 	if (code != 0 || !path_exists(frame)) {
-		if (code < 0) printf("FAIL: %s did not start\n", headless);
+		if (code < 0) printf("FAIL: %s did not start\n", emu.headless);
 		else printf("FAIL: the headless ended with %d%s\n", code, path_exists(frame) ? "" : " and wrote no frame");
 		rc = 1;
 		goto out;
@@ -1625,9 +1665,213 @@ out:
 	free(marks);
 	stbi_image_free(rgba);
 	fc_free_expected(&e);
-	free_ini(&ini);
+	free_emu_paths(&emu);
 	free(expected); free(frame); free(diff); free(out_dir); free(build_dir);
-	free(cue); free(ini_file); free(headless); free(bios); free(firmware);
+	free(cue);
+	return rc;
+}
+
+/* ---- janus run (#45) ---- */
+
+/* What janus run writes in a project when no --png says where: under build/, which the template's .gitignore keeps
+   out. */
+#define RUN_OUT_DIR "build/run"
+#define RUN_FRAME "build/run/frame.png"
+/* The frames a plain run lasts when no --frames says: the template's check/expected.json's, the frame its program
+   has drawn by (it leaves the BIOS at frame 680, CMakeLists.txt.in, #658). */
+#define RUN_FRAMES_DEFAULT "1200"
+/* A preset's build folder, as the template's CMakePresets.json names it: build/${presetName}. */
+#define RUN_BUILD_DIR "build"
+#define RUN_PRESET_DEFAULT "saturn"
+
+#ifdef _WIN32
+/* Runs argv[0] with argv attached to janus's own standard input, output and error, so a client that speaks to janus
+   over pipes (gdb's debug adapter reading "GDB: listening", an MCP client on stdin and stdout) speaks to the headless.
+   The headless is in a job that closes with janus, so a debug adapter that ends janus ends the headless too: on
+   POSIX, exec does the same by being the headless. Its exit code, or -1 when it cannot start. */
+static int run_attached(char *const *argv)
+{
+	size_t cap = 1, n = 0;
+	wchar_t **w = NULL;
+	for (n = 0; argv[n]; n++) {}
+	w = (wchar_t **)calloc(n, sizeof(*w));
+	if (!w) return -1;
+	for (size_t i = 0; i < n; i++) {
+		if (utf8_to_wide(argv[i], &w[i]) != 0) { cap = 0; break; }
+		cap += wcslen(w[i]) * 2 + 3;
+	}
+	int rc = -1;
+	wchar_t *cmd = cap ? (wchar_t *)malloc(cap * sizeof(wchar_t)) : NULL;
+	HANDLE job = CreateJobObjectW(NULL, NULL);
+	if (cmd && job) {
+		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+		memset(&limits, 0, sizeof(limits));
+		limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+		SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+		size_t pos = 0;
+		for (size_t i = 0; i < n; i++) {
+			if (i) cmd[pos++] = L' ';
+			append_quoted(cmd, &pos, w[i]);
+		}
+		cmd[pos] = L'\0';
+		STARTUPINFOW si;
+		PROCESS_INFORMATION pi;
+		memset(&si, 0, sizeof(si));
+		si.cb = sizeof(si);
+		si.dwFlags = STARTF_USESTDHANDLES;
+		si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+		si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+		si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+		HANDLE std[3] = { si.hStdInput, si.hStdOutput, si.hStdError };
+		for (int i = 0; i < 3; i++)
+			if (std[i] && std[i] != INVALID_HANDLE_VALUE) SetHandleInformation(std[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+		if (CreateProcessW(w[0], cmd, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+			DWORD code = 1;
+			AssignProcessToJobObject(job, pi.hProcess);
+			ResumeThread(pi.hThread);
+			WaitForSingleObject(pi.hProcess, INFINITE);
+			GetExitCodeProcess(pi.hProcess, &code);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			rc = (int)code;
+		}
+	}
+	if (job) CloseHandle(job);
+	free(cmd);
+	for (size_t i = 0; i < n; i++) free(w[i]);
+	free(w);
+	return rc;
+}
+#else
+static int run_attached(char *const *argv)
+{
+	fflush(stdout);
+	fflush(stderr);
+	execv(argv[0], argv);
+	return -1;
+}
+#endif
+
+/* janus run [<project folder>] [--config <ini>] [--preset <name>] [--disc <disc>] [--frames <n>] [--png <file>] |
+   [--gdb <port>] | [--mcp]: the headless with the emulator.ini's BIOS. The disc: --disc, or the one .cue in the
+   preset's build folder (saturn by default; VS Code's launch.json asks for saturn-debug). Plain: the disc for n frames, its last frame written to the png.
+   --gdb: the disc held before its first frame for gdb on 127.0.0.1:<port> (0: the system picks one; the headless says
+   which on stderr, "GDB: listening on 127.0.0.1:<port>"). --mcp: the headless's MCP server on stdin and stdout, the
+   machine loaded by its tools. */
+static int cmd_run(const char *root, int argc, char **argv)
+{
+	const char *project = ".", *config = NULL, *disc = NULL, *frames = RUN_FRAMES_DEFAULT, *png = NULL, *gdb = NULL;
+	const char *preset = RUN_PRESET_DEFAULT;
+	int mcp = 0, have_project = 0;
+	for (int i = 2; i < argc; i++) {
+		const char *a = argv[i];
+		if (strcmp(a, "--mcp") == 0) {
+			mcp = 1;
+		} else if (strcmp(a, "--config") == 0 || strcmp(a, "--disc") == 0 || strcmp(a, "--frames") == 0
+			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0) {
+			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a value\n", a); return 2; }
+			const char *v = argv[++i];
+			if (strcmp(a, "--config") == 0) config = v;
+			else if (strcmp(a, "--disc") == 0) disc = v;
+			else if (strcmp(a, "--frames") == 0) frames = v;
+			else if (strcmp(a, "--png") == 0) png = v;
+			else if (strcmp(a, "--preset") == 0) preset = v;
+			else gdb = v;
+		} else if (a[0] == '-' && a[1] != '\0') {
+			fprintf(stderr, "janus: unknown option %s\n", a);
+			return 2;
+		} else if (!have_project) {
+			project = a;
+			have_project = 1;
+		} else {
+			fprintf(stderr, "janus: too many arguments\n");
+			return 2;
+		}
+	}
+	if (mcp && gdb) {
+		fprintf(stderr, "janus: run takes --gdb or --mcp, not both\n");
+		return 2;
+	}
+	for (const char *c = gdb ? gdb : "0"; *c; c++) {
+		if (!isdigit((unsigned char)*c)) { fprintf(stderr, "janus: --gdb %s: not a TCP port\n", gdb); return 2; }
+	}
+	for (const char *c = frames; *c; c++) {
+		if (!isdigit((unsigned char)*c)) { fprintf(stderr, "janus: --frames %s: not a number of frames\n", frames); return 2; }
+	}
+
+	int rc = 2;
+	emu_paths emu;
+	memset(&emu, 0, sizeof(emu));
+	char *cue = NULL, *frame = NULL, *out_dir = NULL, *build_dir = NULL, *disc_dir = NULL, *hint = NULL;
+	if (resolve_emulator(root, project, config, &emu) != 0) goto out;
+
+	char *args[12];
+	int na = 0;
+	args[na++] = emu.headless;
+	if (mcp) {
+		args[na++] = "--mcp";
+		args[na++] = "--bios";
+		args[na++] = emu.bios;
+	} else {
+		if (disc) {
+			cue = str_dup(disc);
+		} else {
+			disc_dir = str_join(RUN_BUILD_DIR, preset);
+			size_t hl = sizeof("cmake --build --preset ") + strlen(preset);
+			hint = (char *)malloc(hl);
+			if (!disc_dir || !hint) goto out;
+			snprintf(hint, hl, "cmake --build --preset %s", preset);
+			cue = find_disc(project, disc_dir, hint);
+		}
+		if (!cue) goto out;
+		if (!path_exists(cue)) {
+			fprintf(stderr, "janus: %s: no such disc\n", cue);
+			goto out;
+		}
+		if (gdb) {
+			/* The headless's --gdb runs its own CD block: it takes no firmware. */
+			if (emu.firmware) fprintf(stderr, "janus: --gdb runs the headless's own CD block, not %s\n", emu.firmware);
+			args[na++] = "--gdb";
+			args[na++] = (char *)gdb;
+			args[na++] = "--bios";
+			args[na++] = emu.bios;
+			args[na++] = "--disc";
+			args[na++] = cue;
+		} else {
+			if (png) {
+				frame = str_dup(png);
+			} else {
+				build_dir = str_join(project, "build");
+				out_dir = str_join(project, RUN_OUT_DIR);
+				frame = str_join(project, RUN_FRAME);
+				if (!build_dir || !out_dir || !frame) goto out;
+				if (!path_is_dir(build_dir)) make_dir(build_dir);
+				if (!path_is_dir(out_dir) && make_dir(out_dir) != 0) {
+					fprintf(stderr, "janus: cannot create %s\n", out_dir);
+					goto out;
+				}
+			}
+			if (!frame) goto out;
+			args[na++] = cue;
+			args[na++] = (char *)frames;
+			args[na++] = emu.bios;
+			args[na++] = "--png";
+			args[na++] = frame;
+			if (emu.firmware) { args[na++] = "--cdblock-firmware"; args[na++] = emu.firmware; }
+		}
+	}
+	args[na] = NULL;
+	if (!mcp && !gdb) printf("janus: %s, %s frames; the last frame: %s\n", cue, frames, frame);
+	fflush(stdout);
+	rc = run_attached(args);
+	if (rc < 0) {
+		fprintf(stderr, "janus: %s did not start\n", emu.headless);
+		rc = 2;
+	}
+
+out:
+	free_emu_paths(&emu);
+	free(cue); free(frame); free(out_dir); free(build_dir); free(disc_dir); free(hint);
 	return rc;
 }
 
@@ -1639,6 +1883,8 @@ static void print_usage(FILE *f)
 	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]\n");
+	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
+	fprintf(f, "                 [--frames <n>] [--png <file>] | [--gdb <port>] | [--mcp]\n");
 	fprintf(f, "       janus --version\n");
 	fprintf(f, "       janus --help\n");
 }
@@ -1689,7 +1935,7 @@ int main(int c_argc, char **c_argv)
 	const char *cmd = argv[1];
 
 	if (strcmp(cmd, "--version") == 0) {
-		printf("janus 0.2.0\n");
+		printf("janus 0.3.0\n");
 		rc = 0;
 		goto done;
 	}
@@ -1937,6 +2183,16 @@ int main(int c_argc, char **c_argv)
 			goto done;
 		}
 		rc = cmd_check(root, argc, argv);
+		goto done;
+	}
+
+	if (strcmp(cmd, "run") == 0) {
+		root = get_root();
+		if (!root) {
+			fprintf(stderr, "janus: cannot determine executable path\n");
+			goto done;
+		}
+		rc = cmd_run(root, argc, argv);
 		goto done;
 	}
 
