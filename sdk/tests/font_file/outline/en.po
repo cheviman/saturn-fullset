@@ -1,0 +1,9 @@
+# The font file test's outline string (#695): glyphs of many advances, a 'j' and a 'g' that reach below the
+# baseline and an 'ñ' past ASCII, drawn in a TrueType font at two sizes.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "string"
+msgstr "AVWjgfi.,?M Q@1ñ"

@@ -1,0 +1,20 @@
+# The font file test's bitmap strings (#695): drawn in the BDF font and in the sheet made from it.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "line0"
+msgstr "The quick brown fox"
+
+msgid "line1"
+msgstr "jumps over the lazy"
+
+msgid "line2"
+msgstr "dog: 0123456789 ok"
+
+msgid "line3"
+msgstr "!\"#$%&'()*+,-./;<="
+
+msgid "line4"
+msgstr ">?@[\\]^_`{|}~ AZaz"

@@ -7,9 +7,9 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.16.0
+# Version:      0.17.0
 # Created:      17-11-2026
-# Modified:     09-12-2026 (0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     12-12-2026 (0.17.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -144,7 +144,10 @@
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
 #   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
-#   	[GLYPH 8x8|8x16] [WIDTHS]         # font: the glyph's size (default 8x8); each glyph's width too
+#   	[GLYPH <w>x<h>] [WIDTHS]          # font: the glyph's size, w a multiple of 8 up to 248, h up to 255 (a sheet's
+#   	                                  # default 8x8, a font file's the smallest that holds it); each glyph's width
+#   	[SIZE <dots>] [LEVELS 2|16]       # font from a TTF/OTF: dots to the em, required; levels of coverage (16)
+#   	[THRESHOLD <1-255>]               # font from a TTF/OTF at LEVELS 2: the coverage from which a dot is on (128)
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
 #   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
 #   	[RATE <hz>] [CHANNELS 1|2])       # qoa: the most its rate and its channels may be (default 44100 and 2)
@@ -161,10 +164,13 @@
 # pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
 # play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two).
-# font (#38) takes a sheet of 8x8 or 8x16 glyphs and its characters file (CHARS) and gives the glyphs in
+# font (#38) takes a sheet of glyphs, a BDF bitmap font or a TrueType/OpenType font (#695, rasterized at SIZE by
+# stb_truetype), and its characters file (CHARS), and gives the glyphs in
 # const uint8_t <symbol>[<SYMBOL>_GLYPHS * <SYMBOL>_GLYPH_SIZE], their bank in <symbol>_palette, the code points
 # ascending in <symbol>_chars with each one's glyph in <symbol>_char_glyphs, and with WIDTHS <symbol>_widths;
-# liblayer2d's text.h draws it. strings (#38) takes the first language's PO file as the source and the others in
+# liblayer2d's text.h draws it. A font file's glyphs sit on its baseline, <SYMBOL>_BASELINE rows from a glyph's top,
+# the pen <SYMBOL>_ORIGIN_X dots into the glyph, and WIDTHS gives each glyph's advance as the file does; a character
+# the font file lacks fails the build, naming it. strings (#38) takes the first language's PO file as the source and the others in
 # LANGUAGES, each msgid a string's name, and gives const char *const <symbol>[<SYMBOL>_LANGUAGES][<SYMBOL>_STRINGS],
 # <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
 # character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"
@@ -1112,7 +1118,7 @@ function(saturn_target_compile)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SOUNDFONT;RATE;CHANNELS"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;CHANNELS"
 		"LANGUAGES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -1153,6 +1159,15 @@ function(saturn_add_asset name source)
 	endif()
 	if(arg_WIDTHS)
 		list(APPEND _options --widths)
+	endif()
+	if(arg_SIZE)
+		list(APPEND _options --size ${arg_SIZE})
+	endif()
+	if(arg_LEVELS)
+		list(APPEND _options --levels ${arg_LEVELS})
+	endif()
+	if(arg_THRESHOLD)
+		list(APPEND _options --threshold ${arg_THRESHOLD})
 	endif()
 	if(arg_RATE)
 		list(APPEND _options --rate ${arg_RATE})

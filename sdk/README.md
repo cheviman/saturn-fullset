@@ -606,6 +606,24 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/text/po_build.py build/sdk
    ```
 
+   The font file test (#695), [`tests/font_file`](tests/font_file): `font_file_bdf` draws the strings of
+   `bitmap/en.po` in `fonts/spleen-12x24.bdf` as satasset reads it, `font_file_sheet` in `sheet.png`, the sheet
+   `make_sheet.py` made from the same BDF with its own reader (16x24 glyphs), and `font_file.py --mode bitmap` finds
+   each frame equal to the BDF's bitmaps dot for dot, so the two frames are equal. `font_file_outline` draws
+   `outline/en.po`'s string in `fonts/DejaVuSans.ttf` at 16 and 24 dots to the em, each glyph with its advance, and
+   each character alone under it; `font_file.py --mode outline` moves each glyph alone to the pen the advances
+   `ttf_metrics.py` reads from the font file give and finds the line equal. The controls: `font_file_sheet_moved`
+   (one dot moved) and `font_file_outline_control` (the pen one dot more a glyph). A character the font file lacks
+   failing the build is in satasset's own test (`tools/tests/satasset_font.py`):
+
+   ```
+   py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_bdf.cue --mode bitmap
+   py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_sheet.cue --mode bitmap
+   py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_sheet_moved.cue --mode bitmap --expect-fail "FAIL frame: 2 of 71680 pixels differ"
+   py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_outline.cue --mode outline
+   py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_outline_control.cue --mode outline --expect-fail "FAIL advances: font 0" --expect-fail "FAIL advances: font 1"
+   ```
+
    gamemath's vec3 test (#136), [`tests/fix16_vec3`](tests/fix16_vec3): `fix16_vec3_normalize`,
    `fix16_vec3_normalized` and `fix16_vec3_length` on 21 vectors, from components of one step to +-32768 and
    lengths around 181, 1000 and 30000, printed through `--sci-out` (the native's). `fix16_vec3.py` checks each
