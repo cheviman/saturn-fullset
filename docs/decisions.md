@@ -12599,3 +12599,22 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Not measured:** macOS; F5 and the hover inside VS Code's own window; the console.
   - **Still open:** #688 waits for #708 (the slave inside the doorbell burst); #658 waits for #657 (the packaged
     headless) and its console photo through the SAROO. #709, #710 and #711 came from the round.
+- **Round sdk01-r1, 12-12-2026** (#693, #695, #685, #686, #687: the SDK 0.1 milestone). Three branches over f749f88d,
+  merged into `emu-join` in s484c's join worktree:
+  - s01-gamemath: 86e3ff6f (#685), 02e1fa45 (#687), b53e5b8e (#686; Sebas chose m0 times the rotation, translation unchanged);
+  - s01-693: e9162a74;
+  - s01-695: a40c557b and 0d2c387f.
+
+  The one conflict was `saturn.cmake`'s header, where both #693 and #695 raised the file to 0.17.0; it is now 0.18.0 with both changes.
+  - **The join's fix:** `mic3d/modes.py --control` called `framecheck.check_frame`, which #658 moved into `janus
+    framecheck` (AttributeError, exit 1; it came in with dx-r1). Its blanked frames now go to janus framecheck as
+    PNGs (58a04017).
+  - **Measured:**
+    - Builds and ctest pass on Windows (MSVC Release) and Linux (WSL).
+    - The SDK has 643 programs, Linux's hashes equal to Windows's, the TTF-rasterized fonts included. Against f749f88d's build, 64 differ: the 5 new font_file discs, and 59 mic3d and model discs that call the rotations #685/#686 changed.
+    - The round's tests pass on both platforms: satasset_test, the five font_file runs with their two controls, text, fix16_rotation_sincos, and profile_zones with its control.
+    - The README's 36 commands for the 59 changed discs pass on Windows, every control failing as its documentation says. mic3d_model and its controls, and modes --control, also pass on Linux.
+  - **Not measured:**
+    - macOS and the console (#712 is the zones' console side);
+    - the SDK discs' frames A/B for this round's emulator change: `--zones` acts only when given, and ctest passes;
+    - #713, the slave's cycle counter.
