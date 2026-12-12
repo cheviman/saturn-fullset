@@ -10548,6 +10548,31 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   input set before a frame and at its start give the same state, not the plain one. Control (`--control`): a
   register written at frame 60 is found in the end state. Linux and macOS not run here.
 
+### The gdb stub serves the two SH-2s as threads of one program, on top of the session (#688, 12-12-2026)
+
+- **`chevoz_headless --gdb <port>` is gdb's remote serial protocol over a `debug::Session`** (`src/debug/gdb_stub.h`),
+  its socket apart (`gdb_socket.h`, Winsock and BSD sockets behind the same calls) so the window's development layer
+  (#266) can serve the same protocol. 127.0.0.1 only unless `--host` says otherwise.
+- **The target description names the architecture alone (`sh2`)**: sh-tdep defines the SH's registers itself and gdb
+  16 has no SH feature to describe them with, so the description fixes the gdbarch, and with it the 'g' layout:
+  sh2eb-elf-gdb 16.3's `maint print remote-registers` numbers R0-R15, PC, PR, GBR, VBR, MACH, MACL, SR 0-22 at offsets
+  0-88, the core's `registerLayout`; the 'g' reply ends there and gdb leaves its unnamed registers unavailable.
+- **`Z0` and `Z1` are one breakpoint, set on both SH-2s**: the core compares the PC and writes nothing into memory, and
+  gdb's Z names no thread. A watchpoint is reported with the address gdb set, not the access's, which may be its
+  cache-through mirror. A continue runs a frame at a time so a Ctrl-C between frames stops it (`Session::run` can't be
+  interrupted from another thread); a step is `Session::step` of the thread's SH-2, the other one running meanwhile.
+- **A long `monitor run-to` sends its progress as 'O' packets**: gdb waits for a qRcmd's reply only `remotetimeout`
+  seconds (2 by default). Measured without them, with the BIOS's 900 frames: gdb took the reply as lost ("Ignoring
+  packet error") and every later reply went to the wrong packet (the hash in the thread list, thread 1 "exited").
+- Measured (Windows, MSVC, sh2eb-elf-gdb 16.3): `tests/debug/gdb.py`, 25 checks, on `tests/debug/gdb/target.c` built as a
+  boot ROM; the control program's write elsewhere doesn't fire the watchpoint, and a frame more changes the state; the
+  state at frame 120 with every stop made and resumed is the run's without them; by hand, with an empty disc folder,
+  the stub's state is also `--mcp`'s for the same ROM (1b1eeb61), which differs from the command line's
+  `--save-state` by one byte (offset 4641667, 00 against 40: the Session's, not the stub's). With the BIOS 1.01a and an SDK example (cpu-dual, 23-11): a breakpoint in main
+  stops at frame 680, `next` steps C lines, the slave stops at its reset as thread 2. Its ICI job doesn't stop: the
+  doorbell's burst (`system_bus.cpp`, up to 400 slave steps inside the master's write) runs without the frame hooks
+  (issue proposed by #688). Linux and macOS not run here.
+
 ### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
 
 - **The description** (`kernel/sys/init.h`): a program defines `const sys_start_t sys_start`, and every field it
