@@ -9,11 +9,13 @@
 #                          frame with check/expected.png: PASS, or FAIL with build/check/frame.png (the frame it
 #                          got) and build/check/diff.png (where it differs, in magenta)
 #   janus check --accept   once you have looked at build/check/frame.png, makes it the expected frame
-# Where the headless and your BIOS are goes in an emulator.ini beside this file (git ignores it):
-#   [emulator]
-#   native = <the folder of chevoz_headless>/chevoz_headless
+# Where your BIOS is goes in an emulator.ini beside this file (git ignores it):
 #   [bios]
 #   default = <your BIOS file>
+# The SDK's package has the headless beside janus (bin/chevoz_headless), which janus check runs. A Janus installed
+# from the repository has none there: name a build's in the same file,
+#   [emulator]
+#   native = <the folder of chevoz_headless>/chevoz_headless
 # 1200 frames: this program leaves the BIOS at frame 680 and its frame stays the same from 683 on.
 
 cmake_minimum_required(VERSION 3.21)

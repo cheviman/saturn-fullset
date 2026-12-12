@@ -41,7 +41,7 @@ the targets that don't use LRA. A newer GCC comes in when it is measured, not be
 
 Building the toolchain needs a POSIX shell: crosstool-ng and GCC's `configure` are shell scripts.
 That's the toolchain's own build, not the SDK's. Building a game needs no shell. Prebuilt
-toolchains for the three platforms are issue #19.
+toolchains for the three platforms come in the SDK's package (#19, #657, `tools/package/README.md`).
 
 ## The SH-1: the `-m1` multilib
 
@@ -315,10 +315,44 @@ CMake uses.
 
 ## macOS
 
-crosstool-ng runs on macOS with Homebrew's packages; janus-build-scripts has no configuration for
-it yet. It comes with #19.
+`janus-build-scripts/configs/<target>/native-macos.config` (#19): the `native-linux.config` of each target with what
+macOS can't do left out, nothing else. macOS has no static C library, so a program can't be linked statically there:
+`CT_WANTS_STATIC_LINK`, `CT_WANTS_STATIC_LINK_CXX` and `CT_GDB_CROSS_STATIC` are not set (and crosstool-ng's own
+`CT_CONFIGURE_has_static_link`, which its configure writes about the machine). The `-m1` multilib and the local
+patches are the same as on the other two.
 
-So there is no `-m1` multilib on macOS yet either. The configuration #19 adds needs what the Linux and Windows
-ones have ([The SH-1](#the-sh-1-the--m1-multilib)): `CT_CC_GCC_MULTILIB_LIST="m1,m2"` and the local patches,
-copied beside `.config`. [`sh1/check.py`](sh1/check.py) uses Python's standard library alone; it has not
-run on macOS.
+The SDK's macOS package is one universal folder (decided 09-12-2026 on #19): the toolchain is built on an arm64 Mac
+and on an x86_64 one, and [`tools/package/lipo_merge.py`](../../tools/package/lipo_merge.py) makes one folder of the
+two, each pair of Mach-O programs joined with `lipo`, every other file the same bytes on both or it says which.
+
+crosstool-ng refuses a file system that does not tell upper from lower case, which is macOS's default
+(libyaul-build-scripts#8, where a user fell back to Docker): the build and the toolchain go on a case-sensitive APFS
+volume, which a disk image gives without touching the system's:
+
+```
+hdiutil create -size 30g -fs "Case-sensitive APFS" -volname ct -type SPARSE ~/ct.sparseimage
+hdiutil attach ~/ct.sparseimage -mountpoint /Volumes/ct
+python3 sdk/toolchain/build.py --target sh2eb-elf --host macos --prefix /Volumes/ct/x-tools --work /Volumes/ct/work
+```
+
+`//?` Not run yet (12-12-2026): no Mac here. CI's two macOS runners (`.github/workflows/package.yml`) are the first
+build, with GNU's tools from Homebrew first on PATH; what they need beyond that list is still to be found, and what is
+solved for macOS goes to libyaul-build-scripts as a PR (#19). [`sh1/check.py`](sh1/check.py) uses Python's standard
+library alone; it has not run on macOS either.
+
+## build.py: the same steps on every machine
+
+[`build.py`](build.py) runs one of the builds above with this commit's configuration as it is (the package checks
+that the toolchain's own copy of its configuration is this commit's file, `tools/package/README.md`):
+
+```
+python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos --prefix <folder>
+```
+
+For `--host windows` it also does steps 2, 4, 5 and the link copies of step 6 of the Windows section (the mingw-w64
+posix shim, the LTO plugin with a 64-bit off_t, `libwinpthread-1.dll`, the links as files), and step 3's mount
+namespace when it runs in WSL. `--tarballs <folder>` keeps the upstream tarballs there (through HOME, since the
+configuration names `${HOME}/src`), and `--offline` builds in a network namespace of its own, from those tarballs
+alone (#659). `--crosstool-ng <folder>` is for a tree checked out on Windows and built in WSL: `core.autocrlf` gives
+the submodule CRLF line ends, and its `bootstrap` stops on `bash\r`. `git -c core.autocrlf=false archive` of the
+submodule, unpacked in WSL, has LF (a plain `git archive` converts as the checkout does).
