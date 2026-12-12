@@ -21,10 +21,11 @@
  * integer bits. The scaled 2-vector's squared length is under 2 * 32^2 = 2048, inside fix16; its length is in
  * [2^20, 2^21.5), so the reciprocal 2^48 / length is in (2^26.5, 2^28]. */
 
-/* The vector scaled by 2^-shift, its largest component in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT). False for
- * the zero vector, which has no such scale. */
-static bool
-_vec2_scale(const fix16_vec2_t *v0, fix16_vec2_t *scaled, int32_t *shift)
+/* The vector scaled by a power of two, its largest component in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT), by
+ * products and not shifts by a count (#627, fix16_vec-internal.h). False for the zero vector, which has no such
+ * scale. Inlined, as fix16_vec3.c's _vec3_scale, so each caller keeps only the multiplier it uses. */
+static inline bool __always_inline
+_vec2_scale(const fix16_vec2_t *v0, fix16_vec2_t *scaled, __fix16_vec_scale_t *scale)
 {
     uint32_t largest = __fix16_vec_magnitude(v0->x);
     const uint32_t y = __fix16_vec_magnitude(v0->y);
@@ -37,12 +38,17 @@ _vec2_scale(const fix16_vec2_t *v0, fix16_vec2_t *scaled, int32_t *shift)
         return false;
     }
 
-    const int32_t s = __fix16_vec_scale_shift(largest);
+    *scale = __fix16_vec_scale_get(largest);
 
-    scaled->x = __fix16_vec_shifted(v0->x, s);
-    scaled->y = __fix16_vec_shifted(v0->y, s);
-
-    *shift = s;
+    if (scale->direction == FIX16_VEC_SCALE_DOWN) {
+        scaled->x = __fix16_vec_scaled_down(v0->x, scale->complement);
+        scaled->y = __fix16_vec_scaled_down(v0->y, scale->complement);
+    } else if (scale->direction == FIX16_VEC_SCALE_UP) {
+        scaled->x = __fix16_vec_scaled_up(v0->x, scale->power);
+        scaled->y = __fix16_vec_scaled_up(v0->y, scale->power);
+    } else {
+        *scaled = *v0;
+    }
 
     return true;
 }
@@ -53,9 +59,9 @@ static void
 _vec2_unit(const fix16_vec2_t *v0, fix16_vec2_t *result)
 {
     fix16_vec2_t scaled;
-    int32_t shift;
+    __fix16_vec_scale_t scale;
 
-    if (!_vec2_scale(v0, &scaled, &shift)) {
+    if (!_vec2_scale(v0, &scaled, &scale)) {
         fix16_vec2_zero(result);
 
         return;
@@ -87,9 +93,9 @@ static void
 _vec2_unit_table_newton2(const fix16_vec2_t *v0, fix16_vec2_t *result)
 {
     fix16_vec2_t scaled;
-    int32_t shift;
+    __fix16_vec_scale_t scale;
 
-    if (!_vec2_scale(v0, &scaled, &shift)) {
+    if (!_vec2_scale(v0, &scaled, &scale)) {
         fix16_vec2_zero(result);
 
         return;
@@ -121,16 +127,16 @@ fix16_t
 fix16_vec2_length(const fix16_vec2_t *v0)
 {
     fix16_vec2_t scaled;
-    int32_t shift;
+    __fix16_vec_scale_t scale;
 
-    if (!_vec2_scale(v0, &scaled, &shift)) {
+    if (!_vec2_scale(v0, &scaled, &scale)) {
         return FIX16(0.0);
     }
 
     /* Under 2^21.5: the scaled vector's largest component is under 32.0, so its length under 32 * sqrt(2). */
     const fix16_t length = fix16_sqrt(fix16_vec2_sqr_length(&scaled));
 
-    return __fix16_vec_length_unscaled(length, shift);
+    return __fix16_vec_length_unscaled(length, &scale);
 }
 
 fix16_t

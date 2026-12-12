@@ -1,0 +1,15 @@
+// Name:         .vscode/extensions.json
+// Description:  The extensions the project's VS Code files use (#45): clangd for the code, the C/C++ extension for
+//               F5's debugger, and Janus's own (janus-sdk.janus, not in the marketplace: installed from
+//               <Janus>/share/janus/vscode/janus.vsix) for the hover on a register, which clangd doesn't give a macro.
+// Version:      0.1.0
+// Created:      12-12-2026
+// Modified:     12-12-2026
+// Author:       Sebastian Toyos
+{
+	"recommendations": [
+		"llvm-vs-code-extensions.vscode-clangd",
+		"ms-vscode.cpptools",
+		"janus-sdk.janus"
+	]
+}

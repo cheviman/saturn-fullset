@@ -5,9 +5,9 @@
  *                  over vectors at both ends of every entry of the table's range and a sweep across fix16's range,
  *                  written to VDP2 VRAM for fix16_vec_newton.py to check against the exact unit vector; and the
  *                  cycles of one unit vector, exact against the option, in interleaved passes over the master's SCI.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     10-12-2026 (0.1.1: the controls scale as gamemath does since #627, by products)
  *    Author:       Sebastian Toyos
  *
  *    The vectors, in this order, each list for the 3-vector and then the 2-vector (fix16_vec_newton.py makes the same
@@ -258,12 +258,18 @@ _control_vec3(const fix16_vec3_t *v0, fix16_vec3_t *result, const int32_t *table
 		return;
 	}
 
-	const int32_t shift = __fix16_vec_scale_shift(largest);
-	fix16_vec3_t scaled = {
-		.x = __fix16_vec_shifted(v0->x, shift),
-		.y = __fix16_vec_shifted(v0->y, shift),
-		.z = __fix16_vec_shifted(v0->z, shift)
-	};
+	const __fix16_vec_scale_t scale = __fix16_vec_scale_get(largest);
+	fix16_vec3_t scaled = *v0;
+
+	if (scale.direction == FIX16_VEC_SCALE_DOWN) {
+		scaled.x = __fix16_vec_scaled_down(v0->x, scale.complement);
+		scaled.y = __fix16_vec_scaled_down(v0->y, scale.complement);
+		scaled.z = __fix16_vec_scaled_down(v0->z, scale.complement);
+	} else if (scale.direction == FIX16_VEC_SCALE_UP) {
+		scaled.x = __fix16_vec_scaled_up(v0->x, scale.power);
+		scaled.y = __fix16_vec_scaled_up(v0->y, scale.power);
+		scaled.z = __fix16_vec_scaled_up(v0->z, scale.power);
+	}
 	const int32_t reciprocal = _control_reciprocal(fix16_vec3_sqr_length(&scaled), table, steps);
 
 	result->x = __fix16_vec_unit_component(scaled.x, reciprocal);
@@ -285,11 +291,16 @@ _control_vec2(const fix16_vec2_t *v0, fix16_vec2_t *result, const int32_t *table
 		return;
 	}
 
-	const int32_t shift = __fix16_vec_scale_shift(largest);
-	fix16_vec2_t scaled = {
-		.x = __fix16_vec_shifted(v0->x, shift),
-		.y = __fix16_vec_shifted(v0->y, shift)
-	};
+	const __fix16_vec_scale_t scale = __fix16_vec_scale_get(largest);
+	fix16_vec2_t scaled = *v0;
+
+	if (scale.direction == FIX16_VEC_SCALE_DOWN) {
+		scaled.x = __fix16_vec_scaled_down(v0->x, scale.complement);
+		scaled.y = __fix16_vec_scaled_down(v0->y, scale.complement);
+	} else if (scale.direction == FIX16_VEC_SCALE_UP) {
+		scaled.x = __fix16_vec_scaled_up(v0->x, scale.power);
+		scaled.y = __fix16_vec_scaled_up(v0->y, scale.power);
+	}
 	const int32_t reciprocal = _control_reciprocal(fix16_vec2_sqr_length(&scaled), table, steps);
 
 	result->x = __fix16_vec_unit_component(scaled.x, reciprocal);

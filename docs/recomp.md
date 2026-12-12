@@ -27,8 +27,10 @@ source CPU ──frontend──► IR / C ──passes for the Saturn──► C
   that look at the Saturn (endianness, memory map, I/O, time) are the same for every game; per game
   there is only data (entry points, code map, memory map).
 - **One layer per source board, behind one interface** (#62): it turns the board's video and sound
-  into VDP1/VDP2/SCSP by hardware. A recompiled game and a decompiled one write the same board
-  registers, so they share it.
+  into VDP1/VDP2/SCSP by hardware. For the video, a recompiled game and a decompiled one write the
+  same board registers, so they share it. The sound reaches it as events, never as the chips'
+  registers: a decompiled game calls it, a recompiled one goes through a decoder of its chips'
+  registers ("Sound: a layer of events, never the chips", below).
 - **OutRunners is the special case:** decompiled and ported by hand. For this road it is a control:
   the same game through both roads must give the same game state.
 - **What kills the "any":** sources from the triangle era (N64, PS1): quads, no z-buffer, 2 MB of
@@ -117,6 +119,23 @@ measured yet**: #54 measures it before the translator is rewritten.
   hands it 3D geometry and matrices. Recognized and replaced by the clean SGL (#18, #59), the runtime
   sees the 3D before the projection, and those improvements become generic for every SGL game. How
   many games link it: not measured.
+
+## Sound: a layer of events, never the chips
+
+The rule for every game, decompiled or recompiled (Sebas, 10-12-2026; [`decisions.md`](decisions.md), "Sound in a
+decompiled or recompiled game"):
+
+- **Events, not registers.** The game's sound reaches the platform as events: a voice, note and bend, level, pan,
+  patch, sample, modulation, key on and key off, each with its tick. The tempo is the layer's tick, not a source
+  chip's timer. Patches and samples are assets.
+- **Two ways in, one layer.** A decompiled game calls the layer from its sound program; a recompiled one is not
+  changed, and a decoder of its source chips' registers gives the same events. Both share the back-ends.
+- **The chips' emulation is only a back-end**: the one that lowers the events back to registers, so the comparison
+  with the reference stays identical. A sound that is still the game writing registers to an emulated chip is a
+  pseudo-emulation, counted as what isn't native ("The rules", above).
+- **On the Saturn the back-end is the SCSP's**: the source's PCM voices become SCSP slots, and its FM becomes the
+  SCSP's FM or samples, decided per game by measurement (voices at once, sound RAM). The CD is not the music's
+  when the game reads from it while it plays.
 
 ## Open
 

@@ -9886,6 +9886,63 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   lines, fix16_sqrt's 306.1 cycles a root included); `fix16_vec3_cxx.py` and `fix16_mat33_cxx.py` pass with the new
   prototypes. **Not measured:** Linux and macOS (the join's), the console.
 
+### gamemath's vector scale by products, without libgcc's shifts by a count (#627, 10-12-2026)
+
+- **The scale is a product by a power of two.** The SH-2 shifts a register by 1, 2, 8 or 16 bits only (SH7604
+  Hardware Manual, table 2.15, p.38), so `value >> shift` with a count known at run time was a call to libgcc's
+  `__ashrsi3` or `__ashlsi3`, one a component. The loop that finds the scale now doubles or halves two powers of
+  two instead of counting: scaled down by 2^n (1 to 11), a component is the `dmuls.l` product with 2^(16 - n), its
+  middle word (`xtrct`), and the length goes back up by the product with 2^n, saturating past INT32_MAX; scaled up
+  (1 to 20), a component is the `mul.l` product with 2^n and the length goes back down by the high word of
+  (2 * length) times 2^(31 - n). Each is the shift's own result, bit for bit. `_vec3_scale` and `_vec2_scale` are
+  inlined, so each caller keeps only the multiplier it uses: called, they took 19 to 43 cycles more a call. The
+  code grows: `fix16_vec3.c` 2152 bytes before #627, 2968 after, every function linked; `fix16_vec2.c` 992 and
+  1060.
+- **Measured** (`py sdk/tests/fix16_vec_scale.py build/sdk`, Windows, r13-base's chevoz_headless, 10-12-2026): the
+  library against a copy of the same functions with the scale before #627, on one disc, 327 vectors of each size
+  reaching every scale from down by 2^11 to up by 2^20: the same words for every exact unit vector, option and
+  length; the control (the copy's down scale rounded instead of cut) differs on 5 unit vectors and 39 lengths of
+  the 80 scaled down. The disassembly: no library function the disc calls reaches a libgcc shift, the copy's all
+  reach `__ashrsi3` and `__ashlsi3_r0`. Cycles a call, before and after, pairs b a, a b, a b, b a, after faster in
+  every one of the 48 pairs (the last pair given): over every scale, the 3-vector's exact unit vector 579 -> 510,
+  the option 320 -> 249, the length 501 -> 448; the 2-vector's 489 -> 431, 238 -> 178, 455 -> 421. Vectors already
+  in [16.0, 32.0): 518 -> 436, 256 -> 172, 450 -> 380; 437 -> 383, 182 -> 127, 405 -> 365.
+- **`fix16_vec_newton.py`'s own cost** (separate runs, the emulator gives the same cycles each run): the exact
+  3-vector 555 -> 443 and the option 290 -> 181 in [16.0, 32.0), 615 -> 512 and 350 -> 251 over every scale; the
+  2-vector 434 -> 381 and 180 -> 130, 517 -> 432 and 265 -> 182. The headers' figures are these.
+- **Unchanged:** `fix16_vec3.py`, `fix16_vec2.py`, `fix16_vec3_cxx.py` and `fix16_vec_newton.py` print the same
+  before and after but for the cost lines, the last one's unit vectors and controls included. libsgl does not
+  reach these functions (its look-at is `fix16_mat43`'s). **Not measured:** Linux and macOS (the join's), the
+  console.
+
+### gamemath's exact unit vectors state the bound their arithmetic gives (#628, 10-12-2026)
+
+- **0.63 steps for a 3-vector and 0.61 for a 2-vector, not half a step.** `fix16_vec3.h` and `fix16_vec2.h` said
+  each component of `fix16_vec3_normalize`'s unit vector (and `normalized`, `normalize_end`, the 2-vector's) was
+  within half a step of the exact one; #588 measured 0.53 and 0.51. The bound is derived from the arithmetic's
+  parts: the rounding, half a step; the length, cut by the root and by the squared length's own step, under
+  1 + 2^-5 steps short of a scaled length of 2^20 or more, a component up to 0.0645 steps over; the scale's cut to 21
+  bits when the vector is scaled down, under sqrt(n) / 2^20 of the direction (Dunkl and Williams), at right angles
+  to the unit vector, so a component moves by sqrt(n) / 16 * sqrt(1 - u^2) steps; those two together under
+  sqrt(n / 256 + 0.0645^2) (0.126 and 0.110); and the reciprocal's cut, under 2^-11. In all 0.6265 and 0.6099.
+- **Measured** (`py sdk/tests/fix16_vec_unit_bound.py build/sdk`, Windows, r13-base's chevoz_headless,
+  10-12-2026), against the exact unit vector worked out with Python's integers, over 1096 vectors of each size (a
+  sweep of 1024 across fix16's range, 64 in [16.0, 32.0) and the named ends): every unit vector is the arithmetic
+  exactly (normalized, normalize, start and end); the largest component error 0.5345 steps (3-vector, at #588's
+  vector) and 0.5201 (2-vector), 31 and 21 vectors past half a step; the arithmetic modelled over 2^20 more
+  vectors, 0.5632 and 0.5723. The control, the components cut instead of rounded, 1.034 and 1.041. A hill-climbing
+  search on the model (scratch, not in the repository) found 0.586 and 0.582 as the largest.
+- **Half a step exactly was measured and rejected** (Sebas, 10-12-2026: the headers state the bound, with no
+  option and no issue for it; not to be proposed again without new numbers). It needs each component whose
+  pre-rounding value is within the bound's 0.127 of a tie checked against the exact unit vector: v_i * 2^17 against
+  (2k + 1) * |v|, both squared, whose difference is small enough near a tie to be taken modulo 2^96. The test's
+  variant does that: within half a step on every vector (0.5000 and 0.4995); its cycles against the library's,
+  interleaved, the call taken out: 3-vector 535 -> 770 over every scale (1.44), 438 -> 694 in [16.0, 32.0) (1.59);
+  2-vector 451 -> 637 (1.41), 388 -> 573 (1.48); with every component checked, its slowest, 535 -> 1583 and
+  451 -> 1152. The variant is straight C, kept in the test only as its reference, not as a library option; a
+  version in assembly may cost less, not measured.
+- **Not measured:** Linux and macOS (the join's), the console.
+
 ### libmic3d's one light's level and levels by a shift; slLight and slSetDepthLimit over them (#580, 08-12-2026)
 
 - **Two rules more, each an option stated by its arithmetic, the defaults as they were.** Flat lighting takes
@@ -10459,6 +10516,62 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   given by path (the test's Python on a script named `issue`): a title with quotes, `%` and a trailing backslash
   arrives as written, with the folder's body. The real gh was never run. Linux and macOS, whose process start is
   other code, not run here.
+
+### A stop inside a frame holds the frame on a thread of its own (#447, 12-12-2026)
+
+- **The session's frames run on a thread of their own, and a stop blocks that thread in a hook** of the frame loop:
+  before and after each SH-2 step of `stepsBlock`, before each 68000 instruction (`M68kCore::instructionHook`), before
+  each SCU DSP command (its #49 hook) and after each H-Blank-IN. The machine is handed to the calls there, and the frame
+  goes on from where it stood. Not taken: a frame loop that returns mid-segment (every local of `runFrame`,
+  `stepsBlock` and the SCSP's sample walk would have to become state) and a second copy of the loop for debugging (two
+  models of the timing). The two threads never run at once: the handover goes through a mutex.
+- **Nothing is called when nothing is looked for**: a run sets the hooks for what it can stop at (breakpoints of that
+  processor, a watchpoint, a step, a line) and leaves the others null. Breakpoints and watchpoints that never hit,
+  steps and states saved leave the run byte for byte as one nobody looked at.
+- **An SH-2's step stops after the instruction, the 68000's and the DSP's before the next one**: the SH-2's after-hook
+  sees whether an instruction ran (the PC moved, or the CPU wasn't resting in SLEEP or a proven idle loop both before
+  and after). A watchpoint is met inside the instruction and stops at its end, as gdb expects one.
+- **Registers in gdb's order** for the SH (R0-R15, PC, PR, GBR, VBR, MACH, MACL, SR) and the m68k (D0-D7, A0-A7, SR,
+  PC), so the gdb stub (#688) maps 'g' and 'P' straight onto them. SR bits a CPU has no place for and odd PCs are
+  refused, not dropped.
+- **States are taken between two frames only**: `machine::saveState` walks the chips' members, not the locals of a
+  frame in progress. Inside a held frame a save and a screenshot (which saves and loads around its composition) are
+  refused with that reason; a load or a power-on runs the held frame to its end first, unstopped.
+- **The DSP steps where the engine runs it**: the engine runs a program in one go at the PPAF write that starts it
+  (`_scuDspRun`, the //? of #649: no time of its own), so the DSP's steps and breakpoints stop inside that SH-2
+  write, and a program the SH-2 doesn't start again never steps again.
+- Measured: `tests/debug/mcp.py` (Windows), on its boot ROM, which now starts the slave, the 68000 and the DSP too: a
+  run stepped three instructions on each processor and two lines, with breakpoints and a watchpoint set that never
+  hit and a state saved in the middle, ends at frame 120 in the plain run's state, byte for byte; that state loaded
+  and run on gives it again. Each breakpoint set where its processor runs stops there (the cache-through address too),
+  write and read watchpoints stop the CPU that made the access, with its address, size and value, and not the other;
+  input set before a frame and at its start give the same state, not the plain one. Control (`--control`): a
+  register written at frame 60 is found in the end state. Linux and macOS not run here.
+
+### The gdb stub serves the two SH-2s as threads of one program, on top of the session (#688, 12-12-2026)
+
+- **`chevoz_headless --gdb <port>` is gdb's remote serial protocol over a `debug::Session`** (`src/debug/gdb_stub.h`),
+  its socket apart (`gdb_socket.h`, Winsock and BSD sockets behind the same calls) so the window's development layer
+  (#266) can serve the same protocol. 127.0.0.1 only unless `--host` says otherwise.
+- **The target description names the architecture alone (`sh2`)**: sh-tdep defines the SH's registers itself and gdb
+  16 has no SH feature to describe them with, so the description fixes the gdbarch, and with it the 'g' layout:
+  sh2eb-elf-gdb 16.3's `maint print remote-registers` numbers R0-R15, PC, PR, GBR, VBR, MACH, MACL, SR 0-22 at offsets
+  0-88, the core's `registerLayout`; the 'g' reply ends there and gdb leaves its unnamed registers unavailable.
+- **`Z0` and `Z1` are one breakpoint, set on both SH-2s**: the core compares the PC and writes nothing into memory, and
+  gdb's Z names no thread. A watchpoint is reported with the address gdb set, not the access's, which may be its
+  cache-through mirror. A continue runs a frame at a time so a Ctrl-C between frames stops it (`Session::run` can't be
+  interrupted from another thread); a step is `Session::step` of the thread's SH-2, the other one running meanwhile.
+- **A long `monitor run-to` sends its progress as 'O' packets**: gdb waits for a qRcmd's reply only `remotetimeout`
+  seconds (2 by default). Measured without them, with the BIOS's 900 frames: gdb took the reply as lost ("Ignoring
+  packet error") and every later reply went to the wrong packet (the hash in the thread list, thread 1 "exited").
+- Measured (Windows, MSVC, sh2eb-elf-gdb 16.3): `tests/debug/gdb.py`, 25 checks, on `tests/debug/gdb/target.c` built as a
+  boot ROM; the control program's write elsewhere doesn't fire the watchpoint, and a frame more changes the state; the
+  state at frame 120 with every stop made and resumed is the run's without them; by hand, with an empty disc folder,
+  the stub's state is also `--mcp`'s for the same ROM (1b1eeb61), which differs from the command line's
+  `--save-state` by one byte (offset 4641667, 00 against 40: the Session's, not the stub's). With the BIOS 1.01a and an SDK example (cpu-dual, 23-11): a breakpoint in main
+  stops at frame 680, `next` steps C lines, the slave stops at its reset as thread 2. Its ICI job doesn't stop: the
+  doorbell's burst (`system_bus.cpp`, up to 400 slave steps inside the master's write) runs without the frame hooks
+  (issue proposed by #688). Linux and macOS not run here.
 
 ### Janus's start takes a description; libsgl's start is Janus's with SGL's (#583, #484, 09-12-2026)
 
@@ -11163,6 +11276,113 @@ ir por hard los sprites").
   race, so the music can't be CD audio, and the SCSP has to play the game's own music and effects, not the arcade
   chips' registers.
 - **Nothing is measured yet**: #24 gives the numbers, and the port's approach is decided from them.
+
+### Sound in a decompiled or recompiled game: a layer of events, never the chips (#62, 10-12-2026)
+
+Sebas, 10-12-2026, from OutRunners' sound: "esto ponelo en el docu de la sdk, para cuando se descompile o haga un
+recomp, si se haga asi". The rule for every game that comes to the Saturn, decompiled or recompiled
+([`recomp.md`](recomp.md), "Sound: a layer of events, never the chips"):
+
+- **The game's sound reaches the platform as events, never as its chips' registers**: a voice (the layer's number,
+  not a chip channel), note and bend, level, pan, patch, sample, modulation, key on and key off, each with its tick.
+  The sound program's tempo is the layer's tick at a fixed rate, not a source chip's timer. Patches and samples are
+  assets: a patch is its operators by name, a sample is its number.
+- **A decompiled game calls the layer.** The functions of its sound program that wrote the chips call it with
+  musical values instead, and its C names no register, chip, chip channel or CPU cycle. Until then the sound is a
+  pseudo-emulation: the game writes the registers and an emulation of the chips plays them. OutRunners is that
+  case today: 33 functions write the YM3438 and the MultiPCM, about a thousand calls keep the Z80's cycles, and the
+  YM3438's timer A gives the tempo. Its decompilation takes them apart before the port (phase 2, step 8).
+- **A recompiled game reaches the same layer through a decoder.** Its code is not changed, so a decoder per source
+  chip turns its register writes into the same events: the sound half of #62's board layer.
+- **The 1:1 is kept by lowering, not by leaving the chips in the game.** One back-end lowers the events back to the
+  source chips' registers and runs their emulation, so the comparison with the reference (MAME, the console) stays
+  identical; the registers exist only in that back-end. Each platform has its own back-ends: on the Saturn, the
+  source's PCM voices become SCSP slots, and its FM becomes the SCSP's FM or samples, decided per game by measurement
+  (voices at once, sound RAM).
+- **The time:** while the lowering has to be exact, an event keeps the cycle its writes fell on. Taking the cycles
+  out (the writes at their tick) is a decision taken with its measurement.
+- **Out of the Saturn the rule is the same**, with the SCSP as the source chip. Not designed yet.
+
+### draw_list_work's send costs 1142 cycles, not the 910 of libsgl's own before #579 (#624, 10-12-2026)
+
+- Sebas chose to keep the list as it is (option A): `draw_list_work_send` sends libsgl's list of 32 sprites and a cube
+  in 1142 cycles on the native (`sgl_list_cost.py`; 2198 at 3ff51cfd, 910 at cd610b07 on the same emulator). Cut
+  already: libgcc's `__lshrsi3` for each word's mask bit (2198 to 1230), the DMA level chosen at each send (to 1158),
+  the word loop inlined three times (to 1142). Marking the SCU table's end at the close instead moved nothing. Where
+  the rest goes, measured by part, and what each cut not taken would cost: #680.
+
+### janus check: a project's frame judged by the SDK's one frame check, in C (#658, 12-12-2026)
+
+- **The check moved from `sdk/tests/framecheck.py` into C** (`tools/frame/framecheck.c`), because the SDK's package
+  ships no Python (`sdk/CMakeLists.txt`'s install has no `.py`) and a user's project has to be checked with it.
+  `janus check` runs it in a project; `janus framecheck <expected.json> [<frame.png>]` is the same check alone, and
+  `framecheck.py`'s `check_disc` calls it (it finds janus in `SATURN_JANUS`, `[tools] janus` in `emulator.ini`, or
+  `build/tools/`). One check, not a copy: before `framecheck.py` lost its own, both judged 270 cases (every
+  `expected.json` of the repository and three made for the PNG's undecided pixels, a reference of another size, a
+  region past the frame; each with the matching frame, 1, 5, 40, 3000 and 60000 flipped bits and hello's real frames
+  at 600, 680, 683 and 2000) with the same lines and exit, 210 of them FAIL; the control, janus given another frame,
+  differed in 184. `framecheck.py`'s output on hello, asset (reference PNG), fade and timing is byte for byte the
+  one before. On Linux (WSL, gcc) the same comparison gave the same lines in its 310 cases (the list taken from
+  the tree with this change, so the template's `expected.json` too), and the r13 join's Linux headless wrote the
+  control's frame byte for byte as the Windows one.
+- **A project's check:** `check/expected.json` and `check/expected.png` beside its `CMakeLists.txt`; a run writes
+  `build/check/frame.png`, and on FAIL `build/check/diff.png` (the differing pixels in magenta over the frame at a
+  third of its brightness) and their count. `janus check --accept` copies the frame of the last check, the one the
+  user looked at, to the expected PNG; it refuses a frame older than the disc. Proposed for the 0.1: without it the
+  check fails on a user's first edit.
+- **1200 frames for the template**, measured 12-12-2026 on the native headless (r13 join's `chevoz_headless`, US
+  BIOS 1.01a) with the template's program (hello's `main.c`, the same A.BIN as `new_project.py` checks): the BIOS's
+  frame up to 679, a changing frame at 680-682, then the same frame from 683 to 2000 (every 20th frame from 600 to
+  1000, each frame from 660 to 700, and 1100, 1200, 1500, 2000). 1200 is the README's floor for SDK discs and leaves
+  517 frames past the first stable one.
+- **Where the headless is**: an `emulator.ini` with the sections and keys of `sdk/tests`' (relative paths from the
+  file's folder), found by `--config`, `JANUS_EMULATOR_INI`, the project's `emulator.ini` (the template's
+  `.gitignore` keeps it out) or the install's `share/janus/emulator.ini`; with no `[emulator] native`,
+  `bin/chevoz_headless` beside janus, where #657's package is to put it. The BIOS is the user's: `[bios]` as in
+  `sdk/tests`.
+- **Not yet:** the template's expected frame beside the same disc on the console through a SAROO (the issue's photo),
+  and the packaged headless (#657).
+
+### A project opens in VS Code: tasks, F5 over the gdb stub, the MCP server and hover from the headers (#45, 12-12-2026)
+
+- **`janus run` is what the editor and the agent start**, not the headless itself: it finds the headless and the BIOS
+  in the `emulator.ini` janus check reads (`resolve_emulator`, shared with `cmd_check`), so no JSON file of the
+  template names a headless or a BIOS. Plain, `--gdb <port>` and `--mcp` give the headless its own three modes. On
+  POSIX janus execs into the headless; on Windows the headless runs in a job that closes with janus and on janus's
+  standard handles, so a debug adapter or an MCP client that ends janus ends the headless.
+- **F5 is the C/C++ extension's `cppdbg`** with `debugServerPath` (janus run --gdb) and `serverStarted` on the stub's
+  "GDB: listening" line: gdb and its MI are the standard, and the extension runs on the three systems. The port is a
+  setting (`janus.gdbPort`, 2345), not 0: the adapter needs the address before the server starts. Not taken: a debug
+  adapter of our own (the issue's "later", for what gdb can't show).
+- **Machine paths go in files git ignores**: `.vscode/settings.json` (janus's folder, the toolchain's, cmake, the port)
+  and `.mcp.json` are written by `janus new` from `@JANUS_ROOT@`, as `CMakeUserPresets.json` already was; `tasks.json`
+  and `launch.json` read the settings (`${config:...}`) and can be shared.
+- **The VS Code flow builds `saturn-debug` (-Og -g)**, for stepping; its configure task configures `saturn` first,
+  whose folder holds the compile database `.clangd` reads. The debug build's frame after 1200 frames is the template's
+  `check/expected.png`, byte for byte (measured on Windows).
+- **Hover is a small extension of Janus's own reading the headers' comments**, not clangd: clangd 23.1 shows a
+  declaration's comment on hover but never a macro's (measured on the project and on a three-line file: a `const`
+  variable's hover had its comment, the macros beside it only their definition), and every register is a macro. The
+  extension (`sdk/vscode`, no dependencies) indexes the `///` block above each `#define` in the installed headers and
+  answers hovers on C and C++; CMake packs it into `share/janus/vscode/janus.vsix` (a zip with its manifest, no node
+  or vsce in the build), which `code --install-extension` installed into a scratch profile. Each of the 142 register
+  offsets of libjanus's `vdp2/map.h` now says its name, `VDP2(x)` address and bits. The names are ST-058-R2 16.1's headings (p. 296-314) joined by hand
+  from htmlsaturn's OCR of the manual, which splits words across table cells. The bits are taken from the layouts the
+  manual draws three times (15.3, 16.1, 16.3) and written only where two of those renderings give the same layout:
+  the OCR drops and adds tokens (16.1's RAMCTL has a stray "S" that shifts its low byte by one bit; the renderings of
+  four other registers disagree too), and a bit position read once from it would be a guess. 110 registers have their bits; 32 (TVMD, RAMCTL, BGON, PLSZ among them) say where in
+  the manual they are and no bits until a better copy of those pages is read. Checked against the emulator's own
+  constants where it has them: EXLTEN bit 9, VBLANK bit 3, SPCLMD bit 5. The extraction scripts stayed out of the
+  repository, as the manual does.
+- **The check runs without VS Code** (`sdk/tests/vscode_template.py`): the same commands the JSON files give, through
+  the same gdb MI commands the adapter sends (`-target-select remote`, `-break-insert -f main`, a line of `main.c`,
+  `-exec-continue`, `kill`), the MCP server's `tools/list`, and the extension's hover code (run with node) on two
+  registers against their `@brief` in the installed header, with a control (one register's hover doesn't carry the
+  other's text). It is a README test, as the SDK's other tests of an installed Janus are, not a ctest. Not done: F5
+  pressed in VS Code itself and a hover seen in its window (the C/C++ and clangd extensions aren't on the machine,
+  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb dies at
+  startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
+  environment has none, and the launch file says so, until #711.
 
 ## Hardware on the bench
 
@@ -12203,3 +12423,42 @@ ir por hard los sprites").
       took the background of 1.01a's animation as well as 1.003's, unseen until now because the games' A/B starts at
       frame 900.
   - **Not measured:** macOS; the two new discs on Linux's native.
+- **Round sdk-r13 of 10-12-2026, joined and checked once for each platform** (#590, #627, #628, #624 and #542: the
+  library tickets of SDK 0.1 Sebas gave on 10-12-2026; #604 and #593 wait for the console and join later). Four
+  branches over main's 3ff51cfd, merged in `r13-join`, then main's emu-r13 (844724cb) and its second join (ef2e4e7a).
+  - **The branches:**
+    - #590 (r13-rot: ab2894c9): every gamemath function that turns by an angle has an entry that takes its sine and
+      cosine: `fix16_mat33_*_sincos_rotate`, `fix16_mat33_*_rotation_sincos_create`,
+      `fix16_mat33_rotation_sincos_create`, `fix16_mat43_*_sincos_rotate`, `fix16_quat_euler_sincos` and
+      `fix16_quat_axis_sincos`. Each angle function reads `fix16_sincos` and calls its entry; each header states the
+      entry's arithmetic. Test: `fix16_rotation_sincos`, 24 sweeps exact against Python integers, each of its controls
+      missing 16 of 16 blocks. Two old behaviours stay, marked `//?`, each with its issue: mat33's turn into another
+      matrix leaves a column, mat43's turn doubles the translation.
+    - #627 (r13-vec: 95042234): the vector scale no longer calls libgcc's shifts by a count (the SH-2 shifts by 1, 2,
+      8 or 16 only, SH7604 Hardware Manual, table 2.15, p. 38); it multiplies by powers of two instead. The same words
+      over 327 vectors of each size at every scale (test `fix16_vec_scale`); faster in all 48 interleaved pairs, the
+      3-vector unit 555 -> 443 cycles in [16.0, 32.0).
+    - #628 (r13-vec: 2aaadd45, 839c5018): `fix16_vec3.h` and `fix16_vec2.h` state the bound their arithmetic gives,
+      0.63 and 0.61 steps a component, with its derivation (Sebas's option A: say the bound). Test
+      `fix16_vec_unit_bound`: 0.5345 and 0.5201 measured on 1096 vectors, its control (cut instead of rounded) 1.034
+      and 1.041. Half a step exactly was measured and rejected: 1.44 to 1.59 times the cycles.
+    - #624 (r13-send: 0df4b88a, 53ddcffa): the send goes 2198 -> 1142 cycles (the entry above).
+    - #542 (r13-fields: 8aadf942): `sdk/tests/vdp2_fields`, a host test of every function in Janus's `vdp2/fields.h`
+      against ST-058-R2's tables, 6,816,215 cases, 27 controls. No rule was wrong, so fields.h is unchanged; three
+      page citations are, filed as an issue.
+  - **The join:** no conflicts, no fix. 222 of the 637 programs' hashes moved against s484c's join (753b9597): every
+    mic3d and model disc, the hires and viewer samples (all through gamemath's turns and vectors) and scu_dma_illegal
+    (#461's 3ff51cfd). No program in build/sdk links draw_list_work: libsgl's checks build their own. Linux's 637
+    hashes are Windows's.
+  - **The checks** (CLAUDE.md's rule for a round's join: what the round changed):
+    - Windows: every check of the 222 moved programs, the round's own tests, the vector and matrix tests, sgl_list
+      (PC with gcc and MinGW, native, `--wrong`, controls), sgl_names, sgl_math, sgl_cubes, sgl_list_cost,
+      draw_list_work and vdp2_fields (gcc and MinGW, with controls), sprite_command, mic3d_model and both
+      `examples.py` (vdp1-mic3d calls the changed functions): 130 steps, 125 ok and 5 known (three controls that
+      fail as they must; sgl_math's #256, 7 of 30; sgl_math_records 492 of 646 and 46 of 83, the base's lines).
+      `sgl_janus_candidates` was left out: the round changed nothing it covers.
+    - Linux (WSL): the build, the hashes and 42 steps (the round's tests, sgl_list, sgl_janus_candidates, both
+      `examples.py`): 42 ok.
+    - After main's second emu-r13 join was merged (ef2e4e7a: emulator only, and two console discs), the build and
+      the hashes ran again on both platforms: the 637 the same, pn_timing's new, 638 alike on Windows and Linux.
+  - **Not measured:** macOS (no access this round); the console.

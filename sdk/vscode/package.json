@@ -1,0 +1,39 @@
+{
+	"name": "janus",
+	"displayName": "Janus (Sega Saturn SDK)",
+	"description": "Hover on a register of Janus's headers shows its description from the hardware manual.",
+	"version": "0.1.0",
+	"publisher": "janus-sdk",
+	"license": "MIT",
+	"engines": {"vscode": "^1.75.0"},
+	"categories": ["Programming Languages"],
+	"activationEvents": ["onLanguage:c", "onLanguage:cpp"],
+	"main": "./extension.js",
+	"contributes": {
+		"configuration": {
+			"title": "Janus",
+			"properties": {
+				"janus.root": {
+					"type": "string",
+					"default": "",
+					"description": "The Janus a project builds with: janus is in its bin/, its headers in sh2eb-elf/include. janus new writes it."
+				},
+				"janus.toolchain": {
+					"type": "string",
+					"default": "",
+					"description": "The sh2eb-elf toolchain's folder, whose bin/ has sh2eb-elf-gdb."
+				},
+				"janus.cmake": {
+					"type": "string",
+					"default": "cmake",
+					"description": "The cmake the project's tasks run."
+				},
+				"janus.gdbPort": {
+					"type": "number",
+					"default": 2345,
+					"description": "The TCP port janus run --gdb serves on and gdb connects to, on 127.0.0.1."
+				}
+			}
+		}
+	}
+}

@@ -30,6 +30,8 @@ local/
 sdk/tests/emulator.ini
 __pycache__/
 .vscode/
+# but the project template's, which janus new copies into every project (#45)
+!sdk/template/.vscode/
 .idea/
 .DS_Store
 Thumbs.db

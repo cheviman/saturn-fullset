@@ -82,7 +82,14 @@ endif()
 # dsp_dis.c is its own file: emu/ compiles it too, for the DSP's program in its dumps and its trace.
 add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 
-add_executable(janus janus/janus.c)
+# janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
+# reads the PNGs, cJSON expected.json.
+add_executable(janus janus/janus.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
+if(NOT WIN32)
+	# stb_image's pow(), as for satasset.
+	target_link_libraries(janus PRIVATE m)
+endif()
 if(WIN32)
 	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (janus.c).
 	target_link_libraries(janus PRIVATE shell32)

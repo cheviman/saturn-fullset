@@ -1,9 +1,9 @@
 /**
  *    Name:         draw_list_work_bus.c
  *    Description:  draw_list_work's VDP1 VRAM words and SCU DMA on the Saturn (#579), through Janus's scu/dma.h
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     10-12-2026 (0.1.1: the SCU's level a constant in each case, #624)
  *    Author:       Sebastian Toyos
  */
 
@@ -33,12 +33,15 @@ _draw_list_work_bus_write16(uint32_t address, uint16_t value)
 	*(volatile uint16_t *)address = value;
 }
 
-void
-_draw_list_work_bus_send(draw_list_transfer_t *transfers, uint32_t count, uint8_t level)
-{
-	// The table's end is the last transfer's source with SCU_DMA_INDIRECT_TABLE_END (Janus's scu/dma.h).
-	transfers[count - 1].source |= SCU_DMA_INDIRECT_TABLE_END;
+// The SCU's DMA levels (SCU User's Manual 2.1, p. 16).
+#define _LEVEL_0	0
+#define _LEVEL_1	1
+#define _LEVEL_2	2
 
+// The transfer started at level.
+static inline void __attribute__((always_inline))
+_send_at(draw_list_transfer_t *transfers, scu_dma_level_t level)
+{
 	// VDP1 VRAM is on the B-bus, written a word at a time: the write address adds 2 a word (SCU_DMA_STRIDE_2_BYTES),
 	// and the table's address is kept (SCU_DMA_UPDATE_NONE), as measured on the native (#509).
 	const scu_dma_level_cfg_t cfg = {
@@ -54,6 +57,32 @@ _draw_list_work_bus_send(draw_list_transfer_t *transfers, uint32_t count, uint8_
 	scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, &handle, NULL);
 	scu_dma_level_end_set(level, NULL, NULL);
 	scu_dma_level_fast_start(level);
+}
+
+void
+_draw_list_work_bus_send(draw_list_transfer_t *transfers, uint32_t count, uint8_t level)
+{
+	// The table's end is the last transfer's source with SCU_DMA_INDIRECT_TABLE_END (Janus's scu/dma.h).
+	transfers[count - 1].source |= SCU_DMA_INDIRECT_TABLE_END;
+
+	// Each of the SCU's three levels as a constant: Janus picks a level's registers and its state by the level, and
+	// with a constant that choice is made when compiling; with the level the program gives, scu_dma_config_set and
+	// scu_dma_level_wait were calls that chose at each frame's send, 72 cycles of it on the native (#624,
+	// sgl_list_cost.py: 1230 to 1158). A level past the three goes to Janus as it is, which asserts.
+	switch (level) {
+	case _LEVEL_0:
+		_send_at(transfers, _LEVEL_0);
+		break;
+	case _LEVEL_1:
+		_send_at(transfers, _LEVEL_1);
+		break;
+	case _LEVEL_2:
+		_send_at(transfers, _LEVEL_2);
+		break;
+	default:
+		_send_at(transfers, level);
+		break;
+	}
 }
 
 void

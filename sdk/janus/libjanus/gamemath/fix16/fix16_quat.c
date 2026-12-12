@@ -15,6 +15,29 @@ fix16_quat_euler(angle_t rx, angle_t ry, angle_t rz, fix16_quat_t *result)
 {
     assert(result != NULL);
 
+    const angle_t heading  = angle_int32_to(ry) >> 1;
+    const angle_t attitude = angle_int32_to(rz) >> 1;
+    const angle_t bank     = angle_int32_to(rx) >> 1;
+
+    fix16_t s1;
+    fix16_t c1;
+    fix16_t s2;
+    fix16_t c2;
+    fix16_t s3;
+    fix16_t c3;
+
+    fix16_sincos(heading, &s1, &c1);
+    fix16_sincos(attitude, &s2, &c2);
+    fix16_sincos(bank, &s3, &c3);
+    fix16_quat_euler_sincos(s3, c3, s1, c1, s2, c2, result);
+}
+
+void
+fix16_quat_euler_sincos(fix16_t sin_x, fix16_t cos_x, fix16_t sin_y,
+    fix16_t cos_y, fix16_t sin_z, fix16_t cos_z, fix16_quat_t *result)
+{
+    assert(result != NULL);
+
     /* Source: <https://stackoverflow.com/a/50012073/604033> */
 
     /* Order: YZX
@@ -22,17 +45,13 @@ fix16_quat_euler(angle_t rx, angle_t ry, angle_t rz, fix16_quat_t *result)
      * Heading  Y
      * Attitude Z
      * Bank     X */
-    const angle_t heading  = angle_int32_to(ry) >> 1;
-    const angle_t attitude = angle_int32_to(rz) >> 1;
-    const angle_t bank     = angle_int32_to(rx) >> 1;
+    const fix16_t c1 = cos_y;
+    const fix16_t c2 = cos_z;
+    const fix16_t c3 = cos_x;
 
-    const fix16_t c1 = fix16_cos(heading);
-    const fix16_t c2 = fix16_cos(attitude);
-    const fix16_t c3 = fix16_cos(bank);
-
-    const fix16_t s1 = fix16_sin(heading);
-    const fix16_t s2 = fix16_sin(attitude);
-    const fix16_t s3 = fix16_sin(bank);
+    const fix16_t s1 = sin_y;
+    const fix16_t s2 = sin_z;
+    const fix16_t s3 = sin_x;
 
     const fix16_t s1s2 = fix16_mul(s1, s2);
     const fix16_t s1c2 = fix16_mul(s1, c2);
@@ -51,10 +70,20 @@ fix16_quat_axis_angle(const fix16_vec3_t *axis, angle_t angle, fix16_quat_t *res
     /* Source: <https://www.euclideanspace.com/maths/geometry/rotations/conversions/angleToQuaternion/index.htm> */
 
     const angle_t angle_div_2 = angle_int32_to(angle) >> 1;
-    const fix16_t s = fix16_sin(angle_div_2);
 
-    result->w = fix16_cos(angle_div_2);
-    fix16_vec3_scaled(s, axis, &result->comp);
+    fix16_t sin_value;
+    fix16_t cos_value;
+
+    fix16_sincos(angle_div_2, &sin_value, &cos_value);
+    fix16_quat_axis_sincos(axis, sin_value, cos_value, result);
+}
+
+void
+fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
+    fix16_t cos_value, fix16_quat_t *result)
+{
+    result->w = cos_value;
+    fix16_vec3_scaled(sin_value, axis, &result->comp);
 }
 
 void

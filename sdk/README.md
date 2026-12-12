@@ -13,7 +13,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -653,6 +653,36 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_vec_newton.py build/sdk
    ```
 
+   gamemath's vector scale without libgcc's shifts by a count (#627), [`tests/fix16_vec_scale`](tests/fix16_vec_scale):
+   the exact unit vectors, the fast ones (#588) and the lengths of `fix16_vec3` and `fix16_vec2` against a copy of
+   them with the scale as it was before #627 (shifts by a count, which GCC calls `__ashrsi3` and `__ashlsi3` for),
+   on a sweep that reaches every scale, from down by 2^11 to up by 2^20, vectors already in [16.0, 32.0) and the
+   named ends, written to VDP2 VRAM and read from `--dump`. `fix16_vec_scale.py` checks that both give the same
+   words; its control, the copy with its down scale rounded instead of cut, must differ. In the ELF's disassembly
+   no library function the disc calls may reach a libgcc shift, and the copy must (the disassembly's control).
+   It reports the cycles of each, before against after, in interleaved passes, and fails if after is not faster in
+   every pair:
+
+   ```
+   py sdk/tests/fix16_vec_scale.py build/sdk
+   ```
+
+   The bound gamemath's exact unit vectors meet (#628), [`tests/fix16_vec_unit_bound`](tests/fix16_vec_unit_bound):
+   `fix16_vec3_normalized`, `fix16_vec3_normalize`, `fix16_vec3_normalize_start`/`_end`, `fix16_vec2_normalized`
+   and `fix16_vec2_normalize` on a sweep of 1024 vectors across fix16's range, 64 already in [16.0, 32.0) and the
+   named ends (#588's two largest errors among them), written to VDP2 VRAM and read from `--dump`.
+   `fix16_vec_unit_bound.py` checks each unit vector as `fix16_vec-internal.h`'s arithmetic gives it, and each
+   component against the exact unit vector worked out with Python's integers, within the bound `fix16_vec3.h` and
+   `fix16_vec2.h` state, which must be at least the one the script derives from the arithmetic's three parts; some
+   vector must pass half a step. The same arithmetic, modelled, is swept over a million more vectors. Its control,
+   the components cut instead of rounded, must pass the stated bound. A variant rounded exactly to the nearest step
+   (each component near a tie checked in integers) must stay within half a step, and its cycles are reported
+   against the library's in interleaved passes:
+
+   ```
+   py sdk/tests/fix16_vec_unit_bound.py build/sdk
+   ```
+
    gamemath's cross magnitude test (#303), [`tests/fix16_cross`](tests/fix16_cross): `fix16_vec3_cross_mag`,
    the cross product's squared magnitude, on 32 pairs of vectors: results under 32768.0, some from products far
    past fix16 and some from nearly parallel vectors, the edge of fix16, and past it up to components of +-32768,
@@ -716,6 +746,23 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/fix16_trig_trunc.py build/sdk
+   ```
+
+   gamemath's entries that take the sine and cosine from the caller (#590),
+   [`tests/fix16_rotation_sincos`](tests/fix16_rotation_sincos): `fix16_mat33_x/_y/_z_sincos_rotate`,
+   `fix16_mat33_x/_y/_z_rotation_sincos_create`, `fix16_mat33_rotation_sincos_create`,
+   `fix16_mat43_x/_y/_z_sincos_rotate`, `fix16_quat_euler_sincos` and `fix16_quat_axis_sincos`, each over 4096 cases
+   of its words (whole, and sign-extended from 18, 20 and 24 bits; in place and into another matrix), and the twelve
+   angle functions that call them over the 65536 angles, hashed by blocks and printed through `--sci-out`.
+   `fix16_rotation_sincos.py` works the same hashes out from the arithmetic the headers state, in Python integers
+   (`fix16_mul`'s product bits 16 to 47, `mac.l`'s sum modulo 2^64; the angle functions with `fix16_sin.inc`'s 1024
+   steps) and needs every block exact. Each control, on the same disc, must miss: the entry with its first sine one
+   step larger, and the angle function's entry given `fix16_sincos_trunc`'s values; and, worked out on the PC, the
+   products rounded to the nearest. `--angles-only` builds the angle sweep alone, so a tree before #590 checks the
+   same arithmetic and their cycles compare:
+
+   ```
+   py sdk/tests/fix16_rotation_sincos.py build/sdk
    ```
 
    How many of SGL's sine, cosine and tangent entries gamemath's rule gives (#576), from `spec/sgl/math.md` and
@@ -1183,6 +1230,61 @@ The disc is `mygame/build/saturn/mygame.cue`, and `saturn-debug` is the debug bu
 [`template/`](template/) with hello's `main.c`: a `CMakeLists.txt` that calls `find_package(Janus)`, the
 `CMakePresets.json` that says what the project is, and a `CMakeUserPresets.json` that says where this
 machine's Janus is (git ignores it).
+
+The project carries its check (#658): `check/expected.json` and `check/expected.png`, hello's frame after 1200
+frames (the program leaves the BIOS at frame 680). `janus check` runs the built disc in the headless and compares
+the last frame with it, with the same code `tests/framecheck.py` judges with (`janus framecheck`,
+[`../tools/frame/framecheck.c`](../tools/frame/framecheck.c)): PASS, or FAIL with `build/check/frame.png`, the
+frame it got, and `build/check/diff.png`, where it differs (in magenta), and the count of differing pixels. When the
+program changes, look at `build/check/frame.png` and `janus check --accept` makes it the expected frame. Where the
+headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
+`tests/emulator.example.ini`'s sections, paths relative to the file; `--config` or `JANUS_EMULATOR_INI` name another,
+and the install's `share/janus/emulator.ini` is the last one looked for. With no `[emulator] native` the headless is
+`bin/chevoz_headless` beside janus, where the package is to put it (#657).
+
+```
+cd mygame
+<folder>/bin/janus check
+<folder>/bin/janus check --accept
+```
+
+`janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
+`build/run/frame.png`; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
+lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
+serves the headless's MCP tools (#447) on stdin and stdout. `--preset` picks the build folder whose disc it runs
+(`saturn` by default), `--disc` a disc of your own.
+
+```
+<folder>/bin/janus run --preset saturn-debug
+<folder>/bin/janus run --preset saturn-debug --gdb 2345
+sh2eb-elf-gdb -ex "target remote 127.0.0.1:2345" build/saturn-debug/mygame.elf
+```
+
+The project opens in VS Code as it is (#45). `.vscode/tasks.json` builds the `saturn-debug` preset (Terminal >
+Run Build Task) and runs its disc (`Janus: run in the emulator`); `.vscode/launch.json` is F5: it builds, starts
+`janus run --gdb`, connects sh2eb-elf-gdb with the C/C++ extension's debug adapter and stops at `main`, so a
+breakpoint in the C source stops there. clangd reads the project as the build compiles it (`.clangd`, below), but
+its hover on a macro shows only the definition, never its comment, and every register is a macro: Janus's own
+extension gives that hover, so one on a VDP2 register (`TVMD`, `VDP2(TVSTAT)`) shows its name, address and bits from
+Janus's `vdp2/map.h`. It is installed once from the Janus folder:
+
+```
+code --install-extension <folder>/share/janus/vscode/janus.vsix
+```
+
+The extensions are in `.vscode/extensions.json`; where janus, the toolchain and cmake are, and gdb's port, in
+`.vscode/settings.json`, which `janus new` writes and git ignores. `.mcp.json` gives Claude Code, opened in the
+project, the headless's tools through `janus run --mcp` (git ignores it too: it names this machine's Janus).
+The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
+task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
+server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):
+
+```
+python3 sdk/tests/vscode_template.py <folder> <emulator.ini>
+```
+
+On Windows the toolchain's gdb dies at startup unless `TERM` is `xterm`, `vt100` or `#win32con` (#711): until
+that is fixed, set `TERM=xterm` in the user's environment before VS Code starts; the check sets it for gdb itself.
 
 ```cmake
 find_package(Janus 0.1 REQUIRED)
@@ -3186,6 +3288,14 @@ The check that an install builds what the repository builds:
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
 ```
 
+That a `janus new` project passes `janus check`, and that the same project with its first line of text changed
+fails it, with every differing pixel in the text's row marked in `diff.png` and counted, and passes again after
+`janus check --accept` (#658). The emulator.ini is `janus check`'s, its paths absolute or from its own folder:
+
+```
+python3 sdk/tests/janus_check.py <folder> <emulator.ini>
+```
+
 And that an install into the toolchain's own folder overwrites none of the toolchain's files, and that a
 program of picolibc alone (`-specs=picolibc.specs`) still starts there with picolibc's `crt0.o`, not Janus's
 `janus-crt0.o` (#191). It installs into a copy of the build's toolchain; its control puts Janus's start file
@@ -3333,6 +3443,23 @@ py sdk/tests/access_place.py                    (Janus's cycle pattern placement
 
 On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s
 `#include_next` under `-pedantic`.
+
+Janus's `vdp2/fields.h` on its own (#542), [`tests/vdp2_fields`](tests/vdp2_fields), on the PC: every function in
+the header, and its field macros, against ST-058-R2's tables, each case naming its section and page: the VRAM banks
+at each bank's ends, RAMCTL's four RDBS fields with each value, Table 4.8's twelve rows at every plane boundary in
+VRAM (each page size, plane size and character size), the map and map offset registers, Figure 4.10's eight
+supplement layouts for every character number, each screen's character control fields both ways, BGON's
+transparency bits, the color RAM modes, the rotation parameter and back screen table addresses at every place a
+table can start, the coefficient sizes, KTAOS and KAst, the reduction step and the perspective coefficient. A
+function the header gains with no cases fails the run. `--controls` breaks one rule of each of the 26 functions (and
+one field macro) in a copy of `fields.h`: each of the 27 runs must fail in that function, and its object must not be
+the original's. The rest of Janus's VDP2 runs over it through `vdp2_test` and libsgl's scroll module through
+`sgl_registers.py`:
+
+```
+py sdk/tests/vdp2_fields.py --cc gcc
+py sdk/tests/vdp2_fields.py --cc gcc --controls
+```
 
 The check of gamemath's `abs` in C, built the same way: the macro `gamemath/defs.h` defines after the C
 library's `stdlib.h` must give each type's magnitude, which libyaul's gave as 0 for every number not
