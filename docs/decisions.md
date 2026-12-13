@@ -11780,9 +11780,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **The console** (SAROO, `tests/smpc_pad_dump` at 064c16d7, 13-12-2026, photos): a 3D pad on port 1, its mode
   switch flipped while the disc ran. Digital mode: port status F1H, ID 02H (the standard pad's, Table 3.18, p. 82),
   2 bytes, FF FF with no button pressed (504 readings). Analog mode: ID 16H, 6 bytes, at rest FF FF 80 80 00 00 (261
-  readings). Port 2 had no pad in that run, so it showed F0H throughout: the standard pad's own bytes were not dumped
-  beside it. With no button pressed the 3D pad's second byte is FFH in both modes, where smpc_test's standard pad
-  writes FCH (`PAD_NONE_BYTE1`); which the standard pad gives on the console is not measured.
+  readings). The run before it had a standard pad alone on port 1: ID 02H, FF FF at rest. With no button pressed
+  both pads' second byte reads FFH, where smpc_test's standard-pad frames write FCH (`PAD_NONE_BYTE1`, left as it
+  is: an issue proposal in round sdk01-r4's notes).
+- **Port 2 read nothing:** in the second run that same standard pad, moved to port 2, read F0H throughout and its
+  buttons changed nothing. F0H is also the status Janus starts a port with, so it doesn't say whether the SMPC
+  answered "nothing connected" or port 2's bytes were never taken. The native reads a pad on port 2 with the same
+  disc (`p2 st f1 id 02 n 1 data 7f ff`, Right held). //? Open: the console's port 2, the pad in it, or Janus on
+  the console.
 - **Taken:** smpc_test's mode-switch frames use the 3D pad's bytes (`PAD_3D_NONE_BYTE1`). Janus needs no change: it
   takes each INTBACK's ID and size as they come (#557).
 
