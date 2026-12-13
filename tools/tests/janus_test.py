@@ -296,7 +296,7 @@ def main():
 			shutil.rmtree(base / "long")
 
 		# 11. The command line itself.
-		# --version: the tool's version and the SDK's (#737), as `janus 0.3.0, Janus SDK 0.1.0`.
+		# --version: the tool's version and the SDK's (#737), as `janus 0.4.0, Janus SDK 0.1.0`.
 		tool, sdk = versions()
 		want = f"janus {tool}, Janus SDK {sdk}".encode()
 		r = run(janus, "--version")
