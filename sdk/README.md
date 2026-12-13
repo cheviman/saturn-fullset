@@ -2923,6 +2923,14 @@ day of the week that doesn't match the date (the control's) or counts it from th
 python3 sdk/tests/smpc_settime.py build/sdk
 ```
 
+Two console discs with no check of their own, since their answer is the console's (SAROO). The first is
+[`tests/smpc_intback_when`](tests/smpc_intback_when) (#744). ST-169-R1 p. 17 says INTBACK goes out 300 us after
+VBLANK-IN or later, while p. 56 allows it before that. The disc sends 30 counterbalanced rounds at 300 us before
+VBLANK-IN, at VBLANK-IN and at 600 us after it (the control). It counts the status, the RTC and the pad data each
+case gets back. The second is [`tests/smpc_pad_dump`](tests/smpc_pad_dump) (#747): it shows both ports' status,
+ID and data bytes as Janus collects them, and every distinct frame it saw. A 3D pad goes in port 1 with its mode
+switch flipped both ways, and a standard pad goes in port 2 (the control).
+
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
