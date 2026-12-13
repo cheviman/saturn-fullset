@@ -8,7 +8,9 @@ One folder inside, which is a toolchain folder with Janus installed in it (the l
 uses: Janus's toolchain file finds the GCC beside it, so nothing has to be set).
 
 - `bin/`: the sh2eb-elf toolchain's programs (GCC 14.3.0, binutils 2.44, gdb 16.3), the host tools (`janus`,
-  `satdisc`, `satasset`, `satdsp`, `satsym`, `satpack`) and `chevoz_headless`, the emulator janus check runs (#658)
+  `satdisc`, `satasset`, `satdsp`, `satsym`, `satpack`), `chevoz_headless`, the emulator janus check runs (#658),
+  and `chevoz`, the emulator with a window, which `janus run --window` opens a disc in (#739; Sebas's choice for 0.1,
+  13-12-2026)
 - `sh2eb-elf/`: picolibc, libstdc++ and Janus's libraries and headers, plus `nosys.specs`
 - `share/janus/`: the CMake files (`find_package(Janus)`, `saturn_add_disc`), janus new's template, the IP.BIN files,
   the sound driver's sources, the VS Code extension, and `licenses/`
@@ -35,7 +37,9 @@ py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> 
   Monterey; on Linux libstdc++ and libgcc linked into the programs);
 - builds Janus with `-DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF` and installs it;
 - runs `sdk/toolchain/nosys/install.cmake` against the package's copy, on the package's own platform;
-- builds `emu/`'s `chevoz_headless` (`--headless` takes one already built);
+- builds `emu/`'s `chevoz_headless` and `chevoz` with `CHEVOZ_WINDOW=ON`, SDL3 and Dear ImGui built into it from
+  their submodules (`--headless` and `--window` take ones already built; on Linux SDL3 needs its X11, Wayland, audio
+  and input headers, the list in `.github/workflows/package.yml`, and loads those libraries when chevoz starts);
 - gathers the license files;
 - writes `MANIFEST.json` and `LICENSES.md`;
 - writes the archive with its entries sorted and every date the commit's.
@@ -69,9 +73,12 @@ py tools/package/clean_check.py <archive> --bios-dir <folder> [--control]
 It unpacks the archive, checks every file against MANIFEST.json, and runs `sdk/tests/janus_check.py` (janus new, the
 build, janus check with the packaged headless, the control of a changed line, `--accept`) in a session that has a home
 folder of its own, no SATURN_ or JANUS_ variable, and a PATH with only the system's folders, CMake's and Ninja's. The
-emulator.ini it writes names the BIOS only. `--control` checks the check: one byte of a file changed fails the
-manifest's check, and the package without `bin/chevoz_headless` fails janus check. `--no-bios` (CI's) stops before
-janus check.
+emulator.ini it writes names the BIOS only. Then it runs that disc in the packaged `chevoz` with no window
+(`--frame-hashes`, the same core) and in the headless, 1200 frames each, and every frame's hash must be the same: the
+window's program starts on the clean session and runs the headless's machine (the window itself is seen only by
+opening it). `--control` checks the check: one byte of a file changed fails the manifest's check, the package without
+`bin/chevoz_headless` fails janus check, and without `bin/chevoz` fails the window's run. `--no-bios` (CI's) stops
+before janus check.
 
 This is not a clean machine, since the system's own folders are this machine's and no other version of the operating
 system is tried; CI's runners are the clean machines.
@@ -84,9 +91,10 @@ py tools/package/check_sources.py <folder> <package>... --control
 ```
 
 sources.py writes the tree's archive at the packages' commit (`saturn-fullset-<12 hex>.tar.xz`, with the submodules
-the build reads: sdk/libyaul, emu/third_party/libchdr and crosstool-ng), copies each upstream tarball the manifests
+the build reads: sdk/libyaul, emu/third_party/libchdr, emu/third_party/SDL and emu/third_party/imgui, which chevoz is
+linked with, and crosstool-ng), copies each upstream tarball the manifests
 name and checks its SHA-256, and writes SHA256SUMS. check_sources.py fails a package whose copyleft components (the
-toolchains' GNU packages, the headless's GPL v2 or later, and glibc if Linux's gdb were linked statically) lack a
+toolchains' GNU packages, the headless's and chevoz's GPL v2 or later, and glibc if Linux's gdb were linked statically) lack a
 source file or have one whose hash is not the package's, a package made from a tree with uncommitted changes, and one
 with `"recipe_matches": false`. `--control` runs it again with one component's sources taken out of the manifest, and
 with one source file missing: both must fail.

@@ -2,17 +2,18 @@
 """
 Name:         package.py
 Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-elf toolchains (#19), Janus and its
-              libraries built, the host tools, janus new's template and the emulator's headless, with the licenses,
-              where each GPL source is (#659) and a manifest of every file, in one archive.
-Version:      0.1.0
+              libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
+              with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
+              in one archive.
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     13-12-2026 (Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
+Modified:     13-12-2026 (0.2.0: chevoz, the window, beside the headless, #739; Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
               one)
 Author:       Sebastian Toyos
 
     py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> --toolchain-sources <tarballs>
         [--platform windows-x64|linux-x64|macos-universal] [--work <folder>] [--out <folder>]
-        [--headless <chevoz_headless>] [--libc-source <file>]... [--libyaul-ip <folder>] [--allow-stale-toolchain]
+        [--headless <chevoz_headless>] [--window <chevoz>] [--libc-source <file>]... [--libyaul-ip <folder>] [--allow-stale-toolchain]
         [--allow-newer-glibc]
 
 The toolchains are crosstool-ng's, built from sdk/toolchain/janus-build-scripts (sdk/toolchain/build.py); this
@@ -102,6 +103,9 @@ COPYLEFT = re.compile(r"\b(L?GPL)-")
 
 # The host tools tools/CMakeLists.txt installs (its install(TARGETS ...)), read back from CMake's install manifest.
 HEADLESS_NAME = "chevoz_headless"
+# chevoz, the emulator with a window (emu/CMakeLists.txt, CHEVOZ_WINDOW): janus run --window opens a disc in it (#739).
+# Sebas chose on 13-12-2026 that the 0.1 package ships it, so getting started can show the disc running, not a PNG.
+WINDOW_NAME = "chevoz"
 
 # The files a toolchain folder holds that are not the toolchain: crosstool-ng's build log (paths of the machine that
 # built it, megabytes of it), which the package leaves out.
@@ -109,8 +113,11 @@ TOOLCHAIN_LEFT_OUT = ("build.log.bz2",)
 
 # The license files gathered from our tree into share/janus/licenses, by name: every third party's code that the
 # package's programs and libraries hold keeps its license file beside it.
-LICENSE_NAMES = ("LICENSE*", "COPYING*", "NOTICE*", "*-NOTICE.txt", "CREDITS.md", "AUTHORS", "CONTRIBUTORS")
-LICENSE_ROOTS = ("sdk/janus", "tools/third_party", "emu/third_party/cdblock", "emu/third_party/libchdr")
+LICENSE_NAMES = ("LICENSE*", "COPYING*", "NOTICE*", "*-NOTICE.txt", "CREDITS.md", "AUTHORS", "CONTRIBUTORS", "OFL.txt")
+# chevoz holds SDL3 (zlib), Dear ImGui (MIT) and its fonts (SIL OFL 1.1: Inter, JetBrains Mono, whose licence is
+# OFL.txt, Font Awesome Free), each with its licence file in its folder (emu/CREDITS.md).
+LICENSE_ROOTS = ("sdk/janus", "tools/third_party", "emu/third_party/cdblock", "emu/third_party/libchdr",
+	"emu/third_party/SDL", "emu/third_party/imgui", "emu/third_party/fonts")
 
 
 def log(msg):
@@ -319,7 +326,7 @@ def gather_licenses(stage):
 
 # ---- the manifest ----
 
-def classify(rel, janus_files, tools_files, nosys_files, headless_rel):
+def classify(rel, janus_files, tools_files, nosys_files, headless_rel, window_rel):
 	if rel.startswith("m68k-elf/"):
 		return "toolchain-m68k-elf"
 	if rel in tools_files:
@@ -328,6 +335,8 @@ def classify(rel, janus_files, tools_files, nosys_files, headless_rel):
 		return "janus"
 	if rel == headless_rel:
 		return "chevoz-headless"
+	if rel == window_rel:
+		return "chevoz"
 	if rel.startswith("share/janus/licenses/") or rel == "LICENSES.md":
 		return "package"
 	return "toolchain-sh2eb-elf"
@@ -370,7 +379,7 @@ def write_licenses_md(stage, components):
 		"",
 		"The license texts: share/licenses/ (the toolchains', as crosstool-ng copied them; m68k-elf/share/licenses/ for",
 		"the 68000's), share/janus/licenses/ (this repository's and the third parties' code in Janus, the host tools and",
-		"the headless). stb_image and stb_truetype (tools/third_party/stb) carry their license, public domain or MIT,",
+		"the emulator's two programs). stb_image and stb_truetype (tools/third_party/stb) carry their license, public domain or MIT,",
 		"at the end of their own source.",
 		"",
 	]
@@ -422,6 +431,7 @@ def main(argv):
 	ap.add_argument("--work", type=Path, default=None, help="build folders and the stage (default build/package/<platform>)")
 	ap.add_argument("--out", type=Path, default=None, help="where the archive goes (default <work>)")
 	ap.add_argument("--headless", type=Path, default=None, help="a built chevoz_headless instead of building emu/")
+	ap.add_argument("--window", type=Path, default=None, help="a built chevoz instead of building emu/")
 	ap.add_argument("--libc-source", type=Path, action="append", default=[],
 		help="the source of the C library a static toolchain program was linked with (Linux's gdb, glibc)")
 	ap.add_argument("--libyaul-ip", type=Path, default=REPO / "sdk/libyaul/libyaul/ip")
@@ -510,15 +520,19 @@ def main(argv):
 			raise SystemExit(f"package: nosys/install.cmake wrote more than its two files: {sorted(extra)[:8]}")
 
 	headless_name = HEADLESS_NAME + spec["exe"]
-	with Stage("headless"):
-		if args.headless:
-			headless = args.headless.resolve()
-		else:
-			emu_build = work / "emu"
-			run([cmake, "-S", REPO / "emu", "-B", emu_build, "-DCHEVOZ_WINDOW=OFF", *host])
-			run([cmake, "--build", emu_build, "--config", "Release", "--target", HEADLESS_NAME, "--parallel"])
-			headless = find_built(emu_build, headless_name)
+	window_name = WINDOW_NAME + spec["exe"]
+	with Stage("emulator"):
+		# The two programs from one build of emu/: the window's SDL3 and Dear ImGui are its pinned submodules, built
+		# statically into chevoz (CHEVOZ_WINDOW), so it needs nothing installed but the system's graphics drivers.
+		targets = [t for t, given in ((HEADLESS_NAME, args.headless), (WINDOW_NAME, args.window)) if not given]
+		emu_build = work / "emu"
+		if targets:
+			run([cmake, "-S", REPO / "emu", "-B", emu_build, "-DCHEVOZ_WINDOW=ON", *host])
+			run([cmake, "--build", emu_build, "--config", "Release", "--target", *targets, "--parallel"])
+		headless = args.headless.resolve() if args.headless else find_built(emu_build, headless_name)
+		window = args.window.resolve() if args.window else find_built(emu_build, window_name)
 		shutil.copy2(headless, stage / "bin" / headless_name)
+		shutil.copy2(window, stage / "bin" / window_name)
 
 	glibc = None
 	if plat == "linux-x64":
@@ -580,13 +594,19 @@ def main(argv):
 				"copyleft": False, **ours},
 			# The emulator's own release when it moves to its repository (#656); until then this tree is its source.
 			{"name": "chevoz-headless", "version": commit[:12], "license": "GPL-2.0-or-later", "copyleft": True, **ours},
+			# The window holds SDL3 and Dear ImGui, whose sources the tree's archive carries (sources.py's SUBMODULES):
+			# the GPL asks for the whole program's source, the libraries it is linked with included.
+			{"name": "chevoz", "version": commit[:12],
+				"license": "GPL-2.0-or-later (with SDL3: Zlib, Dear ImGui: MIT, its fonts: OFL-1.1)", "copyleft": True,
+				**ours},
 			{"name": "package", "version": version, "license": "MIT", "copyleft": False, **ours},
 		]
 		write_licenses_md(stage, components)
 		files = []
 		for rel in walk_files(stage):
 			p = stage / rel
-			files.append({"path": rel, "component": classify(rel, janus_files, tools_files, nosys_files, f"bin/{headless_name}"),
+			files.append({"path": rel, "component": classify(rel, janus_files, tools_files, nosys_files, f"bin/{headless_name}",
+				f"bin/{window_name}"),
 				"size": p.stat().st_size, "sha256": sha256(p),
 				"executable": bool(os.stat(p).st_mode & stat.S_IXUSR) if os.name != "nt" else rel.endswith((".exe", ".dll"))})
 		manifest = {
