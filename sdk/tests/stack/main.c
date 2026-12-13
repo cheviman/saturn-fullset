@@ -3,12 +3,13 @@
  *    Description:  The stack guard's test (#194): a recursion that never ends must stop with "Stack overflow"
  *                  written through the SCI, on the master and on the slave, and the same recursion kept within
  *                  the stack must finish. tests/stack.py reads the emulator's --sci-out file.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-11-2026
  *    Modified:     30-11-2026
+ *                  13-12-2026 (0.3.0: main on a stack the start's description gives, and its control, #663)
  *    Author:       Sebastian Toyos
  *
- *    Built five times (CMakeLists.txt), by STACK_TEST_CASE:
+ *    Built seven times (CMakeLists.txt), by STACK_TEST_CASE:
  *      STACK_TEST_OVERFLOW   the master recurses without end: the guard stops it.
  *      STACK_TEST_WITHIN     the control: the master recurses STACK_TEST_DEPTH deep, within its stack, and
  *                            writes the sum it got back.
@@ -19,6 +20,13 @@
  *                            nothing else changed. It runs past the stack's end, comes back and writes how far
  *                            it went, and no "Stack overflow" may be written: the message comes from the guard
  *                            and not from something else that stops a program that overflows its stack.
+ *      STACK_TEST_GIVEN      STACK_TEST_PAST on the stack the start's description gives main (#663): sys_start's
+ *                            stack and stack_end, with Janus's screen. The guard watches that stack's end and
+ *                            stops the recursion; the report names its bounds.
+ *      STACK_TEST_GIVEN_IP   its control: the same description, with the guard put back at the IP's stack's end,
+ *                            where Janus armed it before #663, at main's first line. The recursion runs past the
+ *                            given stack's end and comes back, and nothing reports it: a guard that watches a stack
+ *                            nobody runs on sees nothing.
  *
  *    The control's recursion has an end (#377). Without one it wrote over the vectors at 0x06000000, and each
  *    exception whose vector it had written over stacked 8 bytes more, so the stack went down through every chip and
@@ -38,9 +46,11 @@
 #define STACK_TEST_SLAVE	2
 #define STACK_TEST_PAST		3
 #define STACK_TEST_UNGUARDED	4
+#define STACK_TEST_GIVEN	5
+#define STACK_TEST_GIVEN_IP	6
 
 #ifndef STACK_TEST_CASE
-#error "STACK_TEST_CASE is set by CMakeLists.txt: one of the five cases above"
+#error "STACK_TEST_CASE is set by CMakeLists.txt: one of the seven cases above"
 #endif
 
 // How deep the control goes. A level takes the frame below (STACK_TEST_FRAME bytes of its own, plus what
@@ -58,6 +68,24 @@
 // saved registers, which the slave's loop never takes back (cpu_dual.c, __slave_polling_entry). It reads nothing
 // else of its stack while nobody notifies it, and these two cases don't.
 #define STACK_TEST_PAST_BYTES	CPU_UBC_STACK_GUARD_SIZE
+
+#if (STACK_TEST_CASE == STACK_TEST_GIVEN) || (STACK_TEST_CASE == STACK_TEST_GIVEN_IP)
+// main's stack in high work RAM (scu/map.h's HWRAM, 06000000 to 06100000), well above the program and apart from the
+// IP's (06001E00 to 06004000): 8 KB, its end a multiple of the guard's size (cpu/ubc.h), and the heap ending below
+// it, past the bytes the recursion goes beyond the end (tests/stack.py's GIVEN_* keep these in step).
+#define GIVEN_STACK_TOP		0x060F0000UL
+#define GIVEN_STACK_END		0x060EE000UL
+#define GIVEN_HEAP_END		0x060E0000UL
+
+static const void * const _given_top = (const void *)GIVEN_STACK_TOP;
+static const void * const _given_end = (const void *)GIVEN_STACK_END;
+
+const sys_start_t sys_start = {
+	.stack = &_given_top,
+	.stack_end = &_given_end,
+	.heap_end = (void *)GIVEN_HEAP_END
+};
+#endif
 
 // What is written: tests/stack.py expects these same bytes (keep them in step).
 //   every case, master:  "stack test start\n"
@@ -85,7 +113,8 @@ recurse(uint32_t depth, uint32_t limit)
 	return recurse(depth + 1, limit) + depth + (frame[STACK_TEST_FRAME - 1] - (uint8_t)depth);
 }
 
-#if (STACK_TEST_CASE == STACK_TEST_PAST) || (STACK_TEST_CASE == STACK_TEST_UNGUARDED)
+#if (STACK_TEST_CASE == STACK_TEST_PAST) || (STACK_TEST_CASE == STACK_TEST_UNGUARDED) || \
+    (STACK_TEST_CASE == STACK_TEST_GIVEN) || (STACK_TEST_CASE == STACK_TEST_GIVEN_IP)
 // The lowest frame's address, and how many levels found their frame as they left it.
 static uintptr_t _lowest;
 static uint32_t _kept;
@@ -156,8 +185,17 @@ main(void)
 
 	printf("stack test past the end: lowest=%08lX levels=%lu kept=%lu\n", (unsigned long)_lowest,
 	    (unsigned long)levels, (unsigned long)_kept);
+#elif (STACK_TEST_CASE == STACK_TEST_GIVEN) || (STACK_TEST_CASE == STACK_TEST_GIVEN_IP)
+#if STACK_TEST_CASE == STACK_TEST_GIVEN_IP
+	cpu_ubc_stack_guard_set(cpu_dual_master_stack_end_get());
+#endif
+
+	const uint32_t levels = recurse_below(0, GIVEN_STACK_END - STACK_TEST_PAST_BYTES);
+
+	printf("stack test past the end: lowest=%08lX levels=%lu kept=%lu\n", (unsigned long)_lowest,
+	    (unsigned long)levels, (unsigned long)_kept);
 #else
-#error "STACK_TEST_CASE is not one of the five cases"
+#error "STACK_TEST_CASE is not one of the seven cases"
 #endif
 
 	while (true) {

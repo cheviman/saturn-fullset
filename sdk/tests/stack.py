@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
 Name:         stack.py
-Description:  The stack guard's test (#194) on the native emulator: runs the five discs (the recursion without
+Description:  The stack guard's test (#194) on the native emulator: runs the seven discs (the recursion without
               end on the master and on the slave, the same recursion within the stack, and one that ends past the
-              stack's end, with the guard and, as the test's own control, without it) with --sci-out and checks the
+              stack's end, with the guard and, as the test's own control, without it; and that one on a stack the
+              start's description gives main, with the guard Janus puts there and, as its control, with the guard at
+              the IP's stack, #663) with --sci-out and checks the
               bytes each CPU wrote. The guard's report comes from cpu_ubc.c's __exception_user_break; the stacks'
               bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
-Version:      0.3.0
+Version:      0.4.0
 Created:      27-11-2026
 Modified:     09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
+              13-12-2026 (0.4.0: stack_given and stack_given_ip, #663)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #194): the guard is channel A of each CPU's user break controller, set to the
@@ -23,6 +26,11 @@ stack_unguarded are one program but for the call that takes the guard away. Both
 master's stack end: stack_past must stop with the guard's report before it gets there, and stack_unguarded, the
 control, must get there, come back with every frame as it left it and write how far it went, with nothing that
 reports the overflow. So the message is the guard's and not something else that stops a program that overflows.
+
+stack_given and stack_given_ip (#663) are stack_past and stack_unguarded on the stack the start's description gives
+main (sys/init.h's stack and stack_end, main.c's GIVEN_*). stack_given must stop with the guard's report naming that
+stack's bounds; stack_given_ip, the control, puts the guard back at the IP's stack's end, where Janus armed it before
+#663 whatever the description said, and must go past the given end and come back with nothing reported.
 
 The control was a recursion without end (#377), and it didn't end on the emulator. The stack went down over the
 vectors at 0x06000000, and each exception taken through a written-over vector stacked 8 bytes more. On its way down
@@ -91,8 +99,13 @@ PROGRAM_END = 0x06100000
 PAST_BYTES = GUARD_SIZE
 LEVEL_SIZE = 0x40
 
-# The five discs, in CMakeLists.txt's order.
-DISCS = ("stack_overflow", "stack_within", "stack_slave", "stack_past", "stack_unguarded")
+# main.c's GIVEN_*: main's stack for the last two discs (#663).
+GIVEN_STACK_END = 0x060EE000
+GIVEN_STACK_TOP = 0x060F0000
+
+# The seven discs, in CMakeLists.txt's order.
+DISCS = ("stack_overflow", "stack_within", "stack_slave", "stack_past", "stack_unguarded", "stack_given",
+	"stack_given_ip")
 
 # The seconds each disc gets before it is stopped (#377), over six times the slowest of three runs of its FRAMES frames
 # on Windows with other builds running (30-11-2026): 22.5 s stack_overflow, 26.9 s stack_within, which the last two
@@ -105,6 +118,8 @@ LIMITS = {
 	"stack_slave": 240,
 	"stack_past": 180,
 	"stack_unguarded": 180,
+	"stack_given": 180,
+	"stack_given_ip": 180,
 }
 # How the failure of a disc that took longer starts.
 LIMIT_FAILURE = "did not end in"
@@ -145,16 +160,17 @@ def check_report(disc, cpu, text, end, top):
 	return False
 
 
-def check_past(disc, text):
-	"""stack_unguarded's text: it started, its lowest frame was past the stack's end, where main.c stops it, and
-	every level came back with its frame as it left it. True when something failed."""
+def check_past(disc, text, end=MASTER_STACK_END):
+	"""stack_unguarded's text (and stack_given_ip's, whose stack ends at end): it started, its lowest frame was past
+	the stack's end, where main.c stops it, and every level came back with its frame as it left it. True when something
+	failed."""
 	m = re.fullmatch(re.escape(START) + rb"stack test past the end: lowest=([0-9A-F]{8}) levels=(\d+) kept=(\d+)\n", text)
 	if not m:
 		print(f"FAIL {disc}: master did not come back from past the stack's end: {text!r}")
 		return True
 
 	lowest, levels, kept = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
-	floor = MASTER_STACK_END - PAST_BYTES
+	floor = end - PAST_BYTES
 	if not (floor - LEVEL_SIZE <= lowest < floor):
 		print(f"FAIL {disc}: the lowest frame 0x{lowest:08X} not in [0x{floor - LEVEL_SIZE:08X}, 0x{floor:08X})")
 		return True
@@ -187,7 +203,7 @@ def run_disc(name, cmd, limit):
 def main():
 	parser = argparse.ArgumentParser(description="The stack guard's test (#194) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", metavar="DIR", help="take the five discs from DIR and build nothing")
+	parser.add_argument("--discs", metavar="DIR", help="take the seven discs from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	parser.add_argument("--control", choices=["limit"],
 		help=f"limit: the limit's control (#377), every disc gets {CONTROL_LIMIT_S} s and must fail by that limit")
@@ -367,6 +383,39 @@ def main():
 					ok = False
 				if ok:
 					print(f"PASS {name}: without the guard the same overflow goes past the end and nothing reports it")
+				else:
+					failed = True
+
+			elif name == "stack_given":
+				ok = True
+				if not master.startswith(START):
+					print(f"FAIL {name}: master did not start with {START!r}: {master!r}")
+					ok = False
+				elif check_report(name, "master", master[len(START):], GIVEN_STACK_END, GIVEN_STACK_TOP):
+					ok = False
+				if slave:
+					print(f"FAIL {name}: slave wrote {slave!r}")
+					ok = False
+				if ok:
+					print(f"PASS {name}: on the stack the description gives main, the guard reported the overflow "
+						"with that stack's bounds")
+				else:
+					failed = True
+
+			elif name == "stack_given_ip":
+				ok = True
+				if b"Stack overflow" in master or b"Stack overflow" in slave:
+					print(f"FAIL {name}: the overflow was reported with the guard at the IP's stack: master {master!r}, "
+						f"slave {slave!r}")
+					ok = False
+				elif check_past(name, master, GIVEN_STACK_END):
+					ok = False
+				elif slave:
+					print(f"FAIL {name}: slave wrote {slave!r}")
+					ok = False
+				if ok:
+					print(f"PASS {name}: with the guard at the IP's stack the same overflow of main's stack goes past "
+						"its end and nothing reports it")
 				else:
 					failed = True
 

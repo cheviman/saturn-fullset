@@ -5,6 +5,7 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  *
  * Modified:     09-12-2026 (Sebastian Toyos: the start's description, sys_start, and sys_crash_screen_set, #583)
+ *               13-12-2026 (Sebastian Toyos: stack_end, main's stack's end for the stack guard, #663)
  */
 
 #ifndef _JANUS_KERNEL_SYS_INIT_H_
@@ -77,7 +78,7 @@ typedef enum sys_start_chips {
 /// pp. 67-68). The slave's always go to Janus's exception screen.
 typedef enum sys_start_exceptions {
     /// Janus's exception screen (kernel/crash), and the master's stack guard on the user break controller's
-    /// channel A, whose break is vector 12 (cpu_ubc.c, #194): Janus's own start.
+    /// channel A, whose break is vector 12 (cpu_ubc.c, #194), at main's stack's end (stack_end): Janus's own start.
     SYS_START_EXCEPTIONS_SCREEN = 0,
     /// The master's vectors 4 to 12 as the BIOS left them, and its user break controller too: no stack guard.
     /// sys_crash_screen_set puts Janus's screen there later.
@@ -110,6 +111,11 @@ typedef struct sys_start {
     /// main's stack: NULL calls main on the start's own (___master_stack, step 1), below the start's frame; else the
     /// address of a variable that holds the top, and R15 is that value when main starts (main is entered from it).
     const void * const *stack;
+    /// main's stack's end, its lowest address, which the master's stack guard watches and its overflow report names
+    /// (cpu/ubc.h, #663): ignored when stack is NULL, main then running on the IP's stack, whose end is
+    /// ___master_stack_end; with a stack given, NULL says its end is not known and the master gets no guard, else the
+    /// address of a variable that holds the end, a multiple of CPU_UBC_STACK_GUARD_SIZE.
+    const void * const *stack_end;
     /// main's GBR: NULL puts the master's thread-local block in the BSS (___master_tls, janus-tls-blocks.x), GBR
     /// ___sh32_tls_tcb_offset below it (picolibc's _set_tls, bfd's SH TLS offset); else the address of a variable
     /// that holds GBR, and the block goes that offset above it.

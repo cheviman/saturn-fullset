@@ -11632,6 +11632,23 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   `clocks` disc; `clocks_pads` the same way). The control's `times` stub (-1, `ENOSYS`, what a program had to write
   before) fails both. Not measured: Linux and macOS, the console.
 
+### The master's stack guard is at main's stack's end: sys_start_t's stack_end (#663, 13-12-2026)
+
+- **The gap:** the start's description (`sys_start_t`, #583) can give main its own stack, but the UBC's guard (#194)
+  was armed at the IP's stack's end whatever the description said: an overflow of main's stack went past its end
+  unreported, and the guard watched memory main no longer used.
+- **Decided:** `sys_start_t` gains `stack_end`, the variable that holds where the given stack ends (a multiple of
+  `CPU_UBC_STACK_GUARD_SIZE`, as the guard's address mask takes its low bits out of the compare). Without `stack` it is ignored
+  and the guard stays at the IP's stack's end, as before. With `stack` and no `stack_end` the end is unknown and no
+  guard is armed: a guard at a guessed address would watch the wrong memory, or stop a program that is right.
+  libsgl's start gives SGL's stack without an end (where SGL's master stack ends is not in spec/: an unknown, not an
+  SGL exception), so an SGL program has no master guard. The exception trampoline still moves R15 to the IP's
+  stack's top, which is free while main runs on its own.
+- **The check** (`sdk/tests/stack.py`, native, Windows): stack_given runs stack_past's recursion on a stack the
+  description gives main (0x060EE000 to 0x060F0000) and must stop with the guard's report naming those bounds;
+  stack_given_ip, its control, arms the guard at the IP's stack's end as Janus did before, and the same recursion
+  goes past the given end and comes back with nothing reported. 7/7 pass.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
