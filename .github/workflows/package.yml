@@ -72,15 +72,8 @@ jobs:
       - name: Windows toolchain
         if: steps.cache.outputs.cache-hit != 'true'
         run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host windows --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
-      # The Linux sh2eb-elf-gdb is linked statically (CT_GDB_CROSS_STATIC), so it carries this runner's glibc, whose
-      # source goes in the release beside it (#659; package.py names it, check_sources.py fails without it).
-      - name: glibc's source (the C library inside the static gdb)
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.target == 'sh2eb-elf'
-        run: |
-          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-          sudo apt-get update
-          mkdir -p ~/libc-source
-          cd ~/libc-source && apt-get source --download-only glibc
+      # ~/libc-source stays empty: the Linux toolchain links glibc dynamically, gdb included (sdk/toolchain/README.md).
+      # A gdb linked statically would carry glibc, and package.py would then ask for its source here (#659).
       - name: Pack
         run: |
           python3 tools/package/ci.py pack ~/x-tools/${{ matrix.target }} toolchain-linux-x64-${{ matrix.target }}.tar.xz

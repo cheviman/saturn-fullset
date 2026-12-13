@@ -76,10 +76,10 @@ py tools/package/check_sources.py <folder> <package>... --control
 sources.py writes the tree's archive at the packages' commit (`saturn-fullset-<12 hex>.tar.xz`, with the submodules
 the build reads: sdk/libyaul, emu/third_party/libchdr and crosstool-ng), copies each upstream tarball the manifests
 name and checks its SHA-256, and writes SHA256SUMS. check_sources.py fails a package whose copyleft components (the
-toolchains' GNU packages, the headless's GPL v2 or later, glibc inside Linux's static gdb) lack a source file or have
-one whose hash is not the package's, a package made from a tree with uncommitted changes, and one with
-`"recipe_matches": false`. `--control` runs it again with one component's sources taken out of the manifest, and with
-one source file missing: both must fail.
+toolchains' GNU packages, the headless's GPL v2 or later, and glibc if Linux's gdb were linked statically) lack a
+source file or have one whose hash is not the package's, a package made from a tree with uncommitted changes, and one
+with `"recipe_matches": false`. `--control` runs it again with one component's sources taken out of the manifest, and
+with one source file missing: both must fail.
 
 The toolchain is rebuilt from those files alone, with no network, on Linux: unpack the tree's archive, put the
 tarballs in one folder, and run its `sdk/toolchain/build.py --target sh2eb-elf --host linux --prefix <folder>

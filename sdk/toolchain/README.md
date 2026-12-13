@@ -124,6 +124,12 @@ both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build 
    where `sdk/cmake/sh2eb-elf.cmake` looks by default. With `CT_PREFIX=<folder>` in the environment it
    installs into `<folder>/sh2eb-elf` instead, beside the one in use. The source tarballs stay in `~/src`.
 
+   `sh2eb-elf-gdb` is linked against the system's glibc like the toolchain's other programs: libyaul's
+   configuration linked it statically (`CT_GDB_CROSS_STATIC`), which put the building machine's glibc
+   (LGPL-2.1-or-later) inside it, and the SDK's package would have had to ship glibc's source with it (#659).
+   Decided by Sebas on 13-12-2026. Every program here asks for the glibc of the machine that built it or a later
+   one: built on Ubuntu 24.04, 2.38 (measured with `objdump -T`).
+
 4. `nosys.specs`, from the repository's root (below):
 
    ```
@@ -317,7 +323,7 @@ CMake uses.
 
 `janus-build-scripts/configs/<target>/native-macos.config` (#19): the `native-linux.config` of each target with what
 macOS can't do left out, nothing else. macOS has no static C library, so a program can't be linked statically there:
-`CT_WANTS_STATIC_LINK`, `CT_WANTS_STATIC_LINK_CXX` and `CT_GDB_CROSS_STATIC` are not set (and crosstool-ng's own
+`CT_WANTS_STATIC_LINK` and `CT_WANTS_STATIC_LINK_CXX` are not set (and crosstool-ng's own
 `CT_CONFIGURE_has_static_link`, which its configure writes about the machine). The `-m1` multilib and the local
 patches are the same as on the other two.
 

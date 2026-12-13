@@ -6,7 +6,7 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               where each GPL source is (#659) and a manifest of every file, in one archive.
 Version:      0.1.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     13-12-2026 (Linux's gdb dynamic: the glibc component only for a static one)
 Author:       Sebastian Toyos
 
     py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> --toolchain-sources <tarballs>
@@ -537,7 +537,8 @@ def main(argv):
 			})
 		gdb = stage / "bin" / f"sh2eb-elf-gdb{spec['exe']}"
 		if plat == "linux-x64" and gdb.is_file() and elf_is_static(gdb):
-			# CT_GDB_CROSS_STATIC=y: gdb carries the C library of the machine that built it, glibc (LGPL-2.1-or-later),
+			# A gdb built with CT_GDB_CROSS_STATIC=y (libyaul's setting; ours links it dynamically since 13-12-2026,
+			# sdk/toolchain/README.md) carries the C library of the machine that built it, glibc (LGPL-2.1-or-later),
 			# whose source then goes in the release too. None given: the component has no source and the release's
 			# check fails (check_sources.py), as it must.
 			libc = [{"file": p.name, "sha256": sha256(p)} for p in args.libc_source]
