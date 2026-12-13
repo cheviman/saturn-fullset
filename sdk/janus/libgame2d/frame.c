@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#46: the list clears the whole screen, no VDP1 erase; 01-12: #406)
+ *    Modified:     12-12-2026 (#716: setFrameSync's one field a frame; 08-12: #46 the list clears the whole screen,
+ *                  no VDP1 erase; 01-12: #406)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3) and the VDP2 User's Manual (ST-058-R2); each names its
@@ -47,6 +48,11 @@
 // Under everything: the largest depth, and the first command of the list at it.
 #define ERASE_DEPTH		UINT16_MAX
 
+// FRAME_SYNC_FIELD's (#716): Janus's automatic mode, the VDP1's 1-cycle mode (FBCR 0, ST-013-R3 4.2, p. 38), with
+// VBE 0 (clear both the VBE and FCT bits, p. 38) and the erase each field on the frame buffer shown
+// (Table 4.3 (a), p. 41), over the whole screen in the transparent code: no polygon clears.
+#define FIELD_INTERVAL		0
+
 // The SCU DMA level Janus commits the VDP2's registers with (vdp_sync.c, _vdp2_sync_commit).
 #define COMMIT_LEVEL		2
 
@@ -66,6 +72,14 @@ game2d_state_t __game2d;
 
 // The colour on the screen and the one clearBackground asked for.
 static Color _back_color;
+// FRAME_SYNC_FIELD's copy of the VDP2's registers as the frame before left them, committed a field after its list
+// (setFrameSync, #716), and whether the next endFrame takes the registers as they are instead (a load placed the
+// screens again, and the copy is of the old ones).
+static vdp2_ioregs_t _regs_shown;
+static bool _regs_fresh;
+// A list was sent in FRAME_SYNC_FIELD: from it on the VDP1 draws every field (Janus's automatic mode sets PTMR 2,
+// ST-013-R3 4.3, p. 45), so CEF comes once a field. Before it nothing draws and CEF never comes.
+static bool _field_drawing;
 static Color _back_wanted;
 static uint8_t _back_table;
 
@@ -94,11 +108,17 @@ _drawn(void *work)
 	__vdp2_commit_wait(COMMIT_LEVEL);
 }
 
-// Opens the frame's list: the preamble, and the polygon over the whole screen, the frame's clear.
+// Opens the frame's list: the preamble, and in FRAME_SYNC_LIST the polygon over the whole screen, the frame's clear
+// (FRAME_SYNC_FIELD's is the VDP1's erase).
 static void
 _list_begin(void)
 {
 	draw_list_shape_t shape;
+
+	if (__game2d.sync == FRAME_SYNC_FIELD) {
+		draw_list_begin(NULL);
+		return;
+	}
 
 	memset(&shape, 0, sizeof(shape));
 	shape.kind = DRAW_LIST_SHAPE_POLYGON;
@@ -116,8 +136,11 @@ _list_begin(void)
 	draw_list_shape_add(&shape, ERASE_DEPTH);
 }
 
-void
-initGame(void)
+// The VDP1's environment for the sync in force: RGB dots beside palette ones (SPCTL SPCLMD 1, p. 207), and the
+// erase's area, off the screen in FRAME_SYNC_LIST and the whole screen in FRAME_SYNC_FIELD. vdp1_env_set writes
+// SPCTL's sprite type too, so sprite_format_set goes after it (sprite_format.h).
+static void
+_env_set(void)
 {
 	static const sprite_format_request_t request = {
 		.priorities = 1,
@@ -126,7 +149,29 @@ initGame(void)
 		.rgb = true
 	};
 	static const uint8_t priorities[] = { PRIORITY_SPRITES };
+	vdp1_env_t env;
 
+	vdp1_env_default_init(&env);
+	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
+	env.erase_color.raw = ERASE_COLOR;
+	if (__game2d.sync == FRAME_SYNC_FIELD) {
+		env.erase_points[0].x = 0;
+		env.erase_points[0].y = 0;
+		env.erase_points[1].x = SCREEN_LAST_X;
+		env.erase_points[1].y = SCREEN_LAST_Y;
+	} else {
+		env.erase_points[0].x = 0;
+		env.erase_points[0].y = ERASE_LINE;
+		env.erase_points[1].x = ERASE_LAST_X;
+		env.erase_points[1].y = ERASE_LINE;
+	}
+	vdp1_env_set(&env);
+	sprite_format_set(&__game2d.format, &request, priorities, NULL, 0, CRAM_SPRITES_FIRST);
+}
+
+void
+initGame(void)
+{
 	assert(!__game2d.ready && "initGame: called twice");
 
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
@@ -134,19 +179,8 @@ initGame(void)
 	_back_wanted = COLOR_BLACK;
 	_back_set(_back_wanted);
 
-	// RGB dots beside palette ones (SPCTL SPCLMD 1, p. 207). vdp1_env_set writes SPCTL's sprite type too, so
-	// sprite_format_set goes after it (sprite_format.h).
-	vdp1_env_t env;
-
-	vdp1_env_default_init(&env);
-	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
-	env.erase_color.raw = ERASE_COLOR;
-	env.erase_points[0].x = 0;
-	env.erase_points[0].y = ERASE_LINE;
-	env.erase_points[1].x = ERASE_LAST_X;
-	env.erase_points[1].y = ERASE_LINE;
-	vdp1_env_set(&env);
-	sprite_format_set(&__game2d.format, &request, priorities, NULL, 0, CRAM_SPRITES_FIRST);
+	__game2d.sync = FRAME_SYNC_LIST;
+	_env_set();
 
 	const int cut = sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT);
 
@@ -168,6 +202,76 @@ initGame(void)
 	_list_begin();
 }
 
+// FRAME_SYNC_FIELD's end of a frame (#716). The VDP1 draws a list in the field after the one it is written in and
+// shows it in the next, so the registers committed at this field's VBLANK-IN are the frame before's, those of the
+// list the VDP1 drew in this field; this frame's are kept for the next endFrame.
+static void
+_field_end(void)
+{
+	// The VDP1 draws the list before in this field, from VDP1 VRAM's command tables: they are written again only once
+	// it has ended (EDSR CEF, ST-013-R3 4.6, p. 52), or the list it is drawing would change under it. CEF is 0 from a
+	// frame buffer change until the list's end, and the change of every field starts the list again.
+	//? A list that ends so near the field's end that the SCU DMA's copy goes past the change would be read half old,
+	//? half new in the next field; a game that keeps its list well inside its field doesn't meet it (#716).
+	while (_field_drawing && !vdp1_transfer_status_get().cef) {
+	}
+	_field_drawing = true;
+
+	vdp2_ioregs_t regs_now;
+
+	memcpy(&regs_now, &vdp2_regs_shadow, sizeof(regs_now));
+	if (_regs_fresh) {
+		_regs_fresh = false;
+	} else {
+		memcpy(&vdp2_regs_shadow, &_regs_shown, sizeof(regs_now));
+	}
+
+	draw_list_submit();
+	vdp1_sync();
+	vdp2_sync();
+	// Ends at the VBLANK-OUT after this field's VBLANK-IN, which committed the registers.
+	vdp1_sync_wait();
+
+	memcpy(&_regs_shown, &regs_now, sizeof(regs_now));
+	memcpy(&vdp2_regs_shadow, &regs_now, sizeof(regs_now));
+}
+
+void
+setFrameSync(FrameSync sync)
+{
+	GAME2D_READY("setFrameSync");
+	assert(((sync == FRAME_SYNC_LIST) || (sync == FRAME_SYNC_FIELD)) && "setFrameSync: not a FrameSync");
+
+	if (sync == __game2d.sync) {
+		return;
+	}
+
+	// The frame opened so far goes: its list is begun again in the new mode, the game's calls after this one fill it.
+	__game2d.sync = sync;
+	_field_drawing = false;
+	_env_set();
+	if (sync == FRAME_SYNC_FIELD) {
+		vdp1_sync_render_clear();
+		vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
+		vdp1_sync_interval_set(FIELD_INTERVAL);
+	} else {
+		vdp1_sync_interval_set(SYNC_INTERVAL);
+		vdp1_sync_mode_set(VDP1_SYNC_MODE_CHANGE_ONLY);
+		vdp1_sync_render_set(_drawn, NULL);
+	}
+	__game2d_regs_fresh();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	_list_begin();
+}
+
+void
+__game2d_regs_fresh(void)
+{
+	_regs_fresh = true;
+}
+
 void
 endFrame(void)
 {
@@ -186,11 +290,15 @@ endFrame(void)
 		_back_set(_back_wanted);
 	}
 
-	draw_list_submit();
+	if (__game2d.sync == FRAME_SYNC_FIELD) {
+		_field_end();
+	} else {
+		draw_list_submit();
 
-	// The VDP1 draws from here (PTMR 1), and _drawn commits the VDP2's registers where the frame buffers change.
-	vdp1_sync();
-	vdp1_sync_wait();
+		// The VDP1 draws from here (PTMR 1), and _drawn commits the VDP2's registers where the frame buffers change.
+		vdp1_sync();
+		vdp1_sync_wait();
+	}
 
 	input_update();
 	__game2d.frame++;

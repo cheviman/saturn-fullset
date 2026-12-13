@@ -2,9 +2,9 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     12-12-2026 (#716: the frame sync)
  *    Author:       Sebastian Toyos
  */
 
@@ -53,6 +53,8 @@ typedef struct game2d_state {
 	Camera camera;
 	// Frames closed since initGame.
 	uint32_t frame;
+	// How endFrame shows the frames (setFrameSync, #716).
+	FrameSync sync;
 	// The sprite type in force (initGame), for a palette sprite's colour word.
 	sprite_format_t format;
 	// A 256-colour sprite palette is on dbgio's colours (CRAM_DBGIO_FIRST): sprite.c's, for endFrame's check.
@@ -66,6 +68,10 @@ extern game2d_state_t __game2d;
 
 // Stops, naming the call, when initGame wasn't called.
 #define GAME2D_READY(call)	assert(__game2d.ready && (call ": initGame first"))
+
+// A load placed the VDP2's screens again (their registers committed now): FRAME_SYNC_FIELD's next endFrame commits the
+// registers as they are, not its copy of the frame before's (frame.c, #716).
+extern void __game2d_regs_fresh(void);
 
 // Text's part of initGame: the built-in font, put in VDP1 VRAM.
 extern void __game2d_text_init(void);

@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.2
+ *    Version:      0.3.3
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon; 02-12: #379, #385, #406, #423 60 on the native)
+ *    Modified:     12-12-2026 (#716 setFrameSync); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -183,6 +184,43 @@ extern void initGame(void);
  * Example: the one at this file's start.
  */
 extern void endFrame(void);
+
+// How endFrame shows a frame (setFrameSync).
+typedef enum FrameSync {
+	// The frame shown whole when the VDP1 has drawn it, however many fields that takes (initGame's).
+	FRAME_SYNC_LIST,
+	// One frame a field: the VDP1's 1-cycle mode.
+	FRAME_SYNC_FIELD
+} FrameSync;
+
+/**
+ * Chooses how endFrame shows the frames, from the next endFrame on.
+ *
+ * FRAME_SYNC_LIST, initGame's: the frame is shown whole when the VDP1 has drawn it, however many fields that takes. It
+ * runs at 30 on the console today (endFrame's //?, #604).
+ *
+ * FRAME_SYNC_FIELD: the VDP1's 1-cycle mode (FBCR FCM 0 FCT 0, VDP1 User's Manual ST-013-R3, 4.2, p. 38). It changes
+ * the frame buffers by itself every field, and erases the one on the screen while it is shown (Table 4.3 (a), p. 41),
+ * so no write of the program's has to reach a blank in time. A frame's list is drawn in the field after its endFrame
+ * and shown in the one after that. The VDP2's registers of that frame are committed at the VBLANK-IN before that
+ * field, from a copy endFrame keeps, so the tile maps and the background change with the sprites. Writes to VRAM
+ * (the tiles a scroll brings in, the tables of line scroll, windows and the back gradient) take effect when they
+ * are made, a field ahead of the registers.
+ *
+ * What a list doesn't draw in its field is cut, and a game in this mode keeps each frame inside one field. A frame
+ * whose code takes longer is shown a field later, and the field between shows the frame before (the VDP1 draws the
+ * same list again). endFrame writes the next list only once the VDP1 has ended the one before (EDSR CEF, 4.6, p.
+ * 52).
+ * //? The console hasn't run it (#716); the native shows one field a frame (sdk/tests/game2d/sync.py).
+ *
+ * Takes the VDP1's environment (the erase's area and colour), its sync mode and the render callback. Call it
+ * between frames, not inside a scene's draw.
+ *
+ * Cost: up to two fields, once.
+ *
+ * Example: initGame(); setFrameSync(FRAME_SYNC_FIELD);
+ */
+extern void setFrameSync(FrameSync sync);
 
 /**
  * The frames ended since initGame: 0 in the first one.

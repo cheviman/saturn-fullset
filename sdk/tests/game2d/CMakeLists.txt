@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.4
+# Version:      0.3.5
 # Created:      30-11-2026
-# Modified:     08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     12-12-2026 (#716 game2d_sync); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -174,3 +174,15 @@ saturn_add_sound_driver(game2d_music)
 saturn_add_asset(game2d_music "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
 saturn_add_asset(game2d_music "${CMAKE_CURRENT_SOURCE_DIR}/../song/song.mid" FORMAT song
 	SOUNDFONT "${CMAKE_CURRENT_SOURCE_DIR}/../song/song.sf2")
+
+# setFrameSync's one field a frame (sync.c, #716), which sync.py reads; its controls draw the rectangle a frame ahead
+# of the map (AHEAD) and wait a field more before each endFrame (EXTRA_FIELD).
+foreach(_control IN ITEMS "game2d_sync|AHEAD=0" "game2d_sync_ahead|AHEAD=1" "game2d_sync_slow|EXTRA_FIELD=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES sync.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D SYNC")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/sync_map.png" FORMAT tile4)
+endforeach()
+

@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#385: a map from before unloadTileMaps stops on an assert)
+ *    Modified:     12-12-2026 (#716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -132,6 +132,7 @@ _planes_set(void)
 	_display_set();
 
 	vdp2_tvmd_display_set();
+	__game2d_regs_fresh();
 	vdp2_sync();
 	vdp2_sync_wait();
 }
