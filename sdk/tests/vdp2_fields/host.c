@@ -4,9 +4,9 @@
  *                  values beside them, against ST-058-R2's tables, each case naming its section, figure or table
  *                  and page. sdk/tests/vdp2_fields.py builds and runs it, and breaks each function in a copy of the
  *                  header to see this program name it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      10-12-2026
- *    Modified:     10-12-2026
+ *    Modified:     13-12-2026 (0.1.1: Figure 4.10 in figure_4_10.h, shared with vdp2_test, #671)
  *    Author:       Sebastian Toyos
  *
  *    What each case expects is written here from the manual (htmlsaturn's docs/ST-058-R2-060194.md, its pages as
@@ -25,6 +25,8 @@
 #include <stdio.h>
 
 #include <vdp2/fields.h>
+
+#include "figure_4_10.h"
 
 // The failures printed for each function, the rest counted.
 #define PRINTED_PER_FUNCTION	6
@@ -406,60 +408,18 @@ check_palette_number(void)
 
 /* -- The pattern name control register's supplement -- */
 
-// Figure 4.10 (1) to (8), p. 71-73: what each of the supplement's bits 7 to 0 holds, for each character size,
-// color count and character number supplement mode: a palette number bit (P), a character number bit (C), or
-// nothing the VDP2 reads (shaded in the figure, IGNORED).
-#define P(n)	(0x100 | (n))
-#define C(n)	(0x200 | (n))
-#define IGNORED	0
-
-static const struct {
-	const char *name;
-	bool two_by_two;
-	bool sixteen_colors;
-	bool mode1;
-	unsigned bit[8];	// bits 7 to 0
-} FIGURE_4_10[] = {
-	{ "(1) 1x1, 16 colors, mode 0", false, true, false, { P(6), P(5), P(4), C(14), C(13), C(12), C(11), C(10) } },
-	{ "(2) 1x1, 16 colors, mode 1", false, true, true, { P(6), P(5), P(4), C(14), C(13), C(12), IGNORED, IGNORED } },
-	{ "(3) 1x1, more colors, mode 0", false, false, false,
-		{ IGNORED, IGNORED, IGNORED, C(14), C(13), C(12), C(11), C(10) } },
-	{ "(4) 1x1, more colors, mode 1", false, false, true,
-		{ IGNORED, IGNORED, IGNORED, C(14), C(13), C(12), IGNORED, IGNORED } },
-	{ "(5) 2x2, 16 colors, mode 0", true, true, false, { P(6), P(5), P(4), C(14), C(13), C(12), C(1), C(0) } },
-	{ "(6) 2x2, 16 colors, mode 1", true, true, true, { P(6), P(5), P(4), C(14), IGNORED, IGNORED, C(1), C(0) } },
-	{ "(7) 2x2, more colors, mode 0", true, false, false,
-		{ IGNORED, IGNORED, IGNORED, C(14), C(13), C(12), C(1), C(0) } },
-	{ "(8) 2x2, more colors, mode 1", true, false, true,
-		{ IGNORED, IGNORED, IGNORED, C(14), IGNORED, IGNORED, C(1), C(0) } },
-};
-
 static void
 check_pnc_supplement(void)
 {
 	static const char *const where = "4.6, Figure 4.10, p. 71-73";
 
-	for (unsigned f = 0; f < sizeof(FIGURE_4_10) / sizeof(FIGURE_4_10[0]); f++) {
-		uint32_t read = 0;
-
-		for (unsigned b = 0; b < 8; b++) {
-			if (FIGURE_4_10[f].bit[b] != IGNORED) {
-				read |= 1U << (7 - b);
-			}
-		}
+	// The figure is figure_4_10.h's, shared with vdp2_test's check of vdp2_scrn_pnd_set (#671).
+	for (unsigned f = 0; f < FIGURE_4_10_FORMS; f++) {
+		const uint32_t read = figure_4_10_read(&FIGURE_4_10[f]);
 
 		for (uint32_t character = 0; character < (1U << CHARACTER_BITS); character++) {
 			const uint32_t palette = (character * 37 + 11) & ((1U << PALETTE_BITS) - 1);
-			uint32_t want = 0;
-
-			for (unsigned b = 0; b < 8; b++) {
-				const unsigned source = FIGURE_4_10[f].bit[b];
-				const uint32_t from = ((source & 0x100) != 0) ? palette : character;
-
-				if (source != IGNORED) {
-					want |= ((from >> (source & 0xFF)) & 1U) << (7 - b);
-				}
-			}
+			const uint32_t want = figure_4_10_supplement(&FIGURE_4_10[f], character, palette);
 
 			// Only the bits the VDP2 reads are the manual's: the others it ignores.
 			const uint32_t got = vdp2_fields_pnc_supplement(character, palette, FIGURE_4_10[f].two_by_two,

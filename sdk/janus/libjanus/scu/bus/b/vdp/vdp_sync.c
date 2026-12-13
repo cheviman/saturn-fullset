@@ -206,12 +206,12 @@ _vdp1_line_0_wait(void)
  * ST-013-R3, 4.2, p.38), and the manual asks for them right after VBLANK-OUT:
  * a change written in a field's display comes at that field's end, not at the
  * VBLANK-OUT already raised. The fixed and variable modes write it from the
- * VBLANK-IN handler after the render callback: when the callback takes the V
- * blank, the write lands in the next field's display (TVSTAT's VBLANK is 0 from
- * VBLANK-OUT on, ST-058-R2 p.21), and the VBLANK-OUT handler that runs late
- * after it must not take the change for done, nor clear VBE, whose erase the
- * change asked for. The next VBLANK-IN clears the mark, and the VBLANK-OUT
- * after it ends the sync.
+ * VBLANK-IN handler before the render callback (#527, #553), but the handler
+ * itself may start late: when the write lands in the next field's display
+ * (TVSTAT's VBLANK is 0 from VBLANK-OUT on, ST-058-R2 p.21), the VBLANK-OUT
+ * handler that runs late after it must not take the change for done, nor
+ * clear VBE, whose erase the change asked for. The next VBLANK-IN clears the
+ * mark, and the VBLANK-OUT after it ends the sync.
  *
  * With the display off VBLANK reads 1 all the time and the mark is never set:
  * the VBLANK-OUT ends the sync as before. */
@@ -1018,14 +1018,10 @@ _vdp1_mode_fixed_vblank_in(void)
     const bool list_committed =
       ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED);
 
-    if (transfer_status.cef && !list_committed) {
-        _vdp1_sprite_end_call();
-
-        /* The sprite end sets VDP1_FLAG_LIST_COMMITTED in _state, and the copy
-         * is written back below: without reading it again the flag is lost and
-         * the render callback runs again at the next VBLANK-IN (#79) */
-        state_vdp1_flags = _state.vdp1.flags;
-    }
+    /* The sprite end (the render callback) comes after the change's write,
+     * as in the variable mode (#527, #553) */
+    bool sprite_end;
+    sprite_end = (transfer_status.cef && !list_committed);
 
     if ((_state.vdp1.frame_count + 1) == _state.vdp1.frame_rate) {
         /* One frame before matching the frame rate, call to erase the
@@ -1045,9 +1041,7 @@ _vdp1_mode_fixed_vblank_in(void)
         if (!list_committed && !transfer_status.cef) {
             vdp1_ioregs->ptmr = VDP1_PTMR_IDLE;
 
-            _vdp1_sprite_end_call();
-
-            state_vdp1_flags = _state.vdp1.flags;
+            sprite_end = true;
         }
 
         state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
@@ -1055,6 +1049,23 @@ _vdp1_mode_fixed_vblank_in(void)
         vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
 
         _vdp1_change_requested();
+    }
+
+    /* The render callback after the change's write (#553): FCM and FCT are
+     * taken at the field change (VDP1 User's Manual ST-013-R3, 4.2, p.38),
+     * somewhere in this V blank, and a callback that ran before the write
+     * (libgame2d's VDP2 commit, or a user's of any length) moved it past the
+     * native's change, one line after VBLANK-IN: the change came a field late,
+     * under the next list, and cut it. */
+    if (sprite_end) {
+        _state.vdp1.flags = state_vdp1_flags;
+
+        _vdp1_sprite_end_call();
+
+        /* The sprite end sets VDP1_FLAG_LIST_COMMITTED in _state, and the copy
+         * is written back below: without reading it again the flag is lost and
+         * the render callback runs again at the next VBLANK-IN (#79) */
+        state_vdp1_flags = _state.vdp1.flags;
     }
 
     _state.vdp1.flags = state_vdp1_flags;
@@ -1363,7 +1374,12 @@ _vblank_in_handler(void)
      * #224 with 224 lines (vdp2/tvmd.h's diagram) */
     //? With 240 or 256 lines it should be #240 or #256, on NTSC and PAL alike:
     //? inferred from the diagram, not measured (#37).
-    if ((state_flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC) {
+    /* The flags as they are after the callbacks (#617): a vdp2_sync() asked
+     * for in the callback, or in the render callback the VDP1's V-blank-in
+     * work calls, is committed in this V blank. The copy taken above was
+     * written back over them: the request was lost, and so was any other
+     * flag the callbacks changed. */
+    if ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC) {
         _vdp2_sync_commit();
     }
 
@@ -1371,9 +1387,7 @@ _vblank_in_handler(void)
 
     _vdp2_sync_commit_wait();
 
-    state_flags &= ~SYNC_FLAG_VDP2_SYNC;
-
-    _state.flags = state_flags;
+    _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
 
     /* Last, after the VDP2 registers' commit (#547): the callback may lower
      * the interrupt mask, and by then this handler's own work is done. */

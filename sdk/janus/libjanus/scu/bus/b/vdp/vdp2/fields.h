@@ -240,9 +240,8 @@ vdp2_fields_palette_number(uint32_t address, bool four_bytes)
 /// 4.10 (1) to (8), p. 71-73): the palette number's bits 6 to 4 in bits 7 to 5 with 16-color characters only (the
 /// VDP2 ignores them at more colors); the character number's bits 14 to 10 in bits 4 to 0 for 1 by 1 cells in mode
 /// 0, its bits 14 to 12 in bits 4 to 2 in mode 1 (bits 1 and 0 ignored), and for 2 by 2 cells its bits 14 to 12 in
-/// bits 4 to 2 and 1 and 0 in 1 and 0 (mode 1 ignores bits 3 and 2). The rule of vdp2_scrn_pnd_set
-/// (vdp2_scrn_cell.c), which keeps its own copy of it, bit for bit: mode 1's 2 by 2 cells get bits 13 and 12 there
-/// too.
+/// bits 4 to 2 and 1 and 0 in 1 and 0 (mode 1 ignores bits 3 and 2, which get bits 13 and 12 here too). Janus's one
+/// copy of the rule: vdp2_scrn_pnd_set and vdp2_scrn_pnc_set call it, and liblayer2d (#671).
 #define VDP2_FIELDS_SCN_1X1_SHIFT	10
 #define VDP2_FIELDS_SCN_1X1		0x7C00
 #define VDP2_FIELDS_SCN_1X1_MODE1	0x7000

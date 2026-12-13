@@ -15,13 +15,16 @@
  *                  tables go to VRAM where and as they are given (#581), and that a screen's fields from the
  *                  manual's values and the calls by field and by byte number write those bits alone, where
  *                  ST-058-R2 puts them (#613), and that a screen's maps, pattern name control and bit map from
- *                  addresses and a bank's use are the VDP2's rules (#614).
- *    Version:      0.11.0
+ *                  addresses and a bank's use are the VDP2's rules (#614), and that vdp2_scrn_rotation_rp_table_set
+ *                  writes RPTA from the word address (#672) and vdp2_scrn_pnd_set's supplement is Figure 4.10's
+ *                  (#671).
+ *    Version:      0.12.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
  *                  09-12-2026 (0.10.0: a screen's fields and the calls by field and by byte number, #613)
  *                  09-12-2026 (0.11.0: maps, pages, bit maps and the rotation banks from addresses, #614)
+ *                  13-12-2026 (0.12.0: rp_table_set's RPTA, #672; pnd_set's supplement against Figure 4.10, #671)
  *    Author:       Sebastian Toyos
  */
 
@@ -44,6 +47,8 @@
 #include <cpu/dmac.h>
 
 #include "vdp-internal.h"
+
+#include "../vdp2_fields/figure_4_10.h"
 
 // Defined here so the setters (linked from vdp2_scrn_cell.c and vdp2_scrn_bitmap.c) find it through
 // _state_vdp2().
@@ -1454,27 +1459,41 @@ static bool bank_case(vdp2_scrn_bank_policy_t policy, uint16_t word) {
 	return regs_one(REG_RAMCTL, word);
 }
 
-// vdp2_fields_pnc_supplement against vdp2_scrn_pnd_set, whose rule it is: every character number, its low 7 bits as
-// the palette number, each cell size, supplement mode, 16 or 256 colors, color RAM mode 1; the supplement is
-// PNCN0's bits 7 to 0 after vdp2_scrn_pnd_set.
+// vdp2_scrn_pnd_set's pattern name control against ST-058-R2's Figure 4.10 (1) to (8), p. 71-73, the copy in
+// figure_4_10.h that vdp2_fields' host.c checks vdp2_fields_pnc_supplement with (#671): every character number, its
+// low 7 bits as the palette number, each cell size, supplement mode, 16 or 256 colors, color RAM mode 1 (REGS_START's
+// RAMCTL). Bit 15 is one-word names, 14 the supplement mode (p. 76), 9 and 8 (SPR, SCC) stay as they were; of the
+// supplement, bits 7 to 0, only those the VDP2 reads in the form are compared.
+#define PNC_1WORD		0x8000
+#define PNC_CNSM		0x4000
+#define PNC_CONTROL		0xFF00
+#define PNC_KEPT		0x0300
 static uint32_t supplement_mismatches(void) {
 	uint32_t bad = 0;
 	regs_reset();
-	for (uint32_t form = 0; form < 8; form++) {
-		const bool big = (form & 1) != 0, mode1 = (form & 2) != 0, sixteen = (form & 4) != 0;
+	for (uint32_t f = 0; f < FIGURE_4_10_FORMS; f++) {
+		const figure_4_10_form_t *form = &FIGURE_4_10[f];
+		const uint32_t read = figure_4_10_read(form);
 		for (uint32_t chr = 0; chr < 0x8000; chr++) {
 			vdp2_scrn_cell_format_t format = {
 				.scroll_screen = VDP2_SCRN_NBG0,
-				.ccc = sixteen ? VDP2_SCRN_CCC_PALETTE_16 : VDP2_SCRN_CCC_PALETTE_256,
-				.char_size = big ? VDP2_SCRN_CHAR_SIZE_2X2 : VDP2_SCRN_CHAR_SIZE_1X1,
+				.ccc = form->sixteen_colors ? VDP2_SCRN_CCC_PALETTE_16 : VDP2_SCRN_CCC_PALETTE_256,
+				.char_size = form->two_by_two ? VDP2_SCRN_CHAR_SIZE_2X2 : VDP2_SCRN_CHAR_SIZE_1X1,
 				.pnd_size = 1,
-				.aux_mode = mode1 ? VDP2_SCRN_AUX_MODE_1 : VDP2_SCRN_AUX_MODE_0,
+				.aux_mode = form->mode1 ? VDP2_SCRN_AUX_MODE_1 : VDP2_SCRN_AUX_MODE_0,
 				.cpd_base = VRAM_CPU + (chr << 5),
 				.palette_base = CRAM_CPU + ((chr & 0x7F) << 5),
 			};
 			vdp2_scrn_pnd_set(&format);
 			const uint16_t pnc = __state_vdp2.shadow_regs.pncn0;
-			if ((pnc & 0x00FF) != vdp2_fields_pnc_supplement(chr, chr & 0x7F, big, mode1, sixteen)) {
+			const uint32_t want = PNC_1WORD | (form->mode1 ? PNC_CNSM : 0) | (REGS_START & PNC_KEPT) |
+			    figure_4_10_supplement(form, chr, chr & 0x7F);
+			if ((pnc & (PNC_CONTROL | read)) != want) {
+				if (bad < 4) {
+					printf("     %s, character %04lX: PNCN0 %04X where the figure gives %04lX under %04lX\n",
+					    form->name, (unsigned long)chr, pnc, (unsigned long)want,
+					    (unsigned long)(PNC_CONTROL | read));
+				}
 				bad++;
 			}
 		}
@@ -1535,9 +1554,9 @@ static void maps_checks(void) {
 	    bank_case(VDP2_SCRN_BANK_MOVE, 0x5A90));
 	const uint32_t mismatches = supplement_mismatches();
 	if (mismatches != 0) {
-		printf("     %u of 262144 supplements differ from vdp2_scrn_pnd_set's\n", (unsigned)mismatches);
+		printf("     %u of 262144 pattern name controls differ from Figure 4.10's\n", (unsigned)mismatches);
 	}
-	check("FIELDS", "vdp2_fields_pnc_supplement is vdp2_scrn_pnd_set's supplement", mismatches == 0);
+	check("FIELDS", "vdp2_scrn_pnd_set's supplement is Figure 4.10's", mismatches == 0);
 	check("FIELDS", "vdp2_fields_char_control_get reads back vdp2_fields_char_control", char_control_round_trip());
 
 	// The fields' places: VRAM's 512 KB (3.1), the smallest page 800H (Table 4.8, p. 84), a bit map's boundary 20000H
@@ -1652,6 +1671,35 @@ static bool table_address(void) {
 	return aligned && regs_only(2, offsets, words);
 }
 
+// #672: RPTA's bits after vdp2_scrn_rotation_rp_table_set for a table at a place in VRAM, RPTAU's bits 2 to 0 and
+// RPTAL's 15 to 1, the word address's bits 18 to 16 and 15 to 1 (ST-058-R2 6.3, p. 158-159; Figure 6.4, p. 156); the
+// registers' other bits and every other register as they were. Only RPTA's bits are compared: what the call does
+// with the bits the VDP2 doesn't read isn't the rule.
+static bool rp_table_case(uint32_t place, uint16_t rptau, uint16_t rptal) {
+	vdp2_scrn_rotation_params_t params;
+	memset(&params, 0, sizeof params);
+	params.rp_table_base = (vdp2_vram_t)(VRAM_CPU + place);
+	regs_reset();
+	vdp2_scrn_rotation_rp_table_set(&params);
+	const uint16_t got_u = (uint16_t)(read_reg(&__state_vdp2.shadow_regs, REG_RPTAU) & VDP2_FIELDS_RPTAU_MASK);
+	const uint16_t got_l = (uint16_t)(read_reg(&__state_vdp2.shadow_regs, REG_RPTAL) & VDP2_FIELDS_RPTAL_MASK);
+	if ((got_u != rptau) || (got_l != rptal)) {
+		printf("     table at %05lXH: RPTAU %X RPTAL %04X where the manual gives %X and %04X\n", (unsigned long)place,
+		    (unsigned)got_u, (unsigned)got_l, (unsigned)rptau, (unsigned)rptal);
+		return false;
+	}
+	regs_put(&__state_vdp2.shadow_regs, REG_RPTAU, REGS_START);
+	regs_put(&__state_vdp2.shadow_regs, REG_RPTAL, REGS_START);
+	return regs_only(0, NULL, NULL);
+}
+
+// The issue's two places: 7FF00H is word 3FF80H (RPTAU 3, RPTAL FF80H), 10000H word 8000H (RPTAU 0, RPTAL 8000H);
+// 260H, Figure 6.4's parameter A, is word 130H.
+static bool rp_table_places(void) {
+	return rp_table_case(0x7FF00, 0x3, 0xFF80) && rp_table_case(0x10000, 0x0, 0x8000) &&
+	    rp_table_case(0x00260, 0x0, 0x0130);
+}
+
 // The rows 1 to 6 units into A to F; the center 00A0:0070, so Mx = 50.0 - 160.0 = FFB0.0000 and My = 1.0 - 112.0 =
 // FF91.0000 (p. 147); a center at -1 (FFFF) moves the translation by 1.0. The rest of the table stays.
 static bool matrix_set(void) {
@@ -1743,6 +1791,8 @@ static void rotation_checks(void) {
 	check("FIELDS", "vdp2_scrn_rotation_table_init: the plane as it is, centered, KAst to dKAx kept", table_init());
 	check("FIELDS", "vdp2_scrn_rotation_table_address_set: the place in words, RPTAU bits 2-0, RPTAL 15-1",
 	    table_address());
+	check("FIELDS", "vdp2_scrn_rotation_rp_table_set: RPTA from the word address, tables at 7FF00H, 10000H and 260H",
+	    rp_table_places());
 	check("FIELDS", "vdp2_scrn_rotation_matrix_set: A to F, Mx and My the translation less the center", matrix_set());
 	check("FIELDS", "vdp2_scrn_rotation_coeff_set: KTCTL's and KTAOF's fields for A and B, KAst", coeff_set());
 	check("FIELDS", "vdp2_fields_coeff_perspective: transparent below 2, 128 / n, the line color", perspective_values());

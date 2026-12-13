@@ -24,6 +24,79 @@ volatile uint16_t __vdp2_exten = 0;
 #define VDP2_TVMD_VRESO_224_LINES   224
 #define VDP2_TVMD_VRESO_LINES_STEP  16
 
+// TVMD's LSMD (bits 7-6, vdp2/tvmd.h's VDP2_TVMD_LSMD_SHIFT and _MASK) by vdp2_tvmd_interlace_t: 00 non-interlace,
+// 10 single-density interlace, 11 double-density interlace (ST-058-R2, TVMD, p.17).
+static const uint8_t _lsmd_codes[] = { 0x0, 0x2, 0x3 };
+
+// TVMD's HRESO (bits 2-0, p.17), vdp2_tvmd_horz_t's values: bit 2 the exclusive monitor modes, 480 lines whatever
+// VRESO says, which take non-interlace only; bits 1-0 the width.
+#define VDP2_TVMD_HRESO_MASK        0x0007
+#define VDP2_TVMD_HRESO_EXCLUSIVE   0x0004
+#define VDP2_TVMD_HRESO_WIDTH_MASK  0x0003
+#define VDP2_TVMD_EXCLUSIVE_LINES   480
+static const uint16_t _widths[] = { 320, 352, 640, 704 };
+
+// HRESO's bit 0: 352 or 704 dots, the 352 mode's clock (SMPC User's Manual ST-169-R1, 1.1 and Table 1.1, p.3).
+#define VDP2_TVMD_HRESO_352_FAMILY  0x0001
+
+/* The one code for TVMD's LSMD, VRESO and HRESO and the display's size, vdp2_tvmd_display_res_set's and
+ * first_state_set's FIRST_STATE_TV_MODE (#676). Only the shadow is written; the other bits of TVMD (DISP,
+ * BDCLMD, bit 3) stay as they are. */
+void
+__vdp2_tvmd_mode_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t horizontal, vdp2_tvmd_vert_t vertical)
+{
+    const uint32_t hreso = (uint32_t)horizontal;
+    const uint32_t vreso = (uint32_t)vertical;
+
+    assert((uint32_t)interlace < (sizeof(_lsmd_codes) / sizeof(_lsmd_codes[0])));
+    assert(hreso <= VDP2_TVMD_HRESO_MASK);
+    assert(vreso <= (uint32_t)VDP2_TVMD_VERT_256);
+    // Exclusive monitor mode, set via horizontal resolution (HRESO2 to HRESO0), requires noninterlaced mode (00B)
+    // to be selected (ST-058-R2, TVMD LSMD, p. 17; #128).
+    assert(((hreso & VDP2_TVMD_HRESO_EXCLUSIVE) == 0) || (interlace == VDP2_TVMD_INTERLACE_NONE));
+
+    uint16_t * const tvmd = &_state_vdp2()->shadow_regs.tvmd;
+
+    *tvmd = (uint16_t)((*tvmd & ~((VDP2_TVMD_LSMD_MASK << VDP2_TVMD_LSMD_SHIFT) |
+        (VDP2_TVMD_VRESO_MASK << VDP2_TVMD_VRESO_SHIFT) | VDP2_TVMD_HRESO_MASK)) |
+        ((uint16_t)_lsmd_codes[interlace] << VDP2_TVMD_LSMD_SHIFT) | (vreso << VDP2_TVMD_VRESO_SHIFT) | hreso);
+
+    uint16_t height;
+    height = (uint16_t)(VDP2_TVMD_VRESO_224_LINES + (vreso * VDP2_TVMD_VRESO_LINES_STEP));
+
+    if (interlace == VDP2_TVMD_INTERLACE_DOUBLE) {
+        height *= 2;
+    }
+
+    if ((hreso & VDP2_TVMD_HRESO_EXCLUSIVE) != 0) {
+        height = VDP2_TVMD_EXCLUSIVE_LINES;
+    }
+
+    _state_vdp2()->tv.resolution.x = _widths[hreso & VDP2_TVMD_HRESO_WIDTH_MASK];
+    _state_vdp2()->tv.resolution.y = height;
+}
+
+/* The clock a horizontal resolution runs on, changed through the boot ROM's routine when it isn't the clock
+ * already (#676: vdp2_tvmd_display_res_set's and first_state_set's FIRST_STATE_CLOCK). */
+void
+__vdp2_tvmd_clock_set(vdp2_tvmd_horz_t horizontal, bool slave_restart)
+{
+    const uint32_t clock = (((uint32_t)horizontal & VDP2_TVMD_HRESO_352_FAMILY) != 0) ?
+      CPU_CLOCK_SPEED_28MHZ : CPU_CLOCK_SPEED_26MHZ;
+
+    if (bios_clock_speed_get() == clock) {
+        return;
+    }
+
+    bios_clock_speed_chg((uint8_t)clock);
+
+    if (slave_restart) {
+        /* The routine leaves the slave off (ST-169-R1, CKCHG352 p.30,
+         * CKCHG320 p.31): cpu_dual starts it again as it was (#238) */
+        __cpu_dual_restart();
+    }
+}
+
 void
 vdp2_tvmd_display_clear(void)
 {
@@ -50,116 +123,14 @@ void
 vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t horizontal,
   vdp2_tvmd_vert_t vertical)
 {
-    const uint32_t sys_clock = bios_clock_speed_get();
+    // 256 lines exist only on a PAL console: VRESO 10 is "256 (PAL only)" in htmlsaturn's VDP2
+    // (vdp2.js:56-57). A game that wants the most lines asks the standard first (#37). This check is
+    // vdp2_tvmd_display_res_set's own: first_state_set writes the mode the program describes (#676).
+    //? What an NTSC console shows with VRESO 10 is not measured.
+    assert((vertical != VDP2_TVMD_VERT_256) || (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL));
 
-    uint16_t width;
-    uint16_t height;
-
-    _state_vdp2()->shadow_regs.tvmd &= 0xFFCF;
-
-    switch (vertical)  {
-    case VDP2_TVMD_VERT_224:
-        height = 224;
-        break;
-    case VDP2_TVMD_VERT_240:
-        height = 240;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0010;
-        break;
-    case VDP2_TVMD_VERT_256:
-        // 256 lines exist only on a PAL console: VRESO 10 is "256 (PAL only)" in htmlsaturn's VDP2
-        // (vdp2.js:56-57). A game that wants the most lines asks the standard first (#37).
-        //? What an NTSC console shows with VRESO 10 is not measured.
-        assert(vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL);
-        height = 256;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0020;
-        break;
-    default:
-        height = 224;
-        break;
-    }
-
-    _state_vdp2()->shadow_regs.tvmd &= 0xFF3F;
-
-    switch (interlace)  {
-    case VDP2_TVMD_INTERLACE_NONE:
-        break;
-    case VDP2_TVMD_INTERLACE_SINGLE:
-        _state_vdp2()->shadow_regs.tvmd |= 0x0080;
-        break;
-    case VDP2_TVMD_INTERLACE_DOUBLE:
-        height *= 2;
-        _state_vdp2()->shadow_regs.tvmd |= 0x00C0;
-        break;
-    default:
-        break;
-    }
-
-    // Exclusive monitor mode, set via horizontal resolution (HRESO2 to HRESO0), requires noninterlaced mode (00B) to be
-    // selected (ST-058-R2, TVMD LSMD, p. 17; #128).
-    assert((horizontal < VDP2_TVMD_HORZ_NORMAL_AE) || (interlace == VDP2_TVMD_INTERLACE_NONE));
-
-    uint16_t clock_speed;
-    clock_speed = CPU_CLOCK_SPEED_26MHZ;
-
-    _state_vdp2()->shadow_regs.tvmd &= 0xFFF0;
-
-    switch (horizontal) {
-    case VDP2_TVMD_HORZ_NORMAL_A:
-        width = 320;
-        break;
-    case VDP2_TVMD_HORZ_NORMAL_B:
-        width = 352;
-        clock_speed = CPU_CLOCK_SPEED_28MHZ;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0001;
-        break;
-    case VDP2_TVMD_HORZ_HIRESO_A:
-        width = 640;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0002;
-        break;
-    case VDP2_TVMD_HORZ_HIRESO_B:
-        width = 704;
-        clock_speed = CPU_CLOCK_SPEED_28MHZ;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0003;
-        break;
-    case VDP2_TVMD_HORZ_NORMAL_AE:
-        width = 320;
-        height = 480;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0004;
-        break;
-    case VDP2_TVMD_HORZ_NORMAL_BE:
-        width = 352;
-        height = 480;
-        clock_speed = CPU_CLOCK_SPEED_28MHZ;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0005;
-        break;
-    case VDP2_TVMD_HORZ_HIRESO_AE:
-        width = 640;
-        height = 480;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0006;
-        break;
-    case VDP2_TVMD_HORZ_HIRESO_BE:
-        width = 704;
-        height = 480;
-        clock_speed = CPU_CLOCK_SPEED_28MHZ;
-        _state_vdp2()->shadow_regs.tvmd |= 0x0007;
-        break;
-    default:
-        width = 320;
-        break;
-    }
-
-    _state_vdp2()->tv.resolution.x = width;
-    _state_vdp2()->tv.resolution.y = height;
-
-    /* If clock frequency is not set, change to the correct
-     * frequency */
-    if (sys_clock != clock_speed) {
-        bios_clock_speed_chg(clock_speed);
-
-        /* The routine leaves the slave off (ST-169-R1, CKCHG352 p.30,
-         * CKCHG320 p.31): cpu_dual starts it again as it was (#238) */
-        __cpu_dual_restart();
-    }
+    __vdp2_tvmd_mode_set(interlace, horizontal, vertical);
+    __vdp2_tvmd_clock_set(horizontal, true);
 }
 
 // Whether the beam is in the V blank. With the display on, TVSTAT's VBLANK says it. With DISP 0 that bit reads 1

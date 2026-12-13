@@ -5,15 +5,17 @@ Description:  The controls of vdp2_test's register-level and VRAM table checks (
               (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
               vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
               that rule answers for, and only those.
-Version:      0.4.0
+Version:      0.5.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
               09-12-2026 (0.4.0: the controls of the reduction step, the rotation tables, RPTA, the coefficient table
               and the perspective table, #615)
+              13-12-2026 (0.5.0: vdp2_scrn_rotation_rp_table_set's RPTA, #672; the pattern name supplement's one rule,
+              #671; --only)
 Author:       Sebastian Toyos
 
-    py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc]
+    py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc] [--only TEXT ...]
 
 Each control first checks that its text is in the source once and that the copy differs from it, so a control that
 changes nothing fails as a control (a rule broken where the code no longer has it). Then vdp2_test is configured,
@@ -147,12 +149,14 @@ CONTROLS = [
 	("colors of 4 bytes taken as 2", "vdp2_scrn_fields.c",
 	 "vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL))", "false",
 	 ["vdp2_scrn_pnc_set, NBG3"]),
+	# Bits 1 and 0 are the ones Figure 4.10 (2) leaves unread: vdp2_scrn_pnd_set's check against the figure can't see
+	# them, pnc_set's exact word does (#671).
 	("mode 1's 1 by 1 supplement from bits 14 to 10", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7000", "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7C00",
-	 ["vdp2_scrn_pnc_set, NBG1", "vdp2_fields_pnc_supplement is"]),
+	 ["vdp2_scrn_pnc_set, NBG1"]),
 	("the 2 by 2 supplement without the character's bits 1 and 0", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x3", "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x0",
-	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_fields_pnc_supplement is"]),
+	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_scrn_pnd_set's supplement is Figure 4.10's"]),
 	("the bit map's field taking the character size", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7E", "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7F",
 	 ["vdp2_scrn_bitmap_control_set, NBG1", "vdp2_scrn_bitmap_control_set, RBG0"]),
@@ -197,10 +201,17 @@ CONTROLS = [
 	("RPTA in bytes, not words", "vdp2_scrn_fields.c",
 	 "vdp2_fields_word_address(vdp2_fields_vram_place((uint32_t)address));",
 	 "vdp2_fields_vram_place((uint32_t)address);",
-	 ["vdp2_scrn_rotation_table_address_set"]),
+	 # #672: vdp2_scrn_rotation_rp_table_set takes the same rule.
+	 ["vdp2_scrn_rotation_table_address_set", "vdp2_scrn_rotation_rp_table_set"]),
 	("RPTAL's bit 0 written", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_RPTAL_MASK		0xFFFE", "#define VDP2_FIELDS_RPTAL_MASK		0xFFFF",
 	 ["vdp2_scrn_rotation_table_address_set"]),
+	# #672: vdp2_scrn_rotation_rp_table_set's RPTA from the byte address, as libyaul wrote it, at the registers' places.
+	("rp_table_set's RPTA from the byte address", "vdp2_scrn_rotation.c",
+	 "    vdp2_scrn_rotation_table_address_set(rotation_params->rp_table_base);\n",
+	 "    vdp2_regs_bits_set(RPTAU, VDP2_FIELDS_RPTAU_MASK, (uint16_t)VDP2_VRAM_BANK(rotation_params->rp_table_base));\n"
+	 "    vdp2_regs_bits_set(RPTAL, VDP2_FIELDS_RPTAL_MASK, (uint16_t)rotation_params->rp_table_base);\n",
+	 ["vdp2_scrn_rotation_rp_table_set"]),
 	("Mx less the center's y", "vdp2_scrn_fields.c",
 	 "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cx", "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cy",
 	 ["vdp2_scrn_rotation_matrix_set"]),
@@ -289,13 +300,22 @@ def main():
 	parser.add_argument("--cmake", default="cmake")
 	parser.add_argument("--generator")
 	parser.add_argument("--cc")
+	parser.add_argument("--only", action="append", metavar="TEXT",
+		help="run only the controls whose name holds this text (more than once for several)")
 	args = parser.parse_args()
 	bad = 0
+	ran = 0
 	for name, file, old, new, must_fail in CONTROLS:
+		if args.only and not any(text in name for text in args.only):
+			continue
+		ran += 1
 		problems = control(args, name, file, old, new, must_fail)
 		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 			f"{len(must_fail)} kinds of check fail, as they must"))
 		bad += bool(problems)
+	if ran == 0:
+		print("FAIL no control's name holds --only's text")
+		return 1
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 
