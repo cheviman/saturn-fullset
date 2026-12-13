@@ -24,6 +24,7 @@ __BEGIN_DECLS
 /// @addtogroup SMPC_RTC
 /// @{
 
+/// @brief The twelve months, January (1) through December (12).
 typedef enum smpc_time_month {
         /// @brief The first month, value 1.
         SMPC_TIME_JANUARY = 1,
@@ -51,6 +52,7 @@ typedef enum smpc_time_month {
         SMPC_TIME_DECEMBER
 } smpc_time_month_t;
 
+/// @brief The seven days of the week, Sunday (0) through Saturday (6).
 typedef enum smpc_time_week_day {
         /// @brief Sunday, value 0.
         SMPC_TIME_SUNDAY,
@@ -68,23 +70,42 @@ typedef enum smpc_time_week_day {
         SMPC_TIME_SATURDAY
 } smpc_time_week_day_t;
 
+/// @brief A calendar date and time as the SMPC keeps it, in BCD encoding.
+/// @details The fields hold BCD-encoded values, but for the month and the day of the week;
+/// smpc_rtc_time_bcd_from() gives them in decimal.
 typedef struct smpc_time {
+        /// @brief Year in BCD encoding, for example 0x1997 for 1997.
         uint16_t year;
+        /// @brief Day of the week, SMPC_TIME_SUNDAY (0) through SMPC_TIME_SATURDAY (6).
         smpc_time_week_day_t week_day;
+        /// @brief Month, 1 (January) to 12 (December), as a plain number.
         smpc_time_month_t month;
+        /// @brief Day of the month in BCD encoding, 0x01 through 0x31.
         uint8_t day;
+        /// @brief Hour in BCD encoding, 0x00 through 0x23.
         uint8_t hours;
+        /// @brief Minute in BCD encoding, 0x00 through 0x59.
         uint8_t minutes;
+        /// @brief Second in BCD encoding, 0x00 through 0x59.
         uint8_t seconds;
 } smpc_time_t;
 
+/// @brief A calendar date and time in decimal (binary) representation.
+/// @details Convert from BCD with smpc_rtc_time_bcd_from() or to BCD with smpc_rtc_time_bcd_to().
 typedef struct smpc_time_dec {
+        /// @brief Year in decimal, for example 1997.
         uint16_t year;
+        /// @brief Day of the week, SMPC_TIME_SUNDAY (0) through SMPC_TIME_SATURDAY (6).
         smpc_time_week_day_t week_day;
+        /// @brief Month in decimal, 1 (January) through 12 (December).
         smpc_time_month_t month;
+        /// @brief Day of the month in decimal, 1 through 31.
         uint8_t day;
+        /// @brief Hour in decimal, 0 through 23.
         uint8_t hours;
+        /// @brief Minute in decimal, 0 through 59.
         uint8_t minutes;
+        /// @brief Second in decimal, 0 through 59.
         uint8_t seconds;
 } smpc_time_dec_t;
 

@@ -47,12 +47,21 @@ __BEGIN_DECLS
 /// @addtogroup FLASH
 /// @{
 
+/// @brief The command value 0x9090, written to FLASH(ADDR_55) to enter ID-entry mode.
 #define FLASH_CMD_ID_ENTRY  0x9090
 
+/// @brief The command value 0xF0F0, written to FLASH(ADDR_55) to exit ID-entry mode.
 #define FLASH_CMD_ID_EXIT   0xF0F0
 
+/// @brief The command value 0xA0A0, written to FLASH(ADDR_55) to initiate a page write.
 #define FLASH_CMD_PAGEWRITE 0xA0A0
 
+/// @brief Writes the unlock sequence 0xAAAA then 0x5555 to FLASH(ADDR_55) and FLASH(ADDR_AA).
+/// @chip The cartridge's flash on the A-bus (FLASH(ADDR_55), FLASH(ADDR_AA))
+/// @par Example
+/// @code{.c}
+/// flash_unlock();
+/// @endcode
 static inline void __always_inline
 flash_unlock(void)
 {

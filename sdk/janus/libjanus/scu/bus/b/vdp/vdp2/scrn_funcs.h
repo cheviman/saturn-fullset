@@ -36,7 +36,9 @@ typedef enum vdp2_scrn_ls_type {
 
 /// @brief Colour offset selection: A or B.
 typedef enum vdp2_scrn_coff {
+    /// @brief Colour offset A, used by fade and screen colour offset functions.
     VDP2_SCRN_COFF_A = 0,
+    /// @brief Colour offset B, used by fade and screen colour offset functions.
     VDP2_SCRN_COFF_B = 1
 } vdp2_scrn_coff_t;
 
@@ -64,24 +66,34 @@ typedef enum vdp2_scrn_reduction {
 
 /// @brief Sprite flag mode: 0, 1 or 2.
 typedef enum vdp2_scrn_sf_mode {
+    /// @brief Sprite flag mode 0.
     VDP2_SCRN_SF_MODE_0 = 0,
+    /// @brief Sprite flag mode 1.
     VDP2_SCRN_SF_MODE_1 = 1,
+    /// @brief Sprite flag mode 2.
     VDP2_SCRN_SF_MODE_2 = 2,
 } __packed vdp2_scrn_sf_mode_t;
 
 /// @brief Sprite flag type: none, cell colour calculation, cell priority, bitmap colour
 /// calculation, or bitmap priority.
 typedef enum vdp2_scrn_sf_type {
+    /// @brief No sprite flag processing.
     VDP2_SCRN_SF_TYPE_NONE            = 0,
+    /// @brief Cell colour calculation sprite flag type.
     VDP2_SCRN_SF_TYPE_CELL_CC         = 0x10,
+    /// @brief Cell priority sprite flag type.
     VDP2_SCRN_SF_TYPE_CELL_PRIORITY   = 0x20,
+    /// @brief Bitmap colour calculation sprite flag type.
     VDP2_SCRN_SF_TYPE_BITMAP_CC       = 0x18,
+    /// @brief Bitmap priority sprite flag type.
     VDP2_SCRN_SF_TYPE_BITMAP_PRIORITY = 0x28
 } __packed vdp2_scrn_sf_type_t;
 
 /// @brief Sprite flag code: A or B.
 typedef enum vdp2_scrn_sf_code {
+    /// @brief Sprite flag code A.
     VDP2_SCRN_SF_CODE_A = 0,
+    /// @brief Sprite flag code B.
     VDP2_SCRN_SF_CODE_B = 1
 } __packed vdp2_scrn_sf_code_t;
 
@@ -89,12 +101,19 @@ typedef enum vdp2_scrn_sf_code {
 typedef enum vdp2_scrn_sf_code_range {
     /// @brief Sprite flag code range for codes 0x00 and 0x01 (bit 0).
     VDP2_SCRN_SF_CODE_0x00_0x01 = (1 << 0),
+    /// @brief Sprite flag code range for codes 0x02 and 0x03 (bit 1).
     VDP2_SCRN_SF_CODE_0x02_0x03 = (1 << 1),
+    /// @brief Sprite flag code range for codes 0x04 and 0x05 (bit 2).
     VDP2_SCRN_SF_CODE_0x04_0x05 = (1 << 2),
+    /// @brief Sprite flag code range for codes 0x06 and 0x07 (bit 3).
     VDP2_SCRN_SF_CODE_0x06_0x07 = (1 << 3),
+    /// @brief Sprite flag code range for codes 0x08 and 0x09 (bit 4).
     VDP2_SCRN_SF_CODE_0x08_0x09 = (1 << 4),
+    /// @brief Sprite flag code range for codes 0x0A and 0x0B (bit 5).
     VDP2_SCRN_SF_CODE_0x0A_0x0B = (1 << 5),
+    /// @brief Sprite flag code range for codes 0x0C and 0x0D (bit 6).
     VDP2_SCRN_SF_CODE_0x0C_0x0D = (1 << 6),
+    /// @brief Sprite flag code range for codes 0x0E and 0x0F (bit 7).
     VDP2_SCRN_SF_CODE_0x0E_0x0F = (1 << 7)
 } __packed vdp2_scrn_sf_code_range_t;
 
@@ -147,7 +166,9 @@ typedef struct vdp2_scrn_ls_format {
     vdp2_scrn_t scroll_screen;
     /// LIne scroll table base address.
     vdp2_vram_t table_base;
+    /// @brief Line scroll interval.
     uint8_t interval;
+    /// @brief Line scroll type: horizontal, vertical, or horizontal zoom.
     vdp2_scrn_ls_type_t type;
 } vdp2_scrn_ls_format_t;
 

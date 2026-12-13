@@ -76,6 +76,7 @@ typedef struct scu_dsp_status {
     bool ex:1;
     unsigned int :1;
     unsigned int :7;
+    /// @brief Program counter value, range 0 to 255.
     scu_dsp_pc_t pc:8;
 } __packed __aligned(4) scu_dsp_status_t;
 

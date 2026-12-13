@@ -42,6 +42,8 @@ typedef struct arp_callback arp_callback_t;
 /// @brief Callback handler.
 typedef void (*arp_callback_handler_t)(const arp_callback_t *);
 
+/// @brief What the ARP function that ran last did: its type, the address and the length of its
+/// transfer.
 struct arp_callback {
     /// Function recently executed.
     arp_function_type_t function_type;

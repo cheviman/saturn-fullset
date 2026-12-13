@@ -87,17 +87,24 @@ typedef enum vdp2_scrn_aux_mode {
 /// @brief Screen cell format: scroll screen, CCC, char size, PND size, aux mode, plane size, and VRAM
 /// bases.
 typedef struct vdp2_scrn_cell_format {
+    /// @brief Scroll screen (NBG) this cell format configures.
     vdp2_scrn_t scroll_screen;
 
+    /// @brief Colour count (CCC) for the cell screen.
     vdp2_scrn_ccc_t ccc;
+    /// @brief Character size: 1x1 or 2x2 cells per character.
     vdp2_scrn_char_size_t char_size;
     /// (1)-word or (2)-words.
     uint8_t pnd_size;
+    /// @brief Auxiliary mode controlling the flip function.
     vdp2_scrn_aux_mode_t aux_mode;
 
+    /// @brief Plane size in pages: 1x1, 2x1, or 2x2.
     vdp2_scrn_plane_size_t plane_size;
 
+    /// @brief VRAM base address for the cell pattern data (CPD).
     vdp2_vram_t cpd_base;
+    /// @brief CRAM base address for the cell palette.
     vdp2_cram_t palette_base;
 } __packed __aligned(4) vdp2_scrn_cell_format_t;
 

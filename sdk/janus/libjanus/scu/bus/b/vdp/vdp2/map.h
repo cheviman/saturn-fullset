@@ -1478,6 +1478,14 @@ typedef uintptr_t vdp2_vram_t;
 
 __BEGIN_DECLS
 
+/// @brief Returns a pointer to the VDP2 register shadow.
+/// @details The pointer is to the shadow the library keeps, not to the VDP2 hardware;
+/// callers read fields through it (e.g. tvmd for the horizontal resolution).
+/// @return Pointer to the vdp2_ioregs_t shadow.
+/// @par Example
+/// @code{.c}
+/// const vdp2_ioregs_t * const regs = vdp2_regs_get();
+/// @endcode
 extern vdp2_ioregs_t *vdp2_regs_get(void);
 
 /// @brief The register shadow itself, the one @ref vdp2_regs_get returns, under a name the linker knows.
@@ -1487,6 +1495,13 @@ extern vdp2_ioregs_t *vdp2_regs_get(void);
 /// shadow is the VDP2 state's first member (vdp-internal.c checks it), so this is the state's address.
 extern vdp2_ioregs_t vdp2_regs_shadow;
 
+/// @brief Returns a copy of the VDP2 register shadow.
+/// @details The copy is a snapshot; later changes to the shadow do not affect it.
+/// @return A vdp2_ioregs_t value copied from the shadow.
+/// @par Example
+/// @code{.c}
+/// vdp2_ioregs_t snap = vdp2_regs_copy_get();
+/// @endcode
 extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 
 /// @defgroup VDP2_REGS_WORDS Register-level access to the shadow (#581)

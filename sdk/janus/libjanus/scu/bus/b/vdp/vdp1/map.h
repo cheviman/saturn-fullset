@@ -122,6 +122,7 @@ typedef union vdp1_ioregs {
 
 /// @}
 
+/// @brief A VDP1 VRAM pointer, stored as a uintptr_t.
 typedef uintptr_t vdp1_vram_t;
 
 #endif /* !_JANUS_VDP1_MAP_H_ */

@@ -310,6 +310,9 @@ extern void vdp2_access_setup_get(uint32_t screens, vdp2_access_setup_t *setup);
 /// left keeps the read's code there.
 /// @returns false when there is no pattern: a reserved color count, more reads than timings, or no timing left for
 /// the first read; @p row is then all E.
+/// @param screens The screens whose reads are placed, @p count of them in order.
+/// @param count The number of entries in @p screens.
+/// @param timings VDP2_ACCESS_TIMINGS (8) or VDP2_ACCESS_TIMINGS_HIRES (4).
 extern bool vdp2_access_row_place(const vdp2_access_screen_t *screens, uint32_t count, uint32_t timings,
     const uint8_t *after, uint8_t *row, uint8_t *tried);
 

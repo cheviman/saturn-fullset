@@ -41,9 +41,13 @@ typedef enum vdp2_scrn_rp_mode {
 
 /// @brief Screen-over process type for a rotation parameter.
 typedef enum vdp2_scrn_rsop_type {
+    /// @brief Screen-over process type: repeat.
     VDP2_SCRN_RSOP_TYPE_REPEAT,
+    /// @brief Screen-over process type: cell repeat.
     VDP2_SCRN_RSOP_TYPE_CELL_REPEAT,
+    /// @brief Screen-over process type: display transparent.
     VDP2_SCRN_RSOP_TYPE_DISPLAY_TRANSPARENT,
+    /// @brief Screen-over process type: transparent.
     VDP2_SCRN_RSOP_TYPE_TRANSPARENT
 } __packed vdp2_scrn_rsop_type_t;
 
@@ -91,6 +95,9 @@ typedef struct vdp2_scrn_coeff_params {
 
 static_assert(sizeof(vdp2_scrn_coeff_params_t) == 4);
 
+/// @brief A rotation parameter table as the VDP2 reads it from VRAM: start coordinates, their
+/// increments, the matrix, view point, centre, shifts, scaling coefficients and the coefficient table's
+/// addresses.
 typedef struct vdp2_scrn_rp_table {
     /* Screen start coordinates */
     /// @brief Screen start X coordinate.
@@ -184,6 +191,7 @@ typedef struct vdp2_scrn_rp_table {
     uint32_t delta_kax;  /* Addr. increment coeff. table (per dot) */
 } __packed vdp2_scrn_rp_table_t;
 
+/// @brief Rotation parameters: mode, screen-over process, coefficient settings, and table pointer.
 typedef struct vdp2_scrn_rotation_params {
     /// Rotation parameter mode.
     vdp2_scrn_rp_mode_t rp_mode;
