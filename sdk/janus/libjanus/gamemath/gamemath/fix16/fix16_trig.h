@@ -73,9 +73,11 @@ extern fix16_t fix16_tan(angle_t angle);
 extern void fix16_sincos(angle_t angle, fix16_t *result_sin,
     fix16_t *result_cos);
 
-/// @brief Returns the angle of the point (x, y) from the positive x axis, approximately: the point is turned into the
-/// first eighth of a turn, and there the angle is taken as the ratio, from one division by the division unit, times an
-/// eighth of a turn, not its arctangent; that is off by up to about 4 degrees (0.071 radians, near a ratio of 0.52).
+/// @brief Returns the angle of the point (x, y) from the positive x axis, within 0.8 of an angle_t unit (0.0044
+/// degrees) of the exact one: the point is turned into the first eighth of a turn, the smaller size over the larger
+/// from one division by the division unit, and that ratio's arctangent is read between the two nearest of a table's
+/// 257 entries. The 0.8 is the sum of the final rounding (0.5), the table's rounding (0.125), the line between
+/// entries (0.013) and the ratio's truncation to 2^-16 (0.16). The origin gives 0.
 ///
 /// @param y The vertical component, in fix16_t.
 /// @param x The horizontal component, in fix16_t.

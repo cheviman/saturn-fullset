@@ -810,8 +810,8 @@ come on top of this (the SDK milestone's issues).
    fit), `fix16_lerp8` (4 pairs at 9 weights), `fix16_high_mul` (8 pairs) and `fix16_atan2` (19 points: every octant,
    the axes, a large, a small and an odd radius), printed through `--sci-out`. `fix16_upstream_fixes.py` checks each
    against the function's contract worked out in Python: the exact 32-bit overflow and sum, a + (b - a) * t / 255
-   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the approximation's own
-   bound (747 units of a 65536 turn). Its control is the sdk before #496, a reference configured from bb545e51's
+   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the bound of the
+   approximation #496 left (747 units of a 65536 turn; `fix16_atan2.py` checks #735's table within a unit). Its control is the sdk before #496, a reference configured from bb545e51's
    `sdk/`, which fails 57 of the 78 (add 5, sub 4, lerp8 31, high_mul 5, atan2 12):
 
    ```
@@ -828,6 +828,19 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/fiber_deinit.py build/sdk
+   ```
+
+   gamemath's `fix16_atan2` over the circle (#735), [`tests/fix16_atan2`](tests/fix16_atan2): 23 named points (the
+   origin, the axes, fix16's corners, equal sizes, the smallest ratios), 2048 points of a walk around a square (every
+   angle) and 2048 of a known generator with sizes from fix16's largest to one step, the angles printed through
+   `--sci-out` with a hash of the points. `fix16_atan2.py` builds the same points and checks each angle against
+   `math.atan2` within the function's stated bound, 0.797 units of a 65536 turn (the sum of its roundings,
+   worked out from `gen_atan.py`'s table), and prints the cycles a call takes against an empty call. Its control is
+   the sdk at e52f3cb3, whose ratio times an eighth of a turn fails 3864 of the 4119 (743 units at worst, and a
+   quarter turn where x + y overflowed):
+
+   ```
+   py sdk/tests/fix16_atan2.py build/sdk
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,

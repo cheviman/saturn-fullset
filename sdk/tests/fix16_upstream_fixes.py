@@ -3,9 +3,10 @@ Name:         fix16_upstream_fixes.py
 Description:  The four gamemath fixes Janus took from libyaul (#496) on the native emulator: builds
               sdk/tests/fix16_upstream_fixes from a reference build of the sdk, runs the disc with --sci-out and
               checks what fix16_overflow_add/_sub, fix16_lerp8, fix16_high_mul and fix16_atan2 gave on each case.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     13-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622;
+              0.2.1: the atan2 bound is #496's, the tight one is fix16_atan2.py's, #735)
 Author:       Sebastian Toyos
 
 The references are external, each the function's contract worked out in Python:
@@ -17,11 +18,13 @@ The references are external, each the function's contract worked out in Python:
   each of its two fix16_mul drops up to a step: |error| <= |b - a| / 131072 + 2. libyaul's weight was 0 or 1.0.
 - fix16_high_mul (6f49abf9): the high 32 bits of the 64-bit product, exactly. libyaul returned them through an
   int16_t.
-- fix16_atan2 (a86fc8d7): math.atan2 in angle_t units (65536 a turn), within the bound of the code's approximation:
-  it folds (x, y) into the first eighth of the circle and takes atan(q) as q * pi / 4, which is out by at most
+- fix16_atan2 (a86fc8d7): math.atan2 in angle_t units (65536 a turn), within the bound of the approximation #496
+  left: it folded (x, y) into the first eighth of the circle and took atan(q) as q * pi / 4, which is out by at most
   max(atan(q) - q * pi / 4) on [0, 1] (at q = sqrt(4 / pi - 1), 0.0711 rad, 742 units), plus a unit for each
   truncation (q from the DIVU, q / 8, and the three constants it may add). libyaul's took the eighth's angle
-  through fix16_high_mul, which gave 0: every angle came out a multiple of 45 degrees.
+  through fix16_high_mul, which gave 0: every angle came out a multiple of 45 degrees. The bound stays #496's, so
+  this control keeps its count; since #735 the function reads atan(q) from a table and fix16_atan2.py checks it
+  over the circle within its own bound, under a unit.
 The cases the disc printed are checked to be the ones listed here, so the coverage cannot drift.
 
 It runs on the emulator, not the PC: fix16_high_mul is SH-2 assembly (dmuls.l, sts mach) and fix16_atan2 divides
