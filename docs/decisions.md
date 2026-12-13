@@ -12879,3 +12879,40 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - #657, #19 and #659: their Done when needs CI's archives, the Intel Mac and the release.
     - #664: EMBER TIDE itself, after the library work.
     - #724: Sebas lowered the threshold to 8 words.
+- **Round sdk01-r3, 13-12-2026** (#44, #474, #662, #688, #711, #553, #556, #557, #564, #565, #567, #617, #663, #667,
+  #671, #672, #676: the SDK 0.1 milestone). Six branches merged into `emu-join` in s484c's join worktree, over
+  67e6fa8a, in this order:
+  - s03-janus-sys: 6fa283cc (#565), 83f352c6 (#564), 1295b53c (#557), daf2951d (#663), 9ae2edb5 (#556), aa918c8d (#567);
+  - s03-janus-vdp: 4aaa9950 (#672), 5d2cd910 (#671), b6d3820e (#617), aaeab8f4 (#553), 8725a613 (#667),
+    0b707f80 (#676), 2bcb944d;
+  - s03-gdb: 71f71354 (#688), 5b643ccd (#711);
+  - s03-doc-janus, 444f07be..02759079 (#44, libjanus). Its four conflicts with the fixes' headers (`scsp_init`,
+    `vdp_sync_vblank_in_set`, `cpu_ubc_stack_guard_set`, `smc.h`'s SF wait) keep the fixes' wording, with the Doxygen
+    tags around it;
+  - s03-doc-libs, abb46b5a..2cc51da5 (#44, the other libraries, and `RGB1555_RGB888` taking the high bits, Sebas's
+    choice). `pattern_name_supplement` stays removed (#671) and its new comment goes with it;
+  - s03-site, e0eb408c..dbdb37f0 (#474, #662).
+  - **Measured:**
+    - Builds pass on Windows (MSVC Release and Ninja) and Linux (WSL), and so does the emulator's ctest (83 of 83 on
+      Linux, `debug_gdb` among them).
+    - All 670 programs change hash: #663's `__cpu_ubc_init` in every start, and the doc comments, which move the
+      `__LINE__` that asserts keep. Linux's 670 hashes equal Windows's.
+    - The whole list ran on Windows, in lanes, in 155 min: 423 commands and the host tests. Judged by their FAIL
+      lines:
+      - known as before (s484c's run): `crash.py`'s 27 (#679), `bus_timing`'s dual S_NOPS_CT_M_HWRAM_RL (8.1%, it
+        was 8.6%), and `sh2_divu_edges_control`, red as it must be;
+      - controls that exit 0 when they're caught, which the run's rule took for failures: `game2d_fields_control`,
+        `vdp_sync --control`, `profile_zones --control length`, `docs/build.py --control`;
+      - `docs/build.py --check`, which the lanes ran with devkitPro's Doxygen: with 1.18.0 it passes on Windows and
+        Linux, 180 headers in 12 libraries and 0 warnings, and its control passes;
+      - already failing on 67e6fa8a: `assets_cc0.py`, 19 test assets missing from `sdk/ASSETS.md` since sdk01-r1/r2
+        (#751), and `crash_symbols_default.py`, whose Multi-Config install can't find `janus.vsix`;
+      - new: `log.py`'s release log_buffer (a tick over its resolution) and `profile_zones.py`'s slave round 4 (37
+        cycles). Bisected to 9ae2edb5 (#556): 67e6fa8a, 1295b53c and daf2951d pass in the same worktree. The cause
+        isn't known yet: #758, in round sdk01-r4 with #745.
+    - #711's toolchain (`x-tools/sh2eb-elf-711`) builds the joined SDK's 670 programs with hashes identical to the
+      installed toolchain's.
+  - **Not measured:** macOS (#688's macOS part); CI, whose first run comes after #661; the console (#556 and #557
+    keep their console part).
+  - **Filed:** the 26 issues the sessions proposed (#725-#750), then #751 and #758. Round sdk01-r4 started on them
+    the same day, from this tree.
