@@ -9,7 +9,6 @@
 
 #include <stddef.h>
 
-#include <cpu/cache.h>
 
 struct state_vdp1 __state_vdp1;
 struct state_vdp2 __state_vdp2;
@@ -23,8 +22,11 @@ __vdp2_commit(scu_dma_level_t level)
 {
     vdp2_ioregs_t * const vdp2_regs = &_state_vdp2()->shadow_regs;
 
-    cpu_cache_area_purge(vdp2_regs->buffer, sizeof(vdp2_ioregs_t));
-
+    /* No purge before the transfer (#667): the SH-2's cache writes through
+     * (SH7604 Hardware Manual 8.4.2, p. 219), so memory already holds what the
+     * CPU wrote to the shadow, and the DMA reads memory. The purge, run
+     * uncached, cost the V-blank-in handler about 600 cycles a commit on the
+     * native. */
     scu_dma_level_end_set(level, NULL, NULL);
 
     scu_dma_transfer(level, (void *)VDP2(0x0000), vdp2_regs->buffer, sizeof(vdp2_ioregs_t));
