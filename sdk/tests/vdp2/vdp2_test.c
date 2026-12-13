@@ -221,8 +221,9 @@ static const ccc_case_t bitmap_cccs[] = {
 	{ VDP2_SCRN_CCC_RGB_16770000, CHCN_16M,  "16M colours" }
 };
 
-// Copies made with memcpy, not by assignment: regs_equal() compares the whole structures with memcmp,
-// and assignment may leave their padding (MSVC pads vdp2_ioregs_t to 296 bytes) with any value.
+// Copies made with memcpy, not by assignment: regs_equal() compares the whole structures with memcmp, and assignment
+// may leave padding with any value. vdp2_ioregs_t has none on any compiler since #742 (vdp2/map.h checks it); the
+// copies stay memcpy so the comparison doesn't rest on that.
 static void cells_from_start(vdp2_scrn_t scrn, vdp2_ioregs_t *out) {
 	vdp2_scrn_cell_format_t fmt;
 	vdp2_scrn_normal_map_t map;
@@ -961,8 +962,9 @@ static void ovpnr_checks(void) {
 #define BACK_AT			0x25E3FFFEUL
 #define BACK_COLOR		0x8421
 // The registers the cases name, at 180000H + these (ST-058-R2 16.1, Register Map): this test's own, so a wrong
-// offset in vdp2/map.h shows too. The PC's vdp2_ioregs_t may be laid out apart from the Saturn's (MSVC pads it), so
-// the words are read by these offsets from the start of the shadow, as its buffer holds them.
+// offset in vdp2/map.h shows too. The words are read by these offsets from the start of the shadow, as its buffer
+// holds them: since #742 vdp2_ioregs_t is the Saturn's layout on every compiler (vdp2/map.h checks each offset), and
+// before it MSVC laid it out 128H bytes long.
 #define REG_TVMD		0x000	// 180000H
 #define REG_RAMCTL		0x00E	// 18000EH
 #define REG_CHCTLB		0x02A	// 18002AH
