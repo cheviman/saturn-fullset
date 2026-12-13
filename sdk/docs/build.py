@@ -536,6 +536,11 @@ def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
 					path = Path(path).resolve().relative_to(ROOT).as_posix()
 				except ValueError:
 					pass
+			# An unnamed bit-field (`unsigned int :14;`, padding) comes out named by its type: no C name can be a type
+			# keyword, so the warning is always padding, which has nothing to document.
+			if re.match(r"Member (?:int|char|short|long|unsigned|signed) \(variable\) of (?:struct|union) ", m.group(4)):
+				current = None
+				continue
 			kind = "undocumented" if "is not documented" in m.group(4) or "is missing" in m.group(4) else \
 				"parameters" if "parameters of member" in m.group(4) or "parameter" in m.group(4) else \
 				"link" if "unable to resolve reference" in m.group(4) or "link request" in m.group(4) else "doxygen"
