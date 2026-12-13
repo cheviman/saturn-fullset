@@ -43,7 +43,8 @@ compiled from, `sdk/janus`'s included, with its SHA-256, and the SDK version `ja
 configure, in this repository, checks it against its own tree and stops, naming the files that differ, when the tools
 were built from another tree or before a change to their sources: a worktree pointed at another tree's tools ran an
 older satasset that took a `.bdf` font for "unknown image type". Build the tools again and configure again.
-Outside the repository (an installed Janus) there is nothing to check against.
+`emu/` writes the same stamp for the headless, `chevoz_headless.sources`, which the SDK's frame checks warn about
+(#748). Outside the repository (an installed Janus) there is nothing to check against.
 
 ## Installing
 

@@ -12,7 +12,8 @@ Author:       Sebastian Toyos
 
 The cases: a stamp written from a tree's files is exactly the text it should be; it is not rewritten when nothing
 changed; a fresh stamp passes both checks; a file changed, a value differing, a file gone, no stamp and a damaged
-line each fail both checks with the same sentence. With a build folder as argument, the real tools build's stamp is
+line each fail both checks with the same sentence; framecheck warns about a headless whose stamp differs from this
+tree's emu/ (#748), and not about one whose stamp matches. With a build folder as argument, the real tools build's stamp is
 checked against this tree. Exit 0 when all pass, 1 when not (each failure as a "FAIL:" line), 2 when there is no
 cmake.
 """
@@ -23,6 +24,8 @@ import re
 import shutil
 import subprocess
 import sys
+import contextlib
+import io
 import tempfile
 from pathlib import Path
 
@@ -31,6 +34,7 @@ SCRIPT = REPO / "tools/cmake/sources_stamp.cmake"
 # The cmake that runs the script: CMAKE in the environment, else the one on PATH.
 CMAKE = os.environ.get("CMAKE") or shutil.which("cmake")
 sys.path.insert(0, str(REPO / "sdk" / "tests"))
+import framecheck  # noqa: E402
 import sources_stamp  # noqa: E402
 
 failures = []
@@ -159,6 +163,22 @@ def main():
 		problems = sources_stamp.check(cut, root)
 		check(any(p.startswith("a line this file doesn't write") for p in problems),
 			"cut: expected \"a line this file doesn't write\", got %s" % problems)
+
+		# 10. framecheck's warning (#748): a headless beside a stamp of this tree's emu/CMakeLists.txt passes silently;
+		# beside one whose hash is another's, it is warned about on stderr, naming the file.
+		lists = "emu/CMakeLists.txt"
+		real_hash = sha((REPO / lists).read_bytes())
+		for name, digest, want in (("fresh", real_hash, []), ("other", "0" * 64, [lists + " differs"])):
+			folder = tmp / ("headless-" + name)
+			folder.mkdir()
+			(folder / "chevoz_headless.exe").write_bytes(b"")
+			(folder / "chevoz_headless.sources").write_bytes(("%s  %s\n" % (digest, lists)).encode())
+			err = io.StringIO()
+			with contextlib.redirect_stderr(err):
+				problems = framecheck.warn_stale_native(folder / "chevoz_headless.exe")
+			check(problems == want, "framecheck %s: expected %s, got %s" % (name, want, problems))
+			warned = "WARNING" in err.getvalue() and lists + " differs" in err.getvalue()
+			check(warned == bool(want), "framecheck %s: warning %r" % (name, short(err.getvalue())))
 
 	# 9. The real tools build, when a build folder is given.
 	if len(sys.argv) > 1:
