@@ -61,22 +61,30 @@ vdp1_cmdt_list_init(vdp1_cmdt_list_t *cmdt_list, vdp1_cmdt_t *cmdts)
     cmdt_list->count = 0;
 }
 
+/* The smallest boundary an SCU indirect table starts on: 32 bytes for a table
+ * of 24 bytes or less, and the power of two its size rounds up to above that
+ * (Sega's list of SCU specification changes, "the SCU bulletin", item 25) */
+#define ORDERLIST_BOUNDARY_MIN 32
+
 vdp1_cmdt_orderlist_t *
 vdp1_cmdt_orderlist_alloc(uint16_t count)
 {
     assert(count > 0);
 
-    const uint32_t size = count * sizeof(vdp1_cmdt_t);
+    /* The block holds the count entries vdp1_cmdt_orderlist_init writes
+     * (#726: it held one), and starts on the boundary of the power of two
+     * the table's size rounds up to, ORDERLIST_BOUNDARY_MIN at the least
+     * (the SCU bulletin, item 25) */
+    const uint32_t size = count * sizeof(vdp1_cmdt_orderlist_t);
 
-    uint32_t aligned_boundary;
-    aligned_boundary = uint32_log2(size);
+    uint32_t boundary;
+    boundary = uint32_pow2_round_next(size);
 
-    if ((aligned_boundary & (aligned_boundary - 1)) != 0x00000000) {
-        aligned_boundary++;
+    if (boundary < ORDERLIST_BOUNDARY_MIN) {
+        boundary = ORDERLIST_BOUNDARY_MIN;
     }
 
-    vdp1_cmdt_orderlist_t * const cmdt_orderlist =
-      memalign(1 << aligned_boundary, sizeof(vdp1_cmdt_orderlist_t));
+    vdp1_cmdt_orderlist_t * const cmdt_orderlist = memalign(boundary, size);
     assert(cmdt_orderlist != NULL);
 
     vdp1_cmdt_orderlist_init(cmdt_orderlist, count);

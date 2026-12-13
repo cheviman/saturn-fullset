@@ -450,9 +450,10 @@ extern void vdp1_cmdt_list_init(vdp1_cmdt_list_t *cmdt_list, vdp1_cmdt_t *cmdts)
 /// @endcode
 extern void vdp1_cmdt_orderlist_init(vdp1_cmdt_orderlist_t *cmdt_orderlist,
   uint16_t count);
-/// @brief Allocates an orderlist aligned to a power of two from count tables' size, and initialises
-/// count entries.
-/// @details The allocation is sizeof(vdp1_cmdt_orderlist_t), one entry, whatever count is.
+/// @brief Allocates an orderlist of count entries and initialises them.
+/// @details The block holds count entries and starts on the boundary the SCU asks of an indirect table:
+/// the power of two its size rounds up to, 32 bytes at the least (Sega's list of SCU specification
+/// changes, item 25).
 /// @param count Number of DMA transfer entries; must be greater than zero.
 /// @return Pointer to the allocated orderlist, or aborts on failure.
 /// @par Example
