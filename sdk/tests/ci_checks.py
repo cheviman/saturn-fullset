@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 
 NO_BIOS = ("needs a BIOS to boot the disc on the native emulator; BIOS files are never uploaded to GitHub "
-	"(not in the repository, artifacts or caches): run it where a BIOS is, with --bios-dir")
+	"(not in the repository, artifacts or caches): run it where a BIOS is, with --bios-dir (#722)")
 
 # The workflow passes its own with --not-run: the emulator's case files it can't make this way.
 NOT_IN_CI = []

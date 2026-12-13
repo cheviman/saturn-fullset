@@ -16,6 +16,7 @@
 #
 # Never uploaded, in any form (repository, artifact, cache): BIOS files and commercial games. The checks that boot a
 # disc on the native need a BIOS, so they don't run here; ci_checks.py lists each one as not run, with the reason.
+# How to run them on macOS anyway (by hand on the Intel Mac, a self-hosted runner, our boot ROM #297): #722.
 # Windows x64 isn't a job yet: its toolchain is a Canadian build made on Linux with steps of its own after ct-ng
 # (sdk/toolchain/README.md, "Windows"), #19.
 
@@ -48,7 +49,10 @@ jobs:
     env:
       CONFIG: ${{ fromJSON('{"linux-x64":"sh2eb-elf/native-linux","macos-arm64":"sh2eb-elf/native-macos"}')[matrix.name] }}
       HOST_CC: ${{ fromJSON('{"linux-x64":"gcc","macos-arm64":"clang"}')[matrix.name] }}
-      TOOLCHAIN: ${{ github.workspace }}/../x-tools/sh2eb-elf
+      # Under build/ (ignored by git), with no '..': actions/cache refuses relative parts in a path.
+      TOOLCHAIN: ${{ github.workspace }}/build/x-tools/sh2eb-elf
+      # Where sdk/toolchain/sh1/check.py and install.cmake look when not told.
+      SATURN_TOOLCHAIN: ${{ github.workspace }}/build/x-tools/sh2eb-elf
       CMAKE_BUILD_PARALLEL_LEVEL: 4
       PYTHONDONTWRITEBYTECODE: 1
     steps:
@@ -147,8 +151,10 @@ jobs:
           python3 - <<'EOF'
           import hashlib, pathlib
           root = pathlib.Path("build/sdk")
+          # Each disc's program, in its <name>.cd folder, as the round joins hash them.
           lines = sorted(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}"
-          	for p in root.rglob("A.BIN") if not any(part.endswith(".cd") for part in p.relative_to(root).parts))
+          	for p in root.rglob("A.BIN") if any(part.endswith(".cd") for part in p.relative_to(root).parts))
+          assert lines, "no A.BIN in a .cd folder under build/sdk"
           pathlib.Path("build/a-bin-sha256.txt").write_text("\n".join(lines) + "\n")
           print(f"{len(lines)} A.BIN hashed")
           EOF
