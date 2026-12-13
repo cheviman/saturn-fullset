@@ -6,10 +6,12 @@
  *                  list); then the *_get and *_port getters on a connected peripheral with known bytes and
  *                  on one with no data of its own, which libyaul read as every button held (#461); and the
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
- *                  previous bytes (#467).
- *    Version:      0.3.0
+ *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
+ *                  previous bytes after a digital reading (#557).
+ *    Version:      0.4.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
+ *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
  *    Author:       Sebastian Toyos
  */
 
@@ -216,7 +218,7 @@ static void deliver_frame(const uint8_t *bytes, size_t count) {
 #define MAX_CONNECTORS		6
 #define CASE_COUNT			10
 #if TEST_GETTERS
-#define GETTER_CASE_COUNT	12
+#define GETTER_CASE_COUNT	14
 #else
 #define GETTER_CASE_COUNT	0
 #endif
@@ -728,6 +730,68 @@ static void getters_analog(void) {
 	}
 }
 
+// A 3D pad that switches modes on port 2 (#557): analog, digital, analog, digital, analog, its axes moved between
+// the two analog readings each time. A byte past the size the peripheral had the INTBACK before has no earlier
+// reading, so its previous value is this INTBACK's, as for a peripheral just plugged in (#467); the button bytes, in
+// both modes, carry on. Before, the axes' previous bytes were those of the last time the pad was analog.
+//? What a 3D pad answers in digital mode is not in ST-169: here the standard pad's ID 02H and 2 bytes, the issue's
+//  2 bytes. The rule checked is the size's growth, whatever the ID.
+#define PAD_RIGHT_BYTE0		0x7F	/* byte 1 with Right (bit 7) pressed */
+#define PAD_NONE_BYTE0		0xFF	/* byte 1 with no button pressed */
+#define PAD_NONE_BYTE0_GOT	0x00	/* the getters' byte 1 for it, turned around (~0xFF, written out: MSVC's C4310) */
+
+static const uint8_t mode_analog_1[] = {
+	PORT_NOTHING,
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, 0x10, 0x20, 0x30, 0x40
+};
+static const uint8_t mode_digital_right[] = {
+	PORT_NOTHING,
+	PORT_DIRECT, ID_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1
+};
+static const uint8_t mode_analog_2[] = {
+	PORT_NOTHING,
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
+};
+static const uint8_t mode_analog_3[] = {
+	PORT_NOTHING,
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+};
+
+static void getters_analog_mode_switch(void) {
+	const char *name = "getters_analog_mode_switch_held";
+	smpc_peripheral_analog_t a;
+
+	deliver_frame(mode_analog_1, sizeof mode_analog_1);
+	deliver_frame(mode_digital_right, sizeof mode_digital_right);
+	deliver_frame(mode_analog_2, sizeof mode_analog_2);
+	smpc_peripheral_analog_port(2, &a);
+	// Right pressed in digital mode and still in analog mode: held. The axes' previous bytes are this INTBACK's.
+	static const uint8_t pressed_2[ANALOG_PAD_DATA_SIZE] = {
+		(uint8_t)~PAD_RIGHT_BYTE0, (uint8_t)~PAD_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
+	};
+	if (!analog_is(name, "analog after digital", &a, true, pressed_2, pressed_2, PERIPHERAL_DIGITAL_RIGHT, 0)) {
+		return;
+	}
+	ok(name);
+
+	name = "getters_analog_mode_switch_released";
+	deliver_frame(mode_digital_right, sizeof mode_digital_right);
+	deliver_frame(mode_analog_3, sizeof mode_analog_3);
+	smpc_peripheral_analog_port(2, &a);
+	// Right let go between the digital reading and this one: released. The previous buttons are the digital
+	// reading's, the previous axes this INTBACK's, not mode_analog_2's.
+	static const uint8_t pressed_3[ANALOG_PAD_DATA_SIZE] = {
+		PAD_NONE_BYTE0_GOT, (uint8_t)~PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+	};
+	static const uint8_t previous_3[ANALOG_PAD_DATA_SIZE] = {
+		(uint8_t)~PAD_RIGHT_BYTE0, (uint8_t)~PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+	};
+	if (analog_is(name, "analog after digital again", &a, true, pressed_3, previous_3, 0,
+		      PERIPHERAL_DIGITAL_RIGHT)) {
+		ok(name);
+	}
+}
+
 // A SEGA Tap on port 1 (case 4's frame): the port's own entry has no pad data; its first pad has.
 static void getters_tap(void) {
 	const char *name = "getters_tap_entry";
@@ -1011,6 +1075,7 @@ int main(void) {
 	getters_unplugged();
 	getters_never_connected();
 	getters_analog();
+	getters_analog_mode_switch();
 	getters_tap();
 	getters_tap_frames();
 	getters_sixp_after_tap();
