@@ -33,10 +33,11 @@
 /**
  *    Name:         cdefs.h
  *    Description:  Janus's sys/cdefs.h: picolibc's, and the macros of libyaul's that Janus's sources use
- *                  and picolibc's lacks or defines otherwise (#48)
- *    Version:      0.1.0
+ *                  and picolibc's lacks or defines otherwise (#48), and the POSIX options Janus has (#565)
+ *    Version:      0.2.0
  *    Created:      24-11-2026
  *    Modified:     24-11-2026
+ *                  13-12-2026 (0.2.0: _POSIX_MONOTONIC_CLOCK, #565)
  *    Author:       Sebastian Toyos
  */
 
@@ -49,6 +50,16 @@
 
 /* picolibc's, found after this folder in the include path */
 #include_next <sys/cdefs.h>
+
+/* The Monotonic Clock option (#565): clock_gettime and clock_getres take CLOCK_MONOTONIC, the FRT of the CPU that asks
+ * (libc/sys/time.c, #498). POSIX.1-2017 gives the option's macro -1, 0 or 200809L (XBD <unistd.h>, "Constants for
+ * Options and Option Groups"), and picolibc's time.h shows CLOCK_MONOTONIC only with it or to a GNU program; its
+ * sys/features.h defines it for RTEMS alone. Here, because every header that reads it (time.h, sys/unistd.h through
+ * sys/features.h) includes sys/cdefs.h first. _POSIX_TIMERS is not defined: the Timers option also promises
+ * clock_settime, nanosleep and the timer_ functions, and Janus has none of them. */
+#ifndef _POSIX_MONOTONIC_CLOCK
+#define _POSIX_MONOTONIC_CLOCK 200809L
+#endif /* !_POSIX_MONOTONIC_CLOCK */
 
 /* libyaul's cdefs.h included it, and Janus's headers take size_t and NULL from there */
 #include <stddef.h>

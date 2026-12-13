@@ -5,9 +5,10 @@ Description:  The test of Janus's start's description (#583) on the native emula
               runs each disc with --sci-out and checks, against the description the disc was built with, R15, SR,
               GBR and VBR at main, main's arguments, the master's exception vectors and user break channel A, its
               on-chip vector numbers and levels, the thread-local block, the heap's end and the chips' memory
-Version:      0.1.0
+Version:      0.2.0
 Created:      09-12-2026
 Modified:     09-12-2026
+              13-12-2026 (0.2.0: the control of main's arguments on the sgl disc, #567)
 Author:       Sebastian Toyos
 
 Why it is built this way (#583): every expected value comes from outside the emulator's output.
@@ -22,7 +23,10 @@ Why it is built this way (#583): every expected value comes from outside the emu
   bios disc's dump (no start file) for color RAM and VDP1 VRAM.
 The control, --control default, builds every disc with another description (CMakeLists.txt's START_OPTIONS_CONTROL):
 every check whose option the swap changed must FAIL and every other one pass, and each disc's link map must show
-the other start.c taken, so the control changed what it says.
+the other start.c taken, so the control changed what it says. The control's sgl disc also reads main's arguments from
+registers no start sets (entry.sx's START_OPTIONS_ARGS_UNSET, #567), as libsgl's start.sx left them before #583:
+its args check must fail. main's arguments: argc 0 and argv a null pointer's array (C17 5.1.2.2.1, Janus's start
+since #499), the same under libsgl, whose start is Janus's (#583) and spec/sgl/system.md records no arguments for.
 
     py sdk/tests/start_options.py <repository's build of the sdk> [--control default] [--keep <folder>]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -120,6 +124,9 @@ DISCS = {
 	"left_janus": (LEFT_JANUS, JANUS, None, "libjanus.a"),
 	"sgl": (SGL, JANUS, "libsgl.a", "libjanus.a"),
 }
+
+# The checks the control changes beside the description's options: the sgl disc's main arguments (#567).
+CONTROL_ALSO = {"sgl": {"args"}}
 
 FIELD = re.compile(r'(\w+)=([0-9a-f]+|unread)')
 START_MEMBER = re.compile(r'(lib\w+\.a)\(start\.c\.obj\)')
@@ -316,7 +323,8 @@ def main():
 			("" if member_ok else f": the map has {sorted(got_member) or 'none'}"))
 		failed += not member_ok
 		checks += 1
-		swapped = {o for o in OPTIONS if description[o] != control_description[o]} if control else set()
+		swapped = ({o for o in OPTIONS if description[o] != control_description[o]} | CONTROL_ALSO.get(disc, set())) \
+			if control else set()
 		for name, passed, detail in check(description, outcome[disc], bios):
 			checks += 1
 			if control:

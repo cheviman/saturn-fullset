@@ -3,6 +3,9 @@
  * See LICENSE for details.
  *
  * Israel Jacquez <mrkotfw@gmail.com>
+ *
+ * Modified:     13-12-2026 (Sebastian Toyos: SF taken with interrupts masked, so a command can't meet the INTBACK
+ *               sent at VBLANK-IN, #556)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -10,8 +13,10 @@
 
 #include <sys/cdefs.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 
+#include <cpu/intc.h>
 #include <smpc/map.h>
 
 __BEGIN_DECLS
@@ -57,6 +62,12 @@ typedef enum cpu_smpc_cmd {
         SMPC_SMC_RESDISA  = 0x1A
 } cpu_smpc_cmd_t;
 
+/// SF's bit 0: 1 while a command runs (ST-169-R1, section 2.2's flows, figures 2.2 to 2.4).
+#define SMPC_SMC_SF_BUSY 0x01
+
+/// SR's interrupt mask at its highest, I3-I0 at 15 (SH7604 hardware manual, 2.1.2, p. 16).
+#define SMPC_SMC_MASK_ALL 15
+
 /// @brief Wait either to call an SMPC command, or wait until called SMPC
 /// command has ended.
 ///
@@ -73,13 +84,39 @@ typedef enum cpu_smpc_cmd {
 static inline void __always_inline
 smpc_smc_wait(bool enter)
 {
-        volatile uint8_t *reg_sf;
-        reg_sf = (volatile uint8_t *)SMPC(SF);
+        volatile uint8_t * const reg_sf = (volatile uint8_t *)SMPC(SF);
 
-        while ((*reg_sf & 0x01) == 0x01);
+        if (!enter) {
+                while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
 
-        if (enter) {
-                *reg_sf = 0x01;
+                return;
+        }
+
+        // ST-169-R1's command issue limitations (p. 19): where several tasks issue commands, the program keeps any two
+        // from being issued at once. Janus's VBLANK-IN handler issues INTBACK when it reads SF at 0
+        // (smpc_peripheral.c), so SF is read at 0 and set to 1 with every interrupt of this CPU masked: before
+        // #556 a VBLANK-IN between the read and the write sent INTBACK, and this command went to COMREG over it.
+        // The wait itself stays unmasked: an INTBACK running holds SF at 1 between its batches (ST-169-R1, p. 43),
+        // and its batches are taken by the SMPC's interrupt.
+        //? The other CPU is not kept out: two CPUs that send commands meet through SF alone, as before.
+        for (;;) {
+                while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
+
+                const uint8_t level = cpu_intc_mask_get();
+
+                cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
+
+                const bool free = (*reg_sf & SMPC_SMC_SF_BUSY) == 0;
+
+                if (free) {
+                        *reg_sf = SMPC_SMC_SF_BUSY;
+                }
+
+                cpu_intc_mask_set(level);
+
+                if (free) {
+                        return;
+                }
         }
 }
 

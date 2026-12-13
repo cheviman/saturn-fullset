@@ -5,6 +5,7 @@
  *    Version:      0.1.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026
+ *                  13-12-2026 (stack_end left unknown, #663)
  *    Author:       Sebastian Toyos
  *
  *    libsgl has no start of its own: a program on the SGL face starts through Janus's janus-crt0 and __sys_init
@@ -18,6 +19,10 @@
  *      128 vectors, 4 to 12 among them (system.md, "The exception vectors", #364). Janus's screen comes with
  *      sys_crash_screen_set (sys/init.h), before slInitSystem or after it.
  *    - stack: MasterStack, R15 at main (060FFC00 with the default work area, workarea.c).
+ *    - stack_end: not given (NULL), so the master has no stack guard on the SGL face, sys_crash_screen_set's
+ *      included (#663). //? Where SGL's master stack ends is not in spec/: system.md gives the system area,
+ *      SGL_SYSTEM_START to SGL_SYSTEM_END, with TransList at its start and the stack below its end, and not
+ *      TransList's size. A guard at the area's start would watch TransList's first bytes, which SGL writes.
  *    - gbr: MasterStack too, GBR at main (060FFC00), with the master's thread-local block that far above it.
  *    - sr: SGL_START_SR, 000000F0 at main: every interrupt masked, and so from the constructors' end on.
  *    - heap_end: SGL_SYSTEM_START, the heap below SGL's system area (system.md, "The memory map").

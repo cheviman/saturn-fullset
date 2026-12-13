@@ -494,11 +494,14 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
          * With no bytes the INTBACK before, nothing was pressed then: the button bytes, which held and released are
          * read from, go in released, and the other bytes, with no earlier reading, as this INTBACK's (#467). Before,
          * they were the bytes of the last peripheral there, so a pad plugged in again held what it held when it was
-         * pulled out. */
+         * pulled out.
+         * The same for a byte past the size the peripheral had the INTBACK before (peripheral->size, still that
+         * one's here): it had no reading then (#557). A 3D pad going from digital mode to analog grows from 2 bytes
+         * to 6, and its axes' previous bytes were the ones of the last time it was in analog mode. */
         for (uint32_t i = 0; i < size; i++) {
                 const uint8_t byte = PC_GET_DATA_BYTE(_oreg_offset, i);
 
-                if (had_data) {
+                if (had_data && (i < peripheral->size)) {
                         peripheral->previous_data[i] = peripheral->data[i];
                 } else {
                         peripheral->previous_data[i] = (i < SMPC_PAD_BUTTON_BYTES) ?

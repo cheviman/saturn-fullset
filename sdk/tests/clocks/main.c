@@ -4,9 +4,13 @@
  *                  RTC, clock_gettime(CLOCK_MONOTONIC) from the FRT, clock_getres, and the monotonic time between
  *                  two of the RTC's seconds, printed through stdout (the master's SCI), which clocks.py checks
  *                  against the emulator's RTC. CLOCKS_CONTROL links the clocks as Janus had them before, none.
- *    Version:      0.2.0
+ *                  c11.c reads CLOCK_MONOTONIC as a strict C11 program (#565), and clock() is read between two
+ *                  monotonic reads (#564).
+ *    Version:      0.4.0
  *    Created:      08-12-2026
  *    Modified:     09-12-2026
+ *                  13-12-2026 (0.3.0: the C11 read, #565)
+ *                  13-12-2026 (0.4.0: clock(), #564)
  *    Author:       Sebastian Toyos
  *
  *    The program judges nothing: every value goes out as it came, and clocks.py holds the references (the
@@ -15,8 +19,8 @@
  *    first time() comes before the first INTBACK is complete and waits for it.
  */
 
-// CLOCK_MONOTONIC and CLOCK_PROCESS_CPUTIME_ID: picolibc's time.h shows them to a GNU program (or, the first, with
-// _POSIX_MONOTONIC_CLOCK, which its sys/features.h defines for RTEMS alone).
+// CLOCK_PROCESS_CPUTIME_ID, the unsupported clock asked for below: picolibc's time.h shows it to a GNU program only.
+// CLOCK_MONOTONIC needs no feature macro since #565 (libc/libc/sys/cdefs.h; c11.c reads it as a strict C11 program).
 #define _GNU_SOURCE
 
 #include <errno.h>
@@ -24,6 +28,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/time.h>
+#include <sys/times.h>
 #include <time.h>
 
 #include <janus.h>
@@ -66,7 +71,22 @@ clock_getres(clockid_t clock_id __unused, struct timespec *res __unused)
 	errno = ENOSYS;
 	return -1;
 }
+
+// picolibc's clock() calls times, which no one gave before #564: the link failed, or a stub like this one made
+// clock() -1.
+clock_t
+times(struct tms *buffer __unused)
+{
+	errno = ENOSYS;
+	return (clock_t)-1;
+}
 #endif /* CLOCKS_CONTROL */
+
+// c11.c: CLOCK_MONOTONIC read from a file compiled -std=c11 -D_POSIX_C_SOURCE=200809L (#565)
+extern int clocks_c11_monotonic(struct timespec *ts);
+
+// clock_t is 64 bits in picolibc (sys/_types.h): printed as two 32-bit halves, high first.
+#define CLOCK_HALF_BITS		32
 
 // Every monotonic read of the program, so that one smaller than the one before is counted.
 static uint32_t _monotonic_reads;
@@ -89,6 +109,23 @@ _monotonic(struct timespec *ts)
 	_monotonic_reads++;
 
 	return true;
+}
+
+// clock() between two monotonic reads, printed with them (#564): its microseconds must lie between theirs, since
+// times counts the same clock from the same era (libc/sys/time.c), and clocks.py checks it.
+static void
+_processor(const char *point)
+{
+	struct timespec before = { 0, -1 };
+	struct timespec after = { 0, -1 };
+
+	const bool before_read = _monotonic(&before);
+	const clock_t processor = clock();
+	const bool after_read = _monotonic(&after);
+
+	printf("processor %s %d %ld.%09ld %08lx%08lx %ld.%09ld\n", point, (before_read && after_read) ? 0 : -1,
+	    (long)before.tv_sec, before.tv_nsec, (unsigned long)(processor >> CLOCK_HALF_BITS),
+	    (unsigned long)processor, (long)after.tv_sec, after.tv_nsec);
 }
 
 // Waits until time() gives more than after, reading the monotonic clock all the while, and returns the first time
@@ -198,6 +235,12 @@ main(void)
 	const int mono_base = timespec_get(&mono, TIME_MONOTONIC);
 	printf("timespec_get monotonic %d\n", mono_base);
 
+	struct timespec c11 = { 0, -1 };
+	const int c11_ret = clocks_c11_monotonic(&c11);
+	printf("c11 monotonic %d %ld.%09ld\n", c11_ret, (long)c11.tv_sec, c11.tv_nsec);
+
+	printf("clocks_per_sec %lu\n", (unsigned long)CLOCKS_PER_SEC);
+
 	// The span: from the start of one of the RTC's seconds to the start of the one SPAN_SECONDS later, each seen
 	// the same way, at the first time() past it.
 	time_t start_second;
@@ -205,8 +248,13 @@ main(void)
 	struct timespec start;
 	struct timespec end;
 
-	if (_next_second(first, &start_second, &start) &&
-	    _next_second(start_second + SPAN_SECONDS - 1, &end_second, &end)) {
+	bool spanned = _next_second(first, &start_second, &start);
+
+	_processor("start");
+	spanned = spanned && _next_second(start_second + SPAN_SECONDS - 1, &end_second, &end);
+	_processor("end");
+
+	if (spanned) {
 		printf("span %ld %ld %ld.%09ld %ld.%09ld\n", (long)start_second, (long)end_second,
 		    (long)start.tv_sec, start.tv_nsec, (long)end.tv_sec, end.tv_nsec);
 	} else {

@@ -11589,6 +11589,89 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Not measured:** CI (above); macOS; a clean machine of any platform (the clean session leaves out the user's
   folders and PATH, not the system's).
 
+### Janus has POSIX's Monotonic Clock option: _POSIX_MONOTONIC_CLOCK in its sys/cdefs.h, not _POSIX_TIMERS (#565, 13-12-2026)
+
+- **The gap:** picolibc's `time.h` declares `CLOCK_MONOTONIC` only to a GNU program (`_GNU_SOURCE`) or when
+  `_POSIX_MONOTONIC_CLOCK` is defined, and its `sys/features.h` defines that for RTEMS alone. So since #498 a program
+  that used the clock had to say `_GNU_SOURCE`, the default dialect (gnu17, `_DEFAULT_SOURCE`) included, and
+  `sdk/tests/clocks/main.c` and `libc/sys/time.c` did.
+- **Decided:** Janus defines `_POSIX_MONOTONIC_CLOCK` as 200809L, one of the three values POSIX.1-2017 allows the
+  option's macro (-1, 0 or 200809L, XBD `<unistd.h>`, "Constants for Options and Option Groups"), because it has
+  the option: `clock_gettime` and `clock_getres` take `CLOCK_MONOTONIC` (#498). It goes in Janus's own
+  `sys/cdefs.h`, after picolibc's: `time.h` includes `sys/cdefs.h` before it tests the macro, and `sys/unistd.h`
+  before `sys/features.h`, so every header that reads it sees it; no compile flag and no change to the toolchain.
+  `_POSIX_TIMERS` is not defined: that option also promises `clock_settime`, `nanosleep` and the `timer_` functions,
+  and Janus has none of them. //? Whether POSIX ties the Monotonic Clock option to the Timers option was not checked
+  against the standard's text.
+- **What a strict program still needs:** `-std=c11` alone hides every POSIX name (`__STRICT_ANSI__`), so
+  `clock_gettime` itself is undeclared; such a program asks for POSIX with `_POSIX_C_SOURCE` (POSIX.1-2017, XSH
+  2.2.1), as on any POSIX system, and then has `CLOCK_MONOTONIC` with no `_GNU_SOURCE`. `time.c` dropped its
+  `_GNU_SOURCE`; `clocks/main.c` keeps one for `CLOCK_PROCESS_CPUTIME_ID`, the unsupported clock it asks for.
+- **The check** (`sdk/tests/clocks.py`): `clocks/c11.c`, compiled `-std=c11 -D_POSIX_C_SOURCE=200809L` into both
+  discs, reads the clock (returns 0) on the native; it also compiles in the default dialect with no feature macro; the
+  control, the same compile without Janus's `sys/cdefs.h`, fails with `'CLOCK_MONOTONIC' undeclared`.
+  Not measured: Linux and macOS (the toolchain's headers are the same picolibc).
+
+### clock() is CLOCK_MONOTONIC's FRT count in microseconds: Janus's times (#564, 13-12-2026)
+
+- **The gap:** picolibc's `clock()` calls `times()` and returns the sum of `struct tms`' four fields, and nothing
+  defined `times()`: a program calling `clock()` didn't link.
+- **Decided:** `times()` in `libc/sys/time.c`. The unit is picolibc's `CLOCKS_PER_SEC` on sh2eb-elf, 1,000,000 (its
+  `time.h`'s default; `machine/time.h` names none for SH), so the fields count microseconds. A program has its CPU
+  alone, with no system time and no children: `tms_utime` is the CPU's time and the other three are 0, and the
+  return value (real time) is the same count. The count is CLOCK_MONOTONIC's on the CPU that asks (the FRT through
+  TCR's divisor, SH7604 hardware manual 11.2.6, p. 302), so its era is that clock's first read on that CPU (C17
+  7.27.2.1 leaves the era to the implementation), it never goes back, and it is truncated to whole microseconds.
+  Resolution: the coarser of the microsecond and the FRT's tick, which is 279 to 300 ns at phi/8 (Janus's start's
+  divisor) for phi 26.8741/28.6364 MHz NTSC and 26.6875/28.4375 MHz PAL (ST-169-R1 p. 3, table 1.1), 1.12 to 1.20 us
+  at phi/32 and 4.47 to 4.80 us at phi/128. `clock_t` is 64 bits in picolibc. The external clock (CKS 3) has no time:
+  -1 and `EINVAL`, as `clock_gettime` gives for it.
+- **The check** (`sdk/tests/clocks.py`, native, Windows): at each end of the 5 RTC seconds' span `clock()` is read
+  between two CLOCK_MONOTONIC reads, and must lie between them in microseconds, with `CLOCKS_PER_SEC` 1,000,000:
+  628,510 between 628,429 and 628,581 us at the start, 5,643,046 between 5,642,964 and 5,643,117 at the end (the
+  `clocks` disc; `clocks_pads` the same way). The control's `times` stub (-1, `ENOSYS`, what a program had to write
+  before) fails both. Not measured: Linux and macOS, the console.
+
+### The master's stack guard is at main's stack's end: sys_start_t's stack_end (#663, 13-12-2026)
+
+- **The gap:** the start's description (`sys_start_t`, #583) can give main its own stack, but the UBC's guard (#194)
+  was armed at the IP's stack's end whatever the description said: an overflow of main's stack went past its end
+  unreported, and the guard watched memory main no longer used.
+- **Decided:** `sys_start_t` gains `stack_end`, the variable that holds where the given stack ends (a multiple of
+  `CPU_UBC_STACK_GUARD_SIZE`, as the guard's address mask takes its low bits out of the compare). Without `stack` it
+  is ignored and the guard stays at the IP's stack's end, as before. With `stack` and no `stack_end` the end is
+  unknown and no guard is armed: a guard at a guessed address would watch the wrong memory, or stop a program that is right.
+  libsgl's start gives SGL's stack without an end (where SGL's master stack ends is not in spec/: an unknown, not an
+  SGL exception), so an SGL program has no master guard. The exception trampoline still moves R15 to the IP's
+  stack's top, which is free while main runs on its own.
+- **The check** (`sdk/tests/stack.py`, native, Windows): stack_given runs stack_past's recursion on a stack the
+  description gives main (0x060EE000 to 0x060F0000) and must stop with the guard's report naming those bounds;
+  stack_given_ip, its control, arms the guard at the IP's stack's end as Janus did before, and the same recursion
+  goes past the given end and comes back with nothing reported. 7/7 pass.
+
+### A program's SMPC command takes SF with interrupts masked, so it can't meet Janus's INTBACK (#556, 13-12-2026)
+
+- **The gap:** `smpc_smc_wait(true)` read SF at 0 and then wrote it to 1. A VBLANK-IN taken between the two ran
+  Janus's handler (`smpc_peripheral.c`), which read SF at 0 too and sent INTBACK; the program's command then went to
+  COMREG over it: a dual issue, which ST-169-R1's command issue limitations (p. 19) tell a program with several
+  tasks to prevent. On the native the command takes the INTBACK's place and that field's pads are lost.
+- **Decided:** SF is read at 0 and written to 1 with every interrupt of the CPU masked, the wait before it unmasked
+  (an INTBACK holds SF at 1 between its batches, ST-169-R1 p. 43, and its batches come by the SMPC's interrupt). The
+  handler already skips its INTBACK when SF reads 1, so the order is: a command the program has started keeps the
+  SMPC, and that field's INTBACK is skipped. //? Two CPUs that send commands still meet through SF alone.
+- **The check** (`sdk/tests/smpc_race.py`, native, Windows): SNDOFF then SNDON sent at a phase swept across
+  VBLANK-IN, 388 shots (offsets of -48 to +48 FRT ticks, 4 sub-steps each), while the pads are read every field; in
+  `--events`, a command written to COMREG with no read of SF at 0 since the one before is a dual issue. With the
+  fix: 2369 commands, 1591 INTBACKs, 0 dual issues, every answer's OREG31 its command. The control, the commands sent
+  as before: 2370 commands, 1592 INTBACKs, 6 dual issues, each SNDOFF (07) over an INTBACK (10); OREG31 was right
+  every time there too, so what is lost is the INTBACK's answer. Not measured: the console (what it does with a
+  command written while INTBACK runs is ST-169's "SMPC error or deadlock", not seen), Linux and macOS.
+- **Seen, not changed:** ST-169-R1 disagrees with itself on when INTBACK goes out. p. 17 prohibits any command for
+  300 us from V-BLANK-IN (the SMPC's own tasks run then) and puts INTBACK after those 300 us; p. 56, for a collection
+  without time optimization (Janus's), puts it from 300 us before V-BLANK-IN. Janus sends it in the VBLANK-IN handler,
+  inside p. 17's 300 us, and the test's shots are there too by design (that is where the race is). Which page the
+  console follows is not measured: proposed as its own issue.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

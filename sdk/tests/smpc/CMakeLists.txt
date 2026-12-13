@@ -3,10 +3,12 @@
 #               batch through its own interrupt handler, to check the peripheral list it builds behind a
 #               multitap (#77) against a pad straight on the port, and the device getters on a port with
 #               something on it and on one with nothing (#461), and each pad's held and released behind a
-#               multitap across INTBACKs, from its own connector's previous bytes (#467).
-# Version:      0.3.0
+#               multitap across INTBACKs, from its own connector's previous bytes (#467), and a 3D pad's axes
+#               after it switches from digital mode to analog (#557).
+# Version:      0.4.0
 # Created:      20-11-2026
 # Modified:     08-12-2026
+#               13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:

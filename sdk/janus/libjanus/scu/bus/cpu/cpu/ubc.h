@@ -50,9 +50,10 @@ __BEGIN_DECLS
 #define CPU_UBC_STACK_GUARD_SIZE 0x100
 
 /// @brief Puts the calling CPU's stack guard at @p stack_end, the lowest address of its stack and a multiple
-/// of CPU_UBC_STACK_GUARD_SIZE. Janus calls it for each CPU at its start with the end the disc was built with
-/// (IP_MASTER_STACK_ADDR - IP_MASTER_STACK_SIZE, and the slave's); a program that moves its stack by hand
-/// calls it again.
+/// of CPU_UBC_STACK_GUARD_SIZE. Janus calls it for each CPU at its start: the master's at main's stack's end, the
+/// start's description's stack_end (sys/init.h, #663), or the end the disc was built with (IP_MASTER_STACK_ADDR -
+/// IP_MASTER_STACK_SIZE) when the description gives no stack; the slave's at the end the disc was built with. A
+/// program that moves its stack by hand calls it again.
 extern void cpu_ubc_stack_guard_set(const void *stack_end);
 
 /// @brief Takes the calling CPU's stack guard away: channel A breaks on nothing.
