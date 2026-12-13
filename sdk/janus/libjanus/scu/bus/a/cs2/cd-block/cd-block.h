@@ -9,6 +9,9 @@
 #ifndef _JANUS_CD_BLOCK_H_
 #define _JANUS_CD_BLOCK_H_
 
+/// @file
+/// @brief CD block: disc reads, sector size, read and service hooks, and audio track playback.
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -16,6 +19,7 @@
 
 #include <cd-block/cmd.h>
 
+/// @brief The logical block size of the CD file system: 2048 bytes.
 #define CDFS_SECTOR_SIZE (2048U)
 
 __BEGIN_DECLS
@@ -23,11 +27,9 @@ __BEGIN_DECLS
 /**
  * Initialize the cd block subsystem.
  *
- * @param standby Controls the time before the CD stops moving while idle
- *                (default timer is 0x1000).
- *
  * It resets the CD block: every partition is emptied, and the filters and the drive's connection are as at power on.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_init(void);
 
 /**
@@ -35,16 +37,19 @@ extern int cd_block_init(void);
  * it hasn't, so a program that set the CD block up, or keeps sectors in it, doesn't lose them to its first open()
  * (#394, Sebastian Toyos, 01-12-2026), and one that never calls cd_block_init() still reads files.
  */
+/// @return true if cd_block_init() has returned 0, false otherwise.
 extern bool cd_block_initialized(void);
 
 /**
  * Return if the cd block is busy for commands (HIRQ & CMOK) == false
  */
+/// @return true when the CD block is busy for commands ((HIRQ & CMOK) == 0), false otherwise.
 extern bool cd_block_busy(void);
 
 /**
  * Bypass copy protection (by using JHL and CyberWarriorX exploit).
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_security_bypass(void);
 
 /**
@@ -58,6 +63,7 @@ extern int cd_block_security_bypass(void);
  * @param output_buffer Buffer where data will be recorded.
  * @param buffer_length Size of the buffer where data will be recorded.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length);
 
 /**
@@ -72,6 +78,7 @@ extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8
  * @param buffer_length Size of the buffer where data will be recorded.
  * @param ch            DMA channel to be used on the transfer.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length, cpu_dmac_channel_t ch);
 
 /**
@@ -81,6 +88,7 @@ extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, 
  * @param fad           FAD to start reading from.
  * @param output_buffer Buffer where data will be recorded.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_sector_read(fad_t fad, void *output_buffer);
 
 /**
@@ -91,6 +99,7 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
  * @param length        Length of buffer in bytes.
  * @param fad           FAD to start reading from.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length);
 
 /**
@@ -105,6 +114,12 @@ extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length
  */
 typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t length);
 
+/// @brief Sets the hook that replaces cd_block_sector_read() and cd_block_sectors_read().
+/// @param hook The hook function, or NULL to restore normal reads.
+/// @par Example
+/// @code{.c}
+/// cd_block_read_hook_set(NULL);
+/// @endcode
 extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
 
 /**
@@ -119,8 +134,25 @@ extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
  */
 typedef void (*cd_block_service_hook_t)(void);
 
+/// @brief Sets the hook that cd_block_service() calls to give the reader its turn.
+/// @param hook The hook function, or NULL to disable servicing.
+/// @par Example
+/// @code{.c}
+/// cd_block_service_hook_set(NULL);
+/// @endcode
 extern void cd_block_service_hook_set(cd_block_service_hook_t hook);
+/// @brief Whether a service hook is set.
+/// @return true when a service hook is set, false otherwise.
+/// @par Example
+/// @code{.c}
+/// bool wanted = cd_block_service_wanted();
+/// @endcode
 extern bool cd_block_service_wanted(void);
+/// @brief Calls the service hook so a long read gives the disc reader its turn.
+/// @par Example
+/// @code{.c}
+/// cd_block_service();
+/// @endcode
 extern void cd_block_service(void);
 
 /**
@@ -138,21 +170,30 @@ extern void cd_block_service(void);
  * What these return: 0, a negative CD block status (as cd_block_cmd_*), or one of these.
  */
 #define CD_BLOCK_CDDA_ERROR_ARGUMENT	(-0x100)	/* a track out of 2-99, last before first, or a repeat over 15 */
+/// @brief Returned when the CD block refused the command (status 0xFF).
 #define CD_BLOCK_CDDA_ERROR_REJECTED	(-0x101)	/* the CD block refused the command (status 0xFF) */
 
 /* The tracks an audio range may span: track 1 is the program's data. */
+/// @brief The first playable audio track: 2 (track 1 is the data).
 #define CD_BLOCK_CDDA_TRACK_FIRST	2
+/// @brief The last playable audio track: 99.
 #define CD_BLOCK_CDDA_TRACK_LAST	99
 
 /* repeat: 0 plays the range once, 1 to 14 that many times more, CD_BLOCK_CDDA_REPEAT_FOREVER until the program
  * stops it. //? The emulator's rule (its CD block counts repeats up to 14 and never reaches 15); not measured
  * on the console. */
+/// @brief Repeat value that plays the range until the program stops it: 15.
 #define CD_BLOCK_CDDA_REPEAT_FOREVER	15
 
 /**
  * Plays tracks first to last (both included) from the first's start to the last's end, then again repeat
  * times. When it ends the drive pauses and the CD block raises PEND in HIRQ (cleared here first).
  */
+/// @param first First audio track to play, 2 to 99 (track 1 is the data).
+/// @param last Last audio track to play, 2 to 99, not before first.
+/// @param repeat 0 plays the range once, 1 to 14 that many times more, 15 until stopped.
+/// @return 0, a negative CD block status, CD_BLOCK_CDDA_ERROR_ARGUMENT when an argument is
+///  out of range, or CD_BLOCK_CDDA_ERROR_REJECTED.
 extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
 
 /**
@@ -160,11 +201,13 @@ extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
  * block has no command that our sources describe to go on with a range from where it paused: the next
  * cd_block_cdda_play() starts from its first track's start.
  */
+/// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
 extern int cd_block_cdda_pause(void);
 
 /**
  * Stops the drive's motor: the audio stops (status STANDBY). The next play or read spins it up first.
  */
+/// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
 extern int cd_block_cdda_stop(void);
 
 __END_DECLS

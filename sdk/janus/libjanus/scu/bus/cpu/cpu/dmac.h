@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_DMAC_H_
 #define _JANUS_CPU_DMAC_H_
 
+/// @file
+/// @brief CPU-DMAC controller: channel configuration, transfer start/stop, and DMA-based memory
+/// copy/clear.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -344,6 +348,11 @@ cpu_dmac_priority_mode_set(cpu_dmac_priority_mode_t mode)
 /// operating.
 ///
 /// There is no check if the CPU-DMAC channel @p ch has been configured.
+/// @param ch The channel to start, 0 or 1.
+/// @par Example
+/// @code{.c}
+/// cpu_dmac_channel_start(0);
+/// @endcode
 static inline void __always_inline
 cpu_dmac_channel_start(cpu_dmac_channel_t ch)
 {

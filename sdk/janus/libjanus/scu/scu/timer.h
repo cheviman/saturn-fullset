@@ -8,6 +8,9 @@
 #ifndef _JANUS_SCU_TIMER_H_
 #define _JANUS_SCU_TIMER_H_
 
+/// @file
+/// @brief SCU timer control: compare values, enable/disable, and interrupt handlers.
+
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -18,7 +21,7 @@
 __BEGIN_DECLS
 
 /// @defgroup SCU_TIMER SCU Timer
-/// Not yet documented.
+/// The SCU's timers 0 and 1: their compare value, enable and handlers.
 
 /// @addtogroup SCU_TIMER
 /// @{

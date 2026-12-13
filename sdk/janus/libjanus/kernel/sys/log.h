@@ -37,6 +37,10 @@
 #ifndef _JANUS_KERNEL_SYS_LOG_H_
 #define _JANUS_KERNEL_SYS_LOG_H_
 
+/// @file
+/// @brief Log lines with a level, sent through the SCI; lines below the build's threshold are not in
+/// the program.
+
 #include <sys/cdefs.h>
 
 __BEGIN_DECLS
@@ -70,6 +74,7 @@ __BEGIN_DECLS
 #if defined(DEBUG)
 #define JANUS_LOG_LEVEL LOG_LEVEL_DEBUG
 #else
+/// @brief The build threshold when `DEBUG` is not defined: `LOG_LEVEL_WARN`.
 #define JANUS_LOG_LEVEL LOG_LEVEL_WARN
 #endif /* DEBUG */
 #endif /* !JANUS_LOG_LEVEL */
@@ -100,10 +105,11 @@ __BEGIN_DECLS
 /// included.
 ///
 /// @param level The least important level sent, or @ref LOG_LEVEL_NONE for no
-/// line. At the start it is @ref LOG_LEVEL_TRACE: every line in the program.
+/// line. At the start it is @ref LOG_LEVEL_TRACE, every line in the program.
 extern void log_level_set(int level);
 
 /// @brief What @ref log_level_set set last.
+/// @return The level last set by @ref log_level_set, or `LOG_LEVEL_TRACE` at the start.
 extern int log_level_get(void);
 
 /// @brief What each line is also given to, after the SCI: it is never sent

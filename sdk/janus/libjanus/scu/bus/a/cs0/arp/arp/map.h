@@ -8,6 +8,9 @@
 #ifndef _JANUS_ARP_MAP_H_
 #define _JANUS_ARP_MAP_H_
 
+/// @file
+/// @brief Declares the ARP macro and the ARP I/O register addresses and version value.
+
 /// @addtogroup MEMORY_MAP_AREAS
 /// @{
 

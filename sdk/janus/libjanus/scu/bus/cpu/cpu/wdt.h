@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_WDT_H_
 #define _JANUS_CPU_WDT_H_
 
+/// @file
+/// @brief CPU watchdog timer (WDT) helpers: register access, enable/disable, clock divisor and timer
+/// mode setup.
+
 __BEGIN_DECLS
 
 /// @defgroup CPU_WDT CPU Watchdog Timer (WDT)

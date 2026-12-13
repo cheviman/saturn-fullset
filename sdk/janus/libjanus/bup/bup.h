@@ -8,6 +8,10 @@
 #ifndef _JANUS_BUP_H_
 #define _JANUS_BUP_H_
 
+/// @file
+/// @brief Declares the backup (BUP) interface for reading and writing save data
+/// on internal memory, cartridge, and serial devices.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -68,11 +72,17 @@ typedef union bup_devices {
 
 /// @brief Language.
 typedef enum bup_language {
+    /// @brief Japanese language identifier for save data.
     BUP_LANG_JAPANESE,
+    /// @brief English language identifier for save data.
     BUP_LANG_ENGLISH,
+    /// @brief French language identifier for save data.
     BUP_LANG_FRENCH,
+    /// @brief German language identifier for save data.
     BUP_LANG_GERMAN,
+    /// @brief Spanish language identifier for save data.
     BUP_LANG_SPANISH,
+    /// @brief Italian language identifier for save data.
     BUP_LANG_ITALIAN
 } __packed bup_language_t;
 

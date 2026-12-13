@@ -8,6 +8,9 @@
 #ifndef _JANUS_VDP2_SCRN_H_
 #define _JANUS_VDP2_SCRN_H_
 
+/// @file
+/// @brief Umbrella header that pulls in all VDP2 screen sub-headers.
+
 #include <vdp2/scrn_bitmap.h>
 #include <vdp2/scrn_cell.h>
 #include <vdp2/scrn_fields.h>

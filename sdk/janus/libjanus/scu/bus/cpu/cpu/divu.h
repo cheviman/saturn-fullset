@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_DIVU_H_
 #define _JANUS_CPU_DIVU_H_
 
+/// @file
+/// @brief CPU Division Unit (DIVU): 64/32 and 32/32 division, fix16 division, status, and OVFI
+/// interrupt.
+
 #include <cpu/instructions.h>
 #include <cpu/map.h>
 

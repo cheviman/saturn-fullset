@@ -28,6 +28,9 @@
 #ifndef _JANUS_FLASH_H_
 #define _JANUS_FLASH_H_
 
+/// @file
+/// @brief Flash ROM access helpers: unlock sequence, command write, and vendor/device ID reads.
+
 #include <scu/map.h>
 #include <flash/map.h>
 
@@ -44,16 +47,21 @@ __BEGIN_DECLS
 /// @addtogroup FLASH
 /// @{
 
-/// @brief Not yet documented.
+/// @brief The command value 0x9090, written to FLASH(ADDR_55) to enter ID-entry mode.
 #define FLASH_CMD_ID_ENTRY  0x9090
 
-/// @brief Not yet documented.
+/// @brief The command value 0xF0F0, written to FLASH(ADDR_55) to exit ID-entry mode.
 #define FLASH_CMD_ID_EXIT   0xF0F0
 
-/// @brief Not yet documented.
+/// @brief The command value 0xA0A0, written to FLASH(ADDR_55) to initiate a page write.
 #define FLASH_CMD_PAGEWRITE 0xA0A0
 
-/// @brief Not yet documented.
+/// @brief Writes the unlock sequence 0xAAAA then 0x5555 to FLASH(ADDR_55) and FLASH(ADDR_AA).
+/// @chip The cartridge's flash on the A-bus (FLASH(ADDR_55), FLASH(ADDR_AA))
+/// @par Example
+/// @code{.c}
+/// flash_unlock();
+/// @endcode
 static inline void __always_inline
 flash_unlock(void)
 {
@@ -61,7 +69,7 @@ flash_unlock(void)
     MEMORY_WRITE(16, FLASH(ADDR_AA), 0x5555);
 }
 
-/// @brief Not yet documented.
+/// @param command The command word to write to FLASH(ADDR_55) after the unlock sequence.
 static inline void __always_inline
 flash_command_write(const uint16_t command)
 {
@@ -70,7 +78,7 @@ flash_command_write(const uint16_t command)
     MEMORY_WRITE(16, FLASH(ADDR_55), command);
 }
 
-/// @brief Not yet documented.
+/// @return The 16-bit vendor ID read from FLASH(VENDOR_ID) in ID-entry mode.
 static inline uint16_t __always_inline
 flash_vendor_get(void)
 {
@@ -81,7 +89,7 @@ flash_vendor_get(void)
     return vendor_id;
 }
 
-/// @brief Not yet documented.
+/// @return The 16-bit device ID read from FLASH(VENDOR_ID) in ID-entry mode.
 static inline uint16_t __always_inline
 flash_device_get(void)
 {

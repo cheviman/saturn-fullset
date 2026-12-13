@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_FRT_H_
 #define _JANUS_CPU_FRT_H_
 
+/// @file
+/// @brief The CPU free-running timer (FRT): divisors, 1ms tick counts, registers and IRQ handlers.
+
 #include <stdbool.h>
 
 #include <sys/cdefs.h>
@@ -27,7 +30,7 @@ __BEGIN_DECLS
 #define CPU_FRT_CLOCK_DIV_32            0x01
 /// @deprecated To be removed and replaced as an `enum`.
 #define CPU_FRT_CLOCK_DIV_128           0x02
-/// Not yet documented.
+/// @brief Clock divisor value 0x03 for TCR: the FRT counts on the rising edge of an external clock.
 #define CPU_FRT_CLOCK_DIV_RISING_EDGE   0x03
 
 /// The clock phi the SH-2s and their FRT run at, in Hz: the SMPC's PLL, by the TV standard and the
@@ -35,8 +38,11 @@ __BEGIN_DECLS
 /// 26.6875 MHz PAL in 320 mode, 28.6364 MHz and 28.4375 MHz in 352 mode). The manual gives four
 /// decimals, so these are exact to 100 Hz and no more.
 #define CPU_CLOCK_NTSC_320_HZ           26874100UL
+/// @brief The CPU clock in Hz for NTSC in 352-mode horizontal resolution: 28.6364 MHz.
 #define CPU_CLOCK_NTSC_352_HZ           28636400UL
+/// @brief The CPU clock in Hz for PAL in 320-mode horizontal resolution: 26.6875 MHz.
 #define CPU_CLOCK_PAL_320_HZ            26687500UL
+/// @brief The CPU clock in Hz for PAL in 352-mode horizontal resolution: 28.4375 MHz.
 #define CPU_CLOCK_PAL_352_HZ            28437500UL
 
 /// FRT ticks in 1 ms at clock @p hz counting phi/@p div, rounded to the nearest.
@@ -47,43 +53,43 @@ __BEGIN_DECLS
 // 352 mode were NTSC 352 mode's, 0.7% fast for 28.4375 MHz, and are now 0x0DE3, 0x0379 and 0x00DE (#114).
 
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_NTSC_320_8_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 8)
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_NTSC_320_32_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 32)
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_NTSC_320_128_COUNT_1MS  CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 128)
 
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_NTSC_352_8_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 8)
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_NTSC_352_32_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 32)
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_NTSC_352_128_COUNT_1MS  CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 128)
 
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_PAL_320_8_COUNT_1MS     CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 8)
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_PAL_320_32_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 32)
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_PAL_320_128_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 128)
 
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_PAL_352_8_COUNT_1MS     CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 8)
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_PAL_352_32_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 32)
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_PAL_352_128_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 128)
 
 /// @brief Callback type.
@@ -240,6 +246,8 @@ extern void cpu_frt_ovi_set(cpu_frt_ihr_t ihr);
 /// @ingroup CPU_INTC_HELPERS
 /// @brief The handler cpu_frt_ovi_set gave this CPU's OVI interrupt, or `NULL` when it has none or the interrupt is
 /// off (TIER's OVIE at 0, SH7604 hardware manual 11.2.4, p. 300), as cpu_frt_init leaves it (#390).
+/// @return The handler cpu_frt_ovi_set set, or NULL when the interrupt is off or the handler is the
+/// BIOS default.
 extern cpu_frt_ihr_t cpu_frt_ovi_get(void);
 
 /// @}

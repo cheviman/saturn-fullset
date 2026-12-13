@@ -5,6 +5,9 @@
 #ifndef _JANUS_CPU_ENDIAN_H_
 #define _JANUS_CPU_ENDIAN_H_
 
+/// @file
+/// @brief SH-2 host-to-big/little-endian conversion macros and byte-swap helpers.
+
 #include <stdint.h>
 
 #include <sys/cdefs.h>

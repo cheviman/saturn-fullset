@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_REGISTERS_H_
 #define _JANUS_CPU_REGISTERS_H_
 
+/// @file
+/// @brief CPU register access for the SH-2: bit masks for `sr`, a register-state struct, and inline
+/// get/set helpers.
+
 #include <stdint.h>
 
 #include <sys/cdefs.h>

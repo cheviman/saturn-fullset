@@ -9,6 +9,10 @@
 #ifndef _JANUS_CPU_SCI_H_
 #define _JANUS_CPU_SCI_H_
 
+/// @file
+/// @brief CPU Serial Communication Interface (SCI) configuration, enable/disable, and transfer
+/// functions.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -268,6 +272,7 @@ cpu_sci_write_value_set(uint8_t value)
 ///
 /// @see cpu_sci_config_set
 /// @see cpu_sci_write_value_set
+/// @return The byte in RDR; RDRF in SSR is cleared when it was set.
 static inline uint8_t __always_inline
 cpu_sci_read_value_get(void)
 {

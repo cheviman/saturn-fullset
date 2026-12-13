@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_INTC_H_
 #define _JANUS_CPU_INTC_H_
 
+/// @file
+/// @brief Interrupt controller for the SH-2 CPUs: vector numbers, interrupt priorities, and the IPR
+/// registers.
+
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -129,7 +133,7 @@ typedef void (*cpu_intc_ihr_t)(void);
 /// @brief Set the interrupt handler for the specified CPU related interrupt.
 ///
 /// @details This is a BIOS call. The function must use `rte` to return. Use the
-/// @ref __interrupt_handler GCC attribute.
+/// `__interrupt_handler` GCC attribute.
 ///
 /// To set a handler in the slave CPU vector table, add the offset @ref
 /// CPU_INTC_INTERRUPT_SLAVE_BASE to @p vector.
@@ -174,6 +178,8 @@ cpu_intc_ihr_clear(cpu_intc_interrupt_t vector)
 /// CPU_INTC_INTERRUPT_SLAVE_BASE to @p vector.
 ///
 /// @param vector The vector number.
+/// @return The handler the BIOS's vector table holds for @p vector, from the BIOS routine whose address
+/// is kept at 0x06000314.
 static inline cpu_intc_ihr_t __always_inline
 cpu_intc_ihr_get(cpu_intc_interrupt_t vector)
 {

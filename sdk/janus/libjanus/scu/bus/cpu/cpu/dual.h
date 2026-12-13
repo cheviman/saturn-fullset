@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_DUAL_H_
 #define _JANUS_CPU_DUAL_H_
 
+/// @file
+/// @brief Declares the dual-CPU helpers: master/slave notification, communication mode,
+/// entry handlers, and stack accessors.
+
 #include <stdint.h>
 
 #include <scu/map.h>

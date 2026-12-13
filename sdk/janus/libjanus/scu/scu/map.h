@@ -8,6 +8,10 @@
 #ifndef _JANUS_SCU_MAP_H_
 #define _JANUS_SCU_MAP_H_
 
+/// @file
+/// @brief Declares the Sega Saturn memory map, the MEMORY_READ/MEMORY_WRITE macros, and the SCU I/O
+/// register layout.
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>

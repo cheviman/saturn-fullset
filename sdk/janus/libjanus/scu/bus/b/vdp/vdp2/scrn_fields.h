@@ -19,6 +19,16 @@
 #ifndef _JANUS_VDP2_SCRN_FIELDS_H_
 #define _JANUS_VDP2_SCRN_FIELDS_H_
 
+/// @file
+/// @brief Writes individual VDP2 scroll screen fields in the shadow from raw caller values, without
+/// range checks.
+/// @details These setters take field values as ST-058-R2 codes them and write the field alone, so a
+/// face that hands
+/// its caller's values on (libsgl, #484) gets the field the VDP2 reads, and nothing stops. Where a
+/// field is, is
+/// vdp2/fields.h's. Unlike Janus's setters of vdp2/scrn_funcs.h, they do not assert on a value outside
+/// its field.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

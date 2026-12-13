@@ -8,6 +8,10 @@
 #ifndef _JANUS_SCU_DMA_H_
 #define _JANUS_SCU_DMA_H_
 
+/// @file
+/// @brief SCU-DMA transfers between HWRAM, A-bus and B-bus: configuration, start factors, strides, and
+/// control.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -237,8 +241,8 @@ typedef union scu_dma_xfer_type {
 ///     @f$2^{\lceil\log_2 N\rceil}@f$-bytes where @f$N@f$ is the size of the
 ///     transfer table in bytes.
 ///
-///     When allocating dynamically, use @ref memalign. Otherwise, when
-///     statically allocating, use the @ref __aligned GCC attribute.
+///     When allocating dynamically, use memalign(). Otherwise, when
+///     statically allocating, use the `__aligned` GCC attribute.
 typedef struct scu_dma_level_cfg {
     /// Transfer space.
     scu_dma_space_t space:3;
@@ -449,6 +453,8 @@ extern void scu_dma_level_end_set(scu_dma_level_t level,
 /// operating.
 ///
 /// There is no check if the SCU-DMA level @p level has been configured.
+/// @param level The SCU-DMA level to start.
+/// @chip SCU (DxEN: enable and start bits set)
 extern void scu_dma_level_fast_start(scu_dma_level_t level);
 
 /// @brief Start a SCU-DMA transfer.
@@ -458,6 +464,7 @@ extern void scu_dma_level_fast_start(scu_dma_level_t level);
 /// waits until SCU-DMA level 1 is not in operation or standby.
 ///
 /// There is no check if the SCU-DMA level @p level has been configured.
+/// @param level The SCU-DMA level to start.
 extern void scu_dma_level_start(scu_dma_level_t level);
 
 /// @brief Wait until the SCU-DMA level is not in operation or standby.
