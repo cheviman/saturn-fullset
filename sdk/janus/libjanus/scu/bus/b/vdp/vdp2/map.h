@@ -1478,9 +1478,6 @@ typedef uintptr_t vdp2_vram_t;
 
 __BEGIN_DECLS
 
-/// @brief Not yet documented.
-///
-/// @returns Not yet documented.
 extern vdp2_ioregs_t *vdp2_regs_get(void);
 
 /// @brief The register shadow itself, the one @ref vdp2_regs_get returns, under a name the linker knows.
@@ -1490,9 +1487,6 @@ extern vdp2_ioregs_t *vdp2_regs_get(void);
 /// shadow is the VDP2 state's first member (vdp-internal.c checks it), so this is the state's address.
 extern vdp2_ioregs_t vdp2_regs_shadow;
 
-/// @brief Not yet documented.
-///
-/// @returns Not yet documented.
 extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 
 /// @defgroup VDP2_REGS_WORDS Register-level access to the shadow (#581)

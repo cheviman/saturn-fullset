@@ -389,8 +389,7 @@ typedef struct smpc_peripheral_keyboard {
 
                         /// @brief Last scancode, one of the KEY_* values.
                         uint8_t keycode;
-                /// @brief Keyboard button and status byte, overlaid on raw[0].
-                } __packed button;
+                } __packed button; ///< Keyboard button and status byte, overlaid on raw[0].
         };
 } __may_alias smpc_peripheral_keyboard_t;
 
@@ -432,8 +431,7 @@ typedef struct smpc_peripheral_mouse {
                         uint8_t x;
                         /// @brief Y movement amount.
                         uint8_t y;
-                /// @brief Button and movement fields, aliasing the raw bytes.
-                } __packed button;
+                } __packed button; ///< Button and movement fields, aliasing the raw bytes.
         };
 } __may_alias smpc_peripheral_mouse_t;
 
@@ -565,11 +563,13 @@ typedef struct smpc_peripheral_analog {
         /// @brief The analog button and axis state of the previous frame, for edge detection.
         struct {
                 REPR(pressed, button);
-        /// @brief The previous frame's analog state, same layout as pressed.
-        } previous;
+        } previous; ///< The previous frame's analog state, same layout as pressed.
 
+        /// @brief The buttons and axes this frame, a button 1 while it is pressed.
         REPR(pressed, button);
+        /// @brief The buttons pressed this frame and the frame before.
         REPR_DIGITAL(held, button);
+        /// @brief The buttons pressed the frame before and not this frame.
         REPR_DIGITAL(released, button);
 
 #undef DATA
@@ -628,8 +628,7 @@ typedef struct smpc_peripheral_racing {
 
                         /// @brief Wheel position byte: 0 left, 127 centre, 255 right.
                         uint8_t wheel;
-                /// @brief Button flags and wheel byte packed into three raw bytes.
-                } __packed button;
+                } __packed button; ///< Button flags and wheel byte packed into three raw bytes.
         };
 } __may_alias smpc_peripheral_racing_t;
 
@@ -707,11 +706,13 @@ typedef struct smpc_peripheral_digital {
         /// @brief Previous-frame pressed and button state, wrapped in a struct.
         struct {
                 REPR(pressed, button);
-        /// @brief Button state from the previous frame.
-        } previous;
+        } previous; ///< Button state from the previous frame.
 
+        /// @brief The buttons this frame, a button 1 while it is pressed.
         REPR(pressed, button);
+        /// @brief The buttons pressed this frame and the frame before.
         REPR(held, button);
+        /// @brief The buttons pressed the frame before and not this frame.
         REPR(released, button);
 
 #undef DATA
@@ -754,6 +755,7 @@ struct smpc_peripheral {
         /// @brief The port this peripheral is on, or NULL when it is connected directly.
         smpc_peripheral_port_t *parent;
 
+        /// @brief The links of the port's list of peripherals (its multitap's connectors).
         TAILQ_ENTRY(smpc_peripheral) peripherals;
 };
 

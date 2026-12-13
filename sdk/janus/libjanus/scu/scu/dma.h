@@ -241,8 +241,8 @@ typedef union scu_dma_xfer_type {
 ///     @f$2^{\lceil\log_2 N\rceil}@f$-bytes where @f$N@f$ is the size of the
 ///     transfer table in bytes.
 ///
-///     When allocating dynamically, use @ref memalign. Otherwise, when
-///     statically allocating, use the @ref __aligned GCC attribute.
+///     When allocating dynamically, use memalign(). Otherwise, when
+///     statically allocating, use the `__aligned` GCC attribute.
 typedef struct scu_dma_level_cfg {
     /// Transfer space.
     scu_dma_space_t space:3;

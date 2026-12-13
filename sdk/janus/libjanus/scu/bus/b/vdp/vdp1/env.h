@@ -26,55 +26,44 @@
 
 __BEGIN_DECLS
 
-/// @defgroup VDP1_ENV_DEFINES
-/// @defgroup VDP1_ENV_STRUCTURES
-/// @defgroup VDP1_ENV_FUNCTIONS
+/// @defgroup VDP1_ENV_DEFINES VDP1 environment: definitions
+/// @defgroup VDP1_ENV_STRUCTURES VDP1 environment: structures
+/// @defgroup VDP1_ENV_FUNCTIONS VDP1 environment: functions
 
 /// @addtogroup VDP1_ENV_DEFINES
 /// @{
 
-/// Not yet documented.
 #define VDP1_ENV_CMDT_PREAMBLE_COUNT (4)
 
 /// @}
 
 /// @brief The VDP1 environment's rotation setting.
 typedef enum vdp1_env_rotation {
-    /// Not yet documented.
     VDP1_ENV_ROTATION_0  = 0,
-    /// Not yet documented.
     VDP1_ENV_ROTATION_90 = 1
 } vdp1_env_rotation_t;
 
 /// @brief The VDP1 environment's bits-per-pixel setting.
 typedef enum vdp1_env_bpp {
-    /// Not yet documented.
     VDP1_ENV_BPP_16 = 0,
-    /// Not yet documented.
     VDP1_ENV_BPP_8  = 1
 } vdp1_env_bpp_t;
 
 /// @brief The VDP1 environment's HDTV setting.
 typedef enum vdp1_env_hdtv {
-    /// Not yet documented.
     VDP1_ENV_HDTV_OFF = 0,
-    /// Not yet documented.
     VDP1_ENV_HDTV_ON  = 1
 } vdp1_env_hdtv_t;
 
 /// @brief The VDP1 environment's color mode setting.
 typedef enum vdp1_env_color_mode {
-    /// Not yet documented.
     VDP1_ENV_COLOR_MODE_PALETTE     = 0,
-    /// Not yet documented.
     VDP1_ENV_COLOR_MODE_RGB_PALETTE = 1
 } vdp1_env_color_mode_t;
 
 /// @addtogroup VDP1_ENV_STRUCTURES
 /// @{
 
-/// @compound
-/// @brief Not yet documented.
 typedef struct vdp1_env {
     unsigned int :8;
 
@@ -99,8 +88,6 @@ typedef struct vdp1_env {
     int16_vec2_t erase_points[2];
 } vdp1_env_t;
 
-/// @compound
-/// @brief Not yet documented.
 typedef struct {
     /// @brief The system clip region, as an int16_vec2_t pair.
     int16_vec2_t system_clip;
@@ -116,7 +103,6 @@ typedef struct {
 
 /// @addtogroup VDP1_ENV_FUNCTIONS
 /// @{
-/// @brief Not yet documented.
 /// @brief Copies the default VDP1 environment into a caller-provided structure.
 /// @param env Pointer to a vdp1_env_t to fill with the default settings.
 /// @par Example
@@ -126,7 +112,6 @@ typedef struct {
 /// @endcode
 extern void vdp1_env_default_init(vdp1_env_t *env);
 
-/// @brief Not yet documented.
 /// @return Pointer to the current environment, the one last passed to vdp1_env_set.
 const vdp1_env_t *vdp1_env_get(void);
 /// @brief The VDP1's registers as Janus last wrote them: TVMR, EWDR, EWLR and EWRR from vdp1_env_set. They are
@@ -134,16 +119,12 @@ const vdp1_env_t *vdp1_env_get(void);
 /// the CPU can read, shows TVMR's TVM bits from the chip itself (4.9, Mode Status Register).
 /// @return Pointer to the shadowed VDP1 IO registers written by the last vdp1_env_set call.
 extern const vdp1_ioregs_t *vdp1_env_regs_get(void);
-/// @brief Not yet documented.
 extern void vdp1_env_default_set(void);
-/// @brief Not yet documented.
 /// @param env Pointer to the environment to apply; must not be NULL.
 extern void vdp1_env_set(const vdp1_env_t *env);
 
-/// @brief Not yet documented.
 extern void vdp1_env_stop(void);
 
-/// @brief Not yet documented.
 /// @param cmdts Pointer to an array of at least VDP1_ENV_CMDT_PREAMBLE_COUNT CMDTs; zeroed then filled.
 /// @param env_coords Pointer to the coordinate set used to build the clip and local preamble entries.
 extern void vdp1_env_preamble_populate(vdp1_cmdt_t *cmdts,

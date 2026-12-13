@@ -60,20 +60,14 @@ typedef enum cpu_smpc_cmd {
         SMPC_SMC_RESDISA  = 0x1A
 } cpu_smpc_cmd_t;
 
-/// @brief Wait either to call an SMPC command, or wait until called SMPC
-/// command has ended.
+/// @brief Waits while SF's bit 0 reads 1 (the SMPC is busy with a command); with @p enter, then sets it
+/// to 1 for the command about to be written.
+/// @chip SMPC (SF)
 ///
-/// @details If @p enter is `false`, wait until the called SMPC command has
-/// ended. If @p is `true`, then wait until the SMPC is ready for another
-/// command to be called.
-///
-/// @note There is no real need to call use this function, as there are inlined
+/// @note There is no real need to call this function, as there are inlined
 /// functions that handle the call to SMPC commands.
 ///
-/// @details enter Wait to call or wait for SMPC command
-///
-/// @returns The value of the 31st `OREG` register.
-/// @param enter When true, set SF to 1 after waiting; when false, only wait.
+/// @param enter true before a command is written (SF is then set), false to wait for one to end.
 static inline void __always_inline
 smpc_smc_wait(bool enter)
 {

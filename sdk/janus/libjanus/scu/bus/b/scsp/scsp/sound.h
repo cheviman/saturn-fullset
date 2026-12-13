@@ -40,7 +40,6 @@
 /* The mailbox's words, from SCSP_SOUND_MAILBOX. */
 /// @brief Mailbox offset of the 32-bit big-endian driver-end pointer in the image.
 #define SCSP_SOUND_MB_DRIVER_END	0x00	/* long, in the image: the first byte past the driver (its code,
-						 /// @brief Byte offset of the driver-end pointer in the mailbox (a 32-bit big-endian long).
 						 * data, stack and .bss); samples go from there up */
 /// @brief Byte offset of the driver's version word in the mailbox; holds SCSP_SOUND_VERSION.
 #define SCSP_SOUND_MB_VERSION		0x04	/* in the image: SCSP_SOUND_VERSION */
@@ -55,8 +54,6 @@
 /// @brief Mailbox offset of the refused counter; the 68000 increments it per rejected
 /// command.
 #define SCSP_SOUND_MB_REFUSED		0x0E	/* 68000: commands it took off the queue and refused (an unknown
-						 /// @brief Byte offset of the refused counter in the mailbox; the 68000 increments it
-						 /// per rejected command.
 						 * opcode or slot), modulo 65536 */
 /// @brief Byte offset of the first command entry in the mailbox's queue area.
 #define SCSP_SOUND_MB_QUEUE		0x10	/* the first entry */
@@ -71,8 +68,6 @@
 /// @brief Sound driver protocol version (currently 4) agreed by the SH-2 and 68000.
 #define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107). The
 						 * FEED_* ones (#17) are still 4: satasset makes songs only for its
-						 /// @brief The sound driver protocol version the SH-2 and 68000 driver agree on
-						 /// (currently 4).
 						 * own number, and they change nothing that a song uses */
 /// @brief The value 0x5244 ("RD") the 68000 driver writes to the ready word when start-up is done.
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
@@ -99,11 +94,9 @@
 #define SCSP_SOUND_E_FNS		0x10	/* PLAY: the frequency number, 0 to 1023 */
 /// @brief Entry offset of the level word: TL 0-255 for PLAY/LEVEL, EFSDL 0-7 for EFFECT.
 #define SCSP_SOUND_E_LEVEL		0x12	/* PLAY, LEVEL: the slot's TL, 0 (loudest) to 255; EFFECT: its
-						 /// @brief Byte offset of the level word in a command entry (TL 0-255 or EFSDL 0-7).
 						 * EFSDL, 0 (nothing) to 7 */
 /// @brief Entry offset of the pan word: DIPAN or EFPAN, 0 to 31.
 #define SCSP_SOUND_E_PAN		0x14	/* PLAY, LEVEL: the slot's DIPAN, 0 to 31; EFFECT: its EFPAN, 0 to
-						 /// @brief Byte offset of the pan word in a command entry (DIPAN or EFPAN, 0 to 31).
 						 * 31 */
 /// @brief Byte offset of the sample length high word (bits 31-16) in a STREAM entry.
 #define SCSP_SOUND_E_LENGTH_HI		0x16	/* STREAM: the sample's length in samples, bits 31-16 */
@@ -145,16 +138,13 @@
 #define SCSP_SOUND_OP_EFFECT		0x0004	/* the slot's EFSDL and EFPAN: the level and place in the DAC's
 						 * mix of the DSP's output EFREG of the slot's number, or of an
 						 * external input (ST-077-R2 p. 86-87); the slot's own sound and
-						 /// @brief Command 0x0004: set a slot's EFSDL and EFPAN for the DAC mix, #108.
 						 * DISDL/DIPAN untouched (#108) */
 /// @brief Command 0x0005: PLAY for a long sample via a ring the driver fills, #175.
 #define SCSP_SOUND_OP_STREAM		0x0005	/* PLAY's, for a sample longer than a slot reaches: the slot plays
 						 * the sample's ring, which the driver keeps filling from the sample
-						 /// @brief Command 0x0005: PLAY for a long sample via a ring the driver fills, #175.
 						 * (#175) */
 /// @brief Command 0x0006: play a song image in sound RAM on slots from SLOT up, #107.
 #define SCSP_SOUND_OP_SONG_PLAY		0x0006	/* play a song image loaded in sound RAM (scsp/song.h): its voices
-						 /// @brief Command 0x0006: play a song image in sound RAM on slots from SLOT up, #107.
 						 * on the slots from SLOT up; a song playing stops first (#107) */
 /// @brief Command 0x0007: stop the song, keying off its sounding voices.
 #define SCSP_SOUND_OP_SONG_STOP		0x0007	/* stop the song: its sounding voices keyed off */
@@ -162,11 +152,9 @@
 #define SCSP_SOUND_OP_SONG_TEMPO	0x0008	/* the song's tempo, from the next tick on */
 /// @brief Command 0x0009: turn tracks off, keying off their sounding voices.
 #define SCSP_SOUND_OP_SONG_TRACKS	0x0009	/* the tracks off: their sounding voices keyed off, their notes not
-						 /// @brief Command 0x0009: turn tracks off, keying off their sounding voices.
 						 * keyed on until the track is on again */
 /// @brief Command 0x000A: assign a slot to a feed part and clear the part's ring, #17.
 #define SCSP_SOUND_OP_FEED_OPEN		0x000A	/* take the slot for its part of a feed, and clear the part's ring
-						 /// @brief Command 0x000A: assign a slot to a feed part and clear the part's ring, #17.
 						 * (#17) */
 /// @brief Command 0x000B: key the feed's slots on at the same sample.
 #define SCSP_SOUND_OP_FEED_START	0x000B	/* key the feed's slots on, all at the same sample */
@@ -238,8 +226,6 @@
 /// @brief PLAY flag: loop from LSA to LEA; without it the sample plays once.
 /// @details For STREAM, this flag loops from the loop start to the sample's end instead.
 #define SCSP_SOUND_F_LOOP		0x0002	/* the normal loop from LSA to LEA; one pass without it (STREAM: from
-						 /// @brief PLAY flag: loop from LSA to LEA; without it the sample plays once.
-						 /// @details For STREAM, this flag loops from the loop start to the sample's end instead.
 						 * the loop start to the sample's end) */
 
 #endif /* !_JANUS_SCSP_SOUND_H_ */

@@ -36,9 +36,7 @@ typedef enum vdp2_scrn_ls_type {
 
 /// @brief Colour offset selection: A or B.
 typedef enum vdp2_scrn_coff {
-    /// Not yet documented.
     VDP2_SCRN_COFF_A = 0,
-    /// Not yet documented.
     VDP2_SCRN_COFF_B = 1
 } vdp2_scrn_coff_t;
 
@@ -66,34 +64,24 @@ typedef enum vdp2_scrn_reduction {
 
 /// @brief Sprite flag mode: 0, 1 or 2.
 typedef enum vdp2_scrn_sf_mode {
-    /// Not yet documented.
     VDP2_SCRN_SF_MODE_0 = 0,
-    /// Not yet documented.
     VDP2_SCRN_SF_MODE_1 = 1,
-    /// Not yet documented.
     VDP2_SCRN_SF_MODE_2 = 2,
 } __packed vdp2_scrn_sf_mode_t;
 
 /// @brief Sprite flag type: none, cell colour calculation, cell priority, bitmap colour
 /// calculation, or bitmap priority.
 typedef enum vdp2_scrn_sf_type {
-    /// Not yet documented.
     VDP2_SCRN_SF_TYPE_NONE            = 0,
-    /// Not yet documented.
     VDP2_SCRN_SF_TYPE_CELL_CC         = 0x10,
-    /// Not yet documented.
     VDP2_SCRN_SF_TYPE_CELL_PRIORITY   = 0x20,
-    /// Not yet documented.
     VDP2_SCRN_SF_TYPE_BITMAP_CC       = 0x18,
-    /// Not yet documented.
     VDP2_SCRN_SF_TYPE_BITMAP_PRIORITY = 0x28
 } __packed vdp2_scrn_sf_type_t;
 
 /// @brief Sprite flag code: A or B.
 typedef enum vdp2_scrn_sf_code {
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_A = 0,
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_B = 1
 } __packed vdp2_scrn_sf_code_t;
 
@@ -101,19 +89,12 @@ typedef enum vdp2_scrn_sf_code {
 typedef enum vdp2_scrn_sf_code_range {
     /// @brief Sprite flag code range for codes 0x00 and 0x01 (bit 0).
     VDP2_SCRN_SF_CODE_0x00_0x01 = (1 << 0),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x02_0x03 = (1 << 1),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x04_0x05 = (1 << 2),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x06_0x07 = (1 << 3),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x08_0x09 = (1 << 4),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x0A_0x0B = (1 << 5),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x0C_0x0D = (1 << 6),
-    /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x0E_0x0F = (1 << 7)
 } __packed vdp2_scrn_sf_code_range_t;
 
@@ -166,9 +147,7 @@ typedef struct vdp2_scrn_ls_format {
     vdp2_scrn_t scroll_screen;
     /// LIne scroll table base address.
     vdp2_vram_t table_base;
-    /// Not yet documented. Dependent on the interlace setting.
     uint8_t interval;
-    /// Not yet documented.
     vdp2_scrn_ls_type_t type;
 } vdp2_scrn_ls_format_t;
 

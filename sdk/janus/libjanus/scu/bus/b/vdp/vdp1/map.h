@@ -122,7 +122,6 @@ typedef union vdp1_ioregs {
 
 /// @}
 
-/// @brief Not yet documented.
 typedef uintptr_t vdp1_vram_t;
 
 #endif /* !_JANUS_VDP1_MAP_H_ */

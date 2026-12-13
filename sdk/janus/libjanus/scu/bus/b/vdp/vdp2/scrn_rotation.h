@@ -41,13 +41,9 @@ typedef enum vdp2_scrn_rp_mode {
 
 /// @brief Screen-over process type for a rotation parameter.
 typedef enum vdp2_scrn_rsop_type {
-    /// Not yet documented.
     VDP2_SCRN_RSOP_TYPE_REPEAT,
-    /// Not yet documented.
     VDP2_SCRN_RSOP_TYPE_CELL_REPEAT,
-    /// Not yet documented.
     VDP2_SCRN_RSOP_TYPE_DISPLAY_TRANSPARENT,
-    /// Not yet documented.
     VDP2_SCRN_RSOP_TYPE_TRANSPARENT
 } __packed vdp2_scrn_rsop_type_t;
 
@@ -95,7 +91,6 @@ typedef struct vdp2_scrn_coeff_params {
 
 static_assert(sizeof(vdp2_scrn_coeff_params_t) == 4);
 
-/// Not yet documented.
 typedef struct vdp2_scrn_rp_table {
     /* Screen start coordinates */
     /// @brief Screen start X coordinate.
@@ -142,13 +137,11 @@ typedef struct vdp2_scrn_rp_table {
             uint32_t e;
             /// @brief Matrix element F (row 1, column 2).
             uint32_t f;
-        /// @brief The rotation matrix as named elements a, b, c, d, e, f.
-        } param __packed;
+        } param __packed; ///< The rotation matrix as named elements a, b, c, d, e, f.
 
         /// @brief The rotation matrix as six sequential longwords, parameters A through F.
         uint32_t params[6]; /* Parameters A, B, C, D, E, F */
-    /// @brief The 2x3 rotation matrix, accessible as raw longwords or named elements.
-    } matrix;
+    } matrix; ///< The 2x3 rotation matrix, accessible as raw longwords or named elements.
 
     /* View point coordinates */
     /// @brief View point X coordinate.
@@ -191,7 +184,6 @@ typedef struct vdp2_scrn_rp_table {
     uint32_t delta_kax;  /* Addr. increment coeff. table (per dot) */
 } __packed vdp2_scrn_rp_table_t;
 
-/// Not yet documented.
 typedef struct vdp2_scrn_rotation_params {
     /// Rotation parameter mode.
     vdp2_scrn_rp_mode_t rp_mode;
@@ -211,14 +203,12 @@ typedef struct vdp2_scrn_rotation_params {
     vdp2_vram_t rp_table_base;
 } __aligned(4) vdp2_scrn_rotation_params_t;
 
-/// Not yet documented.
 /// @param cell_format Cell format providing colour, character size, plane size, and scroll screen.
 /// @param rotation_map Rotation map: when single, both planes A and B get the same plane address;
 /// otherwise each of the 16 planes gets its own address from base_addr.
 extern void vdp2_scrn_rotation_cell_format_set(const vdp2_scrn_cell_format_t *cell_format,
   const vdp2_scrn_rotation_map_t *rotation_map);
 
-/// Not yet documented.
 /// @param rotation_params Rotation parameters; rp_mode selects the mode, rsop_type is the screen-over
 /// process.
 extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotation_params);
@@ -234,10 +224,8 @@ extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotati
 /// vdp2_scrn_rotation_rp_mode_set(&rp);
 /// @endcode
 extern void vdp2_scrn_rotation_rp_mode_set(const vdp2_scrn_rotation_params_t *rotation_params);
-/// Not yet documented.
 /// @param rotation_params Rotation parameters; rp_table_base is written to RPTAU and RPTAL.
 extern void vdp2_scrn_rotation_rp_table_set(const vdp2_scrn_rotation_params_t *rotation_params);
-/// Not yet documented.
 /// @param rotation_params Rotation parameters; rp_mode selects the mode, coeff_params supplies read
 /// enables.
 extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *rotation_params);
@@ -255,7 +243,6 @@ extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *ro
 /// vdp2_scrn_rotation_coeff_params_set(&rp);
 /// @endcode
 extern void vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_params);
-/// Not yet documented.
 /// @param rotation_params Rotation parameters; coeff_params.enable gates the work, rp_table.kast is
 /// read.
 extern void vdp2_scrn_rotation_coeff_table_set(const vdp2_scrn_rotation_params_t *rotation_params);

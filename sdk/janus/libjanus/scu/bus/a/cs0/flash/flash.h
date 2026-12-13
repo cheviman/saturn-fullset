@@ -47,16 +47,12 @@ __BEGIN_DECLS
 /// @addtogroup FLASH
 /// @{
 
-/// @brief Not yet documented.
 #define FLASH_CMD_ID_ENTRY  0x9090
 
-/// @brief Not yet documented.
 #define FLASH_CMD_ID_EXIT   0xF0F0
 
-/// @brief Not yet documented.
 #define FLASH_CMD_PAGEWRITE 0xA0A0
 
-/// @brief Not yet documented.
 static inline void __always_inline
 flash_unlock(void)
 {
@@ -64,7 +60,6 @@ flash_unlock(void)
     MEMORY_WRITE(16, FLASH(ADDR_AA), 0x5555);
 }
 
-/// @brief Not yet documented.
 /// @param command The command word to write to FLASH(ADDR_55) after the unlock sequence.
 static inline void __always_inline
 flash_command_write(const uint16_t command)
@@ -74,7 +69,6 @@ flash_command_write(const uint16_t command)
     MEMORY_WRITE(16, FLASH(ADDR_55), command);
 }
 
-/// @brief Not yet documented.
 /// @return The 16-bit vendor ID read from FLASH(VENDOR_ID) in ID-entry mode.
 static inline uint16_t __always_inline
 flash_vendor_get(void)
@@ -86,7 +80,6 @@ flash_vendor_get(void)
     return vendor_id;
 }
 
-/// @brief Not yet documented.
 /// @return The 16-bit device ID read from FLASH(VENDOR_ID) in ID-entry mode.
 static inline uint16_t __always_inline
 flash_device_get(void)

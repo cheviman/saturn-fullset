@@ -27,9 +27,6 @@ __BEGIN_DECLS
 /**
  * Initialize the cd block subsystem.
  *
- * @param standby Controls the time before the CD stops moving while idle
- *                (default timer is 0x1000).
- *
  * It resets the CD block: every partition is emptied, and the filters and the drive's connection are as at power on.
  */
 /// @return 0 on success, or a negative CD block status on failure.

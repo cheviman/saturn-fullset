@@ -12,7 +12,7 @@
  *    kernel/sys/dma-queue.c, scu/bus/b/vdp/vdp1_cmdt.c, common/c++-runtime.cxx, libc/stdlib/posix_memalign.c). An
  *    overlay of <stdlib.h> was the other way, and it is not taken: it would put a name that isn't C's in C's own
  *    header, and stand in front of the header every program includes, where libstdc++'s <stdlib.h> already
- *    #include_next's picolibc's.
+ *    \#include_next's picolibc's.
  *
  *    This one and not picolibc's, which the toolchain installs and which also declares memalign: picolibc's malloc
  *    family is left out of the toolchain (-Denable-malloc=false, #48), and its <malloc.h> declares nine functions no

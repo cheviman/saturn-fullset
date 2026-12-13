@@ -411,8 +411,7 @@ typedef union scsp_ioregs {
 			scsp_slot_regs_t regs;
 			/// @brief Four words that hold nothing after each slot's twelve.
 			uint16_t reserved[4];
-		/// @brief The 32 slots, each its registers and four reserved words.
-		} slots[32];
+		} slots[32]; ///< The 32 slots, each its registers and four reserved words.
 
 		/// @brief The common control register.
 		scsp_cmn_regs_t cmn;

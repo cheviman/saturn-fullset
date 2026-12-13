@@ -147,8 +147,7 @@ typedef struct first_state_step {
 			vdp2_tvmd_horz_t horizontal;
 			/// @brief When true, starts the slave SH-2 after the clock change.
 			bool slave_restart;
-		/// @brief FIRST_STATE_CLOCK: the clock step's parameters.
-		} clock;
+		} clock; ///< FIRST_STATE_CLOCK: the clock step's parameters.
 
 		/// @brief Parameters for FIRST_STATE_BYTES.
 		struct {
@@ -156,8 +155,7 @@ typedef struct first_state_step {
 			const first_state_bytes_t *list;
 			/// @brief Number of byte blocks in the list for a FIRST_STATE_BYTES step.
 			uint32_t count;
-		/// @brief FIRST_STATE_BYTES: blocks of bytes copied to bus addresses in order.
-		} bytes;
+		} bytes; ///< FIRST_STATE_BYTES: blocks of bytes copied to bus addresses in order.
 
 		/// @brief FIRST_STATE_WORDS: 16-bit words written to a bus address one after another.
 		struct {
@@ -167,8 +165,7 @@ typedef struct first_state_step {
 			const uint16_t *words;
 			/// @brief Number of 16-bit words to write.
 			uint32_t count;
-		/// @brief FIRST_STATE_WORDS: 16-bit words written one after another.
-		} words;
+		} words; ///< FIRST_STATE_WORDS: 16-bit words written one after another.
 
 		/* FIRST_STATE_VDP2_REGS: FIRST_STATE_VDP2_REG_COUNT words. */
 		/// @brief FIRST_STATE_VDP2_REGS: the 144-word VDP2 register shadow (180000H to 18011EH).
@@ -181,8 +178,7 @@ typedef struct first_state_step {
 			const first_state_reg_t *list;
 			/// @brief Number of register offset-value pairs in the list.
 			uint32_t count;
-		/// @brief FIRST_STATE_VDP2_REG_WORDS and FIRST_STATE_VDP1_REGS: register writes by offset and value.
-		} regs;
+		} regs; ///< FIRST_STATE_VDP2_REG_WORDS and FIRST_STATE_VDP1_REGS.
 
 		/// @brief FIRST_STATE_TV_MODE: interlace, horizontal and vertical resolution for TVMD.
 		struct {
@@ -192,8 +188,7 @@ typedef struct first_state_step {
 			vdp2_tvmd_horz_t horizontal;
 			/// @brief Vertical resolution written to TVMD's VRESO.
 			vdp2_tvmd_vert_t vertical;
-		/// @brief FIRST_STATE_TV_MODE: TVMD fields and the display size they give.
-		} tv_mode;
+		} tv_mode; ///< FIRST_STATE_TV_MODE: TVMD fields and the display size they give.
 
 		/// @brief FIRST_STATE_VDP1_CMDT: command table words in VDP1 VRAM selected by a mask.
 		struct {
@@ -206,8 +201,7 @@ typedef struct first_state_step {
 			const uint16_t (*words)[FIRST_STATE_VDP1_CMDT_WORDS];
 			/// @brief Bitmask per table: bit w set writes word w (bit 0 CMDCTRL to bit 14 CMDGRDA).
 			const uint16_t *masks;
-		/// @brief FIRST_STATE_VDP1_CMDT: selected command table words written to VDP1 VRAM.
-		} cmdt;
+		} cmdt; ///< FIRST_STATE_VDP1_CMDT: selected command table words written to VDP1 VRAM.
 
 		/// @brief FIRST_STATE_VDP1_CMDT_DISPLAY: table indices for clipping and local coordinates.
 		struct {
@@ -217,8 +211,7 @@ typedef struct first_state_step {
 			uint8_t user_clip;
 			/// @brief Index of the local coordinate table whose CMDXA and CMDYA are written.
 			uint8_t local;
-		/// @brief FIRST_STATE_VDP1_CMDT_DISPLAY: display-size coordinates to three tables.
-		} cmdt_display;
+		} cmdt_display; ///< FIRST_STATE_VDP1_CMDT_DISPLAY: display-size coordinates to three tables.
 
 		/// @brief FIRST_STATE_CALL: a program's callback run at this step's position.
 		callback_t call;

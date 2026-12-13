@@ -22,7 +22,8 @@
 __BEGIN_DECLS
 
 /// @defgroup SCU_IC SCU IC
-/// Not yet documented.
+/// The SCU's interrupt controller: its vectors, the mask (IMS) and status (IST)
+/// registers, and the handlers.
 
 /// @defgroup SCU_IC_HELPERS SCU IC Setters
 /// These functions set the interrupt handler for their respective SCU IC
@@ -429,10 +430,6 @@ scu_ic_status_get(void)
 
 /// @brief Write to the SCU @ref IST register.
 ///
-/// @details Below describes what happens when reading and writing to the @ref
-/// IST register:
-/// @htmlinclude scu_ic_status_table.html
-///
 /// @param value The 32-bit-value.
 static inline void __always_inline
 scu_ic_status_set(scu_ic_status_reg_t value)
@@ -464,9 +461,6 @@ scu_ic_status_chg(scu_ic_status_reg_t and_mask, scu_ic_status_reg_t or_mask)
 ///
 /// As an exmple, for @em HBLANK-IN, disable all interrupts, but allow @em
 /// VBLANK-IN and @em VBLANK-OUT.
-///
-/// Below is the decoded table,
-/// @htmlinclude scu_ic_priority_table.html
 ///
 /// This is a BIOS call.
 ///

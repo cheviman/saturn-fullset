@@ -150,7 +150,6 @@ extern bool vdp1_sync_busy(void);
 /// @endcode
 extern void vdp1_sync_wait(void);
 
-/// @htmlinclude vdp1_sync_interval_table.html
 /// @brief Sets how the VDP1 changes the frame buffers: automatic, variable or fixed.
 /// @chip VDP1 (TVMR, PTMR, FBCR)
 /// @details Every call clears VBE in the shadow TVMR and writes it to the VDP1.

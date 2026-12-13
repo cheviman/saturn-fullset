@@ -42,7 +42,6 @@ typedef struct arp_callback arp_callback_t;
 /// @brief Callback handler.
 typedef void (*arp_callback_handler_t)(const arp_callback_t *);
 
-/// @brief Not yet documented.
 struct arp_callback {
     /// Function recently executed.
     arp_function_type_t function_type;
@@ -73,7 +72,7 @@ extern bool arp_detect(void);
 
 /// @brief Obtain a copy of the ARP cartridge version string.
 ///
-/// @note This function allocates a 256-byte buffer with @ref malloc. The caller
+/// @note This function allocates a 256-byte buffer with malloc(). The caller
 /// is responsible for freeing the allocated string.
 ///
 /// @returns A copy of the ARP cartridge version string.

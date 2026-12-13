@@ -30,7 +30,6 @@ __BEGIN_DECLS
 #define CPU_FRT_CLOCK_DIV_32            0x01
 /// @deprecated To be removed and replaced as an `enum`.
 #define CPU_FRT_CLOCK_DIV_128           0x02
-/// Not yet documented.
 #define CPU_FRT_CLOCK_DIV_RISING_EDGE   0x03
 
 /// The clock phi the SH-2s and their FRT run at, in Hz: the SMPC's PLL, by the TV standard and the

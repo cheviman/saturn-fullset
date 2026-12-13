@@ -105,7 +105,7 @@ __BEGIN_DECLS
 /// included.
 ///
 /// @param level The least important level sent, or @ref LOG_LEVEL_NONE for no
-/// line. At the start it is @ref LOG_LEVEL_TRACE: every line in the program.
+/// line. At the start it is @ref LOG_LEVEL_TRACE, every line in the program.
 extern void log_level_set(int level);
 
 /// @brief What @ref log_level_set set last.

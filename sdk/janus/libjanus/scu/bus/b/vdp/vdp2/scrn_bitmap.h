@@ -25,13 +25,9 @@ __BEGIN_DECLS
 
 /// @brief Bitmap size for a VDP2 screen, encoding the pixel dimensions of the bitmap area.
 typedef enum vdp2_scrn_bitmap_size {
-    /// Not yet documented.
     VDP2_SCRN_BITMAP_SIZE_512X256  = 0x0000,
-    /// Not yet documented.
     VDP2_SCRN_BITMAP_SIZE_512X512  = 0x0004,
-    /// Not yet documented.
     VDP2_SCRN_BITMAP_SIZE_1024X256 = 0x0008,
-    /// Not yet documented.
     VDP2_SCRN_BITMAP_SIZE_1024X512 = 0x000C
 } __packed vdp2_scrn_bitmap_size_t;
 
