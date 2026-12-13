@@ -47,12 +47,6 @@ extern bool pattern_name_chars_share(bool big, uint16_t tile_count, uint32_t fir
 extern uint32_t pattern_name_word(plane_banks_colours_t colours, bool big, bool two_words, uint32_t first_char,
     uint32_t tile_chars, plane_cell_t cell);
 
-// The pattern name control register's low 10 bits for a one-word name in supplement mode 0 (PNCN0-3 and PNCR,
-// p. 77): the supplementary palette number (bits 7-5, the palette number's bits 6-4) and character number (bits
-// 4-0: character bits 14-10 for 8x8 tiles; 14-12 in bits 4-2 and 1-0 in bits 1-0 for 16x16, Figure 4.10) of a
-// character and a palette number; special priority and colour calculation (bits 9-8) at 0.
-extern uint16_t pattern_name_supplement(bool big, uint32_t chr, uint32_t palette_number);
-
 __END_DECLS
 
 #endif /* !_LAYER2D_PATTERN_NAME_H_ */

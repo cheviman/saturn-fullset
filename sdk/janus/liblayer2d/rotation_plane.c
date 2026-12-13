@@ -5,10 +5,11 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      24-11-2026
  *    Modified:     12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
  *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
+ *                  13-12-2026 (0.2.2: the supplement through Janus's vdp2_fields_pnc_supplement, #671)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
@@ -25,6 +26,7 @@
 #include <dbgio/dbgio.h>
 #include <gamemath/fix16/fix16_trig.h>
 #include <vdp2/cram.h>
+#include <vdp2/fields.h>
 #include <vdp2/map.h>
 #include <vdp2/scrn_fields.h>
 #include <vdp2/tvmd.h>
@@ -84,7 +86,7 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _CHCTLB_R0BMEN		0x0200U
 #define _CHCTLB_R0CHSZ		0x0100U
 // PNCN0 and PNCR (p. 77): one-word pattern names bit 15 (NxPNB), supplement mode bit 14 (0: mode 0), the
-// supplement bits 9-0 (pattern_name_supplement).
+// supplement bits 9-0 (_supplement).
 #define _PNC_ONE_WORD		0x8000U
 // PLSZ (p. 81): RAPLSZ bits 9-8, RAOVR 11-10, RBPLSZ 13-12, RBOVR 15-14; plane size 0 is 1 H page x 1 V page.
 #define _PLSZ_A_SHIFT		8
@@ -318,6 +320,14 @@ _supplement_palette(const rotation_plane_t *plane, plane_cell_t cell)
 {
 	return (plane->colours == PLANE_BANKS_COLOURS_16) ?
 	    pattern_name_palette_number(plane->colours, PLANE_CELL_PALETTE(cell)) : 0;
+}
+
+// The pattern name control's supplement, bits 7-0, for a one-word name in supplement mode 0 (Figure 4.10, pp. 71-73):
+// Janus's rule (#671). _supplement_palette gives 0 past 16 colours, where the VDP2 reads no palette bits from it.
+static uint16_t
+_supplement(const rotation_plane_t *plane, uint32_t chr, uint32_t palette_number)
+{
+	return vdp2_fields_pnc_supplement(chr, palette_number, plane->big, false, plane->colours == PLANE_BANKS_COLOURS_16);
 }
 
 // Whether the screen's maps and screen-over cells can be named in one word (pattern_name.h), the characters set
@@ -705,14 +715,14 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 					regs->ovpnrb = word;
 				}
 			}
-			const uint16_t supplement = pattern_name_supplement(plane->big, over_chr, over_pal);
+			const uint16_t supplement = _supplement(plane, over_chr, over_pal);
 
 			// Both parameters' over cells take the one supplement.
 			for (uint8_t p = 0; p < ROTATION_PARAMS; p++) {
 				const rotation_image_t * const image = &plane->image[p];
 
 				assert(((params & (1U << p)) == 0) || (image->over != ROTATION_OVER_PATTERN) ||
-				    (pattern_name_supplement(plane->big,
+				    (_supplement(plane,
 				    state->first_char + (uint32_t)PLANE_CELL_TILE(image->over_cell) * state->tile_chars,
 				    _supplement_palette(plane, image->over_cell)) ==
 				    supplement) || !"rotation: the two screen-over cells need different supplement bits");

@@ -149,12 +149,14 @@ CONTROLS = [
 	("colors of 4 bytes taken as 2", "vdp2_scrn_fields.c",
 	 "vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL))", "false",
 	 ["vdp2_scrn_pnc_set, NBG3"]),
+	# Bits 1 and 0 are the ones Figure 4.10 (2) leaves unread: vdp2_scrn_pnd_set's check against the figure can't see
+	# them, pnc_set's exact word does (#671).
 	("mode 1's 1 by 1 supplement from bits 14 to 10", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7000", "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7C00",
-	 ["vdp2_scrn_pnc_set, NBG1", "vdp2_fields_pnc_supplement is"]),
+	 ["vdp2_scrn_pnc_set, NBG1"]),
 	("the 2 by 2 supplement without the character's bits 1 and 0", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x3", "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x0",
-	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_fields_pnc_supplement is"]),
+	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_scrn_pnd_set's supplement is Figure 4.10's"]),
 	("the bit map's field taking the character size", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7E", "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7F",
 	 ["vdp2_scrn_bitmap_control_set, NBG1", "vdp2_scrn_bitmap_control_set, RBG0"]),
