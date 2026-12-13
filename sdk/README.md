@@ -2679,7 +2679,9 @@ color RAM and VDP1 VRAM at main, and prints them over the SCI; `start_options.py
 start, every field given, chips started with the BIOS's vectors and levels, chips left with Janus's, libsgl's)
 against sys/init.h, the SH7604 hardware manual, spec/sgl/system.md and a `bios` disc's dump. The control,
 `--control default`, builds every disc with another description: each check of an option the swap changed must
-fail, every other one pass, and each disc's link map must show the other `start.c` taken.
+fail, every other one pass, and each disc's link map must show the other `start.c` taken. The control's libsgl disc
+also reads main's arguments from registers no start sets, as libsgl's own start left them before #583 (#567): its
+argument check must fail.
 
 ```
 python3 sdk/tests/start_options.py build/sdk
@@ -2708,16 +2710,19 @@ picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/s
 `gettimeofday`, `timespec_get(TIME_UTC)` and `clock_gettime(CLOCK_REALTIME)` read the SMPC's RTC, a second at a time
 and taken as UTC; `clock_gettime(CLOCK_MONOTONIC)` and `timespec_get(TIME_MONOTONIC)` count the FRT of the CPU that
 asks, from 0 at its first read, in nanoseconds at the CPU clock in force (which takes the FRT's overflow interrupt,
-as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. A program that reads the pads has the RTC from every
+as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. `clock()` is that count in microseconds
+(`CLOCKS_PER_SEC` 1,000,000, picolibc's), through Janus's `times()` (#564). A program that reads the pads has the RTC from every
 frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
 (300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
 frame. With the display off there is no V-BLANK-IN to see: `time()` gives -1 with `EAGAIN`. `CLOCK_MONOTONIC` needs
-`_GNU_SOURCE`: picolibc's `time.h` shows it to a GNU program or where `_POSIX_MONOTONIC_CLOCK` is defined, which
-picolibc's `sys/features.h` does only for RTEMS. The check,
+no feature macro: Janus's `sys/cdefs.h` defines `_POSIX_MONOTONIC_CLOCK`, which picolibc's `time.h` shows it for
+(#565); a strict C11 program asks for POSIX with `_POSIX_C_SOURCE`, as on any system. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
-display off's `EAGAIN` within 12 ms, and the monotonic time between two of the RTC's seconds five apart within three
-frames of 5 s (`--span` times another span), on a disc that asks the SMPC and one that reads the pads; the control,
+display off's `EAGAIN` within 12 ms, the monotonic time between two of the RTC's seconds five apart within three
+frames of 5 s (`--span` times another span), `clock()` between two monotonic reads at each end of that span, and
+`CLOCK_MONOTONIC` read from a file built as strict C11 (and compiled alone: without Janus's `sys/cdefs.h` it must not
+build), on a disc that asks the SMPC and one that reads the pads; the control,
 `--control none`, has the clocks Janus had before, none, and every check but the last line must fail.
 
 ```
@@ -3166,13 +3171,19 @@ saturn_add_disc(game
 `cpu_ubc_stack_guard_set` puts the calling CPU's guard somewhere else, for a program that switches stacks by
 hand, and `cpu_ubc_stack_guard_clear` takes it away.
 
-The check, [`tests/stack`](tests/stack): five discs from one `main.c`. A recursion without end on the master must
+When the start's description gives main a stack (`sys_start_t`'s `stack`), its `stack_end` says where that stack
+ends and the master's guard goes there; with no `stack_end` the end is unknown and the master has no guard (libsgl's
+start, #663).
+
+The check, [`tests/stack`](tests/stack): seven discs from one `main.c`. A recursion without end on the master must
 write `Stack overflow (master)` with the stack's bounds, the stack pointer within the guard and the PC in the
 program; the same on the slave, while the master goes on; the same recursion 100 levels deep must finish and
 print the sum it got back; and a recursion that goes 256 bytes past the stack's end and comes back must be reported
 by the guard, and with the guard taken away (the test's own control, one call apart) must come back and say how far it
-went, with nothing that reports it. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
-stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the five must fail that way. On an
+went, with nothing that reports it. The same recursion on a stack the start's description gives main must be reported
+with that stack's bounds, and with the guard at the IP's stack, as before #663 (its control), go past the end
+unreported. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
+stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the seven must fail that way. On an
 emulator without the user break controller the three discs that expect the guard's report fail.
 
 ```
