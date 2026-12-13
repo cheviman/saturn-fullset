@@ -5,7 +5,7 @@ Description:  The controls of vdp2_test's register-level and VRAM table checks (
               (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
               vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
               that rule answers for, and only those.
-Version:      0.7.0
+Version:      0.8.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
@@ -15,6 +15,7 @@ Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               #671; --only)
               13-12-2026 (0.6.0: vdp2_scrn_rotation_rp_mode_set's RPMD, #728)
               13-12-2026 (0.7.0: vdp2_scrn_rotation_coeff_params_set's KTCTL, #729)
+              13-12-2026 (0.8.0: vdp2_vram_cycp_bank_clear's bank, #731)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc] [--only TEXT ...]
@@ -36,7 +37,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VDP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "janus", "libjanus", "scu", "bus", "b", "vdp"))
-GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS", "RPMD", "KTCTL")
+GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS", "RPMD", "KTCTL", "CYCP")
 
 # (name, file, text, broken text, the checks that must fail, by the start of their text)
 CONTROLS = [
@@ -249,10 +250,17 @@ CONTROLS = [
 	# 5A5AH passes (1BH over 1AH) and its mode changed and turned off fail.
 	("KTCTL's A fields never cleared", "vdp2_scrn_rotation.c",
 	 "ktctl &= (uint16_t)~VDP2_FIELDS_KTCTL_FIELDS;", "ktctl &= 0xFFFF;",
-	 ["vdp2_scrn_rotation_coeff_params_set, parameter A: its mode", "vdp2_scrn_rotation_coeff_params_set, parameter A: turned"]),
+	 ["vdp2_scrn_rotation_coeff_params_set, parameter A: its mode",
+	  "vdp2_scrn_rotation_coeff_params_set, parameter A: turned"]),
 	("KTCTL's B fields never cleared", "vdp2_scrn_rotation.c",
 	 "ktctl &= (uint16_t)~(VDP2_FIELDS_KTCTL_FIELDS << VDP2_FIELDS_KTCTL_RB_SHIFT);", "ktctl &= 0xFFFF;",
-	 ["vdp2_scrn_rotation_coeff_params_set, parameter B: its mode", "vdp2_scrn_rotation_coeff_params_set, parameter B: turned"]),
+	 ["vdp2_scrn_rotation_coeff_params_set, parameter B: its mode",
+	  "vdp2_scrn_rotation_coeff_params_set, parameter B: turned"]),
+	# #731: the clear's bank unmasked, as before: numbers 4 to 7 write past the four words (BGON to BMPNB, 180020H to
+	# 18002EH) and leave their bank's word.
+	("the clear's bank unmasked", "vdp2_vram.c",
+	 "shadow_regs.cyc[bank & CYCP_BANK_MASK] = CYCP_NO_ACCESS;", "shadow_regs.cyc[bank] = CYCP_NO_ACCESS;",
+	 ["vdp2_vram_cycp_bank_clear"]),
 ]
 
 
