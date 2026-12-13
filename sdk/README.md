@@ -2887,6 +2887,23 @@ python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --e
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+The check of the VDP1 order lists, [`tests/vdp1_orderlist`](tests/vdp1_orderlist) (#726, #727): a program allocates
+two lists of 5 entries with `vdp1_cmdt_orderlist_alloc`, with a guard after each block, ends one with
+`vdp1_cmdt_orderlist_vram_patch` and the other with `vdp1_cmdt_orderlist_end`, and sends each through the SCU's
+indirect DMA to VDP1 VRAM; past each list's last entry a trap entry copies a marker table, so a list whose end the
+SCU misses shows it in VRAM. What each must give is Sega's list of SCU specification changes, item 25: 12 bytes an
+entry, the table on the boundary of the power of two its size rounds up to (32 at the least), and bit 31 of the
+last entry's read address ending it, the same word both ways. `--control alloc` builds the program with the
+allocation as it was before #726 (one entry): its size and guard checks must fail and the rest pass;
+`--control patch` with `vram_patch` as it was before #727 (the bit in the byte number): its end word, its trap
+and the two lists' agreement must fail and the rest pass.
+
+```
+python3 sdk/tests/vdp1_orderlist.py build/sdk
+python3 sdk/tests/vdp1_orderlist.py build/sdk --control alloc
+python3 sdk/tests/vdp1_orderlist.py build/sdk --control patch
+```
+
 The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
 
 ```
