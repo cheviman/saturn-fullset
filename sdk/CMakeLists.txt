@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      17-11-2026
-# Modified:     09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
+# Modified:     13-12-2026 (0.2.1: the fiber and menu samples, #738),
+#               09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -73,6 +74,9 @@ option(SATURN_BUILD_SAMPLES "Build the samples" ON)
 if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/hello)
 	add_subdirectory(samples/tga)
+	# libfiber's and libmenu's samples (#738), the examples of their guides.
+	add_subdirectory(samples/fiber)
+	add_subdirectory(samples/menu)
 	add_subdirectory(samples/timing)
 	add_subdirectory(samples/input)
 	add_subdirectory(samples/asset)
