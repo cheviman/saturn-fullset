@@ -17,14 +17,19 @@
  *                  ST-058-R2 puts them (#613), and that a screen's maps, pattern name control and bit map from
  *                  addresses and a bank's use are the VDP2's rules (#614), and that vdp2_scrn_rotation_rp_table_set
  *                  writes RPTA from the word address (#672) and vdp2_scrn_pnd_set's supplement is Figure 4.10's
- *                  (#671).
- *    Version:      0.12.0
+ *                  (#671), and that vdp2_scrn_rotation_rp_mode_set writes RPMD's two bits whole (#728) and
+ *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729), and that
+ *                  the cycle pattern calls take a bank number's two low bits alike (#731).
+ *    Version:      0.15.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
  *                  09-12-2026 (0.10.0: a screen's fields and the calls by field and by byte number, #613)
  *                  09-12-2026 (0.11.0: maps, pages, bit maps and the rotation banks from addresses, #614)
  *                  13-12-2026 (0.12.0: rp_table_set's RPTA, #672; pnd_set's supplement against Figure 4.10, #671)
+ *                  13-12-2026 (0.13.0: rp_mode_set's RPMD from mode 3, #728)
+ *                  13-12-2026 (0.14.0: coeff_params_set's KTCTL fields for A and B, #729)
+ *                  13-12-2026 (0.15.0: the cycle pattern words by bank number, #731)
  *    Author:       Sebastian Toyos
  */
 
@@ -221,8 +226,9 @@ static const ccc_case_t bitmap_cccs[] = {
 	{ VDP2_SCRN_CCC_RGB_16770000, CHCN_16M,  "16M colours" }
 };
 
-// Copies made with memcpy, not by assignment: regs_equal() compares the whole structures with memcmp,
-// and assignment may leave their padding (MSVC pads vdp2_ioregs_t to 296 bytes) with any value.
+// Copies made with memcpy, not by assignment: regs_equal() compares the whole structures with memcmp, and assignment
+// may leave padding with any value. vdp2_ioregs_t has none on any compiler since #742 (vdp2/map.h checks it); the
+// copies stay memcpy so the comparison doesn't rest on that.
 static void cells_from_start(vdp2_scrn_t scrn, vdp2_ioregs_t *out) {
 	vdp2_scrn_cell_format_t fmt;
 	vdp2_scrn_normal_map_t map;
@@ -961,8 +967,9 @@ static void ovpnr_checks(void) {
 #define BACK_AT			0x25E3FFFEUL
 #define BACK_COLOR		0x8421
 // The registers the cases name, at 180000H + these (ST-058-R2 16.1, Register Map): this test's own, so a wrong
-// offset in vdp2/map.h shows too. The PC's vdp2_ioregs_t may be laid out apart from the Saturn's (MSVC pads it), so
-// the words are read by these offsets from the start of the shadow, as its buffer holds them.
+// offset in vdp2/map.h shows too. The words are read by these offsets from the start of the shadow, as its buffer
+// holds them: since #742 vdp2_ioregs_t is the Saturn's layout on every compiler (vdp2/map.h checks each offset), and
+// before it MSVC laid it out 128H bytes long.
 #define REG_TVMD		0x000	// 180000H
 #define REG_RAMCTL		0x00E	// 18000EH
 #define REG_CHCTLB		0x02A	// 18002AH
@@ -1881,6 +1888,214 @@ static void fields_checks(void) {
 }
 #endif
 
+#ifdef VDP2_TEST_OVPNR
+// -- #728, #729: RPMD's mode from mode 3 and KTCTL's coefficient fields for each parameter (vdp2_scrn_rotation.c,
+// built with the screen-over pattern name's setter): every register word starts at OVPNR_START, so a bit left over,
+// or a write elsewhere, shows --
+
+#define REG_RPMD 0x0B0 // RPMD, 1800B0H (ST-058-R2 16.1, Register Map)
+#define RPMD_MODE_BITS 0x0003 // RPMD's mode, bits 1 and 0 (ST-058-R2 6.3, Rotation Parameter Mode Register, p. 162)
+#define REG_KTCTL 0x0B4 // KTCTL, 1800B4H (ST-058-R2 16.1)
+// RxKTE bit 0, RxKDBS bit 1, RxKMD bits 3-2, RxKLCE bit 4; B's 8 bits above A's (ST-058-R2 6.4, Coefficient Table
+// Control Register, p. 168-169)
+#define KTCTL_A_FIELDS 0x001F
+#define KTCTL_B_FIELDS 0x1F00
+#define KTCTL_B_SHIFT 8
+
+// Step 1: KTE 1 + KDBS 2 + KMD KY 8 + KLCE 10H = 0x1B; step 2: KTE 1 + KMD KX 4 = 0x05; step 3: off = 0x00.
+static const uint16_t ktctl_after[3] = { 0x1B, 0x05, 0x00 };
+
+// From mode 3, the mode given lands in RPMD's bits 1 and 0 whole, the register's other bits and every other register
+// as they were.
+
+// From mode 3, the mode given lands in RPMD's bits 1 and 0 whole, the register's other bits and every other register
+// as they were.
+static bool rpmd_from_3(vdp2_scrn_rp_mode_t mode) {
+	ovpnr_reset();
+	vdp2_ioregs_t expected;
+	memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+	write_reg_word(&expected, REG_RPMD, (uint16_t)((OVPNR_START & ~RPMD_MODE_BITS) | (uint16_t)mode));
+
+	vdp2_scrn_rotation_params_t params;
+	memset(&params, 0, sizeof params);
+	params.rp_mode = VDP2_SCRN_RP_MODE_3;
+	vdp2_scrn_rotation_rp_mode_set(&params);
+	params.rp_mode = mode;
+	vdp2_scrn_rotation_rp_mode_set(&params);
+
+	if (!regs_equal(&expected, &__state_vdp2.shadow_regs) ||
+	    __state_vdp2.shadow_regs.rpmd != read_reg(&__state_vdp2.shadow_regs, REG_RPMD)) {
+		printf("     RPMD: expected 0x%04X, got 0x%04X\n",
+		    (uint16_t)((OVPNR_START & ~RPMD_MODE_BITS) | (uint16_t)mode),
+		    read_reg(&__state_vdp2.shadow_regs, REG_RPMD));
+		return false;
+	}
+	return true;
+}
+
+// The first steps calls for one parameter (mode 0 is A, 1 is B): KTCTL then holds the last call's fields in that
+// parameter's bits, the other parameter's and the bits no one's as they started, and no other register changes.
+static bool ktctl_steps(vdp2_scrn_rp_mode_t mode, uint16_t fields, uint32_t shift, size_t steps) {
+	ovpnr_reset();
+	vdp2_ioregs_t expected;
+	memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+	write_reg_word(&expected, REG_KTCTL,
+	    (uint16_t)((OVPNR_START & ~fields) | ((uint16_t)(ktctl_after[steps - 1] << shift))));
+
+	vdp2_scrn_rotation_params_t params;
+	memset(&params, 0, sizeof params);
+	params.rp_mode = mode;
+
+	for (size_t s = 0; s < steps; s++) {
+		switch (s) {
+		case 0:
+			params.coeff_params.enable = 1;
+			params.coeff_params.lncl_enable = 1;
+			params.coeff_params.word_size = VDP2_SCRN_COEFF_WORD_SIZE_1;
+			params.coeff_params.usage = VDP2_SCRN_COEFF_USAGE_KY;
+			break;
+		case 1:
+			params.coeff_params.enable = 1;
+			params.coeff_params.lncl_enable = 0;
+			params.coeff_params.word_size = VDP2_SCRN_COEFF_WORD_SIZE_2;
+			params.coeff_params.usage = VDP2_SCRN_COEFF_USAGE_KX;
+			break;
+		case 2:
+			params.coeff_params.enable = 0;
+			break;
+		default:
+			break;
+		}
+		vdp2_scrn_rotation_coeff_params_set(&params);
+	}
+
+	if (!regs_equal(&expected, &__state_vdp2.shadow_regs) ||
+	    __state_vdp2.shadow_regs.ktctl != read_reg(&__state_vdp2.shadow_regs, REG_KTCTL)) {
+		printf("     KTCTL: expected 0x%04X, got 0x%04X\n",
+		    (uint16_t)((OVPNR_START & ~fields) | ((uint16_t)(ktctl_after[steps - 1] << shift))),
+		    read_reg(&__state_vdp2.shadow_regs, REG_KTCTL));
+		return false;
+	}
+	return true;
+}
+
+static void rotation_fix_checks(void) {
+	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 0 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_0));
+	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 1 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_1));
+	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 2 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_2));
+
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter A: a table enabled",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_0, KTCTL_A_FIELDS, 0, 1));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter A: its mode changed",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_0, KTCTL_A_FIELDS, 0, 2));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter A: turned off",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_0, KTCTL_A_FIELDS, 0, 3));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter B: a table enabled",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_1, KTCTL_B_FIELDS, KTCTL_B_SHIFT, 1));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter B: its mode changed",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_1, KTCTL_B_FIELDS, KTCTL_B_SHIFT, 2));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter B: turned off",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_1, KTCTL_B_FIELDS, KTCTL_B_SHIFT, 3));
+}
+#endif
+
+// -- #731: the cycle pattern words by bank number, 0 to 7: every register word starts at CYCP_START, so the word of
+// a number past 3 written past the four, or a write elsewhere, shows --
+
+// CYCA0, CYCA1, CYCB0, CYCB1: one longword each at 180010H-18001EH (ST-058-R2 3.3, VRAM Cycle Pattern Register, p. 39)
+#define CYCP_BANKS 4
+#define CYCP_NO_ACCESS 0xFFFFFFFFUL // code 1111, no access, in all eight timings (p. 39)
+#define CYCP_GIVEN 0x0123CDEFUL // any word that is neither the start nor no access
+#define CYCP_START 0x5A5A // every register word before a call, as in the other groups
+#define CYCP_NUMBERS 8 // the bank numbers tried: 0 to 3, and 4 to 7, which only their two low bits name
+
+// Every register word at CYCP_START, as ovpnr_reset does (which is built with the rotation setters alone).
+static void cycp_reset(void) {
+	const uint16_t start = CYCP_START;
+	reset_state();
+	for (size_t offset = 0; offset < sizeof(vdp2_ioregs_t); offset += sizeof(uint16_t)) {
+		memcpy((uint8_t *)&__state_vdp2.shadow_regs + offset, &start, sizeof start);
+	}
+}
+
+static bool cycp_clear_case(void) {
+	bool ok = true;
+	for (size_t n = 0; n < CYCP_NUMBERS; n++) {
+		vdp2_vram_bank_t bank = (vdp2_vram_bank_t)n;
+		cycp_reset();
+		vdp2_ioregs_t expected;
+		memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+		expected.cyc[n % CYCP_BANKS] = CYCP_NO_ACCESS;
+		vdp2_vram_cycp_bank_clear(bank);
+		if (!regs_equal(&expected, &__state_vdp2.shadow_regs)) {
+			printf("     bank %u: CYC words %08lX %08lX %08lX %08lX\n",
+			    (unsigned)n,
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[0],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[1],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[2],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[3]);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+static bool cycp_set_case(void) {
+	bool ok = true;
+	for (size_t n = 0; n < CYCP_NUMBERS; n++) {
+		vdp2_vram_bank_t bank = (vdp2_vram_bank_t)n;
+		cycp_reset();
+		vdp2_ioregs_t expected;
+		memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+		expected.cyc[n % CYCP_BANKS] = CYCP_GIVEN;
+		vdp2_vram_cycp_bank_t given;
+		memset(&given, 0, sizeof given);
+		given.raw = CYCP_GIVEN;
+		vdp2_vram_cycp_bank_set(bank, &given);
+		if (!regs_equal(&expected, &__state_vdp2.shadow_regs)) {
+			printf("     bank %u: CYC words %08lX %08lX %08lX %08lX\n",
+			    (unsigned)n,
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[0],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[1],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[2],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[3]);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+static bool cycp_get_case(void) {
+	bool ok = true;
+	for (size_t n = 0; n < CYCP_NUMBERS; n++) {
+		vdp2_vram_bank_t bank = (vdp2_vram_bank_t)n;
+		cycp_reset();
+		vdp2_ioregs_t expected;
+		memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+		const vdp2_vram_cycp_bank_t *got = vdp2_vram_cycp_bank_get(bank);
+		if ((const void *)got != (const void *)&__state_vdp2.shadow_regs.cyc[n % CYCP_BANKS] ||
+		    !regs_equal(&expected, &__state_vdp2.shadow_regs)) {
+			printf("     bank %u: CYC words %08lX %08lX %08lX %08lX\n",
+			    (unsigned)n,
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[0],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[1],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[2],
+			    (unsigned long)__state_vdp2.shadow_regs.cyc[3]);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+static void cycp_checks(void) {
+	check("CYCP", "vdp2_vram_cycp_bank_clear: bank n clears word n & 3 alone, n 0 to 7",
+	    cycp_clear_case());
+	check("CYCP", "vdp2_vram_cycp_bank_set: bank n writes word n & 3 alone, n 0 to 7",
+	    cycp_set_case());
+	check("CYCP", "vdp2_vram_cycp_bank_get: bank n is word n & 3, n 0 to 7",
+	    cycp_get_case());
+}
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -1966,6 +2181,15 @@ int main(void) {
 #else
 	printf("skipped: the screen-over pattern name checks (no vdp2_scrn_rotation_over_pattern_set in VDP_DIR)\n");
 #endif
+
+	// RPMD's mode (#728) and KTCTL's coefficient fields (#729), when vdp2_scrn_rotation.c is built (with the
+	// screen-over pattern name's setter).
+#ifdef VDP2_TEST_OVPNR
+	rotation_fix_checks();
+#endif
+
+	// The cycle pattern words by bank number (#731).
+	cycp_checks();
 
 	// The register-level calls and the tables in VRAM (#581), when the setters measured have them.
 #ifdef VDP2_TEST_REGS

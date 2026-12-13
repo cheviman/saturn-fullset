@@ -247,7 +247,8 @@ extern vdp2_vram_cycp_bank_t *vdp2_vram_cycp_bank_get(vdp2_vram_bank_t bank);
 extern void vdp2_vram_cycp_bank_set(vdp2_vram_bank_t bank,
   const vdp2_vram_cycp_bank_t *cycp_bank);
 /// @brief Sets one bank's cycle pattern word in the state's shadow registers to 0xFFFFFFFF.
-/// @param bank Which bank: VDP2_VRAM_BANK_A0, A1, B0 or B1 (it indexes the words as it is, unmasked).
+/// @param bank Which bank: VDP2_VRAM_BANK_A0, A1, B0 or B1; only its two low bits are read, as in the getter and the
+/// setter.
 /// @par Example
 /// @code{.c}
 /// vdp2_vram_cycp_bank_clear(VDP2_VRAM_BANK_A0);
