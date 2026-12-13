@@ -131,5 +131,8 @@ vdp1_cmdt_orderlist_vram_patch(vdp1_cmdt_orderlist_t *cmdt_orderlist,
         xfer_table[i].dst = (uintptr_t)cmdt_base + (i * sizeof(vdp1_cmdt_t));
     }
 
-    xfer_table[count - 1].len |= SCU_DMA_INDIRECT_TABLE_END;
+    /* The end bit is bit 31 of the last entry's read address, its source word
+     * (the SCU bulletin, item 25), as vdp1_cmdt_orderlist_end sets it (#727:
+     * it was set in the byte count, which the SCU does not read for it) */
+    xfer_table[count - 1].src |= SCU_DMA_INDIRECT_TABLE_END;
 }
