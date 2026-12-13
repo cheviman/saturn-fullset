@@ -43,7 +43,14 @@ if(EXISTS "${_saturn_stamp_script}")
 		get_filename_component(_saturn_tools_dir "${SATURN_SATASSET}" DIRECTORY)
 		saturn_sources_stamp_check("${_saturn_tools_dir}/host_tools.sources" "${CMAKE_CURRENT_SOURCE_DIR}/.."
 			_saturn_tools_stale "sdk-version=${PROJECT_VERSION}")
-		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_saturn_tools_stale_FILES})
+		# Each path in its normal form: the stamp names them from "sdk/..", and libjanus.cmake names some of the same
+		# headers with a "./" (bcl.h): two spellings of one file are two rules for it in Ninja, which stops the build.
+		set(_saturn_tools_depends "")
+		foreach(_saturn_file IN LISTS _saturn_tools_stale_FILES)
+			cmake_path(SET _saturn_file NORMALIZE "${_saturn_file}")
+			list(APPEND _saturn_tools_depends "${_saturn_file}")
+		endforeach()
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_saturn_tools_depends})
 		if(_saturn_tools_stale)
 			message(FATAL_ERROR "The host tools in ${_saturn_tools_dir} weren't built from this tree (#736): "
 				"${_saturn_tools_stale}. Build them from this tree's tools/ (cmake --build <their folder> --config Release, "
