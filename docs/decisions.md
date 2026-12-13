@@ -12704,3 +12704,34 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - macOS and the console (#712 is the zones' console side);
     - the SDK discs' frames A/B for this round's emulator change: `--zones` acts only when given, and ctest passes;
     - #713, the slave's cycle counter.
+- **Round sdk01-r2, 13-12-2026** (#660, #716-#721, #723; #657, #19 and #659 in part: the SDK 0.1 milestone). Three
+  branches merged into `emu-join` in s484c's join worktree, over origin/main's 66a75157:
+  - s02-quotes: c4ddbebc, e63bc33d, 02d68213, 6f08b3f6 and 6da305a3 (#660);
+  - s02-game2d: 92330df1 (#716), a65a1ddc (#719), 2d398e8d (#717), 21b351c9 (#718), 477b52ff (#721), 29a42163 (#720);
+  - s02-package, ending at f378b00a (#657, #19, #659, #723).
+
+  origin/main had two commits from another session, 053fc38e and 66a75157 (#19, #722): sdk.yml with its own
+  `sdk/toolchain/build.py`. That file was add/add against the package's. The package's session merged the two into
+  one script (bdcc46d1), keeping the `--target --host` command line and changing sdk.yml's one call.
+  - **Measured:**
+    - Builds and the emulator's ctest pass on Windows (MSVC Release) and Linux (WSL).
+    - The SDK has 670 programs, Linux's hashes equal to Windows's. Against 93728b1f's build, 118 differ, all of them
+      discs that link libgame2d or liblayer2d's rotation plane: the game2d tests, rotation, dbgio_planes and the
+      pong and primitives samples (27 of them new). The quotes' commits move no program, and the package's merge
+      moves none against the first join.
+    - Every check for the changed programs passes on Windows: the 13 game2d scripts (sync, rotated, lines, mosaic,
+      effects, blend, rotmap, features, limits, meter, fields, primitives and pong, each with its controls caught)
+      and cost.py; rotation, with its three controls failing; dbgio_planes.
+    - The package's tests: lipo_merge_test passes on both platforms. sources_test passes on Windows once
+      sdk/libyaul and crosstool-ng are checked out; it can't run in the Linux copy, which has no `.git`.
+      janus_check on an installed Janus passes, and its control fails.
+    - The package's own measurements are in its entries above: archives on Windows and Linux, clean_check --control
+      on Ubuntu 22.04 and 24.04, the glibc ceiling and its control, and the offline rebuild.
+  - **Not measured:**
+    - CI: Sebas's decision is that its first run comes after #661.
+    - macOS, and a really clean machine.
+    - The console.
+  - **Still open:**
+    - #657, #19 and #659: their Done when needs CI's archives, the Intel Mac and the release.
+    - #664: EMBER TIDE itself, after the library work.
+    - #724: Sebas lowered the threshold to 8 words.
