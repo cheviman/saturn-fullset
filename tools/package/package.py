@@ -235,10 +235,18 @@ def elf_is_static(path):
 	return True
 
 
-def copy_toolchain(src, dst):
+def copy_toolchain(src, dst, keep_links):
+	"""The toolchain into the stage, crosstool-ng's log left out. Windows has no links a user's unzip makes, so there
+	every link becomes the file it points at (sdk/toolchain/README.md, Windows, step 6); a link Windows can't read (one
+	a WSL copy left, a reparse point only WSL follows) stops the package, naming it."""
 	def ignore(folder, names):
 		return [n for n in names if Path(folder) == Path(src) and n in TOOLCHAIN_LEFT_OUT]
-	shutil.copytree(src, dst, symlinks=True, ignore=ignore, dirs_exist_ok=True)
+	try:
+		shutil.copytree(src, dst, symlinks=keep_links, ignore=ignore, dirs_exist_ok=True)
+	except shutil.Error as e:
+		bad = [str(a[0]) for a in e.args[0]][:8]
+		raise SystemExit("package: these files of the toolchain can't be read (links copied from WSL? copy the "
+			"toolchain following its links, README's cp -rL):\n  " + "\n  ".join(bad))
 
 
 # ---- what this tree builds ----
@@ -445,8 +453,9 @@ def main(argv):
 	stage.mkdir(parents=True)
 
 	with Stage("toolchains"):
-		copy_toolchain(toolchains["sh2eb-elf"]["root"], stage)
-		copy_toolchain(toolchains["m68k-elf"]["root"], stage / "m68k-elf")
+		keep_links = plat != "windows-x64"
+		copy_toolchain(toolchains["sh2eb-elf"]["root"], stage, keep_links)
+		copy_toolchain(toolchains["m68k-elf"]["root"], stage / "m68k-elf", keep_links)
 	toolchain_files = set(walk_files(stage))
 
 	host = cmake_host_args(plat)
