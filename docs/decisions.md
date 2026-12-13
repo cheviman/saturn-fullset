@@ -11638,9 +11638,9 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   was armed at the IP's stack's end whatever the description said: an overflow of main's stack went past its end
   unreported, and the guard watched memory main no longer used.
 - **Decided:** `sys_start_t` gains `stack_end`, the variable that holds where the given stack ends (a multiple of
-  `CPU_UBC_STACK_GUARD_SIZE`, as the guard's address mask takes its low bits out of the compare). Without `stack` it is ignored
-  and the guard stays at the IP's stack's end, as before. With `stack` and no `stack_end` the end is unknown and no
-  guard is armed: a guard at a guessed address would watch the wrong memory, or stop a program that is right.
+  `CPU_UBC_STACK_GUARD_SIZE`, as the guard's address mask takes its low bits out of the compare). Without `stack` it
+  is ignored and the guard stays at the IP's stack's end, as before. With `stack` and no `stack_end` the end is
+  unknown and no guard is armed: a guard at a guessed address would watch the wrong memory, or stop a program that is right.
   libsgl's start gives SGL's stack without an end (where SGL's master stack ends is not in spec/: an unknown, not an
   SGL exception), so an SGL program has no master guard. The exception trampoline still moves R15 to the IP's
   stack's top, which is free while main runs on its own.

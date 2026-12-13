@@ -2,9 +2,10 @@
 # Description:  The test of Janus's start's description (#583): one disc for each description main.c has, one on
 #               libsgl's, and bios, for what the BIOS left. sdk/tests/start_options.py configures it, runs the discs
 #               with --sci-out (bios with --dump) and checks each line against the description the disc was built with.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      09-12-2026
 # Modified:     09-12-2026
+#               13-12-2026 (0.2.0: the control's sgl disc reads main's arguments from registers no start sets, #567)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -21,7 +22,9 @@ add_subdirectory("${SATURN_SDK}" sdk)
 
 # The control (start_options.py --control default): every disc built with another description than its own, the
 # described ones with none (libjanus.a's, Janus's own start), janus with given's (every field other than its default)
-# and sgl without libsgl. start_options.py then must fail every check whose option the swap changed.
+# and sgl without libsgl. start_options.py then must fail every check whose option the swap changed. The control's sgl
+# also reads main's arguments where no start puts them (entry.sx's START_OPTIONS_ARGS_UNSET, #567): libsgl's start
+# jumped to main with r4 and r5 unset before #583, and the args check must fail on that.
 option(START_OPTIONS_CONTROL "the control: each disc with another description than its own" OFF)
 
 # One IP for every disc: what the BIOS leaves follows the IP (#260, sgl_system's bios disc).
@@ -48,6 +51,7 @@ if(START_OPTIONS_CONTROL)
 	_start_options_disc(started_bios ${_none})
 	_start_options_disc(left_janus ${_none})
 	_start_options_disc(sgl ${_none})
+	target_compile_definitions(start_options_sgl PRIVATE START_OPTIONS_ARGS_UNSET)
 else()
 	_start_options_disc(janus ${_none})
 	_start_options_disc(given ${_given})
