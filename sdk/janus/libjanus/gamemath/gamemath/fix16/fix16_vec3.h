@@ -9,6 +9,12 @@
 #ifndef _JANUS_GAMEMATH_FIX16_VEC3_H_
 #define _JANUS_GAMEMATH_FIX16_VEC3_H_
 
+/**
+ * @file
+ * @brief Declares fixed-point 3D vector operations including creation, arithmetic, dot and cross product,
+ * normalization, and length computation.
+ */
+
 #include <cpu/divu.h>
 
 #include <gamemath/fix16.h>
@@ -19,11 +25,11 @@
 /// @{
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Initializes a fix16_vec3_t as a brace-enclosed list of its three components, for use in a declaration.
 ///
-/// @param x Not yet documented.
-/// @param y Not yet documented.
-/// @param z Not yet documented.
+/// @param x The x component, a number FIX16 converts (1.0 for one).
+/// @param y The y component, a number FIX16 converts (1.0 for one).
+/// @param z The z component, a number FIX16 converts (1.0 for one).
 #define FIX16_VEC3_INITIALIZER(x, y, z)                                        \
 {                                                                              \
     FIX16(x),                                                                  \
@@ -31,11 +37,11 @@
     FIX16(z)                                                                   \
 }                                                                              \
 
-/// @brief Not yet documented.
+/// @brief Creates a fix16_vec3_t compound literal from three numbers, each converted with FIX16.
 ///
-/// @param x Not yet documented.
-/// @param y Not yet documented.
-/// @param z Not yet documented.
+/// @param x The x component, a number FIX16 converts (1.0 for one).
+/// @param y The y component, a number FIX16 converts (1.0 for one).
+/// @param z The z component, a number FIX16 converts (1.0 for one).
 #define FIX16_VEC3(x, y, z)                                                    \
 ((fix16_vec3_t){                                                               \
     FIX16(x),                                                                  \
@@ -45,26 +51,26 @@
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief A 3D vector of three fixed-point components.
 typedef struct fix16_vec3 {
-    /// @brief Not yet documented.
+    /// @brief The vector's x component.
     fix16_t x;
-    /// @brief Not yet documented.
+    /// @brief The vector's y component.
     fix16_t y;
-    /// @brief Not yet documented.
+    /// @brief The vector's z component.
     fix16_t z;
 } fix16_vec3_t;
 #else
 // XXX: Forwarding. Nasty, but in order to fix this, we need to restructure the header files
 struct fix16_quat_t;
 
-/// @brief Not yet documented.
+/// @brief A 3D vector of three fixed-point components, as a C++ struct with arithmetic operators and utility methods.
 struct fix16_vec3_t {
-    /// @brief Not yet documented.
+    /// @brief The vector's x component.
     fix16_t x;
-    /// @brief Not yet documented.
+    /// @brief The vector's y component.
     fix16_t y;
-    /// @brief Not yet documented.
+    /// @brief The vector's z component.
     fix16_t z;
 
     fix16_vec3_t() = default;
@@ -128,9 +134,14 @@ struct fix16_vec3_t {
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Sets all three components of a vector to zero.
 ///
-/// @param result Not yet documented.
+/// @param[out] result The vector to zero out.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_zero(&myVec);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_zero(fix16_vec3_t *result)
 {
@@ -139,12 +150,17 @@ fix16_vec3_zero(fix16_vec3_t *result)
     result->z = FIX16(0.0);
 }
 
-/// @brief Not yet documented.
+/// @brief Sets a vector's components to the given values.
 ///
-/// @param[out] result Not yet documented.
-/// @param      x      Not yet documented.
-/// @param      y      Not yet documented.
-/// @param      z      Not yet documented.
+/// @param x The x component.
+/// @param y The y component.
+/// @param z The z component.
+/// @param[out] result The vector to set.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_set(FIX16(1.0), FIX16(2.0), FIX16(3.0), &myVec);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_set(fix16_t x, fix16_t y, fix16_t z, fix16_vec3_t *result)
 {
@@ -153,10 +169,15 @@ fix16_vec3_set(fix16_t x, fix16_t y, fix16_t z, fix16_vec3_t *result)
     result->z = z;
 }
 
-/// @brief Not yet documented.
+/// @brief Copies the three components of one vector into another.
 ///
-/// @param      v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param v0 The source vector to copy from.
+/// @param[out] result The vector to copy into.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_dup(&src, &dst);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_dup(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result)
@@ -166,11 +187,16 @@ fix16_vec3_dup(const fix16_vec3_t * __restrict v0,
     result->z = v0->z;
 }
 
-/// @brief Not yet documented.
+/// @brief Adds v0 and v1 component by component into result.
 ///
-/// @param      v0     Not yet documented.
-/// @param      v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param v0 The first operand vector.
+/// @param v1 The second operand vector.
+/// @param[out] result The sum vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_add(&a, &b, &sum);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_add(const fix16_vec3_t * __restrict v0,
   const fix16_vec3_t * __restrict v1, fix16_vec3_t * __restrict result)
@@ -180,11 +206,16 @@ fix16_vec3_add(const fix16_vec3_t * __restrict v0,
     result->z = v0->z + v1->z;
 }
 
-/// @brief Not yet documented.
+/// @brief Subtracts v0 from v1 component by component into result.
 ///
-/// @param      v1     Not yet documented.
-/// @param      v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param v1 The vector to subtract from.
+/// @param v0 The vector to subtract.
+/// @param[out] result The difference vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_sub(&a, &b, &diff);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_sub(const fix16_vec3_t * __restrict v1,
   const fix16_vec3_t * __restrict const v0, fix16_vec3_t * __restrict const result)
@@ -194,10 +225,15 @@ fix16_vec3_sub(const fix16_vec3_t * __restrict v1,
     result->z = v1->z - v0->z;
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a vector's components in place by a scalar using fix16_mul.
 ///
-/// @param      scalar Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param scalar The fixed-point scalar to multiply by.
+/// @param[out] result The vector to scale in place.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_scale(FIX16(2.0), &myVec);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_scale(fix16_t scalar, fix16_vec3_t *result)
 {
@@ -206,11 +242,16 @@ fix16_vec3_scale(fix16_t scalar, fix16_vec3_t *result)
     result->z = fix16_mul(scalar, result->z);
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies each component of v by scalar into result, leaving v unchanged.
 ///
-/// @param      scalar Not yet documented.
-/// @param      v      Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param scalar The fixed-point number to multiply each component by.
+/// @param v The vector to scale.
+/// @param[out] result The scaled vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_scaled(FIX16(2.0), &v, &result);
+/// @endcode
 static inline void __always_inline
 fix16_vec3_scaled(fix16_t scalar, const fix16_vec3_t *v,
   fix16_vec3_t *result)
@@ -220,12 +261,17 @@ fix16_vec3_scaled(fix16_t scalar, const fix16_vec3_t *v,
     result->z = fix16_mul(scalar, v->z);
 }
 
-/// @brief Not yet documented.
+/// @brief The dot product of two vectors, computed with the SH-2's mac instructions in one inline assembly block.
 ///
-/// @param a Not yet documented.
-/// @param b Not yet documented.
+/// @param a The first vector.
+/// @param b The second vector.
 ///
-/// @returns The value.
+/// @return The dot product.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t d = fix16_vec3_inline_dot(&v0, &v1);
+/// @endcode
 __BEGIN_ASM
 static inline fix16_t __always_inline
 fix16_vec3_inline_dot(const fix16_vec3_t *a, const fix16_vec3_t *b)
@@ -304,7 +350,7 @@ extern void fix16_vec3_normalize(fix16_vec3_t *v0);
 extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result);
 
-/// @brief The first half of @ref fix16_vec3_normalize: starts the DIVU's division, so the program can do other
+/// @brief The first half of fix16_vec3_normalize(): starts the DIVU's division, so the program can do other
 /// work while it divides (#304).
 ///
 /// @details The DIVU divides for 39 cycles after it is started, the CPU running meanwhile whatever does not access
@@ -316,7 +362,7 @@ extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
 /// @param v0 The vector, scaled in place.
 extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
 
-/// @brief The second half of @ref fix16_vec3_normalize: turns the vector @ref fix16_vec3_normalize_start left
+/// @brief The second half of fix16_vec3_normalize(): turns the vector @ref fix16_vec3_normalize_start left
 /// into the unit vector, within 0.63 steps at any length, as @ref fix16_vec3_normalize (#304, #628).
 ///
 /// @param v0 The vector @ref fix16_vec3_normalize_start was given, unchanged since; made unit in place.
@@ -355,12 +401,17 @@ extern void fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0);
 extern void fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result);
 
-/// @brief Not yet documented.
+/// @brief The dot product of two vectors.
 ///
-/// @param v0 Not yet documented.
-/// @param v1 Not yet documented.
+/// @param v0 The first vector.
+/// @param v1 The second vector.
 ///
-/// @returns The value.
+/// @return The dot product.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t d = fix16_vec3_dot(&v0, &v1);
+/// @endcode
 extern fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
 
 /// @brief The cross product v0 x v1, each component the exact one rounded to the nearest step, for any two
@@ -399,13 +450,18 @@ extern void fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
 extern fix16_t fix16_vec3_cross_mag(const fix16_vec3_t * __restrict v0,
   const fix16_vec3_t * __restrict v1);
 
-/// @brief Not yet documented.
+/// @brief Formats a vector as "(x,y,z)" into buffer.
 ///
-/// @param      v0       Not yet documented.
-/// @param[out] buffer   Not yet documented.
-/// @param      decimals Not yet documunted.
+/// @param v0 The vector to format.
+/// @param buffer The buffer to write the string into.
+/// @param decimals The number of decimal places for each component.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The number of characters written, not counting the NUL terminator.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec3_str(&v, buf, 3);
+/// @endcode
 extern size_t fix16_vec3_str(const fix16_vec3_t *v0, char *buffer, int32_t decimals);
 
 __END_DECLS

@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_COLOR_RGB888_H_
 #define _JANUS_GAMEMATH_COLOR_RGB888_H_
 
+/**
+ * @file
+ * @brief Declares the RGB888 color type and macros for constructing, converting, and manipulating 24-bit RGB color
+ * values.
+ */
+
 #include <gamemath/color.h>
 
 /// @addtogroup MATH_COLOR
@@ -15,32 +21,32 @@
 /// @ingroup MATH_COLOR
 /// @{
 
-/// @brief Not yet documented.
+/// @brief A 24-bit color in a 32-bit word: the cc bit on top (bit 31), then a byte each of blue, green and red.
 union rgb888 {
     struct {
-        /// @brief Not yet documented.
+        /// @brief The cc bit, the word's bit 31.
         unsigned int cc:1;
         unsigned int :7;
-        /// @brief Not yet documented.
+        /// @brief The blue component, 0 to 255.
         unsigned int b:8;
-        /// @brief Not yet documented.
+        /// @brief The green component, 0 to 255.
         unsigned int g:8;
-        /// @brief Not yet documented.
+        /// @brief The red component, 0 to 255.
         unsigned int r:8;
     } __packed;
 
-    /// @brief Not yet documented.
+    /// @brief The word's first three bytes: comp[0] holds the cc bit, comp[1] is blue, comp[2] green; red is not in it.
     uint8_t comp[3];
-    /// @brief Not yet documented.
+    /// @brief The color as a single 32-bit word.
     uint32_t raw;
 } __aligned(4);
 
-/// @brief Not yet documented.
+/// @brief Builds an rgb888 initializer from the cc bit and 8-bit red, green, blue values.
 ///
-/// @param _cc Not yet documented.
-/// @param _r  Not yet documented.
-/// @param _g  Not yet documented.
-/// @param _b  Not yet documented.
+/// @param _cc The cc bit, 0 or 1.
+/// @param _r The red component, 0 to 255.
+/// @param _g The green component, 0 to 255.
+/// @param _b The blue component, 0 to 255.
 #define RGB888_INITIALIZER(_cc, _r, _g, _b)                                    \
 {                                                                              \
     {                                                                          \
@@ -51,41 +57,47 @@ union rgb888 {
     }                                                                          \
 }
 
-/// @brief Not yet documented.
+/// @brief Builds an rgb888 value from the cc bit and 8-bit red, green, blue values.
 ///
-/// @param _cc Not yet documented.
-/// @param _r  Not yet documented.
-/// @param _g  Not yet documented.
-/// @param _b  Not yet documented.
+/// @param _cc The cc bit, 0 or 1.
+/// @param _r The red component, 0 to 255.
+/// @param _g The green component, 0 to 255.
+/// @param _b The blue component, 0 to 255.
 #define RGB888(_cc, _r, _g, _b)                                                \
     ((rgb888_t)RGB888_INITIALIZER(_cc, _r, _g, _b))
 
-/// @brief Not yet documented.
+/// @brief Builds an rgb888 initializer from 5-bit red, green, blue values: each shifted left 3, with its own low 3 bits
+/// copied under it (1 gives 9, 16 gives 128, 31 gives 255).
 ///
-/// @param _msb Not yet documented.
-/// @param _r   Not yet documented.
-/// @param _g   Not yet documented.
-/// @param _b   Not yet documented.
-/// @param _cc  Not yet documunted.
+/// @param _msb The most significant bit of the 1555 color, unused by the scaling.
+/// @param _r The red component, 0 to 31.
+/// @param _g The green component, 0 to 31.
+/// @param _b The blue component, 0 to 31.
+/// @param _cc The cc bit, 0 or 1.
 #define RGB1555_RGB888_INITIALIZER(_msb, _r, _g, _b, _cc)                      \
     RGB888_INITIALIZER(_cc, ((_r) << 3) | ((_r) & 7),                          \
                             ((_g) << 3) | ((_g) & 7),                          \
                             ((_b) << 3) | ((_b) & 7))
 
-/// @brief Not yet documented.
+/// @brief Builds an rgb888 value from 5-bit red, green, blue values, each widened as RGB1555_RGB888_INITIALIZER does.
 ///
-/// @param _msb Not yet documented.
-/// @param _r   Not yet documented.
-/// @param _g   Not yet documented.
-/// @param _b   Not yet documented.
-/// @param _cc  Not yet documented.
+/// @param _msb The most significant bit of the 1555 color, unused by the scaling.
+/// @param _r The red component, 0 to 31.
+/// @param _g The green component, 0 to 31.
+/// @param _b The blue component, 0 to 31.
+/// @param _cc The cc bit, 0 or 1.
 #define RGB1555_RGB888(_msb, _r, _g, _b, _cc)                                  \
     ((rgb888_t)RGB1555_RGB888_INITIALIZER(_msb, _r, _g, _b, _cc))
 
-/// @brief Not yet documented.
+/// @brief Converts a 1555 color to 888, each channel widened as RGB1555_RGB888_INITIALIZER does; cc is 0.
 ///
-/// @param[in]  color_1555 Not yet documented.
-/// @param[out] result     Not yet documunted.
+/// @param[in] color_1555 The source 1555 color.
+/// @param[out] result The converted 888 color.
+///
+/// @par Example
+/// @code{.c}
+/// rgb1555_rgb888_conv(&c1555, &c888);
+/// @endcode
 extern void rgb1555_rgb888_conv(const rgb1555_t *color_1555, rgb888_t *result);
 
 /// @}

@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_ANGLE_H_
 #define _JANUS_GAMEMATH_ANGLE_H_
 
+/**
+ * @file
+ * @brief Declares the angle_t and euler_t types with conversion macros and functions between radians, degrees, and
+ * fixed-point angle representations for 3D rotation math.
+ */
+
 #include <sys/cdefs.h>
 
 #include <limits.h>
@@ -23,34 +29,34 @@
 /// @{
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Converts a radian value to an angle_t.
 ///
-/// @param d Not yet documented.
+/// @param d The angle in radians.
 #define RAD2ANGLE(d) ((angle_t)((65536.0 * (d)) / (2.0 * M_PI)))
 
-/// @brief Not yet documented.
+/// @brief Converts a degree value to an angle_t.
 ///
-/// @param d Not yet documented.
+/// @param d The angle in degrees.
 #define DEG2ANGLE(d) ((angle_t)((65536.0 * (d)) / 360.0))
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief An angle in units where 65536 equals a full turn.
 typedef int16_t angle_t;
 
-/// @brief Not yet documented.
+/// @brief An Euler angle triplet: pitch, yaw and roll.
 typedef struct euler {
-    /// @brief Not yet documented.
+    /// @brief The pitch component.
     angle_t pitch;
-    /// @brief Not yet documented.
+    /// @brief The yaw component.
     angle_t yaw;
-    /// @brief Not yet documented.
+    /// @brief The roll component.
     angle_t roll;
 } euler_t;
 #else
-/// @brief Not yet documented.
+/// @brief An angle in units where 65536 equals a full turn, as a C++ class wrapping a 16-bit value.
 struct angle_t {
-    /// @brief Not yet documented.
+    /// @brief The raw 16-bit angle value.
     int16_t value;
 
     angle_t() = default;
@@ -90,40 +96,61 @@ struct angle_t {
 
 static_assert(sizeof(angle_t) == 2);
 
-/// @brief Not yet documented.
+/// @brief An Euler angle triplet: pitch, yaw and roll, as the C++ version.
 struct euler_t {
-    /// @brief Not yet documented.
+    /// @brief The pitch component.
     angle_t pitch;
-    /// @brief Not yet documented.
+    /// @brief The yaw component.
     angle_t yaw;
-    /// @brief Not yet documented.
+    /// @brief The roll component.
     angle_t roll;
 };
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Converts an angle_t to degrees in fixed point (16.16).
 ///
-/// @param angle Not yet documented.
+/// @param angle The angle to convert.
 ///
-/// @returns Not yet documented.
+/// @return The angle in degrees as a fix16_t.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t d = angle_deg_to(a);
+/// @endcode
 static inline fix16_t __always_inline
 angle_deg_to(angle_t angle)
 {
     return (angle * 360);
 }
 
-/// @brief Not yet documented.
+/// @brief Converts an angle_t to radians in fixed point (16.16).
 ///
-/// @param angle Not yet documented.
+/// @param angle The angle to convert.
 ///
-/// @returns Not yet documented.
+/// @return The angle in radians as a fix16_t.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t r = angle_rad_to(a);
+/// @endcode
 static inline fix16_t __always_inline
 angle_rad_to(angle_t angle)
 {
     return fix16_mul(angle, FIX16(2.0 * M_PI));
 }
 
+/**
+ * Converts an angle to a plain 32-bit integer.
+ *
+ * @param angle The angle to convert.
+ * @return The angle as an int32_t; values at or below SHRT_MIN are cast through uint16_t before being returned.
+ *
+ * @par Example
+ * @code{.c}
+ * int32_t deg = angle_int32_to(a);
+ * @endcode
+ */
 static inline int32_t
 angle_int32_to(angle_t angle)
 {

@@ -9,6 +9,12 @@
 #ifndef _JANUS_GAMEMATH_FIX16_MAT43_H_
 #define _JANUS_GAMEMATH_FIX16_MAT43_H_
 
+/**
+ * @file
+ * @brief Declares a fixed-point 4x3 affine transformation matrix type and functions for rotation, inversion, vector
+ * transformation, and matrix composition.
+ */
+
 #include <gamemath/angle.h>
 #include <gamemath/fix16/fix16_vec3.h>
 #include <gamemath/fix16/fix16_mat33.h>
@@ -18,12 +24,12 @@
 /// @ingroup MATH_FIX16_MATRIX
 /// @{
 
-/// @brief Not yet documented.
+/// @brief The number of rows in a 4x3 affine matrix, 4.
 #define FIX16_MAT43_ROWS    (4)
-/// @brief Not yet documented.
+/// @brief The number of columns in a 4x3 affine matrix, 3.
 #define FIX16_MAT43_COLUMNS (3)
 
-/// @brief Not yet documented.
+/// @brief The total number of fixed-point values in a 4x3 matrix, FIX16_MAT43_ROWS times FIX16_MAT43_COLUMNS.
 #define FIX16_MAT43_ARR_COUNT (FIX16_MAT43_COLUMNS * FIX16_MAT43_ROWS)
 
 #if !defined(__cplusplus)
@@ -37,13 +43,12 @@ struct fix16_mat33;
 typedef struct fix16_mat33 fix16_mat33_t;
 /// @endcond
 
-/// @brief Not yet documented.
-///
-/// @note Row-major matrix.
+/// @brief A 4x3 affine transformation matrix in row-major order, holding a 3x3 rotation matrix and a translation
+/// vector.
 typedef struct fix16_mat43 {
-    /// @brief Not yet documented.
+    /// @brief The 3x3 rotation sub-matrix.
     fix16_mat33_t rotation;
-    /// @brief Not yet documented.
+    /// @brief The translation vector.
     fix16_vec3_t translation;
 } fix16_mat43_t;
 #else
@@ -51,9 +56,9 @@ struct fix16_vec3_t;
 struct fix16_mat33_t;
 
 struct fix16_mat43_t {
-    /// @brief Not yet documented.
+    /// @brief The 3x3 rotation sub-matrix.
     fix16_mat33_t rotation;
-    /// @brief Not yet documented.
+    /// @brief The translation vector.
     fix16_vec3_t translation;
 
     fix16_mat43_t()                     = default;
@@ -123,79 +128,116 @@ static_assert(sizeof(fix16_mat43_t) == (sizeof(fix16_t) * FIX16_MAT43_ARR_COUNT)
 
 __BEGIN_DECLS
 
-/// @brief Not yet documented.
+/// @brief Sets every element of the matrix to zero.
 ///
-/// @param m0 Not yet documented.
+/// @param m0 The matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_zero(&m);
+/// @endcode
 extern void fix16_mat43_zero(fix16_mat43_t *m0);
 
-/// @brief Not yet documented.
+/// @brief Sets the matrix to the identity: rotation becomes the identity matrix and translation becomes zero.
 ///
-/// @param m0 Not yet documented.
+/// @param m0 The matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_identity(&m);
+/// @endcode
 extern void fix16_mat43_identity(fix16_mat43_t *m0);
 
-/// @brief Not yet documented.
+/// @brief Copies the rotation and translation of m0 into result.
 ///
-/// @param      m0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The source matrix.
+/// @param[out] result The destination matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_dup(&src, &dst);
+/// @endcode
 extern void fix16_mat43_dup(const fix16_mat43_t *m0, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Inverts the matrix, assuming the rotation part is orthogonal: transposes the 3x3 rotation and negates the
+/// translation accordingly.
 ///
-/// The expectation is that the rotation part of the matrix is orthogonal.
+/// @param m0 The source matrix.
+/// @param[out] result The inverted matrix.
 ///
-/// It's then possible to just transpose the 3x3 rotation matrix within the 4x3
-/// matrix and negate the translation vector.
-///
-/// @param      m0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_invert(&m, &inv);
+/// @endcode
 extern void fix16_mat43_invert(const fix16_mat43_t *m0, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Inverts the matrix in place, assuming the rotation part is orthogonal: transposes the 3x3 rotation and
+/// negates the translation accordingly.
 ///
-/// The expectation is that the rotation part of the matrix is orthogonal.
+/// @param m0 The matrix, overwritten with its inverse.
 ///
-/// It's then possible to just transpose the 3x3 rotation matrix within the 4x3
-/// matrix and negate the translation vector.
-///
-/// @param m0 Not yet documented.
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_inplace_invert(&m);
+/// @endcode
 extern void fix16_mat43_inplace_invert(fix16_mat43_t *m0);
 
-/// @brief Not yet documented.
+/// @brief Builds a view matrix looking from one position toward another with a given up direction.
 ///
-/// @param      from   Not yet documented.
-/// @param      to     Not yet documented.
-/// @param      up     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param from The eye position.
+/// @param to The target position.
+/// @param up The up direction.
+/// @param[out] result The view matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_lookat(&eye, &target, &up, &view);
+/// @endcode
 extern void fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
   const fix16_vec3_t *up, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Multiplies two 4x3 matrices: multiplies the rotations and transforms m1's translation by m0.
 ///
-/// @param      m0     Not yet documented.
-/// @param      m1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The left matrix.
+/// @param m1 The right matrix.
+/// @param[out] result The product matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_mul(&a, &b, &c);
+/// @endcode
 extern void fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1,
   fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Transforms a position vector by the matrix: multiplies by the rotation then adds the translation.
 ///
-/// @param      m0     Not yet documented.
-/// @param      v      Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The matrix.
+/// @param v The position vector.
+/// @param[out] result The transformed position.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_pos3_mul(&m, &pos, &out);
+/// @endcode
 extern void fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result);
 
-/// @brief Not yet documented.
+/// @brief Multiplies m0 by v, applying only the 3x3 rotation to the vector.
 ///
-/// @param      m0     Not yet documented.
-/// @param      v      Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The matrix.
+/// @param v The vector.
+/// @param[out] result The rotated vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_vec3_mul(&m, &v, &out);
+/// @endcode
 extern void fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result);
 
-/// @brief m0 turned about X by an angle: fix16_mat43_x_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief m0 turned about X by an angle: fix16_mat43_x_sincos_rotate with fix16_sincos's sine and cosine of the angle
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
+/// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
@@ -219,9 +261,9 @@ extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
 extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
-/// @brief m0 turned about Y by an angle: fix16_mat43_y_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief m0 turned about Y by an angle: fix16_mat43_y_sincos_rotate with fix16_sincos's sine and cosine of the angle
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
+/// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
@@ -245,9 +287,9 @@ extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
 extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
-/// @brief m0 turned about Z by an angle: fix16_mat43_z_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief m0 turned about Z by an angle: fix16_mat43_z_sincos_rotate with fix16_sincos's sine and cosine of the angle
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
+/// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
@@ -271,40 +313,65 @@ extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
 extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Sets result to a rotation about X by rx, with no translation.
 ///
-/// @param      rx     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param rx The angle, 65536 a turn.
+/// @param[out] result The rotation matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_x_rotation_set(DEG2ANGLE(90.0), &rot);
+/// @endcode
 extern void fix16_mat43_x_rotation_set(angle_t rx, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Sets result to a rotation about Y by ry, with no translation.
 ///
-/// @param      ry     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param ry The angle, 65536 a turn.
+/// @param[out] result The rotation matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_y_rotation_set(DEG2ANGLE(90.0), &rot);
+/// @endcode
 extern void fix16_mat43_y_rotation_set(angle_t ry, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Sets result to a rotation about Z by rz, with no translation.
 ///
-/// @param      rz     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param rz The angle, 65536 a turn.
+/// @param[out] result The rotation matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_z_rotation_set(DEG2ANGLE(90.0), &rot);
+/// @endcode
 extern void fix16_mat43_z_rotation_set(angle_t rz, fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Sets result to a rotation by rx, ry and rz, with no translation.
 ///
-/// @param      rx     Not yet documented.
-/// @param      ry     Not yet documented.
-/// @param      rz     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param rx The angle about X, 65536 a turn.
+/// @param ry The angle about Y, 65536 a turn.
+/// @param rz The angle about Z, 65536 a turn.
+/// @param[out] result The rotation matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat43_rotation_set(DEG2ANGLE(45.0), DEG2ANGLE(90.0), DEG2ANGLE(0.0), &rot);
+/// @endcode
 extern void fix16_mat43_rotation_set(angle_t rx, angle_t ry, angle_t rz,
   fix16_mat43_t *result);
 
-/// @brief Not yet documented.
+/// @brief Writes m0 to buffer as text: the 3x3 rotation, a newline, then the translation between pipes.
 ///
-/// @param      m0       Not yet documented.
-/// @param[out] buffer   Not yet documented.
-/// @param      decimals Not yet documunted.
+/// @param m0 The matrix.
+/// @param buffer Where to write the string.
+/// @param decimals How many fraction digits to show.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The string length, not counting the NUL character.
+///
+/// @par Example
+/// @code{.c}
+/// len = fix16_mat43_str(&m, buf, 4);
+/// @endcode
 extern size_t fix16_mat43_str(const fix16_mat43_t *m0, char *buffer,
   int32_t decimals);
 

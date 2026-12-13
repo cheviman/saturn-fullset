@@ -3,9 +3,10 @@
  *    Description:  A fix16_mat43_t's words by rows or by columns, a turn about any axis by a sine and cosine, the
  *                  inverse of any matrix by its cofactors, and a look-at from a point to a point turned about the
  *                  view (#585)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A fix16_mat43_t takes a point p to rotation p + translation, p a column (fix16_mat43_stack.h). The in-place
@@ -28,6 +29,12 @@
  *    - A root is uint64_sqrt: floor(sqrt) of the exact 64-bit sum of the squares.
  *    - A value negated is negated as a 32-bit word: -32768.0 (H'80000000) stays itself. A word sum wraps modulo
  *      2^32. Neither saturates.
+ */
+
+/**
+ * @file
+ * @brief A fix16_mat43_t's words by rows or by columns, a turn about any axis by a sine and cosine, the inverse of any
+ * matrix by its cofactors, and a look-at from a point to a point turned about the view (#585).
  */
 
 #ifndef _JANUS_GAMEMATH_FIX16_MAT43_AFFINE_H_
@@ -68,9 +75,17 @@ typedef enum fix16_mat43_sum_rule {
 
 /// @brief @p result becomes the matrix whose @ref FIX16_MAT43_LAYOUT_WORDS words are @p words in @p layout. The
 /// words are copied, none changed.
+///
+/// @param result The matrix to load; its words are set from @p words, none changed.
+/// @param words The words to copy from, in @p layout.
+/// @param layout The layout of @p words.
 extern void fix16_mat43_words_load(fix16_mat43_t *result, const fix16_t *words, fix16_mat43_layout_t layout);
 
 /// @brief @p words becomes @p m0's @ref FIX16_MAT43_LAYOUT_WORDS words in @p layout, copied.
+///
+/// @param m0 The matrix to store.
+/// @param words The words to copy into, in @p layout.
+/// @param layout The layout of @p words.
 extern void fix16_mat43_words_store(const fix16_mat43_t *m0, fix16_t *words, fix16_mat43_layout_t layout);
 
 /// @brief @p m0 becomes @p m0 x T, T the turn about @p axis whose sine and cosine are @p sin_value and

@@ -2,9 +2,10 @@
  *    Name:         fix16_trig_trunc.h
  *    Description:  The sine, cosine and tangent of a 16-bit angle at every one of its 65536 steps, truncated toward
  *                  zero, and a value read from the program's own table at the angle's nearest step (#576)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.2.0: fix16_tan_trunc_step4, the tangent at the step of 4 below from a 16 KB table,
+ *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *                  09-12-2026 (0.2.0: fix16_tan_trunc_step4, the tangent at the step of 4 below from a 16 KB table,
  *                  #623; 0.1.1: the table's read builds in C++, where angle_t is a struct)
  *    Author:       Sebastian Toyos
  *
@@ -38,6 +39,12 @@
  *    tangents of half the angle (a field of view's) is read the same way.
  */
 
+/**
+ * @file
+ * @brief The sine, cosine and tangent of a 16-bit angle at every one of its 65536 steps, truncated toward zero, and a
+ * value read from the program's own table at the angle's nearest step (#576).
+ */
+
 #ifndef _JANUS_GAMEMATH_FIX16_TRIG_TRUNC_H_
 #define _JANUS_GAMEMATH_FIX16_TRIG_TRUNC_H_
 
@@ -56,9 +63,15 @@ __BEGIN_DECLS
 #define FIX16_TAN_TRUNC_POLE	((fix16_t)0x7FFFFFFF)
 
 /// @brief The sine of the angle, trunc(sin(2 pi a / 65536) * 65536) (the file's header).
+///
+/// @param angle The angle, 65536 a turn.
+/// @return trunc(sin(2 pi angle / 65536) * 65536).
 extern fix16_t fix16_sin_trunc(angle_t angle);
 
 /// @brief The cosine of the angle, trunc(cos(2 pi a / 65536) * 65536) (the file's header).
+///
+/// @param angle The angle, 65536 a turn.
+/// @return trunc(cos(2 pi angle / 65536) * 65536).
 extern fix16_t fix16_cos_trunc(angle_t angle);
 
 /// @brief The sine and the cosine of the angle, each as fix16_sin_trunc and fix16_cos_trunc give it.
@@ -66,6 +79,9 @@ extern fix16_t fix16_cos_trunc(angle_t angle);
 /// @param      angle      The angle, 65536 a turn.
 /// @param[out] result_sin Its sine.
 /// @param[out] result_cos Its cosine.
+///
+/// @cost 113.5 cycles a call with its loop and hash, against fix16_sincos's 64.8, on the native emulator
+/// 	(sdk/tests/fix16_trig_trunc.py; docs/decisions.md, the truncated tables).
 extern void fix16_sincos_trunc(angle_t angle, fix16_t *result_sin, fix16_t *result_cos);
 
 /// @brief The sine and the cosine of the angle taken at its step below, for a turn of fewer steps.
@@ -82,10 +98,22 @@ extern void fix16_sincos_trunc(angle_t angle, fix16_t *result_sin, fix16_t *resu
 extern void fix16_sincos_trunc_step(angle_t angle, uint32_t step_shift, fix16_t *result_sin, fix16_t *result_cos);
 
 /// @brief The tangent of the angle, trunc(tan(2 pi a / 65536) * 65536); FIX16_TAN_TRUNC_POLE at 16384 and 49152.
+///
+/// @param angle The angle, 65536 a turn.
+/// @return trunc(tan(2 pi angle / 65536) * 65536); FIX16_TAN_TRUNC_POLE at 16384 and 49152.
+///
+/// @cost 67.6 cycles a call with its loop and hash, against fix16_tan's 76.7, on the native emulator
+/// 	(sdk/tests/fix16_trig_trunc.py; docs/decisions.md, the truncated tables).
 extern fix16_t fix16_tan_trunc(angle_t angle);
 
 /// @brief The tangent of the angle taken at its step of 4 below: fix16_tan_trunc(a & ~3), from a 16 KB table (the
 /// file's header).
+///
+/// @param angle The angle, 65536 a turn; its 2 lowest bits are cleared before the lookup.
+/// @return fix16_tan_trunc of the angle with its 2 lowest bits cleared, from a 16 KB table.
+///
+/// @cost 65.3 cycles a call, against fix16_tan_trunc's 64.7, on the native emulator (sdk/tests/fix16_trig_trunc.py;
+/// 	docs/decisions.md, #623).
 extern fix16_t fix16_tan_trunc_step4(angle_t angle);
 
 /// @brief The value of the caller's table at the angle's nearest step (the file's header).

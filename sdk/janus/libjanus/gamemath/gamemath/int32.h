@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_INT32_H_
 #define _JANUS_GAMEMATH_INT32_H_
 
+/**
+ * @file
+ * @brief Declares int32_vec2_t, a 2-vector of int32_t components, with inline arithmetic operations (add, sub, scale,
+ * dup, zero) and a string formatting function.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>
@@ -47,9 +53,14 @@ typedef struct {
     (y)                                                                        \
 })
 
-/// @brief Not yet documented.
+/// @brief Sets both components of a 2-vector to zero.
 ///
-/// @param[out] result Not yet documented.
+/// @param[out] result The vector to zero.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_zero(&v);
+/// @endcode
 static inline void __always_inline
 int32_vec2_zero(int32_vec2_t *result)
 {
@@ -57,10 +68,15 @@ int32_vec2_zero(int32_vec2_t *result)
     result->y = 0;
 }
 
-/// @brief Not yet documented.
+/// @brief Copies one 2-vector into another, component by component.
 ///
-/// @param[in]  v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param[in] v0 The vector to copy from.
+/// @param[out] result The vector to copy into.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_dup(&a, &b);
+/// @endcode
 static inline void __always_inline
 int32_vec2_dup(const int32_vec2_t * __restrict v0,
   int32_vec2_t * __restrict result)
@@ -69,11 +85,16 @@ int32_vec2_dup(const int32_vec2_t * __restrict v0,
     result->y = v0->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Adds two 2-vectors, component by component, into result.
 ///
-/// @param[in]  v0     Not yet documented.
-/// @param[in]  v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param[in] v0 The first vector.
+/// @param[in] v1 The second vector.
+/// @param[out] result Where the sum is written.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_add(&a, &b, &c);
+/// @endcode
 static inline void __always_inline
 int32_vec2_add(const int32_vec2_t * __restrict v0,
   const int32_vec2_t * __restrict v1,
@@ -83,11 +104,16 @@ int32_vec2_add(const int32_vec2_t * __restrict v0,
     result->y = v0->y + v1->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Subtracts two 2-vectors, component by component, into result.
 ///
-/// @param[in]  v0     Not yet documented.
-/// @param[in]  v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param[in] v0 The vector to subtract from.
+/// @param[in] v1 The vector to subtract.
+/// @param[out] result Where the difference is written.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_sub(&a, &b, &c);
+/// @endcode
 static inline void __always_inline
 int32_vec2_sub(const int32_vec2_t * __restrict v0,
   const int32_vec2_t * __restrict v1,
@@ -97,11 +123,16 @@ int32_vec2_sub(const int32_vec2_t * __restrict v0,
     result->y = v0->y - v1->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a 2-vector by a scalar, component by component, into result.
 ///
-/// @param      scalar Not yet documented.
-/// @param[in]  v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param scalar The multiplier.
+/// @param[in] v0 The vector to scale.
+/// @param[out] result Where the scaled vector is written.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_scale(3, &a, &b);
+/// @endcode
 static inline void __always_inline
 int32_vec2_scale(int8_t scalar, const int32_vec2_t * __restrict v0,
   int32_vec2_t * __restrict result)
@@ -110,10 +141,15 @@ int32_vec2_scale(int8_t scalar, const int32_vec2_t * __restrict v0,
     result->y = scalar * v0->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a 2-vector by a scalar in place, component by component.
 ///
-/// @param scalar Not yet documented.
-/// @param in_out Not yet documented.
+/// @param scalar The multiplier.
+/// @param in_out The vector to scale in place.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_scaled(2, &v);
+/// @endcode
 static inline void __always_inline
 int32_vec2_scaled(int8_t scalar, int32_vec2_t *in_out)
 {
@@ -121,12 +157,17 @@ int32_vec2_scaled(int8_t scalar, int32_vec2_t *in_out)
     in_out->y = scalar * in_out->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Formats a 2-vector as "(x,y)" into a buffer.
 ///
-/// @param      v0     Not yet documented.
-/// @param[out] buffer Not yet documented.
+/// @param v0 The vector to format.
+/// @param buffer The buffer to write into.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The string length, not counting the NUL character.
+///
+/// @par Example
+/// @code{.c}
+/// int32_vec2_str(&v, buf);
+/// @endcode
 extern size_t int32_vec2_str(const int32_vec2_t *v0, char *buffer);
 
 /// @}
