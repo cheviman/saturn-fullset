@@ -7,7 +7,7 @@
  *                  expected, red when one is not.
  *    Version:      0.1.0
  *    Created:      04-12-2026
- *    Modified:     04-12-2026
+ *    Modified:      04-12-2026
  *    Author:       Sebastian Toyos
  *
  *    What the manual says (4.6.2 and table 4.10, p. 75; 6.3.2 items 3 and 4, p. 121): no interrupt, the user break
