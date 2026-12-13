@@ -24,6 +24,12 @@
 #ifndef _JANUS_GAMEMATH_UINT32_H_
 #define _JANUS_GAMEMATH_UINT32_H_
 
+/**
+ * @file
+ * @brief Declares utility functions for 32-bit unsigned integer operations, including logarithms, powers of two, and
+ * bitwise rounding.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>
@@ -35,33 +41,54 @@ __BEGIN_DECLS
 /// @ingroup MATH
 /// @{
 
-/// @brief Not yet documented.
+/// @brief Returns the base-2 logarithm of a 32-bit unsigned integer, computed by binary search (returns 0 when the
+/// value is 0).
 ///
-/// @param value Not yet documented.
+/// @param value The number to take the logarithm of.
 ///
-/// @returns Not yet documented.
+/// @return The integer base-2 logarithm of value.
+///
+/// @par Example
+/// @code{.c}
+/// uint32_log2(256);
+/// @endcode
 extern uint32_t uint32_log2(uint32_t value);
 
-/// @brief Not yet documented.
+/// @brief Returns the base-2 logarithm of a 32-bit unsigned integer by counting right-shifts until the value reaches 1.
 ///
-/// @param value Not yet documented.
+/// @param value The number to take the logarithm of.
 ///
-/// @returns Not yet documented.
+/// @return The integer base-2 logarithm of value.
+///
+/// @par Example
+/// @code{.c}
+/// uint32_loop_log2(256);
+/// @endcode
 extern uint32_t uint32_loop_log2(uint32_t value);
 
-/// @brief Not yet documented.
+/// @brief Rounds a 32-bit unsigned integer up to the next power of two.
 ///
-/// @param value Not yet documented.
+/// @param value The number to round up.
 ///
-/// @returns Not yet documented.
+/// @return The smallest power of two that is greater than or equal to value.
+///
+/// @par Example
+/// @code{.c}
+/// uint32_pow2_round_next(100);
+/// @endcode
 extern uint32_t uint32_pow2_round_next(uint32_t value);
 
-/// @brief Not yet documented.
+/// @brief Rounds a 32-bit unsigned integer up to a multiple of 2^pow.
 ///
-/// @param value Not yet documented.
-/// @param pow   Not yet documented.
+/// @param value The number to round.
+/// @param pow The exponent: the result is a multiple of 2^pow.
 ///
-/// @returns Not yet documented.
+/// @return The smallest multiple of 2^pow that is value or more.
+///
+/// @par Example
+/// @code{.c}
+/// uint32_pow2_round(100, 4);
+/// @endcode
 static inline uint32_t __always_inline
 uint32_pow2_round(uint32_t value, uint32_t pow)
 {

@@ -13,7 +13,7 @@
 void
 rgb1555_rgb888_conv(const rgb1555_t *rgb1555, rgb888_t *result)
 {
-    *result = RGB1555_RGB888(color->msb, rgb1555->r, rgb1555->g, rgb1555->b, 0);
+    *result = RGB1555_RGB888(rgb1555->msb, rgb1555->r, rgb1555->g, rgb1555->b, 0);
 }
 
 void

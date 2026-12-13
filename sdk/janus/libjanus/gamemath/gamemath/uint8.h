@@ -8,6 +8,11 @@
 #ifndef _JANUS_GAMEMATH_UINT8_H_
 #define _JANUS_GAMEMATH_UINT8_H_
 
+/**
+ * @file
+ * @brief Declares 2- and 3-component vector types of `uint8_t` with initializer and construction macros.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

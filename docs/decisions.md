@@ -11722,6 +11722,17 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   inside p. 17's 300 us, and the test's shots are there too by design (that is where the race is). Which page the
   console follows is not measured: proposed as its own issue.
 
+### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
+
+- Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel
+  as `x << 3 | x >> 2`: 0 to 0, 1 to 8, 16 to 132, 31 to 255, the 32 values spread evenly over 0 to 255. libyaul's
+  rule put the value's own low 3 bits under it (1 to 9, 16 to 128), which differs at 28 of the 32 values. A choice
+  of arithmetic, not a hardware fact. Found while documenting gamemath (#44); no other 5 to 8 widening is in the
+  repository.
+- `sdk/tests/rgb1555_rgb888.py`: every 5-bit value of each channel through the macro and the function on the native,
+  against the formula. Its control, libyaul's rule, fails 62 of the 64 results there (only the line whose three
+  channels are all 0, 10, 21 or 31 agrees), and the check fails it offline before each run.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

@@ -8,6 +8,12 @@
 #ifndef _MIC3D_H_
 #define _MIC3D_H_
 
+/**
+ * @file
+ * @brief Declares the libmic3d interface for camera setup, mesh and command rendering, texture lists, lighting, depth
+ * cueing, and Gouraud shading on the Sega Saturn VDP1.
+ */
+
 #include <cpu/perf.h>
 
 #include <mic3d/config.h>
@@ -40,7 +46,12 @@
  * what it draws is as it was */
 #include <mic3d/model_draw.h>
 
+/**
+ * Packs a texture's width and height into a 16-bit value: the width in 8-dot units in the high byte, the height in the
+ * low byte.
+ */
 #define TEXTURE_SIZE(w, h)       ((uint16_t)((((w) >> 3) << 8) | ((h) & 255)))
+/** Gives a VDP1 VRAM address's index in 8-byte units, for a Gouraud table slot or a character's VRAM address. */
 #define TEXTURE_VRAM_INDEX(addr) ((uint16_t)((uintptr_t)(addr) >> 3))
 
 __BEGIN_DECLS
@@ -72,21 +83,65 @@ __BEGIN_DECLS
  * where every field draws its own lines of the same list: the program puts it
  * once, as in any other mode */
 
-/* A frame holds as many commands (one for each face drawn, each quad of a cut
+/** A frame holds as many commands (one for each face drawn, each quad of a cut
  * one, each piece and each command inserted) as the smaller of two limits
  * (#372). The program's command table region (vdp1_vram_partitions_set, before
  * the frame's first command) holds its tables but the 3 of them libmic3d's
  * preamble takes: 2045 of Janus's default 2048. The work area holds
  * CONFIG_MIC3D_CMDT_COUNT less one: 2047. One command more stops on an assert
- * that names the limit and its size */
+ * that names the limit and its size
+ *
+ * @param workarea The work area to initialize; its buffers must be non-NULL and correctly aligned.
+ */
 extern void mic3d_init(workarea_mic3d_t *workarea);
 
+/**
+ * Sets the camera type used by the renderer.
+ *
+ * @param type The camera type to assign.
+ *
+ * @par Example
+ * @code{.c}
+ * camera_type_set(CAMERA_TYPE_PERSPECTIVE);
+ * @endcode
+ */
 extern void camera_type_set(camera_type_t type);
+/**
+ * Builds the camera matrix from the camera's position, target and up vector.
+ *
+ * @param camera The camera to look from; must not be NULL.
+ *
+ * @par Example
+ * @code{.c}
+ * camera_lookat(&camera);
+ * @endcode
+ */
 extern void camera_lookat(const camera_t *camera);
+/**
+ * Moves the camera to the given position, keeping its current rotation.
+ *
+ * @param camera The camera whose position to move to; must not be NULL.
+ *
+ * @par Example
+ * @code{.c}
+ * camera_moveto(&camera);
+ * @endcode
+ */
 extern void camera_moveto(const camera_t *camera);
+/**
+ * Returns the renderer's camera matrix: camera_lookat builds it whole, camera_moveto only sets its translation, keeping
+ * its rotation.
+ *
+ * @return The renderer's camera matrix.
+ *
+ * @par Example
+ * @code{.c}
+ * fix16_mat43_t *cam = camera_matrix_get();
+ * @endcode
+ */
 extern fix16_mat43_t *camera_matrix_get(void);
 
-/* RENDER_CPUS_SPLIT posts the slave's half of each mesh's points as a job of
+/** RENDER_CPUS_SPLIT posts the slave's half of each mesh's points as a job of
  * Janus's job system (cpu/job.h, #49), which shares the slave with the
  * program's own jobs. If the program hasn't started it (cpu_jobs_init),
  * RENDER_CPUS_SPLIT does, and the job system then keeps cpu_dual's entries and
@@ -95,29 +150,140 @@ extern fix16_mat43_t *camera_matrix_get(void);
  * its own (cpu_dual_slave_set) after this. While a mesh is drawn split the slave
  * must be one of the job system's workers (cpu_jobs_workers_set); if the job
  * table is full, drawing it first does the program's jobs, some of them on
- * the master (cpu_jobs_wait) */
+ * the master (cpu_jobs_wait)
+ *
+ * @param cpus The CPU split mode to use for mesh rendering.
+ */
 extern void render_cpus_set(render_cpus_t cpus);
-/* The slave's time for libmic3d's work in the last frame (up to the last
+/** The slave's time for libmic3d's work in the last frame (up to the last
  * render_end), on the slave's own FRT: read with cpu_perf_ticks_get or
- * cpu_perf_us_get */
+ * cpu_perf_us_get
+ *
+ * @return The slave's timing for the last frame, on the slave's own FRT.
+ */
 extern const cpu_perf_t *render_slave_perf_get(void);
 
+/**
+ * Turns on the given render flags without changing the others.
+ *
+ * @param flags The flags to add.
+ *
+ * @par Example
+ * @code{.c}
+ * render_enable(RENDER_FLAGS_FLAT_LIGHTING);
+ * @endcode
+ */
 extern void render_enable(render_flags_t flags);
+/**
+ * Turns off the given render flags without changing the others.
+ *
+ * @param flags The flags to clear.
+ *
+ * @par Example
+ * @code{.c}
+ * render_disable(RENDER_FLAGS_DEPTH_CUE);
+ * @endcode
+ */
 extern void render_disable(render_flags_t flags);
+/**
+ * Replaces all render flags with the given value.
+ *
+ * @param flags The new set of flags.
+ *
+ * @par Example
+ * @code{.c}
+ * render_flags_set(RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE);
+ * @endcode
+ */
 extern void render_flags_set(render_flags_t flags);
+/**
+ * Sets the field of view angle for the perspective projection.
+ *
+ * @param fov_angle The angle in the SDK's angle type.
+ *
+ * @par Example
+ * @code{.c}
+ * render_perspective_set(60);
+ * @endcode
+ */
 extern void render_perspective_set(angle_t fov_angle);
+/**
+ * Sets the scale factor for the orthographic projection.
+ *
+ * @param scale The scale in fixed point (16.16).
+ *
+ * @par Example
+ * @code{.c}
+ * render_orthographic_set(FIX16(1.0));
+ * @endcode
+ */
 extern void render_orthographic_set(fix16_t scale);
+/**
+ * Sets the near plane's sort list level.
+ *
+ * @param level The sort list level for the near plane.
+ *
+ * @par Example
+ * @code{.c}
+ * render_near_level_set(0);
+ * @endcode
+ */
 extern void render_near_level_set(uint32_t level);
+/**
+ * Sets the far plane's sort list level.
+ *
+ * @param level The sort list level for the far plane.
+ *
+ * @par Example
+ * @code{.c}
+ * render_far_level_set(255);
+ * @endcode
+ */
 extern void render_far_level_set(uint32_t level);
+/**
+ * Sets the sort list buffer and its count, used for depth sorting of faces and inserted commands.
+ *
+ * @param sort_list_buffer The buffer for sort lists; must not be NULL.
+ * @param count The number of sort lists; must be a power of two.
+ *
+ * @par Example
+ * @code{.c}
+ * render_sort_depth_set(my_sort_lists, 256);
+ * @endcode
+ */
 extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count);
+/**
+ * Finishes the frame: sorts all accumulated commands, sets up the VDP1 subroutine call, and puts the command list to
+ * the VDP1.
+ *
+ * @par Example
+ * @code{.c}
+ * render_end();
+ * @endcode
+ */
 extern void render_end(void);
-/* The commands the last render_end gave the VDP1: the meshes' faces it drew
+/** The commands the last render_end gave the VDP1: the meshes' faces it drew
  * (culled ones are not there) and the program's own (render_cmdt_insert), not
- * the clear polygon nor the list's own commands; 0 before the first (#417) */
+ * the clear polygon nor the list's own commands; 0 before the first (#417)
+ *
+ * @return The number of commands the last render_end gave the VDP1, or 0 before the first.
+ */
 extern uint32_t render_cmdt_count_get(void);
+/**
+ * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
+ * for the frame.
+ *
+ * @param mesh The mesh to draw; must not be NULL.
+ * @param world_matrix The mesh's world transformation matrix; must not be NULL.
+ *
+ * @par Example
+ * @code{.c}
+ * render_mesh_xform(&my_mesh, &world_matrix);
+ * @endcode
+ */
 extern void render_mesh_xform(const mesh_t *mesh,
   const fix16_mat43_t *world_matrix);
-/* A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
+/** A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
  * front), unless all it draws is past one side of the screen: worked out from
  * the words its command reads, its four vertices, a normal sprite's A and
  * size, a scaled sprite's two vertices or zoom point and display width, a
@@ -127,22 +293,56 @@ extern void render_mesh_xform(const mesh_t *mesh,
  * Gouraud shading on the turned copy points at a table of
  * light_gst_set's pool with cmdt's entries turned the same way (#312), so a
  * program that inserts Gouraud commands sets that pool, lit or not. cmdt and
- * its own table are never changed */
+ * its own table are never changed
+ *
+ * @param cmdt The command to insert; must not be NULL.
+ * @param depth_z The depth for sorting, a view-space z (negative in front).
+ */
 extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
+/**
+ * Inserts a VDP1 command into the frame's sort without checking screen bounds; commands at or above
+ * VDP1_CMDT_USER_CLIP_COORD are still rejected.
+ *
+ * @param cmdt The command to insert; must not be NULL.
+ * @param depth_z The depth for sorting, a view-space z (negative in front).
+ *
+ * @par Example
+ * @code{.c}
+ * render_cmdt_nocheck_insert(&my_cmdt, FIX16(-100.0));
+ * @endcode
+ */
 extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
   fix16_t depth_z);
-/* A program's point projected as a mesh's point is (#396): with either camera
+/** A program's point projected as a mesh's point is (#396): with either camera
  * its screen point is the vertex a mesh with that point and that world matrix
  * would have, y included, so a command placed on it lands on the mesh; past
  * int16_t's range it is held at the end it is past, as a mesh's is (#142).
  * depth_value is the perspective's screen distance over z, or the
- * orthographic camera's z */
+ * orthographic camera's z
+ *
+ * @param world_matrix The mesh's world transformation matrix; must not be NULL.
+ * @param point The world-space point to project; must not be NULL.
+ * @param xform The output screen-space result; must not be NULL.
+ */
 extern void render_point_xform(const fix16_mat43_t *world_matrix,
   const fix16_vec3_t *point, xform_t *xform);
+/**
+ * Projects an array of world-space points through the camera and world matrix into screen-space xform_t values.
+ *
+ * @param world_matrix The world transformation matrix; must not be NULL.
+ * @param points The array of world-space points; must not be NULL.
+ * @param xforms The output array of transformed points; must not be NULL.
+ * @param count The number of points to transform.
+ *
+ * @par Example
+ * @code{.c}
+ * render_points_xform(&world_matrix, points, xforms, 8);
+ * @endcode
+ */
 extern void render_points_xform(const fix16_mat43_t *world_matrix,
   const fix16_vec3_t *points, xform_t *xforms, uint32_t count);
 
-/* Draws each textured face that has a corner less than distance in front of
+/** Draws each textured face that has a corner less than distance in front of
  * the eye, and whose texture has pieces (tlist_pieces_set), as that many
  * faces, each with its own piece of the character (#147): the VDP1 maps a
  * character onto a quad with no perspective, which near the eye is far from
@@ -153,31 +353,118 @@ extern void render_points_xform(const fix16_mat43_t *world_matrix,
  * pieces; set before a mesh, it is that mesh's. The orthographic camera has no
  * perspective to gain from it */
 #define RENDER_SUBDIVIDE_NEVER  ((fix16_t)0)
+/** Subdivides every textured face that has pieces, regardless of distance. */
 #define RENDER_SUBDIVIDE_ALWAYS ((fix16_t)INT32_MAX)
+/**
+ * Sets the distance threshold for subdividing textured faces into pieces.
+ *
+ * @param distance The distance in front of the eye; RENDER_SUBDIVIDE_NEVER (0) disables subdivision,
+ * RENDER_SUBDIVIDE_ALWAYS subdivides all.
+ *
+ * @par Example
+ * @code{.c}
+ * render_subdivide_set(FIX16(50.0));
+ * @endcode
+ */
 extern void render_subdivide_set(fix16_t distance);
 
-/* Sets the texture list and leaves it with no pieces */
+/**
+ * Sets the texture list and leaves it with no pieces
+ *
+ * @param textures The texture list to set; NULL clears the count.
+ * @param count The number of textures in the list.
+ */
 extern void tlist_set(const texture_t *textures, uint16_t count);
+/**
+ * Returns the texture list pointer set by tlist_set.
+ *
+ * @return The texture list pointer.
+ *
+ * @par Example
+ * @code{.c}
+ * const texture_t *textures = tlist_get();
+ * @endcode
+ */
 extern const texture_t *tlist_get(void);
-/* The pieces of the texture list's textures, by texture slot (#147): those of
- * a slot past count, or of any with NULL, are none */
+/** The pieces of the texture list's textures, by texture slot (#147): those of
+ * a slot past count, or of any with NULL, are none
+ *
+ * @param pieces The texture pieces to set; NULL clears the count.
+ * @param count The number of texture piece entries.
+ */
 extern void tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count);
-/* Makes the pieces of a texture whose character, of color_mode, is already in
+/** Makes the pieces of a texture whose character, of color_mode, is already in
  * VDP1 VRAM. One column takes no more VRAM, since each piece is some of the
  * character's own rows. With more columns the character is copied to vram_base
  * column by column, as many bytes as it has, and the whole one stays where it
  * is. columns and rows divide the character into pieces of whole dots, each a
  * multiple of 8 dots wide and of 32 bytes in all, or it stops on an assert. A
  * character with end codes can't be cut in columns: each piece starts counting
- * them again. Returns the bytes used from vram_base */
+ * them again. Returns the bytes used from vram_base
+ *
+ * @param pieces The output piece descriptor; must not be NULL.
+ * @param texture The texture whose character to cut into pieces; must not be NULL.
+ * @param color_mode The character's colour mode, used to compute piece pitch.
+ * @param columns The number of columns to divide the character into.
+ * @param rows The number of rows to divide the character into; at most UINT8_MAX.
+ * @param vram_base The VRAM address to copy columns to when there is more than one column.
+ * @return The bytes used from vram_base, or 0 when there is one column.
+ */
 extern uint32_t tlist_pieces_make(texture_pieces_t *pieces,
   const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns,
   uint32_t rows, vdp1_vram_t vram_base);
 
+/**
+ * Sets the Gouraud shading table pool for lighting, with its count and VRAM base address.
+ *
+ * @param gouraud_tables The array of Gouraud tables.
+ * @param count The number of tables in the pool.
+ * @param vram_base The VRAM address where the tables are placed.
+ *
+ * @par Example
+ * @code{.c}
+ * light_gst_set(my_gst_pool, 4, VDP1_VRAM(0x70000));
+ * @endcode
+ */
 extern void light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count,
   vdp1_vram_t vram_base);
+/**
+ * Sets the direction light id travels, in world space: a vertex whose normal, turned by its world matrix, points
+ * against it is lit fully, one at a right angle or turned away is not lit by it. The vector is stored as given and is
+ * not normalized here.
+ *
+ * @param id The light's index; must be less than LIGHT_COUNT.
+ * @param dir The direction vector; must not be NULL.
+ *
+ * @par Example
+ * @code{.c}
+ * fix16_vec3_t dir = FIX16_VEC3_INITIALIZER(1.0, -1.0, 0.0); light_dir_set(0, &dir);
+ * @endcode
+ */
 extern void light_dir_set(light_id_t id, const fix16_vec3_t *dir);
+/**
+ * Sets the colour of a light, with each channel in the range 0 to 31.
+ *
+ * @param id The light's index; must be less than LIGHT_COUNT.
+ * @param color The light's RGB colour.
+ *
+ * @par Example
+ * @code{.c}
+ * rgb1555_t white = {31, 31, 31}; light_color_set(0, white);
+ * @endcode
+ */
 extern void light_color_set(light_id_t id, rgb1555_t color);
+/**
+ * Turns a light on or off; an off light keeps its direction and colour.
+ *
+ * @param id The light's index; must be less than LIGHT_COUNT.
+ * @param enabled True to turn the light on, false to turn it off.
+ *
+ * @par Example
+ * @code{.c}
+ * light_toggle(0, true);
+ * @endcode
+ */
 extern void light_toggle(light_id_t id, bool enabled);
 
 /* Flat lighting (#574), with RENDER_FLAGS_FLAT_LIGHTING: each face of a mesh
@@ -207,7 +494,7 @@ extern void light_toggle(light_id_t id, bool enabled);
  * colour: any other face is drawn as the mesh has it, and with no light on no
  * face is lit. R n is the turned normal only when R is a rotation */
 
-/* The rule flat lighting lights a face by (#580). LIGHT_FLAT_RULE_SUM, the
+/** The rule flat lighting lights a face by (#580). LIGHT_FLAT_RULE_SUM, the
  * default, is the one above. LIGHT_FLAT_RULE_ONE_LEVEL takes light id alone,
  * when it is on (with it off no face is lit), and its direction's colour
  * (light_color_set) is not read: with d = W_id . n, row id of W above dotted
@@ -225,10 +512,14 @@ extern void light_toggle(light_id_t id, bool enabled);
  * both sides, PLANE_TYPE_DOUBLE, seen with its corners turned the other way
  * on the screen), and a cut face's is that of what is left of it. It lights
  * the faces the sum lights, untextured with an RGB code. Set before a mesh,
- * it is that mesh's */
+ * it is that mesh's
+ *
+ * @param rule The flat lighting rule to use.
+ * @param id The light index for LIGHT_FLAT_RULE_ONE_LEVEL; must be less than LIGHT_COUNT.
+ */
 extern void light_flat_rule_set(light_flat_rule_t rule, light_id_t id);
 
-/* Depth cueing (#574), with RENDER_FLAGS_DEPTH_CUE: each face takes one of
+/** Depth cueing (#574), with RENDER_FLAGS_DEPTH_CUE: each face takes one of
  * count Gouraud tables at gst_base in VDP1 VRAM, its depth's level's, in
  * CMDGRDA, and Gouraud shading in CMDPMOD (bit 2), whatever the mesh gives
  * it. near and far are distances in front of the eye, in units, near less
@@ -254,11 +545,17 @@ extern void light_flat_rule_set(light_flat_rule_t rule, light_id_t id);
  * as it is, whichever way the face's corners go out (turned for the screen's
  * sides, a cut face's quads): one with four equal entries shades the face
  * evenly. A face has one CMDGRDA, so the depth cue's level replaces the
- * mesh's own table and RENDER_FLAGS_LIGHTING's */
+ * mesh's own table and RENDER_FLAGS_LIGHTING's
+ *
+ * @param gst_base The VRAM address of the first Gouraud table; must be on an 8-byte boundary.
+ * @param count The number of Gouraud tables; must not be zero.
+ * @param near The near plane distance in front of the eye, in units.
+ * @param far The far plane distance in front of the eye, in units; must be greater than near.
+ */
 extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
   fix16_t near, fix16_t far);
 
-/* The depth cue's levels by a shift (#580), in place of the even spread
+/** The depth cue's levels by a shift (#580), in place of the even spread
  * above until render_depth_cue_set: 2^levels_log2 Gouraud tables at gst_base
  * over 2^range_log2 sort lists from near's, k0 = key(near) as above, each
  * level 2^(range_log2 - levels_log2) sort lists deep:
@@ -271,14 +568,59 @@ extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
  * (render_depth_shift_grda, mic3d/shade_rules.h). A face at near or nearer
  * takes the first table and one 2^range_log2 sort lists past it or farther
  * the last. The tables are the program's, as above: levels_log2 is at most
- * 16, VDP1 VRAM's 512 KiB of 8-byte tables (§5.4, page 66) */
+ * 16, VDP1 VRAM's 512 KiB of 8-byte tables (§5.4, page 66)
+ *
+ * @param gst_base The VRAM address of the first Gouraud table; must be on an 8-byte boundary.
+ * @param near The near plane distance in front of the eye, in units.
+ * @param range_log2 The log2 of the number of sort lists the range spans.
+ * @param levels_log2 The log2 of the number of Gouraud tables; at most DEPTH_CUE_LEVELS_LOG2_MAX.
+ */
 extern void render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near,
   uint32_t range_log2, uint32_t levels_log2);
 
+/**
+ * Sets the VRAM base address for Gouraud shading tables and calculates the slot base.
+ *
+ * @param vram_base The VRAM address for the Gouraud table pool.
+ *
+ * @par Example
+ * @code{.c}
+ * gst_set(VDP1_VRAM(0x70000));
+ * @endcode
+ */
 extern void gst_set(vdp1_vram_t vram_base);
+/**
+ * Clears the Gouraud shading table base address by setting it to zero.
+ *
+ * @par Example
+ * @code{.c}
+ * gst_unset();
+ * @endcode
+ */
 extern void gst_unset(void);
+/**
+ * Copies Gouraud shading tables to the VRAM address set by gst_set.
+ *
+ * @param gouraud_tables The tables to copy.
+ * @param put_count The number of tables to copy.
+ *
+ * @par Example
+ * @code{.c}
+ * gst_put(my_tables, 4);
+ * @endcode
+ */
 extern void gst_put(const vdp1_gouraud_table_t *gouraud_tables,
     uint32_t put_count);
+/**
+ * Waits for the transfers gst_put (and the lights' __light_gst_put) started since the last wait: one on the CPU's DMAC,
+ * one on the SCU's DMA, or both when tables came from both work RAMs. A transfer it has waited for is forgotten, so the
+ * next wait without a gst_put returns at once (#113).
+ *
+ * @par Example
+ * @code{.c}
+ * gst_put_wait();
+ * @endcode
+ */
 extern void gst_put_wait(void);
 
 __END_DECLS

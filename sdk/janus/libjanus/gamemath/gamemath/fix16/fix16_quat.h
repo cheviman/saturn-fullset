@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_FIX16_QUAT_H_
 #define _JANUS_GAMEMATH_FIX16_QUAT_H_
 
+/**
+ * @file
+ * @brief Declares fixed-point quaternion types, Euler and axis-angle conversions, conjugation, multiplication, and
+ * string output.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -47,16 +53,17 @@
 #if !defined(__cplusplus)
 /// @brief Fixed point Q16.16.
 typedef struct {
+    /** The quaternion's vector part (x, y, z), in fixed point Q16.16. */
     fix16_vec3_t comp;
-    /// @brief Not yet documented.
+    /// @brief The quaternion's scalar part, in fixed point Q16.16.
     fix16_t w;
 } fix16_quat_t;
 #else
 /// @brief Fixed point Q16.16.
 struct fix16_quat_t {
-    /// @brief Not yet documented.
+    /// @brief The quaternion's vector part (x, y, z), in fixed point Q16.16. C++ form of the same type.
     fix16_vec3_t comp;
-    /// @brief Not yet documented.
+    /// @brief The quaternion's scalar part, in fixed point Q16.16. C++ form of the same type.
     fix16_t w;
 
     fix16_quat_t()                    = default;
@@ -148,35 +155,55 @@ extern void fix16_quat_axis_angle(const fix16_vec3_t *axis, angle_t angle,
 extern void fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
   fix16_t cos_value, fix16_quat_t *result);
 
-/// @brief Not yet documented.
+/// @brief Negates the vector part and keeps the scalar part, giving the conjugate quaternion.
 ///
-/// @param      q0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param q0 The quaternion to conjugate.
+/// @param[out] result The conjugate.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_quat_conjugate(&q, &qc);
+/// @endcode
 extern void fix16_quat_conjugate(const fix16_quat_t *q0, fix16_quat_t *result);
 
-/// @brief Not yet documented.
+/// @brief The quaternion product q0 q1 (Hamilton's), into result.
 ///
-/// @param      q0     Not yet documented.
-/// @param      q1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param q0 The first quaternion.
+/// @param q1 The second quaternion.
+/// @param[out] result The product.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_quat_mul(&a, &b, &c);
+/// @endcode
 extern void fix16_quat_mul(const fix16_quat_t *q0, const fix16_quat_t *q1,
   fix16_quat_t *result);
 
-/// @brief Not yet documented.
+/// @brief Rotates a vector by a quaternion (q0 * v0 * q0_conjugate), into result.
 ///
-/// @param      q0     Not yet documented.
-/// @param      v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param q0 The rotation quaternion.
+/// @param v0 The vector to rotate.
+/// @param[out] result The rotated vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_quat_vec3_mul(&q, &v, &vr);
+/// @endcode
 extern void fix16_quat_vec3_mul(const fix16_quat_t *q0,
   const fix16_vec3_t *v0, fix16_vec3_t *result);
 
-/// @brief Not yet documented.
+/// @brief Formats a quaternion as "<x,y,z,w>" into buffer.
 ///
-/// @param      q0       Not yet documented.
-/// @param[out] buffer   Not yet documented.
-/// @param      decimals Not yet documented.
+/// @param q0 The quaternion.
+/// @param buffer The output buffer.
+/// @param decimals The number of decimal places for each component.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The string length, not counting the NUL character.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_quat_str(&q, buf, 7);
+/// @endcode
 extern size_t fix16_quat_str(const fix16_quat_t *q0, char *buffer,
   int32_t decimals);
 

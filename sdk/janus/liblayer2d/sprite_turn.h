@@ -4,9 +4,10 @@
  *                  character turned by an angle with Janus's sine, drawn as a distorted sprite through
  *                  draw_list_sprite_add. The VDP1 scales a sprite from a zoom point but doesn't turn one; four
  *                  corners do.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (0.2.0: the corners walked by their sides as an option, over sprite_turn_fine.h, #577)
+ *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *                  08-12-2026 (0.2.0: the corners walked by their sides as an option, over sprite_turn_fine.h, #577)
  *    Author:       Sebastian Toyos
  *
  *    The corners are sprite_turn_fine.h's, with the position in whole dots, and their dots are its
@@ -52,6 +53,13 @@
  *    a dot nearer the true rotation. libsgl's slDispSpriteHV calls sprite_turn_fine_corners with it (#577).
  */
 
+/**
+ * @file
+ * @brief A sprite scaled, flipped and turned about its zoom point (#573, #484): the four corners of a character turned
+ * by an angle with Janus's sine, drawn as a distorted sprite through draw_list_sprite_add. The VDP1 scales a sprite
+ * from a zoom point but doesn't turn one; four corners do.
+ */
+
 #ifndef _LAYER2D_SPRITE_TURN_H_
 #define _LAYER2D_SPRITE_TURN_H_
 
@@ -72,34 +80,54 @@ __BEGIN_DECLS
 // can draw is far inside: its coordinates are -1024..1023, ST-013-R3 6.7, p. 105, which draw_list_sprite_add
 // checks).
 
-// How a sprite turns.
+/// How a sprite turns.
 typedef struct sprite_turn {
-	// Where the zoom dot is drawn, in dots (CMDXA and CMDYA of the scaled sprite, 6.1, p. 74).
+	/// Where the zoom dot is drawn, in dots (CMDXA and CMDYA of the scaled sprite, 6.1, p. 74).
 	int16_vec2_t position;
-	// Which dot of the character turns: one of the nine codes (Figure 6.1, p. 73). VDP1_CMDT_ZOOM_POINT_NONE
-	// isn't one, and stops the program with an assert.
+	/// Which dot of the character turns: one of the nine codes (Figure 6.1, p. 73). VDP1_CMDT_ZOOM_POINT_NONE
+	/// isn't one, and stops the program with an assert.
 	vdp1_cmdt_zoom_point_t zoom_point;
-	// The scales across and down (fix16_t: 1.0 is the character's own size); a negative one mirrors.
+	/// The scales across and down (fix16_t: 1.0 is the character's own size); a negative one mirrors.
 	fix16_t scale_x;
+	/**
+	 * The scale down the character in fix16_t (1.0 is the character's own size); a negative one mirrors the corners
+	 * across the zoom point.
+	 */
 	fix16_t scale_y;
-	// The turn: angle_t, 65536 a turn, clockwise on the screen.
+	/// The turn: angle_t, 65536 a turn, clockwise on the screen.
 	angle_t angle;
-	// The rule of sprite_turn_fine.h, 0 for the default: each corner exact, rounded once to the nearest dot.
+	/// The rule of sprite_turn_fine.h, 0 for the default: each corner exact, rounded once to the nearest dot.
 	sprite_turn_corners_rule_t rule;
 } sprite_turn_t;
 
-// The four corners, A, B, C and D (vdp1/corners.h's VDP1_CORNERS_A..D), of a width x height character turned as
-// turn says, by the rule turn chooses. Writes no VDP1: a program can look at where a sprite falls before it adds it.
+/// The four corners, A, B, C and D (vdp1/corners.h's VDP1_CORNERS_A..D), of a width x height character turned as
+/// turn says, by the rule turn chooses. Writes no VDP1: a program can look at where a sprite falls before it adds it.
+///
+/// @param turn The turn: position, zoom point, scale, angle and rule.
+/// @param width The character's width in dots.
+/// @param height The character's height in dots.
+/// @param corners The four corners, A, B, C and D, where the character falls.
 void sprite_turn_corners(const sprite_turn_t *turn, uint16_t width, uint16_t height, int16_vec2_t *corners);
 
-// The same with the sine and cosine given: what sprite_turn_corners does once fix16_sincos(turn->angle) has
-// given them, for a program that turns several sprites by one angle; turn->angle isn't read.
+/// The same with the sine and cosine given: what sprite_turn_corners does once fix16_sincos(turn->angle) has
+/// given them, for a program that turns several sprites by one angle; turn->angle isn't read.
+///
+/// @param turn The turn: position, zoom point, scale and rule; turn->angle isn't read.
+/// @param width The character's width in dots.
+/// @param height The character's height in dots.
+/// @param sine The sine of the angle, fix16_sincos's.
+/// @param cosine The cosine of the angle, fix16_sincos's.
+/// @param corners The four corners, A, B, C and D, where the character falls.
 void sprite_turn_corners_sincos(const sprite_turn_t *turn, uint16_t width, uint16_t height, fix16_t sine,
     fix16_t cosine, int16_vec2_t *corners);
 
-// Adds sprite turned: a distorted sprite (DRAW_LIST_FORM_DISTORTED) whose points are sprite_turn_corners's for
-// sprite's width and height, the rest of sprite as it is (its form, zoom point and points aren't read), at depth,
-// through draw_list_sprite_add, which checks what the VDP1 won't take.
+/// Adds sprite turned: a distorted sprite (DRAW_LIST_FORM_DISTORTED) whose points are sprite_turn_corners's for
+/// sprite's width and height, the rest of sprite as it is (its form, zoom point and points aren't read), at depth,
+/// through draw_list_sprite_add, which checks what the VDP1 won't take.
+///
+/// @param sprite The sprite to add; its form, zoom point and points aren't read.
+/// @param turn The turn to apply.
+/// @param depth The depth to draw at.
 void sprite_turn_add(const draw_list_sprite_t *sprite, const sprite_turn_t *turn, uint16_t depth);
 
 __END_DECLS

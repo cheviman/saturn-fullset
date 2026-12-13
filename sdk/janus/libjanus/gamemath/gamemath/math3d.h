@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_MATH3D_H_
 #define _JANUS_GAMEMATH_MATH3D_H_
 
+/**
+ * @file
+ * @brief Declares types and functions for 3D math: look-at basis construction, view distance calculation, and
+ * perspective or orthographic point transformation.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>
@@ -24,50 +30,70 @@ __BEGIN_DECLS
 /// @ingroup MATH
 /// @{
 
-/// @brief Not yet documented.
+/// @brief A look-at setup: the eye, the target, the up direction, and the three basis vectors built from them.
 typedef struct {
-    /// @brief Not yet documented.
+    /// @brief The eye position, 16.16.
     const fix16_vec3_t *from;
-    /// @brief Not yet documented.
+    /// @brief The target position the eye looks at, 16.16.
     const fix16_vec3_t *to;
-    /// @brief Not yet documented.
+    /// @brief The up direction of the view.
     const fix16_vec3_t *up;
 
-    /// @brief Not yet documented.
+    /// @brief Output: the right basis vector of the look-at matrix.
     fix16_vec3_t *basis_right;
-    /// @brief Not yet documented.
+    /// @brief Output: the up basis vector of the look-at matrix.
     fix16_vec3_t *basis_up;
-    /// @brief Not yet documented.
+    /// @brief Output: the forward basis vector of the look-at matrix.
     fix16_vec3_t *basis_forward;
 } lookat_t;
 
-/// @brief Not yet documented.
+/// @brief A transformed point: its screen position and its depth.
 typedef struct xform {
-    /// @brief Not yet documented.
+    /// @brief The screen position in dots.
     int16_vec2_t screen_point;
-    /// @brief Not yet documented.
+    /// @brief The depth, 16.16.
     fix16_t depth_value;
 } xform_t;
 
 // TODO: Not yet used
-/// @brief Not yet documented.
+/// @brief An array of transformed points.
 typedef struct xforms {
-    /// @brief Not yet documented.
+    /// @brief The screen positions in dots.
     int16_vec2_t* screen_points;
-    /// @brief Not yet documented.
+    /// @brief The depths, 16.16.
     fix16_t* depth_values;
-    /// @brief Not yet documented.
+    /// @brief How many points are in the arrays.
     uint32_t count;
 } xforms_t;
 
+/**
+ * Builds the three basis vectors of a look-at matrix from the eye, target and up direction.
+ *
+ * @param lookat The eye position (from), target position (to), up direction, and the output basis vectors (right, up,
+ * forward).
+ *
+ * @par Example
+ * @code{.c}
+ * math3d_lookat(&lookat);
+ * @endcode
+ */
 extern void math3d_lookat(const lookat_t *lookat);
 
-/// @brief Not yet documented.
+/// @brief The distance from the eye to the screen for a horizontal field of view: half the width over the tangent of
+/// half the angle, (w / 2) / tan(fov / 2). The angle is clamped to 20 to 120 degrees (math3d.c's MIN_FOV_ANGLE and
+/// MAX_FOV_ANGLE). The distance is worked out as (w / 2) * cos / sin, not over fix16_tan, so a screen 352 dots wide
+/// at 90 degrees gets 176.0 exactly; at every half angle on the sine table's points from 20 to 120 degrees this is
+/// within 0.046 of the float distance.
 ///
-/// @param screen_width  Not yet documented.
-/// @param fov_angle     Not yet documented.
+/// @param screen_width The screen's width in dots.
+/// @param fov_angle The horizontal field of view, clamped to 20 to 120 degrees.
 ///
-/// @returns Not yet documented.
+/// @return The distance, 16.16.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t d = math3d_view_distance_calc(320, DEG2ANGLE(90.0));
+/// @endcode
 extern fix16_t math3d_view_distance_calc(int16_t screen_width,
     angle_t fov_angle);
 
@@ -112,12 +138,18 @@ extern fix16_t math3d_view_distance_tan_calc(int16_t screen_width, fix16_t tan_h
 /// @returns The distance, 16.16.
 extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_angle, uint32_t step_shift);
 
-/// @brief Not yet documented.
+/// @brief Transforms a point through the view matrix and divides by depth for perspective projection, using the CPU's
+/// divider (cpu_divu).
 ///
-/// @param      view_matrix   Not yet documented.
-/// @param      view_distance Not yet documented.
-/// @param      point         Not yet documented.
-/// @param[out] result        Not yet documented.
+/// @param view_matrix The view matrix to transform the point by.
+/// @param view_distance The distance from the eye to the screen, 16.16.
+/// @param point The point in world space, 16.16.
+/// @param[out] result The screen point and the depth scale.
+///
+/// @par Example
+/// @code{.c}
+/// math3d_point_perspective_xform(&vm, dist, &pt, &xf);
+/// @endcode
 extern void math3d_point_perspective_xform(const fix16_mat43_t *view_matrix,
     fix16_t view_distance, const fix16_vec3_t *point, xform_t *result);
 
@@ -142,12 +174,18 @@ extern void math3d_point_perspective_xform(const fix16_mat43_t *view_matrix,
 /// @param[out] result        The screen point and the scale.
 extern void math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t *view_point, xform_t *result);
 
-/// @brief Not yet documented.
+/// @brief Transforms a point from view space to an orthographic screen projection, producing screen coordinates and a
+/// depth value.
 ///
-/// @param      view_matrix Not yet documented.
-/// @param      ortho_size  Not yet documented.
-/// @param      point       Not yet documented.
-/// @param[out] result      Not yet documented.
+/// @param view_matrix The view matrix, 16.16.
+/// @param ortho_size The orthographic projection size, 16.16.
+/// @param point The point in view space, 16.16.
+/// @param[out] result The screen point and the depth value.
+///
+/// @par Example
+/// @code{.c}
+/// math3d_point_orthographic_xform(&view, ortho_size, &point, &result);
+/// @endcode
 extern void math3d_point_orthographic_xform(const fix16_mat43_t *view_matrix,
     fix16_t ortho_size, const fix16_vec3_t *point, xform_t *result);
 

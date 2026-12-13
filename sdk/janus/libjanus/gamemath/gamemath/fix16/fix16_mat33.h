@@ -9,6 +9,12 @@
 #ifndef _JANUS_GAMEMATH_FIX16_MAT33_H_
 #define _JANUS_GAMEMATH_FIX16_MAT33_H_
 
+/**
+ * @file
+ * @brief Fixed-point 3x3 matrix operations: row-major type, zero, identity, transpose, look-at, multiplication, axis
+ * rotations and Euler rotation creation.
+ */
+
 #include <sys/cdefs.h>
 
 #include <gamemath/angle.h>
@@ -19,21 +25,19 @@
 /// @ingroup MATH_FIX16_MATRIX
 /// @{
 
-/// @brief Not yet documented.
+/// @brief The number of columns in a 3x3 matrix.
 #define FIX16_MAT33_COLUMNS (3)
 
-/// @brief Not yet documented.
+/// @brief The number of rows in a 3x3 matrix.
 #define FIX16_MAT33_ROWS    (3)
 
-/// @brief Not yet documented.
+/// @brief The total number of fix16_t elements in a 3x3 matrix.
 #define FIX16_MAT33_ARR_COUNT (FIX16_MAT33_COLUMNS * FIX16_MAT33_ROWS)
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
-///
-/// @note Row-major matrix.
+/// @brief A 3x3 matrix stored in row-major order.
 typedef struct fix16_mat33 {
-    /// @brief Not yet documented.
+    /// @brief The matrix rows, indexed 0 to FIX16_MAT33_ROWS - 1.
     fix16_vec3_t row[FIX16_MAT33_ROWS];
 } fix16_mat33_t;
 #else
@@ -93,62 +97,102 @@ static_assert(sizeof(fix16_mat33_t) == (sizeof(fix16_t) * FIX16_MAT33_ARR_COUNT)
 
 __BEGIN_DECLS
 
-/// @brief Not yet documented.
+/// @brief Sets every element of the matrix to zero.
 ///
-/// @param m0 Not yet documented.
+/// @param m0 The matrix to zero.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_zero(&mat);
+/// @endcode
 extern void fix16_mat33_zero(fix16_mat33_t *m0);
 
-/// @brief Not yet documented.
+/// @brief Sets the matrix to the identity matrix.
 ///
-/// @param m0 Not yet documented.
+/// @param m0 The matrix to set.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_identity(&mat);
+/// @endcode
 extern void fix16_mat33_identity(fix16_mat33_t *m0);
 
-/// @brief Not yet documented.
+/// @brief Copies all nine elements of m0 into result.
 ///
-/// @param      m0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The source matrix.
+/// @param[out] result The destination matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_dup(&src, &dst);
+/// @endcode
 extern void fix16_mat33_dup(const fix16_mat33_t *m0, fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief Writes the transpose of m0 into result; result must not be m0.
 ///
-/// @param      m0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The source matrix.
+/// @param[out] result The destination matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_transpose(&src, &dst);
+/// @endcode
 extern void fix16_mat33_transpose(const fix16_mat33_t * __restrict m0,
   fix16_mat33_t * __restrict result);
 
-/// @brief Not yet documented.
+/// @brief Transposes the matrix in place.
 ///
-/// @param m0 Not yet documented.
+/// @param m0 The matrix to transpose.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_inplace_transpose(&mat);
+/// @endcode
 extern void fix16_mat33_inplace_transpose(fix16_mat33_t *m0);
 
-/// @brief Not yet documented.
+/// @brief Builds a view matrix that looks from one position toward another with a given up direction.
 ///
-/// @param      from   Not yet documented.
-/// @param      to     Not yet documented.
-/// @param      up     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param from The eye position.
+/// @param to The target position.
+/// @param up The up direction.
+/// @param[out] result The resulting view matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_lookat(&eye, &target, &up, &view);
+/// @endcode
 extern void fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
   const fix16_vec3_t *up, fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief Multiplies m0 by m1 and writes the product into result.
 ///
-/// @param      m0     Not yet documented.
-/// @param      m1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The left operand.
+/// @param m1 The right operand.
+/// @param[out] result The product matrix.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_mul(&a, &b, &c);
+/// @endcode
 extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
   fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief Transforms vector v by matrix m0.
 ///
-/// @param      m0     Not yet documented.
-/// @param      v      Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param m0 The matrix.
+/// @param v The vector to transform.
+/// @param[out] result The transformed vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_vec3_mul(&mat, &v, &out);
+/// @endcode
 extern void fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result);
 
-/// @brief m0 turned about X by an angle: fix16_mat33_x_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief m0 turned about X by an angle: fix16_mat33_x_sincos_rotate with fix16_sincos's sine and cosine of the angle
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
+/// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
@@ -176,9 +220,9 @@ extern void fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
 extern void fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
-/// @brief m0 turned about Y by an angle: fix16_mat33_y_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief m0 turned about Y by an angle: fix16_mat33_y_sincos_rotate with fix16_sincos's sine and cosine of the angle
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
+/// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
@@ -206,9 +250,9 @@ extern void fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
 extern void fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
-/// @brief m0 turned about Z by an angle: fix16_mat33_z_sincos_rotate with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief m0 turned about Z by an angle: fix16_mat33_z_sincos_rotate with fix16_sincos's sine and cosine of the angle
+/// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
+/// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
@@ -236,9 +280,9 @@ extern void fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
 extern void fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
-/// @brief The matrix of a turn about X by an angle: fix16_mat33_x_rotation_sincos_create with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief The matrix of a turn about X by an angle: fix16_mat33_x_rotation_sincos_create with fix16_sincos's sine and
+/// cosine of the angle (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another
+/// sine, #576's 16-bit one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      rx     The angle, 65536 a turn.
 /// @param[out] result The matrix.
@@ -253,9 +297,9 @@ extern void fix16_mat33_x_rotation_create(angle_t rx, fix16_mat33_t *result);
 extern void fix16_mat33_x_rotation_sincos_create(fix16_t sin_value,
   fix16_t cos_value, fix16_mat33_t *result);
 
-/// @brief The matrix of a turn about Y by an angle: fix16_mat33_y_rotation_sincos_create with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief The matrix of a turn about Y by an angle: fix16_mat33_y_rotation_sincos_create with fix16_sincos's sine and
+/// cosine of the angle (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another
+/// sine, #576's 16-bit one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      ry     The angle, 65536 a turn.
 /// @param[out] result The matrix.
@@ -270,9 +314,9 @@ extern void fix16_mat33_y_rotation_create(angle_t ry, fix16_mat33_t *result);
 extern void fix16_mat33_y_rotation_sincos_create(fix16_t sin_value,
   fix16_t cos_value, fix16_mat33_t *result);
 
-/// @brief The matrix of a turn about Z by an angle: fix16_mat33_z_rotation_sincos_create with fix16_sincos's sine and cosine of the angle (gamemath's
-/// table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit one
-/// (fix16_sincos_trunc) or its own, calls the entry with it (#590).
+/// @brief The matrix of a turn about Z by an angle: fix16_mat33_z_rotation_sincos_create with fix16_sincos's sine and
+/// cosine of the angle (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another
+/// sine, #576's 16-bit one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
 ///
 /// @param      rz     The angle, 65536 a turn.
 /// @param[out] result The matrix.
@@ -317,13 +361,19 @@ extern void fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x,
   fix16_t sin_y, fix16_t cos_y, fix16_t sin_z, fix16_t cos_z,
   fix16_mat33_t *result);
 
-/// @brief Not yet documented.
+/// @brief Writes a 3x3 matrix as three rows of text, each row enclosed in vertical bars and separated by a newline.
 ///
-/// @param      m0       Not yet documented.
-/// @param[out] buffer   Not yet documented.
-/// @param      decimals Not yet documunted.
+/// @param m0 The matrix to format.
+/// @param[out] buffer The character buffer to write the string into; must hold at least the returned length plus one
+/// for the NUL terminator.
+/// @param decimals The number of fractional digits to show in each fixed-point component.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The string length, not counting the `NUL` character.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mat33_str(&mat, buf, 4);
+/// @endcode
 extern size_t fix16_mat33_str(const fix16_mat33_t *m0, char *buffer,
   int32_t decimals);
 

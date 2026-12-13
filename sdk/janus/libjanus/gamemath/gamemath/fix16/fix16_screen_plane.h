@@ -3,9 +3,10 @@
  *    Description:  A plane drawn on the screen through a view matrix: the matrix turned toward the plane (its z
  *                  column's sign changed) and the plane's depth ramp over the screen's dots and lines, exact
  *                  (#484, #615)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The arithmetic a rotation scroll screen's plane needs from a matrix, as gamemath's: the VDP2's registers and
@@ -32,6 +33,12 @@
  *    32-bit negation gives it.
  */
 
+/**
+ * @file
+ * @brief A plane drawn on the screen through a view matrix: the matrix turned toward the plane (its z column's sign
+ * changed) and the plane's depth ramp over the screen's dots and lines, exact (#484, #615).
+ */
+
 #ifndef _JANUS_GAMEMATH_FIX16_SCREEN_PLANE_H_
 #define _JANUS_GAMEMATH_FIX16_SCREEN_PLANE_H_
 
@@ -45,18 +52,27 @@
 
 /// The largest span the ramp takes, and the bits of the split product (see the file's header).
 #define FIX16_SCREEN_PLANE_SPAN_MAX	1023
+/** The number of bits in the low half when a is split for muldiv, so every product and sum stays under 2^57. */
 #define FIX16_SCREEN_PLANE_SPLIT	13
-#define FIX16_SCREEN_PLANE_ONE_SHIFT	16	/* fix16's 1.0 */
+#define FIX16_SCREEN_PLANE_ONE_SHIFT	16	/**< fix16's 1.0 */
 
 /// The ramp's value at the screen's first dot of its first line and its steps, all fix16.
 typedef struct fix16_screen_ramp {
+	/** The ramp's value at the screen's first dot of its first line, in fix16. */
 	fix16_t start;
+	/** The ramp's step from one line to the next, in fix16. */
 	fix16_t line;
+	/** The ramp's step from one dot to the next along a line, in fix16. */
 	fix16_t dot;
 } fix16_screen_ramp_t;
 
 /// n a / s rounded to the nearest whole number, a half up, for n <= s < 2^43 and a < 2^26: a is split in two
 /// halves of 13 bits, so every product and sum stays under 2^57.
+///
+/// @param n The numerator, at most s.
+/// @param a The multiplier, less than 2^26.
+/// @param s The denominator, at least 1 and less than 2^43.
+/// @return n * a / s rounded to the nearest whole number, a half up.
 static inline uint64_t
 fix16_screen_plane_muldiv(uint64_t n, uint32_t a, uint64_t s)
 {
@@ -69,6 +85,9 @@ fix16_screen_plane_muldiv(uint64_t n, uint32_t a, uint64_t s)
 }
 
 /// The magnitude as an unsigned number: -2^31's is 2^31.
+///
+/// @param value The fix16 value whose magnitude is wanted.
+/// @return The magnitude as an unsigned fix16, -2^31 giving 2^31.
 static inline uint32_t
 fix16_screen_plane_abs(fix16_t value)
 {
@@ -77,6 +96,12 @@ fix16_screen_plane_abs(fix16_t value)
 
 /// The ramp of the plane seen through @p plane over a screen of @p width dots and @p height lines, from 0 to
 /// @p span (see the file's header). @p width and @p height are 2 to 2048, @p span up to FIX16_SCREEN_PLANE_SPAN_MAX.
+///
+/// @param ramp Where the start, line step and dot step are written.
+/// @param plane The plane seen through, whose rotation row 2 gives the direction and whose translation z the facing.
+/// @param width The screen's width in dots, 2 to 2048.
+/// @param height The screen's height in lines, 2 to 2048.
+/// @param span The ramp's total range, up to FIX16_SCREEN_PLANE_SPAN_MAX.
 static inline void
 fix16_screen_plane_ramp_calc(fix16_screen_ramp_t *ramp, const fix16_mat43_t *plane, uint32_t width,
     uint32_t height, uint32_t span)
@@ -110,6 +135,8 @@ fix16_screen_plane_ramp_calc(fix16_screen_ramp_t *ramp, const fix16_mat43_t *pla
 }
 
 /// @p m's z column with its sign changed: @p m times diag(1, 1, -1), the translation kept.
+///
+/// @param m The matrix whose z column is negated, the translation kept.
 static inline void
 fix16_screen_plane_mirror_z(fix16_mat43_t *m)
 {

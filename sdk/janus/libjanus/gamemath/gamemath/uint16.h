@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_UINT16_H_
 #define _JANUS_GAMEMATH_UINT16_H_
 
+/**
+ * @file
+ * @brief Declares uint16_vec2_t, a 2D vector of uint16_t components, with macros and inline functions for
+ * initialization, copying, addition, subtraction, and scaling.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>
@@ -47,9 +53,14 @@ typedef struct {
     (y)                                                                        \
 })
 
-/// @brief Not yet documented.
+/// @brief Sets a 2-vector to zero.
 ///
-/// @param[out] result Not yet documented.
+/// @param[out] result The vector to zero.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_zero(&v);
+/// @endcode
 static inline void __always_inline
 uint16_vec2_zero(uint16_vec2_t *result)
 {
@@ -57,10 +68,15 @@ uint16_vec2_zero(uint16_vec2_t *result)
     result->y = 0;
 }
 
-/// @brief Not yet documented.
+/// @brief Copies a 2-vector into another.
 ///
-/// @param[in]  v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param[in] v0 The vector to copy.
+/// @param[out] result The destination vector.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_dup(&src, &dst);
+/// @endcode
 static inline void __always_inline
 uint16_vec2_dup(const uint16_vec2_t * __restrict v0,
   uint16_vec2_t * __restrict result)
@@ -69,11 +85,16 @@ uint16_vec2_dup(const uint16_vec2_t * __restrict v0,
     result->y = v0->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Adds two 2-vectors, component by component, into result.
 ///
-/// @param[in]  v0     Not yet documented.
-/// @param[in]  v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param[in] v0 The first vector.
+/// @param[in] v1 The second vector.
+/// @param[out] result The sum.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_add(&a, &b, &c);
+/// @endcode
 static inline void __always_inline
 uint16_vec2_add(const uint16_vec2_t * __restrict v0,
   const uint16_vec2_t * __restrict v1,
@@ -83,11 +104,16 @@ uint16_vec2_add(const uint16_vec2_t * __restrict v0,
     result->y = v0->y + v1->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Subtracts two 2-vectors, component by component, into result.
 ///
-/// @param[in]  v0     Not yet documented.
-/// @param[in]  v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param[in] v0 The vector to subtract from.
+/// @param[in] v1 The vector to subtract.
+/// @param[out] result The difference.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_sub(&a, &b, &c);
+/// @endcode
 static inline void __always_inline
 uint16_vec2_sub(const uint16_vec2_t * __restrict v0,
   const uint16_vec2_t * __restrict v1,
@@ -97,11 +123,16 @@ uint16_vec2_sub(const uint16_vec2_t * __restrict v0,
     result->y = v0->y - v1->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a 2-vector by a scalar, component by component, into result.
 ///
-/// @param      scalar Not yet documented.
-/// @param[in]  v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param scalar The multiplier.
+/// @param[in] v0 The vector to scale.
+/// @param[out] result The scaled vector.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_scale(3, &a, &b);
+/// @endcode
 static inline void __always_inline
 uint16_vec2_scale(const uint8_t scalar, const uint16_vec2_t * __restrict v0,
   uint16_vec2_t * __restrict result)
@@ -110,10 +141,15 @@ uint16_vec2_scale(const uint8_t scalar, const uint16_vec2_t * __restrict v0,
     result->y = scalar * v0->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a 2-vector in place by a scalar.
 ///
-/// @param scalar Not yet documented.
-/// @param in_out Not yet documented.
+/// @param scalar The multiplier.
+/// @param in_out The vector to scale in place.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_scaled(3, &v);
+/// @endcode
 static inline void __always_inline
 uint16_vec2_scaled(const uint8_t scalar, uint16_vec2_t *in_out)
 {
@@ -121,12 +157,17 @@ uint16_vec2_scaled(const uint8_t scalar, uint16_vec2_t *in_out)
     in_out->y = scalar * in_out->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Formats a 2-vector as "(x,y)" into a string buffer.
 ///
-/// @param      v0     Not yet documented.
-/// @param[out] buffer Not yet documented.
+/// @param v0 The vector to format.
+/// @param buffer The buffer to write into.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The string length, not counting the NUL character.
+///
+/// @par Example
+/// @code{.c}
+/// uint16_vec2_str(&v, buf);
+/// @endcode
 extern size_t uint16_vec2_str(const uint16_vec2_t *v0, char *buffer);
 
 /// @}

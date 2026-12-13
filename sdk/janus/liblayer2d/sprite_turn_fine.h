@@ -3,9 +3,10 @@
  *    Description:  A turned sprite's corners to 1/65536 of a dot (#577, #484): the arithmetic under sprite_turn.h,
  *                  with its two rules for the corners, before the last rounding to a dot. Only
  *                  <stdint.h> is included, so a program, or a test on any machine, can compile it alone.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Units. A fine value is 1/65536 of a dot, fix16_t's unit, held in 64 bits: the position is a fix16_t (whole
@@ -53,6 +54,13 @@
  *    When the offsets fit 32 bits, the products are 32 x 32 multiplies (a dmuls.l on the SH-2).
  */
 
+/**
+ * @file
+ * @brief A turned sprite's corners to 1/65536 of a dot (#577, #484): the arithmetic under sprite_turn.h, with its two
+ * rules for the corners, before the last rounding to a dot. Only <stdint.h> is included, so a program, or a test on any
+ * machine, can compile it alone.
+ */
+
 #ifndef _LAYER2D_SPRITE_TURN_FINE_H_
 #define _LAYER2D_SPRITE_TURN_FINE_H_
 
@@ -62,45 +70,68 @@
 extern "C" {
 #endif
 
-// A fine value's fraction: fix16_t's 16 bits.
+/// A fine value's fraction: fix16_t's 16 bits.
 #define SPRITE_TURN_FINE_SHIFT	16
-// Half a dot in fine units: what SPRITE_TURN_CORNERS_EXACT adds before it drops the fraction.
+/// Half a dot in fine units: what SPRITE_TURN_CORNERS_EXACT adds before it drops the fraction.
 #define SPRITE_TURN_FINE_HALF	(INT64_C(1) << (SPRITE_TURN_FINE_SHIFT - 1))
 
-// The corners' rule (above).
+/// The corners' rule (above).
 typedef enum sprite_turn_corners_rule {
+	/**
+	 * Computes each corner from the zoom point on its own, then rounds the fine value to the nearest dot, a half
+	 * up.
+	 */
 	SPRITE_TURN_CORNERS_EXACT = 0,
+	/**
+	 * Works out A from the zoom point, then walks the sides, rounding down at every step; the four corners form a
+	 * parallelogram exactly.
+	 */
 	SPRITE_TURN_CORNERS_SIDES_16_16 = 1
 } sprite_turn_corners_rule_t;
 
-// A turn, to the fine unit.
+/// A turn, to the fine unit.
 typedef struct sprite_turn_fine {
-	// The zoom point's position, fix16_t: whole dots and a fraction.
+	/// The zoom point's position, fix16_t: whole dots and a fraction.
 	int32_t x;
+	/** The zoom point's y position, in fix16_t: whole dots and a fraction. */
 	int32_t y;
-	// One of the nine codes of Figure 6.1, p. 73 (vdp1/cmdt.h's vdp1_cmdt_zoom_point_t): any other stops the
-	// program with an assert.
+	/// One of the nine codes of Figure 6.1, p. 73 (vdp1/cmdt.h's vdp1_cmdt_zoom_point_t): any other stops the
+	/// program with an assert.
 	uint32_t zoom_point;
-	// The scales across and down, fix16_t; a negative one mirrors.
+	/// The scales across and down, fix16_t; a negative one mirrors.
 	int32_t scale_x;
+	/** The scale down, in fix16_t; a negative one mirrors. */
 	int32_t scale_y;
-	// The corners' rule, 0 the default.
+	/// The corners' rule, 0 the default.
 	sprite_turn_corners_rule_t rule;
 } sprite_turn_fine_t;
 
-// A corner in fine units.
+/// A corner in fine units.
 typedef struct sprite_turn_fine_corner {
+	/** The corner's x in fine units (1/65536 of a dot). */
 	int64_t x;
+	/** The corner's y in fine units (1/65536 of a dot). */
 	int64_t y;
 } sprite_turn_fine_corner_t;
 
-// The four corners, A, B, C and D (vdp1/corners.h's VDP1_CORNERS_A..D), of a width x height character turned as
-// turn says by the sine and cosine given (fix16_t), in fine units. Writes nothing but corners.
+/// The four corners, A, B, C and D (vdp1/corners.h's VDP1_CORNERS_A..D), of a width x height character turned as
+/// turn says by the sine and cosine given (fix16_t), in fine units. Writes nothing but corners.
+///
+/// @param turn The turn configuration (zoom point, scale, position and corners rule).
+/// @param width The character's width in dots.
+/// @param height The character's height in dots.
+/// @param sine The sine of the turn angle (fix16_t).
+/// @param cosine The cosine of the turn angle (fix16_t).
+/// @param corners Receives the four turned corners A, B, C and D in fine units.
 void sprite_turn_fine_corners(const sprite_turn_fine_t *turn, uint16_t width, uint16_t height, int32_t sine,
     int32_t cosine, sprite_turn_fine_corner_t *corners);
 
-// A fine coordinate's dot by the corners' rule: to the nearest, a half up, for SPRITE_TURN_CORNERS_EXACT; down for
-// SPRITE_TURN_CORNERS_SIDES_16_16. >> on a negative int64_t is arithmetic in GCC and Clang, the floor.
+/// A fine coordinate's dot by the corners' rule: to the nearest, a half up, for SPRITE_TURN_CORNERS_EXACT; down for
+/// SPRITE_TURN_CORNERS_SIDES_16_16. >> on a negative int64_t is arithmetic in GCC and Clang, the floor.
+///
+/// @param rule Which rounding rule to apply (EXACT rounds half up, SIDES_16_16 floors).
+/// @param fine The coordinate in fine units (1/65536 of a dot).
+/// @return The coordinate in dots, rounded by the rule.
 static inline int64_t
 sprite_turn_fine_dot(sprite_turn_corners_rule_t rule, int64_t fine)
 {

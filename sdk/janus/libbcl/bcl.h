@@ -8,6 +8,11 @@
 #ifndef _BCL_H_
 #define _BCL_H_
 
+/**
+ * @file
+ * @brief Decompressors (Huffman, PRS, LZ, RLE, LZ4 and LZSA2), the same on the SH-2 and in the host tool satpack.
+ */
+
 #include <stdint.h>
 
 /* Not sys/cdefs.h's __BEGIN_DECLS: the host tool satpack (tools/pack, #34) compiles these decoders too, to check
@@ -94,6 +99,11 @@ typedef void (*bcl_service_t)(void);
 ///
 /// @returns As bcl_lzsa2_decompress(), and -1 for a NULL service or a step of
 ///          0.
+///
+/// @param in The LZSA2 stream to unpack.
+/// @param out Where the decompressed bytes go.
+/// @param in_size Size of the input stream, in bytes.
+/// @param out_size Size of the output buffer, in bytes.
 extern int32_t bcl_lzsa2_decompress_service(const void *in, void *out,
     uint32_t in_size, uint32_t out_size, bcl_service_t service, uint32_t step);
 

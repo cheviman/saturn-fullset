@@ -8,6 +8,11 @@
 #ifndef _JANUS_GAMEMATH_INT8_H_
 #define _JANUS_GAMEMATH_INT8_H_
 
+/**
+ * @file
+ * @brief Declares 2- and 3-component signed 8-bit vector types with initializer and construction macros.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

@@ -2,10 +2,17 @@
  *    Name:         qoa.h
  *    Description:  QOA's decoder (#50): the sound satasset's qoa format encodes, into the 16-bit samples an SCSP
  *                  slot plays, a channel at a time.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     13-12-2026 (0.1.2: a doc comment for every public name, #44);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
+ */
+
+/**
+ * @file
+ * @brief QOA's decoder (#50): the sound satasset's qoa format encodes, into the 16-bit samples an SCSP slot plays, a
+ * channel at a time.
  */
 
 #ifndef _JANUS_CODEC_QOA_H_
@@ -34,11 +41,15 @@ extern "C" {
 #define CODEC_QOA_SLICE_SAMPLES		20
 /// @brief The slices of each channel in a frame, and the samples: the last frame of a sound may have fewer.
 #define CODEC_QOA_FRAME_SLICES		256
+/** The samples a frame holds for each channel: CODEC_QOA_FRAME_SLICES slices of CODEC_QOA_SLICE_SAMPLES. */
 #define CODEC_QOA_FRAME_SAMPLES		(CODEC_QOA_FRAME_SLICES * CODEC_QOA_SLICE_SAMPLES)
 /// @brief The file's header, and each part of a frame, in bytes.
 #define CODEC_QOA_FILE_HEADER_SIZE	8
+/** The frame's header, in bytes: 8. */
 #define CODEC_QOA_FRAME_HEADER_SIZE	8
+/** One channel's predictor at the start of a frame, in bytes: 16. */
 #define CODEC_QOA_PREDICTOR_SIZE	16
+/** One slice of a channel, in bytes: 8. */
 #define CODEC_QOA_SLICE_SIZE		8
 /// @brief What a frame's address must be a multiple of: the SH-2 and the 68000 read its longwords whole.
 #define CODEC_QOA_ALIGN			4
@@ -59,6 +70,7 @@ typedef struct codec_qoa_info {
 	uint32_t samples;
 	/// The rate they play at, in Hz.
 	uint32_t rate;
+	/** The sound's channels, read from the first frame. */
 	uint32_t channels;
 } codec_qoa_info_t;
 
@@ -67,10 +79,13 @@ typedef struct codec_qoa_info {
 typedef struct codec_qoa_channel {
 	/// The last samples decoded, the oldest first, and the weight of each.
 	int32_t history[CODEC_QOA_PREDICTOR_LENGTH];
+	/** The weight of each of the last four decoded samples, oldest first. */
 	int32_t weights[CODEC_QOA_PREDICTOR_LENGTH];
 	/// The channel's next slice, the bytes from each one to the one after it, and the samples left in the frame.
 	const uint8_t *slice;
+	/** The bytes from each slice to the one after it, for reading the frame's channels in turn. */
 	uint32_t stride;
+	/** The samples left to decode in the frame. */
 	uint32_t samples;
 } codec_qoa_channel_t;
 
@@ -80,6 +95,9 @@ typedef struct codec_qoa_channel {
 /// bytes, in size bytes of memory.
 /// @returns Where its first frame starts, in bytes, or CODEC_QOA_ERROR: not a QOA file, or one whose length its
 /// header doesn't give (the format's streaming form, which satasset doesn't write).
+///
+/// @param size The bytes of memory at file, at least CODEC_QOA_FILE_HEADER_SIZE + CODEC_QOA_FRAME_HEADER_SIZE.
+/// @param info Where the samples, rate and channels go.
 int32_t codec_qoa_info_get(const void *file, uint32_t size, codec_qoa_info_t *info);
 
 /// @brief Starts decoding a channel of a frame.
@@ -91,6 +109,8 @@ int32_t codec_qoa_info_get(const void *file, uint32_t size, codec_qoa_info_t *in
 /// can't lead to a frame the CPU can't read (a QOA frame's own parts are multiples of 8). Or CODEC_QOA_ERROR: not a
 /// frame, less than a whole one, one whose size isn't a multiple of CODEC_QOA_ALIGN (#369), or one without that
 /// channel.
+///
+/// @param qoa Where the channel's predictor, slice pointer, stride and remaining samples go.
 int32_t codec_qoa_frame_begin(codec_qoa_channel_t *qoa, const void *frame, uint32_t size, uint32_t channel);
 
 /// @brief Decodes the channel's next slices, or the ones left in the frame when they are fewer.
@@ -98,6 +118,9 @@ int32_t codec_qoa_frame_begin(codec_qoa_channel_t *qoa, const void *frame, uint3
 /// @param out Where the samples go, 2-byte aligned, one after another: CODEC_QOA_SLICE_SAMPLES for each slice. They
 /// are written one at a time: for sound RAM, the SH-2 decodes into work RAM and a DMA moves the samples.
 /// @returns The samples written: 0 once the frame is done. A sound's last slice may have fewer than 20.
+///
+/// @param qoa The channel, with its position in the frame.
+/// @param slices The slices to decode, each CODEC_QOA_SLICE_SAMPLES samples.
 uint32_t codec_qoa_slices_decode(codec_qoa_channel_t *qoa, int16_t *out, uint32_t slices);
 
 #ifdef __cplusplus
