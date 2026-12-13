@@ -250,8 +250,7 @@ _vdp1_change_requested(void)
 {
     // The console changes the frame buffers at VBLANK-OUT (#604, VDP1_CHANGE_DONE_LINE): a write anywhere in the
     // V blank is this blank's change, and one after VBLANK-OUT, line 0 included, the next blank's, as this mark
-    // takes it. The native changes one line after VBLANK-IN (emu/src/vdp1, VDP1_CHANGE_LINE, #387), and takes a write
-    // between that line and VBLANK-OUT at the next blank.
+    // takes it. The native does the same since #554 (emu/src/vdp1, latchChange and changeCycle).
     _state.vdp1.change_late = vdp2_tvmd_vblank_out();
 }
 

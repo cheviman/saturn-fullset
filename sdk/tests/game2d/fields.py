@@ -6,15 +6,16 @@ Description:  The fields probe's record (#46, #554): runs the disc, reads its re
               that enough fields were measured, that the VBLANK-OUTs cover the frames, that every VBLANK-OUT after
               a change request is counted as late or on time, and that the control's frames took two fields or more
               and read BEF 1 at the VBLANK-OUT after each change asked.
-Version:      0.3.0
+Version:      0.4.0
 Created:      08-12-2026
-Modified:     10-12-2026 (#604: the probe's VBLANK-OUTs read past the change's line)
+Modified:     12-12-2026 (#554: the probe's frames judged, one field each as on the console)
 Author:       Sebastian Toyos
 
-Nothing here checks what the numbers say about the VDP1's change: the console's photo of the results' screen is the
-answer. The script proves the counters work: the control, whose frames wait a field more by construction, must show
-no frame of one field, and a BEF of 1 at the VBLANK-OUT after each change asked (the change copies CEF to BEF). The
-probe disc run as if it were the control fails the control word's and the frames' checks.
+The probe's frames must take one field each, with CEF 0 at the VBLANK-OUT after every change asked: the console's
+answer (12-12-2026, SD folder 2-604 fields). With Janus's read before #604 they take two, on the console (08-12-2026,
+O-554) and, since #554, on the native. The control, whose frames wait a field more by construction, proves the counters
+work: no frame of one field, and a BEF of 1 at the VBLANK-OUT after each change asked (the change copies CEF to BEF).
+The probe disc run as if it were the control fails the control word's and the frames' checks.
 Until 2d0e8a85 the control read CEF 1 at each frame's VBLANK-OUT, its list drawn in the blank; libgame2d's clear by
 polygon since (#46) doesn't fit in the blank on the native, and the BEF read took its place.
 
@@ -35,7 +36,8 @@ import framecheck
 # on the console by sdk/tests/vdp1_change, #604). Janus's VBLANK-OUT work after a change asked waits for it before it
 # reads CEF, so the disc's own VBLANK-OUT callback, after Janus's, reads VCNT at this line or later at every VBLANK-OUT
 # of the probe, whose frames all ask for a change. Until #604 it read line 0, before the console's change: the
-# native, which changes one line after VBLANK-IN, can't tell, and this check does.
+# native up to 93728b1f, which changed one line after VBLANK-IN, couldn't tell, and this check did. Since #554 the
+# native changes where the console does, and that read shows two fields a frame on it too.
 CHANGE_DONE_LINE = 2
 # An SDK disc boots at about frame 700 on the native (664 measured); the warm-up's 60 frames and the 600 fields
 # measured end before 1,500, and the rest shows the results.
@@ -160,6 +162,10 @@ def main(argv=None):
 	if not control and vcnt_out_min < CHANGE_DONE_LINE:
 		fails.append("FAIL: a VBLANK-OUT read at line %d, before the console's change is over at line %d: Janus reads "
 			"CEF before the change (#604)" % (vcnt_out_min, CHANGE_DONE_LINE))
+
+	if not control and (one != frames or late != 0):
+		fails.append("FAIL: %d of %d frames took one field, and CEF read 1 after %d of %d changes asked: the console "
+			"takes one field a frame and no late change (#604)" % (one, frames, late, asked))
 
 	print("fields per frame: %.2f" % (outs / frames if frames else 0.0))
 

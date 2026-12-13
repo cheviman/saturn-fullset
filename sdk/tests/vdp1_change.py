@@ -3,19 +3,18 @@
 Name:         vdp1_change.py
 Description:  The VDP1 change disc's script (#554, #604, #593): runs sdk/tests/vdp1_change's disc on an emulator,
               reads its record from the VDP2 VRAM dump and prints, for each write point of FBCR = FCM|FCT, when the
-              frame buffer change came, by EDSR's CEF and by the mark in the frame buffer being drawn. It checks what
-              holds on any VDP1: every list ended and every mark read back before its write; a write in the display
-              (the L points but L0, the line the manual keeps FBCR's writes out of) is taken at the change of the
-              blank that ends its field, after the first VBLANK-IN and before the second (ST-013-R3 4.2, p. 38); CEF and the mark see the change at the same line, and BEF
-              reads 1 there (the change copies CEF, 1, to BEF, 4.6, p. 52). The B points, writes inside the V blank,
-              are printed and not judged: the console takes every one of them at that blank's VBLANK-OUT, O1+000 to
-              O1+001 (SD folder 1-604 vdp1change, 10-12-2026, docs/decisions.md), and the native, which changes one
-              line after VBLANK-IN, from B2 on at the next blank; they are judged once the native agrees.
+              frame buffer change came, by EDSR's CEF and by the mark in the frame buffer being drawn. It checks:
+              every list ended and every mark read back before its write; CEF and the mark see the change at the same
+              line, and BEF reads 1 there (the change copies CEF, 1, to BEF, ST-013-R3 4.6, p. 52); and the change
+              comes where the console makes it (SD folder 1-604 vdp1change, 10-12-2026, docs/decisions.md): a write
+              in the V blank (the B points) at that blank's VBLANK-OUT, O1+000 or O1+001, and one in the display
+              (the L points, line 0 included) at the next one, O2+000 or O2+001. The native up to 93728b1f, which
+              changed one line after VBLANK-IN, fails every point (#554).
               --control runs vdp1_change_no_write, whose trials write nothing: no change may come, and the script
               must say so.
-Version:      0.1.1
+Version:      0.2.0
 Created:      10-12-2026
-Modified:     10-12-2026 (the console's answer for the B points)
+Modified:     12-12-2026 (#554: every point judged against the console's answer)
 Author:       Sebastian Toyos
 """
 
@@ -33,8 +32,10 @@ VDP2_VRAM_SIZE = 0x80000
 # A line's worth: CEF and the mark are read in the same pass of the poll loop, so the two see the change at most a
 # pass apart, which can fall across an H-blank-in.
 AGREE_LINES = 1
-# The display line after VBLANK-OUT where the manual forbids an access to FBCR (ST-013-R3 4.2, p. 38).
-FORBIDDEN_LINE = 0
+# The console's answer: the V-blank edges from the write to the VBLANK-OUT the change comes at, by the write's kind,
+# and the H-blank-ins after it the change is seen by.
+CHANGE_EDGES = {"VC_KIND_LINE": 2, "VC_KIND_BLANK": 1}
+CHANGE_LINES = 1
 
 
 def parse_header(path):
@@ -70,8 +71,8 @@ class Pos:
 		self.lines = word & d["VC_POS_LINES_MASK"]
 		self.d = d
 
-	def ins(self, from_blank):
-		return self.edges // 2 if from_blank else (self.edges + 1) // 2
+	def at_console(self, kind):
+		return self.kind == self.d["VC_EDGE_OUT"] and self.edges == CHANGE_EDGES[kind] and self.lines <= CHANGE_LINES
 
 	def __str__(self):
 		if self.none:
@@ -136,9 +137,6 @@ def main(argv=None):
 	reached_total = 0
 	cef_bit = d["VC_FLAG_LIST_ENDED"] | d["VC_FLAG_MARK_OK"]
 	for p, (name, kind, value) in enumerate(points):
-		# Line 0 is the line ST-013-R3 4.2 (p. 38) keeps FBCR's writes out of: what a write there does is printed, not
-		# judged.
-		from_line = kind == "VC_KIND_LINE" and value != FORBIDDEN_LINE
 		rows = []
 		for r in range(d["VC_REPEATS"]):
 			base = d["VC_W_TRIALS"] + d["VC_TRIAL_WORDS"] * (p * d["VC_REPEATS"] + r)
@@ -148,8 +146,7 @@ def main(argv=None):
 		notes = []
 		if len(reached) < len(rows):
 			notes.append("%d of %d not reached" % (len(rows) - len(reached), len(rows)))
-			if from_line:
-				fails.append("%s: a display line not reached" % name)
+			fails.append("%s: a line not reached" % name)
 		for t in reached:
 			if (t[d["VC_T_FLAGS"]] & cef_bit) != cef_bit:
 				fails.append("%s: a list not ended or a mark not read back (flags %X)" % (name, t[d["VC_T_FLAGS"]]))
@@ -161,15 +158,15 @@ def main(argv=None):
 			for t, c, m in zip(reached, cef, mark):
 				if c.none or m.none:
 					notes.append("a change not seen")
-					if from_line:
-						fails.append("%s: a write in the display saw no change (CEF %s, mark %s)" % (name, c, m))
+					fails.append("%s: a write saw no change (CEF %s, mark %s)" % (name, c, m))
 					continue
 				if c.edges != m.edges or abs(c.lines - m.lines) > AGREE_LINES:
 					fails.append("%s: CEF saw the change at %s, the mark at %s" % (name, c, m))
 				if (t[d["VC_T_CEF_EDSR"]] & 1) != 1:
 					fails.append("%s: BEF read 0 where CEF went to 0 (EDSR %X)" % (name, t[d["VC_T_CEF_EDSR"]]))
-				if from_line and c.ins(False) != 1:
-					fails.append("%s: a write in the display changed at %s, not in the blank after it" % (name, c))
+				if not c.at_console(kind):
+					fails.append("%s: changed at %s, not at the console's O%d+000 to O%d+%03d" % (name, c,
+						CHANGE_EDGES[kind], CHANGE_EDGES[kind], CHANGE_LINES))
 		seen_c = [c for c in cef if not c.none]
 		seen_m = [m for m in mark if not m.none]
 		cef_text = "%s-%s" % (min(seen_c, key=lambda x: x.word), max(seen_c, key=lambda x: x.word)) if seen_c else "------"
@@ -187,7 +184,7 @@ def main(argv=None):
 		print("vdp1_change: FAIL: " + line)
 	if fails:
 		return 1
-	print("vdp1_change: passed (%d points, every display write changed in its blank, CEF and the mark agree)" %
+	print("vdp1_change: passed (%d points, every change at the console's VBLANK-OUT, CEF and the mark agree)" %
 		len(points))
 	return 0
 
