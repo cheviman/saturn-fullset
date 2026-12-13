@@ -78,7 +78,7 @@ CG_RANGE_HIRES = ({0, 1, 2}, {1, 2, 3}, {0, 2, 3}, {0, 1, 3})
 # more; reduced, the x1 number of reads (one for 16 colours, two for 256) must observe them within a single
 # pattern name data read access. Read as the emulator reads it (docs/decisions.md, #130): each pattern
 # name read's range holds that many of the screen's character reads, not every read; Figure 3.4's note counts
-# the same way ("must be selected twice in each selectable range").
+# the same way (it has to be selected twice inside every selectable range).
 CG_LIMITED_FROM = 2
 
 # Figure 3.5 (p. 35): the timings a vertical cell scroll table read may take, NBG0 T0-T1 and NBG1 T0-T2; both

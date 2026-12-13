@@ -1540,7 +1540,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The native headless starts with the console's SMEM, and keeps it in a file written once, after the
   last frame** (22-11-2026, #151). The SMPC's SMEM is 4 bytes of battery-backed memory (ST-169-R1 p.44),
   written all four at once by SETSMEM (17H, IREG0-3, Table 2.2) and read back in INTBACK's status, OREG12-15
-  (p.41); a cold reset, which is the main power coming on with no battery, clears it to 0 (p.44). The bus
+  (p.41); a cold reset, which is the main power coming on with no battery, zeroes all four bytes (p.44). The bus
   has no battery, so the headless is the battery: `--smem <8 hex digits>` (SMEM1 first) gives the bytes at
   power-on, and `--smem-file <file>` reads them from the file at power-on (a missing file reads as all zeros,
   as when a battery is fitted during a power-off, p.44) and writes SMEM back after the last frame.
@@ -4397,12 +4397,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     kept them in SH-2 cycles at 26.8741 MHz, so in the 352 modes and on PAL they were other times. They are now
     kept in microseconds (`SMPC_TIME_*_US`) and turned into cycles at `clockHz()` when the command is issued, the
     clock before a CKCHG changes it. Whether the SMPC's own clock follows CKCHG is not stated (`//?`).
-  - INTBACK's status ends about 300 us after the INTBACK command is issued, and the SMPC sends an interrupt request
-    (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
-    the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
-    whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
-    V-BLANK-OUT, which the native didn't until #281.
-  - RESD: at power-on the setting is disabled by default (p.33, p.34) and "1: Reset disable (default)" (p.39);
+  - INTBACK's status ends roughly 300 us after the command is issued, at which point an SMPC interrupt is also
+    raised (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of
+    p.12 as the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the
+    maximum of the whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console
+    it waits for V-BLANK-OUT, which the native didn't until #281.
+  - RESD: power on leaves it disabled (p.33, p.34), and 1 means Reset disable, the default (p.39);
     `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
   - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
     does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
@@ -8762,14 +8762,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   splitting the 32bit value into two halves written at 16X intervals (0-64). The add field's bits are the SCU's DMA
   write add value (Table 3.3, p. 43: 001B 2 bytes up to 111B 128), whose restrictions per area "apply also to the
   DMA instruction of DSP" (the bulletin, item 18: work RAM-H 010B; A-bus areas 1-3 010B, area 4 000B and 010B;
-  VDP1, VDP2, SCSP all). The native stepped WA0 by add / 2 long words with the immediate count (add 1 by one) and by
-  add with the count from data RAM, so Jo's benchmark (add 2 into work RAM-H, count from data RAM) wrote every other
-  long word past its array and took an address error near frame 695. Now:
+  VDP1, VDP2, SCSP all). The native stepped WA0 by add / 2 long words with the immediate count (add 1 by one) and
+  by add with the count from data RAM, so Jo's benchmark (add 2 into work RAM-H, count from data RAM) wrote every
+  other long word past its array and took an address error near frame 695. Now:
   - **B-bus:** each long word is two 16-bit writes, the high half first, each 2 x add bytes after the last; WA0
     moves by add. The native wrote one 32-bit word there, its halves 2 bytes apart whatever the add.
-  - **Work RAM-H and the A-bus**, a 32-bit write: 010B (add 2) moves one long word, the value p. 43 and item 18 give
-    work RAM-H. `//?` The values they don't allow there keep the immediate form's step (add 1 one long word, add 2n
-    n); the SCU's own DMA (`system_bus.cpp`) moves one long word for any of them. The console decides.
+  - **Work RAM-H and the A-bus**, a 32-bit write: 010B (add 2) moves one long word, the value p. 43 and item 18
+    give work RAM-H. `//?` The values they don't allow there keep the immediate form's step (add 1 one long word,
+    add 2n n); the SCU's own DMA (`system_bus.cpp`) moves one long word for any of them. The console decides.
   - **Not changed:** the DMA from the bus to data RAM (both counts already one rule, htmlsaturn's); a proposed
     issue checks it against the bulletin's items 16 and 27.
 - **htmlsaturn's case file** (`scu_dsp_dma`, #63) has the old step for the count from data RAM at add 2: its four
