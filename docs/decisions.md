@@ -10612,6 +10612,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   doorbell's burst (`system_bus.cpp`, up to 400 slave steps inside the master's write) runs without the frame hooks
   (issue proposed by #688). Linux and macOS not run here.
 
+### The doorbell's burst steps the slave through the frame loop's hooks (#688, 13-12-2026)
+
+- **Every slave step the burst makes goes through the step stepsBlock makes** (`machine.cpp`'s `slaveStep`, which
+  calls `sh2Before` and `sh2After` around `step()`), handed to the bus as `slaveBurstStep` when the chips are wired.
+  Before, the burst's up to 400 steps were the only SH-2 steps a debugger never saw: a slave job a doorbell starts
+  (every Janus job: `cpu_dual_slave_notify` rings it) ran whole inside the master's write, so its breakpoints never
+  stopped and a watchpoint reported its writes with the slave already back in its wait loop.
+- **A stop there holds the frame inside the master's write**, as #447 decided for the SCU DSP's steps inside the PPAF
+  write: the frame goes on from where it stood. Not taken: the burst taken out. It is a timing choice of its own
+  (Cinepak's double doorbell, Sonic 3D Blast's f1525), and the debugger must judge the program as it runs without one.
+- **Nothing changes with nobody debugging**: with no hooks set the step is the one it was. A test's rig with no frame
+  loop (no `slaveBurstStep`) steps the slave bare, as before.
+- Measured (Windows, MSVC, sh2eb-elf-gdb 16.3; Linux, WSL Ubuntu 24.04, GCC 13, the Linux toolchain's gdb 16.3):
+  `tests/debug/gdb.py`'s slave job now starts on the doorbell (`target.c` rings 0x21000000 and the slave waits on
+  FTCSR's ICF), and the session stops thread 2 in the job at its first three rings and watches what the job writes,
+  2 -> 3 inside the job. With the SDK program (`--bios`, `--sample`: Janus's cpu-dual example built with the SDK at
+  67e6fa8a, BIOS 1.01a), thread 2 stops at `_slave_entry`'s first instruction at each of its ten jobs, and a
+  watchpoint on `_slave_counter` reports 0 -> 1 ... 9 -> 10, each by thread 2 inside `_slave_entry`; frame 900 with
+  the breakpoints, and with the watchpoint, hit and resumed is the run's without them (state 4195c18b), and frame 901
+  differs. Control: the join's emulator (67e6fa8a, without this) fails the slave's 14 checks and passes the other 20:
+  the slave never stops in a job (gdb's continue hangs until the test's 300 s), and cpu-dual's watchpoint reports
+  0 -> 1, 1 -> 5, 5 -> 8 ... with the slave already back in `__slave_ici_entry`. Without a debugger every frame's hash of 1800 is the same before and after
+  on cpu-dual, mic3d_dual, Sonic 3D Blast, Sonic R and Sega Rally. macOS not run.
+
 ### Time travel: a state every 60 frames and a run forward from it (#10, 12-12-2026)
 
 - **A step back loads a state and runs forward; nothing runs backwards and nothing is patched.** The session keeps a
@@ -11470,9 +11494,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   registers against their `@brief` in the installed header, with a control (one register's hover doesn't carry the
   other's text). It is a README test, as the SDK's other tests of an installed Janus are, not a ctest. Not done: F5
   pressed in VS Code itself and a hover seen in its window (the C/C++ and clangd extensions aren't on the machine,
-  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb dies at
-  startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
-  environment has none, and the launch file says so, until #711.
+  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb died at
+  startup (0xC0000374) unless `TERM` was one of a few terminals: fixed in the toolchain by #711 (below), and the
+  check gives gdb the environment as it is.
+
+### gdb on Windows: ncurses 6.1's second free, taken out with upstream's own fix (#711, 13-12-2026)
+
+- **The heap corruption is ncurses's, not readline's or gdb's.** crosstool-ng builds the host's ncurses for mingw with
+  `--enable-term-driver`, no terminal database and five fallbacks. On a terminal neither driver takes, the tinfo
+  driver's `drv_CanHandle` calls `del_curterm`, which frees the TERMINAL, the control block's first member and so the
+  block; `_nc_setupterm` then frees the descriptions again and the block. readline asks `tgetent` for `dumb` when
+  `TERM` is unset. Measured with ncurses 6.1 alone (built in WSL with crosstool-ng's options and patches, a program
+  that only calls `tgetent`, or only `setupterm`): 0xC0000374 with `TERM` unset, `dumb`, `ansi`, `cygwin` and a
+  name that doesn't exist; exit 0 with `xterm` and `#win32con`. Patched, all of them exit 0, `tgetent` answers -1
+  where it found nothing and the heap validates after it (`_heapchk`, `HeapValidate`).
+- **The fix is upstream's**, ncurses patch 20180217 ("remove incorrect free() from 20170617 changes", reported on
+  bug-ncurses on 17-02-2018); crosstool-ng's 6.1 stops at 20180129. It goes in as a local patch
+  (`sdk/toolchain/janus-build-scripts/patches/ncurses/6.1`), in the Windows configuration only
+  (`CT_NCURSES_PATCH_ORDER="bundled,local"`): the lines are inside `USE_TERM_DRIVER`, which the Linux and macOS hosts
+  don't build. Not taken: a wrapper or a launch setting that sets `TERM` (it hides the fault from every other way gdb
+  is started), and a newer ncurses (a version of the whole library changed for two lines, unmeasured).
+- Measured (13-12-2026): the Windows toolchain rebuilt with `sdk/toolchain/build.py` from this configuration (3258 s
+  in WSL, beside other builds); its configuration differs from the one in use only in the ncurses lines, and
+  `sh2eb-elf-gdb.exe` is its only program with ncurses in it. Its gdb, `-nx -q -batch -ex "file newgame.elf" -ex
+  "info line main"`: exit 0 and the line of `main` with `TERM` unset, `dumb`, `ansi`, `cygwin`, `nonexistent`,
+  `xterm`, `xterm-256color`, `vt100` and `#win32con`; the gdb in use, 0xC0000374 with the first five.
+  `sdk/tests/vscode_template.py` from PowerShell with no `TERM`, its own `TERM` taken out: passes with the new gdb
+  (F5 stops at main and at the breakpoint in main.c), and fails with the old one (gdb answers nothing). Not measured:
+  the SDK's programs built with the rebuilt toolchain (only gdb's sources changed, but the two builds' other files
+  differ by their install prefix, which the linker scripts carry, and by archive headers).
 
 ### Profiling zones: a longword to CS0 that the native times per SH-2, written for Perfetto (#693, 12-12-2026)
 

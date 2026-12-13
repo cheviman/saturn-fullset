@@ -1,0 +1,28 @@
+ncurses, term driver: don't free the terminal's control block a second time when no driver takes the terminal
+
+Built with --enable-term-driver, which crosstool-ng adds for a mingw host, setupterm() and tgetent() on a
+terminal neither driver takes (not in the fallbacks, no database, not "#win32con" or "unknown") free the
+control block twice: the tinfo driver, the last one tried, calls del_curterm() on its failure
+(tinfo_driver.c, drv_CanHandle), which frees the terminal's descriptions and the TERMINAL, the control block's
+first member and so the block itself; then _nc_setupterm frees the descriptions again (writing zeros into the
+freed block) and the block. On Windows the heap stops the process with 0xC0000374. readline asks for "dumb"
+when TERM is unset, so the Windows sh2eb-elf-gdb died at startup with TERM unset, dumb, ansi or anything
+outside the fallbacks (measured on 13-12-2026 with ncurses 6.1 alone: a program that only calls tgetent).
+
+Upstream removed these two lines in its patch 20180217, "remove incorrect free() from 20170617 changes",
+reported on bug-ncurses (17-02-2018, "Crash on unknown terminal"); crosstool-ng's 6.1 stops at 20180129.
+Outside the term driver (the Linux and macOS hosts) the lines are not compiled.
+
+saturn-fullset #711. The code patched is ncurses's, under its license (X11-style, as the source's headers say).
+
+--- a/ncurses/tinfo/lib_setup.c
++++ b/ncurses/tinfo/lib_setup.c
+@@ -722,8 +722,6 @@
+ 	    termp->Filedes = (short) Filedes;
+ 	    termp->_termname = strdup(tname);
+ 	} else {
+-	    _nc_free_termtype2(&TerminalType(termp));
+-	    free(my_tcb);
+ 	    ret_error0(errret ? *errret : TGETENT_ERR,
+ 		       "Could not find any driver to handle this terminal.\n");
+ 	}

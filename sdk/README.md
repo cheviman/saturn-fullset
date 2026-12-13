@@ -1301,9 +1301,6 @@ server's `tools/list`, and the extension's hover on two registers (its code run 
 python3 sdk/tests/vscode_template.py <folder> <emulator.ini>
 ```
 
-On Windows the toolchain's gdb dies at startup unless `TERM` is `xterm`, `vt100` or `#win32con` (#711): until
-that is fixed, set `TERM=xterm` in the user's environment before VS Code starts; the check sets it for gdb itself.
-
 ```cmake
 find_package(Janus 0.1 REQUIRED)
 saturn_add_disc(mygame
