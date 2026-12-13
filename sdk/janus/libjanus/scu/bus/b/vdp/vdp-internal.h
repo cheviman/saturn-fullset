@@ -19,6 +19,7 @@
 
 #include <vdp2/map.h>
 #include <vdp2/scrn.h>
+#include <vdp2/tvmd.h>
 #include <vdp2/vram.h>
 
 struct state_vdp1 {
@@ -93,5 +94,11 @@ extern void __vdp2_commit(scu_dma_level_t level);
 extern void __vdp2_commit_wait(scu_dma_level_t level);
 
 extern bool __vdp2_tvmd_vcount_blank(void);
+
+/* TVMD's mode in the shadow and the display's size, and the clock a horizontal
+ * resolution runs on: vdp2_tvmd_display_res_set's and first_state_set's (#676). */
+extern void __vdp2_tvmd_mode_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t horizontal,
+  vdp2_tvmd_vert_t vertical);
+extern void __vdp2_tvmd_clock_set(vdp2_tvmd_horz_t horizontal, bool slave_restart);
 
 #endif /* !_VDP_INTERNAL_H_ */
