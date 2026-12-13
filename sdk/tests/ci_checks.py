@@ -4,9 +4,9 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.1.0
+Version:      0.2.0
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
@@ -17,7 +17,8 @@ Author:       Sebastian Toyos
 
 The BIOS checks boot the disc on the native emulator and need the BIOS files, which are never uploaded to GitHub
 (not in the repository, artifacts or caches): without --bios-dir they are listed as NOT RUN with the reason
-NO_BIOS. --not-run names the extra checks the workflow passes with its own reason. The log of every check goes to
+NO_BIOS. --not-run names the extra checks the workflow passes with its own reason. The documentation's check (#44,
+sdk/docs/build.py) needs Doxygen: $JANUS_DOXYGEN or doxygen on PATH (the workflow installs 1.18.0). The log of every check goes to
 build/ci-logs/<slug>.log; the totals go to GITHUB_STEP_SUMMARY when the environment has it.
 """
 
@@ -54,12 +55,17 @@ class Check:
 
 
 def checks(args):
-	"""All 18 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All 20 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
 	emu = ["--emulator", args.emulator, "--bios", "us", "--bios-dir", str(args.bios_dir)]
 	return [
+		# #44: every public symbol of the installed headers documented, no broken reference (sdk/docs/build.py, the
+		# site's own Doxyfile); its control: an undocumented function, a broken reference and a header with no @file
+		# must fail, their documented twin pass.
+		Check("docs --check (#44)", [PY, "sdk/docs/build.py", "--check", "--out", f"{B}/docs"]),
+		Check("docs --control (#44)", [PY, "sdk/docs/build.py", "--control", "--out", f"{B}/docs"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),
