@@ -1,0 +1,370 @@
+{
+	"about": "sdk/README.md cut per library for the site's guides (sdk/docs/build.py, #662): each cut starts a slice at the README line that starts with 'at', and the slice runs to the next cut. Every line of the README goes to one page. When the README changes so a cut is on no line, or on two, the build stops: move the cut.",
+	"pages": [
+		{
+			"label": "guide_build",
+			"title": "Building the SDK from this repository, and its checks",
+			"library": "general"
+		},
+		{
+			"label": "guide_projects",
+			"title": "A project of your own: the build, assets, the editor and the IP.BIN",
+			"library": "general"
+		},
+		{
+			"label": "guide_janus_system",
+			"title": "libjanus: start, the C library, memory and the peripherals",
+			"library": "libjanus",
+			"readme": "sdk/janus/README.md"
+		},
+		{
+			"label": "guide_janus_video",
+			"title": "libjanus: the VDP1, the VDP2 and dbgio",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_janus_cpus",
+			"title": "libjanus: both SH-2, their caches, time and jobs",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_janus_files",
+			"title": "libjanus: files, the CD block and saving",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_sound",
+			"title": "Sound: the 68000, the driver, songs and the CD's audio",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_debug",
+			"title": "Debugging: the log, the SCI, profiling and the crash screen",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_console",
+			"title": "Measured on the console",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_gamemath",
+			"title": "gamemath",
+			"library": "libjanus"
+		},
+		{
+			"label": "guide_libtga",
+			"title": "libtga",
+			"library": "libtga",
+			"intro": "libtga came with libyaul, whose README for it is empty, and sdk/README.md has no part on it yet: what it offers is its reference, @ref ref_libtga."
+		},
+		{
+			"label": "guide_libbcl",
+			"title": "libbcl",
+			"library": "libbcl"
+		},
+		{
+			"label": "guide_libmic3d",
+			"title": "libmic3d",
+			"library": "libmic3d"
+		},
+		{
+			"label": "guide_libfiber",
+			"title": "libfiber",
+			"library": "libfiber",
+			"intro": "libfiber came with libyaul, whose README for it is empty, and sdk/README.md has no part on it yet: what it offers is its reference, @ref ref_libfiber."
+		},
+		{
+			"label": "guide_libmenu",
+			"title": "libmenu",
+			"library": "libmenu",
+			"intro": "libmenu came with libyaul, whose README for it is empty, and sdk/README.md has no part on it yet: what it offers is its reference, @ref ref_libmenu."
+		},
+		{
+			"label": "guide_liblayer2d",
+			"title": "liblayer2d",
+			"library": "liblayer2d"
+		},
+		{
+			"label": "guide_libcodec",
+			"title": "libcodec",
+			"library": "libcodec"
+		},
+		{
+			"label": "guide_libgame2d",
+			"title": "libgame2d",
+			"library": "libgame2d"
+		},
+		{
+			"label": "guide_libmeter",
+			"title": "libmeter",
+			"library": "libmeter"
+		},
+		{
+			"label": "guide_libtask",
+			"title": "libtask",
+			"library": "libtask"
+		},
+		{
+			"label": "lib_libsgl",
+			"title": "libsgl: the SGL face",
+			"library": "libsgl",
+			"readme": "sdk/janus/libsgl/README.md"
+		},
+		{
+			"label": "guide_outside",
+			"title": "Libraries from outside: cJSON, libGimbal, sh4zam",
+			"library": "general"
+		}
+	],
+	"cuts": [
+		{
+			"at": "# Janus",
+			"page": "guide_build"
+		},
+		{
+			"at": "The asset sample shows `picture.png`, co",
+			"page": "guide_projects"
+		},
+		{
+			"at": "`tests/vdp1_srca` is a console probe, no",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "The model viewer (#86) draws `samples/vi",
+			"page": "guide_libmic3d"
+		},
+		{
+			"at": "The pcm sample (#84) converts two WAVs w",
+			"page": "guide_sound"
+		},
+		{
+			"at": "The high-resolution sample (#417) draws ",
+			"page": "guide_libmic3d"
+		},
+		{
+			"at": "The stream sample (#175) plays `long8.wa",
+			"page": "guide_sound"
+		},
+		{
+			"at": "The SCU interrupt entries' test (#424): ",
+			"page": "guide_janus_cpus"
+		},
+		{
+			"at": "The 2D layer's test (#119) draws `tests/",
+			"page": "guide_liblayer2d"
+		},
+		{
+			"at": "The high-level layer (#46, libgame2d, be",
+			"page": "guide_libgame2d"
+		},
+		{
+			"at": "The fades and windows test (#127) draws ",
+			"page": "guide_liblayer2d"
+		},
+		{
+			"at": "The debug console's text test (#38) prin",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "`draw_list`'s windows and its refusing m",
+			"page": "guide_liblayer2d"
+		},
+		{
+			"at": "Janus's default VDP1 environment in each",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "The text test (#38) draws the strings of",
+			"page": "guide_libgame2d"
+		},
+		{
+			"at": "gamemath's vec3 test (#136), [`tests/fix",
+			"page": "guide_gamemath"
+		},
+		{
+			"at": "How many of SGL's sine, cosine and tange",
+			"page": "lib_libsgl"
+		},
+		{
+			"at": "The four gamemath fixes taken from libya",
+			"page": "guide_gamemath"
+		},
+		{
+			"at": "libmic3d's test (#109) draws `tests/mic3",
+			"page": "guide_libmic3d"
+		},
+		{
+			"at": "## Installing, and a project of your own",
+			"page": "guide_projects"
+		},
+		{
+			"at": "liblayer2d is the middle layer a program",
+			"page": "guide_liblayer2d"
+		},
+		{
+			"at": "libgame2d is the high-level layer (#46):",
+			"page": "guide_libgame2d"
+		},
+		{
+			"at": "A program includes `<janus.h>`. `saturn_",
+			"page": "guide_projects"
+		},
+		{
+			"at": "### Jo Engine's samples, witnesses of th",
+			"page": "guide_build"
+		},
+		{
+			"at": "### The 68000",
+			"page": "guide_sound"
+		},
+		{
+			"at": "### Sound and video codecs",
+			"page": "guide_libcodec"
+		},
+		{
+			"at": "### The CD's audio",
+			"page": "guide_sound"
+		},
+		{
+			"at": "### The CD block's registers, asked of t",
+			"page": "guide_console"
+		},
+		{
+			"at": "### What the SCI sends",
+			"page": "guide_debug"
+		},
+		{
+			"at": "### The SH-2's exceptions, on the consol",
+			"page": "guide_console"
+		},
+		{
+			"at": "### Each SH-2's cache, and what the othe",
+			"page": "guide_janus_cpus"
+		},
+		{
+			"at": "### Profiling zones",
+			"page": "guide_debug"
+		},
+		{
+			"at": "### Jobs on both SH-2 and the SCU DSP",
+			"page": "guide_janus_cpus"
+		},
+		{
+			"at": "### The performance meter",
+			"page": "guide_libmeter"
+		},
+		{
+			"at": "### A frame's task list",
+			"page": "guide_libtask"
+		},
+		{
+			"at": "### The C library, and each SH-2's threa",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "### The log",
+			"page": "guide_debug"
+		},
+		{
+			"at": "A program starts and ends through GCC's ",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "An existing C library builds against Jan",
+			"page": "guide_outside"
+		},
+		{
+			"at": "A library that brings its own CMake, add",
+			"page": "guide_projects"
+		},
+		{
+			"at": "The linear algebra of sh4zam (MIT) build",
+			"page": "guide_outside"
+		},
+		{
+			"at": "A program reads the disc's files with st",
+			"page": "guide_janus_files"
+		},
+		{
+			"at": "The check of the software blending sampl",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "The check of a lost INTBACK answer, [`te",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "The check of Janus's frame, [`tests/vdp_",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "A file can go on the disc compressed (#3",
+			"page": "guide_libbcl"
+		},
+		{
+			"at": "Every Get Then Delete Sector Data (0x63)",
+			"page": "guide_janus_files"
+		},
+		{
+			"at": "### Memory zones",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "dbgio's text is a page of 64 columns, 51",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "Nothing the SCU's DMA moves can be in lo",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "### Saving",
+			"page": "guide_janus_files"
+		},
+		{
+			"at": "### The stacks and their guard",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "### When a program fails",
+			"page": "guide_debug"
+		},
+		{
+			"at": "### clangd",
+			"page": "guide_projects"
+		},
+		{
+			"at": "The check of libjanus's arena and memb a",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "The check of libjanus's VDP2 scroll scre",
+			"page": "guide_janus_video"
+		},
+		{
+			"at": "The check of gamemath's `abs` in C, buil",
+			"page": "guide_gamemath"
+		},
+		{
+			"at": "The check of the Action Replay's `arp_fu",
+			"page": "guide_janus_system"
+		},
+		{
+			"at": "The check of the CD file system's primar",
+			"page": "guide_janus_files"
+		},
+		{
+			"at": "The check of the 2D layer's VDP1 VRAM pl",
+			"page": "guide_liblayer2d"
+		},
+		{
+			"at": "## The IP.BIN",
+			"page": "guide_projects"
+		},
+		{
+			"at": "## Credits",
+			"page": "guide_build"
+		}
+	]
+}

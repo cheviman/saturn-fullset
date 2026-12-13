@@ -1,0 +1,121 @@
+# Name:         Doxyfile
+# Description:  Doxygen's configuration for the SDK's documentation site (#662) and the check that every public symbol
+#               is documented (#44): one file for both, so the site shows what the check passed. Only what differs
+#               from Doxygen's defaults is here; sdk/docs/build.py adds the paths (input, output, the stylesheets) on
+#               top, and is the way to run it.
+# Version:      0.1.0
+# Created:      13-12-2026
+# Modified:     13-12-2026
+# Author:       Sebastian Toyos
+
+PROJECT_NAME           = Janus
+PROJECT_NUMBER         = 0.1.0
+PROJECT_BRIEF          = "The Sega Saturn SDK of saturn-fullset"
+
+# The SDK is C (the libraries' C++ face is in the same headers, under __cplusplus).
+OPTIMIZE_OUTPUT_FOR_C  = YES
+MARKDOWN_SUPPORT       = YES
+# A heading's anchor as GitHub makes it, so a guide's links read the same in the repository and on the site.
+MARKDOWN_ID_STYLE      = GITHUB
+TOC_INCLUDE_HEADINGS   = 3
+AUTOLINK_SUPPORT       = YES
+FULL_PATH_NAMES        = YES
+TAB_SIZE               = 8
+
+# What is documented. EXTRACT_ALL stays NO: with YES Doxygen warns of nothing undocumented (the check would pass
+# anything). A header's static inline functions are its API, so EXTRACT_STATIC.
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_LOCAL_CLASSES  = YES
+# A name that starts with '_' is the implementation's (C's reserved names and Janus's own helpers): not API, neither
+# shown nor checked.
+EXCLUDE_SYMBOLS        = _*
+SHOW_INCLUDE_FILES     = YES
+SORT_MEMBER_DOCS       = NO
+# File names in lower case with each capital escaped, on every platform: libgame2d's Sprite and libsgl's SPRITE would
+# otherwise be two pages whose names differ only in case, one over the other on Windows and macOS (measured: 4 such
+# pairs, structSprite.html and structSPRITE.html among them).
+CASE_SENSE_NAMES       = NO
+
+# The check (#44, #662): every public symbol documented, each parameter and what it returns, no broken reference.
+# build.py counts the warnings and fails --check on any, so WARN_AS_ERROR stays NO (the site is still made).
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_IF_INCOMPLETE_DOC = YES
+WARN_NO_PARAMDOC       = YES
+WARN_IF_UNDOC_ENUM_VAL = YES
+WARN_AS_ERROR          = NO
+WARN_FORMAT            = "$file:$line: $text"
+
+FILE_PATTERNS          = *.h *.md
+RECURSIVE              = YES
+# Pages are the generated ones (build.py), headers the copies laid out as installed: never the repository's own
+# Markdown, which links as GitHub does.
+EXCLUDE_PATTERNS       =
+
+# The headers' attribute macros, emptied as intellisense.h empties them for an editor, so Doxygen reads each
+# declaration as the compiler does. A macro missing here shows as a stray word in a declaration, or as a member
+# Doxygen can't parse (a warning).
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+SEARCH_INCLUDES        = YES
+PREDEFINED             = __DOXYGEN__ \
+                         __BEGIN_DECLS= \
+                         __END_DECLS= \
+                         __always_inline= \
+                         __packed= \
+                         __restrict= \
+                         __register= \
+                         __noreturn= \
+                         __may_alias= \
+                         __unused= \
+                         __used= \
+                         __weak= \
+                         __hidden= \
+                         __const= \
+                         __dead2= \
+                         __fastcall= \
+                         __noinline= \
+                         __pure= \
+                         __malloc_like= \
+                         __interrupt_handler= \
+                         __uncached_function= \
+                         __no_reorder= \
+                         "__aligned(x)=" \
+                         "__alignment(x)=" \
+                         "__section(x)=" \
+                         "__alloc_size(x)=" \
+                         "__printflike(a,b)=" \
+                         "__attribute__(x)="
+
+# Aliases the headers' comments use beyond Doxygen's own: the chip a call touches and what it costs (#44). They read as
+# a paragraph of their own in the page and as plain text in an editor's hover (clangd shows unknown commands as text).
+ALIASES                = "chip=@par Chip:^^" \
+                         "cost=@par Cost:^^"
+
+# HTML only, with a tree to the side and the search in the page (no server: GitHub Pages serves files).
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
+SEARCHENGINE           = YES
+SERVER_BASED_SEARCH    = NO
+# doxygen-awesome-css asks for the light colour style under it (its README).
+HTML_COLORSTYLE        = LIGHT
+HTML_DYNAMIC_SECTIONS  = NO
+SOURCE_BROWSER         = YES
+VERBATIM_HEADERS       = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = NO
+REFERENCES_RELATION    = NO
+# Formulas (@f$) by MathJax in the browser, not images made with LaTeX, which a machine would need installed.
+USE_MATHJAX            = YES
+HAVE_DOT               = NO
+CLASS_GRAPH            = NO
+INCLUDE_GRAPH          = NO
+INCLUDED_BY_GRAPH      = NO

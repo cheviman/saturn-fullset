@@ -1,0 +1,727 @@
+#!/usr/bin/env python3
+"""
+Name:         build.py
+Description:  The SDK's documentation site (#662) and the check that every public symbol is documented (#44), in
+              one command on Windows, Linux and macOS: the public headers as a program includes them, the pages
+              (getting started first, the guides cut out of sdk/README.md per library, each library's reference and
+              libsgl's SGL exceptions), and Doxygen over them with sdk/docs/Doxyfile.
+Version:      0.1.0
+Created:      13-12-2026
+Modified:     13-12-2026
+Author:       Sebastian Toyos
+
+    python3 sdk/docs/build.py [--doxygen PATH] [--out DIR] [--check] [--control] [--quiet]
+
+    python3 sdk/docs/build.py                  the site in build/docs/html (open index.html)
+    python3 sdk/docs/build.py --check          the same, and exit 1 on any warning: an undocumented public symbol,
+                                               a public header with no @file block, a broken link (#44, #662)
+    python3 sdk/docs/build.py --control        #44's control: a header with an undocumented function must fail the
+                                               check, its documented twin must pass, a header with no @file must fail
+
+The public headers are the ones the SDK installs: each library's INSTALL_HEADER_FILES (sdk/janus/<lib>/build-files.mk,
+the libraries in sdk/janus/Makefile's PROJECTS), copied to <out>/include as the install lays them out, so the reference
+names each header as a program includes it (janus/vdp1.h, game2d/game2d.h). Warnings name the header in sdk/janus.
+
+Doxygen is found as --doxygen, then $JANUS_DOXYGEN, then doxygen on PATH. The site is made and checked with 1.18.0
+(sdk/docs/README.md); another version may warn differently, and its version is printed first.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCS = ROOT / "sdk" / "docs"
+# The libraries whose headers are documented: this checkout's, or another's with --headers-from.
+JANUS = ROOT / "sdk" / "janus"
+
+# Where a link to a repository file that isn't a page of the site goes: its file on GitHub, at main.
+REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "cheviman/saturn-fullset")
+BLOB = f"https://github.com/{REPOSITORY}/blob/main/"
+TREE = f"https://github.com/{REPOSITORY}/tree/main/"
+
+# Doxygen's version the site and the check are made with (the workflows install it); another one only warns here.
+DOXYGEN_VERSION = "1.18.0"
+# The oldest that reads the Doxyfile: MARKDOWN_ID_STYLE came in 1.10.
+DOXYGEN_OLDEST = (1, 10)
+
+# Installed headers that are not API: what they hold and why they aren't documented.
+NOT_API = {
+	"intellisense.h": "empties the attribute macros for an editor's parser (__INTELLISENSE__): no declarations",
+}
+
+# One line on each library, for the reference's index; a library missing here stops the build (a new library has
+# to say what it is).
+LIBRARIES = {
+	"libjanus": "the base: the CPUs, the SCU, both VDPs, the SCSP, the CD block, the SMPC, memory, files, the C "
+		"library's glue and gamemath (libyaul renamed)",
+	"libtga": "TGA images",
+	"libbcl": "compression (the Basic Compression Library) and compressed files on the disc",
+	"libmic3d": "3D: models, lights and the VDP1's draw list",
+	"libfiber": "fibers: cooperative threads on one SH-2",
+	"libmenu": "text menus",
+	"liblayer2d": "the 2D layer: VDP1 sprites and VDP2 planes over Janus, under libgame2d and libsgl",
+	"libcodec": "sound codecs (QOA) and streams from the disc",
+	"libgame2d": "the high-level 2D game library: sprites, tile maps, text, sound, input, scenes",
+	"libmeter": "the performance meter",
+	"libtask": "a frame's task list",
+	"libsgl": "the transition: SGL's names over our libraries, with SGL's exceptions on top",
+}
+
+
+class Problems:
+	"""Every warning of a build, Doxygen's and ours, in the order they were found."""
+
+	def __init__(self):
+		self.items = []
+
+	def add(self, kind, where, text):
+		self.items.append((kind, where, text))
+
+	def count(self, kind=None):
+		return sum(1 for k, _, _ in self.items if kind is None or k == kind)
+
+
+# -- The public headers ------------------------------------------------------------------------------------------------
+
+def make_lists(path):
+	"""INSTALL_HEADER_FILES of one build-files.mk, as (source folder, file, destination folder) in their order. Both
+	branches of a conditional count: a header that installs in one configuration is public."""
+	entries = []
+	text = path.read_text(encoding="utf-8").replace("\r", "")
+	# Joined continuation lines, then each assignment to the list.
+	text = re.sub(r"\\\n", " ", text)
+	for line in text.split("\n"):
+		m = re.match(r"\s*INSTALL_HEADER_FILES\s*[:+]?=\s*(.*)$", line)
+		if not m:
+			continue
+		for word in m.group(1).split():
+			fields = word.split(":")
+			if len(fields) != 3:
+				raise SystemExit(f"build.py: {path}: an INSTALL_HEADER_FILES entry that isn't src:file:dest: {word}")
+			entries.append(tuple(fields))
+	return entries
+
+
+def projects():
+	"""sdk/janus/Makefile's PROJECTS, in order, as the CMake build reads them (libjanus.cmake)."""
+	text = (JANUS / "Makefile").read_text(encoding="utf-8").replace("\r", "")
+	m = re.search(r"PROJECTS:=[ \t]*\\\n((?:[ \t]+[A-Za-z0-9_]+[ \t]*\\\n)*[ \t]+[A-Za-z0-9_]+)\n", text)
+	if not m:
+		raise SystemExit("build.py: no PROJECTS list in sdk/janus/Makefile")
+	return re.findall(r"[A-Za-z0-9_]+", m.group(1))
+
+
+def public_headers():
+	"""[(library, source path, installed path)] of every header the SDK installs, but NOT_API's."""
+	headers = []
+	for project in projects():
+		if project not in LIBRARIES:
+			raise SystemExit(f"build.py: {project} is in sdk/janus/Makefile's PROJECTS but not in LIBRARIES: "
+				"say in one line what it is")
+		for src_dir, name, dest_dir in make_lists(JANUS / project / "build-files.mk"):
+			source = (JANUS / project / src_dir / name).resolve()
+			# env.mk installs to include/<dest><file>; dest is "./" or "./janus/" or "janus/".
+			installed = re.sub(r"^(\./)+", "", Path(dest_dir, name).as_posix())
+			if not source.is_file():
+				raise SystemExit(f"build.py: {project} installs {source}, which doesn't exist")
+			if Path(name).name in NOT_API:
+				continue
+			headers.append((project, source, installed))
+	return headers
+
+
+# -- The pages -----------------------------------------------------------------------------------------------------------
+
+def github_slug(text):
+	"""A heading's anchor as GitHub makes it: lower case, punctuation dropped but '-' and '_', spaces to '-'."""
+	text = re.sub(r"`([^`]*)`", r"\1", text).strip().lower()
+	text = re.sub(r"[^\w\- ]", "", text)
+	return text.replace(" ", "-")
+
+
+# HTML tags Doxygen's Markdown takes as tags; any other <word> in a guide's prose is text (<folder>, <sample>).
+HTML_TAGS = {"a", "b", "br", "code", "em", "i", "img", "kbd", "p", "pre", "small", "strong", "sub", "sup", "table", "td",
+	"th", "tr", "tt", "u", "details", "summary", "div", "span", "hr", "ul", "ol", "li"}
+
+
+def fences(lines):
+	"""(line, inside a code fence) for each line; the fence's own lines count as inside."""
+	fence = None
+	for line in lines:
+		stripped = line.lstrip()
+		m = re.match(r"(```+|~~~+)", stripped)
+		if m:
+			if fence is None:
+				fence = m.group(1)[:3]
+			elif stripped.startswith(fence):
+				fence = None
+				yield line, True
+				continue
+			yield line, True
+			continue
+		yield line, fence is not None
+
+
+def prose(lines):
+	"""A repository page's Markdown as Doxygen has to read it to show what GitHub shows: in the prose (not in code
+	fences or `code`), '@word' and '\\word' are text, not Doxygen commands, and <word> is text unless it is an HTML
+	tag."""
+	def plain(part):
+		part = re.sub(r"(?<![\\\w])([@\\])(?=[A-Za-z])", r"\\\1", part)
+		return re.sub(r"<(/?)([A-Za-z][\w./-]*)([^<>]*)>",
+			lambda m: m.group(0) if m.group(2).lower() in HTML_TAGS or m.group(3).startswith(":") else
+				f"&lt;{m.group(1)}{m.group(2)}{m.group(3)}&gt;",
+			part)
+	result = []
+	for line, code in fences(lines):
+		if code:
+			result.append(line)
+			continue
+		parts = re.split(r"(`+[^`]*`+)", line)
+		result.append("".join(part if part.startswith("`") else plain(part) for part in parts))
+	return result
+
+
+def levels(text):
+	"""Headings no deeper than one below the one before them (the title is level 1), as Doxygen's sections need: a
+	README slice that starts at a ### under a page's title becomes ##."""
+	result = []
+	last = 1
+	for line, code in fences(text.split("\n")):
+		m = None if code else re.match(r"^(\s{0,3})(#{1,6})(\s.*)$", line)
+		if m:
+			level = min(len(m.group(2)), last + 1)
+			last = level
+			line = f"{m.group(1)}{'#' * level}{m.group(3)}"
+		result.append(line)
+	return "\n".join(result)
+
+
+def label_of(text):
+	"""A Doxygen label (letters, digits, '_') from a slug."""
+	return re.sub(r"[^A-Za-z0-9_]", "_", text)
+
+
+class Site:
+	"""The pages being made: where each repository file and heading went, so links can follow them."""
+
+	def __init__(self, out, problems):
+		self.out = out
+		self.pages = out / "pages"
+		self.problems = problems
+		# Repository path (posix) -> page label, for whole files that are pages.
+		self.file_pages = {}
+		# (repository path, GitHub slug) -> label of the heading in its page.
+		self.anchors = {}
+
+	def write(self, label, text):
+		self.pages.mkdir(parents=True, exist_ok=True)
+		(self.pages / f"{label}.md").write_text(levels(text), encoding="utf-8", newline="\n")
+
+	def heading_labels(self, source, page, lines):
+		"""Gives every Markdown heading of lines (outside code) a label of its own page, and records where
+		<source>#<slug> went. The page's own title is the caller's."""
+		result = []
+		fence = None
+		for line in lines:
+			stripped = line.lstrip()
+			m_fence = re.match(r"(```+|~~~+)", stripped)
+			if m_fence:
+				if fence is None:
+					fence = m_fence.group(1)[:3]
+				elif stripped.startswith(fence):
+					fence = None
+				result.append(line)
+				continue
+			m = re.match(r"^(\s{0,3})(#{1,6})\s+(.*?)\s*#*\s*$", line) if fence is None else None
+			if m and not re.search(r"\{#[^}]*\}\s*$", m.group(3)):
+				slug = github_slug(m.group(3))
+				label = label_of(f"{page}_{slug}")
+				self.anchors[(source, slug)] = label
+				line = f"{m.group(1)}{m.group(2)} {m.group(3)} {{#{label}}}"
+			result.append(line)
+		return result
+
+	def links(self, source, text, page):
+		"""Every relative link of a page from repository file <source> pointed at its page in the site, or at the file
+		on GitHub; a link to a file that doesn't exist is a problem."""
+		base = (ROOT / source).parent
+		out = []
+		fence = None
+		for number, line in enumerate(text.split("\n"), 1):
+			stripped = line.lstrip()
+			m_fence = re.match(r"(```+|~~~+)", stripped)
+			if m_fence:
+				if fence is None:
+					fence = m_fence.group(1)[:3]
+				elif stripped.startswith(fence):
+					fence = None
+				out.append(line)
+				continue
+			if fence is None:
+				line = re.sub(r"(!?)\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)\)",
+					lambda m: self.link(source, base, number, m, page), line)
+			out.append(line)
+		return "\n".join(out)
+
+	def link(self, source, base, number, m, page):
+		bang, words, target = m.group(1), m.group(2), m.group(3)
+		if re.match(r"^[a-z]+:", target) or target.startswith("@ref") or target.startswith("mailto:"):
+			return m.group(0)
+		path, _, anchor = target.partition("#")
+		if not path:
+			key = (source, anchor)
+			if key in self.anchors:
+				return f"{bang}[{words}](@ref {self.anchors[key]})"
+			self.problems.add("link", f"pages/{page}.md:{number} (from {source})", f"no heading #{anchor} in {source}")
+			return words
+		resolved = (base / path).resolve()
+		try:
+			rel = resolved.relative_to(ROOT).as_posix()
+		except ValueError:
+			self.problems.add("link", f"pages/{page}.md:{number} (from {source})", f"a link out of the repository: {target}")
+			return words
+		if not resolved.exists():
+			self.problems.add("link", f"pages/{page}.md:{number} (from {source})", f"a link to a file that doesn't exist: {target}")
+			return words
+		if anchor and (rel, anchor) in self.anchors:
+			return f"{bang}[{words}](@ref {self.anchors[(rel, anchor)]})"
+		if rel in self.file_pages:
+			if anchor:
+				self.problems.add("link", f"pages/{page}.md:{number} (from {source})", f"no heading #{anchor} in {rel}")
+			return f"{bang}[{words}](@ref {self.file_pages[rel]})"
+		url = (TREE if resolved.is_dir() else BLOB) + rel + (f"#{anchor}" if anchor else "")
+		return f"{bang}[{words}]({url})"
+
+
+def page_text(lines):
+	"""The lines of a slice dedented by what they share (the README's list items are indented 3), with no blank lines at
+	either end."""
+	text = textwrap.dedent("\n".join(lines))
+	return text.strip("\n")
+
+
+def readme_slices(site, guides):
+	"""sdk/README.md cut at guides.json's cuts, each slice to its page: [(page label, [lines])] in the README's order.
+	Every line goes to some page: a slice runs from its cut to the next."""
+	readme = ROOT / "sdk" / "README.md"
+	lines = readme.read_text(encoding="utf-8").replace("\r", "").split("\n")
+	pages = {p["label"] for p in guides["pages"]}
+	starts = []
+	for cut in guides["cuts"]:
+		if cut["page"] not in pages:
+			raise SystemExit(f"build.py: guides.json: a cut to page {cut['page']}, which isn't in its pages")
+		found = [i for i, line in enumerate(lines) if line.strip().startswith(cut["at"])]
+		if len(found) != 1:
+			raise SystemExit(f"build.py: guides.json: the cut '{cut['at']}' is on {len(found)} lines of sdk/README.md, "
+				"not one: the README changed, move the cut")
+		starts.append((found[0], cut["page"]))
+	starts.sort()
+	if starts[0][0] != 0:
+		raise SystemExit("build.py: guides.json: the first cut isn't sdk/README.md's first line")
+	slices = []
+	for n, (start, page) in enumerate(starts):
+		end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+		slices.append((page, lines[start:end]))
+	return slices
+
+
+def guide_pages(site, guides):
+	"""The guides: each page its library's own README first (if it has one), then its slices of sdk/README.md in order.
+	Returns [(library, label, title)]."""
+	slices = readme_slices(site, guides)
+	readme = "sdk/README.md"
+	# The headings first, all of them, so a link from any page to any heading finds it.
+	body = {p["label"]: [] for p in guides["pages"]}
+	for page, lines in slices:
+		body[page].append(site.heading_labels(readme, page, prose(page_text(lines).split("\n"))))
+	library_readmes = {}
+	for p in guides["pages"]:
+		own = p.get("readme")
+		if own:
+			text = (ROOT / own).read_text(encoding="utf-8").replace("\r", "")
+			lines = text.split("\n")
+			# The README's first heading is the page's title: dropped, the page has its own.
+			if lines and lines[0].startswith("# "):
+				lines = lines[1:]
+			library_readmes[p["label"]] = site.heading_labels(own, p["label"], prose(lines))
+			site.file_pages[own] = p["label"]
+	site.file_pages[readme] = "guides"
+	# Then the links, each part from its own file (a library's README links from its folder, the slices from sdk/).
+	result = []
+	for p in guides["pages"]:
+		label = p["label"]
+		parts = [f"# {p['title']} {{#{label}}}", ""]
+		if p.get("intro"):
+			parts += [p["intro"], ""]
+		if label in library_readmes:
+			parts += [site.links(p["readme"], "\n".join(library_readmes[label]), label), ""]
+		for lines in body[label]:
+			parts += [site.links(readme, "\n".join(lines), label), ""]
+		site.write(label, "\n".join(parts))
+		result.append((p["library"], label, p["title"]))
+	index = ["# Guides {#guides}", "",
+		"What `sdk/README.md` holds, cut per library: how each part is used, and the measurements and checks that back "
+		"it. Each library's reference is in [the reference](@ref reference).", ""]
+	for library in ["general"] + list(LIBRARIES):
+		mine = [(label, title) for lib, label, title in result if lib == library]
+		if not mine:
+			continue
+		index.append(f"- **{library}**" if library != "general" else "- **The SDK as a whole**")
+		for label, title in mine:
+			index.append(f"  - @subpage {label}")
+	site.write("guides", "\n".join(index) + "\n")
+	return result
+
+
+def reference_pages(site, headers):
+	"""One page a library: what it is and its headers, each linked to its reference. The index page lists them."""
+	index = ["# Reference {#reference}", "",
+		"Every public header of the SDK, by library, as a program includes it. Each function, structure, constant and "
+		"register has its page from the header's own comments (#44): what it does, its parameters, what it returns, the "
+		"chip it touches, its cost and an example.", ""]
+	for library, what in LIBRARIES.items():
+		mine = [installed for lib, _, installed in headers if lib == library]
+		if not mine:
+			continue
+		label = f"ref_{library}"
+		lines = [f"# {library} {{#{label}}}", "", f"{what[0].upper()}{what[1:]}.", ""]
+		if library == "libsgl":
+			lines += ["Its guide, the SGL face over our libraries and every SGL exception: @ref sgl_exceptions.", ""]
+		lines += ["| header | |", "| --- | --- |"]
+		for installed in mine:
+			lines.append(f"| @ref {installed} \"{installed}\" | `#include <{installed}>` |")
+		site.write(label, "\n".join(lines) + "\n")
+		index.append(f"- @subpage {label} \u2014 {what}")
+	site.write("reference", "\n".join(index) + "\n")
+
+
+def sgl_exceptions_page(site):
+	"""Every `SGL exception` comment in libsgl's code, where it is and its first sentence: the list #662 asks for, made
+	from the code so it can't fall behind it."""
+	rows = []
+	libsgl = JANUS / "libsgl"
+	for path in sorted(libsgl.rglob("*")):
+		if path.suffix not in (".c", ".h", ".sx", ".s") or not path.is_file():
+			continue
+		lines = path.read_text(encoding="utf-8", errors="replace").replace("\r", "").split("\n")
+		for number, line in enumerate(lines, 1):
+			m = re.match(r"^\s*(?:/\*+|\*|//)\s*(SGL exception\b.*)$", line)
+			if not m:
+				continue
+			# The sentence goes on in the comment's next lines, up to its first full stop.
+			words = [m.group(1)]
+			k = number
+			while not re.search(r"\.(\s|$)", " ".join(words)) and k < len(lines) and len(words) < 6:
+				nxt = re.match(r"^\s*(?:\*|//)\s?(.*)$", lines[k])
+				if not nxt or nxt.group(1).startswith("/") or not nxt.group(1).strip():
+					break
+				words.append(nxt.group(1).strip())
+				k += 1
+			sentence = " ".join(words)
+			sentence = re.split(r"(?<=\.)\s", sentence, maxsplit=1)[0].rstrip("*/ ").strip()
+			rel = path.relative_to(JANUS.parents[1]).as_posix()
+			sentence = sentence.replace("|", "\\|")
+			rows.append(f"| [{path.name}:{number}]({BLOB}{rel}#L{number}) | {sentence} |")
+	lines = ["# libsgl's SGL exceptions {#sgl_exceptions}", "",
+		"libsgl is the transition (CLAUDE.md, \"OUR LIBRARIES REPLACE SEGA'S\"): a program written for SGL builds "
+		"unchanged against it and runs on our libraries. Where SGL's result differs from ours by an error of SGL's, ours "
+		"stays right and libsgl keeps SGL's behaviour on top, marked `SGL exception` in its code. This is every one of "
+		f"them, {len(rows)}, read from the code when the site is built; how each was found and what it answers for is "
+		"[libsgl's guide](@ref lib_libsgl).", "",
+		"| where | the exception |", "| --- | --- |"] + rows
+	site.write("sgl_exceptions", "\n".join(lines) + "\n")
+	return len(rows)
+
+
+def main_page(site):
+	"""Getting started (sdk/GETTING_STARTED.md) as the site's first page, with the way on at its end."""
+	source = "sdk/GETTING_STARTED.md"
+	text = (ROOT / source).read_text(encoding="utf-8").replace("\r", "")
+	lines = text.split("\n")
+	if not lines[0].startswith("# "):
+		raise SystemExit(f"build.py: {source} doesn't start with its title")
+	lines[0] = lines[0] + " {#mainpage}"
+	site.file_pages[source] = "index"
+	lines = [lines[0]] + site.heading_labels(source, "start", prose(lines[1:]))
+	lines += ["", "## The rest of the site", "",
+		"- @subpage guides \u2014 how each part of the SDK is used, per library.",
+		"- @subpage reference \u2014 every public header, function, structure and constant.",
+		"- @subpage sgl_exceptions \u2014 what libsgl, the transition from SGL, keeps of SGL's errors.", ""]
+	return "\n".join(lines)
+
+
+# -- Doxygen -------------------------------------------------------------------------------------------------------------
+
+def find_doxygen(given):
+	for candidate in (given, os.environ.get("JANUS_DOXYGEN"), shutil.which("doxygen")):
+		if candidate and Path(candidate).is_file():
+			return candidate
+	raise SystemExit("build.py: Doxygen not found: give --doxygen PATH or JANUS_DOXYGEN, or put doxygen on PATH. The "
+		f"site is made with {DOXYGEN_VERSION}: https://github.com/doxygen/doxygen/releases (sdk/docs/README.md)")
+
+
+def doxygen_version(doxygen):
+	out = subprocess.run([doxygen, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+	m = re.match(r"(\d+)\.(\d+)\.(\d+)", out)
+	if not m:
+		raise SystemExit(f"build.py: can't read Doxygen's version from '{out}'")
+	version = tuple(int(x) for x in m.groups())
+	if version[:2] < DOXYGEN_OLDEST:
+		raise SystemExit(f"build.py: Doxygen {out} is older than {DOXYGEN_OLDEST[0]}.{DOXYGEN_OLDEST[1]}, which the "
+			"Doxyfile needs (MARKDOWN_ID_STYLE)")
+	return out.split()[0]
+
+
+def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
+	"""Doxygen with sdk/docs/Doxyfile and this build's own settings on top; its warnings into problems, each naming the
+	file in the repository (a copied header by its source)."""
+	html = out / "html"
+	if html.exists():
+		shutil.rmtree(html)
+	log = out / "doxygen-warnings.log"
+	awesome = DOCS / "doxygen-awesome-css"
+	if not (awesome / "doxygen-awesome.css").is_file():
+		raise SystemExit("build.py: sdk/docs/doxygen-awesome-css is empty: git submodule update --init "
+			"sdk/docs/doxygen-awesome-css")
+	settings = {
+		"OUTPUT_DIRECTORY": out.as_posix(),
+		"INPUT": " ".join(f'"{p.as_posix()}"' for p in inputs),
+		"STRIP_FROM_PATH": f'"{(out / "include").as_posix()}" "{(out / "pages").as_posix()}"',
+		"STRIP_FROM_INC_PATH": f'"{(out / "include").as_posix()}"',
+		"INCLUDE_PATH": f'"{(out / "include").as_posix()}"',
+		"USE_MDFILE_AS_MAINPAGE": f'"{mainpage.as_posix()}"',
+		"WARN_LOGFILE": f'"{log.as_posix()}"',
+		"HTML_EXTRA_STYLESHEET": " ".join(f'"{(awesome / n).as_posix()}"' for n in
+			("doxygen-awesome.css", "doxygen-awesome-sidebar-only.css")),
+		"LAYOUT_FILE": f'"{(DOCS / "DoxygenLayout.xml").as_posix()}"',
+	}
+	config = f'@INCLUDE = "{(DOCS / "Doxyfile").as_posix()}"\n' + "".join(f"{k} = {v}\n" for k, v in settings.items())
+	(out / "Doxyfile.build").write_text(config, encoding="utf-8")
+	done = subprocess.run([doxygen, (out / "Doxyfile.build").as_posix()], cwd=ROOT, capture_output=True, text=True)
+	if done.returncode != 0:
+		sys.stdout.write(done.stdout + done.stderr)
+		raise SystemExit(f"build.py: Doxygen failed ({done.returncode})")
+	text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+	# A warning is one line "file:line: warning: text" and the lines after it that don't start another.
+	current = None
+	for line in text.replace("\r", "").split("\n"):
+		m = re.match(r"^(.*?):(\d+): (warning|error): (.*)$", line)
+		if m:
+			current = [m.group(1), m.group(2), m.group(4)]
+			path = m.group(1).replace("\\", "/")
+			if re.match(r"^<\w+>$", path):
+				# A member Doxygen gives no file for: the copy that declares it, by its name at a line's start or
+				# after its return type.
+				path, current[1] = where_declared(path[1:-1], copies, m.group(2))
+			for copy, source in copies.items():
+				if path.lower() == copy.lower():
+					path = source
+					break
+			else:
+				try:
+					path = Path(path).resolve().relative_to(ROOT).as_posix()
+				except ValueError:
+					pass
+			kind = "undocumented" if "is not documented" in m.group(4) or "is missing" in m.group(4) else \
+				"parameters" if "parameters of member" in m.group(4) or "parameter" in m.group(4) else \
+				"link" if "unable to resolve reference" in m.group(4) or "link request" in m.group(4) else "doxygen"
+			problems.add(kind, f"{path}:{current[1]}", m.group(4))
+		elif line.strip() and problems.items and current:
+			kind, where, said = problems.items[-1]
+			problems.items[-1] = (kind, where, said + " " + line.strip())
+
+
+def where_declared(name, copies, line_no):
+	"""(copy, line) of the first line of a public header that declares or defines name, or (<name>, line_no)."""
+	pattern = re.compile(rf"^(?:[\w\s\*]*[\s\*])?{re.escape(name)}\s*\(|^#\s*define\s+{re.escape(name)}\b|"
+		rf"^\}}.*\b{re.escape(name)}\s*;")
+	for copy in copies:
+		for number, line in enumerate(Path(copy).read_text(encoding="utf-8", errors="replace").split("\n"), 1):
+			if pattern.search(line):
+				return copy, str(number)
+	return f"<{name}>", line_no
+
+
+def copy_headers(out, headers):
+	"""The public headers into <out>/include as the install lays them out. Returns {copy (posix): source in the
+	repository (posix)}."""
+	include = out / "include"
+	if include.exists():
+		shutil.rmtree(include)
+	copies = {}
+	for _, source, installed in headers:
+		target = include / installed
+		target.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copyfile(source, target)
+		copies[target.resolve().as_posix()] = source.relative_to(JANUS.parents[1]).as_posix()
+	return copies
+
+
+def has_file_block(text):
+	"""Whether a header has a Doxygen comment (/** */, /*! */, /// or //!) with @file or \\file starting one of its
+	lines, as Doxygen takes it: the word inside a sentence, or in a plain /* */ comment, documents nothing."""
+	for block in re.finditer(r"/\*[*!](.*?)\*/", text, re.S):
+		if re.search(r"(?:^|\n)[ \t]*\*?[ \t]*[@\\]file\b", block.group(1)):
+			return True
+	return re.search(r"^[ \t]*//[/!][ \t]*[@\\]file\b", text, re.M) is not None
+
+
+def file_blocks(copies, problems, as_if=False):
+	"""#44's own rule: a public header with no @file block. Doxygen says nothing of an undocumented file's functions,
+	macros and types unless they are in a group (measured with 1.18.0), so without this rule a header with no comments
+	at all would pass. as_if: the copy gets an empty @file block, so Doxygen also lists what the header's members
+	lack (the header still counts here)."""
+	for copy, source in copies.items():
+		path = Path(copy)
+		text = path.read_text(encoding="utf-8", errors="replace")
+		if not has_file_block(text):
+			problems.add("no @file", f"{source}:1", "a public header with no @file block: Doxygen documents none of "
+				"its members that aren't in a group, and warns of none")
+			if as_if:
+				# At the end, so every line keeps its number (a block anywhere in the file documents it).
+				path.write_text(text.rstrip("\n") + "\n/** @file */\n", encoding="utf-8", newline="")
+
+
+# -- The command ---------------------------------------------------------------------------------------------------------
+
+def build(doxygen, out, headers, as_if=False):
+	"""Copies, pages and Doxygen into out. Returns the Problems and how many SGL exceptions the site lists."""
+	problems = Problems()
+	out.mkdir(parents=True, exist_ok=True)
+	copies = copy_headers(out, headers)
+	file_blocks(copies, problems, as_if)
+	site = Site(out, problems)
+	if site.pages.exists():
+		shutil.rmtree(site.pages)
+	site.pages.mkdir(parents=True)
+	guides = json.loads((DOCS / "guides.json").read_text(encoding="utf-8"))
+	main = main_page(site)
+	guide_pages(site, guides)
+	reference_pages(site, headers)
+	n_sgl = sgl_exceptions_page(site)
+	site.write("index", site.links("sdk/GETTING_STARTED.md", main, "index"))
+	run_doxygen(doxygen, out, [out / "include", site.pages], site.pages / "index.md", problems, copies)
+	return problems, n_sgl
+
+
+def report(problems, limit):
+	"""The problems, grouped by kind, the first <limit> of each; the totals line."""
+	kinds = {}
+	for kind, where, text in problems.items:
+		kinds.setdefault(kind, []).append((where, text))
+	for kind, items in kinds.items():
+		print(f"{kind}: {len(items)}")
+		for where, text in items[:limit]:
+			print(f"    {where}: {text}")
+		if len(items) > limit:
+			print(f"    ... {len(items) - limit} more (all of them in the log)")
+
+
+def control(args, doxygen):
+	"""#44's and #662's control: the same Doxyfile and rules over four headers made here, each alone. The undocumented
+	function, the broken reference and the header with no @file must fail; the documented twin must pass, or the
+	check fails everything."""
+	base = (args.out.parent / "docs-control").resolve()
+	cases = {
+		"undocumented": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n */\nvoid docs_control_documented(int x);\n\n"
+			"void docs_control_undocumented(int x);\n", 1, "docs_control_undocumented"),
+		"documented": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n */\nvoid docs_control_documented(int x);\n\n"
+			"/**\n * @brief The other one, documented too.\n * @param x A number.\n */\n"
+			"void docs_control_undocumented(int x);\n", 0, None),
+		"broken reference": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
+			"/**\n * @brief A documented function that sends the reader to a name nobody declares: @ref docs_control_missing.\n"
+			" * @param x A number.\n */\nvoid docs_control_documented(int x);\n", 1, "docs_control_missing"),
+		"no @file": ("/**\n * @brief A documented function in a header with no file block.\n * @param x A number.\n */\n"
+			"void docs_control_documented(int x);\n\nvoid docs_control_undocumented(int x);\n", 1, "no @file"),
+	}
+	ok = True
+	for name, (text, expected, needle) in cases.items():
+		folder = base / re.sub(r"[^a-z]+", "_", name)
+		src = folder / "src"
+		src.mkdir(parents=True, exist_ok=True)
+		header = src / "control.h"
+		header.write_text(text, encoding="utf-8", newline="\n")
+		mainpage = folder / "index.md"
+		mainpage.write_text("# The control {#mainpage}\n\nThe check's control (#44).\n", encoding="utf-8")
+		problems = Problems()
+		copies = {}
+		include = folder / "include"
+		if include.exists():
+			shutil.rmtree(include)
+		(include / "janus").mkdir(parents=True)
+		copy = include / "janus" / "control.h"
+		shutil.copyfile(header, copy)
+		copies[copy.resolve().as_posix()] = f"(control {name})/control.h"
+		file_blocks(copies, problems)
+		(folder / "pages").mkdir(exist_ok=True)
+		run_doxygen(doxygen, folder, [include, mainpage], mainpage, problems, copies)
+		code = 1 if problems.count() else 0
+		said = " ".join(f"{k} {w}: {t}" for k, w, t in problems.items)
+		behaves = code == expected and (needle is None or needle in said)
+		ok = ok and behaves
+		print(f"{'ok' if behaves else 'FAIL':4} control '{name}': {problems.count()} warnings, the check "
+			f"{'fails' if code else 'passes'} (it must {'fail' if expected else 'pass'}"
+			f"{f', naming {needle}' if needle else ''})")
+		for kind, where, text in problems.items:
+			print(f"    {kind} {where}: {text}")
+	print(f"control: {'PASS' if ok else 'FAIL'}")
+	return 0 if ok else 1
+
+
+def main():
+	global JANUS
+	parser = argparse.ArgumentParser(description="The SDK's documentation site, and #44's check.")
+	parser.add_argument("--doxygen", help="Doxygen's program (default $JANUS_DOXYGEN, then doxygen on PATH)")
+	parser.add_argument("--out", type=Path, default=ROOT / "build" / "docs", help="where it goes (default build/docs)")
+	parser.add_argument("--check", action="store_true", help="exit 1 on any warning (#44, #662)")
+	parser.add_argument("--control", action="store_true", help="#44's control instead of the site")
+	parser.add_argument("--as-if-files", action="store_true", help="give each header with no @file block one in its copy, "
+		"so the warnings show what its members lack too (each such header is still a problem)")
+	parser.add_argument("--headers-from", type=Path, help="a checkout whose sdk/janus headers are documented instead of "
+		"this one's (the pages, Doxyfile and guides stay this one's): to check another branch's comments")
+	parser.add_argument("--list", type=int, default=20, help="how many of each kind of warning to print (default 20)")
+	args = parser.parse_args()
+	args.out = args.out.resolve()
+
+	start = time.monotonic()
+	doxygen = find_doxygen(args.doxygen)
+	version = doxygen_version(doxygen)
+	print(f"Doxygen {version} ({doxygen})" + ("" if version == DOXYGEN_VERSION else
+		f"; the site is made with {DOXYGEN_VERSION}, another version may warn differently"), flush=True)
+	if args.control:
+		return control(args, doxygen)
+
+	if args.headers_from:
+		JANUS = (args.headers_from / "sdk" / "janus").resolve()
+		print(f"headers from {JANUS.as_posix()}", flush=True)
+	headers = public_headers()
+	print(f"{len(headers)} public headers in {len(set(h[0] for h in headers))} libraries", flush=True)
+	problems, n_sgl = build(doxygen, args.out, headers, args.as_if_files)
+	# Doxygen's order of warnings differs between runs and platforms: by file, line and text, so two runs compare.
+	problems.items.sort(key=lambda item: (re.sub(r":\d+.*$", "", item[1]),
+		int(m.group(1)) if (m := re.search(r":(\d+)", item[1])) else 0, item[0], item[2]))
+	(args.out / "warnings.txt").write_text("".join(f"{k}\t{w}\t{t}\n" for k, w, t in problems.items),
+		encoding="utf-8", newline="\n")
+	report(problems, args.list)
+	seconds = time.monotonic() - start
+	print(f"site: {(args.out / 'html' / 'index.html').as_posix()}; {n_sgl} SGL exceptions listed; "
+		f"{problems.count()} warnings (all in {(args.out / 'warnings.txt').as_posix()}); {seconds:.0f} s")
+	if args.check:
+		print(f"check: {'PASS' if not problems.count() else 'FAIL'}")
+		return 1 if problems.count() else 0
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())
