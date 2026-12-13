@@ -5,6 +5,7 @@
  *    Version:      0.1.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
+ *                  13-12-2026 (no _GNU_SOURCE: Janus has _POSIX_MONOTONIC_CLOCK, #565)
  *    Author:       Sebastian Toyos
  *
  *    picolibc's time() calls gettimeofday, its timespec_get() and timespec_getres() call clock_gettime and
@@ -26,10 +27,6 @@
  *    that read on, and CLOCK_MONOTONIC never goes back. It starts at 0 at the first read on each CPU, and each CPU
  *    has its own: the master's and the slave's are two clocks.
  */
-
-// CLOCK_MONOTONIC: picolibc's time.h shows it only to a GNU program or with _POSIX_MONOTONIC_CLOCK, which its
-// sys/features.h defines for RTEMS alone.
-#define _GNU_SOURCE
 
 #include <errno.h>
 #include <stdbool.h>

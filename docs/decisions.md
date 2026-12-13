@@ -11589,6 +11589,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Not measured:** CI (above); macOS; a clean machine of any platform (the clean session leaves out the user's
   folders and PATH, not the system's).
 
+### Janus has POSIX's Monotonic Clock option: _POSIX_MONOTONIC_CLOCK in its sys/cdefs.h, not _POSIX_TIMERS (#565, 13-12-2026)
+
+- **The gap:** picolibc's `time.h` declares `CLOCK_MONOTONIC` only to a GNU program (`_GNU_SOURCE`) or when
+  `_POSIX_MONOTONIC_CLOCK` is defined, and its `sys/features.h` defines that for RTEMS alone. So since #498 a program
+  that used the clock had to say `_GNU_SOURCE`, the default dialect (gnu17, `_DEFAULT_SOURCE`) included, and
+  `sdk/tests/clocks/main.c` and `libc/sys/time.c` did.
+- **Decided:** Janus defines `_POSIX_MONOTONIC_CLOCK` as 200809L, one of the three values POSIX.1-2017 allows the
+  option's macro (-1, 0 or 200809L, XBD `<unistd.h>`, "Constants for Options and Option Groups"), because it has
+  the option: `clock_gettime` and `clock_getres` take `CLOCK_MONOTONIC` (#498). It goes in Janus's own
+  `sys/cdefs.h`, after picolibc's: `time.h` includes `sys/cdefs.h` before it tests the macro, and `sys/unistd.h`
+  before `sys/features.h`, so every header that reads it sees it; no compile flag and no change to the toolchain.
+  `_POSIX_TIMERS` is not defined: that option also promises `clock_settime`, `nanosleep` and the `timer_` functions,
+  and Janus has none of them. //? Whether POSIX ties the Monotonic Clock option to the Timers option was not checked
+  against the standard's text.
+- **What a strict program still needs:** `-std=c11` alone hides every POSIX name (`__STRICT_ANSI__`), so
+  `clock_gettime` itself is undeclared; such a program asks for POSIX with `_POSIX_C_SOURCE` (POSIX.1-2017, XSH
+  2.2.1), as on any POSIX system, and then has `CLOCK_MONOTONIC` with no `_GNU_SOURCE`. `time.c` dropped its
+  `_GNU_SOURCE`; `clocks/main.c` keeps one for `CLOCK_PROCESS_CPUTIME_ID`, the unsupported clock it asks for.
+- **The check** (`sdk/tests/clocks.py`): `clocks/c11.c`, compiled `-std=c11 -D_POSIX_C_SOURCE=200809L` into both
+  discs, reads the clock (returns 0) on the native; it also compiles in the default dialect with no feature macro; the
+  control, the same compile without Janus's `sys/cdefs.h`, fails with `'CLOCK_MONOTONIC' undeclared`.
+  Not measured: Linux and macOS (the toolchain's headers are the same picolibc).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
