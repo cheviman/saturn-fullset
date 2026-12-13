@@ -11803,6 +11803,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   against the formula. Its control, libyaul's rule, fails 62 of the 64 results there (only the line whose three
   channels are all 0, 10, 21 or 31 agrees), and the check fails it offline before each run.
 
+### The 0.1 package ships chevoz, the emulator with a window: janus run --window (#739, 13-12-2026)
+
+- **Sebas, 13-12-2026:** of the three ways getting started could end (say the 0.1 has no window and show
+  `build/run/frame.png`; link the emulator's own release once #656 splits it out; ship the window in the package), he
+  chose the window in the package, knowing what it costs: SDL3 and Dear ImGui built into `chevoz` on three platforms,
+  a GPU backend on the user's machine (Direct3D 12 or Vulkan on Windows, Vulkan on Linux, Metal on macOS), and a
+  bigger archive.
+- **How:** `package.py` builds `emu/` once with `CHEVOZ_WINDOW=ON` and copies `chevoz` beside `chevoz_headless` in
+  `bin/`; `janus run --window` runs it with the emulator.ini's BIOS and the project's disc (`[emulator] window` names
+  another, as `native` does for the headless). SDL3's, ImGui's and the fonts' licence files go in
+  `share/janus/licenses/`, and the release's source archive carries SDL's and ImGui's submodules, since chevoz is
+  GPL v2 or later and its source is the whole program's. On Linux SDL3 is built with its X11, Wayland, audio and input
+  backends and loads their libraries when chevoz starts, so the package still asks only for glibc.
+- **What the package's check proves, and what it doesn't:** a window can't open on a check's session, but chevoz's
+  `--frame-hashes` run is the same core with no window: `clean_check.py` runs the template's disc for 1200 frames in
+  `chevoz` and in `chevoz_headless` and requires every frame's hash to be the same (its control: without
+  `bin/chevoz` the run fails). The window itself (SDL3, the GPU, the pad) is seen only by opening it.
+- **Measured, 13-12-2026:** on Windows the package (built from a work tree at 255f2ed4) passed `clean_check.py
+  --control`, chevoz and the headless 20.0 s each for the 1200 frames with the same hashes, and `janus run --window`
+  opened the window on Direct3D 12 with the project's frame. On Ubuntu 22.04 (WSL), emu built as the linux-x64 job
+  builds it: `ldd chevoz` lists only libc and libm, both programs ask for nothing above GLIBC_2.34 (the 2.33 control
+  fails), and chevoz gave the headless's 1200 hashes. Not built on macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

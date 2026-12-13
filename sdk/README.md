@@ -122,6 +122,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
+   The examples of three of the optional libraries' guides (#738) are samples with a frame check each. tga decodes a
+   TGA held in the program with libtga and shows it as a bitmap. fiber has the program and two fibers take turns
+   painting the back screen's bands, and its control disc never yields to them. menu is a libmenu menu of three
+   colours: the check presses Down and A, and the same disc with no input is its control. Each control must fail:
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/tga/tga.cue sdk/samples/tga/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/fiber/fiber.cue sdk/samples/fiber/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/fiber/fiber_control.cue sdk/samples/fiber/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json
+   ```
+
    `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
    one staircase character with CMDSRCA at its address / 8 plus 0, 1, 2, 3, 4 and 8. The top bar of each sprite has
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
@@ -1319,8 +1332,10 @@ cd mygame
 `janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
 `build/run/frame.png`; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
-serves the headless's MCP tools (#447) on stdin and stdout. `--preset` picks the build folder whose disc it runs
-(`saturn` by default), `--disc` a disc of your own.
+serves the headless's MCP tools (#447) on stdin and stdout; `--window` opens the disc in `chevoz`, the emulator with a
+window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
+`[emulator] window` names. `--preset` picks the build folder whose disc it runs (`saturn` by default), `--disc` a disc
+of your own.
 
 ```
 <folder>/bin/janus run --preset saturn-debug
@@ -1361,7 +1376,9 @@ saturn_add_disc(mygame
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
 layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
-`LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there:
+`LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders
+([`janus/libtga`](janus/libtga/README.md), [`janus/libfiber`](janus/libfiber/README.md),
+[`janus/libmenu`](janus/libmenu/README.md)), each with its sample:
 
 ```
 cd mygame

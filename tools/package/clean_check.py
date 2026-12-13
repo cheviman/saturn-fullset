@@ -3,13 +3,14 @@
 Name:         clean_check.py
 Description:  The package's own check (#657, #19): unpacks it, checks every file against its manifest, and runs
               sdk/tests/janus_check.py (janus new, the build, janus check with the packaged headless, #658) with
-              nothing of this machine's in reach but CMake, Ninja and a BIOS.
-Version:      0.1.0
+              nothing of this machine's in reach but CMake, Ninja and a BIOS; then runs that disc in the packaged
+              chevoz with no window, which must give the headless's frame hashes (#739).
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     13-12-2026 (0.2.0: chevoz, the window, run on the same disc, #739), 12-12-2026
 Author:       Sebastian Toyos
 
-    py tools/package/clean_check.py <package archive> --bios-dir <folder> [--bios us|jp|eu]
+    py tools/package/clean_check.py <package archive> --bios-dir <folder> [--bios us|eur|jp]
         [--cmake <cmake>] [--ninja <ninja>] [--keep <folder>] [--control]
     py tools/package/clean_check.py <package archive> --no-bios [...]
 
@@ -27,9 +28,14 @@ the headless is the package's bin/chevoz_headless, found by janus beside itself.
 It is not a clean machine: the system folders are this one's (a DLL a clean Windows lacks can still be found in
 System32), and it is no other version of the operating system. CI's runners are the clean machines (#657).
 
+chevoz, the emulator with a window, can't open one in a check, but its --frame-hashes run is the same core with no
+window (emu/src/app/main.cpp): the disc janus_check.py built, for WINDOW_FRAMES frames, must give the same line a frame
+as the packaged headless's --frame-hashes. That proves the program starts on a clean session and runs the machine the
+headless runs; the window itself (SDL3 and the GPU) is seen only by someone who opens it (janus run --window).
+
 --control checks the check: the same unpacked package with one byte of a file changed must fail the manifest's
-check, and with bin/chevoz_headless taken away must fail janus check. The exit is 0 only when the package passes and
-both controls fail.
+check, with bin/chevoz_headless taken away must fail janus check, and with bin/chevoz taken away must fail the
+window's run. The exit is 0 only when the package passes and every control fails.
 """
 
 import argparse
@@ -49,6 +55,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 JANUS_CHECK = REPO / "sdk/tests/janus_check.py"
 HEADLESS = "chevoz_headless"
+WINDOW = "chevoz"
+# The frames the window's run lasts: the template's check/expected.json's, by which its program has drawn its frame
+# (it leaves the BIOS at frame 680, sdk/template/CMakeLists.txt.in, #658), so the hashes cover the program too.
+WINDOW_FRAMES = 1200
+# The BIOS files [bios] default names in a dir, as janus finds them (tools/janus/janus.c, check_bios_names).
+BIOS_FILES = {"us": "Bios Saturn 1.01a (U) [!].bin", "eur": "Sega Saturn BIOS (EUR).bin", "jp": "Bios Saturn 1.00 (J) [!].bin"}
 
 # The operating system's own folders a program may need on PATH: Windows' (its DLLs and cmd), and the POSIX ones
 # where a distribution's packages put cmake and ninja (a user installs them with the package manager).
@@ -152,12 +164,41 @@ def run_janus_check(root, ini, env, keep=None):
 	return r, time.monotonic() - start
 
 
+def window_run(root, bios, cue, env, out):
+	"""The disc in the packaged chevoz with no window and in the packaged headless, each with --frame-hashes:
+	None when every frame's line is the same, or what went wrong."""
+	exe = ".exe" if os.name == "nt" else ""
+	runs = {"chevoz": [str(root / "bin" / f"{WINDOW}{exe}"), "--bios", str(bios), "--frames", str(WINDOW_FRAMES),
+			"--disc", str(cue), "--frame-hashes", str(out / "chevoz.txt")],
+		"headless": [str(root / "bin" / f"{HEADLESS}{exe}"), str(cue), str(WINDOW_FRAMES), str(bios),
+			"--frame-hashes", str(out / "headless.txt")]}
+	lines = {}
+	for name, cmd in runs.items():
+		start = time.monotonic()
+		try:
+			r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+		except OSError as e:
+			return f"{name} did not start: {e}"
+		if r.returncode != 0:
+			return f"{name} ended with {r.returncode}: {(r.stderr or r.stdout)[-800:]}"
+		lines[name] = (out / f"{name}.txt").read_text(encoding="utf-8").splitlines()
+		log(f"clean_check: {name} --frame-hashes, {len(lines[name])} frames in {time.monotonic() - start:.1f} s")
+	if len(lines["chevoz"]) != WINDOW_FRAMES:
+		return f"chevoz wrote {len(lines['chevoz'])} frame hashes, not {WINDOW_FRAMES}"
+	for a, b in zip(lines["chevoz"], lines["headless"]):
+		if a != b:
+			return f"the first frame that differs: chevoz '{a}', headless '{b}'"
+	if len(lines["chevoz"]) != len(lines["headless"]):
+		return f"chevoz wrote {len(lines['chevoz'])} frames, the headless {len(lines['headless'])}"
+	return None
+
+
 def main(argv):
 	ap = argparse.ArgumentParser(description="The package passes janus new + build + janus check on a clean session.")
 	ap.add_argument("archive", type=Path)
 	ap.add_argument("--bios-dir", type=Path, default=None)
 	ap.add_argument("--no-bios", action="store_true", help="no janus check: the manifest, janus new and the build")
-	ap.add_argument("--bios", default="us")
+	ap.add_argument("--bios", default="us", choices=sorted(BIOS_FILES))
 	ap.add_argument("--cmake", default=os.environ.get("CMAKE") or shutil.which("cmake"))
 	ap.add_argument("--ninja", default=shutil.which("ninja"))
 	ap.add_argument("--keep", type=Path, default=None, help="unpack and build here, and leave it")
@@ -204,6 +245,15 @@ def main(argv):
 			failures.append(f"janus_check.py ended with {r.returncode}\n{r.stderr}")
 		else:
 			log(f"clean_check: janus_check.py passed in {took:.1f} s")
+			bios = args.bios_dir.resolve() / BIOS_FILES[args.bios]
+			cue = base / "project/newgame/build/saturn/newgame.cue"
+			hashes = base / "hashes"
+			hashes.mkdir()
+			problem = window_run(root, bios, cue, env, hashes)
+			if problem:
+				failures.append(f"chevoz: {problem}")
+			else:
+				log(f"clean_check: chevoz gives the headless's {WINDOW_FRAMES} frame hashes")
 
 		if args.control and not failures:
 			# The manifest's check must see one changed byte.
@@ -230,6 +280,20 @@ def main(argv):
 				log(f"clean_check: control (no bin/{HEADLESS}{exe}): fails as it must: {first}")
 			else:
 				failures.append(f"control: janus check passed without the packaged headless")
+			# The window's run must need the packaged chevoz.
+			window = root / "bin" / f"{WINDOW}{exe}"
+			hidden = base / f"{WINDOW}{exe}.hidden"
+			window.rename(hidden)
+			again = base / "hashes-control"
+			again.mkdir()
+			try:
+				problem = window_run(root, bios, cue, env, again)
+			finally:
+				hidden.rename(window)
+			if problem:
+				log(f"clean_check: control (no bin/{WINDOW}{exe}): fails as it must: {problem[:120]}")
+			else:
+				failures.append("control: the window's run passed without the packaged chevoz")
 	finally:
 		if not args.keep:
 			shutil.rmtree(base, ignore_errors=True)

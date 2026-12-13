@@ -26,7 +26,11 @@ Ubuntu or Debian:
 sudo apt install cmake ninja-build xz-utils
 ```
 
-macOS: `brew install cmake ninja`.
+macOS, with [Homebrew](https://brew.sh) (its installer asks to install Apple's command line tools as well):
+
+```
+brew install cmake ninja
+```
 
 Open a new terminal afterwards, so it finds them.
 
@@ -34,7 +38,8 @@ Open a new terminal afterwards, so it finds them.
 
 Download the package for your platform from the release: `janus-0.1.0-windows-x64.zip`,
 `janus-0.1.0-linux-x64.tar.xz` or `janus-0.1.0-macos-universal.tar.xz`. It is one folder with everything in it: the
-compilers for the Saturn's SH-2 and 68000, Janus's libraries, the `janus` tool and the emulator it checks discs with.
+compilers for the Saturn's SH-2 and 68000, Janus's libraries, the `janus` tool, and the emulator in two programs: the
+one it checks discs with, which has no window, and `chevoz`, which shows the disc running in a window.
 Unpack it and put its `bin` folder on the PATH.
 
 Windows (PowerShell):
@@ -52,8 +57,21 @@ tar -xJf janus-0.1.0-linux-x64.tar.xz -C ~/janus
 export PATH="$HOME/janus/janus-0.1.0-linux-x64/bin:$PATH"
 ```
 
-The PATH line lasts as long as the terminal: add it to your profile to keep it. `janus --version` answers if it
-worked.
+macOS (Terminal), one folder for both Apple silicon and Intel Macs:
+
+```
+mkdir -p ~/janus
+tar -xJf ~/Downloads/janus-0.1.0-macos-universal.tar.xz -C ~/janus
+xattr -dr com.apple.quarantine ~/janus/janus-0.1.0-macos-universal
+export PATH="$HOME/janus/janus-0.1.0-macos-universal/bin:$PATH"
+```
+
+The `xattr` line is for macOS's mark on files a browser downloads: the package's programs aren't signed by an Apple
+developer account, and while the mark is on them macOS stops each one the first time it runs, saying it can't check
+the developer. The line takes the mark off the unpacked folder once; a package downloaded with `curl` has no mark.
+
+The PATH line lasts as long as the terminal: add it to your profile to keep it (`~/.bashrc` on Linux, `~/.zprofile`
+on macOS). `janus --version` answers if it worked.
 
 ## 3. A project and its disc
 
@@ -79,15 +97,20 @@ default = C:/Users/me/bios/saturn-bios.bin
 (a path relative to the file works too). Then:
 
 ```
+janus run --window
 janus check
-janus run
 ```
+
+`janus run --window` opens the disc in chevoz's window, running as on the console, with the keyboard or a gamepad as
+the pad, until you close it. It draws with the graphics card: Direct3D 12 or Vulkan on Windows, Vulkan on Linux, Metal
+on macOS.
 
 `janus check` runs the disc in the emulator for 1200 frames (20 seconds of the console's time) and compares the
 last frame with the one the project expects, `check/expected.png`: it prints `PASS`, or `FAIL` with the frame it got
 in `build/check/frame.png` and the differences in `build/check/diff.png`. When you change what the program draws,
 look at that frame and `janus check --accept` makes it the expected one. `janus run` runs the disc and leaves its
-last frame in `build/run/frame.png`; `janus run --gdb 2345` waits for a debugger
+last frame in `build/run/frame.png`, with no window, where a script or a machine with no screen can look at it;
+`janus run --gdb 2345` waits for a debugger
 ([the guide](README.md#installing-and-a-project-of-your-own)).
 
 ## 5. On the console, with a SAROO
@@ -113,5 +136,11 @@ system's folders, CMake and Ninja on the PATH:
 | Windows 11 Pro (PowerShell 5.1, CMake 4.2.3, Ninja 1.11.1) | windows-x64, built from a26bbd49 | unpack 66 s, configure 4 s, build 6 s, `janus check` PASS 19 s, `janus run` 17 s |
 | Ubuntu 24.04 in WSL (CMake 3.28.3, Ninja 1.11.1) | linux-x64, built on Ubuntu 22.04 from 164feb51 | unpack 14 s, configure 1 s, build 5 s, `janus check` PASS 26 s, `janus run` 22 s |
 
-Not run for this page: macOS (no Mac at hand), step 1's installs (CMake and Ninja were already installed), and step 5
+`janus run --window` came after those runs (#739): on Windows, from a package built the same day from a work tree,
+it opened chevoz's window on Direct3D 12 with the project's frame, and chevoz gave the headless's frame hashes for
+1200 frames. On Ubuntu 22.04 in WSL, built as the linux-x64 package builds it, chevoz asks for nothing above
+GLIBC_2.34 and gave the same hashes; its window was not opened there by a person.
+
+Not run for this page: macOS (no Mac at hand: its steps above follow the package's layout and macOS's rules, and
+have not been followed on a Mac yet), step 1's installs (CMake and Ninja were already installed), and step 5
 (no console at hand): the SAROO step and its photo are #474's to do.

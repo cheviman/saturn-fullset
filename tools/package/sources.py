@@ -5,9 +5,9 @@ Description:  Collects the GPL sources a release's packages attach, into one fol
               the repository archive at the commit the packages were built from,
               the submodules that build reads, and every upstream tarball the
               manifests name. Writes SHA256SUMS.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     13-12-2026 (0.1.1: SDL and imgui, chevoz's window, #739), 12-12-2026
 Author:       Sebastian Toyos
 
 Usage: py tools/package/sources.py --out <folder> --manifest <MANIFEST.json>...
@@ -34,11 +34,14 @@ import tarfile
 from pathlib import Path
 
 # Where the submodules the package's build reads live. libyaul: the IP.BIN files
-# the packages ship; libchdr: the headless's CHD reader; crosstool-ng: the one
+# the packages ship; libchdr: the headless's CHD reader; SDL and imgui: chevoz's
+# window (#739), part of the GPL program's whole source; crosstool-ng: the one
 # that built the toolchains. From the .gitmodules of the superproject.
 SUBMODULES = (
 	"sdk/libyaul",
 	"emu/third_party/libchdr",
+	"emu/third_party/SDL",
+	"emu/third_party/imgui",
 	"sdk/toolchain/janus-build-scripts/crosstool-ng",
 )
 

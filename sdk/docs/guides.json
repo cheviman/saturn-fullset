@@ -56,7 +56,7 @@
 			"label": "guide_libtga",
 			"title": "libtga",
 			"library": "libtga",
-			"intro": "libtga came with libyaul, whose README for it is empty, and sdk/README.md has no part on it yet: what it offers is its reference, @ref ref_libtga."
+			"readme": "sdk/janus/libtga/README.md"
 		},
 		{
 			"label": "guide_libbcl",
@@ -72,13 +72,13 @@
 			"label": "guide_libfiber",
 			"title": "libfiber",
 			"library": "libfiber",
-			"intro": "libfiber came with libyaul, whose README for it is empty, and sdk/README.md has no part on it yet: what it offers is its reference, @ref ref_libfiber."
+			"readme": "sdk/janus/libfiber/README.md"
 		},
 		{
 			"label": "guide_libmenu",
 			"title": "libmenu",
 			"library": "libmenu",
-			"intro": "libmenu came with libyaul, whose README for it is empty, and sdk/README.md has no part on it yet: what it offers is its reference, @ref ref_libmenu."
+			"readme": "sdk/janus/libmenu/README.md"
 		},
 		{
 			"label": "guide_liblayer2d",
