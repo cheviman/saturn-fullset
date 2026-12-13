@@ -65,12 +65,13 @@ fiber_fiber_init(fiber_t *fiber, ssize_t stack_size, fiber_entry_t entry)
 void
 fiber_fiber_deinit(fiber_t *fiber)
 {
-    uint32_t * const sp = &fiber->reg_file.sp;
+    /* The block fiber_fiber_init took from the allocator: the saved stack pointer only points into it. Cleared
+     * after it is given back, so a second deinit frees nothing (#732). */
+    if (fiber->stack != NULL) {
+        _stack_free(fiber->stack);
 
-    if (sp != NULL) {
-        _stack_free(sp);
-
-        *sp = 0x00000000;
+        fiber->stack = NULL;
+        fiber->reg_file.sp = 0x00000000;
     }
 }
 

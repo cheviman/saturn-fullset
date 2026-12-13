@@ -8,7 +8,10 @@
 
 #include <sys/cdefs.h>
 
+#include <sys/types.h>
+
 #include <assert.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <cpu/registers.h>
@@ -118,12 +121,10 @@ extern void fiber_stack_allocator_set(fiber_stack_alloc_t stack_alloc, fiber_sta
  */
 extern int32_t fiber_fiber_init(fiber_t *fiber, ssize_t stack_size, fiber_entry_t entry);
 /**
- * Gives the fiber's stack back to the stack allocator and zeroes the stack pointer in its register file.
+ * Gives the fiber's stack back to the stack allocator's free function, then clears the stack field and the stack
+ * pointer in its register file; on a fiber already deinitialized it frees nothing.
  *
  * @param fiber The fiber to deinitialize.
- *
- * @bug It hands the stack's free function the address of reg_file.sp, not fiber->stack, so the stack fiber_fiber_init
- * allocated isn't the block freed.
  *
  * @par Example
  * @code{.c}

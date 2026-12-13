@@ -810,12 +810,48 @@ come on top of this (the SDK milestone's issues).
    fit), `fix16_lerp8` (4 pairs at 9 weights), `fix16_high_mul` (8 pairs) and `fix16_atan2` (19 points: every octant,
    the axes, a large, a small and an odd radius), printed through `--sci-out`. `fix16_upstream_fixes.py` checks each
    against the function's contract worked out in Python: the exact 32-bit overflow and sum, a + (b - a) * t / 255
-   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the approximation's own
-   bound (747 units of a 65536 turn). Its control is the sdk before #496, a reference configured from bb545e51's
+   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the bound of the
+   approximation #496 left (747 units of a 65536 turn; `fix16_atan2.py` checks #735's table within a unit). Its control is the sdk before #496, a reference configured from bb545e51's
    `sdk/`, which fails 57 of the 78 (add 5, sub 4, lerp8 31, high_mul 5, atan2 12):
 
    ```
    py sdk/tests/fix16_upstream_fixes.py build/sdk
+   ```
+
+   libfiber's deinit and header (#732, #733), [`tests/fiber_deinit`](tests/fiber_deinit): two fibers take their
+   stacks from the disc's own allocator, one runs and yields back, and each is deinitialized twice; the lines on
+   `--sci-out` give the block each got and the pointers the free callback was handed. `fiber_deinit.py` checks that
+   the first deinit hands back that block once, clears the saved stack pointer and the stack, and that the second
+   frees nothing; the disc's `header_only.c` includes `fiber.h` alone, so the build is #733's check. Its control is
+   the sdk at e52f3cb3: its `fiber.h` stops the build (`unknown type name 'ssize_t'`), and with that header fixed its
+   `fiber.c` fails 6 of the 10 checks (the callback got the saved stack pointer's address, every time):
+
+   ```
+   py sdk/tests/fiber_deinit.py build/sdk
+   ```
+
+   gamemath's `fix16_atan2` over the circle (#735), [`tests/fix16_atan2`](tests/fix16_atan2): 23 named points (the
+   origin, the axes, fix16's corners, equal sizes, the smallest ratios), 2048 points of a walk around a square (every
+   angle) and 2048 of a known generator with sizes from fix16's largest to one step, the angles printed through
+   `--sci-out` with a hash of the points. `fix16_atan2.py` builds the same points and checks each angle against
+   `math.atan2` within the function's stated bound, 0.797 units of a 65536 turn (the sum of its roundings,
+   worked out from `gen_atan.py`'s table), and prints the cycles a call takes against an empty call. Its control is
+   the sdk at e52f3cb3, whose ratio times an eighth of a turn fails 3864 of the 4119 (743 units at worst, and a
+   quarter turn where x + y overflowed):
+
+   ```
+   py sdk/tests/fix16_atan2.py build/sdk
+   ```
+
+   gamemath's `rgb888_hsv_conv` (#734), [`tests/color_hsv`](tests/color_hsv): every grey, a lattice of 216 colors
+   (each component at 0, 51, ... 255) and 2048 colors of a known generator, each `hsv_t` printed through
+   `--sci-out` with a hash of the colors. `color_hsv.py` checks each against Python's `colorsys.rgb_to_hsv`: the
+   value exactly, the saturation (255 steps) and the hue (256 steps a turn) within half a step, a grey's hue and
+   saturation 0. Its control is the sdk at e52f3cb3, whose empty body left every `hsv_t` as the disc filled it:
+   2520 of 2520 fail:
+
+   ```
+   py sdk/tests/color_hsv.py build/sdk
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
