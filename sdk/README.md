@@ -2883,6 +2883,18 @@ python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios 
 python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
+and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF busy and skips that field's INTBACK.
+The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept
+across VBLANK-IN (388 shots) while the pads are read every field; in the native's `--events` no command may reach
+COMREG without a read of SF at 0 since the one before (ST-169-R1 p. 19), and every answer's OREG31 must be its
+command. The control, `smpc_race_control`, sends them as before #556 and must show such dual issues. Not measured on
+the console.
+
+```
+python3 sdk/tests/smpc_race.py build/sdk
+```
+
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and

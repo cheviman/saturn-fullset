@@ -11649,6 +11649,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   stack_given_ip, its control, arms the guard at the IP's stack's end as Janus did before, and the same recursion
   goes past the given end and comes back with nothing reported. 7/7 pass.
 
+### A program's SMPC command takes SF with interrupts masked, so it can't meet Janus's INTBACK (#556, 13-12-2026)
+
+- **The gap:** `smpc_smc_wait(true)` read SF at 0 and then wrote it to 1. A VBLANK-IN taken between the two ran
+  Janus's handler (`smpc_peripheral.c`), which read SF at 0 too and sent INTBACK; the program's command then went to
+  COMREG over it: a dual issue, which ST-169-R1's command issue limitations (p. 19) tell a program with several
+  tasks to prevent. On the native the command takes the INTBACK's place and that field's pads are lost.
+- **Decided:** SF is read at 0 and written to 1 with every interrupt of the CPU masked, the wait before it unmasked
+  (an INTBACK holds SF at 1 between its batches, ST-169-R1 p. 43, and its batches come by the SMPC's interrupt). The
+  handler already skips its INTBACK when SF reads 1, so the order is: a command the program has started keeps the
+  SMPC, and that field's INTBACK is skipped. //? Two CPUs that send commands still meet through SF alone.
+- **The check** (`sdk/tests/smpc_race.py`, native, Windows): SNDOFF then SNDON sent at a phase swept across
+  VBLANK-IN, 388 shots (offsets of -48 to +48 FRT ticks, 4 sub-steps each), while the pads are read every field; in
+  `--events`, a command written to COMREG with no read of SF at 0 since the one before is a dual issue. With the
+  fix: 2369 commands, 1591 INTBACKs, 0 dual issues, every answer's OREG31 its command. The control, the commands sent
+  as before: 2370 commands, 1592 INTBACKs, 6 dual issues, each SNDOFF (07) over an INTBACK (10); OREG31 was right
+  every time there too, so what is lost is the INTBACK's answer. Not measured: the console (what it does with a
+  command written while INTBACK runs is ST-169's "SMPC error or deadlock", not seen), Linux and macOS.
+- **Seen, not changed:** ST-169-R1 disagrees with itself on when INTBACK goes out. p. 17 prohibits any command for
+  300 us from V-BLANK-IN (the SMPC's own tasks run then) and puts INTBACK after those 300 us; p. 56, for a collection
+  without time optimization (Janus's), puts it from 300 us before V-BLANK-IN. Janus sends it in the VBLANK-IN handler,
+  inside p. 17's 300 us, and the test's shots are there too by design (that is where the race is). Which page the
+  console follows is not measured: proposed as its own issue.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
