@@ -8,25 +8,36 @@
 #ifndef _MIC3D_TYPES_H_
 #define _MIC3D_TYPES_H_
 
+/**
+ * @file
+ * @brief Declares the core types of libmic3d: camera, mesh, object, texture, palette, lighting, rendering flags, sort
+ * and command enumerations, and the associated structures for 3D rendering on the Sega Saturn.
+ */
+
 #include <assert.h>
 
 #include <gamemath.h>
 #include <vdp1.h>
 
+/** The projection a camera uses to place meshes on screen. */
 typedef enum camera_type {
+    /** No perspective foreshortening; parallel lines stay parallel on screen. */
     CAMERA_TYPE_ORTHOGRAPHIC,
+    /** Perspective projection; distant objects appear smaller. */
     CAMERA_TYPE_PERSPECTIVE
 } camera_type_t;
 
-/* Which CPUs work out a mesh's points (#115): the master alone, or the master
+/** Which CPUs work out a mesh's points (#115): the master alone, or the master
  * the first half of them and the slave the rest at the same time. The faces
  * stay on the master */
 typedef enum render_cpus {
+    /** The master SH-2 alone works out every point of the mesh. */
     RENDER_CPUS_MASTER,
+    /** The master and the slave SH-2 each work out half the points at the same time; faces stay on the master. */
     RENDER_CPUS_SPLIT
 } render_cpus_t;
 
-/* RENDER_FLAGS_LIGHTING lights each vertex through a Gouraud table of its
+/** RENDER_FLAGS_LIGHTING lights each vertex through a Gouraud table of its
  * own (light_gst_set); RENDER_FLAGS_FLAT_LIGHTING lights each face in one
  * colour, its CMDCOLR, from its normal (mesh_t polygon_normals, #574);
  * RENDER_FLAGS_DEPTH_CUE gives each face the Gouraud table of its depth's
@@ -34,175 +45,287 @@ typedef enum render_cpus {
  * Manual ST-013-R3, §6.8, page 106), so with either of the last two on no
  * vertex is lit: RENDER_FLAGS_LIGHTING does nothing until both are off */
 typedef enum render_flags {
+    /** No render flags set. */
     RENDER_FLAGS_NONE          = 0,
+    /**
+     * Lights each vertex through its own Gouraud table set by light_gst_set; does nothing when
+     * RENDER_FLAGS_FLAT_LIGHTING or RENDER_FLAGS_DEPTH_CUE is on, because a face has only one CMDGRDA.
+     */
     RENDER_FLAGS_LIGHTING      = 1 << 0,
+    /** Skips the clear step before drawing. */
     RENDER_FLAGS_NO_CLEAR      = 1 << 1,
+    /**
+     * Lights each face in one colour from its normal (mesh_t polygon_normals); does nothing when RENDER_FLAGS_DEPTH_CUE
+     * is on, because a face has only one CMDGRDA.
+     */
     RENDER_FLAGS_FLAT_LIGHTING = 1 << 2,
+    /**
+     * Gives each face the Gouraud table of its depth level set by render_depth_cue_set; does nothing when
+     * RENDER_FLAGS_FLAT_LIGHTING is on, because a face has only one CMDGRDA.
+     */
     RENDER_FLAGS_DEPTH_CUE     = 1 << 3,
+    /** All render flags combined. */
     RENDER_FLAGS_ALL           = RENDER_FLAGS_LIGHTING |
                                  RENDER_FLAGS_NO_CLEAR |
                                  RENDER_FLAGS_FLAT_LIGHTING |
                                  RENDER_FLAGS_DEPTH_CUE
 } render_flags_t;
 
+/** The slot index of a texture loaded in VDP1 VRAM. */
 typedef uint16_t texture_slot_t;
+/** The slot index of a Gouraud shading table. */
 typedef uint16_t gst_slot_t;
 
-/* The lights libmic3d holds: three, because each is a row of its 3x3 light
+/** The lights libmic3d holds: three, because each is a row of its 3x3 light
  * matrix and a column of its 3x3 colour matrix (light.c) */
 #define LIGHT_COUNT (3)
 
+/** Identifies one of the three lights libmic3d holds. */
 typedef uint8_t light_id_t;
 
-/* The rule RENDER_FLAGS_FLAT_LIGHTING lights a face by (light_flat_rule_set,
+/** The rule RENDER_FLAGS_FLAT_LIGHTING lights a face by (light_flat_rule_set,
  * mic3d.h): LIGHT_FLAT_RULE_SUM, the default, from every light on (#574);
  * LIGHT_FLAT_RULE_ONE_LEVEL from one light's level (#580) */
 typedef enum light_flat_rule {
+    /** The default rule: lights a face from every light on. */
     LIGHT_FLAT_RULE_SUM,
+    /** Lights a face from one light's level only. */
     LIGHT_FLAT_RULE_ONE_LEVEL
 } light_flat_rule_t;
 
+/** A linked list of faces for the painter's algorithm, with a head index. */
 typedef struct {
+    /** Index of the first face in the sort list. */
     uint16_t head;
 } __aligned(2) sort_list_t;
 
+/** The criterion used to order faces for drawing. */
 typedef enum sort_type {
+    /** Sorts faces by back-face removal order. */
     SORT_TYPE_BFR,
+    /** Sorts faces by the minimum depth of their vertices. */
     SORT_TYPE_MIN,
+    /** Sorts faces by the maximum depth of their vertices. */
     SORT_TYPE_MAX,
+    /** Sorts faces by the center depth of their vertices. */
     SORT_TYPE_CENTER
 } sort_type_t;
 
+/** The direction VDP1 reads texture data when drawing a face. */
 typedef enum read_dir {
+    /** Reads texture data in the normal direction. */
     READ_DIR_NORMAL,
+    /** Reads texture data horizontally. */
     READ_DIR_H,
+    /** Reads texture data vertically. */
     READ_DIR_V,
+    /** Reads texture data in both horizontal and vertical directions. */
     READ_DIR_HV
 } read_dir_t;
 
+/** Which plane a polygon uses, held as one bit of a polygon's flags_t. */
 typedef enum plane_type {
+    /** One of plane_type_t's values, held in the plane_type field of a polygon's flags_t. */
     PLANE_TYPE_SINGLE,
+    /** One of plane_type_t's values, held in the plane_type field of a polygon's flags_t. */
     PLANE_TYPE_DOUBLE
 } plane_type_t;
 
+/** The command a polygon's attribute holds, in attribute_t's control field. */
 typedef enum command_type {
+    /** A sprite command (value 0). */
     COMMAND_TYPE_SPRITE           = 0,
+    /** A scaled sprite command (value 1). */
     COMMAND_TYPE_SCALED_SPRITE    = 1,
+    /** A distorted sprite command (value 2). */
     COMMAND_TYPE_DISTORTED_SPRITE = 2,
+    /** A polygon command (value 4). */
     COMMAND_TYPE_POLYGON          = 4,
+    /** A polyline command (value 5). */
     COMMAND_TYPE_POLYLINE         = 5,
+    /** A line command (value 6). */
     COMMAND_TYPE_LINE             = 6
 } command_type_t;
 
+/** What a VDP1 command does after it finishes: jump to another command or skip ahead. */
 typedef enum link_type {
+    /** Jump to the next command (value 0). */
     LINK_TYPE_JUMP_NEXT   = 0,
+    /** Jump to an assigned command (value 1). */
     LINK_TYPE_JUMP_ASSIGN = 1,
+    /** Call an assigned command (value 2). */
     LINK_TYPE_JUMP_CALL   = 2,
+    /** Return (value 3). */
     LINK_TYPE_JUMP_RETURN = 3,
+    /** Skip the next command (value 4). */
     LINK_TYPE_SKIP_NEXT   = 4,
+    /** Skip to an assigned command (value 5). */
     LINK_TYPE_SKIP_ASSIGN = 5,
+    /** Call an assigned command and skip (value 6). */
     LINK_TYPE_SKIP_CALL   = 6,
+    /** Return and skip (value 7). */
     LINK_TYPE_SKIP_RETURN = 7
 } link_type_t;
 
+/** The vertex indices of a polygon, up to four points. */
 typedef union indices {
     struct {
+        /** Index of the first vertex. */
         uint16_t p0;
+        /** Index of the second vertex. */
         uint16_t p1;
+        /** Index of the third vertex. */
         uint16_t p2;
+        /** Index of the fourth vertex. */
         uint16_t p3;
     };
 
+    /** All four vertex indices as an array. */
     uint16_t p[4];
 } __aligned(4) indices_t;
 
 static_assert(sizeof(indices_t) == 8);
 
+/** A polygon's flags, packed into 16 bits: its sort type, its plane type and whether it uses a texture. */
 typedef struct flags {
+    /** @cond */
     unsigned int :11;
+    /** @endcond */
+    /** The polygon's sort type, a sort_type_t of three bits. */
     sort_type_t sort_type:3;
+    /** The polygon's plane type, a plane_type_t of one bit. */
     plane_type_t plane_type:1;
+    /** True when the polygon's command carries a texture; false when it does not. */
     bool use_texture:1;
 } __packed __aligned(2) flags_t;
 
 static_assert(sizeof(flags_t) == 2);
 
+/** One polygon of a mesh: its flags and the vertex indices that form it. */
 typedef struct polygon {
+    /** The polygon's draw flags: sort type, plane type, and whether it uses a texture. */
     flags_t flags;
+    /** The vertex indices that form the polygon, up to four. */
     indices_t indices;
 } __aligned(4) polygon_t;
 
 static_assert(sizeof(polygon_t) == 12);
 
+/**
+ * The draw attributes of one polygon: how it is linked, what it draws, its palette data, and its texture and shading
+ * slots.
+ */
 typedef struct attribute {
     union {
         struct {
             unsigned int :1;
+            /** How this attribute's command links to the next one: jump, assign, call, return, or skip. */
             link_type_t link_type:3;
             unsigned int :6;
+            /** The direction in which the next attribute is read: normal, horizontal, vertical, or both. */
             read_dir_t read_dir:2;
+            /**
+             * The type of VDP1 draw command this attribute issues: sprite, scaled sprite, distorted sprite, polygon,
+             * polyline, or line.
+             */
             command_type_t command:4;
         } __packed;
 
+        /** The control word as a raw 16-bit value, holding link type, read direction, and command type in one read. */
         uint16_t raw;
-    } __packed __aligned(2) control;
+    } __packed __aligned(2) control; /**<
+     * The packed control word holding the link type, read direction, and command type, also readable as a raw 16-bit
+     * value.
+     */
 
+    /** The VDP1 draw mode for this polygon's command. */
     vdp1_cmdt_draw_mode_t draw_mode;
 
     union {
+        /** The VRAM index held in the palette data union. */
         uint16_t vram_index;
+        /** The VDP1 color bank held in the palette data union. */
         vdp1_color_bank_t color_bank;
+        /** The palette data as a raw 16-bit value. */
         uint16_t raw;
+        /** The base RGB555 color held in the palette data union. */
         rgb1555_t base_color;
-    } palette_data;
+    } palette_data; /**<
+     * The palette data for this polygon's command: a VRAM index, a color bank, a base color, or a raw 16-bit value.
+     */
 
+    /** The texture slot index for this polygon's texture. */
     texture_slot_t texture_slot;
+    /** The Gouraud shading table slot index for this polygon's shading. */
     gst_slot_t shading_slot;
 } __aligned(4) attribute_t;
 
 static_assert(sizeof(attribute_t) == 12);
 
+/** A camera: a target, an up vector, and a position, each a fixed-point 16.16 vector. */
 typedef struct camera {
+    /** The camera's target vector, in fixed-point 16.16 coordinates. */
     fix16_vec3_t target;
+    /** The camera's up vector, in fixed-point 16.16 coordinates. */
     fix16_vec3_t up;
+    /** The camera's position in space, in fixed-point 16.16 coordinates. */
     fix16_vec3_t position;
 } camera_t;
 
+/** A 3D mesh: its points, normals, polygons, and per-polygon attributes, ready for rendering. */
 typedef struct mesh {
+    /** The mesh's vertices, in fixed-point 16.16 coordinates. */
     const fix16_vec3_t *points;
+    /** The number of vertices in the mesh. */
     uint32_t points_count;
+    /** The mesh's normals, in fixed-point 16.16 coordinates. */
     const fix16_vec3_t *normals;
+    /** The mesh's polygons, each giving the vertex indices and draw flags for one face. */
     const polygon_t *polygons;
+    /** The mesh's draw attributes. */
     const attribute_t *attributes;
+    /** The number of polygons in the mesh. */
     uint32_t polygons_count;
-    /* One normal for each polygon, in the mesh's own axes, a unit vector:
+    /** One normal for each polygon, in the mesh's own axes, a unit vector:
      * read only with RENDER_FLAGS_FLAT_LIGHTING, NULL otherwise (#574) */
     const fix16_vec3_t *polygon_normals;
 } __aligned(4) mesh_t;
 
+/** An object: its meshes and the number of them. */
 typedef struct object {
+    /** The array of meshes that make up the object. */
     mesh_t *meshes;
+    /** The number of meshes in the object. */
     uint32_t mesh_count;
 } __aligned(4) object_t;
 
+/** A picture: image data with its dimensions and palette reference. */
 typedef struct picture {
+    /** Pointer to the picture's image data. */
     const void *data;
+    /** The size of the picture data. */
     uint16_t data_size;
+    /** The width of the picture. */
     uint16_t width;
+    /** The height of the picture. */
     uint16_t height;
+    /** The picture's palette index. */
     uint16_t palette_index;
 } picture_t;
 
 static_assert(sizeof(picture_t) == 12);
 
+/** A texture: its location and size in VDP1 VRAM. */
 typedef struct texture {
+    /** The VRAM index of the texture. */
     uint16_t vram_index;
+    /** The size of the texture. */
     uint16_t size;
 } texture_t;
 
 static_assert(sizeof(texture_t) == 4);
 
-/* A piece is drawn with a character of its own, whose width is a multiple of
+/** A piece is drawn with a character of its own, whose width is a multiple of
  * 8 dots (VDP1 User's Manual ST-013-R3, §6.6, page 104), so the widest
  * character, 504 dots, has 63 columns at most: libmic3d holds a row of a
  * face's points on the stack while it draws it, so it takes fewer, and stops
@@ -211,23 +334,31 @@ static_assert(sizeof(texture_t) == 4);
  * have no limit of their own: two rows of points are held, however many */
 #define TEXTURE_PIECES_COLUMNS_MAX 8
 
-/* A texture's character cut in pieces of one size, for a face drawn as
+/** A texture's character cut in pieces of one size, for a face drawn as
  * columns x rows faces, each with its own piece (#147). They follow one
  * another in VDP1 VRAM down each column, the left column first, stride 8-byte
  * units from one to the next: vram_index and size are the first piece's, as
  * texture_t's. With columns or rows 0 the texture has no pieces */
 typedef struct texture_pieces {
+    /** The VRAM index of the first texture piece. */
     uint16_t vram_index;
+    /** The size of the first texture piece. */
     uint16_t size;
+    /** The distance in 8-byte units from one piece to the next in the same column. */
     uint16_t stride;
+    /** The number of columns of pieces; 0 means no pieces. */
     uint8_t columns;
+    /** The number of rows of pieces; 0 means no pieces. */
     uint8_t rows;
 } texture_pieces_t;
 
 static_assert(sizeof(texture_pieces_t) == 8);
 
+/** A palette: its data and size. */
 typedef struct palette {
+    /** Pointer to the palette's data. */
     const void *data;
+    /** The size of the palette data. */
     uint16_t data_size;
 } palette_t;
 
