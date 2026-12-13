@@ -712,6 +712,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_cross.py build/sdk
    ```
 
+   gamemath's 5-bit to 8-bit colour widening (#44), [`tests/rgb1555_rgb888`](tests/rgb1555_rgb888):
+   `RGB1555_RGB888` and `rgb1555_rgb888_conv` on every 5-bit value of each channel (32 lines, red, green and blue
+   each running through all 32), printed through `--sci-out`. `rgb1555_rgb888.py` checks each channel against
+   `x << 3 | x >> 2` (1 to 8, 16 to 132, 31 to 255). libyaul's rule, the control, fails 62 of the 64 results; the
+   script fails it offline before every run:
+
+   ```
+   py sdk/tests/rgb1555_rgb888.py build/sdk
+   ```
+
    janus.h in a C++ program under C++20 and C++17 (#339), [`tests/fix16_mat33_cxx`](tests/fix16_mat33_cxx):
    `fix16_mat33_t` built from nine different values (at run time, at compile time and by `from_double`) and from
    three rows (#354, at run time and at compile time), two discs, `-std=c++20` and the SDK's `-std=c++17`, each

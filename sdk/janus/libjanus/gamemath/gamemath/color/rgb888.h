@@ -66,8 +66,9 @@ union rgb888 {
 #define RGB888(_cc, _r, _g, _b)                                                \
     ((rgb888_t)RGB888_INITIALIZER(_cc, _r, _g, _b))
 
-/// @brief Builds an rgb888 initializer from 5-bit red, green, blue values: each shifted left 3, with its own low 3 bits
-/// copied under it (1 gives 9, 16 gives 128, 31 gives 255).
+/// @brief Builds an rgb888 initializer from 5-bit red, green, blue values: each shifted left 3, with its own top 3 bits
+/// under it (x << 3 | x >> 2), so 0 gives 0, 1 gives 8, 16 gives 132 and 31 gives 255, the 32 values spread evenly
+/// over 0 to 255 (tested on every value of each channel by sdk/tests/rgb1555_rgb888.py).
 ///
 /// @param _msb The most significant bit of the 1555 color, unused by the scaling.
 /// @param _r The red component, 0 to 31.
@@ -75,9 +76,9 @@ union rgb888 {
 /// @param _b The blue component, 0 to 31.
 /// @param _cc The cc bit, 0 or 1.
 #define RGB1555_RGB888_INITIALIZER(_msb, _r, _g, _b, _cc)                      \
-    RGB888_INITIALIZER(_cc, ((_r) << 3) | ((_r) & 7),                          \
-                            ((_g) << 3) | ((_g) & 7),                          \
-                            ((_b) << 3) | ((_b) & 7))
+    RGB888_INITIALIZER(_cc, ((_r) << 3) | ((_r) >> 2),                         \
+                            ((_g) << 3) | ((_g) >> 2),                         \
+                            ((_b) << 3) | ((_b) >> 2))
 
 /// @brief Builds an rgb888 value from 5-bit red, green, blue values, each widened as RGB1555_RGB888_INITIALIZER does.
 ///
