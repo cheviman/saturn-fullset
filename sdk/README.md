@@ -1296,8 +1296,10 @@ cd mygame
 `janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
 `build/run/frame.png`; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
-serves the headless's MCP tools (#447) on stdin and stdout. `--preset` picks the build folder whose disc it runs
-(`saturn` by default), `--disc` a disc of your own.
+serves the headless's MCP tools (#447) on stdin and stdout; `--window` opens the disc in `chevoz`, the emulator with a
+window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
+`[emulator] window` names. `--preset` picks the build folder whose disc it runs (`saturn` by default), `--disc` a disc
+of your own.
 
 ```
 <folder>/bin/janus run --preset saturn-debug
