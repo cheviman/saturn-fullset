@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
+ *    Modified:     12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -15,15 +15,12 @@
 
 #include <vdp.h>
 
+#include "../liblayer2d/rotation_plane.h"
 #include "../liblayer2d/scroll_plane.h"
 
 #include "../liblayer2d/window.h"
 
 #include "game2d-internal.h"
-
-// satasset's bits a dot (tile4, tile8).
-#define BPP_16			4
-#define BPP_256			8
 
 // satasset's map is the two-word pattern name (docs/decisions.md, #129; Figure 4.9, p. 69): vertical flip bit 31,
 // horizontal flip bit 30, the palette number in bits 22-16 and the character number in bits 14-0, both from 0. A
@@ -86,6 +83,8 @@ static uint8_t _mosaic[GAME_TILE_MAPS_MAX];
 static uint8_t _blend[GAME_TILE_MAPS_MAX];
 // The tables' VRAM is kept out of the maps' (__game2d_tables_reserve).
 static bool _tables_reserved;
+// #720: a rotation map is loaded: VRAM-A0 and A1 are RBG0's, and its tables and colour RAM are kept.
+static bool _rotation;
 // A share is the VDP2's ratio n read the other way: top : second = (31 - n) : (n + 1) (ST-058-R2 pp. 243-244).
 #define BLEND_RATIO_TOP		31
 // window_screen_set's screen of each map: NBG0 to NBG3 in order.
@@ -123,9 +122,17 @@ _frame_end(void)
 static void
 _priorities_set(void)
 {
-	uint8_t front = PRIORITY_FRONT_FIRST;
-	uint8_t behind = 0;
+	// RBG0 is behind every tile map: PRIORITY_MAP_FIRST, and the maps behind from the number over it (#720).
+	uint8_t behind = _rotation ? 1 : 0;
 
+	for (uint32_t i = 0; i < _count; i++) {
+		behind = (uint8_t)(behind + (_front[i] ? 0 : 1));
+	}
+	// With four screens behind, the number under the sprites' is taken and drawSpriteBlend's is the one over them:
+	// the maps in front start past it.
+	uint8_t front = (behind < GAME_TILE_MAPS_MAX) ? PRIORITY_FRONT_FIRST : (uint8_t)(PRIORITY_BLEND_OVER + 1);
+
+	behind = _rotation ? 1 : 0;
 	for (uint32_t i = 0; i < _count; i++) {
 		if (_front[i]) {
 			assert((front <= PRIORITY_LAST) && "setTileMapFront: more maps in front than priorities over the sprites");
@@ -194,9 +201,16 @@ _planes_set(void)
 	plane_layer_config_t config = PLANE_LAYER_CONFIG_DEFAULT;
 
 	config.cram_first = CRAM_MAPS_FIRST;
-	config.cram_count = CRAM_MAPS_COUNT;
-	if (_tables_reserved) {
+	config.cram_count = _rotation ? (CRAM_ROTATION_FIRST - CRAM_MAPS_FIRST) : CRAM_MAPS_COUNT;
+	// rotation_map.c puts RBG0's tables under libgame2d's whether these are kept or not.
+	if (_tables_reserved || _rotation) {
 		config.reserved[GAME_TABLES_BANK] += GAME_TABLES_BYTES;
+	}
+	if (_rotation) {
+		// A bank RBG0 reads is its own in every cycle (RAMCTL RDBS, p. 149; p. 31): the maps keep to VRAM-B.
+		config.reserved[VDP2_VRAM_BANK_A0] = PLANE_BANKS_BANK_SIZE;
+		config.reserved[VDP2_VRAM_BANK_A1] = PLANE_BANKS_BANK_SIZE;
+		config.reserved[GAME_TABLES_BANK] += ROTATION_TABLES_END_BYTES;
 	}
 	config.cpu_banks = (uint8_t)(1U << NAMES_BANK);
 
@@ -229,6 +243,21 @@ _planes_set(void)
 	vdp2_sync_wait();
 }
 
+void
+__game2d_map_cells(const TileMapAsset *asset, plane_cell_t *cells)
+{
+	const uint32_t entries = (uint32_t)asset->mapWidth * asset->mapHeight;
+	const uint32_t tile_chars = asset->tileSize / CHAR_SIZE;
+	const uint32_t bank_palettes = (asset->bpp == BPP_256) ? (GAME_SPRITE_PALETTE_SIZE / PALETTE_SIZE) : 1;
+
+	for (uint32_t i = 0; i < entries; i++) {
+		const uint32_t name = asset->map[i];
+
+		cells[i] = PLANE_CELL(NAME_CHAR(name) / tile_chars, NAME_PALETTE(name) / bank_palettes,
+		    (((name & NAME_FLIP_H) != 0) ? PLANE_FLIP_H : 0) | (((name & NAME_FLIP_V) != 0) ? PLANE_FLIP_V : 0));
+	}
+}
+
 TileMap
 loadTileMap(const TileMapAsset *asset)
 {
@@ -245,15 +274,7 @@ loadTileMap(const TileMapAsset *asset)
 
 	assert((cells != NULL) && "loadTileMap: no work RAM for the map");
 
-	const uint32_t tile_chars = asset->tileSize / CHAR_SIZE;
-	const uint32_t bank_palettes = (asset->bpp == BPP_256) ? (GAME_SPRITE_PALETTE_SIZE / PALETTE_SIZE) : 1;
-
-	for (uint32_t i = 0; i < entries; i++) {
-		const uint32_t name = asset->map[i];
-
-		cells[i] = PLANE_CELL(NAME_CHAR(name) / tile_chars, NAME_PALETTE(name) / bank_palettes,
-		    (((name & NAME_FLIP_H) != 0) ? PLANE_FLIP_H : 0) | (((name & NAME_FLIP_V) != 0) ? PLANE_FLIP_V : 0));
-	}
+	__game2d_map_cells(asset, cells);
 
 	const uint8_t index = _count;
 
@@ -484,4 +505,15 @@ setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show)
 		use.w1_area = area;
 	}
 	window_screen_set(_window_screens[map.index], &use);
+}
+
+void
+__game2d_rotation_reserve(bool on)
+{
+	_rotation = on;
+	if (_count > 0) {
+		_planes_set();
+	} else {
+		_priorities_set();
+	}
 }

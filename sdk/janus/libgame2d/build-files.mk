@@ -11,6 +11,7 @@ LIB_SRCS:= \
 	animation.c \
 	tile_map.c \
 	screen_window.c \
+	rotation_map.c \
 	collision.c \
 	actions.c \
 	scene.c

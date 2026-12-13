@@ -5,9 +5,9 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.1.3
+ *    Version:      0.2.0
  *    Created:      24-11-2026
- *    Modified:     02-12-2026 (#388: rotation_layer_usage_add)
+ *    Modified:     12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
@@ -544,14 +544,27 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 			rdbs |= (uint16_t)(_RDBS_CG << (cg_bank[s] * _RDBS_BITS));
 		}
 	}
-	// The tables, after the data in their bank.
+	// The tables, after the data in their bank, or at its end under its reserved bytes (#720).
 	{
 		const uint32_t base = (uint32_t)config->table_bank * PLANE_BANKS_BANK_SIZE;
 
-		layer->table_vram = _align(base + used[config->table_bank], ROTATION_TABLES_BYTES);
-		layer->coef_vram[ROTATION_PARAM_A] = _align(layer->table_vram + ROTATION_TABLES_BYTES, ROTATION_COEF_BYTES);
-		layer->coef_vram[ROTATION_PARAM_B] = layer->coef_vram[ROTATION_PARAM_A] + ROTATION_COEF_BYTES;
-		used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
+		if (config->tables_at_end) {
+			const uint32_t end = base + PLANE_BANKS_BANK_SIZE -
+			    plane_banks_kept(config->table_bank, config->reserved[config->table_bank]);
+
+			layer->coef_vram[ROTATION_PARAM_B] = ((end / ROTATION_COEF_BYTES) - 1) * ROTATION_COEF_BYTES;
+			layer->coef_vram[ROTATION_PARAM_A] = layer->coef_vram[ROTATION_PARAM_B] - ROTATION_COEF_BYTES;
+			layer->table_vram = layer->coef_vram[ROTATION_PARAM_A] - ROTATION_TABLES_BYTES;
+			assert((layer->table_vram >= base + used[config->table_bank]) ||
+			    !"rotation: the tables at the bank's end run into the layer's data");
+			used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
+		} else {
+			layer->table_vram = _align(base + used[config->table_bank], ROTATION_TABLES_BYTES);
+			layer->coef_vram[ROTATION_PARAM_A] = _align(layer->table_vram + ROTATION_TABLES_BYTES,
+			    ROTATION_COEF_BYTES);
+			layer->coef_vram[ROTATION_PARAM_B] = layer->coef_vram[ROTATION_PARAM_A] + ROTATION_COEF_BYTES;
+			used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
+		}
 		assert(((uint32_t)layer->height * _COEF_BYTES <= ROTATION_COEF_BYTES) ||
 		    !"rotation: more display lines than a coefficient table holds");
 	}
@@ -624,7 +637,8 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 		bgon &= (uint16_t)~(_BGON_NBG_ON | _BGON_N0TPON);
 	}
 	regs->ramctl = (uint16_t)((regs->ramctl & ~_RDBS_MASK) | rdbs);
-	regs->plsz = 0;
+	// The rotation parameters' fields only: N0PLSZ to N3PLSZ (bits 0 to 7, p. 81) are the normal screens' (#720).
+	regs->plsz &= (uint16_t)~((_PLSZ_PARAM_MASK << _PLSZ_A_SHIFT) | (_PLSZ_PARAM_MASK << _PLSZ_B_SHIFT));
 	for (uint32_t s = 0; s < ROTATION_SCREENS; s++) {
 		rotation_state_t * const state = &layer->rbg[s];
 		const rotation_plane_t * const plane = state->plane;

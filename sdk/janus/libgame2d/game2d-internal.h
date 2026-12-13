@@ -2,9 +2,9 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#721: half-transparent sprites; #718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
+ *    Modified:     12-12-2026 (#720: the rotation map; #721: half-transparent sprites; #718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "../liblayer2d/draw_list.h"
+#include "../liblayer2d/scroll_plane.h"
 #include "../liblayer2d/sprite_format.h"
 
 #include "game2d.h"
@@ -30,6 +31,14 @@
 #define CRAM_MAPS_FIRST		0
 #define CRAM_SPRITES_FIRST	1024
 #define CRAM_MAPS_COUNT		(CRAM_SPRITES_FIRST - CRAM_MAPS_FIRST)
+// #720: the rotation map's palettes, the maps' last 256 entries (a screen's colour RAM offset is in 256 entries,
+// CRAOFB, p. 217); the tile maps keep the rest while it is loaded.
+#define CRAM_ROTATION_COUNT	256
+#define CRAM_ROTATION_FIRST	(CRAM_SPRITES_FIRST - CRAM_ROTATION_COUNT)
+
+// satasset's bits a dot of a tile map's tiles (tile4, tile8): the tile maps' and the rotation map's (#720).
+#define BPP_16			4
+#define BPP_256			8
 // dbgio's 16 colours on the VDP2 with its default parameters, which the meter's text takes (libmeter): entries 2032
 // to 2047 in mode 1 (dbgio.h; DEFAULT_NBGX_PAL, palette 127 of 16 colours, in kernel/dbgio/devices/vdp2.c). They are
 // the last 16 of the fourth 256-colour sprite palette, and nothing keeps them for either (#406).
@@ -78,6 +87,9 @@ typedef struct game2d_state {
 	// The windows' line tables (screen_window.c, #718), as tables_write and tables_keep.
 	void (*windows_write)(bool shown);
 	void (*windows_keep)(void);
+	// The rotation map's tables (rotation_map.c, #720), as tables_write and tables_keep.
+	void (*rotation_write)(bool shown);
+	void (*rotation_keep)(void);
 } game2d_state_t;
 
 // #718: the VDP2 VRAM libgame2d keeps for its tables, in VRAM-B1 under dbgio's top 4000H (liblayer2d's
@@ -101,6 +113,16 @@ extern void __game2d_blend_priority_set(uint32_t behind);
 
 // Keeps GAME_TABLES_BYTES out of the tile maps' VRAM from now on, placing the maps again if any is loaded (tile_map.c).
 extern void __game2d_tables_reserve(void);
+
+// #720: a tile map asset's cells as liblayer2d names them (tile_map.c), for the tile maps and the rotation map.
+extern void __game2d_map_cells(const TileMapAsset *asset, plane_cell_t *cells);
+// The tile maps out of VRAM-A0 and A1 and the rotation map's colour RAM and tables, or back in, placing them again
+// if any is loaded, and their priorities over RBG0's (tile_map.c).
+extern void __game2d_rotation_reserve(bool on);
+// endFrame's, before the frame's registers are committed: RBG0 shown if the frame drew it; and after, the next frame
+// has drawn nothing (rotation_map.c).
+extern void __game2d_rotation_frame_end(void);
+extern void __game2d_rotation_frame_next(void);
 
 extern game2d_state_t __game2d;
 

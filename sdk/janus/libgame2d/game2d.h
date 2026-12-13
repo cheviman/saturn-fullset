@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient, #721 drawSpriteBlend); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *    Modified:     12-12-2026 (#720: the rotation map; #716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient, #721 drawSpriteBlend); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
  *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
@@ -1140,6 +1140,73 @@ extern void setWindowLines(ScreenWindow window, int y, int count, const WindowSp
  * Example: setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
  */
 extern void setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show);
+
+// drawRotationFloor's eye: its distance from the screen in screen dots, half the screen's width, so the screen
+// spans 90 degrees across.
+#define GAME_FLOOR_FOCAL		(GAME_WIDTH / 2)
+
+// The loaded rotation map: width and height its dots, unloads the layer's (as TileMap's).
+typedef struct RotationMap {
+	int width;
+	int height;
+	uint32_t unloads;
+} RotationMap;
+
+/**
+ * Loads a map onto the rotation screen, RBG0, to turn and scale whole or to lay as a floor (#720).
+ *
+ * asset: a tile map's (satasset tile4 or tile8, TILE_MAP_ASSET), its sides one, two or four pages (64, 128 or 256
+ * tiles of 8x8, 32, 64 or 128 of 16x16; rotation_plane.h). One at a time; an assert stops a second. It takes
+ * VRAM-A0 and A1 whole (a bank the rotation screen reads is its own, RAMCTL RDBS, p. 149), so the tile maps are
+ * placed again in VRAM-B0 and B1, and the last 256 colours of theirs; its tables go at VRAM-B1's end, under
+ * libgame2d's. It is behind every tile map, and the sprites over it. It shows in the frames that draw it.
+ *
+ * Cost: its tiles and map written into VRAM, the display off for two fields, as loadTileMap's.
+ *
+ * Example: RotationMap emblem = loadRotationMap(&emblem_asset);
+ */
+extern RotationMap loadRotationMap(const TileMapAsset *asset);
+
+/**
+ * Takes the rotation map off the screen and frees it; the tile maps may take VRAM-A again at their next load (#720).
+ *
+ * Cost: a field, the screen off before its map goes.
+ *
+ * Example: unloadRotationMap();
+ */
+extern void unloadRotationMap(void);
+
+/**
+ * Shows the rotation map turned and scaled, this frame (#720).
+ *
+ * (x, y): the map's dot shown at the screen's centre, the camera taken. angle: clockwise on the screen, GAME_TURN a
+ * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
+ * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154). The map repeats across the plane.
+ * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
+ * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
+ *
+ * Cost: the parameter table worked out and written in the blank, about 2,000 cycles. //? An estimate.
+ *
+ * Example: drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ */
+extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale);
+
+/**
+ * Lays the rotation map as a floor in perspective under a horizon, this frame (#720).
+ *
+ * (x, y): the map point under the eye. heading: the way the eye looks along the map, GAME_TURN a turn. height: the
+ * eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line, 0 to GAME_HEIGHT - 2: the lines
+ * on and above it are transparent (a sky map or the back screen shows there). The eye is GAME_FLOOR_FOCAL dots
+ * from the screen on its middle column; line V under the horizon shows the map at depth height * GAME_FLOOR_FOCAL /
+ * (V - horizon) (rotation_floor_t). Written into VRAM in the blank where the frame's registers are committed; a
+ * frame that turns from drawRotationMap to a floor or back shows its first table with the frame before's
+ * coefficient setting (KTCTL).
+ *
+ * Cost: a coefficient a line worked out and written in the blank, about 20,000 cycles. //? An estimate.
+ *
+ * Example: drawRotationFloor(track, car_x, car_y, car_heading, 24, 80);
+ */
+extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int height, int horizon);
 
 /**
  * A tile map, in this frame: one that a frame doesn't draw isn't on the screen.

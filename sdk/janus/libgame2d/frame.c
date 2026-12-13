@@ -2,9 +2,9 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
+ *    Modified:     12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
  *                  no VDP1 erase; 01-12: #406)
  *    Author:       Sebastian Toyos
@@ -113,7 +113,8 @@ _back_set(Color color)
 static bool
 _tables_any(void)
 {
-	return (__game2d.tables_write != NULL) || (__game2d.windows_write != NULL) || _gradient_on || _gradient_shown_on;
+	return (__game2d.tables_write != NULL) || (__game2d.windows_write != NULL) || (__game2d.rotation_write != NULL) ||
+	    _gradient_on || _gradient_shown_on;
 }
 
 // The tables of the frame whose registers were just committed, in the vertical blank (#717, #718): the tile maps'
@@ -126,6 +127,9 @@ _tables_write(bool shown)
 	}
 	if (__game2d.windows_write != NULL) {
 		__game2d.windows_write(shown);
+	}
+	if (__game2d.rotation_write != NULL) {
+		__game2d.rotation_write(shown);
 	}
 	if (shown ? _gradient_shown_on : _gradient_on) {
 		volatile uint16_t * const vram = (volatile uint16_t *)GAME_GRADIENT_VRAM;
@@ -318,6 +322,9 @@ _field_end(void)
 	if (__game2d.windows_keep != NULL) {
 		__game2d.windows_keep();
 	}
+	if (__game2d.rotation_keep != NULL) {
+		__game2d.rotation_keep();
+	}
 	memcpy(_gradient_shown, _gradient, sizeof(_gradient));
 	_gradient_shown_on = _gradient_on;
 }
@@ -371,6 +378,7 @@ endFrame(void)
 	if (__game2d.frame_end != NULL) {
 		__game2d.frame_end();
 	}
+	__game2d_rotation_frame_end();
 
 	if (_gradient_wanted) {
 		// The back table's registers at the gradient, a colour a line (BKCLMD, p. 175), in Janus's shadow; its colours
@@ -400,6 +408,9 @@ endFrame(void)
 		vdp1_sync();
 		vdp1_sync_wait();
 	}
+	// The frame's RBG0 tables are in VRAM and kept by now (_drawn, _field_end): the next frame shows RBG0 only if it
+	// draws it, as a tile map.
+	__game2d_rotation_frame_next();
 
 	input_update();
 	__game2d.frame++;
