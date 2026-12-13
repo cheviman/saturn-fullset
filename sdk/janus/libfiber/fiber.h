@@ -8,7 +8,10 @@
 
 #include <sys/cdefs.h>
 
+#include <sys/types.h>
+
 #include <assert.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <cpu/registers.h>
