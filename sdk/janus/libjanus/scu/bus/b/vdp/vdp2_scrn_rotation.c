@@ -63,11 +63,12 @@ vdp2_scrn_rotation_rp_mode_set(const vdp2_scrn_rotation_params_t *rotation_param
     _state_vdp2()->shadow_regs.rpmd |= rotation_params->rp_mode;
 }
 
+/* RPTA holds the table's address in words, not bytes (ST-058-R2 6.3, p. 158-159; Figure 6.4's example, p. 156):
+ * vdp2_scrn_rotation_table_address_set's rule, the only one in Janus (#672). */
 void
 vdp2_scrn_rotation_rp_table_set(const vdp2_scrn_rotation_params_t *rotation_params)
 {
-    _state_vdp2()->shadow_regs.rptau = VDP2_VRAM_BANK(rotation_params->rp_table_base);
-    _state_vdp2()->shadow_regs.rptal = rotation_params->rp_table_base & 0xFFFE;
+    vdp2_scrn_rotation_table_address_set(rotation_params->rp_table_base);
 }
 
 void

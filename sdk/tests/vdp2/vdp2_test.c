@@ -1652,6 +1652,35 @@ static bool table_address(void) {
 	return aligned && regs_only(2, offsets, words);
 }
 
+// #672: RPTA's bits after vdp2_scrn_rotation_rp_table_set for a table at a place in VRAM, RPTAU's bits 2 to 0 and
+// RPTAL's 15 to 1, the word address's bits 18 to 16 and 15 to 1 (ST-058-R2 6.3, p. 158-159; Figure 6.4, p. 156); the
+// registers' other bits and every other register as they were. Only RPTA's bits are compared: what the call does
+// with the bits the VDP2 doesn't read isn't the rule.
+static bool rp_table_case(uint32_t place, uint16_t rptau, uint16_t rptal) {
+	vdp2_scrn_rotation_params_t params;
+	memset(&params, 0, sizeof params);
+	params.rp_table_base = (vdp2_vram_t)(VRAM_CPU + place);
+	regs_reset();
+	vdp2_scrn_rotation_rp_table_set(&params);
+	const uint16_t got_u = (uint16_t)(read_reg(&__state_vdp2.shadow_regs, REG_RPTAU) & VDP2_FIELDS_RPTAU_MASK);
+	const uint16_t got_l = (uint16_t)(read_reg(&__state_vdp2.shadow_regs, REG_RPTAL) & VDP2_FIELDS_RPTAL_MASK);
+	if ((got_u != rptau) || (got_l != rptal)) {
+		printf("     table at %05lXH: RPTAU %X RPTAL %04X where the manual gives %X and %04X\n", (unsigned long)place,
+		    (unsigned)got_u, (unsigned)got_l, (unsigned)rptau, (unsigned)rptal);
+		return false;
+	}
+	regs_put(&__state_vdp2.shadow_regs, REG_RPTAU, REGS_START);
+	regs_put(&__state_vdp2.shadow_regs, REG_RPTAL, REGS_START);
+	return regs_only(0, NULL, NULL);
+}
+
+// The issue's two places: 7FF00H is word 3FF80H (RPTAU 3, RPTAL FF80H), 10000H word 8000H (RPTAU 0, RPTAL 8000H);
+// 260H, Figure 6.4's parameter A, is word 130H.
+static bool rp_table_places(void) {
+	return rp_table_case(0x7FF00, 0x3, 0xFF80) && rp_table_case(0x10000, 0x0, 0x8000) &&
+	    rp_table_case(0x00260, 0x0, 0x0130);
+}
+
 // The rows 1 to 6 units into A to F; the center 00A0:0070, so Mx = 50.0 - 160.0 = FFB0.0000 and My = 1.0 - 112.0 =
 // FF91.0000 (p. 147); a center at -1 (FFFF) moves the translation by 1.0. The rest of the table stays.
 static bool matrix_set(void) {
@@ -1743,6 +1772,8 @@ static void rotation_checks(void) {
 	check("FIELDS", "vdp2_scrn_rotation_table_init: the plane as it is, centered, KAst to dKAx kept", table_init());
 	check("FIELDS", "vdp2_scrn_rotation_table_address_set: the place in words, RPTAU bits 2-0, RPTAL 15-1",
 	    table_address());
+	check("FIELDS", "vdp2_scrn_rotation_rp_table_set: RPTA from the word address, tables at 7FF00H, 10000H and 260H",
+	    rp_table_places());
 	check("FIELDS", "vdp2_scrn_rotation_matrix_set: A to F, Mx and My the translation less the center", matrix_set());
 	check("FIELDS", "vdp2_scrn_rotation_coeff_set: KTCTL's and KTAOF's fields for A and B, KAst", coeff_set());
 	check("FIELDS", "vdp2_fields_coeff_perspective: transparent below 2, 128 / n, the line color", perspective_values());
