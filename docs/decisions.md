@@ -11744,6 +11744,21 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   //? TAS.B between the two SH-2 of the console is the manual's statement only: not measured on the console, nor
   are Linux and macOS.
 
+### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
+
+- **The disagreement:** `smpc_rtc_settime_call` put the day in IREG2's bits 7-4 and the day of the week in IREG3,
+  while INTBACK's reader took the day of the week from OREG3's bits 7-4 and the day from OREG4.
+- **Decided:** ST-169-R1's layout, the same on both sides: SETTIME's IREG2 is the day of the week in bits 7-4 and the
+  month in bits 3-0, IREG3 the day in BCD (p. 46); INTBACK's status gives them back in OREG3 and OREG4 the same way
+  (p. 39). SETTIME was the wrong one. `smpc_rtc_time_bcd_to` also put the year's BCD digits in reverse order (1996
+  became 6991H).
+- **The console** (SAROO, `tests/smpc_settime` at 064c16d7, 13-12-2026, photo): `fix PASS`, every field read back
+  equal (2026-0c-05 wd 6 12:34:56, OREG31 16H); the control, the old layout (IREG2 5CH, IREG3 06H), reads day 06 and
+  `control DIFFERS`; the clock was put back to the time it had (`restored` and `now` equal, 0 s elapsed). The
+  control's day of the week reads 5, the one sent, while the date it reads, 06-12-2026, is a Sunday (0): the SMPC
+  keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
+  Not run on Linux or macOS.
+
 ### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
 
 - Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel

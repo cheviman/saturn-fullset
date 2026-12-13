@@ -2916,8 +2916,9 @@ before #749 the day went in IREG2 and the day of the week in IREG3. `smpc_rtc_ti
 digits in reverse order (1996 became 6991H). The disc, [`tests/smpc_settime`](tests/smpc_settime), sets Saturday
 05-12-2026 12:34:56, reads it back from Janus's INTBACK and compares every field; its control sets the same date the
 old way and must read day 06; it puts the clock back at the end (the time it had plus the disc's seconds) and the
-check reads that date back. The same disc is the console's run (SAROO), which also says whether the SMPC keeps a
-day of the week that doesn't match the date (the control's) or counts it from the date.
+check reads that date back. On the console (SAROO, 13-12-2026) the fix read every field back and the control
+read day 06; the SMPC keeps the day of the week it is sent (the control's 5) where the native counts it from the
+date (0), so the check shows that day of the week without failing on it.
 
 ```
 python3 sdk/tests/smpc_settime.py build/sdk

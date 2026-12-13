@@ -3,9 +3,10 @@
 Name:         smpc_settime.py
 Description:  The disc's SETTIME parameters against ST-169-R1, on the native emulator: builds sdk/tests/smpc_settime,
               runs it with sci_project.run_disc until "done", and checks the lines the disc printed on the master's SCI.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
 Modified:     13-12-2026
+              13-12-2026 (0.1.1: the console's day of the week in the info line, #749)
 Author:       Sebastian Toyos
 
 Why it is built this way (#749): the reference is ST-169-R1, not the disc's own judgement.
@@ -18,8 +19,8 @@ Why it is built this way (#749): the reference is ST-169-R1, not the disc's own 
   field having ticked while the command ran. The seconds are re-checked here, on the host, as BCD decimal.
 - The control sets the same date with the parameters as before #749 (the day in IREG2's bits 7-4, the day of the week
   in IREG3): IREG2 5CH and IREG3 06H, so it must read day 06, which is not the set's day. Which day of the week it
-  gives back, 5 (kept as set) or 0 (counted from the date, a Sunday), the manual doesn't say: an info line shows it,
-  and the console's run answers it.
+  gives back, 5 (kept as set) or 0 (counted from the date, a Sunday), the manual doesn't say: the console keeps it
+  (5, 13-12-2026), the native counts it (0). An info line shows it; it is not checked until the native keeps it.
 - The restore puts the time the clock had back, plus the seconds the disc took, through smpc_rtc_time_bcd_to: the
   date read after it must be the original's (the disc takes under a second on the native). Before #749 that
   conversion put the year's BCD digits in reverse order (1996 became 6991), which this check fails on.
@@ -78,7 +79,7 @@ def check(lines, times):
 	# The control's day of the week, info only.
 	control = times.get("control")
 	control_wd = control[3] if control is not None else "?"
-	print(f"  control's day of the week: {control_wd} (5 kept as set, 0 counted from the date)")
+	print(f"  control's day of the week: {control_wd} (the console keeps it as set: 5; 0 is counted from the date)")
 
 	# 1. the line "done" is present.
 	checks += 1
