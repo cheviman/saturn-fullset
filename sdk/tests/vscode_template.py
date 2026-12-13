@@ -6,9 +6,9 @@ Description:  A project made by an installed Janus's janus new, driven through i
               and gdb stop at main and at a breakpoint in main.c and kill ends the headless with 0, the MCP server
               of .mcp.json lists the headless's tools, and the extension's hover on VDP2 registers shows what their
               header says.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     13-12-2026 (#711: gdb starts without the TERM this set for it on Windows)
 Author:       Sebastian Toyos
 
     py sdk/tests/vscode_template.py <installed Janus> <emulator.ini> [--keep <folder>]
@@ -43,8 +43,6 @@ import buildlog
 DBGIO_CALL = "dbgio_init();"
 # Tools the saturn MCP server must list: #447's debugging core (emu/src/headless/mcp.cpp).
 MCP_TOOLS = ("load", "run", "step", "add_breakpoint", "read_memory", "registers")
-# The TERM gdb gets on Windows when the environment has none, until #711: one its startup survives (measured).
-GDB_TERM_711 = "xterm"
 # The registers the hover is asked about: one with its bits in the header, one without (docs/decisions.md, #45).
 HOVER_NAMES = ("TVSTAT", "TVMD")
 # libjanus's VDP2 register map in an install: the stage flattens scu/bus/b/vdp/vdp2 into janus/vdp2 (libjanus.cmake).
@@ -330,12 +328,8 @@ def debug_session(launch, settings, project, env):
 			tail = [l for l in list(server_out.queue) if l.strip()][-10:]
 			return fail(f"the debug server wrote no line matching {cfg['serverStarted']!r} within {timeout} s "
 				f"(exit {server.poll()}, its last lines: {' | '.join(t.strip() for t in tail)})")
-		gdb_env = env
-		if os.name == "nt" and not env.get("TERM"):
-			# //? #711: the toolchain's gdb on Windows dies at startup (0xC0000374) unless TERM names a terminal it
-			# knows (xterm, vt100, #win32con); xterm is one of those. Remove when #711 is fixed.
-			gdb_env = dict(env, TERM=GDB_TERM_711)
-		gdb = subprocess.Popen([gdb_path, "--interpreter=mi2", "-nx", "-q"], cwd=project, env=gdb_env,
+		# gdb gets the environment as it is, with or without TERM, as VS Code starts it (#711).
+		gdb = subprocess.Popen([gdb_path, "--interpreter=mi2", "-nx", "-q"], cwd=project, env=env,
 			stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 		# gdb's stderr goes to the same queue, so a failure shows what gdb said; no MI record starts as it does.
 		for pipe in (gdb.stdout, gdb.stderr):

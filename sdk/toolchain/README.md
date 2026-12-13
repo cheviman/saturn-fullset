@@ -92,6 +92,24 @@ byte for byte, 603 of them discs' programs (`A.BIN`), on Linux and on Windows.
 a toolchain that runs on a 32-bit Linux, with its helper `target-i686-pc-linux-gnu.config`. Janus drops
 both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build to make or check there.
 
+## gdb on Windows: ncurses's local patch
+
+The Windows-hosted `sh2eb-elf-gdb` died at startup with 0xC0000374 (heap corruption) unless `TERM` named one of
+ncurses's compiled-in terminals (#711): VS Code on Windows starts it with no `TERM`. The fault is ncurses 6.1's,
+neither readline's nor gdb's. crosstool-ng builds the host's ncurses for mingw with `--enable-term-driver`, no
+terminal database and the fallbacks `linux,xterm,xterm-color,xterm-256color,vt100`; readline asks `tgetent` for
+`dumb` when `TERM` is unset, and on a terminal neither driver takes, ncurses frees the terminal's control block twice
+(the tinfo driver's `del_curterm`, then `_nc_setupterm`). Measured on 13-12-2026 with ncurses 6.1 alone, built with
+those options and a program that calls only `tgetent` (or only `setupterm`): 0xC0000374 with `TERM` unset, `dumb`,
+`ansi`, `cygwin` and a name that doesn't exist; exit 0 with `xterm` and `#win32con`. With the patch, every one of them
+exits 0, `tgetent` answers -1 where it found nothing, and the heap validates (`_heapchk`, `HeapValidate`) after it.
+
+Upstream removed the second free in its patch 20180217 ("remove incorrect free() from 20170617 changes"); crosstool-ng's
+6.1 stops at 20180129. The configuration for Windows takes the same two lines out with a local patch,
+[`janus-build-scripts/patches/ncurses/6.1`](janus-build-scripts/patches/ncurses/6.1), applied after crosstool-ng's
+(`CT_NCURSES_PATCH_ORDER="bundled,local"`, as GCC's). Only the Windows configuration changes: the lines are inside
+`USE_TERM_DRIVER`, which the Linux and macOS hosts don't build, and ncurses is linked into gdb alone.
+
 ## Linux (and WSL on Windows)
 
 1. The packages crosstool-ng asks for (Ubuntu 24.04):

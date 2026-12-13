@@ -11494,9 +11494,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   registers against their `@brief` in the installed header, with a control (one register's hover doesn't carry the
   other's text). It is a README test, as the SDK's other tests of an installed Janus are, not a ctest. Not done: F5
   pressed in VS Code itself and a hover seen in its window (the C/C++ and clangd extensions aren't on the machine,
-  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb dies at
-  startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
-  environment has none, and the launch file says so, until #711.
+  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb died at
+  startup (0xC0000374) unless `TERM` was one of a few terminals: fixed in the toolchain by #711 (below), and the
+  check gives gdb the environment as it is.
+
+### gdb on Windows: ncurses 6.1's second free, taken out with upstream's own fix (#711, 13-12-2026)
+
+- **The heap corruption is ncurses's, not readline's or gdb's.** crosstool-ng builds the host's ncurses for mingw with
+  `--enable-term-driver`, no terminal database and five fallbacks. On a terminal neither driver takes, the tinfo
+  driver's `drv_CanHandle` calls `del_curterm`, which frees the TERMINAL, the control block's first member and so the
+  block; `_nc_setupterm` then frees the descriptions again and the block. readline asks `tgetent` for `dumb` when
+  `TERM` is unset. Measured with ncurses 6.1 alone (built in WSL with crosstool-ng's options and patches, a program
+  that only calls `tgetent`, or only `setupterm`): 0xC0000374 with `TERM` unset, `dumb`, `ansi`, `cygwin` and a
+  name that doesn't exist; exit 0 with `xterm` and `#win32con`. Patched, all of them exit 0, `tgetent` answers -1
+  where it found nothing and the heap validates after it (`_heapchk`, `HeapValidate`).
+- **The fix is upstream's**, ncurses patch 20180217 ("remove incorrect free() from 20170617 changes", reported on
+  bug-ncurses on 17-02-2018); crosstool-ng's 6.1 stops at 20180129. It goes in as a local patch
+  (`sdk/toolchain/janus-build-scripts/patches/ncurses/6.1`), in the Windows configuration only
+  (`CT_NCURSES_PATCH_ORDER="bundled,local"`): the lines are inside `USE_TERM_DRIVER`, which the Linux and macOS hosts
+  don't build. Not taken: a wrapper or a launch setting that sets `TERM` (it hides the fault from every other way gdb
+  is started), and a newer ncurses (a version of the whole library changed for two lines, unmeasured).
+- Measured (13-12-2026): the Windows toolchain rebuilt with `sdk/toolchain/build.py` from this configuration (3258 s
+  in WSL, beside other builds); its configuration differs from the one in use only in the ncurses lines, and
+  `sh2eb-elf-gdb.exe` is its only program with ncurses in it. Its gdb, `-nx -q -batch -ex "file newgame.elf" -ex
+  "info line main"`: exit 0 and the line of `main` with `TERM` unset, `dumb`, `ansi`, `cygwin`, `nonexistent`,
+  `xterm`, `xterm-256color`, `vt100` and `#win32con`; the gdb in use, 0xC0000374 with the first five.
+  `sdk/tests/vscode_template.py` from PowerShell with no `TERM`, its own `TERM` taken out: passes with the new gdb
+  (F5 stops at main and at the breakpoint in main.c), and fails with the old one (gdb answers nothing). Not measured:
+  the SDK's programs built with the rebuilt toolchain (only gdb's sources changed, but the two builds' other files
+  differ by their install prefix, which the linker scripts carry, and by archive headers).
 
 ### Profiling zones: a longword to CS0 that the native times per SH-2, written for Perfetto (#693, 12-12-2026)
 
