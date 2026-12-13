@@ -37,19 +37,29 @@ __BEGIN_DECLS
 
 /// @brief A block of @p n bytes from the cartridge, 4-aligned (TLSF's alignment on a 32-bit CPU), or NULL when no
 /// block that big is free or there is no heap.
+/// @param n Number of bytes to allocate from the cartridge.
+/// @return A 4-aligned block of @p n bytes, or NULL when none is free or no heap exists.
 extern void *dram_cart_malloc(size_t n);
 
 /// @brief A block of @p n bytes from the cartridge whose address is a multiple of @p align (a power of 2), or NULL.
+/// @param align Alignment in bytes, a power of 2.
+/// @param n Number of bytes to allocate from the cartridge.
+/// @return A block of @p n bytes aligned to @p align, or NULL on failure.
 extern void *dram_cart_memalign(size_t align, size_t n);
 
 /// @brief @p old resized to @p n bytes, its bytes kept up to the smaller size, maybe moved; NULL leaves @p old as
 /// it was. @p old NULL is dram_cart_malloc.
+/// @param old Pointer to a block from dram_cart_malloc, dram_cart_memalign or dram_cart_realloc.
+/// @param n New size in bytes.
+/// @return The resized block, or NULL leaving @p old unchanged.
 extern void *dram_cart_realloc(void *old, size_t n);
 
 /// @brief Gives back a block from dram_cart_malloc, dram_cart_memalign or dram_cart_realloc. NULL does nothing.
+/// @param addr Pointer to a block to give back, or NULL to do nothing.
 extern void dram_cart_free(void *addr);
 
 /// @brief Whether the cartridge has a heap: false until dram_cart_init found one. Makes the heap when it can.
+/// @return true when the cartridge has a heap, false until dram_cart_init found one.
 extern bool dram_cart_heap_present(void);
 
 /// @}

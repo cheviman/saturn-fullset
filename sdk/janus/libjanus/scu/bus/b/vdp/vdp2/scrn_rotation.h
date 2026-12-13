@@ -212,10 +212,15 @@ typedef struct vdp2_scrn_rotation_params {
 } __aligned(4) vdp2_scrn_rotation_params_t;
 
 /// Not yet documented.
+/// @param cell_format Cell format providing colour, character size, plane size, and scroll screen.
+/// @param rotation_map Rotation map: when single, both planes A and B get the same plane address;
+/// otherwise each of the 16 planes gets its own address from base_addr.
 extern void vdp2_scrn_rotation_cell_format_set(const vdp2_scrn_cell_format_t *cell_format,
   const vdp2_scrn_rotation_map_t *rotation_map);
 
 /// Not yet documented.
+/// @param rotation_params Rotation parameters; rp_mode selects the mode, rsop_type is the screen-over
+/// process.
 extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
 /// @brief Sets the rotation parameter mode in RPMD, clearing bit 0 then writing the mode.
@@ -230,8 +235,11 @@ extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotati
 /// @endcode
 extern void vdp2_scrn_rotation_rp_mode_set(const vdp2_scrn_rotation_params_t *rotation_params);
 /// Not yet documented.
+/// @param rotation_params Rotation parameters; rp_table_base is written to RPTAU and RPTAL.
 extern void vdp2_scrn_rotation_rp_table_set(const vdp2_scrn_rotation_params_t *rotation_params);
 /// Not yet documented.
+/// @param rotation_params Rotation parameters; rp_mode selects the mode, coeff_params supplies read
+/// enables.
 extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
 /// @brief Writes the coefficient table parameters to KTCTL for the active rotation mode.
@@ -248,6 +256,8 @@ extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *ro
 /// @endcode
 extern void vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_params);
 /// Not yet documented.
+/// @param rotation_params Rotation parameters; coeff_params.enable gates the work, rp_table.kast is
+/// read.
 extern void vdp2_scrn_rotation_coeff_table_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
 /// @brief The screen-over pattern name of one rotation parameter, OVPNRA or OVPNRB, the whole word.

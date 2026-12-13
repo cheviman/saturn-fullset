@@ -117,8 +117,14 @@ __profile_zone_end(const char * const *name)
 
 #else /* !JANUS_PROFILE */
 
+/// @brief Expands to ((void)0) when JANUS_PROFILE is not set; a zone from here to the end of the block.
+/// @param name A string literal naming the zone.
 #define PROFILE_ZONE(name)      ((void)0)
+/// @brief Expands to ((void)0) when JANUS_PROFILE is not set; a zone's start.
+/// @param name A string literal naming the zone.
 #define PROFILE_BEGIN(name)     ((void)0)
+/// @brief Expands to ((void)0) when JANUS_PROFILE is not set; a zone's end.
+/// @param name A string literal naming the zone.
 #define PROFILE_END(name)       ((void)0)
 
 #endif /* JANUS_PROFILE */

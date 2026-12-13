@@ -33,6 +33,7 @@ __BEGIN_DECLS
 /// @details When the @c RXF# flag is low, this indicates there is still unread
 /// data in the internal receive buffer remaining to be read by the downstream
 /// FPGA or micro.
+/// @return true when bit 0 of FLAGS (RXF#) reads 1.
 static inline bool __always_inline
 usb_cart_rxf_full(void)
 {
@@ -43,6 +44,7 @@ usb_cart_rxf_full(void)
 ///
 /// @details When the @c TXE# flag is low, this indicates there is enough
 /// internal transmit buffer space available for writing data back to the host.
+/// @return true when bit 1 of FLAGS (TXE#) reads 1.
 static inline bool __always_inline
 usb_cart_txe_full(void)
 {

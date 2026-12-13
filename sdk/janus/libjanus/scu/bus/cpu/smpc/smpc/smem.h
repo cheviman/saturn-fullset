@@ -56,10 +56,13 @@ typedef enum smpc_smem_language {
 } smpc_smem_language_t;
 
 /// SMEM as Janus's last INTBACK read it, or NULL before the first one (no input_init(), or no VBLANK-IN yet).
+/// @return SMEM (SMEM1 to SMEM4) as Janus's last INTBACK read it, or NULL before the first one.
 extern const uint8_t *smpc_smem_get(void);
 
 /// The console's language from SMEM's last read: SMEM4's low nibble, a value past Japanese being English as the
 /// BIOS shows it. Before the first read, English: what the BIOS shows with SMEM at 0, a console with no battery.
+/// @return The console language from SMEM4's low nibble; English before the first read or for an
+/// unknown value.
 extern smpc_smem_language_t smpc_smem_language_get(void);
 
 __END_DECLS

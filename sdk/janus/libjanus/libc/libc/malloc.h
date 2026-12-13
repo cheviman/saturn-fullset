@@ -51,6 +51,18 @@ __BEGIN_DECLS
  * take doesn't give. */
 //? __alignment 0 (read in tlsf.c, not measured): align_ptr(p, 0) is 0, the gap that leaves is larger than any
 //  block and isn't trimmed, so the block would come back as tlsf_malloc's, aligned only to ALIGN_SIZE (4).
+/// @brief Allocates __size bytes whose address is a multiple of __alignment.
+/// @details __alignment must be a power of two; any other value but 0 fails an assert in TLSF.
+/// @param __alignment Alignment in bytes; must be a power of two.
+/// @param __size Number of bytes to allocate.
+/// @return Pointer to the allocated block, or NULL if no block of that size and alignment is free.
+/// @par Example
+/// @code{.c}
+/// void *p = memalign(16, 256);
+/// if (p != NULL) {
+///     free(p);
+/// }
+/// @endcode
 void *memalign(size_t __alignment, size_t __size) __malloc_like __warn_unused_result __alloc_size(2) __nothrow;
 
 __END_DECLS

@@ -346,6 +346,8 @@ scu_ic_ihr_clear(scu_ic_interrupt_t vector)
 ///
 /// @param vector The vector, one of @ref scu_ic_interrupt_t's: any other stops
 /// the program, as @ref scu_ic_ihr_set does.
+/// @return The handler set for @p vector through scu_ic_ihr_set(), or what the BIOS's table holds when
+/// none was.
 extern scu_ic_ihr_t scu_ic_ihr_get(scu_ic_interrupt_t vector);
 
 /// @brief Write a mask value the SCU I/O register @ref IMS.

@@ -44,9 +44,13 @@ __BEGIN_DECLS
 // mode's in force (vdp2/cram.h): in mode 0 the VDP2 writes each entry in both halves (ST-058-R2 Figure 3.10, p.
 // 44), so it is VDP2_CRAM_MODE_0_SIZE, and a range in the second half counts as the first's.
 
+/// @brief Which VDP2 memory a usage query or range refers to.
 typedef enum vdp2_usage_memory {
+	/// @brief The VDP2's VRAM.
 	VDP2_USAGE_VRAM,
+	/// @brief The VDP2's colour RAM (CRAM).
 	VDP2_USAGE_CRAM,
+	/// @brief The number of VDP2 memories tracked; not a real memory.
 	VDP2_USAGE_MEMORIES
 } vdp2_usage_memory_t;
 
@@ -63,17 +67,26 @@ typedef struct vdp2_usage {
 
 // The ranges vdp2_usage_add keeps, the two memories' together. A scroll layer adds at most 11 (four pattern name
 // tables and four tile sets, two line scroll tables and the cell scroll table), a rotation layer 7.
+/// @brief Maximum number of ranges vdp2_usage_add can keep across both memories.
 #define VDP2_USAGE_RANGES	48
 
 /// @brief Adds [@p offset, @p offset + @p size) of @p memory, for @p owner (any address that names who placed it,
 /// as a layer's). A @p size of 0 adds nothing. false, with nothing added, when VDP2_USAGE_RANGES are kept.
 /// @details Stops with an assert when the range goes past the memory's end.
+/// @param owner Address that names who placed the range, such as a layer's pointer.
+/// @param memory Which VDP2 memory the range belongs to.
+/// @param offset Start byte of the range from the memory's beginning.
+/// @param size Length in bytes of the range to add.
+/// @return true when added or when size is 0, false when no room remains.
 extern bool vdp2_usage_add(const void *owner, vdp2_usage_memory_t memory, uint32_t offset, uint32_t size);
 
 /// @brief Takes away every range @p owner added, in both memories.
+/// @param owner Address of the ranges to remove, as passed to vdp2_usage_add.
 extern void vdp2_usage_clear(const void *owner);
 
 /// @brief What is used and free of @p memory now. Its time grows with the ranges kept. //? Not measured.
+/// @param memory Which VDP2 memory to query.
+/// @param usage On return, holds the memory's total, used and free byte counts.
 extern void vdp2_usage_get(vdp2_usage_memory_t memory, vdp2_usage_t *usage);
 
 /// @}

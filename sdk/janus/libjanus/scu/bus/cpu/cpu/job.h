@@ -58,7 +58,9 @@ __BEGIN_DECLS
 /// @brief The workers a job may run on, and the workers the system uses: a bit each.
 /// @{
 #define CPU_JOB_MASTER		(1 << 0)
+/// @brief The slave SH-2 may run the job.
 #define CPU_JOB_SLAVE		(1 << 1)
+/// @brief The SCU DSP may run the job.
 #define CPU_JOB_DSP		(1 << 2)
 /// Either SH-2.
 #define CPU_JOB_CPUS		(CPU_JOB_MASTER | CPU_JOB_SLAVE)
@@ -68,9 +70,13 @@ __BEGIN_DECLS
 
 /// @brief The workers, as cpu_jobs_perf_get and cpu_jobs_count_get name them.
 typedef enum cpu_jobs_worker {
+	/// @brief The master SH-2's time and job count.
 	CPU_JOBS_WORKER_MASTER,
+	/// @brief The slave SH-2's time and job count.
 	CPU_JOBS_WORKER_SLAVE,
+	/// @brief The SCU DSP's time and job count.
 	CPU_JOBS_WORKER_DSP,
+	/// @brief The number of workers, for sizing arrays.
 	CPU_JOBS_WORKERS
 } cpu_jobs_worker_t;
 
@@ -133,21 +139,27 @@ void cpu_jobs_init(void);
 
 /// @brief Whether cpu_jobs_init has been called: a library that posts jobs starts the system only if the program
 /// has not (libmic3d's split, render_cpus_set).
+/// @return true when cpu_jobs_init has been called, false otherwise.
 bool cpu_jobs_started(void);
 
 /// @brief The workers the system hands jobs to (CPU_JOB_*). The master always runs jobs in cpu_jobs_wait; without
 /// CPU_JOB_MASTER it runs none. Changes nothing of the jobs already handed out.
+/// @param workers Bitmask of CPU_JOB_* values; masked to CPU_JOB_ANY.
 void cpu_jobs_workers_set(uint8_t workers);
 
 /// @brief Posts a job, and hands out what can be handed out.
 ///
 /// @returns The job's number, or CPU_JOB_NONE when CPU_JOBS_MAX jobs wait: cpu_jobs_wait first.
+/// @param job The job to post; copied, so it need not outlive the call.
 cpu_job_id_t cpu_jobs_post(const cpu_job_t *job);
 
 /// @brief Whether the job is done. Hands out what can be handed out, so calling it keeps the workers fed.
+/// @param id A job's number from cpu_jobs_post.
+/// @return true when the job is done, false while it is still pending.
 bool cpu_jobs_done(cpu_job_id_t id);
 
 /// @brief Waits until the job is done, handing jobs out meanwhile; the master runs none here.
+/// @param id A job's number from cpu_jobs_post.
 void cpu_jobs_job_wait(cpu_job_id_t id);
 
 /// @brief Runs jobs on the master and hands them out until every posted job is done.
@@ -161,18 +173,24 @@ void cpu_jobs_wait(void);
 /// @details Turning it on calls cpu_perf_init on each CPU whose wraps aren't counted yet (cpu_perf_counting; the
 /// slave at its next job), which takes that CPU's FRT overflow interrupt. A CPU whose wraps are counted keeps its
 /// count, and an interval cpu_perf_start began on it stays right (#390). cpu_jobs_init turns them off.
+/// @param enabled true to turn the counters on, false to turn them off.
 void cpu_jobs_perf_set(bool enabled);
 
 /// @brief Whether the workers' time counters are on: cpu_jobs_perf_set's last value since cpu_jobs_init (#390).
+/// @return true when the counters are on, false when off.
 bool cpu_jobs_perf_enabled(void);
 
 /// @brief Sets every worker's time and count of jobs to 0. With no job running.
 void cpu_jobs_perf_clear(void);
 
 /// @brief A worker's time running jobs since cpu_jobs_perf_clear, for cpu_perf_ticks_get and cpu_perf_us_get.
+/// @param worker Which worker's time to read.
+/// @return Pointer to the worker's cpu_perf_t, valid until the next clear.
 const cpu_perf_t *cpu_jobs_perf_get(cpu_jobs_worker_t worker);
 
 /// @brief The jobs a worker has done since cpu_jobs_perf_clear.
+/// @param worker Which worker's job count to read.
+/// @return The number of jobs the worker has done since the last clear.
 uint32_t cpu_jobs_count_get(cpu_jobs_worker_t worker);
 
 /// @brief What the hand-off itself costs, as cpu_jobs_cost_get names it (#328): the time around the jobs, not in them.
@@ -184,11 +202,14 @@ typedef enum cpu_jobs_cost {
 	CPU_JOBS_COST_MASTER_PURGE,
 	/// The slave purging a job's argument block from its cache before it runs it, on the slave's FRT.
 	CPU_JOBS_COST_SLAVE_PURGE,
+	/// @brief The number of hand-off costs.
 	CPU_JOBS_COSTS
 } cpu_jobs_cost_t;
 
 /// @brief A hand-off cost's time since cpu_jobs_perf_clear, counted while the counters are on (cpu_jobs_perf_set),
 /// for cpu_perf_ticks_get and cpu_perf_us_get.
+/// @param cost Which hand-off cost to read.
+/// @return Pointer to the cost's cpu_perf_t, valid until the next clear.
 const cpu_perf_t *cpu_jobs_cost_get(cpu_jobs_cost_t cost);
 
 /// @brief The slave's start: from the master's notification to the slave starting the first job it finds, in the

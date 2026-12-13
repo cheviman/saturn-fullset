@@ -45,6 +45,16 @@ __BEGIN_DECLS
  * sound driver, which scsp_sound_init() starts on the 68000 again. //? SNDOFF goes out as smpc/smc.h's calls do,
  * and nothing keeps it from meeting the INTBACK Janus sends at VBLANK-IN (smpc_peripheral.c): upstream warns
  * against it; scsp_sound_init() has the same call. */
+/// @brief Stops the sound CPU and resets the SCSP for direct register access.
+/// @chip SMPC (smpc_smc_sndoff_call), SCSP (interrupts and requests)
+/// @details Stops the 68000 sound driver (SMPC's SNDOFF) so it no longer writes the SCSP's registers
+/// or sound memory, disables every SCSP interrupt of both CPUs and resets their requests.
+/// Call before writing the SCSP's registers directly with scsp/slot.h and scsp/control.h.
+/// Not for use with Janus's sound driver, which scsp_sound_init() starts on the 68000 again.
+/// @par Example
+/// @code{.c}
+/// scsp_init();
+/// @endcode
 void scsp_init(void);
 
 /* What the scsp_sound_* calls return: 0, or one of these. */

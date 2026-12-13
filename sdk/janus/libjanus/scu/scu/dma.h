@@ -453,6 +453,8 @@ extern void scu_dma_level_end_set(scu_dma_level_t level,
 /// operating.
 ///
 /// There is no check if the SCU-DMA level @p level has been configured.
+/// @param level The SCU-DMA level to start.
+/// @chip SCU (DxEN: enable and start bits set)
 extern void scu_dma_level_fast_start(scu_dma_level_t level);
 
 /// @brief Start a SCU-DMA transfer.
@@ -462,6 +464,7 @@ extern void scu_dma_level_fast_start(scu_dma_level_t level);
 /// waits until SCU-DMA level 1 is not in operation or standby.
 ///
 /// There is no check if the SCU-DMA level @p level has been configured.
+/// @param level The SCU-DMA level to start.
 extern void scu_dma_level_start(scu_dma_level_t level);
 
 /// @brief Wait until the SCU-DMA level is not in operation or standby.

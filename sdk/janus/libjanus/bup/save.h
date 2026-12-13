@@ -62,14 +62,23 @@ typedef enum save_device {
 /// @brief What a call ended with. 0 to 8 are the BIOS library's own (bup_status_t), the rest are ours: the
 /// call stopped before the BIOS was asked.
 typedef enum save_status {
+	/// @brief The call succeeded.
 	SAVE_OK              = BUP_OK,
+	/// @brief The device is not connected.
 	SAVE_NOT_CONNECTED   = BUP_NON,
+	/// @brief The device has no file system; call save_format to create one.
 	SAVE_UNFORMATTED     = BUP_UNFORMAT,
+	/// @brief The device cannot be written to.
 	SAVE_WRITE_PROTECTED = BUP_WRITE_PROTECTED,
+	/// @brief There is not enough free space for the requested data.
 	SAVE_NO_SPACE        = BUP_NOT_ENOUGH_MEMORY,
+	/// @brief No file with that name exists on the device.
 	SAVE_NOT_FOUND       = BUP_NOT_FOUND,
+	/// @brief A file with that name already exists and overwrite was not set.
 	SAVE_EXISTS          = BUP_FOUND,
+	/// @brief The file's data does not match what was expected (save_verify).
 	SAVE_NO_MATCH        = BUP_NO_MATCH,
+	/// @brief The device's file system is damaged.
 	SAVE_BROKEN          = BUP_BROKEN,
 	/// @brief save_init was never called.
 	SAVE_NOT_STARTED     = 16,
@@ -118,16 +127,25 @@ typedef bup_directory_t save_file_t;
 
 /// @brief Starts the BIOS's backup library once, in the work memory given, and reads which devices are
 /// connected. A second call does nothing and returns SAVE_OK.
+/// @param work Pointer to the work memory the BIOS library uses; stays the library's from this call on.
+/// @return SAVE_OK, on every call; a second call does nothing.
 save_status_t save_init(save_work_t *work);
 
 /// @brief Is the device there? false before save_init.
+/// @param device The device to check.
+/// @return true if the device is connected, false otherwise.
 bool save_connected(save_device_t device);
 
 /// @brief The device's partitions, as the library counted them at save_init; 0 when it is not connected.
+/// @param device The device to query.
+/// @return The partition count, or 0 if not connected.
 uint16_t save_partitions(save_device_t device);
 
 /// @brief The device's space. SAVE_UNFORMATTED and SAVE_NOT_CONNECTED are the device's state, and nothing is
 /// written to it.
+/// @param device The device to query.
+/// @param space Filled with the device's space information.
+/// @return SAVE_OK on success, or the device's state (e.g. SAVE_NOT_CONNECTED).
 save_status_t save_space(save_device_t device, save_space_t *space);
 
 /// @brief How many files of `bytes` bytes fit in what is left, as the library in use counts it (its status call
@@ -135,44 +153,89 @@ save_status_t save_space(save_device_t device, save_space_t *space);
 /// for any size, in its public source (docs/decisions.md), so there it doesn't say that a file fits: save_write's
 /// SAVE_NO_SPACE does. Nor does it say what one file may hold: a cartridge file over 480 KB can damage the SAROO's
 /// memory.
+/// @param device The device to query.
+/// @param bytes The file size in bytes to check.
+/// @param count On success, set to how many files of that size fit.
+/// @return SAVE_OK on success, or the device's state.
 save_status_t save_fits(save_device_t device, size_t bytes, uint32_t *count);
 
 /// @brief Lists the device's files into `files`, up to `capacity`; `count` is how many the device has, which
 /// can be more than `capacity` (then only `capacity` are written).
+/// @param device The device to list.
+/// @param files Array to receive directory entries.
+/// @param capacity Maximum entries to write into files.
+/// @param count Set to the total number of files on the device.
+/// @return SAVE_OK on success, or the device's state.
 save_status_t save_list(save_device_t device, save_file_t *files, uint16_t capacity, uint16_t *count);
 
 /// @brief The file's directory entry, by its whole name. SAVE_NOT_FOUND when there is none.
+/// @param device The device to search.
+/// @param name The exact file name to find.
+/// @param file On success, set to the file's directory entry.
+/// @return SAVE_OK if found, SAVE_NOT_FOUND otherwise, or the device's state.
 save_status_t save_find(save_device_t device, const char *name, save_file_t *file);
 
 /// @brief Writes a file, dated with the SMPC's clock. With `overwrite` false a file of the same name is
 /// SAVE_EXISTS and stays as it was. An unformatted device is SAVE_UNFORMATTED and nothing is written to it.
+/// @param device The device to write to.
+/// @param name The file name, 1 to SAVE_NAME_MAX characters.
+/// @param comment The comment, 0 to SAVE_COMMENT_MAX characters, or NULL.
+/// @param language The comment's language.
+/// @param data Pointer to the data to write.
+/// @param bytes The number of bytes to write.
+/// @param overwrite true to replace an existing file, false to refuse.
+/// @return SAVE_OK on success, or an error status.
 save_status_t save_write(save_device_t device, const char *name, const char *comment, save_language_t language,
     const void *data, size_t bytes, bool overwrite);
 
 /// @brief Reads a file into `data`, which has room for `capacity` bytes; `bytes` (when not NULL) is the file's
 /// size. A file larger than `capacity` is SAVE_TOO_SMALL and nothing is read.
+/// @param device The device to read from.
+/// @param name The exact file name to read.
+/// @param data Buffer to receive the file's data.
+/// @param capacity The size of the data buffer in bytes.
+/// @param bytes On success, set to the file's size; may be NULL.
+/// @return SAVE_OK on success, SAVE_TOO_SMALL if capacity is too small.
 save_status_t save_read(save_device_t device, const char *name, void *data, size_t capacity, size_t *bytes);
 
 /// @brief Compares a file with `data`: SAVE_OK when every byte is the same, SAVE_NO_MATCH when not.
+/// @param device The device holding the file.
+/// @param name The exact file name to verify.
+/// @param data The expected data to compare against.
+/// @return SAVE_OK when every byte matches, SAVE_NO_MATCH when one differs, or the name's or the
+/// device's status.
 save_status_t save_verify(save_device_t device, const char *name, const void *data);
 
 /// @brief Deletes a file.
+/// @param device The device to delete from.
+/// @param name The exact file name to delete.
+/// @return SAVE_OK on success, or an error status.
 save_status_t save_delete(save_device_t device, const char *name);
 
 /// @brief Formats the device: every file on it is lost. Only after the player says so.
+/// @param device The device to format.
+/// @return SAVE_OK on success, or an error status.
 save_status_t save_format(save_device_t device);
 
 /// @brief A directory entry's date, expanded.
+/// @param file The directory entry whose date to expand.
+/// @param date On return, set to the expanded date.
 void save_file_date(const save_file_t *file, save_date_t *date);
 
 /// @brief SAVE_OK when the name can be written: 1 to SAVE_NAME_MAX bytes before its 0, any of 0x01 to 0xFF (the
 /// BIOS takes them all: save.c has the measurement).
+/// @param name The name to check, or NULL.
+/// @return SAVE_OK if valid, SAVE_BAD_NAME otherwise.
 save_status_t save_name_check(const char *name);
 
 /// @brief SAVE_OK when the comment can be written: 0 to SAVE_COMMENT_MAX bytes before its 0, any of 0x01 to 0xFF.
+/// @param comment The comment to check, or NULL for no comment.
+/// @return SAVE_OK if valid, SAVE_BAD_COMMENT otherwise.
 save_status_t save_comment_check(const char *comment);
 
 /// @brief The status in words.
+/// @param status The status to convert.
+/// @return A human-readable string for the status.
 const char *save_status_string(save_status_t status);
 
 /// @}

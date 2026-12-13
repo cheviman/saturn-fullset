@@ -178,6 +178,8 @@ cpu_intc_ihr_clear(cpu_intc_interrupt_t vector)
 /// CPU_INTC_INTERRUPT_SLAVE_BASE to @p vector.
 ///
 /// @param vector The vector number.
+/// @return The handler the BIOS's vector table holds for @p vector, from the BIOS routine whose address
+/// is kept at 0x06000314.
 static inline cpu_intc_ihr_t __always_inline
 cpu_intc_ihr_get(cpu_intc_interrupt_t vector)
 {

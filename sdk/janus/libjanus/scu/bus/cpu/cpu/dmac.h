@@ -348,6 +348,11 @@ cpu_dmac_priority_mode_set(cpu_dmac_priority_mode_t mode)
 /// operating.
 ///
 /// There is no check if the CPU-DMAC channel @p ch has been configured.
+/// @param ch The channel to start, 0 or 1.
+/// @par Example
+/// @code{.c}
+/// cpu_dmac_channel_start(0);
+/// @endcode
 static inline void __always_inline
 cpu_dmac_channel_start(cpu_dmac_channel_t ch)
 {

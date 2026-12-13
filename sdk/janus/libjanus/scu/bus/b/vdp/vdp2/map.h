@@ -1510,6 +1510,7 @@ extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 
 /// @brief A register's word in the shadow.
 /// @param offset The register's offset, even.
+/// @return The 16-bit word the shadow holds at that offset.
 extern uint16_t vdp2_regs_word_get(uint32_t offset);
 
 /// @brief A register's word in the shadow written whole.

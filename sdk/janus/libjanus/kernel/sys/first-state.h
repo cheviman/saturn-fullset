@@ -42,6 +42,7 @@ __BEGIN_DECLS
 
 /* A command table's words that a step writes: CMDCTRL to CMDGRDA, the first 15 of its 16; the 16th is the table's
  * dummy word, which no command reads (ST-013-R3 5.4 Command Tables, p. 66, and chapter 6, p. 69). */
+/// @brief Command table words a step writes: CMDCTRL to CMDGRDA, the first 15 of 16.
 #define FIRST_STATE_VDP1_CMDT_WORDS     15
 
 /* VDP2's registers, 180000H to 18011EH: 144 words, the register shadow's (ST-058-R2 16.1, p. 296-314; vdp2/map.h's

@@ -40,9 +40,13 @@ __BEGIN_DECLS
 /// @brief The clock the CPUs run at: the SMPC's PLL, by the console's TV standard and the horizontal
 /// resolution's mode (ST-169-R1 p.3, table 1.1, "DOT SEL OFF Status").
 typedef enum cpu_perf_clock {
+	/// @brief NTSC, 320-pixel horizontal resolution: the clock the SMPC's PLL runs at.
 	CPU_PERF_CLOCK_NTSC_320,
+	/// @brief NTSC, 352-pixel horizontal resolution: the clock the SMPC's PLL runs at.
 	CPU_PERF_CLOCK_NTSC_352,
+	/// @brief PAL, 320-pixel horizontal resolution: the clock the SMPC's PLL runs at.
 	CPU_PERF_CLOCK_PAL_320,
+	/// @brief PAL, 352-pixel horizontal resolution: the clock the SMPC's PLL runs at.
 	CPU_PERF_CLOCK_PAL_352
 } cpu_perf_clock_t;
 
@@ -74,33 +78,47 @@ void cpu_perf_init(void);
 ///
 /// @details What calls cpu_perf_init only when this is false leaves this CPU's count as it runs: an interval
 /// another cpu_perf_start began stays right (#390).
+/// @return True if this CPU's FRT overflow interrupt is counting FRC wraps.
 bool cpu_perf_counting(void);
 
 /// @brief This CPU's FRC extended to 32 bits by the wraps cpu_perf_init counts.
+/// @return This CPU's FRC extended to 32 bits by the wraps cpu_perf_init counts.
 uint32_t cpu_perf_count_get(void);
 
 /// @brief Sets the counter's ticks to 0.
+/// @param perf The counter to clear, setting its ticks to 0.
 void cpu_perf_clear(cpu_perf_t *perf);
 
 /// @brief Starts an interval on this CPU.
+/// @param perf The counter whose interval starts; records the current count and clock divisor.
 void cpu_perf_start(cpu_perf_t *perf);
 
 /// @brief Ends the interval cpu_perf_start began on this CPU and adds its ticks to the counter.
+/// @param perf The counter whose interval ends; adds the elapsed ticks to its total.
 void cpu_perf_stop(cpu_perf_t *perf);
 
 /// @brief The ticks the counter has added up, read from memory (cache-through).
+/// @param perf The counter to read, through the cache-through partition.
+/// @return The accumulated FRT ticks since the last cpu_perf_clear.
 uint32_t cpu_perf_ticks_get(const cpu_perf_t *perf);
 
 /// @brief The counter's time in microseconds, rounded, by the clock in force
 /// (cpu_perf_clock_get) and the divisor the counter counted with.
+/// @param perf The counter to convert, through the cache-through partition.
+/// @return The accumulated time in microseconds, or UINT32_MAX if it exceeds 32 bits.
 uint32_t cpu_perf_us_get(const cpu_perf_t *perf);
 
 /// @brief The clock in force: the TV standard VDP2 reports and the clock the BIOS set.
+/// @return The clock in force: the TV standard VDP2 reports and the clock the BIOS set.
 cpu_perf_clock_t cpu_perf_clock_get(void);
 
 /// @brief Ticks of an FRT counting at phi/(8, 32 or 128) (TCR's CKS1-0 0 to 2) to microseconds,
 /// rounded to the nearest, at the given clock. CKS1-0 3 (the external clock FTCI) has no time: 0. A time past
 /// 32 bits of microseconds (over 71 minutes) gives UINT32_MAX.
+/// @param ticks The number of FRT ticks to convert.
+/// @param clock_div TCR's CKS1-0 at the time of counting; CKS1-0 3 (external clock) gives 0.
+/// @param clock The clock in force when the ticks were counted.
+/// @return Microseconds rounded to the nearest, or UINT32_MAX if the time exceeds 32 bits.
 uint32_t cpu_perf_ticks_us(uint32_t ticks, uint8_t clock_div, cpu_perf_clock_t clock);
 
 /// @}

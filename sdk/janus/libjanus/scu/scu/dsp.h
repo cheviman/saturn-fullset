@@ -151,6 +151,7 @@ extern void scu_dsp_program_stop(void);
 /// state on the SCU to never update.
 ///
 /// This function should be used to debug on real hardware.
+/// @return The program counter value captured before stepping.
 extern scu_dsp_pc_t scu_dsp_program_step(void);
 
 /// @brief Determine if the SCU-DSP DMA transfer is occurring.

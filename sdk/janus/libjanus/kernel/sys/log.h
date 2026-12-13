@@ -74,6 +74,7 @@ __BEGIN_DECLS
 #if defined(DEBUG)
 #define JANUS_LOG_LEVEL LOG_LEVEL_DEBUG
 #else
+/// @brief The build threshold when `DEBUG` is not defined: `LOG_LEVEL_WARN`.
 #define JANUS_LOG_LEVEL LOG_LEVEL_WARN
 #endif /* DEBUG */
 #endif /* !JANUS_LOG_LEVEL */
@@ -108,6 +109,7 @@ __BEGIN_DECLS
 extern void log_level_set(int level);
 
 /// @brief What @ref log_level_set set last.
+/// @return The level last set by @ref log_level_set, or `LOG_LEVEL_TRACE` at the start.
 extern int log_level_get(void);
 
 /// @brief What each line is also given to, after the SCI: it is never sent

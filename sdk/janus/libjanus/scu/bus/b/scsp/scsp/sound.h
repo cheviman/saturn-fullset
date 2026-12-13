@@ -28,6 +28,7 @@
 
 /* Sound RAM as both CPUs address it from the 68000's side: 512 KB from address 0 (the 68000's map,
  * emu/src/m68k/m68k.cpp, and sdk/cmake/m68k-sound-ram.ld), with the SCSP's MEM4MB at 1 (ST-077-R2 p. 5). */
+/// @brief Sound RAM size: 512 KB, the space the 68000 driver and samples occupy.
 #define SCSP_SOUND_RAM_SIZE		0x080000
 
 /* The mailbox: right after the 68000's vector table (256 longwords, 1 KB), in the driver's image, so the
@@ -37,6 +38,7 @@
 #define SCSP_SOUND_MAILBOX		0x000400
 
 /* The mailbox's words, from SCSP_SOUND_MAILBOX. */
+/// @brief Mailbox offset of the 32-bit big-endian driver-end pointer in the image.
 #define SCSP_SOUND_MB_DRIVER_END	0x00	/* long, in the image: the first byte past the driver (its code,
 						 /// @brief Byte offset of the driver-end pointer in the mailbox (a 32-bit big-endian long).
 						 * data, stack and .bss); samples go from there up */
@@ -50,6 +52,8 @@
 #define SCSP_SOUND_MB_TAIL		0x0A	/* 68000: the entry it executes next */
 /// @brief Byte offset of the done counter in the mailbox; the 68000 increments it per command.
 #define SCSP_SOUND_MB_DONE		0x0C	/* 68000: commands executed, modulo 65536: the acknowledgement */
+/// @brief Mailbox offset of the refused counter; the 68000 increments it per rejected
+/// command.
 #define SCSP_SOUND_MB_REFUSED		0x0E	/* 68000: commands it took off the queue and refused (an unknown
 						 /// @brief Byte offset of the refused counter in the mailbox; the 68000 increments it
 						 /// per rejected command.
@@ -64,6 +68,7 @@
 /// @brief Total byte size of the mailbox: the header words plus all queue entries.
 #define SCSP_SOUND_MAILBOX_SIZE		(SCSP_SOUND_MB_QUEUE + SCSP_SOUND_QUEUE_LENGTH * SCSP_SOUND_ENTRY_SIZE)
 
+/// @brief Sound driver protocol version (currently 4) agreed by the SH-2 and 68000.
 #define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107). The
 						 * FEED_* ones (#17) are still 4: satasset makes songs only for its
 						 /// @brief The sound driver protocol version the SH-2 and 68000 driver agree on
@@ -92,9 +97,11 @@
 #define SCSP_SOUND_E_OCT		0x0E	/* PLAY: the octave, -8 to 7, as a 16-bit two's complement */
 /// @brief Byte offset of the frequency number word in a command entry (0 to 1023).
 #define SCSP_SOUND_E_FNS		0x10	/* PLAY: the frequency number, 0 to 1023 */
+/// @brief Entry offset of the level word: TL 0-255 for PLAY/LEVEL, EFSDL 0-7 for EFFECT.
 #define SCSP_SOUND_E_LEVEL		0x12	/* PLAY, LEVEL: the slot's TL, 0 (loudest) to 255; EFFECT: its
 						 /// @brief Byte offset of the level word in a command entry (TL 0-255 or EFSDL 0-7).
 						 * EFSDL, 0 (nothing) to 7 */
+/// @brief Entry offset of the pan word: DIPAN or EFPAN, 0 to 31.
 #define SCSP_SOUND_E_PAN		0x14	/* PLAY, LEVEL: the slot's DIPAN, 0 to 31; EFFECT: its EFPAN, 0 to
 						 /// @brief Byte offset of the pan word in a command entry (DIPAN or EFPAN, 0 to 31).
 						 * 31 */
@@ -134,15 +141,18 @@
 #define SCSP_SOUND_OP_STOP		0x0002	/* key the slot off: its envelope releases */
 /// @brief Command 0x0003: set a slot's TL and DIPAN, playing or not.
 #define SCSP_SOUND_OP_LEVEL		0x0003	/* the slot's TL and DIPAN, while it plays or not */
+/// @brief Command 0x0004: set a slot's EFSDL and EFPAN for the DAC mix, #108.
 #define SCSP_SOUND_OP_EFFECT		0x0004	/* the slot's EFSDL and EFPAN: the level and place in the DAC's
 						 * mix of the DSP's output EFREG of the slot's number, or of an
 						 * external input (ST-077-R2 p. 86-87); the slot's own sound and
 						 /// @brief Command 0x0004: set a slot's EFSDL and EFPAN for the DAC mix, #108.
 						 * DISDL/DIPAN untouched (#108) */
+/// @brief Command 0x0005: PLAY for a long sample via a ring the driver fills, #175.
 #define SCSP_SOUND_OP_STREAM		0x0005	/* PLAY's, for a sample longer than a slot reaches: the slot plays
 						 * the sample's ring, which the driver keeps filling from the sample
 						 /// @brief Command 0x0005: PLAY for a long sample via a ring the driver fills, #175.
 						 * (#175) */
+/// @brief Command 0x0006: play a song image in sound RAM on slots from SLOT up, #107.
 #define SCSP_SOUND_OP_SONG_PLAY		0x0006	/* play a song image loaded in sound RAM (scsp/song.h): its voices
 						 /// @brief Command 0x0006: play a song image in sound RAM on slots from SLOT up, #107.
 						 * on the slots from SLOT up; a song playing stops first (#107) */
@@ -150,9 +160,11 @@
 #define SCSP_SOUND_OP_SONG_STOP		0x0007	/* stop the song: its sounding voices keyed off */
 /// @brief Command 0x0008: set the song's tempo from the next tick on.
 #define SCSP_SOUND_OP_SONG_TEMPO	0x0008	/* the song's tempo, from the next tick on */
+/// @brief Command 0x0009: turn tracks off, keying off their sounding voices.
 #define SCSP_SOUND_OP_SONG_TRACKS	0x0009	/* the tracks off: their sounding voices keyed off, their notes not
 						 /// @brief Command 0x0009: turn tracks off, keying off their sounding voices.
 						 * keyed on until the track is on again */
+/// @brief Command 0x000A: assign a slot to a feed part and clear the part's ring, #17.
 #define SCSP_SOUND_OP_FEED_OPEN		0x000A	/* take the slot for its part of a feed, and clear the part's ring
 						 /// @brief Command 0x000A: assign a slot to a feed part and clear the part's ring, #17.
 						 * (#17) */
@@ -223,6 +235,8 @@
 /* PLAY's flags. */
 /// @brief PLAY flag: the sample's data is 8-bit; without it the data is 16-bit.
 #define SCSP_SOUND_F_PCM8B		0x0001	/* 8-bit samples; 16-bit without it */
+/// @brief PLAY flag: loop from LSA to LEA; without it the sample plays once.
+/// @details For STREAM, this flag loops from the loop start to the sample's end instead.
 #define SCSP_SOUND_F_LOOP		0x0002	/* the normal loop from LSA to LEA; one pass without it (STREAM: from
 						 /// @brief PLAY flag: loop from LSA to LEA; without it the sample plays once.
 						 /// @details For STREAM, this flag loops from the loop start to the sample's end instead.

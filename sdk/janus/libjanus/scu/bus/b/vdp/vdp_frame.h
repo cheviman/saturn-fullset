@@ -188,11 +188,14 @@ typedef struct vdp_frame {
 /// back to fields - 1 at 0; the registers by an SCU DMA on level 2, waited for (Janus's own commit's level,
 /// vdp_sync.c); the rotation tables with the registers; the callback at the handler's mask, no IST written; no
 /// FBCR written (Janus's VDP1 sync writes it, vdp_sync.c); no callbacks.
+/// @param frame The frame to initialize.
+/// @param fields V-blank-ins the frame lasts, 1 or more.
 extern void vdp_frame_init(vdp_frame_t *frame, uint8_t fields);
 
 /// @brief The V-blank handlers use frame from now on: Janus's three V-blank callbacks (vdp_sync_vblank_in_set,
 /// vdp_sync_vblank_in_after_set, vdp_sync_vblank_out_set) are taken, with interrupts masked while they change.
 /// vblank_ins, vblank_outs and what is due start at 0.
+/// @param frame The frame whose V-blank handlers are taken.
 extern void vdp_frame_start(vdp_frame_t *frame);
 
 /// @brief Janus's three V-blank callbacks cleared: no step runs any more.
@@ -205,23 +208,37 @@ extern void vdp_frame_stop(void);
 /// fields - 1. With the count at 0 where it stays at 0 (the late rule), a call inside the V blank (TVSTAT's VBLANK
 /// at 1) waits for no V-blank-in: the frame's last V-blank-in has come, it returns at this V blank's V-blank-out.
 /// @returns false when the frame was made up and the call returned at once.
+/// @param frame The frame to end and wait for.
 extern bool vdp_frame_wait(vdp_frame_t *frame);
 
 /// @brief The program's work at the frame's end, called by @ref vdp_frame_wait right after it reads the count: a
 /// list closed there goes out with this frame. NULL for none.
+/// @param frame The frame whose close callback is set.
+/// @param handler The callback called at the frame's end, or NULL.
+/// @param work The pointer passed to handler, or NULL.
 extern void vdp_frame_close_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The program's callback at the end of each V-blank-in (step 5), from the interrupt, at after_mask. Set with
 /// interrupts masked, so a V-blank-in never calls a handler with another one's work. NULL for none: then neither
 /// the mask nor the IST is touched.
+/// @param frame The frame whose after callback is set.
+/// @param handler The callback called at each V-blank-in, or NULL.
+/// @param work The pointer passed to handler, or NULL.
 extern void vdp_frame_after_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The program's list hand-over at the V-blank-out after a frame's end that waited (step 7), after FBCR:
 /// typically a VDP1 command list's transfer. NULL for none.
+/// @param frame The frame whose list callback is set.
+/// @param handler The callback called at the V-blank-out after a wait, or NULL.
+/// @param work The pointer passed to handler, or NULL.
 extern void vdp_frame_list_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The registers' step now, outside the hand-over: the shadow to VDP2 as regs says (@ref vdp_frame_regs_t),
 /// on SCU DMA level (0 to 2) with VDP_FRAME_REGS_DMA, waited for with wait.
+/// @param regs How the shadow goes: CPU, DMA, or NONE.
+/// @param level The SCU DMA level (0 to 2) when regs is VDP_FRAME_REGS_DMA.
+/// @param wait true to wait for the DMA transfer to finish.
+/// @chip VDP2 (180000H, the shadow's 144 words via CPU or SCU DMA).
 extern void vdp_frame_regs_send(vdp_frame_regs_t regs, uint8_t level, bool wait);
 
 __END_DECLS

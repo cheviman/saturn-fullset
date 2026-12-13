@@ -37,6 +37,7 @@
 /// word, or a long
 /// where noted; the 68000 reads the image in sound RAM as it is.
 
+/// @brief The song image's magic word at SCSP_SONG_H_MAGIC: 0x534F, the ASCII "SO".
 #define SCSP_SONG_MAGIC			0x534F	/* "SO" */
 /// @brief The song image's format version; 3 adds pitch and level changes during a note's release
 /// (#208).
@@ -58,6 +59,8 @@
 #define SCSP_SONG_H_EVENTS		0x0C	/* long: the first event's offset */
 /// @brief Byte offset of a long holding the image's total size in bytes, samples included.
 #define SCSP_SONG_H_SIZE		0x10	/* long: the image's size in bytes, its samples included */
+/// @brief Byte offset of a long holding the song's length in samples at 44,100 Hz,
+/// at the written tempo, the time of its END event.
 #define SCSP_SONG_H_LENGTH		0x14	/* long: the song's length in samples at 44,100 Hz, at the tempo as
 						 /// @brief Byte offset of a long holding the song's length in samples at 44,100 Hz
 						 /// at the written tempo, the time of its END event.
@@ -72,9 +75,13 @@
 
 /* A zone: one of the bank's samples as a slot plays it. The table has one per sample, loop and envelope the song
  * uses; a sample two zones share is in the image once. */
+/// @brief Byte offset within a zone of a long giving the sample's byte offset in the image,
+/// even.
 #define SCSP_SONG_Z_SA			0x00	/* long: the sample's offset in the image, even (a 16-bit sample's SA is,
 						 /// @brief Offset within a zone of a long giving the sample's byte offset in the image, even.
 						 * ST-077-R2 p. 37) */
+/// @brief Byte offset within a zone of the slot's $00 word: LPCTL and PCM8B,
+/// without KYONEX, KYONB and SA[19:16].
 #define SCSP_SONG_Z_CONTROL		0x04	/* the slot's $00 word without KYONEX, KYONB and SA[19:16]: LPCTL and
 						 /// @brief Offset within a zone of the slot's $00 word: LPCTL and PCM8B, without
 						 /// KYONEX, KYONB, SA[19:16].
@@ -104,6 +111,8 @@
 #define SCSP_SONG_E_PITCH		0x06	/* KEY_ON: the slot's $10 word, OCT and FNS (p. 73) */
 /// @brief Offset within a KEY_ON event of TL in bits 15-8 and DIPAN in bits 4-0.
 #define SCSP_SONG_E_LEVEL		0x08	/* KEY_ON: TL in bits 15-8 (p. 72), DIPAN in bits 4-0 (p. 86) */
+/// @brief Byte offset within a PITCH or LEVEL event of the value: OCT/FNS or TL/DIPAN,
+/// as KEY_ON.
 #define SCSP_SONG_E_VALUE		0x04	/* PITCH: the slot's $10 word, as KEY_ON's; LEVEL: TL and DIPAN, as
 						 /// @brief Offset within a PITCH or LEVEL event of the value: OCT/FNS or TL/DIPAN, as KEY_ON.
 						 * KEY_ON's */
@@ -123,6 +132,7 @@
 /// @brief The DIPAN field's mask (bits 4-0) in a KEY_ON or LEVEL event's value.
 #define SCSP_SONG_DIPAN_MASK		0x001F
 
+/// @brief Op 0x1: key the voice on with the zone, pitch and level given by the event.
 #define SCSP_SONG_OP_KEY_ON		0x1	/* key the voice on with the zone, pitch and level: its slot keyed off
 						 /// @brief Op 0x1: key the voice on with the zone, pitch and level given by the event.
 						 * first if it plays */
@@ -130,14 +140,17 @@
 #define SCSP_SONG_OP_KEY_OFF		0x2	/* key the voice off: its envelope releases */
 /// @brief Op 0x3: advance by the delta only, marking a gap longer than a single delta.
 #define SCSP_SONG_OP_WAIT		0x3	/* nothing but its delta: a gap longer than a delta holds */
+/// @brief Op 0x4: the song's end; a looping play restarts, a non-looping play stops.
 #define SCSP_SONG_OP_END		0x4	/* the song's end, the .mid's last end of track: a play with the loop
 						 /// @brief Op 0x4: the song's end; a looping play restarts, a non-looping play stops.
 						 * starts over from the first event, a play without it stops */
+/// @brief Op 0x5: change the voice's OCT/FNS pitch, if it still sounds that track's note.
 #define SCSP_SONG_OP_PITCH		0x5	/* the voice's note is bent: its slot's $10 word (OCT, FNS) becomes
 						 * the value, if the voice still sounds that track's note: keyed
 						 * on, or in its release, until another KEY_ON takes it (#203,
 						 /// @brief Op 0x5: change the voice's OCT/FNS pitch, if it still sounds that track's note.
 						 * #208) */
+/// @brief Op 0x6: change the voice's TL and DIPAN, if it still sounds that track's note.
 #define SCSP_SONG_OP_LEVEL		0x6	/* the voice's note is faded or moved: its slot's TL and DIPAN become
 						 * the value's, if the voice still sounds that track's note (#203,
 						 /// @brief Op 0x6: change the voice's TL and DIPAN, if it still sounds that track's note.

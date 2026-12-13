@@ -57,6 +57,7 @@ __BEGIN_DECLS
 /// of CPU_UBC_STACK_GUARD_SIZE. Janus calls it for each CPU at its start with the end the disc was built with
 /// (IP_MASTER_STACK_ADDR - IP_MASTER_STACK_SIZE, and the slave's); a program that moves its stack by hand
 /// calls it again.
+/// @param stack_end Lowest address of the stack, a multiple of CPU_UBC_STACK_GUARD_SIZE.
 extern void cpu_ubc_stack_guard_set(const void *stack_end);
 
 /// @brief Takes the calling CPU's stack guard away: channel A breaks on nothing.

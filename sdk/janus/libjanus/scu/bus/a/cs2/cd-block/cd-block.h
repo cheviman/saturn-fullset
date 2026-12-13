@@ -32,6 +32,7 @@ __BEGIN_DECLS
  *
  * It resets the CD block: every partition is emptied, and the filters and the drive's connection are as at power on.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_init(void);
 
 /**
@@ -39,16 +40,19 @@ extern int cd_block_init(void);
  * it hasn't, so a program that set the CD block up, or keeps sectors in it, doesn't lose them to its first open()
  * (#394, Sebastian Toyos, 01-12-2026), and one that never calls cd_block_init() still reads files.
  */
+/// @return true if cd_block_init() has returned 0, false otherwise.
 extern bool cd_block_initialized(void);
 
 /**
  * Return if the cd block is busy for commands (HIRQ & CMOK) == false
  */
+/// @return true when the CD block is busy for commands ((HIRQ & CMOK) == 0), false otherwise.
 extern bool cd_block_busy(void);
 
 /**
  * Bypass copy protection (by using JHL and CyberWarriorX exploit).
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_security_bypass(void);
 
 /**
@@ -62,6 +66,7 @@ extern int cd_block_security_bypass(void);
  * @param output_buffer Buffer where data will be recorded.
  * @param buffer_length Size of the buffer where data will be recorded.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length);
 
 /**
@@ -76,6 +81,7 @@ extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8
  * @param buffer_length Size of the buffer where data will be recorded.
  * @param ch            DMA channel to be used on the transfer.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length, cpu_dmac_channel_t ch);
 
 /**
@@ -85,6 +91,7 @@ extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, 
  * @param fad           FAD to start reading from.
  * @param output_buffer Buffer where data will be recorded.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_sector_read(fad_t fad, void *output_buffer);
 
 /**
@@ -95,6 +102,7 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
  * @param length        Length of buffer in bytes.
  * @param fad           FAD to start reading from.
  */
+/// @return 0 on success, or a negative CD block status on failure.
 extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length);
 
 /**
@@ -184,6 +192,11 @@ extern void cd_block_service(void);
  * Plays tracks first to last (both included) from the first's start to the last's end, then again repeat
  * times. When it ends the drive pauses and the CD block raises PEND in HIRQ (cleared here first).
  */
+/// @param first First audio track to play, 2 to 99 (track 1 is the data).
+/// @param last Last audio track to play, 2 to 99, not before first.
+/// @param repeat 0 plays the range once, 1 to 14 that many times more, 15 until stopped.
+/// @return 0, a negative CD block status, CD_BLOCK_CDDA_ERROR_ARGUMENT when an argument is
+///  out of range, or CD_BLOCK_CDDA_ERROR_REJECTED.
 extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
 
 /**
@@ -191,11 +204,13 @@ extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
  * block has no command that our sources describe to go on with a range from where it paused: the next
  * cd_block_cdda_play() starts from its first track's start.
  */
+/// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
 extern int cd_block_cdda_pause(void);
 
 /**
  * Stops the drive's motor: the audio stops (status STANDBY). The next play or read spins it up first.
  */
+/// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
 extern int cd_block_cdda_stop(void);
 
 __END_DECLS

@@ -117,23 +117,35 @@ typedef struct {
 /// @addtogroup VDP1_ENV_FUNCTIONS
 /// @{
 /// @brief Not yet documented.
+/// @brief Copies the default VDP1 environment into a caller-provided structure.
+/// @param env Pointer to a vdp1_env_t to fill with the default settings.
+/// @par Example
+/// @code{.c}
+/// vdp1_env_t env;
+/// vdp1_env_default_init(&env);
+/// @endcode
 extern void vdp1_env_default_init(vdp1_env_t *env);
 
 /// @brief Not yet documented.
+/// @return Pointer to the current environment, the one last passed to vdp1_env_set.
 const vdp1_env_t *vdp1_env_get(void);
 /// @brief The VDP1's registers as Janus last wrote them: TVMR, EWDR, EWLR and EWRR from vdp1_env_set. They are
 /// write-only (ST-013-R3, EWLR and EWRR, p. 47), so this copy is where a program reads them back; MODR, which
 /// the CPU can read, shows TVMR's TVM bits from the chip itself (4.9, Mode Status Register).
+/// @return Pointer to the shadowed VDP1 IO registers written by the last vdp1_env_set call.
 extern const vdp1_ioregs_t *vdp1_env_regs_get(void);
 /// @brief Not yet documented.
 extern void vdp1_env_default_set(void);
 /// @brief Not yet documented.
+/// @param env Pointer to the environment to apply; must not be NULL.
 extern void vdp1_env_set(const vdp1_env_t *env);
 
 /// @brief Not yet documented.
 extern void vdp1_env_stop(void);
 
 /// @brief Not yet documented.
+/// @param cmdts Pointer to an array of at least VDP1_ENV_CMDT_PREAMBLE_COUNT CMDTs; zeroed then filled.
+/// @param env_coords Pointer to the coordinate set used to build the clip and local preamble entries.
 extern void vdp1_env_preamble_populate(vdp1_cmdt_t *cmdts,
   const vdp1_env_coords_t *env_coords);
 

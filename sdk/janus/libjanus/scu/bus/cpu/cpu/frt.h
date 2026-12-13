@@ -38,8 +38,11 @@ __BEGIN_DECLS
 /// 26.6875 MHz PAL in 320 mode, 28.6364 MHz and 28.4375 MHz in 352 mode). The manual gives four
 /// decimals, so these are exact to 100 Hz and no more.
 #define CPU_CLOCK_NTSC_320_HZ           26874100UL
+/// @brief The CPU clock in Hz for NTSC in 352-mode horizontal resolution: 28.6364 MHz.
 #define CPU_CLOCK_NTSC_352_HZ           28636400UL
+/// @brief The CPU clock in Hz for PAL in 320-mode horizontal resolution: 26.6875 MHz.
 #define CPU_CLOCK_PAL_320_HZ            26687500UL
+/// @brief The CPU clock in Hz for PAL in 352-mode horizontal resolution: 28.4375 MHz.
 #define CPU_CLOCK_PAL_352_HZ            28437500UL
 
 /// FRT ticks in 1 ms at clock @p hz counting phi/@p div, rounded to the nearest.
@@ -243,6 +246,8 @@ extern void cpu_frt_ovi_set(cpu_frt_ihr_t ihr);
 /// @ingroup CPU_INTC_HELPERS
 /// @brief The handler cpu_frt_ovi_set gave this CPU's OVI interrupt, or `NULL` when it has none or the interrupt is
 /// off (TIER's OVIE at 0, SH7604 hardware manual 11.2.4, p. 300), as cpu_frt_init leaves it (#390).
+/// @return The handler cpu_frt_ovi_set set, or NULL when the interrupt is off or the handler is the
+/// BIOS default.
 extern cpu_frt_ihr_t cpu_frt_ovi_get(void);
 
 /// @}

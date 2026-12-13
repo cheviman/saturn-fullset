@@ -83,16 +83,27 @@ __BEGIN_DECLS
 #define SCSP_SLOT_WORD_DISDL	11
 
 /* The same words by other fields of theirs, as upstream names them. */
+/// @brief Alias for SCSP_SLOT_WORD_KYONEX, which holds SA[19:16].
 #define SCSP_SLOT_WORD_SA_HI	SCSP_SLOT_WORD_KYONEX
+/// @brief Alias for SCSP_SLOT_WORD_SA, which holds SA[15:0].
 #define SCSP_SLOT_WORD_SA_LO	SCSP_SLOT_WORD_SA
+/// @brief Alias for SCSP_SLOT_WORD_D2R, the first EG word.
 #define SCSP_SLOT_WORD_EG1	SCSP_SLOT_WORD_D2R
+/// @brief Alias for SCSP_SLOT_WORD_LPSLNK, which holds RR.
 #define SCSP_SLOT_WORD_RR	SCSP_SLOT_WORD_LPSLNK
+/// @brief Alias for SCSP_SLOT_WORD_LPSLNK, the second EG word.
 #define SCSP_SLOT_WORD_EG2	SCSP_SLOT_WORD_LPSLNK
+/// @brief Alias for SCSP_SLOT_WORD_STWINH, which holds TL.
 #define SCSP_SLOT_WORD_TL	SCSP_SLOT_WORD_STWINH
+/// @brief Alias for SCSP_SLOT_WORD_OCT, which holds OCT and FNS.
 #define SCSP_SLOT_WORD_OCT_FNS	SCSP_SLOT_WORD_OCT
+/// @brief Alias for SCSP_SLOT_WORD_OCT, which holds FNS.
 #define SCSP_SLOT_WORD_FNS	SCSP_SLOT_WORD_OCT
+/// @brief Alias for SCSP_SLOT_WORD_LFORE, the LFO word.
 #define SCSP_SLOT_WORD_LFO	SCSP_SLOT_WORD_LFORE
+/// @brief Alias for SCSP_SLOT_WORD_ISEL, which holds IMXL.
 #define SCSP_SLOT_WORD_IMXL	SCSP_SLOT_WORD_ISEL
+/// @brief Alias for SCSP_SLOT_WORD_DISDL, which holds the pan fields.
 #define SCSP_SLOT_WORD_PAN	SCSP_SLOT_WORD_DISDL
 
 /* Word 0's fields this API writes by itself (p. 35-37; their bits: map.h's scsp_slot_regs_t). */
@@ -106,6 +117,7 @@ __BEGIN_DECLS
 #define SCSP_SLOT_WORD0_EXECUTE_MASK	0xF000U
 /// @brief SA[19:16] in word 0 (p. 37: SA is 20 bits).
 #define SCSP_SLOT_SA_HIGH_MASK		0x000FU
+/// @brief Left-shift count (16) that places SA[19:16] above SA[15:0].
 #define SCSP_SLOT_SA_HIGH_SHIFT		16
 /// @brief SA[15:0] in word 1.
 #define SCSP_SLOT_SA_LOW_MASK		0xFFFFU
@@ -116,6 +128,7 @@ __BEGIN_DECLS
 /// @brief A word of slot @p slot.
 /// @param slot The slot, 0 to 31.
 /// @param word The word, 0 to 11 (SCSP_SLOT_WORD_*).
+/// @return The 16-bit value of the requested word.
 static inline __always_inline uint16_t
 scsp_slot_word_get(uint8_t slot, uint8_t word)
 {
@@ -144,6 +157,8 @@ scsp_slot_word_set(uint8_t slot, uint8_t word, uint16_t value)
 }
 
 /// @brief Slot @p slot's start address, SA[19:0]: word 0's low four bits and word 1 (p. 37).
+/// @param slot The slot, 0 to 31.
+/// @return The 20-bit start address SA[19:0].
 static inline __always_inline uint32_t
 scsp_slot_sa_get(uint8_t slot)
 {
@@ -157,6 +172,8 @@ scsp_slot_sa_get(uint8_t slot)
 
 /// @brief Sets slot @p slot's start address, SA[19:0] (p. 37). Word 0 keeps bits 11-4 (KYONB, SBCTL, SSCTL,
 /// LPCTL, PCM8B) and gets bits 15-12 as 0.
+/// @param slot The slot, 0 to 31.
+/// @param sa The 20-bit start address SA[19:0] to write.
 static inline __always_inline void
 scsp_slot_sa_set(uint8_t slot, uint32_t sa)
 {
@@ -172,6 +189,8 @@ scsp_slot_sa_set(uint8_t slot, uint32_t sa)
 }
 
 /// @brief Slot @p slot's loop start, LSA, in samples from SA (p. 37-38).
+/// @param slot The slot, 0 to 31.
+/// @return The loop start LSA in samples from SA.
 static inline __always_inline uint16_t
 scsp_slot_lsa_get(uint8_t slot)
 {
@@ -181,6 +200,8 @@ scsp_slot_lsa_get(uint8_t slot)
 }
 
 /// @brief Sets slot @p slot's loop start, LSA, in samples from SA (p. 37-38).
+/// @param slot The slot, 0 to 31.
+/// @param lsa The loop start in samples from SA to write.
 static inline __always_inline void
 scsp_slot_lsa_set(uint8_t slot, uint16_t lsa)
 {
@@ -190,6 +211,8 @@ scsp_slot_lsa_set(uint8_t slot, uint16_t lsa)
 }
 
 /// @brief Slot @p slot's loop end, LEA, in samples from SA (p. 37-38).
+/// @param slot The slot, 0 to 31.
+/// @return The loop end LEA in samples from SA.
 static inline __always_inline uint16_t
 scsp_slot_lea_get(uint8_t slot)
 {
@@ -199,6 +222,8 @@ scsp_slot_lea_get(uint8_t slot)
 }
 
 /// @brief Sets slot @p slot's loop end, LEA, in samples from SA (p. 37-38).
+/// @param slot The slot, 0 to 31.
+/// @param lea The loop end in samples from SA to write.
 static inline __always_inline void
 scsp_slot_lea_set(uint8_t slot, uint16_t lea)
 {
@@ -219,6 +244,8 @@ scsp_slot_kyonex_execute(void)
 }
 
 /// @brief Slot @p slot's KYONB: whether the next KYONEX keys it on (p. 35, Table 4.10).
+/// @param slot The slot, 0 to 31.
+/// @return true if KYONB is set, false otherwise.
 static inline __always_inline bool
 scsp_slot_kyonb_get(uint8_t slot)
 {
@@ -229,6 +256,8 @@ scsp_slot_kyonb_get(uint8_t slot)
 
 /// @brief Sets slot @p slot's KYONB (p. 35, Table 4.10): true keys it on at the next KYONEX, false off. Word 0
 /// keeps bits 10-0 and gets bits 15-12 as 0, so nothing is keyed here.
+/// @param slot The slot, 0 to 31.
+/// @param kyonb true to key on at the next KYONEX, false to key off.
 static inline __always_inline void
 scsp_slot_kyonb_set(uint8_t slot, bool kyonb)
 {
