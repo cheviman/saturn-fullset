@@ -17,8 +17,9 @@
  *                  ST-058-R2 puts them (#613), and that a screen's maps, pattern name control and bit map from
  *                  addresses and a bank's use are the VDP2's rules (#614), and that vdp2_scrn_rotation_rp_table_set
  *                  writes RPTA from the word address (#672) and vdp2_scrn_pnd_set's supplement is Figure 4.10's
- *                  (#671), and that vdp2_scrn_rotation_rp_mode_set writes RPMD's two bits whole (#728).
- *    Version:      0.13.0
+ *                  (#671), and that vdp2_scrn_rotation_rp_mode_set writes RPMD's two bits whole (#728) and
+ *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729).
+ *    Version:      0.14.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
@@ -26,6 +27,7 @@
  *                  09-12-2026 (0.11.0: maps, pages, bit maps and the rotation banks from addresses, #614)
  *                  13-12-2026 (0.12.0: rp_table_set's RPTA, #672; pnd_set's supplement against Figure 4.10, #671)
  *                  13-12-2026 (0.13.0: rp_mode_set's RPMD from mode 3, #728)
+ *                  13-12-2026 (0.14.0: coeff_params_set's KTCTL fields for A and B, #729)
  *    Author:       Sebastian Toyos
  */
 
@@ -1885,11 +1887,24 @@ static void fields_checks(void) {
 #endif
 
 #ifdef VDP2_TEST_OVPNR
-// -- #728: RPMD's mode from mode 3 (vdp2_scrn_rotation.c, built with the screen-over pattern name's setter): every
-// register word starts at OVPNR_START, so a mode bit left over, or a write elsewhere, shows --
+// -- #728, #729: RPMD's mode from mode 3 and KTCTL's coefficient fields for each parameter (vdp2_scrn_rotation.c,
+// built with the screen-over pattern name's setter): every register word starts at OVPNR_START, so a bit left over,
+// or a write elsewhere, shows --
 
 #define REG_RPMD 0x0B0 // RPMD, 1800B0H (ST-058-R2 16.1, Register Map)
 #define RPMD_MODE_BITS 0x0003 // RPMD's mode, bits 1 and 0 (ST-058-R2 6.3, Rotation Parameter Mode Register, p. 162)
+#define REG_KTCTL 0x0B4 // KTCTL, 1800B4H (ST-058-R2 16.1)
+// RxKTE bit 0, RxKDBS bit 1, RxKMD bits 3-2, RxKLCE bit 4; B's 8 bits above A's (ST-058-R2 6.4, Coefficient Table
+// Control Register, p. 168-169)
+#define KTCTL_A_FIELDS 0x001F
+#define KTCTL_B_FIELDS 0x1F00
+#define KTCTL_B_SHIFT 8
+
+// Step 1: KTE 1 + KDBS 2 + KMD KY 8 + KLCE 10H = 0x1B; step 2: KTE 1 + KMD KX 4 = 0x05; step 3: off = 0x00.
+static const uint16_t ktctl_after[3] = { 0x1B, 0x05, 0x00 };
+
+// From mode 3, the mode given lands in RPMD's bits 1 and 0 whole, the register's other bits and every other register
+// as they were.
 
 // From mode 3, the mode given lands in RPMD's bits 1 and 0 whole, the register's other bits and every other register
 // as they were.
@@ -1916,10 +1931,69 @@ static bool rpmd_from_3(vdp2_scrn_rp_mode_t mode) {
 	return true;
 }
 
+// The first steps calls for one parameter (mode 0 is A, 1 is B): KTCTL then holds the last call's fields in that
+// parameter's bits, the other parameter's and the bits no one's as they started, and no other register changes.
+static bool ktctl_steps(vdp2_scrn_rp_mode_t mode, uint16_t fields, uint32_t shift, size_t steps) {
+	ovpnr_reset();
+	vdp2_ioregs_t expected;
+	memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+	write_reg_word(&expected, REG_KTCTL,
+	    (uint16_t)((OVPNR_START & ~fields) | ((uint16_t)(ktctl_after[steps - 1] << shift))));
+
+	vdp2_scrn_rotation_params_t params;
+	memset(&params, 0, sizeof params);
+	params.rp_mode = mode;
+
+	for (size_t s = 0; s < steps; s++) {
+		switch (s) {
+		case 0:
+			params.coeff_params.enable = 1;
+			params.coeff_params.lncl_enable = 1;
+			params.coeff_params.word_size = VDP2_SCRN_COEFF_WORD_SIZE_1;
+			params.coeff_params.usage = VDP2_SCRN_COEFF_USAGE_KY;
+			break;
+		case 1:
+			params.coeff_params.enable = 1;
+			params.coeff_params.lncl_enable = 0;
+			params.coeff_params.word_size = VDP2_SCRN_COEFF_WORD_SIZE_2;
+			params.coeff_params.usage = VDP2_SCRN_COEFF_USAGE_KX;
+			break;
+		case 2:
+			params.coeff_params.enable = 0;
+			break;
+		default:
+			break;
+		}
+		vdp2_scrn_rotation_coeff_params_set(&params);
+	}
+
+	if (!regs_equal(&expected, &__state_vdp2.shadow_regs) ||
+	    __state_vdp2.shadow_regs.ktctl != read_reg(&__state_vdp2.shadow_regs, REG_KTCTL)) {
+		printf("     KTCTL: expected 0x%04X, got 0x%04X\n",
+		    (uint16_t)((OVPNR_START & ~fields) | ((uint16_t)(ktctl_after[steps - 1] << shift))),
+		    read_reg(&__state_vdp2.shadow_regs, REG_KTCTL));
+		return false;
+	}
+	return true;
+}
+
 static void rotation_fix_checks(void) {
 	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 0 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_0));
 	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 1 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_1));
 	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 2 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_2));
+
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter A: a table enabled",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_0, KTCTL_A_FIELDS, 0, 1));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter A: its mode changed",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_0, KTCTL_A_FIELDS, 0, 2));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter A: turned off",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_0, KTCTL_A_FIELDS, 0, 3));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter B: a table enabled",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_1, KTCTL_B_FIELDS, KTCTL_B_SHIFT, 1));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter B: its mode changed",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_1, KTCTL_B_FIELDS, KTCTL_B_SHIFT, 2));
+	check("KTCTL", "vdp2_scrn_rotation_coeff_params_set, parameter B: turned off",
+	    ktctl_steps(VDP2_SCRN_RP_MODE_1, KTCTL_B_FIELDS, KTCTL_B_SHIFT, 3));
 }
 #endif
 
@@ -2009,7 +2083,7 @@ int main(void) {
 	printf("skipped: the screen-over pattern name checks (no vdp2_scrn_rotation_over_pattern_set in VDP_DIR)\n");
 #endif
 
-	// RPMD's mode (#728), when vdp2_scrn_rotation.c is built (with the screen-over pattern name's setter).
+	// RPMD's mode (#728) and KTCTL's coefficient fields (#729), when vdp2_scrn_rotation.c is built (with the screen-over pattern name's setter).
 #ifdef VDP2_TEST_OVPNR
 	rotation_fix_checks();
 #endif

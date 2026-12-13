@@ -151,6 +151,9 @@ vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *rotation_param
     }
 }
 
+/* KTCTL holds parameter A's coefficient fields in bits 4 to 0 and B's in bits 12 to 8 (ST-058-R2 6.4, Coefficient
+ * Table Control Register, p. 168-169): each call clears its own parameter's fields, the other's kept, before writing
+ * them, so a table once enabled can be turned off and its mode changed (#729). */
 void
 vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_params)
 {
@@ -159,7 +162,7 @@ vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_
 
     switch (rotation_params->rp_mode) {
     case VDP2_SCRN_RP_MODE_0:
-        _state_vdp2()->shadow_regs.ktctl &= 0xFFFF;
+        _state_vdp2()->shadow_regs.ktctl &= (uint16_t)~VDP2_FIELDS_KTCTL_FIELDS;
 
         if (coeff_params->enable) {
             _state_vdp2()->shadow_regs.ktctl |= (coeff_params->enable << 0) |
@@ -169,7 +172,7 @@ vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_
         }
         break;
     case VDP2_SCRN_RP_MODE_1:
-        _state_vdp2()->shadow_regs.ktctl &= 0xFFFF;
+        _state_vdp2()->shadow_regs.ktctl &= (uint16_t)~(VDP2_FIELDS_KTCTL_FIELDS << VDP2_FIELDS_KTCTL_RB_SHIFT);
 
         if (coeff_params->enable) {
             _state_vdp2()->shadow_regs.ktctl |= (coeff_params->enable << 8) |
