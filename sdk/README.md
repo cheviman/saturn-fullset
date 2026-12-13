@@ -843,6 +843,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_atan2.py build/sdk
    ```
 
+   gamemath's `rgb888_hsv_conv` (#734), [`tests/color_hsv`](tests/color_hsv): every grey, a lattice of 216 colors
+   (each component at 0, 51, ... 255) and 2048 colors of a known generator, each `hsv_t` printed through
+   `--sci-out` with a hash of the colors. `color_hsv.py` checks each against Python's `colorsys.rgb_to_hsv`: the
+   value exactly, the saturation (255 steps) and the hue (256 steps a turn) within half a step, a grey's hue and
+   saturation 0. Its control is the sdk at e52f3cb3, whose empty body left every `hsv_t` as the disc filled it:
+   2520 of 2520 fail:
+
+   ```
+   py sdk/tests/color_hsv.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point

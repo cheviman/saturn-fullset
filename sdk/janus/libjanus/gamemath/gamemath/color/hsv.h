@@ -27,8 +27,8 @@ union hsv {
         uint8_t v;
         /// @brief The saturation component.
         uint8_t s;
-        /* XXX: Hue is in the range of [0..255] instead of [0..360] */
-        /// @brief The hue component, in the range [0..255] instead of [0..360].
+        /// @brief The hue component: 256 a turn (0 red, about 43 yellow, 85 green, 128 cyan, 171 blue, 213
+        /// magenta), so it wraps as an angle does; 0 for a grey.
         uint8_t h;
     };
 
@@ -58,7 +58,10 @@ union hsv {
 #define HSV(_h, _s, _v)                                                        \
     ((hsv_t)HSV_INITIALIZER(_h, _s, _v))
 
-/// @brief Meant to convert an RGB888 color to HSV, but its body is empty: it writes nothing to result.
+/// @brief Converts an RGB888 color to HSV by the hexcone model, the one Python's colorsys.rgb_to_hsv uses: the value
+/// is the largest component, the saturation the spread (largest minus smallest) over the value in steps of 1/255, the
+/// hue the angle on the hexcone in 256 steps a turn; each rounded to the nearest step. A grey has hue and saturation
+/// 0; the cc bit is not read.
 ///
 /// @param[in] color_888 The RGB888 color to convert.
 /// @param[out] result Where the resulting HSV color is written.
