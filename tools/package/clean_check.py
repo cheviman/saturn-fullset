@@ -171,6 +171,8 @@ def main(argv):
 	ninja = Path(args.ninja).resolve()
 
 	base = args.keep.resolve() if args.keep else Path(tempfile.mkdtemp(prefix="janus-clean-"))
+	if args.keep and base.exists() and any(base.iterdir()):
+		raise SystemExit(f"clean_check: {base} is not empty: --keep takes a new folder (a run unpacks and builds there)")
 	base.mkdir(parents=True, exist_ok=True)
 	failures = []
 	try:
