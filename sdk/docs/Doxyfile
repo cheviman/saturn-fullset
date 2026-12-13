@@ -87,6 +87,7 @@ PREDEFINED             = __DOXYGEN__ \
                          __uncached= \
                          __inline=inline \
                          "__weak_alias(a,b)=" \
+                         "TAILQ_HEAD(name,type)=struct name" \
                          __no_reorder= \
                          "__aligned(x)=" \
                          "__alignment(x)=" \
