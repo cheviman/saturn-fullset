@@ -34,10 +34,11 @@
  *    Name:         cdefs.h
  *    Description:  Janus's sys/cdefs.h: picolibc's, and the macros of libyaul's that Janus's sources use
  *                  and picolibc's lacks or defines otherwise (#48), and the POSIX options Janus has (#565)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-11-2026
  *    Modified:     24-11-2026
  *                  13-12-2026 (0.2.0: _POSIX_MONOTONIC_CLOCK, #565)
+ *                  13-12-2026 (0.3.0: __compiler_membar, #741)
  *    Author:       Sebastian Toyos
  */
 
@@ -113,6 +114,13 @@
 #ifndef __declare_asm
 #define __declare_asm(...) __asm__ volatile (__VA_ARGS__)
 #endif /* __declare_asm */
+
+/* A compiler barrier, no instruction: GCC may not move a load or a store across it, keep a value read before it, or
+ * drop a store before it as dead. For memory an interrupt handler reads, which the compiler never sees called: the
+ * setters of the handlers' callbacks end with it (#741). The name is FreeBSD's sys/cdefs.h's. */
+#ifndef __compiler_membar
+#define __compiler_membar() __asm__ volatile ("" : : : "memory")
+#endif /* !__compiler_membar */
 
 /*
  * The identifier __func__ is implicitly declared by the translator as if,
