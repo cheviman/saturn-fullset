@@ -2,9 +2,9 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
+ *    Modified:     12-12-2026 (#721: half-transparent sprites; #718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
  *    Author:       Sebastian Toyos
  */
 
@@ -44,6 +44,14 @@
 #define PRIORITY_SPRITES	(PRIORITY_MAP_FIRST + GAME_TILE_MAPS_MAX)
 #define PRIORITY_FRONT_FIRST	(PRIORITY_SPRITES + 1)
 #define PRIORITY_LAST		7
+// #721: the sprite format's two priority levels, the sprites' and drawSpriteBlend's, whose number no tile map has, so
+// the colour calculation takes those sprites alone (SPCTL SPCCCS "=", ST-058-R2 p. 205); the maps behind take 1 to
+// the number of them, so with three or fewer the number under the sprites' is free, and with four there is none in
+// front, so the number over theirs is (tile_map.c's _priorities_set).
+#define SPRITE_LEVEL		0
+#define SPRITE_LEVEL_BLEND	1
+#define PRIORITY_BLEND_UNDER	(PRIORITY_SPRITES - 1)
+#define PRIORITY_BLEND_OVER	PRIORITY_FRONT_FIRST
 
 typedef struct game2d_state {
 	// initGame was called.
@@ -86,6 +94,10 @@ typedef struct game2d_state {
 	    ((w) * GAME_HEIGHT * GAME_WINDOW_LINE_BYTES))
 static_assert((GAME_GRADIENT_BYTES + (GAME_WINDOWS * GAME_HEIGHT * GAME_WINDOW_LINE_BYTES)) <= GAME_TABLES_BYTES,
     "the tables fit their VRAM");
+
+// The number of drawSpriteBlend's level, for the maps behind there are now (frame.c): in Janus's VDP2 register
+// shadow, the level's priority register and the colour calculation's condition.
+extern void __game2d_blend_priority_set(uint32_t behind);
 
 // Keeps GAME_TABLES_BYTES out of the tile maps' VRAM from now on, placing the maps again if any is loaded (tile_map.c).
 extern void __game2d_tables_reserve(void);

@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.8
+# Version:      0.3.9
 # Created:      30-11-2026
-# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -228,4 +228,17 @@ foreach(_control IN ITEMS "game2d_effects|CONTROL=0" "game2d_effects_field|FIELD
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/fog.png" FORMAT tile4)
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/panel.png" FORMAT tile4)
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/beam.png" FORMAT tile4)
+endforeach()
+
+# drawSpriteBlend (blend.c, #721), which blend.py reads: in both syncs, with four maps behind (the blend's number over
+# the sprites'), and its control, the first sprite blended 8 32nds more.
+foreach(_control IN ITEMS "game2d_blend|CONTROL=0" "game2d_blend_field|FIELD=1" "game2d_blend_four|FOUR=1"
+		"game2d_blend_control|CONTROL=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES blend.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D BLEND")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/glow.png" FORMAT sprite8 FRAME 32x32)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/ground.png" FORMAT tile4)
 endforeach()

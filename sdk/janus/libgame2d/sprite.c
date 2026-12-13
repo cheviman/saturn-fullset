@@ -2,9 +2,9 @@
  *    Name:         sprite.c
  *    Description:  libgame2d's sprites (#46): satasset's sprite sheets placed in VDP1 VRAM and drawn a frame at a
  *                  time, at their size, scaled, or turned and scaled.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#719: drawSpriteRotated; 02-12: #352 the sheet copied in one go)
+ *    Modified:     12-12-2026 (#721: drawSpriteBlend; #719: drawSpriteRotated; 02-12: #352 the sheet copied in one go)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -143,6 +143,15 @@ unloadSprite(Sprite sprite)
 }
 
 // A frame's table but for its place.
+// drawSpriteBlend's (#721): the shares this frame gave a ratio register, register r + 1 holding _shares[r] (register
+// 0, the sprites' level's ratio, is never in the colour calculation), and the frame they are for.
+static uint8_t _shares[GAME_BLEND_RATIOS - 1];
+static uint8_t _shares_count;
+static uint32_t _shares_frame;
+static bool _blend_on;
+// A share is the VDP2's ratio n read the other way: top : second = (31 - n) : (n + 1) (ST-058-R2 pp. 243-244).
+#define BLEND_RATIO_TOP		31
+
 static void
 _sprite_set(draw_list_sprite_t *out, const Sprite *sprite, int frame, Flip flip)
 {
@@ -287,4 +296,57 @@ drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, 
 
 	_sprite_set(&out, &sprite, frame, flip);
 	sprite_turn_add(&out, &turn, GAME_DEPTH);
+}
+
+// The ratio register of a share this frame: the one it has, or the next, its ratio in Janus's VDP2 register shadow.
+static uint8_t
+_share_register(int share)
+{
+	if (_shares_frame != __game2d.frame) {
+		_shares_frame = __game2d.frame;
+		_shares_count = 0;
+	}
+	for (uint8_t r = 0; r < _shares_count; r++) {
+		if (_shares[r] == share) {
+			return (uint8_t)(r + 1);
+		}
+	}
+	assert((_shares_count < (GAME_BLEND_RATIOS - 1)) && "drawSpriteBlend: more than 7 shares in a frame (CCRSA to CCRSD)");
+	_shares[_shares_count] = (uint8_t)share;
+	_shares_count++;
+	vdp2_sprite_cc_ratio_set(_shares_count, (uint8_t)(BLEND_RATIO_TOP - share));
+	return _shares_count;
+}
+
+void
+drawSpriteBlend(Sprite sprite, int frame, int x, int y, int share, Flip flip)
+{
+	GAME2D_READY("drawSpriteBlend");
+	_check(&sprite, frame);
+	assert((sprite.bpp == BPP_BANK) &&
+	    "drawSpriteBlend: a sheet of 256 colours (sprite8): RGB dots carry no priority or ratio bits (ST-058-R2 Figure 9.2)");
+	assert((share >= 0) && (share < GAME_BLEND_NONE) && "drawSpriteBlend: a share past 0..31");
+
+	x -= __game2d.camera.x;
+	y -= __game2d.camera.y;
+	if (!__game2d_visible(x, y, sprite.width, sprite.height)) {
+		return;
+	}
+	if (!_blend_on) {
+		// The sprites' colour calculation, by the top image's ratio (CCCTL SPCCEN, CCRTMD 0, p. 240): the condition
+		// (__game2d_blend_priority_set) keeps it to drawSpriteBlend's level.
+		vdp2_scrn_cc_mode_set(VDP2_SCRN_CC_RATIO_TOP);
+		vdp2_scrn_cc_set(VDP2_SCRN_SPRITE);
+		_blend_on = true;
+	}
+
+	draw_list_sprite_t out;
+
+	_sprite_set(&out, &sprite, frame, flip);
+	out.color_bank = sprite_format_colour(&__game2d.format, SPRITE_LEVEL_BLEND, _share_register(share),
+	    (uint16_t)(sprite.palette << BANK_SHIFT), false);
+	out.form = DRAW_LIST_FORM_NORMAL;
+	out.points[0].x = (int16_t)x;
+	out.points[0].y = (int16_t)y;
+	draw_list_sprite_add(&out, GAME_DEPTH);
 }

@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient, #721 drawSpriteBlend); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
  *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
@@ -582,6 +582,28 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  * Example: drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
  */
 extern void drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, Flip flip);
+
+// The sprites' colour calculation ratio registers (CCRSA to CCRSD, ST-058-R2 p. 210): drawSpriteBlend's shares take
+// all but the first.
+#define GAME_BLEND_RATIOS		8
+
+/**
+ * One of a sprite's frames blended with what is under it: an explosion's glow, a ghost, smoke (#721).
+ *
+ * share: the sprite's part of each dot's colour in 32nds, 0 to 31, the rest the colour of the tile map or the back
+ * screen under it; the rest as drawSpriteFrame. A sheet of 256 colours (sprite8) only: an RGB dot (sprite4's and
+ * sprite16's) carries no priority or ratio bits (ST-058-R2 Figure 9.2, p. 203), and an assert stops one. The VDP2's
+ * colour calculation by the top image's ratio, top : second = (31 - n) : (n + 1) with n = 31 - share (pp. 240-244),
+ * taken by these sprites alone: they have a priority number of their own, which no map has. Up to 7 shares a
+ * frame (the ratio registers); an assert stops an eighth. A sprite under it is not blended with it: the VDP1 drew
+ * over it in the frame buffer, and the VDP2 blends the frame buffer's dot with the screen under the sprites.
+ * //? How the VDP2 rounds the blend isn't in the manual's table: a channel may be a level either way.
+ *
+ * Cost: drawSprite's, and about 300 cycles.
+ *
+ * Example: drawSpriteBlend(explosion, f, x, y, 16, FLIP_NONE);
+ */
+extern void drawSpriteBlend(Sprite sprite, int frame, int x, int y, int share, Flip flip);
 
 /*
  * Buttons.

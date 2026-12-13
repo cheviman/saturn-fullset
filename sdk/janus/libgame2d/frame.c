@@ -2,9 +2,9 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
+ *    Modified:     12-12-2026 (#721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
  *                  no VDP1 erase; 01-12: #406)
  *    Author:       Sebastian Toyos
@@ -191,6 +191,24 @@ _list_begin(void)
 	draw_list_shape_add(&shape, ERASE_DEPTH);
 }
 
+// drawSpriteBlend's priority number (#721), for the maps behind there are, and its two registers in Janus's shadow:
+// the level's priority (S1PRIN) and the colour calculation's condition (SPCTL SPCCCS "=", SPCCN, p. 205).
+static uint8_t _blend_number = PRIORITY_BLEND_UNDER;
+
+static void
+_blend_apply(void)
+{
+	vdp2_sprite_priority_set(SPRITE_LEVEL_BLEND, _blend_number);
+	vdp2_sprite_cc_condition_set(VDP2_SPRITE_CC_PRIORITY_EQ, _blend_number);
+}
+
+void
+__game2d_blend_priority_set(uint32_t behind)
+{
+	_blend_number = (behind < GAME_TILE_MAPS_MAX) ? PRIORITY_BLEND_UNDER : PRIORITY_BLEND_OVER;
+	_blend_apply();
+}
+
 // The VDP1's environment for the sync in force: RGB dots beside palette ones (SPCTL SPCLMD 1, p. 207), and the
 // erase's area, off the screen in FRAME_SYNC_LIST and the whole screen in FRAME_SYNC_FIELD. vdp1_env_set writes
 // SPCTL's sprite type too, so sprite_format_set goes after it (sprite_format.h).
@@ -198,12 +216,12 @@ static void
 _env_set(void)
 {
 	static const sprite_format_request_t request = {
-		.priorities = 1,
+		.priorities = 2,
 		.colours = SPRITE_COLOURS,
-		.ratios = 1,
+		.ratios = GAME_BLEND_RATIOS,
 		.rgb = true
 	};
-	static const uint8_t priorities[] = { PRIORITY_SPRITES };
+	static const uint8_t priorities[] = { PRIORITY_SPRITES, PRIORITY_BLEND_UNDER };
 	vdp1_env_t env;
 
 	vdp1_env_default_init(&env);
@@ -222,6 +240,8 @@ _env_set(void)
 	}
 	vdp1_env_set(&env);
 	sprite_format_set(&__game2d.format, &request, priorities, NULL, 0, CRAM_SPRITES_FIRST);
+	// sprite_format_set wrote the levels' numbers as initGame has them: the blend's goes back to the maps' (#721).
+	_blend_apply();
 }
 
 void

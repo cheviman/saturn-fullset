@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
+ *    Modified:     12-12-2026 (#721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -118,10 +118,13 @@ _frame_end(void)
 	}
 }
 
+// The maps behind take 1 up, in load order, and those in front PRIORITY_FRONT_FIRST up: the numbers between are
+// free for drawSpriteBlend's sprites (#721), whose number follows.
 static void
 _priorities_set(void)
 {
 	uint8_t front = PRIORITY_FRONT_FIRST;
+	uint8_t behind = 0;
 
 	for (uint32_t i = 0; i < _count; i++) {
 		if (_front[i]) {
@@ -129,9 +132,11 @@ _priorities_set(void)
 			vdp2_scrn_priority_set(_screens[i], front);
 			front++;
 		} else {
-			vdp2_scrn_priority_set(_screens[i], PRIORITY_MAP_FIRST + i);
+			vdp2_scrn_priority_set(_screens[i], PRIORITY_MAP_FIRST + behind);
+			behind++;
 		}
 	}
+	__game2d_blend_priority_set(behind);
 }
 
 // The line map i's table x: the CPU writes it into VRAM now and turns the screen's line scroll on in Janus's VDP2
