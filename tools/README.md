@@ -38,6 +38,13 @@ cmake --build build/tools --config Release
 
 The SDK finds them through `SATURN_HOST_TOOLS` (a CMake variable or an environment variable).
 
+The build writes `host_tools.sources` beside them (#736, `cmake/sources_stamp.cmake`): every file the tools were
+compiled from, `sdk/janus`'s included, with its SHA-256, and the SDK version `janus --version` prints. The SDK's
+configure, in this repository, checks it against its own tree and stops, naming the files that differ, when the tools
+were built from another tree or before a change to their sources: a worktree pointed at another tree's tools ran an
+older satasset that took a `.bdf` font for "unknown image type". Build the tools again and configure again.
+Outside the repository (an installed Janus) there is nothing to check against.
+
 ## Installing
 
 Into the same folder as the SDK ([`../sdk/README.md`](../sdk/README.md)), after the build:
@@ -57,6 +64,7 @@ python3 tools/tests/satdisc_test.py <satdisc>
 python3 tools/tests/satasset_test.py <satasset>
 python3 tools/tests/satdsp_test.py <satdsp>
 python3 tools/tests/janus_test.py <janus>
+python3 tools/tests/sources_stamp_test.py [<tools build folder>]
 python3 tools/tests/satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
 ```
 

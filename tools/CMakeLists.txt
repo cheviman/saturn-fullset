@@ -5,7 +5,7 @@
 #               satpack (a file compressed for the disc).
 # Version:      0.5.0
 # Created:      17-11-2026
-# Modified:     13-12-2026 (0.5.0: janus names the SDK's version, #737),
+# Modified:     13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
 #               29-11-2026
 # Author:       Sebastian Toyos
 
@@ -171,6 +171,14 @@ target_include_directories(satpack PRIVATE pack/bcl third_party/lz4 "${BCL_DIR}"
 if(NOT WIN32)
 	target_link_libraries(satpack PRIVATE m)
 endif()
+
+# The sources stamp (#736): host_tools.sources beside the tools, every file they were built from with its SHA-256, and
+# the SDK version janus prints. sdk/CMakeLists.txt checks it against its own tree at configure, so an SDK built with
+# another tree's tools (a fresh worktree pointed at an older build) stops there and names the file that differs,
+# instead of failing later on an asset the old satasset doesn't know.
+include(cmake/sources_stamp.cmake)
+saturn_sources_stamp(host_tools.sources ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.."
+	TARGETS satasset satdisc satdsp satsym janus satpack VALUES "sdk-version=${JANUS_SDK_VERSION}")
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
