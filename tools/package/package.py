@@ -326,8 +326,14 @@ def classify(rel, janus_files, tools_files, nosys_files, headless_rel):
 
 
 def walk_files(stage):
+	"""Every file under <stage>, links to files included (the tar keeps them as links). A link to a folder stops it:
+	os.walk lists one among the folders and doesn't enter it, so neither the manifest nor the archive would hold it,
+	and no toolchain built here has one (12-12-2026: none in the Linux sh2eb-elf and m68k-elf)."""
 	files = []
 	for folder, dirs, names in os.walk(stage):
+		for d in dirs:
+			if os.path.islink(os.path.join(folder, d)):
+				raise SystemExit(f"package: {os.path.join(folder, d)} is a link to a folder, which the package can't hold")
 		dirs.sort()
 		for n in sorted(names):
 			p = Path(folder) / n
