@@ -11573,6 +11573,16 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   161 s before it), its tree the 45666624 one's file for file plus `nosys.specs` and `libnosys-saturn.a`; m68k-elf
   built the plain way in 431 s, its tree the same file for file; the package from them in 205 s (1980 files) and
   `clean_check.py --control` passed in 36 s, both controls failing as they must.
+- **The Linux package is built on Ubuntu 22.04 (#723, Sebas 13-12-2026: "pone el ubuntu"):** a Linux program asks
+  for the glibc of the machine that built it or a later one, and on 24.04 that was 2.38 (out: Ubuntu 22.04, Debian
+  12). On 22.04 the package runs on Ubuntu 22.04 and later, Debian 12 and later and glibc 2.35 / libstdc++ 3.4.30
+  and later; Ubuntu 20.04 and Debian 11 stay out (#723 asked for 2.31: not met, by that choice). AlmaLinux 8
+  (glibc 2.28) was proposed and dropped. `glibc_ceiling.py` checks every program against 2.35 / 3.4.30, with a
+  control; package.py refuses one over it, check_sources.py a manifest that says so. Measured in WSL's 22.04.5:
+  sh2eb-elf 1090 s, m68k-elf 492 s, the package from 164feb51 205 s with 0 of 99 programs over (highest GLIBC_2.34;
+  GLIBCXX_3.4.30 only gdb), `clean_check.py --control` PASS on 22.04 and on 24.04, `check_sources.py --control`
+  PASS; the control, the 24.04-built package, fails on 22.04 (GLIBC_2.36 and 2.38 not found). A clean 22.04 needs
+  pkg-config for binutils' zstd; `--offline` needs util-linux 2.38 (24.04), not 22.04's.
 - **CI runs after the repository is public (#661):** Sebas, 13-12-2026: `.github/workflows/package.yml` is not run
   while the repository is private, where Actions' minutes are paid (macOS ten times), and gets no push trigger; its
   first run is by hand (Run workflow) once #661 makes the minutes free.
