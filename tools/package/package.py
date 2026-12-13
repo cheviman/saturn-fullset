@@ -32,7 +32,7 @@ platform. --allow-stale-toolchain packages one that differs anyway, for a try on
 older; its manifest then says "recipe_matches": false, and a release refuses it (check_sources.py).
 
 A Linux package runs on the glibc of the machine its programs were built on or a later one: the release's is built
-on AlmaLinux 8 (glibc 2.28, #723), and tools/package/glibc_ceiling.py's ceiling is checked on every 64-bit program
+on Ubuntu 22.04 (glibc 2.35, #723), and tools/package/glibc_ceiling.py's ceiling is checked on every 64-bit program
 of the stage. --allow-newer-glibc packages one over it anyway (built on a newer machine, for a try there); its
 manifest then says "glibc": {"within": false}, and a release refuses it (check_sources.py).
 """
@@ -534,7 +534,7 @@ def main(argv):
 			log(f"package: {len(results)} programs, highest GLIBC_{glibc['highest']}, GLIBCXX_{glibc['highest_glibcxx']}"
 				f" (ceiling GLIBC_{glibc['ceiling']}, GLIBCXX_{glibc['glibcxx_ceiling']}): {len(bad)} over")
 			if bad and not args.allow_newer_glibc:
-				raise SystemExit("package: programs over the glibc ceiling; build on AlmaLinux 8 (sdk/toolchain/README.md) or"
+				raise SystemExit("package: programs over the glibc ceiling; build on Ubuntu 22.04 (sdk/toolchain/README.md) or"
 					" give --allow-newer-glibc:\n  " + "\n  ".join(messages[:12]))
 
 	with Stage("licenses and manifest"):

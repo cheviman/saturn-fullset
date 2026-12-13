@@ -45,10 +45,20 @@ The toolchains must have been built from this commit's configuration. crosstool-
 `sdk/toolchain/janus-build-scripts/configs/<target>/<platform's file>`, leaving out the `CT_CONFIGURE_has_*` symbols,
 which crosstool-ng's configure writes about the machine it runs on. A toolchain that differs stops it;
 `--allow-stale-toolchain` makes the package anyway and its manifest says `"recipe_matches": false`, which the
-release's
-check refuses. `<tarballs>` is crosstool-ng's tarball folder (`~/src`): the manifest names each package's exact
-tarball
-with its SHA-256, and a missing one stops the package.
+release's check refuses. `<tarballs>` is crosstool-ng's tarball folder (`~/src`): the manifest names each package's
+exact tarball with its SHA-256, and a missing one stops the package.
+
+### Which Linux it runs on (#723)
+
+A Linux program asks for the glibc of the machine that built it, or a later one. The release's Linux package is built
+on Ubuntu 22.04 (Sebas, 13-12-2026): glibc 2.35, and the libstdc++ of GCC 12's runtime, GLIBCXX_3.4.30. It runs on
+Ubuntu 22.04 and later, Debian 12 and later, and any x86-64 distribution with glibc 2.35 and libstdc++ 3.4.30 or
+later (Fedora 36 and later, for instance); not on Ubuntu 20.04 or Debian 11 (glibc 2.31). Measured on the package
+built on 22.04 (13-12-2026): the highest any program asks for is GLIBC_2.34, and only `sh2eb-elf-gdb` asks for
+GLIBCXX_3.4.30, so on RHEL 9 and its rebuilds (glibc 2.34, GCC 11's libstdc++) all but gdb would run: not tried.
+[`glibc_ceiling.py`](glibc_ceiling.py) lists the highest version each 64-bit program asks for, and package.py stops
+a Linux package with one over 2.35 or 3.4.30 (built on a newer machine); `--allow-newer-glibc` makes it anyway, with
+`"glibc": {"within": false}` in its manifest, which the release's check refuses.
 
 ## Its check
 
@@ -83,7 +93,8 @@ with one source file missing: both must fail.
 
 The toolchain is rebuilt from those files alone, with no network, on Linux: unpack the tree's archive, put the
 tarballs in one folder, and run its `sdk/toolchain/build.py --target sh2eb-elf --host linux --prefix <folder>
---tarballs <that folder> --offline` ([`sdk/toolchain/README.md`](../../sdk/toolchain/README.md)). The SDK's programs
+--tarballs <that folder> --offline` ([`sdk/toolchain/README.md`](../../sdk/toolchain/README.md); `--offline` needs
+util-linux 2.38 or later for `unshare --map-current-user`, Ubuntu 24.04's, not 22.04's 2.37). The SDK's programs
 it builds are byte for byte the package toolchain's; the discs are too when both builds set `SOURCE_DATE_EPOCH`
 (satdisc dates the image with it, otherwise with the time of the build, #336).
 
@@ -91,10 +102,10 @@ it builds are byte for byte the package toolchain's; the discs are too when both
 
 `.github/workflows/package.yml`, by hand (Run workflow) or on a tag `v*`.
 
-- the toolchain jobs build with `sdk/toolchain/build.py` (Linux, then the Windows one from it; macOS on an arm64 and
-an
-  x86_64 runner, joined by `lipo_merge.py`), cached by their recipe;
+- the toolchain jobs build with `sdk/toolchain/build.py` (Linux on Ubuntu 22.04, then the Windows one from it on
+  24.04; macOS on an arm64 and an x86_64 runner, joined by `lipo_merge.py`), cached by their recipe;
 - the package jobs run `ci.py package`, which calls package.py and clean_check.py `--no-bios` (a runner has no BIOS);
+  Linux's on Ubuntu 22.04, the oldest system the package is for;
 - the sources job runs `ci.py sources`, which calls sources.py and check_sources.py `--control`.
 
 The release that attaches them is #668.

@@ -3,9 +3,9 @@
 #               janus-build-scripts (#19) for Linux x64, Windows x64 and macOS universal, then one package per platform
 #               with tools/package/package.py, its check on a clean runner, and the release's source folder with the
 #               check that every copyleft component has its source (and that check's control).
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      12-12-2026
-# Modified:     12-12-2026
+# Modified:     13-12-2026 (Linux's toolchain and package built on Ubuntu 22.04, glibc 2.35, #723)
 # Author:       Sebastian Toyos
 #
 # Runs by hand (Actions, "package", Run workflow) and on a tag v*: a toolchain takes about an hour on a runner, so it is
@@ -35,9 +35,11 @@ env:
 jobs:
   # ---- the toolchains ----
 
-  # Linux x64 and, from it, the Windows x64 one (a Canadian build: built on Linux, runs on Windows).
+  # Linux x64, built on Ubuntu 22.04 (glibc 2.35, #723): a Linux program asks for the glibc of the machine that built it
+  # or a later one, so the package runs on Ubuntu 22.04 and later, Debian 12 and later, and the other distributions of
+  # glibc 2.35 or later (sdk/toolchain/README.md, Linux). Sebas chose Ubuntu's 22.04 on 13-12-2026.
   toolchain-linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -59,25 +61,21 @@ jobs:
             ~/x-tools
             ~/tarballs
             ~/libc-source
-          key: toolchain-linux-${{ matrix.target }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}/**', matrix.target), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
-      - name: What crosstool-ng and the Canadian build need (sdk/toolchain/README.md, Linux step 1)
+          key: toolchain-linux-ubuntu2204-${{ matrix.target }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}/**', matrix.target), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
+      - name: What crosstool-ng needs (sdk/toolchain/README.md, Linux step 1)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson ninja-build \
-            ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+            ncurses-dev pkg-config python3-dev texinfo unzip xz-utils
       - name: Linux toolchain
         if: steps.cache.outputs.cache-hit != 'true'
         run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host linux --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
-      - name: Windows toolchain
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host windows --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
       # ~/libc-source stays empty: the Linux toolchain links glibc dynamically, gdb included (sdk/toolchain/README.md).
       # A gdb linked statically would carry glibc, and package.py would then ask for its source here (#659).
       - name: Pack
         run: |
           python3 tools/package/ci.py pack ~/x-tools/${{ matrix.target }} toolchain-linux-x64-${{ matrix.target }}.tar.xz
-          python3 tools/package/ci.py pack ~/x-tools/HOST-x86_64-w64-mingw32/${{ matrix.target }} toolchain-windows-x64-${{ matrix.target }}.tar.xz
           mkdir -p ~/libc-source
           python3 tools/package/ci.py pack ~/tarballs tarballs-${{ matrix.target }}.tar.xz
           python3 tools/package/ci.py pack ~/libc-source libc-source-${{ matrix.target }}.tar.xz
@@ -86,9 +84,68 @@ jobs:
           name: toolchain-linux-${{ matrix.target }}
           path: |
             toolchain-linux-x64-${{ matrix.target }}.tar.xz
-            toolchain-windows-x64-${{ matrix.target }}.tar.xz
             tarballs-${{ matrix.target }}.tar.xz
             libc-source-${{ matrix.target }}.tar.xz
+          compression-level: 0
+
+  # Windows x64: a Canadian build (built on Linux, runs on Windows) with the Linux toolchain above first on the PATH.
+  # It stays on Ubuntu, whose mingw-w64 (GCC 13, posix threads) built every Windows toolchain measured so far; a Windows
+  # program doesn't ask for glibc.
+  toolchain-windows:
+    needs: toolchain-linux
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [sh2eb-elf, m68k-elf]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: crosstool-ng's submodule
+        run: git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
+      - name: Cache key
+        id: key
+        run: echo "ctng=$(python3 tools/package/ci.py submodule sdk/toolchain/janus-build-scripts/crosstool-ng)" >> "$GITHUB_OUTPUT"
+      - name: Toolchain from the cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/x-tools/HOST-x86_64-w64-mingw32
+            ~/tarballs
+          key: toolchain-windows-${{ matrix.target }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}/**', matrix.target), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
+      - uses: actions/download-artifact@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: toolchain-linux-${{ matrix.target }}
+          path: linux
+      # The Linux toolchain into ~/x-tools/<target> (build.py's default for --linux) and its tarballs into ~/tarballs,
+      # so that crosstool-ng downloads only what the Windows build adds.
+      - name: The Linux toolchain and its tarballs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 tools/package/ci.py unpack linux/toolchain-linux-x64-${{ matrix.target }}.tar.xz ~/x-tools
+          python3 tools/package/ci.py unpack linux/tarballs-${{ matrix.target }}.tar.xz ~
+      - name: What crosstool-ng and the Canadian build need (sdk/toolchain/README.md, Linux step 1, Windows step 2)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson ninja-build \
+            ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+      - name: Windows toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host windows --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
+      - name: Pack
+        run: |
+          python3 tools/package/ci.py pack ~/x-tools/HOST-x86_64-w64-mingw32/${{ matrix.target }} toolchain-windows-x64-${{ matrix.target }}.tar.xz
+          python3 tools/package/ci.py pack ~/tarballs tarballs-windows-${{ matrix.target }}.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-windows-${{ matrix.target }}
+          path: |
+            toolchain-windows-x64-${{ matrix.target }}.tar.xz
+            tarballs-windows-${{ matrix.target }}.tar.xz
           compression-level: 0
 
   # macOS, one per architecture, on that architecture's runner; toolchain-macos-universal joins them.
@@ -185,17 +242,12 @@ jobs:
 
   # ---- the packages ----
 
-  package:
+  # Linux on Ubuntu 22.04 like its toolchain: Janus, the host tools and the headless are built here, and each asks for
+  # this machine's glibc (2.35) and libstdc++ (GLIBCXX_3.4.30) or later ones; package.py checks the ceiling
+  # (tools/package/glibc_ceiling.py), and the clean check runs here, the oldest system the package is for.
+  package-linux:
     needs: toolchain-linux
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-24.04
-          - platform: windows-x64
-            runner: windows-2022
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Submodules the package's build reads
@@ -208,14 +260,47 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: Ninja
+        run: python -m pip install ninja
+      - name: Package, and its check on this clean runner (manifest, janus new, build; no BIOS for janus check)
+        run: python tools/package/ci.py package linux-x64 artifacts dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux-x64
+          path: dist/janus-*
+          compression-level: 0
+
+  package-windows:
+    needs: [toolchain-linux, toolchain-windows]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules the package's build reads
+        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr
+      # The Windows toolchains, and the Linux jobs' tarballs and glibc folder: the package names its sources by them.
+      # Two downloads by name: a pattern of both would also take the macOS jobs' artifacts, which this job doesn't
+      # wait for.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-linux-*
+          merge-multiple: true
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-windows-*
+          merge-multiple: true
+          path: artifacts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       # What a user installs too (#474's getting started): CMake is on every runner; Ninja from PyPI, a single program.
       - name: Ninja
         run: python -m pip install ninja
       - name: Package, and its check on this clean runner (manifest, janus new, build; no BIOS for janus check)
-        run: python tools/package/ci.py package ${{ matrix.platform }} artifacts dist
+        run: python tools/package/ci.py package windows-x64 artifacts dist
       - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ matrix.platform }}
+          name: package-windows-x64
           path: dist/janus-*
           compression-level: 0
 
@@ -247,8 +332,8 @@ jobs:
   # ---- the release's sources (#659) ----
 
   sources:
-    needs: [toolchain-linux, package, package-macos]
-    if: ${{ !cancelled() && needs.package.result == 'success' }}
+    needs: [toolchain-linux, toolchain-windows, package-linux, package-windows, package-macos]
+    if: ${{ !cancelled() && needs.package-linux.result == 'success' && needs.package-windows.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

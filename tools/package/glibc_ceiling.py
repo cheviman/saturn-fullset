@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
 Name:         glibc_ceiling.py
-Description:  The release's glibc/libstdc++ ceiling (#723): the Linux package must run on glibc 2.28 (AlmaLinux 8,
-              the base it is built on), so no host program may ask for a higher glibc or libstdc++ symbol
+Description:  The release's glibc/libstdc++ ceiling (#723): the Linux package must run on glibc 2.35 (Ubuntu
+              22.04, the base it is built on), so no host program may ask for a higher glibc or libstdc++ symbol
               version; the script lists the highest of each per program and fails when one is over.
 Version:      0.1.0
 Created:      13-12-2026
 Modified:     13-12-2026
 Author:       Sebastian Toyos
 
-    python3 tools/package/glibc_ceiling.py <folder> [--glibc 2.28] [--glibcxx 3.4.25] [--list] [--control]
+    python3 tools/package/glibc_ceiling.py <folder> [--glibc 2.35] [--glibcxx 3.4.30] [--list] [--control]
 
 The folder is the tree package.py archives: every file that is a 64-bit ELF executable or shared object (the
 SH-2 and 68000 objects are 32-bit, so they are ignored) is read for its .gnu.version_r entries. A program with
@@ -72,10 +72,11 @@ VNA_NEXT = 12
 GLIBC_RE = re.compile(r"^GLIBC_([0-9]+(\.[0-9]+)*)$")
 GLIBCXX_RE = re.compile(r"^GLIBCXX_([0-9]+(\.[0-9]+)*)$")
 
-# The base the package is built on: AlmaLinux 8 ships glibc 2.28 and GCC 8's libstdc++, whose newest symbol
-# version is GLIBCXX_3.4.25 (gcc-toolset's newer libstdc++ links what 8.5 lacks into each program).
-GLIBC_CEILING = "2.28"
-GLIBCXX_CEILING = "3.4.25"
+# The base the package is built on, Ubuntu 22.04 (Sebas, 13-12-2026): glibc 2.35, and the libstdc++ of its GCC 12
+# runtime, whose newest symbol version is GLIBCXX_3.4.30 (both read in WSL's Ubuntu 22.04: ldd --version, and
+# strings on /usr/lib/x86_64-linux-gnu/libstdc++.so.6).
+GLIBC_CEILING = "2.35"
+GLIBCXX_CEILING = "3.4.30"
 
 
 def version_tuple(text):
@@ -219,8 +220,9 @@ def main(argv):
 	ap = argparse.ArgumentParser(
 		description="No host program asks for a glibc or libstdc++ version over the ceiling (#723).")
 	ap.add_argument("folder", type=Path)
-	ap.add_argument("--glibc", default=GLIBC_CEILING, help=f"the glibc ceiling (AlmaLinux 8: {GLIBC_CEILING})")
-	ap.add_argument("--glibcxx", default=GLIBCXX_CEILING, help=f"the libstdc++ ceiling (GCC 8: {GLIBCXX_CEILING})")
+	ap.add_argument("--glibc", default=GLIBC_CEILING, help=f"the glibc ceiling (Ubuntu 22.04: {GLIBC_CEILING})")
+	ap.add_argument("--glibcxx", default=GLIBCXX_CEILING,
+		help=f"the libstdc++ ceiling (Ubuntu 22.04: {GLIBCXX_CEILING})")
 	ap.add_argument("--list", action="store_true", help="one line per program, sorted by path")
 	ap.add_argument("--control", action="store_true", help="also check that the comparison can fail")
 	args = ap.parse_args(argv)

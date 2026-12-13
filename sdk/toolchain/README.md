@@ -98,8 +98,11 @@ both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build 
 
    ```
    sudo apt install autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson \
-       ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64
+       ncurses-dev pkg-config python3-dev texinfo unzip xz-utils mingw-w64
    ```
+
+   `pkg-config` is how binutils' configure finds the zstd crosstool-ng builds for it (`--with-zstd`); a clean
+   Ubuntu 22.04 doesn't have it, and binutils stops on "pkgconfig/libzstd.pc is not found" (13-12-2026).
 
    `mingw-w64` is only for the Windows-hosted toolchain below.
 
@@ -128,7 +131,9 @@ both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build 
    configuration linked it statically (`CT_GDB_CROSS_STATIC`), which put the building machine's glibc
    (LGPL-2.1-or-later) inside it, and the SDK's package would have had to ship glibc's source with it (#659).
    Decided by Sebas on 13-12-2026. Every program here asks for the glibc of the machine that built it or a later
-   one: built on Ubuntu 24.04, 2.38 (measured with `objdump -T`).
+   one: built on Ubuntu 24.04, 2.38 (measured with `objdump -T`). The release's Linux toolchain is built on Ubuntu
+   22.04 (glibc 2.35, #723), with the same packages, so it runs on 22.04 and later and Debian 12 and later
+   (`tools/package/README.md`); `build.py` says when the machine it runs on is newer than that.
 
 4. `nosys.specs`, from the repository's root (below):
 

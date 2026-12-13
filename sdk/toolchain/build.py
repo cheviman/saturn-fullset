@@ -8,8 +8,8 @@ Description:  One toolchain built from janus-build-scripts (#19): crosstool-ng w
               SDK's checks (.github/workflows/sdk.yml) and the packages (.github/workflows/package.yml, #657).
 Version:      0.2.0
 Created:      12-12-2026
-Modified:     13-12-2026 (joined with main's, 053fc38e: macOS's Homebrew PATH, the case-sensitive disk image,
-              nosys.specs; one command line, this one)
+Modified:     13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
+              053fc38e: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
 Author:       Sebastian Toyos
 
     python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos [--prefix <folder>]
@@ -43,6 +43,10 @@ folder, and the toolchain is copied out of it to the prefix.
 in WSL: git's core.autocrlf gives the submodule CRLF line ends (the repository's .gitattributes doesn't reach into a
 submodule), and its ./bootstrap then stops on "bash\r" (12-12-2026).
 
+A Linux toolchain's programs ask for the glibc of the machine that built them or a later one. The release's is
+built on Ubuntu 22.04 (glibc 2.35, tools/package/glibc_ceiling.py's ceiling, #723); on a newer machine this script
+says so before building, since package.py will refuse what it builds (or mark it with --allow-newer-glibc).
+
 --offline runs crosstool-ng in a network namespace of its own (unshare --net), so it can only build from the
 tarballs already there: #659's check that the release's sources alone build the toolchain.
 
@@ -65,6 +69,8 @@ ROOT = HERE.parents[1]
 SCRIPTS = HERE / "janus-build-scripts"
 CT_NG_SRC = SCRIPTS / "crosstool-ng"
 MACOS = platform.system() == "Darwin"
+sys.path.insert(0, str(ROOT / "tools/package"))
+import glibc_ceiling  # noqa: E402 (the release's ceiling, one place)
 
 CONFIG_BY_HOST = {
 	"linux": "native-linux.config",
@@ -324,6 +330,15 @@ def main(argv):
 		inner = (f"mount -t tmpfs none {WSL_RUN} && " if hide_wsl else "") + 'exec "$0" "$@"'
 		cmd = ["unshare", *flags, "sh", "-c", inner, *cmd]
 	log(f"build: {args.target} for {args.host} from {config.relative_to(ROOT)} into {toolchain}, work {work}")
+	if args.host == "linux":
+		libc = os.confstr("CS_GNU_LIBC_VERSION") or ""
+		mine = libc.split()[-1] if libc.startswith("glibc ") else None
+		ceiling = glibc_ceiling.GLIBC_CEILING
+		if mine and glibc_ceiling.version_tuple(mine) > glibc_ceiling.version_tuple(ceiling):
+			log(f"build: this machine's glibc is {mine}, over the release's {ceiling}: the toolchain runs only where glibc"
+				f" is {mine} or later, and package.py refuses it without --allow-newer-glibc (#723)")
+		else:
+			log(f"build: this machine's glibc is {mine or libc or 'unknown'} (the release's ceiling {ceiling})")
 	t = time.monotonic()
 	try:
 		run(cmd, env=env, cwd=work)
