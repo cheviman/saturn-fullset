@@ -2910,6 +2910,19 @@ Not measured on the console.
 python3 sdk/tests/smpc_race.py build/sdk
 ```
 
+SETTIME's parameters where ST-169-R1 puts them (#749): `smpc_rtc_settime_call` writes the day of the week in IREG2's
+bits 7-4 with the month and the day in IREG3 (p. 46), the layout INTBACK's status gives back in OREG1-7 (p. 39);
+before #749 the day went in IREG2 and the day of the week in IREG3. `smpc_rtc_time_bcd_to` also put the year's BCD
+digits in reverse order (1996 became 6991H). The disc, [`tests/smpc_settime`](tests/smpc_settime), sets Saturday
+05-12-2026 12:34:56, reads it back from Janus's INTBACK and compares every field; its control sets the same date the
+old way and must read day 06; it puts the clock back at the end (the time it had plus the disc's seconds) and the
+check reads that date back. The same disc is the console's run (SAROO), which also says whether the SMPC keeps a
+day of the week that doesn't match the date (the control's) or counts it from the date.
+
+```
+python3 sdk/tests/smpc_settime.py build/sdk
+```
+
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
