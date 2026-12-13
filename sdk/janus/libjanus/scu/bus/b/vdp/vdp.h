@@ -24,6 +24,10 @@ __BEGIN_DECLS
     vdp_sync_vblank_out_set(NULL, NULL);                                       \
 } while (false)
 
+/* The VBLANK-IN interrupt's first callback: called before the VDP2 registers'
+ * commit, so a vdp2_sync() asked for in it is committed in the same V blank
+ * (#617). One asked for in vdp_sync_vblank_in_after_set's callback, which runs
+ * after the commit, is committed at the next VBLANK-IN. */
 extern void vdp_sync_vblank_in_set(callback_handler_t callback_handler,
   void *work);
 extern void vdp_sync_vblank_out_set(callback_handler_t callback_handler,

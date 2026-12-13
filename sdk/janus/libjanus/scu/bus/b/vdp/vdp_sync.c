@@ -1363,7 +1363,12 @@ _vblank_in_handler(void)
      * #224 with 224 lines (vdp2/tvmd.h's diagram) */
     //? With 240 or 256 lines it should be #240 or #256, on NTSC and PAL alike:
     //? inferred from the diagram, not measured (#37).
-    if ((state_flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC) {
+    /* The flags as they are after the callbacks (#617): a vdp2_sync() asked
+     * for in the callback, or in the render callback the VDP1's V-blank-in
+     * work calls, is committed in this V blank. The copy taken above was
+     * written back over them: the request was lost, and so was any other
+     * flag the callbacks changed. */
+    if ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC) {
         _vdp2_sync_commit();
     }
 
@@ -1371,9 +1376,7 @@ _vblank_in_handler(void)
 
     _vdp2_sync_commit_wait();
 
-    state_flags &= ~SYNC_FLAG_VDP2_SYNC;
-
-    _state.flags = state_flags;
+    _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
 
     /* Last, after the VDP2 registers' commit (#547): the callback may lower
      * the interrupt mask, and by then this handler's own work is done. */
