@@ -2,27 +2,42 @@
 """
 Name:         build.py
 Description:  One toolchain built from janus-build-scripts (#19): crosstool-ng with this commit's configuration for a
-              target and a host, and, for Windows, the steps after it that sdk/toolchain/README.md lists by hand (the
-              LTO plugin with a 64-bit off_t, libwinpthread-1.dll beside the programs, the links copied as files).
-Version:      0.1.0
+              target and a host; for sh2eb-elf on Linux and macOS, nosys.specs (nosys/install.cmake); for Windows,
+              the steps after crosstool-ng that sdk/toolchain/README.md lists by hand (the LTO plugin with a 64-bit
+              off_t, libwinpthread-1.dll beside the programs, the links copied as files). CI builds with it: the
+              SDK's checks (.github/workflows/sdk.yml) and the packages (.github/workflows/package.yml, #657).
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     13-12-2026 (joined with main's, 053fc38e: macOS's Homebrew PATH, the case-sensitive disk image,
+              nosys.specs; one command line, this one)
 Author:       Sebastian Toyos
 
-    python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos --prefix <folder>
+    python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos [--prefix <folder>]
         [--work <folder>] [--tarballs <folder>] [--offline] [--build-toolchain <folder>] [--crosstool-ng <folder>]
+
+    python3 sdk/toolchain/build.py --target sh2eb-elf --host linux
+    python3 sdk/toolchain/build.py --target sh2eb-elf --host macos --prefix ~/.local/x-tools
 
 Runs on Linux (hosts linux and windows: the Windows one is a Canadian build, sdk/toolchain/README.md) and on macOS
 (host macos, on that Mac's own architecture; tools/package/lipo_merge.py makes the universal folder of two). The
 toolchain's own build needs a POSIX shell and GNU make, as crosstool-ng and GCC's configure are shell scripts: that
 is the one step of the SDK that does (sdk/toolchain/README.md); this script only runs it the same way everywhere.
+Each stage prints how long it took.
 
-The toolchain goes into <prefix>/<target>, or <prefix>/HOST-x86_64-w64-mingw32/<target> for Windows (the
-configuration's CT_PREFIX_DIR, with CT_PREFIX set to <prefix>). The configuration is copied as it is: the package
-checks that the toolchain's own copy of it (share/<target>-ct-ng.config.bz2) is this commit's file, so nothing here
-edits it. That is also why --tarballs works through HOME: the configuration keeps the upstream tarballs in
-${HOME}/src (CT_LOCAL_TARBALLS_DIR, and CT_SAVE_TARBALLS saves the ones it downloads there), so HOME is pointed at a
-folder whose src is <tarballs>.
+The configuration is configs/<target>/<the host's file>. The toolchain goes into <prefix>/<target>, or
+<prefix>/HOST-x86_64-w64-mingw32/<target> for Windows (the configuration's CT_PREFIX_DIR, with CT_PREFIX set to
+<prefix>; by default ~/.local/x-tools, where sdk/cmake/sh2eb-elf.cmake looks). The work folder is
+<work>/<host>/<target>, <work> by default build/toolchain under the repository's root. The configuration is copied
+as it is: the package checks that the toolchain's own copy of it (share/<target>-ct-ng.config.bz2) is this commit's
+file, so nothing here edits it. That is also why --tarballs works through HOME: the configuration keeps the upstream
+tarballs in ${HOME}/src (CT_LOCAL_TARBALLS_DIR, and CT_SAVE_TARBALLS saves the ones it downloads there), so HOME is
+pointed at a folder whose src is <tarballs>.
+
+macOS needs Homebrew's packages (README.md, "macOS"): the GNU tools go first on the PATH this script gives
+crosstool-ng, from each package's gnubin folder, and binutils last, as crosstool-ng's own CI does, so that Apple's
+ar and ranlib stay the ones that build the host's programs. crosstool-ng refuses a file system that does not tell a
+from A, macOS's default: there the build and the install go to a case-sensitive sparse disk image beside the work
+folder, and the toolchain is copied out of it to the prefix.
 
 --crosstool-ng is a checkout of crosstool-ng at the submodule's commit, for a tree checked out on Windows and built
 in WSL: git's core.autocrlf gives the submodule CRLF line ends (the repository's .gitattributes doesn't reach into a
@@ -30,10 +45,15 @@ submodule), and its ./bootstrap then stops on "bash\r" (12-12-2026).
 
 --offline runs crosstool-ng in a network namespace of its own (unshare --net), so it can only build from the
 tarballs already there: #659's check that the release's sources alone build the toolchain.
+
+The command line is this one, not main's "<target>/<configuration>" of 053fc38e: the host is what the Windows
+steps, the package's platforms and the install folder depend on, and each host has exactly one configuration file,
+so naming the file added nothing (13-12-2026).
 """
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -41,8 +61,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 SCRIPTS = HERE / "janus-build-scripts"
 CT_NG_SRC = SCRIPTS / "crosstool-ng"
+MACOS = platform.system() == "Darwin"
 
 CONFIG_BY_HOST = {
 	"linux": "native-linux.config",
@@ -63,10 +85,27 @@ WSL_RUN = Path("/run/WSL")
 # binutils is configured with _FILE_OFFSET_BITS=64 and GCC's lto-plugin is not; on Windows long is 32 bits, so the two
 # read ld_plugin_input_file's off_t fields differently and the plugin claims nothing (README, Windows, step 4).
 LTO_PLUGIN_CFLAGS = "-O2 -g -pipe -I{complibs}/include -D_FILE_OFFSET_BITS=64"
+# The disk image's size is a ceiling, not what it takes: a sparse image grows as it is written. The sh2eb-elf
+# build with both multilibs left about 6 GB in .build on Linux (05-12-2026), and the install is 0.3 GB.
+IMAGE_SIZE = "20g"
+# Homebrew's packages whose GNU tools crosstool-ng's configure and scripts call by their plain names (sed, make,
+# grep, tar, libtool, awk, sha512sum, install), from their gnubin folders.
+GNUBIN = ("coreutils", "findutils", "gnu-sed", "gnu-tar", "grep", "make", "libtool", "gawk")
+# Keg-only packages put on the PATH by their bin folder: macOS's own bison (2.3), flex, m4 and makeinfo are older
+# than the configurations' checks (CT_CONFIGURE_has_bison_2_7_or_newer, ...).
+KEG_BIN = ("bison", "flex", "m4", "texinfo", "ncurses")
+# What README.md lists for macOS, installed by the CI's step.
+BREW = ("autoconf", "automake", "bash", "binutils", "bison", "coreutils", "findutils", "flex", "gawk", "gnu-sed",
+	"gnu-tar", "grep", "help2man", "libtool", "lzip", "m4", "make", "meson", "ncurses", "ninja", "texinfo", "wget",
+	"xz", "zstd", "gettext")
 
 
 def log(msg):
 	print(msg, flush=True)
+
+
+def stage(name, start):
+	log(f"build: {name} took {time.monotonic() - start:.0f} s")
 
 
 def run(cmd, env=None, cwd=None):
@@ -83,14 +122,69 @@ def config_value(config, name):
 	raise SystemExit(f"build: {config} has no {name}")
 
 
+def brew_prefix(package=None):
+	cmd = ["brew", "--prefix"] + ([package] if package else [])
+	return Path(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip())
+
+
+def environment():
+	"""The environment crosstool-ng is built and run in: on macOS, the GNU tools first and binutils last."""
+	env = dict(os.environ)
+	if not MACOS:
+		return env
+	first = [brew_prefix(p) / "libexec/gnubin" for p in GNUBIN]
+	first += [brew_prefix(p) / "bin" for p in KEG_BIN]
+	missing = [str(p) for p in first if not p.is_dir()]
+	if missing:
+		raise SystemExit("build: missing Homebrew packages' folders (brew install " + " ".join(BREW) + "):\n  " +
+			"\n  ".join(missing))
+	brew = brew_prefix()
+	env["PATH"] = os.pathsep.join([str(p) for p in first] + [str(brew / "bin"), env["PATH"],
+		str(brew_prefix("binutils") / "bin")])
+	# crosstool-ng's own configure links kconfig against ncurses and gettext's libintl, both keg-only.
+	inc = " ".join(f"-I{brew_prefix(p)}/include" for p in ("ncurses", "gettext"))
+	lib = " ".join(f"-L{brew_prefix(p)}/lib" for p in ("ncurses", "gettext"))
+	env["CPPFLAGS"] = (env.get("CPPFLAGS", "") + " " + inc).strip()
+	env["LDFLAGS"] = (env.get("LDFLAGS", "") + " " + lib).strip()
+	return env
+
+
 def case_sensitive(folder):
-	"""crosstool-ng refuses a file system that does not tell a from A (macOS's default; libyaul-build-scripts#8)."""
+	"""crosstool-ng refuses a file system that does not tell a from A (crosstool-NG.sh, "is *not* case-sensitive!";
+	macOS's default, libyaul-build-scripts#8)."""
+	folder.mkdir(parents=True, exist_ok=True)
 	probe = folder / ".case-probe"
 	probe.write_text("a")
 	try:
 		return not (folder / ".CASE-PROBE").exists()
 	finally:
 		probe.unlink()
+
+
+def attach_image(folder):
+	"""A case-sensitive sparse disk image mounted at folder (made the first time): crosstool-ng checks both its work
+	folder and its prefix."""
+	image = folder.with_suffix(".sparseimage")
+	if not image.exists():
+		run(["hdiutil", "create", image, "-type", "SPARSE", "-size", IMAGE_SIZE, "-fs", "Case-sensitive APFS",
+			"-volname", folder.name], cwd=ROOT)
+	folder.mkdir(parents=True, exist_ok=True)
+	if not os.path.ismount(folder):
+		run(["hdiutil", "attach", image, "-mountpoint", folder, "-nobrowse"], cwd=ROOT)
+	return image
+
+
+def collisions(tree):
+	"""Names in one folder that differ only in case: copied to a case-insensitive file system they would overwrite
+	each other."""
+	found = []
+	for dirpath, dirnames, filenames in os.walk(tree):
+		seen = {}
+		for name in dirnames + filenames:
+			other = seen.setdefault(name.lower(), name)
+			if other != name:
+				found.append(f"{dirpath}: {other} and {name}")
+	return found
 
 
 def crosstool_ng(env, src):
@@ -103,9 +197,11 @@ def crosstool_ng(env, src):
 	with open(src / "bootstrap", "rb") as f:
 		if b"\r\n" in f.readline():
 			raise SystemExit(f"build: {src} has CRLF line ends (a Windows checkout): give --crosstool-ng a clone with LF")
+	start = time.monotonic()
 	run(["./bootstrap"], env=env, cwd=src)
 	run(["./configure", "--enable-local"], env=env, cwd=src)
 	run(["make"], env=env, cwd=src)
+	stage("crosstool-ng's own build", start)
 	return ct_ng
 
 
@@ -161,8 +257,10 @@ def main(argv):
 	ap = argparse.ArgumentParser(description="Builds one toolchain from janus-build-scripts (#19).")
 	ap.add_argument("--target", required=True, choices=("sh2eb-elf", "m68k-elf"))
 	ap.add_argument("--host", required=True, choices=sorted(CONFIG_BY_HOST))
-	ap.add_argument("--prefix", required=True, type=Path)
-	ap.add_argument("--work", type=Path, default=Path("build/toolchain"))
+	ap.add_argument("--prefix", type=Path, default=Path.home() / ".local/x-tools",
+		help="the toolchain goes to PREFIX/<target> (default ~/.local/x-tools)")
+	ap.add_argument("--work", type=Path, default=ROOT / "build/toolchain",
+		help="the work folders' root: <work>/<host>/<target> (default build/toolchain)")
 	ap.add_argument("--tarballs", type=Path, default=None, help="the upstream tarballs' folder (default ~/src)")
 	ap.add_argument("--offline", action="store_true", help="no network: only the tarballs already there")
 	ap.add_argument("--crosstool-ng", type=Path, default=CT_NG_SRC, help="crosstool-ng's source (default the submodule)")
@@ -174,24 +272,35 @@ def main(argv):
 		raise SystemExit("build: the toolchain builds on Linux (for Linux and Windows) and on macOS (README)")
 	started = time.monotonic()
 	config = SCRIPTS / "configs" / args.target / CONFIG_BY_HOST[args.host]
-	prefix = args.prefix.resolve()
-	work = (args.work.resolve() / args.host / args.target)
-	work.mkdir(parents=True, exist_ok=True)
+	prefix = args.prefix.expanduser().resolve()
+	work_root = args.work.expanduser().resolve()
+	work = work_root / args.host / args.target
+	env = environment()
+	ct_ng = crosstool_ng(env, args.crosstool_ng.resolve())
+
+	# On macOS a case-insensitive work folder moves into a case-sensitive image, the install with it; anywhere else
+	# it is an error.
+	stage_prefix = prefix
+	volume = None
 	if not case_sensitive(work):
-		raise SystemExit(f"build: {work} is on a file system that does not tell upper from lower case, which "
-			"crosstool-ng refuses: build on a case-sensitive volume (README, macOS)")
-	env = dict(os.environ)
-	env["CT_PREFIX"] = str(prefix)
+		if not MACOS:
+			raise SystemExit(f"build: {work} is on a file system that does not tell upper from lower case, which "
+				"crosstool-ng refuses: build on a case-sensitive one (README)")
+		volume = work_root / f"{args.host}-{args.target}-cs"
+		attach_image(volume)
+		work = volume / "work"
+		stage_prefix = volume / "x-tools"
+	work.mkdir(parents=True, exist_ok=True)
+	env["CT_PREFIX"] = str(stage_prefix)
 	if args.tarballs:
 		home = work / "home"
 		home.mkdir(exist_ok=True)
 		src = home / "src"
-		args.tarballs.resolve().mkdir(parents=True, exist_ok=True)
+		args.tarballs.expanduser().resolve().mkdir(parents=True, exist_ok=True)
 		if src.is_symlink() or src.exists():
 			src.unlink()
-		src.symlink_to(args.tarballs.resolve(), target_is_directory=True)
+		src.symlink_to(args.tarballs.expanduser().resolve(), target_is_directory=True)
 		env["HOME"] = str(home)
-	ct_ng = crosstool_ng(dict(os.environ), args.crosstool_ng.resolve())
 
 	shutil.copy2(config, work / ".config")
 	if (work / "patches").exists():
@@ -199,7 +308,7 @@ def main(argv):
 	shutil.copytree(SCRIPTS / "patches", work / "patches")
 
 	if args.host == "windows":
-		linux = (args.build_toolchain or prefix / args.target).resolve()
+		linux = (args.build_toolchain or prefix / args.target).expanduser().resolve()
 		if not (linux / "bin" / f"{args.target}-gcc").is_file():
 			raise SystemExit(f"build: the Windows toolchain is built with the Linux one first on PATH: none in {linux}")
 		env["PATH"] = os.pathsep.join([str(mingw_posix_shim(work)), str(linux / "bin"), env["PATH"]])
@@ -214,14 +323,36 @@ def main(argv):
 		flags = ["--map-current-user", "--keep-caps"] + (["--mount"] if hide_wsl else []) + (["--net"] if args.offline else [])
 		inner = (f"mount -t tmpfs none {WSL_RUN} && " if hide_wsl else "") + 'exec "$0" "$@"'
 		cmd = ["unshare", *flags, "sh", "-c", inner, *cmd]
-	log(f"build: {args.target} for {args.host} from {config.relative_to(HERE.parents[1])} into {toolchain}")
+	log(f"build: {args.target} for {args.host} from {config.relative_to(ROOT)} into {toolchain}, work {work}")
 	t = time.monotonic()
-	run(cmd, env=env, cwd=work)
-	log(f"build: crosstool-ng took {time.monotonic() - t:.0f} s")
+	try:
+		run(cmd, env=env, cwd=work)
+	finally:
+		stage("crosstool-ng", t)
+
+	if volume:
+		t = time.monotonic()
+		clash = collisions(stage_prefix / args.target)
+		if clash:
+			raise SystemExit("build: names that differ only in case, which a case-insensitive file system can't "
+				"hold:\n  " + "\n  ".join(clash))
+		if toolchain.exists():
+			shutil.rmtree(toolchain)
+		prefix.mkdir(parents=True, exist_ok=True)
+		# ditto keeps the tree's symbolic and hard links, as crosstool-ng installed them.
+		run(["ditto", stage_prefix / args.target, toolchain], cwd=ROOT)
+		stage("the copy out of the case-sensitive image", t)
+		run(["hdiutil", "detach", volume], cwd=ROOT)
 
 	if args.host == "windows":
 		windows_after(args.target, work, toolchain, env, config_value(config, "CT_GCC_VERSION"))
-	log(f"build: {toolchain} in {time.monotonic() - started:.0f} s")
+	elif args.target == "sh2eb-elf":
+		# The Windows toolchain's own is installed where it runs: package.py does it on Windows (its gcc is an .exe).
+		t = time.monotonic()
+		run(["cmake", f"-DSATURN_TOOLCHAIN={toolchain}", f"-DBUILD_DIR={work_root / 'nosys'}", "-P",
+			HERE / "nosys/install.cmake"], env=env, cwd=ROOT)
+		stage("nosys.specs", t)
+	stage(f"{toolchain}, in all,", started)
 	return 0
 
 

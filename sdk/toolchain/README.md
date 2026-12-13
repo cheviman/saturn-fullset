@@ -333,12 +333,16 @@ two, each pair of Mach-O programs joined with `lipo`, every other file the same 
 
 crosstool-ng refuses a file system that does not tell upper from lower case, which is macOS's default
 (libyaul-build-scripts#8, where a user fell back to Docker): the build and the toolchain go on a case-sensitive APFS
-volume, which a disk image gives without touching the system's:
+volume, which a disk image gives without touching the system's. `build.py` makes it: when the work folder is not
+case-sensitive it creates a sparse image beside it (`<work>/macos-<target>-cs.sparseimage`), builds and installs
+there, copies the toolchain out to the prefix with `ditto` (refusing names that differ only in case) and detaches it.
+It also puts Homebrew's GNU tools first on the PATH, from their `gnubin` folders, and binutils last, as
+crosstool-ng's own CI does, so that Apple's `ar` and `ranlib` still build the host's programs:
 
 ```
-hdiutil create -size 30g -fs "Case-sensitive APFS" -volname ct -type SPARSE ~/ct.sparseimage
-hdiutil attach ~/ct.sparseimage -mountpoint /Volumes/ct
-python3 sdk/toolchain/build.py --target sh2eb-elf --host macos --prefix /Volumes/ct/x-tools --work /Volumes/ct/work
+brew install autoconf automake bash binutils bison coreutils findutils flex gawk gettext gnu-sed gnu-tar grep \
+  help2man libtool lzip m4 make meson ncurses ninja texinfo wget xz zstd
+python3 sdk/toolchain/build.py --target sh2eb-elf --host macos
 ```
 
 `//?` Not run yet (12-12-2026): no Mac here. CI's two macOS runners (`.github/workflows/package.yml`) are the first
@@ -352,10 +356,14 @@ library alone; it has not run on macOS either.
 that the toolchain's own copy of its configuration is this commit's file, `tools/package/README.md`):
 
 ```
-python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos --prefix <folder>
+python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos [--prefix <folder>]
 ```
 
-For `--host windows` it also does steps 2, 4, 5 and the link copies of step 6 of the Windows section (the mingw-w64
+The toolchain goes to `<prefix>/<target>` (`~/.local/x-tools` by default, where `sdk/cmake/sh2eb-elf.cmake` looks),
+the work to `build/toolchain/<host>/<target>` (or `--work`), and each stage says how long it took. For sh2eb-elf on
+Linux and macOS it installs `nosys.specs` last (`nosys/install.cmake`); the Windows toolchain's is installed by
+the package on Windows, where its `.exe` runs. CI's two workflows build with it: `.github/workflows/sdk.yml` (the
+SDK's checks) and `.github/workflows/package.yml` (the packages). For `--host windows` it also does steps 2, 4, 5 and the link copies of step 6 of the Windows section (the mingw-w64
 posix shim, the LTO plugin with a 64-bit off_t, `libwinpthread-1.dll`, the links as files), and step 3's mount
 namespace when it runs in WSL. `--tarballs <folder>` keeps the upstream tarballs there (through HOME, since the
 configuration names `${HOME}/src`), and `--offline` builds in a network namespace of its own, from those tarballs
