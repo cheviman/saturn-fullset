@@ -2904,6 +2904,17 @@ python3 sdk/tests/vdp1_orderlist.py build/sdk --control alloc
 python3 sdk/tests/vdp1_orderlist.py build/sdk --control patch
 ```
 
+The VDP1's two frame buffers share one CPU window, `VDP1_FB(offset)` from 0x25C80000 for 256 KB: the CPU reaches
+only the screen being drawn, and the 256 KB after it are reserved (ST-013-R3, p. 18). `VDP1_FB_POINT`, which put
+the other buffer there, is gone (#725). The check, [`tests/vdp1_fb_point.py`](tests/vdp1_fb_point.py), compiles a
+file that includes `<janus.h>` and `<vdp1/vram.h>` against a build's headers and stops if the macro is defined;
+`--control` runs it on a build of a tree from before #725, where it must be found.
+
+```
+python3 sdk/tests/vdp1_fb_point.py build/sdk
+python3 sdk/tests/vdp1_fb_point.py <build of the SDK before #725> --control
+```
+
 The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
 
 ```
