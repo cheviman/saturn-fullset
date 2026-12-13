@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.5
+# Version:      0.3.6
 # Created:      30-11-2026
-# Modified:     12-12-2026 (#716 game2d_sync); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -186,3 +186,13 @@ foreach(_control IN ITEMS "game2d_sync|AHEAD=0" "game2d_sync_ahead|AHEAD=1" "gam
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/sync_map.png" FORMAT tile4)
 endforeach()
 
+# drawSpriteRotated (rotated.c, #719) with the Cheviman Ports logo, which rotated.py reads; its control turns every
+# case 1024 steps more.
+foreach(_control IN ITEMS "game2d_rotated|ANGLE_SHIFT=0" "game2d_rotated_control|ANGLE_SHIFT=1024")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES rotated.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D ROTATED")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/logo.png" FORMAT sprite16 FRAME 144x96)
+endforeach()

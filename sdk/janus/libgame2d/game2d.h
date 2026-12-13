@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.3
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716 setFrameSync); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
  *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
@@ -543,6 +543,29 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  * Example: drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
  */
 extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, int height, Flip flip);
+
+// drawSpriteRotated's angle: GAME_TURN steps a whole turn (gamemath's angle_t, its sine table's 1024 a turn under the
+// top 10 bits), and its scale: GAME_SCALE_ONE the frame's own size.
+#define GAME_TURN			65536
+#define GAME_SCALE_ONE			256
+
+/**
+ * One of a sprite's frames turned and scaled about its centre (#719).
+ *
+ * (x, y): where the frame's centre dot is drawn, the dot (width - 1) / 2, (height - 1) / 2 of the frame (ST-013-R3,
+ * Figure 6.1, p. 73: the centre zoom point, its fraction dropped). angle: clockwise on the screen, GAME_TURN a turn;
+ * any int, taken modulo GAME_TURN. scale: GAME_SCALE_ONE is the frame's size, 2 * GAME_SCALE_ONE twice; 0 or less
+ * stops on an assert. flip: as drawSpriteFrame's. A VDP1 distorted sprite whose four corners are liblayer2d's
+ * sprite_turn's (sprite_turn.h: each corner exact, rounded once to the nearest dot); they must be inside
+ * -1024..1023 on the screen, which the draw list checks. A frame whose turned box has no dot on the screen adds
+ * no command.
+ *
+ * Cost: 1 command, the dots of the turned box, and about 1,500 cycles.
+ * //? The cycles are an estimate from sprite_turn's eight products; cost.py hasn't measured this call.
+ *
+ * Example: drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
+ */
+extern void drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, Flip flip);
 
 /*
  * Buttons.

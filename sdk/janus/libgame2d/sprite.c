@@ -1,10 +1,10 @@
 /**
  *    Name:         sprite.c
  *    Description:  libgame2d's sprites (#46): satasset's sprite sheets placed in VDP1 VRAM and drawn a frame at a
- *                  time, at their size or scaled.
- *    Version:      0.2.1
+ *                  time, at their size, scaled, or turned and scaled.
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#352: the sheet copied in one go)
+ *    Modified:     12-12-2026 (#719: drawSpriteRotated; 02-12: #352 the sheet copied in one go)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -15,7 +15,9 @@
 
 #include <dbgio.h>
 #include <vdp.h>
+#include <vdp1/corners.h>
 
+#include "../liblayer2d/sprite_turn.h"
 #include "../liblayer2d/sprite_vram.h"
 
 #include "game2d-internal.h"
@@ -31,6 +33,11 @@
 
 // A 256-colour bank's number counts in 256 of the dot's codes (6.4, p. 99: the bank's low 8 bits are 0).
 #define BANK_SHIFT		8
+
+// GAME_SCALE_ONE is 256 and fix16_t's one 65536: a scale times this is its fix16_t.
+#define SCALE_FIX16_SHIFT	8
+static_assert((GAME_SCALE_ONE << SCALE_FIX16_SHIFT) == FIX16(1.0), "GAME_SCALE_ONE in fix16_t");
+static_assert(GAME_TURN == (UINT16_MAX + 1), "GAME_TURN is angle_t's turn");
 
 // The vertices hold -1024 to 1023 (6.7, p. 105).
 #define VERTEX_MIN		(-1024)
@@ -234,4 +241,48 @@ drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, int height, 
 	out.points[1].x = (int16_t)(x + width - 1);
 	out.points[1].y = (int16_t)(y + height - 1);
 	draw_list_sprite_add(&out, GAME_DEPTH);
+}
+
+void
+drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, Flip flip)
+{
+	GAME2D_READY("drawSpriteRotated");
+	_check(&sprite, frame);
+	assert((scale > 0) && "drawSpriteRotated: a scale of 0 or less");
+
+	x -= __game2d.camera.x;
+	y -= __game2d.camera.y;
+
+	draw_list_sprite_t out;
+	const sprite_turn_t turn = {
+		.position = { .x = (int16_t)x, .y = (int16_t)y },
+		.zoom_point = VDP1_CMDT_ZOOM_POINT_CENTER,
+		.scale_x = (fix16_t)(scale << SCALE_FIX16_SHIFT),
+		.scale_y = (fix16_t)(scale << SCALE_FIX16_SHIFT),
+		// Modulo a turn: angle_t is the turn's 16 bits.
+		.angle = (angle_t)(unsigned int)angle,
+		.rule = 0
+	};
+	int16_vec2_t corners[VDP1_CORNERS_COUNT];
+
+	sprite_turn_corners(&turn, (uint16_t)sprite.width, (uint16_t)sprite.height, corners);
+
+	// The turned box's bounds: nothing is added when none of it is on the screen, as the other calls.
+	int left = corners[0].x;
+	int right = corners[0].x;
+	int top = corners[0].y;
+	int bottom = corners[0].y;
+
+	for (uint32_t i = 1; i < VDP1_CORNERS_COUNT; i++) {
+		left = (corners[i].x < left) ? corners[i].x : left;
+		right = (corners[i].x > right) ? corners[i].x : right;
+		top = (corners[i].y < top) ? corners[i].y : top;
+		bottom = (corners[i].y > bottom) ? corners[i].y : bottom;
+	}
+	if (!__game2d_visible(left, top, right - left + 1, bottom - top + 1)) {
+		return;
+	}
+
+	_sprite_set(&out, &sprite, frame, flip);
+	sprite_turn_add(&out, &turn, GAME_DEPTH);
 }
