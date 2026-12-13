@@ -2,9 +2,9 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716: the frame sync)
+ *    Modified:     12-12-2026 (#717: the tables written with the registers; #716: the frame sync)
  *    Author:       Sebastian Toyos
  */
 
@@ -62,6 +62,11 @@ typedef struct game2d_state {
 	// Called by endFrame before the frame closes, once a tile map was loaded: tile_map.c sets it, so a program
 	// without tile maps doesn't link them.
 	void (*frame_end)(void);
+	// Called in the VBLANK-IN where a frame's VDP2 registers are committed, once a line scroll was set (#717):
+	// writes that frame's VRAM tables, so they change with the registers. shown: FRAME_SYNC_FIELD's, whose commit is
+	// the frame before's (setFrameSync); tables_keep then keeps this frame's for the next. tile_map.c sets both.
+	void (*tables_write)(bool shown);
+	void (*tables_keep)(void);
 } game2d_state_t;
 
 extern game2d_state_t __game2d;

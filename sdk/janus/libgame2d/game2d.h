@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
  *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
@@ -203,9 +203,9 @@ typedef enum FrameSync {
  * the frame buffers by itself every field, and erases the one on the screen while it is shown (Table 4.3 (a), p. 41),
  * so no write of the program's has to reach a blank in time. A frame's list is drawn in the field after its endFrame
  * and shown in the one after that. The VDP2's registers of that frame are committed at the VBLANK-IN before that
- * field, from a copy endFrame keeps, so the tile maps and the background change with the sprites. Writes to VRAM
- * (the tiles a scroll brings in, the tables of line scroll, windows and the back gradient) take effect when they
- * are made, a field ahead of the registers.
+ * field, from a copy endFrame keeps, so the tile maps and the background change with the sprites, and
+ * setTileMapLineScroll's tables are written in that blank with them. The tiles a scroll brings into a map are
+ * written into VRAM when drawTileMap is called, a field ahead of the registers, outside the window on the screen.
  *
  * What a list doesn't draw in its field is cut, and a game in this mode keeps each frame inside one field. A frame
  * whose code takes longer is shown a field later, and the field between shows the frame before (the VDP1 draws the
@@ -980,6 +980,47 @@ extern void unloadTileMaps(void);
  * Example: setTileMapFront(trees, true);
  */
 extern void setTileMapFront(TileMap map, bool front);
+
+// setTileMapLineScroll's offsets: one a display line.
+#define GAME_LINE_SCROLL_LINES		GAME_HEIGHT
+
+/**
+ * Moves each display line of a tile map across by its own offset: waves, heat, a road's curve, parallax by bands
+ * (#717).
+ *
+ * map: the first or the second map loaded (NBG0 and NBG1 have the VDP2's line scroll tables, ST-058-R2 5.3, p. 131);
+ * an assert stops another. offsets: GAME_LINE_SCROLL_LINES ints, offsets[i] the dots line i of the screen shows the
+ * map further right than drawTileMap put it, -1024 to 1023; NULL takes the line scroll off. The table is copied:
+ * the array may change after the call. The map must fill its page whole, a side of 64, 32, 16, 8, 4, 2 or 1 tiles
+ * (liblayer2d's scroll_plane: the lines show rows and columns outside the scroll's window), or the load's assert
+ * names it.
+ *
+ * The frame's table goes in with its VDP2 registers, in the vertical blank where they are committed (both
+ * syncs, setFrameSync), so the lines change with the sprites and never in the middle of a field. The first call
+ * for a map places the maps again (the table's VRAM is planned with theirs), with the display off a field, as a load
+ * does: call it first where a load would go, then every frame as needed.
+ *
+ * Cost: GAME_LINE_SCROLL_LINES words copied, about 2,000 cycles, and as many written into VRAM in the blank.
+ * //? The cycles are an estimate (a word a few cycles); cost.py hasn't measured it.
+ *
+ * Example: for (int i = 0; i < GAME_LINE_SCROLL_LINES; i++) waves[i] = sine_table[(i + t) & 63] >> 4;
+ *          setTileMapLineScroll(sea, waves);
+ */
+extern void setTileMapLineScroll(TileMap map, const int *offsets);
+
+/**
+ * Draws a tile map in blocks of size x size dots, each the colour of its top-left dot (ST-058-R2 p. 117): a
+ * transition, a hit, a dream (#717).
+ *
+ * map: any map loaded. size: 1 (none) to 16. The VDP2 has one mosaic size for all its screens (MZCTL, p. 118):
+ * maps with a mosaic share it, and an assert stops a second size while another map has one. Its VDP2 register goes
+ * with the frame's, from this frame on. The blocks lie on the screen's grid, from its top-left dot.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapMosaic(level, 1 + fade_step / 4);
+ */
+extern void setTileMapMosaic(TileMap map, int size);
 
 /**
  * A tile map, in this frame: one that a frame doesn't draw isn't on the screen.

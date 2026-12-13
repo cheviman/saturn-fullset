@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716: setFrameSync's one field a frame; 08-12: #46 the list clears the whole screen,
+ *    Modified:     12-12-2026 (#717: the VRAM tables written with the registers; #716: setFrameSync's one field a
+ *                  frame; 08-12: #46 the list clears the whole screen,
  *                  no VDP1 erase; 01-12: #406)
  *    Author:       Sebastian Toyos
  *
@@ -106,6 +107,21 @@ _drawn(void *work)
 
 	__vdp2_commit(COMMIT_LEVEL);
 	__vdp2_commit_wait(COMMIT_LEVEL);
+	// Still in the vertical blank: the frame's tables go in with its registers (#717).
+	if (__game2d.tables_write != NULL) {
+		__game2d.tables_write(false);
+	}
+}
+
+// FRAME_SYNC_FIELD's (#717): Janus's last VBLANK-IN callback, after the commit endFrame asked for (vdp.h), writes
+// the tables of the frame whose registers it committed, the frame before's, and lets the slot go.
+static void
+_field_tables(void *work)
+{
+	(void)work;
+
+	__game2d.tables_write(true);
+	vdp_sync_vblank_in_after_clear();
 }
 
 // Opens the frame's list: the preamble, and in FRAME_SYNC_LIST the polygon over the whole screen, the frame's clear
@@ -228,12 +244,18 @@ _field_end(void)
 
 	draw_list_submit();
 	vdp1_sync();
+	if (__game2d.tables_write != NULL) {
+		vdp_sync_vblank_in_after_set(_field_tables, NULL);
+	}
 	vdp2_sync();
 	// Ends at the VBLANK-OUT after this field's VBLANK-IN, which committed the registers.
 	vdp1_sync_wait();
 
 	memcpy(&_regs_shown, &regs_now, sizeof(regs_now));
 	memcpy(&vdp2_regs_shadow, &regs_now, sizeof(regs_now));
+	if (__game2d.tables_keep != NULL) {
+		__game2d.tables_keep();
+	}
 }
 
 void

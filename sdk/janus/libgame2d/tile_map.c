@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
+ *    Modified:     12-12-2026 (#717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -64,6 +64,23 @@ static const vdp2_scrn_t _screens[GAME_TILE_MAPS_MAX] = {
 	VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SCRN_NBG2, VDP2_SCRN_NBG3
 };
 
+// setTileMapLineScroll's maps (#717): NBG0 and NBG1, the screens with a line scroll table (ST-058-R2 5.3, p. 131).
+#define LINE_MAPS		2
+// A line's offset: the table's horizontal scroll keeps 11 integer bits (Figure 5.5, p. 133; scroll_plane.c's mask).
+#define LINE_OFFSET_MIN		(-1024)
+#define LINE_OFFSET_MAX		1023
+// The mosaic's blocks: 1 to 16 dots each way (MZCTL, p. 118); 1 is none.
+#define MOSAIC_MAX		16
+
+// Each line map's table as setTileMapLineScroll left it this frame, and FRAME_SYNC_FIELD's of the frame before,
+// which endFrame commits a field later (setFrameSync): the plane's horizontal scroll a line adds, as fix16_t.
+static fix16_t _line_x[LINE_MAPS][GAME_LINE_SCROLL_LINES];
+static fix16_t _line_x_shown[LINE_MAPS][GAME_LINE_SCROLL_LINES];
+static bool _line_on[LINE_MAPS];
+static bool _line_on_shown[LINE_MAPS];
+// Each map's mosaic size, 1 for none.
+static uint8_t _mosaic[GAME_TILE_MAPS_MAX];
+
 // The maps this frame has drawn so far on, and the others off.
 static void
 _display_set(void)
@@ -105,6 +122,53 @@ _priorities_set(void)
 	}
 }
 
+// The line map i's table x: the CPU writes it into VRAM now and turns the screen's line scroll on in Janus's VDP2
+// register shadow (plane_lines_set): one horizontal scroll a display line.
+static void
+_lines_write(uint32_t i, const fix16_t *x)
+{
+	const plane_lines_t lines = { .interval = 0, .x = x, .y = NULL, .zoom = NULL };
+
+	plane_lines_set(&_layer, _screens[i], &lines);
+}
+
+// The VBLANK-IN's (frame.c, __game2d.tables_write): the tables of the frame whose registers were just committed, in
+// the vertical blank, so the lines change with the registers and not in the middle of a field (#717).
+static void
+_tables_write(bool shown)
+{
+	for (uint32_t i = 0; (i < LINE_MAPS) && (i < _count); i++) {
+		if (shown ? _line_on_shown[i] : _line_on[i]) {
+			_lines_write(i, shown ? _line_x_shown[i] : _line_x[i]);
+		}
+	}
+}
+
+// FRAME_SYNC_FIELD's, after the commit: this frame's tables are the next commit's.
+static void
+_tables_keep(void)
+{
+	memcpy(_line_x_shown, _line_x, sizeof(_line_x));
+	memcpy(_line_on_shown, _line_on, sizeof(_line_on));
+}
+
+// The mosaic of every map that has one: one size for all the screens (MZCTL holds one, p. 118), in Janus's VDP2
+// register shadow.
+static void
+_mosaic_set(void)
+{
+	uint8_t screens = 0;
+	uint8_t size = 1;
+
+	for (uint32_t i = 0; i < _count; i++) {
+		if (_mosaic[i] > 1) {
+			screens |= (uint8_t)_screens[i];
+			size = _mosaic[i];
+		}
+	}
+	plane_mosaic_set(&_layer, screens, size, size);
+}
+
 // The maps' planes placed again, all of them: the plan of their banks and reads is one for all (plane_banks). With
 // the display off, the CPU reaches any bank, timings or not (p. 35 asks for them in the display interval).
 static void
@@ -122,6 +186,14 @@ _planes_set(void)
 
 	plane_layer_set(&_layer, _planes, _count, &config);
 	_priorities_set();
+	// plane_layer_set took the line scroll and the mosaic off (#717): they go back, the tables written now while the
+	// display is off.
+	for (uint32_t i = 0; (i < LINE_MAPS) && (i < _count); i++) {
+		if (_line_on[i]) {
+			_lines_write(i, _line_x[i]);
+		}
+	}
+	_mosaic_set();
 	// plane_layer_set put every plane at scroll (0, 0) with its window there: a map this frame drew before the load
 	// goes back where it was drawn, its window written again by the CPU while the display is off (#374).
 	for (uint32_t i = 0; i < _count; i++) {
@@ -214,6 +286,16 @@ unloadTileMaps(void)
 	_count = 0;
 	_unloads++;
 	__game2d.frame_end = NULL;
+	// The maps' line scroll and mosaic go with them (#717); the next placement turns both off.
+	for (uint32_t i = 0; i < LINE_MAPS; i++) {
+		_line_on[i] = false;
+		_line_on_shown[i] = false;
+	}
+	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
+		_mosaic[i] = 1;
+	}
+	__game2d.tables_write = NULL;
+	__game2d.tables_keep = NULL;
 }
 
 static void
@@ -265,4 +347,55 @@ getTile(TileMap map, int x, int y)
 		return GAME_NO_TILE;
 	}
 	return PLANE_CELL_TILE(plane->map[((y / side) * plane->map_width) + (x / side)]);
+}
+
+void
+setTileMapLineScroll(TileMap map, const int *offsets)
+{
+	GAME2D_READY("setTileMapLineScroll");
+	_check(map);
+
+	const uint32_t i = map.index;
+
+	assert((i < LINE_MAPS) && "setTileMapLineScroll: only the first two maps loaded (NBG0, NBG1) have line scroll tables");
+	if (offsets == NULL) {
+		if (_line_on[i]) {
+			_line_on[i] = false;
+			plane_lines_set(&_layer, _screens[i], NULL);
+		}
+		return;
+	}
+	for (uint32_t line = 0; line < GAME_LINE_SCROLL_LINES; line++) {
+		assert((offsets[line] >= LINE_OFFSET_MIN) && (offsets[line] <= LINE_OFFSET_MAX) &&
+		    "setTileMapLineScroll: an offset past -1024..1023 (the table's 11 integer bits)");
+		// A line moved right is the plane's scroll less the offset.
+		_line_x[i][line] = fix16_int32_from(-offsets[line]);
+	}
+	if (!_planes[i].line_scroll) {
+		// The table's room is planned with the maps' (scroll_plane.h): they are placed again, as a load does.
+		_planes[i].line_scroll = true;
+		_line_on[i] = true;
+		_planes_set();
+	} else if (!_line_on[i]) {
+		// The VDP2 reads no table of the screen until the registers that turn it on are committed: written now.
+		_line_on[i] = true;
+		_lines_write(i, _line_x[i]);
+	}
+	__game2d.tables_write = _tables_write;
+	__game2d.tables_keep = _tables_keep;
+}
+
+void
+setTileMapMosaic(TileMap map, int size)
+{
+	GAME2D_READY("setTileMapMosaic");
+	_check(map);
+	assert((size >= 1) && (size <= MOSAIC_MAX) && "setTileMapMosaic: a size past 1..16 (MZCTL)");
+
+	for (uint32_t i = 0; i < _count; i++) {
+		assert(((i == map.index) || (size == 1) || (_mosaic[i] <= 1) || (_mosaic[i] == size)) &&
+		    "setTileMapMosaic: another map has a mosaic of another size, and the VDP2 has one for all (MZCTL)");
+	}
+	_mosaic[map.index] = (uint8_t)size;
+	_mosaic_set();
 }
