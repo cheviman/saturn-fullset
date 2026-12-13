@@ -243,7 +243,9 @@ class Site:
 				continue
 			m = re.match(r"^(\s{0,3})(#{1,6})\s+(.*?)\s*#*\s*$", line) if fence is None else None
 			if m and not re.search(r"\{#[^}]*\}\s*$", m.group(3)):
-				slug = github_slug(m.group(3))
+				# The slug of the heading as GitHub shows it: before prose() escaped it for Doxygen.
+				slug = github_slug(m.group(3).replace("&lt;", "<").replace("&gt;", ">").replace("\\@", "@")
+					.replace("\\\\", "\\"))
 				label = label_of(f"{page}_{slug}")
 				self.anchors[(source, slug)] = label
 				line = f"{m.group(1)}{m.group(2)} {m.group(3)} {{#{label}}}"
@@ -325,7 +327,7 @@ def readme_slices(site, guides):
 				"not one: the README changed, move the cut")
 		starts.append((found[0], cut["page"]))
 	starts.sort()
-	if starts[0][0] != 0:
+	if not starts or starts[0][0] != 0:
 		raise SystemExit("build.py: guides.json: the first cut isn't sdk/README.md's first line")
 	slices = []
 	for n, (start, page) in enumerate(starts):
@@ -408,7 +410,8 @@ def sgl_exceptions_page(site):
 	"""Every `SGL exception` comment in libsgl's code, where it is and its first sentence: the list #662 asks for, made
 	from the code so it can't fall behind it."""
 	rows = []
-	libsgl = JANUS / "libsgl"
+	# This checkout's libsgl, like the other pages (--headers-from changes only the headers).
+	libsgl = ROOT / "sdk" / "janus" / "libsgl"
 	for path in sorted(libsgl.rglob("*")):
 		if path.suffix not in (".c", ".h", ".sx", ".s") or not path.is_file():
 			continue
@@ -428,7 +431,7 @@ def sgl_exceptions_page(site):
 				k += 1
 			sentence = " ".join(words)
 			sentence = re.split(r"(?<=\.)\s", sentence, maxsplit=1)[0].rstrip("*/ ").strip()
-			rel = path.relative_to(JANUS.parents[1]).as_posix()
+			rel = path.relative_to(ROOT).as_posix()
 			sentence = sentence.replace("|", "\\|")
 			rows.append(f"| [{path.name}:{number}]({BLOB}{rel}#L{number}) | {sentence} |")
 	lines = ["# libsgl's SGL exceptions {#sgl_exceptions}", "",
@@ -488,6 +491,8 @@ def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
 	if html.exists():
 		shutil.rmtree(html)
 	log = out / "doxygen-warnings.log"
+	if log.exists():
+		log.unlink()
 	awesome = DOCS / "doxygen-awesome-css"
 	if not (awesome / "doxygen-awesome.css").is_file():
 		raise SystemExit("build.py: sdk/docs/doxygen-awesome-css is empty: git submodule update --init "
@@ -631,6 +636,8 @@ def control(args, doxygen):
 	function, the broken reference and the header with no @file must fail; the documented twin must pass, or the
 	check fails everything."""
 	base = (args.out.parent / "docs-control").resolve()
+	# Each run from nothing: no page or log of an earlier one.
+	shutil.rmtree(base, ignore_errors=True)
 	cases = {
 		"undocumented": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
 			"/**\n * @brief A documented function.\n * @param x A number.\n */\nvoid docs_control_documented(int x);\n\n"
