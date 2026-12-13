@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_FRT_H_
 #define _JANUS_CPU_FRT_H_
 
+/// @file
+/// @brief The CPU free-running timer (FRT): divisors, 1ms tick counts, registers and IRQ handlers.
+
 #include <stdbool.h>
 
 #include <sys/cdefs.h>

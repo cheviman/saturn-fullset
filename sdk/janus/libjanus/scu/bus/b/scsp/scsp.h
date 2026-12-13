@@ -20,6 +20,11 @@
 #ifndef _JANUS_SCSP_H_
 #define _JANUS_SCSP_H_
 
+/// @file
+/// @brief The sound API: the SH-2's side of Janus's 68000 sound driver, its samples, songs, feeds and
+/// CD audio.
+/// A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver().
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -43,36 +48,56 @@ __BEGIN_DECLS
 void scsp_init(void);
 
 /* What the scsp_sound_* calls return: 0, or one of these. */
+/// @brief What the scsp_sound_* calls return when they succeeded (0).
 #define SCSP_SOUND_OK			0
+/// @brief The sample doesn't fit in the sound RAM left (-1).
 #define SCSP_SOUND_ERROR_NO_ROOM	(-1)	/* the sample doesn't fit in the sound RAM left */
+/// @brief A value out of its range, or a sample the call can't take (-2).
 #define SCSP_SOUND_ERROR_ARGUMENT	(-2)	/* a value out of its range, or a sample the call can't take */
+/// @brief The queue has no room: SCSP_SOUND_QUEUE_LENGTH - 1 commands wait already (-3).
 #define SCSP_SOUND_ERROR_QUEUE_FULL	(-3)	/* SCSP_SOUND_QUEUE_LENGTH - 1 commands wait already */
+/// @brief scsp_sound_init() was not called (-4).
 #define SCSP_SOUND_ERROR_NOT_LOADED	(-4)	/* scsp_sound_init() was not called */
+/// @brief The driver hasn't cleared the feed's ring yet: ask again (-5).
 #define SCSP_SOUND_ERROR_NOT_READY	(-5)	/* the driver hasn't cleared the feed's ring yet: ask again */
 
 /* The most samples a slot plays straight from the sample: LSA and LEA are 16-bit counts of samples from SA
  * (ST-077-R2 p. 37). A longer sample plays through a ring that scsp_sound_sample_load() reserves after it, which
  * the driver keeps filling from the sample while the slot plays the ring (scsp/sound.h, #175). */
+/// @brief The most samples a slot plays straight from the sample; a longer one plays through a ring.
 #define SCSP_SOUND_SAMPLES_MAX		0x10000
 
 /* A sample in sound RAM, as scsp_sound_sample_load() left it. */
+/// @brief A sample in sound RAM, as scsp_sound_sample_load() left it.
 typedef struct scsp_sound_sample {
+	/// @brief The sample's byte address in sound RAM, even.
 	uint32_t address;	/* byte address in sound RAM, even */
+	/// @brief The sample's length, in samples.
 	uint32_t length;	/* in samples */
+	/// @brief True when the samples are 8-bit bytes, false when they are 16-bit words.
 	bool pcm8b;		/* 8-bit samples; 16-bit if false */
+	/// @brief The ring's byte address in sound RAM for a sample longer than a slot reaches;
+	/// 0 for a sample of SCSP_SOUND_SAMPLES_MAX samples or fewer.
 	uint32_t ring;		/* a longer sample than SCSP_SOUND_SAMPLES_MAX: its ring's byte address in sound
 				 * RAM (SCSP_SOUND_RING_SAMPLES samples); 0 for a shorter one */
 } scsp_sound_sample_t;
 
 /* How a slot plays a sample. */
+/// @brief How a slot plays a sample.
 typedef struct scsp_sound_play {
+	/// @brief The octave, -8 to 7.
 	int8_t oct;		/* -8 to 7: the octave (ST-077-R2 p. 73) */
+	/// @brief 0 to 1023: with oct, the rate is 2^oct * (1024 + fns) / 1024 of the sample's own.
 	uint16_t fns;		/* 0 to 1023: with oct, the rate is 2^oct * (1024 + fns) / 1024 of the
 				 * sample's own; 0 and 0 play it as it was sampled */
+	/// @brief TL: 0 the loudest, each step about 0.4 dB down.
 	uint8_t level;		/* TL: 0 the loudest, each step about 0.4 dB down (p. 72, Table 4.18) */
+	/// @brief DIPAN: 0 the centre, 0x01-0x0F the right, 0x11-0x1F the left.
 	uint8_t pan;		/* DIPAN: 0 the centre, 0x01-0x0F the right (the left down 3 dB a step, 0x0F
 				 * none of it), 0x11-0x1F the left (p. 86, Table 4.28) */
+	/// @brief True to loop from loop_start to the end; false plays one pass.
 	bool loop;		/* loop from loop_start to the end; one pass if false */
+	/// @brief In samples from the sample's start; with loop, the last sample starts the loop again.
 	uint32_t loop_start;	/* in samples from the sample's start; with loop, the sample's last sample is
 				 * the loop's first again (p. 38: the data at LSA and at LEA are the same) */
 } scsp_sound_play_t;
@@ -80,27 +105,92 @@ typedef struct scsp_sound_play {
 /* Stops the 68000 (SMPC's SNDOFF), sets MEM4MB and MVOL, copies the driver into sound RAM from address 0 and
  * starts the 68000 (SNDON). Every sample loaded before is forgotten: sound RAM after the driver is free again.
  * First of all, while the driver loaded before still runs, it calls the hook below, if one is set. */
+/// @brief Stops the 68000, clears the DSP's program, sets MEM4MB and MVOL, copies the driver into sound
+/// RAM
+/// and starts it.
+/// @chip SCSP (common control, DSP program, sound RAM)
+/// @chip SMPC (smpc_smc_sndoff_call, smpc_smc_sndon_call)
+/// @details Every sample loaded before is forgotten: sound RAM after the driver is free again.
+/// First it calls the hook set with scsp_sound_init_hook_set(), while the driver runs, and unsets it.
+/// @par Example
+/// @code{.c}
+/// scsp_sound_init_hook_set(NULL);
+/// scsp_sound_init();
+/// uint32_t room = scsp_sound_free_get();
+/// if (room == 0) {
+/// 	return;
+/// }
+/// @endcode
 void scsp_sound_init(void);
 
 /* What keeps sound RAM of its own and writes there by itself, such as a streamed sound's feed (codec/stream.h), is
  * told before scsp_sound_init() takes that sound RAM back, so it stops before samples are loaded over it (#409,
  * Sebastian Toyos, 01-12-2026). One hook at a time; NULL (as at the program's start) for none. The hook may queue
  * commands to the driver, which still runs: it isn't called from an interrupt handler. */
+/// @brief Called by scsp_sound_init() before it takes the sound RAM back.
+/// A feed (codec/stream.h) uses it to stop before samples are loaded over its ring.
 typedef void (*scsp_sound_init_hook_t)(void);
 
+/// @brief Sets the hook scsp_sound_init() calls before it takes the sound RAM back.
+/// @param hook The hook to call, or NULL for none.
+/// @details One hook at a time; none at the program's start, and none again once scsp_sound_init()
+/// called it.
+/// The hook may queue commands to the driver, which still runs.
+/// @par Example
+/// @code{.c}
+/// void (*hook)(void) = NULL;
+/// scsp_sound_init_hook_set(hook);
+/// @endcode
 void scsp_sound_init_hook_set(scsp_sound_init_hook_t hook);
 
 /* Bytes of sound RAM left for samples. 0 before scsp_sound_init(), and when sound RAM is full. */
+/// @brief Returns the bytes of sound RAM left for samples.
+/// @return The bytes left: 0 before scsp_sound_init() and when sound RAM is full.
+/// @par Example
+/// @code{.c}
+/// uint32_t room = scsp_sound_free_get();
+/// if (room == 0) {
+/// 	return;
+/// }
+/// @endcode
 uint32_t scsp_sound_free_get(void);
 
 /* Whether scsp_sound_init() loaded the driver: what tells a full sound RAM, whose scsp_sound_free_get() is 0 too,
  * from one with no driver (#388, Sebastian Toyos, 02-12-2026). */
+/// @brief Returns whether scsp_sound_init() loaded the driver.
+/// @return True when the driver is loaded, false before scsp_sound_init().
+/// @details Tells a full sound RAM, whose scsp_sound_free_get() is 0 too, from one with no driver.
+/// @par Example
+/// @code{.c}
+/// bool loaded = scsp_sound_loaded();
+/// uint32_t room = loaded ? scsp_sound_free_get() : 0;
+/// if (room == 0) {
+/// 	return;
+/// }
+/// @endcode
 bool scsp_sound_loaded(void);
 
 /* Copies length samples from data (8-bit: bytes; 16-bit: words, as the SCSP reads them, data 2-aligned)
  * into sound RAM after the driver and what was loaded before, and fills sample. A sample longer than
  * SCSP_SOUND_SAMPLES_MAX takes its ring too, right after it (SCSP_SOUND_RING_SAMPLES samples of its width). A
  * sample that doesn't fit, with its ring, returns SCSP_SOUND_ERROR_NO_ROOM, and nothing is copied or taken. */
+/// @brief Copies samples into sound RAM after the driver and what was loaded before, and fills sample.
+/// @chip SCSP, sound RAM (SOUND_RAM)
+/// @param sample Where the address, length, pcm8b and ring of the sample are written.
+/// @param data The samples: bytes when pcm8b, 2-aligned words when not.
+/// @param length The number of samples to copy.
+/// @param pcm8b True for 8-bit samples, false for 16-bit.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_NOT_LOADED, SCSP_SOUND_ERROR_ARGUMENT or
+/// SCSP_SOUND_ERROR_NO_ROOM; on the last two nothing is copied or taken.
+/// @par Example
+/// @code{.c}
+/// scsp_sound_sample_t sample = { 0 };
+/// uint8_t data[2] = { 0x80, 0x00 };
+/// int32_t err = scsp_sound_sample_load(&sample, data, 2, true);
+/// if (err != SCSP_SOUND_OK) {
+/// 	return;
+/// }
+/// @endcode
 int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t length, bool pcm8b);
 
 /* Queues a command for the driver: play sample on slot (0 to 31), stop slot, or set slot's level and pan.
@@ -112,8 +202,48 @@ int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, ui
  * plays them. On the console one stream (8 bits at 11,025 Hz) played with no jump heard (27-11-2026, #13). //? How
  * far ahead of the slot the 68000's copy keeps there isn't measured, nor two streams or faster rates. A long sample plays on one slot at a time: playing it on another stops it on the first. One pass ends with
  * the sample's last sample, then silence, and the slot keyed off. */
+/// @brief Queues the play of sample on slot; it returns before the driver executes it.
+/// @param slot The slot to play on, 0 to 31.
+/// @param sample The sample scsp_sound_sample_load() left.
+/// @param play The octave, fns, level, pan, loop and loop_start.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+/// @details A sample longer than SCSP_SOUND_SAMPLES_MAX plays through the ring it was loaded with.
+/// @par Example
+/// @code{.c}
+/// scsp_sound_sample_t sample = { 0 };
+/// scsp_sound_play_t play = { 0 };
+/// uint8_t data[2] = { 0x80, 0x00 };
+/// scsp_sound_sample_load(&sample, data, 2, true);
+/// int32_t err = scsp_sound_play(0, &sample, &play);
+/// @endcode
 int32_t scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play);
+/// @brief Queues the stop of slot; it returns before the driver executes it.
+/// @param slot The slot to stop, 0 to 31.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+/// @par Example
+/// @code{.c}
+/// int32_t err = scsp_sound_stop(0);
+/// if (err == SCSP_SOUND_ERROR_QUEUE_FULL) {
+/// 	err = scsp_sound_stop(0);
+/// }
+/// @endcode
 int32_t scsp_sound_stop(uint8_t slot);
+/// @brief Queues the level and pan of slot; it returns before the driver executes it.
+/// @param slot The slot, 0 to 31.
+/// @param level TL: 0 the loudest, each step about 0.4 dB down.
+/// @param pan DIPAN: 0 the centre, 0x01-0x0F the right, 0x11-0x1F the left.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+/// @par Example
+/// @code{.c}
+/// uint8_t slot = 0;
+/// int32_t err = scsp_sound_level_set(slot, 0, 0x1F);
+/// if (err != SCSP_SOUND_OK) {
+/// 	return;
+/// }
+/// @endcode
 int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 
 /* The CD's audio (#108): the CD block sends a playing audio track's samples straight to the SCSP's external
@@ -122,6 +252,7 @@ int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
  * (nothing) to 7 (0 dB), a step 6 dB (ST-077-R2 p. 86, Table 4.29); pan is EFPAN, as play's pan (p. 87,
  * Table 4.30): SCSP_SOUND_CDDA_PAN_LEFT and SCSP_SOUND_CDDA_PAN_RIGHT put a channel on its own side only. The
  * driver starts with both at 0: the CD is silent until this is called. Queued, as the calls above. */
+/// @brief The CD's left audio channel, for scsp_sound_cdda_level_set().
 #define SCSP_SOUND_CDDA_LEFT		0
 /// @brief The CD audio's right channel (channel value 1 for scsp_sound_cdda_level_set()).
 #define SCSP_SOUND_CDDA_RIGHT		1

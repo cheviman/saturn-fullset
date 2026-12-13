@@ -147,19 +147,19 @@ typedef struct vdp2_vram_cycp_bank {
         struct {
             /// @brief Timing T0's access command code (4 bits).
             unsigned int t0:4; /* Timing T0 */
-            /// @brief Timing T1, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T1's access command code (4 bits).
             unsigned int t1:4; /* Timing T1 */
-            /// @brief Timing T2, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T2's access command code (4 bits).
             unsigned int t2:4; /* Timing T2 */
-            /// @brief Timing T3, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T3's access command code (4 bits).
             unsigned int t3:4; /* Timing T3 */
-            /// @brief Timing T4, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T4's access command code (4 bits).
             unsigned int t4:4; /* Timing T4 */
-            /// @brief Timing T5, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T5's access command code (4 bits).
             unsigned int t5:4; /* Timing T5 */
-            /// @brief Timing T6, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T6's access command code (4 bits).
             unsigned int t6:4; /* Timing T6 */
-            /// @brief Timing T7, 4 bits of the bank's cycle pattern word.
+            /// @brief Timing T7's access command code (4 bits).
             unsigned int t7:4; /* Timing T7 */
         } __packed;
     };
@@ -187,7 +187,6 @@ typedef struct vdp2_vram_cycp {
 extern void vdp2_vram_control_set(const vdp2_vram_ctl_t *vram_ctl);
 
 /// @brief Sets the four 2-bit bank usage fields of the shadow RAM Control Register.
-/// @chip VDP2, the shadow RAM Control Register (ramctl), bits 0 to 7
 /// @details The high byte is left as it is and nothing is written to the VDP2's registers here.
 /// @param vram_usage Each bank's use: a0, a1, b0 and b1, 2 bits each, from bit 0 up.
 /// @par Example
@@ -208,7 +207,6 @@ extern void vdp2_vram_usage_set(const vdp2_vram_usage_t *vram_usage);
 /// @endcode
 extern vdp2_vram_cycp_t *vdp2_vram_cycp_get(void);
 /// @brief Writes the four banks' cycle pattern words into the state's shadow registers.
-/// @chip VDP2, the shadow cycle pattern words (cyc)
 /// @details Only the shadow words are changed; the low 2 bits of the bank number pick each one.
 /// @param vram_cycp The four words, in the order A0, A1, B0 and B1.
 /// @par Example
@@ -220,7 +218,7 @@ extern vdp2_vram_cycp_t *vdp2_vram_cycp_get(void);
 /// @endcode
 extern void vdp2_vram_cycp_set(const vdp2_vram_cycp_t *vram_cycp);
 /// @brief Sets the four banks' cycle pattern words in the state's shadow registers to 0xFFFFFFFF.
-/// @details Reset calls it, and a program that sets its own planes calls it before dbgio starts.
+/// @details Only the shadow words change. The reset calls it.
 /// @par Example
 /// @code{.c}
 /// vdp2_vram_cycp_clear();
@@ -237,7 +235,6 @@ extern void vdp2_vram_cycp_clear(void);
 /// @endcode
 extern vdp2_vram_cycp_bank_t *vdp2_vram_cycp_bank_get(vdp2_vram_bank_t bank);
 /// @brief Writes one bank's cycle pattern word into the state's shadow registers.
-/// @chip VDP2, the shadow cycle pattern word of that bank (cyc)
 /// @details Only the shadow word is changed; the low 2 bits of the bank number pick it.
 /// @param bank Which bank: VDP2_VRAM_BANK_A0, A1, B0 or B1.
 /// @param cycp_bank The word to write; its raw field is copied.
@@ -250,7 +247,7 @@ extern vdp2_vram_cycp_bank_t *vdp2_vram_cycp_bank_get(vdp2_vram_bank_t bank);
 extern void vdp2_vram_cycp_bank_set(vdp2_vram_bank_t bank,
   const vdp2_vram_cycp_bank_t *cycp_bank);
 /// @brief Sets one bank's cycle pattern word in the state's shadow registers to 0xFFFFFFFF.
-/// @param bank Which bank; only its low 2 bits are used.
+/// @param bank Which bank: VDP2_VRAM_BANK_A0, A1, B0 or B1 (it indexes the words as it is, unmasked).
 /// @par Example
 /// @code{.c}
 /// vdp2_vram_cycp_bank_clear(VDP2_VRAM_BANK_A0);
