@@ -6,7 +6,7 @@ Description:  The release's GPL check (#659): every component of every package t
               same manifest with one component's source taken away, fails.
 Version:      0.1.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     13-12-2026 (a Linux package over the glibc ceiling is refused, #723)
 Author:       Sebastian Toyos
 
     py tools/package/check_sources.py <sources folder> <package or MANIFEST.json>... [--control]
@@ -19,7 +19,9 @@ What fails it, for each package:
   SHA-256 is not the one the manifest (or, where the manifest gives none, SHA256SUMS) says;
 - a file of the package whose component the manifest doesn't list;
 - a package made from a tree with changes not committed ("dirty"), or from a toolchain that was not built from its
-  commit's configuration ("recipe_matches": false): the sources would not be the ones that made it.
+  commit's configuration ("recipe_matches": false): the sources would not be the ones that made it;
+- a Linux package with a program over the glibc ceiling ("glibc": {"within": false}, #723): it doesn't run on the
+  oldest distribution the release says it runs on.
 
 With --control it also checks itself: after the packages pass, it runs again on the first package with its first
 copyleft component's sources emptied, and again with that component's first source file missing from the folder;
@@ -85,6 +87,9 @@ def check(manifest, folder, sums, hidden=frozenset(), hashes=None):
 		errors.append(f"{label}: made from a tree with changes not committed")
 	if manifest.get("recipe_matches") is False:
 		errors.append(f"{label}: a toolchain was not built from its commit's configuration")
+	if (manifest.get("glibc") or {}).get("within") is False:
+		errors.append(f"{label}: a program asks for a glibc over the ceiling ({manifest['glibc'].get('highest')} over "
+			f"{manifest['glibc'].get('ceiling')}, #723)")
 	names = set()
 	for c in manifest.get("components", []):
 		names.add(c["name"])

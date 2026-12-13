@@ -6,12 +6,14 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               where each GPL source is (#659) and a manifest of every file, in one archive.
 Version:      0.1.0
 Created:      12-12-2026
-Modified:     13-12-2026 (Linux's gdb dynamic: the glibc component only for a static one)
+Modified:     13-12-2026 (Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
+              one)
 Author:       Sebastian Toyos
 
     py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> --toolchain-sources <tarballs>
         [--platform windows-x64|linux-x64|macos-universal] [--work <folder>] [--out <folder>]
         [--headless <chevoz_headless>] [--libc-source <file>]... [--libyaul-ip <folder>] [--allow-stale-toolchain]
+        [--allow-newer-glibc]
 
 The toolchains are crosstool-ng's, built from sdk/toolchain/janus-build-scripts (sdk/toolchain/build.py); this
 script builds the rest from this tree with CMake and the platform's own C compiler, and installs it into a copy of
@@ -28,6 +30,11 @@ The toolchain must have been built from this commit's configuration: crosstool-n
 in share/<target>-ct-ng.config.bz2, and it is compared symbol by symbol with janus-build-scripts' file for the
 platform. --allow-stale-toolchain packages one that differs anyway, for a try on a machine whose toolchain is
 older; its manifest then says "recipe_matches": false, and a release refuses it (check_sources.py).
+
+A Linux package runs on the glibc of the machine its programs were built on or a later one: the release's is built
+on AlmaLinux 8 (glibc 2.28, #723), and tools/package/glibc_ceiling.py's ceiling is checked on every 64-bit program
+of the stage. --allow-newer-glibc packages one over it anyway (built on a newer machine, for a try there); its
+manifest then says "glibc": {"within": false}, and a release refuses it (check_sources.py).
 """
 
 import argparse
@@ -47,6 +54,8 @@ import tarfile
 import time
 import zipfile
 from pathlib import Path
+
+import glibc_ceiling
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIGS = REPO / "sdk/toolchain/janus-build-scripts/configs"
@@ -418,6 +427,8 @@ def main(argv):
 	ap.add_argument("--libyaul-ip", type=Path, default=REPO / "sdk/libyaul/libyaul/ip")
 	ap.add_argument("--cmake", default=os.environ.get("CMAKE", "cmake"))
 	ap.add_argument("--allow-stale-toolchain", action="store_true")
+	ap.add_argument("--allow-newer-glibc", action="store_true",
+		help="linux-x64: package programs that ask for a glibc or libstdc++ over the ceiling (#723)")
 	args = ap.parse_args(argv)
 
 	plat = args.platform or host_platform_name()
@@ -509,6 +520,23 @@ def main(argv):
 			headless = find_built(emu_build, headless_name)
 		shutil.copy2(headless, stage / "bin" / headless_name)
 
+	glibc = None
+	if plat == "linux-x64":
+		with Stage("glibc ceiling"):
+			# Every 64-bit program of the stage, the toolchains' included: one over the ceiling doesn't start on the
+			# oldest distribution the package is for (#723).
+			results = glibc_ceiling.scan(stage)
+			bad, messages = glibc_ceiling.over(results, glibc_ceiling.GLIBC_CEILING, glibc_ceiling.GLIBCXX_CEILING)
+			glibc = {"ceiling": glibc_ceiling.GLIBC_CEILING, "glibcxx_ceiling": glibc_ceiling.GLIBCXX_CEILING,
+				"highest": glibc_ceiling.show(glibc_ceiling.highest(results, 1)),
+				"highest_glibcxx": glibc_ceiling.show(glibc_ceiling.highest(results, 2)),
+				"programs": len(results), "within": not bad}
+			log(f"package: {len(results)} programs, highest GLIBC_{glibc['highest']}, GLIBCXX_{glibc['highest_glibcxx']}"
+				f" (ceiling GLIBC_{glibc['ceiling']}, GLIBCXX_{glibc['glibcxx_ceiling']}): {len(bad)} over")
+			if bad and not args.allow_newer_glibc:
+				raise SystemExit("package: programs over the glibc ceiling; build on AlmaLinux 8 (sdk/toolchain/README.md) or"
+					" give --allow-newer-glibc:\n  " + "\n  ".join(messages[:12]))
+
 	with Stage("licenses and manifest"):
 		gather_licenses(stage)
 		repo_archive = f"saturn-fullset-{commit[:12]}.tar.xz"   # tools/package/sources.py's name for it
@@ -564,6 +592,7 @@ def main(argv):
 		manifest = {
 			"package": name, "version": version, "platform": plat, "commit": commit, "dirty": dirty,
 			"recipe_matches": recipe_matches, "made_by": "tools/package/package.py",
+			**({"glibc": glibc} if glibc else {}),
 			"components": components, "files": files,
 		}
 		(stage / "MANIFEST.json").write_text(json.dumps(manifest, indent="\t") + "\n", encoding="utf-8", newline="\n")
