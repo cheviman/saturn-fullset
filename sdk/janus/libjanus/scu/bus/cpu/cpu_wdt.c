@@ -85,6 +85,10 @@ cpu_wdt_timer_mode_set(cpu_wdt_mode_t mode, cpu_wdt_ihr_t ihr)
     }
 
     cpu_wdt_count_set(0);
+
+    /* The interrupt reads the table, and the compiler never sees it called: kept before the setter returns, as
+     * callback_set's slots (#741) */
+    __compiler_membar();
 }
 
 static void __interrupt_handler

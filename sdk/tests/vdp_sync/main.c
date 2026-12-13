@@ -247,11 +247,9 @@ main(void)
 	_print("asking from the V-blank-in callback\n");
 	_print("done\n");
 
-	//? With LTO an empty loop here let GCC drop vdp_sync_vblank_in_set's store: the callback isn't volatile, and
-	//? nothing the loop does reads it (13-12-2026, the disc had no callback). The barrier keeps it until Janus keeps
-	//? its interrupts' callbacks itself, a gap proposed as an issue in round sdk01-r3.
+	/* An empty loop, which reads nothing: Janus keeps the callback's store itself (callback_set, #741). Before it,
+	 * GCC's LTO dropped the store here and the disc had no callback (13-12-2026) */
 	while (true) {
-		__asm__ volatile ("" : : : "memory");
 	}
 #elif TEST_KIND == TEST_KIND_PROGRAM
 	_print("asking from the program\n");

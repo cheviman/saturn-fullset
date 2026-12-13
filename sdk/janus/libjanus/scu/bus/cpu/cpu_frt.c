@@ -144,7 +144,11 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
-    ihr_table[IHR_INDEX_OCAI] = __BIOS_DEFAULT_HANDLER;
+    /* The handler before the interrupt is turned on below, and kept: the interrupt reads it, and the compiler
+     * never sees it called, so without the barrier the store could come after the enable's write or go as dead
+     * (#741, as callback_set's slots) */
+    ihr_table[IHR_INDEX_OCAI] = ((count > 0) && (ihr != NULL)) ? ihr : __BIOS_DEFAULT_HANDLER;
+    __compiler_membar();
 
     if ((count > 0) && (ihr != NULL)) {
         cpu_ioregs->tocr &= ~0x10;
@@ -156,8 +160,6 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
         /* Compare on match A */
         cpu_ioregs->tocr |= 0x02;
         cpu_ioregs->tier |= 0x08;
-
-        ihr_table[IHR_INDEX_OCAI] = ihr;
     }
 }
 
@@ -180,7 +182,11 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
-    ihr_table[IHR_INDEX_OCBI] = __BIOS_DEFAULT_HANDLER;
+    /* The handler before the interrupt is turned on below, and kept: the interrupt reads it, and the compiler
+     * never sees it called, so without the barrier the store could come after the enable's write or go as dead
+     * (#741, as callback_set's slots) */
+    ihr_table[IHR_INDEX_OCBI] = ((count > 0) && (ihr != NULL)) ? ihr : __BIOS_DEFAULT_HANDLER;
+    __compiler_membar();
 
     if ((count > 0) && (ihr != NULL)) {
         cpu_ioregs->ocrbh = (uint8_t)(count >> 8);
@@ -190,8 +196,6 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
 
         cpu_ioregs->tocr |= 0x01;
         cpu_ioregs->tier |= 0x04;
-
-        ihr_table[IHR_INDEX_OCBI] = ihr;
     }
 }
 
@@ -205,11 +209,13 @@ cpu_frt_ovi_set(cpu_frt_ihr_t ihr)
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
-    ihr_table[IHR_INDEX_OVI] = __BIOS_DEFAULT_HANDLER;
+    /* The handler before the interrupt is turned on below, and kept: the interrupt reads it, and the compiler
+     * never sees it called, so without the barrier the store could come after the enable's write or go as dead
+     * (#741, as callback_set's slots) */
+    ihr_table[IHR_INDEX_OVI] = (ihr != NULL) ? ihr : __BIOS_DEFAULT_HANDLER;
+    __compiler_membar();
 
     if (ihr != NULL) {
-        ihr_table[IHR_INDEX_OVI] = ihr;
-
         __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OVI, _master_ovi_handler);
 
         cpu_ioregs->tier |= 0x02;
