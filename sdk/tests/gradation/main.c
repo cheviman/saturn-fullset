@@ -5,9 +5,10 @@
  *                  mode, and turns the gradation calculation on for one of them through the 2D layer
  *                  (gradation.h), or leaves it off. gradation.py works out each scene's frame from scenes.h alone
  *                  and checks the one this program leaves.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
+ *                  13-12-2026 (0.1.1: vdp2_cram_mode_set given the mode, not mode 0's size, #730)
  *    Author:       Sebastian Toyos
  */
 
@@ -18,6 +19,11 @@
 #ifndef GRADATION_SCENE
 #error "GRADATION_SCENE: the scene of scenes.h this disc draws"
 #endif
+
+// RAMCTL's colour RAM mode 0: 1024 colours of 5 bits a channel, the mode the palettes are written in (CRMD = 00;
+// ST-058-R2 3.4, Color RAM Mode, p. 43-45). vdp2_cram_mode_set takes the mode's number; VDP2_CRAM_MODE_0_SIZE, the
+// bytes it fills, was passed before #730 and landed as mode 0 only because 800H << 12 is cut to 0 in RAMCTL's 16 bits.
+#define CRAM_MODE_RGB555_1024 0
 
 // Field indexes of a row, in scenes.h's order.
 #define FIELD_GRADATION 0
@@ -93,7 +99,7 @@ _vdp2_set(void)
 	vdp2_vram_control_set(&vram_ctl);
 
 	// Colour RAM mode 0, which the gradation calculation needs (p. 238), and the palette at entry 0.
-	vdp2_cram_mode_set(VDP2_CRAM_MODE_0_SIZE);
+	vdp2_cram_mode_set(CRAM_MODE_RGB555_1024);
 	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(0);
 	for (uint32_t i = 0; i < PALETTE_WORDS; i++) {
 		cram[i] = scene_palette[i];
