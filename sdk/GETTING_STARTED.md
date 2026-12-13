@@ -26,7 +26,11 @@ Ubuntu or Debian:
 sudo apt install cmake ninja-build xz-utils
 ```
 
-macOS: `brew install cmake ninja`.
+macOS, with [Homebrew](https://brew.sh) (its installer asks to install Apple's command line tools as well):
+
+```
+brew install cmake ninja
+```
 
 Open a new terminal afterwards, so it finds them.
 
@@ -52,8 +56,21 @@ tar -xJf janus-0.1.0-linux-x64.tar.xz -C ~/janus
 export PATH="$HOME/janus/janus-0.1.0-linux-x64/bin:$PATH"
 ```
 
-The PATH line lasts as long as the terminal: add it to your profile to keep it. `janus --version` answers if it
-worked.
+macOS (Terminal), one folder for both Apple silicon and Intel Macs:
+
+```
+mkdir -p ~/janus
+tar -xJf ~/Downloads/janus-0.1.0-macos-universal.tar.xz -C ~/janus
+xattr -dr com.apple.quarantine ~/janus/janus-0.1.0-macos-universal
+export PATH="$HOME/janus/janus-0.1.0-macos-universal/bin:$PATH"
+```
+
+The `xattr` line is for macOS's mark on files a browser downloads: the package's programs aren't signed by an Apple
+developer account, and while the mark is on them macOS stops each one the first time it runs, saying it can't check
+the developer. The line takes the mark off the unpacked folder once; a package downloaded with `curl` has no mark.
+
+The PATH line lasts as long as the terminal: add it to your profile to keep it (`~/.bashrc` on Linux, `~/.zprofile`
+on macOS). `janus --version` answers if it worked.
 
 ## 3. A project and its disc
 
@@ -113,5 +130,6 @@ system's folders, CMake and Ninja on the PATH:
 | Windows 11 Pro (PowerShell 5.1, CMake 4.2.3, Ninja 1.11.1) | windows-x64, built from a26bbd49 | unpack 66 s, configure 4 s, build 6 s, `janus check` PASS 19 s, `janus run` 17 s |
 | Ubuntu 24.04 in WSL (CMake 3.28.3, Ninja 1.11.1) | linux-x64, built on Ubuntu 22.04 from 164feb51 | unpack 14 s, configure 1 s, build 5 s, `janus check` PASS 26 s, `janus run` 22 s |
 
-Not run for this page: macOS (no Mac at hand), step 1's installs (CMake and Ninja were already installed), and step 5
+Not run for this page: macOS (no Mac at hand: its steps above follow the package's layout and macOS's rules, and
+have not been followed on a Mac yet), step 1's installs (CMake and Ninja were already installed), and step 5
 (no console at hand): the SAROO step and its photo are #474's to do.
