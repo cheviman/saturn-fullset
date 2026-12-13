@@ -6,9 +6,10 @@
 #               check is janus framecheck's (tools/frame/framecheck.c, #658), the one janus check runs in a project
 #               outside this repository, so htmlsaturn's frame.mjs, the native chevoz_headless and an SDK user's
 #               disc are judged alike. Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      22-11-2026
-# Modified:     12-12-2026 (0.2.0: expected.json read and the frame checked by janus framecheck, #658),
+# Modified:     13-12-2026 (0.2.1: a warning when the native wasn't built from this tree's emu/, #748),
+#               12-12-2026 (0.2.0: expected.json read and the frame checked by janus framecheck, #658),
 #               10-12-2026 (0.1.4: the PNG reader loaded once under a lock, whole before any thread sees it, #612)
 # Author:       Sebastian Toyos
 
@@ -27,6 +28,7 @@ import zlib
 from pathlib import Path
 
 import chipcheck
+import sources_stamp
 
 # The PNG reader is the asset sample's (sdk/samples/asset/make_expected.py), as emu/tests/compare/frame_png.py's:
 # one reader of the format, so the frames, the reference PNGs and the sample's picture are read alike.
@@ -235,6 +237,8 @@ def resolve_run(args):
 		raise ValueError("%s: not an htmlsaturn checkout (no headless.mjs)" % path)
 	if kind == "native" and not path.is_file():
 		raise ValueError("%s: no such chevoz_headless" % path)
+	if kind == "native":
+		warn_stale_native(path)
 
 	bios = args.bios or get("bios", "default") or DEFAULT_BIOS
 	if bios in BIOS_FILES:
@@ -257,6 +261,36 @@ def resolve_run(args):
 	run = Run(kind, path, bios, firmware)
 	run.config = config   # where check_disc looks for [tools] janus (#658)
 	return run
+
+
+# The native another tree built (#748): a worktree's emulator.ini, copied from main's, named main's headless of 01-12,
+# and clocks.py failed 6 of 28 with nothing saying the emulator was older than the tree. emu/CMakeLists.txt writes
+# chevoz_headless.sources beside the headless (tools/cmake/sources_stamp.cmake): every file it was compiled from with
+# its SHA-256, checked here against this tree. A warning and not an error: an A/B of two emulator builds runs an
+# older one on purpose. Once per headless and process, under a lock, as the slow checks resolve from threads (#612).
+_stale_checked = set()
+_stale_lock = threading.Lock()
+
+
+def native_stamp(path):
+	"""Where the headless's sources stamp is: beside it, chevoz_headless.sources."""
+	path = pathlib.Path(path)
+	return path.with_name(path.stem + ".sources")
+
+
+def warn_stale_native(path):
+	"""Says on stderr when the headless at path wasn't built from this tree's emu/ (#748), once per headless; returns
+	what differs (empty when it was, or when this tree has no emu/ to compare with)."""
+	key = str(pathlib.Path(path).resolve())
+	with _stale_lock:
+		if key in _stale_checked or not (_REPO / "emu" / "CMakeLists.txt").is_file():
+			return []
+		_stale_checked.add(key)
+		problems = sources_stamp.check(native_stamp(path), _REPO)
+		if problems:
+			print("WARNING %s wasn't built from this tree's emu/ (#748), its results may be another emulator's: %s"
+				% (path, sources_stamp.describe(native_stamp(path), problems)), file=sys.stderr, flush=True)
+		return problems
 
 
 # ============================================================================

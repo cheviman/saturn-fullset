@@ -6,8 +6,8 @@
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45).
  *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     12-12-2026 (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and framecheck,
- *                  #658), 26-11-2026
+ *    Modified:     13-12-2026 (--version names the SDK's version too, #737), 12-12-2026 (the package's headless in bin/,
+ *                  #657; 0.3.0: run, #45; 0.2.0: check and framecheck, #658), 26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,6 +45,14 @@ extern char **environ;
 #include "framecheck.h"
 #include "cJSON.h"
 #include "stb_image.h"
+
+/* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
+ * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
+ * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
+#define JANUS_TOOL_VERSION "0.3.0"
+#ifndef JANUS_SDK_VERSION
+#error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
+#endif
 
 /* ---- string helpers ---- */
 
@@ -1936,7 +1944,7 @@ int main(int c_argc, char **c_argv)
 	const char *cmd = argv[1];
 
 	if (strcmp(cmd, "--version") == 0) {
-		printf("janus 0.3.0\n");
+		printf("janus %s, Janus SDK %s\n", JANUS_TOOL_VERSION, JANUS_SDK_VERSION);
 		rc = 0;
 		goto done;
 	}

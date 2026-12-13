@@ -3,7 +3,8 @@
 #               the test discs, and the install that projects outside the repository build against.
 # Version:      0.2.0
 # Created:      17-11-2026
-# Modified:     09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
+# Modified:     13-12-2026 (the host tools checked against this tree, #736), 09-12-2026 (0.2.0: SATURN_JANUS_TREE, a
+#               Janus another tree built, #622; #520's PCM end DMA disc)
 # Author:       Sebastian Toyos
 
 # Configure with the Saturn toolchain, and the host tools (tools/) already built:
@@ -26,6 +27,30 @@ set(LIBJANUS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/janus" CACHE PATH "Janus: libyaul'
 set(LIBYAUL_IP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libyaul/libyaul/ip" CACHE PATH
 	"libyaul's ip folder, whose blobs/ holds the IP.BIN's security and area codes")
 set(SATURN_HOST_TOOLS "" CACHE PATH "Where the host tools (satdisc) were built")
+
+# The host tools must be this tree's (#736): a fresh worktree pointed at tools another tree built ran an older
+# satasset, which took a .bdf font for "unknown image type". In the repository, the tools' build writes
+# host_tools.sources (tools/cmake/sources_stamp.cmake): every file they were compiled from with its SHA-256, and the
+# SDK version janus prints (#737). Here it is checked against this tree, in the folder the build will run satasset
+# from (saturn.cmake finds it the same way, under the same cache entry), and any difference stops the configure.
+# The stamp and its files are configure dependencies: a tool's source changed, or the tools built again, makes the
+# next build configure and check again. Outside the repository (an installed Janus) there is no tools/ to check.
+set(_saturn_stamp_script "${CMAKE_CURRENT_SOURCE_DIR}/../tools/cmake/sources_stamp.cmake")
+if(EXISTS "${_saturn_stamp_script}")
+	find_program(SATURN_SATASSET satasset HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(SATURN_SATASSET)
+		include("${_saturn_stamp_script}")
+		get_filename_component(_saturn_tools_dir "${SATURN_SATASSET}" DIRECTORY)
+		saturn_sources_stamp_check("${_saturn_tools_dir}/host_tools.sources" "${CMAKE_CURRENT_SOURCE_DIR}/.."
+			_saturn_tools_stale "sdk-version=${PROJECT_VERSION}")
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_saturn_tools_stale_FILES})
+		if(_saturn_tools_stale)
+			message(FATAL_ERROR "The host tools in ${_saturn_tools_dir} weren't built from this tree (#736): "
+				"${_saturn_tools_stale}. Build them from this tree's tools/ (cmake --build <their folder> --config Release, "
+				"tools/README.md) and configure again.")
+		endif()
+	endif()
+endif()
 
 # A Janus another build tree of this sdk built (#622): a project that adds sdk/ links <tree>/janus, the stage that
 # tree's janus_stage target makes, as it would link an installed Janus, and builds no Janus of its own. The SDK's

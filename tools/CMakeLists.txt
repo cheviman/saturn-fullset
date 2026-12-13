@@ -3,9 +3,10 @@
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line) and
 #               satpack (a file compressed for the disc).
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      17-11-2026
-# Modified:     29-11-2026
+# Modified:     13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 # Built with the PC's own compiler, apart from the Saturn build (CMake takes one toolchain per
@@ -96,6 +97,16 @@ add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 # reads the PNGs, cJSON expected.json.
 add_executable(janus janus/janus.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
+# janus --version names the SDK it came with besides its own version (#737): the version in sdk/CMakeLists.txt's
+# project(janus VERSION ...), the line tools/package/package.py names the package by, so the two can't disagree.
+set(JANUS_SDK_LISTS "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/CMakeLists.txt")
+file(STRINGS "${JANUS_SDK_LISTS}" JANUS_SDK_PROJECT REGEX "project\\(janus VERSION [0-9]+\\.[0-9]+\\.[0-9]+")
+if(NOT JANUS_SDK_PROJECT MATCHES "project\\(janus VERSION ([0-9]+\\.[0-9]+\\.[0-9]+)")
+	message(FATAL_ERROR "no project(janus VERSION <x.y.z>) in ${JANUS_SDK_LISTS}: janus --version takes the SDK's version from it")
+endif()
+set(JANUS_SDK_VERSION "${CMAKE_MATCH_1}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JANUS_SDK_LISTS}")
+target_compile_definitions(janus PRIVATE "JANUS_SDK_VERSION=\"${JANUS_SDK_VERSION}\"")
 if(NOT WIN32)
 	# stb_image's pow(), as for satasset.
 	target_link_libraries(janus PRIVATE m)
@@ -160,6 +171,14 @@ target_include_directories(satpack PRIVATE pack/bcl third_party/lz4 "${BCL_DIR}"
 if(NOT WIN32)
 	target_link_libraries(satpack PRIVATE m)
 endif()
+
+# The sources stamp (#736): host_tools.sources beside the tools, every file they were built from with its SHA-256, and
+# the SDK version janus prints. sdk/CMakeLists.txt checks it against its own tree at configure, so an SDK built with
+# another tree's tools (a fresh worktree pointed at an older build) stops there and names the file that differs,
+# instead of failing later on an asset the old satasset doesn't know.
+include(cmake/sources_stamp.cmake)
+saturn_sources_stamp(host_tools.sources ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.."
+	TARGETS satasset satdisc satdsp satsym janus satpack VALUES "sdk-version=${JANUS_SDK_VERSION}")
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
