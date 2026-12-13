@@ -4,9 +4,9 @@
 #               the host tools, the native emulator's headless and its ctest, the SDK and every program's hash,
 #               then sdk/tests/ci_checks.py, which names each check it doesn't run and why. The two platforms'
 #               A.BIN hashes are compared last: the same sources must give the same programs on both.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      13-12-2026
-# Modified:     13-12-2026
+# Modified:     13-12-2026 (build.py's command line joined with the package's: --target and --host)
 # Author:       Sebastian Toyos
 #
 # When it runs: by hand (Actions > SDK checks > Run workflow, or gh workflow run sdk.yml --ref <branch>
@@ -47,6 +47,8 @@ jobs:
       matrix:
         name: ${{ fromJSON(inputs.platforms != 'all' && format('["{0}"]', inputs.platforms) || '["linux-x64","macos-arm64"]') }}
     env:
+      # build.py's host, and the configuration it builds from (configs/<CONFIG>.config), which the cache key hashes.
+      HOST: ${{ fromJSON('{"linux-x64":"linux","macos-arm64":"macos"}')[matrix.name] }}
       CONFIG: ${{ fromJSON('{"linux-x64":"sh2eb-elf/native-linux","macos-arm64":"sh2eb-elf/native-macos"}')[matrix.name] }}
       HOST_CC: ${{ fromJSON('{"linux-x64":"gcc","macos-arm64":"clang"}')[matrix.name] }}
       # Under build/ (ignored by git), with no '..': actions/cache refuses relative parts in a path.
@@ -101,7 +103,7 @@ jobs:
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: |
           git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
-          python3 -u sdk/toolchain/build.py "$CONFIG" --prefix "$(dirname "$TOOLCHAIN")"
+          python3 -u sdk/toolchain/build.py --target sh2eb-elf --host "$HOST" --prefix "$(dirname "$TOOLCHAIN")"
 
       # Saved as soon as it is built, so a later step's failure doesn't throw the build away.
       - name: Save the toolchain

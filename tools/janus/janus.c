@@ -6,7 +6,8 @@
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45).
  *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     12-12-2026 (0.3.0: run, #45; 0.2.0: check and framecheck, #658), 26-11-2026
+ *    Modified:     12-12-2026 (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and framecheck,
+ *                  #658), 26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -1421,8 +1422,8 @@ static int resolve_emulator(const char *root, const char *project, const char *c
 	if (ini.native) {
 		out->headless = ini_path(&ini, ini.native);
 	} else {
-		/*? #657: the package puts the headless beside janus, in the install's bin/; until it does, a build's
-		   chevoz_headless is named in emulator.ini's [emulator] native. */
+		/* The SDK's package puts the headless beside janus, in the install's bin/ (#657, tools/package/package.py);
+		   an install made from the repository has none there, and names a build's in [emulator] native. */
 		out->headless = str_join(root, "bin/" CHECK_HEADLESS_NAME);
 	}
 	if (!out->headless || !path_exists(out->headless)) {

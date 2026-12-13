@@ -1,0 +1,121 @@
+# The SDK's package
+
+## What it holds
+
+One archive per platform: `janus-<version>-windows-x64.zip`, `janus-<version>-linux-x64.tar.xz`,
+`janus-<version>-macos-universal.tar.xz` (macOS: one universal binary, x86_64 and arm64, decided 09-12-2026 on #19).
+One folder inside, which is a toolchain folder with Janus installed in it (the layout `sdk/CMakeLists.txt`'s install
+uses: Janus's toolchain file finds the GCC beside it, so nothing has to be set).
+
+- `bin/`: the sh2eb-elf toolchain's programs (GCC 14.3.0, binutils 2.44, gdb 16.3), the host tools (`janus`,
+  `satdisc`, `satasset`, `satdsp`, `satsym`, `satpack`) and `chevoz_headless`, the emulator janus check runs (#658)
+- `sh2eb-elf/`: picolibc, libstdc++ and Janus's libraries and headers, plus `nosys.specs`
+- `share/janus/`: the CMake files (`find_package(Janus)`, `saturn_add_disc`), janus new's template, the IP.BIN files,
+  the sound driver's sources, the VS Code extension, and `licenses/`
+- `m68k-elf/`: the 68000's toolchain (GCC 14.3.0, binutils 2.44), where `saturn_add_m68k_program` looks in an
+  installed Janus
+- `MANIFEST.json`: every file with its component, size and SHA-256; each component with its version, license, the
+  commit it was built from and the files of its source in the release
+- `LICENSES.md`: the same components as a table, with where each source is
+
+What a user installs beside it is CMake (3.21 or later) and Ninja, which the template's presets use, and a BIOS of
+their own for janus check; getting started (#474) says how.
+
+## Making one
+
+```
+py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> --toolchain-sources <tarballs>
+```
+
+(`python3` outside Windows).
+
+- copies the two toolchains (leaving out crosstool-ng's build.log.bz2);
+- builds `tools/` with the platform's compiler and installs it (on Windows MSVC's runtime linked statically, /MT,
+  since a clean Windows has no Visual C++ Redistributable; on macOS both architectures from macOS 12, the Intel Mac's
+  Monterey; on Linux libstdc++ and libgcc linked into the programs);
+- builds Janus with `-DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF` and installs it;
+- runs `sdk/toolchain/nosys/install.cmake` against the package's copy, on the package's own platform;
+- builds `emu/`'s `chevoz_headless` (`--headless` takes one already built);
+- gathers the license files;
+- writes `MANIFEST.json` and `LICENSES.md`;
+- writes the archive with its entries sorted and every date the commit's.
+
+The toolchains must have been built from this commit's configuration. crosstool-ng keeps the .config it built with in
+`share/<target>-ct-ng.config.bz2`, and package.py compares it symbol by symbol with
+`sdk/toolchain/janus-build-scripts/configs/<target>/<platform's file>`, leaving out the `CT_CONFIGURE_has_*` symbols,
+which crosstool-ng's configure writes about the machine it runs on. A toolchain that differs stops it;
+`--allow-stale-toolchain` makes the package anyway and its manifest says `"recipe_matches": false`, which the
+release's check refuses. `<tarballs>` is crosstool-ng's tarball folder (`~/src`): the manifest names each package's
+exact tarball with its SHA-256, and a missing one stops the package.
+
+### Which Linux it runs on (#723)
+
+A Linux program asks for the glibc of the machine that built it, or a later one. The release's Linux package is built
+on Ubuntu 22.04 (Sebas, 13-12-2026): glibc 2.35, and the libstdc++ of GCC 12's runtime, GLIBCXX_3.4.30. It runs on
+Ubuntu 22.04 and later, Debian 12 and later, and any x86-64 distribution with glibc 2.35 and libstdc++ 3.4.30 or
+later (Fedora 36 and later, for instance); not on Ubuntu 20.04 or Debian 11 (glibc 2.31). Measured on the package
+built on 22.04 (13-12-2026): the highest any program asks for is GLIBC_2.34, and only `sh2eb-elf-gdb` asks for
+GLIBCXX_3.4.30, so on RHEL 9 and its rebuilds (glibc 2.34, GCC 11's libstdc++) all but gdb would run: not tried.
+[`glibc_ceiling.py`](glibc_ceiling.py) lists the highest version each 64-bit program asks for, and package.py stops
+a Linux package with one over 2.35 or 3.4.30 (built on a newer machine); `--allow-newer-glibc` makes it anyway, with
+`"glibc": {"within": false}` in its manifest, which the release's check refuses.
+
+## Its check
+
+```
+py tools/package/clean_check.py <archive> --bios-dir <folder> [--control]
+```
+
+It unpacks the archive, checks every file against MANIFEST.json, and runs `sdk/tests/janus_check.py` (janus new, the
+build, janus check with the packaged headless, the control of a changed line, `--accept`) in a session that has a home
+folder of its own, no SATURN_ or JANUS_ variable, and a PATH with only the system's folders, CMake's and Ninja's. The
+emulator.ini it writes names the BIOS only. `--control` checks the check: one byte of a file changed fails the
+manifest's check, and the package without `bin/chevoz_headless` fails janus check. `--no-bios` (CI's) stops before
+janus check.
+
+This is not a clean machine, since the system's own folders are this machine's and no other version of the operating
+system is tried; CI's runners are the clean machines.
+
+## The sources (#659)
+
+```
+py tools/package/sources.py --out <folder> --manifest <MANIFEST.json>... --tarballs <folder>...
+py tools/package/check_sources.py <folder> <package>... --control
+```
+
+sources.py writes the tree's archive at the packages' commit (`saturn-fullset-<12 hex>.tar.xz`, with the submodules
+the build reads: sdk/libyaul, emu/third_party/libchdr and crosstool-ng), copies each upstream tarball the manifests
+name and checks its SHA-256, and writes SHA256SUMS. check_sources.py fails a package whose copyleft components (the
+toolchains' GNU packages, the headless's GPL v2 or later, and glibc if Linux's gdb were linked statically) lack a
+source file or have one whose hash is not the package's, a package made from a tree with uncommitted changes, and one
+with `"recipe_matches": false`. `--control` runs it again with one component's sources taken out of the manifest, and
+with one source file missing: both must fail.
+
+The toolchain is rebuilt from those files alone, with no network, on Linux: unpack the tree's archive, put the
+tarballs in one folder, and run its `sdk/toolchain/build.py --target sh2eb-elf --host linux --prefix <folder>
+--tarballs <that folder> --offline` ([`sdk/toolchain/README.md`](../../sdk/toolchain/README.md); `--offline` needs
+util-linux 2.38 or later for `unshare --map-current-user`, Ubuntu 24.04's, not 22.04's 2.37). The SDK's programs
+it builds are byte for byte the package toolchain's; the discs are too when both builds set `SOURCE_DATE_EPOCH`
+(satdisc dates the image with it, otherwise with the time of the build, #336).
+
+## CI
+
+`.github/workflows/package.yml`, by hand (Run workflow) or on a tag `v*`.
+
+- the toolchain jobs build with `sdk/toolchain/build.py` (Linux on Ubuntu 22.04, then the Windows one from it on
+  24.04; macOS on an arm64 and an x86_64 runner, joined by `lipo_merge.py`), cached by their recipe;
+- the package jobs run `ci.py package`, which calls package.py and clean_check.py `--no-bios` (a runner has no BIOS);
+  Linux's on Ubuntu 22.04, the oldest system the package is for;
+- the sources job runs `ci.py sources`, which calls sources.py and check_sources.py `--control`.
+
+The release that attaches them is #668.
+
+## Tests
+
+```
+py tools/package/tests/lipo_merge_test.py
+py tools/package/tests/sources_test.py
+```
+
+lipo_merge_test checks what lipo_merge.py decides for each file with a fake lipo, so it runs where there is no Mac.
+sources_test runs sources.py on the tree as checked out, with a made-up manifest, and its two controls.

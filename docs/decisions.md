@@ -11503,6 +11503,92 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Not done**: the console's side (the CS0 write's cost on a console, the zones timed there by the FRT: #712); #619's
   per-function samples on the same timeline; Linux and macOS (built and run on Windows only).
 
+### The SDK's package: a toolchain folder with Janus in it, its manifest, and the release's GPL sources (#657, #19, #659, 12-12-2026)
+
+- **What a package is:** one archive per platform (`janus-<version>-windows-x64.zip`, `-linux-x64.tar.xz`,
+  `-macos-universal.tar.xz`) holding one folder, which is the sh2eb-elf toolchain's with Janus installed in it, the
+  layout `sdk/CMakeLists.txt`'s install already had (Janus's toolchain file finds the GCC beside it), plus the host
+  tools and `chevoz_headless` in `bin/` and the m68k-elf toolchain whole in `m68k-elf/`, where `saturn_m68k.cmake`
+  now looks in an installed Janus (a global property set when it sits beside JanusConfig.cmake: the repository's
+  build doesn't see it, so no program of the tree changes). `MANIFEST.json` lists every file (component, size,
+  SHA-256) and every component (version, license, commit, its sources in the release); `LICENSES.md` is the same as a
+  table. `tools/package/README.md` has the commands.
+- **A package is made only from a toolchain built from its commit's recipe:** crosstool-ng keeps the `.config` it
+  built with in `share/<target>-ct-ng.config.bz2`; `package.py` compares it with
+  `janus-build-scripts/configs/<target>/<platform's file>` symbol by symbol, leaving out `CT_CONFIGURE_has_*`
+  (crosstool-ng's configure's view of the machine, not a choice). Measured on this machine's toolchains: the Windows
+  `sh2eb-elf-sh1` (05-12) and `m68k-elf` match theirs with 0 symbols differing; `~/.local/x-tools/sh2eb-elf`, the one
+  in daily use on Windows and on WSL, differs in 6 (`CT_CC_GCC_MULTILIB_LIST` and the local patches' five): it is the
+  toolchain from before #463's `-m1` multilib.
+- **Why the host programs are linked the way they are:** on Windows with MSVC's runtime inside (`/MT`), since a clean
+  Windows has no Visual C++ Redistributable: the packaged `janus`, `satdisc` and `chevoz_headless` name only
+  KERNEL32, SHELL32 and WS2_32, and the toolchain's programs msvcrt and the `libwinpthread-1.dll` beside them. On
+  macOS both architectures from macOS 12 (the Intel Mac's Monterey). On Linux libstdc++ and libgcc inside the
+  headless; glibc shared.
+- **Linux's gdb links glibc dynamically (Sebas, 13-12-2026):** libyaul's configuration linked `sh2eb-elf-gdb`
+  statically (`CT_GDB_CROSS_STATIC=y`), so the building machine's glibc (LGPL-2.1-or-later) was inside it and its
+  source would have gone in the release. The toolchain's other programs already linked it dynamically (`objdump -T`:
+  `GLIBC_2.38` for gcc, as, ld and cc1 built on Ubuntu 24.04), and every distribution has glibc:
+  `native-linux.config` no longer sets it, and CI no longer fetches glibc's source. `package.py` still names a glibc
+  component for a gdb that is static, so a toolchain built with libyaul's setting fails `check_sources.py` without
+  that source. Every Linux program of the package asks for the glibc it was built with or later (2.38 from Ubuntu
+  24.04: not Ubuntu 22.04's 2.35 nor Debian 12's 2.36); building on an older base is a separate choice.
+- **macOS:** `native-macos.config` is `native-linux.config` with the static links off (macOS has no static C
+  library). `//?` Not built yet: no Mac here, and CI was not run (below).
+- **Measured (12-12-2026, Windows, the toolchains above with the m68k-elf's three WSL links followed):** the package
+  at a26bbd49 is `janus-0.1.0-windows-x64.zip`, 189,107,521 bytes, 1988 files (sh2eb-elf 1509, m68k-elf 200, Janus
+  250, host tools 6, headless 1, package 22), made in 465 s the first time (the headless 159.5 s) and 119 s again.
+  `clean_check.py --control` on it, with US BIOS 1.01a: the 1988 files are the manifest's; in a session with its own
+  home folder and a PATH of System32, CMake and Ninja only, `janus_check.py` passes (the fresh project, the changed
+  line's 111 pixels, `--accept`) in 134.9 s; one byte of `main.c` changed fails the manifest's check, and the package
+  without `bin/chevoz_headless.exe` fails janus check. `sources.py` writes the release's sources for it in 55 s (the
+  tree at the commit with its three submodules, 5991 files, 8.8 MB, and the 14 tarballs) and `check_sources.py
+  --control` passes for its three copyleft components and fails both controls.
+- **Measured (12/13-12-2026, Linux: WSL's Ubuntu 24.04.4, glibc 2.39, CMake 3.28.3, Ninja 1.11.1):** `build.py` built
+  sh2eb-elf in 4087 s (crosstool-ng 3585 s of it) and m68k-elf in 1285 s from this commit's configs, both matching
+  them. The package at a26bbd49 is `janus-0.1.0-linux-x64.tar.xz`, 99,805,956 bytes, 1980 files (sh2eb-elf 1505,
+  m68k-elf 196, Janus 250, host tools 6, headless 1, package 22), made in 400 s (294 s of it xz). Its `sh2eb-elf-gdb`
+  is statically linked, and the manifest names glibc. `clean_check.py --control`, same BIOS: the 1980 files are the
+  manifest's, `janus_check.py` passes in 79.5 s (102 s in all), both controls fail as they must. `sources.py` writes
+  its sources in 46 s; `check_sources.py` fails on glibc, as it must then: WSL has no `deb-src` and its source was
+  not fetched. Again at 45666624, with gdb dynamic: sh2eb-elf rebuilt in 1542 s (alone on the machine; the first
+  build shared it with the Windows builds), its gdb dynamically linked (`GLIBC_2.38`); the package (99,290,308 bytes,
+  1980 files, 211 s with the build folders kept) passes `clean_check.py --control` (janus_check 30.4 s, both controls
+  fail), and `check_sources.py --control` passes for its three copyleft components with no glibc and fails both
+  controls.
+- **The toolchain rebuilt from the release's sources alone (#659, 13-12-2026, WSL):** from the Linux package's
+  sources (the tree's archive at a26bbd49 and the 14 tarballs), `build.py --offline` built sh2eb-elf in a network
+  namespace of its own (`unshare --net`; crosstool-ng took the tarballs from the folder in 1.45 s) in 3877 s. The SDK
+  built from the archive's tree with that toolchain and with the package's: the 113 binaries (each sample's `.bin`,
+  `A.BIN`, `IP.BIN`, and CMake's two compiler probes) are the same byte for byte. The 26 discs differed in 18 bytes
+  each, the ISO 9660 dates, minute 46 against 47 (the control: the comparison sees a difference); with
+  `SOURCE_DATE_EPOCH` set to the commit's time on both sides (#336) all 139 files are the same (`hello.iso`
+  219f5465…). This was with the static gdb's recipe (a26bbd49); not run again at 45666624, whose change is only how
+  gdb links.
+- **One `build.py` for both workflows (13-12-2026, the merge of main's 053fc38e at bdcc46d1):** main's macOS work
+  (Homebrew's PATH, the case-sensitive image, `nosys.specs`) joined this branch's (the Windows steps, `--tarballs`,
+  `--offline`); the command line kept is `--target --host`, and `sdk.yml` passes its host. Measured in WSL's Ubuntu
+  24.04 from a clone at bdcc46d1: a work folder on a case-insensitive file system (`/mnt/c`) is refused before
+  crosstool-ng runs (the control); sh2eb-elf built `--offline` from the tarballs in 948 s (crosstool-ng's own build
+  161 s before it), its tree the 45666624 one's file for file plus `nosys.specs` and `libnosys-saturn.a`; m68k-elf
+  built the plain way in 431 s, its tree the same file for file; the package from them in 205 s (1980 files) and
+  `clean_check.py --control` passed in 36 s, both controls failing as they must.
+- **The Linux package is built on Ubuntu 22.04 (#723, Sebas 13-12-2026: "pone el ubuntu"):** a Linux program asks
+  for the glibc of the machine that built it or a later one, and on 24.04 that was 2.38 (out: Ubuntu 22.04, Debian
+  12). On 22.04 the package runs on Ubuntu 22.04 and later, Debian 12 and later and glibc 2.35 / libstdc++ 3.4.30
+  and later; Ubuntu 20.04 and Debian 11 stay out (#723 asked for 2.31: not met, by that choice). AlmaLinux 8
+  (glibc 2.28) was proposed and dropped. `glibc_ceiling.py` checks every program against 2.35 / 3.4.30, with a
+  control; package.py refuses one over it, check_sources.py a manifest that says so. Measured in WSL's 22.04.5:
+  sh2eb-elf 1090 s, m68k-elf 492 s, the package from 164feb51 205 s with 0 of 99 programs over (highest GLIBC_2.34;
+  GLIBCXX_3.4.30 only gdb), `clean_check.py --control` PASS on 22.04 and on 24.04, `check_sources.py --control`
+  PASS; the control, the 24.04-built package, fails on 22.04 (GLIBC_2.36 and 2.38 not found). A clean 22.04 needs
+  pkg-config for binutils' zstd; `--offline` needs util-linux 2.38 (24.04), not 22.04's.
+- **CI runs after the repository is public (#661):** Sebas, 13-12-2026: `.github/workflows/package.yml` is not run
+  while the repository is private, where Actions' minutes are paid (macOS ten times), and gets no push trigger; its
+  first run is by hand (Run workflow) once #661 makes the minutes free.
+- **Not measured:** CI (above); macOS; a clean machine of any platform (the clean session leaves out the user's
+  folders and PATH, not the system's).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
