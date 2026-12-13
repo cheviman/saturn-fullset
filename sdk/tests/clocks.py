@@ -3,13 +3,14 @@
 Name:         clocks.py
 Description:  The test of the C library's clocks on Janus (#498) on the native emulator: builds sdk/tests/clocks, runs
               its discs with --sci-out and checks time(), gettimeofday, timespec_get, gmtime, clock_getres and the
-              monotonic clock against the emulator's RTC and the frame each line left the master's SCI in; CLOCK_MONOTONIC
-              from a strict C11 file (#565)
-Version:      0.4.0
+              monotonic clock against the emulator's RTC and the frame each line left the master's SCI in; clock()
+              against the monotonic clock (#564); CLOCK_MONOTONIC from a strict C11 file (#565)
+Version:      0.5.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621, after round
               emu-r12's 0.2.0, --span and the RTC's clock, #563)
               13-12-2026 (0.4.0: c11.c, #565)
+              13-12-2026 (0.5.0: clock(), #564)
 Author:       Sebastian Toyos
 
 Why it is built this way (#498): the reference is external, the emulator's RTC, never what the program read. chevoz
@@ -21,6 +22,10 @@ its time between two of the RTC's seconds SPAN apart must be SPAN seconds, give 
 seen late by (SPAN_TOLERANCE_FRAMES). Both discs are checked the same way: clocks, whose time() asks the SMPC for its
 status itself, and clocks_pads, whose time() takes the answer of the pads' INTBACK each frame. Before the display is
 on, time() must give EAGAIN soon.
+clock() (#564) is read between two reads of CLOCK_MONOTONIC at each end of the span: Janus's times counts the same
+clock from the same era, so clock()'s value, in units of CLOCKS_PER_SEC, must lie between the two reads truncated to
+that unit (C17 7.27.2.1: the processor time, divided by CLOCKS_PER_SEC for seconds). CLOCKS_PER_SEC must be picolibc's,
+1,000,000 on sh2eb-elf (its time.h's default; its machine/time.h names none for SH).
 c11.c (#565) is compiled -std=c11 -D_POSIX_C_SOURCE=200809L into every disc and its read checked; here it is also
 compiled in the default dialect with no feature macro, and, as the control, without Janus's sys/cdefs.h, the header
 that says Janus has the Monotonic Clock option: then CLOCK_MONOTONIC is not declared and it must not compile.
@@ -96,7 +101,14 @@ UNSUPPORTED = re.compile(r'^unsupported (-?\d+) (\d+)$')
 MONO_BASE = re.compile(r'^timespec_get monotonic (-?\d+)$')
 SPAN = re.compile(r'^span (\d+) (\d+) (\d+)\.(\d{9}) (\d+)\.(\d{9})$')
 MONOTONIC = re.compile(r'^monotonic (\d+) (\d+)$')
+PROCESSOR = re.compile(r'^processor (start|end) (-?\d+) (\d+)\.(\d{9}) ([0-9a-f]{16}) (\d+)\.(\d{9})$')
+PER_SEC = re.compile(r'^clocks_per_sec (\d+)$')
 C11 = re.compile(r'^c11 monotonic (-?\d+) (\d+)\.(\d{9})$')
+
+# picolibc's CLOCKS_PER_SEC on sh2eb-elf: time.h's _CLOCKS_PER_SEC_ default (#564)
+PICOLIBC_CLOCKS_PER_SEC = 1_000_000
+# clock()'s (clock_t)-1, 64 bits in picolibc (sys/_types.h)
+CLOCK_FAILED = 0xFFFFFFFFFFFFFFFF
 
 # c11.c's compiles (#565): (name, the dialect's flags, with Janus's sys/cdefs.h, must compile). Janus's sys/cdefs.h is
 # libjanus's libc/libc folder (sdk/cmake/libjanus.cmake's include folders).
@@ -221,6 +233,23 @@ def check(lines, span_seconds):
 	_, m = find(lines, C11)
 	results.append(("CLOCK_MONOTONIC from a strict C11 file", m is not None and int(m.group(1)) == 0 and
 		int(m.group(3)) < NS_PER_SECOND, m.group(0) if m else "no c11 line"))
+
+	_, m = find(lines, PER_SEC)
+	per_sec = int(m.group(1)) if m else None
+	for point in ("start", "end"):
+		m = next((mm for mm in (PROCESSOR.match(line) for (_, line) in lines) if mm and mm.group(1) == point), None)
+		name = f"clock() between two monotonic reads ({point} of the span)"
+		if m is None or per_sec is None:
+			results.append((name, False, f"no processor {point} or clocks_per_sec line"))
+			continue
+		before = int(m.group(3)) * NS_PER_SECOND + int(m.group(4))
+		after = int(m.group(6)) * NS_PER_SECOND + int(m.group(7))
+		processor = int(m.group(5), 16)
+		unit = NS_PER_SECOND // PICOLIBC_CLOCKS_PER_SEC
+		ok = (int(m.group(2)) == 0 and per_sec == PICOLIBC_CLOCKS_PER_SEC and processor != CLOCK_FAILED and
+			before // unit <= processor <= after // unit)
+		results.append((name, ok, f"{m.group(0)}; CLOCKS_PER_SEC {per_sec}, want {PICOLIBC_CLOCKS_PER_SEC}; "
+			f"clock() {processor}, the reads {before // unit} and {after // unit} us"))
 
 	_, m = find(lines, MONOTONIC)
 	ok = m is not None and int(m.group(1)) >= span_seconds * MIN_READS_PER_SPAN_SECOND and int(m.group(2)) == 0

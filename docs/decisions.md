@@ -11612,6 +11612,26 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   control, the same compile without Janus's `sys/cdefs.h`, fails with `'CLOCK_MONOTONIC' undeclared`.
   Not measured: Linux and macOS (the toolchain's headers are the same picolibc).
 
+### clock() is CLOCK_MONOTONIC's FRT count in microseconds: Janus's times (#564, 13-12-2026)
+
+- **The gap:** picolibc's `clock()` calls `times()` and returns the sum of `struct tms`' four fields, and nothing
+  defined `times()`: a program calling `clock()` didn't link.
+- **Decided:** `times()` in `libc/sys/time.c`. The unit is picolibc's `CLOCKS_PER_SEC` on sh2eb-elf, 1,000,000 (its
+  `time.h`'s default; `machine/time.h` names none for SH), so the fields count microseconds. A program has its CPU
+  alone, with no system time and no children: `tms_utime` is the CPU's time and the other three are 0, and the
+  return value (real time) is the same count. The count is CLOCK_MONOTONIC's on the CPU that asks (the FRT through
+  TCR's divisor, SH7604 hardware manual 11.2.6, p. 302), so its era is that clock's first read on that CPU (C17
+  7.27.2.1 leaves the era to the implementation), it never goes back, and it is truncated to whole microseconds.
+  Resolution: the coarser of the microsecond and the FRT's tick, which is 279 to 300 ns at phi/8 (Janus's start's
+  divisor) for phi 26.8741/28.6364 MHz NTSC and 26.6875/28.4375 MHz PAL (ST-169-R1 p. 3, table 1.1), 1.12 to 1.20 us
+  at phi/32 and 4.47 to 4.80 us at phi/128. `clock_t` is 64 bits in picolibc. The external clock (CKS 3) has no time:
+  -1 and `EINVAL`, as `clock_gettime` gives for it.
+- **The check** (`sdk/tests/clocks.py`, native, Windows): at each end of the 5 RTC seconds' span `clock()` is read
+  between two CLOCK_MONOTONIC reads, and must lie between them in microseconds, with `CLOCKS_PER_SEC` 1,000,000:
+  628,510 between 628,429 and 628,581 us at the start, 5,643,046 between 5,642,964 and 5,643,117 at the end (the
+  `clocks` disc; `clocks_pads` the same way). The control's `times` stub (-1, `ENOSYS`, what a program had to write
+  before) fails both. Not measured: Linux and macOS, the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
