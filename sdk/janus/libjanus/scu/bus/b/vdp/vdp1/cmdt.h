@@ -396,7 +396,7 @@ vdp1_cmdt_last_get(void)
 }
 
 /// @brief Marks the entry it is given as the indirect table's last: sets the end bit in its source
-/// word.
+/// word, bit 31 of its read address (Sega's list of SCU specification changes, item 25).
 /// @param cmdt_orderlist The entry to mark.
 /// @par Example
 /// @code{.c}
@@ -450,9 +450,10 @@ extern void vdp1_cmdt_list_init(vdp1_cmdt_list_t *cmdt_list, vdp1_cmdt_t *cmdts)
 /// @endcode
 extern void vdp1_cmdt_orderlist_init(vdp1_cmdt_orderlist_t *cmdt_orderlist,
   uint16_t count);
-/// @brief Allocates an orderlist aligned to a power of two from count tables' size, and initialises
-/// count entries.
-/// @details The allocation is sizeof(vdp1_cmdt_orderlist_t), one entry, whatever count is.
+/// @brief Allocates an orderlist of count entries and initialises them.
+/// @details The block holds count entries and starts on the boundary the SCU asks of an indirect table:
+/// the power of two its size rounds up to, 32 bytes at the least (Sega's list of SCU specification
+/// changes, item 25).
 /// @param count Number of DMA transfer entries; must be greater than zero.
 /// @return Pointer to the allocated orderlist, or aborts on failure.
 /// @par Example
@@ -470,8 +471,10 @@ extern vdp1_cmdt_orderlist_t *vdp1_cmdt_orderlist_alloc(uint16_t count);
 /// @endcode
 extern void vdp1_cmdt_orderlist_free(vdp1_cmdt_orderlist_t *cmdt_orderlist);
 /// @brief Points each entry's destination at the next command table from cmdt_base on, and sets the end
-/// bit in the
-/// last entry's length word.
+/// bit in the last entry's source word, as vdp1_cmdt_orderlist_end does.
+/// @details The SCU ends an indirect table at the entry whose read address has bit 31 set (Sega's list
+/// of SCU specification changes, item 25). Set the entries' sources first: a source written after this
+/// call clears the bit, and vdp1_cmdt_orderlist_end sets it again.
 /// @param cmdt_orderlist The orderlist to patch.
 /// @param cmdt_base Base address of the CMDT entries in VRAM.
 /// @param count Number of entries to patch; must be greater than zero.

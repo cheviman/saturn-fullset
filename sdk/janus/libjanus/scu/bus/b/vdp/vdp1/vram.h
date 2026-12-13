@@ -27,12 +27,6 @@ __BEGIN_DECLS
 /// @brief Default number of CLUT entries: 256.
 #define VDP1_VRAM_DEFAULT_CLUT_COUNT    (256)
 
-/// @brief The frame buffer address 0x25C80000 + ((x & 1) << 18) + y.
-/// @param x Its bit 0 adds 0x40000 (256 KB).
-/// @param y The byte offset.
-/// @details The macro has one ')' too many: it does not compile where it is used, and no program uses
-/// it.
-#define VDP1_FB_POINT(x, y)     VDP1_FB((((x) & 0x1) << 18) + (y)))
 /// @brief The VRAM address of word y of command table x.
 /// @param x The command table; each is 32 bytes.
 /// @param y The 16-bit word within the table, 0 to 15.
