@@ -1,9 +1,10 @@
 /**
  *    Name:         libsgl.h
  *    Description:  libsgl's own functions, which SGL doesn't have (#364): written by hand, not by gen_interface.py
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      05-12-2026
- *    Modified:     05-12-2026 (0.1.1: what the drawing calls wait for, #18)
+ *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *                  05-12-2026 (0.1.1: what the drawing calls wait for, #18)
  *                  07-12-2026 (0.1.2: they wait for nothing, SpriteBuf's halves, #509)
  *                  09-12-2026 (0.2.0: sgl_crash_screen_set is Janus's sys_crash_screen_set, sys/init.h, #583)
  *    Author:       Sebastian Toyos
@@ -17,6 +18,11 @@
  *    program on SGL keeps (spec/sgl/system.md, "The exception vectors", #364): Janus's sys_crash_screen_set
  *    (<sys/init.h>), before slInitSystem or after it, as for any start that leaves them (#583). It also arms Janus's
  *    stack guard, which breaks to vector 12.
+ */
+
+/**
+ * @file
+ * @brief libsgl's own functions, which SGL doesn't have (#364): written by hand, not by gen_interface.py.
  */
 
 #ifndef LIBSGL_H
