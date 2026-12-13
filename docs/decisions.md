@@ -11525,11 +11525,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   KERNEL32, SHELL32 and WS2_32, and the toolchain's programs msvcrt and the `libwinpthread-1.dll` beside them. On
   macOS both architectures from macOS 12 (the Intel Mac's Monterey). On Linux libstdc++ and libgcc inside the
   headless; glibc shared.
-- **Linux's gdb carries glibc:** `CT_GDB_CROSS_STATIC=y` links `sh2eb-elf-gdb` statically (no PT_INTERP), so the
-  builder's glibc (LGPL-2.1-or-later) is inside it and its source goes in the release; the manifest names the
-  component and `check_sources.py` fails without its source. CI takes it with `apt-get source glibc` on the runner
-  that built the toolchain. `//?` Whether the release should also offer gdb's objects for relinking (LGPL 2.1 §6) or
-  link gdb dynamically instead is Sebas's to decide.
+- **Linux's gdb links glibc dynamically (Sebas, 13-12-2026):** libyaul's configuration linked `sh2eb-elf-gdb`
+  statically (`CT_GDB_CROSS_STATIC=y`), so the building machine's glibc (LGPL-2.1-or-later) was inside it and its
+  source would have gone in the release. The toolchain's other programs already linked it dynamically (`objdump -T`:
+  `GLIBC_2.38` for gcc, as, ld and cc1 built on Ubuntu 24.04), and every distribution has glibc:
+  `native-linux.config` no longer sets it, and CI no longer fetches glibc's source. `package.py` still names a glibc
+  component for a gdb that is static, so a toolchain built with libyaul's setting fails `check_sources.py` without
+  that source. Every Linux program of the package asks for the glibc it was built with or later (2.38 from Ubuntu
+  24.04: not Ubuntu 22.04's 2.35 nor Debian 12's 2.36); building on an older base is a separate choice.
 - **macOS:** `native-macos.config` is `native-linux.config` with the static links off (macOS has no static C
   library). `//?` Not built yet: no Mac here, and CI was not run (below).
 - **Measured (12-12-2026, Windows, the toolchains above with the m68k-elf's three WSL links followed):** the package
@@ -11547,8 +11550,12 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   m68k-elf 196, Janus 250, host tools 6, headless 1, package 22), made in 400 s (294 s of it xz). Its `sh2eb-elf-gdb`
   is statically linked, and the manifest names glibc. `clean_check.py --control`, same BIOS: the 1980 files are the
   manifest's, `janus_check.py` passes in 79.5 s (102 s in all), both controls fail as they must. `sources.py` writes
-  its sources in 46 s; `check_sources.py` fails on glibc, as it must here: WSL has no `deb-src` and its source was
-  not fetched (CI fetches it).
+  its sources in 46 s; `check_sources.py` fails on glibc, as it must then: WSL has no `deb-src` and its source was
+  not fetched. Again at 45666624, with gdb dynamic: sh2eb-elf rebuilt in 1542 s (alone on the machine; the first
+  build shared it with the Windows builds), its gdb dynamically linked (`GLIBC_2.38`); the package (99,290,308 bytes,
+  1980 files, 211 s with the build folders kept) passes `clean_check.py --control` (janus_check 30.4 s, both controls
+  fail), and `check_sources.py --control` passes for its three copyleft components with no glibc and fails both
+  controls.
 - **The toolchain rebuilt from the release's sources alone (#659, 13-12-2026, WSL):** from the Linux package's
   sources (the tree's archive at a26bbd49 and the 14 tarballs), `build.py --offline` built sh2eb-elf in a network
   namespace of its own (`unshare --net`; crosstool-ng took the tarballs from the folder in 1.45 s) in 3877 s. The SDK
@@ -11556,10 +11563,13 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   `A.BIN`, `IP.BIN`, and CMake's two compiler probes) are the same byte for byte. The 26 discs differed in 18 bytes
   each, the ISO 9660 dates, minute 46 against 47 (the control: the comparison sees a difference); with
   `SOURCE_DATE_EPOCH` set to the commit's time on both sides (#336) all 139 files are the same (`hello.iso`
-  219f5465…).
-- **Not measured:** CI (`.github/workflows/package.yml`; `workflow_dispatch` needs the file on the default branch,
-  and a run on the private repository spends its minutes, macOS ten times); macOS; a clean machine of any platform
-  (the clean session leaves out the user's folders and PATH, not the system's).
+  219f5465…). This was with the static gdb's recipe (a26bbd49); not run again at 45666624, whose change is only how
+  gdb links.
+- **CI runs after the repository is public (#661):** Sebas, 13-12-2026: `.github/workflows/package.yml` is not run
+  while the repository is private, where Actions' minutes are paid (macOS ten times), and gets no push trigger; its
+  first run is by hand (Run workflow) once #661 makes the minutes free.
+- **Not measured:** CI (above); macOS; a clean machine of any platform (the clean session leaves out the user's
+  folders and PATH, not the system's).
 
 ## Hardware on the bench
 
