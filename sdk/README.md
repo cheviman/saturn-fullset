@@ -2963,12 +2963,39 @@ and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF
 The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept
 across VBLANK-IN (388 shots) while the pads are read every field; in the native's `--events` no command may reach
 COMREG without a read of SF at 0 since the one before (ST-169-R1 p. 19), and every answer's OREG31 must be its
-command. The control, `smpc_race_control`, sends them as before #556 and must show such dual issues. Not measured on
-the console.
+command. The control, `smpc_race_control`, sends them as before #556 and must show such dual issues. The other CPU
+doesn't meet them either (#745): the read of SF and its write are taken under a TAS.B lock in work RAM that both
+CPUs and the VBLANK-IN handler take (`smpc_smc_claim`, `smpc_smc.c`); the handler tries once and skips its INTBACK
+when the slave holds it. `smpc_race_slave` sweeps the same commands from the slave, and `smpc_race_slave_control`
+sends them as after #556 (the slave's own interrupts masked, nothing against the master) and must show dual issues.
+Not measured on the console.
 
 ```
 python3 sdk/tests/smpc_race.py build/sdk
 ```
+
+SETTIME's parameters where ST-169-R1 puts them (#749): `smpc_rtc_settime_call` writes the day of the week in IREG2's
+bits 7-4 with the month and the day in IREG3 (p. 46), the layout INTBACK's status gives back in OREG1-7 (p. 39);
+before #749 the day went in IREG2 and the day of the week in IREG3. `smpc_rtc_time_bcd_to` also put the year's BCD
+digits in reverse order (1996 became 6991H). The disc, [`tests/smpc_settime`](tests/smpc_settime), sets Saturday
+05-12-2026 12:34:56, reads it back from Janus's INTBACK and compares every field; its control sets the same date the
+old way and must read day 06; it puts the clock back at the end (the time it had plus the disc's seconds) and the
+check reads that date back. On the console (SAROO, 13-12-2026) the fix read every field back and the control
+read day 06; the SMPC keeps the day of the week it is sent (the control's 5) where the native counts it from the
+date (0), so the check shows that day of the week without failing on it.
+
+```
+python3 sdk/tests/smpc_settime.py build/sdk
+```
+
+Two console discs with no check of their own, since their answer is the console's (SAROO). The first is
+[`tests/smpc_intback_when`](tests/smpc_intback_when) (#744). ST-169-R1 p. 17 says INTBACK goes out 300 us after
+VBLANK-IN or later, while p. 56 allows it before that. The disc sends 30 counterbalanced rounds at 300 us before
+VBLANK-IN, at VBLANK-IN and at 600 us after it (the control). It counts the status, the RTC and the pad data each
+case gets back. On the console (13-12-2026) all three got 30 statuses, RTC times and pad answers out of 30: p. 56
+holds, and Janus keeps sending INTBACK at VBLANK-IN. The second is [`tests/smpc_pad_dump`](tests/smpc_pad_dump) (#747): it shows both ports' status,
+ID and data bytes as Janus collects them, and every distinct frame it saw. A 3D pad goes in port 1 with its mode
+switch flipped both ways, and a standard pad goes in port 2 (the control).
 
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the

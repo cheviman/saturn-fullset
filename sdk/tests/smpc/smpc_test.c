@@ -8,10 +8,12 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.4.0
+ *    Version:      0.4.2
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
+ *                  13-12-2026 (0.4.1: smpc_smc_claim's stand-in, #745)
+ *                  13-12-2026 (0.4.2: the 3D pad's frames as the console's dump gives them, #747)
  *    Author:       Sebastian Toyos
  */
 
@@ -109,6 +111,17 @@ void host_smpc_write8(unsigned long address, uint8_t value) {
 		return;
 	}
 	g_smpc_regs[address - SMPC_BASE] = value;
+}
+
+// Janus's smpc_smc_claim (smpc_smc.c, #745) takes SF under a TAS.B lock against the other CPU; the PC has one
+// caller and no TAS.B, so SF alone stands in for it: read at 0, then set.
+bool smpc_smc_claim(bool spin) {
+	(void)spin;
+	if ((host_smpc_read8(SMPC(SF)) & 0x01) != 0) {
+		return false;
+	}
+	host_smpc_write8(SMPC(SF), 0x01);
+	return true;
 }
 
 void scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr) {
@@ -734,27 +747,31 @@ static void getters_analog(void) {
 // the two analog readings each time. A byte past the size the peripheral had the INTBACK before has no earlier
 // reading, so its previous value is this INTBACK's, as for a peripheral just plugged in (#467); the button bytes, in
 // both modes, carry on. Before, the axes' previous bytes were those of the last time the pad was analog.
-//? What a 3D pad answers in digital mode is not in ST-169: here the standard pad's ID 02H and 2 bytes, the issue's
-//  2 bytes. The rule checked is the size's growth, whatever the ID.
+// The frames are a 3D pad's as the console gives them (tests/smpc_pad_dump, SAROO, 13-12-2026, #747): in digital mode
+// ID 02H, the standard pad's, and 2 bytes; in analog mode ID 16H and 6 bytes, at rest FF FF 80 80 00 00. With no
+// button pressed its second byte reads FFH in both modes (PAD_3D_NONE_BYTE1), not the FCH of PAD_NONE_BYTE1.
+// The axes here are moved by hand between readings; only the console's rest values were dumped.
 #define PAD_RIGHT_BYTE0		0x7F	/* byte 1 with Right (bit 7) pressed */
 #define PAD_NONE_BYTE0		0xFF	/* byte 1 with no button pressed */
 #define PAD_NONE_BYTE0_GOT	0x00	/* the getters' byte 1 for it, turned around (~0xFF, written out: MSVC's C4310) */
+#define PAD_3D_NONE_BYTE1	0xFF	/* a 3D pad's byte 2 with no button pressed, both modes (the console's dump, #747) */
+#define PAD_3D_NONE_BYTE1_GOT	0x00	/* the getters' byte 2 for it, turned around (~0xFF, written out: MSVC's C4310) */
 
 static const uint8_t mode_analog_1[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, 0x10, 0x20, 0x30, 0x40
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_3D_NONE_BYTE1, 0x10, 0x20, 0x30, 0x40
 };
 static const uint8_t mode_digital_right[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1
+	PORT_DIRECT, ID_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1
 };
 static const uint8_t mode_analog_2[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
 };
 static const uint8_t mode_analog_3[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_3D_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
 };
 
 static void getters_analog_mode_switch(void) {
@@ -767,7 +784,7 @@ static void getters_analog_mode_switch(void) {
 	smpc_peripheral_analog_port(2, &a);
 	// Right pressed in digital mode and still in analog mode: held. The axes' previous bytes are this INTBACK's.
 	static const uint8_t pressed_2[ANALOG_PAD_DATA_SIZE] = {
-		(uint8_t)~PAD_RIGHT_BYTE0, (uint8_t)~PAD_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
+		(uint8_t)~PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1_GOT, 0x90, 0xA0, 0xB0, 0xC0
 	};
 	if (!analog_is(name, "analog after digital", &a, true, pressed_2, pressed_2, PERIPHERAL_DIGITAL_RIGHT, 0)) {
 		return;
@@ -781,10 +798,10 @@ static void getters_analog_mode_switch(void) {
 	// Right let go between the digital reading and this one: released. The previous buttons are the digital
 	// reading's, the previous axes this INTBACK's, not mode_analog_2's.
 	static const uint8_t pressed_3[ANALOG_PAD_DATA_SIZE] = {
-		PAD_NONE_BYTE0_GOT, (uint8_t)~PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+		PAD_NONE_BYTE0_GOT, PAD_3D_NONE_BYTE1_GOT, 0xE0, 0xD0, 0x05, 0x06
 	};
 	static const uint8_t previous_3[ANALOG_PAD_DATA_SIZE] = {
-		(uint8_t)~PAD_RIGHT_BYTE0, (uint8_t)~PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+		(uint8_t)~PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1_GOT, 0xE0, 0xD0, 0x05, 0x06
 	};
 	if (analog_is(name, "analog after digital again", &a, true, pressed_3, previous_3, 0,
 		      PERIPHERAL_DIGITAL_RIGHT)) {

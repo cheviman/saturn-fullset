@@ -44,10 +44,6 @@
 #define IREG0_STATUS      0x01
 #define IREG2_INTBACK     0xF0
 
-/* SF: 1 while a command runs. The SH-2 sets it before issuing one and the SMPC clears it when the
- * command ends (ST-169 section 2.2). */
-#define SMPC_SF_BUSY      0x01
-
 /* SR */
 #define NPE               0x20 /* Remaining Peripheral Existence */
 #define PDL               0x40 /* Peripheral Data Location */
@@ -232,7 +228,10 @@ __smpc_peripheral_vblank_in(void)
                         return;
                 }
         }
-        if (MEMORY_READ(8, SMPC(SF)) & SMPC_SF_BUSY) {
+        // SF taken here, before anything is changed: a command of the slave's or one the program started holds the
+        // SMPC, and this field's INTBACK is skipped. The claim makes one try at the other CPU's lock (smpc_smc.c, #745),
+        // as this handler can't wait for the other CPU.
+        if (!smpc_smc_claim(false)) {
                 return;
         }
         if (_intback_pending) {
@@ -267,8 +266,7 @@ __smpc_peripheral_vblank_in(void)
         }
         _ireg1 = ireg1;
 
-        // SF first, then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
-        MEMORY_WRITE(8, SMPC(SF), SMPC_SF_BUSY);
+        // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
         MEMORY_WRITE(8, IREG(0), IREG0_STATUS);
         MEMORY_WRITE(8, IREG(1), ireg1);
         MEMORY_WRITE(8, IREG(2), IREG2_INTBACK);

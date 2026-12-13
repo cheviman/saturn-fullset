@@ -1,10 +1,12 @@
 # Name:         CMakeLists.txt
 # Description:  The SMPC command race's discs (#556): main.c as Janus sends a program's commands (smpc_race) and as it
-#               sent them before #556 (smpc_race_control). tests/smpc_race.py builds them and reads each run's
-#               --events and --sci-out.
-# Version:      0.1.0
+#               sent them before #556 (smpc_race_control); the same from the slave (#745) as Janus sends them
+#               (smpc_race_slave) and as it sent them before #745 (smpc_race_slave_control). tests/smpc_race.py
+#               builds them and reads each run's --events and --sci-out.
+# Version:      0.2.0
 # Created:      13-12-2026
 # Modified:     13-12-2026
+#               13-12-2026 (0.2.0: the slave's discs, #745)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -25,3 +27,11 @@ target_compile_options(smpc_race PRIVATE -Werror)
 saturn_add_disc(smpc_race_control SOURCES main.c IP_TITLE "SATURN-FULLSET SMPC RACE")
 target_compile_options(smpc_race_control PRIVATE -Werror)
 target_compile_definitions(smpc_race_control PRIVATE SMPC_RACE_CONTROL)
+
+saturn_add_disc(smpc_race_slave SOURCES main.c IP_TITLE "SATURN-FULLSET SMPC RACE")
+target_compile_options(smpc_race_slave PRIVATE -Werror)
+target_compile_definitions(smpc_race_slave PRIVATE SMPC_RACE_SLAVE)
+
+saturn_add_disc(smpc_race_slave_control SOURCES main.c IP_TITLE "SATURN-FULLSET SMPC RACE")
+target_compile_options(smpc_race_slave_control PRIVATE -Werror)
+target_compile_definitions(smpc_race_slave_control PRIVATE SMPC_RACE_SLAVE SMPC_RACE_CONTROL)

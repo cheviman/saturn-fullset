@@ -11722,6 +11722,76 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   inside p. 17's 300 us, and the test's shots are there too by design (that is where the race is). Which page the
   console follows is not measured: proposed as its own issue.
 
+### Both CPUs and the VBLANK-IN handler take SF under one TAS.B lock (#745, 13-12-2026)
+
+- **The gap:** #556 masked the CPU's interrupts between the read of SF and its write, which keeps the master's own
+  VBLANK-IN INTBACK out, not the other CPU: the slave and the master's handler could both read SF at 0 and both write
+  COMREG (ST-169-R1's command issue limitations, p. 19).
+- **Decided:** a lock, not a master-only rule: a program may send commands from the slave. `smpc_smc_claim`
+  (`smpc_smc.c`) masks the CPU's interrupts to 15, takes a byte of work RAM of its own with TAS.B through its
+  cache-through address (the bus is not released between TAS.B's read and write, SH7604 hardware manual 7.10, p. 202;
+  the same lock as `atomic.c`'s, #497), reads SF and sets it when it reads 0, and gives the lock back. Only that read
+  and write are under the lock, a few instructions: the command and its wait are not, so a handler of the same CPU
+  that sends a command can't find the lock held by the code it interrupted. `smpc_smc_wait(true)` spins on the lock;
+  Janus's VBLANK-IN handler tries once and skips that field's INTBACK when the slave holds it, as it skips it when SF
+  reads 1: a level-15 handler that waited on the other CPU would hang the master if that CPU never let go (its NMI).
+  Not covered: `crash.c`'s slave asks for the master's NMI without the claim, on purpose (it must not wait).
+- **The check** (`sdk/tests/smpc_race.py`, native, Windows, 20/20): `smpc_race_slave` sweeps SNDOFF and SNDON from
+  the slave across VBLANK-IN (388 shots) while the master reads the pads every field: 2371 commands, 1593 INTBACKs,
+  0 dual issues, every OREG31 its command. Its control, `smpc_race_slave_control`, takes SF as #556 did (the slave's
+  interrupts masked, nothing against the master): 2364 commands, 1586 INTBACKs, 10 dual issues (SNDOFF over INTBACK
+  and INTBACK over SNDOFF) and 4 wrong OREG31. The master's discs as before: 0 dual issues, and 5 for the control.
+  //? TAS.B between the two SH-2 of the console is the manual's statement only: not measured on the console, nor
+  are Linux and macOS.
+
+### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
+
+- **The disagreement:** `smpc_rtc_settime_call` put the day in IREG2's bits 7-4 and the day of the week in IREG3,
+  while INTBACK's reader took the day of the week from OREG3's bits 7-4 and the day from OREG4.
+- **Decided:** ST-169-R1's layout, the same on both sides: SETTIME's IREG2 is the day of the week in bits 7-4 and the
+  month in bits 3-0, IREG3 the day in BCD (p. 46); INTBACK's status gives them back in OREG3 and OREG4 the same way
+  (p. 39). SETTIME was the wrong one. `smpc_rtc_time_bcd_to` also put the year's BCD digits in reverse order (1996
+  became 6991H).
+- **The console** (SAROO, `tests/smpc_settime` at 064c16d7, 13-12-2026, photo): `fix PASS`, every field read back
+  equal (2026-0c-05 wd 6 12:34:56, OREG31 16H); the control, the old layout (IREG2 5CH, IREG3 06H), reads day 06 and
+  `control DIFFERS`; the clock was put back to the time it had (`restored` and `now` equal, 0 s elapsed). The
+  control's day of the week reads 5, the one sent, while the date it reads, 06-12-2026, is a Sunday (0): the SMPC
+  keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
+  Not run on Linux or macOS.
+
+### INTBACK may go out at V-BLANK-IN: ST-169-R1 p. 56 holds, p. 17's 300 us hold doesn't (#744, 13-12-2026)
+
+- **The disagreement:** ST-169-R1 p. 17 (2.3, figure 2.5) holds every command for 300 us from V-BLANK-IN and puts
+  INTBACK after it; p. 56 (collection without time optimization, the one Janus uses) starts INTBACK from 300 us
+  before V-BLANK-IN. Janus's VBLANK-IN handler sends it at V-BLANK-IN, inside p. 17's hold.
+- **The console** (SAROO, `tests/smpc_intback_when` at 064c16d7, 13-12-2026, photo): INTBACK with the status and
+  Janus's pad parameters sent 300 us before V-BLANK-IN, at V-BLANK-IN and 600 us after it (the control, inside both
+  pages), 30 rounds each, counterbalanced: all three got 30 statuses, 30 valid RTC times and 30 pad answers (port 1
+  F1H 02H), SF never busy before the command, none stuck. **p. 56 wins**: Janus keeps sending it at V-BLANK-IN.
+- **Measured on the way:** the status's interrupt request comes 875-877 FRT ticks after COMREG at -300 us and at
+  +600 us (260.5-261.1 us at 3359 ticks a millisecond) and 996-1012 at V-BLANK-IN (296.5-301.3 us): the SMPC answers
+  about 36 us later when the command lands on its V-BLANK-IN. The native takes 911-987 ticks wherever it lands:
+  an emulator issue. Only these three points were measured, not the rest of the field. `time.c` keeps its 300 us
+  wait after a V-BLANK-IN seen: not needed, not wrong.
+
+### A 3D pad answers as a standard pad in digital mode, ID 16H with 6 bytes in analog mode (#747, 13-12-2026)
+
+- **The gap:** ST-169-R1 has no 3D pad in digital mode; smpc_test assumed the standard pad's ID and bytes.
+- **The console** (SAROO, `tests/smpc_pad_dump` at 064c16d7, 13-12-2026, photos): a 3D pad on port 1, its mode
+  switch flipped while the disc ran. Digital mode: port status F1H, ID 02H (the standard pad's, Table 3.18, p. 82),
+  2 bytes, FF FF with no button pressed (504 readings). Analog mode: ID 16H, 6 bytes, at rest FF FF 80 80 00 00 (261
+  readings). The run before it had a standard pad alone on port 1: ID 02H, FF FF at rest. With no button pressed
+  both pads' second byte reads FFH, where smpc_test's standard-pad frames write FCH (`PAD_NONE_BYTE1`, left as it
+  is: an issue proposal in round sdk01-r4's notes).
+- **Port 2 read nothing, once:** in the second run that same standard pad, moved to port 2, read F0H throughout and
+  its buttons changed nothing. It did not come back (#752): later the same pad alone on port 2, the pads swapped,
+  and the 3D pad (analog) on port 1 with the standard pad on port 2 all read both ports with this disc, and
+  `tests/smpc_intback_raw` shows the SMPC giving both ports in one batch, end to end, as Janus reads them
+  (`f1 16 ff ff 80 80 00 00` then `f1 02 ff ff`, SR C5H with both ports 255-byte, C0H with both 15-byte). Not a
+  fault of Janus's collection; the failed run's cause is not known (the pad's plug is the likeliest, not measured).
+- **Taken:** smpc_test's mode-switch frames use the 3D pad's bytes (`PAD_3D_NONE_BYTE1`). Janus needs no change: it
+  takes each INTBACK's ID and size as they come (#557).
+
 ### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
 
 - Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel

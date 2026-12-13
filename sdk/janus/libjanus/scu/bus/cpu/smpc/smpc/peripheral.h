@@ -735,7 +735,8 @@ struct smpc_peripheral {
         uint8_t capacity; /* Number of peripherals available for connection */
         /// @brief Port number, 1 or 2; a connector's index under a multitap.
         uint8_t port; /* 1 or 2 */
-        /// @brief Peripheral type, the high nibble of the ID the SMPC reports.
+        /// @brief The whole ID byte the SMPC reports (ID_DIGITAL, ID_ANALOG...), or the multitap's ID for a
+        /// multitap's own entry: smpc_peripheral.c stores the byte, not its high nibble (#747).
         uint8_t type;
         /// @brief Number of data bytes of this peripheral, the low nibble of its ID.
         uint8_t size;
