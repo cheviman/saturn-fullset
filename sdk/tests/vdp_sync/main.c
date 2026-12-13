@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-//!wip, 13-12-2026
+//ok, 13-12-2026
 /* What a disc does (CMakeLists.txt builds one of each) */
 #define TEST_KIND_CALLBACK  (1) /* #617: the V-blank-in callback asks for vdp2_sync() at every field */
 #define TEST_KIND_PROGRAM   (2) /* the program asks for it at every field: #617's known answer, #667's measure */
