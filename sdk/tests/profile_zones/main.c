@@ -4,9 +4,10 @@
  *                  SH7604 manual's timings give, run on the master and on the slave at the same time for a few
  *                  frames. sdk/tests/profile_zones.py builds it with PROFILE and without, and checks the trace
  *                  chevoz_headless --zones writes, the frames and the binary.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      12-12-2026
  *    Modified:     12-12-2026
+ *                  13-12-2026 (0.1.1: the slave settles before its round, #758)
  *    Author:       Sebastian Toyos
  *
  *    The zones' macros, PROFILE_ZONE, PROFILE_BEGIN and PROFILE_END, are each alone on a line: profile_zones.py
@@ -58,6 +59,8 @@ _round(void)
 static void
 _slave_entry(void)
 {
+	// Off the bus the master still uses after the notify (profile_zones_test.h).
+	frt_perf_loop_nops(PROFILE_ZONES_SLAVE_SETTLE_ITERATIONS);
 	_round();
 
 	_slave_done = true;

@@ -2,9 +2,10 @@
  *    Name:         profile_zones_test.h
  *    Description:  The profiling zones' sample (#693): what main.c runs and sdk/tests/profile_zones.py checks, in one
  *                  place, so the two can't disagree.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      12-12-2026
  *    Modified:     12-12-2026
+ *                  13-12-2026 (0.1.1: the slave settles before its round, #758)
  *    Author:       Sebastian Toyos
  */
 
@@ -41,5 +42,14 @@
 #define PROFILE_ZONES_2_NAME		"nops 16000"
 #define PROFILE_ZONES_2_LOOP		PROFILE_ZONES_LOOP_NOPS
 #define PROFILE_ZONES_2_ITERATIONS	16000
+
+// The slave's wait before its round, in iterations of the nops loop: 2000 cycles (8 an iteration). Woken by the
+// notify, the slave began its first zone while the master was still on the bus with the rest of the notify and its
+// own round's start (the master's first zone began up to 17.2 us, 463 cycles, after the slave's, 13-12-2026), and its
+// first accesses waited for the master's by the phase between the two: the slave's zone 0 measured 64011 to 64059
+// cycles from round to round with the same code, its zone 2 always 128009 (#758; #556's longer SF take moved that
+// phase and round 4 went past the tolerance). With this wait, over the notify's point swept across 7 rounds by 104
+// cycles a step, the slave's zone 0 measured 64011 in every round, as the master's does.
+#define PROFILE_ZONES_SLAVE_SETTLE_ITERATIONS	250
 
 #endif /* PROFILE_ZONES_TEST_H */

@@ -11792,6 +11792,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Taken:** smpc_test's mode-switch frames use the 3D pad's bytes (`PAD_3D_NONE_BYTE1`). Janus needs no change: it
   takes each INTBACK's ID and size as they come (#557).
 
+### log.py's and profile_zones's timings moved by #556 were the bus's phase, not a fault (#758, 13-12-2026)
+
+- **The failures:** after #556 (9ae2edb5, SF taken with the CPU's interrupts masked) release log_buffer's fields
+  read 56,150 ticks against 56,152 for the one with nothing (1 allowed), and profile_zones's slave zone 0 of round 4
+  measured 64,048 cycles (0.077%, 0.05% allowed). #745's change to the same function moved them again: log.py
+  passed, profile_zones still failed.
+- **profile_zones, from the trace and the events:** the extra was only in the slave's zone 0 (64,011 to 64,059 from
+  round to round with the same code), never in its zone 2 (128,009 every round), and no chip register was touched
+  inside it. Zone 0 is the first thing the slave runs once the notify wakes it, while the master is still on the
+  bus with the rest of the notify and its own round's start (its first zone began up to 17.2 us after the slave's):
+  the slave's first accesses waited for the master's by the phase between them. Warming the loops before the zones
+  did not change it; making the slave wait 2,000 cycles before its round did: with the notify's point swept across
+  7 rounds by 104 cycles a step, the slave's zone 0 measured 64,011 in every round, as the master's. Taken: that
+  wait (`PROFILE_ZONES_SLAVE_SETTLE_ITERATIONS`); the control (`--control length`) still fails every zone.
+- **log.py, from the events:** V-blank in is taken every 449,204 cycles exactly, but Janus's handler reaches its last
+  register write 509 to 519 cycles after it, field to field, with the same code: the field's ticks, read in the
+  callback after the handler, move with that path. A field (56,150.5 ticks at phi/8) with both ends moved by up to
+  10 cycles and each read cut to a tick reads 56,149 to 56,152, so two fields with the same work differ by up to
+  3 ticks: `TICKS_TOLERANCE` 3, from that arithmetic. The control (the field that prints, 7 fields) still fails.
+  //? What makes the handler's path vary (refresh, write buffer, the instruction the interrupt lands on) is not split.
+- **Measured:** profile_zones PASS (slave zone 0 64,011 in rounds 1-7, doubling 63,998), its control fails every
+  zone; log.py every check passed and every control failed. Windows only, native from emu-join (e52f3cb3).
+
 ### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
 
 - Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel
