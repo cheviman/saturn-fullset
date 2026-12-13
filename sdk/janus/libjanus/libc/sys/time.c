@@ -8,6 +8,7 @@
  *    Modified:     08-12-2026
  *                  13-12-2026 (no _GNU_SOURCE: Janus has _POSIX_MONOTONIC_CLOCK, #565)
  *                  13-12-2026 (0.2.0: times, so picolibc's clock() links and has a time, #564)
+ *                  13-12-2026 (the console's INTBACK timing in the comments, #744)
  *    Author:       Sebastian Toyos
  *
  *    picolibc's time() calls gettimeofday, its timespec_get() and timespec_getres() call clock_gettime and
@@ -85,7 +86,9 @@
 #define INTC_MASK_ALL		15
 
 // ST-169-R1, 2.3 "Command Issue Timing" (p. 17, figure 2.5): no command may go out for 300 us from V-BLANK-IN, and
-// an INTBACK goes out after them, before V-BLANK-OUT.
+// an INTBACK goes out after them, before V-BLANK-OUT. The console doesn't need the hold (#744, docs/decisions.md):
+// an INTBACK sent 300 us before V-BLANK-IN, at it or 600 us after it answers alike. The wait is kept: it is inside
+// the window measured, and costs at most 300 us an ask.
 #define SMPC_VBLANK_IN_HOLD_US	300UL
 #define US_PER_MS		1000UL
 
@@ -98,8 +101,8 @@
 #define SMPC_SF_BUSY		0x01
 
 // The status only ends "approximately 300 us after INTBACK command issue" (ST-169-R1, p. 17; p. 42 gives its time as
-// "TBD"): an SMPC that has not ended it ten times as late is taken as one that holds no time.
-//? Not measured on the console.
+// "TBD"): an SMPC that has not ended it ten times as late is taken as one that holds no time. The console's status
+// request came 261 us after COMREG, 301 us at most when the command lands on V-BLANK-IN (#744, docs/decisions.md).
 #define INTBACK_STATUS_WAIT_US	3000UL
 
 // OREG0's STE (ST-169-R1, p. 39): 1 when the RTC's time has been set, 0 when it holds none.

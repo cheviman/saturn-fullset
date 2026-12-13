@@ -2928,7 +2928,8 @@ Two console discs with no check of their own, since their answer is the console'
 [`tests/smpc_intback_when`](tests/smpc_intback_when) (#744). ST-169-R1 p. 17 says INTBACK goes out 300 us after
 VBLANK-IN or later, while p. 56 allows it before that. The disc sends 30 counterbalanced rounds at 300 us before
 VBLANK-IN, at VBLANK-IN and at 600 us after it (the control). It counts the status, the RTC and the pad data each
-case gets back. The second is [`tests/smpc_pad_dump`](tests/smpc_pad_dump) (#747): it shows both ports' status,
+case gets back. On the console (13-12-2026) all three got 30 statuses, RTC times and pad answers out of 30: p. 56
+holds, and Janus keeps sending INTBACK at VBLANK-IN. The second is [`tests/smpc_pad_dump`](tests/smpc_pad_dump) (#747): it shows both ports' status,
 ID and data bytes as Janus collects them, and every distinct frame it saw. A 3D pad goes in port 1 with its mode
 switch flipped both ways, and a standard pad goes in port 2 (the control).
 

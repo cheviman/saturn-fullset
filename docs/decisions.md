@@ -11759,6 +11759,21 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
   Not run on Linux or macOS.
 
+### INTBACK may go out at V-BLANK-IN: ST-169-R1 p. 56 holds, p. 17's 300 us hold doesn't (#744, 13-12-2026)
+
+- **The disagreement:** ST-169-R1 p. 17 (2.3, figure 2.5) holds every command for 300 us from V-BLANK-IN and puts
+  INTBACK after it; p. 56 (collection without time optimization, the one Janus uses) starts INTBACK from 300 us
+  before V-BLANK-IN. Janus's VBLANK-IN handler sends it at V-BLANK-IN, inside p. 17's hold.
+- **The console** (SAROO, `tests/smpc_intback_when` at 064c16d7, 13-12-2026, photo): INTBACK with the status and
+  Janus's pad parameters sent 300 us before V-BLANK-IN, at V-BLANK-IN and 600 us after it (the control, inside both
+  pages), 30 rounds each, counterbalanced: all three got 30 statuses, 30 valid RTC times and 30 pad answers (port 1
+  F1H 02H), SF never busy before the command, none stuck. **p. 56 wins**: Janus keeps sending it at V-BLANK-IN.
+- **Measured on the way:** the status's interrupt request comes 875-877 FRT ticks after COMREG at -300 us and at
+  +600 us (260.5-261.1 us at 3359 ticks a millisecond) and 996-1012 at V-BLANK-IN (296.5-301.3 us): the SMPC answers
+  about 36 us later when the command lands on its V-BLANK-IN. The native takes 911-987 ticks wherever it lands:
+  an emulator issue. Only these three points were measured, not the rest of the field. `time.c` keeps its 300 us
+  wait after a V-BLANK-IN seen: not needed, not wrong.
+
 ### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
 
 - Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel
