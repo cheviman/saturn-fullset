@@ -11774,6 +11774,18 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   an emulator issue. Only these three points were measured, not the rest of the field. `time.c` keeps its 300 us
   wait after a V-BLANK-IN seen: not needed, not wrong.
 
+### A 3D pad answers as a standard pad in digital mode, ID 16H with 6 bytes in analog mode (#747, 13-12-2026)
+
+- **The gap:** ST-169-R1 has no 3D pad in digital mode; smpc_test assumed the standard pad's ID and bytes.
+- **The console** (SAROO, `tests/smpc_pad_dump` at 064c16d7, 13-12-2026, photos): a 3D pad on port 1, its mode
+  switch flipped while the disc ran. Digital mode: port status F1H, ID 02H (the standard pad's, Table 3.18, p. 82),
+  2 bytes, FF FF with no button pressed (504 readings). Analog mode: ID 16H, 6 bytes, at rest FF FF 80 80 00 00 (261
+  readings). Port 2 had no pad in that run, so it showed F0H throughout: the standard pad's own bytes were not dumped
+  beside it. With no button pressed the 3D pad's second byte is FFH in both modes, where smpc_test's standard pad
+  writes FCH (`PAD_NONE_BYTE1`); which the standard pad gives on the console is not measured.
+- **Taken:** smpc_test's mode-switch frames use the 3D pad's bytes (`PAD_3D_NONE_BYTE1`). Janus needs no change: it
+  takes each INTBACK's ID and size as they come (#557).
+
 ### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
 
 - Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel
