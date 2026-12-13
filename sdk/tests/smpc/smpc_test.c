@@ -8,10 +8,11 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
+ *                  13-12-2026 (0.4.1: smpc_smc_claim's stand-in, #745)
  *    Author:       Sebastian Toyos
  */
 
@@ -109,6 +110,17 @@ void host_smpc_write8(unsigned long address, uint8_t value) {
 		return;
 	}
 	g_smpc_regs[address - SMPC_BASE] = value;
+}
+
+// Janus's smpc_smc_claim (smpc_smc.c, #745) takes SF under a TAS.B lock against the other CPU; the PC has one
+// caller and no TAS.B, so SF alone stands in for it: read at 0, then set.
+bool smpc_smc_claim(bool spin) {
+	(void)spin;
+	if ((host_smpc_read8(SMPC(SF)) & 0x01) != 0) {
+		return false;
+	}
+	host_smpc_write8(SMPC(SF), 0x01);
+	return true;
 }
 
 void scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr) {

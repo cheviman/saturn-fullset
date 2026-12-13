@@ -4,9 +4,10 @@ Name:         smpc_race.py
 Description:  A program's SMPC commands against the INTBACK Janus sends at VBLANK-IN (#556), on the native emulator:
               builds sdk/tests/smpc_race, runs its two discs with --sci-out and --events, and counts in the events the
               commands written to COMREG while the one before them hadn't been seen ending
-Version:      0.1.0
+Version:      0.2.0
 Created:      13-12-2026
 Modified:     13-12-2026
+              13-12-2026 (0.2.0: the slave's discs, #745)
 Author:       Sebastian Toyos
 
 Why it is built this way (#556): the reference is ST-169-R1, not the emulator's output.
@@ -20,6 +21,10 @@ Why it is built this way (#556): the reference is ST-169-R1, not the emulator's 
   their command's.
 - The control, smpc_race_control, sends the commands as smpc_smc_call did before #556 (SF read at 0, then written,
   with interrupts unmasked): it must show dual issues, or the sweep met no INTBACK and proves nothing.
+- The slave's discs (#745): smpc_race_slave sweeps the same commands from the slave, as Janus sends them (SF taken
+  under a TAS.B lock both CPUs and the VBLANK-IN handler use); smpc_race_slave_control as smpc_smc_call did after
+  #556 (SF taken with the slave's own interrupts masked, nothing against the master): it must show dual issues. The
+  native prints the master's PC with every event, whoever made the access, so a dual issue's PC is the master's.
 The draft of this script was the local worker's, reviewed.
 
     py sdk/tests/smpc_race.py <repository's build of the sdk> [--keep <folder>]
@@ -237,7 +242,8 @@ def main():
 
 		total_failed = 0
 		total_checks = 0
-		discs = (("smpc_race", False), ("smpc_race_control", True))
+		discs = (("smpc_race", False), ("smpc_race_control", True), ("smpc_race_slave", False),
+			("smpc_race_slave_control", True))
 		# The two runs on two threads, their results in the discs' order.
 		with ThreadPoolExecutor(max_workers=len(discs)) as pool:
 			outcomes = list(pool.map(lambda d: run_emulator(run, base, d[0]), discs))

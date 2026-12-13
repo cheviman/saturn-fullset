@@ -6,6 +6,7 @@
  *
  * Modified:     13-12-2026 (Sebastian Toyos: SF taken with interrupts masked, so a command can't meet the INTBACK
  *               sent at VBLANK-IN, #556)
+ *               13-12-2026 (Sebastian Toyos: SF taken through smpc_smc_claim, which keeps the other CPU out too, #745)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -71,10 +72,18 @@ typedef enum cpu_smpc_cmd {
 /// SR's interrupt mask at its highest, I3-I0 at 15 (SH7604 hardware manual, 2.1.2, p. 16).
 #define SMPC_SMC_MASK_ALL 15
 
-/// @brief Waits while SF's bit 0 reads 1 (the SMPC is busy with a command); with @p enter, then sets it
-/// to 1 for the command about to be written, reading SF at 0 and writing it with this CPU's interrupts masked
-/// so Janus's VBLANK-IN INTBACK can't slip in between (#556).
-/// @chip SMPC (SF), SH-2 (SR's interrupt mask)
+/// @brief One try at taking the SMPC for a command: reads SF and, when it reads 0, sets it to 1 for the caller, with
+/// this CPU's interrupts masked and the other CPU kept out by a lock (smpc_smc.c, #745).
+/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
+///
+/// @param spin true to wait while the other CPU holds the lock (a few instructions), false to give up then.
+/// @return true when SF read 0 and is now the caller's, who writes the parameters and COMREG next.
+extern bool smpc_smc_claim(bool spin);
+
+/// @brief Waits while SF's bit 0 reads 1 (the SMPC is busy with a command); with @p enter, then takes SF for the
+/// command about to be written, through smpc_smc_claim(), so neither Janus's VBLANK-IN INTBACK nor the other CPU's
+/// command can slip in between the read and the write (#556, #745).
+/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
 ///
 /// @note There is no real need to call this function, as there are inlined
 /// functions that handle the call to SMPC commands.
@@ -92,28 +101,14 @@ smpc_smc_wait(bool enter)
         }
 
         // ST-169-R1's command issue limitations (p. 19): where several tasks issue commands, the program keeps any two
-        // from being issued at once. Janus's VBLANK-IN handler issues INTBACK when it reads SF at 0
-        // (smpc_peripheral.c), so SF is read at 0 and set to 1 with every interrupt of this CPU masked: before
-        // #556 a VBLANK-IN between the read and the write sent INTBACK, and this command went to COMREG over it.
-        // The wait itself stays unmasked: an INTBACK running holds SF at 1 between its batches (ST-169-R1, p. 43),
-        // and its batches are taken by the SMPC's interrupt.
-        //? The other CPU is not kept out: two CPUs that send commands meet through SF alone, as before.
+        // from being issued at once. Janus's VBLANK-IN handler issues INTBACK when it takes SF, and either CPU may
+        // send commands, so SF is read at 0 and set to 1 in one claim that masks this CPU's interrupts and locks the
+        // other CPU out (smpc_smc_claim). The wait itself stays unmasked and unlocked: an INTBACK running holds SF at
+        // 1 between its batches (ST-169-R1, p. 43), and its batches are taken by the SMPC's interrupt.
         for (;;) {
                 while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
 
-                const uint8_t level = cpu_intc_mask_get();
-
-                cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
-
-                const bool free = (*reg_sf & SMPC_SMC_SF_BUSY) == 0;
-
-                if (free) {
-                        *reg_sf = SMPC_SMC_SF_BUSY;
-                }
-
-                cpu_intc_mask_set(level);
-
-                if (free) {
+                if (smpc_smc_claim(true)) {
                         return;
                 }
         }

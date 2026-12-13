@@ -248,6 +248,7 @@ LIB_SRCS+= \
 	scu/bus/cpu/smpc/smpc_peripheral.c \
 	scu/bus/cpu/smpc/smpc_peripherals.c \
 	scu/bus/cpu/smpc/smpc_rtc.c \
+	scu/bus/cpu/smpc/smpc_smc.c \
 	scu/bus/cpu/smpc/smpc_smem.c \
 	\
 	scu/scu-internal.c \

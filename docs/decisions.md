@@ -11722,6 +11722,28 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   inside p. 17's 300 us, and the test's shots are there too by design (that is where the race is). Which page the
   console follows is not measured: proposed as its own issue.
 
+### Both CPUs and the VBLANK-IN handler take SF under one TAS.B lock (#745, 13-12-2026)
+
+- **The gap:** #556 masked the CPU's interrupts between the read of SF and its write, which keeps the master's own
+  VBLANK-IN INTBACK out, not the other CPU: the slave and the master's handler could both read SF at 0 and both write
+  COMREG (ST-169-R1's command issue limitations, p. 19).
+- **Decided:** a lock, not a master-only rule: a program may send commands from the slave. `smpc_smc_claim`
+  (`smpc_smc.c`) masks the CPU's interrupts to 15, takes a byte of work RAM of its own with TAS.B through its
+  cache-through address (the bus is not released between TAS.B's read and write, SH7604 hardware manual 7.10, p. 202;
+  the same lock as `atomic.c`'s, #497), reads SF and sets it when it reads 0, and gives the lock back. Only that read
+  and write are under the lock, a few instructions: the command and its wait are not, so a handler of the same CPU
+  that sends a command can't find the lock held by the code it interrupted. `smpc_smc_wait(true)` spins on the lock;
+  Janus's VBLANK-IN handler tries once and skips that field's INTBACK when the slave holds it, as it skips it when SF
+  reads 1: a level-15 handler that waited on the other CPU would hang the master if that CPU never let go (its NMI).
+  Not covered: `crash.c`'s slave asks for the master's NMI without the claim, on purpose (it must not wait).
+- **The check** (`sdk/tests/smpc_race.py`, native, Windows, 20/20): `smpc_race_slave` sweeps SNDOFF and SNDON from
+  the slave across VBLANK-IN (388 shots) while the master reads the pads every field: 2371 commands, 1593 INTBACKs,
+  0 dual issues, every OREG31 its command. Its control, `smpc_race_slave_control`, takes SF as #556 did (the slave's
+  interrupts masked, nothing against the master): 2364 commands, 1586 INTBACKs, 10 dual issues (SNDOFF over INTBACK
+  and INTBACK over SNDOFF) and 4 wrong OREG31. The master's discs as before: 0 dual issues, and 5 for the control.
+  //? TAS.B between the two SH-2 of the console is the manual's statement only: not measured on the console, nor
+  are Linux and macOS.
+
 ### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
 
 - Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel
