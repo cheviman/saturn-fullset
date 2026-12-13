@@ -11565,6 +11565,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   `SOURCE_DATE_EPOCH` set to the commit's time on both sides (#336) all 139 files are the same (`hello.iso`
   219f5465…). This was with the static gdb's recipe (a26bbd49); not run again at 45666624, whose change is only how
   gdb links.
+- **One `build.py` for both workflows (13-12-2026, the merge of main's 053fc38e at bdcc46d1):** main's macOS work
+  (Homebrew's PATH, the case-sensitive image, `nosys.specs`) joined this branch's (the Windows steps, `--tarballs`,
+  `--offline`); the command line kept is `--target --host`, and `sdk.yml` passes its host. Measured in WSL's Ubuntu
+  24.04 from a clone at bdcc46d1: a work folder on a case-insensitive file system (`/mnt/c`) is refused before
+  crosstool-ng runs (the control); sh2eb-elf built `--offline` from the tarballs in 948 s (crosstool-ng's own build
+  161 s before it), its tree the 45666624 one's file for file plus `nosys.specs` and `libnosys-saturn.a`; m68k-elf
+  built the plain way in 431 s, its tree the same file for file; the package from them in 205 s (1980 files) and
+  `clean_check.py --control` passed in 36 s, both controls failing as they must.
 - **CI runs after the repository is public (#661):** Sebas, 13-12-2026: `.github/workflows/package.yml` is not run
   while the repository is private, where Actions' minutes are paid (macOS ten times), and gets no push trigger; its
   first run is by hand (Run workflow) once #661 makes the minutes free.
