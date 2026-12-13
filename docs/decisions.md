@@ -10612,6 +10612,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   doorbell's burst (`system_bus.cpp`, up to 400 slave steps inside the master's write) runs without the frame hooks
   (issue proposed by #688). Linux and macOS not run here.
 
+### The doorbell's burst steps the slave through the frame loop's hooks (#688, 13-12-2026)
+
+- **Every slave step the burst makes goes through the step stepsBlock makes** (`machine.cpp`'s `slaveStep`, which
+  calls `sh2Before` and `sh2After` around `step()`), handed to the bus as `slaveBurstStep` when the chips are wired.
+  Before, the burst's up to 400 steps were the only SH-2 steps a debugger never saw: a slave job a doorbell starts
+  (every Janus job: `cpu_dual_slave_notify` rings it) ran whole inside the master's write, so its breakpoints never
+  stopped and a watchpoint reported its writes with the slave already back in its wait loop.
+- **A stop there holds the frame inside the master's write**, as #447 decided for the SCU DSP's steps inside the PPAF
+  write: the frame goes on from where it stood. Not taken: the burst taken out. It is a timing choice of its own
+  (Cinepak's double doorbell, Sonic 3D Blast's f1525), and the debugger must judge the program as it runs without one.
+- **Nothing changes with nobody debugging**: with no hooks set the step is the one it was. A test's rig with no frame
+  loop (no `slaveBurstStep`) steps the slave bare, as before.
+- Measured (Windows, MSVC, sh2eb-elf-gdb 16.3; Linux, WSL Ubuntu 24.04, GCC 13, the Linux toolchain's gdb 16.3):
+  `tests/debug/gdb.py`'s slave job now starts on the doorbell (`target.c` rings 0x21000000 and the slave waits on
+  FTCSR's ICF), and the session stops thread 2 in the job at its first three rings and watches what the job writes,
+  2 -> 3 inside the job. With the SDK program (`--bios`, `--sample`: Janus's cpu-dual example built with the SDK at
+  67e6fa8a, BIOS 1.01a), thread 2 stops at `_slave_entry`'s first instruction at each of its ten jobs, and a
+  watchpoint on `_slave_counter` reports 0 -> 1 ... 9 -> 10, each by thread 2 inside `_slave_entry`; frame 900 with
+  the breakpoints, and with the watchpoint, hit and resumed is the run's without them (state 4195c18b), and frame 901
+  differs. Control: the join's emulator (67e6fa8a, without this) fails the slave's 14 checks and passes the other 20:
+  the slave never stops in a job (gdb's continue hangs until the test's 300 s), and cpu-dual's watchpoint reports
+  0 -> 1, 1 -> 5, 5 -> 8 ... with the slave already back in `__slave_ici_entry`. Without a debugger every frame's hash of 1800 is the same before and after
+  on cpu-dual, mic3d_dual, Sonic 3D Blast, Sonic R and Sega Rally. macOS not run.
+
 ### Time travel: a state every 60 frames and a run forward from it (#10, 12-12-2026)
 
 - **A step back loads a state and runs forward; nothing runs backwards and nothing is patched.** The session keeps a
