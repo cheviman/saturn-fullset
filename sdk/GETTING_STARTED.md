@@ -1,0 +1,117 @@
+# Getting started
+
+From nothing to a disc of your own running in the emulator and on a Saturn with a SAROO. Everything after the first
+disc is in the [guides](README.md).
+
+## What you need
+
+- A 64-bit PC: Windows 10 or 11, a Linux with glibc 2.35 or later (Ubuntu 22.04 and later, Debian 12 and later), or
+  macOS 12 or later.
+- CMake 3.21 or later and Ninja.
+- A Saturn BIOS image dumped from your own console. Janus doesn't come with one; the emulator needs it to start a
+  disc.
+- For the console: a Saturn with a SAROO and its SD card.
+
+## 1. CMake and Ninja
+
+Windows (PowerShell):
+
+```
+winget install Kitware.CMake Ninja-build.Ninja
+```
+
+Ubuntu or Debian:
+
+```
+sudo apt install cmake ninja-build xz-utils
+```
+
+macOS: `brew install cmake ninja`.
+
+Open a new terminal afterwards, so it finds them.
+
+## 2. Janus
+
+Download the package for your platform from the release: `janus-0.1.0-windows-x64.zip`,
+`janus-0.1.0-linux-x64.tar.xz` or `janus-0.1.0-macos-universal.tar.xz`. It is one folder with everything in it: the
+compilers for the Saturn's SH-2 and 68000, Janus's libraries, the `janus` tool and the emulator it checks discs with.
+Unpack it and put its `bin` folder on the PATH.
+
+Windows (PowerShell):
+
+```
+Expand-Archive janus-0.1.0-windows-x64.zip -DestinationPath $HOME\janus
+$env:PATH = "$HOME\janus\janus-0.1.0-windows-x64\bin;$env:PATH"
+```
+
+Linux:
+
+```
+mkdir -p ~/janus
+tar -xJf janus-0.1.0-linux-x64.tar.xz -C ~/janus
+export PATH="$HOME/janus/janus-0.1.0-linux-x64/bin:$PATH"
+```
+
+The PATH line lasts as long as the terminal: add it to your profile to keep it. `janus --version` answers if it
+worked.
+
+## 3. A project and its disc
+
+```
+janus new mygame
+cd mygame
+cmake --preset saturn
+cmake --build --preset saturn
+```
+
+The disc is `build/saturn/mygame.cue` with its `mygame.iso`. The program is `main.c`, which writes "Hello, world!"
+on the screen; `cmake --build --preset saturn` builds it again after every change.
+
+## 4. In the emulator
+
+Say where your BIOS is, once per project, in a file `emulator.ini` beside `CMakeLists.txt`:
+
+```
+[bios]
+default = C:/Users/me/bios/saturn-bios.bin
+```
+
+(a path relative to the file works too). Then:
+
+```
+janus check
+janus run
+```
+
+`janus check` runs the disc in the emulator for 1200 frames (20 seconds of the console's time) and compares the
+last frame with the one the project expects, `check/expected.png`: it prints `PASS`, or `FAIL` with the frame it got
+in `build/check/frame.png` and the differences in `build/check/diff.png`. When you change what the program draws,
+look at that frame and `janus check --accept` makes it the expected one. `janus run` runs the disc and leaves its
+last frame in `build/run/frame.png`; `janus run --gdb 2345` waits for a debugger
+([the guide](README.md#installing-and-a-project-of-your-own)).
+
+## 5. On the console, with a SAROO
+
+Copy `build/saturn/mygame.cue` and `build/saturn/mygame.iso` into a folder of their own inside the `ISO` folder of
+the SAROO's SD card, for instance `ISO/mygame/`. Give the folder a name whose first characters no other folder there
+shares: we have seen SAROO start the first of several folders with the same beginning, whichever one was chosen. Put
+the card back, turn the console on and choose the folder in SAROO's menu.
+
+## Where to go next
+
+- [A project of your own](README.md#installing-and-a-project-of-your-own): debugging with gdb, VS Code, more
+  libraries (`janus add`), assets and the IP.BIN.
+- The libraries, one guide each, and every function's reference: [the documentation](README.md).
+
+## How this page was checked
+
+Each command above was run on 13-12-2026 from the packages, not from this repository, in a session with only the
+system's folders, CMake and Ninja on the PATH:
+
+| platform | package | steps 2 to 4 |
+| --- | --- | --- |
+| Windows 11 Pro (PowerShell 5.1, CMake 4.2.3, Ninja 1.11.1) | windows-x64, built from a26bbd49 | unpack 66 s, configure 4 s, build 6 s, `janus check` PASS 19 s, `janus run` 17 s |
+| Ubuntu 24.04 in WSL (CMake 3.28.3, Ninja 1.11.1) | linux-x64, built on Ubuntu 22.04 from 164feb51 | unpack 14 s, configure 1 s, build 5 s, `janus check` PASS 26 s, `janus run` 22 s |
+
+Not run for this page: macOS (no Mac at hand), step 1's installs (CMake and Ninja were already installed), and step 5
+(no console at hand): the SAROO step and its photo are #474's to do.
