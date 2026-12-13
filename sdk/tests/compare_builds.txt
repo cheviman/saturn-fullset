@@ -1,0 +1,29 @@
+# Name:         compare_builds.txt
+# Description:  compare_builds.py's default disc list (#743): the 118 discs round sdk01-r3 compared for #667 (every
+#               sample, each calling vdp2_tvmd_display_res_set and most committing through vdp2_sync, and the tests
+#               that set other TV modes or commit VDP2 registers from paths of their own). One glob a line, relative
+#               to the SDK build folder, and the BIOS the disc's own test runs it on when it isn't the run's.
+# Version:      0.1.0
+# Created:      13-12-2026
+# Modified:     13-12-2026
+# Author:       Sebastian Toyos
+
+samples/*/*.cue
+# modes.py runs scenes 24 to 59 (S<n>_PAL in modes/scenes.h) on a PAL console, and the others and its controls on
+# the run's BIOS; modes_control_pal256 is a PAL scene run on NTSC on purpose, the control's way to fail.
+tests/modes/modes_[0-9].cue
+tests/modes/modes_1[0-9].cue
+tests/modes/modes_2[0-3].cue
+tests/modes/modes_2[4-9].cue eur
+tests/modes/modes_[34][0-9].cue eur
+tests/modes/modes_5[0-9].cue eur
+tests/modes/modes_6[0-9].cue
+tests/modes/modes_control_*.cue
+tests/dbgio_wide/*.cue
+tests/clock_change/*.cue
+tests/layer2d/*.cue
+tests/game2d/game2d_frame.cue
+tests/game2d/game2d_sync*.cue
+tests/intback_display/*.cue
+tests/dispoff/*.cue
+tests/gradation/*.cue
