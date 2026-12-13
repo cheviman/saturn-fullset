@@ -8,6 +8,9 @@
 #ifndef _JANUS_USB_CART_MAP_H_
 #define _JANUS_USB_CART_MAP_H_
 
+/// @file
+/// @brief Declares the CPU I/O register offsets and the USB_CART address macro for the USB cart.
+
 #include <scu/map.h>
 
 /// @addtogroup MEMORY_MAP_AREAS

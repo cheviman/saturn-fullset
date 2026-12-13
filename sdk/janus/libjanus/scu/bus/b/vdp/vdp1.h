@@ -98,13 +98,56 @@ extern void vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count,
   uint16_t index);
 extern void vdp1_sync_cmdt_list_put(const vdp1_cmdt_list_t *cmdt_list,
   uint16_t index);
+/// @brief Transfers a CMDT order list to VDP1 via DMA for the next sync cycle.
+/// @chip VDP1, through a SCU DMA transfer
+/// @param cmdt_orderlist Pointer to the order list to transfer.
+/// @details Asserts cmdt_orderlist is not NULL. Triggers the internal sync-put and starts a DMA
+/// transfer.
+/// @par Example
+/// @code{.c}
+/// vdp1_cmdt_orderlist_t orderlist;
+/// vdp1_sync_cmdt_orderlist_put(&orderlist);
+/// @endcode
 extern void vdp1_sync_cmdt_orderlist_put(const vdp1_cmdt_orderlist_t *cmdt_orderlist);
+/// @brief Copies 16-bit words into the command tables through SCU DMA, from one word of one table on.
+/// @chip VDP1, through a SCU DMA transfer
+/// @param buffer The words to copy.
+/// @param count The number of 16-bit words to copy; 0 returns at once.
+/// @param cmdt_index The word of the table the copy starts at, 0 to 15.
+/// @param index The command table the copy starts in: its VRAM byte address is index times 32.
+/// @details Asserts buffer is not NULL. Triggers the internal sync-put and starts the transfer.
+/// @par Example
+/// @code{.c}
+/// static const uint16_t colour = 0x8000;
+/// vdp1_sync_cmdt_stride_put(&colour, 1, 3, 2);
+/// @endcode
 extern void vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
   uint16_t cmdt_index, uint16_t index);
 
+/// @brief Blocks until the pending CMDT list transfer to VDP1 has completed.
+/// @details Returns immediately if no transfer was requested. Unmasks every interrupt level while it
+/// waits, so the transfer's end comes in, then puts the mask back.
+/// @par Example
+/// @code{.c}
+/// vdp1_sync_put_wait();
+/// @endcode
 extern void vdp1_sync_put_wait(void);
+/// @brief Commits the transferred CMDT list to VDP1 for rendering.
+/// @details Returns if already committed or if no transfer was requested. Waits for the
+/// transfer, invokes the render callback, then sets the commit flag with interrupts masked.
+/// @par Example
+/// @code{.c}
+/// vdp1_sync_render();
+/// @endcode
 extern void vdp1_sync_render(void);
 
+/// @brief Sets the callback invoked when a CMDT list transfer is put.
+/// @param callback_handler The callback function, or NULL to clear.
+/// @param work Opaque pointer passed to the callback.
+/// @par Example
+/// @code{.c}
+/// vdp1_sync_put_set(NULL, NULL);
+/// @endcode
 extern void vdp1_sync_put_set(callback_handler_t callback_handler,
   void *work);
 
@@ -119,8 +162,27 @@ extern void vdp1_sync_put_set(callback_handler_t callback_handler,
  * field change writes the other buffer past it.
  *
  * //? A callback longer than a whole field is not measured. */
+/// @brief Sets the callback invoked during the render phase at VBLANK-IN.
+/// @param callback_handler The callback function, or NULL to clear.
+/// @param work Opaque pointer passed to the callback.
+/// @details The callback runs from the VBLANK-IN handler, before the frame buffer change is written. In
+/// the
+/// automatic mode the VDP1 changes buffers at every field: a callback that writes the frame buffer
+/// across a field
+/// change writes the other buffer past it.
+/// @par Example
+/// @code{.c}
+/// vdp1_sync_render_set(NULL, NULL);
+/// @endcode
 extern void vdp1_sync_render_set(callback_handler_t callback_handler,
   void *work);
+/// @brief Sets the callback invoked when a transfer is completed.
+/// @param callback_handler The callback function, or NULL to clear.
+/// @param work Opaque pointer passed to the callback.
+/// @par Example
+/// @code{.c}
+/// vdp1_sync_transfer_over_set(NULL, NULL);
+/// @endcode
 extern void vdp1_sync_transfer_over_set(callback_handler_t callback_handler,
   void *work);
 

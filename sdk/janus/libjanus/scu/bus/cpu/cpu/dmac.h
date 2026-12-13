@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_DMAC_H_
 #define _JANUS_CPU_DMAC_H_
 
+/// @file
+/// @brief CPU-DMAC controller: channel configuration, transfer start/stop, and DMA-based memory
+/// copy/clear.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

@@ -28,6 +28,11 @@
 #ifndef _JANUS_SCSP_MAP_H_
 #define _JANUS_SCSP_MAP_H_
 
+/// @file
+/// @brief The SCSP's registers as the SH-2 reaches them: each slot's twelve words, the common control
+/// register's
+/// twenty-four, by offset and as structures of their fields, and the interrupt registers' bits.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -126,73 +131,112 @@ typedef struct scsp_slot_regs {
 		struct {
 			/* 0x00: KYONEX, KYONB, SBCTL, SSCTL, LPCTL, PCM8B, SA[19:16] (p. 35-38) */
 			uint16_t :3;
+			/// @brief Key on exclusive (KYONEX), 1 bit.
 			uint16_t kyonex:1;
+			/// @brief Key on (KYONB), 1 bit.
 			uint16_t kyonb:1;
+			/// @brief Sound box control (SBCTL), 2 bits.
 			uint16_t sbctl:2;
+			/// @brief Sound source control (SSCTL), 2 bits.
 			uint16_t ssctl:2;
+			/// @brief Low-pass control (LPCTL), 2 bits.
 			uint16_t lpctl:2;
+			/// @brief PCM 8-bit select (PCM8B), 1 bit.
 			uint16_t pcm8b:1;
+			/// @brief SA[19:16], the upper 4 bits of the sound memory address.
 			uint16_t sa_high:4;
 
 			/* 0x02: SA[15:0] */
 			union {
+				/// @brief SA[15:0], the lower 16 bits of the sound memory address.
 				uint16_t sa;
+				/// @brief Same word as sa, by the field read from it.
 				uint16_t sa_low;
 			};
 
 			/* 0x04: LSA */
+			/// @brief Loop start address (LSA), 16 bits.
 			uint16_t lsa;
 
 			/* 0x06: LEA */
+			/// @brief Loop end address (LEA), 16 bits.
 			uint16_t lea;
 
 			/* 0x08: D2R, D1R, EGHOLD, AR */
+			/// @brief Decay rate 2 (D2R), 5 bits.
 			uint16_t d2r:5;
+			/// @brief Decay rate 1 (D1R), 5 bits.
 			uint16_t d1r:5;
+			/// @brief Envelope hold (EGHOLD), 1 bit.
 			uint16_t eghold:1;
+			/// @brief Attack rate (AR), 5 bits.
 			uint16_t ar:5;
 
 			/* 0x0A: LPSLNK, KRS, DL, RR */
 			uint16_t :1;
+			/// @brief Loop sustain link (LPSLNK), 1 bit.
 			uint16_t lpslnk:1;
+			/// @brief Key code rate shift (KRS), 4 bits.
 			uint16_t krs:4;
+			/// @brief Decay length (DL), 5 bits.
 			uint16_t dl:5;
+			/// @brief Release rate (RR), 5 bits.
 			uint16_t rr:5;
 
 			/* 0x0C: STWINH, SDIR, TL */
 			uint16_t :6;
+			/// @brief Sustained tone window inhibit (STWINH), 1 bit.
 			uint16_t stwinh:1;
+			/// @brief Sound direction (SDIR), 1 bit.
 			uint16_t sdir:1;
+			/// @brief Total level (TL), 8 bits.
 			uint16_t tl:8;
 
 			/* 0x0E: MDL, MDXSL, MDYSL */
+			/// @brief Modulation depth linear (MDL), 4 bits.
 			uint16_t mdl:4;
+			/// @brief Modulation depth X scaling (MDXSL), 6 bits.
 			uint16_t mdxsl:6;
+			/// @brief Modulation depth Y scaling (MDYSL), 6 bits.
 			uint16_t mdysl:6;
 
 			/* 0x10: OCT, FNS */
 			uint16_t :1;
+			/// @brief Octave (OCT), 4 bits.
 			uint16_t oct:4;
 			uint16_t :1;
+			/// @brief Frequency number (FNS), 10 bits.
 			uint16_t fns:10;
 
 			/* 0x12: LFORE, LFOF, PLFOWS, PLFOS, ALFOWS, ALFOS */
+			/// @brief LFO ready (LFORE), 1 bit.
 			uint16_t lfore:1;
+			/// @brief LFO frequency (LFOF), 5 bits.
 			uint16_t lfof:5;
+			/// @brief PLFOWS, the pitch LFO waveform select (2 bits).
 			uint16_t plfows:2;
+			/// @brief PLFOS, the pitch LFO output select (3 bits).
 			uint16_t plfos:3;
+			/// @brief ALFOWS, the amplitude LFO waveform select (2 bits).
 			uint16_t alfows:2;
+			/// @brief ALFOS, the amplitude LFO output select (3 bits).
 			uint16_t alfos:3;
 
 			/* 0x14: ISEL, IMXL */
 			uint16_t :9;
+			/// @brief ISEL, the effect send select (4 bits).
 			uint16_t isel:4;
+			/// @brief IMXL, the effect send mix level (3 bits).
 			uint16_t imxl:3;
 
 			/* 0x16: DISDL, DIPAN, EFSDL, EFPAN */
+			/// @brief DISDL, the direct sound level (3 bits).
 			uint16_t disdl:3;
+			/// @brief DIPAN, the direct sound pan (5 bits).
 			uint16_t dipan:5;
+			/// @brief EFSDL, the effect sound level (3 bits).
 			uint16_t efsdl:3;
+			/// @brief EFPAN, the effect sound pan (5 bits).
 			uint16_t efpan:5;
 		} __packed;
 	};
@@ -211,31 +255,45 @@ typedef struct scsp_cmn_regs {
 		struct {
 			/* 0x400 */
 			uint16_t :6;
+			/// @brief MEM4MB, selects 4 MB sound memory mode (1 bit).
 			uint16_t mem4mb:1;
+			/// @brief DAC18B, selects 18-bit DAC mode (1 bit).
 			uint16_t dac18b:1;
 			uint16_t :4;
+			/// @brief MVOL, the master volume (4 bits).
 			uint16_t mvol:4;
 
 			/* 0x402 */
 			uint16_t :7;
+			/// @brief RBL, the ring buffer lower limit (2 bits).
 			uint16_t rbl:2;
+			/// @brief RBP, the ring buffer pointer (7 bits).
 			uint16_t rbp:7;
 
 			/* 0x404 */
 			uint16_t :3;
+			/// @brief MOFULL, the MIDI output FIFO is full (1 bit, read-only).
 			uint16_t mofull:1;
+			/// @brief MOEMP, the MIDI output FIFO is empty (1 bit, read-only).
 			uint16_t moemp:1;
+			/// @brief MIOVF, the MIDI output FIFO overflowed (1 bit, read-only).
 			uint16_t miovf:1;
+			/// @brief MIFULL, the MIDI input FIFO is full (1 bit, read-only).
 			uint16_t mifull:1;
+			/// @brief MIEMP, the MIDI input FIFO is empty (1 bit, read-only).
 			uint16_t miemp:1;
+			/// @brief MIBUF, the MIDI input data byte (8 bits).
 			uint16_t mibuf:8;
 
 			/* 0x406 */
 			uint16_t :8;
+			/// @brief MOBUF, the MIDI output data byte (8 bits).
 			uint16_t mobuf:8;
 
 			/* 0x408 */
+			/// @brief MSLC, the slot number written by the CPU to select a slot (5 bits).
 			uint16_t mslc:5;
+			/// @brief CA, the channel number read from the selected slot (4 bits).
 			uint16_t ca:4;
 			uint16_t :7;
 
@@ -246,71 +304,93 @@ typedef struct scsp_cmn_regs {
 			uint16_t :16;
 
 			/* 0x412 */
+			/// @brief DMEA[15:1], the DMA sound memory address low bits (15 bits).
 			uint16_t dmea_low:15;
 			uint16_t :1;
 
 			/* 0x414 */
+			/// @brief DMEA[19:16], the DMA sound memory address high bits (4 bits).
 			uint16_t dmea_high:4;
+			/// @brief DRGA[11:1], the DMA register address (11 bits).
 			uint16_t drga:11;
 			uint16_t :1;
 
 			/* 0x416 */
 			uint16_t :1;
+			/// @brief DGATE, the DMA gate (1 bit).
 			uint16_t dgate:1;
+			/// @brief DDIR, the DMA direction (1 bit).
 			uint16_t ddir:1;
+			/// @brief DEXE, the DMA execute (1 bit).
 			uint16_t dexe:1;
+			/// @brief DMA's control and length: DGATE, DDIR, DEXE and DTLG[11:1] (p. 28, 101-102).
 			uint16_t dtlg:11;
 			uint16_t :1;
 
 			/* 0x418 */
 			uint16_t :5;
+			/// @brief TACTL, timer A's control (p. 28, 92-94).
 			uint16_t tactl:3;
+			/// @brief TIMA, timer A's value (p. 28, 92-94).
 			uint16_t tima:8;
 
 			/* 0x41A */
 			uint16_t :5;
+			/// @brief TBCTL, timer B's control (p. 28, 92-94).
 			uint16_t tbctl:3;
+			/// @brief TIMB, timer B's value (p. 28, 92-94).
 			uint16_t timb:8;
 
 			/* 0x41C */
 			uint16_t :5;
+			/// @brief TCCTL, timer C's control (p. 28, 92-94).
 			uint16_t tcctl:3;
+			/// @brief TIMC, timer C's value (p. 28, 92-94).
 			uint16_t timc:8;
 
 			/* 0x41E */
 			uint16_t :5;
+			/// @brief SCIEB, the sound CPU's interrupt enable (p. 28, 96).
 			uint16_t scieb:11;
 
 			/* 0x420 */
 			uint16_t :5;
+			/// @brief SCIPD, the sound CPU's interrupt requests (p. 28, 96).
 			uint16_t scipd:11;
 
 			/* 0x422 */
 			uint16_t :5;
+			/// @brief SCIRE, the sound CPU's interrupt reset (p. 28, 96).
 			uint16_t scire:11;
 
 			/* 0x424 */
 			uint16_t :8;
+			/// @brief SCILV0, bit 0 of each sound CPU interrupt's level (p. 28, 98-99).
 			uint16_t scilv0:8;
 
 			/* 0x426 */
 			uint16_t :8;
+			/// @brief SCILV1, bit 1 of each sound CPU interrupt's level (p. 28, 98-99).
 			uint16_t scilv1:8;
 
 			/* 0x428 */
 			uint16_t :8;
+			/// @brief SCILV2, bit 2 of each sound CPU interrupt's level (p. 28, 98-99).
 			uint16_t scilv2:8;
 
 			/* 0x42A */
 			uint16_t :5;
+			/// @brief MCIEB, the main CPU's interrupt enable (p. 28, 97).
 			uint16_t mcieb:11;
 
 			/* 0x42C */
 			uint16_t :5;
+			/// @brief MCIPD, the main CPU's interrupt requests (p. 28, 96).
 			uint16_t mcipd:11;
 
 			/* 0x42E */
 			uint16_t :5;
+			/// @brief MCIRE, the main CPU's interrupt reset (p. 28, 97).
 			uint16_t mcire:11;
 		} __packed;
 	};
@@ -325,10 +405,13 @@ typedef union scsp_ioregs {
 	uint16_t buffer[536];
 
 	struct {
+		/// @brief The 32 sound slots, each its twelve words and four that hold nothing (Figure 4.1, p. 24).
 		struct {
 			/// @brief The slot's registers.
 			scsp_slot_regs_t regs;
+			/// @brief Four words that hold nothing after each slot's twelve.
 			uint16_t reserved[4];
+		/// @brief The 32 slots, each its registers and four reserved words.
 		} slots[32];
 
 		/// @brief The common control register.

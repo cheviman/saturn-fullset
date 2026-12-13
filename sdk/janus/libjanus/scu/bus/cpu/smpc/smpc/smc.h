@@ -8,6 +8,9 @@
 #ifndef _JANUS_SMPC_SMC_H_
 #define _JANUS_SMPC_SMC_H_
 
+/// @file
+/// @brief Declares SMPC command codes and inline functions to send them via COMREG and poll SF.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

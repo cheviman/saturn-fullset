@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_CACHE_H_
 #define _JANUS_CPU_CACHE_H_
 
+/// @file
+/// @brief CPU cache control: partitions, CCR bits, enable/disable, purge, and way reads.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

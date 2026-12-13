@@ -23,6 +23,10 @@
 #ifndef _JANUS_SAVE_H_
 #define _JANUS_SAVE_H_
 
+/// @file
+/// @brief The save API: named saved games in the console's backup memory and a backup cartridge,
+/// through the BIOS's backup library (bup.h).
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>

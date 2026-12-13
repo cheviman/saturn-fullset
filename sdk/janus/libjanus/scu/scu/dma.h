@@ -8,6 +8,10 @@
 #ifndef _JANUS_SCU_DMA_H_
 #define _JANUS_SCU_DMA_H_
 
+/// @file
+/// @brief SCU-DMA transfers between HWRAM, A-bus and B-bus: configuration, start factors, strides, and
+/// control.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

@@ -12,6 +12,12 @@
 #ifndef _JANUS_CPU_JOB_H_
 #define _JANUS_CPU_JOB_H_
 
+/// @file
+/// @brief The job system: work posted by the master and run by whichever worker is free (master, slave,
+/// DSP).
+/// @details The master is the only one that hands out jobs; the slave has a private queue, the DSP one
+/// job at a time.
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -80,9 +86,11 @@ typedef struct cpu_job_dsp {
 	scu_dsp_pc_t pc;
 	/// The data RAM page and the offset in it the parameters go to.
 	scu_dsp_ram_t ram_page;
+	/// @brief The offset in the data RAM page where the parameters go.
 	uint8_t offset;
 	/// The parameters: count words, or 0 for none.
 	uint8_t count;
+	/// @brief The parameters written to data RAM, count words, or NULL when count is 0.
 	const uint32_t *params;
 	/// Called by the master, with the job's arg, once the program has ended and before the DSP gets another
 	/// job, to read what it left in data RAM (scu_dsp_data_read); NULL for nothing.
@@ -96,9 +104,13 @@ typedef struct cpu_job {
 	cpu_job_run_t run;
 	/// Its argument, and the bytes of it the slave purges from its cache before it runs the job; 0 for none.
 	void *arg;
+	/// @brief The bytes of the argument block the slave purges from its cache before running the job; 0 for
+	/// none.
 	uint32_t arg_size;
 	/// What the job writes, purged from the master's cache when the slave or the DSP did the job; 0 for none.
 	void *out;
+	/// @brief The bytes the job writes, purged from the master's cache when the slave or the DSP did it; 0
+	/// for none.
 	uint32_t out_size;
 	/// How the DSP runs it, or NULL for a job only an SH-2 runs.
 	const cpu_job_dsp_t *dsp;

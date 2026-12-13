@@ -8,6 +8,10 @@
 #ifndef _JANUS_VDP2_SCRN_FUNCS_H_
 #define _JANUS_VDP2_SCRN_FUNCS_H_
 
+/// @file
+/// @brief Scroll screen types, line scroll, vertical cell scroll, colour offset, colour calculation,
+/// mosaic, priority, reduction, and sprite flag functions for the VDP2.
+
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,6 +24,7 @@
 
 __BEGIN_DECLS
 
+/// @brief Line scroll type: horizontal, vertical, or horizontal scaling per line units.
 typedef enum vdp2_scrn_ls_type {
     /// Scrolls horizontally per line units.
     VDP2_SCRN_LS_TYPE_HORZ      = 0x01,
@@ -29,6 +34,7 @@ typedef enum vdp2_scrn_ls_type {
     VDP2_SCRN_LS_TYPE_ZOOM_HORZ = 0x04
 } vdp2_scrn_ls_type_t;
 
+/// @brief Colour offset selection: A or B.
 typedef enum vdp2_scrn_coff {
     /// Not yet documented.
     VDP2_SCRN_COFF_A = 0,
@@ -48,6 +54,7 @@ typedef enum vdp2_scrn_cc_mode {
     VDP2_SCRN_CC_ADD          = 0x0100
 } vdp2_scrn_cc_mode_t;
 
+/// @brief Scroll screen reduction factor: none, half, or quarter.
 typedef enum vdp2_scrn_reduction {
     /// No reduction
     VDP2_SCRN_REDUCTION_NONE    = 0,
@@ -57,6 +64,7 @@ typedef enum vdp2_scrn_reduction {
     VDP2_SCRN_REDUCTION_QUARTER = 2
 } vdp2_scrn_reduction_t;
 
+/// @brief Sprite flag mode: 0, 1 or 2.
 typedef enum vdp2_scrn_sf_mode {
     /// Not yet documented.
     VDP2_SCRN_SF_MODE_0 = 0,
@@ -66,6 +74,8 @@ typedef enum vdp2_scrn_sf_mode {
     VDP2_SCRN_SF_MODE_2 = 2,
 } __packed vdp2_scrn_sf_mode_t;
 
+/// @brief Sprite flag type: none, cell colour calculation, cell priority, bitmap colour
+/// calculation, or bitmap priority.
 typedef enum vdp2_scrn_sf_type {
     /// Not yet documented.
     VDP2_SCRN_SF_TYPE_NONE            = 0,
@@ -79,6 +89,7 @@ typedef enum vdp2_scrn_sf_type {
     VDP2_SCRN_SF_TYPE_BITMAP_PRIORITY = 0x28
 } __packed vdp2_scrn_sf_type_t;
 
+/// @brief Sprite flag code: A or B.
 typedef enum vdp2_scrn_sf_code {
     /// Not yet documented.
     VDP2_SCRN_SF_CODE_A = 0,
@@ -86,7 +97,9 @@ typedef enum vdp2_scrn_sf_code {
     VDP2_SCRN_SF_CODE_B = 1
 } __packed vdp2_scrn_sf_code_t;
 
+/// @brief Sprite flag code range: bit per pair of flag codes (0x00-0x01 through 0x0E-0x0F).
 typedef enum vdp2_scrn_sf_code_range {
+    /// @brief Sprite flag code range for codes 0x00 and 0x01 (bit 0).
     VDP2_SCRN_SF_CODE_0x00_0x01 = (1 << 0),
     /// Not yet documented.
     VDP2_SCRN_SF_CODE_0x02_0x03 = (1 << 1),
@@ -140,10 +153,14 @@ typedef enum vdp2_scrn_sf_code_range {
  * | (1,7]          | Reduc. out (1/7)  | 16  |
  * +----------------+-------------------+-----+ */
 
+/// @brief One step of reduction in fixed-point: 1/256.
 #define VDP2_SCRN_REDUCTION_STEP FIX16(1.0f / 256.0f)
+/// @brief Minimum reduction scale: equal to VDP2_SCRN_REDUCTION_STEP.
 #define VDP2_SCRN_REDUCTION_MIN  VDP2_SCRN_REDUCTION_STEP
+/// @brief Maximum reduction scale: 7 in fixed-point.
 #define VDP2_SCRN_REDUCTION_MAX  FIX16(7.0f)
 
+/// @brief Line scroll format: scroll screen, table base address, interval, and type.
 typedef struct vdp2_scrn_ls_format {
     /// Scroll screen.
     vdp2_scrn_t scroll_screen;
@@ -155,33 +172,45 @@ typedef struct vdp2_scrn_ls_format {
     vdp2_scrn_ls_type_t type;
 } vdp2_scrn_ls_format_t;
 
+/// @brief Horizontal line scroll value.
 typedef struct vdp2_scrn_ls_h {
+    /// @brief Horizontal scroll amount in fixed-point.
     fix16_t horz;
 } vdp2_scrn_ls_h_t;
 
 static_assert(sizeof(vdp2_scrn_ls_h_t) == 4);
 
+/// @brief Vertical line scroll value.
 typedef struct vdp2_scrn_ls_v {
+    /// @brief Vertical scroll amount in fixed-point.
     fix16_t vert;
 } vdp2_scrn_ls_v_t;
 
 static_assert(sizeof(vdp2_scrn_ls_v_t) == 4);
 
+/// @brief Horizontal and vertical line scroll values.
 typedef struct vdp2_scrn_ls_hv {
+    /// @brief Horizontal scroll amount in fixed-point.
     fix16_t horz;
+    /// @brief Vertical scroll amount in fixed-point.
     fix16_t vert;
 } vdp2_scrn_ls_hv_t;
 
 static_assert(sizeof(vdp2_scrn_ls_hv_t) == 8);
 
+/// @brief Horizontal, vertical, and horizontal zoom line scroll values.
 typedef struct vdp2_scrn_ls_hvz {
+    /// @brief Horizontal scroll amount in fixed-point.
     fix16_t horz;
+    /// @brief Vertical scroll amount in fixed-point.
     fix16_t vert;
+    /// @brief Horizontal zoom increment in fixed-point.
     fix16_t horz_incr;
 } vdp2_scrn_ls_hvz_t;
 
 static_assert(sizeof(vdp2_scrn_ls_hvz_t) == 12);
 
+/// @brief Vertical cell scroll format: scroll screen and table base address.
 typedef struct vdp2_scrn_vcs_format {
     /// Scroll screen.
     vdp2_scrn_t scroll_screen;
@@ -189,59 +218,303 @@ typedef struct vdp2_scrn_vcs_format {
     vdp2_vram_t table_base;
 } vdp2_scrn_vcs_format_t;
 
+/// @brief Colour offset RGB triplet for screen colour calculation.
 typedef struct vdp2_scrn_coff_rgb {
+    /// @brief Red channel value.
     int16_t r;
+    /// @brief Green channel value.
     int16_t g;
+    /// @brief Blue channel value.
     int16_t b;
 } vdp2_scrn_coff_rgb_t;
 
+/// @brief Sets which screens the line colour screen is inserted into: LNCLEN's bits 5-0, in the shadow.
+/// @chip VDP2 (LNCLEN, bits 5-0)
+/// @param scrn_mask The screens, VDP2_SCRN_* bits ORed; it replaces bits 5-0.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_lncl_set(VDP2_SCRN_RBG0);
+/// @endcode
 extern void vdp2_scrn_lncl_set(vdp2_scrn_t scrn_mask);
+/// @brief Gives the line colour screen one colour for every line: writes cram_index to VRAM at once and
+/// points
+/// LCTA at it.
+/// @chip VDP2 (a VRAM write; LCTAU and LCTAL in the shadow)
+/// @param vram The VRAM address the colour's word goes to.
+/// @param cram_index The colour's CRAM index.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_lncl_color_set(VDP2_VRAM_ADDR(3, 0x1FFFE), 0x001F);
+/// @endcode
 extern void vdp2_scrn_lncl_color_set(vdp2_vram_t vram,
   uint16_t cram_index);
+/// @brief Gives the line colour screen a table of CRAM indices, one a line: points LCTA at vram with
+/// its per-line
+/// bit set, and vdp2_scrn_lncl_sync copies the table there.
+/// @chip VDP2 (LCTAU and LCTAL in the shadow; the table goes by DMA at vdp2_scrn_lncl_sync)
+/// @param vram The VRAM address of the table.
+/// @param buffer The CRAM indices; it must stay valid until the copy.
+/// @param count Number of entries; must be greater than zero.
+/// @par Example
+/// @code{.c}
+/// static uint16_t table[224];
+/// vdp2_scrn_lncl_buffer_set(VDP2_VRAM_ADDR(3, 0x1F000), table, 224);
+/// @endcode
 extern void vdp2_scrn_lncl_buffer_set(vdp2_vram_t vram,
   const uint16_t *buffer, uint32_t count);
+/// @brief Enqueues a DMA transfer of the line colour table to VDP2 VRAM.
+/// @chip VDP2, the queue's DMA of the table vdp2_scrn_lncl_buffer_set gave
+/// @details Does nothing when the line colour table length is zero.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_lncl_sync();
+/// @endcode
 extern void vdp2_scrn_lncl_sync(void);
 
+/// @brief Clears the colour offset enable and select registers to zero.
+/// @chip VDP2, writes clofen and clofsl in shadow_regs to 0x0000
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_coff_clear();
+/// @endcode
 extern void vdp2_scrn_coff_clear(void);
+/// @brief Sets the RGB components of colour offset A or B.
+/// @chip VDP2, writes coar/coag/coab or cobr/cobg/cobb in shadow_regs
+/// @param select Which colour offset to set, VDP2_SCRN_COFF_A or VDP2_SCRN_COFF_B.
+/// @param rgb Pointer to the RGB values; each component is masked to 9 bits.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_coff_rgb_t off = {128, 0, -128};
+/// vdp2_scrn_coff_rgb_set(VDP2_SCRN_COFF_A, &off);
+/// @endcode
 extern void vdp2_scrn_coff_rgb_set(vdp2_scrn_coff_t select,
   const vdp2_scrn_coff_rgb_t *rgb);
+/// @brief Enables the colour offset for a scroll screen and selects A or B.
+/// @chip VDP2, writes clofen and clofsl in shadow_regs
+/// @param scroll_screen The scroll screen to enable colour offset on.
+/// @param select Which colour offset to select, VDP2_SCRN_COFF_A or VDP2_SCRN_COFF_B.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_coff_set(VDP2_SCRN_NBG0, VDP2_SCRN_COFF_A);
+/// @endcode
 extern void vdp2_scrn_coff_set(vdp2_scrn_t scroll_screen,
   vdp2_scrn_coff_t select);
+/// @brief Disables the colour offset for a scroll screen.
+/// @chip VDP2, clears the corresponding bit in clofen in shadow_regs
+/// @param scroll_screen The scroll screen to disable colour offset on.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_coff_unset(VDP2_SCRN_NBG0);
+/// @endcode
 extern void vdp2_scrn_coff_unset(vdp2_scrn_t scroll_screen);
 
 // Colour calculation (#69, vdp2_scrn_cc.c): the screen's enable bit in CCCTL (NBG0 to NBG3, RBG0, the
 // sprite; the back screen has none), its ratio (0 to 31; the sprite's eight are vdp2_sprite_cc_ratio_set's),
 // the mode, the extended calculation (normal resolution only), and the line colour screen's two.
+/// @brief Turns a screen's colour calculation on by setting its bit in CCCTL.
+/// @chip VDP2, sets the screen's enable bit in ccctl in shadow_regs
+/// @param scroll_screen The scroll screen to enable colour calculation on.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_cc_set(VDP2_SCRN_SPRITE);
+/// @endcode
 extern void vdp2_scrn_cc_set(vdp2_scrn_t scroll_screen);
+/// @brief Turns a screen's colour calculation off by clearing its bit in CCCTL.
+/// @chip VDP2, clears the screen's enable bit in ccctl in shadow_regs
+/// @param scroll_screen The scroll screen to disable colour calculation on.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_cc_unset(VDP2_SCRN_SPRITE);
+/// @endcode
 extern void vdp2_scrn_cc_unset(vdp2_scrn_t scroll_screen);
+/// @brief Sets the colour calculation blend ratio for a scroll screen.
+/// @chip VDP2, writes the ratio into ccrna, ccrnb, ccrr or ccrlb in shadow_regs
+/// @param scroll_screen The scroll screen whose ratio to set.
+/// @param ratio The blend ratio, 0 to 31; the sprite uses vdp2_sprite_cc_ratio_set.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_cc_ratio_set(VDP2_SCRN_NBG0, 16);
+/// @endcode
 extern void vdp2_scrn_cc_ratio_set(vdp2_scrn_t scroll_screen, uint8_t ratio);
+/// @brief Sets the colour calculation mode in CCCTL.
+/// @chip VDP2, writes CCMD and CCRTMD bits in ccctl in shadow_regs
+/// @param mode The blend mode: VDP2_SCRN_CC_RATIO_TOP, VDP2_SCRN_CC_RATIO_SECOND, or VDP2_SCRN_CC_ADD.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_cc_mode_set(VDP2_SCRN_CC_RATIO_TOP);
+/// @endcode
 extern void vdp2_scrn_cc_mode_set(vdp2_scrn_cc_mode_t mode);
+/// @brief Enables or disables the extended colour calculation (EXCCEN) in CCCTL.
+/// @chip VDP2, sets or clears CCCTL_EXCCEN in ccctl in shadow_regs
+/// @details Normal resolution only; asserts in hi-res mode.
+/// @param enable True to enable, false to disable.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_cc_extended_set(true);
+/// @endcode
 extern void vdp2_scrn_cc_extended_set(bool enable);
+/// @brief Enables or disables the line colour screen's colour calculation (LCCCEN).
+/// @chip VDP2, sets or clears CCCTL_LCCCEN in ccctl in shadow_regs
+/// @param enable True to enable, false to disable.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_lncl_cc_set(true);
+/// @endcode
 extern void vdp2_scrn_lncl_cc_set(bool enable);
+/// @brief Sets the line colour screen's colour calculation ratio in CCRLB.
+/// @chip VDP2, writes the ratio into CCRLB bits 4-0 in shadow_regs
+/// @param ratio The blend ratio, 0 to 31.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_lncl_cc_ratio_set(16);
+/// @endcode
 extern void vdp2_scrn_lncl_cc_ratio_set(uint8_t ratio);
 
+/// @brief Sets the line scroll table and type for NBG0 or NBG1.
+/// @chip VDP2, writes scrctl, lsta0u/lsta0l or lsta1u/lsta1l in shadow_regs
+/// @param ls_format Pointer to the format: scroll screen, table base, interval, and type.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_ls_format_t fmt;
+/// fmt.scroll_screen = VDP2_SCRN_NBG0;
+/// fmt.table_base = VDP2_VRAM_ADDR(2, 0);
+/// fmt.interval = 1;
+/// fmt.type = VDP2_SCRN_LS_TYPE_HORZ;
+/// vdp2_scrn_ls_set(&fmt);
+/// @endcode
 extern void vdp2_scrn_ls_set(const vdp2_scrn_ls_format_t *ls_format);
 
+/// @brief Sets the vertical cell scroll table and enables it for NBG0 or NBG1.
+/// @chip VDP2, writes vcstau, vcstal, and scrctl in shadow_regs
+/// @param vcs_format Pointer to the format: scroll screen and table base address.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_vcs_format_t vcs;
+/// vcs.scroll_screen = VDP2_SCRN_NBG0;
+/// vcs.table_base = VDP2_VRAM_ADDR(2, 0);
+/// vdp2_scrn_vcs_set(&vcs);
+/// @endcode
 extern void vdp2_scrn_vcs_set(const vdp2_scrn_vcs_format_t *vcs_format);
+/// @brief Disables the vertical cell scroll for NBG0 or NBG1.
+/// @chip VDP2, clears the corresponding bit in scrctl in shadow_regs
+/// @param scroll_screen The scroll screen to disable vertical cell scroll on.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_vcs_unset(VDP2_SCRN_NBG0);
+/// @endcode
 extern void vdp2_scrn_vcs_unset(vdp2_scrn_t scroll_screen);
+/// @brief Disables vertical cell scroll for both NBG0 and NBG1.
+/// @chip VDP2, clears bits 0 and 8 in scrctl in shadow_regs
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_vcs_clear();
+/// @endcode
 extern void vdp2_scrn_vcs_clear(void);
 
+/// @brief Sets which screens receive mosaic processing in MZCTL.
+/// @chip VDP2, writes the screen mask into the lower 5 bits of mzctl in shadow_regs
+/// @param scrn_mask Bitmask of screens to apply mosaic to.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_mosaic_set(VDP2_SCRN_NBG0);
+/// @endcode
 extern void vdp2_scrn_mosaic_set(vdp2_scrn_t scrn_mask);
+/// @brief Sets the horizontal mosaic size, clamped to 1 through 16.
+/// @chip VDP2, writes MZCTL bits 8-11 in shadow_regs as (horizontal - 1)
+/// @param horizontal The horizontal mosaic size, 1 to 16.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_mosaic_horizontal_set(4);
+/// @endcode
 extern void vdp2_scrn_mosaic_horizontal_set(uint8_t horizontal);
+/// @brief Sets the vertical mosaic size, clamped to 1 through 16.
+/// @chip VDP2, writes MZCTL bits 12-15 in shadow_regs as (vertical - 1)
+/// @param vertical The vertical mosaic size, 1 to 16.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_mosaic_vertical_set(4);
+/// @endcode
 extern void vdp2_scrn_mosaic_vertical_set(uint8_t vertical);
 
+/// @brief Sets the display priority of a scroll screen.
+/// @chip VDP2, writes prina, prinb, or prir in shadow_regs
+/// @param scroll_screen The scroll screen whose priority to set.
+/// @param priority The priority value, masked to 3 bits (0 to 7).
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_priority_set(VDP2_SCRN_NBG0, 7);
+/// @endcode
 extern void vdp2_scrn_priority_set(vdp2_scrn_t scroll_screen, uint8_t priority);
+/// @brief Reads the display priority of a scroll screen.
+/// @chip VDP2, reads prina, prinb, or prir in shadow_regs
+/// @param scroll_screen The scroll screen to query.
+/// @return The 3-bit priority value, or 255 (-1 as uint8_t) for a screen it doesn't take.
+/// @par Example
+/// @code{.c}
+/// uint8_t pri = vdp2_scrn_priority_get(VDP2_SCRN_NBG0);
+/// @endcode
 extern uint8_t vdp2_scrn_priority_get(vdp2_scrn_t scroll_screen);
 
+/// @brief Sets the reduction mode for NBG0 or NBG1.
+/// @chip VDP2, writes bits 0-1 of zmctl in shadow_regs for NBG0, bits 8-9 for NBG1
+/// @param scroll_screen The scroll screen (NBG0 or NBG1 only).
+/// @param reduction The reduction: NONE, HALF, or QUARTER.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_reduction_set(VDP2_SCRN_NBG0, VDP2_SCRN_REDUCTION_HALF);
+/// @endcode
 extern void vdp2_scrn_reduction_set(vdp2_scrn_t scroll_screen,
   vdp2_scrn_reduction_t reduction);
+/// @brief Sets the horizontal zoom scale for NBG0 or NBG1.
+/// @chip VDP2, writes zm0.x or zm1.x in shadow_regs
+/// @param scroll_screen The scroll screen (NBG0 or NBG1 only).
+/// @param scale The horizontal scale as a fix16 value.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_reduction_x_set(VDP2_SCRN_NBG0, FIX16(1.0));
+/// @endcode
 extern void vdp2_scrn_reduction_x_set(vdp2_scrn_t scroll_screen, fix16_t scale);
+/// @brief Sets the vertical zoom scale for NBG0 or NBG1.
+/// @chip VDP2, writes zm0.y or zm1.y in shadow_regs
+/// @param scroll_screen The scroll screen (NBG0 or NBG1 only).
+/// @param scale The vertical scale as a fix16 value.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_reduction_y_set(VDP2_SCRN_NBG0, FIX16(1.0));
+/// @endcode
 extern void vdp2_scrn_reduction_y_set(vdp2_scrn_t scroll_screen, fix16_t scale);
+/// @brief Sets both zoom scales at once for NBG0 or NBG1.
+/// @chip VDP2, writes zm0 or zm1 in shadow_regs
+/// @param scroll_screen The scroll screen (NBG0 or NBG1 only).
+/// @param scale Pointer to the fix16_vec2_t with x and y scale values.
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_t z = {FIX16(2.0), FIX16(2.0)};
+/// vdp2_scrn_reduction_xy_set(VDP2_SCRN_NBG0, &z);
+/// @endcode
 extern void vdp2_scrn_reduction_xy_set(vdp2_scrn_t scroll_screen,
   const fix16_vec2_t *scale);
 
+/// @brief Sets the scroll format for a scroll screen.
+/// @chip VDP2, writes sfsel, sfprmd, pncn0-pncn3 or bmpna in shadow_regs
+/// @param scroll_screen The scroll screen to configure.
+/// @param sf_mode The scroll format mode, masked to 2 bits.
+/// @param sf_type The scroll format type (cell or bitmap).
+/// @param sf_code The code selector, masked to 1 bit.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_sf_set(VDP2_SCRN_NBG0, 0, VDP2_SCRN_SF_TYPE_NONE, VDP2_SCRN_SF_CODE_A);
+/// @endcode
 extern void vdp2_scrn_sf_set(vdp2_scrn_t scroll_screen, uint32_t sf_mode,
   vdp2_scrn_sf_type_t sf_type, vdp2_scrn_sf_code_t sf_code);
+/// @brief Sets the code range for scroll format code A or B.
+/// @chip VDP2, writes sfcode in shadow_regs
+/// @param code Which code to set, VDP2_SCRN_SF_CODE_A or VDP2_SCRN_SF_CODE_B.
+/// @param code_range The range of codes to map.
+/// @par Example
+/// @code{.c}
+/// vdp2_scrn_sf_codes_set(VDP2_SCRN_SF_CODE_A, VDP2_SCRN_SF_CODE_0x00_0x01);
+/// @endcode
 extern void vdp2_scrn_sf_codes_set(vdp2_scrn_sf_code_t code,
   vdp2_scrn_sf_code_range_t code_range);
 

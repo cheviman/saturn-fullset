@@ -8,6 +8,10 @@
 #ifndef _JANUS_SCU_IC_H_
 #define _JANUS_SCU_IC_H_
 
+/// @file
+/// @brief SCU interrupt controller: interrupt vectors, IMS and IST registers, handler
+/// registration, and the priority table.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

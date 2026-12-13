@@ -9,6 +9,10 @@
 #ifndef _JANUS_CPU_SCI_H_
 #define _JANUS_CPU_SCI_H_
 
+/// @file
+/// @brief CPU Serial Communication Interface (SCI) configuration, enable/disable, and transfer
+/// functions.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

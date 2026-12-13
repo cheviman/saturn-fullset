@@ -11,6 +11,10 @@
 #ifndef _JANUS_CPU_PERF_H_
 #define _JANUS_CPU_PERF_H_
 
+/// @file
+/// @brief Time counters for either SH-2 on its own FRT: start, stop, ticks and microseconds by the
+/// clock in force.
+
 #include <stdbool.h>
 #include <stdint.h>
 

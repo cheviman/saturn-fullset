@@ -10,6 +10,10 @@
 #ifndef _JANUS_KERNEL_SYS_INIT_H_
 #define _JANUS_KERNEL_SYS_INIT_H_
 
+/// @file
+/// @brief The program's description of its start: the sys_start struct, its field enums, and
+/// sys_crash_screen_set.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

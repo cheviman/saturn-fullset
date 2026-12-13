@@ -8,6 +8,9 @@
 #ifndef _JANUS_USB_CART_H_
 #define _JANUS_USB_CART_H_
 
+/// @file
+/// @brief Inline helpers and declarations for byte-level and DMA communication with the USB cart.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

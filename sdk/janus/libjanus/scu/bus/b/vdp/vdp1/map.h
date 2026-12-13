@@ -8,6 +8,9 @@
 #ifndef _JANUS_VDP1_MAP_H_
 #define _JANUS_VDP1_MAP_H_
 
+/// @file
+/// @brief VDP1 I/O register addresses and the vdp1_ioregs_t register map layout.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

@@ -8,6 +8,9 @@
 #ifndef _JANUS_SCU_TIMER_H_
 #define _JANUS_SCU_TIMER_H_
 
+/// @file
+/// @brief SCU timer control: compare values, enable/disable, and interrupt handlers.
+
 #include <stdint.h>
 #include <stdbool.h>
 

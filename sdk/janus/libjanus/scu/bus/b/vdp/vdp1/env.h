@@ -8,6 +8,13 @@
 #ifndef _JANUS_VDP1_ENV_H_
 #define _JANUS_VDP1_ENV_H_
 
+/// @file
+/// @brief VDP1 environment: the draw-environment settings (bpp, rotation, HDTV, color mode, erase color
+/// and
+/// points), the coordinate set used to build the command preamble, and the functions that initialize
+/// and
+/// apply them.
+
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -31,6 +38,7 @@ __BEGIN_DECLS
 
 /// @}
 
+/// @brief The VDP1 environment's rotation setting.
 typedef enum vdp1_env_rotation {
     /// Not yet documented.
     VDP1_ENV_ROTATION_0  = 0,
@@ -38,6 +46,7 @@ typedef enum vdp1_env_rotation {
     VDP1_ENV_ROTATION_90 = 1
 } vdp1_env_rotation_t;
 
+/// @brief The VDP1 environment's bits-per-pixel setting.
 typedef enum vdp1_env_bpp {
     /// Not yet documented.
     VDP1_ENV_BPP_16 = 0,
@@ -45,6 +54,7 @@ typedef enum vdp1_env_bpp {
     VDP1_ENV_BPP_8  = 1
 } vdp1_env_bpp_t;
 
+/// @brief The VDP1 environment's HDTV setting.
 typedef enum vdp1_env_hdtv {
     /// Not yet documented.
     VDP1_ENV_HDTV_OFF = 0,
@@ -52,6 +62,7 @@ typedef enum vdp1_env_hdtv {
     VDP1_ENV_HDTV_ON  = 1
 } vdp1_env_hdtv_t;
 
+/// @brief The VDP1 environment's color mode setting.
 typedef enum vdp1_env_color_mode {
     /// Not yet documented.
     VDP1_ENV_COLOR_MODE_PALETTE     = 0,
@@ -69,24 +80,35 @@ typedef struct vdp1_env {
 
     struct {
         unsigned int :1;
+        /// @brief Bits per pixel: VDP1_ENV_BPP_16 or VDP1_ENV_BPP_8.
         vdp1_env_bpp_t bpp:1;
+        /// @brief Rotation: VDP1_ENV_ROTATION_0 or VDP1_ENV_ROTATION_90.
         vdp1_env_rotation_t rotation:1;
+        /// @brief HDTV: VDP1_ENV_HDTV_OFF or VDP1_ENV_HDTV_ON.
         vdp1_env_hdtv_t hdtv:1;
+        /// @brief Color mode: VDP1_ENV_COLOR_MODE_PALETTE or VDP1_ENV_COLOR_MODE_RGB_PALETTE.
         vdp1_env_color_mode_t color_mode:1;
+        /// @brief The VDP2 sprite type used by the environment, a 4-bit value.
         vdp2_sprite_type_t sprite_type:4;
     } __packed;
 
+    /// @brief The RGB555 color the environment erases with.
     rgb1555_t erase_color;
 
+    /// @brief The two erase points, as int16_vec2_t coordinates.
     int16_vec2_t erase_points[2];
 } vdp1_env_t;
 
 /// @compound
 /// @brief Not yet documented.
 typedef struct {
+    /// @brief The system clip region, as an int16_vec2_t pair.
     int16_vec2_t system_clip;
+    /// @brief The user clip region's upper-left corner, as an int16_vec2_t pair.
     int16_vec2_t user_clip_ul;
+    /// @brief The user clip region's lower-right corner, as an int16_vec2_t pair.
     int16_vec2_t user_clip_lr;
+    /// @brief The local coordinate, as an int16_vec2_t pair.
     int16_vec2_t local;
 } vdp1_env_coords_t;
 

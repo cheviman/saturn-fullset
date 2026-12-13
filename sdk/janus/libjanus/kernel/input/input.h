@@ -10,6 +10,9 @@
 #ifndef _JANUS_INPUT_H_
 #define _JANUS_INPUT_H_
 
+/// @file
+/// @brief Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -36,14 +39,23 @@ __BEGIN_DECLS
  * - INPUT_KIND_UNKNOWN: Any other connected peripheral.
  */
 typedef enum input_kind {
+	/// @brief No device is connected or the kind has not been determined.
 	INPUT_KIND_NONE,
+	/// @brief SATURN standard pad (ID_DIGITAL).
 	INPUT_KIND_PAD,
+	/// @brief Mega Drive 3-button or 6-button pad (ID_MD3B, ID_MD6B).
 	INPUT_KIND_MD_PAD,
+	/// @brief Mission Stick (3 or 6 axis) or 3D Control Pad.
 	INPUT_KIND_ANALOG,
+	/// @brief Arcade Racer (ID_RACING).
 	INPUT_KIND_WHEEL,
+	/// @brief SATURN mouse or pointing device (ID_MOUSE, ID_POINTER).
 	INPUT_KIND_MOUSE,
+	/// @brief SATURN keyboard (ID_KEYBOARD).
 	INPUT_KIND_KEYBOARD,
+	/// @brief Stunner / Virtua Gun, read in SH-2 direct mode.
 	INPUT_KIND_GUN,
+	/// @brief Any other connected peripheral.
 	INPUT_KIND_UNKNOWN
 } input_kind_t;
 
@@ -108,14 +120,23 @@ typedef uint32_t input_buttons_t;
  * - Arcade Racer: X (0 left, 127 center, 255 right).
  */
 typedef enum input_axis {
+	/// @brief Horizontal axis, 0 (left) to 255 (right).
 	INPUT_AXIS_X,
+	/// @brief Vertical axis, 0 (top) to 255 (bottom).
 	INPUT_AXIS_Y,
+	/// @brief Third axis, 0 (bottom) to 255 (top).
 	INPUT_AXIS_Z,
+	/// @brief The R axis, which the 3D Control Pad reports.
 	INPUT_AXIS_R,
+	/// @brief The L axis, which the 3D Control Pad reports.
 	INPUT_AXIS_L,
+	/// @brief Second horizontal axis, used by the Mission Stick in 6-axis mode.
 	INPUT_AXIS_X2,
+	/// @brief Second vertical axis, used by the Mission Stick in 6-axis mode.
 	INPUT_AXIS_Y2,
+	/// @brief Second depth axis, used by the Mission Stick in 6-axis mode.
 	INPUT_AXIS_Z2,
+	/// @brief Number of axis entries in the axis array.
 	INPUT_AXIS_COUNT
 } input_axis_t;
 

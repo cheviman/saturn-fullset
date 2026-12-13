@@ -37,6 +37,10 @@
 #ifndef _JANUS_KERNEL_SYS_LOG_H_
 #define _JANUS_KERNEL_SYS_LOG_H_
 
+/// @file
+/// @brief Log lines with a level, sent through the SCI; lines below the build's threshold are not in
+/// the program.
+
 #include <sys/cdefs.h>
 
 __BEGIN_DECLS

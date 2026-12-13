@@ -8,6 +8,9 @@
 #ifndef _JANUS_SCU_DSP_H_
 #define _JANUS_SCU_DSP_H_
 
+/// @file
+/// @brief SCU-DSP control: program load, start/stop, RAM access, and status.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

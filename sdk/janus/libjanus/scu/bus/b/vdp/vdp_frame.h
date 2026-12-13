@@ -45,6 +45,18 @@
 #ifndef _JANUS_VDP_FRAME_H_
 #define _JANUS_VDP_FRAME_H_
 
+/// @file
+/// @brief A frame's pacing and its V-blank hand-over: field count, countdown, wait, and the steps at
+/// each
+/// V-blank-in and V-blank-out.
+/// @details The hand-over, in order, each step an option of vdp_frame_t:
+/// V-blank-in: shadow registers to VDP2, rotation tables to VRAM, the count's step, vblank_ins counted;
+/// then the program's callback at its interrupt mask, the SCU's IST written, the mask put back.
+/// V-blank-out: FBCR written, the program's list, vblank_outs counted.
+/// vdp_frame_start() takes Janus's three V-blank callbacks for these steps; a program that doesn't use
+/// it
+/// keeps Janus's V-blank handling as it was.
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -149,18 +161,25 @@ typedef struct vdp_frame {
 
     /// Janus's, the program only reads them: how many V-blank-ins and V-blank-outs came since vdp_frame_start.
     volatile uint32_t vblank_ins;
+    /// @brief How many V-blank-outs came since vdp_frame_start; the program only reads it.
     volatile uint32_t vblank_outs;
     /// Janus's: a frame ended since the registers last went, and one that waited since its list last went.
     volatile bool regs_due;
+    /// @brief Set when a frame ended since the list last went; cleared when the list runs.
     volatile bool list_due;
 
     /// The program's work at a frame's end (@ref vdp_frame_close_set), after its callback (@ref
     /// vdp_frame_after_set) and at the V-blank-out (@ref vdp_frame_list_set): NULL for none.
     callback_handler_t close;
+    /// @brief The work pointer passed to the close callback at the frame's end.
     void *close_work;
+    /// @brief The program's callback at the end of each V-blank-in (step 5); NULL for none.
     callback_handler_t after;
+    /// @brief The work pointer passed to the after callback at each V-blank-in.
     void *after_work;
+    /// @brief The program's list hand-over at the V-blank-out after a frame's end; NULL for none.
     callback_handler_t list;
+    /// @brief The work pointer passed to the list callback at the V-blank-out.
     void *list_work;
 } vdp_frame_t;
 

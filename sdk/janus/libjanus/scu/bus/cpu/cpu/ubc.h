@@ -12,6 +12,10 @@
 #ifndef _JANUS_CPU_UBC_H_
 #define _JANUS_CPU_UBC_H_
 
+/// @file
+/// @brief The SH7604's user break controller as Janus uses it: a stack guard on channel A of each CPU.
+/// @details Janus takes channel A of both CPUs for the stack guard and leaves channel B to the program.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

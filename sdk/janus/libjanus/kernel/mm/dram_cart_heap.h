@@ -11,6 +11,10 @@
 #ifndef _JANUS_KERNEL_MM_DRAM_CART_HEAP_H_
 #define _JANUS_KERNEL_MM_DRAM_CART_HEAP_H_
 
+/// @file
+/// @brief The RAM cartridge's allocator: malloc's four calls over the cartridge's DRAM, a TLSF pool
+/// created on the first call after dram_cart_init finds a cartridge.
+
 #include <stdbool.h>
 #include <stddef.h>
 

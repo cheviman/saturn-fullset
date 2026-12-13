@@ -26,6 +26,14 @@
 #ifndef _JANUS_SCSP_CONTROL_H_
 #define _JANUS_SCSP_CONTROL_H_
 
+/// @file
+/// @brief The SCSP's common control registers from the SH-2: master volume and memory size, the DSP's
+/// ring buffer,
+/// MIDI, the monitored slot's CA, the DMA, the three timers and the interrupt registers of both CPUs.
+/// @details Every register is written as a whole word, never as bytes. A field that can only be written
+/// has a pack
+/// function and a set function and no get function: reading it back doesn't give what was written.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

@@ -43,6 +43,10 @@
 #ifndef _LIB_SYS_CDEFS_H_
 #define _LIB_SYS_CDEFS_H_
 
+/// @file
+/// @brief Janus's sys/cdefs.h: picolibc's, and the macros of libyaul's that Janus's sources use
+/// and picolibc's lacks or defines otherwise (#48)
+
 /* A system header, as picolibc's is: -pedantic would warn of #include_next, a GCC extension, in every
  * file that includes this one */
 #pragma GCC system_header

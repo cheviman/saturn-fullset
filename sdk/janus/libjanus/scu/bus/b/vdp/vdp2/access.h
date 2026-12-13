@@ -24,6 +24,13 @@
 #ifndef _JANUS_VDP2_ACCESS_H_
 #define _JANUS_VDP2_ACCESS_H_
 
+/// @file
+/// @brief The VDP2's VRAM access timings: access commands a cycle pattern register holds, how many
+/// reads each
+/// scroll screen needs in a cycle, the timings a character pattern read may take after its pattern name
+/// read,
+/// and a placement of the normal scroll screens' reads within them, as pure functions and calls.
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -182,22 +189,34 @@ vdp2_access_after_get(uint32_t timings, uint8_t *after)
 
 /// A normal scroll screen as a placement takes it.
 typedef struct vdp2_access_screen {
+	/// @brief The NBG number, 0 to 3, which names the access commands the screen reads with.
 	uint8_t nbg;		/* 0 to 3: the access commands it reads with */
+	/// @brief True when the screen's reads are placed.
 	bool on;		/* its reads are placed */
+	/// @brief True when the screen is a bit map: no pattern name reads, and its character reads may take
+	/// any timing.
 	bool bitmap;		/* no pattern name reads, and its character reads may take any timing */
+	/// @brief The character color count as VDP2_ACCESS_CHCN_*, or a reserved code (NBG0's 5 to 7),
+	/// which no placement takes.
 	uint8_t chcn;		/* VDP2_ACCESS_CHCN_*, or a reserved code (NBG0's 5 to 7), which no placement takes */
+	/// @brief The reduction setting as VDP2_ACCESS_REDUCTION_*, which multiplies the reads the screen
+	/// needs.
 	uint8_t reduction;	/* VDP2_ACCESS_REDUCTION_* */
 } vdp2_access_screen_t;
 
 /// What a placement reads of the VDP2's settings (vdp2_access_setup_get).
 typedef struct vdp2_access_setup {
+	/// @brief The number of timings a cycle has at the resolution, from TVMD: 4 or 8.
 	uint32_t timings;				/* vdp2_access_timings of TVMD */
+	/// @brief RAMCTL's VRAMD and VRBMD, one bool per VRAM: true when the VRAM is split.
 	bool split[VDP2_ACCESS_VRAM_COUNT];		/* RAMCTL's VRAMD and VRBMD */
+	/// @brief The four normal scroll screens as a placement takes them, indexed by NBG.
 	vdp2_access_screen_t screen[VDP2_ACCESS_NBG_COUNT];
 } vdp2_access_setup_t;
 
 /// The codes of the four cycle pattern registers, eight timings each, T0 first.
 typedef struct vdp2_access_pattern {
+	/// @brief The codes of the four cycle pattern registers, eight timings each, T0 first.
 	uint8_t half[VDP2_ACCESS_HALVES][VDP2_ACCESS_TIMINGS];
 } vdp2_access_pattern_t;
 

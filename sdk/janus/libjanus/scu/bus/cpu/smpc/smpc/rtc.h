@@ -8,6 +8,10 @@
 #ifndef _JANUS_SMPC_RTC_H_
 #define _JANUS_SMPC_RTC_H_
 
+/// @file
+/// @brief Declares the SMPC real-time clock types and functions for setting, getting, and converting
+/// time.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

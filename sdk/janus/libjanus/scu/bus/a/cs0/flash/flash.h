@@ -28,6 +28,9 @@
 #ifndef _JANUS_FLASH_H_
 #define _JANUS_FLASH_H_
 
+/// @file
+/// @brief Flash ROM access helpers: unlock sequence, command write, and vendor/device ID reads.
+
 #include <scu/map.h>
 #include <flash/map.h>
 

@@ -27,6 +27,11 @@
 #ifndef _JANUS_VDP2_FIELDS_H_
 #define _JANUS_VDP2_FIELDS_H_
 
+/// @file
+/// @brief VDP2 register fields, the rotation parameter table layout, and pure functions that map
+/// addresses and values
+/// to the numbers VDP2 registers hold.
+
 #include <stdbool.h>
 #include <stdint.h>
 

@@ -14,6 +14,10 @@
 #ifndef _JANUS_H_
 #define _JANUS_H_
 
+/// @file
+/// @brief Umbrella header that pulls in all Janus subsystem headers (CPU, SCU, VDP, memory, kernel, CD,
+/// etc.).
+
 #include <bios.h>
 #include <bup.h>
 #include <save.h>

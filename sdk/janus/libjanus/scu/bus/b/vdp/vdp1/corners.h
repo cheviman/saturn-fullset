@@ -16,6 +16,11 @@
 #ifndef _JANUS_VDP1_CORNERS_H_
 #define _JANUS_VDP1_CORNERS_H_
 
+/// @file
+/// @brief Pure functions on a VDP1 four-corner command's table: corner coordinates, inside-rectangle
+/// test,
+/// corner swap, and starting the command at another corner with the same picture.
+
 #include <stdbool.h>
 #include <stdint.h>
 

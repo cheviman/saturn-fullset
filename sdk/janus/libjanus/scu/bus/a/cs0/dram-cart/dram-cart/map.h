@@ -8,6 +8,9 @@
 #ifndef _JANUS_DRAM_CART_MAP_H_
 #define _JANUS_DRAM_CART_MAP_H_
 
+/// @file
+/// @brief DRAM Cart I/O register addresses and the DRAM(t, b, x) address macro.
+
 #include <scu/map.h>
 
 /// @addtogroup MEMORY_MAP

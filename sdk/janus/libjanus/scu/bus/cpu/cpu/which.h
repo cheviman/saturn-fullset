@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_WHICH_H_
 #define _JANUS_CPU_WHICH_H_
 
+/// @file
+/// @brief Declares the cpu_which_t enum that identifies the master or slave CPU.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

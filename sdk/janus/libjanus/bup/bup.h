@@ -8,6 +8,10 @@
 #ifndef _JANUS_BUP_H_
 #define _JANUS_BUP_H_
 
+/// @file
+/// @brief Declares the backup (BUP) interface for reading and writing save data
+/// on internal memory, cartridge, and serial devices.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

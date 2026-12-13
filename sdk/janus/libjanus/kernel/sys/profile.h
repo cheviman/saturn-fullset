@@ -40,6 +40,13 @@
 #ifndef _JANUS_KERNEL_SYS_PROFILE_H_
 #define _JANUS_KERNEL_SYS_PROFILE_H_
 
+/// @file
+/// @brief Profiling zones (#693): macros that record the start and end of named regions on the SH-2.
+/// @details When JANUS_PROFILE is set, each zone writes its name's address to PROFILE_BEGIN_ADDR or
+/// PROFILE_END_ADDR;
+/// without it every macro compiles to nothing and the program is byte for byte what it would be without
+/// them.
+
 #include <stdint.h>
 #include <sys/cdefs.h>
 

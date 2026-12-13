@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_SYNC_H_
 #define _JANUS_CPU_SYNC_H_
 
+/// @file
+/// @brief Declares spinlock and mutex primitives for SH-2 CPU synchronization via HWRAM locks.
+
 #include <stdint.h>
 #include <stdbool.h>
 

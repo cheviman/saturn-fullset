@@ -11,6 +11,10 @@
 #ifndef _JANUS_VDP2_USAGE_H_
 #define _JANUS_VDP2_USAGE_H_
 
+/// @file
+/// @brief Declares vdp2_usage: which VDP2 VRAM and colour RAM ranges a program and the libraries have
+/// claimed, and what is left.
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -46,10 +50,14 @@ typedef enum vdp2_usage_memory {
 	VDP2_USAGE_MEMORIES
 } vdp2_usage_memory_t;
 
+/// @brief What is used and free of one VDP2 memory: its bytes, used and free, used + free = size.
 typedef struct vdp2_usage {
 	// The memory's bytes, used and free, used + free = size.
+	/// @brief The memory's bytes in all: used + free = size.
 	uint32_t size;
+	/// @brief Bytes claimed by the ranges kept, counted once where they overlap.
 	uint32_t used;
+	/// @brief Bytes no range claims; free here whatever the VDP2 reads there.
 	uint32_t free;
 } vdp2_usage_t;
 

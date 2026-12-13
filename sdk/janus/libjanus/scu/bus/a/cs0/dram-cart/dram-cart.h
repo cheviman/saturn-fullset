@@ -8,6 +8,9 @@
 #ifndef _JANUS_DRAM_CART_H_
 #define _JANUS_DRAM_CART_H_
 
+/// @file
+/// @brief Declares the DRAM cart interface: initialization, base pointer, detected cart ID and size.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

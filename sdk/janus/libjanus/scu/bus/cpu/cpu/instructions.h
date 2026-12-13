@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_INSTRUCTIONS_H_
 #define _JANUS_CPU_INSTRUCTIONS_H_
 
+/// @file
+/// @brief Inline SH-2 instruction wrappers: trap, sleep, byte/word swap, MAC, sign-extend,
+/// negate, rotate, extract and nop.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

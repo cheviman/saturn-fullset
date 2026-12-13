@@ -8,6 +8,9 @@
 #ifndef _JANUS_ARP_H_
 #define _JANUS_ARP_H_
 
+/// @file
+/// @brief Declares the cartridge ARP (Active Response Protocol) interface over the SCU bus.
+
 #include <sys/cdefs.h>
 
 #include <stddef.h>

@@ -29,6 +29,11 @@
 #ifndef _LIB_MALLOC_H_
 #define _LIB_MALLOC_H_
 
+/// @file
+/// @brief Declares memalign, the aligned allocator Janus's libc provides.
+/// @details This header replaces picolibc's <malloc.h>, whose malloc family is disabled in the
+/// toolchain.
+
 #include <sys/cdefs.h>
 
 /* malloc, calloc, realloc and free are C's, declared once in C's own header, which also gives size_t; free comes

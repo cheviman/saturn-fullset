@@ -9,6 +9,9 @@
 #ifndef _JANUS_CD_BLOCK_H_
 #define _JANUS_CD_BLOCK_H_
 
+/// @file
+/// @brief CD block: disc reads, sector size, read and service hooks, and audio track playback.
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -16,6 +19,7 @@
 
 #include <cd-block/cmd.h>
 
+/// @brief The logical block size of the CD file system: 2048 bytes.
 #define CDFS_SECTOR_SIZE (2048U)
 
 __BEGIN_DECLS
@@ -105,6 +109,12 @@ extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length
  */
 typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t length);
 
+/// @brief Sets the hook that replaces cd_block_sector_read() and cd_block_sectors_read().
+/// @param hook The hook function, or NULL to restore normal reads.
+/// @par Example
+/// @code{.c}
+/// cd_block_read_hook_set(NULL);
+/// @endcode
 extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
 
 /**
@@ -119,8 +129,25 @@ extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
  */
 typedef void (*cd_block_service_hook_t)(void);
 
+/// @brief Sets the hook that cd_block_service() calls to give the reader its turn.
+/// @param hook The hook function, or NULL to disable servicing.
+/// @par Example
+/// @code{.c}
+/// cd_block_service_hook_set(NULL);
+/// @endcode
 extern void cd_block_service_hook_set(cd_block_service_hook_t hook);
+/// @brief Whether a service hook is set.
+/// @return true when a service hook is set, false otherwise.
+/// @par Example
+/// @code{.c}
+/// bool wanted = cd_block_service_wanted();
+/// @endcode
 extern bool cd_block_service_wanted(void);
+/// @brief Calls the service hook so a long read gives the disc reader its turn.
+/// @par Example
+/// @code{.c}
+/// cd_block_service();
+/// @endcode
 extern void cd_block_service(void);
 
 /**
@@ -138,15 +165,19 @@ extern void cd_block_service(void);
  * What these return: 0, a negative CD block status (as cd_block_cmd_*), or one of these.
  */
 #define CD_BLOCK_CDDA_ERROR_ARGUMENT	(-0x100)	/* a track out of 2-99, last before first, or a repeat over 15 */
+/// @brief Returned when the CD block refused the command (status 0xFF).
 #define CD_BLOCK_CDDA_ERROR_REJECTED	(-0x101)	/* the CD block refused the command (status 0xFF) */
 
 /* The tracks an audio range may span: track 1 is the program's data. */
+/// @brief The first playable audio track: 2 (track 1 is the data).
 #define CD_BLOCK_CDDA_TRACK_FIRST	2
+/// @brief The last playable audio track: 99.
 #define CD_BLOCK_CDDA_TRACK_LAST	99
 
 /* repeat: 0 plays the range once, 1 to 14 that many times more, CD_BLOCK_CDDA_REPEAT_FOREVER until the program
  * stops it. //? The emulator's rule (its CD block counts repeats up to 14 and never reaches 15); not measured
  * on the console. */
+/// @brief Repeat value that plays the range until the program stops it: 15.
 #define CD_BLOCK_CDDA_REPEAT_FOREVER	15
 
 /**

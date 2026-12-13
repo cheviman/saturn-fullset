@@ -8,6 +8,9 @@
 #ifndef _JANUS_VDP2_MAP_H_
 #define _JANUS_VDP2_MAP_H_
 
+/// @file
+/// @brief VDP2 I/O register map: register offsets, the register shadow type, and register-level access.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -1429,6 +1432,7 @@ typedef union vdp2_ioregs {
         /// @brief VDP2 I/O register.
         uint16_t prir;
         unsigned int :16;
+        /// @brief Color calculation ratio for sprites 0 and 1 (CCRSA, offset 0x0100).
         uint16_t ccrsa;
         /// @brief VDP2 I/O register.
         uint16_t ccrsb;
@@ -1467,7 +1471,9 @@ static_assert(sizeof(vdp2_ioregs_t) == 288);
 
 /// @}
 
+/// @brief A Colour RAM address as a CPU address (uintptr_t), used to name a range of CRAM.
 typedef uintptr_t vdp2_cram_t;
+/// @brief A VRAM address as a CPU address (uintptr_t), used to name a range of VRAM.
 typedef uintptr_t vdp2_vram_t;
 
 __BEGIN_DECLS

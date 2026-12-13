@@ -24,6 +24,14 @@
 #ifndef _JANUS_SCSP_SLOT_H_
 #define _JANUS_SCSP_SLOT_H_
 
+/// @file
+/// @brief Slot registers of the SCSP, written as whole words from the SH-2: each slot's twelve words,
+/// its start,
+/// loop start and loop end addresses, and KYONB and KYONEX, which key every slot on or off.
+/// @details A program that keys slots here and also plays through scsp_sound_init() has two writers on
+/// the same
+/// registers: the sound driver keeps a shadow of each slot's word 0 that these calls don't update.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>

@@ -8,6 +8,9 @@
 #ifndef _JANUS_SMPC_H_
 #define _JANUS_SMPC_H_
 
+/// @file
+/// @brief Umbrella header that includes the SMPC peripheral, RTC, SMEM, and SMC sub-headers.
+
 #include <smpc/peripheral.h>
 #include <smpc/rtc.h>
 #include <smpc/smem.h>

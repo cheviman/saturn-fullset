@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_INTC_H_
 #define _JANUS_CPU_INTC_H_
 
+/// @file
+/// @brief Interrupt controller for the SH-2 CPUs: vector numbers, interrupt priorities, and the IPR
+/// registers.
+
 #include <stdint.h>
 
 #include <sys/cdefs.h>

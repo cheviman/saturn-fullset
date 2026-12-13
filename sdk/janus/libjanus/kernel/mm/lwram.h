@@ -11,6 +11,9 @@
 #ifndef _JANUS_KERNEL_MM_LWRAM_H_
 #define _JANUS_KERNEL_MM_LWRAM_H_
 
+/// @file
+/// @brief The low work RAM allocator: malloc, memalign, realloc and free for the 1 MB at 0x00200000.
+
 #include <stdbool.h>
 #include <stddef.h>
 
