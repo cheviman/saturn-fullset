@@ -17,14 +17,15 @@
  *                  ST-058-R2 puts them (#613), and that a screen's maps, pattern name control and bit map from
  *                  addresses and a bank's use are the VDP2's rules (#614), and that vdp2_scrn_rotation_rp_table_set
  *                  writes RPTA from the word address (#672) and vdp2_scrn_pnd_set's supplement is Figure 4.10's
- *                  (#671).
- *    Version:      0.12.0
+ *                  (#671), and that vdp2_scrn_rotation_rp_mode_set writes RPMD's two bits whole (#728).
+ *    Version:      0.13.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
  *                  09-12-2026 (0.10.0: a screen's fields and the calls by field and by byte number, #613)
  *                  09-12-2026 (0.11.0: maps, pages, bit maps and the rotation banks from addresses, #614)
  *                  13-12-2026 (0.12.0: rp_table_set's RPTA, #672; pnd_set's supplement against Figure 4.10, #671)
+ *                  13-12-2026 (0.13.0: rp_mode_set's RPMD from mode 3, #728)
  *    Author:       Sebastian Toyos
  */
 
@@ -1883,6 +1884,45 @@ static void fields_checks(void) {
 }
 #endif
 
+#ifdef VDP2_TEST_OVPNR
+// -- #728: RPMD's mode from mode 3 (vdp2_scrn_rotation.c, built with the screen-over pattern name's setter): every
+// register word starts at OVPNR_START, so a mode bit left over, or a write elsewhere, shows --
+
+#define REG_RPMD 0x0B0 // RPMD, 1800B0H (ST-058-R2 16.1, Register Map)
+#define RPMD_MODE_BITS 0x0003 // RPMD's mode, bits 1 and 0 (ST-058-R2 6.3, Rotation Parameter Mode Register, p. 162)
+
+// From mode 3, the mode given lands in RPMD's bits 1 and 0 whole, the register's other bits and every other register
+// as they were.
+static bool rpmd_from_3(vdp2_scrn_rp_mode_t mode) {
+	ovpnr_reset();
+	vdp2_ioregs_t expected;
+	memcpy(&expected, &__state_vdp2.shadow_regs, sizeof expected);
+	write_reg_word(&expected, REG_RPMD, (uint16_t)((OVPNR_START & ~RPMD_MODE_BITS) | (uint16_t)mode));
+
+	vdp2_scrn_rotation_params_t params;
+	memset(&params, 0, sizeof params);
+	params.rp_mode = VDP2_SCRN_RP_MODE_3;
+	vdp2_scrn_rotation_rp_mode_set(&params);
+	params.rp_mode = mode;
+	vdp2_scrn_rotation_rp_mode_set(&params);
+
+	if (!regs_equal(&expected, &__state_vdp2.shadow_regs) ||
+	    __state_vdp2.shadow_regs.rpmd != read_reg(&__state_vdp2.shadow_regs, REG_RPMD)) {
+		printf("     RPMD: expected 0x%04X, got 0x%04X\n",
+		    (uint16_t)((OVPNR_START & ~RPMD_MODE_BITS) | (uint16_t)mode),
+		    read_reg(&__state_vdp2.shadow_regs, REG_RPMD));
+		return false;
+	}
+	return true;
+}
+
+static void rotation_fix_checks(void) {
+	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 0 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_0));
+	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 1 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_1));
+	check("RPMD", "vdp2_scrn_rotation_rp_mode_set: mode 2 after mode 3", rpmd_from_3(VDP2_SCRN_RP_MODE_2));
+}
+#endif
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -1967,6 +2007,11 @@ int main(void) {
 	ovpnr_checks();
 #else
 	printf("skipped: the screen-over pattern name checks (no vdp2_scrn_rotation_over_pattern_set in VDP_DIR)\n");
+#endif
+
+	// RPMD's mode (#728), when vdp2_scrn_rotation.c is built (with the screen-over pattern name's setter).
+#ifdef VDP2_TEST_OVPNR
+	rotation_fix_checks();
 #endif
 
 	// The register-level calls and the tables in VRAM (#581), when the setters measured have them.

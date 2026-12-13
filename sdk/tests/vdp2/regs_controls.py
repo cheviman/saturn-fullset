@@ -5,7 +5,7 @@ Description:  The controls of vdp2_test's register-level and VRAM table checks (
               (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
               vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
               that rule answers for, and only those.
-Version:      0.5.0
+Version:      0.6.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
@@ -13,6 +13,7 @@ Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               and the perspective table, #615)
               13-12-2026 (0.5.0: vdp2_scrn_rotation_rp_table_set's RPTA, #672; the pattern name supplement's one rule,
               #671; --only)
+              13-12-2026 (0.6.0: vdp2_scrn_rotation_rp_mode_set's RPMD, #728)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc] [--only TEXT ...]
@@ -34,7 +35,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VDP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "janus", "libjanus", "scu", "bus", "b", "vdp"))
-GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS")
+GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS", "RPMD")
 
 # (name, file, text, broken text, the checks that must fail, by the start of their text)
 CONTROLS = [
@@ -236,6 +237,11 @@ CONTROLS = [
 	("the line color one number off", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_COEFF_LINE_ROUND	6", "#define VDP2_FIELDS_COEFF_LINE_ROUND	7",
 	 ["vdp2_fields_coeff_perspective: transparent"]),
+	# #728: RPMD cleared of bit 0 alone, as before: from mode 3 (5A5BH), mode 0 reads 2 and mode 1 reads 3; mode 2 reads
+	# 2, right by chance.
+	("RPMD's bit 1 never cleared", "vdp2_scrn_rotation.c",
+	 "rpmd &= (uint16_t)~VDP2_FIELDS_RPMD;", "rpmd &= 0xFFFE;",
+	 ["vdp2_scrn_rotation_rp_mode_set: mode 0 after mode 3", "vdp2_scrn_rotation_rp_mode_set: mode 1 after mode 3"]),
 ]
 
 
