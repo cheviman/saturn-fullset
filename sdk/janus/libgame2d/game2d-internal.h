@@ -2,9 +2,9 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#717: the tables written with the registers; #716: the frame sync)
+ *    Modified:     12-12-2026 (#718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
  *    Author:       Sebastian Toyos
  */
 
@@ -67,7 +67,28 @@ typedef struct game2d_state {
 	// the frame before's (setFrameSync); tables_keep then keeps this frame's for the next. tile_map.c sets both.
 	void (*tables_write)(bool shown);
 	void (*tables_keep)(void);
+	// The windows' line tables (screen_window.c, #718), as tables_write and tables_keep.
+	void (*windows_write)(bool shown);
+	void (*windows_keep)(void);
 } game2d_state_t;
+
+// #718: the VDP2 VRAM libgame2d keeps for its tables, in VRAM-B1 under dbgio's top 4000H (liblayer2d's
+// PLANE_LAYER_CONFIG_DEFAULT): the back gradient's colours, a word a line (ST-058-R2 Figure 7.4, p. 175), then each
+// window's line table, two words a line (Figure 8.4, p. 185). The tile maps are placed around it once a call needs it
+// (__game2d_tables_reserve).
+#define GAME_TABLES_BANK		3
+#define GAME_TABLES_BYTES		0x1000
+#define GAME_TABLES_OFFSET		(0x20000 - 0x4000 - GAME_TABLES_BYTES)
+#define GAME_GRADIENT_VRAM		VDP2_VRAM_ADDR(GAME_TABLES_BANK, GAME_TABLES_OFFSET)
+#define GAME_GRADIENT_BYTES		(GAME_HEIGHT * 2)
+#define GAME_WINDOW_LINE_BYTES		4
+#define GAME_WINDOW_TABLE_VRAM(w)	VDP2_VRAM_ADDR(GAME_TABLES_BANK, GAME_TABLES_OFFSET + GAME_GRADIENT_BYTES + \
+	    ((w) * GAME_HEIGHT * GAME_WINDOW_LINE_BYTES))
+static_assert((GAME_GRADIENT_BYTES + (GAME_WINDOWS * GAME_HEIGHT * GAME_WINDOW_LINE_BYTES)) <= GAME_TABLES_BYTES,
+    "the tables fit their VRAM");
+
+// Keeps GAME_TABLES_BYTES out of the tile maps' VRAM from now on, placing the maps again if any is loaded (tile_map.c).
+extern void __game2d_tables_reserve(void);
 
 extern game2d_state_t __game2d;
 

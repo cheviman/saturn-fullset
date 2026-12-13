@@ -2,9 +2,9 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#717: the VRAM tables written with the registers; #716: setFrameSync's one field a
+ *    Modified:     12-12-2026 (#718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
  *                  no VDP1 erase; 01-12: #406)
  *    Author:       Sebastian Toyos
@@ -21,6 +21,7 @@
 #include <vdp.h>
 #include <vdp-internal.h>
 
+#include "../liblayer2d/back_lines.h"
 #include "../liblayer2d/sprite_vram.h"
 
 #include "game2d-internal.h"
@@ -83,6 +84,18 @@ static bool _regs_fresh;
 static bool _field_drawing;
 static Color _back_wanted;
 static uint8_t _back_table;
+// clearBackgroundGradient's (#718): wanted for this frame, its colours, and in force on the VDP2 (the back table's
+// registers point at the gradient); FRAME_SYNC_FIELD's copy of the frame before's, committed a field later.
+static bool _gradient_wanted;
+static bool _gradient_on;
+static Color _gradient_top;
+static Color _gradient_bottom;
+static rgb1555_t _gradient[GAME_HEIGHT];
+static rgb1555_t _gradient_shown[GAME_HEIGHT];
+static bool _gradient_shown_on;
+
+// The colour the back screen never had: a clearBackground after a gradient writes its colour again.
+#define BACK_NONE		0x0000
 
 // Writes the colour in the table that isn't on the screen; the registers that point to it are committed with the
 // frame, so a frame and its background change together.
@@ -94,6 +107,34 @@ _back_set(Color color)
 	_back_table = (_back_table + 1) % BACK_TABLES;
 	_back_color = color;
 	vdp2_scrn_back_color_set(BACK_VRAM(_back_table), word);
+}
+
+// Whether any VRAM table goes in with the registers (#717, #718).
+static bool
+_tables_any(void)
+{
+	return (__game2d.tables_write != NULL) || (__game2d.windows_write != NULL) || _gradient_on || _gradient_shown_on;
+}
+
+// The tables of the frame whose registers were just committed, in the vertical blank (#717, #718): the tile maps'
+// line scroll, the windows' lines and the back gradient. shown: FRAME_SYNC_FIELD's, the frame before's.
+static void
+_tables_write(bool shown)
+{
+	if (__game2d.tables_write != NULL) {
+		__game2d.tables_write(shown);
+	}
+	if (__game2d.windows_write != NULL) {
+		__game2d.windows_write(shown);
+	}
+	if (shown ? _gradient_shown_on : _gradient_on) {
+		volatile uint16_t * const vram = (volatile uint16_t *)GAME_GRADIENT_VRAM;
+		const rgb1555_t * const table = shown ? _gradient_shown : _gradient;
+
+		for (uint32_t i = 0; i < GAME_HEIGHT; i++) {
+			vram[i] = table[i].raw;
+		}
+	}
 }
 
 // Janus calls it at the VBLANK-IN that finds the list drawn (EDSR's CEF), where it asks for the frame buffers'
@@ -108,9 +149,7 @@ _drawn(void *work)
 	__vdp2_commit(COMMIT_LEVEL);
 	__vdp2_commit_wait(COMMIT_LEVEL);
 	// Still in the vertical blank: the frame's tables go in with its registers (#717).
-	if (__game2d.tables_write != NULL) {
-		__game2d.tables_write(false);
-	}
+	_tables_write(false);
 }
 
 // FRAME_SYNC_FIELD's (#717): Janus's last VBLANK-IN callback, after the commit endFrame asked for (vdp.h), writes
@@ -120,7 +159,7 @@ _field_tables(void *work)
 {
 	(void)work;
 
-	__game2d.tables_write(true);
+	_tables_write(true);
 	vdp_sync_vblank_in_after_clear();
 }
 
@@ -244,7 +283,7 @@ _field_end(void)
 
 	draw_list_submit();
 	vdp1_sync();
-	if (__game2d.tables_write != NULL) {
+	if (_tables_any()) {
 		vdp_sync_vblank_in_after_set(_field_tables, NULL);
 	}
 	vdp2_sync();
@@ -256,6 +295,11 @@ _field_end(void)
 	if (__game2d.tables_keep != NULL) {
 		__game2d.tables_keep();
 	}
+	if (__game2d.windows_keep != NULL) {
+		__game2d.windows_keep();
+	}
+	memcpy(_gradient_shown, _gradient, sizeof(_gradient));
+	_gradient_shown_on = _gradient_on;
 }
 
 void
@@ -308,8 +352,23 @@ endFrame(void)
 		__game2d.frame_end();
 	}
 
-	if (_back_wanted != _back_color) {
-		_back_set(_back_wanted);
+	if (_gradient_wanted) {
+		// The back table's registers at the gradient, a colour a line (BKCLMD, p. 175), in Janus's shadow; its colours
+		// go into VRAM in the blank where they are committed (_tables_write).
+		const rgb1555_t top = { .raw = _gradient_top };
+		const rgb1555_t bottom = { .raw = _gradient_bottom };
+
+		back_gradient_fill(_gradient, GAME_HEIGHT, top, bottom);
+		if (!_gradient_on) {
+			vdp2_scrn_back_buffer_set(GAME_GRADIENT_VRAM, _gradient, GAME_HEIGHT);
+			_gradient_on = true;
+			_back_color = BACK_NONE;
+		}
+	} else {
+		_gradient_on = false;
+		if (_back_wanted != _back_color) {
+			_back_set(_back_wanted);
+		}
 	}
 
 	if (__game2d.sync == FRAME_SYNC_FIELD) {
@@ -342,6 +401,20 @@ clearBackground(Color color)
 
 	// endFrame writes it, so the frame's last colour is the one that shows.
 	_back_wanted = color;
+	_gradient_wanted = false;
+}
+
+void
+clearBackgroundGradient(Color top, Color bottom)
+{
+	GAME2D_READY("clearBackgroundGradient");
+	__game2d_color_check(top);
+	__game2d_color_check(bottom);
+
+	__game2d_tables_reserve();
+	_gradient_wanted = true;
+	_gradient_top = top;
+	_gradient_bottom = bottom;
 }
 
 void

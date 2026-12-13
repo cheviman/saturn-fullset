@@ -4,9 +4,9 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *    Modified:     12-12-2026 (#716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
  *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
@@ -246,6 +246,22 @@ extern unsigned int getFrameCount(void);
  * Example: clearBackground(COLOR_RGB(4, 8, 16));
  */
 extern void clearBackground(Color color);
+
+/**
+ * A colour a line behind everything, from top to bottom, from this frame on: a sky, a sea, a dusk (#718).
+ *
+ * top, bottom: the first and the last line's colours; line y's red, green and blue are top's plus (bottom's - top's)
+ * * y / (GAME_HEIGHT - 1), truncated toward 0 (liblayer2d's back_gradient_fill). The VDP2's back screen in its line
+ * mode (BKCLMD, ST-058-R2 7.2, p. 175). It stays until clearBackground is called; the last call of a frame shows.
+ * The table goes into VRAM libgame2d keeps (the first call places the tile maps around it), in the vertical blank
+ * where the frame's registers are committed.
+ *
+ * Cost: GAME_HEIGHT colours worked out and written into VRAM in the blank each frame, about 3,000 cycles.
+ * //? An estimate; cost.py hasn't measured it.
+ *
+ * Example: clearBackgroundGradient(COLOR_RGB(0, 0, 8), COLOR_RGB(24, 16, 0));
+ */
+extern void clearBackgroundGradient(Color top, Color bottom);
 
 /*
  * The camera.
@@ -1021,6 +1037,87 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  * Example: setTileMapMosaic(level, 1 + fade_step / 4);
  */
 extern void setTileMapMosaic(TileMap map, int size);
+
+// setTileMapBlend's share: the map's colour whole, no colour calculation.
+#define GAME_BLEND_NONE			32
+
+/**
+ * Blends a tile map with what is under it: fog, water, glass, a ghost level (#718).
+ *
+ * map: any map loaded. share: the map's part of each dot's colour in 32nds, 0 to 31, the rest the colour of what is
+ * under it (the next map, the sprites under it, or the back screen); GAME_BLEND_NONE (32) turns it off, the map's
+ * colour whole. The VDP2's colour calculation by the top image's ratio (ST-058-R2 12, pp. 240-244): top : second =
+ * (31 - n) : (n + 1) with n = 31 - share. It works where the map is the top image: a sprite or a map over it hides
+ * it as usual. Its registers go with the frame's, from this frame on.
+ * //? How the VDP2 rounds the blend isn't in the manual's table: a channel may be a level either way (cc_ratio.py).
+ *
+ * Cost: about 300 cycles. No command and no dots.
+ *
+ * Example: setTileMapBlend(fog, 12);
+ */
+extern void setTileMapBlend(TileMap map, int share);
+
+// The VDP2's two windows (ST-058-R2 chapter 8): each a rectangle (setWindow) or a span a line (setWindowLines).
+#define GAME_WINDOWS			2
+typedef enum ScreenWindow {
+	SCREEN_WINDOW_0,
+	SCREEN_WINDOW_1
+} ScreenWindow;
+
+// Where a tile map shows with a window (setTileMapWindow).
+typedef enum WindowShow {
+	WINDOW_SHOWS_ALL,
+	WINDOW_SHOWS_INSIDE,
+	WINDOW_SHOWS_OUTSIDE
+} WindowShow;
+
+// One line of a line window: its first dot and its width.
+typedef struct WindowSpan {
+	int x;
+	int width;
+} WindowSpan;
+
+/**
+ * Makes a window a rectangle on the screen (#718).
+ *
+ * window: SCREEN_WINDOW_0 or SCREEN_WINDOW_1. (x, y), width, height: the screen's dots, the camera not taken, a dot
+ * or more each way and all of it on the screen; an assert stops another. It takes the place of the window's lines.
+ * The window does nothing until a map uses it (setTileMapWindow). Its registers go with the frame's.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setWindow(SCREEN_WINDOW_0, 200, 20, 80, 80);
+ */
+extern void setWindow(ScreenWindow window, int x, int y, int width, int height);
+
+/**
+ * Makes a window one span a line: a beam, a spotlight, a wipe, a shape (#718).
+ *
+ * window: SCREEN_WINDOW_0 or SCREEN_WINDOW_1. y, count: the screen's lines y to y + count - 1, all on it. spans:
+ * count of them, spans[i] line y + i's, a dot or more on the screen; the lines outside are outside the window. The
+ * table is copied: the array may change after the call. It goes into VRAM libgame2d keeps (the first call places the
+ * tile maps around it, as setTileMapLineScroll's does), in the vertical blank where the frame's registers are
+ * committed, so the window changes with the sprites.
+ * //? A line with no dot in the window (a start past its end) isn't in our copy of the manual: every line has one.
+ *
+ * Cost: count * 2 words worked out, about 10 cycles a line, and written into VRAM in the blank.
+ *
+ * Example: setWindowLines(SCREEN_WINDOW_1, 120, 80, beam_spans);
+ */
+extern void setWindowLines(ScreenWindow window, int y, int count, const WindowSpan *spans);
+
+/**
+ * Shows a tile map only inside a window, only outside it, or whole again (#718).
+ *
+ * map: any map loaded. window: the window. show: WINDOW_SHOWS_INSIDE, WINDOW_SHOWS_OUTSIDE or WINDOW_SHOWS_ALL. Where
+ * the map isn't shown, what is under it shows (the VDP2's transparent process window, ST-058-R2 8, p. 193). One window
+ * a map. Its registers go with the frame's.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
+ */
+extern void setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show);
 
 /**
  * A tile map, in this frame: one that a frame doesn't draw isn't on the screen.

@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.7
+# Version:      0.3.8
 # Created:      30-11-2026
-# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -214,4 +214,18 @@ foreach(_control IN ITEMS "game2d_mosaic|SIZE=4" "game2d_mosaic_control|SIZE=3")
 	saturn_add_disc(${_disc} SOURCES mosaic.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MOSAIC")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/mosaic_map.png" FORMAT tile8)
+endforeach()
+
+# #718's calls in one scene (effects.c), which effects.py reads, in both syncs; each control changes one call: the fog's
+# share, the rectangle, the beam's lines and the gradient.
+foreach(_control IN ITEMS "game2d_effects|CONTROL=0" "game2d_effects_field|FIELD=1" "game2d_effects_blend|CONTROL=1"
+		"game2d_effects_rect|CONTROL=2" "game2d_effects_lines|CONTROL=3" "game2d_effects_sky|CONTROL=4")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES effects.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D EFFECTS")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/fog.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/panel.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/beam.png" FORMAT tile4)
 endforeach()

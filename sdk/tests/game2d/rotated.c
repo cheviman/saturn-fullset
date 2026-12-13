@@ -52,13 +52,13 @@ main(void)
 {
 	initGame();
 
-	const Sprite logo = loadSprite(&_logo_asset);
+	const Sprite logo_sprite = loadSprite(&_logo_asset);
 
 	for (;;) {
 		for (unsigned int i = 0; i < CASES_COUNT; i++) {
 			const turn_case_t *c = &_cases[i];
 
-			drawSpriteRotated(logo, 0, c->x, c->y, c->angle + ANGLE_SHIFT, c->scale, c->flip);
+			drawSpriteRotated(logo_sprite, 0, c->x, c->y, c->angle + ANGLE_SHIFT, c->scale, c->flip);
 		}
 		endFrame();
 	}

@@ -34,9 +34,11 @@
 // A 256-colour bank's number counts in 256 of the dot's codes (6.4, p. 99: the bank's low 8 bits are 0).
 #define BANK_SHIFT		8
 
-// GAME_SCALE_ONE is 256 and fix16_t's one 65536: a scale times this is its fix16_t.
+// GAME_SCALE_ONE is 256 and fix16_t's one 65536, 16 fraction bits (gamemath/fix16.h): a scale times this is its
+// fix16_t.
 #define SCALE_FIX16_SHIFT	8
-static_assert((GAME_SCALE_ONE << SCALE_FIX16_SHIFT) == FIX16(1.0), "GAME_SCALE_ONE in fix16_t");
+#define FIX16_ONE_RAW		0x10000
+static_assert((GAME_SCALE_ONE << SCALE_FIX16_SHIFT) == FIX16_ONE_RAW, "GAME_SCALE_ONE in fix16_t");
 static_assert(GAME_TURN == (UINT16_MAX + 1), "GAME_TURN is angle_t's turn");
 
 // The vertices hold -1024 to 1023 (6.7, p. 105).

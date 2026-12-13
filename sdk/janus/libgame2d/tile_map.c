@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
+ *    Modified:     12-12-2026 (#718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -16,6 +16,8 @@
 #include <vdp.h>
 
 #include "../liblayer2d/scroll_plane.h"
+
+#include "../liblayer2d/window.h"
 
 #include "game2d-internal.h"
 
@@ -80,6 +82,16 @@ static bool _line_on[LINE_MAPS];
 static bool _line_on_shown[LINE_MAPS];
 // Each map's mosaic size, 1 for none.
 static uint8_t _mosaic[GAME_TILE_MAPS_MAX];
+// #718: each map's share of its colour plus 1 (0: no colour calculation).
+static uint8_t _blend[GAME_TILE_MAPS_MAX];
+// The tables' VRAM is kept out of the maps' (__game2d_tables_reserve).
+static bool _tables_reserved;
+// A share is the VDP2's ratio n read the other way: top : second = (31 - n) : (n + 1) (ST-058-R2 pp. 243-244).
+#define BLEND_RATIO_TOP		31
+// window_screen_set's screen of each map: NBG0 to NBG3 in order.
+static const window_screen_t _window_screens[GAME_TILE_MAPS_MAX] = {
+	WINDOW_SCREEN_NBG0, WINDOW_SCREEN_NBG1, WINDOW_SCREEN_NBG2, WINDOW_SCREEN_NBG3
+};
 
 // The maps this frame has drawn so far on, and the others off.
 static void
@@ -178,6 +190,9 @@ _planes_set(void)
 
 	config.cram_first = CRAM_MAPS_FIRST;
 	config.cram_count = CRAM_MAPS_COUNT;
+	if (_tables_reserved) {
+		config.reserved[GAME_TABLES_BANK] += GAME_TABLES_BYTES;
+	}
 	config.cpu_banks = (uint8_t)(1U << NAMES_BANK);
 
 	vdp2_tvmd_display_clear();
@@ -293,6 +308,12 @@ unloadTileMaps(void)
 	}
 	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
 		_mosaic[i] = 1;
+		// The screens' colour calculation and windows off: the next maps start without them (#718).
+		if (_blend[i] != 0) {
+			vdp2_scrn_cc_unset(_screens[i]);
+		}
+		_blend[i] = 0;
+		window_screen_set(_window_screens[i], NULL);
 	}
 	__game2d.tables_write = NULL;
 	__game2d.tables_keep = NULL;
@@ -393,9 +414,69 @@ setTileMapMosaic(TileMap map, int size)
 	assert((size >= 1) && (size <= MOSAIC_MAX) && "setTileMapMosaic: a size past 1..16 (MZCTL)");
 
 	for (uint32_t i = 0; i < _count; i++) {
-		assert(((i == map.index) || (size == 1) || (_mosaic[i] <= 1) || (_mosaic[i] == size)) &&
+		assert(((i == (uint32_t)map.index) || (size == 1) || (_mosaic[i] <= 1) || (_mosaic[i] == size)) &&
 		    "setTileMapMosaic: another map has a mosaic of another size, and the VDP2 has one for all (MZCTL)");
 	}
 	_mosaic[map.index] = (uint8_t)size;
 	_mosaic_set();
+}
+
+void
+__game2d_tables_reserve(void)
+{
+	if (_tables_reserved) {
+		return;
+	}
+	_tables_reserved = true;
+	if (_count > 0) {
+		_planes_set();
+	}
+}
+
+void
+setTileMapBlend(TileMap map, int share)
+{
+	GAME2D_READY("setTileMapBlend");
+	_check(map);
+	assert((share >= 0) && (share <= GAME_BLEND_NONE) && "setTileMapBlend: a share past 0..32");
+
+	const vdp2_scrn_t screen = _screens[map.index];
+
+	if (share == GAME_BLEND_NONE) {
+		vdp2_scrn_cc_unset(screen);
+		_blend[map.index] = 0;
+		return;
+	}
+	// The ratio of the top image's screen (CCMD 0, CCRTMD 0, p. 240): the map's own when it is the top.
+	vdp2_scrn_cc_mode_set(VDP2_SCRN_CC_RATIO_TOP);
+	vdp2_scrn_cc_ratio_set(screen, (uint8_t)(BLEND_RATIO_TOP - share));
+	vdp2_scrn_cc_set(screen);
+	_blend[map.index] = (uint8_t)(share + 1);
+}
+
+void
+setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show)
+{
+	GAME2D_READY("setTileMapWindow");
+	_check(map);
+	assert(((window == SCREEN_WINDOW_0) || (window == SCREEN_WINDOW_1)) && "setTileMapWindow: SCREEN_WINDOW_0 or SCREEN_WINDOW_1");
+	assert(((show == WINDOW_SHOWS_ALL) || (show == WINDOW_SHOWS_INSIDE) || (show == WINDOW_SHOWS_OUTSIDE)) &&
+	    "setTileMapWindow: WINDOW_SHOWS_ALL, _INSIDE or _OUTSIDE");
+
+	if (show == WINDOW_SHOWS_ALL) {
+		window_screen_set(_window_screens[map.index], NULL);
+		return;
+	}
+	// A transparent process window's area is where the screen is hidden (window.h): shown inside is hidden outside.
+	const window_area_t area = (show == WINDOW_SHOWS_INSIDE) ? WINDOW_AREA_OUTSIDE : WINDOW_AREA_INSIDE;
+	window_use_t use = { .logic = WINDOW_LOGIC_OR };
+
+	if (window == SCREEN_WINDOW_0) {
+		use.w0 = true;
+		use.w0_area = area;
+	} else {
+		use.w1 = true;
+		use.w1_area = area;
+	}
+	window_screen_set(_window_screens[map.index], &use);
 }
