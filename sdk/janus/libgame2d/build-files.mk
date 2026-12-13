@@ -10,6 +10,8 @@ LIB_SRCS:= \
 	music.c \
 	animation.c \
 	tile_map.c \
+	screen_window.c \
+	rotation_map.c \
 	collision.c \
 	actions.c \
 	scene.c

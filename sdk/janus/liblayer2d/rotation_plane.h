@@ -6,9 +6,9 @@
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
  *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
  *                  a screen can't take stops with an assert naming it.
- *    Version:      0.1.3
+ *    Version:      0.2.0
  *    Created:      24-11-2026
- *    Modified:     02-12-2026 (#388: rotation_layer_usage_add)
+ *    Modified:     12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2), chapter 6 (pp. 143-170) and section 4.10 (pp. 114-116);
@@ -62,7 +62,10 @@
  *      20000H, Table 4.11, p. 97).
  *    - The tables in config->table_bank, after the layer's data there: the parameter tables at the next multiple
  *      of 100H, A there and B 80H after it (Figure 6.4, p. 156); then a coefficient table for each parameter at
- *      the next multiples of 1000H, one 2-word coefficient a display line.
+ *      the next multiples of 1000H, one 2-word coefficient a display line. With config->tables_at_end, the same
+ *      three at the bank's end instead, under its reserved bytes: B's coefficient table ending at the last
+ *      multiple of 1000H there, A's before it, the parameter tables 100H before A's (ROTATION_TABLES_END_BYTES
+ *      from that multiple), so another layer can fill the bank from its start (#720).
  *    - A map is map_width x map_height tiles, each side one, two or four pages (PLANE_PAGE_CELLS 8x8 tiles or
  *      PLANE_PAGE_TILES_BIG 16x16 ones a page); a plane is one page (PLSZ RxPLSZ 0), so the display area is the 4
  *      x 4 planes A to P, 2048 x 2048 dots (Table 4.13, p. 114), and plane (i, j) shows map page (i mod the map's
@@ -104,6 +107,9 @@ __BEGIN_DECLS
 // A coefficient table's room and alignment: 1024 2-word coefficients, so the 10 low bits of the integer part of
 // the address the VDP2 reads (6.4, p. 163) start at 0 at the table's first entry.
 #define ROTATION_COEF_BYTES	0x1000
+// The room config->tables_at_end takes at a bank's end, in whole coefficient tables: the parameter tables'
+// ROTATION_TABLES_BYTES and the two coefficient tables (#720).
+#define ROTATION_TABLES_END_BYTES	(3 * ROTATION_COEF_BYTES)
 // The planes a rotation screen's display area has: A to P, 4 x 4 (map registers MPABRA to MPOPRB, p. 89).
 #define ROTATION_PLANES_SIDE	4
 // A 2-word coefficient (Figure 6.7, p. 165): the MSB, the 7-bit line colour screen data in bits 30-24.
@@ -208,6 +214,9 @@ typedef struct rotation_layer_config {
 	//? neither read is in the cycle pattern codes (Table 3.5, p. 40). Any bank is
 	//? taken as good; the console can say.
 	uint8_t table_bank;
+	// The tables at table_bank's end, under its reserved bytes, rather than after the layer's data (#720): a bank
+	// another layer (scroll_plane.h's) fills from its start keeps ROTATION_TABLES_END_BYTES more reserved for them.
+	bool tables_at_end;
 	// Bytes at the end of each bank the layer's data and tables don't take (dbgio's, the back screen table).
 	uint32_t reserved[PLANE_BANKS_BANKS];
 } rotation_layer_config_t;

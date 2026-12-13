@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.2
+ *    Version:      0.8.0
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon; 02-12: #379, #385, #406, #423 60 on the native)
+ *    Modified:     12-12-2026 (#720: the rotation map; #716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient, #721 drawSpriteBlend); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -184,6 +185,43 @@ extern void initGame(void);
  */
 extern void endFrame(void);
 
+// How endFrame shows a frame (setFrameSync).
+typedef enum FrameSync {
+	// The frame shown whole when the VDP1 has drawn it, however many fields that takes (initGame's).
+	FRAME_SYNC_LIST,
+	// One frame a field: the VDP1's 1-cycle mode.
+	FRAME_SYNC_FIELD
+} FrameSync;
+
+/**
+ * Chooses how endFrame shows the frames, from the next endFrame on.
+ *
+ * FRAME_SYNC_LIST, initGame's: the frame is shown whole when the VDP1 has drawn it, however many fields that takes. It
+ * runs at 30 on the console today (endFrame's //?, #604).
+ *
+ * FRAME_SYNC_FIELD: the VDP1's 1-cycle mode (FBCR FCM 0 FCT 0, VDP1 User's Manual ST-013-R3, 4.2, p. 38). It changes
+ * the frame buffers by itself every field, and erases the one on the screen while it is shown (Table 4.3 (a), p. 41),
+ * so no write of the program's has to reach a blank in time. A frame's list is drawn in the field after its endFrame
+ * and shown in the one after that. The VDP2's registers of that frame are committed at the VBLANK-IN before that
+ * field, from a copy endFrame keeps, so the tile maps and the background change with the sprites, and
+ * setTileMapLineScroll's tables are written in that blank with them. The tiles a scroll brings into a map are
+ * written into VRAM when drawTileMap is called, a field ahead of the registers, outside the window on the screen.
+ *
+ * What a list doesn't draw in its field is cut, and a game in this mode keeps each frame inside one field. A frame
+ * whose code takes longer is shown a field later, and the field between shows the frame before (the VDP1 draws the
+ * same list again). endFrame writes the next list only once the VDP1 has ended the one before (EDSR CEF, 4.6, p.
+ * 52).
+ * //? The console hasn't run it (#716); the native shows one field a frame (sdk/tests/game2d/sync.py).
+ *
+ * Takes the VDP1's environment (the erase's area and colour), its sync mode and the render callback. Call it
+ * between frames, not inside a scene's draw.
+ *
+ * Cost: up to two fields, once.
+ *
+ * Example: initGame(); setFrameSync(FRAME_SYNC_FIELD);
+ */
+extern void setFrameSync(FrameSync sync);
+
 /**
  * The frames ended since initGame: 0 in the first one.
  *
@@ -208,6 +246,22 @@ extern unsigned int getFrameCount(void);
  * Example: clearBackground(COLOR_RGB(4, 8, 16));
  */
 extern void clearBackground(Color color);
+
+/**
+ * A colour a line behind everything, from top to bottom, from this frame on: a sky, a sea, a dusk (#718).
+ *
+ * top, bottom: the first and the last line's colours; line y's red, green and blue are top's plus (bottom's - top's)
+ * * y / (GAME_HEIGHT - 1), truncated toward 0 (liblayer2d's back_gradient_fill). The VDP2's back screen in its line
+ * mode (BKCLMD, ST-058-R2 7.2, p. 175). It stays until clearBackground is called; the last call of a frame shows.
+ * The table goes into VRAM libgame2d keeps (the first call places the tile maps around it), in the vertical blank
+ * where the frame's registers are committed.
+ *
+ * Cost: GAME_HEIGHT colours worked out and written into VRAM in the blank each frame, about 3,000 cycles.
+ * //? An estimate; cost.py hasn't measured it.
+ *
+ * Example: clearBackgroundGradient(COLOR_RGB(0, 0, 8), COLOR_RGB(24, 16, 0));
+ */
+extern void clearBackgroundGradient(Color top, Color bottom);
 
 /*
  * The camera.
@@ -505,6 +559,51 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  * Example: drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
  */
 extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, int height, Flip flip);
+
+// drawSpriteRotated's angle: GAME_TURN steps a whole turn (gamemath's angle_t, its sine table's 1024 a turn under the
+// top 10 bits), and its scale: GAME_SCALE_ONE the frame's own size.
+#define GAME_TURN			65536
+#define GAME_SCALE_ONE			256
+
+/**
+ * One of a sprite's frames turned and scaled about its centre (#719).
+ *
+ * (x, y): where the frame's centre dot is drawn, the dot (width - 1) / 2, (height - 1) / 2 of the frame (ST-013-R3,
+ * Figure 6.1, p. 73: the centre zoom point, its fraction dropped). angle: clockwise on the screen, GAME_TURN a turn;
+ * any int, taken modulo GAME_TURN. scale: GAME_SCALE_ONE is the frame's size, 2 * GAME_SCALE_ONE twice; 0 or less
+ * stops on an assert. flip: as drawSpriteFrame's. A VDP1 distorted sprite whose four corners are liblayer2d's
+ * sprite_turn's (sprite_turn.h: each corner exact, rounded once to the nearest dot); they must be inside
+ * -1024..1023 on the screen, which the draw list checks. A frame whose turned box has no dot on the screen adds
+ * no command.
+ *
+ * Cost: 1 command, the dots of the turned box, and about 1,500 cycles.
+ * //? The cycles are an estimate from sprite_turn's eight products; cost.py hasn't measured this call.
+ *
+ * Example: drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
+ */
+extern void drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, Flip flip);
+
+// The sprites' colour calculation ratio registers (CCRSA to CCRSD, ST-058-R2 p. 210): drawSpriteBlend's shares take
+// all but the first.
+#define GAME_BLEND_RATIOS		8
+
+/**
+ * One of a sprite's frames blended with what is under it: an explosion's glow, a ghost, smoke (#721).
+ *
+ * share: the sprite's part of each dot's colour in 32nds, 0 to 31, the rest the colour of the tile map or the back
+ * screen under it; the rest as drawSpriteFrame. A sheet of 256 colours (sprite8) only: an RGB dot (sprite4's and
+ * sprite16's) carries no priority or ratio bits (ST-058-R2 Figure 9.2, p. 203), and an assert stops one. The VDP2's
+ * colour calculation by the top image's ratio, top : second = (31 - n) : (n + 1) with n = 31 - share (pp. 240-244),
+ * taken by these sprites alone: they have a priority number of their own, which no map has. Up to 7 shares a
+ * frame (the ratio registers); an assert stops an eighth. A sprite under it is not blended with it: the VDP1 drew
+ * over it in the frame buffer, and the VDP2 blends the frame buffer's dot with the screen under the sprites.
+ * //? How the VDP2 rounds the blend isn't in the manual's table: a channel may be a level either way.
+ *
+ * Cost: drawSprite's, and about 300 cycles.
+ *
+ * Example: drawSpriteBlend(explosion, f, x, y, 16, FLIP_NONE);
+ */
+extern void drawSpriteBlend(Sprite sprite, int frame, int x, int y, int share, Flip flip);
 
 /*
  * Buttons.
@@ -919,6 +1018,195 @@ extern void unloadTileMaps(void);
  * Example: setTileMapFront(trees, true);
  */
 extern void setTileMapFront(TileMap map, bool front);
+
+// setTileMapLineScroll's offsets: one a display line.
+#define GAME_LINE_SCROLL_LINES		GAME_HEIGHT
+
+/**
+ * Moves each display line of a tile map across by its own offset: waves, heat, a road's curve, parallax by bands
+ * (#717).
+ *
+ * map: the first or the second map loaded (NBG0 and NBG1 have the VDP2's line scroll tables, ST-058-R2 5.3, p. 131);
+ * an assert stops another. offsets: GAME_LINE_SCROLL_LINES ints, offsets[i] the dots line i of the screen shows the
+ * map further right than drawTileMap put it, -1024 to 1023; NULL takes the line scroll off. The table is copied:
+ * the array may change after the call. The map must fill its page whole, a side of 64, 32, 16, 8, 4, 2 or 1 tiles
+ * (liblayer2d's scroll_plane: the lines show rows and columns outside the scroll's window), or the load's assert
+ * names it.
+ *
+ * The frame's table goes in with its VDP2 registers, in the vertical blank where they are committed (both
+ * syncs, setFrameSync), so the lines change with the sprites and never in the middle of a field. The first call
+ * for a map places the maps again (the table's VRAM is planned with theirs), with the display off a field, as a load
+ * does: call it first where a load would go, then every frame as needed.
+ *
+ * Cost: GAME_LINE_SCROLL_LINES words copied, about 2,000 cycles, and as many written into VRAM in the blank.
+ * //? The cycles are an estimate (a word a few cycles); cost.py hasn't measured it.
+ *
+ * Example: for (int i = 0; i < GAME_LINE_SCROLL_LINES; i++) waves[i] = sine_table[(i + t) & 63] >> 4;
+ *          setTileMapLineScroll(sea, waves);
+ */
+extern void setTileMapLineScroll(TileMap map, const int *offsets);
+
+/**
+ * Draws a tile map in blocks of size x size dots, each the colour of its top-left dot (ST-058-R2 p. 117): a
+ * transition, a hit, a dream (#717).
+ *
+ * map: any map loaded. size: 1 (none) to 16. The VDP2 has one mosaic size for all its screens (MZCTL, p. 118):
+ * maps with a mosaic share it, and an assert stops a second size while another map has one. Its VDP2 register goes
+ * with the frame's, from this frame on. The blocks lie on the screen's grid, from its top-left dot.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapMosaic(level, 1 + fade_step / 4);
+ */
+extern void setTileMapMosaic(TileMap map, int size);
+
+// setTileMapBlend's share: the map's colour whole, no colour calculation.
+#define GAME_BLEND_NONE			32
+
+/**
+ * Blends a tile map with what is under it: fog, water, glass, a ghost level (#718).
+ *
+ * map: any map loaded. share: the map's part of each dot's colour in 32nds, 0 to 31, the rest the colour of what is
+ * under it (the next map, the sprites under it, or the back screen); GAME_BLEND_NONE (32) turns it off, the map's
+ * colour whole. The VDP2's colour calculation by the top image's ratio (ST-058-R2 12, pp. 240-244): top : second =
+ * (31 - n) : (n + 1) with n = 31 - share. It works where the map is the top image: a sprite or a map over it hides
+ * it as usual. Its registers go with the frame's, from this frame on.
+ * //? How the VDP2 rounds the blend isn't in the manual's table: a channel may be a level either way (cc_ratio.py).
+ *
+ * Cost: about 300 cycles. No command and no dots.
+ *
+ * Example: setTileMapBlend(fog, 12);
+ */
+extern void setTileMapBlend(TileMap map, int share);
+
+// The VDP2's two windows (ST-058-R2 chapter 8): each a rectangle (setWindow) or a span a line (setWindowLines).
+#define GAME_WINDOWS			2
+typedef enum ScreenWindow {
+	SCREEN_WINDOW_0,
+	SCREEN_WINDOW_1
+} ScreenWindow;
+
+// Where a tile map shows with a window (setTileMapWindow).
+typedef enum WindowShow {
+	WINDOW_SHOWS_ALL,
+	WINDOW_SHOWS_INSIDE,
+	WINDOW_SHOWS_OUTSIDE
+} WindowShow;
+
+// One line of a line window: its first dot and its width.
+typedef struct WindowSpan {
+	int x;
+	int width;
+} WindowSpan;
+
+/**
+ * Makes a window a rectangle on the screen (#718).
+ *
+ * window: SCREEN_WINDOW_0 or SCREEN_WINDOW_1. (x, y), width, height: the screen's dots, the camera not taken, a dot
+ * or more each way and all of it on the screen; an assert stops another. It takes the place of the window's lines.
+ * The window does nothing until a map uses it (setTileMapWindow). Its registers go with the frame's.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setWindow(SCREEN_WINDOW_0, 200, 20, 80, 80);
+ */
+extern void setWindow(ScreenWindow window, int x, int y, int width, int height);
+
+/**
+ * Makes a window one span a line: a beam, a spotlight, a wipe, a shape (#718).
+ *
+ * window: SCREEN_WINDOW_0 or SCREEN_WINDOW_1. y, count: the screen's lines y to y + count - 1, all on it. spans:
+ * count of them, spans[i] line y + i's, a dot or more on the screen; the lines outside are outside the window. The
+ * table is copied: the array may change after the call. It goes into VRAM libgame2d keeps (the first call places the
+ * tile maps around it, as setTileMapLineScroll's does), in the vertical blank where the frame's registers are
+ * committed, so the window changes with the sprites.
+ * //? A line with no dot in the window (a start past its end) isn't in our copy of the manual: every line has one.
+ *
+ * Cost: count * 2 words worked out, about 10 cycles a line, and written into VRAM in the blank.
+ *
+ * Example: setWindowLines(SCREEN_WINDOW_1, 120, 80, beam_spans);
+ */
+extern void setWindowLines(ScreenWindow window, int y, int count, const WindowSpan *spans);
+
+/**
+ * Shows a tile map only inside a window, only outside it, or whole again (#718).
+ *
+ * map: any map loaded. window: the window. show: WINDOW_SHOWS_INSIDE, WINDOW_SHOWS_OUTSIDE or WINDOW_SHOWS_ALL. Where
+ * the map isn't shown, what is under it shows (the VDP2's transparent process window, ST-058-R2 8, p. 193). One window
+ * a map. Its registers go with the frame's.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
+ */
+extern void setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show);
+
+// drawRotationFloor's eye: its distance from the screen in screen dots, half the screen's width, so the screen
+// spans 90 degrees across.
+#define GAME_FLOOR_FOCAL		(GAME_WIDTH / 2)
+
+// The loaded rotation map: width and height its dots, unloads the layer's (as TileMap's).
+typedef struct RotationMap {
+	int width;
+	int height;
+	uint32_t unloads;
+} RotationMap;
+
+/**
+ * Loads a map onto the rotation screen, RBG0, to turn and scale whole or to lay as a floor (#720).
+ *
+ * asset: a tile map's (satasset tile4 or tile8, TILE_MAP_ASSET), its sides one, two or four pages (64, 128 or 256
+ * tiles of 8x8, 32, 64 or 128 of 16x16; rotation_plane.h). One at a time; an assert stops a second. It takes
+ * VRAM-A0 and A1 whole (a bank the rotation screen reads is its own, RAMCTL RDBS, p. 149), so the tile maps are
+ * placed again in VRAM-B0 and B1, and the last 256 colours of theirs; its tables go at VRAM-B1's end, under
+ * libgame2d's. It is behind every tile map, and the sprites over it. It shows in the frames that draw it.
+ *
+ * Cost: its tiles and map written into VRAM, the display off for two fields, as loadTileMap's.
+ *
+ * Example: RotationMap emblem = loadRotationMap(&emblem_asset);
+ */
+extern RotationMap loadRotationMap(const TileMapAsset *asset);
+
+/**
+ * Takes the rotation map off the screen and frees it; the tile maps may take VRAM-A again at their next load (#720).
+ *
+ * Cost: a field, the screen off before its map goes.
+ *
+ * Example: unloadRotationMap();
+ */
+extern void unloadRotationMap(void);
+
+/**
+ * Shows the rotation map turned and scaled, this frame (#720).
+ *
+ * (x, y): the map's dot shown at the screen's centre, the camera taken. angle: clockwise on the screen, GAME_TURN a
+ * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
+ * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154). The map repeats across the plane.
+ * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
+ * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
+ *
+ * Cost: the parameter table worked out and written in the blank, about 2,000 cycles. //? An estimate.
+ *
+ * Example: drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ */
+extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale);
+
+/**
+ * Lays the rotation map as a floor in perspective under a horizon, this frame (#720).
+ *
+ * (x, y): the map point under the eye. heading: the way the eye looks along the map, GAME_TURN a turn. height: the
+ * eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line, 0 to GAME_HEIGHT - 2: the lines
+ * on and above it are transparent (a sky map or the back screen shows there). The eye is GAME_FLOOR_FOCAL dots
+ * from the screen on its middle column; line V under the horizon shows the map at depth height * GAME_FLOOR_FOCAL /
+ * (V - horizon) (rotation_floor_t). Written into VRAM in the blank where the frame's registers are committed; a
+ * frame that turns from drawRotationMap to a floor or back shows its first table with the frame before's
+ * coefficient setting (KTCTL).
+ *
+ * Cost: a coefficient a line worked out and written in the blank, about 20,000 cycles. //? An estimate.
+ *
+ * Example: drawRotationFloor(track, car_x, car_y, car_heading, 24, 80);
+ */
+extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int height, int horizon);
 
 /**
  * A tile map, in this frame: one that a frame doesn't draw isn't on the screen.

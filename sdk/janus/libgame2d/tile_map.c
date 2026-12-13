@@ -2,9 +2,9 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.3.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#385: a map from before unloadTileMaps stops on an assert)
+ *    Modified:     12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -15,13 +15,12 @@
 
 #include <vdp.h>
 
+#include "../liblayer2d/rotation_plane.h"
 #include "../liblayer2d/scroll_plane.h"
 
-#include "game2d-internal.h"
+#include "../liblayer2d/window.h"
 
-// satasset's bits a dot (tile4, tile8).
-#define BPP_16			4
-#define BPP_256			8
+#include "game2d-internal.h"
 
 // satasset's map is the two-word pattern name (docs/decisions.md, #129; Figure 4.9, p. 69): vertical flip bit 31,
 // horizontal flip bit 30, the palette number in bits 22-16 and the character number in bits 14-0, both from 0. A
@@ -64,6 +63,35 @@ static const vdp2_scrn_t _screens[GAME_TILE_MAPS_MAX] = {
 	VDP2_SCRN_NBG0, VDP2_SCRN_NBG1, VDP2_SCRN_NBG2, VDP2_SCRN_NBG3
 };
 
+// setTileMapLineScroll's maps (#717): NBG0 and NBG1, the screens with a line scroll table (ST-058-R2 5.3, p. 131).
+#define LINE_MAPS		2
+// A line's offset: the table's horizontal scroll keeps 11 integer bits (Figure 5.5, p. 133; scroll_plane.c's mask).
+#define LINE_OFFSET_MIN		(-1024)
+#define LINE_OFFSET_MAX		1023
+// The mosaic's blocks: 1 to 16 dots each way (MZCTL, p. 118); 1 is none.
+#define MOSAIC_MAX		16
+
+// Each line map's table as setTileMapLineScroll left it this frame, and FRAME_SYNC_FIELD's of the frame before,
+// which endFrame commits a field later (setFrameSync): the plane's horizontal scroll a line adds, as fix16_t.
+static fix16_t _line_x[LINE_MAPS][GAME_LINE_SCROLL_LINES];
+static fix16_t _line_x_shown[LINE_MAPS][GAME_LINE_SCROLL_LINES];
+static bool _line_on[LINE_MAPS];
+static bool _line_on_shown[LINE_MAPS];
+// Each map's mosaic size, 1 for none.
+static uint8_t _mosaic[GAME_TILE_MAPS_MAX];
+// #718: each map's share of its colour plus 1 (0: no colour calculation).
+static uint8_t _blend[GAME_TILE_MAPS_MAX];
+// The tables' VRAM is kept out of the maps' (__game2d_tables_reserve).
+static bool _tables_reserved;
+// #720: a rotation map is loaded: VRAM-A0 and A1 are RBG0's, and its tables and colour RAM are kept.
+static bool _rotation;
+// A share is the VDP2's ratio n read the other way: top : second = (31 - n) : (n + 1) (ST-058-R2 pp. 243-244).
+#define BLEND_RATIO_TOP		31
+// window_screen_set's screen of each map: NBG0 to NBG3 in order.
+static const window_screen_t _window_screens[GAME_TILE_MAPS_MAX] = {
+	WINDOW_SCREEN_NBG0, WINDOW_SCREEN_NBG1, WINDOW_SCREEN_NBG2, WINDOW_SCREEN_NBG3
+};
+
 // The maps this frame has drawn so far on, and the others off.
 static void
 _display_set(void)
@@ -89,20 +117,80 @@ _frame_end(void)
 	}
 }
 
+// The maps behind take 1 up, in load order, and those in front PRIORITY_FRONT_FIRST up: the numbers between are
+// free for drawSpriteBlend's sprites (#721), whose number follows.
 static void
 _priorities_set(void)
 {
-	uint8_t front = PRIORITY_FRONT_FIRST;
+	// RBG0 is behind every tile map: PRIORITY_MAP_FIRST, and the maps behind from the number over it (#720).
+	uint8_t behind = _rotation ? 1 : 0;
 
+	for (uint32_t i = 0; i < _count; i++) {
+		behind = (uint8_t)(behind + (_front[i] ? 0 : 1));
+	}
+	// With four screens behind, the number under the sprites' is taken and drawSpriteBlend's is the one over them:
+	// the maps in front start past it.
+	uint8_t front = (behind < GAME_TILE_MAPS_MAX) ? PRIORITY_FRONT_FIRST : (uint8_t)(PRIORITY_BLEND_OVER + 1);
+
+	behind = _rotation ? 1 : 0;
 	for (uint32_t i = 0; i < _count; i++) {
 		if (_front[i]) {
 			assert((front <= PRIORITY_LAST) && "setTileMapFront: more maps in front than priorities over the sprites");
 			vdp2_scrn_priority_set(_screens[i], front);
 			front++;
 		} else {
-			vdp2_scrn_priority_set(_screens[i], PRIORITY_MAP_FIRST + i);
+			vdp2_scrn_priority_set(_screens[i], PRIORITY_MAP_FIRST + behind);
+			behind++;
 		}
 	}
+	__game2d_blend_priority_set(behind);
+}
+
+// The line map i's table x: the CPU writes it into VRAM now and turns the screen's line scroll on in Janus's VDP2
+// register shadow (plane_lines_set): one horizontal scroll a display line.
+static void
+_lines_write(uint32_t i, const fix16_t *x)
+{
+	const plane_lines_t lines = { .interval = 0, .x = x, .y = NULL, .zoom = NULL };
+
+	plane_lines_set(&_layer, _screens[i], &lines);
+}
+
+// The VBLANK-IN's (frame.c, __game2d.tables_write): the tables of the frame whose registers were just committed, in
+// the vertical blank, so the lines change with the registers and not in the middle of a field (#717).
+static void
+_tables_write(bool shown)
+{
+	for (uint32_t i = 0; (i < LINE_MAPS) && (i < _count); i++) {
+		if (shown ? _line_on_shown[i] : _line_on[i]) {
+			_lines_write(i, shown ? _line_x_shown[i] : _line_x[i]);
+		}
+	}
+}
+
+// FRAME_SYNC_FIELD's, after the commit: this frame's tables are the next commit's.
+static void
+_tables_keep(void)
+{
+	memcpy(_line_x_shown, _line_x, sizeof(_line_x));
+	memcpy(_line_on_shown, _line_on, sizeof(_line_on));
+}
+
+// The mosaic of every map that has one: one size for all the screens (MZCTL holds one, p. 118), in Janus's VDP2
+// register shadow.
+static void
+_mosaic_set(void)
+{
+	uint8_t screens = 0;
+	uint8_t size = 1;
+
+	for (uint32_t i = 0; i < _count; i++) {
+		if (_mosaic[i] > 1) {
+			screens |= (uint8_t)_screens[i];
+			size = _mosaic[i];
+		}
+	}
+	plane_mosaic_set(&_layer, screens, size, size);
 }
 
 // The maps' planes placed again, all of them: the plan of their banks and reads is one for all (plane_banks). With
@@ -113,7 +201,17 @@ _planes_set(void)
 	plane_layer_config_t config = PLANE_LAYER_CONFIG_DEFAULT;
 
 	config.cram_first = CRAM_MAPS_FIRST;
-	config.cram_count = CRAM_MAPS_COUNT;
+	config.cram_count = _rotation ? (CRAM_ROTATION_FIRST - CRAM_MAPS_FIRST) : CRAM_MAPS_COUNT;
+	// rotation_map.c puts RBG0's tables under libgame2d's whether these are kept or not.
+	if (_tables_reserved || _rotation) {
+		config.reserved[GAME_TABLES_BANK] += GAME_TABLES_BYTES;
+	}
+	if (_rotation) {
+		// A bank RBG0 reads is its own in every cycle (RAMCTL RDBS, p. 149; p. 31): the maps keep to VRAM-B.
+		config.reserved[VDP2_VRAM_BANK_A0] = PLANE_BANKS_BANK_SIZE;
+		config.reserved[VDP2_VRAM_BANK_A1] = PLANE_BANKS_BANK_SIZE;
+		config.reserved[GAME_TABLES_BANK] += ROTATION_TABLES_END_BYTES;
+	}
 	config.cpu_banks = (uint8_t)(1U << NAMES_BANK);
 
 	vdp2_tvmd_display_clear();
@@ -122,6 +220,14 @@ _planes_set(void)
 
 	plane_layer_set(&_layer, _planes, _count, &config);
 	_priorities_set();
+	// plane_layer_set took the line scroll and the mosaic off (#717): they go back, the tables written now while the
+	// display is off.
+	for (uint32_t i = 0; (i < LINE_MAPS) && (i < _count); i++) {
+		if (_line_on[i]) {
+			_lines_write(i, _line_x[i]);
+		}
+	}
+	_mosaic_set();
 	// plane_layer_set put every plane at scroll (0, 0) with its window there: a map this frame drew before the load
 	// goes back where it was drawn, its window written again by the CPU while the display is off (#374).
 	for (uint32_t i = 0; i < _count; i++) {
@@ -132,8 +238,24 @@ _planes_set(void)
 	_display_set();
 
 	vdp2_tvmd_display_set();
+	__game2d_regs_fresh();
 	vdp2_sync();
 	vdp2_sync_wait();
+}
+
+void
+__game2d_map_cells(const TileMapAsset *asset, plane_cell_t *cells)
+{
+	const uint32_t entries = (uint32_t)asset->mapWidth * asset->mapHeight;
+	const uint32_t tile_chars = asset->tileSize / CHAR_SIZE;
+	const uint32_t bank_palettes = (asset->bpp == BPP_256) ? (GAME_SPRITE_PALETTE_SIZE / PALETTE_SIZE) : 1;
+
+	for (uint32_t i = 0; i < entries; i++) {
+		const uint32_t name = asset->map[i];
+
+		cells[i] = PLANE_CELL(NAME_CHAR(name) / tile_chars, NAME_PALETTE(name) / bank_palettes,
+		    (((name & NAME_FLIP_H) != 0) ? PLANE_FLIP_H : 0) | (((name & NAME_FLIP_V) != 0) ? PLANE_FLIP_V : 0));
+	}
 }
 
 TileMap
@@ -152,15 +274,7 @@ loadTileMap(const TileMapAsset *asset)
 
 	assert((cells != NULL) && "loadTileMap: no work RAM for the map");
 
-	const uint32_t tile_chars = asset->tileSize / CHAR_SIZE;
-	const uint32_t bank_palettes = (asset->bpp == BPP_256) ? (GAME_SPRITE_PALETTE_SIZE / PALETTE_SIZE) : 1;
-
-	for (uint32_t i = 0; i < entries; i++) {
-		const uint32_t name = asset->map[i];
-
-		cells[i] = PLANE_CELL(NAME_CHAR(name) / tile_chars, NAME_PALETTE(name) / bank_palettes,
-		    (((name & NAME_FLIP_H) != 0) ? PLANE_FLIP_H : 0) | (((name & NAME_FLIP_V) != 0) ? PLANE_FLIP_V : 0));
-	}
+	__game2d_map_cells(asset, cells);
 
 	const uint8_t index = _count;
 
@@ -213,6 +327,22 @@ unloadTileMaps(void)
 	_count = 0;
 	_unloads++;
 	__game2d.frame_end = NULL;
+	// The maps' line scroll and mosaic go with them (#717); the next placement turns both off.
+	for (uint32_t i = 0; i < LINE_MAPS; i++) {
+		_line_on[i] = false;
+		_line_on_shown[i] = false;
+	}
+	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
+		_mosaic[i] = 1;
+		// The screens' colour calculation and windows off: the next maps start without them (#718).
+		if (_blend[i] != 0) {
+			vdp2_scrn_cc_unset(_screens[i]);
+		}
+		_blend[i] = 0;
+		window_screen_set(_window_screens[i], NULL);
+	}
+	__game2d.tables_write = NULL;
+	__game2d.tables_keep = NULL;
 }
 
 static void
@@ -264,4 +394,126 @@ getTile(TileMap map, int x, int y)
 		return GAME_NO_TILE;
 	}
 	return PLANE_CELL_TILE(plane->map[((y / side) * plane->map_width) + (x / side)]);
+}
+
+void
+setTileMapLineScroll(TileMap map, const int *offsets)
+{
+	GAME2D_READY("setTileMapLineScroll");
+	_check(map);
+
+	const uint32_t i = map.index;
+
+	assert((i < LINE_MAPS) && "setTileMapLineScroll: only the first two maps loaded (NBG0, NBG1) have line scroll tables");
+	if (offsets == NULL) {
+		if (_line_on[i]) {
+			_line_on[i] = false;
+			plane_lines_set(&_layer, _screens[i], NULL);
+		}
+		return;
+	}
+	for (uint32_t line = 0; line < GAME_LINE_SCROLL_LINES; line++) {
+		assert((offsets[line] >= LINE_OFFSET_MIN) && (offsets[line] <= LINE_OFFSET_MAX) &&
+		    "setTileMapLineScroll: an offset past -1024..1023 (the table's 11 integer bits)");
+		// A line moved right is the plane's scroll less the offset.
+		_line_x[i][line] = fix16_int32_from(-offsets[line]);
+	}
+	if (!_planes[i].line_scroll) {
+		// The table's room is planned with the maps' (scroll_plane.h): they are placed again, as a load does.
+		_planes[i].line_scroll = true;
+		_line_on[i] = true;
+		_planes_set();
+	} else if (!_line_on[i]) {
+		// The VDP2 reads no table of the screen until the registers that turn it on are committed: written now.
+		_line_on[i] = true;
+		_lines_write(i, _line_x[i]);
+	}
+	__game2d.tables_write = _tables_write;
+	__game2d.tables_keep = _tables_keep;
+}
+
+void
+setTileMapMosaic(TileMap map, int size)
+{
+	GAME2D_READY("setTileMapMosaic");
+	_check(map);
+	assert((size >= 1) && (size <= MOSAIC_MAX) && "setTileMapMosaic: a size past 1..16 (MZCTL)");
+
+	for (uint32_t i = 0; i < _count; i++) {
+		assert(((i == (uint32_t)map.index) || (size == 1) || (_mosaic[i] <= 1) || (_mosaic[i] == size)) &&
+		    "setTileMapMosaic: another map has a mosaic of another size, and the VDP2 has one for all (MZCTL)");
+	}
+	_mosaic[map.index] = (uint8_t)size;
+	_mosaic_set();
+}
+
+void
+__game2d_tables_reserve(void)
+{
+	if (_tables_reserved) {
+		return;
+	}
+	_tables_reserved = true;
+	if (_count > 0) {
+		_planes_set();
+	}
+}
+
+void
+setTileMapBlend(TileMap map, int share)
+{
+	GAME2D_READY("setTileMapBlend");
+	_check(map);
+	assert((share >= 0) && (share <= GAME_BLEND_NONE) && "setTileMapBlend: a share past 0..32");
+
+	const vdp2_scrn_t screen = _screens[map.index];
+
+	if (share == GAME_BLEND_NONE) {
+		vdp2_scrn_cc_unset(screen);
+		_blend[map.index] = 0;
+		return;
+	}
+	// The ratio of the top image's screen (CCMD 0, CCRTMD 0, p. 240): the map's own when it is the top.
+	vdp2_scrn_cc_mode_set(VDP2_SCRN_CC_RATIO_TOP);
+	vdp2_scrn_cc_ratio_set(screen, (uint8_t)(BLEND_RATIO_TOP - share));
+	vdp2_scrn_cc_set(screen);
+	_blend[map.index] = (uint8_t)(share + 1);
+}
+
+void
+setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show)
+{
+	GAME2D_READY("setTileMapWindow");
+	_check(map);
+	assert(((window == SCREEN_WINDOW_0) || (window == SCREEN_WINDOW_1)) && "setTileMapWindow: SCREEN_WINDOW_0 or SCREEN_WINDOW_1");
+	assert(((show == WINDOW_SHOWS_ALL) || (show == WINDOW_SHOWS_INSIDE) || (show == WINDOW_SHOWS_OUTSIDE)) &&
+	    "setTileMapWindow: WINDOW_SHOWS_ALL, _INSIDE or _OUTSIDE");
+
+	if (show == WINDOW_SHOWS_ALL) {
+		window_screen_set(_window_screens[map.index], NULL);
+		return;
+	}
+	// A transparent process window's area is where the screen is hidden (window.h): shown inside is hidden outside.
+	const window_area_t area = (show == WINDOW_SHOWS_INSIDE) ? WINDOW_AREA_OUTSIDE : WINDOW_AREA_INSIDE;
+	window_use_t use = { .logic = WINDOW_LOGIC_OR };
+
+	if (window == SCREEN_WINDOW_0) {
+		use.w0 = true;
+		use.w0_area = area;
+	} else {
+		use.w1 = true;
+		use.w1_area = area;
+	}
+	window_screen_set(_window_screens[map.index], &use);
+}
+
+void
+__game2d_rotation_reserve(bool on)
+{
+	_rotation = on;
+	if (_count > 0) {
+		_planes_set();
+	} else {
+		_priorities_set();
+	}
 }
