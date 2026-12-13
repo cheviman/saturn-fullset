@@ -3,9 +3,10 @@
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line) and
 #               satpack (a file compressed for the disc).
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      17-11-2026
-# Modified:     29-11-2026
+# Modified:     13-12-2026 (0.5.0: janus names the SDK's version, #737),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 # Built with the PC's own compiler, apart from the Saturn build (CMake takes one toolchain per
@@ -96,6 +97,16 @@ add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 # reads the PNGs, cJSON expected.json.
 add_executable(janus janus/janus.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
+# janus --version names the SDK it came with besides its own version (#737): the version in sdk/CMakeLists.txt's
+# project(janus VERSION ...), the line tools/package/package.py names the package by, so the two can't disagree.
+set(JANUS_SDK_LISTS "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/CMakeLists.txt")
+file(STRINGS "${JANUS_SDK_LISTS}" JANUS_SDK_PROJECT REGEX "project\\(janus VERSION [0-9]+\\.[0-9]+\\.[0-9]+")
+if(NOT JANUS_SDK_PROJECT MATCHES "project\\(janus VERSION ([0-9]+\\.[0-9]+\\.[0-9]+)")
+	message(FATAL_ERROR "no project(janus VERSION <x.y.z>) in ${JANUS_SDK_LISTS}: janus --version takes the SDK's version from it")
+endif()
+set(JANUS_SDK_VERSION "${CMAKE_MATCH_1}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JANUS_SDK_LISTS}")
+target_compile_definitions(janus PRIVATE "JANUS_SDK_VERSION=\"${JANUS_SDK_VERSION}\"")
 if(NOT WIN32)
 	# stb_image's pow(), as for satasset.
 	target_link_libraries(janus PRIVATE m)
