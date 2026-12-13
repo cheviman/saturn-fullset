@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.3.2
+	Version:      0.3.3
 	Created:      28-11-2026
-	Modified:     08-12-2026
+	Modified:     13-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -259,6 +259,18 @@ From the two link maps (address and size of each output section, hex):
 | SYSTEM_END | 060FFC00 +0 | 060FFC00 +0 |
 
 In both, the program starts at 0x06004000 (PRELOADER, the start file's code, where the IP's first read address sends the BIOS), SGL's start follows, then the code, SLPROG, the constructor table, data, read-only data and the BSS; the heap runs from the end of the BSS (`__heap_start`, 060555A0 in srl_probe) to `__heap_end` = 060FB800; 0x060FB800 to 0x060FFC00 is the reserved system area (`TransList` at its start, the master's stack below its end).
+
+### The system area: the transfer list and the master's stack (#746)
+
+What the libraries write between `TransList` and `MasterStack` (060FB800 and 060FFC00 in SaturnRingLib's link, 17408 bytes):
+
+- **The transfer list takes at most 240 bytes at `TransList`: 20 transfers of 12 bytes.** `slTransferEntry` (`_Bool slTransferEntry(void *, void *, uint16_t)`, from the compiler) adds one transfer to the list: three longwords, the byte count (the third argument), the destination (the second) and the source (the first), and the list's last transfer has bit 31 of its source set. That is the SCU's indirect DMA table, three longwords a transfer with the end in the last read address ([`docs/decisions.md`](../../docs/decisions.md), #275: Sega's SCU bulletin, item 25). Each frame's list starts again at `TransList`: n calls in a frame wrote 12 x n bytes from there, and each frame's copy was in its destination when the next slSynch returned. Up to 20 calls in a frame returned true; from the 21st on they returned false, and no word past the 20th transfer was written. The limit is the library's own: it was 20 with `MaxPolygons` at 1700 and at 100, with TV_320x224 and TV_704x480, with 4 and with 256 bytes a transfer, and with `TransList` at 060FB800 and at 060FD000. slInitSystem and the frames after it, with no call, write no word there; and no other object of the libraries refers to slTransferEntry (their symbol tables), so the 20 are all the program's.
+- **The rest of the area is the master's stack.** No other word of the area was written: from the end of the list's 240 bytes up to where the fill stopped, the only words that changed were one run going down from there: the stack's. None of the libraries' fixed addresses falls in the area: the 327 absolute symbols of LIBSGL.A start at 060FFC00. So with SaturnRingLib's values the master's stack has 060FB8F0 to 060FFC00, 17168 bytes, and below `TransList` + 240 a stack overwrites the transfer list first, then whatever the link put below `TransList` (the heap's end in SaturnRingLib's link). Nothing in SGL stops it there or checks it.
+- **How deep these programs went:** after slInitSystem and 8 frames the lowest word written was 0x12C to 0x13C bytes below `MasterStack`; by the end of the sweep below, 0x2C0 to 0x2C8, and 0x2CC with 20 quads drawn a frame (slPutPolygon). Those depths include the probe's own functions (main's frame, its scan and its SCI printing): the stack pointer was already 0x28 to 0x34 below `MasterStack` where the program filled the area, before slInitSystem.
+
+Measured: native emulator at e52f3cb3, Sega's SGL 3.02j linked as SaturnRingLib links (its IP.BIN), BIOS 1.01a (U), to frame 1500 (each probe printed its last line by frame 723, 759 with TV_704x480); case s746_sys. Before slInitSystem the program fills the area with 5A5A5A5A in one run and C3C3C3C3 in another, from `TransList`'s place up to 0x40 below main's stack pointer. After slInitSystem and the 8 warm-up frames, and after each frame of a sweep (n calls of slTransferEntry in a frame, n going through 1 to 8, 10, 12, 16, 20, 24, 32, 48, 64, 96, 128, 192 and 256, the same 4 bytes from the program's BSS to VDP2 VRAM at 25E7F000), it prints every run of words that no longer holds the fill; a word is written when either pattern's run saw it changed, and the two runs agree on every run of words. Controls, where the answer is known: with `TransList` at 060FD000 the 240 bytes were written there and 060FB800 kept its fill; with `MasterStack` at 060FE000 the stack's words went down from there, 0x2C4 below it; a word the program wrote itself at 060FD000 before the sweep was printed, alone, in every scan after it; and each frame's destination held the source after slSynch (4 of 4 bytes, 256 of 256 with 256-byte transfers).
+
+//? Not measured: how deep SGL's own functions and its interrupt handlers go on the master's stack, apart from these programs; which DMA level carries the list and when in the frame (only that the copy was there when slSynch returned); what a refused call leaves in the list's last transfer; a transfer of 0 bytes or of an odd count or address; the slave's stack; the console.
 
 ### What SGL's start does before main
 
