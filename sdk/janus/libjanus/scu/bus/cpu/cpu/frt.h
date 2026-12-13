@@ -50,43 +50,43 @@ __BEGIN_DECLS
 // 352 mode were NTSC 352 mode's, 0.7% fast for 28.4375 MHz, and are now 0x0DE3, 0x0379 and 0x00DE (#114).
 
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_NTSC_320_8_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 8)
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_NTSC_320_32_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 32)
 /// Tick count value representing 1ms for a NTSC machine in 320-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_NTSC_320_128_COUNT_1MS  CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_320_HZ, 128)
 
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_NTSC_352_8_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 8)
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_NTSC_352_32_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 32)
 /// Tick count value representing 1ms for a NTSC machine in 352-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_NTSC_352_128_COUNT_1MS  CPU_FRT_COUNT_1MS(CPU_CLOCK_NTSC_352_HZ, 128)
 
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_PAL_320_8_COUNT_1MS     CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 8)
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_PAL_320_32_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 32)
 /// Tick count value representing 1ms for a PAL machine in 320-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_PAL_320_128_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_320_HZ, 128)
 
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$rac{\phi}{8}@f$ clock divisor.
+/// @f$\frac{\phi}{8}@f$ clock divisor.
 #define CPU_FRT_PAL_352_8_COUNT_1MS     CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 8)
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$rac{\phi}{32}@f$ clock divisor.
+/// @f$\frac{\phi}{32}@f$ clock divisor.
 #define CPU_FRT_PAL_352_32_COUNT_1MS    CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 32)
 /// Tick count value representing 1ms for a PAL machine in 352-mode with a
-/// @f$rac{\phi}{128}@f$ clock divisor.
+/// @f$\frac{\phi}{128}@f$ clock divisor.
 #define CPU_FRT_PAL_352_128_COUNT_1MS   CPU_FRT_COUNT_1MS(CPU_CLOCK_PAL_352_HZ, 128)
 
 /// @brief Callback type.
