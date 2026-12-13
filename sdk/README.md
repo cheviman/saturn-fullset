@@ -818,6 +818,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_upstream_fixes.py build/sdk
    ```
 
+   libfiber's deinit and header (#732, #733), [`tests/fiber_deinit`](tests/fiber_deinit): two fibers take their
+   stacks from the disc's own allocator, one runs and yields back, and each is deinitialized twice; the lines on
+   `--sci-out` give the block each got and the pointers the free callback was handed. `fiber_deinit.py` checks that
+   the first deinit hands back that block once, clears the saved stack pointer and the stack, and that the second
+   frees nothing; the disc's `header_only.c` includes `fiber.h` alone, so the build is #733's check. Its control is
+   the sdk at e52f3cb3: its `fiber.h` stops the build (`unknown type name 'ssize_t'`), and with that header fixed its
+   `fiber.c` fails 6 of the 10 checks (the callback got the saved stack pointer's address, every time):
+
+   ```
+   py sdk/tests/fiber_deinit.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
