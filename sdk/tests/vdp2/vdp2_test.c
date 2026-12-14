@@ -21,7 +21,7 @@
  *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729), and that
  *                  the cycle pattern calls take a bank number's two low bits alike (#731), and that
  *                  vdp2_cram_mode_set takes only the colour RAM modes the manual gives and writes CRMD alone (#760).
- *    Version:      0.16.0
+ *    Version:      0.16.1
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
@@ -32,6 +32,7 @@
  *                  13-12-2026 (0.14.0: coeff_params_set's KTCTL fields for A and B, #729)
  *                  13-12-2026 (0.15.0: the cycle pattern words by bank number, #731)
  *                  14-12-2026 (0.16.0: vdp2_cram.c built in place of its getter's copy; its mode setter, #760)
+ *                  14-12-2026 (0.16.1: the kept start writes RAMCTL's shadow alone since #568, merged with #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -2128,11 +2129,14 @@ static uint16_t cram_ramctl_written(void) {
 	return ((const vdp2_ioregs_t *)(const void *)vdp2_test_ioregs)->ramctl;
 }
 
-// RAMCTL given, in the shadow, and a register value no case writes, so a write the setter leaves out is seen.
+// A register value no case writes: a write the setter leaves out is seen, and so is one a start must not make.
+#define RAMCTL_UNWRITTEN	0xDEADU
+
+// RAMCTL given, in the shadow, and RAMCTL_UNWRITTEN in the register.
 static void cram_reset(uint16_t ramctl) {
 	reset_state();
 	memset(vdp2_test_ioregs, 0, sizeof vdp2_test_ioregs);
-	((vdp2_ioregs_t *)(void *)vdp2_test_ioregs)->ramctl = 0xDEAD;
+	((vdp2_ioregs_t *)(void *)vdp2_test_ioregs)->ramctl = RAMCTL_UNWRITTEN;
 	__state_vdp2.shadow_regs.ramctl = ramctl;
 }
 
@@ -2227,16 +2231,19 @@ static bool cram_refused_crmd_alone_case(void) {
 	return ok;
 }
 
-// The starts set mode 1, the mode Janus starts in (vdp_init), and leave RAMCTL's other bits.
-static bool cram_init_case(void (*init)(void)) {
+// The starts set mode 1, the mode Janus starts in (vdp_init), and leave RAMCTL's other bits. The full start writes
+// the register too; the kept start writes the shadow alone, and the program's first state sends RAMCTL with the
+// rest of the registers (#568).
+static bool cram_init_case(void (*init)(void), bool writes_register) {
 	bool ok = true;
 	for (size_t g = 0; g < CRAM_RAMCTL_GIVEN; g++) {
 		cram_reset(cram_ramctl_given[g]);
 		init();
 		const uint16_t want = (uint16_t)((cram_ramctl_given[g] & ~RAMCTL_CRMD_MASK) | RAMCTL_CRAM_MODE_1);
-		if ((__state_vdp2.shadow_regs.ramctl != want) || (cram_ramctl_written() != want)) {
-			printf("     from RAMCTL %04XH: shadow %04XH, register %04XH, expected %04XH\n",
-			    cram_ramctl_given[g], __state_vdp2.shadow_regs.ramctl, cram_ramctl_written(), want);
+		const uint16_t want_register = writes_register ? want : (uint16_t)RAMCTL_UNWRITTEN;
+		if ((__state_vdp2.shadow_regs.ramctl != want) || (cram_ramctl_written() != want_register)) {
+			printf("     from RAMCTL %04XH: shadow %04XH, register %04XH, expected %04XH and %04XH\n",
+			    cram_ramctl_given[g], __state_vdp2.shadow_regs.ramctl, cram_ramctl_written(), want, want_register);
 			ok = false;
 		}
 	}
@@ -2251,8 +2258,9 @@ static void cram_checks(void) {
 	check("CRAM", "vdp2_cram_mode_set: a mode past 2 asserts", cram_refused_case());
 	check("CRAM", "vdp2_cram_mode_set: past its assert, a mode past 2 changes CRMD alone",
 	    cram_refused_crmd_alone_case());
-	check("CRAM", "__vdp2_cram_init: mode 1, the other bits kept", cram_init_case(__vdp2_cram_init));
-	check("CRAM", "__vdp2_cram_kept_init: mode 1, the other bits kept", cram_init_case(__vdp2_cram_kept_init));
+	check("CRAM", "__vdp2_cram_init: mode 1, the other bits kept", cram_init_case(__vdp2_cram_init, true));
+	check("CRAM", "__vdp2_cram_kept_init: mode 1 in the shadow alone, the other bits kept",
+	    cram_init_case(__vdp2_cram_kept_init, false));
 }
 #endif /* VDP2_TEST_CRAM */
 
