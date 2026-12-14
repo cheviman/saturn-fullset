@@ -395,6 +395,21 @@ scu_ic_mask_set(scu_ic_mask_t mask)
 /// scu_ic_mask_chg(SCU_IC_MASK_NONE, SCU_IC_MASK_NONE);
 /// @endcode
 ///
+/// What it does to @ref IST (#780): on the native emulator with BIOS 1.01a
+/// (14-12-2026, sdk/tests/scu_mask_chg), the call resets the IST bit of each
+/// source it unmasks, and keeps every other bit. Timer 0 fired while masked,
+/// and its bit read 0 right after the call unmasked it, with SR's mask at 15
+/// so that nothing could take the interrupt (4 of 4 runs; no entry then, nor
+/// once SR's mask opened). The bit read 1 when the call kept timer 0 masked,
+/// when it unmasked another source, and when it unmasked another while timer 0
+/// was already unmasked (4 of 4 each, and taken once at the open in the last).
+/// IMS written directly keeps the bit, and the interrupt is taken once (4 of
+/// 4), as sdk/tests/scu_ist measured on the console (#284). So a fire that
+/// comes while a source is masked is lost when this call unmasks it: a setter
+/// that masks a source for a while and unmasks it here drops a fire that came
+/// in between (scu_timer.c's).
+//? On the console: not measured yet. sdk/tests/scu_mask_chg's disc shows the native's rows beside its own (#780).
+///
 /// This is a BIOS call.
 ///
 /// @param and_mask The bitwise AND mask.

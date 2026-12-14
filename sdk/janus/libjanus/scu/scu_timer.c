@@ -48,8 +48,8 @@ _timer_set(scu_ic_interrupt_t vector, scu_ic_mask_t mask, scu_timer_ihr_t ihr)
      * setter at every point of a line after a fire, saw it in 9 of 512 calls for each timer on 56d0b648, and in none
      * in this order. The BIOS's call in the unmask keeps the store before it, as #741 asks */
     //? A fire while the timer is masked here is lost, in either order: the BIOS's unmask resets the IST bit of what it
-    //? unmasks (BIOS 1.01a on the native, 14-12-2026, the bit read 0 after it with SR's mask at 15). Not seen on a
-    //? console; scu_ist measured a masked timer 0 taken at an unmask written to IMS directly, not the BIOS's.
+    //? unmasks (BIOS 1.01a on the native, 14-12-2026, sdk/tests/scu_mask_chg: scu_ic_mask_chg's doc). Not seen on a
+    //? console yet: #780's disc asks it, and if the console agrees, #780 decides whether this unmask skips the BIOS.
     scu_ic_ihr_set(vector, ihr);
 
     if (ihr != NULL) {
