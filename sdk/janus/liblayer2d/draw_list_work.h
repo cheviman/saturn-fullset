@@ -4,9 +4,11 @@
  *                  area the program gives, in two halves that alternate each frame, each command with only the words
  *                  the program writes in it; each window sorted by a 16-bit key; the list sent by the SCU's indirect
  *                  DMA from a table in the program's memory, every table with only the words it is given.
- *    Version:      0.2.2
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     13-12-2026 (0.2.2: a doc comment for every public name, #44);
+ *    Modified:     14-12-2026 (0.3.0: a later window's two tables open to the program between the close and the
+ *                  send, for the words the VDP1 doesn't read, #509);
+ *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  10-12-2026 (0.2.1: draw_list_work_send's cost, #624; 0.2.0: the sizes as the program has them, the halves, the points, the shift's range,
  *                  the words of a longword, the screen's window and a command over the screen, the records drawn at
  *                  the close, a later window refused, the refusals counted, the corner a command starts at, the
@@ -415,6 +417,22 @@ void draw_list_work_close(const draw_list_words_t *head, uint16_t head_count);
 /// 3ff51cfd (py sdk/tests/sgl_list_cost.py \<build\>, its row "send 32 sprites and a cube", #624). //? Not measured on
 /// the console. Where the cycles go and what could still be cut: #680.
 void draw_list_work_send(void);
+
+/// A later window's user clip table, in draw_list_work_window_tables_get().
+#define DRAW_LIST_WORK_WINDOW_TABLE_CLIP	0
+/// A later window's local coordinates table, in draw_list_work_window_tables_get().
+#define DRAW_LIST_WORK_WINDOW_TABLE_LOCAL	1
+
+/// A later window's table as the last close built it, for the program to write the words the VDP1 doesn't read in a
+/// user clip or local coordinates command (ST-013-R3 §7.2, p. 112; §7.3, p. 116: it reads CMDCTRL, CMDLINK and the
+/// corners), between draw_list_work_close() and draw_list_work_send(). The close writes 0 in them; a program keeps
+/// its own data there, or what another library put in the same words.
+///
+/// @param slot  The window's slot, 1 or more: the first window's tables are the head's.
+/// @param table DRAW_LIST_WORK_WINDOW_TABLE_CLIP or DRAW_LIST_WORK_WINDOW_TABLE_LOCAL.
+/// @return The table's DRAW_LIST_WORK_TABLE_WORDS words, or NULL when the last close built none for the slot (a
+///         window without commands has none, nor a slot past the frame's windows).
+uint16_t *draw_list_work_window_tables_get(uint32_t slot, uint32_t table);
 
 /// A command of four corners, its corners written, in the window at slot, started at the corner draw_list_work_t's
 /// corners names: the window's user clip in its local coordinates (ST-013-R3 §7.3, p. 117: the local coordinates are
