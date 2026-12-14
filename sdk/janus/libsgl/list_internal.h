@@ -1,7 +1,7 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
@@ -33,6 +33,8 @@
 
 #include "math_internal.h"
 #include "../liblayer2d/draw_list_work.h"
+
+#include <gamemath/lcg.h>
 
 /* A command table's words (VDP1 User's Manual ST-013-R3, chapter 6): CMDCTRL to CMDGRDA and one the VDP1
  * doesn't read. */
@@ -100,6 +102,7 @@ typedef struct {
 	int16_t bottom;
 	int16_t center_x;
 	int16_t center_y;
+	int16_t depth;		/* slWindow's fifth argument, its Zlimit */
 	uint8_t slot;		/* draw_list_work's, of the frame's windows */
 } sgl_window_t;
 
@@ -128,6 +131,8 @@ uint16_t *_sgl_list_face(const sgl_model_t *model, uint16_t key);
 
 /* The window the calls are in, and one of the frame's by its number (sgl_model_t's window). */
 const sgl_window_t *_sgl_list_window(void);
+/* SGL's generator (list.c): slInitSystem and slSynch step it, a second window's local coordinates table holds it. */
+extern lcg_t _sgl_random;
 const sgl_window_t *_sgl_list_window_at(uint32_t number);
 
 /* The screen's distance shifted right by slZdspLevel's argument (sprite.md). */

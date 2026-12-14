@@ -850,10 +850,7 @@ enum booleanLogic {
 enum booleanSwitch {
 	/** The value 0: a member of booleanSwitch, the off state; libsgl's code doesn't use it. */
 	OFF = 0,
-	/**
-	 * The value 1: a member of booleanSwitch, the on state; system.c's slCheckIntBackSet returns it (system.md,
-	 * round 2).
-	 */
+	/** The value 1: a member of booleanSwitch, the on state; libsgl's code doesn't use it. */
 	ON = 1,
 };
 
@@ -1302,10 +1299,19 @@ extern void slCharNbg3(uint16_t, uint16_t);
  */
 extern void slCharRbg0(uint16_t, uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the system module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Whether the peripherals are read with INTBACK at every frame: true as slInitSystem leaves it, false after
+ * slIntBackCancel. It reads and writes no SMPC register.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return true while the INTBACK goes out at every V-blank-in.
+ *
+ * Goes to Janus's smpc_peripheral_intback_enabled() (#561).
+ *
+ * @par Example
+ * @code{.c}
+ * if (slCheckIntBackSet()) {
+ * 	slIntBackCancel();
+ * }
+ * @endcode
  */
 extern bool slCheckIntBackSet(void);
 /**
@@ -1681,12 +1687,12 @@ extern void slInitSound(uint8_t *, uint32_t, uint8_t *, uint32_t);
  */
 extern void slInitSystem(uint16_t, TEXTURE *, int8_t);
 /**
- * The name shows a cancel of a background interrupt; the implementation performs no cancellation.
+ * Stops the INTBACK of every frame: from the next frame on the peripherals aren't read, and slCheckIntBackSet gives
+ * false. It writes no SMPC register, and calling it again changes nothing.
  *
- * @return Always false; returned 0 in every test.
+ * @return Always false, as SGL's returns 0.
  *
- * Goes to no call in our libraries: its own code writes no register and calls nothing, so what it cancels is not
- * measured (#252).
+ * Goes to Janus's smpc_peripheral_intback_enable(false) (#561).
  *
  * @par Example
  * @code{.c}

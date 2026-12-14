@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -17,6 +17,7 @@
  *                  09-12-2026 (0.10.0: the frame's count, slSynch's wait and the V-blank steps are Janus's vdp_frame,
  *                              given SGL's choices; the registers go by an SCU DMA, #582)
  *                  09-12-2026 (0.11.0: slInitSystem's state is Janus's first state, SGL's description of it, #584)
+ *                  14-12-2026 (0.12.0: the TV mode with the display off, the call's first VDP2 write, #568)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -43,10 +44,13 @@
 #include <string.h>
 
 #include <bios.h>
+#include <cd-block.h>
 #include <cpu/dmac.h>
+#include <cpu/job.h>
 #include <cpu/intc.h>
 #include <scu/dma.h>
 #include <scu/ic.h>
+#include <smpc/peripheral.h>
 #include <smpc/smc.h>
 #include <sys/first-state.h>
 #include <vdp.h>
@@ -135,6 +139,32 @@ static const vdp2_tvmd_vert_t _sgl_tv_verticals[] = {
 #define SGL_CELLS_REGION_BYTES	9664
 _Static_assert(FIRST_STATE_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "the cell set must fill a region exactly");
 
+/* SGL's INTBACK at every frame (system.md, "One frame with nothing drawn": IREG0 00, IREG1 08, IREG2 F0, #486): no
+ * SMPC status (IREG0's bit 0 at 0), and IREG1 08, PEN with OPE 0, the acquisition time optimized, and both ports in
+ * 15-byte mode (P1MD and P2MD 00; ST-169-R1 figure 3.8, Janus's smpc_peripheral.c's IREG1 layout). */
+static const smpc_peripheral_intback_t _sgl_intback = {
+	.status = false,
+	.optimized = true,
+	.ports_15byte = true,
+	.deferred = false
+};
+
+/* With slIntFunction's function the INTBACK goes at the V-blank-out (vdp_frame_out_set): in records/intf.txt's mid
+ * steps SGL's function runs from +297 to +64908 master cycles after the V-blank-in, the V-blank-out comes at +66612
+ * and the INTBACK's writes at +68496, after it (#486). In intf_f1_6400's mid frames (measured on the native) ours runs
+ * from about +1410 to +66030, and from +1792 to +66407 in the step's first. Issued from Janus's VBLANK-IN handler
+ * the INTBACK made the function start later; between the function and the IST write, it pushed the write to +66910,
+ * past the V-blank-out, which the write dropped; right after the IST write, it kept the handler running past
+ * +66612, so the V-blank-out came inside it and slSynch, which waits for the V-blank-out after its V-blank-in, waited
+ * for the next one. Each counted 7 calls in the step's 6 slSynch. //? In SGL's frames with a short function the
+ * INTBACK's writes come at +11493, before the V-blank-out: what decides SGL's moment isn't measured. */
+static const smpc_peripheral_intback_t _sgl_intback_after_function = {
+	.status = false,
+	.optimized = true,
+	.ports_15byte = true,
+	.deferred = true
+};
+
 static const first_state_bytes_t _sgl_cells[] = {
 	{ SGL_CELLS_ADDRESS0, first_state_cells, FIRST_STATE_CELLS_BYTES },
 	{ SGL_CELLS_ADDRESS1, first_state_cells, FIRST_STATE_CELLS_BYTES }
@@ -204,6 +234,8 @@ _Static_assert(sizeof(_sgl_frame.count) == sizeof(int8_t), "SynchCount is an int
 #define SGL_INTF_MASK		0
 /* Every interrupt but the NMI held (SR's I3-I0, SH7604 Hardware Manual 2.1.2, p. 16): slIntFunction's change. */
 #define SGL_MASK_ALL		15
+/* The steps slInitSystem moves SGL's generator (sprite.md, "The generator", #509). */
+#define SGL_RANDOM_INIT_STEPS	5
 
 /* slIntFunction's function, or NULL: Janus's callback takes a work pointer, SGL's function nothing. */
 static void (*_sgl_int_function)(void);
@@ -212,6 +244,13 @@ static void
 _sgl_int_function_call(void *work __unused)
 {
 	_sgl_int_function();
+}
+
+/* The frame's INTBACK at the V-blank-out when slIntFunction's function is set (_sgl_intback_after_function). */
+static void
+_sgl_intback_out(void *work __unused)
+{
+	smpc_peripheral_intback_issue();
 }
 
 /* slSynch's work at the frame's end, before the registers are asked for: the list closed in this frame's half, so
@@ -279,6 +318,7 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 
 	vdp_frame_close_set(&_sgl_frame, _sgl_frame_close, NULL);
 	vdp_frame_after_set(&_sgl_frame, (_sgl_int_function != NULL) ? _sgl_int_function_call : NULL, NULL);
+	vdp_frame_out_set(&_sgl_frame, _sgl_intback_out, NULL);
 	vdp_frame_list_set(&_sgl_frame, _sgl_frame_list, NULL);
 }
 
@@ -292,6 +332,7 @@ slIntFunction(void (*function)(void))
 	cpu_intc_mask_set(SGL_MASK_ALL);
 	_sgl_int_function = function;
 	vdp_frame_after_set(&_sgl_frame, (function != NULL) ? _sgl_int_function_call : NULL, NULL);
+	smpc_peripheral_intback_set((function != NULL) ? &_sgl_intback_after_function : &_sgl_intback);
 	cpu_intc_mask_set(mask);
 }
 
@@ -330,9 +371,12 @@ _sgl_first_clock(uint16_t tv)
 }
 
 /* The rest of slInitSystem's state, in system.md's order (#255, #319, #350): the base state's VDP2 registers to the
- * shadow; VDP2 VRAM cleared; the base state's rotation parameter tables; the cell set in both regions; for the tv
- * argument, SPCTL's high-resolution sprite type (bit 3: 640 or 704 dots, system.md's sweep: 000C, which is m704's
- * list) and the bytes system.md gives for the three other modes it measured; the TV mode; the rotation tables'
+ * shadow; the TV mode, written to TVMD at once with the display off, slInitSystem's first VDP2 register write
+ * (system.md, "The first VDP2 write", #568: 0100 in m224, 01D3 in m704, before the call's next V-blank-in; DISP comes
+ * on after one, with the shadow's write below); VDP2 VRAM cleared; the base state's rotation parameter tables; the
+ * cell set in both regions; for the tv argument, SPCTL's high-resolution sprite type (bit 3: 640 or 704 dots,
+ * system.md's sweep: 000C, which is m704's list) and the bytes system.md gives for the three other modes it
+ * measured; the rotation tables'
  * copy; the shadow to the VDP2; VDP1's command tables 0 to 2, the words system.md says slInitSystem writes, then
  * their corner and centre for the display's size; END; the 32 grey Gouraud tables; color RAM; VDP1's registers.
  * The display's corner and centre are the rule all four measured modes keep (gen_first_state_base.py checks it
@@ -344,6 +388,17 @@ _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 	uint32_t n = 0;
 
 	steps[n++] = (first_state_step_t){ .kind = FIRST_STATE_VDP2_REGS, .vdp2_regs = first_state_base_vdp2_regs };
+	/* After the registers' shadow, whose TVMD gives BDCLMD (bit 8 of 0100 and 01D3), and before VDP2 VRAM's clear,
+	 * which lasts past the first V-blank-in. The 704 by 480 words below don't hold TVMD. */
+	steps[n++] = (first_state_step_t){
+		.kind = FIRST_STATE_TV_MODE,
+		.tv_mode = {
+			.interlace = ((tv & SGL_TV_INTERLACE) != 0) ? VDP2_TVMD_INTERLACE_DOUBLE : VDP2_TVMD_INTERLACE_NONE,
+			.horizontal = _sgl_tv_horizontals[(tv & SGL_TV_HRESO_BITS) >> SGL_TV_HRESO_SHIFT],
+			.vertical = _sgl_tv_verticals[tv & SGL_TV_VRESO_BITS],
+			.display_off_write = true
+		}
+	};
 	steps[n++] = (first_state_step_t){ .kind = FIRST_STATE_VDP2_VRAM_CLEAR };
 	steps[n++] = (first_state_step_t){
 		.kind = FIRST_STATE_BYTES,
@@ -384,14 +439,6 @@ _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 		break;
 	}
 
-	steps[n++] = (first_state_step_t){
-		.kind = FIRST_STATE_TV_MODE,
-		.tv_mode = {
-			.interlace = ((tv & SGL_TV_INTERLACE) != 0) ? VDP2_TVMD_INTERLACE_DOUBLE : VDP2_TVMD_INTERLACE_NONE,
-			.horizontal = _sgl_tv_horizontals[(tv & SGL_TV_HRESO_BITS) >> SGL_TV_HRESO_SHIFT],
-			.vertical = _sgl_tv_verticals[tv & SGL_TV_VRESO_BITS]
-		}
-	};
 	steps[n++] = (first_state_step_t){
 		.kind = FIRST_STATE_CALL,
 		.call = { .handler = _sgl_first_rotation, .work = NULL }
@@ -485,7 +532,20 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	first_state_step_t steps[SGL_FIRST_STEPS_MAX];
 
 	first_state_set(steps, _sgl_first_state(tv, steps));
+	/* Five steps of SGL's generator, which slInitSystem doesn't set (sprite.md, "The generator", #509). //? Measured
+	 * with TV_320x224 and a frame count of 1 only; where in the call isn't measured. */
+	lcg_steps(&_sgl_random, SGL_RANDOM_INIT_STEPS);
 	vdp2_tvmd_display_res_get(&_sgl_system.width, &_sgl_system.height);
+
+	/* The peripherals, read with INTBACK after every V-blank-in from here on (#486; system.md, "One frame with
+	 * nothing drawn" and slCheckIntBackSet): Janus's collection with SGL's parameters, IREG0 00, IREG1 08 and IREG2
+	 * F0 (_sgl_intback). Not SGL's yet: SGL's first INTBACK in the call asks for the status too (IREG0 01) and takes
+	 * a second batch (IREG0 80), and SGL writes the ports' registers (DDR1, DDR2, IOSEL, EXLE) before RESENAB
+	 * (system.md, "What slInitSystem writes to the chips' registers"), where Janus's start of the collection writes
+	 * EXLE1, IOSEL1, DDR1 and PDR1 here. After the first state, so that TVMD stays
+	 * the call's first VDP2 write before its next V-blank-in in m704 too (#568). */
+	smpc_peripheral_init();
+	smpc_peripheral_intback_set((_sgl_int_function != NULL) ? &_sgl_intback_after_function : &_sgl_intback);
 
 	/* Half the screen's width: 160.0 with 320 dots, 352.0 with 704 (system.md, MsScreenDist), the distance of a
 	 * field of view of 90 degrees, whose half's tangent is 1. //? The other widths are not measured (#257): half of
@@ -509,7 +569,63 @@ slSynch(void)
 	 * returns at that V-blank-out with no V-blank-in (system.md, 9 runs). //? The same call where SynchCount goes below
 	 * 0 or back to 1, and which V-blank-in carries the copy against the slSynch, are not measured (#257): those wait a
 	 * V-blank-in. */
+	/* One step of SGL's generator for each slSynch (sprite.md, "The generator", #509; list.c's _sgl_random). //? Where
+	 * in the call isn't measured: nothing in it reads the state. */
+	lcg_step(&_sgl_random);
 	(void)vdp_frame_wait(&_sgl_frame);
+
+	/* "It also waits for the functions given to slSlaveFunc before it" (system.md, slSynch, #561): every job posted
+	 * is done when it returns. //? Whether SGL waits for them before the frame's end or after it is not measured:
+	 * after it here, so the frame's pacing doesn't move. */
+	if (cpu_jobs_started()) {
+		cpu_jobs_wait();
+	}
+}
+
+void
+slSlaveFunc(void (*function)(void *), void *work)
+{
+	/* The function on the slave with its argument, the call returning without waiting; the functions in the order
+	 * given, one after another (system.md, slSlaveFunc, #561). Janus's job system: jobs only the slave takes, which
+	 * the master hands it in the order they were posted (cpu/job.h). Started here unless the program or libmic3d's
+	 * split already did. //? How many functions can wait is not measured: past CPU_JOBS_MAX the call waits for the
+	 * ones posted before. //? SGL's slave's cache is not measured: the function purges what it reads of the
+	 * master's, as cpu/job.h says of any job's. */
+	if (!cpu_jobs_started()) {
+		cpu_jobs_init();
+	}
+
+	const cpu_job_t job = {
+		.run = function,
+		.arg = work,
+		.arg_size = 0,
+		.where = CPU_JOB_SLAVE
+	};
+
+	while (cpu_jobs_post(&job) == CPU_JOB_NONE) {
+		cpu_jobs_wait();
+	}
+}
+
+/* SGL's SYS_CheckTrack: the pickup at the track when the disc has it as audio, the BIOS's CD player when it hasn't
+ * (system.md, SYS_CheckTrack, #251, #561), both Janus's (cd-block.h): cd_block_cdda_track_cue() sends the commands
+ * system.md lists, 75H, 06H, 02H, 06H and 11H, and cd_block_cd_player_exit() SYS_Exit's. //? An argument outside 1 to
+ * 99 is not measured: no disc has that track, so it leaves as an absent one does. */
+void
+SYS_CheckTrack(int32_t track)
+{
+	if ((track < CD_BLOCK_TOC_TRACK_FIRST) || (track > CD_BLOCK_TOC_TRACK_LAST) ||
+	    (cd_block_cdda_track_cue((uint8_t)track) != 0)) {
+		cd_block_cd_player_exit();
+	}
+}
+
+/* SGL's SYS_Exit: the BIOS's CD player, not coming back (system.md, SYS_Exit, #251, #561). 0 and 1 end in the same
+ * picture there. //? What the argument means to the BIOS is not measured: it is not passed on. */
+void
+SYS_Exit(int32_t code __unused)
+{
+	cd_block_cd_player_exit();
 }
 
 bool
@@ -568,8 +684,21 @@ DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
 }
 
 bool
+slCheckIntBackSet(void)
+{
+	/* Whether the INTBACK goes out at every V-blank-in (system.md: true as slInitSystem leaves it, false after
+	 * slIntBackCancel); it reads and writes no SMPC register. SGL's true is FFFFFFFF, all of R0 (records/smpc_ports.txt),
+	 * this one a C bool's 1: the same bool, the prototype interface.json gives. //? A program that reads R0 as a
+	 * longword through another prototype sees the difference. */
+	return smpc_peripheral_intback_enabled();
+}
+
+bool
 slIntBackCancel(void)
 {
-	/* Returned 0 three times (system.md). //? What it cancels is not measured (#252). */
+	/* No INTBACK from the next frame on, and 0 returned, every call (system.md, #561). It writes no SMPC register:
+	 * an INTBACK already issued ends as it would. //? Not measured with an INTBACK already started (system.md). */
+	smpc_peripheral_intback_enable(false);
+
 	return false;
 }

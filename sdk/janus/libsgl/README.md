@@ -281,7 +281,7 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
-| system | 14 | 10 | slCheckIntBackSet, slSlaveFunc, SYS_CheckTrack and SYS_Exit: system.md has their sections now (#250, #251, #252), libsgl doesn't have them yet. slSynch's own `//?` are #257's |
+| system | 14 | 14 | slSynch's own `//?` are #257's; the frame's INTBACK is SGL's, slInitSystem's own SMPC sequence and the level-1 DMA aren't yet (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
@@ -316,7 +316,8 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 403 words in 154 of the record's 646
     cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
   - **system** (`system.c`, `sgl_internal.h`): slInitSystem, slSynch, slDynamicFrame,
-    slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slIntBackCancel, and the variables SaturnRingLib
+    slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slCheckIntBackSet, slIntBackCancel, slSlaveFunc,
+    SYS_CheckTrack, SYS_Exit, and the variables SaturnRingLib
     declares itself (SynchConst, SynchCount, MsScreenDist, VDP2_EXTEN, VDP2_RAMCTL, #257). The frame is Janus's
     `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
     SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
@@ -378,8 +379,16 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
     `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
-    `slCheckIntBackSet`, `slSlaveFunc`, `SYS_CheckTrack` and `SYS_Exit` are not there yet: system.md has their sections
-    now (#250, #251, #252).
+    The frame's INTBACK (#486) is Janus's `smpc_peripheral` with SGL's IREGs (`smpc_peripheral_intback_set`: 00, 08,
+    F0), at the V-blank-out when slIntFunction's function is set (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
+    and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail). `slSlaveFunc` is a slave job
+    of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
+    `SYS_CheckTrack` and `SYS_Exit` are Janus's `cd_block_cdda_track_cue` and `cd_block_cd_player_exit` (#561):
+    `sgl_sys.py` reads their CD block commands on the native (`--control cue` must fail).
+    A second window's user clipping and local coordinates commands get the words the VDP1 doesn't read as sprite.md
+    gives them (#509, an `SGL exception:` in list.c over `draw_list_work_window_tables_get`, the state of gamemath's
+    `lcg.h` in words 8 and 9): `sgl_window.py` reads them, and tables 1 and 3 after each slSynch; its control discs
+    `sgl_window_words` and `sgl_window_lag` must fail.
   - **scroll** (`scroll.c`): all 62 of its functions, each checked against its records and its rules by `py
     sdk/tests/sgl_registers.py --cc gcc` (built and run on the PC, the copy of the registers in an array between
     guard words): every call of round 1 and round 2, #270's runs, and the sweeps of #380's rules, replayed in order

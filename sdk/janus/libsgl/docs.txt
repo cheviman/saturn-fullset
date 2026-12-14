@@ -1083,10 +1083,10 @@ A member of struct stmobj of type uint8_t, named atr; libsgl's code doesn't read
 A member of struct stmobj of type uint8_t, named svrstat; libsgl's code doesn't read it.
 
 @@ SYS_CheckTrack
-Declared under SGL's name in sega_sys.h (the system module), taking an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Checks that the disc has the CD-DA track given (spec/sgl/system.md, #561). It ends the file transfer that may be going on (commands 75H and 06H) and reads the disc's table of contents (02H, then 06H). When the track is there as audio it moves the pickup to its index 0 (11H, 1100 0200 0000 0000 for track 2) and returns; when it isn't, it leaves for the BIOS's CD player as SYS_Exit does and doesn't return. Janus's cd_block_cdda_track_cue() and cd_block_cd_player_exit(). A data track doesn't count as there, and an argument outside 1 to 99 leaves as an absent track does: neither is measured.
 
 @@ SYS_Exit
-Declared under SGL's name in sega_sys.h (the system module), taking an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Leaves the program for the BIOS's CD player and doesn't come back (spec/sgl/system.md, #561): it writes 0BE1 to HIRQ, sends 00H, 04H with its parameters at 0 and 75H, then runs the BIOS's CD player. Janus's cd_block_cd_player_exit(). The argument isn't passed on: what it means to the BIOS isn't measured, and 0 and 1 end in the same picture.
 
 @@ CPK_15WORK_BSIZE
 The value 0x21CC (8652): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
@@ -2553,7 +2553,7 @@ The type of the boolean switch values in sl_def.h; system.c uses ON.
 The value 0: a member of booleanSwitch, the off state; libsgl's code doesn't use it.
 
 @@ ON
-The value 1: a member of booleanSwitch, the on state; system.c's slCheckIntBackSet returns it (system.md, round 2).
+The value 1: a member of booleanSwitch, the on state; libsgl's code doesn't use it.
 
 @@ enum ps
 The type of the axis-selection values in sl_def.h; libsgl's code doesn't use it.
@@ -2935,9 +2935,18 @@ slCharRbg0(1, 1);
 @endcode
 
 @@ slCheckIntBackSet
-Declared under SGL's name in sl_def.h (the system module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Whether the peripherals are read with INTBACK at every frame: true as slInitSystem leaves it, false after slIntBackCancel. It reads and writes no SMPC register.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return true while the INTBACK goes out at every V-blank-in.
+
+Goes to Janus's smpc_peripheral_intback_enabled() (#561).
+
+@par Example
+@code{.c}
+if (slCheckIntBackSet()) {
+	slIntBackCancel();
+}
+@endcode
 
 @@ slCheckOnScreen
 Declared under SGL's name in sl_def.h (the math module), taking a FIXED * and a FIXED. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
@@ -3215,11 +3224,11 @@ slInitSystem(TV_704x480, textures, 2);
 @endcode
 
 @@ slIntBackCancel
-The name shows a cancel of a background interrupt; the implementation performs no cancellation.
+Stops the INTBACK of every frame: from the next frame on the peripherals aren't read, and slCheckIntBackSet gives false. It writes no SMPC register, and calling it again changes nothing.
 
-@return Always false; returned 0 in every test.
+@return Always false, as SGL's returns 0.
 
-Goes to no call in our libraries: its own code writes no register and calls nothing, so what it cancels is not measured (#252).
+Goes to Janus's smpc_peripheral_intback_enable(false) (#561).
 
 @par Example
 @code{.c}
