@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""
+Name:         isr_race.py
+Description:  The test of the interrupt races (#761, #762): builds sdk/tests/isr_race's discs against a reference
+              build of the SDK, runs them on the native emulator and reads their debug log.
+Version:      0.1.0
+Created:      14-12-2026
+Modified:     14-12-2026
+Author:       Sebastian Toyos
+
+The discs:
+    timer and callback. Each runs the library's setter and its control, the setter as it was before its issue, copied
+    in the disc.
+    The timer disc (#761), for SCU timers 0 and 1: with the timer masked and a handler from before in, it waits for a
+    fire, waits a little longer each attempt (512 attempts, every wait of a line's sweep twice) and calls the setter
+    with a new handler. Before #761 the setter unmasked and then stored, so a fire between the two went to the handler
+    from before; the library's must give every first call to the new one. A fire already waiting at the call proves
+    nothing: the BIOS's unmask resets the IST bit of what it unmasks (BIOS 1.01a on the native, 14-12-2026), so the
+    sweep is what puts a fire inside the window. The control must catch the old handler first at least once.
+    The callback disc (#762): an FRT interrupt every few hundred cycles calls a callback_t slot while the program sets
+    it in a loop, two pairs of handler and work in turn; each handler counts a "mixed" call when its work is not its
+    own. The control (two plain stores) must catch mixed pairs; the library's callback_set, which stores the pair with
+    the interrupts masked, must not.
+
+    py sdk/tests/isr_race.py <reference> [--keep FOLDER] [emulator options]
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import buildlog
+import buildtree
+import framecheck
+from sci_out import read_cache
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE / "isr_race"
+
+# The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py); both discs printed "done" by 1200 on
+# the native (14-12-2026): the timer disc's timer 0 attempts wait up to a field each, the callback disc's loops some
+# 40 fields
+FRAMES = 1500
+# The discs to run
+DISCS = ("timer", "callback")
+# The timer cases, in the order they are judged
+TIMERS = ("t0", "t1")
+# The interrupt must land in the loop many times for a mixed pair to have a chance
+MIN_CALLS = 1000
+
+
+def read_log(path):
+	"""The debug log's lines."""
+	return path.read_bytes().decode("ascii", errors="replace").splitlines()
+
+
+def parse_fields(words):
+	"""key=value words as a dict, the values that are numbers as ints."""
+	fields = {}
+	for word in words:
+		key, _, value = word.partition("=")
+		fields[key] = int(value) if value.isdigit() else value
+	return fields
+
+
+def parse_lines(lines, kind):
+	"""The lines that start with kind ("case" or "race"): name -> their key=value fields."""
+	found = {}
+	for line in lines:
+		parts = line.split()
+		if len(parts) >= 2 and parts[0] == kind:
+			found[parts[1]] = parse_fields(parts[2:])
+	return found
+
+
+def judge_timer(cases):
+	"""Problems with the timer disc's results, empty when right."""
+	problems = []
+	for name in (n for t in TIMERS for n in (f"{t}_before", t)):
+		c = cases.get(name)
+		if c is None:
+			problems.append(f"{name}: missing")
+			continue
+		# Every attempt saw its fire and then a first call, or it judged nothing
+		if c.get("timeouts") != 0 or c.get("none") != 0:
+			problems.append(f"{name}: {c.get('timeouts')} attempts with no fire, {c.get('none')} with no call after "
+				"the setter")
+		if name.endswith("_before") and not c.get("old_first"):
+			problems.append(f"{name}: the order before #761 gave the old handler no first call in {c.get('attempts')} "
+				"attempts: no fire landed between its unmask and its store, so the disc can't see the race")
+		elif not name.endswith("_before") and c.get("old_first") != 0:
+			problems.append(f"{name}: the old handler had the first call in {c.get('old_first')} of "
+				f"{c.get('attempts')} attempts (at {c.get('hits')}): the handler must be stored before the unmask")
+	return problems
+
+
+def judge_callback(races):
+	"""Problems with the callback disc's results, empty when right."""
+	problems = []
+	if "before" not in races:
+		problems.append("before: missing")
+	else:
+		r = races["before"]
+		if r["mixed"] == 0:
+			problems.append("before: the control caught no mixed pair, so the disc can't see one")
+		if r["calls"] < MIN_CALLS:
+			problems.append(f"before: calls {r['calls']} < {MIN_CALLS}, not enough for a race")
+	if "callback_set" not in races:
+		problems.append("callback_set: missing")
+	else:
+		r = races["callback_set"]
+		if r["mixed"] != 0:
+			problems.append(f"callback_set: mixed {r['mixed']}, the library's setter must not race")
+		if r["calls"] < MIN_CALLS:
+			problems.append(f"callback_set: calls {r['calls']} < {MIN_CALLS}, not enough for a race")
+	return problems
+
+
+def check_disc(run, base, disc):
+	"""Runs a disc. Returns (problems, lines)."""
+	folder = base / ("run-" + disc)
+	folder.mkdir(parents=True, exist_ok=True)
+	log = folder / "debug.log"
+	log.unlink(missing_ok=True)
+	code, lines, _ = framecheck.run_emulator(run, base / "build" / f"isr_race_{disc}.cue", FRAMES,
+		folder / "frame.png", extra_args=["--mednafen-debug", str(log)])
+	if code != 0:
+		return [f"emulator exit {code}: {lines[-1] if lines else 'no frame'}"], lines
+	if not log.is_file():
+		return ["no debug log"], lines
+	text = read_log(log)
+	problems = []
+	if "done" not in text:
+		problems.append("the disc never finished (no 'done' in the log)")
+	return problems, text
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The test of the interrupt races (#761, #762).")
+	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"isr_race: {e}")
+		return 2
+	if run.kind != "native":
+		print("isr_race: the native emulator is required (--mednafen-debug)")
+		return 2
+	print(f"emulator: {run}")
+
+	cache = Path(args.reference).resolve() / "CMakeCache.txt"
+	if not cache.is_file():
+		print(f"FAIL: {cache} not found")
+		return 1
+	entries = read_cache(cache)
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"]).resolve()
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	keep = Path(args.keep).resolve() if args.keep else None
+	base = keep or Path(tempfile.mkdtemp(prefix="janus-isr-race-"))
+	base.mkdir(parents=True, exist_ok=True)
+	failures = []
+
+	try:
+		configure = [cmake, "-S", PROJECT, "-B", base / "build", "-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN",
+				"LIBYAUL_IP_DIR", "SATURN_M68K_TOOLCHAIN"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
+		for cmd in (configure, [cmake, "--build", base / "build"]):
+			r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
+			if r.returncode:
+				print(f"FAIL: {buildlog.command_failure([str(c) for c in cmd], r)}")
+				return 1
+
+		for disc in DISCS:
+			problems, lines = check_disc(run, base, disc)
+			failures.extend(f"{disc}: {p}" for p in problems)
+			if disc == "timer":
+				cases = parse_lines(lines, "case")
+				for name, c in cases.items():
+					print(f"{name}: " + " ".join(f"{k}={v}" for k, v in c.items()))
+				failures.extend(f"timer: {p}" for p in judge_timer(cases))
+			elif disc == "callback":
+				races = parse_lines(lines, "race")
+				for name, r in races.items():
+					print(f"{name}: " + " ".join(f"{k}={v}" for k, v in r.items()))
+				failures.extend(f"callback: {p}" for p in judge_callback(races))
+	except (RuntimeError, OSError, ValueError, buildtree.JanusError) as e:
+		print(f"FAIL: {e}")
+		return 1
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+	for f in failures:
+		print(f"FAIL: {f}")
+	print("ok" if not failures else f"FAIL {len(failures)}")
+	return 1 if failures else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())
