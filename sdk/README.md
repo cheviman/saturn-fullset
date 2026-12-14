@@ -1292,6 +1292,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb --control vertex_moved --out build/sdk/tests/model/gltf_vertex_moved
    ```
 
+   A change that should move no picture is checked by running the same discs on the builds before and after it
+   (#743): [`tests/compare_builds.py`](tests/compare_builds.py) runs every disc of a list on build A twice and on
+   build B once, and says which discs' frame and dump differ between the builds. A's second run is the control: a
+   disc whose two runs on the same build differ is reported as not repeatable, not judged. The list is
+   [`tests/compare_builds.txt`](tests/compare_builds.txt) unless `--discs` names another: every sample and the
+   tests that set TV modes or commit VDP2 registers from paths of their own. It needs two build folders, so it is
+   not part of the check above:
+
+   ```
+   py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> --threads 12
+   ```
+
+   The host tools' stamp (#736) and janus's `--version` (#737) have their tests in
+   [`../tools/README.md`](../tools/README.md).
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.

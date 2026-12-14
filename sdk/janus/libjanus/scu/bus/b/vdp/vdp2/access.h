@@ -4,11 +4,12 @@
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
  *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
  *                  placement of the normal scroll screens' reads within them, as an option (#616).
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      08-12-2026
  *    Modified:     08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
  *                  placement's types and calls, vdp2_access.c, #616), 09-12-2026 (0.2.1: the F fill a choice,
- *                  Sebas's ruling, #616)
+ *                  Sebas's ruling, #616), 13-12-2026 (0.2.2: the cycle pattern register cited from its section,
+ *                  3.3 p. 39; 3.2 was its figure's number)
  *    Author:       Sebastian Toyos
  *
  *    The hardware's rules, and one way of choosing a pattern within them: which pattern a program uses is the
@@ -95,8 +96,8 @@
 /// @brief The TVMD HRESO value for exclusive monitor modes: HRESO 4 to 7.
 #define VDP2_ACCESS_HRESO_EXCLUSIVE	0x0004	/* HRESO 4 to 7 */
 
-/// A cycle pattern register holds four timings, the first in bits 15 to 12 (ST-058-R2 3.2, VRAM Cycle Pattern
-/// Register, VCP0A0 to VCP7B1): CYCxxL T0 to T3, CYCxxU T4 to T7.
+/// A cycle pattern register holds four timings, the first in bits 15 to 12 (ST-058-R2 3.3, VRAM Cycle Pattern
+/// Register, p. 39, VCP0A0 to VCP7B1): CYCxxL T0 to T3, CYCxxU T4 to T7.
 #define VDP2_ACCESS_CODE_BITS		4
 /// @brief The mask 0xF for a single access code within a cycle pattern register.
 #define VDP2_ACCESS_CODE_MASK		0xF
@@ -231,7 +232,7 @@ vdp2_access_after_get(uint32_t timings, uint8_t *after)
 #define VDP2_ACCESS_FIRST_NBG_B		0
 
 /// The four cycle pattern registers in their order, VRAM-A's halves and then VRAM-B's (CYCA0, CYCA1, CYCB0 and
-/// CYCB1, ST-058-R2 3.2, VRAM Cycle Pattern Register).
+/// CYCB1, ST-058-R2 3.3, VRAM Cycle Pattern Register, p. 39).
 #define VDP2_ACCESS_HALVES		4
 /// @brief The number of cycle pattern register halves a placement gives each VRAM: 2.
 #define VDP2_ACCESS_HALVES_PER_VRAM	2
