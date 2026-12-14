@@ -856,6 +856,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fiber_sr.py build/sdk
    ```
 
+   Who may divide with the DIVU in an interrupt (#765), [`tests/divu_handler`](tests/divu_handler): the program
+   divides with `fix16_div` and `fix16_atan2` over 1024 pairs, four rounds, while the FRT's compare match handler
+   divides every 1600 cycles, in four modes: no handler, a handler that divides with C's `/` (libgcc's DIV1
+   routines), one that divides with `fix16_div`, and that one again with the program holding the mask over each of
+   its divisions. `divu_handler.py` checks each quotient against the exact one (64-bit integer division) and each
+   angle against the function's own with no handler: right in every mode but the third, the control, which breaks
+   some, as `cpu/divu.h`'s rule says (15 quotients and 10 angles on the native emulator, whose quotient read doesn't
+   wait for the division yet, #591). It prints what the mask costs: 6.2 cycles a division on the native emulator,
+   against the 5 of the SH7604's instruction tables:
+
+   ```
+   py sdk/tests/divu_handler.py build/sdk
+   ```
+
    gamemath's `fix16_atan2` over the circle (#735), [`tests/fix16_atan2`](tests/fix16_atan2): 23 named points (the
    origin, the axes, fix16's corners, equal sizes, the smallest ratios), 2048 points of a walk around a square (every
    angle) and 2048 of a known generator with sizes from fix16's largest to one step, the angles printed through

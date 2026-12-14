@@ -20,6 +20,31 @@
 __BEGIN_DECLS
 
 /// @defgroup CPU_DIVU CPU Division Unit (DIVU)
+///
+/// @details **Who may divide with it in an interrupt (#765).** Each CPU has one DIVU, and a division takes two
+/// steps: a set (cpu_divu_64_32_set, cpu_divu_32_32_set, cpu_divu_fix16_set) and, some cycles later, a read
+/// (cpu_divu_quotient_get, cpu_divu_remainder_get). A handler that divides between the two takes the registers, and
+/// the program then reads the handler's quotient. The handler can't put the program's back: a write to DVDNTL or
+/// DVDNT is what starts a division (SH7604 Hardware Manual, 10.3.1 and 10.3.2, p.292), so a quotient not yet read
+/// only comes back by dividing again, which leaves that division's remainder in DVDNTH, and a division set up but
+/// not yet started has no quotient to give back.
+///
+/// So on each CPU the DIVU is the program's: the code its main loop runs, and on the slave the entry
+/// cpu_dual_slave_set gives it, polled or run from the FRT's input capture handler, which interrupts a loop that
+/// never divides. An interrupt handler, Janus's callbacks included (scu_ic's, the timers', V-BLANK's and H-BLANK's,
+/// cpu_dual_master_set's entry, cpu_divu_ovfi_set's handler), doesn't use it, directly or through the functions built
+/// on it: fix16_div and fix16_t's operator/, fix16_tan, fix16_atan2, fix16_vec2_normalize, fix16_vec2_normalized,
+/// fix16_vec3_normalize, fix16_vec3_normalized, fix16_vec3_normalize_start and _end, math3d_point_perspective_xform,
+/// math3d_view_point_project, and libmic3d's point transforms and rendering. A handler divides with C's `/`, which
+/// GCC compiles to libgcc's routines (DIV1 steps on the CPU, not the DIVU), and makes unit vectors with the
+/// _table_newton2 functions, which divide with neither.
+///
+/// A program whose handlers must divide with the DIVU holds the interrupt mask over each of its own divisions, from
+/// the set to the read. Janus's functions don't do it for every program: the mask costs 5 cycles a division (STC SR,
+/// MOV, OR, LDC SR and LDC SR again, a cycle each: SH7604 Hardware Manual, tables 2.12, 2.14 and 2.17), it holds every
+/// interrupt for the division's 39 cycles (10.3.1, p.292) and what runs beside them, and the split functions (this
+/// header's set and read, fix16_vec3_normalize_start and _end) are there for the work a program does during those
+/// cycles, which a mask would hold every interrupt across. sdk/tests/divu_handler runs both ways and the broken one.
 
 /// @addtogroup CPU_DIVU
 /// @{

@@ -50,6 +50,8 @@ extern fix16_t fix16_cos(angle_t angle);
 /// @brief Returns the tangent of an angle as a fixed-point 16.16 value: fix16_sincos's sine times 1/cos, the reciprocal
 /// from the division unit (DIVU).
 ///
+/// @note It divides with the DIVU: not from an interrupt handler (cpu/divu.h says who may, #765).
+///
 /// @param angle The angle whose tangent to compute.
 ///
 /// @return The tangent of angle, in fix16_t.
@@ -78,6 +80,8 @@ extern void fix16_sincos(angle_t angle, fix16_t *result_sin,
 /// from one division by the division unit, and that ratio's arctangent is read between the two nearest of a table's
 /// 257 entries. The 0.8 is the sum of the final rounding (0.5), the table's rounding (0.125), the line between
 /// entries (0.013) and the ratio's truncation to 2^-16 (0.16). The origin gives 0.
+///
+/// @note It divides with the DIVU: not from an interrupt handler (cpu/divu.h says who may, #765).
 ///
 /// @param y The vertical component, in fix16_t.
 /// @param x The horizontal component, in fix16_t.

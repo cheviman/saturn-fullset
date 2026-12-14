@@ -388,6 +388,8 @@ extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 /// H'80000000 when not (10.3.3, p.293). So a quotient outside signed 32 bits gives the end its sign has, but for two
 /// negatives whose quotient is exactly 2^31 (-32768.0 / -1.0): that one doesn't overflow, and it wraps to H'80000000.
 ///
+/// @note It divides with the DIVU: not from an interrupt handler (cpu/divu.h says who may, #765).
+///
 /// @param dividend Operand.
 /// @param divisor  Operand.
 ///

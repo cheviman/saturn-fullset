@@ -11995,6 +11995,32 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   builds it: `ldd chevoz` lists only libc and libm, both programs ask for nothing above GLIBC_2.34 (the 2.33 control
   fails), and chevoz gave the headless's 1200 hashes. Not built on macOS.
 
+### Interrupt handlers don't divide with the DIVU, and Janus's functions that use it don't mask it (#765, 14-12-2026)
+
+- **The gap:** a division by the SH-2's DIVU is a set and, some cycles later, a read; a handler that divides between
+  the two leaves its own quotient for the program to read. `fix16_div`, `fix16_tan`, `fix16_atan2`, the exact unit
+  vectors, math3d's two projections and libmic3d's point transforms all set and read with interrupts open.
+- **Three ways weighed.** The handler saving and restoring the DIVU can't be done: a write to DVDNTL or DVDNT is what
+  starts a division (SH7604 Hardware Manual, 10.3.1 and 10.3.2, p.292), so a quotient not yet read only comes back
+  through another division, which rewrites DVDNTH too, and a division set up but not yet started has no quotient to
+  give back. The functions masking from set to read costs 5 cycles a division (STC SR, MOV, OR, LDC SR twice, a cycle
+  each: tables 2.12, 2.14 and 2.17) and holds every interrupt for the division's 39 cycles (10.3.1) and the work run
+  beside them, in every program, those whose handlers never divide included; and it can't cover the split functions
+  (`cpu_divu_*_set` and the read, `fix16_vec3_normalize_start` and `_end`, #304), which exist for the work a program
+  does in those cycles. The third way, chosen: the SDK states who may use it.
+- **Decided:** on each CPU the DIVU is the program's (the slave's entry included: the loop its ICI handler interrupts
+  never divides). A handler doesn't divide with it, directly or through the functions built on it; it divides with C's
+  `/`, which GCC compiles to libgcc's DIV1 routines (`__sdivsi3`, `__divdi3`, `__udivsi3`: none touches an on-chip
+  register, seen in the test's disassembly), and makes unit vectors with the `_table_newton2` functions (#588). A
+  program whose handlers must use the DIVU masks its own divisions. The rule is in `cpu/divu.h`, with a note at each
+  gamemath function that divides with it.
+- **The check** (`sdk/tests/divu_handler.py`, native, Windows): 1024 pairs, four rounds of `fix16_div` and
+  `fix16_atan2`, the FRT's compare match handler every 1600 cycles. No handler: 0 wrong. A handler dividing with `/`:
+  519 calls, 0 wrong. A handler dividing with `fix16_div`, the control: 391 calls, 15 quotients and 10 angles wrong,
+  the handler's own right. The same with the program masking: 437 calls, 0 wrong. The mask cost 6.2 cycles a division
+  on the native (2657 and 3449 FRT ticks for 1024 calls). Not measured: the console. The native's quotient read
+  doesn't wait yet for the division (#591), so it breaks fewer than the console would.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
