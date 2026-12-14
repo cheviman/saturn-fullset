@@ -518,7 +518,8 @@ _cmap_image_tile_draw(uint8_t *dst, uint16_t tx, uint16_t ty, const tga_t *tga,
 
     uint16_t tile_bytes;
     tile_bytes = tile_width * tile_height;
-    uint16_t tile_base;
+    /* 32 bits: an image of 512x482 has 3840 cells of 64 bytes (#777) */
+    uint32_t tile_base;
     tile_base = tile_bytes * (tx + ((tga->tga_width / 8) * ty));
 
     uint32_t y;
