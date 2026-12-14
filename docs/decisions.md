@@ -5029,6 +5029,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     as that source's format does (0 files, 8,056 blocks free), not by the SAROO's delete. Sebas says the pad
     files of the run before and, on purpose, the Daytona and Rally saves the memory manager had shown there were
     theirs to delete: their absence is not damage. //? There is no copy from before the runs.
+  - **The console run with the BIOS's own library is still pending, and the disc for it is built** (30-11-2026).
+    `T-35 save 22b09adb`: `sdk/tests/save` from c80a1d8, SHA-256 of the ISO
+    `22b09adb1bba851497c4850a2f8bef54389242ab627f08155b94ff37bd4bb9ea`, 165,888 bytes; `save.py` passes its 20 cases
+    with it on the native (Windows, the round's emulator at c80a1d8). The bench has a SAROO and no CD burner (#324),
+    and the SAROO's configuration (tpunix/SAROO, `doc/saroocfg.txt`, read 30-11-2026) has no option that leaves the
+    BIOS's library in: its options are the menu language, debug flags, the MCU's auto-update, the play, pend and
+    sector delays, the 1M and 4M expansion cards, memory pokes, multi-disc and categories; nothing names a save,
+    the backup memory or `SS_SAVE`/`SS_MEMS`. So on this bench no run reaches the BIOS's library or its memory
+    manager, and #35 stays open for that run: a CD-R on the console's own drive (swap trick or modchip) with the
+    SAROO out of the slot, and a backup cartridge for the manager's copy. Without X the run leaves `SAVE_B` alone
+    (3,000 bytes: 53 blocks of 64 in the internal memory, 6 of 512 in a 4 Mbit cartridge), which is what the
+    manager must list, copy and delete; the issue has the step list. //? Whether the SAROO's menu, booting a real
+    CD from the drive, keeps its library in is not in its documentation.
+  - **The disc on the SAROO without X** (30-11-2026, US Model 2, SAROO firmware 0.9, `T-35 save 22b09adb` from its
+    SD, read from three photos of the screen): the save API over the SAROO's library, which is what a player with a
+    SAROO has, not the BIOS's. Boot 1, no button: the SAROO's internal slot still held 29-11's `SAVE_B`, so there it
+    was run 2 (`INT VERIFY SAVE_B: ok`, `INT NO SAVE_FILL (RUN 1 WITHOUT X)`, `INT READ SAVE_B: 0 DIFFER`), and the
+    cartridge memory, emptied on 29-11, took run 1 whole (`CART: RUN 1...`, `CART: DONE`). Boot 2, no button: run 2
+    on both, verify ok and read with 0 bytes different. Boot 3 with C: `1 OF THIS TEST'S FILES DELETED` on each,
+    then run 1 again. Every screen ended `SAVE TEST DONE: ALL AS EXPECTED` with no `!` line: line for line the
+    emulator's run 2 without the flip and its `clean-own` case. So write, list, find, verify, read and delete by name
+    and comment go through the SAROO's library as through the BIOS's, with the sizes the test writes without X
+    (1,000 and 3,000 bytes). It is still not the BIOS's library: #35's console point stays as above.
+  - **What those three boots left on the SAROO's SD, read on the PC** (30-11-2026, copies of `SS_SAVE.BIN` and
+    `SS_MEMS.BIN` taken after boot 3, read with a script outside the repo after the layouts the bytes show, which
+    are the public source's as described above). The internal memory is the 64 KB slot of `JANUS     V1.000` in
+    `SS_SAVE.BIN` (its seventh, at 0x70000; the file's first block lists the product IDs, 16 bytes each): a
+    "SaroSave" block 0 with the block size (128) and the free count at 0x0C and 0x0E and a used-block bitmap at 0x40;
+    a file's first block holds its name (12 bytes), size (4, big-endian), comment (11), language, date (4, the
+    community's minutes since 1980) and, at 0x40, its own bitmap of data blocks, which hold whole 128-byte pieces
+    of the data with no header. The cartridge memory is "SaroMems": 8,388,608 bytes and the free count in its
+    header, a name index at 0x400 (16 bytes a file), and a file's 1,024-byte header with the same fields and, at
+    0x40, the list of its data blocks (16-bit, 0-ended). In both, `SAVE_B` (comment `SECOND`, language 1, 3,000
+    bytes) is the only file indexed, and its bytes are, all 3,000, what the test writes; `SAVE_A_1234`'s header and
+    its 1,000 bytes are still in place (blocks 1 to 9 of the slot, blocks 8 and 9 of the cartridge) but out of
+    the bitmap and the index: deleted. The free counts agree with the bitmap (486 of 512 in the slot) and with
+    29-11's wipe (8,056 less `SAVE_B`'s 4 blocks: 8,052). The ten pad files of 29-11 are still in the cartridge's
+    data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
+    which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
+    writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
@@ -5201,6 +5241,116 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   dialog's and the gallery's. It closes the game going as Stop does: its thread ends and writes its backup memories,
   its time and last frame go to the library, its own settings stop applying. Then the machine powers on from a fresh
   process's state, and the new disc's settings apply from its mount. A disc asked for without a BIOS waits for one.
+- **The game changed in the window, by the pointer and by the pad** (#332, #263; 30-11-2026, on c80a1d8 and on this
+  commit, Windows MSVC Release, BIOS 1.01a (U), the eleven discs of htmlsaturn's `roms`: nine cue folders, a loose
+  cue and a CHD). The pad script (`--pad-script`, a virtual pad) opens Sonic 3D Blast from the gallery, ends it with
+  the in-game bar's Stop under the script's pointer, and the gallery comes back with Sonic's card focused; then
+  Daytona USA the same way, in one window that never closed: every expect ok on both builds (19 s with the library
+  cached; the first scan takes minutes, the CHD decoded whole). The same by the pad alone, through the guide
+  (below). `power_on_again.py` with Sonic, Daytona USA and Virtua Fighter 2, then Sonic again, in one `saturn`: 7 of
+  7, each run's 1,200 frame hashes and end state those of the disc alone in a fresh `saturn_headless`, run twice as
+  the control. ctest 48 of 48 on this build (`cd_listing` wants `cd-listing.iso` beside its `.txt`).
+- **The gallery's order is by letter, whatever the case** (#263). The IP.BIN titles mix cases ("Sonic 3D Blast"
+  among "STREET FIGHTER ALPHA"), and a plain string compare puts every capital before every small letter, so Sonic
+  came after Street Fighter (seen by the pad script, 30-11-2026). The titles now compare lowercased, letter by
+  letter, then exact, then by path. `app_library`'s disc "Air Racing" sorts before "ALPHA STORY"; with the byte
+  order back the test fails (control).
+- **The guide is the pad's way out of a game** (#263, #332). The in-game bar's Stop is the pointer's; the guide's
+  body was a child window the dpad never entered (ImGui scores a child's items for a move only when the child is
+  NavFlattened: imgui.cpp, `ItemAdd`), and it had no Stop, so a player with a pad alone could pause, change tab and
+  close the guide, and nothing else. Now the body is flattened, so Down from the tabs reaches the Game tab's buttons
+  and the other tabs' rows, and Stop is among the Game tab's (disabled with no game). `app_guide`, over a running
+  game on ImGui's null backend: Down enters the body, Right reaches Stop, A asks the main loop for the stop, B closes
+  the guide and the game runs on. Controls: with the body unflattened Right reaches no button (the focus is the
+  whole child); without Stop it stays on Full screen. In the window, `guide-stop.pad` (the script's `guide` line is
+  Home): Sonic from the gallery, Home, Down, Right three times, A, and the gallery is back with Sonic focused; Daytona,
+  Home, B and the game goes on; Home and Stop again: 20 s, every expect ok.
+- **The window says why the screen is black** (#332, #263; Sebas's hand test, 30-11-2026). Opened with no settings,
+  Sebas chose "Sega Saturn BIOS (Oct 12, 1994).bin" by its name and every game stayed black with no word from the
+  window ("los juegos no arrancan"): Sega Rally and Sega Touring Car got 21 and 19 s of play in library-state.tsv and
+  no picture in frames/ (endPlay writes none for a one-colour frame). Measured in the window by the pad script, Sega
+  Rally (U) with Region north-america, 30 s each, A B B A: 1.003 (J) (that file's bytes) black, black; 1.01a (U)
+  picture, picture. The matrix, same disc and region: 1.00 (J) and 1.01 (J) draw, so the area code decides as the
+  console's jumpers do, not the BIOS's own region; 1.01a (U) with Virtua Fighter 2 (J) on its own area black (the
+  lock); 1.003 (J) with Virtua Fighter 2 (J), headless: the display is still off at frame 1800, where 1.01 (J) shows
+  the logo at frame 300. So 1.003 (J) draws nothing in the emulator with any disc (//? what a console does with that
+  dump isn't known: none ran it). Three answers, each said once and only when it is known:
+  - **Choosing the BIOS says it**: `bios_check.h` carries a note per known dump (1.003 (J) is the one with a note)
+    and `chooseBios` puts it in the notice at once, with the dump's area ('J', or 'U'/'E' by the file name, as
+    `SystemBus::_detectAreaBios` decides it).
+  - **Play says when the disc isn't for the console** (`region_check.h`): the console's area is the Region
+    setting's, or the BIOS's for "bios", and none for "disc"; when the disc's area field lacks that symbol (the rule
+    #39 measured, above) the notice names the disc, the area and where it came from, and points at Settings, BIOS,
+    Region: Disc. An unread field says nothing.
+  - **Ten seconds of one-colour frames since power-on say the BIOS drew nothing**: every measured dump shows its
+    logo within 300 frames, and a game's own black (a fade) comes after a picture. The frame is scanned only until
+    the first picture (`oneColour`, core_thread.h, the same test endPlay uses for the card's picture). The region
+    notice, when up, isn't replaced: it already says why.
+  Tests: `app_bios_region` (the area from a synthetic header and the file name, the console's area by mode, the
+  notice's cases, the one-colour frame, the no-picture text; control: each function stubbed fails its check), and
+  the window itself with the pad script's `expect notice` and `dismiss`: 1.003 (J) with Sega Rally as North America says "drew nothing" and 1.01 (J) says nothing; 1.01a (U) with Virtua
+  Fighter 2 (J) says "the BIOS's area" and 1.01 (J) says nothing (30-11-2026, four runs, every expect ok). ctest 49
+  of 49.
+- **The first-run screen isn't the design's** (#332, #263; Sebas, 30-11-2026: "no se ve como el pencil ni en pedo",
+  "hay algo con la tipografía", "me das 3 opciones pero salís a la primera"). Before a library folder exists the
+  window shows the "Play a disc" card (BIOS, Disc, Library rows) under the old menu bar (File, Emulation, View,
+  Development); `local/ui.pen` has no such screen, its first frame is the Gallery. The card leaves at the first
+  choice that opens the gallery or starts a game (the folder, a disc) with the BIOS still unchosen, and the gallery
+  asks for it only at Play. The gallery itself follows the pen (its sizes, fonts and tokens are the pen's; seen on
+  screen, 30-11-2026). The card's replacement is #349.
+- **The pause guide answers the pointer** (#332, #263; Sebas, 30-11-2026: "lo hiciste pensado en control nada más",
+  "no tenés forma de volver"). Its tabs took a click already (seen in the window and held by `app_guide`), but only
+  the Game tab had a way to close it without a pad or Esc. Now a click on the scrim outside the panel closes it, and
+  the hint strip's Back and Resume close it and Tabs goes to the next tab when clicked: the strip names the pad's
+  buttons and the pointer does what a hint says. The pen's guide has no close button, so none was added. Measured:
+  `app_guide` (a click on the first tab's label after RB, a click on the scrim), and in the window by hand of the
+  session (Settings tab by click, Resume hint, scrim), the game running again each time. //? a control with the
+  scrim's close taken out wasn't run.
+- **The window is the design's size, and narrows to 4:3 for a game** (#349, #332; Sebas, 30-11-2026: "no se ve como
+  el pencil ni en pedo", "hay algo con la tipografía"). `local/ui.pen` draws every frame on 1280x720; the window
+  opened at 960x720 since 1e1ca27 (the game's 4:3), so the gallery showed three columns of the design's five with
+  its top bar squeezed. Two causes, both seen in captures of the window (PrintWindow by process, 30-11-2026):
+  - the size: now 1280x720 points; while a game runs in a window it takes 4:3 at its height (the picture edge to
+    edge, as 1e1ca27 wanted) and the size before when the game ends;
+  - the scale: Dear ImGui draws a font at a whole number of pixels, so at a content scale of 1.25 the design's 14
+    points are 18 pixels (not 17.5) and every size follows the font (k = font / 14): the interface was 2.9% bigger
+    than a window sized by the display's scale, and the grid's exact fit of five cards came out as four. The window
+    is sized by the font's scale, and the column count takes a thousandth of slack for the float division.
+  After both, the gallery's capture is the pen's Gallery frame: five columns, the 280-point search, the details at
+  360. The pad hints stay hidden without a pad (Sebas, 29-11-2026), and the SAROO marks and button wait for SAROO
+  (#181). //? measured at a content scale of 1.25 only; the captures aren't a test.
+- **Video's icon is fa-desktop at U+F390** (#349). fa-display is U+E163, where Inter has a glyph of its own, and a
+  merged font never replaces a glyph the first font has: the icon came out as Inter's small mark ("se ve un q en el
+  iconito"). Checked with both fonts: Inter draws U+E163 and nothing at U+F002-U+F7C2, the range the icons now keep.
+- **The pause guide after the pen** (#349): LB and RB on raised chips that the pointer clicks, the pad's name
+  before the clock, the hints with their letter in a circle, "Home or Esc opens and closes this guide" at the
+  strip's right, and the pad's focus following the tab the shoulders choose (its ring stayed on "Game" over another
+  tab's body). Seen in the window's capture, 30-11-2026.
+- **A card is selected by its disc's path** (#332; Sebas, 30-11-2026: "cuando te parás en la anteúltima, marca la
+  última"). Two copies of one game (the loose .cue and the .chd of X-Men vs. Street Fighter) have one `Disc::key()`
+  and both cards lit up. The selection is the card's, by path; what a game keeps (time played, favourite, picture)
+  stays by its key and the copies share it, as a renamed file keeps them. `app_gallery` check 19 counts the lit
+  cards with a copy in the grid; control: lit by the key again, it reads 2.
+- **From Play to the first picture the window says "Starting"** (#332; Sebas, 30-11-2026: "no sabés si se colgó o
+  no"): a turning arc, the game's name and the frames the machine ran, which stop counting if it hangs. It ends at
+  the first frame that isn't one colour (the same test as the no-picture notice, now for any disc, not only the
+  library's). A double click on a card already started the game (`app_gallery` check 15); what was missing was
+  this sign. Seen in the window's capture (frame 92 of Daytona USA), and the window's size back at the gallery's
+  after Stop (1646x926 pixels at 1.25, 1235x926 in the game).
+- **The BIOS section lists the folder's BIOSes** (#332; Sebas, 30-11-2026: "que lea el directorio y permita elegir
+  libre entre la que convenga"): `listBioses` (bios_check.h) takes the 512 KB files of the chosen BIOS's folder that
+  checkBios accepts, and the page shows each by what it is ("Saturn 1.003 (J)" whatever the file is called), the
+  area it gives the console, its note if games don't boot on it, and Use. `app_bios_region` check 7 on a folder it
+  writes. Seen in the window's capture with htmlsaturn's eleven files.
+- **The window branch of 30-11 ported onto the tree of 14-12-2026** (#332, #349, #263). The four commits above
+  were on `claude/issue-332-window-229fba`, cut from c80a1d8 and never merged; by 14-12 the app had become chevoz
+  (#459) and gained the pad script's `open` and `wait-game` (#332's joint run), so five files conflicted. They were
+  picked onto 51fd3c29 one by one: the conflicts were file headers, the rename (`saturn_machine` to
+  `chevoz_machine`, the window's title "chevoz") and those two script lines, kept beside the branch's `expect
+  notice`; no behaviour of either side was dropped. Measured on the port: the Release build on Windows (MSVC) and
+  Linux (WSL, gcc, Ninja), and `ctest -R '^app_'` 11 of 11 on both, `app_guide` and `app_bios_region` among them.
+  Not run again: the window runs of 30-11 above (the pad scripts, `guide-stop.pad`, `power_on_again.py` in the
+  window, the captures) and the tests' controls, whose code the port didn't change; macOS not built.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
