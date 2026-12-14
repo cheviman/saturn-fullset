@@ -6,6 +6,7 @@
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
  *                  09-12-2026 (start.c, Janus's start's description, in place of libsgl's start files, #583)
+ *                  14-12-2026 (the transfer list's size, where the master's stack ends, #746)
  *    Author:       Sebastian Toyos
  *
  *    Plain #defines only: the assembler's preprocessor read this file too until #583 (start.sx, sgl-crt0.sx), and a
@@ -29,5 +30,13 @@
  * defaults"): the system area's end and start. */
 #define SGL_MASTER_STACK	SGL_SYSTEM_END
 #define SGL_TRANS_LIST		SGL_SYSTEM_START
+
+/* The transfer list at TransList, the start of the system area (system.md, "The system area: the transfer list and
+ * the master's stack", #746): at most 20 transfers of 12 bytes, the SCU's indirect DMA table, three longwords a
+ * transfer (docs/decisions.md, #275). The rest of the area, from the list's end up to MasterStack, is the master's
+ * stack: 060FB8F0 to 060FFC00 with SaturnRingLib's values. */
+#define SGL_TRANS_LIST_ENTRIES		20
+#define SGL_TRANS_LIST_ENTRY_SIZE	12
+#define SGL_TRANS_LIST_SIZE		(SGL_TRANS_LIST_ENTRIES * SGL_TRANS_LIST_ENTRY_SIZE)
 
 #endif /* _JANUS_SGL_LAYOUT_H_ */

@@ -3,13 +3,14 @@
  *    Description:  The stack guard's test (#194): a recursion that never ends must stop with "Stack overflow"
  *                  written through the SCI, on the master and on the slave, and the same recursion kept within
  *                  the stack must finish. tests/stack.py reads the emulator's --sci-out file.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-11-2026
  *    Modified:     30-11-2026
  *                  13-12-2026 (0.3.0: main on a stack the start's description gives, and its control, #663)
+ *                  14-12-2026 (0.4.0: libsgl's start, its stack's end above the transfer list, and two controls, #746)
  *    Author:       Sebastian Toyos
  *
- *    Built seven times (CMakeLists.txt), by STACK_TEST_CASE:
+ *    Built eleven times (CMakeLists.txt), by STACK_TEST_CASE:
  *      STACK_TEST_OVERFLOW   the master recurses without end: the guard stops it.
  *      STACK_TEST_WITHIN     the control: the master recurses STACK_TEST_DEPTH deep, within its stack, and
  *                            writes the sum it got back.
@@ -27,6 +28,25 @@
  *                            where Janus armed it before #663, at main's first line. The recursion runs past the
  *                            given stack's end and comes back, and nothing reports it: a guard that watches a stack
  *                            nobody runs on sees nothing.
+ *
+ *    The last four are programs on the SGL face (LIBRARIES sgl, #746), whose start is libsgl's description: main on
+ *    MasterStack, the master's guard at the stack's end libsgl's start works out from the program's TransList and
+ *    MasterStack, put there with Janus's screen by sys_crash_screen_set. Each starts SGL (slInitSystem), asks for the
+ *    screen, writes the transfer list's 240 bytes at TransList with the CPU, as SGL's slTransferEntry does
+ *    (spec/sgl/system.md, "The system area: the transfer list and the master's stack"; libsgl's keeps its table on
+ *    Janus's heap, #788, and leaves those bytes to the program), and then recurses until a
+ *    level's frame is below the list's end, the end of the stack's room there, and comes back:
+ *      STACK_TEST_SGL        the default work area (libsgl's workarea.c): the guard stops the recursion, and the report
+ *                            names the stack 060FB900 to 060FFC00. The list's write before it trips nothing.
+ *      STACK_TEST_SGL_MOVED  the same with the program's own TransList and MasterStack (sgl_moved.c): the guard and the
+ *                            report move with them, so the end comes from the program's variables and not from
+ *                            libsgl's defaults.
+ *      STACK_TEST_SGL_NO_END the control of libsgl's start before #746: STACK_TEST_SGL linked with a copy of libsgl's
+ *                            start.c whose description gives no stack_end, and nothing else changed. The recursion
+ *                            goes past the end, into the list, comes back, and nothing reports it.
+ *      STACK_TEST_SGL_LIST   the control of a guard at TransList: STACK_TEST_SGL with the guard put at the list's start
+ *                            after the screen. The list's own write trips it, with the stack pointer far above the
+ *                            stack's end, so a program on the SGL face that adds a transfer would stop.
  *
  *    The control's recursion has an end (#377). Without one it wrote over the vectors at 0x06000000, and each
  *    exception whose vector it had written over stacked 8 bytes more, so the stack went down through every chip and
@@ -48,9 +68,19 @@
 #define STACK_TEST_UNGUARDED	4
 #define STACK_TEST_GIVEN	5
 #define STACK_TEST_GIVEN_IP	6
+#define STACK_TEST_SGL		7
+#define STACK_TEST_SGL_MOVED	8
+#define STACK_TEST_SGL_NO_END	9
+#define STACK_TEST_SGL_LIST	10
+
+#define STACK_TEST_SGL_CASE	((STACK_TEST_CASE >= STACK_TEST_SGL) && (STACK_TEST_CASE <= STACK_TEST_SGL_LIST))
 
 #ifndef STACK_TEST_CASE
-#error "STACK_TEST_CASE is set by CMakeLists.txt: one of the seven cases above"
+#error "STACK_TEST_CASE is set by CMakeLists.txt: one of the eleven cases above"
+#endif
+
+#if STACK_TEST_SGL_CASE
+#include <sgl.h>
 #endif
 
 // How deep the control goes. A level takes the frame below (STACK_TEST_FRAME bytes of its own, plus what
@@ -87,10 +117,42 @@ const sys_start_t sys_start = {
 };
 #endif
 
+#if STACK_TEST_SGL_CASE
+// slInitSystem's arguments, the records' control program's (spec/sgl/event.md, "How these were measured"):
+// TV_320x224, whose value is 0, no textures, a frame every V-blank.
+#define SGL_TEST_TV_320X224	0x0000
+#define SGL_TEST_FRAMES		1
+
+// The transfer list's end, where the stack's room ends: TransList + 240, 20 transfers of 12 bytes (system.md, "The
+// system area: the transfer list and the master's stack"), with libsgl's default TransList, 060FB800, and with
+// sgl_moved.c's, 060FD000. The recursion goes below it. tests/stack.py's SGL_* keep these in step.
+#if STACK_TEST_CASE == STACK_TEST_SGL_MOVED
+#define SGL_TEST_LIST_END	0x060FD0F0UL
+#else
+#define SGL_TEST_LIST_END	0x060FB8F0UL
+#endif
+// The list's size, written longword by longword: the same 240 bytes.
+#define SGL_TEST_LIST_SIZE	240
+// What the list's longwords get: any value a transfer could hold.
+#define SGL_TEST_LIST_WORD	0x5A5A5A5AUL
+
+// The list's 240 bytes at the program's TransList, written by the CPU as SGL's slTransferEntry writes its transfers.
+static void __noinline
+sgl_list_write(void)
+{
+	volatile uint32_t * const list = (volatile uint32_t *)TransList;
+
+	for (uint32_t i = 0; i < (SGL_TEST_LIST_SIZE / sizeof(uint32_t)); i++) {
+		list[i] = SGL_TEST_LIST_WORD;
+	}
+}
+#endif
+
 // What is written: tests/stack.py expects these same bytes (keep them in step).
 //   every case, master:  "stack test start\n"
 //   WITHIN, master:      "stack test done depth=100 sum=4950\n"
-//   UNGUARDED, master:   "stack test past the end: lowest=XXXXXXXX levels=N kept=N\n", the lowest frame's address
+//   UNGUARDED, GIVEN_IP and SGL_NO_END, master:
+//                        "stack test past the end: lowest=XXXXXXXX levels=N kept=N\n", the lowest frame's address
 //                        (a guarded PAST would write it too)
 // and the guard's own lines, from cpu_ubc.c.
 
@@ -114,7 +176,7 @@ recurse(uint32_t depth, uint32_t limit)
 }
 
 #if (STACK_TEST_CASE == STACK_TEST_PAST) || (STACK_TEST_CASE == STACK_TEST_UNGUARDED) || \
-    (STACK_TEST_CASE == STACK_TEST_GIVEN) || (STACK_TEST_CASE == STACK_TEST_GIVEN_IP)
+    (STACK_TEST_CASE == STACK_TEST_GIVEN) || (STACK_TEST_CASE == STACK_TEST_GIVEN_IP) || STACK_TEST_SGL_CASE
 // The lowest frame's address, and how many levels found their frame as they left it.
 static uintptr_t _lowest;
 static uint32_t _kept;
@@ -164,6 +226,17 @@ slave_entry(void)
 void
 main(void)
 {
+#if STACK_TEST_SGL_CASE
+	// SGL's start leaves the chips as the BIOS did (libsgl's start.c): slInitSystem starts them, and the SCI with
+	// them, before anything is printed. Then Janus's screen, and with it the master's guard at the end libsgl's start
+	// gave (sys/init.h).
+	slInitSystem(SGL_TEST_TV_320X224, NULL, SGL_TEST_FRAMES);
+	sys_crash_screen_set();
+#if STACK_TEST_CASE == STACK_TEST_SGL_LIST
+	cpu_ubc_stack_guard_set(TransList);
+#endif
+#endif
+
 	printf("stack test start\n");
 
 #if STACK_TEST_CASE == STACK_TEST_OVERFLOW
@@ -194,8 +267,15 @@ main(void)
 
 	printf("stack test past the end: lowest=%08lX levels=%lu kept=%lu\n", (unsigned long)_lowest,
 	    (unsigned long)levels, (unsigned long)_kept);
+#elif STACK_TEST_SGL_CASE
+	sgl_list_write();
+
+	const uint32_t levels = recurse_below(0, SGL_TEST_LIST_END);
+
+	printf("stack test past the end: lowest=%08lX levels=%lu kept=%lu\n", (unsigned long)_lowest,
+	    (unsigned long)levels, (unsigned long)_kept);
 #else
-#error "STACK_TEST_CASE is not one of the seven cases"
+#error "STACK_TEST_CASE is not one of the eleven cases"
 #endif
 
 	while (true) {

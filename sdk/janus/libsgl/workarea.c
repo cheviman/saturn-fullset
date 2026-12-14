@@ -2,9 +2,10 @@
  *    Name:         workarea.c
  *    Description:  SGL's work area with SaturnRingLib's defaults (#269): the variables a program defines, given
  *                  here for a program that defines none, from spec/sgl/system.md
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      28-11-2026
  *    Modified:     02-12-2026 (0.1.1: SGL_WORK_EVENT_LISTS_OWN, #402)
+ *                  14-12-2026 (0.1.2: SGL_WORK_SYSTEM_OWN, #746)
  *    Author:       Sebastian Toyos
  *
  *    SGL's libraries leave these 22 variables to the program (system.md, "The symbols the libraries use and none
@@ -62,8 +63,13 @@ const void *SpriteBuf = _sgl_sprite_buf;
 const void *Zbuffer = _sgl_zbuffer;
 const void *SortList = _sgl_sort_list;
 
+/* A program that places the system area's two variables itself, with the rest of the work area as here
+ * (sdk/tests/stack's stack_sgl_moved: libsgl's start reads them for the master's stack's end, #746), defines
+ * SGL_WORK_SYSTEM_OWN and includes this file for the rest. */
+#ifndef SGL_WORK_SYSTEM_OWN
 const void *MasterStack = (const void *)SGL_MASTER_STACK;
 const void *TransList = (const void *)SGL_TRANS_LIST;
+#endif
 
 /* //? What slInitSystem puts in the event and work lists is not in spec/ (#306). A program that places these four
  * arrays itself, where their neighbours are its own (sdk/tests/sgl_events/open.c, #402), defines
