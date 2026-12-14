@@ -13437,3 +13437,20 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
       COMREG; the BIOS's mask change discarding a waiting SCU interrupt; callback slots across the two SH-2s;
       libmic3d's DIVU notes; pagep.c's unused DIVU; DxMD's bits named).
     - #785-#787 (Emulator: three places where the spec side's console run of #773 differs from the native).
+  - **Merged over origin/main before the push** (1faeeed7: round sgl-face, b0a22901, had landed during the round).
+    Two conflicts: `vdp2_cram.c`'s kept start keeps #568's write to the shadow alone, with #760's CRMD field names
+    (the same code); decisions.md keeps both sides. One meeting the merge didn't show as a conflict: #760's new host
+    check wanted the kept start to write RAMCTL's register too, which #568 took out; the check follows #568 (955bf720:
+    166 of 166 with gcc, clang and MSVC, its control, the register written again, failing that check alone;
+    regs_controls passes again). On the merged tree:
+    - Linux: 2377 s, the build, emu's ctest, the docs check and control, the host tests, regs_controls, the round's
+      checks, `satsym_test`, `sgl_system.py`, `sgl_list.py --wrong` and `first_state.py`: all pass. 676 programs,
+      every hash moved against the round's own tree (the first state, vdp_frame, smpc_peripheral), Linux's 676 equal
+      Windows's.
+    - Windows, in three lanes (53 min), the checks where the two rounds meet: the SMPC and the INTBACK (smpc_race,
+      cart_intback, smem_intback, region), the first state, the colour RAM (ramctl, dbgio_colours), the callbacks
+      (isr_race, isr_setters, vdp_sync, vdp1_callback, vdp1_orderlist), `sgl_system.py` in all its forms,
+      `sgl_list.py`, `sgl_events.py`, `sgl_handover.py`, the tools' tests and the nine host tests: 26 ok and 10
+      controls failing as they must in the emulator lanes; the vdp2 host test failed there before 955bf720. Then one
+      at a time: `sgl_slave.py`, `sgl_sys.py`, `sgl_window.py` and their controls, `sgl_system.py`'s tvmd and intback
+      controls, and the input sample's 14 cases: all as they must.
