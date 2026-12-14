@@ -295,7 +295,32 @@ def main():
 				f"new with a root of {length} characters: exit {r.returncode:#x}: {r.stderr[-200:]!r}, files {sorted(got)}")
 			shutil.rmtree(base / "long")
 
-		# 11. The command line itself.
+		# 11. run --window needs only chevoz (#771): an install with chevoz and no headless opens the window; the
+		# other runs still need the headless, and the window still needs chevoz. The fake chevoz and headless are
+		# copies of janus, which says "unknown command --bios" and exits 2 when given a BIOS and a disc: that line
+		# is the proof that the emulator was run.
+		emu = base / "emu"
+		emu.mkdir()
+		(emu / "bios.bin").write_bytes(b"")
+		(emu / "game.cue").write_bytes(b"")
+		ini = emu / "emulator.ini"
+		missing = emu / "none" / ("chevoz_headless" + EXE)
+		fake = emu / ("chevoz" + EXE)
+		shutil.copy2(sys.argv[1], fake)
+		ini.write_bytes(f"[emulator]\nnative = {missing}\nwindow = {fake}\n[bios]\ndefault = bios.bin\n".encode("utf-8"))
+		args = ("run", str(emu), "--config", str(ini), "--disc", str(emu / "game.cue"))
+		r = run(janus, *args, "--window")
+		check(r.returncode == 2 and b"unknown command --bios" in r.stderr and b"in chevoz's window" in r.stdout,
+			f"run --window with no headless: exit {r.returncode}: {r.stdout!r} {r.stderr!r}")
+		r = run(janus, *args)
+		check(r.returncode != 0 and b"no headless at" in r.stderr,
+			f"run with no headless: exit {r.returncode}: {r.stderr!r}")
+		fake.unlink()
+		r = run(janus, *args, "--window")
+		check(r.returncode != 0 and b"no chevoz at" in r.stderr,
+			f"run --window with no chevoz: exit {r.returncode}: {r.stderr!r}")
+
+		# 12. The command line itself.
 		# --version: the tool's version and the SDK's (#737), as `janus 0.4.0, Janus SDK 0.1.0`.
 		tool, sdk = versions()
 		want = f"janus {tool}, Janus SDK {sdk}".encode()

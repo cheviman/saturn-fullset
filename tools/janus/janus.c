@@ -5,11 +5,12 @@
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739).
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      18-11-2026
- *    Modified:     13-12-2026 (0.4.0: run --window, chevoz with the disc, #739; --version names the SDK's version
- *                  too, #737), 12-12-2026 (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and
- *                  framecheck, #658), 26-11-2026
+ *    Modified:     14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
+ *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
+ *                  (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and framecheck, #658),
+ *                  26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -51,7 +52,7 @@ extern char **environ;
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.4.0"
+#define JANUS_TOOL_VERSION "0.4.1"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
@@ -1421,9 +1422,10 @@ static void free_emu_paths(emu_paths *p)
 	memset(p, 0, sizeof(*p));
 }
 
-/* Fills out from the emulator.ini find_ini finds, or the install's bin/ for the headless. 0, or -1 with the reason on
+/* Fills out from the emulator.ini find_ini finds, or the install's bin/ for the emulator. window: janus run --window,
+   which runs chevoz and needs no headless (#771); every other caller runs the headless. 0, or -1 with the reason on
    stderr. */
-static int resolve_emulator(const char *root, const char *project, const char *config, emu_paths *out)
+static int resolve_emulator(const char *root, const char *project, const char *config, int window, emu_paths *out)
 {
 	int rc = -1;
 	check_ini ini;
@@ -1444,7 +1446,7 @@ static int resolve_emulator(const char *root, const char *project, const char *c
 	/* chevoz, the emulator with a window, is beside the headless in the package's bin/ (#739); a build of emu/ names
 	   its own in [emulator] window. Only janus run --window needs it, and says when it isn't there. */
 	out->window = ini.window ? ini_path(&ini, ini.window) : str_join(root, "bin/" CHECK_WINDOW_NAME);
-	if (!out->headless || !path_exists(out->headless)) {
+	if (!window && (!out->headless || !path_exists(out->headless))) {
 		fprintf(stderr, "janus: no headless at %s: set [emulator] native in an %s (--config, %s, the project's or "
 			"the install's share/janus/)\n", out->headless ? out->headless : "?", CHECK_INI_NAME, CHECK_INI_ENV);
 		goto out;
@@ -1622,7 +1624,7 @@ static int cmd_check(const char *root, int argc, char **argv)
 	}
 
 	/* Where the headless and the BIOS are. */
-	if (resolve_emulator(root, project, config, &emu) != 0) goto out;
+	if (resolve_emulator(root, project, config, 0, &emu) != 0) goto out;
 
 	if (!path_is_dir(build_dir)) make_dir(build_dir);
 	if (!path_is_dir(out_dir) && make_dir(out_dir) != 0) {
@@ -1830,7 +1832,7 @@ static int cmd_run(const char *root, int argc, char **argv)
 	emu_paths emu;
 	memset(&emu, 0, sizeof(emu));
 	char *cue = NULL, *frame = NULL, *out_dir = NULL, *build_dir = NULL, *disc_dir = NULL, *hint = NULL;
-	if (resolve_emulator(root, project, config, &emu) != 0) goto out;
+	if (resolve_emulator(root, project, config, window, &emu) != 0) goto out;
 
 	char *args[12];
 	int na = 0;
