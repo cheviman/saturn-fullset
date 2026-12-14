@@ -27,6 +27,25 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | `sdk/samples/viewer/model.png` | made for this repository (38dbf91, #86) | CC0-1.0 |
 | `sdk/tests/file/data/UPPER.TXT` | made for this repository (857a2ba, #195) | CC0-1.0 |
 | `sdk/tests/file/data/hello.txt` | made for this repository (857a2ba, #195) | CC0-1.0 |
+| `sdk/tests/font_file/bitmap/chars.txt` | made for this repository (a40c557b, #695) | CC0-1.0 |
+| `sdk/tests/font_file/bitmap/en.po` | made for this repository (a40c557b, #695) | CC0-1.0 |
+| `sdk/tests/font_file/fonts/PixelOperator-24.bdf` | made from `PixelOperator.ttf` at 24 dots to the em by `make_bdf.py` (#751) | CC0-1.0 |
+| `sdk/tests/font_file/fonts/PixelOperator.ttf` | Pixel Operator by Jayvee Enaguas (HarvettFox96), CC0, unchanged from the author's DaFont upload, <https://www.dafont.com/pixel-operator.font>, version 2018.10.04-1 (#751) | CC0-1.0 |
+| `sdk/tests/font_file/outline/chars.txt` | made for this repository (a40c557b, #695) | CC0-1.0 |
+| `sdk/tests/font_file/outline/en.po` | made for this repository (a40c557b, #695) | CC0-1.0 |
+| `sdk/tests/font_file/sheet.png` | made from `fonts/PixelOperator-24.bdf` by `make_sheet.py` (a40c557b, #695, #751) | CC0-1.0 |
+| `sdk/tests/font_file/sheet_moved.png` | made from `fonts/PixelOperator-24.bdf` by `make_sheet.py --control` (a40c557b, #695, #751) | CC0-1.0 |
+| `sdk/tests/game2d/band.png` | made for this repository by `make_rotmap_assets.py` (29a42163, #720) | CC0-1.0 |
+| `sdk/tests/game2d/beam.png` | made for this repository by `make_effects_maps.py` (21b351c9, #718) | CC0-1.0 |
+| `sdk/tests/game2d/checker.png` | made for this repository by `make_rotmap_assets.py` (29a42163, #720) | CC0-1.0 |
+| `sdk/tests/game2d/fog.png` | made for this repository by `make_effects_maps.py` (21b351c9, #718) | CC0-1.0 |
+| `sdk/tests/game2d/glow.png` | made for this repository by `make_blend_assets.py` (477b52ff, #721) | CC0-1.0 |
+| `sdk/tests/game2d/ground.png` | made for this repository by `make_blend_assets.py` (477b52ff, #721) | CC0-1.0 |
+| `sdk/tests/game2d/lines_map.png` | made for this repository by `make_lines_maps.py` (2d398e8d, #717) | CC0-1.0 |
+| `sdk/tests/game2d/logo.png` | the Cheviman Ports logo, Sebastian Toyos's own, halved by `make_logo.py` from the ports' boot picture (a65a1ddc, #719) | CC0-1.0 |
+| `sdk/tests/game2d/mosaic_map.png` | made for this repository by `make_lines_maps.py` (2d398e8d, #717) | CC0-1.0 |
+| `sdk/tests/game2d/panel.png` | made for this repository by `make_effects_maps.py` (21b351c9, #718) | CC0-1.0 |
+| `sdk/tests/game2d/sync_map.png` | made for this repository by `make_sync_map.py` (92330df1, #716) | CC0-1.0 |
 | `sdk/tests/model/house.mtl` | made for this repository (9e193e1, #141) | CC0-1.0 |
 | `sdk/tests/model/house.obj` | made for this repository (9e193e1, #141) | CC0-1.0 |
 | `sdk/tests/model/house_textured.mtl` | made for this repository (99131c2, #140) | CC0-1.0 |

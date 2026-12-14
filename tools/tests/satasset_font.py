@@ -10,9 +10,10 @@
                   glyphs equal to the sheet make_sheet.py draws from it, a TrueType font's advances equal to the ones
                   ttf_metrics.py reads from the file, a character the font file lacks refused naming it, and the
                   hardware's limits refused naming the glyph past them.
-    Version:      0.2.0
+    Version:      0.2.1
     Created:      25-11-2026
-    Modified:     12-12-2026 (#695: fonts from BDF and TTF files, glyphs past 8x16)
+    Modified:     14-12-2026 (0.2.1: the TrueType cases read Pixel Operator, CC0, #751), 12-12-2026 (#695: fonts from
+                  BDF and TTF files, glyphs past 8x16)
     Author:       Sebastian Toyos
 
     The reference is this module's own model from the spec, never satasset's output or source: satasset is checked
@@ -24,12 +25,12 @@ import re
 import sys
 
 # The font file test's own references (#695): make_sheet.py places a BDF font's glyphs with its own reader, and
-# ttf_metrics.py reads a TrueType font's advances; DejaVuSans.ttf is its free font (fonts/LICENSE-DejaVu.txt).
+# ttf_metrics.py reads a TrueType font's advances; PixelOperator.ttf is its font, CC0 (sdk/ASSETS.md).
 FONT_FILE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sdk", "tests", "font_file")
 sys.path.insert(0, FONT_FILE_DIR)
 import make_sheet as bdf_sheet  # noqa: E402  (this module has a make_sheet of its own)
 import ttf_metrics  # noqa: E402
-TTF = os.path.join(FONT_FILE_DIR, "fonts", "DejaVuSans.ttf")
+TTF = os.path.join(FONT_FILE_DIR, "fonts", "PixelOperator.ttf")
 
 ALPHA_OPAQUE = 128
 GLYPH_W = 8
@@ -529,7 +530,7 @@ def check(run, tmp, write_png):
 OUTLINE_TEXT = "AVWjgfi.,?M Q@1\u00f1"
 # The TrueType sizes the font file test draws, dots to the em.
 OUTLINE_SIZES = (16, 24)
-# A character DejaVu Sans has no glyph for: U+4E00, CJK UNIFIED IDEOGRAPH-4E00.
+# A character Pixel Operator has no glyph for: U+4E00, CJK UNIFIED IDEOGRAPH-4E00.
 MISSING_POINT = 0x4E00
 # The widest and highest glyph satasset takes (fontfile.h), and VDP1 VRAM's bytes a font may take (satasset.c).
 GLYPH_WIDTH_MAX = 248

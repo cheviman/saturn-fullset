@@ -6,9 +6,9 @@
 #               must be where the advances read from the TrueType file by ttf_metrics.py put it: the expected line is
 #               the frame's own glyphs alone (their shapes, which only the rasterizer knows) each moved to its pen,
 #               and the line must equal it dot for dot; font_file_outline_control (one dot more a glyph) fails it.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      12-12-2026
-# Modified:     12-12-2026
+# Modified:     14-12-2026 (0.1.1: CC0 fonts, Pixel Operator and the BDF made from it, #751), 12-12-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -30,8 +30,8 @@ import ttf_metrics  # noqa: E402
 FRAMES = 900
 
 # The fonts and the strings the discs are built from (CMakeLists.txt).
-BDF = HERE / "fonts" / "spleen-12x24.bdf"
-TTF = HERE / "fonts" / "DejaVuSans.ttf"
+BDF = HERE / "fonts" / "PixelOperator-24.bdf"
+TTF = HERE / "fonts" / "PixelOperator.ttf"
 BITMAP_CHARS = HERE / "bitmap" / "chars.txt"
 BITMAP_PO = HERE / "bitmap" / "en.po"
 OUTLINE_PO = HERE / "outline" / "en.po"
