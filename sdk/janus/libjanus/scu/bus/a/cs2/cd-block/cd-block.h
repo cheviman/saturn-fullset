@@ -185,6 +185,57 @@ extern void cd_block_service(void);
 /// @brief Repeat value that plays the range until the program stops it: 15.
 #define CD_BLOCK_CDDA_REPEAT_FOREVER	15
 
+/// @brief Returned by cd_block_cdda_track_cue() when the disc has no audio track of that number.
+#define CD_BLOCK_CDDA_ERROR_ABSENT	(-0x102)
+
+/// @brief The tracks a TOC has, and so the tracks cd_block_cdda_track_cue() may name: 1 to 99 (Red Book).
+#define CD_BLOCK_TOC_TRACK_FIRST	1
+#define CD_BLOCK_TOC_TRACK_LAST		99
+
+/* The disc's table of contents as Get TOC (02H) gives it through the data transfer register: a longword for
+ * each of tracks 1 to 99, then the first track's, the last track's and the lead-out's (the emulator's Get TOC,
+ * emu/src/system_bus/system_bus.cpp, _cdTranslateToc). A track's longword is its Q subchannel's CONTROL and ADR in
+ * the high byte and its start's FAD in the low 24 bits, or FFFFFFFFH when the disc has no such track. //? No manual
+ * in our set describes the CD block's commands (cd-block_cdda.c). */
+/// @brief The longwords of the TOC: 99 tracks, the first and last track's, the lead-out's.
+#define CD_BLOCK_TOC_ENTRIES		102
+/// @brief A track's TOC longword when the disc has no track of that number.
+#define CD_BLOCK_TOC_ABSENT		0xFFFFFFFFUL
+/// @brief The data track bit of a TOC longword: CONTROL's 0100B (IEC 60908, the Q subchannel), in the high byte's
+/// bits 7-4.
+#define CD_BLOCK_TOC_DATA		0x40000000UL
+
+/// @brief The disc's TOC (CD_BLOCK_TOC_ENTRIES longwords).
+typedef struct cd_block_toc {
+        /// @brief Tracks 1 to 99 at 0 to 98, then the first track's, the last track's and the lead-out's.
+        uint32_t entries[CD_BLOCK_TOC_ENTRIES];
+} cd_block_toc_t;
+
+/**
+ * Reads the disc's TOC: Get TOC (02H), its CD_BLOCK_TOC_ENTRIES longwords from the data transfer register, then
+ * End Data Transfer (06H).
+ */
+/// @param toc Filled with the TOC.
+/// @return 0, or a negative CD block status.
+extern int cd_block_toc_get(cd_block_toc_t *toc);
+
+/**
+ * Puts the pickup at an audio track: ends any file transfer and data transfer the CD block has going (Abort File,
+ * 75H, and End Data Transfer, 06H), reads the TOC (cd_block_toc_get()), and when the disc has track as an audio
+ * track, seeks to its index 0 (Seek Disc, 11H, by track and index). A data track doesn't count.
+ */
+/// @param track The track, 1 to 99.
+/// @return 0 when the pickup went to the track, CD_BLOCK_CDDA_ERROR_ABSENT when the disc has no audio track of
+///  that number, CD_BLOCK_CDDA_ERROR_ARGUMENT for a track out of 1-99, or a negative CD block status.
+extern int cd_block_cdda_track_cue(uint8_t track);
+
+/**
+ * Leaves the program for the boot ROM's CD player and doesn't return: HIRQ written with 0BE1H, then Get Status
+ * (00H), Initialize CD System (04H) with its parameters at 0, Abort File (75H), and the boot ROM's CD player
+ * (bios_cd_player_execute()). The writes before the jump are what SGL's SYS_Exit makes (spec/sgl/system.md).
+ */
+extern void cd_block_cd_player_exit(void) __noreturn;
+
 /**
  * Plays tracks first to last (both included) from the first's start to the last's end, then again repeat
  * times. When it ends the drive pauses and the CD block raises PEND in HIRQ (cleared here first).
