@@ -24,7 +24,7 @@ void
 vdp2_scrn_bitmap_ccc_set(const vdp2_scrn_bitmap_format_t *bitmap_format)
 {
     /* Supplementary palette number */
-    const uint16_t palette_number = (((vdp2_cram_mode_get()) == 2)
+    const uint16_t palette_number = (((vdp2_cram_mode_get()) == VDP2_CRAM_MODE_2)
       ? (bitmap_format->palette_base >> 10)
       : (bitmap_format->palette_base >> 9)) & 0x07;
 

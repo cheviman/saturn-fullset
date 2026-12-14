@@ -5,9 +5,10 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.4
+ *    Version:      0.1.5
  *    Created:      23-11-2026
  *    Modified:     02-12-2026 (#388: plane_layer_usage_add)
+ *                  14-12-2026 (0.1.5: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -89,9 +90,6 @@ static const vdp2_scrn_bitmap_size_t _BITMAP_SIZE[] = {
 #define _CRAM_ENTRIES_MODE_0	1024
 #define _CRAM_ENTRIES_MODE_1	2048
 #define _CRAM_ENTRIES_MODE_2	1024
-#define _CRAM_MODES		3
-#define _CRAM_MODE_2048		1
-#define _CRAM_MODE_RGB888	2
 #define _CRAM_ENTRY_BYTES	2
 #define _CRAM_ENTRY_BYTES_RGB888	4
 //? The bits of a mode 2 entry the VDP2 ignores are Figure 3.9's shaded ones, a shading our copy lost: taken as
@@ -131,17 +129,17 @@ _screen_index(vdp2_scrn_t screen)
 static uint32_t
 _cram_entries(void)
 {
-	static const uint16_t entries[_CRAM_MODES] = { _CRAM_ENTRIES_MODE_0, _CRAM_ENTRIES_MODE_1, _CRAM_ENTRIES_MODE_2 };
+	static const uint16_t entries[VDP2_CRAM_MODES] = { _CRAM_ENTRIES_MODE_0, _CRAM_ENTRIES_MODE_1, _CRAM_ENTRIES_MODE_2 };
 	const vdp2_cram_mode_t mode = vdp2_cram_mode_get();
 
-	assert((mode < _CRAM_MODES) || !"plane: colour RAM mode 3 (3.4 names modes 0 to 2, p. 43)");
+	assert((mode < VDP2_CRAM_MODES) || !"plane: colour RAM mode 3 (3.4 names modes 0 to 2, p. 43)");
 	return entries[mode];
 }
 
 static vdp2_cram_t
 _cram_entry(uint32_t n)
 {
-	const uint32_t bytes = (vdp2_cram_mode_get() == _CRAM_MODE_RGB888) ? _CRAM_ENTRY_BYTES_RGB888 : _CRAM_ENTRY_BYTES;
+	const uint32_t bytes = (vdp2_cram_mode_get() == VDP2_CRAM_MODE_2) ? _CRAM_ENTRY_BYTES_RGB888 : _CRAM_ENTRY_BYTES;
 
 	return (vdp2_cram_t)VDP2_CRAM_ADDR(0) + n * bytes;
 }
@@ -308,11 +306,11 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 	    !"plane: a reduction, line scroll or cell scroll on NBG2 or NBG3 (NBG0 and NBG1 only, p. 129, p. 131)");
 	assert((plane->priority <= 7) || !"plane: a priority above 7");
 	if (_PALETTE_SIZE[plane->colours] != 0) {
-		const bool rgb888 = (vdp2_cram_mode_get() == _CRAM_MODE_RGB888);
+		const bool rgb888 = (vdp2_cram_mode_get() == VDP2_CRAM_MODE_2);
 
 		// #309: 3.4 (p. 43) gives mode 2 1024 colours, and in it a 2048-colour dot reads 1024 (Table 4.1's note,
 		// p. 53): the layer's 2048-colour palette is mode 1's. Mode 0's are as few, and the fit below refused them.
-		assert((plane->colours != PLANE_BANKS_COLOURS_2048) || (vdp2_cram_mode_get() == _CRAM_MODE_2048) ||
+		assert((plane->colours != PLANE_BANKS_COLOURS_2048) || (vdp2_cram_mode_get() == VDP2_CRAM_MODE_1) ||
 		    !"plane: 2048 colours in colour RAM mode 0 or 2 (1024 colours there, Table 4.1's note)");
 		assert(!rgb888 || ((plane->palettes32 != NULL) && (plane->palettes == NULL)) ||
 		    !"plane: colour RAM mode 2 takes 32-bit palettes (palettes32, Figure 3.9)");

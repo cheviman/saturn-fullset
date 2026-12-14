@@ -5,9 +5,10 @@
  *                  sprite sheet's three frames drawn by the VDP1 through their lookup table. Its frame is
  *                  checked against the PNGs' own pixels, so it fails wherever a tile kept once or flipped
  *                  is drawn wrong.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      21-11-2026
  *    Modified:     02-12-2026 (#352: frames on 20H bytes)
+ *                  14-12-2026 (0.1.2: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -141,7 +142,7 @@ _planes_set(void)
 	vdp2_vram_control_set(&vram_ctl);
 
 	// Mode 1: RGB555, 2048 colours, so a 256-colour bank fits beside plane's 16-colour ones.
-	vdp2_cram_mode_set(1);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 
 	// Colour RAM takes word or long word writes, never bytes; one word a colour, every bank whole.
 	// VDP2_CRAM_ADDR takes the word index (it shifts it left once).

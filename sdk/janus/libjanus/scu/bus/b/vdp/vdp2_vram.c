@@ -21,7 +21,7 @@
 #define RAMCTL_VRAM_MODE_SHIFT  8
 #define RAMCTL_VRAM_MODE_MASK   (0x3U << RAMCTL_VRAM_MODE_SHIFT)
 /* The colour RAM mode the coefficient table in colour RAM takes (p. 45) */
-#define RAMCTL_CRMD_COEFF_TABLE 1
+#define RAMCTL_CRMD_COEFF_TABLE VDP2_CRAM_MODE_1
 
 static vdp2_vram_ctl_t _vdp2_vram_ctl = {
     .coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_VRAM,

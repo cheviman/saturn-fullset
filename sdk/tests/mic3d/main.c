@@ -24,9 +24,10 @@
  *                  what an orthographic one does, in the display mode of its row of scene_mode_cases, with the
  *                  frame buffer that mode takes; MIC3D_MODE_CONTROL asks for what libmic3d must refuse, and
  *                  MIC3D_MODE_LATE sets the mode after some frames in another.
- *    Version:      0.11.0
+ *    Version:      0.11.1
  *    Created:      21-11-2026
  *    Modified:     01-12-2026
+ *                  14-12-2026 (0.11.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -621,7 +622,7 @@ _mode_byte_set(void)
 	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(0);
 
 	// Colour RAM mode 1, 2048 RGB555 colours.
-	vdp2_cram_mode_set(1);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 
 	for (uint32_t i = 0; i < POLYGON_COUNT; i++) {
 		attribute_t * const attribute = &_attributes[i];

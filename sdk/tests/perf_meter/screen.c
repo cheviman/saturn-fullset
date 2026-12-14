@@ -4,9 +4,10 @@
  *                  program's own, with the plane's colours in the colour RAM dbgio's text uses. A shows and hides
  *                  the meter, and sdk/tests/perf_meter.py compares the dumps before, with it and after. Built with
  *                  TEST_WITHOUT, it is the same program with no meter.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
+ *                  14-12-2026 (0.1.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -25,7 +26,7 @@
 // Colour RAM's mode, which Janus doesn't leave at 1 as it says (#389). With 0, the last half of its 4 KB is a copy of
 // the first (ST-058-R2 3.4, p. 43).
 #ifndef TEST_CRAM_MODE
-#define TEST_CRAM_MODE		1
+#define TEST_CRAM_MODE		VDP2_CRAM_MODE_1
 #endif
 
 #define TILES			16
@@ -35,7 +36,7 @@
 #define COLOURS			256
 // The plane's 256 colours end colour RAM (2048 entries in mode 1 and 1024 in mode 0), and its tiles use the last 16,
 // dbgio's (bytes FE0H to FFFH, #355).
-#define CRAM_FIRST		(((TEST_CRAM_MODE == 0) ? 1024 : 2048) - COLOURS)
+#define CRAM_FIRST		(((TEST_CRAM_MODE == VDP2_CRAM_MODE_0) ? 1024 : 2048) - COLOURS)
 #define FIRST_CODE		240
 #define CODES			16
 #define SPRITES			4

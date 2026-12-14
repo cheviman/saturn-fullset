@@ -5,11 +5,12 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      24-11-2026
  *    Modified:     12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
  *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
  *                  13-12-2026 (0.2.2: the supplement through Janus's vdp2_fields_pnc_supplement, #671)
+ *                  14-12-2026 (0.2.3: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
@@ -50,9 +51,6 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _CRAM_ENTRIES_MODE_0	1024
 #define _CRAM_ENTRIES_MODE_1	2048
 #define _CRAM_ENTRIES_MODE_2	1024
-#define _CRAM_MODES		3
-#define _CRAM_MODE_2048		1
-#define _CRAM_MODE_RGB888	2
 #define _CRAM_ENTRY_BYTES	2
 #define _CRAM_ENTRY_BYTES_RGB888	4
 
@@ -246,10 +244,10 @@ _check(const rotation_plane_t *plane, bool rbg1_on)
 	assert(!plane->bitmap || (plane->screen == ROTATION_SCREEN_RBG0) ||
 	    !"rotation: a bit map on RBG1 (the layer takes it on RBG0 only)");
 	if (_PALETTE_SIZE[plane->colours] != 0) {
-		const bool rgb888 = (vdp2_cram_mode_get() == _CRAM_MODE_RGB888);
+		const bool rgb888 = (vdp2_cram_mode_get() == VDP2_CRAM_MODE_2);
 
 		// #309: as scroll_plane.c's, 2048 colours are mode 1's (3.4, p. 43; Table 4.1's note, p. 53).
-		assert((plane->colours != PLANE_BANKS_COLOURS_2048) || (vdp2_cram_mode_get() == _CRAM_MODE_2048) ||
+		assert((plane->colours != PLANE_BANKS_COLOURS_2048) || (vdp2_cram_mode_get() == VDP2_CRAM_MODE_1) ||
 		    !"rotation: 2048 colours in colour RAM mode 0 or 2 (1024 colours there, Table 4.1's note)");
 		assert(!rgb888 || ((plane->palettes32 != NULL) && (plane->palettes == NULL)) ||
 		    !"rotation: colour RAM mode 2 takes 32-bit palettes (palettes32, Figure 3.9)");
@@ -585,10 +583,10 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	}
 
 	// Colour RAM, by screen.
-	static const uint16_t cram_entries[_CRAM_MODES] = { _CRAM_ENTRIES_MODE_0, _CRAM_ENTRIES_MODE_1, _CRAM_ENTRIES_MODE_2 };
+	static const uint16_t cram_entries[VDP2_CRAM_MODES] = { _CRAM_ENTRIES_MODE_0, _CRAM_ENTRIES_MODE_1, _CRAM_ENTRIES_MODE_2 };
 	const vdp2_cram_mode_t cram_mode = vdp2_cram_mode_get();
 
-	assert((cram_mode < _CRAM_MODES) || !"rotation: colour RAM mode 3 (3.4 names modes 0 to 2, p. 43)");
+	assert((cram_mode < VDP2_CRAM_MODES) || !"rotation: colour RAM mode 3 (3.4 names modes 0 to 2, p. 43)");
 	const uint32_t entries = cram_entries[cram_mode];
 	uint32_t next = config->cram_first;
 

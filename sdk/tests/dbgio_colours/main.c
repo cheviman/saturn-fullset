@@ -4,9 +4,10 @@
  *                  address offset where a plane had it, and prints dbgio's text; or puts a plane's palette over
  *                  dbgio's colours, after dbgio or before it. dbgio_colours.py reads registers, colour RAM, the
  *                  page and the frame.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      01-12-2026
  *    Modified:     01-12-2026
+ *                  14-12-2026 (0.1.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -19,7 +20,7 @@
 #define BACKGROUND_COLOR	RGB1555(1, 0, 0, 16)
 
 #ifndef DBGIO_COLOURS_MODE
-#define DBGIO_COLOURS_MODE	1
+#define DBGIO_COLOURS_MODE	VDP2_CRAM_MODE_1
 #endif
 
 #ifndef DBGIO_COLOURS_CASE
@@ -32,7 +33,6 @@
 // A 256-entry block of colour RAM: 200H bytes in modes 0 and 1, 400H in mode 2 (Figure 3.10, p. 44; p. 217).
 #define CRAM_BLOCK_BYTES	0x200
 #define CRAM_BLOCK_BYTES_RGB888	0x400
-#define CRAM_MODE_RGB888	2
 
 // The assert discs' plane on NBG0: one 8x8 tile of 256 colours, 8 bits a dot, and a 64x64 map of it.
 #define TILE_BYTES		64
@@ -47,7 +47,7 @@ static plane_layer_t _layer;
 static vdp2_cram_t
 _cram_block(uint32_t block)
 {
-	const uint32_t bytes = (DBGIO_COLOURS_MODE == CRAM_MODE_RGB888) ? CRAM_BLOCK_BYTES_RGB888 : CRAM_BLOCK_BYTES;
+	const uint32_t bytes = (DBGIO_COLOURS_MODE == VDP2_CRAM_MODE_2) ? CRAM_BLOCK_BYTES_RGB888 : CRAM_BLOCK_BYTES;
 
 	return (vdp2_cram_t)VDP2_CRAM_ADDR(0) + (block * bytes);
 }

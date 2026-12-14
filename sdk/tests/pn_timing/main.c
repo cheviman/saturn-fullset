@@ -12,9 +12,10 @@
  *                  the case marker are VDP1 sprites: the VDP1's frame buffer is not VDP2 VRAM, so the cycle
  *                  patterns under test can't take them away. pn_timing.py runs the disc on an emulator and reads
  *                  every block of the grid.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      10-12-2026
  *    Modified:     10-12-2026
+ *                  14-12-2026 (0.3.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -50,7 +51,6 @@ static const char * const _bank_names[BANKS] = { "A0", "A1", "B0", "B1" };
 // 3.4 p. 42), no coefficient table, no bank for the rotation screens. Written by vdp2_vram_control_set and
 // vdp2_cram_mode_set; this value is only the text's (pn_timing.py checks the register in the native's dump).
 #define RAMCTL_TEXT "0300"
-#define CRAM_MODE_RGB555_1024 0
 
 // Each NBG is the logo's format: 256 colours, 1 x 1 cells, 2-word pattern names, a 1 x 1 plane. A page is 64 x
 // 64 pattern names of 4 bytes (4.6 Pattern Name Table, p. 64), the character number in the low word (the
@@ -222,7 +222,7 @@ _vram_clear(void)
 static void
 _chars_write(void)
 {
-	vdp2_cram_mode_set(CRAM_MODE_RGB555_1024);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_0);
 	volatile uint16_t * const cram = (volatile uint16_t *)VDP2_CRAM_ADDR(0);
 	const uint16_t unused = RGB1555(0, PN_TIMING_UNUSED, PN_TIMING_UNUSED, PN_TIMING_UNUSED).raw;
 
@@ -312,7 +312,7 @@ _case_set(uint32_t c)
 		.vram_mode = VDP2_VRAM_CTL_MODE_PART_BANK_BOTH
 	};
 	vdp2_vram_control_set(&vram_ctl);
-	vdp2_cram_mode_set(CRAM_MODE_RGB555_1024);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_0);
 
 	// Every tag page, its characters in the bank the case's CHARS names for its bank.
 	for (uint32_t b = 0; b < BANKS; b++) {

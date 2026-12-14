@@ -2,9 +2,10 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.6.0
+ *    Version:      0.6.1
  *    Created:      30-11-2026
  *    Modified:     12-12-2026 (#720: the rotation map; #721: half-transparent sprites; #718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
+ *                  14-12-2026 (0.6.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -27,7 +28,7 @@
 
 // Colour RAM in mode 1 (2048 RGB555 entries, VDP2 User's Manual ST-058-R2, 3.4, p. 43): the tile maps' palettes
 // from the first entry, the 256-colour sprites' from the middle. Half each is a choice, not a hardware fact.
-#define CRAM_MODE		1
+#define CRAM_MODE		VDP2_CRAM_MODE_1
 #define CRAM_MAPS_FIRST		0
 #define CRAM_SPRITES_FIRST	1024
 #define CRAM_MAPS_COUNT		(CRAM_SPRITES_FIRST - CRAM_MAPS_FIRST)

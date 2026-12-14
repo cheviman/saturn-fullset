@@ -2,9 +2,10 @@
  *    Name:         main.c
  *    Description:  The RAMCTL test's program (#389): a program that never sets its colour RAM mode, so the dump
  *                  holds RAMCTL as Janus's start leaves it; ramctl.py reads it. The control sets mode 0 itself.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      01-12-2026
  *    Modified:     01-12-2026
+ *                  14-12-2026 (0.1.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -18,7 +19,7 @@
 #endif
 
 // The control's mode: 0, the one Janus's start left before #389 (RAMCTL CRMD, ST-058-R2 p. 45).
-#define CONTROL_CRAM_MODE	0
+#define CONTROL_CRAM_MODE	VDP2_CRAM_MODE_0
 
 void
 main(void)

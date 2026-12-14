@@ -2,9 +2,10 @@
  *    Name:         vdp2_usage.c
  *    Description:  What is used of VDP2 VRAM and colour RAM (#388): the ranges added, dbgio's and the libraries'
  *                  colour RAM claims, counted once; see vdp2/usage.h.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      02-12-2026
  *    Modified:     02-12-2026
+ *                  14-12-2026 (0.1.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -25,10 +26,6 @@
 extern __typeof__(__dbgio_vdp2_default_vram_get) __dbgio_vdp2_default_vram_get __weak;
 extern __typeof__(__dbgio_vdp2_default_cram_get) __dbgio_vdp2_default_cram_get __weak;
 extern __typeof__(__dbgio_vdp2_cram_claim_get) __dbgio_vdp2_cram_claim_get __weak;
-
-// The colour RAM modes (vdp2/cram.h): mode 0 writes each entry in both 800H-byte halves (ST-058-R2 Figure 3.10, p.
-// 44).
-#define CRAM_MODE_0		0
 
 // Each memory's largest size, for the ranges added: colour RAM's in modes 1 and 2.
 static const uint32_t _MEMORY_SIZE[VDP2_USAGE_MEMORIES] = {
@@ -145,7 +142,8 @@ vdp2_usage_get(vdp2_usage_memory_t memory, vdp2_usage_t *usage)
 	assert(usage != NULL);
 
 	const bool cram = (memory == VDP2_USAGE_CRAM);
-	const bool folded = cram && (vdp2_cram_mode_get() == CRAM_MODE_0);
+	// Mode 0 writes each entry in both 800H-byte halves (ST-058-R2 Figure 3.10, p. 44)
+	const bool folded = cram && (vdp2_cram_mode_get() == VDP2_CRAM_MODE_0);
 	const uint32_t size = folded ? VDP2_CRAM_MODE_0_SIZE : _MEMORY_SIZE[memory];
 
 	_piece_count = 0;
