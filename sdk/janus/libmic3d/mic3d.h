@@ -91,6 +91,8 @@ __BEGIN_DECLS
  * CONFIG_MIC3D_CMDT_COUNT less one: 2047. One command more stops on an assert
  * that names the limit and its size
  *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
  * @param workarea The work area to initialize; its buffers must be non-NULL and correctly aligned.
  */
 extern void mic3d_init(workarea_mic3d_t *workarea);
@@ -108,6 +110,8 @@ extern void mic3d_init(workarea_mic3d_t *workarea);
 extern void camera_type_set(camera_type_t type);
 /**
  * Builds the camera matrix from the camera's position, target and up vector.
+ *
+ * Normalizes with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * @param camera The camera to look from; must not be NULL.
  *
@@ -199,6 +203,8 @@ extern void render_flags_set(render_flags_t flags);
 /**
  * Sets the field of view angle for the perspective projection.
  *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
  * @param fov_angle The angle in the SDK's angle type.
  *
  * @par Example
@@ -209,6 +215,8 @@ extern void render_flags_set(render_flags_t flags);
 extern void render_perspective_set(angle_t fov_angle);
 /**
  * Sets the scale factor for the orthographic projection.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * @param scale The scale in fixed point (16.16).
  *
@@ -221,6 +229,9 @@ extern void render_orthographic_set(fix16_t scale);
 /**
  * Sets the near plane's sort list level.
  *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
  * @param level The sort list level for the near plane.
  *
  * @par Example
@@ -232,6 +243,9 @@ extern void render_near_level_set(uint32_t level);
 /**
  * Sets the far plane's sort list level.
  *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
  * @param level The sort list level for the far plane.
  *
  * @par Example
@@ -242,6 +256,8 @@ extern void render_near_level_set(uint32_t level);
 extern void render_far_level_set(uint32_t level);
 /**
  * Sets the sort list buffer and its count, used for depth sorting of faces and inserted commands.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * @param sort_list_buffer The buffer for sort lists; must not be NULL.
  * @param count The number of sort lists; must be a power of two.
@@ -255,6 +271,9 @@ extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
 /**
  * Finishes the frame: sorts all accumulated commands, sets up the VDP1 subroutine call, and puts the command list to
  * the VDP1.
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
  *
  * @par Example
  * @code{.c}
@@ -272,6 +291,8 @@ extern uint32_t render_cmdt_count_get(void);
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
  * for the frame.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * @param mesh The mesh to draw; must not be NULL.
  * @param world_matrix The mesh's world transformation matrix; must not be NULL.
@@ -295,6 +316,9 @@ extern void render_mesh_xform(const mesh_t *mesh,
  * program that inserts Gouraud commands sets that pool, lit or not. cmdt and
  * its own table are never changed
  *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
  * @param cmdt The command to insert; must not be NULL.
  * @param depth_z The depth for sorting, a view-space z (negative in front).
  */
@@ -302,6 +326,9 @@ extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
 /**
  * Inserts a VDP1 command into the frame's sort without checking screen bounds; commands at or above
  * VDP1_CMDT_USER_CLIP_COORD are still rejected.
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
  *
  * @param cmdt The command to insert; must not be NULL.
  * @param depth_z The depth for sorting, a view-space z (negative in front).
@@ -320,6 +347,8 @@ extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
  * depth_value is the perspective's screen distance over z, or the
  * orthographic camera's z
  *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
  * @param world_matrix The mesh's world transformation matrix; must not be NULL.
  * @param point The world-space point to project; must not be NULL.
  * @param xform The output screen-space result; must not be NULL.
@@ -328,6 +357,8 @@ extern void render_point_xform(const fix16_mat43_t *world_matrix,
   const fix16_vec3_t *point, xform_t *xform);
 /**
  * Projects an array of world-space points through the camera and world matrix into screen-space xform_t values.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * @param world_matrix The world transformation matrix; must not be NULL.
  * @param points The array of world-space points; must not be NULL.

@@ -168,6 +168,7 @@ typedef struct render {
     };
 } __aligned(4) render_t;
 
+/* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
 void __render_init(void);
 int32_t __render_depth_normalize(fix16_t z);
 
