@@ -3395,19 +3395,25 @@ saturn_add_disc(game
 hand, and `cpu_ubc_stack_guard_clear` takes it away.
 
 When the start's description gives main a stack (`sys_start_t`'s `stack`), its `stack_end` says where that stack
-ends and the master's guard goes there; with no `stack_end` the end is unknown and the master has no guard (libsgl's
-start, #663).
+ends and the master's guard goes there; with no `stack_end` the end is unknown and the master has no guard (#663).
+libsgl's start gives the end above SGL's transfer list (#746): `TransList` + 240 bytes, rounded up to the guard's 256,
+from the program's own `TransList` and `MasterStack` (060FB900 with the default work area). A program on the SGL face
+gets the guard, as Janus's screen, with `sys_crash_screen_set`.
 
-The check, [`tests/stack`](tests/stack): seven discs from one `main.c`. A recursion without end on the master must
+The check, [`tests/stack`](tests/stack): eleven discs from one `main.c`. A recursion without end on the master must
 write `Stack overflow (master)` with the stack's bounds, the stack pointer within the guard and the PC in the
 program; the same on the slave, while the master goes on; the same recursion 100 levels deep must finish and
 print the sum it got back; and a recursion that goes 256 bytes past the stack's end and comes back must be reported
 by the guard, and with the guard taken away (the test's own control, one call apart) must come back and say how far it
 went, with nothing that reports it. The same recursion on a stack the start's description gives main must be reported
 with that stack's bounds, and with the guard at the IP's stack, as before #663 (its control), go past the end
-unreported. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
-stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the seven must fail that way. On an
-emulator without the user break controller the three discs that expect the guard's report fail.
+unreported. Four programs on the SGL face write the transfer list's 240 bytes and go below its end: with the default
+work area the report must name 060FB900 to 060FFC00, with the program's own `TransList` and `MasterStack` their bounds,
+with libsgl's start as it was before #746 (no `stack_end`, the control) nothing may report it, and with the guard at
+`TransList` (the other control) the list's own write must trip it. Each disc has a limit of 3 or 4 minutes (`LIMITS`):
+one that doesn't end is stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the eleven
+must fail that way. On an emulator without the user break controller the seven discs that expect the guard's report
+fail.
 
 ```
 python3 sdk/tests/stack.py build/sdk
