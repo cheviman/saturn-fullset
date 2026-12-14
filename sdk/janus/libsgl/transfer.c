@@ -2,9 +2,9 @@
  *    Name:         transfer.c
  *    Description:  SGL's transfer list (#788): slTransferEntry over Janus's frame list (vdp.h's vdp_dma_*), from
  *                  spec/sgl/system.md, "slTransferEntry"
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      14-12-2026
- *    Modified:     14-12-2026 (0.1.1: SGL's 2-byte step kept, an SGL exception, Sebas, #788)
+ *    Modified:     14-12-2026 (0.1.2: the room is sgl_layout.h's SGL_TRANS_LIST_ENTRIES, one definition with #746)
  *    Author:       Sebastian Toyos
  *
  *    SGL's list is a frame's copies that the SCU makes at the next V-blank-in, right after the VDP2 registers. Janus's
@@ -28,18 +28,18 @@
 
 #include "include/sl_def.h"
 #include "sgl_internal.h"
+#include "sgl_layout.h"
 
-/* The copies a frame's list takes: 20, the 240 bytes at TransList, 12 a copy (system.md, "The transfer list takes at
- * most 240 bytes at TransList"), whatever the program sets: MaxPolygons, the TV mode, the copies' size and TransList's
- * place didn't move it. */
-#define SGL_TRANSFER_ENTRIES	20
+/* The copies a frame's list takes are SGL_TRANS_LIST_ENTRIES, the 240 bytes at TransList, 12 a copy (system.md, "The
+ * transfer list takes at most 240 bytes at TransList"), whatever the program sets: MaxPolygons, the TV mode, the
+ * copies' size and TransList's place didn't move it. */
 
 void
 _sgl_transfer_init(void)
 {
 	/* Janus's list starts with room for 16 (DMA_QUEUE_REQUESTS_MAX_COUNT) on its heap. //? A heap with no room for
 	 * the 20 keeps Janus's 16: SGL's has its room at TransList, so a program can't run out of it there. */
-	(void)vdp_dma_capacity_set(SGL_TRANSFER_ENTRIES);
+	(void)vdp_dma_capacity_set(SGL_TRANS_LIST_ENTRIES);
 
 	/* SGL exception: the write address goes on 2 bytes for every copy, as SGL's table does (D2AD 0101, system.md,
 	 * slTransferEntry), where Janus's list gives each copy its destination's value (scu_dma_write_stride_get: 2
