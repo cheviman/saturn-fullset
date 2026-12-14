@@ -29,7 +29,11 @@ static fiber_stack_free_t _stack_free   = free;
 void
 fiber_init(void)
 {
-    _fiber_parent.reg_file.sp = (uintptr_t)cpu_dual_master_stack_get();
+    /* The pointer is held first and then cast: a cast applied to the call itself is what -Wbad-function-cast
+     * warns about (#764) */
+    void * const master_stack = cpu_dual_master_stack_get();
+
+    _fiber_parent.reg_file.sp = (uintptr_t)master_stack;
     _fiber_parent.reg_file.vbr = cpu_reg_vbr_get();
 }
 
