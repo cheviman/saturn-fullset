@@ -8,6 +8,8 @@
  *               sent at VBLANK-IN, #556)
  *               13-12-2026 (Sebastian Toyos: SF taken through smpc_smc_claim, which keeps the other CPU out too, #745)
  *               14-12-2026 (Sebastian Toyos: smpc_smc_call holds the lock until OREG31 is read, smpc_smc_hold, #757)
+ *               14-12-2026 (Sebastian Toyos: the parameters and COMREG written under the take's mask, smpc_smc_send and
+ *               smpc_smc_hold, #779)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -19,6 +21,7 @@
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <cpu/intc.h>
@@ -73,6 +76,23 @@ typedef enum cpu_smpc_cmd {
 /// SR's interrupt mask at its highest, I3-I0 at 15 (SH7604 hardware manual, 2.1.2, p. 16).
 #define SMPC_SMC_MASK_ALL 15
 
+/// The SMPC's parameter registers, IREG0 to IREG6 (ST-169-R1, p. 6): the most smpc_smc_send() and smpc_smc_hold()
+/// write.
+#define SMPC_SMC_IREG_COUNT 7
+
+/// INTBACK's IREG0 as smpc_smc_intback_call() takes it: bit 0 alone, the switch that asks for the SMPC's status
+/// (00H or 01H, ST-169-R1, INTBACK's parameters, p. 37).
+#define SMPC_SMC_INTBACK_IREG0_MASK 0x01
+
+/// INTBACK's IREG1 as smpc_smc_intback_call() takes it: bits 6-0, the mask it has always had (ST-169-R1, p. 37:
+/// P2MD1-P2MD0 in bits 7-6, P1MD1-P1MD0 in 5-4, PEN in 3, OPE in 1).
+/// //? Bit 7 is P2MD1: port 2's 0-byte mode (P2MD 11) can't be asked for through this call. Why it is dropped is not
+/// known; Janus's own INTBACK (smpc_peripheral.c) writes IREG1 itself.
+#define SMPC_SMC_INTBACK_IREG1_MASK 0x7F
+
+/// INTBACK's IREG2, always F0H (ST-169-R1, INTBACK's parameters, p. 38).
+#define SMPC_SMC_INTBACK_IREG2 0xF0
+
 /// @brief One try at taking the SMPC for a command: reads SF and, when it reads 0, sets it to 1 for the caller, with
 /// this CPU's interrupts masked and the other CPU kept out by a lock (smpc_smc.c, #745).
 /// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
@@ -81,22 +101,42 @@ typedef enum cpu_smpc_cmd {
 /// smpc_smc_hold()), with this CPU's interrupts as they are; false to give up then, or while a hold of this CPU's
 /// own is waiting for its result (the VBLANK-IN handler's one try).
 /// @return true when SF read 0 and is now the caller's, who writes the parameters and COMREG next.
+///
+/// @warning The claim gives this CPU's interrupts back as they were before it returns. A handler of this CPU's that
+/// comes before the caller's COMREG write and sends a command waits for good for an SF no command will clear (#779):
+/// a caller whose interrupts aren't masked through that write (Janus's VBLANK-IN handler's are, at its level 15)
+/// sends with smpc_smc_send() or smpc_smc_hold(), which write the command under the claim's own mask.
 extern bool smpc_smc_claim(bool spin);
 
-/// @brief Takes the SMPC for a command whose result the caller reads: waits for SF to read 0, takes it as
-/// smpc_smc_claim() does, and keeps the lock until smpc_smc_release(), so that neither Janus's VBLANK-IN INTBACK nor
-/// the other CPU's command can take SF between the command's end and the read of its result (#757). The SMPC writes
-/// a command's code to OREG31 when it begins one (ST-169-R1, p. 21), so a command that slipped in there gave the
-/// caller its own code.
-/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
+/// @brief Sends a command: waits for SF to read 0, takes it as smpc_smc_claim(true) does, and writes the parameters
+/// and COMREG before this CPU's interrupts are as they were again (#779), then gives the lock back.
+/// @chip SMPC (SF, IREG, COMREG), SH-2 (SR's interrupt mask, TAS.B)
 ///
-/// This CPU's interrupts stay as they are during the hold: the VBLANK-IN handler skips that field's INTBACK, and the
-/// other CPU waits for the lock. A handler that interrupts a hold of its own CPU's and sends a command goes on under
-/// that hold instead of waiting for good, and the interrupted caller then reads the handler's command's code.
+/// A handler of this CPU's that sends a command comes before SF's take, and its command goes out first, or after
+/// COMREG, and it waits for this one to end: never in between, where SF is taken and no command will clear it.
 ///
+/// @param command The command.
+/// @param iregs Its parameters, IREG0 first, or NULL with @p ireg_count 0.
+/// @param ireg_count How many, at most @ref SMPC_SMC_IREG_COUNT.
+extern void smpc_smc_send(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
+
+/// @brief Sends a command whose result the caller reads, as smpc_smc_send() does, and keeps the lock until
+/// smpc_smc_release(), so that neither Janus's VBLANK-IN INTBACK nor the other CPU's command can take SF between the
+/// command's end and the read of its result (#757). The SMPC writes a command's code to OREG31 when it begins one
+/// (ST-169-R1, p. 21), so a command that slipped in there gave the caller its own code.
+/// @chip SMPC (SF, IREG, COMREG), SH-2 (SR's interrupt mask, TAS.B)
+///
+/// This CPU's interrupts are masked from SF's take to the COMREG write (#779) and as they were for the rest of the
+/// hold: the VBLANK-IN handler skips that field's INTBACK, and the other CPU waits for the lock. A handler that
+/// interrupts a hold of its own CPU's and sends a command goes on under that hold instead of waiting for good, and the
+/// interrupted caller then reads the handler's command's code.
+///
+/// @param command The command.
+/// @param iregs Its parameters, IREG0 first, or NULL with @p ireg_count 0.
+/// @param ireg_count How many, at most @ref SMPC_SMC_IREG_COUNT.
 /// @return true when this call took the lock, false when this CPU held it already (the call was made from a
 /// handler that interrupted a hold); either way it goes to smpc_smc_release().
-extern bool smpc_smc_hold(void);
+extern bool smpc_smc_hold(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
 
 /// @brief Gives back the lock smpc_smc_hold() took, once the command's result is read.
 /// @chip SH-2 (SR's interrupt mask)
@@ -113,6 +153,9 @@ extern void smpc_smc_release(bool held);
 /// functions that handle the call to SMPC commands.
 ///
 /// @param enter true before a command is written (SF is then set), false to wait for one to end.
+///
+/// @warning With @p enter, the caller's parameters and COMREG go out with this CPU's interrupts as they are, as
+/// smpc_smc_claim() says: smpc_smc_send() writes them under the claim's mask (#779).
 static inline void __always_inline
 smpc_smc_wait(bool enter)
 {
@@ -148,9 +191,7 @@ smpc_smc_wait(bool enter)
 static inline uint8_t __always_inline
 smpc_smc_call(cpu_smpc_cmd_t cmd)
 {
-        const bool held = smpc_smc_hold();
-
-        MEMORY_WRITE(8, SMPC(COMREG), cmd);
+        const bool held = smpc_smc_hold(cmd, NULL, 0);
 
         smpc_smc_wait(false);
 
@@ -215,13 +256,13 @@ static inline uint8_t __always_inline
 smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
 {
         /* Fetch peripheral data "SMPC" status */
-        smpc_smc_wait(true);
+        const uint8_t iregs[] = {
+                ireg0 & SMPC_SMC_INTBACK_IREG0_MASK,
+                ireg1 & SMPC_SMC_INTBACK_IREG1_MASK,
+                SMPC_SMC_INTBACK_IREG2
+        };
 
-        MEMORY_WRITE(8, IREG(0), ireg0 & 0x01);
-        MEMORY_WRITE(8, IREG(1), ireg1 & 0x7F);
-        MEMORY_WRITE(8, IREG(2), 0xF0);
-
-        MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_INTBACK);
+        smpc_smc_send(SMPC_SMC_INTBACK, iregs, sizeof(iregs));
 
         return 0;
 }
@@ -314,9 +355,7 @@ smpc_smc_sshon_call(void)
 __noreturn static inline void __always_inline
 smpc_smc_sysres_call(void)
 {
-        smpc_smc_wait(true);
-
-        MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_SYSRES);
+        smpc_smc_send(SMPC_SMC_SYSRES, NULL, 0);
 
         smpc_smc_wait(false);
 

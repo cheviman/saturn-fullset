@@ -3077,7 +3077,12 @@ take of SF until OREG31 is read (`smpc_smc_hold`, `smpc_smc_release`), with inte
 skips that field's INTBACK and the other CPU waits for the lock. The `_tail` discs (`smpc_race_tail` and
 `smpc_race_slave_tail`) time each shot's SNDOFF to end at VBLANK-IN instead of starting there; their controls send the
 commands as before #757 (OREG31 read after the lock is given back) and must read OREG31s that aren't their command's.
-Not measured on the console.
+A handler that sends a command never meets one taken and not yet sent (#779): once SF is taken only a command clears
+it, so `smpc_smc_send` and `smpc_smc_hold` write the parameters and COMREG under the take's own mask, and a handler
+comes before the take or after COMREG. The `_nested` discs sweep the master's FRT compare across main's SNDOFF, its
+handler sending SNDON: `smpc_race_nested` must end, with handlers on both sides of main's take and COMREG, and
+`smpc_race_nested_control`, which sends as before #779 (`smpc_smc_wait(true)`, then COMREG), must hang there, as the
+slave reports on its SCI. Not measured on the console.
 
 ```
 python3 sdk/tests/smpc_race.py build/sdk

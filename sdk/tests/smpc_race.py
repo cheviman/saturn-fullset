@@ -4,11 +4,12 @@ Name:         smpc_race.py
 Description:  A program's SMPC commands against the INTBACK Janus sends at VBLANK-IN (#556), on the native emulator:
               builds sdk/tests/smpc_race, runs its discs with --sci-out and --events, and counts in the events the
               commands written to COMREG while the one before them hadn't been seen ending
-Version:      0.3.0
+Version:      0.4.0
 Created:      13-12-2026
 Modified:     13-12-2026
               13-12-2026 (0.2.0: the slave's discs, #745)
               14-12-2026 (0.3.0: the tail discs, #757)
+              14-12-2026 (0.4.0: the nested discs, #779)
 Author:       Sebastian Toyos
 
 Why it is built this way (#556): the reference is ST-169-R1, not the emulator's output.
@@ -35,7 +36,17 @@ Why it is built this way (#556): the reference is ST-169-R1, not the emulator's 
   is read); smpc_race_tail_control and smpc_race_slave_tail_control as smpc_smc_call did before #757 (SF taken under
   the lock, OREG31 read after the lock is given back): they must show wrong answers, or the sweep met no INTBACK in
   that window and proves nothing.
-The draft of this script was the local worker's, reviewed.
+- The nested discs (#779, nested.c): once SF is taken, only a command clears it (ST-169-R1, 2.2, p. 13), so a handler
+  that comes between SF's take and the COMREG write and sends a command waits for good. The master's FRT compare is
+  swept across main's SNDOFF and its handler sends SNDON. smpc_race_nested sends main's command as Janus does (the
+  take, the parameters and COMREG with the interrupts masked): it must end, with handlers both before main's take and
+  after its COMREG ("before" and "nested" above 0), every answer one of the two commands and every handler's its
+  own. smpc_race_nested_control sends as smpc_smc_call did before #779 (smpc_smc_wait(true), then COMREG): it must
+  hang there, which the slave reports on its SCI: main in its call, the handler in, and SF at 1 with the master's
+  shot count stopped for two of the FRT's periods (37 to 39 ms, past a missed compare's one period and over 1000
+  times a command's 30 us, table 2.1, p. 12), so no command was given. These discs run without --events: a hung
+  master reads SF millions of times.
+The draft of this script was the local worker's, reviewed; nested.c's draft too.
 
     py sdk/tests/smpc_race.py <repository's build of the sdk> [--keep <folder>]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -67,9 +78,20 @@ SHOTS = (2 * 48 + 1) * 4
 # The dual issues listed, at most.
 DUAL_LISTED = 8
 
+# The nested discs (#779): the program starts near frame 664 and its sweep takes a few fields; the slave's report of a
+# hang comes 37 to 39 ms after it.
+FRAMES_NESTED = 1200
+# nested.c's SHOT_COUNT: NESTED_TICKS (64) offsets, SHOT_SUBSTEPS (4) each.
+NESTED_SHOTS = 64 * 4
+# nested.c's PHASE_IN_CALL.
+PHASE_IN_CALL = 1
+
 EVENT = re.compile(r"ev ([rw])(\d) a=([0-9a-f]{8}) v=([0-9a-f]{8}) m=([0-9a-f]{8}) mc=(\d+)")
 RESULT = re.compile(r"smpc_race: shots (\d+) period (\d+) wrong (\d+)")
 TAIL = re.compile(r"smpc_race: tail (\d+)")
+NESTED = re.compile(r"smpc_race: nested shots (\d+) early (\d+) before (\d+) nested (\d+) late (\d+) wrong (\d+) "
+	r"handler_wrong (\d+)")
+HUNG = re.compile(r"smpc_race: nested hung at shot (\d+) phase (\d+) handler (\d+) sf (\d+)")
 
 
 def count_events(lines):
@@ -103,10 +125,10 @@ def count_events(lines):
 	return {"commands": commands, "intbacks": intbacks, "dual": dual, "dual_at": dual_at}
 
 
-def read_sci_lines(out_file):
-	"""The master's SCI lines from out_file, as sci_project.run_disc_frames does."""
+def read_sci_lines(out_file, which="master"):
+	"""One CPU's SCI lines from out_file ("master" or "slave"), as sci_project.run_disc_frames does."""
 	try:
-		chars = [(frame, b) for (frame, cpu, _, b) in parse_sci_out(out_file) if cpu == "master"]
+		chars = [(frame, b) for (frame, cpu, _, b) in parse_sci_out(out_file) if cpu == which]
 	except ValueError as e:
 		raise sci_project.ProjectError(f"FAIL: {e}")
 	lines = []
@@ -121,13 +143,19 @@ def read_sci_lines(out_file):
 	return lines
 
 
-def run_emulator(run, base, disc):
+def run_emulator(run, base, disc, nested=False):
 	"""Runs the disc with --sci-out and --events and counts its events as they come (count_events): the counts and
-	the master's SCI lines."""
+	the master's SCI lines. A nested disc runs without --events and gives the slave's lines too."""
 	cue = base / "build" / f"{disc}.cue"
 	if not cue.is_file():
 		raise sci_project.ProjectError(f"FAIL: {cue} was not built")
 	out_file = base / f"{disc}-sci-out.txt"
+	if nested:
+		cmd = [str(run.path), str(cue), str(FRAMES_NESTED), run.bios, "--sci-out", str(out_file)]
+		rc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+		if rc not in (0, 1):
+			raise sci_project.ProjectError(f"FAIL {disc}: exit {rc}")
+		return None, (read_sci_lines(out_file), read_sci_lines(out_file, "slave"))
 	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
 		f"--events={EVENTS_FROM}-{FRAMES}"]
 	proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -241,9 +269,52 @@ def check_disc(disc, sci_lines, counts, role):
 	return failed, checks
 
 
+def check_nested(disc, master_lines, slave_lines, role):
+	"""Checks a nested disc (#779) by its role: "nested" or "nested_control". Returns (failed, checks)."""
+	results = []
+	done = "smpc_race: done" in master_lines
+	nested = None
+	hung = None
+	for line in master_lines:
+		m = NESTED.match(line)
+		if m:
+			nested = [int(g) for g in m.groups()]
+	for line in slave_lines:
+		m = HUNG.match(line)
+		if m:
+			hung = [int(g) for g in m.groups()]
+
+	if nested is not None:
+		shots, early, before, inside, late, wrong, handler_wrong = nested
+		print(f"  {disc}: {shots} shots, early {early}, before {before}, nested {inside}, late {late}, "
+			f"wrong {wrong}, handler wrong {handler_wrong}")
+	if hung is not None:
+		print(f"  {disc}: hung at shot {hung[0]}, phase {hung[1]}, handler {hung[2]}, SF {hung[3]}")
+
+	if role == "nested_control":
+		results.append(("no done line: the control hangs", not done))
+		results.append(("the slave reports the hang", hung is not None))
+		results.append(("hung in main's call, inside the handler, SF at 1",
+			hung is not None and hung[1] == PHASE_IN_CALL and hung[2] == 1 and hung[3] == 1))
+	else:
+		results.append(("done line present", done))
+		results.append(("no hang reported", hung is None))
+		results.append((f"shots == {NESTED_SHOTS}", nested is not None and nested[0] == NESTED_SHOTS))
+		results.append(("handlers before main's take and after its COMREG (before > 0, nested > 0)",
+			nested is not None and nested[2] > 0 and nested[3] > 0))
+		results.append(("every answer one of the two commands", nested is not None and nested[5] == 0))
+		results.append(("every handler read its own command", nested is not None and nested[6] == 0))
+
+	failed = 0
+	for name, ok in results:
+		print(f"{'ok  ' if ok else 'FAIL'} {disc}: {name}")
+		failed += 0 if ok else 1
+	return failed, len(results)
+
+
 def main():
 	parser = argparse.ArgumentParser(
-		description="The test of the SMPC race fixes (#556, #745, #757) on the native emulator.")
+		description="The test of the SMPC race fixes (#556, #745, #757, #779) on the native emulator.")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -269,12 +340,16 @@ def main():
 		discs = (("smpc_race", "fix"), ("smpc_race_control", "dual_control"),
 			("smpc_race_slave", "fix"), ("smpc_race_slave_control", "dual_control"),
 			("smpc_race_tail", "fix"), ("smpc_race_tail_control", "tail_control"),
-			("smpc_race_slave_tail", "fix"), ("smpc_race_slave_tail_control", "tail_control"))
+			("smpc_race_slave_tail", "fix"), ("smpc_race_slave_tail_control", "tail_control"),
+			("smpc_race_nested", "nested"), ("smpc_race_nested_control", "nested_control"))
 		# The runs on as many threads, their results in the discs' order.
 		with ThreadPoolExecutor(max_workers=len(discs)) as pool:
-			outcomes = list(pool.map(lambda d: run_emulator(run, base, d[0]), discs))
+			outcomes = list(pool.map(lambda d: run_emulator(run, base, d[0], d[1].startswith("nested")), discs))
 		for (disc, role), (counts, sci_lines) in zip(discs, outcomes):
-			failed, checks = check_disc(disc, sci_lines, counts, role)
+			if role.startswith("nested"):
+				failed, checks = check_nested(disc, sci_lines[0], sci_lines[1], role)
+			else:
+				failed, checks = check_disc(disc, sci_lines, counts, role)
 			total_failed += failed
 			total_checks += checks
 

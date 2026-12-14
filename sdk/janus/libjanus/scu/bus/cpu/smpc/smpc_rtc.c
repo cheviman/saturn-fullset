@@ -7,6 +7,7 @@
  * Modified:     13-12-2026 (Sebastian Toyos: SETTIME's day of the week and day where ST-169-R1 puts them, SF taken
  *               before its parameters, and smpc_rtc_time_bcd_to's year digits in order, #749)
  *               14-12-2026 (Sebastian Toyos: SETTIME holds the lock until OREG31 is read, smpc_smc_hold, #757)
+ *               14-12-2026 (Sebastian Toyos: SETTIME's parameters and COMREG written by smpc_smc_hold, #779)
  */
 
 #include <smpc/rtc.h>
@@ -34,22 +35,23 @@ static void _bcd_year_convert(uint16_t year, uint8_t *digits);
 uint8_t
 smpc_rtc_settime_call(const smpc_time_t *time)
 {
+        const uint8_t iregs[] = {
+                time->year >> 8,
+                time->year & 0xFF,
+                ((time->week_day & SETTIME_WEEK_DAY_MASK) << SETTIME_WEEK_DAY_SHIFT) |
+                    (time->month & SETTIME_MONTH_MASK),
+                time->day,
+                time->hours,
+                time->minutes,
+                time->seconds
+        };
+
         /* SF first, then the parameters, then the command (ST-169-R1, 2.2, p. 13): IREG0 is also how the program
          * answers an INTBACK between its batches (continue and break, p. 50, figure 3.7, p. 58), so parameters written
-         * while one runs would reach it. The lock is kept until OREG31 is read, so no other command can begin and
-         * write its own code there first (#757). */
-        const bool held = smpc_smc_hold();
-
-        MEMORY_WRITE(8, IREG(0), time->year >> 8);
-        MEMORY_WRITE(8, IREG(1), time->year & 0xFF);
-        MEMORY_WRITE(8, IREG(2), ((time->week_day & SETTIME_WEEK_DAY_MASK) << SETTIME_WEEK_DAY_SHIFT) |
-            (time->month & SETTIME_MONTH_MASK));
-        MEMORY_WRITE(8, IREG(3), time->day);
-        MEMORY_WRITE(8, IREG(4), time->hours);
-        MEMORY_WRITE(8, IREG(5), time->minutes);
-        MEMORY_WRITE(8, IREG(6), time->seconds);
-
-        MEMORY_WRITE(8, SMPC(COMREG), SMPC_RTC_SETTIME);
+         * while one runs would reach it. smpc_smc_hold writes them and the command under the take's mask, so no
+         * handler of this CPU's comes in between (#779), and keeps the lock until OREG31 is read, so no other command
+         * can begin and write its own code there first (#757). */
+        const bool held = smpc_smc_hold(SMPC_RTC_SETTIME, iregs, sizeof(iregs));
 
         smpc_smc_wait(false);
 

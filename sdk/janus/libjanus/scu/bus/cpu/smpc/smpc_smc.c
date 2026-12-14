@@ -2,11 +2,13 @@
  *    Name:         smpc_smc.c
  *    Description:  The SMPC's claim before a command, the same for both CPUs and for Janus's VBLANK-IN INTBACK (#745):
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
- *                  CPU out; and the hold of a command whose result is read, the lock kept until it is read (#757)
- *    Version:      0.2.0
+ *                  CPU out; the hold of a command whose result is read, the lock kept until it is read (#757); and
+ *                  the parameters and COMREG written under the same mask as SF's take (#779)
+ *    Version:      0.3.0
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
+ *                  14-12-2026 (0.3.0: smpc_smc_send, the hold writes the command too, #779)
  *    Author:       Sebastian Toyos
  *
  *    Why. A command is issued only once SF reads 0, and whoever issues it sets SF to 1 before the parameters and
@@ -40,8 +42,18 @@
  *    for a lock its own CPU gives back only once the handler returns; it finds its own CPU there and sends its command
  *    under that hold, which still keeps the other CPU out, and leaves the lock as it was.
  *    //? Then the interrupted caller reads the handler's command's code: a command from a handler that interrupts one
- *    of its own CPU's has no right result for the interrupted one, as before #757. A handler that lands between SF's
- *    take and the COMREG write waits for good for an SF no command will clear, as it did before #757 too.
+ *    of its own CPU's has no right result for the interrupted one, as before #757.
+ *
+ *    The send (#779). Once SF is taken, nothing but the command clears it. A handler of this CPU's that ran between
+ *    SF's take and the COMREG write, and sent a command, waited for SF to read 0 for good: it did since #556, as the
+ *    take gave this CPU's interrupts back before the caller wrote COMREG. So smpc_smc_send and smpc_smc_hold write the
+ *    parameters and COMREG themselves, before this CPU's interrupts are as they were again: a handler comes before
+ *    the take, and its command goes out first, or after COMREG, and it waits for that command to end. The mask now
+ *    lasts SF's take, at most the SMPC's 7 parameters (ST-169-R1, IREG0-IREG6, p. 6) and COMREG, a few more of the
+ *    SMPC's bus cycles against a command's 30 us the hold waits unmasked. smpc_smc_claim is left to callers whose
+ *    interrupts are masked through their COMREG write already, as Janus's VBLANK-IN handler's are at its level 15,
+ *    and to smpc_smc_wait(true), whose caller writes after it (smc.h says so).
+ *
  *    //? A slave that crashes during a hold leaves the lock taken, and the master's __reset, which sends CDOFF and
  *    SSHOFF, waits for it for good. Before #757 the slave kept the lock for a few masked instructions only.
  *    //? TAS.B between the two SH-2 of the console: the manual's statement above is all there is; atomic.c relies on
@@ -50,6 +62,7 @@
  *    lock that never frees.
  */
 
+#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -188,8 +201,24 @@ smpc_smc_claim(bool spin)
 	}
 }
 
-bool
-smpc_smc_hold(void)
+// The parameters, then the command (ST-169-R1, 2.2, p. 13), with SF taken and this CPU's interrupts masked by the
+// caller. IREG0 is also how the program answers an INTBACK between its batches (p. 50), so none goes out before SF
+// is the caller's.
+static inline void __always_inline
+_issue(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count)
+{
+	for (uint32_t i = 0; i < ireg_count; i++) {
+		MEMORY_WRITE(8, IREG(i), iregs[i]);
+	}
+
+	MEMORY_WRITE(8, SMPC(COMREG), command);
+}
+
+// SF waited for at 0, then taken under the lock and the command written, these with this CPU's interrupts masked
+// (#779). keep: the lock stays after COMREG, for the caller to read the result (a hold), or goes back at once (a
+// send). Returns true when this call took the lock and kept it.
+static inline bool __always_inline
+_take_issue(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count, bool keep)
 {
 	volatile uint8_t * const reg_sf = (volatile uint8_t *)SMPC(SF);
 	const uint8_t self = _self();
@@ -212,20 +241,45 @@ smpc_smc_hold(void)
 			continue;
 		}
 
-		if (_sf_take()) {
-			cpu_intc_mask_set(level);
+		const bool free = _sf_take();
 
-			return (lock == SMC_LOCK_TAKEN);
+		if (free) {
+			_issue(command, iregs, ireg_count);
 		}
 
-		// SF was taken between the wait and the lock: by this CPU's VBLANK-IN handler, or by the other CPU before
-		// this try took the lock.
-		if (lock == SMC_LOCK_TAKEN) {
+		// Kept only by the call that took it: a hold this CPU was in already, interrupted by this call, keeps it.
+		const bool held = (free && keep && (lock == SMC_LOCK_TAKEN));
+
+		if ((lock == SMC_LOCK_TAKEN) && !held) {
 			_lock_give();
 		}
 
 		cpu_intc_mask_set(level);
+
+		if (free) {
+			return held;
+		}
+
+		// SF was taken between the wait and the lock: by this CPU's VBLANK-IN handler, or by the other CPU before
+		// this try took the lock.
 	}
+}
+
+void
+smpc_smc_send(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count)
+{
+	// Before anything is taken: an assert's screen sends commands too.
+	assert(ireg_count <= SMPC_SMC_IREG_COUNT);
+
+	(void)_take_issue(command, iregs, ireg_count, false);
+}
+
+bool
+smpc_smc_hold(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count)
+{
+	assert(ireg_count <= SMPC_SMC_IREG_COUNT);
+
+	return _take_issue(command, iregs, ireg_count, true);
 }
 
 void
