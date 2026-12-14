@@ -841,10 +841,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `vdp1_vram_partitions_set` cuts (textures, lookup tables, Gouraud tables), its references in work
   RAM and the region itself as the pool, so nothing of the bookkeeping is written where the VDP1
   reads. TLSF (libjanus's malloc) keeps a header in front of every block, inside the memory it
-  manages; pagep is memb with power-of-two pages and the SH-2's divider. Everything starts on 8 bytes,
-  as CMDSRCA, CMDCOLR and CMDGRDA count. A lookup table (32 bytes) and a Gouraud table (8) are one
-  block each; the characters' block is the program's choice, 32 by default (an 8x8 cell at 4 bits a
-  dot; the references cost 1/16 of the region) or 8 (1/4). Loads go on Janus's VBLANK-IN DMA queue;
+  manages; pagep is memb with power-of-two pages and the SH-2's divider (taken out of Janus on 14-12-2026,
+  #783: nothing called it). Everything starts on 8 bytes, as CMDSRCA, CMDCOLR and CMDGRDA count. A lookup
+  table (32 bytes) and a Gouraud table (8) are one block each; the characters' block is the program's
+  choice, 32 by default (an 8x8 cell at 4 bits a dot; the references cost 1/16 of the region) or 8 (1/4). Loads go on
+  Janus's VBLANK-IN DMA queue;
   whether one can land under a frame the VDP1 is still drawing is `//?` until the console says
   (#1-#3).
 - **Tile sets and sprite sheets are our own code, not satconv** (Sebas, 20-11-2026, #129). libyaul's satconv

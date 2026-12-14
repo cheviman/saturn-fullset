@@ -9,7 +9,8 @@
  *                  (model_draw.c) walks a model with them.
  *    Version:      0.1.1
  *    Created:      09-12-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     14-12-2026 (0.1.1: which functions divide with the DIVU, #782);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -404,6 +405,8 @@ model_shift_coord(fix16_t v)
 
 /// The model's points through view's matrix and projection, into view's placed.
 ///
+/// With MODEL_PROJECTION_PERSPECTIVE it divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+///
 /// @param model The model whose points are to be placed.
 /// @param view The view with its matrix and projection; the placed points are written into view->placed.
 extern void model_points_place(const model_t *model, const model_view_t *view);
@@ -422,6 +425,8 @@ extern void model_points_place(const model_t *model, const model_view_t *view);
 /// and then list's put. The other words are what take gave. A face's back is looked at when it is drawn from one
 /// side only or lit, and a face drawn from one side only whose back is seen is left out. A face left out, by its
 /// limits or its side, leaves the key a later MODEL_DEPTH_PREVIOUS face takes as it was.
+///
+/// With MODEL_PROJECTION_PERSPECTIVE it divides with the DIVU: not from an interrupt handler (cpu/divu.h).
 ///
 /// @param model The model to draw.
 /// @param view The view with its matrix, projection, depth limits, cull rule, light and depth cue.

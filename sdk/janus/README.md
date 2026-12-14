@@ -36,6 +36,14 @@ name like `yaul_p10.adp` renamed would no longer fit ISO 9660 level 1 and the pr
 names. A `cd/` with no `Makefile` beside it, as libyaul's `kernel/fs/cd`, is renamed as everything else.
 [`../tests/rebrand_cd.py`](../tests/rebrand_cd.py) checks it.
 
+## What was taken out since
+
+libjanus's page pool (`kernel/mm/pagep`, `mm/pagep.h`) is not here (#783): nothing called it, and memb gives
+what it gave: a pool of equal blocks, over the caller's memory or the heap, and contiguous runs of them. A
+libyaul program's `pagep_pool_init`, `pagep_pool_hwram_alloc`, `pagep_page_alloc` and `pagep_free` are
+`memb_memb_init`, `memb_memb_alloc`, `memb_contiguous_alloc` and `memb_free`; the number of blocks a size
+takes is the program's to work out (memb asks nothing of the block's size).
+
 ## Bringing in an upstream fix
 
 Run `rebrand.py` on the old and on the new libyaul commit into two folders under `build/`, diff the two
