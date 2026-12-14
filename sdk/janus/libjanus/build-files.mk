@@ -92,7 +92,6 @@ LIB_SRCS+= \
 	kernel/mm/arena.c \
 	kernel/mm/memb.c \
 	kernel/mm/memb-internal.c \
-	kernel/mm/pagep.c \
 	kernel/mm/mm_stats.c
 
 # TLSF is required
@@ -346,7 +345,6 @@ INSTALL_HEADER_FILES+= \
 INSTALL_HEADER_FILES+= \
 	./kernel/mm/:arena.h:janus/mm/ \
 	./kernel/mm/:memb.h:janus/mm/ \
-	./kernel/mm/:pagep.h:janus/mm/ \
 	./kernel/mm/:mm_stats.h:janus/mm/ \
 	./kernel/mm/:lwram.h:janus/mm/ \
 	./kernel/mm/:dram_cart_heap.h:janus/mm/
