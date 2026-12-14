@@ -1,7 +1,7 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.4
+	Version:      0.2.5
 	Created:      28-11-2026
 	Modified:     14-12-2026
 	Author:       Sebastian Toyos
@@ -255,11 +255,11 @@ the verdict and nothing else:
   counters are not compared: they hold each build's own code. The comparison can start at a given
   frame: the BIOS boots each disc from its own boot area (the first 16 sectors), so two discs whose
   boot areas differ can differ before their programs start, near frame 690.
-- **The first frame that differs.** Color RAM and VDP2's registers are not hashed per frame by the
-  native, so they are compared from memory dumps, at that frame or at the last one, and their
-  first differing frame is found by halving the interval. `//?` That search assumes a difference,
-  once it starts, stays; a difference that came and went before it is not excluded (#272: the
-  native hashing both every frame).
+- **The first frame that differs.** Color RAM and VDP2's registers are read through the native's
+  MCP (#11) after every frame, in every program (Sebas, 14-12-2026, #16), so no frame is left out
+  and no halving is needed. The read goes through the bus, as a CPU reads them, so the read-only
+  registers give what the chip returns (TVSTAT's status, HCNT's and VCNT's latch), where the
+  native's dump holds 00 (#363). The read after N frames is the trace's frame N - 1, as a dump is.
 - **At that frame, for each of VDP1 VRAM, VDP2 VRAM, color RAM, VDP2 registers and sound RAM:** how
   many bytes differ, in how many runs (differing bytes at most 4 apart are one run), and the first
   16 runs as an address range with the reference's bytes and the candidate's (the first 8 of each
@@ -302,10 +302,8 @@ and never from what a candidate does. A difference anywhere else, or against its
   tables are found in the reference only, never in the candidate. (#509's verdict, 08-12-2026: the
   three cubes of `sdk/tests/sgl_cubes` and the list probes of #386 items 7 and 12, linked with SGL,
   hold the two addresses there and nowhere else.)
-  For a program whose VDP1 VRAM changes in every frame, the spec side reads VDP1 VRAM, color RAM
-  and VDP2's registers after every frame through the native's MCP (#11) and applies the rules to
-  each frame, so no halving is needed for those two either. The read after N frames is the trace's
-  frame N - 1, as a dump is. Measured on the native at bb545e51: the read after 1500 frames equals
+  For a program whose VDP1 VRAM changes in every frame, the spec side reads VDP1 VRAM too after
+  every frame through the native's MCP (#11) and applies the rules to each frame. Measured on the native at bb545e51: the read after 1500 frames equals
   the dump byte for byte; the reference against a second run of itself is EQUAL in every frame; and
   one byte changed in an END table is a DIFFER at +0x00, +0x01, +0x1E and +0x1F, a wrong address at
   +0x02 and +0x09, and no difference from +0x0A to +0x1D.
@@ -313,6 +311,18 @@ and never from what a candidate does. A difference anywhere else, or against its
   (ST-058-R2), but the native's dump kept what was last written there, so they weren't compared
   until #363 was done. #363 was closed on 03-12-2026 and they are compared again: on #16's 21 discs
   (14-12-2026, main 51fd3c29's native) they are equal in every frame from 683, read through the MCP.
+- **HCNT, 0x008-0x009 of VDP2's registers** (Sebas, 14-12-2026, #16): read only, and with EXTEN's
+  EXLTEN at 0 it holds the H counter latched when the CPU last read EXTEN (ST-058-R2 section 2.5),
+  so its value is the dot that read fell on: a time of the code that reads it, not a state either
+  library leaves. Two programs linked with SGL itself differ there: in #16's event probe the
+  references of s0 and s2 hold 0264 and 025C, their last EXTEN reads, in slInitSystem, 13 master
+  cycles apart. A verdict doesn't compare timing, so these two bytes aren't compared; VCNT
+  (0x00A-0x00B) is. What that lets through is a candidate whose last EXTEN read falls on another
+  dot, or that never reads EXTEN, which only a program that reads HCNT back could tell; the native's
+  HCNT isn't the console's either (#786). The rule's controls (14-12-2026, main 51fd3c29's native,
+  the reference s2 against a copy of its own run with one byte changed in every frame's register
+  read and in the dump): at 0x008 or 0x009 no difference; at 0x004, 0x007, 0x00A and 0x00B a
+  DIFFER. Under it #16's 21 discs on libsgl at main 51fd3c29 are EQUAL in every frame from 683.
 - **A second window's local coordinates command, words 10 and 11** (#509, Sebas, 08-12-2026): in a
   frame with two windows SGL leaves there an address of its own work area (`sgl/sprite.md`, "A
   second window's two commands"), which a program without SGL's code can't work out. In every table
