@@ -13401,8 +13401,10 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   entry name Pixel Operator, the CC0 fonts of #751; isr_setters and isr_race join the README's checks), 3cb061a8
   (rotation_plane.c's RBG1 exclusive-monitor comment, the last prose run of 8 words shared with the manuals, which
   s05-quotes left because the file was s05-vdp's; #724). The spec side's branch for #772 and #773
-  (b3fa599a, bdaf381a, a397c539 with the console's answers) is not merged: it waits for Sebas's review, as #746's
-  did.
+  (b3fa599a, bdaf381a, a397c539 with the console's answers) was merged after the push, at Sebas's word (db46c584);
+  libsgl's face regenerated from its record (0b06fdd7: sl_def.h's declaration and sgl_names.txt's name, no program's
+  hash moved on Windows or Linux; gen_interface's check, sgl_interface and sgl_names pass); slTransferEntry itself,
+  over a frame's transfer list of Janus's, is #788.
   - **Decided in the round:**
     - #751: CC0 fonts (Sebas): Pixel Operator 2018.10.04-1 (CC0) and a BDF made from it by `make_bdf.py`, DejaVu and
       Spleen gone.
