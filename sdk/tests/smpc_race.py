@@ -2,12 +2,13 @@
 """
 Name:         smpc_race.py
 Description:  A program's SMPC commands against the INTBACK Janus sends at VBLANK-IN (#556), on the native emulator:
-              builds sdk/tests/smpc_race, runs its two discs with --sci-out and --events, and counts in the events the
+              builds sdk/tests/smpc_race, runs its discs with --sci-out and --events, and counts in the events the
               commands written to COMREG while the one before them hadn't been seen ending
-Version:      0.2.0
+Version:      0.3.0
 Created:      13-12-2026
 Modified:     13-12-2026
               13-12-2026 (0.2.0: the slave's discs, #745)
+              14-12-2026 (0.3.0: the tail discs, #757)
 Author:       Sebastian Toyos
 
 Why it is built this way (#556): the reference is ST-169-R1, not the emulator's output.
@@ -25,6 +26,15 @@ Why it is built this way (#556): the reference is ST-169-R1, not the emulator's 
   under a TAS.B lock both CPUs and the VBLANK-IN handler use); smpc_race_slave_control as smpc_smc_call did after
   #556 (SF taken with the slave's own interrupts masked, nothing against the master): it must show dual issues. The
   native prints the master's PC with every event, whoever made the access, so a dual issue's PC is the master's.
+- The tail discs (#757): the same sweep, but each shot's SNDOFF is timed to end at VBLANK-IN rather than to start
+  there (main.c measures one command's length first and prints it as 'smpc_race: tail N'). The SMPC writes a
+  command's code to OREG31 when it begins the command (ST-169-R1, the result parameters, p. 21; the native does it
+  at the COMREG write), so an INTBACK that Janus's VBLANK-IN handler sends after SF reads 0 and before the caller
+  reads OREG31 gives the caller INTBACK's code.
+  smpc_race_tail and smpc_race_slave_tail send the commands as Janus does (smpc_smc_call keeps the lock until OREG31
+  is read); smpc_race_tail_control and smpc_race_slave_tail_control as smpc_smc_call did before #757 (SF taken under
+  the lock, OREG31 read after the lock is given back): they must show wrong answers, or the sweep met no INTBACK in
+  that window and proves nothing.
 The draft of this script was the local worker's, reviewed.
 
     py sdk/tests/smpc_race.py <repository's build of the sdk> [--keep <folder>]
@@ -59,6 +69,7 @@ DUAL_LISTED = 8
 
 EVENT = re.compile(r"ev ([rw])(\d) a=([0-9a-f]{8}) v=([0-9a-f]{8}) m=([0-9a-f]{8}) mc=(\d+)")
 RESULT = re.compile(r"smpc_race: shots (\d+) period (\d+) wrong (\d+)")
+TAIL = re.compile(r"smpc_race: tail (\d+)")
 
 
 def count_events(lines):
@@ -132,20 +143,24 @@ def run_emulator(run, base, disc):
 	return counts, read_sci_lines(out_file)
 
 
-def check_disc(disc, sci_lines, counts, is_control):
-	"""Checks one disc's results. Returns (failed, checks)."""
+def check_disc(disc, sci_lines, counts, role):
+	"""Checks one disc's results by its role: "fix", "dual_control" or "tail_control". Returns (failed, checks)."""
 	failed = 0
 	checks = 0
 	done = "smpc_race: done" in sci_lines
 	shots = None
 	period = None
 	wrong = None
+	tail = None
 	for line in sci_lines:
 		m = RESULT.match(line)
 		if m:
 			shots = int(m.group(1))
 			period = int(m.group(2))
 			wrong = int(m.group(3))
+		m = TAIL.match(line)
+		if m:
+			tail = int(m.group(1))
 
 	commands = counts["commands"]
 	intbacks = counts["intbacks"]
@@ -153,7 +168,7 @@ def check_disc(disc, sci_lines, counts, is_control):
 
 	# Info line.
 	print(f"  {disc}: {commands} commands, {intbacks} INTBACKs, {dual} dual issues, "
-		f"wrong answers {wrong}, period {period} ticks")
+		f"wrong answers {wrong}, period {period} ticks" + (f", tail {tail} ticks" if tail is not None else ""))
 	for (pc, value, previous) in counts["dual_at"]:
 		prev_str = f"{previous:02x}" if previous is not None else "??"
 		print(f"    dual at {pc:08x}: {value:02x} over {prev_str}")
@@ -182,13 +197,21 @@ def check_disc(disc, sci_lines, counts, is_control):
 		print(f"FAIL {disc}: intbacks > 0: got {intbacks}")
 		failed += 1
 
-	if is_control:
+	if role == "dual_control":
 		# dual > 0 for the control.
 		checks += 1
 		if dual > 0:
 			print(f"ok   {disc}: dual > 0 ({dual})")
 		else:
 			print(f"FAIL {disc}: dual > 0: the control met no INTBACK: the sweep proves nothing")
+			failed += 1
+	elif role == "tail_control":
+		# wrong > 0 for the tail's control.
+		checks += 1
+		if wrong is not None and wrong > 0:
+			print(f"ok   {disc}: wrong > 0 ({wrong})")
+		else:
+			print(f"FAIL {disc}: wrong > 0: the control read no wrong OREG31: the tail sweep proves nothing")
 			failed += 1
 	else:
 		# wrong == 0 for the fix.
@@ -219,7 +242,8 @@ def check_disc(disc, sci_lines, counts, is_control):
 
 
 def main():
-	parser = argparse.ArgumentParser(description="The test of the SMPC race fix (#556) on the native emulator.")
+	parser = argparse.ArgumentParser(
+		description="The test of the SMPC race fixes (#556, #745, #757) on the native emulator.")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -242,13 +266,15 @@ def main():
 
 		total_failed = 0
 		total_checks = 0
-		discs = (("smpc_race", False), ("smpc_race_control", True), ("smpc_race_slave", False),
-			("smpc_race_slave_control", True))
-		# The two runs on two threads, their results in the discs' order.
+		discs = (("smpc_race", "fix"), ("smpc_race_control", "dual_control"),
+			("smpc_race_slave", "fix"), ("smpc_race_slave_control", "dual_control"),
+			("smpc_race_tail", "fix"), ("smpc_race_tail_control", "tail_control"),
+			("smpc_race_slave_tail", "fix"), ("smpc_race_slave_tail_control", "tail_control"))
+		# The runs on as many threads, their results in the discs' order.
 		with ThreadPoolExecutor(max_workers=len(discs)) as pool:
 			outcomes = list(pool.map(lambda d: run_emulator(run, base, d[0]), discs))
-		for (disc, is_control), (counts, sci_lines) in zip(discs, outcomes):
-			failed, checks = check_disc(disc, sci_lines, counts, is_control)
+		for (disc, role), (counts, sci_lines) in zip(discs, outcomes):
+			failed, checks = check_disc(disc, sci_lines, counts, role)
 			total_failed += failed
 			total_checks += checks
 

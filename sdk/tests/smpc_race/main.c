@@ -6,10 +6,14 @@
  *                  no SF read at 0 between them. SMPC_RACE_CONTROL sends them as smpc_smc_call did before #556.
  *                  With SMPC_RACE_SLAVE the slave sends them (#745), and its control sends them as smpc_smc_call did
  *                  after #556 and before #745: SF read at 0 and set with the slave's own interrupts masked only.
- *    Version:      0.2.0
+ *                  With SMPC_RACE_TAIL each shot's SNDOFF ends at VBLANK-IN instead of starting there (#757), and its
+ *                  control sends the commands as smpc_smc_call did before #757: OREG31 read after the lock is given
+ *                  back.
+ *    Version:      0.3.0
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  13-12-2026 (0.2.0: the slave's sweep, #745)
+ *                  14-12-2026 (0.3.0: the tail's sweep, #757)
  *    Author:       Sebastian Toyos
  *
  *    The race is a few instructions wide: smpc_smc_wait(true) read SF at 0, then wrote it to 1, and a VBLANK-IN
@@ -26,6 +30,14 @@
  *    The slave's sweep (#745): the same shots, timed on the slave's own FRT and TVSTAT, while the master waits and
  *    its VBLANK-IN handler sends INTBACK every field. Masking the slave's interrupts doesn't keep the master's handler
  *    out, so with SF alone both CPUs can read it at 0 and both write COMREG. The master prints the slave's results.
+ *
+ *    The tail's sweep (#757): the SMPC writes a command's code to OREG31 when it begins the command (ST-169-R1, the
+ *    result parameters, p. 21). Between SF read at 0 and the caller's read of OREG31, Janus's VBLANK-IN handler can
+ *    take SF and send INTBACK, on the caller's own CPU when the master calls or on the other when the slave does,
+ *    and the caller reads INTBACK's code. The window is a few instructions at the command's end, so the shots are
+ *    moved by the command's length: one SNDOFF is measured first, from before the call to its return, mid-field and
+ *    as the shortest of TAIL_TRIES, and each shot starts that many ticks before its VBLANK-IN's expected tick, plus
+ *    the same offsets and turns.
  */
 
 #include <stdbool.h>
@@ -50,6 +62,10 @@
 
 // SF's bit 0: 1 while a command runs (ST-169-R1, section 2.2's flows).
 #define SF_BUSY			0x01
+
+// The tail's calibration: SNDOFFs measured, the shortest kept, so a command that met a collision with the SMPC's own
+// tasks (ST-169-R1 gives each command's time as a range for that) doesn't move the sweep.
+#define TAIL_TRIES		4
 
 // The FRT's 16-bit count, followed past its wrap: read often enough, no gap of 65536 ticks is lost.
 typedef struct {
@@ -89,7 +105,19 @@ _vblank_in_edge(span_t *span)
 	return _span_now(span);
 }
 
-#if defined(SMPC_RACE_CONTROL) && defined(SMPC_RACE_SLAVE)
+#if defined(SMPC_RACE_CONTROL) && defined(SMPC_RACE_TAIL)
+// The tail's control, on either CPU: smpc_smc_call as it was after #745 and before #757, SF taken under the lock and
+// the lock given back at once, OREG31 read once SF reads 0 again with nothing held.
+static uint8_t
+_call(uint8_t command)
+{
+	smpc_smc_wait(true);
+	MEMORY_WRITE(8, SMPC(COMREG), command);
+	smpc_smc_wait(false);
+
+	return MEMORY_READ(8, OREG(31));
+}
+#elif defined(SMPC_RACE_CONTROL) && defined(SMPC_RACE_SLAVE)
 // The slave's control: smpc_smc_call as it was after #556 and before #745, SF read at 0 and written to 1 with this
 // CPU's interrupts masked, and nothing to keep the other CPU out.
 static uint8_t
@@ -152,6 +180,35 @@ static volatile uint32_t _sweep_period __uncached;
 static volatile uint32_t _sweep_wrong __uncached;
 static volatile uint32_t _sweep_done __uncached;
 
+#ifdef SMPC_RACE_TAIL
+static volatile uint32_t _sweep_tail __uncached;
+
+// One SNDOFF's length in ticks, from before the call to its return: the shortest of TAIL_TRIES, sent half a field
+// after the anchor's VBLANK-IN, where neither VBLANK-IN nor the INTBACK it starts is near.
+static uint32_t
+_tail_measure(span_t *span, uint32_t anchor, uint32_t period)
+{
+	while (_span_now(span) < (anchor + (period / 2))) {
+	}
+
+	uint32_t shortest = UINT32_MAX;
+
+	for (uint32_t try = 0; try < TAIL_TRIES; try++) {
+		const uint32_t start = _span_now(span);
+
+		(void)_call(SMPC_SMC_SNDOFF);
+
+		const uint32_t length = _span_now(span) - start;
+
+		if (length < shortest) {
+			shortest = length;
+		}
+	}
+
+	return shortest;
+}
+#endif /* SMPC_RACE_TAIL */
+
 // The shots, on the CPU that calls it: its FRT, TVSTAT and its interrupts as they are.
 static void
 _sweep(void)
@@ -171,11 +228,20 @@ _sweep(void)
 	uint32_t anchor = _vblank_in_edge(&span);
 	cpu_intc_mask_set(level);
 
+#ifdef SMPC_RACE_TAIL
+	// The shots start one SNDOFF's length early, so that its end, not its start, sweeps across VBLANK-IN.
+	const uint32_t tail = _tail_measure(&span, anchor, period);
+
+	_sweep_tail = tail;
+#else
+	const uint32_t tail = 0;
+#endif /* SMPC_RACE_TAIL */
+
 	uint32_t wrong = 0;
 
 	for (uint32_t shot = 0; shot < SHOT_COUNT; shot++) {
 		const int32_t offset = (int32_t)(shot / SHOT_SUBSTEPS) - SHOT_MARGIN_TICKS;
-		const uint32_t target = (uint32_t)((int32_t)(anchor + period) + offset);
+		const uint32_t target = (uint32_t)((int32_t)((anchor + period) - tail) + offset);
 
 		while (_span_now(&span) < target) {
 		}
@@ -228,6 +294,9 @@ main(void)
 	_sweep();
 #endif /* SMPC_RACE_SLAVE */
 
+#ifdef SMPC_RACE_TAIL
+	printf("smpc_race: tail %lu\n", (unsigned long)_sweep_tail);
+#endif /* SMPC_RACE_TAIL */
 	printf("smpc_race: shots %lu period %lu wrong %lu\n", (unsigned long)SHOT_COUNT, (unsigned long)_sweep_period,
 	    (unsigned long)_sweep_wrong);
 	printf("smpc_race: done\n");

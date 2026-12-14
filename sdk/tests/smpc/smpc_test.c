@@ -8,12 +8,13 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.4.2
+ *    Version:      0.4.3
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
  *                  13-12-2026 (0.4.1: smpc_smc_claim's stand-in, #745)
  *                  13-12-2026 (0.4.2: the 3D pad's frames as the console's dump gives them, #747)
+ *                  14-12-2026 (0.4.3: the standard pad's byte 2 at rest is FFH, as the console gives it, #756)
  *    Author:       Sebastian Toyos
  */
 
@@ -184,6 +185,11 @@ static void reg_set(unsigned long address, uint8_t value) {
 #define PAD_DATA_SIZE		2	/* data bytes of the low nibble of ID_PAD_BYTE */
 #define ANALOG_PAD_DATA_SIZE	6	/* data bytes of the low nibble of ID_3D_PAD_BYTE */
 #define MOUSE_DATA_SIZE		3	/* data bytes of the low nibble of ID_MOUSE_BYTE */
+// A pad's byte 2 with no button pressed: FFH, as the console gave it for a standard pad alone on port 1 and for
+// a 3D pad in both modes (tests/smpc_pad_dump, SAROO, 13-12-2026, #747). Janus reads bits 7 to 3 as R, X,
+// Y, Z and L (PERIPHERAL_DIGITAL_*) and no button from bits 2 to 0. Before #756 the frames had FCH there.
+#define PAD_NONE_BYTE1		0xFF
+#define PAD_NONE_BYTE1_GOT	0x00	/* the getters' byte 2 for it, turned around (~0xFF, written out: MSVC's C4310) */
 #define SR_STATUS_BATCH		0x60	/* bit 7 0: this batch is the SMPC status; bit 5 NPE 1: peripheral data follows */
 #define SR_LAST_PERIPHERAL	0xC0	/* bit 7 1: peripheral data; bit 5 NPE 0: nothing left (the native emulator's
 										sequence, emu/src/system_bus/system_bus.cpp, measured against games) */
@@ -362,12 +368,12 @@ static void run_case(const char *name, const uint8_t *bytes, size_t count, const
 
 // Case 1: a standard pad straight on port 1, nothing on port 2.
 static const uint8_t case1_bytes[] = {
-	PORT_DIRECT, ID_PAD_BYTE, 0x7E, 0xFC,
+	PORT_DIRECT, ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
 	PORT_NOTHING
 };
 static const expected_port_t case1_port1 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
 };
 static const expected_port_t case1_port2 = {
 	.kind = EXPECT_NOTHING,
@@ -376,14 +382,14 @@ static const expected_port_t case1_port2 = {
 // Case 2: a 3D pad straight on port 2, nothing on port 1.
 static const uint8_t case2_bytes[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, 0x7D, 0xFC, 0x80, 0x81, 0x10, 0x20
+	PORT_DIRECT, ID_3D_PAD_BYTE, 0x7D, PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20
 };
 static const expected_port_t case2_port1 = {
 	.kind = EXPECT_NOTHING,
 };
 static const expected_port_t case2_port2 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_3D_PAD_BYTE, .size = ANALOG_PAD_DATA_SIZE, .data = { 0x7D, 0xFC, 0x80, 0x81, 0x10, 0x20 } },
+	.direct = { .connector = 0, .id = ID_3D_PAD_BYTE, .size = ANALOG_PAD_DATA_SIZE, .data = { 0x7D, PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20 } },
 };
 
 // Case 3: nothing on either port.
@@ -401,93 +407,93 @@ static const expected_port_t case3_port2 = {
 // Case 4: SEGA Tap on port 1 with all four connectors filled; pad straight on port 2.
 static const uint8_t case4_bytes[] = {
 	PORT_SEGA_TAP,
-		ID_PAD_BYTE, 0x7E, 0xFC,
-		ID_PAD_BYTE, 0x7D, 0xFC,
-		ID_PAD_BYTE, 0x7B, 0xFC,
-		ID_PAD_BYTE, 0x77, 0xFC,
-	PORT_DIRECT, ID_PAD_BYTE, 0x6F, 0xFC
+		ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, 0x7D, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, 0x7B, PAD_NONE_BYTE1,
+		ID_PAD_BYTE, 0x77, PAD_NONE_BYTE1,
+	PORT_DIRECT, ID_PAD_BYTE, 0x6F, PAD_NONE_BYTE1
 };
 static const expected_port_t case4_port1 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 4,
 	.list = {
-		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
-		{ .connector = 2, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7D, 0xFC } },
-		{ .connector = 3, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, 0xFC } },
-		{ .connector = 4, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, 0xFC } },
+		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
+		{ .connector = 2, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7D, PAD_NONE_BYTE1 } },
+		{ .connector = 3, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, PAD_NONE_BYTE1 } },
+		{ .connector = 4, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, PAD_NONE_BYTE1 } },
 	},
 };
 static const expected_port_t case4_port2 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, PAD_NONE_BYTE1 } },
 };
 
 // Case 5: SEGA Tap on port 1 with gaps (connectors 2 and 4 empty); pad straight on port 2.
 static const uint8_t case5_bytes[] = {
 	PORT_SEGA_TAP,
-		ID_PAD_BYTE, 0x7E, 0xFC,
+		ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE,
-		ID_PAD_BYTE, 0x7B, 0xFC,
+		ID_PAD_BYTE, 0x7B, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE,
-	PORT_DIRECT, ID_PAD_BYTE, 0x6F, 0xFC
+	PORT_DIRECT, ID_PAD_BYTE, 0x6F, PAD_NONE_BYTE1
 };
 static const expected_port_t case5_port1 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 2,
 	.list = {
-		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
-		{ .connector = 3, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, 0xFC } },
+		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
+		{ .connector = 3, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, PAD_NONE_BYTE1 } },
 	},
 };
 static const expected_port_t case5_port2 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, PAD_NONE_BYTE1 } },
 };
 
 // Case 6: pad straight on port 1; SEGA Tap on port 2 with a mouse on connector 2 and a pad on 3.
 static const uint8_t case6_bytes[] = {
-	PORT_DIRECT, ID_PAD_BYTE, 0x7E, 0xFC,
+	PORT_DIRECT, ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
 	PORT_SEGA_TAP,
 		ID_EMPTY_BYTE,
 		ID_MOUSE_BYTE, 0x01, 0x10, 0x20,
-		ID_PAD_BYTE, 0x7B, 0xFC,
+		ID_PAD_BYTE, 0x7B, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE
 };
 static const expected_port_t case6_port1 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
 };
 static const expected_port_t case6_port2 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 2,
 	.list = {
 		{ .connector = 2, .id = ID_MOUSE_BYTE, .size = MOUSE_DATA_SIZE, .data = { 0x01, 0x10, 0x20 } },
-		{ .connector = 3, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, 0xFC } },
+		{ .connector = 3, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, PAD_NONE_BYTE1 } },
 	},
 };
 
 // Case 7: pad straight on port 1; 6P on port 2 with gaps (connectors 2, 3, 5 empty).
 static const uint8_t case7_bytes[] = {
-	PORT_DIRECT, ID_PAD_BYTE, 0x7E, 0xFC,
+	PORT_DIRECT, ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
 	PORT_6P,
-		ID_PAD_BYTE, 0x7D, 0xFC,
+		ID_PAD_BYTE, 0x7D, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE,
 		ID_EMPTY_BYTE,
-		ID_PAD_BYTE, 0x77, 0xFC,
+		ID_PAD_BYTE, 0x77, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE,
-		ID_PAD_BYTE, 0x6F, 0xFC
+		ID_PAD_BYTE, 0x6F, PAD_NONE_BYTE1
 };
 static const expected_port_t case7_port1 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
 };
 static const expected_port_t case7_port2 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 3,
 	.list = {
-		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7D, 0xFC } },
-		{ .connector = 4, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, 0xFC } },
-		{ .connector = 6, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, 0xFC } },
+		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7D, PAD_NONE_BYTE1 } },
+		{ .connector = 4, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, PAD_NONE_BYTE1 } },
+		{ .connector = 6, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, PAD_NONE_BYTE1 } },
 	},
 };
 
@@ -495,37 +501,37 @@ static const expected_port_t case7_port2 = {
 //         pad straight on port 2.
 static const uint8_t case8_bytes[] = {
 	PORT_6P,
-		ID_3D_PAD_BYTE, 0x7D, 0xFC, 0x80, 0x81, 0x10, 0x20,
+		ID_3D_PAD_BYTE, 0x7D, PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20,
 		ID_EMPTY_BYTE,
 		ID_EMPTY_BYTE,
 		ID_EMPTY_BYTE,
 		ID_EMPTY_BYTE,
-		ID_PAD_BYTE, 0x77, 0xFC,
-	PORT_DIRECT, ID_PAD_BYTE, 0x6F, 0xFC
+		ID_PAD_BYTE, 0x77, PAD_NONE_BYTE1,
+	PORT_DIRECT, ID_PAD_BYTE, 0x6F, PAD_NONE_BYTE1
 };
 static const expected_port_t case8_port1 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 2,
 	.list = {
-		{ .connector = 1, .id = ID_3D_PAD_BYTE, .size = ANALOG_PAD_DATA_SIZE, .data = { 0x7D, 0xFC, 0x80, 0x81, 0x10, 0x20 } },
-		{ .connector = 6, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, 0xFC } },
+		{ .connector = 1, .id = ID_3D_PAD_BYTE, .size = ANALOG_PAD_DATA_SIZE, .data = { 0x7D, PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20 } },
+		{ .connector = 6, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, PAD_NONE_BYTE1 } },
 	},
 };
 static const expected_port_t case8_port2 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x6F, PAD_NONE_BYTE1 } },
 };
 
 // Case 9: SEGA Tap on both ports, each with one gap.
 static const uint8_t case9_bytes[] = {
 	PORT_SEGA_TAP,
-		ID_PAD_BYTE, 0x7E, 0xFC,
+		ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE,
 		ID_EMPTY_BYTE,
-		ID_PAD_BYTE, 0x7B, 0xFC,
+		ID_PAD_BYTE, 0x7B, PAD_NONE_BYTE1,
 	PORT_SEGA_TAP,
 		ID_EMPTY_BYTE,
-		ID_PAD_BYTE, 0x77, 0xFC,
+		ID_PAD_BYTE, 0x77, PAD_NONE_BYTE1,
 		ID_EMPTY_BYTE,
 		ID_EMPTY_BYTE
 };
@@ -533,27 +539,27 @@ static const expected_port_t case9_port1 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 2,
 	.list = {
-		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
-		{ .connector = 4, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, 0xFC } },
+		{ .connector = 1, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
+		{ .connector = 4, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7B, PAD_NONE_BYTE1 } },
 	},
 };
 static const expected_port_t case9_port2 = {
 	.kind = EXPECT_MULTITAP,
 	.count = 1,
 	.list = {
-		{ .connector = 2, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, 0xFC } },
+		{ .connector = 2, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x77, PAD_NONE_BYTE1 } },
 	},
 };
 
 // Case 10: same frame as case 1, delivered after the multitap frames. A pad straight on the port
 //          must leave no device from an earlier frame listed.
 static const uint8_t case10_bytes[] = {
-	PORT_DIRECT, ID_PAD_BYTE, 0x7E, 0xFC,
+	PORT_DIRECT, ID_PAD_BYTE, 0x7E, PAD_NONE_BYTE1,
 	PORT_NOTHING
 };
 static const expected_port_t case10_port1 = {
 	.kind = EXPECT_DIRECT,
-	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, 0xFC } },
+	.direct = { .connector = 0, .id = ID_PAD_BYTE, .size = PAD_DATA_SIZE, .data = { 0x7E, PAD_NONE_BYTE1 } },
 };
 static const expected_port_t case10_port2 = {
 	.kind = EXPECT_NOTHING,
@@ -565,7 +571,6 @@ static const expected_port_t case10_port2 = {
 // button is 0 when pressed (section 3.3), a mouse button 1 (table 3.16), an axis or the wheel a plain value.
 
 #define PAD_A_HELD_BYTE0	0xFB	/* byte 1 of a standard pad with A pressed: bit 2 is A, 0 when pressed */
-#define PAD_NONE_BYTE1		0xFC	/* byte 2 with no button pressed; bits 0 to 2 are extension data */
 #define PAD_RIGHT_B_BYTE0	0x7E	/* byte 1 with Right (bit 7) and B (bit 0) pressed: case 4's first pad */
 #define PAD_RIGHT_UP_BYTE0	0x6F	/* byte 1 with Right (bit 7) and Up (bit 4) pressed: case 8's port 2 */
 #define AXIS_CENTER		127		/* the 3D pad's stick at rest (libyaul's PERIPHERAL_ANALOG_*_AXIS_CENTER) */
@@ -728,7 +733,7 @@ static void getters_analog(void) {
 	smpc_peripheral_analog_port(2, &a);
 	// Buttons inverted, the axes and triggers as sent; held in the digital layout: Right 0x8000, Up 0x1000.
 	static const uint8_t pressed[ANALOG_PAD_DATA_SIZE] = {
-		(uint8_t)~PAD_RIGHT_UP_BYTE0, (uint8_t)~PAD_NONE_BYTE1, 0x80, 0x81, 0x10, 0x20
+		(uint8_t)~PAD_RIGHT_UP_BYTE0, PAD_NONE_BYTE1_GOT, 0x80, 0x81, 0x10, 0x20
 	};
 	if (!analog_is(name, "port 2", &a, true, pressed, pressed, PERIPHERAL_DIGITAL_RIGHT | PERIPHERAL_DIGITAL_UP, 0)) {
 		return;
@@ -749,29 +754,27 @@ static void getters_analog(void) {
 // both modes, carry on. Before, the axes' previous bytes were those of the last time the pad was analog.
 // The frames are a 3D pad's as the console gives them (tests/smpc_pad_dump, SAROO, 13-12-2026, #747): in digital mode
 // ID 02H, the standard pad's, and 2 bytes; in analog mode ID 16H and 6 bytes, at rest FF FF 80 80 00 00. With no
-// button pressed its second byte reads FFH in both modes (PAD_3D_NONE_BYTE1), not the FCH of PAD_NONE_BYTE1.
+// button pressed its second byte reads FFH in both modes (PAD_NONE_BYTE1), as the standard pad's does.
 // The axes here are moved by hand between readings; only the console's rest values were dumped.
 #define PAD_RIGHT_BYTE0		0x7F	/* byte 1 with Right (bit 7) pressed */
 #define PAD_NONE_BYTE0		0xFF	/* byte 1 with no button pressed */
 #define PAD_NONE_BYTE0_GOT	0x00	/* the getters' byte 1 for it, turned around (~0xFF, written out: MSVC's C4310) */
-#define PAD_3D_NONE_BYTE1	0xFF	/* a 3D pad's byte 2 with no button pressed, both modes (the console's dump, #747) */
-#define PAD_3D_NONE_BYTE1_GOT	0x00	/* the getters' byte 2 for it, turned around (~0xFF, written out: MSVC's C4310) */
 
 static const uint8_t mode_analog_1[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_3D_NONE_BYTE1, 0x10, 0x20, 0x30, 0x40
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, 0x10, 0x20, 0x30, 0x40
 };
 static const uint8_t mode_digital_right[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1
+	PORT_DIRECT, ID_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1
 };
 static const uint8_t mode_analog_2[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_RIGHT_BYTE0, PAD_NONE_BYTE1, 0x90, 0xA0, 0xB0, 0xC0
 };
 static const uint8_t mode_analog_3[] = {
 	PORT_NOTHING,
-	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_3D_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
+	PORT_DIRECT, ID_3D_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, 0xE0, 0xD0, 0x05, 0x06
 };
 
 static void getters_analog_mode_switch(void) {
@@ -784,7 +787,7 @@ static void getters_analog_mode_switch(void) {
 	smpc_peripheral_analog_port(2, &a);
 	// Right pressed in digital mode and still in analog mode: held. The axes' previous bytes are this INTBACK's.
 	static const uint8_t pressed_2[ANALOG_PAD_DATA_SIZE] = {
-		(uint8_t)~PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1_GOT, 0x90, 0xA0, 0xB0, 0xC0
+		(uint8_t)~PAD_RIGHT_BYTE0, PAD_NONE_BYTE1_GOT, 0x90, 0xA0, 0xB0, 0xC0
 	};
 	if (!analog_is(name, "analog after digital", &a, true, pressed_2, pressed_2, PERIPHERAL_DIGITAL_RIGHT, 0)) {
 		return;
@@ -798,10 +801,10 @@ static void getters_analog_mode_switch(void) {
 	// Right let go between the digital reading and this one: released. The previous buttons are the digital
 	// reading's, the previous axes this INTBACK's, not mode_analog_2's.
 	static const uint8_t pressed_3[ANALOG_PAD_DATA_SIZE] = {
-		PAD_NONE_BYTE0_GOT, PAD_3D_NONE_BYTE1_GOT, 0xE0, 0xD0, 0x05, 0x06
+		PAD_NONE_BYTE0_GOT, PAD_NONE_BYTE1_GOT, 0xE0, 0xD0, 0x05, 0x06
 	};
 	static const uint8_t previous_3[ANALOG_PAD_DATA_SIZE] = {
-		(uint8_t)~PAD_RIGHT_BYTE0, PAD_3D_NONE_BYTE1_GOT, 0xE0, 0xD0, 0x05, 0x06
+		(uint8_t)~PAD_RIGHT_BYTE0, PAD_NONE_BYTE1_GOT, 0xE0, 0xD0, 0x05, 0x06
 	};
 	if (analog_is(name, "analog after digital again", &a, true, pressed_3, previous_3, 0,
 		      PERIPHERAL_DIGITAL_RIGHT)) {
