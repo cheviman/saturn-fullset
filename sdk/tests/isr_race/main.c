@@ -1,14 +1,17 @@
 /**
  *    Name:         main.c
- *    Description:  The test program of #761 and #762: a setter racing the interrupt that reads what it sets.
+ *    Description:  The test program of #761, #762 and #781: a setter racing the interrupt that reads what it sets.
  *                  TEST_DISC chooses the disc. The timer disc (#761) calls an SCU timer's setter with a new handler at
  *                  every point of a line after a fire of the timer, so that the next fire lands inside the setter: no
  *                  first call may go to the handler from before. The callback disc (#762) sets a callback_t in
  *                  a loop, two pairs in turn, while an FRT interrupt every few hundred cycles calls it: no call may
- *                  see one pair's handler with the other's work. Each disc runs, beside Janus's setter, the setter as
- *                  it was before its issue, copied here: the control, which must miss. sdk/tests/isr_race.py reads
- *                  what the discs write to their debug port.
- *    Version:      0.1.0
+ *                  see one pair's handler with the other's work. The dual disc (#781) sets a callback_t from the
+ *                  slave, two pairs in turn, while an FRT interrupt of the master calls it, and adds callbacks to a
+ *                  list from the slave while the master's interrupt takes them: no call may see a mixed or a stale
+ *                  pair, no added callback may be lost. Each disc runs, beside Janus's setter, the setter as it was
+ *                  before its issue, copied here: the control, which must miss. sdk/tests/isr_race.py reads what the
+ *                  discs write to their debug port.
+ *    Version:      0.2.0
  *    Created:      14-12-2026
  *    Modified:     14-12-2026
  *    Author:       Sebastian Toyos
@@ -23,6 +26,7 @@
 /* The discs (CMakeLists.txt) */
 #define TEST_DISC_TIMER    (1) /* scu_timer_t0_set and scu_timer_t1_set against a timer already waiting */
 #define TEST_DISC_CALLBACK (2) /* callback_set in a loop against a fast interrupt */
+#define TEST_DISC_DUAL     (3) /* callback_set on the slave against the master's interrupt (#781) */
 
 #ifndef TEST_DISC
 #error "TEST_DISC is not set: CMakeLists.txt gives each disc one"
@@ -355,6 +359,384 @@ _race_case(const race_case_t *c)
 	    (unsigned long)_calls, (unsigned long)_mixed);
 	_print(line);
 }
+#elif TEST_DISC == TEST_DISC_DUAL
+/* The works the slave cycles through; set g uses _works[g % RING], so a work's index tells a set's generation modulo
+ * RING and its parity tells which handler it belongs to (RING even) */
+#define RING (1024UL)
+/* The sets the slave makes in a case */
+#define DUAL_SETS (100000UL)
+/* The master's polls of the slave's flags before it gives up: far more than the slave takes to answer (as
+ * sdk/tests/atomics' WAIT_POLLS) */
+#define WAIT_POLLS (0x00400000UL)
+/* The list's slots */
+#define LIST_SLOTS (4UL)
+/* The callbacks the slave adds in a list case */
+#define LIST_ADDS (20000UL)
+/* How many scans of the list the control's add makes before it gives up on an add: the slave's cache can keep a slot
+ * it set as taken after the master cleared it, and then no scan finds one; a few, so that such a case still ends in
+ * well under a second */
+#define ADD_TRIES (64UL)
+/* SR's interrupt mask that holds off every interrupt but the NMI (SH7604 hardware manual, the status register's
+ * I3-I0, 2.1.2, p. 16): the controls' setter, as callback-list.c's MASK_ALL */
+#define MASK_ALL (15)
+
+/* Shared state between the master and the slave: every one uncached, as sdk/tests/atomics' _slave_done, so that
+ * neither side's cache keeps a stale value */
+static volatile uint32_t _case_index __uncached;
+static volatile uint32_t _slave_started __uncached;
+static volatile uint32_t _slave_done __uncached;
+/* The generation of the slave's last finished set */
+static volatile uint32_t _done_gen __uncached;
+/* Adds the slave finished */
+static volatile uint32_t _list_added __uncached;
+/* Calls the master's list handler made */
+static volatile uint32_t _list_called __uncached;
+/* Adds the slave gave up */
+static volatile uint32_t _list_gave_up __uncached;
+
+/* The slot and the list storage: plain statics, the library is what must reach them correctly */
+static callback_t _slot;
+static callback_t _list_slots[LIST_SLOTS];
+static callback_list_t _list;
+static uint32_t _works[RING];
+static uint32_t _list_work;
+
+/* Master-only counters */
+static volatile uint32_t _calls;
+static volatile uint32_t _mixed;
+static volatile uint32_t _stale;
+static volatile uint32_t _isr_done;
+
+typedef void (*dual_setter_t)(callback_t *callback, callback_handler_t handler, void *work);
+typedef void (*dual_caller_t)(const callback_t *callback);
+
+typedef struct dual_case {
+	const char *name;
+	dual_setter_t set;
+	dual_caller_t call;
+} dual_case_t;
+
+typedef bool (*list_adder_t)(callback_list_t *list, callback_handler_t handler, void *work);
+typedef void (*list_taker_t)(callback_list_t *list);
+
+typedef struct list_case {
+	const char *name;
+	list_adder_t add;
+	list_taker_t take;
+	bool waits_for_room;	/* Janus's add asserts on a full list: the slave adds only when one is free */
+} list_case_t;
+
+static void _dual_set_before_781(callback_t *callback, callback_handler_t handler, void *work);
+static void _dual_call_before_781(const callback_t *callback);
+static void _dual_call_through(const callback_t *callback);
+static bool _list_add_before_781(callback_list_t *list, callback_handler_t handler, void *work);
+static void _list_take_before_781(callback_list_t *list);
+static bool _list_add_library(callback_list_t *list, callback_handler_t handler, void *work);
+static void _list_take_library(callback_list_t *list);
+
+/* "before" is #762's code on both sides, which the master's cache keeps stale; "through" reads memory but without
+ * the lock, which mixes pairs; "library" is Janus's */
+static const dual_case_t _dual_cases[] = {
+	{ "before",  _dual_set_before_781, _dual_call_before_781 },
+	{ "through", _dual_set_before_781, _dual_call_through },
+	{ "library", callback_set,         callback_call }
+};
+
+#define DUAL_CASE_COUNT (sizeof(_dual_cases) / sizeof(_dual_cases[0]))
+
+/* "list_before" is the add and the process and clear as they were, with #762's setter; "list" is Janus's */
+static const list_case_t _list_cases[] = {
+	{ "list_before", _list_add_before_781, _list_take_before_781, false },
+	{ "list",        _list_add_library,    _list_take_library,    true }
+};
+
+#define LIST_CASE_COUNT (sizeof(_list_cases) / sizeof(_list_cases[0]))
+
+/* callback_set as #762 left it, before #781, the control: the two stores with SR's mask at 15, which masks only the
+ * interrupts of the CPU that sets */
+static void
+_dual_set_before_781(callback_t *callback, callback_handler_t handler, void *work)
+{
+	const uint8_t sr_mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	callback->handler = handler;
+	callback->work = work;
+
+	cpu_intc_mask_set(sr_mask);
+}
+
+/* callback_call before #781, the control: two plain, cached reads */
+static void
+_dual_call_before_781(const callback_t *callback)
+{
+	callback->handler(callback->work);
+}
+
+/* The two reads through the slot's cache-through address, no lock: the master sees the slave's stores, but its two
+ * reads can still come on either side of one of the slave's sets */
+static void
+_dual_call_through(const callback_t *callback)
+{
+	const volatile callback_t * const s = (const volatile callback_t *)(CPU_CACHE_THROUGH | (uintptr_t)callback);
+	const callback_handler_t handler = s->handler;
+	void * const work = s->work;
+
+	handler(work);
+}
+
+/* The slot's free value: a slot is free when its handler is the one callback_init stores, which is not exported, so
+ * the disc reads it from a slot it just initialised */
+static callback_handler_t _free_handler;
+
+/* callback_list_callback_add before #781, the control: scan for the slot whose handler is the free value (plain
+ * reads), then set it with _dual_set_before_781; returns true when it found one (the library asserts instead) */
+static bool
+_list_add_before_781(callback_list_t *list, callback_handler_t handler, void *work)
+{
+	for (uint32_t i = 0; i < LIST_SLOTS; i++) {
+		if (list->callbacks[i].handler == _free_handler) {
+			_dual_set_before_781(&list->callbacks[i], handler, work);
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* callback_list_process and then callback_list_clear before #781 (vdp_sync.c's V-blank took its list so), the
+ * control: call each slot's handler with plain reads, then reset each slot to the free value with
+ * _dual_set_before_781 */
+static void
+_list_take_before_781(callback_list_t *list)
+{
+	for (uint32_t i = 0; i < LIST_SLOTS; i++) {
+		list->callbacks[i].handler(list->callbacks[i].work);
+	}
+
+	for (uint32_t i = 0; i < LIST_SLOTS; i++) {
+		_dual_set_before_781(&list->callbacks[i], _free_handler, NULL);
+	}
+}
+
+/* Janus's add, called only when the list has room (waits_for_room): it asserts on a full list */
+static bool
+_list_add_library(callback_list_t *list, callback_handler_t handler, void *work)
+{
+	return (callback_list_callback_add(list, handler, work) >= 0);
+}
+
+/* Janus's take: each slot read and cleared in one hold of the lock and called after it, so a slot the slave adds is
+ * either called now or kept for the next take */
+static void
+_list_take_library(callback_list_t *list)
+{
+	callback_list_process_clear(list);
+}
+
+/* The slave's spin, as the other discs each have their own */
+static void
+_spin(uint32_t turns)
+{
+	for (volatile uint32_t n = turns; n != 0; n--) {
+	}
+}
+
+/* The check both slot handlers share: parity tells which handler the work belongs to, and the pair's generation is
+ * stale when it is older than the set the slave had finished before the interrupt read it */
+static void
+_dual_check(void *work, uint32_t parity)
+{
+	_calls++;
+
+	uint32_t i = (uint32_t)((uint32_t *)work - _works);
+
+	if ((i & 1) != parity) {
+		_mixed++;
+	}
+
+	if (((i - (_isr_done % RING)) % RING) >= (RING / 2)) {
+		_stale++;
+	}
+}
+
+static void
+_dual_handler_a(void *work)
+{
+	_dual_check(work, 0);
+}
+
+static void
+_dual_handler_b(void *work)
+{
+	_dual_check(work, 1);
+}
+
+/* The master's FRT handler for slot cases: record the generation the slave had finished, then call the slot */
+static const dual_case_t *_isr_case;
+
+static void
+_dual_frt_ihr(void)
+{
+	_isr_done = _done_gen;
+	_isr_case->call(&_slot);
+	cpu_frt_count_set(0);
+}
+
+/* The list handler: the work must be _list_work */
+static void
+_list_handler(void *work)
+{
+	_list_called++;
+
+	if (work != &_list_work) {
+		_mixed++;
+	}
+}
+
+/* The master's FRT handler for list cases */
+static const list_case_t *_isr_list;
+
+static void
+_list_frt_ihr(void)
+{
+	_isr_list->take(&_list);
+	cpu_frt_count_set(0);
+}
+
+/* The slave's entry: run the case _case_index names, then signal _slave_done */
+static void
+_slave_entry(void)
+{
+	_slave_started = 1;
+
+	if (_case_index < DUAL_CASE_COUNT) {
+		const dual_case_t * const c = &_dual_cases[_case_index];
+
+		for (uint32_t g = 1; g <= DUAL_SETS; g++) {
+			c->set(&_slot, ((g & 1) == 0) ? _dual_handler_a : _dual_handler_b, &_works[g % RING]);
+			_done_gen = g;
+			_spin(g & SPIN_MASK);
+		}
+	} else {
+		const list_case_t * const c = &_list_cases[_case_index - DUAL_CASE_COUNT];
+
+		for (uint32_t n = 0; n < LIST_ADDS; n++) {
+			bool added = false;
+
+			if (c->waits_for_room) {
+				/* Every add not yet called holds a slot: a call is counted after its slot was cleared, so fewer
+				 * than LIST_SLOTS of them leave one free. A lost add holds its count for good, and the wait gives
+				 * up rather than call the add on a full list */
+				uint32_t w = 0;
+
+				while (((_list_added - _list_called) >= LIST_SLOTS) && (w < WAIT_POLLS)) {
+					w++;
+				}
+
+				if ((_list_added - _list_called) < LIST_SLOTS) {
+					added = c->add(&_list, _list_handler, &_list_work);
+				}
+			} else {
+				for (uint32_t t = 0; (t < ADD_TRIES) && !added; t++) {
+					added = c->add(&_list, _list_handler, &_list_work);
+				}
+			}
+
+			if (!added) {
+				_list_gave_up++;
+			} else {
+				_list_added++;
+			}
+
+			_spin(n & SPIN_MASK);
+		}
+	}
+
+	_slave_done = 1;
+}
+
+/* Waits for the slave to say it is done, at most WAIT_POLLS reads: 1 when it never did */
+static uint32_t
+_slave_wait(void)
+{
+	for (uint32_t p = 0; p < WAIT_POLLS; p++) {
+		if (_slave_done != 0) {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/* One slot case: the slave sets the slot in a loop, the master's FRT interrupt calls it */
+static void
+_dual_case(const dual_case_t *c)
+{
+	char line[LINE_SIZE];
+
+	_calls = _mixed = _stale = 0;
+	_done_gen = 0;
+	c->set(&_slot, _dual_handler_a, &_works[0]);
+	_isr_case = c;
+	_case_index = (uint32_t)(c - _dual_cases);
+	_slave_started = 0;
+	_slave_done = 0;
+
+	cpu_frt_count_set(0);
+	cpu_frt_oca_set(FRT_PERIOD, _dual_frt_ihr);
+
+	cpu_dual_slave_notify();
+
+	const uint32_t timeout = _slave_wait();
+
+	cpu_frt_oca_clear();
+
+	snprintf(line, sizeof(line), "dual %s sets=%lu calls=%lu mixed=%lu stale=%lu timeout=%lu\n", c->name,
+	    (unsigned long)DUAL_SETS, (unsigned long)_calls, (unsigned long)_mixed, (unsigned long)_stale,
+	    (unsigned long)timeout);
+	_print(line);
+}
+
+/* One list case: the slave adds callbacks to the list, the master's FRT interrupt takes them */
+static void
+_list_case(const list_case_t *c)
+{
+	char line[LINE_SIZE];
+
+	/* Read the free handler from a slot callback_init just stored */
+	callback_t probe;
+
+	callback_init(&probe);
+	_free_handler = probe.handler;
+
+	callback_list_init(&_list, _list_slots, LIST_SLOTS);
+	_list_added = _list_called = _list_gave_up = 0;
+	_mixed = 0;
+	_isr_list = c;
+	_case_index = DUAL_CASE_COUNT + (uint32_t)(c - _list_cases);
+	_slave_started = 0;
+	_slave_done = 0;
+
+	cpu_frt_count_set(0);
+	cpu_frt_oca_set(FRT_PERIOD, _list_frt_ihr);
+
+	cpu_dual_slave_notify();
+
+	const uint32_t timeout = _slave_wait();
+
+	cpu_frt_oca_clear();
+
+	/* One last take with the FRT off, for what the slave added after the interrupt's last take */
+	c->take(&_list);
+
+	snprintf(line, sizeof(line), "list %s adds=%lu added=%lu called=%lu gave_up=%lu mixed=%lu timeout=%lu\n",
+	    c->name, (unsigned long)LIST_ADDS, (unsigned long)_list_added, (unsigned long)_list_called,
+	    (unsigned long)_list_gave_up, (unsigned long)_mixed, (unsigned long)timeout);
+	_print(line);
+}
 #else
 #error "TEST_DISC is not one of the discs"
 #endif
@@ -369,12 +751,24 @@ main(void)
 	for (uint32_t i = 0; i < TIMER_CASE_COUNT; i++) {
 		_timer_case(&_timer_cases[i]);
 	}
-#else
+#elif TEST_DISC == TEST_DISC_CALLBACK
 	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
 	cpu_frt_interrupt_priority_set(FRT_PRIORITY);
 
 	for (uint32_t i = 0; i < RACE_CASE_COUNT; i++) {
 		_race_case(&_race_cases[i]);
+	}
+#else
+	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+	cpu_frt_interrupt_priority_set(FRT_PRIORITY);
+	cpu_dual_slave_set(_slave_entry);
+
+	for (uint32_t i = 0; i < DUAL_CASE_COUNT; i++) {
+		_dual_case(&_dual_cases[i]);
+	}
+
+	for (uint32_t i = 0; i < LIST_CASE_COUNT; i++) {
+		_list_case(&_list_cases[i]);
 	}
 #endif
 

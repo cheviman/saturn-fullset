@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
-# Description:  The test project of #761 and #762: a setter racing the interrupt that reads what it sets. The timer
-#               disc fires an SCU timer while masked and then sets its handler; the callback disc sets a callback_t in
-#               a loop against a fast FRT interrupt that calls it. One disc each (main.c's TEST_DISC).
-#               sdk/tests/isr_race.py configures it and reads its discs' debug port.
-# Version:      0.1.0
+# Description:  The test project of #761, #762 and #781: a setter racing the interrupt that reads what it sets. The
+#               timer disc fires an SCU timer while masked and then sets its handler; the callback disc sets a
+#               callback_t in a loop against a fast FRT interrupt that calls it; the dual disc sets one from the slave
+#               while the master's FRT interrupt calls it, and adds to a list the master's interrupt takes. One disc
+#               each (main.c's TEST_DISC). sdk/tests/isr_race.py configures it and reads its discs' debug port.
+# Version:      0.2.0
 # Created:      14-12-2026
 # Modified:     14-12-2026
 # Author:       Sebastian Toyos
@@ -21,7 +22,7 @@ endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
 # The discs isr_race.py runs, each with main.c's TEST_DISC
-foreach(disc IN ITEMS timer:TIMER callback:CALLBACK)
+foreach(disc IN ITEMS timer:TIMER callback:CALLBACK dual:DUAL)
 	string(REPLACE ":" ";" parts "${disc}")
 	list(GET parts 0 tag)
 	list(GET parts 1 define)

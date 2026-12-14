@@ -761,8 +761,9 @@ _dma_queue_transfer(void)
 
     dma_queue_clear(dma_queue);
 
-    callback_list_process(_dma_callback_list);
-    callback_list_clear(_dma_callback_list);
+    /* Each slot taken and cleared in one step: a vdp_dma_callback_add() of the other CPU, or of a callback of this
+     * list, between a slot's call and a clear of the whole list was cleared without its call (#781) */
+    callback_list_process_clear(_dma_callback_list);
 }
 
 static void
