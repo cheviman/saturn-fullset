@@ -327,8 +327,14 @@ cmap_image_decode(uint8_t *dst, const tga_t *tga)
 
     if (tga->tga_cmap_len <= TGA_CMAP_PACKED_ENTRIES) {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx += 2) {
-            *dst++ = ((_cmap_index_remap(buf[pixel_idx], transparent_idx) & 0x0F) << 4) |
-                (_cmap_index_remap(buf[pixel_idx + 1], transparent_idx) & 0x0F);
+            const uint8_t high =
+                _cmap_index_remap(buf[pixel_idx], transparent_idx);
+            /* An odd count leaves the last byte's low 4 bits: 0, and nothing
+             * read past the image (#776) */
+            const uint8_t low = ((pixel_idx + 1) < pixels) ?
+                _cmap_index_remap(buf[pixel_idx + 1], transparent_idx) : 0;
+
+            *dst++ = ((high & 0x0F) << 4) | (low & 0x0F);
         }
     } else {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx++) {
@@ -336,7 +342,7 @@ cmap_image_decode(uint8_t *dst, const tga_t *tga)
         }
     }
 
-    return pixel_idx;
+    return pixels;
 }
 
 static int32_t
