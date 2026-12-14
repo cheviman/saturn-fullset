@@ -5,9 +5,10 @@
  *                  resolution, the shadow written to the VDP2, the VDP1's command tables and registers, a program's
  *                  own function), run in the order given; and the data any program can take for it: a base state
  *                  and a cell set
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026
+ *                  14-12-2026 (0.2.0: the TV mode's step may write TVMD at once with the display off, #568)
  *    Author:       Sebastian Toyos
  *
  *    first_state_set runs the steps one after another, each as its kind says below, and nothing else: no step of
@@ -84,8 +85,10 @@ typedef enum first_state_kind {
 	/* TVMD's LSMD, VRESO and HRESO in the shadow (ST-058-R2 TVMD, p. 17), DISP and BDCLMD left as the shadow has
 	 * them, and the display's size kept for vdp2_tvmd_display_res_get: the width HRESO gives (320, 352, 640, 704
 	 * dots; 480 lines in the exclusive monitor modes), the height VRESO gives (224, 240 or 256 lines), twice that in
-	 * double-density interlace (LSMD 11). Nothing is written to the VDP2 and the clock isn't changed: that is
-	 * FIRST_STATE_VDP2_REGS_WRITE's and FIRST_STATE_CLOCK's. //? 256 lines on an NTSC console are not measured
+	 * double-density interlace (LSMD 11). The clock isn't changed: that is FIRST_STATE_CLOCK's. The VDP2 is written
+	 * only with display_off_write: then TVMD alone, at once, the shadow's word with DISP 0, so the display goes off
+	 * in the new mode while the rest of the state is written, and comes on with FIRST_STATE_VDP2_REGS_WRITE's
+	 * shadow, whose DISP is the program's (#568). //? 256 lines on an NTSC console are not measured
 	 * (vdp2_tvmd_display_res_set refuses them, #37): the step writes what the program describes. */
 	/// @brief Sets TVMD fields (LSMD, VRESO, HRESO) in the shadow and records the display size.
 	/// @details Does not write to VDP2 or change the clock.
@@ -188,6 +191,8 @@ typedef struct first_state_step {
 			vdp2_tvmd_horz_t horizontal;
 			/// @brief Vertical resolution written to TVMD's VRESO.
 			vdp2_tvmd_vert_t vertical;
+			/// @brief Also write TVMD to the VDP2 now, the shadow's word with DISP (bit 15) at 0 (#568).
+			bool display_off_write;
 		} tv_mode; ///< FIRST_STATE_TV_MODE: TVMD fields and the display size they give.
 
 		/// @brief FIRST_STATE_VDP1_CMDT: command table words in VDP1 VRAM selected by a mask.

@@ -327,6 +327,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/:int8.h:janus/gamemath/ \
 	./gamemath/gamemath/:int16.h:janus/gamemath/ \
 	./gamemath/gamemath/:int32.h:janus/gamemath/ \
+	./gamemath/gamemath/:lcg.h:janus/gamemath/ \
 	./gamemath/gamemath/:math3d.h:janus/gamemath/ \
 	./gamemath/gamemath/:uint8.h:janus/gamemath/ \
 	./gamemath/gamemath/:uint16.h:janus/gamemath/ \

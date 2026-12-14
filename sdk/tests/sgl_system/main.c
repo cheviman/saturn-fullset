@@ -3,10 +3,12 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.7.1
+ *    Version:      0.9.0
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.7.0: the marks around slInitSystem and the order control, #514)
  *                  09-12-2026 (0.7.1: the controls take Janus's cell set and base state, #584)
+ *                  14-12-2026 (0.8.0: the tvmd control, #568)
+ *                  14-12-2026 (0.9.0: slCheckIntBackSet's result and the intback control, #486, #561)
  *    Author:       Sebastian Toyos
  *
  *    SGL_SYSTEM_TV is the mode (CMakeLists.txt builds one disc per mode system.md measured). The modes other
@@ -27,6 +29,12 @@
  *    marks system.md's runs read around the call, so sgl_system.py finds the call in the native's --events and checks
  *    the order of TV_704x480's clock change there. Its control, SGL_SYSTEM_CONTROL_ORDER, sends RESENAB between the
  *    first mark and slInitSystem: the order libsgl had before #514, its own RESENAB before the boot ROM's routine.
+ *
+ *    0.8.0 (#568): SGL_SYSTEM_CONTROL_TVMD writes TVMD 0000 between the first mark and slInitSystem, so the call's
+ *    first VDP2 write isn't system.md's TVMD.
+ *
+ *    0.9.0 (#486, #561): after the second mark the program writes slCheckIntBackSet's result to the SCU's VER;
+ *    SGL_SYSTEM_CONTROL_INTBACK calls slIntBackCancel before that mark, so no frame has an INTBACK.
  */
 
 #include <stdint.h>
@@ -101,6 +109,9 @@ static const uint8_t * volatile _cells_again = _cells_again_block;
  * VER at 25FE00C8H; Janus's scu/map.h), which no code of Janus's or libsgl's reads, as system.md's runs mark the call. */
 #define TEST_MARK()		((void)MEMORY_READ(32, SCU(VER)))
 
+/* The value Janus's kept start wrote to TVMD before #568: everything 0, the display off in 320 by 224. */
+#define SGL_SYSTEM_CONTROL_TVMD_VALUE	0x0000
+
 #ifdef SGL_SYSTEM_CONTROL_WORD
 /* Table 0's CMDXA: word 6 of the command table at VDP1 VRAM's start (ST-013-R3 chapter 6, +0C), which slInitSystem
  * doesn't write (system.md, "Which of those words SGL writes"); 0000 is what system.md's m224 lists there, the value
@@ -140,8 +151,20 @@ main(void)
 #ifdef SGL_SYSTEM_CONTROL_ORDER
 	smpc_smc_resenab_call();
 #endif
+#ifdef SGL_SYSTEM_CONTROL_TVMD
+	/* #568's control: TVMD 0000 between the mark and slInitSystem, the first VDP2 write Janus's kept start made
+	 * before #568 (vdp_init.c's _vdp2_kept_init). */
+	MEMORY_WRITE(16, VDP2(TVMD), SGL_SYSTEM_CONTROL_TVMD_VALUE);
+#endif
 	slInitSystem(SGL_SYSTEM_TV, (SGL_SYSTEM_TV == TEST_TV_320X224) ? NULL : _textures, TEST_FRAMES);
+#ifdef SGL_SYSTEM_CONTROL_INTBACK
+	/* #486's and #561's control: no INTBACK from the next frame on, and slCheckIntBackSet false. */
+	(void)slIntBackCancel();
+#endif
 	TEST_MARK();
+	/* slCheckIntBackSet's result where the native's events show it (#561): a write to the SCU's version register,
+	 * which is read-only, right after the mark. */
+	MEMORY_WRITE(32, SCU(VER), slCheckIntBackSet() ? 1 : 0);
 
 #ifdef SGL_SYSTEM_CONTROL_TWICE
 	(void)_cells_again;

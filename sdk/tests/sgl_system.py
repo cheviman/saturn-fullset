@@ -4,12 +4,14 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.9.2
+Version:      0.11.0
 Created:      28-11-2026
 Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
               09-12-2026 (0.9.2: the cell set is Janus's, first-state-cells.bin, #584)
+              14-12-2026 (0.10.0: the first VDP2 write, TVMD with the display off, and its control, #568)
+              14-12-2026 (0.11.0: the frame's INTBACK and slCheckIntBackSet, and their control, #486, #561)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -55,6 +57,21 @@ RESDISA, CKCHG352 and MSHON from the boot ROM's, RESENAB from the BIOS's, and th
 RESENAB, SSHOFF and SSHON; and the program writes no chip register between the mark and RESDISA. The sentences the
 order is taken from are checked in system.md word for word. Its control, --control order, sends RESENAB between the
 mark and slInitSystem, libsgl's order before #514, and must fail this part.
+
+The first VDP2 write (#568): m224 and m704 run with --events over the same frames, and from the mark the
+program's first write to a VDP2 register must be TVMD with the value system.md's "The first VDP2 write" gives
+for the run (the call's mode, DISP 0), with no V-blank-in between the mark and it; the program's first TVMD write
+with DISP 1 must be that value with DISP, after a V-blank-in that follows the first. Its control, --control tvmd,
+writes TVMD 0000 between the mark and slInitSystem, as Janus's kept start did before #568, and must fail this
+part.
+
+The frame's INTBACK (#486, #561): m224 runs with --events again, and in each of the first FRAME_INTBACKS frames
+after the mark that follows slInitSystem, from one V-blank-in to the next, COMREG gets INTBACK once, with the
+IREG0 to IREG2 system.md's "One frame with nothing drawn" gives (the last value each had before the command),
+and the system manager's interrupt comes. Right after that mark the program writes what slCheckIntBackSet
+returns to the SCU's version register, which is read-only (SCU User's Manual: VER), so the native's events show
+it: 1, as slInitSystem leaves it. Its control, --control intback, calls slIntBackCancel before the mark: no
+frame has an INTBACK and slCheckIntBackSet gives 0, and this part must fail.
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1200 and to frame 1500, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
@@ -107,7 +124,7 @@ FRAMES = 1200
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libjanus" / "kernel" / "sys" / "first-state-cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty", "whole", "word", "order", "intf_once", "intf_null", "intf_ist")
+CONTROLS = ("twice", "empty", "whole", "word", "order", "tvmd", "intback", "intf_once", "intf_null", "intf_ist")
 
 # slIntFunction's record (#547) and its parts: a run's head, its printed line, and its events' STEP and mark lines
 # (records/intf.txt's head: the program reads PPAF between steps, the function VER at its start and its end).
@@ -185,6 +202,29 @@ MARK_ADDRESS = 0x05FE00C8
 ORDER_EVENTS_FROM = 600
 ORDER_EVENTS_TO = 760
 ORDER_RUN = "704"
+# The first VDP2 write (#568): system.md's sentence, which gives TVMD's value in m704 and in m224. VDP2's registers
+# are at 05F80000H in the 27 bits --events prints (Janus's scu/map.h: VDP2() at 25F80000H), TVMD the first of them
+# (vdp2/map.h) and DISP its bit 15 (ST-058-R2 TVMD, p. 17); the V-blank-in is the master's vector 40H (the SCU's
+# interrupt sources, Janus's scu/ic.h).
+TVMD_SAID = re.compile(r"SGL's first write to a VDP2 register in the call is TVMD with the call's mode and DISP "
+	r"\(bit 15\) at 0: ([0-9A-F]{4}) in m704, .*?; ([0-9A-F]{4}) in m224, .*? DISP comes on after a V-blank-in")
+VDP2_REGS_BASE = 0x05F80000
+VDP2_REGS_END = VDP2_REGS_BASE + 0x120
+TVMD_OFFSET = 0x000
+TVMD_DISP = 0x8000
+VBLANK_IN_VECTOR = 0x40
+TVMD_RUNS = ("224", "704")
+# The frame's INTBACK (#486, #561): system.md's SMPC writes in a frame, read from its "One frame with nothing drawn";
+# the SMPC's registers in --events' 27 bits (Janus's smpc/map.h: IREG(x) at 20100001H + 2x, COMREG at 2010001FH),
+# INTBACK's code 10H (ST-169-R1 Table 2.2, Janus's smpc/smc.h), and the system manager's interrupt, vector 47H
+# (Janus's scu/ic.h). The frames checked: as many as the record's last 6, and 2 more.
+FRAME_SMPC_SAID = re.compile(r"^- at \d+: SMPC: (SMPC SF 01, SMPC IREG2 ([0-9A-F]{2}), SMPC IREG1 ([0-9A-F]{2}), "
+	r"SMPC IREG0 ([0-9A-F]{2}), SMPC COMREG 10)$", re.M)
+IREG_ADDRESSES = {SMPC_BASE + 0x01 + 2 * k: k for k in range(3)}
+SMC_INTBACK = 0x10
+SYSTEM_MANAGER_VECTOR = 0x47
+FRAME_INTBACKS = 8
+FRAME_RUN = "224"
 
 MODES = (
 	("224", "m224"),
@@ -755,6 +795,161 @@ def clock_order(run, cue, out):
 	return commands, before
 
 
+def first_tvmd(run, cue, out):
+	"""The program's VDP2 register writes and the V-blank-ins from the mark before slInitSystem (#568), from the
+	native's --events over the clock order's window, up to the program's first TVMD write with DISP 1: in order,
+	("w", offset, value, cycles from the mark) and ("vblank-in", cycles from the mark). None when the mark isn't in
+	the window."""
+	out.mkdir(parents=True, exist_ok=True)
+	cmd = [str(run.path), str(cue), str(ORDER_EVENTS_TO), run.bios, f"--events={ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}"]
+	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) m=([0-9a-f]+) mc=(\d+)")
+	interrupt = re.compile(r"ev \w+(?: l=\d+)? v=([0-9a-f]+) m=[0-9a-f]+ mc=(\d+)")
+	mark = None
+	events = []
+	done = False
+	with open(out / "stderr.txt", "w", encoding="utf-8") as err:
+		proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, cwd=out)
+		for line in proc.stdout:
+			if not line.startswith("ev "):
+				continue
+			m = access.match(line)
+			if m is not None:
+				kind, address, value, pc, mc = m.group(1), int(m.group(2), 16), int(m.group(3), 16), \
+					int(m.group(4), 16), int(m.group(5))
+				if mark is None:
+					if kind == "r" and address == MARK_ADDRESS and code_of(pc) == PROGRAM:
+						mark = mc
+					continue
+				if kind == "w" and VDP2_REGS_BASE <= address < VDP2_REGS_END and code_of(pc) == PROGRAM:
+					events.append(("w", address - VDP2_REGS_BASE, value, mc - mark))
+					if address - VDP2_REGS_BASE == TVMD_OFFSET and (value & TVMD_DISP) != 0:
+						done = True
+						break
+				continue
+			m = interrupt.match(line)
+			if m is not None and mark is not None and int(m.group(1), 16) == VBLANK_IN_VECTOR:
+				events.append(("vblank-in", int(m.group(2)) - mark))
+		if done:
+			proc.kill()
+		code = proc.wait()
+	if not done and code != 0:
+		raise RuntimeError(f"the emulator exited {code}: see {out / 'stderr.txt'}")
+	if mark is None:
+		return None
+	return events
+
+
+def tvmd_verdict(events, want):
+	"""#568's order in first_tvmd's events, as (ok, line): the first VDP2 write is TVMD with want, DISP 0, and no
+	V-blank-in comes before it; the first TVMD write with DISP 1 is want with DISP, after a V-blank-in that follows
+	the first."""
+	writes = [k for k, e in enumerate(events) if e[0] == "w"]
+	if not writes:
+		return False, "no VDP2 register write of the program's from the mark"
+	first = writes[0]
+	_, offset, value, mc = events[first]
+	before = sum(1 for e in events[:first] if e[0] == "vblank-in")
+	if offset != TVMD_OFFSET or value != want:
+		return False, f"the first VDP2 write is {offset:03X} = {value:04X} (+{mc}), not TVMD = {want:04X}"
+	if before:
+		return False, f"TVMD = {want:04X} comes at +{mc}, after {before} V-blank-ins from the mark"
+	on = next((k for k in writes if events[k][1] == TVMD_OFFSET and (events[k][2] & TVMD_DISP) != 0), None)
+	if on is None:
+		return False, f"TVMD = {want:04X} first (+{mc}), and DISP doesn't come on in the window"
+	between = sum(1 for e in events[first:on] if e[0] == "vblank-in")
+	_, _, on_value, on_mc = events[on]
+	if on_value != (want | TVMD_DISP):
+		return False, f"DISP comes on with TVMD = {on_value:04X} (+{on_mc}), not {want | TVMD_DISP:04X}"
+	if between == 0:
+		return False, f"DISP comes on at +{on_mc} with no V-blank-in after TVMD = {want:04X} (+{mc})"
+	return True, (f"TVMD = {want:04X} the first VDP2 write, +{mc} master cycles from the mark, before any V-blank-in; "
+		f"{on_value:04X} at +{on_mc}, after {between} V-blank-ins")
+
+
+def frame_intbacks(run, cue, out):
+	"""The frames after slInitSystem (#486, #561), from the native's --events over the clock order's window: what
+	the program writes to the SCU's VER right after the second mark (slCheckIntBackSet's result), and for each of
+	the first FRAME_INTBACKS whole frames after it, a list of its INTBACKs, each the IREG0 to IREG2 last written
+	before it, and the count of system manager interrupts. None when the second mark isn't in the window."""
+	out.mkdir(parents=True, exist_ok=True)
+	cmd = [str(run.path), str(cue), str(ORDER_EVENTS_TO), run.bios, f"--events={ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}"]
+	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) m=([0-9a-f]+) mc=(\d+)")
+	interrupt = re.compile(r"ev irq(?: l=\d+)? v=([0-9a-f]+) m=[0-9a-f]+ mc=(\d+)")
+	marks = 0
+	checked = None
+	ireg = [None, None, None]
+	frames = []
+	frame = None
+	done = False
+	with open(out / "stderr.txt", "w", encoding="utf-8") as err:
+		proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, cwd=out)
+		for line in proc.stdout:
+			if not line.startswith("ev "):
+				continue
+			m = access.match(line)
+			if m is not None:
+				kind, address, value, pc = m.group(1), int(m.group(2), 16), int(m.group(3), 16), int(m.group(4), 16)
+				if address == MARK_ADDRESS and code_of(pc) == PROGRAM:
+					if kind == "r":
+						marks += 1
+					elif marks == 2 and checked is None:
+						checked = value
+					continue
+				if kind == "w" and address in IREG_ADDRESSES:
+					ireg[IREG_ADDRESSES[address]] = value & 0xFF
+				elif kind == "w" and address == COMREG_ADDRESS and frame is not None and (value & 0xFF) == SMC_INTBACK:
+					frame[0].append(tuple(ireg))
+				continue
+			m = interrupt.match(line)
+			if m is None or marks < 2:
+				continue
+			vector = int(m.group(1), 16)
+			if vector == VBLANK_IN_VECTOR:
+				if frame is not None:
+					frames.append(frame)
+					if len(frames) >= FRAME_INTBACKS:
+						done = True
+						break
+				frame = ([], 0)
+			elif vector == SYSTEM_MANAGER_VECTOR and frame is not None:
+				frame = (frame[0], frame[1] + 1)
+		if done:
+			proc.kill()
+		code = proc.wait()
+	if not done and code != 0:
+		raise RuntimeError(f"the emulator exited {code}: see {out / 'stderr.txt'}")
+	if marks < 2:
+		return None
+	return checked, frames
+
+
+def intback_verdicts(checked, frames, want):
+	"""#486's and #561's verdicts on frame_intbacks' result, as a list of (ok, line): slCheckIntBackSet gave 1, and
+	each of FRAME_INTBACKS frames has one INTBACK with want's IREG0 to IREG2 and a system manager interrupt."""
+	verdicts = []
+	if checked is None:
+		verdicts.append((False, "slCheckIntBackSet's result isn't written after the mark"))
+	else:
+		verdicts.append((checked == 1, f"slCheckIntBackSet after slInitSystem: {checked:X} (1 wanted)"))
+	shown = "IREG0 {:02X}, IREG1 {:02X}, IREG2 {:02X}".format(*want)
+	if len(frames) < FRAME_INTBACKS:
+		verdicts.append((False, f"{len(frames)} whole frames after the mark in the window, {FRAME_INTBACKS} wanted"))
+		return verdicts
+	bad = []
+	for k, (intbacks, manager) in enumerate(frames):
+		if len(intbacks) != 1 or intbacks[0] != tuple(want) or manager == 0:
+			got = "; ".join("IREG0 {}, IREG1 {}, IREG2 {}".format(*(f"{v:02X}" if v is not None else "-" for v in i))
+				for i in intbacks) or "no INTBACK"
+			bad.append(f"frame {k + 1}: {got}, {manager} system manager interrupts")
+	if bad:
+		verdicts.append((False, f"{len(bad)} of {len(frames)} frames differ from INTBACK with {shown} and the system "
+			f"manager's interrupt; {bad[0]}"))
+	else:
+		verdicts.append((True, f"{len(frames)} of {len(frames)} frames: INTBACK with {shown}, and the system manager's "
+			f"interrupt"))
+	return verdicts
+
+
 def read_intf(path):
 	"""records/intf.txt's runs: [{name, frames, loops_mid, loops_long, printed, mid, long}], mid and long the lengths
 	in master cycles of the step's function, from its first call's start mark to its end mark; a loop count the
@@ -847,6 +1042,8 @@ def main():
 		"empty, the region at 0x25E60040 cleared after slInitSystem (#362); word, one table word more than system.md's "
 		"written after slInitSystem (#319); whole, the table words libsgl leaves "
 		"written after slInitSystem (#319); order, RESENAB sent before slInitSystem's clock change (#514); "
+		"tvmd, TVMD 0000 written before slInitSystem, as Janus's kept start did before #568; "
+		"intback, slIntBackCancel called after slInitSystem (#486, #561); "
 		"intf_once, slIntFunction's function called once less, intf_null, still called after NULL, and intf_ist, no IST write after it (#547)")
 	parser.add_argument("--intf-only", action="store_true", help="only slIntFunction's part (#547)")
 	framecheck.add_emulator_args(parser)
@@ -1163,6 +1360,52 @@ def main():
 				else:
 					print(f"ok   no chip write of the program's before the boot ROM's RESDISA; COMREG from the mark: "
 						f"{shown} (master cycles)")
+
+		# The first VDP2 write (#568): system.md's TVMD value for each run, first and with the display off, then DISP
+		# on after a V-blank-in.
+		print(f"== the first VDP2 write (m224 and m704, --events {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO})")
+		said_tvmd = TVMD_SAID.search(system_md.read_text(encoding="utf-8"))
+		if said_tvmd is None:
+			failed += 1
+			print("DIFF system.md no longer says \"The first VDP2 write\" as this test reads it")
+		else:
+			wants = {"704": int(said_tvmd.group(1), 16), "224": int(said_tvmd.group(2), 16)}
+			for name in TVMD_RUNS:
+				try:
+					events = first_tvmd(run, dirs / f"sgl_system_{name}.cue", base / f"tvmd_{name}")
+				except RuntimeError as e:
+					print(f"FAIL: {e}")
+					return 1
+				if events is None:
+					failed += 1
+					print(f"DIFF m{name}: no mark in frames {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}")
+					continue
+				ok, line = tvmd_verdict(events, wants[name])
+				if not ok:
+					failed += 1
+				print(f"{'ok  ' if ok else 'DIFF'} m{name}: {line}")
+
+		# The frame's INTBACK (#486) and slCheckIntBackSet (#561), against system.md's frame.
+		print(f"== the frame's INTBACK (m{FRAME_RUN}, {FRAME_INTBACKS} frames after slInitSystem)")
+		said_frame = FRAME_SMPC_SAID.search(system_md.read_text(encoding="utf-8"))
+		if said_frame is None:
+			failed += 1
+			print("DIFF system.md's \"One frame with nothing drawn\" no longer has its SMPC line as this test reads it")
+		else:
+			want = (int(said_frame.group(4), 16), int(said_frame.group(3), 16), int(said_frame.group(2), 16))
+			try:
+				result = frame_intbacks(run, dirs / f"sgl_system_{FRAME_RUN}.cue", base / f"intback_{FRAME_RUN}")
+			except RuntimeError as e:
+				print(f"FAIL: {e}")
+				return 1
+			if result is None:
+				failed += 1
+				print(f"DIFF no second mark in frames {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}")
+			else:
+				for ok, line in intback_verdicts(*result, want):
+					if not ok:
+						failed += 1
+					print(f"{'ok  ' if ok else 'DIFF'} {line}")
 
 		# The fill disc (#319, #350): every word slInitSystem writes holds its value (system.md's, or a variable's address
 		# after END), or for SGL's link after END anything but the mark; every other word its mark.

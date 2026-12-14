@@ -27,13 +27,18 @@ extern "C" {
 #endif
 
 /**
- * Declared under SGL's name in sega_sys.h (the system module), taking an int32_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Checks that the disc has the CD-DA track given (spec/sgl/system.md, #561). It ends the file transfer that may be
+ * going on (commands 75H and 06H) and reads the disc's table of contents (02H, then 06H). When the track is there as
+ * audio it moves the pickup to its index 0 (11H, 1100 0200 0000 0000 for track 2) and returns; when it isn't, it leaves
+ * for the BIOS's CD player as SYS_Exit does and doesn't return. Janus's cd_block_cdda_track_cue() and
+ * cd_block_cd_player_exit(). A data track doesn't count as there, and an argument outside 1 to 99 leaves as an absent
+ * track does: neither is measured.
  */
 extern void SYS_CheckTrack(int32_t);
 /**
- * Declared under SGL's name in sega_sys.h (the system module), taking an int32_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Leaves the program for the BIOS's CD player and doesn't come back (spec/sgl/system.md, #561): it writes 0BE1 to HIRQ,
+ * sends 00H, 04H with its parameters at 0 and 75H, then runs the BIOS's CD player. Janus's cd_block_cd_player_exit().
+ * The argument isn't passed on: what it means to the BIOS isn't measured, and 0 and 1 end in the same picture.
  */
 extern void SYS_Exit(int32_t);
 

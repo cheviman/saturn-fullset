@@ -28,6 +28,7 @@
 #include <gamemath/fix16/fix16_vec3.h>
 #include <gamemath/int16.h>
 #include <gamemath/int32.h>
+#include <gamemath/lcg.h>
 #include <gamemath/int8.h>
 #include <gamemath/math3d.h>
 #include <gamemath/uint16.h>

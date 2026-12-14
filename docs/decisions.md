@@ -12039,6 +12039,73 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   builds it: `ldd chevoz` lists only libc and libm, both programs ask for nothing above GLIBC_2.34 (the 2.33 control
   fails), and chevoz gave the headless's 1200 hashes. Not built on macOS.
 
+### SGL's system area's start is written once: sgl_layout.h, read by sgl.x and satsym through a symbol (#552, 14-12-2026)
+
+- **One source.** 060FB800H (spec/sgl/system.md, "The memory map") is `SGL_SYSTEM_START` in libsgl's
+  `sgl_layout.h`, which start.c's heap end and workarea.c's TransList already read. The two readers that can't include
+  a C header read a symbol set from it: `sgl-layout.sx`, an object of libsgl's own staged in lib/ as janus-crt0 is,
+  sets the absolute `___janus_sgl_system_start`, and `sgl-main.specs`' *endfile links it before `sgl.x`, whose ASSERT
+  (#533) no longer assigns the number. Not in start.c's top-level asm: start.o is pulled only through sys_start, and
+  that asm would go through LTO, which the script's ASSERT reads after.
+- **satsym's limit by name.** `satsym embed --limit` takes a symbol of the ELF as well as a number (an argument
+  starting with a digit is a number), and saturn.cmake gives an SGL program's crash symbols the limit
+  `___janus_sgl_system_start`. Janus's own end, 06100000H, is still a number there (//?).
+- **The test** (`bss_overflow.py`, step 5): from one SGL program it reads sgl.x's symbol (nm), the heap's end
+  (sys_start's last word, heap_end) and TransList, and all three must be sgl_layout.h's value; `sgl_symbols` (the
+  same program with crash symbols) must get its .bin, satsym finding the symbol. The program reads sys_start and
+  TransList through volatile pointers: unread, LTO folds the first into __sys_init and drops the second. Its control,
+  `sgl_layout_control`, has a start description of its own with the heap's end 2 KB lower: the check fails there on
+  the heap's end alone. `satsym_test.py`: `--limit ___end` refuses the table by its size, naming ___end's address, and
+  a name the ELF lacks is refused. The script reads `SGL_SYSTEM_START` from the header instead of its own copy.
+- **Measured** (14-12-2026, Windows, on a777a088): `bss_overflow.py` passes, the control included; `satsym_test.py`
+  passes.
+
+### SGL's face: TVMD first, the frame's INTBACK, the last four system functions and a second window's words (#568, #486, #561, #509, 14-12-2026)
+
+- **TVMD first (#568).** slInitSystem's first VDP2 register write is TVMD with the call's mode and DISP at 0, before the
+  call's next V-blank-in, and DISP comes on after it (system.md, "The first VDP2 write"). Janus's first state gains
+  `tv_mode.display_off_write` (TVMD written with DISP cleared at the step), libsgl's TV_MODE step moves right after
+  the VDP2 registers' step, and Janus's kept init (`_vdp2_kept_init`, the CRAM and VRAM kept inits) no longer writes
+  TVMD 0000, RAMCTL or VRSIZE to the chip: it fills the shadow only, which the first state then writes. Measured
+  before: the first VDP2 write was TVMD 0000 from `_vdp2_kept_init`, and 8100 came two V-blank-ins later.
+- **The frame's INTBACK (#486, part).** libsgl starts Janus's peripheral collection in slInitSystem with SGL's
+  parameters, a new `smpc_peripheral_intback_set()`: IREG0 00 (no status), IREG1 08 (15-byte ports, acquisition time
+  optimized) and IREG2 F0, as system.md's frame line writes them, the system manager's interrupt after each.
+  `smpc_peripheral_intback_enable()` and `_enabled()` are slIntBackCancel and slCheckIntBackSet. With
+  slIntFunction's function set the INTBACK is deferred to the V-blank-out (`deferred`, `smpc_peripheral_intback_issue`,
+  and vdp_frame's new step 8, `vdp_frame_out_set`): records/intf.txt has SGL's INTBACK after the V-blank-out (+68496)
+  when the function ends near it (+64908). Issued in the V-blank-in, the INTBACK made intf_f1_6400's mid step count 7
+  calls in 6 slSynch three ways, each measured on the native: before the callback it made the function start later;
+  between the function and the IST write it pushed the write past the V-blank-out (+66910), which the write dropped;
+  right after the IST write it kept the handler running past +66612, so the V-blank-out came inside it and slSynch,
+  which waits for the V-blank-out after its V-blank-in, waited for the next. **Not done, so #486 stays open:** the
+  level-1 indirect DMA (its table at 06058000 isn't in system.md), MINIT 6500/6504, the IMS sequence and the
+  H-blank-in and sprite-end interrupts, slInitSystem's own INTBACK (status 01 then CONTINUE 80) and the port
+  registers SGL writes before RESENAB, and Janus's BR write after a collection, which SGL doesn't make. SGL's true from
+  slCheckIntBackSet is FFFFFFFF in R0, ours a C bool's 1: the same bool, the prototype interface.json gives (//?).
+- **slSlaveFunc, slCheckIntBackSet, SYS_CheckTrack, SYS_Exit (#561).** slSlaveFunc posts a job of Janus's `cpu/job.h`
+  that only the slave takes, in order, and slSynch waits for the jobs (`cpu_jobs_wait`). SYS_CheckTrack and SYS_Exit
+  are Janus's new `cd_block_cdda_track_cue()` (75H, 06H, the TOC with 02H and 06H, then Seek Disc 11H by track and
+  index 0) and `cd_block_cd_player_exit()` (HIRQ 0BE1, 00H, 04H with zeros, 75H, then the boot ROM's CD player), with
+  `cd_block_toc_get()`. A data track doesn't count as there (//?, not measured on a disc with audio tracks too).
+- **A second window's words (#509, part).** In a second window's user clipping and local coordinates commands libsgl
+  writes the words the VDP1 doesn't read as SGL does (sprite.md, "A second window's two commands"), an `SGL exception:`
+  in list.c over draw_list's new `draw_list_work_window_tables_get()`, which opens a later window's two tables to the
+  program between the close and the send. The generator whose state goes in words 8 and 9 is gamemath's new `lcg.h`
+  with the C standard's pair, stepped five times in slInitSystem and once per slSynch; slRandom itself isn't in
+  interface.json (#774). The judge's one-frame lag of tables 1 and 2 (bb545e51) doesn't show in libsgl now:
+  `sgl_window.py` reads tables 1 and 3 after each slSynch and finds them from the same frame.
+- **The tests**, each with controls that must fail:
+  - `sgl_system.py` gains "the first VDP2 write" (control `tvmd`, TVMD 0000 written after the mark) and "the frame's
+    INTBACK" (control `intback`, slIntBackCancel before the second mark: no INTBACK, slCheckIntBackSet 0);
+  - `sgl_slave.py` (control `master`: the functions on the master; the where and long lines fail);
+  - `sgl_sys.py`, three discs with an audio track 2: track 2, track 5 and SYS_Exit(0), the CD block's commands read from
+    the native's events between two marks, the window ending at the jump through the boot ROM, since the CD player
+    runs from work RAM too (control `cue`: the cue alone, which returns);
+  - `sgl_window.py`, with two discs linking a copy of list.c: `sgl_window_lag` (tables 1 and 2 from the frame before)
+    and `sgl_window_words` (the unread words left at 0).
+- **Measured:** round sgl-face's entry at the end of this file.
+
 ### Interrupt handlers don't divide with the DIVU, and Janus's functions that use it don't mask it (#765, 14-12-2026)
 
 - **The gap:** a division by the SH-2's DIVU is a set and, some cycles later, a read; a handler that divides between
@@ -13299,6 +13366,32 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Not run again** (Sebas, 14-12-2026: closing pending work, not a ten-hour test): the SDK discs' and the 12
     games' A/B. They ran at dac3fe46, and f06b2131 changed only comments in the emulator's VDP1 code.
   - **Not measured:** macOS; interlace, PAL and 256 lines on the console.
+- **Round sgl-face, 14-12-2026** (#552, #568, #486, #561, #509: the open SGL-face issues Sebas picked, "cerrar 2 y
+  hacer 5"; #362 and #567 closed with their proof; the rest commented with what blocks them). Branch `sgl-face` over
+  a777a088: ad53b5e3 (#552), 350dd0f1, cc8a0350, 2f314555, cdb0fda5 (Janus: #568, #486, #561, #509), 231edc04
+  (libsgl and the tests), 9131dcd3 and d8f9c15a (the window test's FAIL line, a doc comment); main merged at 856f976f
+  and, after r13-sync landed first, at 56d0b648 (3e52151f).
+  - **Measured over 856f976f** (the join started, then stopped when r13-sync landed: Sebas wants no long reruns to
+    close pending work):
+    - builds on Windows (MSVC tools and emulator, Ninja SDK) and Linux (WSL); all 673 programs change hash (libjanus's
+      first state, vdp_frame, smpc_peripheral), and Linux's 673 equal Windows's;
+    - Windows: the pc and ext lanes whole (the generators, host tools and host tests, the installed Janus, libgimbal,
+      sh4zam, the examples, Jo Engine): only the known `assets_cc0.py` (#751); and 36 of the emulator lanes' steps
+      before the stop, with `crash.py`'s known 27 (#679). `mic3d/modes.py` failed for want of `[tools] janus` in the
+      worktree's emulator.ini (#658's framecheck), and `docs/build.py` for want of the doxygen-awesome-css submodule
+      and with devkitPro's Doxygen: with both and Doxygen 1.18.0 the control passes and the check found one
+      undocumented macro of this round's, fixed in d8f9c15a (0 warnings);
+    - Linux: 107 steps (the README's commands for the libraries the round touches, the self-building checks, the
+      rounds' own), none failing.
+  - **Measured over 56d0b648** (r13-sync's VBLANK-OUT wait and emulator change can move the INTBACK at the
+    V-blank-out): builds on both platforms, 675 programs (r13-sync's two vdp1_change discs added), Linux's 675 equal
+    Windows's; on Windows `sgl_system.py` (the six intf runs, the TVMD and INTBACK parts), its controls intf_once
+    (6 runs), intf_null (3), intf_ist (4), tvmd and intback failing as they must, `sgl_slave.py` and its control,
+    `sgl_sys.py` and its control, `sgl_window.py` with its two control discs, `sgl_list.py` and `--wrong`; on Linux
+    the build and hashes, `sgl_system.py` and `sgl_list.py --wrong` before the push (the same emulator code as Windows's;
+    its other steps of these checks ran after it, in the issues' comments).
+  - **Not measured:** the rest of the emulator lanes on the merged tree; macOS (#19); the console; the judge (#509's
+    whole-VRAM verdict and #568's m704 verdict are the spec side's).
 - **Round sdk01-r5, 14-12-2026** (#756-#771, #751, #724, #775-#777: 18 issues closed, all in the SDK 0.1 milestone).
   Seven branches cut from main 56d0b648, merged into `emu-join` in s484c's join worktree, in this order, each by its
   tip: s05-smpc 4903dfdf (#757, #756), s05-irq f1fcdc6c (#761, #762), s05-fiber-math 4a98c4d9 (#764, #767, #765),

@@ -3,7 +3,7 @@
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md), over liblayer2d's
  *                  draw_list in the program's memory (#579)
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -24,6 +24,8 @@
  *                  draw_list_work's, #579, #484; the models in a reserve of SGL_MODELS records draw_list_work walks,
  *                  and slWindow's refusal its option, #579; the corner a command starts at and the clearing
  *                  command draw_list_work's options, SGL's corners with all four outside an SGL exception, #579)
+ *                  14-12-2026 (0.10.0: a second window's words the VDP1 doesn't read, as SGL writes them, an SGL
+ *                  exception; SGL's generator, whose state one of them holds, #509)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579, #484): the entries, their halves, the order of each window, the
@@ -161,6 +163,30 @@
  * refuses, its call returning 0, and counted (draw_list_work_refused_get). */
 #define SGL_MODELS		512
 
+/* SGL's generator (sprite.md, "The generator", #509): S' = S x 1103515245 + 12345 modulo 2^32, gamemath's lcg.h with
+ * the C standard's pair. slInitSystem steps it five times and doesn't set it, each slSynch once (system.c), slWindow
+ * not at all. It starts at 0, as SGL's in a work area zeroed before slInitSystem (the probes'). //? slRandom, which
+ * steps it too and returns its rounded upper half, isn't in spec/sgl/interface.json (#774): libsgl can't have it
+ * under SGL's name. //? S when SGL's work area isn't zeroed first isn't measured. */
+lcg_t _sgl_random = {
+	.state = 0,
+	.multiplier = LCG_ISO_C_MULTIPLIER,
+	.increment = LCG_ISO_C_INCREMENT
+};
+
+/* The frame's second window: draw_list_work's slot 1 (slWindow's refusal leaves no third). */
+#define SGL_SECOND_SLOT		1
+/* What SGL writes in a second window's user clipping command where the VDP1 reads nothing (sprite.md, "A second
+ * window's two commands", #509): 512 and 320 in words 2 and 3, 1 in word 13. */
+#define SGL_SECOND_CLIP_PMOD	0x0200
+#define SGL_SECOND_CLIP_COLR	0x0140
+#define SGL_SECOND_CLIP_YD	0x0001
+/* The generator's state in the local coordinates command's words 8 and 9, word 8 the upper half (sprite.md). */
+#define SGL_SECOND_RANDOM_SHIFT	16
+/* slInitSystem's window's Zlimit, a second window's P when no slWindow came before it. //? Not measured: sprite.md's
+ * runs set a first window before every second one; 0 here. */
+#define SGL_START_DEPTH		0
+
 static struct {
 	draw_list_work_t work;
 	draw_list_work_slot_t slots[SGL_WINDOWS];
@@ -170,6 +196,8 @@ static struct {
 	sgl_model_t models[SGL_MODELS];	/* the frame's, in call order: draw_list_work's records */
 	sgl_window_t windows[SGL_WINDOWS];
 	sgl_window_t first_window;
+	sgl_window_t second_before;	/* the window in force when the second slWindow came */
+	uint32_t second_random;		/* the generator's state then */
 	sgl_model_draw_t model_draw;
 	volatile bool ready;		/* sent at the next V-blank-out */
 } _sgl_list;
@@ -262,6 +290,7 @@ _sgl_list_init(uint16_t width, uint16_t height)
 		.bottom = window.clip_bottom,
 		.center_x = window.local_x,
 		.center_y = window.local_y,
+		.depth = SGL_START_DEPTH,
 		.slot = 0
 	};
 
@@ -379,8 +408,14 @@ slWindow(int16_t left, int16_t top, int16_t right, int16_t bottom, int16_t depth
 		.bottom = bottom,
 		.center_x = center_x,
 		.center_y = center_y,
+		.depth = depth,
 		.slot = (uint8_t)slot
 	};
+	/* A second window: what its tables' unread words take, as the call finds them (_sgl_list_second_words). */
+	if (slot == SGL_SECOND_SLOT) {
+		_sgl_list.second_before = _sgl_list.windows[0];
+		_sgl_list.second_random = _sgl_random.state;
+	}
 
 	return true;
 }
@@ -489,6 +524,44 @@ _sgl_list_head(void)
 	local->mask = SGL_LOCAL_WORDS;
 }
 
+/* SGL exception: in a second window's user clipping and local coordinates commands SGL writes every word, the ones
+ * the VDP1 doesn't read (ST-013-R3 §7.2, p. 112; §7.3, p. 116) too, with what it had at hand (sprite.md, "A second
+ * window's two commands", #509): P, the window in force when the second slWindow came, and W, the second one. User
+ * clipping: 512 and 320 in words 2 and 3, P's left and top in 4 and 5, P's right and bottom in 8 and 9, P's Zlimit
+ * in 12, 1 in 13, W's Zlimit in 14. Local coordinates: W's width and height in 2 and 3, P's center in 4 and 5, the
+ * generator's state at the call in 8 and 9. Ours writes 0 there (draw_list_work); the words the VDP1 reads are the
+ * same. Every one of the 3168 words of sprite.md's 36 frames but 10 and 11 of the local coordinates, which hold an
+ * address in SGL's own work area (0 here: the judge doesn't compare them, spec/README.md). */
+static void
+_sgl_list_second_words(void)
+{
+	uint16_t * const clip = draw_list_work_window_tables_get(SGL_SECOND_SLOT, DRAW_LIST_WORK_WINDOW_TABLE_CLIP);
+	uint16_t * const local = draw_list_work_window_tables_get(SGL_SECOND_SLOT, DRAW_LIST_WORK_WINDOW_TABLE_LOCAL);
+
+	if ((clip == NULL) || (local == NULL)) {
+		return;
+	}
+
+	const sgl_window_t * const p = &_sgl_list.second_before;
+	const sgl_window_t * const w = &_sgl_list.windows[SGL_SECOND_SLOT];
+
+	clip[SGL_CMD_PMOD] = SGL_SECOND_CLIP_PMOD;
+	clip[SGL_CMD_COLR] = SGL_SECOND_CLIP_COLR;
+	clip[SGL_CMD_SRCA] = (uint16_t)p->left;
+	clip[SGL_CMD_SIZE] = (uint16_t)p->top;
+	clip[SGL_CMD_XB] = (uint16_t)p->right;
+	clip[SGL_CMD_YB] = (uint16_t)p->bottom;
+	clip[SGL_CMD_XD] = (uint16_t)p->depth;
+	clip[SGL_CMD_YD] = SGL_SECOND_CLIP_YD;
+	clip[SGL_CMD_GRDA] = (uint16_t)w->depth;
+	local[SGL_CMD_PMOD] = (uint16_t)(w->right - w->left + 1);
+	local[SGL_CMD_COLR] = (uint16_t)(w->bottom - w->top + 1);
+	local[SGL_CMD_SRCA] = (uint16_t)p->center_x;
+	local[SGL_CMD_SIZE] = (uint16_t)p->center_y;
+	local[SGL_CMD_XB] = (uint16_t)(_sgl_list.second_random >> SGL_SECOND_RANDOM_SHIFT);
+	local[SGL_CMD_YB] = (uint16_t)_sgl_list.second_random;
+}
+
 /* The frame's models drawn where they were called, each window sorted and SortList's transfers made
  * (draw_list_work_close), and the next frame in the other half. */
 void
@@ -500,6 +573,7 @@ _sgl_list_close(void)
 	 * returns at once moves too is the sentence's reading, not a measurement. */
 	_sgl_list_head();
 	draw_list_work_close(_sgl_list.head, SGL_HEAD_WINDOW);
+	_sgl_list_second_words();
 }
 
 void

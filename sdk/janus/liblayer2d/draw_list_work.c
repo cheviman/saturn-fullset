@@ -1,9 +1,10 @@
 /**
  *    Name:         draw_list_work.c
  *    Description:  draw_list in the program's memory (#579): the implementation of draw_list_work.h
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     10-12-2026 (0.2.1: a table's words without a shift by a count, in one copy of the loop, #624;
+ *    Modified:     14-12-2026 (0.3.0: draw_list_work_window_tables_get, #509);
+ *                  10-12-2026 (0.2.1: a table's words without a shift by a count, in one copy of the loop, #624;
  *                  0.2.0: draw_list_work.h's 0.2.0, #579)
  *    Author:       Sebastian Toyos
  *
@@ -58,8 +59,10 @@
 #define _WORD_YB	9
 #define _WORD_XC	10
 #define _WORD_YC	11
-#define _TABLE_CLIP	0
-#define _TABLE_LOCAL	1
+#define _TABLE_CLIP	DRAW_LIST_WORK_WINDOW_TABLE_CLIP
+#define _TABLE_LOCAL	DRAW_LIST_WORK_WINDOW_TABLE_LOCAL
+// The slots _work.window_tables has a bit for: a later slot past them gives its tables to no program write.
+#define _WINDOW_TABLES_BITS	32U
 
 // A longword's upper word.
 #define _LONG_UPPER_SHIFT	16
@@ -95,6 +98,7 @@ static struct {
 	uint16_t head_count;
 	draw_list_words_t clear;	// the command over the screen the last close made
 	bool clears;			// the last close made it
+	uint32_t window_tables;		// the slots whose two tables the last close built, a bit each
 } _work;
 
 static int16_t _sort_heads[_SORT_BUCKETS];
@@ -515,12 +519,16 @@ draw_list_work_close(const draw_list_words_t *head, uint16_t head_count)
 	}
 	if (_work.open) {
 		draw_list_work_place(_work.taken);
+		_work.window_tables = 0;
 		for (uint32_t slot = 0; slot < _work.slots_open; slot++) {
 			int16_t number = _sort(slot);
 
 			// The first window's tables are the head's; a later one without commands has none.
 			if ((slot > 0) && (number != _ENTRY_NONE)) {
 				_window_tables_add(&work->slots[slot]);
+				if (slot < _WINDOW_TABLES_BITS) {
+					_work.window_tables |= UINT32_C(1) << slot;
+				}
 			}
 			for (; number != _ENTRY_NONE; number = *_entry_link(number)) {
 				_transfer_add(_entry(number));
@@ -569,6 +577,17 @@ draw_list_work_send(void)
 	if (_work.transfers > 0) {
 		_draw_list_work_bus_send(_work.work->transfers, _work.transfers, _work.work->dma_level);
 	}
+}
+
+uint16_t *
+draw_list_work_window_tables_get(uint32_t slot, uint32_t table)
+{
+	if ((slot == 0) || (slot >= _work.work->slot_count) || (slot >= _WINDOW_TABLES_BITS) || (table > _TABLE_LOCAL) ||
+	    ((_work.window_tables & (UINT32_C(1) << slot)) == 0)) {
+		return NULL;
+	}
+
+	return _work.work->slots[slot].tables[table];
 }
 
 void

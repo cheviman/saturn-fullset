@@ -4,9 +4,11 @@
 #               (the control); and programs on the SGL face whose .bss fits below SGL's system area or runs into it,
 #               with sgl.x and without it (the control). The script builds each one's target alone, since three of
 #               them must not link.
-# Version:      0.3.0
+#               #552: SGL's system area's start read back from one SGL program, three ways, and the control.
+# Version:      0.4.0
 # Created:      07-12-2026
 # Modified:     08-12-2026
+#               14-12-2026 (0.4.0: sgl_symbols and sgl_layout_control, #552)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/tls is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -96,8 +98,22 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/before_533.specs" "# sgl-main.specs' *en
 
 set(BSS_OVERFLOW_PROBE 16)
 saturn_add_program(bss_overflow_sgl_probe SOURCES main.c LIBRARIES sgl CRASH_SYMBOLS OFF)
-target_compile_definitions(bss_overflow_sgl_probe PRIVATE BSS_OVERFLOW_SIZE=${BSS_OVERFLOW_PROBE})
+target_compile_definitions(bss_overflow_sgl_probe PRIVATE BSS_OVERFLOW_SIZE=${BSS_OVERFLOW_PROBE} BSS_OVERFLOW_SGL_READS)
 target_link_options(bss_overflow_sgl_probe PRIVATE ${_stacks})
+
+# #552: 060FB800H is written once, sgl_layout.h's SGL_SYSTEM_START. bss_overflow.py reads it back from sgl_probe three
+# ways: sgl.x's symbol (___janus_sgl_system_start, sgl-layout.o's), the heap's end (sys_start's heap_end, libsgl's
+# start.o) and TransList (workarea.c). sgl_symbols is the probe with its crash symbols, whose .bin is only made when
+# satsym finds saturn.cmake's limit, that symbol, in it. sgl_layout_control is the probe with a start description of
+# its own whose heap's end is 2 KB lower, as a hand change to start.c would leave it: the same check must fail there.
+# Both read the two objects (BSS_OVERFLOW_SGL_READS, main.c), or LTO leaves neither for nm.
+saturn_add_program(bss_overflow_sgl_symbols SOURCES main.c LIBRARIES sgl CRASH_SYMBOLS ON)
+target_compile_definitions(bss_overflow_sgl_symbols PRIVATE BSS_OVERFLOW_SIZE=${BSS_OVERFLOW_PROBE})
+target_link_options(bss_overflow_sgl_symbols PRIVATE ${_stacks})
+saturn_add_program(bss_overflow_sgl_layout_control SOURCES main.c LIBRARIES sgl CRASH_SYMBOLS OFF)
+target_compile_definitions(bss_overflow_sgl_layout_control PRIVATE BSS_OVERFLOW_SIZE=${BSS_OVERFLOW_PROBE}
+	BSS_OVERFLOW_SGL_READS BSS_OVERFLOW_HEAP_END=0x060FB000)
+target_link_options(bss_overflow_sgl_layout_control PRIVATE ${_stacks})
 foreach(_case IN ITEMS "sgl_fits|BSS_OVERFLOW_SGL_FITS|sgl|" "sgl_past|BSS_OVERFLOW_SGL_PAST|sgl|"
 		"sgl_past_before_533|BSS_OVERFLOW_SGL_PAST|sgl|before_533.specs" "plain_past|BSS_OVERFLOW_PLAIN_PAST||")
 	string(REPLACE "|" ";" _case "${_case}")

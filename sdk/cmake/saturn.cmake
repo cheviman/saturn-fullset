@@ -681,7 +681,8 @@ function(_saturn_program caller name)
 	# libsgl's specs and link check too (#269, #533), staged with libsgl (libjanus.cmake). Its start files are Janus's
 	# since #583 (libsgl.a's start.o describes SGL's start): libsgl.a is the optional libraries' (below).
 	if("sgl" IN_LIST arg_LIBRARIES)
-		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/sgl-main.specs" "${SATURN_JANUS_STAGE}/lib/sgl.x")
+		list(APPEND _stage_files "${SATURN_JANUS_STAGE}/lib/sgl-main.specs" "${SATURN_JANUS_STAGE}/lib/sgl.x"
+			"${_built}/sgl-layout.o")
 	endif()
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_files})
 	# Janus's linker scripts too (#188): janus.specs' -T ldscripts/janus.x and the fragments janus.x and a
@@ -772,10 +773,11 @@ function(_saturn_program caller name)
 			# 0x100000, scu/map.h), the start of SGL's system area for a program on the SGL face
 			# (libsgl/start.c's heap_end, #583: SGL_SYSTEM_START, libsgl/sgl_layout.h). Set here and not beside
 			# SATURN_AS: a project that adds the sdk as a subdirectory calls this function from its own scope, where
-			# that one's variables aren't. //? Written a second time, as numbers: an installed Janus has neither header beside
-			# this file to read them from.
+			# that one's variables aren't. SGL's is the program's own symbol, sgl-layout.o's (#552), which satsym
+			# reads from the ELF: an installed Janus has no header beside this file to read the number from.
+			# //? Janus's end is still written here as a number.
 			if("sgl" IN_LIST arg_LIBRARIES)
-				set(_heap_end 0x060FB800)
+				set(_heap_end ___janus_sgl_system_start)
 			else()
 				set(_heap_end 0x06100000)
 			endif()

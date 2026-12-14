@@ -46,7 +46,13 @@ __vdp2_vram_kept_init(void)
 {
     _state_vdp2()->vram_ctl = &_vdp2_vram_ctl;
 
-    vdp2_vram_control_set(&_vdp2_vram_ctl);
+    /* vdp2_vram_control_set's shadow lines without its writes of VRSIZE and RAMCTL (#568): the kept start writes no
+     * VDP2 register, the program's first state sends them with the rest. */
+    _state_vdp2()->shadow_regs.ramctl &= ~RAMCTL_CRKTE;
+    _state_vdp2()->shadow_regs.ramctl |= _vdp2_vram_ctl.coeff_table << RAMCTL_CRKTE_SHIFT;
+    _state_vdp2()->shadow_regs.ramctl &= ~RAMCTL_VRAM_MODE_MASK;
+    _state_vdp2()->shadow_regs.ramctl |= _vdp2_vram_ctl.vram_mode << RAMCTL_VRAM_MODE_SHIFT;
+    _state_vdp2()->shadow_regs.vrsize = 0x0000;
     vdp2_vram_cycp_clear();
 }
 

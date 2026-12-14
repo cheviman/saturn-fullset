@@ -3,12 +3,16 @@
  *    Description:  The CD's audio (#108): the CD block plays a range of the disc's audio tracks, and their
  *                  samples go straight to the SCSP's external input; the SH-2 starts, pauses and stops it.
  *                  How loud it sounds is the SCSP's (scsp_sound_cdda_level_set()).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
+ *                  14-12-2026 (0.2.0: the TOC, a track's cue and the CD player's exit, #561)
  *    Author:       Sebastian Toyos
  */
 
+#include <assert.h>
+
+#include <bios.h>
 #include <cd-block.h>
 
 #include "cd-block-internal.h"
@@ -41,6 +45,20 @@
 
 /* The response's status, CR1's high byte: 0xFF when the CD block refused the command. */
 #define STATUS_SHIFT		8
+
+/* A cue's index: 0, the track's pregap, as SGL's SYS_CheckTrack seeks (system.md: 1100 0200 0000 0000 for track
+ * 2). */
+#define INDEX_PREGAP		0
+/* The TOC's longwords come as words, high one first, through the data transfer register (16 bits wide, as
+ * cd-block_init.c reads it). */
+#define TOC_WORD_SHIFT		16
+/* What SGL's SYS_Exit writes to HIRQ first (system.md, SYS_Exit): writing 0 clears a bit, 1 leaves it. //? Which
+ * flags those are is not named in our set. */
+#define CD_PLAYER_EXIT_HIRQ	0x0BE1
+/* Initialize CD System's parameters in SGL's SYS_Exit: all 0 (system.md: "CDC_CdInit with zeros"), where Janus's
+ * cd_block_cmd_cd_system_init() gives CR4 1. //? What CR4's bits mean is not in our set. */
+#define CMD_GET_STATUS		0x00
+#define CMD_INIT_CD_SYSTEM	0x04
 
 static int
 _command(uint16_t cr1, uint16_t cr2, uint16_t cr3, uint16_t cr4)
@@ -99,4 +117,68 @@ int
 cd_block_cdda_stop(void)
 {
 	return _command((CMD_SEEK_DISC << CMD_SHIFT) | SEEK_STOP, SEEK_STOP, 0, 0);
+}
+
+int
+cd_block_toc_get(cd_block_toc_t *toc)
+{
+	assert(toc != NULL);
+
+	int ret = cd_block_cmd_toc_get(NULL, NULL);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	for (uint32_t k = 0; k < CD_BLOCK_TOC_ENTRIES; k++) {
+		const uint32_t high = MEMORY_READ(16, CD_BLOCK(DTR));
+		const uint32_t low = MEMORY_READ(16, CD_BLOCK(DTR));
+
+		toc->entries[k] = (high << TOC_WORD_SHIFT) | low;
+	}
+
+	return cd_block_cmd_data_transfer_end();
+}
+
+int
+cd_block_cdda_track_cue(uint8_t track)
+{
+	if ((track < CD_BLOCK_TOC_TRACK_FIRST) || (track > CD_BLOCK_TOC_TRACK_LAST)) {
+		return CD_BLOCK_CDDA_ERROR_ARGUMENT;
+	}
+
+	/* Whatever transfer was going on ends first (system.md, SYS_CheckTrack: 75H and 06H). Their statuses don't stop
+	 * the cue: with no transfer going on there is nothing to end. */
+	(void)cd_block_cmd_file_abort();
+	(void)cd_block_cmd_data_transfer_end();
+
+	cd_block_toc_t toc;
+	int ret = cd_block_toc_get(&toc);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* An audio track only: SGL's SYS_Exit-like end came for track 1, the data, on a disc with nothing else
+	 * (system.md). //? Whether a data track on a disc that has audio ones too counts is not measured. */
+	const uint32_t entry = toc.entries[track - CD_BLOCK_TOC_TRACK_FIRST];
+
+	if ((entry == CD_BLOCK_TOC_ABSENT) || ((entry & CD_BLOCK_TOC_DATA) != 0)) {
+		return CD_BLOCK_CDDA_ERROR_ABSENT;
+	}
+
+	return _command((CMD_SEEK_DISC << CMD_SHIFT), (uint16_t)((track << POSITION_TRACK_SHIFT) | INDEX_PREGAP), 0, 0);
+}
+
+void
+cd_block_cd_player_exit(void)
+{
+	MEMORY_WRITE(16, CD_BLOCK(HIRQ), CD_PLAYER_EXIT_HIRQ);
+
+	/* The statuses don't stop the exit: the CD player is the BIOS's, which takes the CD block as it finds it. */
+	(void)_command((CMD_GET_STATUS << CMD_SHIFT), 0, 0, 0);
+	(void)_command((CMD_INIT_CD_SYSTEM << CMD_SHIFT), 0, 0, 0);
+	(void)cd_block_cmd_file_abort();
+
+	bios_cd_player_execute();
 }

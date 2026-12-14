@@ -125,6 +125,7 @@ static volatile uint8_t _oreg_ready = 0;
 static uint8_t _oreg_read = 0;
 
 static void _connectors_empty(uint32_t port_idx, uint32_t first);
+static void _intback_vblank(void);
 static smpc_peripheral_t *_peripheral_alloc(void);
 static int32_t _peripheral_update(smpc_peripheral_port_t *per_port_parent,
     smpc_peripheral_t *peripheral, uint8_t port);
@@ -159,6 +160,16 @@ static volatile uint8_t _guns_found = 0;
 static uint8_t _gun_turn = 0;
 /* IREG1 of the INTBACK in progress: a port in 0-byte mode has no data in its result */
 static uint8_t _ireg1 = 0;
+/* The INTBACK's parameters and its stop (smpc_peripheral_intback_set and _enable, #486): Janus's own by default. */
+static uint8_t _ireg0 = IREG0_STATUS;
+static uint8_t _ireg1_base = IREG1_PEN | IREG1_OPE_OFF;
+static bool _ports_15byte = false;
+static volatile bool _intback_deferred = false;
+static volatile bool _intback_on = true;
+/* Whether each buffer's collection holds the SMPC's status (IREG0's bit 0 when it was issued): without it the
+ * peripheral data's first batch is written from SMPC_OREGS on, where it goes after the status, and the status's
+ * place keeps nothing to read. */
+static volatile bool _oreg_status[2] = { true, true };
 
 static void _guns_vblank_in(void);
 
@@ -210,6 +221,36 @@ smpc_peripheral_init(void)
 }
 
 void
+smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback)
+{
+        assert(intback != NULL);
+
+        /* Read by the VBLANK-IN's handler: changed with it held off, so one INTBACK has all of them */
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+        _ireg0 = intback->status ? IREG0_STATUS : 0x00;
+        _ireg1_base = IREG1_PEN | (intback->optimized ? 0x00 : IREG1_OPE_OFF);
+        _ports_15byte = intback->ports_15byte;
+        _intback_deferred = intback->deferred;
+
+        cpu_intc_mask_set(level);
+}
+
+void
+smpc_peripheral_intback_enable(bool on)
+{
+        _intback_on = on;
+}
+
+bool
+smpc_peripheral_intback_enabled(void)
+{
+        return _intback_on;
+}
+
+void
 __smpc_peripheral_vblank_in(void)
 {
         // Without acquisition time optimization the INTBACK must go out between 300 us before
@@ -221,6 +262,38 @@ __smpc_peripheral_vblank_in(void)
         /* The guns first: their latch and buttons belong to the frame that just ended */
         _guns_vblank_in();
 
+        /* Stopped (smpc_peripheral_intback_enable): no INTBACK, and a pending one is left to its own end, or to
+         * _intback_vblank's drop once the INTBACK is on again. Deferred: the program issues it
+         * (smpc_peripheral_intback_issue). */
+        if (!_intback_on || _intback_deferred) {
+                return;
+        }
+
+        _intback_vblank();
+}
+
+void
+smpc_peripheral_intback_issue(void)
+{
+        /* Not deferred: the VBLANK-IN's handler issues it, and a second one would find the first pending. */
+        if (!_initialized || !_intback_on || !_intback_deferred) {
+                return;
+        }
+
+        /* At the VBLANK-IN handler's level, as _intback_vblank runs from it: the SMPC's handler (level 8) doesn't
+         * come in between its writes. */
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+        _intback_vblank();
+        cpu_intc_mask_set(level);
+}
+
+/* The INTBACK of a frame: a pending one counted and dropped once its time is over, then the new one issued. From
+ * the VBLANK-IN's handler, or from smpc_peripheral_intback_issue at its level. */
+static void
+_intback_vblank(void)
+{
         if (_intback_pending) {
                 _intback_fields++;
 
@@ -250,13 +323,13 @@ __smpc_peripheral_vblank_in(void)
                 _intback_pending = false;
         }
 
-        uint8_t ireg1 = IREG1_PEN | IREG1_OPE_OFF;
+        uint8_t ireg1 = _ireg1_base;
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
                 if ((_iosel & (1 << port_idx)) != 0) {
                         /* A port in SH-2 direct mode goes in 0-byte mode (ST-169 figure 3.8's note) */
                         ireg1 |= (port_idx == 0) ? IREG1_P1_0BYTE : IREG1_P2_0BYTE;
-                } else if (PORT_STATUS_MULTITAP_ID(__smpc_peripheral_ports[port_idx].status) !=
-                    MULTITAP_ID_6P) {
+                } else if (!_ports_15byte &&
+                    (PORT_STATUS_MULTITAP_ID(__smpc_peripheral_ports[port_idx].status) != MULTITAP_ID_6P)) {
                         if (port_idx == 0) {
                                 ireg1 |= IREG1_P1_255BYTE;
                         } else {
@@ -267,7 +340,7 @@ __smpc_peripheral_vblank_in(void)
         _ireg1 = ireg1;
 
         // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
-        MEMORY_WRITE(8, IREG(0), IREG0_STATUS);
+        MEMORY_WRITE(8, IREG(0), _ireg0);
         MEMORY_WRITE(8, IREG(1), ireg1);
         MEMORY_WRITE(8, IREG(2), IREG2_INTBACK);
         MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_INTBACK);
@@ -277,7 +350,8 @@ __smpc_peripheral_vblank_in(void)
         //? A program still in smpc_peripheral_process() at the VBLANK-IN after next could have its buffer filled
         // under it, but the SMPC's data comes after VBLANK-OUT, a whole blank later than the process at VBLANK-IN.
         _oreg_fill = _oreg_ready ^ 1;
-        _oreg_fill_offset = 0;
+        _oreg_status[_oreg_fill] = ((_ireg0 & IREG0_STATUS) != 0);
+        _oreg_fill_offset = _oreg_status[_oreg_fill] ? 0 : SMPC_OREGS;
         _intback_fields = 0;
         _intback_issue++;
         _intback_pending = true;
@@ -293,23 +367,26 @@ smpc_peripheral_process(void)
         _oreg_read = _oreg_ready;
         _collection_complete = false;
 
-        /* Ignore OREG0 */
+        /* Without the SMPC's status (smpc_peripheral_intback_t's status, #486) the time and SMEM stay as they were */
+        if (_oreg_status[_oreg_read]) {
+                /* Ignore OREG0 */
 
-        __smpc_time.year = (OREG_GET(1) << 8) | OREG_GET(2);
-        __smpc_time.week_day = OREG_GET(3) >> 4;
-        __smpc_time.month = OREG_GET(3) & 0x0F;
-        __smpc_time.day = OREG_GET(4);
-        __smpc_time.hours = OREG_GET(5);
-        __smpc_time.minutes = OREG_GET(6);
-        __smpc_time.seconds = OREG_GET(7);
+                __smpc_time.year = (OREG_GET(1) << 8) | OREG_GET(2);
+                __smpc_time.week_day = OREG_GET(3) >> 4;
+                __smpc_time.month = OREG_GET(3) & 0x0F;
+                __smpc_time.day = OREG_GET(4);
+                __smpc_time.hours = OREG_GET(5);
+                __smpc_time.minutes = OREG_GET(6);
+                __smpc_time.seconds = OREG_GET(7);
 
-        /* Ignore OREG8 to OREG11 */
+                /* Ignore OREG8 to OREG11 */
 
-        /* OREG12-15 are SMEM1-4 (ST-169-R1 p.41): kept for smpc_smem_get (#38) */
-        for (uint32_t i = 0; i < SMPC_SMEM_SIZE; i++) {
-                __smpc_smem[i] = OREG_GET(OREG_SMEM1 + i);
+                /* OREG12-15 are SMEM1-4 (ST-169-R1 p.41): kept for smpc_smem_get (#38) */
+                for (uint32_t i = 0; i < SMPC_SMEM_SIZE; i++) {
+                        __smpc_smem[i] = OREG_GET(OREG_SMEM1 + i);
+                }
+                __smpc_smem_read = true;
         }
-        __smpc_smem_read = true;
 
         /* Peripheral data starts at offset 32 (OREG0) in the OREG buffer */
         _oreg_offset = SMPC_OREGS;
@@ -724,6 +801,15 @@ __smpc_rtc_latest_get(smpc_time_t *time)
         cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
 
         const uint8_t ready = *(volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)&_oreg_ready);
+
+        /* A collection without the SMPC's status (#486) has no clock: PENDING, which time() turns into EAGAIN, as it
+         * may not ask the SMPC itself while the INTBACKs go out. */
+        if (!*(volatile bool *)(CPU_CACHE_THROUGH | (uintptr_t)&_oreg_status[ready])) {
+                cpu_intc_mask_set(level);
+
+                return SMPC_RTC_LATEST_PENDING;
+        }
+
         const volatile uint8_t * const oreg =
             (const volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)_oreg_buf[ready]);
 

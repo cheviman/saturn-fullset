@@ -2,10 +2,11 @@
  *    Name:         first-state.c
  *    Description:  first_state_set: a system's first state as the program describes it, step by step in its order
  *                  (#584, first-state.h)
- *    Version:      0.1.2
+ *    Version:      0.2.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026 (0.1.1: the registers' write is Janus's frame's, vdp_frame_regs_send, #582)
  *                  13-12-2026 (0.1.2: the TV mode and the clock are vdp2_tvmd.c's one code, #676)
+ *                  14-12-2026 (0.2.0: the TV mode's display_off_write, #568)
  *    Author:       Sebastian Toyos
  *
  *    Each step is what first-state.h says of its kind, written by the CPU during the call. The writes of each are the
@@ -26,6 +27,10 @@
 #include <vdp1/vram.h>
 #include <vdp2/vram.h>
 #include <vdp_frame.h>
+#include <vdp2/map.h>
+
+/* TVMD's DISP, bit 15 (ST-058-R2 TVMD, p. 17); vdp2/map.h names the register, not its bits. */
+#define FIRST_STATE_TVMD_DISP	0x8000U
 
 #include <sys/first-state.h>
 
@@ -91,6 +96,12 @@ _tv_mode_set(const first_state_step_t *step)
 	/* Janus's one code for TVMD's fields and the display's size (#676): the mode as the program describes it, 256
 	 * lines on whatever standard. */
 	__vdp2_tvmd_mode_set(step->tv_mode.interlace, step->tv_mode.horizontal, step->tv_mode.vertical);
+
+	if (step->tv_mode.display_off_write) {
+		/* TVMD's DISP is bit 15 (ST-058-R2 TVMD, p. 17); the shadow keeps the program's DISP for the registers'
+		 * write. */
+		MEMORY_WRITE(16, VDP2(TVMD), _state_vdp2()->shadow_regs.tvmd & (uint16_t)~FIRST_STATE_TVMD_DISP);
+	}
 }
 
 static void

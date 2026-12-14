@@ -1,0 +1,20 @@
+/*
+ *    Name:         sgl-layout.sx
+ *    Description:  SGL's system area's start as a link-time symbol (#552), from sgl_layout.h, for sgl.x's check
+ *    Version:      0.1.0
+ *    Created:      14-12-2026
+ *    Modified:     14-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    060FB800H is written once, in sgl_layout.h (SGL_SYSTEM_START, spec/sgl/system.md, "The memory map"). Its other
+ *    readers can't include a C header: sgl.x's ASSERT (#533) and satsym's heap limit (saturn.cmake, #410) read this
+ *    absolute symbol in the linked program. An object of its own, in assembly, staged in lib/ as janus-crt0 is
+ *    (libjanus.cmake's support objects) and put on ld's line by sgl-main.specs' *endfile: libsgl.a's start.o would
+ *    only be pulled through sys_start, and a symbol set in a C file's top-level asm goes through LTO, which the link
+ *    script's ASSERT reads after.
+ */
+
+#include "sgl_layout.h"
+
+.global ___janus_sgl_system_start
+.set ___janus_sgl_system_start, SGL_SYSTEM_START
