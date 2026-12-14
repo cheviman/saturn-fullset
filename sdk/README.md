@@ -843,6 +843,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fiber_deinit.py build/sdk
    ```
 
+   The SR a fiber starts with (#767), [`tests/fiber_sr`](tests/fiber_sr): one fiber made from a 0xFF-filled
+   `fiber_t` on `main`'s stack at the program's level, one from a zero-filled `fiber_t` while the program holds its
+   mask at the FRT's priority, each run while the FRT's compare match interrupt ticks; the lines on `--sci-out` give
+   the program's SR, the SR each entry read first, the ticks each saw and how many of R0 to R14 init left not 0.
+   `fiber_sr.py` checks the entry's interrupt mask and S against the program's, T, Q and M clear (SH7604 Hardware
+   Manual, 2.1.2, figure 2.2, p.16), ticks seen where the mask lets them through and none where it doesn't, and R0 to
+   R14 at 0. Its control is the sdk at 56d0b648, which fails 7 of the 11: the 0xFF-filled fiber starts at SR H'3F3,
+   every interrupt masked, and the zero-filled one at mask 0 under the program's 8:
+
+   ```
+   py sdk/tests/fiber_sr.py build/sdk
+   ```
+
    gamemath's `fix16_atan2` over the circle (#735), [`tests/fix16_atan2`](tests/fix16_atan2): 23 named points (the
    origin, the axes, fix16's corners, equal sizes, the smallest ratios), 2048 points of a walk around a square (every
    angle) and 2048 of a known generator with sizes from fix16's largest to one step, the angles printed through

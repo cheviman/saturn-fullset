@@ -75,9 +75,11 @@ py sdk/tests/framecheck.py build/sdk/samples/fiber/fiber_control.cue sdk/samples
   convention leaves them to the caller of any function, so C code holds nothing in them across `fiber_yield`;
   `fiber_context_mac_save` and `fiber_context_mac_restore` are for code that does. GBR is not switched either, so
   every fiber sees its CPU's thread-local block.
-- **A `fiber_t` kept static.** `fiber_fiber_init` sets a fiber's stack pointer, PR and VBR, not the SR its entry
-  starts with: the entry takes the SR the structure held. A static `fiber_t` holds zeros (interrupts unmasked, the
-  multiply's saturation off); one on the stack holds whatever was there.
+- **What a fiber starts with.** `fiber_fiber_init` sets every register the first `fiber_yield` to the fiber loads:
+  R0 to R14 at 0, the stack pointer, PR, and an SR with the interrupt mask and the multiply's saturation bit of the
+  code that called it (T, Q and M clear). So the entry runs at the program's interrupt level whether the `fiber_t` is
+  static, on the stack or in memory used before (#767). The example's are static because its entries name each
+  other's fiber.
 - **One CPU.** The library keeps one current fiber, and `fiber_init` saves the master SH-2's stack as the program's:
   fibers are for the master's program.
 

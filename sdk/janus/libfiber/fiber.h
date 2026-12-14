@@ -109,6 +109,10 @@ extern void fiber_stack_allocator_set(fiber_stack_alloc_t stack_alloc, fiber_sta
  * Initializes a fiber with a new stack and entry point; the stack is rounded to the next power of two and clamped to
  * 16–4096 bytes.
  *
+ * Every register the first switch to the fiber loads is set here, whatever the fiber_t held before: R0 to R14 at 0,
+ * and SR with the caller's interrupt mask and S bit and T, Q and M clear, so the entry runs at the caller's interrupt
+ * level (#767).
+ *
  * @param fiber The fiber to initialize.
  * @param stack_size The requested stack size in bytes.
  * @param entry The function to call when the fiber first runs.

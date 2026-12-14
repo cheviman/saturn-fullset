@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <malloc.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <gamemath/defs.h>
 #include <gamemath/uint32.h>
@@ -16,6 +17,12 @@
 #include <cpu/registers.h>
 
 #include "fiber.h"
+
+/* The SR bits a new fiber takes from the code that makes it (SH7604 Hardware Manual, 2.1.2, figure 2.2, p.16): the
+ * interrupt mask I3-I0 and S, the MAC instruction's saturation, are how that code runs. T, Q and M are what one
+ * instruction leaves for the next (a compare for its branch, a DIV1 step for the next one), and a C function reads
+ * none of them on entry. The reserved bits read 0 and only 0 may be written to them. */
+#define FIBER_SR_INHERITED_BITS (CPU_SR_I_BITS_MASK | CPU_SR_S_BIT_MASK)
 
 extern void __context_save(fiber_t *fiber);
 extern void __context_switch(fiber_t *from_fiber, fiber_t *to_fiber);
@@ -54,6 +61,14 @@ fiber_fiber_init(fiber_t *fiber, ssize_t stack_size, fiber_entry_t entry)
     if (fiber->stack == NULL) {
         return -1;
     }
+
+    /* The first switch to the fiber loads R0 to R15, PR and SR from its register file (context_switch.sx), so all
+     * of it is set here, not left as the fiber_t held: one on the stack or in reused memory holds anything, and an
+     * SR of all ones there started the entry with every interrupt masked (#767). R0 to R14 start at 0. */
+    (void)memset(&fiber->reg_file, 0x00, sizeof(fiber->reg_file));
+
+    /* The entry runs at the interrupt level of the code that made the fiber, the program's */
+    fiber->reg_file.sr = cpu_reg_sr_get() & FIBER_SR_INHERITED_BITS;
 
     /* Stack grows towards zero */
     fiber->reg_file.sp = (uintptr_t)&fiber->stack[fiber->size];
