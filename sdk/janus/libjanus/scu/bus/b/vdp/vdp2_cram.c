@@ -11,6 +11,10 @@
 
 #include "vdp-internal.h"
 
+/* The colour RAM mode the kept start sets, as its vdp2_cram_mode_set(1) did before #568: CRMD 1 (ST-058-R2, RAM
+ * Control Register, p. 45), the mode vdp2_vram.c's coefficient table in colour RAM asks for (RAMCTL_CRMD_COEFF_TABLE). */
+#define VDP2_CRAM_KEPT_MODE 1U
+
 void
 __vdp2_cram_init(void)
 {
@@ -24,7 +28,10 @@ __vdp2_cram_init(void)
 void
 __vdp2_cram_kept_init(void)
 {
-    vdp2_cram_mode_set(1);
+    /* Mode 1 in the shadow only (#568): the kept start writes no VDP2 register, the program's first state sends
+     * RAMCTL with the rest of the registers. */
+    _state_vdp2()->shadow_regs.ramctl &= 0xCFFF;
+    _state_vdp2()->shadow_regs.ramctl |= VDP2_CRAM_KEPT_MODE << 12;
 }
 
 vdp2_cram_mode_t

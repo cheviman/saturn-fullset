@@ -107,7 +107,9 @@ _vdp2_init(void)
 /* Janus's VDP state and its V-blank handlers, with VDP1 VRAM, the frame buffers, color RAM and VDP2 VRAM left as
  * they are: for a program whose own start keeps what the BIOS left there and writes its own state (libsgl's
  * slInitSystem, #269: SGL keeps the BIOS's bytes, spec/sgl/system.md, "The state slInitSystem and the frames
- * leave"). The registers are written as __vdp_init writes them. _vdp1_kept_init and _vdp2_kept_init are
+ * leave"). VDP1's registers are written as __vdp_init writes them; VDP2's go to the shadow only, the chip's first
+ * VDP2 register write being the program's own (#568: SGL's first is TVMD with the call's mode and DISP at 0,
+ * spec/sgl/system.md, "The first VDP2 write"). _vdp1_kept_init and _vdp2_kept_init are
  * _vdp1_init and _vdp2_init without their clears, their lines again: a clear flag passed down, or the shared
  * lines split into functions of their own, changed __sys_init's code in every Janus program (#269's A.BIN
  * control: 235 of 235 differed, then 2550 bytes of hello). */
@@ -148,7 +150,9 @@ _vdp2_kept_init(void)
     extern void __vdp2_cram_kept_init(void);
     extern void __vdp2_vram_kept_init(void);
 
-    vdp2_ioregs->tvmd = 0x0000;
+    /* No TVMD write here (#568): the program's first state writes TVMD first. The display stays as the BIOS left
+     * it until then. */
+    (void)vdp2_ioregs;
 
     (void)memset(&_state_vdp2()->shadow_regs, 0x00, sizeof(vdp2_ioregs_t));
 
