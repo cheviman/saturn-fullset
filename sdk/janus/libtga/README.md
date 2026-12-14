@@ -52,7 +52,8 @@ py sdk/tests/framecheck.py build/sdk/samples/tga/tga.cue sdk/samples/tga/expecte
   instead (transparent), or 8000H if `tga_options.msb` is set. The buffer is aligned to 2 bytes at least: the
   run-length path stops with `TGA_MEMORY_UNALIGNMENT_ERROR` otherwise.
 - **Colour-mapped**, plain (type 1), with a palette of 15, 16, 24 or 32 bits an entry: `tga_image_decode` writes the
-  indices, a byte a pixel, or two pixels a byte when the palette is small (`tga_cmap_len` up to 16), and
+  indices, a byte a pixel, or two pixels a byte when the palette is small (`tga_cmap_len` up to 16; with an odd number
+  of pixels the last byte's low 4 bits are 0), and
   `tga_image_decode_tiled` writes them in 8x8 cells, for a VDP2 cell plane. `tga_cmap_decode` writes the palette in
   RGB555 with bit 15 set and exchanges the transparent colour's entry with entry 0, the one the VDPs leave
   transparent; the image decoders exchange the same two indices, so each pixel keeps its colour. Give `tga_t` the

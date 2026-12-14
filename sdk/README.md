@@ -897,12 +897,12 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/color_hsv.py build/sdk
    ```
 
-   libtga's colour-mapped decode (#769, #770), [`tests/tga_cmap`](tests/tga_cmap): two images of 16 and 17 colours
-   (`make_images.py`), each decoded with `tga_cmap_decode`, `tga_image_decode` and `tga_image_decode_tiled` with the
-   colour of entry 5, of entry 0 and of no entry read as transparent, every buffer printed through `--sci-out`.
-   `tga_cmap.py` checks each pixel against the image file: its colour through the decoded palette, the transparent
-   colour's pixels on entry 0, and the linear buffer two pixels a byte up to 16 colours and one above. Its control is
-   the sdk at 56d0b648, whose indices stay the file's and whose 17 colours are packed in 4 bits:
+   libtga's decode (#769, #770, #775, #776, #777), [`tests/tga_cmap`](tests/tga_cmap): colour maps of 16 and 17
+   colours and of 15, 16 and 24 bits, a 3x3 image and 16-bit true colour, plain and run-length encoded
+   (`make_images.py`), and a 320x224 image built on the disc, past 1024 cells, everything decoded printed through
+   `--sci-out`. `tga_cmap.py` checks each pixel against the image file: its colour through the decoded palette, the
+   transparent colour's pixels on entry 0, nothing written past the image. Its control is the sdk at 56d0b648, which
+   fails each of the five and stops on an address error at a 16-bit word at an odd address:
 
    ```
    py sdk/tests/tga_cmap.py build/sdk

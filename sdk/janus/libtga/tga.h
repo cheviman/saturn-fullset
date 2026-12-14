@@ -108,7 +108,8 @@ int32_t tga_image_decode_tiled(const tga_t *tga, void *dst);
 /**
  * Decodes a TGA image into linear format. A colour-mapped image gives the indices of the colours as tga_cmap_decode
  * writes them: the transparent colour's and entry 0's are exchanged. With a colour map of 16 entries or less the
- * indices are two a byte, the first pixel in the high 4 bits.
+ * indices are two a byte, the first pixel in the high 4 bits; with an odd number of pixels the last byte's low 4 bits
+ * are 0.
  *
  * @param tga Pointer to the tga structure containing image data.
  * @param dst Pointer to the destination buffer for the decoded image.

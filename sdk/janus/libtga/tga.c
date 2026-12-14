@@ -14,21 +14,23 @@
 #include "tga.h"
 
 #define BGR15_DATA_TO_RGB555 BGR16_DATA_TO_RGB555
+/* A 15- or 16-bit colour of a TGA is a little-endian word, ARRRRRGGGGGBBBBB (Truevision TGA 2.0): read a byte at a
+ * time, as the SH-2 is big-endian and the word may sit at an odd address (#775). */
+#define TGA_WORD16(c) ((uint32_t)(c)[0] | ((uint32_t)(c)[1] << 8))
 #define BGR16_DATA_TO_RGB555(c)                                                \
-    ((((*(uint16_t *)(c)) & 0x001F) << 10) |                                   \
-    ((*(uint16_t *)(c)) & 0x03E0) |                                            \
-    (((*(uint16_t *)(c)) & 0x7C00) >> 10))
+    (((TGA_WORD16(c) & 0x001F) << 10) |                                        \
+    (TGA_WORD16(c) & 0x03E0) |                                                 \
+    ((TGA_WORD16(c) & 0x7C00) >> 10))
 #define BGR24_DATA_TO_RGB555(c)                                                \
     ((((c)[0] >> 3) << 10) | (((c)[1] >> 3) << 5) | ((c)[2] >> 3))
 #define BGRA32_DATA_TO_RGB555 BGR24_DATA_TO_RGB555
-
-#define RGB24_TO_RGB555(r, g, b)                                               \
-    ((((b) >> 3) << 10) | (((g) >> 3) << 5)((r) >> 3))
 
 #define READ_LITTLE_ENDIAN_16(a, i)                                            \
     (((uint32_t)(a)[(i)]) | ((uint32_t)(a)[(i) + 1]) << 8)
 
 #define TGA_HEADER_LEN 18
+/* The bytes of a colour map entry: 2 for 15 bits as for 16 (#775). */
+#define TGA_CMAP_ENTRY_BYTES(bits) (((bits) + 7) >> 3)
 #define TGA_FOOTER_LEN 26
 
 /* A packed byte holds two indices of 4 bits, so a colour map of more entries than this takes a byte a pixel (#770). */
@@ -99,7 +101,7 @@ tga_read(tga_t *tga, const uint8_t *file)
     cmap_offset = READ_LITTLE_ENDIAN_16(header, 3);
     cmap_len = READ_LITTLE_ENDIAN_16(header, 5);
     cmap_bpp = header[7];
-    cmap_bytes = cmap_len * (cmap_bpp >> 3);
+    cmap_bytes = cmap_len * TGA_CMAP_ENTRY_BYTES(cmap_bpp);
 
     /* Sanity checks */
     /* The maximum size of a TGA image is 512 pixels wide by 482
@@ -278,6 +280,8 @@ tga_error_stringify(int error)
         return "File not supported";
     case TGA_MEMORY_ERROR:
         return "Memory error";
+    case TGA_MEMORY_UNALIGNMENT_ERROR:
+        return "Memory alignment error";
     default:
         return "Unknown error";
     }
@@ -322,8 +326,14 @@ cmap_image_decode(uint8_t *dst, const tga_t *tga)
 
     if (tga->tga_cmap_len <= TGA_CMAP_PACKED_ENTRIES) {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx += 2) {
-            *dst++ = ((_cmap_index_remap(buf[pixel_idx], transparent_idx) & 0x0F) << 4) |
-                (_cmap_index_remap(buf[pixel_idx + 1], transparent_idx) & 0x0F);
+            const uint8_t high =
+                _cmap_index_remap(buf[pixel_idx], transparent_idx);
+            /* An odd count leaves the last byte's low 4 bits: 0, and nothing
+             * read past the image (#776) */
+            const uint8_t low = ((pixel_idx + 1) < pixels) ?
+                _cmap_index_remap(buf[pixel_idx + 1], transparent_idx) : 0;
+
+            *dst++ = ((high & 0x0F) << 4) | (low & 0x0F);
         }
     } else {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx++) {
@@ -331,7 +341,7 @@ cmap_image_decode(uint8_t *dst, const tga_t *tga)
         }
     }
 
-    return pixel_idx;
+    return pixels;
 }
 
 static int32_t
@@ -507,7 +517,8 @@ _cmap_image_tile_draw(uint8_t *dst, uint16_t tx, uint16_t ty, const tga_t *tga,
 
     uint16_t tile_bytes;
     tile_bytes = tile_width * tile_height;
-    uint16_t tile_base;
+    /* 32 bits: an image of 512x482 has 3840 cells of 64 bytes (#777) */
+    uint32_t tile_base;
     tile_base = tile_bytes * (tx + ((tga->tga_width / 8) * ty));
 
     uint32_t y;
@@ -626,7 +637,7 @@ _cmap_entry_read(const tga_t *tga, const uint8_t *cmap_buf, uint32_t cmap_idx)
     uint16_t pixel;
     pixel = 0;
 
-    switch (tga->tga_cmap_bpp >> 3) {
+    switch (TGA_CMAP_ENTRY_BYTES(tga->tga_cmap_bpp)) {
     case 2:
         pixel = BGR16_DATA_TO_RGB555(&cmap_buf[cmap_idx * 2]);
         break;
