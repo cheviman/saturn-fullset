@@ -125,7 +125,8 @@ come on top of this (the SDK milestone's issues).
    The examples of three of the optional libraries' guides (#738) are samples with a frame check each. tga decodes a
    TGA held in the program with libtga and shows it as a bitmap. fiber has the program and two fibers take turns
    painting the back screen's bands, and its control disc never yields to them. menu is a libmenu menu of three
-   colours: the check presses Down and A, and the same disc with no input is its control. Each control must fail:
+   colours: the check presses Down and A, and its controls are the same disc with no input and the disc whose menu
+   lacks `MENU_INPUT_ENABLED` (#768). Each control must fail:
 
    ```
    py sdk/tests/framecheck.py build/sdk/samples/tga/tga.cue sdk/samples/tga/expected.json
@@ -133,6 +134,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/fiber/fiber_control.cue sdk/samples/fiber/expected.json
    py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
    py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu_control.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
    ```
 
    `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
@@ -892,6 +894,17 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/color_hsv.py build/sdk
+   ```
+
+   libtga's colour-mapped decode (#769, #770), [`tests/tga_cmap`](tests/tga_cmap): two images of 16 and 17 colours
+   (`make_images.py`), each decoded with `tga_cmap_decode`, `tga_image_decode` and `tga_image_decode_tiled` with the
+   colour of entry 5, of entry 0 and of no entry read as transparent, every buffer printed through `--sci-out`.
+   `tga_cmap.py` checks each pixel against the image file: its colour through the decoded palette, the transparent
+   colour's pixels on entry 0, and the linear buffer two pixels a byte up to 16 colours and one above. Its control is
+   the sdk at 56d0b648, whose indices stay the file's and whose 17 colours are packed in 4 bits:
+
+   ```
+   py sdk/tests/tga_cmap.py build/sdk
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,

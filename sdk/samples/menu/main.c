@@ -2,15 +2,22 @@
  *    Name:         main.c
  *    Description:  The libmenu sample (#738): a menu of three colours driven by the pad, Red, Green, Blue; choosing
  *                  an entry with A paints the back screen its colour. The frame check presses Down then A, so Green
- *                  is chosen; the same disc run with no input is the control, which keeps the dark blue.
- *    Version:      0.1.0
+ *                  is chosen; the same disc run with no input is a control, which keeps the dark blue, and so is the
+ *                  disc built with MENU_CONTROL, whose menu lacks MENU_INPUT_ENABLED: its input function is never
+ *                  called (#768).
+ *    Version:      0.1.1
  *    Created:      13-12-2026
- *    Modified:     13-12-2026
+ *    Modified:     14-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 #include <menu.h>
+
+// 1 in menu_control, the disc whose menu doesn't take input.
+#ifndef MENU_CONTROL
+#define MENU_CONTROL		0
+#endif
 
 // What expected.json checks: change one, change the other. Dark blue is the back screen before any entry is chosen.
 #define COLOUR_START		RGB1555(1, 0, 3, 15)
@@ -96,7 +103,12 @@ main(void)
 	menu_init(&_menu);
 	menu_entries_set(&_menu, _entries, ENTRY_COUNT);
 	menu_input_set(&_menu, _menu_input);
+	// menu_update calls _menu_input only with MENU_INPUT_ENABLED.
+#if MENU_CONTROL
+	_menu.flags = MENU_ENABLED;
+#else
 	_menu.flags = MENU_ENABLED | MENU_INPUT_ENABLED;
+#endif
 
 	while (true) {
 		smpc_peripheral_process();

@@ -31,6 +31,11 @@
 #define TGA_HEADER_LEN 18
 #define TGA_FOOTER_LEN 26
 
+/* A packed byte holds two indices of 4 bits, so a colour map of more entries than this takes a byte a pixel (#770). */
+#define TGA_CMAP_PACKED_ENTRIES 16
+/* The most entries a pixel's index can name: the decoders write 8 bits at the most. */
+#define TGA_CMAP_INDEXED_ENTRIES 256
+
 static int32_t cmap_image_decode_tiled(uint8_t *dst, const tga_t *tga);
 static int32_t cmap_rle_image_decode_tiled(uint16_t *dst, const tga_t *tga);
 static int32_t cmap_image_decode(uint8_t *dst, const tga_t *tga);
@@ -42,11 +47,16 @@ static int32_t true_color_rle_image_decode(uint16_t *dst, const tga_t *tga);
 
 /* Inlined functions */
 static inline void _cmap_image_tile_draw(uint8_t *dst, uint16_t tx, uint16_t ty,
-    const tga_t *tga);
+    const tga_t *tga, int32_t transparent_idx);
 static inline int32_t _true_color_image_fill(uint16_t *dst, uint16_t s,
     size_t len);
 static inline uint32_t _image_calculate_offset(const tga_t *tga);
 static inline uint32_t _cmap_calculate_offset(const tga_t *tga);
+static uint16_t _cmap_entry_read(const tga_t *tga, const uint8_t *cmap_buf,
+    uint32_t cmap_idx);
+static int32_t _cmap_transparent_index_find(const tga_t *tga);
+static inline uint8_t _cmap_index_remap(uint8_t index,
+    int32_t transparent_idx);
 
 int32_t
 tga_read(tga_t *tga, const uint8_t *file)
@@ -228,38 +238,17 @@ tga_cmap_decode(const tga_t *tga, uint16_t *dst)
         return TGA_FILE_NOT_SUPPORTED;
     }
 
-    uint16_t transparent_pixel;
-    transparent_pixel = tga->tga_options.transparent_pixel & ~0x8000;
+    /* The image decoders swap the same entry in the indices they write (#769) */
+    const int32_t cmap_transparent_idx = _cmap_transparent_index_find(tga);
 
     uint32_t cmap_idx;
-
-    int32_t cmap_transparent_idx;
-    cmap_transparent_idx = -1;
 
     const uint8_t *cmap_buf;
     cmap_buf = (const uint8_t *)((uint32_t)tga->tga_file +
         _cmap_calculate_offset(tga));
 
     for (cmap_idx = 0; cmap_idx < tga->tga_cmap_len; cmap_idx++) {
-        uint16_t pixel;
-
-        switch (tga->tga_cmap_bpp >> 3) {
-        case 2:
-            pixel = BGR16_DATA_TO_RGB555(&cmap_buf[cmap_idx * 2]);
-            break;
-        case 3:
-            pixel = BGR24_DATA_TO_RGB555(&cmap_buf[cmap_idx * 3]);
-            break;
-        case 4:
-            pixel = BGRA32_DATA_TO_RGB555(&cmap_buf[cmap_idx * 4]);
-            break;
-        }
-
-        dst[cmap_idx] = 0x8000 | pixel;
-
-        if (pixel == transparent_pixel) {
-            cmap_transparent_idx = cmap_idx;
-        }
+        dst[cmap_idx] = 0x8000 | _cmap_entry_read(tga, cmap_buf, cmap_idx);
     }
 
     /* Ignore if -1 (no transparent pixel found) or 0 */
@@ -300,9 +289,11 @@ cmap_image_decode_tiled(uint8_t *dst, const tga_t *tga)
     uint16_t tx;
     uint16_t ty;
 
+    const int32_t transparent_idx = _cmap_transparent_index_find(tga);
+
     for (tx = 0; tx < (tga->tga_width / 8); tx++) {
         for (ty = 0; ty < (tga->tga_height / 8); ty++) {
-            _cmap_image_tile_draw(dst, tx, ty, tga);
+            _cmap_image_tile_draw(dst, tx, ty, tga, transparent_idx);
         }
     }
 
@@ -327,14 +318,16 @@ cmap_image_decode(uint8_t *dst, const tga_t *tga)
     uint32_t pixels;
     pixels = tga->tga_width * tga->tga_height;
 
-    if ((tga->tga_cmap_len - 1) <= 16) {
+    const int32_t transparent_idx = _cmap_transparent_index_find(tga);
+
+    if (tga->tga_cmap_len <= TGA_CMAP_PACKED_ENTRIES) {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx += 2) {
-            *dst++ = ((buf[pixel_idx] & 0x0F) << 4) |
-                (buf[pixel_idx + 1] & 0x0F);
+            *dst++ = ((_cmap_index_remap(buf[pixel_idx], transparent_idx) & 0x0F) << 4) |
+                (_cmap_index_remap(buf[pixel_idx + 1], transparent_idx) & 0x0F);
         }
     } else {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx++) {
-            *dst++ = buf[pixel_idx];
+            *dst++ = _cmap_index_remap(buf[pixel_idx], transparent_idx);
         }
     }
 
@@ -489,7 +482,8 @@ true_color_rle_image_decode(uint16_t *dst, const tga_t *tga)
 }
 
 static inline void
-_cmap_image_tile_draw(uint8_t *dst, uint16_t tx, uint16_t ty, const tga_t *tga)
+_cmap_image_tile_draw(uint8_t *dst, uint16_t tx, uint16_t ty, const tga_t *tga,
+    int32_t transparent_idx)
 {
     const uint8_t *buf;
     buf = (const uint8_t *)((uint32_t)tga->tga_file +
@@ -532,7 +526,18 @@ _cmap_image_tile_draw(uint8_t *dst, uint16_t tx, uint16_t ty, const tga_t *tga)
             uint32_t offset;
             offset = x_offset + y_offset;
 
-            dst[tile_base + (x + (tile_width * y))] = buf[offset];
+            uint8_t indices;
+            indices = buf[offset];
+
+            /* At 4 bits a pixel the byte holds two indices */
+            if (tile_width == 4) {
+                indices = (_cmap_index_remap(indices >> 4, transparent_idx) << 4) |
+                    _cmap_index_remap(indices & 0x0F, transparent_idx);
+            } else {
+                indices = _cmap_index_remap(indices, transparent_idx);
+            }
+
+            dst[tile_base + (x + (tile_width * y))] = indices;
         }
     }
 }
@@ -614,3 +619,72 @@ _cmap_calculate_offset(const tga_t *tga)
 
     return TGA_HEADER_LEN + id_len;
 }
+
+static uint16_t
+_cmap_entry_read(const tga_t *tga, const uint8_t *cmap_buf, uint32_t cmap_idx)
+{
+    uint16_t pixel;
+    pixel = 0;
+
+    switch (tga->tga_cmap_bpp >> 3) {
+    case 2:
+        pixel = BGR16_DATA_TO_RGB555(&cmap_buf[cmap_idx * 2]);
+        break;
+    case 3:
+        pixel = BGR24_DATA_TO_RGB555(&cmap_buf[cmap_idx * 3]);
+        break;
+    case 4:
+        pixel = BGRA32_DATA_TO_RGB555(&cmap_buf[cmap_idx * 4]);
+        break;
+    }
+
+    return pixel;
+}
+
+/* The entry tga_cmap_decode swaps with entry 0: the last one a pixel can name whose colour is the transparent one, or
+ * -1. The image decoders swap the same two indices, so each pixel keeps its colour (#769). */
+static int32_t
+_cmap_transparent_index_find(const tga_t *tga)
+{
+    const uint16_t transparent_pixel =
+        tga->tga_options.transparent_pixel & ~0x8000;
+
+    const uint8_t *cmap_buf;
+    cmap_buf = (const uint8_t *)((uint32_t)tga->tga_file +
+        _cmap_calculate_offset(tga));
+
+    uint32_t entries;
+    entries = (tga->tga_bpp == 4) ?
+        TGA_CMAP_PACKED_ENTRIES : TGA_CMAP_INDEXED_ENTRIES;
+
+    if (tga->tga_cmap_len < entries) {
+        entries = tga->tga_cmap_len;
+    }
+
+    int32_t transparent_idx;
+    transparent_idx = -1;
+
+    for (uint32_t cmap_idx = 0; cmap_idx < entries; cmap_idx++) {
+        if (_cmap_entry_read(tga, cmap_buf, cmap_idx) == transparent_pixel) {
+            transparent_idx = cmap_idx;
+        }
+    }
+
+    return transparent_idx;
+}
+
+/* The index of a pixel after tga_cmap_decode's swap of entries 0 and transparent_idx (#769). */
+static inline uint8_t
+_cmap_index_remap(uint8_t index, int32_t transparent_idx)
+{
+    if (transparent_idx <= 0) {
+        return index;
+    }
+
+    if (index == 0) {
+        return transparent_idx;
+    }
+
+    return (index == transparent_idx) ? 0 : index;
+}
+

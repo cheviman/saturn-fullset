@@ -73,12 +73,14 @@ The input reads a press, not a held button: the pad stays down for several frame
 of them would run to the end of the list.
 
 The check presses Down and then A (`input.json`, at frames 900 and 960), so Green is chosen. The same disc with no
-input is the control: the back screen keeps its dark blue and the check fails. So does a menu whose cursor moved on
-every frame Down was held: it ends on Blue (measured, with the press read as a level).
+input is a control: the back screen keeps its dark blue and the check fails. So does `menu_control`, the sample built
+with a menu without `MENU_INPUT_ENABLED`, with the same input: its input function is never called. So does a menu
+whose cursor moved on every frame Down was held: it ends on Blue (measured, with the press read as a level).
 
 ```
 py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
 py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json
+py sdk/tests/framecheck.py build/sdk/samples/menu/menu_control.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
 ```
 
 ## What to know
@@ -88,7 +90,9 @@ py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expe
   and a newline; then it calls the input function. It prints where the console's cursor is, so a program clears or
   homes it first.
 - **Nothing happens without `MENU_ENABLED`**: `menu_update`, the cursor moves and the calls all return at once.
-  `MENU_INPUT_ENABLED` is not read by the library today: the input function runs whenever one is set.
+  **The input function runs only with `MENU_INPUT_ENABLED`** too: a menu without it is drawn and keeps its cursor, but
+  takes no input, as a menu behind the one that has the pad. A `scroll_menu_t` carries the same two flags
+  (`SCROLL_MENU_ENABLED`, `SCROLL_MENU_INPUT_ENABLED`).
 - **The entries.** `MENU_ACTION_ENTRY(label, action)` is an entry that does something when chosen
   (`menu_action_call`). `MENU_CYCLE_ENTRY(format, cycle, update)` is a setting that steps through values
   (`menu_cycle_call` with a direction, -1 or 1, for Left and Right). Its label starts empty: `menu_update` calls its

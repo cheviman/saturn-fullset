@@ -92,7 +92,8 @@ typedef struct {
  */
 int32_t tga_read(tga_t *tga, const uint8_t *file);
 /**
- * Decodes a TGA image into tiled format.
+ * Decodes a TGA image into tiled format. A colour-mapped image gives the indices of the colours as tga_cmap_decode
+ * writes them: the transparent colour's and entry 0's are exchanged.
  *
  * @param tga Pointer to the tga structure containing image data.
  * @param dst Pointer to the destination buffer for the decoded image.
@@ -105,7 +106,9 @@ int32_t tga_read(tga_t *tga, const uint8_t *file);
  */
 int32_t tga_image_decode_tiled(const tga_t *tga, void *dst);
 /**
- * Decodes a TGA image into linear format.
+ * Decodes a TGA image into linear format. A colour-mapped image gives the indices of the colours as tga_cmap_decode
+ * writes them: the transparent colour's and entry 0's are exchanged. With a colour map of 16 entries or less the
+ * indices are two a byte, the first pixel in the high 4 bits.
  *
  * @param tga Pointer to the tga structure containing image data.
  * @param dst Pointer to the destination buffer for the decoded image.
@@ -118,7 +121,8 @@ int32_t tga_image_decode_tiled(const tga_t *tga, void *dst);
  */
 int32_t tga_image_decode(const tga_t *tga, void *dst);
 /**
- * Decodes the colormap from a TGA file, converting entries to RGB555 format and handling transparency.
+ * Decodes the colormap from a TGA file, converting entries to RGB555 format and handling transparency: the entry of the
+ * transparent colour, the last one if several are, is exchanged with entry 0, the one the VDPs leave transparent.
  *
  * @param tga Pointer to the tga structure containing colormap data.
  * @param dst Pointer to the destination buffer for the decoded colormap entries.

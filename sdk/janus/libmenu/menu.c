@@ -91,7 +91,9 @@ menu_update(menu_t *menu)
         dbgio_puts("\n");
     }
 
-    if (menu->_input_fn != NULL) {
+    /* A menu drawn but not driven, one behind the menu that has the pad, takes no input (#768) */
+    if (((menu->flags & MENU_INPUT_ENABLED) == MENU_INPUT_ENABLED) &&
+        (menu->_input_fn != NULL)) {
         menu->_input_fn(menu);
     }
 }
