@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
 Name:         isr_race.py
-Description:  The test of the interrupt races (#761, #762): builds sdk/tests/isr_race's discs against a reference
-              build of the SDK, runs them on the native emulator and reads their debug log.
-Version:      0.1.0
+Description:  The test of the interrupt races (#761, #762, #781): builds sdk/tests/isr_race's discs against a
+              reference build of the SDK, runs them on the native emulator and reads their debug log.
+Version:      0.2.0
 Created:      14-12-2026
 Modified:     14-12-2026
 Author:       Sebastian Toyos
 
 The discs:
-    timer and callback. Each runs the library's setter and its control, the setter as it was before its issue, copied
+    timer, callback and dual. Each runs the library's setter and its control, the setter as it was before its issue, copied
     in the disc.
     The timer disc (#761), for SCU timers 0 and 1: with the timer masked and a handler from before in, it waits for a
     fire, waits a little longer each attempt (512 attempts, every wait of a line's sweep twice) and calls the setter
@@ -21,6 +21,15 @@ The discs:
     it in a loop, two pairs of handler and work in turn; each handler counts a "mixed" call when its work is not its
     own. The control (two plain stores) must catch mixed pairs; the library's callback_set, which stores the pair with
     the interrupts masked, must not.
+    The dual disc (#781): the slave sets a callback_t in a loop, two pairs in turn, each set with a work of its own
+    whose index tells the set's generation, while the master's FRT interrupt calls it; a call is "mixed" when its
+    handler and work are of two pairs, and "stale" when its pair is older than the slave's last finished set before
+    the interrupt read the slot. Two controls: "before" (#762's setter and the plain cached read: the master's cache
+    keeps the pair it read first, so it must catch stale calls) and "through" (the read through the cache-through
+    address with no lock, which must catch mixed ones); the library's callback_set and callback_call must catch
+    neither. Then the slave adds callbacks to a list while the master's interrupt takes them: the library's add and
+    callback_list_process_clear must call every add once; the control, the add and the process and clear as they
+    were, must lose some (or give up adds, when the slave's cache keeps a cleared slot taken).
 
     py sdk/tests/isr_race.py <reference> [--keep FOLDER] [emulator options]
 """
@@ -46,7 +55,7 @@ PROJECT = HERE / "isr_race"
 # 40 fields
 FRAMES = 1500
 # The discs to run
-DISCS = ("timer", "callback")
+DISCS = ("timer", "callback", "dual")
 # The timer cases, in the order they are judged
 TIMERS = ("t0", "t1")
 # The interrupt must land in the loop many times for a mixed pair to have a chance
@@ -120,6 +129,41 @@ def judge_callback(races):
 	return problems
 
 
+def judge_dual(duals, lists):
+	"""Problems with the dual disc's results, empty when right."""
+	problems = []
+	for name in ("before", "through", "library"):
+		d = duals.get(name)
+		if d is None:
+			problems.append(f"{name}: missing")
+			continue
+		if d.get("timeout") != 0:
+			problems.append(f"{name}: the slave never said it was done")
+		if d.get("calls", 0) < MIN_CALLS:
+			problems.append(f"{name}: calls {d.get('calls')} < {MIN_CALLS}, not enough for a race")
+		if name == "before" and d.get("stale", 0) + d.get("mixed", 0) == 0:
+			problems.append("before: the control caught no stale or mixed call, so the disc can't see the race")
+		elif name == "through" and d.get("mixed", 0) == 0:
+			problems.append("through: the control caught no mixed pair, so the disc can't see the lock's race")
+		elif name == "library" and (d.get("mixed") != 0 or d.get("stale") != 0):
+			problems.append(f"library: mixed {d.get('mixed')} stale {d.get('stale')} in {d.get('calls')} calls: "
+				"callback_set on the slave must not race the master's callback_call")
+	for name in ("list_before", "list"):
+		r = lists.get(name)
+		if r is None:
+			problems.append(f"{name}: missing")
+			continue
+		if r.get("timeout") != 0:
+			problems.append(f"{name}: the slave never said it was done")
+		lost = r.get("added", 0) != r.get("called", 0) or r.get("gave_up", 0) != 0 or r.get("mixed", 0) != 0
+		if name == "list_before" and not lost:
+			problems.append("list_before: the control called every add once, so the disc can't see the race")
+		elif name == "list" and (lost or r.get("added") != r.get("adds")):
+			problems.append(f"list: {r.get('adds')} adds, {r.get('added')} added, {r.get('called')} called, "
+				f"{r.get('gave_up')} given up, {r.get('mixed')} mixed: every add must be called once")
+	return problems
+
+
 def check_disc(run, base, disc):
 	"""Runs a disc. Returns (problems, lines)."""
 	folder = base / ("run-" + disc)
@@ -140,7 +184,7 @@ def check_disc(run, base, disc):
 
 
 def main():
-	parser = argparse.ArgumentParser(description="The test of the interrupt races (#761, #762).")
+	parser = argparse.ArgumentParser(description="The test of the interrupt races (#761, #762, #781).")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -197,6 +241,12 @@ def main():
 				for name, r in races.items():
 					print(f"{name}: " + " ".join(f"{k}={v}" for k, v in r.items()))
 				failures.extend(f"callback: {p}" for p in judge_callback(races))
+			elif disc == "dual":
+				duals = parse_lines(lines, "dual")
+				lists = parse_lines(lines, "list")
+				for name, r in list(duals.items()) + list(lists.items()):
+					print(f"{name}: " + " ".join(f"{k}={v}" for k, v in r.items()))
+				failures.extend(f"dual: {p}" for p in judge_dual(duals, lists))
 	except (RuntimeError, OSError, ValueError, buildtree.JanusError) as e:
 		print(f"FAIL: {e}")
 		return 1

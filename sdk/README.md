@@ -2840,13 +2840,16 @@ python3 sdk/tests/atomics.py build/sdk
 python3 sdk/tests/atomics.py build/sdk --control plain
 ```
 
-The setters of what an interrupt calls hold against that interrupt (#741, #761, #762). [`tests/isr_setters`](tests/isr_setters)
-checks that every handler an interrupt reads through a setter is the one the program set. [`tests/isr_race`](tests/isr_race)
-races two of them against their own interrupt. In the timer disc, `scu_timer_t0_set` and `t1_set` are called 512
-times at every point after a fire, and the old handler must never get the first call. In the callback disc,
+The setters of what an interrupt calls hold against that interrupt and against the other CPU (#741, #761, #762, #781).
+[`tests/isr_setters`](tests/isr_setters) checks that every handler an interrupt reads through a setter is the one the
+program set. [`tests/isr_race`](tests/isr_race) races them. In the timer disc, `scu_timer_t0_set` and `t1_set` are
+called 512 times at every point after a fire, and the old handler must never get the first call. In the callback disc,
 `callback_set` is called 200000 times against an FRT interrupt about every 320 cycles, and no call may see one pair's
-handler with the other's work. Each disc carries the setter as it was before its fix as a control, and the control
-must fail.
+handler with the other's work. In the dual disc, the slave calls `callback_set` 100000 times while the master's FRT
+interrupt calls the slot, and no call may see a mixed pair or one the slave has long replaced (the SH-2's cache doesn't
+see the other CPU's stores). Then the slave adds 20000 callbacks to a list of 4 slots while the interrupt calls and
+clears them with `callback_list_process_clear`, and every add must be called once. Each disc carries the code as it
+was before its fix as a control, and the control must fail.
 
 ```
 python3 sdk/tests/isr_setters.py build/sdk
