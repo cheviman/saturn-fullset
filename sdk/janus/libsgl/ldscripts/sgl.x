@@ -1,9 +1,10 @@
 /*
  * Name:         sgl.x
  * Description:  The link check of a program on the SGL face (#533): its end below SGL's system area
- * Version:      0.1.0
+ * Version:      0.2.0
  * Created:      08-12-2026
  * Modified:     08-12-2026
+ *               14-12-2026 (0.2.0: the system area's start is sgl-layout.o's symbol, not a number of its own, #552)
  * Author:       Sebastian Toyos
  *
  * Not a script of its own: sgl-main.specs puts this file on ld's line as an input, and ld reads a file that is no
@@ -12,9 +13,9 @@
  */
 
 /* SGL's system area, 060FB800H to 060FFC00H: TransList at its start and the master's stack below its end, the heap
- * from the .bss's end up to its start. The value is spec/sgl/system.md's, "The memory map" (SYSTEM_START, the same
- * in both link maps measured there); libsgl's sgl_layout.h has it as SGL_SYSTEM_START. */
-___janus_sgl_system_start = 0x060FB800;
+ * from the .bss's end up to its start. ___janus_sgl_system_start is libsgl's sgl-layout.o's, which sgl-main.specs
+ * links before this file: SGL_SYSTEM_START of sgl_layout.h, spec/sgl/system.md's "The memory map" (SYSTEM_START, the
+ * same in both link maps measured there), written there only (#552). */
 
 /* janus.x stops a program past high work RAM's end (#501), which an SGL program's .bss passes into the system area
  * long before: it linked, and TransList and the master's stack would be over the .bss's end. ___end is

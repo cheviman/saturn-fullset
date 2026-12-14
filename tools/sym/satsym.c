@@ -4,9 +4,10 @@
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
+ *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
  *    Author:       Sebastian Toyos
  */
 
@@ -68,7 +69,7 @@ static void usage(void)
 	fprintf(stderr, "usage: satsym build <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym verify <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym lookup <table>\n");
-	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>] [--limit <address>]\n");
+	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>] [--limit <address or symbol>]\n");
 }
 
 static void fail(const char *msg)
@@ -880,8 +881,10 @@ static bool symbol_value(const elf_t *elf, const char *name, uint32_t *value)
 // .uncached is loaded after it (janus.x). A binary that already has a table is refused, and so is one that
 // isn't this ELF's: the mark has to be where the symbol says. With a limit (#410), the address the program's heap
 // ends at, the program and its table must end at or before it: the heap starts after the table, and the link
-// script's LENGTH never counted it.
-static int cmd_embed(const char *elf_path, const char *binary_path, const char *root, bool has_limit, uint32_t limit)
+// script's LENGTH never counted it. The limit is a number, or the name of a symbol of the ELF whose value it is
+// (limit_symbol, #552): libsgl's ___janus_sgl_system_start, which keeps 060FB800H in sgl_layout.h alone.
+static int cmd_embed(const char *elf_path, const char *binary_path, const char *root, bool has_limit, uint32_t limit,
+	const char *limit_symbol)
 {
 	static const uint8_t mark[4] = JSYM_EMBED_MARK;
 
@@ -915,6 +918,11 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 
 	if (!symbol_value(&elf, JSYM_EMBED_SYMBOL, &symbols) || !symbol_value(&elf, JSYM_EMBED_END, &end)) {
 		fail("the program has no " JSYM_EMBED_SYMBOL " or no " JSYM_EMBED_END ": it isn't linked with this Janus");
+		goto cleanup;
+	}
+	if (limit_symbol != NULL && !symbol_value(&elf, limit_symbol, &limit)) {
+		snprintf(error, sizeof(error), "--limit %s: the program has no such symbol", limit_symbol);
+		fail(error);
 		goto cleanup;
 	}
 
@@ -1006,6 +1014,7 @@ int main(int argc, char **argv)
 	const char *root = NULL;
 	bool has_limit = false;
 	uint32_t limit = 0;
+	const char *limit_symbol = NULL;
 	int i;
 
 	if (argc < 2) {
@@ -1061,13 +1070,21 @@ int main(int argc, char **argv)
 				usage();
 				return EXIT_USAGE;
 			}
-			value = strtoul(argv[i + 1], &stop, 0);
-			if (stop == argv[i + 1] || *stop != '\0' || value > 0xFFFFFFFFul) {
+			// A number when it starts with a digit, else a symbol's name (C's: a letter, '_' or '.' first).
+			if (argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') {
+				value = strtoul(argv[i + 1], &stop, 0);
+				if (stop == argv[i + 1] || *stop != '\0' || value > 0xFFFFFFFFul) {
+					usage();
+					return EXIT_USAGE;
+				}
+				limit = (uint32_t)value;
+			} else if (argv[i + 1][0] != '\0' && argv[i + 1][0] != '-') {
+				limit_symbol = argv[i + 1];
+			} else {
 				usage();
 				return EXIT_USAGE;
 			}
 			has_limit = true;
-			limit = (uint32_t)value;
 			i++;
 		} else {
 			usage();
@@ -1082,7 +1099,7 @@ int main(int argc, char **argv)
 	if (strcmp(cmd, "lookup") == 0)
 		return cmd_lookup(arg1);
 	if (strcmp(cmd, "embed") == 0)
-		return cmd_embed(arg1, arg2, root, has_limit, limit);
+		return cmd_embed(arg1, arg2, root, has_limit, limit, limit_symbol);
 
 	usage();
 	return EXIT_USAGE;

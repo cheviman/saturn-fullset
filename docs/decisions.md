@@ -11849,6 +11849,27 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   builds it: `ldd chevoz` lists only libc and libm, both programs ask for nothing above GLIBC_2.34 (the 2.33 control
   fails), and chevoz gave the headless's 1200 hashes. Not built on macOS.
 
+### SGL's system area's start is written once: sgl_layout.h, read by sgl.x and satsym through a symbol (#552, 14-12-2026)
+
+- **One source.** 060FB800H (spec/sgl/system.md, "The memory map") is `SGL_SYSTEM_START` in libsgl's
+  `sgl_layout.h`, which start.c's heap end and workarea.c's TransList already read. The two readers that can't include
+  a C header read a symbol set from it: `sgl-layout.sx`, an object of libsgl's own staged in lib/ as janus-crt0 is,
+  sets the absolute `___janus_sgl_system_start`, and `sgl-main.specs`' *endfile links it before `sgl.x`, whose ASSERT
+  (#533) no longer assigns the number. Not in start.c's top-level asm: start.o is pulled only through sys_start, and
+  that asm would go through LTO, which the script's ASSERT reads after.
+- **satsym's limit by name.** `satsym embed --limit` takes a symbol of the ELF as well as a number (an argument
+  starting with a digit is a number), and saturn.cmake gives an SGL program's crash symbols the limit
+  `___janus_sgl_system_start`. Janus's own end, 06100000H, is still a number there (//?).
+- **The test** (`bss_overflow.py`, step 5): from one SGL program it reads sgl.x's symbol (nm), the heap's end
+  (sys_start's last word, heap_end) and TransList, and all three must be sgl_layout.h's value; `sgl_symbols` (the
+  same program with crash symbols) must get its .bin, satsym finding the symbol. The program reads sys_start and
+  TransList through volatile pointers: unread, LTO folds the first into __sys_init and drops the second. Its control,
+  `sgl_layout_control`, has a start description of its own with the heap's end 2 KB lower: the check fails there on
+  the heap's end alone. `satsym_test.py`: `--limit ___end` refuses the table by its size, naming ___end's address, and
+  a name the ELF lacks is refused. The script reads `SGL_SYSTEM_START` from the header instead of its own copy.
+- **Measured** (14-12-2026, Windows, on a777a088): `bss_overflow.py` passes, the control included; `satsym_test.py`
+  passes.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

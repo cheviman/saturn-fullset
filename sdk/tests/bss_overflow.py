@@ -5,9 +5,10 @@ Description:  A program that runs past high work RAM's end doesn't link (#501): 
               partition loaded after .bss, which janus.x's ASSERT on ___end stops. One that fits links. The control
               is janus.x as it was before #501: the same two programs link there. A program on the SGL face that
               runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so.
-Version:      0.3.1
+Version:      0.4.0
 Created:      07-12-2026
 Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
+              14-12-2026 (0.4.0: SGL's system area's start from sgl_layout.h, read back three ways, #552)
 Author:       Sebastian Toyos
 
 Why it is built this way (#501): janus.x placed .bss at an explicit address and in no memory region, so ld never
@@ -36,6 +37,13 @@ such a program's sections end; the script sizes the next arrays from it and conf
   system area, below high work RAM's end;
 - plain_past, the same end without libsgl: must link, high work RAM's end still its limit.
 
+#552: the system area's start is written once, sgl_layout.h's SGL_SYSTEM_START, which this script reads too. From
+sgl_probe's .elf it reads it back three ways, which must all be the header's: sgl.x's symbol, ___janus_sgl_system_start
+(nm), the heap's end (sys_start's last word, its heap_end) and TransList's value. sgl_symbols, the probe with its
+crash symbols, must give its .bin: satsym takes saturn.cmake's limit, that symbol, from its .elf. The control is
+sgl_layout_control, with a start description of its own whose heap's end is 060FB000H: the same check must fail there,
+on the heap's end alone.
+
     py sdk/tests/bss_overflow.py <repository's build of the sdk> [--keep <folder>]
 
 The sdk, the toolchain and the generator come from the reference's CMakeCache.txt, as tls.py takes them.
@@ -43,6 +51,7 @@ The sdk, the toolchain and the generator come from the reference's CMakeCache.tx
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,8 +69,22 @@ FITS_SIZE = 0x80000
 PAST_SIZE = 0x100000
 # janus.x's ASSERT message, which both stops give.
 ASSERT_MESSAGE = "janus.x: the program runs past high work RAM's end"
-# SGL's system area's start (spec/sgl/system.md, "The memory map", SYSTEM_START), which libsgl's sgl.x checks (#533).
-SGL_SYSTEM_START = 0x060FB800
+# SGL's system area's start (spec/sgl/system.md, "The memory map", SYSTEM_START), which libsgl's sgl.x checks (#533):
+# read from sgl_layout.h, where it is written once (#552).
+SGL_LAYOUT_H = Path(__file__).resolve().parent.parent / "janus" / "libsgl" / "sgl_layout.h"
+
+
+def sgl_layout_define(name):
+	"""A #define of sgl_layout.h, as a number."""
+	m = re.search(rf"^#define\s+{name}\s+(0x[0-9A-Fa-f]+)\s*$", SGL_LAYOUT_H.read_text(), re.M)
+	if not m:
+		raise SystemExit(f"FAIL: {SGL_LAYOUT_H}: no #define {name} 0x...")
+	return int(m.group(1), 16)
+
+
+SGL_SYSTEM_START = sgl_layout_define("SGL_SYSTEM_START")
+# sgl_layout_control's heap end, tests/bss_overflow/CMakeLists.txt's BSS_OVERFLOW_HEAP_END.
+CONTROL_HEAP_END = 0x060FB000
 # How far below and past it the SGL programs end: 8 KB each side, inside the 18 KB up to HWRAM_END.
 SGL_MARGIN = 0x2000
 # The probe's array, tests/bss_overflow/CMakeLists.txt's BSS_OVERFLOW_PROBE.
@@ -81,6 +104,66 @@ def nm_symbols(nm, elf):
 		elif len(f) == 3:
 			symbols[f[2]] = (int(f[0], 16), None)
 	return symbols
+
+
+def elf_word(elf, address):
+	"""The 32-bit big-endian word at that address in the .elf's loaded sections (the SH-2's)."""
+	data = Path(elf).read_bytes()
+	u = lambda size, at: int.from_bytes(data[at:at + size], "big")
+	shoff, shentsize, shnum = u(4, 0x20), u(2, 0x2E), u(2, 0x30)
+	for i in range(shnum):
+		at = shoff + i * shentsize
+		kind, addr, offset, size = u(4, at + 4), u(4, at + 12), u(4, at + 16), u(4, at + 20)
+		if kind == 1 and addr <= address and address + 4 <= addr + size:	# SHT_PROGBITS
+			return u(4, offset + address - addr)
+	raise ValueError(f"{elf}: no loaded section holds {address:#010x}")
+
+
+def sgl_layout_reads(nm, elf):
+	"""#552: SGL's system area's start read back from an SGL program three ways: {what: value}, or a string saying
+	what is missing. sys_start's heap_end is its last member (kernel/sys/init.h), so its last word."""
+	symbols = nm_symbols(nm, elf)
+	missing = [n for n in ("___janus_sgl_system_start", "_sys_start", "_TransList") if n not in symbols]
+	if missing or symbols["_sys_start"][1] is None:
+		return f"no {', '.join(missing) or '_sys_start size'} in {Path(elf).name} (nm)"
+	start, size = symbols["_sys_start"]
+	return {
+		"sgl.x's ___janus_sgl_system_start": symbols["___janus_sgl_system_start"][0],
+		"sys_start's heap_end": elf_word(elf, start + size - 4),
+		"TransList": elf_word(elf, symbols["_TransList"][0]),
+	}
+
+
+def sgl_layout_phase(cmake, out, nm):
+	"""#552: the three reads of sgl_probe equal to sgl_layout.h's, sgl_symbols' .bin made with satsym's limit by the
+	symbol, and the control's heap end the only read that differs. True when something failed."""
+	failed = False
+	cmd = [cmake, "--build", str(out), "--target", "bss_overflow_sgl_symbols_bin", "bss_overflow_sgl_layout_control_bin"]
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode:
+		print(buildlog.command_failure(cmd, r))
+		return True
+	print(f"PASS sgl_symbols: its .bin has its crash symbols, satsym's limit ___janus_sgl_system_start read from its .elf")
+	for name, want in (("sgl_probe", None), ("sgl_layout_control", "sys_start's heap_end")):
+		reads = sgl_layout_reads(nm, out / f"bss_overflow_{name}.elf")
+		if isinstance(reads, str):
+			print(f"FAIL {name}: {reads}")
+			failed = True
+			continue
+		said = ", ".join(f"{k} {v:#010x}" for k, v in reads.items())
+		differ = sorted(k for k, v in reads.items() if v != SGL_SYSTEM_START)
+		if want is None:
+			if differ:
+				failed = True
+				print(f"FAIL {name}: sgl_layout.h's SGL_SYSTEM_START is {SGL_SYSTEM_START:#010x}; {said}")
+			else:
+				print(f"PASS {name}: all three are sgl_layout.h's {SGL_SYSTEM_START:#010x}: {said}")
+		elif differ == [want] and reads[want] == CONTROL_HEAP_END:
+			print(f"PASS control {name}: the check fails, on {want} alone: {said}")
+		else:
+			failed = True
+			print(f"FAIL control {name}: expected {want} alone at {CONTROL_HEAP_END:#010x}; {said}")
+	return failed
 
 
 def sgl_phase(cmake, configure, out, nm):
@@ -275,10 +358,14 @@ def main():
 		# 4. #533: programs on the SGL face, against SGL's system area.
 		if sgl_phase(cmake, configure, out, nm):
 			failed = True
+		# 5. #552: SGL's system area's start, one value read back three ways.
+		if sgl_layout_phase(cmake, out, nm):
+			failed = True
 		if failed:
 			return 1
 		print("bss_overflow: a program past high work RAM's end doesn't link, and links with janus.x before #501; "
-			"an SGL program in SGL's system area doesn't link, and links without sgl.x")
+			"an SGL program in SGL's system area doesn't link, and links without sgl.x; SGL's system area's start is "
+			"one value")
 		return 0
 	finally:
 		if not keep:

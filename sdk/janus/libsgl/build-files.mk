@@ -14,7 +14,10 @@ LIB_SRCS:= \
 	workarea.c
 
 # A program on the SGL face starts through Janus's start with SGL's description of it (start.c, #583): no start
-# file of libsgl's own.
+# file of libsgl's own. sgl-layout.o is no start file either: sgl-main.specs links it for its one symbol, SGL's system
+# area's start, which sgl.x and satsym read (#552), staged in lib/ as janus-crt0 is.
+SUPPORT_SRCS:= \
+	sgl-layout.sx
 
 # sgl.x, the link check sgl-main.specs adds (#533), goes where the specs go: lib/, where gcc's -B finds both
 SPECS:= \

@@ -4,9 +4,10 @@ Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines and, with -f -i,
               for the functions inlined at each address and the lines of their calls (#398), readelf for the
               functions and the unwind rules, at every address of every function.
-Version:      0.4.0
+Version:      0.5.0
 Created:      18-11-2026
 Modified:     02-12-2026 (#398: the inlined functions)
+              14-12-2026 (0.5.0: embed's --limit by a symbol's name, #552)
 Author:       Sebastian Toyos
 
 Usage: satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
@@ -595,6 +596,17 @@ def embedding(satsym, prefix, work):
 	sizes = (f"{end} bytes", f"({len(want)} bytes)", "by 1 bytes")
 	if r.returncode != 1 or open(over, "rb").read() != before or not all(s in r.stderr for s in sizes):
 		fail(f"embed --limit a byte short: exit {r.returncode}, expected 1 with the binary as it was and {sizes} in: "
+			f"{r.stderr.strip()}")
+	# #552: the limit by a symbol's name is that symbol's value in the ELF. ___end is the program's end, so its table
+	# passes it by the table's size, and the message names ___end's address; a name the ELF lacks is refused.
+	r = run([satsym, "embed", elf, over, "--limit", "___end"])
+	said = (f"heap's end, 0x{symbols['___end']:08X}", f"by {len(want)} bytes")
+	if r.returncode != 1 or open(over, "rb").read() != before or not all(s in r.stderr for s in said):
+		fail(f"embed --limit ___end: exit {r.returncode}, expected 1 with the binary as it was and {said} in: "
+			f"{r.stderr.strip()}")
+	r = run([satsym, "embed", elf, over, "--limit", "___no_such_symbol_552"])
+	if r.returncode != 1 or open(over, "rb").read() != before or "no such symbol" not in r.stderr:
+		fail(f"embed --limit with a name the ELF lacks: exit {r.returncode}, expected 1 and 'no such symbol' in: "
 			f"{r.stderr.strip()}")
 	r = run([satsym, "embed", elf, binary, "--limit", f"0x{fits:08X}"])
 	after = open(binary, "rb").read()

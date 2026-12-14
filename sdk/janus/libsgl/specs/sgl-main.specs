@@ -1,10 +1,11 @@
 # Name:         sgl-main.specs
 # Description:  A program on the SGL face (#269): Janus's start with SGL's description of it, the rest as
 #               janus-main.specs
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      28-11-2026
 # Modified:     08-12-2026
 #               09-12-2026 (0.3.0: Janus's janus-crt0 and init.o, libsgl's start file gone, #583)
+#               14-12-2026 (0.4.0: sgl-layout.o, SGL's system area's start as a symbol, #552)
 # Author:       Sebastian Toyos
 #
 # The start files are janus-main.specs': janus-crt0 first, where the BIOS jumps, then init.o (__sys_init). __sys_init
@@ -15,9 +16,11 @@
 *startfile:
 janus-crt0%O%s crti%O%s crtbegin%O%s init%O%s
 
-# sgl.x after them: no object, so ld reads it as a script that adds its check to janus.x (#533).
+# sgl.x after them: no object, so ld reads it as a script that adds its check to janus.x (#533). sgl-layout.o before
+# it: the symbol of SGL's system area's start that sgl.x's check and satsym's limit read (#552), set from
+# sgl_layout.h, so the value is written once.
 *endfile:
-crtend%O%s crtn%O%s sgl.x%s
+crtend%O%s crtn%O%s sgl-layout%O%s sgl.x%s
 
 # libsgl in the group too, first: its start.o's sys_start before libjanus.a's, and libsgl calls Janus and picolibc,
 # and they call back.
