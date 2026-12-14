@@ -2,13 +2,15 @@
  *    Name:         smpc_smc.c
  *    Description:  The SMPC's claim before a command, the same for both CPUs and for Janus's VBLANK-IN INTBACK (#745):
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
- *                  CPU out; the hold of a command whose result is read, the lock kept until it is read (#757); and
- *                  the parameters and COMREG written under the same mask as SF's take (#779)
- *    Version:      0.3.0
+ *                  CPU out; the hold of a command whose result is read, the lock kept until it is read (#757); the
+ *                  parameters and COMREG written under the same mask as SF's take (#779); and a failed CPU's lock
+ *                  given back (#778)
+ *    Version:      0.3.1
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
  *                  14-12-2026 (0.3.0: smpc_smc_send, the hold writes the command too, #779)
+ *                  14-12-2026 (0.3.1: smpc_smc_abandon, a failed CPU's lock given back, #778)
  *    Author:       Sebastian Toyos
  *
  *    Why. A command is issued only once SF reads 0, and whoever issues it sets SF to 1 before the parameters and
@@ -54,8 +56,12 @@
  *    interrupts are masked through their COMREG write already, as Janus's VBLANK-IN handler's are at its level 15,
  *    and to smpc_smc_wait(true), whose caller writes after it (smc.h says so).
  *
- *    //? A slave that crashes during a hold leaves the lock taken, and the master's __reset, which sends CDOFF and
- *    SSHOFF, waits for it for good. Before #757 the slave kept the lock for a few masked instructions only.
+ *    A failed CPU (#778). A CPU that fails during a hold never reaches its release, and the other CPU's next command
+ *    waits for the lock for good: the master's crash screen sends CDOFF and SSHOFF (__reset), so after a slave's
+ *    failure in a hold the screen never came. smpc_smc_abandon gives the lock back for a CPU that won't send a command
+ *    again: crash.c's slave calls it once it has asked for the master's NMI (the hold kept other commands from meeting
+ *    that request until then). The command the lock was held for may still run: whoever takes SF next waits for it,
+ *    as for any command.
  *    //? TAS.B between the two SH-2 of the console: the manual's statement above is all there is; atomic.c relies on
  *    the same one, and neither was measured on the console.
  *    //? crash.c's slave asks for the master's NMI without the claim, on purpose: it must not wait for an SMPC or a
@@ -293,5 +299,21 @@ smpc_smc_release(bool held)
 
 	cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
 	_lock_give();
+	cpu_intc_mask_set(level);
+}
+
+void
+smpc_smc_abandon(void)
+{
+	const uint8_t level = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
+
+	// This CPU's value is beside the lock only while this CPU holds it (_smc_owner): whatever hold took it, nested
+	// or not, none of them will give it back.
+	if (*SMC_OWNER == _self()) {
+		_lock_give();
+	}
+
 	cpu_intc_mask_set(level);
 }

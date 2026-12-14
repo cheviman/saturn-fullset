@@ -10,6 +10,7 @@
  *               14-12-2026 (Sebastian Toyos: smpc_smc_call holds the lock until OREG31 is read, smpc_smc_hold, #757)
  *               14-12-2026 (Sebastian Toyos: the parameters and COMREG written under the take's mask, smpc_smc_send and
  *               smpc_smc_hold, #779)
+ *               14-12-2026 (Sebastian Toyos: smpc_smc_abandon, a failed CPU's lock given back, #778)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -143,6 +144,12 @@ extern bool smpc_smc_hold(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t
 ///
 /// @param held what smpc_smc_hold() returned: false leaves the lock to the hold it was taken under.
 extern void smpc_smc_release(bool held);
+
+/// @brief Gives back the lock if this CPU holds it, whatever hold took it, for a CPU that won't send a command again:
+/// a slave's crash, so that the master's crash screen can send its commands (#778). The command the lock was held
+/// for may still run; whoever takes SF next waits for it.
+/// @chip SH-2 (SR's interrupt mask)
+extern void smpc_smc_abandon(void);
 
 /// @brief Waits while SF's bit 0 reads 1 (the SMPC is busy with a command); with @p enter, then takes SF for the
 /// command about to be written, through smpc_smc_claim(), so neither Janus's VBLANK-IN INTBACK nor the other CPU's

@@ -11923,7 +11923,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     command's code, and a handler that lands between SF's take and COMREG still waits for good, both as before #757.
     #779 (below) closes the second.
   - //? A slave that crashes during a hold leaves the lock taken, and the master's `__reset` (CDOFF, SSHOFF) waits
-    for good: before, the slave kept it for a few masked instructions. Proposed as an issue (s05-smpc's notes).
+    for good: before, the slave kept it for a few masked instructions. Proposed as an issue (s05-smpc's notes);
+    #778 (below) closes it.
 - **The check** (`sdk/tests/smpc_race.py`, native from wt-r13-join's emu-join, Windows, 40 of 40): four `_tail`
   discs sweep the same 388 shots with each SNDOFF's end at VBLANK-IN, after measuring one SNDOFF (93 to 131 ticks of
   the FRT). From the master, `smpc_race_tail_control` (OREG31 read after the lock is given back, as #745 left it):
@@ -11971,6 +11972,30 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   //? Not measured: the console, macOS and SYSRES (it resets the machine). The programs' hashes move for every
   program that sends an SMPC command or links `__reset` (an assert's or a crash's screen sends CDOFF and SSHOFF
   through `smpc_smc_call`); checked for crash_address alone, whose image differs from 7a3a4965's.
+
+### A slave that fails gives the SMPC's lock back once it has asked for the NMI (#778, 14-12-2026)
+
+- **The gap:** #757's hold keeps the lock for the whole command, so a slave that failed inside one never gave it
+  back, and the master's crash screen, which sends CDOFF and SSHOFF under the lock (`__reset`), waited for it for
+  good: the slave's text reached the SCI and the screen never came.
+- **Decided:** `smpc_smc_abandon` gives the lock back for a CPU that won't send a command again, when that CPU is
+  the one holding it (`_smc_owner`); crash.c's slave calls it right after it asks for the master's NMI, as until then
+  the hold kept other commands from meeting the request. Chosen over the master taking the lock over once the slave
+  has reported: the slave gives back what it holds whichever CPU failed first, also when the master is already in
+  its own crash and the slave then fails in a hold. SF needs nothing: since #779 a hold writes its command under the
+  take's mask, so SF is that command's and clears when it ends, as the NMI request's does.
+- **The check** (`sdk/tests/crash.py`, native emu-join's `chevoz_headless` of 14-12 14:46, BIOS 1.01a U, Windows):
+  `crash_slave_hold` sends SNDOFF through `smpc_smc_sndoff_call` on the slave with its FRT compare set 48 ticks
+  ahead (14.3 us at most, under SNDOFF's 30 us, ST-169-R1 table 2.1, p. 12); the handler checks SF at 1 (else
+  `abort()`) and fails on an address error. With #778: the master's screen shows the slave's crash, the same text
+  as both CPUs' SCI, the registers and the failing CPU. With `--sdk` of 7a3a4965: both CPUs send the text and the
+  screen's row 0 is still the program's own ("the program runs"). Frame 0 shows as `near`, one line late, in this
+  disc as in every other address error disc of crash.py on this emulator (crash_address and crash_unknown checked on
+  7a3a4965 too): #679, the trace's count from before #364's rule. The whole of `crash.py`: 405 checks pass, and the 28
+  that fail are all that frame (the address error discs, the job, slot and stack ones, the slave's frame on the
+  master's screen, and the no-symbols controls' first line); every slave disc still shows its screen.
+  //? Not measured: the console, macOS, and a slave that fails inside a hold the master is waiting on with its own
+  crash already showing.
 
 ### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
 

@@ -2,10 +2,12 @@
  *    Name:         slave.c
  *    Description:  A failure on the slave SH-2 with the master in each state that could keep it from showing it
  *                  (#368): its interrupts masked, its own NMI handler, its own failure, the NMI in its own failure's
- *                  entry (#411), its own NMI handler and master entry (#25)
- *    Version:      0.3.0
+ *                  entry (#411), its own NMI handler and master entry (#25); and the slave's failure inside an SMPC
+ *                  hold (#778)
+ *    Version:      0.4.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (#25: CASE_OWN_ENTRY)
+ *                  14-12-2026 (0.4.0, #778: CASE_HOLD)
  *    Author:       Sebastian Toyos
  *
  *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
@@ -37,6 +39,8 @@
 #define CASE_ENTRY_OUT	13	// the control: the master waits as long, in its own code, before it fails
 #define CASE_OWN_ENTRY	14	// as CASE_OWN_NMI_OUT, with its own master entry (cpu_dual_master_set) and the master's
 				// interrupts unmasked: the slave's last call, the notification, comes to that entry (#25)
+#define CASE_HOLD	15	// as CASE_MASKED, the slave failing inside an SMPC hold: in a handler that comes while the
+				// command it holds the lock for runs (#778)
 
 #ifndef SLAVE_CASE
 #error "SLAVE_CASE is set by CMakeLists.txt: one of the cases above"
@@ -135,7 +139,46 @@ slave_fails(uint32_t value)
 }
 #endif
 
-#if SLAVE_CASE == CASE_LATE
+#if SLAVE_CASE == CASE_HOLD
+// SF's bit 0: 1 while a command runs (ST-169-R1, section 2.2's flows).
+#define SF_BUSY			0x01
+
+// The slave's compare, this many of its FRT's ticks after it is set: past the hold's take, short of the command's
+// end. Janus runs the slave's FRT at phi/8, 0.28 to 0.30 us a tick (phi 26.8741 or 28.6364 MHz, ST-169-R1, table
+// 1.1, p. 3): 48 ticks are 14.3 us at most, under SNDOFF's 30 us (table 2.1, p. 12).
+#define HOLD_TICKS		48
+
+// Never called: the vector is hold_interrupt's (main sets it), and cpu_frt_oca_set only sets the compare and turns
+// its interrupt on, for which it wants a handler of its own.
+static void
+hold_unused(void)
+{
+}
+
+// In the slave's vector itself, which only the master can set (scu/bus/cpu/cpu-internal.h, #26), so that the frames
+// are this handler's and not those of Janus's FRT dispatcher. The master's interrupts are masked and it sends no
+// command, so SF at 1 is the slave's own command: its hold has taken the lock and hasn't read the result.
+static void __interrupt_handler
+hold_interrupt(void)
+{
+	if ((MEMORY_READ(8, SMPC(SF)) & SF_BUSY) == 0) {
+		// Outside the hold: the crash's title is abort()'s, and crash.py fails the disc.
+		abort();
+	}
+
+	_zero = slave_fails(_zero + 1) & _zero;				// HOLD: frame 1
+}
+
+// SNDOFF, a 30 us command (table 2.1), as the slave's smpc_race sends it: the compare comes while the hold waits for
+// it to end. Janus's own smpc_smc_call, so that a tree from before #778 builds this disc as it is (crash.py --sdk).
+static void
+slave_entry(void)
+{
+	cpu_frt_oca_set((uint16_t)(cpu_frt_count_get() + HOLD_TICKS), hold_unused);
+
+	(void)smpc_smc_sndoff_call();
+}
+#elif SLAVE_CASE == CASE_LATE
 #include "crash-asm.h"
 
 // Janus's flags (kernel/crash/crash-internal.h).
@@ -230,8 +273,11 @@ main(void)
 
 #if (SLAVE_CASE == CASE_MASKED) || (SLAVE_CASE == CASE_OWN_NMI_OUT) || (SLAVE_CASE == CASE_BOTH) || \
     (SLAVE_CASE == CASE_LATE) || (SLAVE_CASE == CASE_ENTRY) || (SLAVE_CASE == CASE_ENTRY_ASSERT) || \
-    (SLAVE_CASE == CASE_ENTRY_OUT)
+    (SLAVE_CASE == CASE_ENTRY_OUT) || (SLAVE_CASE == CASE_HOLD)
 	(void)_out;
+#if SLAVE_CASE == CASE_HOLD
+	cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_BASE + CPU_INTC_INTERRUPT_FRT_OCI, hold_interrupt);
+#endif
 	cpu_dual_slave_set(slave_entry);
 	cpu_intc_mask_set(15);
 	cpu_dual_slave_notify();

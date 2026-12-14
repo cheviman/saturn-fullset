@@ -3500,7 +3500,10 @@ master wait as long in its own code, and shows the slave's alone. With `--sdk` o
 the pause in its entries, the three show the slave's alone. `--sdk` with the sdk of a tree from before #25 must
 fail. `crash_inline` fails inside a static function inlined twice, in a function inlined
 into `main`: its screen lists the three (#398), each checked against `addr2line -i` at its level; with a tree from
-before #398 the screen has one. It takes some ten minutes.
+before #398 the screen has one. `crash_slave_hold` fails on the slave in a handler that comes while its SMPC hold
+waits for its command (#778): the slave gives the lock back once it has asked for the NMI, and the master's screen
+sends CDOFF and SSHOFF; with `--sdk` of a tree from before #778 (7a3a4965) the screen never comes. It takes some ten
+minutes.
 
 ```
 python3 sdk/tests/crash.py build/sdk
