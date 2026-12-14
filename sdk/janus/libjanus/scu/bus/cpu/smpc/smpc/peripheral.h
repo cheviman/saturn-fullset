@@ -783,6 +783,50 @@ struct smpc_peripheral_port {
 /// @endcode
 extern void smpc_peripheral_init(void);
 
+// The INTBACK each VBLANK-IN issues once smpc_peripheral_init() has run (#486): its parameters, and whether it goes
+// out at all. Janus's own: the SMPC's status too, acquisition time not optimized, and 255-byte mode on a port with
+// no 6-player multitap (which always takes 15-byte mode), as smpc_peripheral_init() leaves them. A port in SH-2
+// direct mode is in 0-byte mode whatever they say (ST-169-R1 figure 3.8's note).
+/// @brief The parameters of the INTBACK issued at each VBLANK-IN.
+typedef struct smpc_peripheral_intback {
+        /// @brief IREG0's bit 0: the SMPC's status too (the time and SMEM, ST-169-R1 p.39 to 41). Without it
+        /// smpc_peripheral_process() leaves the time and SMEM as they were, and time() has no clock from the
+        /// collection: it gives EAGAIN.
+        bool status;
+        /// @brief IREG1's OPE at 0: the acquisition time optimized (ST-169-R1 figure 3.8).
+        bool optimized;
+        /// @brief Every port in 15-byte mode (P1MD and P2MD 00), not 255-byte: a peripheral's data past its 15th
+        /// byte is not returned.
+        bool ports_15byte;
+        /// @brief The VBLANK-IN's handler doesn't issue it: the program does, once a frame, with
+        /// smpc_peripheral_intback_issue(), from its own work (libsgl at the VBLANK-OUT, #486), so that a long
+        /// VBLANK-IN callback isn't kept past the VBLANK-OUT.
+        bool deferred;
+} smpc_peripheral_intback_t;
+
+/// @brief The parameters of the INTBACK the next VBLANK-INs issue.
+/// @param intback The parameters; Janus's own are status true, optimized false, ports_15byte false.
+/// @par Example
+/// @code{.c}
+/// const smpc_peripheral_intback_t intback = { .status = false, .optimized = true, .ports_15byte = true };
+/// smpc_peripheral_intback_set(&intback);
+/// @endcode
+extern void smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback);
+
+/// @brief Whether the VBLANK-INs from the next one on issue the INTBACK (true, as smpc_peripheral_init() leaves
+/// it) or none (false). An INTBACK already issued still ends as it would.
+/// @param on true to issue it at each VBLANK-IN.
+extern void smpc_peripheral_intback_enable(bool on);
+
+/// @brief Issues the INTBACK now, as the VBLANK-IN's handler does when it isn't deferred: for a program whose
+/// smpc_peripheral_intback_t has deferred, once a frame from its own interrupt work. Nothing while the INTBACK is off,
+/// isn't deferred, or smpc_peripheral_init() hasn't run.
+extern void smpc_peripheral_intback_issue(void);
+
+/// @brief Whether the VBLANK-INs issue the INTBACK (smpc_peripheral_intback_enable()).
+/// @return true while they do.
+extern bool smpc_peripheral_intback_enabled(void);
+
 // Each *_get fills its structure from a peripheral of the matching ID, with buttons at 1 when
 // pressed; each *_port does the same with the peripheral connected directly to port 1 or 2.
 // A peripheral with no data of its own (connected 0, or a multitap's own entry, whose peripherals are in
@@ -907,7 +951,8 @@ extern const smpc_peripheral_port_t *smpc_peripheral_raw_port(uint8_t port);
 
 // libyaul declared smpc_peripheral_intback_issue() here, and a program called it from its own
 // VBLANK-OUT handler before smpc_peripheral_process(); it asked for both ports in 255-byte mode with
-// acquisition time optimized. Janus has no such call (#97): the INTBACK is Janus's own job (#36).
+// acquisition time optimized. Janus's call of that name (#486) is not that one: it issues nothing unless the
+// program asked for a deferred INTBACK (smpc_peripheral_intback_t), and otherwise the INTBACK is Janus's own job (#36).
 // VBLANK-IN's handler (vdp_sync.c) calls __smpc_peripheral_vblank_in(), which issues it every frame once
 // the last collection has been processed and SF says the SMPC is free, setting SF before the command
 // (ST-169 section 2.2). It asks for peripheral data and the SMPC status, each port in 255-byte mode

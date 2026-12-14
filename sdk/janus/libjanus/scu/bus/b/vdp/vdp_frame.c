@@ -2,9 +2,9 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -67,6 +67,7 @@ vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
         .fbcr            = 0,
         .close           = NULL,
         .after           = NULL,
+        .out             = NULL,
         .list            = NULL
     };
 }
@@ -211,6 +212,21 @@ vdp_frame_close_set(vdp_frame_t *frame, callback_handler_t handler, void *work)
 }
 
 void
+vdp_frame_out_set(vdp_frame_t *frame, callback_handler_t handler, void *work)
+{
+    assert(frame != NULL);
+
+    const uint8_t mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(VDP_FRAME_MASK_ALL);
+
+    frame->out = handler;
+    frame->out_work = work;
+
+    cpu_intc_mask_set(mask);
+}
+
+void
 vdp_frame_after_set(vdp_frame_t *frame, callback_handler_t handler, void *work)
 {
     assert(frame != NULL);
@@ -338,6 +354,10 @@ _frame_vblank_out(void *work)
         }
 
         frame->list_due = false;
+    }
+
+    if (frame->out != NULL) {
+        frame->out(frame->out_work);
     }
 
     frame->vblank_outs++;

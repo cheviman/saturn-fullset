@@ -3,9 +3,9 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -35,7 +35,8 @@
  *       V-blank OUT interrupt; this happens first, before the first H-blank-in after it, from which FBCR's access
  *       is prohibited until the next H-blank-in (the same page);
  *    7. the program's list (vdp_frame_list_set), once after each frame's end that waited;
- *    8. vblank_outs counted.
+ *    8. the program's work at every V-blank-out (vdp_frame_out_set);
+ *    9. vblank_outs counted.
  *
  *    vdp_frame_start() takes Janus's three V-blank callbacks (vdp.h) for these steps: a program that uses it gives
  *    its own V-blank work to vdp_frame_after_set and vdp_frame_list_set. A program that doesn't use it keeps Janus's
@@ -177,6 +178,10 @@ typedef struct vdp_frame {
     callback_handler_t after;
     /// @brief The work pointer passed to the after callback at each V-blank-in.
     void *after_work;
+    /// @brief The program's work at every V-blank-out (step 8); NULL for none.
+    callback_handler_t out;
+    /// @brief The work pointer passed to the out callback.
+    void *out_work;
     /// @brief The program's list hand-over at the V-blank-out after a frame's end; NULL for none.
     callback_handler_t list;
     /// @brief The work pointer passed to the list callback at the V-blank-out.
@@ -225,6 +230,15 @@ extern void vdp_frame_close_set(vdp_frame_t *frame, callback_handler_t handler, 
 /// @param handler The callback called at each V-blank-in, or NULL.
 /// @param work The pointer passed to handler, or NULL.
 extern void vdp_frame_after_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
+
+/// @brief The program's work at every V-blank-out (step 8), after FBCR and the list, from the interrupt: work that
+/// would keep a long V-blank-in callback running past the V-blank-out, which then comes inside it and makes a
+/// frame's wait miss it (an SMPC command issued after slIntFunction's function, #486). Set with interrupts masked.
+/// NULL for none.
+/// @param frame The frame whose V-blank-out work is set.
+/// @param handler The work called at each V-blank-out, or NULL.
+/// @param work The pointer passed to handler, or NULL.
+extern void vdp_frame_out_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The program's list hand-over at the V-blank-out after a frame's end that waited (step 7), after FBCR:
 /// typically a VDP1 command list's transfer. NULL for none.
