@@ -144,6 +144,13 @@ extern uint32_t vdp_dma_capacity_get(void);
 /// vdp_dma_stride_set(DMA_QUEUE_STRIDE_DESTINATION);
 /// @endcode
 extern void vdp_dma_stride_set(uint8_t stride);
+/// @brief Returns the write address add value of the list's transfers, as vdp_dma_stride_set takes it.
+/// @return A scu_dma_stride_t, or DMA_QUEUE_STRIDE_DESTINATION.
+/// @par Example
+/// @code{.c}
+/// bool own = (vdp_dma_stride_get() == DMA_QUEUE_STRIDE_DESTINATION);
+/// @endcode
+extern uint8_t vdp_dma_stride_get(void);
 /// @brief Returns the number of DMA requests currently in the queue.
 /// @return The current count of queued DMA requests.
 /// @par Example

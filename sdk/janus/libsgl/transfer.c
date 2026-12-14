@@ -2,9 +2,9 @@
  *    Name:         transfer.c
  *    Description:  SGL's transfer list (#788): slTransferEntry over Janus's frame list (vdp.h's vdp_dma_*), from
  *                  spec/sgl/system.md, "slTransferEntry"
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      14-12-2026
- *    Modified:     14-12-2026
+ *    Modified:     14-12-2026 (0.1.1: SGL's 2-byte step kept, an SGL exception, Sebas, #788)
  *    Author:       Sebastian Toyos
  *
  *    SGL's list is a frame's copies that the SCU makes at the next V-blank-in, right after the VDP2 registers. Janus's
@@ -14,7 +14,7 @@
  *    given: true while the frame has room, false from the 21st call on and for a count of 0, which writes nothing
  *    (Janus's list refuses a count of 0, which an SCU table takes as its largest).
  *
- *    What differs from SGL's, besides the open call below: Janus's list runs on SCU DMA level 1, SGL's on level 2;
+ *    What differs from SGL's: Janus's list runs on SCU DMA level 1, SGL's on level 2;
  *    its table is on Janus's heap, not at TransList, whose 240 bytes stay the program's; and Janus waits in the
  *    V-blank-in for the copy's end, where SGL's slSynch doesn't wait for it (system.md, "slSynch doesn't wait for the
  *    copy"). //? A program can't see the level or the table's place; the wait it can, by the time its V-blank-in
@@ -41,14 +41,16 @@ _sgl_transfer_init(void)
 	 * the 20 keeps Janus's 16: SGL's has its room at TransList, so a program can't run out of it there. */
 	(void)vdp_dma_capacity_set(SGL_TRANSFER_ENTRIES);
 
-	/* Each copy's write address add value from its destination, the one that arrives whole: 2 bytes on the B-bus, 4
-	 * elsewhere (scu_dma_write_stride_get). SGL's table goes on 2 bytes for every entry (D2AD 0101), and on the
-	 * console a copy of more than 4 bytes into work RAM-H doesn't arrive whole: the bytes past the fourth land over
-	 * the first four (system.md, slTransferEntry, "Counts and addresses are not checked"). Ours is right and libsgl
-	 * passes it for now.
-	 * //? Sebas's call, still open (#788): whether libsgl keeps SGL's 2 bytes as an SGL exception. If it does, this
-	 * //? one line becomes vdp_dma_stride_set(SCU_DMA_STRIDE_2_BYTES), marked "SGL exception:" with what differs. */
-	vdp_dma_stride_set(DMA_QUEUE_STRIDE_DESTINATION);
+	/* SGL exception: the write address goes on 2 bytes for every copy, as SGL's table does (D2AD 0101, system.md,
+	 * slTransferEntry), where Janus's list gives each copy its destination's value (scu_dma_write_stride_get: 2
+	 * bytes on the B-bus, 4 elsewhere, SCU User's Manual Table 3.3 and p. 43). They differ only off the B-bus: on
+	 * the console a copy of more than 4 bytes into work RAM-H doesn't arrive whole, the bytes past the fourth landing
+	 * over the first four (system.md, "Counts and addresses are not checked": 1 to 4 bytes arrive right, 5 to 8
+	 * measured, the rest predicted by the same step: each longword written at its address rounded down to 4, the
+	 * address going on by 2). Copies into the B-bus (VDP1 VRAM, VDP2 VRAM, color RAM, sound RAM) get the same register
+	 * value either way. Kept so a program made for SGL gets what SGL gave it (Sebas, 14-12-2026, #788). //? The A-bus
+	 * as the destination is not measured (system.md). */
+	vdp_dma_stride_set(SCU_DMA_STRIDE_2_BYTES);
 }
 
 bool

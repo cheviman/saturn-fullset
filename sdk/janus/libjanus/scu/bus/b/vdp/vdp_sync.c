@@ -408,6 +408,12 @@ vdp_dma_stride_set(uint8_t stride)
     dma_queue_stride_set(&_state.dma_queue, stride);
 }
 
+uint8_t
+vdp_dma_stride_get(void)
+{
+    return dma_queue_stride_get(&_state.dma_queue);
+}
+
 void
 vdp1_sync(void)
 {

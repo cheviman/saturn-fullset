@@ -39,16 +39,17 @@ saturn_add_disc(dma_list_stride4
 target_compile_definitions(dma_list_stride4 PRIVATE DMA_LIST_STRIDE_4)
 
 # sgl_transfer: libsgl's slTransferEntry, true while the frame has room, false for the 21st call and for a count of
-# 0, and the 20 copies arrived (sgl.c). sgl_transfer_room21, the control: the list given room for 21 after
-# slInitSystem (SGL_TRANSFER_ROOM_21): the 21st call must be taken.
+# 0, the 20 copies arrived, and SGL's 2-byte step, libsgl's SGL exception (sgl.c). sgl_transfer_control, the control:
+# the list given Janus's own settings back after slInitSystem (SGL_TRANSFER_CONTROL), room for 21 and each copy's
+# step from its destination: the 21st call must be taken and the step check must fail.
 saturn_add_disc(sgl_transfer
 	SOURCES sgl.c
 	LIBRARIES sgl
 	IP_TITLE "SATURN-FULLSET DMA LIST"
 )
-saturn_add_disc(sgl_transfer_room21
+saturn_add_disc(sgl_transfer_control
 	SOURCES sgl.c
 	LIBRARIES sgl
 	IP_TITLE "SATURN-FULLSET DMA LIST"
 )
-target_compile_definitions(sgl_transfer_room21 PRIVATE SGL_TRANSFER_ROOM_21)
+target_compile_definitions(sgl_transfer_control PRIVATE SGL_TRANSFER_CONTROL)

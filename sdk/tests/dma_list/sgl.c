@@ -2,7 +2,8 @@
  *    Name:         sgl.c
  *    Description:  The libsgl discs of #788: slTransferEntry over Janus's frame list, against spec/sgl/system.md's
  *                  slTransferEntry: true for up to 20 calls in a frame, false for the 21st and for a count of 0, a
- *                  refused call writing nothing, and the 20 copies in their destinations when slSynch returns.
+ *                  refused call writing nothing, the 20 copies in their destinations when slSynch returns, and SGL's
+ *                  2-byte write step, libsgl's SGL exception.
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
  *    Version:      0.1.0
  *    Created:      14-12-2026
@@ -12,8 +13,11 @@
  *    The program is system.md's control program (slInitSystem(TV_320x224, NULL, 1), 8 frames), then one frame of
  *    calls: a count of 0, ten copies, another count of 0, ten copies (counts 1 to 8 and 12 in turn, into VDP2 VRAM
  *    and into work RAM-H in turn), and a 21st copy; then slSynch, and every destination checked byte by byte with
- *    the guard bytes around it. The control, SGL_TRANSFER_ROOM_21 (CMakeLists.txt), gives Janus's list room for 21
- *    after slInitSystem: the 21st call must be taken, so its check, "call 21", must fail, and only it.
+ *    the guard bytes around it. "step" checks that libsgl gave the list SGL's 2-byte step: the native writes it into
+ *    work RAM-H whole (sdk/tests/dma_list.py's NATIVE_GAPS), so there the copies can't show it; on the console the
+ *    copies of more than 4 bytes into work RAM-H must fail. The control, SGL_TRANSFER_CONTROL (CMakeLists.txt), gives
+ *    Janus's list its own settings back after slInitSystem, room for 21 and each copy's step from its destination:
+ *    "call 21" and "step" must fail, and only they.
  *
  *    The log, one line each: "start <disc>", then "ok <check>" or "bad <check> <field>=<value>...", then
  *    "end <bad lines>".
@@ -29,8 +33,8 @@
 /* The byte port the native emulator's --mednafen-debug writes to a file (sdk/tests/isr_setters/main.c's) */
 #define MEDNAFEN_DEBUG_PORT (0x22100001UL)
 
-#if defined(SGL_TRANSFER_ROOM_21)
-#define DISC_NAME "sgl_transfer_room21"
+#if defined(SGL_TRANSFER_CONTROL)
+#define DISC_NAME "sgl_transfer_control"
 #else
 #define DISC_NAME "sgl_transfer"
 #endif
@@ -242,9 +246,11 @@ main(void)
 {
 	slInitSystem(TEST_TV_320X224, NULL, TEST_FRAMES);
 
-#if defined(SGL_TRANSFER_ROOM_21)
-	/* The control: Janus's list with room for 21, after libsgl's 20 */
+#if defined(SGL_TRANSFER_CONTROL)
+	/* The control: Janus's list with room for 21 and each copy's step from its destination, after libsgl's 20 and
+	 * SGL's 2 bytes */
 	(void)vdp_dma_capacity_set(CONTROL_ROOM);
+	vdp_dma_stride_set(DMA_QUEUE_STRIDE_DESTINATION);
 #endif
 
 	for (uint32_t k = 0; k < TEST_WARM_UP; k++) {
@@ -282,6 +288,9 @@ main(void)
 	slSynch();
 
 	_check(taken == LIST_ROOM, "calls", 0, "taken", taken, 0);
+
+	/* libsgl's SGL exception: SGL's 2 bytes for every copy (transfer.c) */
+	_check(vdp_dma_stride_get() == SCU_DMA_STRIDE_2_BYTES, "step", 0, "stride", vdp_dma_stride_get(), 0);
 
 	/* The counts of 0: false, no room taken (the 20 after them were), their destinations untouched */
 	const uint32_t zero_wrong = _wrong(0, 0, false, (uintptr_t)_wh_dst[COPIES]) +

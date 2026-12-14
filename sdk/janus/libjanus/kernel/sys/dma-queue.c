@@ -125,6 +125,12 @@ dma_queue_stride_set(dma_queue_t *queue, uint8_t stride)
     queue->stride = stride;
 }
 
+uint8_t
+dma_queue_stride_get(const dma_queue_t *queue)
+{
+    return queue->stride;
+}
+
 uint32_t
 dma_queue_table_align(uint16_t capacity)
 {

@@ -19,9 +19,11 @@ The discs (dma_list/CMakeLists.txt):
     more than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry); the native writes
     them whole (NATIVE_GAPS).
     sgl_transfer: libsgl's slTransferEntry, true for 20 calls, false for two counts of 0 and for the 21st call,
-    which write nothing, and the 20 copies in place after slSynch (sgl.c). Every check must pass.
-    sgl_transfer_room21, a control: Janus's list given room for 21 after slInitSystem, so the 21st call is taken and
-    its check must fail, and only it.
+    which write nothing, the 20 copies after slSynch, and SGL's 2-byte step, libsgl's SGL exception (sgl.c). With
+    that step the copies of more than 4 bytes into work RAM-H fail on the console, and pass on the native
+    (NATIVE_GAPS).
+    sgl_transfer_control, a control: Janus's list given its own settings back after slInitSystem, room for 21 and
+    each copy's step from its destination: "call 21" and "step" must fail, and only they.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -48,9 +50,15 @@ PROJECT = HERE / "dma_list"
 # The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py)
 FRAMES = 1200
 # The disc names, in the order the discs are run
-DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_room21")
+DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control")
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 FRAMES_CHECKED = (1, 2)
+# sgl.c's 20 copies: copy n (from 1) goes into work RAM-H when n is even, with COUNTS[(n - 1) % 9] bytes
+SGL_COPIES = 20
+# The copies of more than 4 bytes into work RAM-H, with SGL's 2-byte step: on the console the bytes past the fourth
+# land over the first four (spec/sgl/system.md, slTransferEntry, "Counts and addresses are not checked")
+SGL_WH_STEP2 = frozenset(f"copy {n}" for n in range(1, SGL_COPIES + 1)
+	if n % 2 == 0 and COUNTS[(n - 1) % len(COUNTS)] > 4)
 # The checks each disc must report bad: an empty set is a disc that must pass every check
 EXPECTED_BAD = {
 	"dma_list": frozenset(),
@@ -61,17 +69,20 @@ EXPECTED_BAD = {
 	# The 2-byte step into work RAM-H, on the console: the bytes past the fourth land over the first four
 	# (spec/sgl/system.md, slTransferEntry, "Counts and addresses are not checked")
 	"dma_list_stride2": frozenset(f"frame{f} wh {c}" for f in FRAMES_CHECKED for c in COUNTS if c > 4),
-	"sgl_transfer": frozenset(),
-	# The control: with room for 21 the 21st call is taken
-	"sgl_transfer_room21": frozenset({"call 21"}),
+	"sgl_transfer": SGL_WH_STEP2,
+	# The control: with room for 21 the 21st call is taken, and the step is Janus's own, so the copies arrive whole
+	"sgl_transfer_control": frozenset({"call 21", "step"}),
 }
 # The controls the native can't fail yet: it writes a long word into work RAM-H whole and adds 4 for any step but
 # 000B (emu/src/system_bus/system_bus.cpp, _scuDmaStep), where the console writes it at its address rounded down to 4
-# and adds 2 (spec/sgl/system.md). Their checks must pass there, or fail as EXPECTED_BAD says once the native models it.
+# and adds 2 (spec/sgl/system.md). For each disc, the part of EXPECTED_BAD that passes on the native: the disc's other
+# checks say what they must there, and once the native models the step the whole of EXPECTED_BAD is taken too.
 #? The emulator issue for it is proposed in round sdk01-r6's s06-dma notes (#788): its number goes here.
 NATIVE_GAPS = {
-	"dma_list_stride2": "the native writes a 2-byte step into work RAM-H whole",
+	"dma_list_stride2": EXPECTED_BAD["dma_list_stride2"],
+	"sgl_transfer": SGL_WH_STEP2,
 }
+NATIVE_GAP_WHY = "the native writes a 2-byte step into work RAM-H whole"
 
 
 def read_log(path):
@@ -127,9 +138,10 @@ def check_disc(run, base, disc):
 	if end is None:
 		return ["no end line: the program stopped before its checks' end"]
 	expected = EXPECTED_BAD[disc]
-	if disc in NATIVE_GAPS and not bads:
-		print(f"gap  {disc}: passes on the native, where the console fails it ({NATIVE_GAPS[disc]})")
-		expected = frozenset()
+	gap = NATIVE_GAPS.get(disc, frozenset())
+	if gap and set(bads) == expected - gap:
+		print(f"gap  {disc}: {len(gap)} checks pass on the native that fail on the console ({NATIVE_GAP_WHY})")
+		expected = expected - gap
 	problems = []
 	for name in bads:
 		if name not in expected:

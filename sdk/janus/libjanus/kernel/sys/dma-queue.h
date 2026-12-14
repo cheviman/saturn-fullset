@@ -148,6 +148,16 @@ extern bool dma_queue_capacity_set(dma_queue_t *queue, uint16_t capacity);
 /// dma_queue_stride_set(&q, SCU_DMA_STRIDE_2_BYTES);
 /// @endcode
 extern void dma_queue_stride_set(dma_queue_t *queue, uint8_t stride);
+/// @brief Returns the write address add value of the queue's transfers, as dma_queue_stride_set takes it.
+/// @param queue Pointer to the queue to query.
+/// @return A scu_dma_stride_t, or DMA_QUEUE_STRIDE_DESTINATION.
+/// @par Example
+/// @code{.c}
+/// dma_queue_t q;
+/// dma_queue_init(&q);
+/// bool own = (dma_queue_stride_get(&q) == DMA_QUEUE_STRIDE_DESTINATION);
+/// @endcode
+extern uint8_t dma_queue_stride_get(const dma_queue_t *queue);
 /// @brief Returns the boundary a table of capacity transfer descriptors starts on: the smallest power of two from
 /// 32 bytes up that is not below the table's size (12 bytes a descriptor), as Sega's bulletin on the SCU (No. 25,
 /// htmlsaturn's docs/Sattechs.md) asks of an indirect mode table: 32 for 2 descriptors, 256 for up to 21.
