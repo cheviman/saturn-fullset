@@ -3641,16 +3641,19 @@ control and bit map must come from an address's place in VRAM by the VDP2's page
 the supplement the same as `vdp2_scrn_pnd_set`'s for every character, and a bank given a use must keep or take it
 from the other banks as the caller says (#614), and the reduction step must be 2^32 / scale, the rotation parameter
 tables, RPTA, a matrix's A to F, Mx and My, KTCTL, KTAOF and KAst where ST-058-R2 6 puts them, and a perspective
-coefficient within half a unit of 1/65536 of 128 / n (#615;
+coefficient within half a unit of 1/65536 of 128 / n (#615), and `vdp2_cram_mode_set` must write each colour RAM
+mode ST-058-R2 3.4 gives in RAMCTL's CRMD and no other bit, `vdp2_cram_mode_get` must read CRMD alone, and a mode
+the manual doesn't give must stop with an assert and, past it, still change CRMD alone (#760;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
-as libyaul's (which has no `vdp2_scrn_cc.c` and no register-level calls: the test then skips those checks, and
+as libyaul's (which has no `vdp2_scrn_cc.c`, no register-level calls and no colour RAM mode names: the test then
+skips those checks, and
 says so):
 
 ```
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
-py sdk/tests/vdp2/regs_controls.py              (54 controls of the register-level calls, #581, #613 to #615)
+py sdk/tests/vdp2/regs_controls.py              (61 controls of the register-level calls and the colour RAM mode, #581, #613 to #615, #760)
 py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
 py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)
 ```
