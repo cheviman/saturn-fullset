@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 Name:         regs_controls.py
-Description:  The controls of vdp2_test's register-level and VRAM table checks (#581) and its field checks
-              (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
-              vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
-              that rule answers for, and only those.
-Version:      0.8.0
+Description:  The controls of vdp2_test's register-level and VRAM table checks (#581), its field checks
+              (#613, #614) and its colour RAM mode checks (#760): each one is a copy of Janus's VDP2 folder with one
+              rule of vdp2_regs.c, vdp2_vram_tables.c, vdp2_scrn_fields.c, vdp2/fields.h or vdp2_cram.c broken, built
+              as vdp2_test's VDP_DIR, which must fail the checks that rule answers for, and only those.
+Version:      0.9.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
@@ -16,6 +16,7 @@ Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               13-12-2026 (0.6.0: vdp2_scrn_rotation_rp_mode_set's RPMD, #728)
               13-12-2026 (0.7.0: vdp2_scrn_rotation_coeff_params_set's KTCTL, #729)
               13-12-2026 (0.8.0: vdp2_vram_cycp_bank_clear's bank, #731)
+              14-12-2026 (0.9.0: vdp2_cram_mode_set's assert and its mask, #760)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc] [--only TEXT ...]
@@ -37,7 +38,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VDP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "janus", "libjanus", "scu", "bus", "b", "vdp"))
-GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS", "RPMD", "KTCTL", "CYCP")
+GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS", "RPMD", "KTCTL", "CYCP", "CRAM")
 
 # (name, file, text, broken text, the checks that must fail, by the start of their text)
 CONTROLS = [
@@ -261,6 +262,16 @@ CONTROLS = [
 	("the clear's bank unmasked", "vdp2_vram.c",
 	 "shadow_regs.cyc[bank & CYCP_BANK_MASK] = CYCP_NO_ACCESS;", "shadow_regs.cyc[bank] = CYCP_NO_ACCESS;",
 	 ["vdp2_vram_cycp_bank_clear"]),
+	# #760: the setter took any number, as before: no assert on a mode past 2, which the manual doesn't give.
+	("the colour RAM mode's assert left out", "vdp2_cram.c",
+	 "assert((mode <= VDP2_CRAM_MODE_2) || !\"vdp2_cram_mode_set: a colour RAM mode the manual gives, 0 to 2\");",
+	 "(void)0;",
+	 ["vdp2_cram_mode_set: a mode past 2 asserts"]),
+	# #760: the mode shifted in unmasked, as before: 4 sets bit 14, 8 CRKTE (bit 15), FFFFFFFFH both.
+	("the colour RAM mode unmasked", "vdp2_cram.c",
+	 "(uint16_t)((mode & VDP2_FIELDS_RAMCTL_CRMD) << VDP2_FIELDS_RAMCTL_CRMD_SHIFT);",
+	 "(uint16_t)(mode << VDP2_FIELDS_RAMCTL_CRMD_SHIFT);",
+	 ["vdp2_cram_mode_set: past its assert, a mode past 2 changes CRMD alone"]),
 ]
 
 

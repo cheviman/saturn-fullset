@@ -5,11 +5,12 @@
 #               vdp2_vram.c, to read back the VRAM control vdp2_vram_control_set keeps (#187), and
 #               vdp2_scrn_cc.c, the colour calculation setters' bits (#69), and vdp2_scrn_rotation.c's
 #               screen-over pattern name setter (#571), and vdp2_scrn_fields.c, a screen's fields from the
-#               manual's values (#613).
-# Version:      0.5.0
+#               manual's values (#613), and vdp2_cram.c, the colour RAM mode's setter (#760).
+# Version:      0.6.0
 # Created:      20-11-2026
 # Modified:     08-12-2026 (0.4.0: vdp2_scrn_rotation_over_pattern_set, #571)
 #               09-12-2026 (0.5.0: vdp2_scrn_fields.c and the calls by field and by byte number, #613)
+#               14-12-2026 (0.6.0: vdp2_cram.c built, its mode setter checked when cram.h names the modes, #760)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -34,7 +35,7 @@ set(VDP_DIR "${LIBJANUS}/scu/bus/b/vdp" CACHE PATH "folder with the vdp2_scrn_ce
 # from a byte-for-byte copy in the build folder, they find host/vdp-internal.h instead. configure_file
 # copies again whenever the source changes.
 set(MEASURED_SOURCES "")
-foreach(source vdp2_scrn_cell.c vdp2_scrn_bitmap.c vdp2_vram.c)
+foreach(source vdp2_scrn_cell.c vdp2_scrn_bitmap.c vdp2_vram.c vdp2_cram.c)
 	configure_file("${VDP_DIR}/${source}" "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}" COPYONLY)
 	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/${source}")
 endforeach()
@@ -82,7 +83,19 @@ if(VDP2_TEST_REGS AND EXISTS "${VDP_DIR}/vdp2_scrn_fields.c")
 	list(APPEND MEASURED_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/measured/vdp2_scrn_fields.c")
 endif()
 
+# The colour RAM modes' names (#760) are Janus's alone too: a copy whose vdp2/cram.h names none (libyaul's) is measured
+# without the mode checks, which the test says it skipped.
+set(VDP2_TEST_CRAM OFF)
+file(READ "${VDP_DIR}/vdp2/cram.h" _cram_header)
+string(FIND "${_cram_header}" "#define VDP2_CRAM_MODE_2 " _cram_modes_at)
+if(NOT _cram_modes_at EQUAL -1)
+	set(VDP2_TEST_CRAM ON)
+endif()
+
 add_executable(vdp2_test vdp2_test.c ${MEASURED_SOURCES})
+if(VDP2_TEST_CRAM)
+	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_CRAM=1)
+endif()
 if(VDP2_TEST_REGS)
 	target_compile_definitions(vdp2_test PRIVATE VDP2_TEST_REGS=1)
 endif()
