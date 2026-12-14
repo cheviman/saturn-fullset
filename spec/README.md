@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.3
+	Version:      0.2.4
 	Created:      28-11-2026
-	Modified:     08-12-2026
+	Modified:     14-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -310,8 +310,9 @@ and never from what a candidate does. A difference anywhere else, or against its
   one byte changed in an END table is a DIFFER at +0x00, +0x01, +0x1E and +0x1F, a wrong address at
   +0x02 and +0x09, and no difference from +0x0A to +0x1D.
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
-  (ST-058-R2), but the native's dump keeps what was last written there. They aren't compared until
-  #363 is done.
+  (ST-058-R2), but the native's dump kept what was last written there, so they weren't compared
+  until #363 was done. #363 was closed on 03-12-2026 and they are compared again: on #16's 21 discs
+  (14-12-2026, main 51fd3c29's native) they are equal in every frame from 683, read through the MCP.
 - **A second window's local coordinates command, words 10 and 11** (#509, Sebas, 08-12-2026): in a
   frame with two windows SGL leaves there an address of its own work area (`sgl/sprite.md`, "A
   second window's two commands"), which a program without SGL's code can't work out. In every table
