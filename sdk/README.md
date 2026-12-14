@@ -626,10 +626,11 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The font file test (#695), [`tests/font_file`](tests/font_file): `font_file_bdf` draws the strings of
-   `bitmap/en.po` in `fonts/spleen-12x24.bdf` as satasset reads it, `font_file_sheet` in `sheet.png`, the sheet
-   `make_sheet.py` made from the same BDF with its own reader (16x24 glyphs), and `font_file.py --mode bitmap` finds
+   `bitmap/en.po` in `fonts/PixelOperator-24.bdf` (made from `fonts/PixelOperator.ttf` by `make_bdf.py`) as
+   satasset reads it, `font_file_sheet` in `sheet.png`, the sheet
+   `make_sheet.py` made from the same BDF with its own reader (16x25 glyphs), and `font_file.py --mode bitmap` finds
    each frame equal to the BDF's bitmaps dot for dot, so the two frames are equal. `font_file_outline` draws
-   `outline/en.po`'s string in `fonts/DejaVuSans.ttf` at 16 and 24 dots to the em, each glyph with its advance, and
+   `outline/en.po`'s string in `fonts/PixelOperator.ttf` at 16 and 24 dots to the em, each glyph with its advance, and
    each character alone under it; `font_file.py --mode outline` moves each glyph alone to the pen the advances
    `ttf_metrics.py` reads from the font file give and finds the line equal. The controls: `font_file_sheet_moved`
    (one dot moved) and `font_file_outline_control` (the pen one dot more a glyph). A character the font file lacks
@@ -2837,6 +2838,19 @@ add and write, and both sums must come out short.
 ```
 python3 sdk/tests/atomics.py build/sdk
 python3 sdk/tests/atomics.py build/sdk --control plain
+```
+
+The setters of what an interrupt calls hold against that interrupt (#741, #761, #762). [`tests/isr_setters`](tests/isr_setters)
+checks that every handler an interrupt reads through a setter is the one the program set. [`tests/isr_race`](tests/isr_race)
+races two of them against their own interrupt. In the timer disc, `scu_timer_t0_set` and `t1_set` are called 512
+times at every point after a fire, and the old handler must never get the first call. In the callback disc,
+`callback_set` is called 200000 times against an FRT interrupt about every 320 cycles, and no call may see one pair's
+handler with the other's work. Each disc carries the setter as it was before its fix as a control, and the control
+must fail.
+
+```
+python3 sdk/tests/isr_setters.py build/sdk
+python3 sdk/tests/isr_race.py build/sdk
 ```
 
 picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/sys/time.c)): `time()`,

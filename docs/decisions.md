@@ -3187,6 +3187,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     draws DejaVu Sans at 16 and 24 dots to the em with each glyph's advance and finds every glyph where the
     advances `ttf_metrics.py` reads from the file put it (the glyphs' shapes are the frame's own, each drawn alone:
     only the rasterizer knows them). The controls: a sheet with one dot moved, and the pen one dot more a glyph.
+    Since #751 (14-12-2026) both fonts are Pixel Operator (CC0): the TTF, and the BDF `make_bdf.py` makes from it
+    at 24 dots to the em (16x25 glyphs). The assets of the samples and tests are CC0, fonts included.
 - **Janus's VDP DMA queue moves at most 4 KB a transfer** (25-11-2026, #198). The queue runs on SCU DMA level 1,
   whose byte count is 12 bits: a longer count keeps its low 12 bits, a count of 0 is the 4 KB (the native emulator's
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
