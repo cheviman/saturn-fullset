@@ -2583,6 +2583,7 @@ extern void slTVOff(void);
  * @endcode
  */
 extern void slTVOn(void);
+extern bool slTransferEntry(void *, void *, uint16_t);
 /**
  * Adds a translation to the current transformation matrix by rotating the given offsets through the current rotation
  * and adding them to the current translation. Goes to gamemath's fix16_mat43_inplace_translate().

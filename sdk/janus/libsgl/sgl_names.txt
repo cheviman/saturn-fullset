@@ -248,6 +248,7 @@ symbol slSpriteCCalcNum
 symbol slSynch
 symbol slTVOff
 symbol slTVOn
+symbol slTransferEntry
 symbol slTranslate
 symbol slTransposeMatrix
 symbol slUnitAngle
