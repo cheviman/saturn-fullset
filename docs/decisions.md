@@ -11952,7 +11952,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   SF taken by its own CPU with no command written has no way to write it for the code it interrupted.
   - `smpc_smc_claim` stays for callers whose interrupts are masked through their COMREG already (Janus's VBLANK-IN
     INTBACK, at its level 15), and `smpc_smc_wait(true)` as the raw path whose caller writes after it, with the window
-    (smc.h's @warning); only the tests' controls use it.
+    (smc.h's @warning). No library code uses it; tests that send a command of their own do (cartcode, cdres, smem,
+    smpc_settime, and smpc_race's controls).
   - INTBACK's IREG0 and IREG1 masks are named (`SMPC_SMC_INTBACK_IREG0_MASK`, `SMPC_SMC_INTBACK_IREG1_MASK`, ST-169-R1
     p. 37) with their values as before. //? IREG1's mask drops bit 7, P2MD1: port 2's 0-byte mode can't be asked for
     through `smpc_smc_intback_call`; why is not known (s06-smpc's notes propose it as an issue).
