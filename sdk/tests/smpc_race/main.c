@@ -46,7 +46,7 @@
 
 #include <janus.h>
 
-// The shot's offset from its VBLANK-IN's expected tick, either side: 48 ticks of 8 cycles, 1.3 to 1.4 us a tick
+// The shot's offset from its VBLANK-IN's expected tick, either side: 48 ticks of 8 cycles, 0.28 to 0.30 us a tick
 // (phi 26.8741/28.6364 MHz, ST-169-R1 p. 3, table 1.1), past what TVSTAT's poll and the FRT's wait move a shot by.
 #define SHOT_MARGIN_TICKS	48
 // The short loop's turns after the tick, so the shots fall between two ticks too.

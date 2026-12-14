@@ -3080,7 +3080,12 @@ take of SF until OREG31 is read (`smpc_smc_hold`, `smpc_smc_release`), with inte
 skips that field's INTBACK and the other CPU waits for the lock. The `_tail` discs (`smpc_race_tail` and
 `smpc_race_slave_tail`) time each shot's SNDOFF to end at VBLANK-IN instead of starting there; their controls send the
 commands as before #757 (OREG31 read after the lock is given back) and must read OREG31s that aren't their command's.
-Not measured on the console.
+A handler that sends a command never meets one taken and not yet sent (#779): once SF is taken only a command clears
+it, so `smpc_smc_send` and `smpc_smc_hold` write the parameters and COMREG under the take's own mask, and a handler
+comes before the take or after COMREG. The `_nested` discs sweep the master's FRT compare across main's SNDOFF, its
+handler sending SNDON: `smpc_race_nested` must end, with handlers on both sides of main's take and COMREG, and
+`smpc_race_nested_control`, which sends as before #779 (`smpc_smc_wait(true)`, then COMREG), must hang there, as the
+slave reports on its SCI. Not measured on the console.
 
 ```
 python3 sdk/tests/smpc_race.py build/sdk
@@ -3498,7 +3503,10 @@ master wait as long in its own code, and shows the slave's alone. With `--sdk` o
 the pause in its entries, the three show the slave's alone. `--sdk` with the sdk of a tree from before #25 must
 fail. `crash_inline` fails inside a static function inlined twice, in a function inlined
 into `main`: its screen lists the three (#398), each checked against `addr2line -i` at its level; with a tree from
-before #398 the screen has one. It takes some ten minutes.
+before #398 the screen has one. `crash_slave_hold` fails on the slave in a handler that comes while its SMPC hold
+waits for its command (#778): the slave gives the lock back once it has asked for the NMI, and the master's screen
+sends CDOFF and SSHOFF; with `--sdk` of a tree from before #778 (7a3a4965) the screen never comes. It takes some ten
+minutes.
 
 ```
 python3 sdk/tests/crash.py build/sdk

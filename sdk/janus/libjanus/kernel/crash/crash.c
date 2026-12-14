@@ -2,10 +2,11 @@
  *    Name:         crash.c
  *    Description:  A program's failure on either SH-2 (#25, #368): its report, the hand-off of the slave's to the
  *                  master, and its text, the same on the SCI and on the screen
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (#25: SF_PASSES, the notification taken by cpu_dual too)
  *                  09-12-2026 (0.4.0, #583: the NMI's entry only when the start's description asks for the screen)
+ *                  14-12-2026 (0.4.1, #778: the slave gives back the SMPC's lock once it has asked for the NMI)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU that fails goes through the same steps: its frames, its text on its own SCI, and then, the master, the
@@ -474,6 +475,12 @@ _serial(cpu_which_t which)
 		// Before the text, so the program stops as it was: what it would do with a slave that doesn't answer
 		// may fail too.
 		_master_ask();
+		// A hold of the SMPC's lock this CPU failed in would never be given back, and the master's screen sends
+		// CDOFF and SSHOFF under the lock (__reset): given back once the NMI is asked for, as until then the hold
+		// kept other commands from meeting the request (#778). With no hold this changes nothing. SF needs nothing:
+		// a hold writes its command under the take's mask (#779), so SF is the command's and clears when it ends,
+		// as the NMIREQ's does.
+		smpc_smc_abandon();
 	}
 
 	_text_put(which, __cpu_sci_tx_crash_puts);

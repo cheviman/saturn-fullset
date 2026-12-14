@@ -7,9 +7,10 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.2.4
+Version:      0.2.5
 Created:      30-11-2026
-Modified:     09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
+Modified:     14-12-2026 (0.2.5: crash_slave_hold, #778)
+              09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
               05-12-2026 (#25: crash_slave_own_entry, the make build's discs)
 Author:       Sebastian Toyos
 
@@ -40,7 +41,10 @@ The controls run every time, and each one says what it must fail for:
   them) must show both crashes; the control has the master wait as long in its own code before it fails, and shows
   the slave's alone. A tree from before #411, its entries with only the pause, shows the slave's alone on the three.
 --sdk <sdk> builds the discs with another tree's sdk: one from before #25 and #368 must fail (the project leaves out
-the three discs that need what this one has), and so must a copy of this one with a piece taken out.
+the three discs that need what this one has), and so must a copy of this one with a piece taken out. #778: the slave
+failing inside an SMPC hold (crash_slave_hold) must show the master's screen; with a tree from before #778 (7a3a4965)
+it must fail, as the slave's hold keeps the lock and the master's screen waits for it for good (--only
+crash_slave_hold).
 
     py sdk/tests/crash.py <reference> [--keep <folder>] [--jobs N] [--only <name>...] [--sdk <sdk>]
         [--make <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -209,6 +213,10 @@ def expected_of(name):
 		return Expected(ADDRESS, "master", marks("main.c", ["INTERRUPT"]), "?")
 	if name in ("crash_slave_masked", "crash_slave_clock", "crash_slave_own_entry"):
 		return Expected(ADDRESS, "slave", marks("slave.c", ["ADDRESS"]))
+	# #778: in the slave's FRT handler, which came while its SMPC hold waited for the command: past the handler, as
+	# crash_interrupt's, nothing to follow.
+	if name == "crash_slave_hold":
+		return Expected(ADDRESS, "slave", [mark_line("slave.c", "ADDRESS", 0), mark_line("slave.c", "HOLD", 1)], "?")
 	if name == "crash_slave_own_nmi":
 		return Expected(ADDRESS, "slave", [mark_line("slave.c", "ADDRESS", 0), mark_line("slave.c", "ANY", 1), job_frame()])
 	if name == "crash_slave_abort":
@@ -236,7 +244,7 @@ def mark_line(source, case, frame=None):
 # The discs whose crash must be the one expected_of gives.
 PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "crash_unknown", "crash_wild", "crash_copy",
 	"crash_broken", "crash_interrupt", "crash_slave_masked", "crash_slave_clock", "crash_slave_own_entry",
-	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx", "crash_inline"]
+	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx", "crash_inline", "crash_slave_hold"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
 PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]

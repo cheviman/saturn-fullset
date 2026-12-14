@@ -11922,8 +11922,10 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     `__reset`, a crash's NMI, a program's handler) sends its command under that hold instead of waiting for good;
     the one try of the VBLANK-IN handler still gives up then. //? The interrupted caller then reads the handler's
     command's code, and a handler that lands between SF's take and COMREG still waits for good, both as before #757.
+    #779 (below) closes the second.
   - //? A slave that crashes during a hold leaves the lock taken, and the master's `__reset` (CDOFF, SSHOFF) waits
-    for good: before, the slave kept it for a few masked instructions. Proposed as an issue (s05-smpc's notes).
+    for good: before, the slave kept it for a few masked instructions. Proposed as an issue (s05-smpc's notes);
+    #778 (below) closes it.
 - **The check** (`sdk/tests/smpc_race.py`, native from wt-r13-join's emu-join, Windows, 40 of 40): four `_tail`
   discs sweep the same 388 shots with each SNDOFF's end at VBLANK-IN, after measuring one SNDOFF (93 to 131 ticks of
   the FRT). From the master, `smpc_race_tail_control` (OREG31 read after the lock is given back, as #745 left it):
@@ -11934,6 +11936,68 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   9 dual issues for their controls. `smpc_test` (host) passes with MSVC and with gcc on Linux.
   //? Not measured: the console, macOS, and the programs' hashes (every program that sends an SMPC command, reads
   the pads or links `__reset` moves its own).
+
+### A command goes out under the same mask as SF's take (#779, 14-12-2026)
+
+- **The gap:** once SF is taken (read at 0 and set to 1), only a command clears it (ST-169-R1, 2.2, p. 13). Since
+  #556 the take gave this CPU's interrupts back before the caller wrote the parameters and COMREG, so a handler that
+  came in between and sent a command waited for SF for good, #757's hold or not: its nested take found its own CPU
+  holding the lock and went on to wait for an SF no command would clear.
+- **Decided:** the library writes the command, not its caller. `smpc_smc_send` (the lock given back at once) and
+  `smpc_smc_hold` (kept until `smpc_smc_release`, #757) take the command and its parameters, and write IREG0 on and
+  COMREG with this CPU's interrupts still masked from the take; `smpc_smc_call`, `smpc_smc_intback_call`,
+  `smpc_smc_sysres_call` and `smpc_rtc_settime_call` use them. A handler then comes before the take, and its command
+  goes out first, or after COMREG, and it goes on under main's hold as #757 left it. The mask lasts the take, at most
+  7 parameters (IREG0-IREG6, ST-169-R1, p. 6) and COMREG, against the 30 us a command takes (table 2.1, p. 12),
+  which the hold waits with the interrupts as they were. Chosen over "the nested take can tell": a handler that finds
+  SF taken by its own CPU with no command written has no way to write it for the code it interrupted.
+  - `smpc_smc_claim` stays for callers whose interrupts are masked through their COMREG already (Janus's VBLANK-IN
+    INTBACK, at its level 15), and `smpc_smc_wait(true)` as the raw path whose caller writes after it, with the window
+    (smc.h's @warning). No library code uses it; tests that send a command of their own do (cartcode, cdres, smem,
+    smpc_settime, and smpc_race's controls).
+  - INTBACK's IREG0 and IREG1 masks are named (`SMPC_SMC_INTBACK_IREG0_MASK`, `SMPC_SMC_INTBACK_IREG1_MASK`, ST-169-R1
+    p. 37) with their values as before. //? IREG1's mask drops bit 7, P2MD1: port 2's 0-byte mode can't be asked for
+    through `smpc_smc_intback_call`; why is not known (s06-smpc's notes propose it as an issue).
+- **The check** (`sdk/tests/smpc_race.py`, native emu-join's `chevoz_headless` of 14-12 14:46, BIOS 1.01a U,
+  Windows, 49 of 49): `smpc_race_nested` sweeps the master's FRT compare A over 256 shots (64 offsets a tick apart from
+  8 ticks, 4 short-loop steps each) across main's SNDOFF, its handler sending SNDON through `smpc_smc_call`; the slave
+  reports a master whose shot count stops for two FRT periods. With #779: 256 shots, 31 handlers before main's call,
+  40 before its take, 184 after its COMREG (main read SNDON's code, #757's //?), 1 after the call (the first shot's
+  compare missed, one FRT period late), 0 answers that were neither command, 0 handlers that read another code.
+  `smpc_race_nested_control` (`smpc_smc_wait(true)`, then COMREG): hung at shot 49, main in its call, the handler in,
+  SF at 1. The same disc on 7a3a4965's Janus (its `smpc_smc_call`): hung at shot 61, the same way; its control at 52.
+  The eight discs of #745 and #757 as before: 0 wrong and 0 dual issues for the fixes, 6 and 5 dual issues for the
+  start-of-command controls, 184 and 36 wrong for the tail controls. The calls that now send through
+  `smpc_smc_send` and `smpc_smc_hold`, on the same native: `smpc_settime.py` 7 of 7, and `intback_drop.py`,
+  `cart_intback.py`, `smem_intback.py` and `cd_onoff.py` pass. `smpc_test` (host) passes with MSVC and with gcc 13.3
+  on Linux (WSL).
+  //? Not measured: the console, macOS and SYSRES (it resets the machine). The programs' hashes move for every
+  program that sends an SMPC command or links `__reset` (an assert's or a crash's screen sends CDOFF and SSHOFF
+  through `smpc_smc_call`); checked for crash_address alone, whose image differs from 7a3a4965's.
+
+### A slave that fails gives the SMPC's lock back once it has asked for the NMI (#778, 14-12-2026)
+
+- **The gap:** #757's hold keeps the lock for the whole command, so a slave that failed inside one never gave it
+  back, and the master's crash screen, which sends CDOFF and SSHOFF under the lock (`__reset`), waited for it for
+  good: the slave's text reached the SCI and the screen never came.
+- **Decided:** `smpc_smc_abandon` gives the lock back for a CPU that won't send a command again, when that CPU is
+  the one holding it (`_smc_owner`); crash.c's slave calls it right after it asks for the master's NMI, as until then
+  the hold kept other commands from meeting the request. Chosen over the master taking the lock over once the slave
+  has reported: the slave gives back what it holds whichever CPU failed first, also when the master is already in
+  its own crash and the slave then fails in a hold. SF needs nothing: since #779 a hold writes its command under the
+  take's mask, so SF is that command's and clears when it ends, as the NMI request's does.
+- **The check** (`sdk/tests/crash.py`, native emu-join's `chevoz_headless` of 14-12 14:46, BIOS 1.01a U, Windows):
+  `crash_slave_hold` sends SNDOFF through `smpc_smc_sndoff_call` on the slave with its FRT compare set 48 ticks
+  ahead (14.3 us at most, under SNDOFF's 30 us, ST-169-R1 table 2.1, p. 12); the handler checks SF at 1 (else
+  `abort()`) and fails on an address error. With #778: the master's screen shows the slave's crash, the same text
+  as both CPUs' SCI, the registers and the failing CPU. With `--sdk` of 7a3a4965: both CPUs send the text and the
+  screen's row 0 is still the program's own ("the program runs"). Frame 0 shows as `near`, one line late, in this
+  disc as in every other address error disc of crash.py on this emulator (crash_address and crash_unknown checked on
+  7a3a4965 too): #679, the trace's count from before #364's rule. The whole of `crash.py`: 405 checks pass, and the 28
+  that fail are all that frame (the address error discs, the job, slot and stack ones, the slave's frame on the
+  master's screen, and the no-symbols controls' first line); every slave disc still shows its screen.
+  //? Not measured: the console, macOS, and a slave that fails inside a hold the master is waiting on with its own
+  crash already showing.
 
 ### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
 

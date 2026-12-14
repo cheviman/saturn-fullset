@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  The crash tests' project (#25, #368, #411). sdk/tests/crash.py builds it, runs its discs and reads
 #               the screen and the SCIs.
-# Version:      0.1.4
+# Version:      0.1.5
 # Created:      30-11-2026
 # Modified:     05-12-2026 (#25: crash_slave_own_entry)
+#               14-12-2026 (#778: crash_slave_hold)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -93,6 +94,9 @@ endforeach()
 # unmasked, where the slave's notification ends up once its NMIs go unanswered.
 saturn_add_disc(crash_slave_own_entry SOURCES slave.c ${_title} ${_symbols})
 target_compile_definitions(crash_slave_own_entry PRIVATE DEBUG SLAVE_CASE=14)
+# #778: as masked, the slave failing in a handler that comes while it holds the SMPC's lock for a command.
+saturn_add_disc(crash_slave_hold SOURCES slave.c ${_title} ${_symbols})
+target_compile_definitions(crash_slave_hold PRIVATE DEBUG SLAVE_CASE=15)
 
 # #25: what the boot ROM's clock change does to the master's vector table (clock_vector.c), and how much stack a crash
 # takes, an address error's and an assert's, with the stack below main painted (main.c's CRASH_STACK_PAINT).
