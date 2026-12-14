@@ -27,11 +27,6 @@
 #define SCU_DMA_LEVEL_VDP1  0
 #define SCU_DMA_LEVEL_QUEUE 1
 
-/* DxMD's mode bit, MOD (bit 24): 0 direct, 1 indirect (SCU User's Manual,
- * DxMD, p. 46, and its register list, p. 163). scu_dma_config_buffer sets it
- * in the handle's dnmd for an indirect handle */
-#define SCU_DMA_DNMD_INDIRECT 0x01000000UL
-
 #define SCU_MASK_MASK   (SCU_IC_MASK_VBLANK_IN |                               \
                          SCU_IC_MASK_VBLANK_OUT |                              \
                          SCU_IC_MASK_LEVEL_0_DMA_END |                         \
@@ -139,12 +134,11 @@ static struct {
     dma_queue_t dma_queue;
 } _state __aligned(16);
 
-static_assert(sizeof(_state) == 24);
+static_assert(sizeof(_state) == 28);
 
 static scu_dma_handle_t _vdp1_dma_handle;
 static scu_dma_handle_t _vdp1_orderlist_dma_handle;
 static scu_dma_handle_t _vdp1_stride_dma_handle;
-static scu_dma_handle_t _dma_handle;
 
 static void _dma_queue_init(void);
 static void _dma_queue_transfer(void);
@@ -388,6 +382,36 @@ uint32_t
 vdp_dma_count_get(void)
 {
     return _state.dma_queue.count;
+}
+
+bool
+vdp_dma_xfer_enqueue(void *dst, const void *src, size_t len)
+{
+    return (dma_queue_enqueue(&_state.dma_queue, dst, src, len) == 0);
+}
+
+bool
+vdp_dma_capacity_set(uint16_t capacity)
+{
+    return __dma_queue_capacity_set(&_state.dma_queue, capacity);
+}
+
+uint32_t
+vdp_dma_capacity_get(void)
+{
+    return dma_queue_capacity_get(&_state.dma_queue);
+}
+
+void
+vdp_dma_stride_set(uint8_t stride)
+{
+    dma_queue_stride_set(&_state.dma_queue, stride);
+}
+
+uint8_t
+vdp_dma_stride_get(void)
+{
+    return dma_queue_stride_get(&_state.dma_queue);
 }
 
 void
@@ -720,16 +744,6 @@ _dma_queue_init(void)
     __dma_queue_init(&_state.dma_queue);
 
     _dma_callback_list = __callback_list_alloc(DMA_QUEUE_REQUESTS_MAX_COUNT);
-
-    const scu_dma_level_cfg_t dma_cfg = {
-        .mode          = SCU_DMA_MODE_INDIRECT,
-        .xfer.indirect = _state.dma_queue.xfer_table,
-        .space         = SCU_DMA_SPACE_BUS_B,
-        .stride        = SCU_DMA_STRIDE_2_BYTES,
-        .update        = SCU_DMA_UPDATE_NONE
-    };
-
-    scu_dma_config_buffer(&_dma_handle, &dma_cfg);
 }
 
 static void
@@ -741,15 +755,9 @@ _dma_queue_transfer(void)
         return;
     }
 
-    /* Always use SCU-DMA level 0 as there may be transfers larger than
-     * 4KiB */
-    scu_dma_level_wait(SCU_DMA_LEVEL_QUEUE);
-    scu_dma_config_set(SCU_DMA_LEVEL_QUEUE, SCU_DMA_START_FACTOR_ENABLE, &_dma_handle, NULL);
-
-    cpu_cache_purge();
-
-    scu_dma_level_fast_start(SCU_DMA_LEVEL_QUEUE);
-    scu_dma_level_wait(SCU_DMA_LEVEL_QUEUE);
+    /* Indirect, each stretch of transfers with the write address add value its
+     * destinations take (__dma_queue_transfer, #788) */
+    __dma_queue_transfer(dma_queue, SCU_DMA_LEVEL_QUEUE);
 
     dma_queue_clear(dma_queue);
 
@@ -1329,9 +1337,9 @@ _vdp1_dma_transfer(const scu_dma_handle_t *dma_handle)
      * so scu_dma_config_buffer leaves both 0 and the order list's handle has
      * them 0 (#759) */
     assert((dma_handle->dnw & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000);
-    assert(((dma_handle->dnmd & SCU_DMA_DNMD_INDIRECT) != 0) ||
+    assert(((dma_handle->dnmd & SCU_DMA_DNMD_MOD) != 0) ||
       ((dma_handle->dnr & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000));
-    assert(((dma_handle->dnmd & SCU_DMA_DNMD_INDIRECT) != 0) || (dma_handle->dnc != 0));
+    assert(((dma_handle->dnmd & SCU_DMA_DNMD_MOD) != 0) || (dma_handle->dnc != 0));
 
     scu_dma_config_set(SCU_DMA_LEVEL_VDP1, SCU_DMA_START_FACTOR_ENABLE, dma_handle, NULL);
     scu_dma_level_end_set(SCU_DMA_LEVEL_VDP1, _vdp1_dma_level_end_handler, NULL);

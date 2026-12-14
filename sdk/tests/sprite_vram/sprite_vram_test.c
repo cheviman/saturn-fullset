@@ -4,9 +4,9 @@
  *                  and Gouraud tables placed and freed in random order, each checked against the hardware's
  *                  rules (aligned as its command table field counts it, inside its region, over no other),
  *                  out of room saying what was asked and what is free, and loads queued for VBLANK-IN.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     14-12-2026 (0.1.1: vdp_dma_capacity_get, the queue's capacity, #788)
  *    Author:       Sebastian Toyos
  */
 
@@ -117,6 +117,11 @@ void vdp_dma_enqueue(void *dst, const void *src, size_t len) {
 
 uint32_t vdp_dma_count_get(void) {
 	return g_dma_count;
+}
+
+// The queue's capacity: this queue's, Janus's first one (#788).
+uint32_t vdp_dma_capacity_get(void) {
+	return DMA_QUEUE_REQUESTS_MAX_COUNT;
 }
 
 // VBLANK-IN: the queue's copies are made, in order, and the queue is emptied.

@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -18,6 +18,7 @@
  *                              given SGL's choices; the registers go by an SCU DMA, #582)
  *                  09-12-2026 (0.11.0: slInitSystem's state is Janus's first state, SGL's description of it, #584)
  *                  14-12-2026 (0.12.0: the TV mode with the display off, the call's first VDP2 write, #568)
+ *                  14-12-2026 (0.13.0: the transfer list's room, transfer.c's slTransferEntry, #788)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -554,6 +555,10 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	MsScreenDist = _sgl_system.screen_dist;
 
 	_sgl_list_init(_sgl_system.width, _sgl_system.height);
+
+	/* The transfer list's 20 copies a frame, empty (slTransferEntry, transfer.c, #788): Janus's frame list, which
+	 * Janus's chips' start above made with its own room. */
+	_sgl_transfer_init();
 
 	vdp_frame_start(&_sgl_frame);
 }

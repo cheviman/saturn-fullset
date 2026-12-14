@@ -60,7 +60,7 @@ scu_dma_level_fast_start(scu_dma_level_t level)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
-    scu_ioregs->levels[level].dnen = 0x00000101;
+    scu_ioregs->levels[level].dnen = SCU_DMA_DNEN_EN | SCU_DMA_DNEN_GO;
 }
 
 void
@@ -113,7 +113,7 @@ scu_dma_config_buffer(scu_dma_handle_t *handle, const scu_dma_level_cfg_t *cfg)
     assert(handle != NULL);
 
     /* Clear mode, starting factor and update bits */
-    handle->dnmd &= ~0x01010107;
+    handle->dnmd &= ~(SCU_DMA_DNMD_MOD | SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP | SCU_DMA_DNMD_FT_MASK);
 
     switch (cfg->mode & 0x01) {
     case SCU_DMA_MODE_DIRECT:
@@ -138,17 +138,17 @@ scu_dma_config_buffer(scu_dma_handle_t *handle, const scu_dma_level_cfg_t *cfg)
         handle->dnw = CPU_CACHE_THROUGH | (uintptr_t)cfg->xfer.indirect;
         handle->dnr = 0x00000000;
         handle->dnc = 0x00000000;
-        handle->dnmd |= 0x01000000;
+        handle->dnmd |= SCU_DMA_DNMD_MOD;
         break;
     }
 
-    handle->dnad = cfg->stride & 0x07;
+    handle->dnad = cfg->stride & SCU_DMA_DNAD_WA_MASK;
 
     if (cfg->space != SCU_DMA_SPACE_BUS_A) {
-        handle->dnad |= 0x00000100;
+        handle->dnad |= SCU_DMA_DNAD_RA;
     }
 
-    handle->dnmd |= cfg->update & 0x00010100;
+    handle->dnmd |= cfg->update & (SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP);
 }
 
 void
@@ -179,7 +179,7 @@ scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
     scu_ioregs->levels[level].dnmd = handle->dnmd | start_factor;
 
     if (start_factor != SCU_DMA_START_FACTOR_ENABLE) {
-        scu_ioregs->levels[level].dnen = 0x00000100;
+        scu_ioregs->levels[level].dnen = SCU_DMA_DNEN_EN;
     }
 }
 
@@ -190,8 +190,8 @@ scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)
         .dnr = CPU_CACHE_THROUGH | (uintptr_t)src,
         .dnw = (uintptr_t)dst,
         .dnc = len,
-        .dnad = 0x00000101,
-        .dnmd = 0x00010100
+        .dnad = SCU_DMA_DNAD_RA | SCU_DMA_STRIDE_2_BYTES,
+        .dnmd = SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP
     };
 
     assert(level <= 2);

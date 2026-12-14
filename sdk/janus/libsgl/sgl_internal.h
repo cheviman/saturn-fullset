@@ -73,6 +73,9 @@ extern uint8_t _sgl_host_word[SGL_VDP2_REG_COUNT];
 /* The frame: Janus's vdp_frame with SGL's choices (system.c, #582). SynchConst and SynchCount are its fields and
  * count. */
 extern vdp_frame_t _sgl_frame;
+
+/* The transfer list's room and write step, SGL's, given to Janus's frame list (transfer.c, #788). */
+void _sgl_transfer_init(void);
 #endif
 
 /* SGL's copy of the two rotation parameter tables, which every V-blank-in takes to VDP2 VRAM (scroll.md,

@@ -1,11 +1,11 @@
 /**
  *    Name:         vdp.h
- *    Description:  Stands in for Janus's vdp.h on the PC (sprite_vram_test): the DMA queue's two calls
+ *    Description:  Stands in for Janus's vdp.h on the PC (sprite_vram_test): the DMA queue's three calls
  *                  sprite_vram.c makes, declared as vdp.h declares them; the test defines them over a
  *                  queue of its own; and the transfer's limit, as vdp.h gives it (#198).
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      21-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     14-12-2026 (0.1.2: vdp_dma_capacity_get, #788)
  *    Author:       Sebastian Toyos
  */
 
@@ -21,5 +21,6 @@
 
 void vdp_dma_enqueue(void *dst, const void *src, size_t len);
 uint32_t vdp_dma_count_get(void);
+uint32_t vdp_dma_capacity_get(void);
 
 #endif
