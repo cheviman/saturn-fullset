@@ -102,6 +102,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Extended on 21-11-2026 (Sebas: "si, autorizalo"): the VDP1 (ST-013-R3) and VDP2 (ST-058-R2) manuals
   too, so each constant names the page and table it comes from (#119's `rules.py` named only the manual,
   because the read was refused while CLAUDE.md still said "never").
+- **The manuals' wording stays out of the repository, and the line is 8 words** (Sebas, 13-12-2026, #724;
+  #660 had rewritten the runs of 10 or more). No run of 8 or more consecutive words here may be one of the
+  hardware manuals', counted when it has 6 or more real words (formula symbols and register names don't
+  count): what a manual says goes in our words, with its manual, page and table. Lists of names or mnemonics
+  in a manual's order stay as they are, and are counted. The scan stays local, since it reads the manuals and
+  its output quotes them. On 14-12-2026, over every tracked text file against the seven manuals htmlsaturn
+  holds, 99 passages had such a run; 3 are left, all lists: the SMPC's command names, the SH-1's branch
+  mnemonics and a test's run of `nop`s.
 - **The first port is OutRunners.**
 - **The circle closes with static recompilation, both ways** (Sebas, 17-11-2026, `recomp.md`).
   **Into the Saturn**, porting a game doesn't require decompiling it first: a generic tool
@@ -4864,7 +4872,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   C++17 one warns from `fix16_mat33.h:220`). The SDK still builds C++ with `-std=c++17`. The three-row constructor,
   declared and never defined, is #354.
 - **With the display off the VDP2's frame is black, at the size TVMD's other bits give** (29-11-2026, #249). DISP 0
-  suppresses the picture on the TV screen (ST-058-R2 p.267) and does not say what goes out instead; BDCLMD picks
+  shows no TV picture (ST-058-R2 p.267), and the manual gives no word on what goes out instead; BDCLMD picks
   black or the back screen for the border area (p.15, Figure 2.2; p.267), which lies inside the vertical display
   period, and with DISP 0 TVSTAT's VBLANK always reads 1 (p.21): no display period, so no border to colour, and
   the blanking's black over the whole frame whatever BDCLMD and the back screen hold. That is a reading, not a
