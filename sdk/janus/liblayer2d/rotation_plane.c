@@ -7,7 +7,7 @@
  *                  same out apart.
  *    Version:      0.2.3
  *    Created:      24-11-2026
- *    Modified:     12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
+ *    Modified:     14-12-2026 (#724: the RBG1 exclusive-monitor comment in our own words)
  *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
  *                  13-12-2026 (0.2.2: the supplement through Janus's vdp2_fields_pnc_supplement, #671)
  *                  14-12-2026 (0.2.3: the colour RAM modes by vdp2/cram.h's names, #760)
