@@ -202,6 +202,36 @@ _vdp1_line_0_wait(void)
     }
 }
 
+/* #604. Where the console changes the frame buffers: at VBLANK-OUT. A write of
+ * FCM|FCT anywhere in the V blank, from VBLANK-IN's line to the blank's last
+ * (VCNT 224 to 511), is taken by that blank's change, and a write in the
+ * display, line 0 included, by the change at the end of its field; the change
+ * comes within the H-blank-in after VBLANK-OUT (EDSR's CEF and a mark in the
+ * frame buffer agree, 152 of 152 trials; sdk/tests/vdp1_change, SD folder
+ * 1-604 vdp1change, 10-12-2026). So nothing read at the VBLANK-OUT interrupt
+ * itself sees the change yet: what checks it waits for this line first, two
+ * H-blank-ins after VBLANK-OUT. */
+#define VDP1_CHANGE_DONE_LINE 2
+
+//? Measured in non-interlace, 320 x 224 on NTSC; double-density interlace,
+//? 240 and 256 lines and PAL are not.
+static void
+_vdp1_change_wait(void)
+{
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    /* In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait) */
+    const uint16_t shift =
+      (((vdp2_ioregs->tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) ? 1 : 0;
+
+    /* Until the line or past it, not for the line itself as
+     * vdp2_tvmd_vcount_wait does: a handler held past the line by another
+     * interrupt would wait a whole field. __vdp2_tvmd_vcount_blank latches the
+     * counter that vdp2_tvmd_vcount_get reads. */
+    while (__vdp2_tvmd_vcount_blank() || ((vdp2_tvmd_vcount_get() >> shift) < VDP1_CHANGE_DONE_LINE)) {
+    }
+}
+
 /* #437. FCM and FCT are taken at the VDP1's field change (VDP1 User's Manual
  * ST-013-R3, 4.2, p.38), and the manual asks for them right after VBLANK-OUT:
  * a change written in a field's display comes at that field's end, not at the
@@ -218,9 +248,9 @@ _vdp1_line_0_wait(void)
 static void
 _vdp1_change_requested(void)
 {
-    //? Where in the V blank the console changes the frame buffers is not in the manual; the native changes
-    //? them one line after VBLANK-IN (emu/src/vdp1, #387). A write between that line and VBLANK-OUT is taken
-    //? for this blank's change here, and on the native it is the next one's.
+    // The console changes the frame buffers at VBLANK-OUT (#604, VDP1_CHANGE_DONE_LINE): a write anywhere in the
+    // V blank is this blank's change, and one after VBLANK-OUT, line 0 included, the next blank's, as this mark
+    // takes it. The native does the same since #554 (emu/src/vdp1, latchChange and changeCycle).
     _state.vdp1.change_late = vdp2_tvmd_vblank_out();
 }
 
@@ -251,11 +281,11 @@ static void _vdp1_mode_fixed_vblank_out(void);
  *    VDP1(TVMR) sets VBE, and sets FCM|FCT to VDP1(FBCR).
  *
  * 5. In VBLANK-OUT, if the request to change frame buffers is set
- *    (VDP1_FLAG_REQUEST_CHANGE), then clear VBE from VDP1(TVMR), and wait until
- *    scanline #0 is reached. Waiting until scanline #0 is reached should ensure
- *    that the VDP1 has enough time to fully change frame buffers. If plotting
- *    occurs (for another transfer), then the VDP1 will abort the plot,
- *    resulting in a soft lock. All state is reset at this point.
+ *    (VDP1_FLAG_REQUEST_CHANGE), wait for VDP1_CHANGE_DONE_LINE, where the
+ *    console's change, made at VBLANK-OUT, is over (#604), then clear VBE from
+ *    VDP1(TVMR) (#593). If plotting started before the change, the VDP1 would
+ *    abort the plot, resulting in a soft lock. All state is reset at this
+ *    point.
  *
  * 6. vdp1_sync_wait() blocks until SYNC_FLAG_VDP1_SYNC is cleared. */
 static void _vdp1_mode_variable_dma(void);
@@ -1181,6 +1211,12 @@ _vdp1_mode_variable_vblank_in(void)
 
             _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
+            /* VBE written here, at VBLANK-IN, reaches the erase of this
+             * blank's change on the console: libgame2d clears lines 0 to 175
+             * with this erase alone, VBE is 0 again at the next line 2, and
+             * neither the Pong's ball leaves a trail nor the hold probe's
+             * counter piles up there (SD folders 4-604 pong and 6-593 hold,
+             * 77577f1, 12-12-2026). */
             if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
                 _state_vdp1()->shadow_ioregs.tvmr |= VDP1_TVMR_VBE;
             }
@@ -1193,11 +1229,11 @@ _vdp1_mode_variable_vblank_in(void)
 
         /* The render callback after the change's write (#527): FCM and FCT
          * are taken at the field change (VDP1 User's Manual ST-013-R3, 4.2,
-         * p.38), which the console makes somewhere in this V blank, and the
-         * callback (libgame2d's VDP2 commit, or a user's of any length)
-         * written before it moved the write past the native's change, one line
-         * after VBLANK-IN: the change then came a field late, under the next
-         * list, and cut it.
+         * p.38), which the console makes at this blank's VBLANK-OUT (#604) and
+         * the native one line after VBLANK-IN, and the callback (libgame2d's
+         * VDP2 commit, or a user's of any length) written before it moved the
+         * write past the native's change: the change then came a field late,
+         * under the next list, and cut it.
          *
          * Avoid calling the sprite end mode callback more than once */
         if (!list_committed) {
@@ -1241,28 +1277,35 @@ _vdp1_mode_variable_vblank_out(void)
         return;
     }
 
-    /* #527. The change asked for clears CEF ("CEF is reset to 0 when the
-     * frame buffers are changed", ST-013-R3 4.6, p.52), and it was asked for
-     * with CEF at 1, the list ended. CEF still at 1 here is a change still to
+    /* #604. The console makes the change asked for in this blank at
+     * VBLANK-OUT, within its first H-blank-in (_vdp1_change_wait): read here at
+     * once, CEF still held the list's 1 at every change (#554's O-554), the
+     * sync was kept a field more and every frame took two fields (the Pong at
+     * 30). The wait goes first, and also keeps the next list from starting
+     * before the change, which would cut it.
+     *
+     * #527. The change asked for clears CEF and was asked for with CEF at 1,
+     * the list ended (ST-013-R3 4.6, p.52). Past the change's line, CEF and a
+     * mark in the frame buffer see the change at the same line on the console
+     * (sdk/tests/vdp1_change), so CEF still at 1 there is a change still to
      * come: the sync ended now would let the next list start under it, and a
      * list it found unfinished is cut, no draw end, CEF never set, the sync
      * waiting for ever (game2d's text_edges with A down, on the native with
      * #428's VDP1 times). The VBLANK-OUT after the change ends it, VBE kept
      * until then as for a late change. */
+    _vdp1_change_wait();
+
     if (vdp1_transfer_status_get().cef) {
         return;
     }
 
+    /* #593. The change has come: VBE goes now, so no blank without a change
+     * sees it. A blank with VBE and no change erases the frame buffer on the
+     * screen (#46's L-46 hold and #111's rows9, 08-12-2026), which the CEF read
+     * before the change kept for a field in two. */
     _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
     vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
-
-    /* Wait until scanline #0 is reached to avoid the frame buffer change
-     * from aborting plotting, resulting in a soft lock.
-     *
-     * This is for the case when a request to plot is started immediately
-     * following the VBLANK-OUT interrupt */
-    _vdp1_line_0_wait();
 
     _state.flags &= ~SYNC_FLAG_VDP1_SYNC;
 

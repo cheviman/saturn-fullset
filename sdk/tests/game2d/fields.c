@@ -5,9 +5,9 @@
  *                  the Pong at 30 frames a second (08-12-2026, SD folder P-46 pong 83546f0), the native at 60: this
  *                  disc says which of Janus's two ways to keep a sync a field more the console takes.
  *                  After FIELDS_MEASURED fields it writes its record (fields_test.h) and shows it on the screen.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     12-12-2026 (the paddles stay in the court)
  *    Author:       Sebastian Toyos
  *
  *    The two ways (sdk/janus/libjanus/scu/bus/b/vdp/vdp_sync.c, the variable mode libgame2d runs in):
@@ -191,18 +191,28 @@ _ball_move(void)
 	}
 }
 
-// The Pong's matchDraw, the score at 0.
+// The Pong's matchDraw without the score. Both paddles follow the ball, kept in the court as the Pong's movePaddle
+// keeps them: until 0.2.1 they crossed the court's line and went past the screen's last line (Sebas, 08-12-2026 and
+// 12-12-2026, on the console).
 static void
 _court_draw(void)
 {
+	int paddle_y = _ball_y - (PADDLE_HEIGHT / 2);
+
+	if (paddle_y < COURT_TOP) {
+		paddle_y = COURT_TOP;
+	}
+	if (paddle_y > GAME_HEIGHT - PADDLE_HEIGHT) {
+		paddle_y = GAME_HEIGHT - PADDLE_HEIGHT;
+	}
+
 	clearBackground(COLOR_BLACK);
 	drawRectangle(0, COURT_TOP - COURT_LINE, GAME_WIDTH, COURT_LINE, COLOR_GRAY);
 	for (int y = COURT_TOP + (NET_STEP - NET_HEIGHT) / 2; y < GAME_HEIGHT; y += NET_STEP) {
 		drawRectangle((GAME_WIDTH - NET_WIDTH) / 2, y, NET_WIDTH, NET_HEIGHT, COLOR_GRAY);
 	}
-	drawRectangle(PADDLE_MARGIN, _ball_y - (PADDLE_HEIGHT / 2), PADDLE_WIDTH, PADDLE_HEIGHT, COLOR_CYAN);
-	drawRectangle(GAME_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH, _ball_y - (PADDLE_HEIGHT / 2), PADDLE_WIDTH,
-	    PADDLE_HEIGHT, COLOR_ORANGE);
+	drawRectangle(PADDLE_MARGIN, paddle_y, PADDLE_WIDTH, PADDLE_HEIGHT, COLOR_CYAN);
+	drawRectangle(GAME_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH, paddle_y, PADDLE_WIDTH, PADDLE_HEIGHT, COLOR_ORANGE);
 	drawCircle(_ball_x, _ball_y, BALL_RADIUS, COLOR_WHITE);
 }
 

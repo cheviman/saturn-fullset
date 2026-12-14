@@ -2304,6 +2304,20 @@ python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing
 python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --control
 ```
 
+When the VDP1 changes its frame buffers, for the console (#554, #604, #593): [`tests/vdp1_change`](tests/vdp1_change)
+writes FBCR's FCM and FCT at points in the display (lines 0 to 223) and through the V blank (0 to 38 lines after
+VBLANK-IN), eight trials a point, each after a list that ends at once, with interrupts off. It times the change two
+ways: EDSR's CEF going to 0, and a mark written in the frame buffer being drawn that the CPU stops reading back. Its
+page is for the console's photo; `tests/vdp1_change.py` runs it on an emulator and checks every point against the
+console's answer (10-12-2026): a write in the blank changes the frame buffers at that blank's VBLANK-OUT and one in the
+display, line 0 included, at the next, on line 0 or 1; CEF and the mark see the change at the same line, BEF reads 1
+there. `--control` runs the trials with no write, and no change may come:
+
+```
+python3 sdk/tests/vdp1_change.py build/sdk/tests/vdp1_change
+python3 sdk/tests/vdp1_change.py build/sdk/tests/vdp1_change --control
+```
+
 What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
 array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604
