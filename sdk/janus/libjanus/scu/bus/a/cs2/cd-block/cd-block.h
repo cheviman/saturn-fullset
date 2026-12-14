@@ -188,8 +188,9 @@ extern void cd_block_service(void);
 /// @brief Returned by cd_block_cdda_track_cue() when the disc has no audio track of that number.
 #define CD_BLOCK_CDDA_ERROR_ABSENT	(-0x102)
 
-/// @brief The tracks a TOC has, and so the tracks cd_block_cdda_track_cue() may name: 1 to 99 (Red Book).
+/// @brief The first track a TOC has, and so the lowest cd_block_cdda_track_cue() may name: 1 (Red Book).
 #define CD_BLOCK_TOC_TRACK_FIRST	1
+/// @brief The last track a TOC has, and so the highest cd_block_cdda_track_cue() may name: 99 (Red Book).
 #define CD_BLOCK_TOC_TRACK_LAST		99
 
 /* The disc's table of contents as Get TOC (02H) gives it through the data transfer register: a longword for
