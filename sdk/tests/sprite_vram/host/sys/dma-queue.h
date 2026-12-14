@@ -1,10 +1,10 @@
 /**
  *    Name:         dma-queue.h
- *    Description:  Stands in for Janus's sys/dma-queue.h on the PC (sprite_vram_test): the queue's length,
- *                  Janus's value (kernel/sys/dma-queue.h), which sprite_vram.c checks before it queues.
- *    Version:      0.1.0
+ *    Description:  Stands in for Janus's sys/dma-queue.h on the PC (sprite_vram_test): the queue's first length,
+ *                  Janus's value (kernel/sys/dma-queue.h), the capacity the test's queue has.
+ *    Version:      0.1.1
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     14-12-2026 (0.1.1: sprite_vram.c asks the capacity, vdp_dma_capacity_get, #788)
  *    Author:       Sebastian Toyos
  */
 

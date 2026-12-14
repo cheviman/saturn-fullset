@@ -130,6 +130,36 @@ typedef enum scu_dma_stride {
     SCU_DMA_STRIDE_128_BYTES = 0x07
 } scu_dma_stride_t;
 
+/// @brief The SCU's address bits in DxR, DxW and a transfer table's addresses: 26 to 0 (Figures 3.1 and 3.2, p. 41).
+#define SCU_DMA_ADDRESS_MASK (0x07FFFFFFUL)
+/// @brief The B-bus's part of the SCU's map, from its first address: the sound, VDP1 and VDP2 regions (SCU User's
+/// Manual, Figure 1.3, p. 4).
+#define SCU_DMA_BUS_B_FIRST  (0x05A00000UL)
+/// @brief The B-bus's part of the SCU's map, the address past its end (Figure 1.3, p. 4).
+#define SCU_DMA_BUS_B_END    (0x05FC0000UL)
+
+/// @brief The write address add value (DxWA) a copy into @p dst needs to arrive whole.
+/// @details On the B-bus the SCU writes in the bus's units and adds DxWA after each (SCU User's Manual, p. 43, and
+/// Figure 3.8, p. 45), 16 bits: the manual's example writes 2 bytes into each of 32 tables 20H apart with 105H
+/// (Figure 2.10, p. 26). So a copy takes 2 bytes. Anywhere else it writes long words,
+/// and DxWA must be 010B, 4 bytes (Table 3.3, p. 43). The manual's own indirect example writes work RAM-H with 101H
+/// (p. 21), but the console disagrees: with 001B it wrote each long word at its address rounded down to 4, the next
+/// 2 bytes on, so a copy of more than 4 bytes into work RAM-H did not arrive whole (spec/sgl/system.md,
+/// slTransferEntry, #772). The hardware wins: 010B (#788).
+/// @param dst The destination, any partition of the address (cache or cache-through).
+/// @returns @ref SCU_DMA_STRIDE_2_BYTES for the B-bus, @ref SCU_DMA_STRIDE_4_BYTES elsewhere.
+static inline scu_dma_stride_t __always_inline
+scu_dma_write_stride_get(uintptr_t dst)
+{
+    const uintptr_t address = dst & SCU_DMA_ADDRESS_MASK;
+
+    if ((address >= SCU_DMA_BUS_B_FIRST) && (address < SCU_DMA_BUS_B_END)) {
+        return SCU_DMA_STRIDE_2_BYTES;
+    }
+
+    return SCU_DMA_STRIDE_4_BYTES;
+}
+
 /// @brief SCU-DMA transfer update type.
 typedef enum scu_dma_update {
     /// @brief Do not update read or write address.

@@ -11,6 +11,7 @@ LIB_SRCS:= \
 	sprite.c \
 	start.c \
 	system.c \
+	transfer.c \
 	workarea.c
 
 # A program on the SGL face starts through Janus's start with SGL's description of it (start.c, #583): no start

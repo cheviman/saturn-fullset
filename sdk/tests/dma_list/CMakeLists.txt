@@ -1,0 +1,54 @@
+# Name:         CMakeLists.txt
+# Description:  The test project of #788: Janus's frame transfer list (vdp.h's vdp_dma_*) and libsgl's slTransferEntry
+#               over it. sdk/tests/dma_list.py configures it and reads its discs' debug port.
+# Version:      0.1.0
+# Created:      14-12-2026
+# Modified:     14-12-2026
+# Author:       Sebastian Toyos
+
+# A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
+#   cmake -S sdk/tests/dma_list -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
+
+cmake_minimum_required(VERSION 3.21)
+project(dma_list LANGUAGES C CXX ASM)
+
+if(NOT SATURN_SDK)
+	message(FATAL_ERROR "SATURN_SDK is not set: the repository's sdk/ folder")
+endif()
+add_subdirectory("${SATURN_SDK}" sdk)
+
+# dma_list: copies into VDP2 VRAM and into work RAM-H, counts 1 to 8 and 12, every byte checked, with the list's
+# room set to 20 and each copy's write step from its destination (main.c). The controls, the same copies with one
+# step for all of them: dma_list_stride2, SGL's 2 bytes (DMA_LIST_STRIDE_2), where on the console the copies of more
+# than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry); dma_list_stride4, 4 bytes
+# (DMA_LIST_STRIDE_4), where the copies of more than 2 bytes into VDP2 VRAM can't, the B-bus taking 16 bits a write.
+saturn_add_disc(dma_list
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_list_stride2
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_list_stride2 PRIVATE DMA_LIST_STRIDE_2)
+saturn_add_disc(dma_list_stride4
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_list_stride4 PRIVATE DMA_LIST_STRIDE_4)
+
+# sgl_transfer: libsgl's slTransferEntry, true while the frame has room, false for the 21st call and for a count of
+# 0, and the 20 copies arrived (sgl.c). sgl_transfer_room21, the control: the list given room for 21 after
+# slInitSystem (SGL_TRANSFER_ROOM_21): the 21st call must be taken.
+saturn_add_disc(sgl_transfer
+	SOURCES sgl.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(sgl_transfer_room21
+	SOURCES sgl.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(sgl_transfer_room21 PRIVATE SGL_TRANSFER_ROOM_21)
