@@ -5341,6 +5341,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   checkBios accepts, and the page shows each by what it is ("Saturn 1.003 (J)" whatever the file is called), the
   area it gives the console, its note if games don't boot on it, and Use. `app_bios_region` check 7 on a folder it
   writes. Seen in the window's capture with htmlsaturn's eleven files.
+- **The window branch of 30-11 ported onto the tree of 14-12-2026** (#332, #349, #263). The four commits above
+  were on `claude/issue-332-window-229fba`, cut from c80a1d8 and never merged; by 14-12 the app had become chevoz
+  (#459) and gained the pad script's `open` and `wait-game` (#332's joint run), so five files conflicted. They were
+  picked onto 51fd3c29 one by one: the conflicts were file headers, the rename (`saturn_machine` to
+  `chevoz_machine`, the window's title "chevoz") and those two script lines, kept beside the branch's `expect
+  notice`; no behaviour of either side was dropped. Measured on the port: the Release build on Windows (MSVC) and
+  Linux (WSL, gcc, Ninja), and `ctest -R '^app_'` 11 of 11 on both, `app_guide` and `app_bios_region` among them.
+  Not run again: the window runs of 30-11 above (the pad scripts, `guide-stop.pad`, `power_on_again.py` in the
+  window, the captures) and the tests' controls, whose code the port didn't change; macOS not built.
 - **The SCU DMA takes its time** (#329, from #326). A transfer used to end, and raise its end interrupt, the moment
   its GO bit was written. Now it ends when it has made its writes, one a cycle (a 16-bit word on the B-bus, a long
   word elsewhere: SCU manual p. 43, Figure 2.1 p. 16), and a level started while another runs waits on standby and
