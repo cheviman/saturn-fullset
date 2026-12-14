@@ -13299,3 +13299,48 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Not run again** (Sebas, 14-12-2026: closing pending work, not a ten-hour test): the SDK discs' and the 12
     games' A/B. They ran at dac3fe46, and f06b2131 changed only comments in the emulator's VDP1 code.
   - **Not measured:** macOS; interlace, PAL and 256 lines on the console.
+- **Round sdk01-r5, 14-12-2026** (#756-#771, #751, #724, #775-#777: 18 issues closed, all in the SDK 0.1 milestone).
+  Seven branches cut from main 56d0b648, merged into `emu-join` in s484c's join worktree, in this order, each by its
+  tip: s05-smpc 4903dfdf (#757, #756), s05-irq f1fcdc6c (#761, #762), s05-fiber-math 4a98c4d9 (#764, #767, #765),
+  s05-tga-menu d16512be (#768, #769, #770), s05-tools-assets 9f0d4424 (#771, #751), s05-quotes ac2a7ba8 (#724),
+  s05-tga-menu again 33e5fb65 (#775, #776, #777, filed and fixed after the first merge), and s05-vdp 93c8f02c (#759,
+  #760). No merge had a conflict. The coordinator's commits: 2579bcd5 (the README's font file test and decisions' #695
+  entry name Pixel Operator, the CC0 fonts of #751; isr_setters and isr_race join the README's checks), 3cb061a8
+  (rotation_plane.c's RBG1 exclusive-monitor comment, the last prose run of 8 words shared with the manuals, which
+  s05-quotes left because the file was s05-vdp's; #724). The spec side's branch for #772 and #773
+  (b3fa599a, bdaf381a, a397c539 with the console's answers) is not merged: it waits for Sebas's review, as #746's
+  did.
+  - **Decided in the round:**
+    - #751: CC0 fonts (Sebas): Pixel Operator 2018.10.04-1 (CC0) and a BDF made from it by `make_bdf.py`, DejaVu and
+      Spleen gone.
+    - #724: the threshold is 8 words (Sebas, 13-12).
+    - #762: masks SR to write the pair (not a default handler meanwhile).
+    - #765: the DIVU is the program's on each CPU, handlers divide with C's `/` (masking in every function would cost
+      5 cycles a division by the tables, 6.2 measured on the native, and can't cover the split APIs).
+    - #757: a command whose result is read keeps the SMPC's lock until OREG31 is read.
+  - **Measured:**
+    - Windows build (tools, the join's emulator, SDK): pass, 22 min. Programs hashed: 676; whose hash moved since
+      56d0b648: 676 of 676 (every start runs callback_init and the timer setters, nearly every disc sends an SMPC
+      command, 517 link vdp_sync.c's new DxR/DxC assert).
+    - Linux (WSL, `build/s05/join_linux.sh`): 1531 s, every step exit 0: rsync, emu build, emu ctest, tools, SDK
+      build, docs check and control, smpc, vdp2 and gamemath host tests with gcc and clang, regs_controls, isr_race,
+      isr_setters, fiber_sr, divu_handler, fiber_deinit, tga_cmap, smpc_race, janus_test, satasset_test. Its 676
+      program hashes are identical to Windows's.
+    - Windows check run: Sebas chose the short part (about 30 min) over the whole list (about 3 h in lanes). 66
+      commands, the round's own and those that lean on callbacks, timers, the SMPC, VDP sync and the colour RAM
+      (`build/s05/lanes.py` with `S05_SHORT`), in three lanes, 15 min. 61 ok. 5 known: controls failing as they must
+      (fiber_control, menu_control, the menu without its input, cc_ratio_swapped, atomics' plain control). The
+      README's nine host tests pass on MSVC. 3 failed, none of them the round's:
+      - the docs check and its control: devkitPro's MSYS Doxygen can't read the Doxyfile's `D:/` path. Linux ran both
+        with Doxygen 1.18.0 and they pass.
+      - the input sample's gun case: the 14 input cases share one frame file, and the lanes ran some of them at once.
+        Run again one at a time, all 14 pass.
+  - **Not run:** the rest of the whole list's emulator checks (the programs moved, but these checks weren't the
+    round's), the ext lane (installed Janus, libgimbal, sh4zam, the examples, Jo Engine), emu's ctest on Windows
+    (the round's emu/ change is comments only, byte-identical by s05-quotes' /Brepro build; Linux ran the ctest),
+    macOS, the console.
+  - **Filed:**
+    - #778-#784 (SDK 0.1: a slave crashing in an SMPC hold hangs the master's reset; a handler between SF's take and
+      COMREG; the BIOS's mask change discarding a waiting SCU interrupt; callback slots across the two SH-2s;
+      libmic3d's DIVU notes; pagep.c's unused DIVU; DxMD's bits named).
+    - #785-#787 (Emulator: three places where the spec side's console run of #773 differs from the native).
