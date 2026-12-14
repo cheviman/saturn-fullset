@@ -13032,3 +13032,39 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     keep their console part).
   - **Filed:** the 26 issues the sessions proposed (#725-#750), then #751 and #758. Round sdk01-r4 started on them
     the same day, from this tree.
+- **Round sdk01-r4, 13-12-2026** (#725-#749 and #758: the issues round sdk01-r3 filed, the SDK 0.1 milestone). Seven
+  branches merged into `emu-join` in s484c's join worktree, over 1a9f1e89, in this order: s04-vdp2 e0871655 (#728,
+  #729, #730, #731, #742), s04-vdp1 09c9755c (#725, #726, #727), s04-callbacks bd41edfd (#741), s04-libs 3ad960d5
+  (#732, #733, #734, #735), s04-smpc 873f9242 (#744, #745, #747, #749), s04-tools 05a97d1c (#736, #737, #743, #748),
+  s04-docs 8b3a02bf (#738, #739), and s04-smpc again 1c699ffa (#758, measured after the run). The docs merge's
+  conflicts were the Modified lines of `sdk/CMakeLists.txt` and `janus.c`: both entries kept, and `JANUS_TOOL_VERSION`
+  follows `janus.c`'s header to 0.4.0 (run --window). #746's spec half (s04-spec-stack) waits for Sebas's review; #740
+  keeps the SAROO photo and the clean-machine times; #750 moved to the SDK milestone (no USB cart).
+  - **Fixed in the join:** cb9d2676, #736's stamp named its files from `sdk/..` and libjanus staged `bcl.h` as
+    `libbcl/./bcl.h`, two rules for one file that stopped Ninja on both platforms (s04-tools' build had no stamp yet,
+    so it didn't meet it); both now in their normal form. 694e1975: the SDK README names `compare_builds.py`,
+    `assets_cc0.py` takes `compare_builds.txt` for no asset, and `vdp2/access.h` cites the cycle pattern register from
+    ST-058-R2 3.3, p. 39 (3.2 is its figure).
+  - **Measured:**
+    - Builds pass on Windows (MSVC Release and Ninja) and Linux (WSL), and so does the emulator's ctest on Linux.
+    - All 670 programs change hash (#741's barrier in every callback setter), and three are new (the fiber sample and
+      its control, menu): 673. Linux's 673 hashes equal Windows's. 1c699ffa and 694e1975 move none.
+    - The whole list ran on Windows, in lanes, in 143 min (438 commands and the host tests), the round's own steps
+      added: `isr_setters`, the tga, fiber and menu samples with their two controls, the tools' stamp and `--version`
+      tests. Judged by their FAIL lines:
+      - known as before: `crash.py`'s 27 (#679), `bus_timing`'s dual S_NOPS_CT_M_HWRAM_RL (7.95%), and
+        `sh2_divu_edges_control`, red as it must be; `assets_cc0.py`'s 19 (#751), whose control can't be caught
+        while the list fails; `crash_symbols_default.py` (no `janus.vsix` in the Multi-Config install);
+      - `docs/build.py --check` and `--control`, which the lanes ran with devkitPro's Doxygen: with 1.18.0 both pass,
+        0 warnings;
+      - new: `cache_timing.py`'s CACHED_S3, 2.070 against the console's 2.098-2.102. Bisected (s04-callbacks, in a
+        worktree of its own) to the smpc merge 873f9242, which moves no measured loop (`_ct_kernel_store_g3` stays at
+        0x060042C0) but shortens `___reset` and `__slave_start`: the case #404 describes. The tree before it fails too
+        with other paddings, 2N - N is 1426 to 1428 on the native against 1433-1434 on the console (#227); r3 passed
+        by where the linker put the program. The tables are in #404.
+    - With #758 merged: `log.py` and `profile_zones.py` pass, with their controls failing.
+    - Linux ran the docs check and control, vdp2's and plane_banks's host tests with gcc and clang (#742), and the
+      stamp and `--version` tests: all pass.
+  - **Not measured:** macOS; CI; the console; #711's
+    toolchain is not installed yet.
+  - **Filed:** the issues the sessions proposed, #759-#771, and #772 from the spec side.
