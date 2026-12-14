@@ -147,7 +147,7 @@ void menu_input_set(menu_t *menu, menu_input_fn_t input_fn);
 
 /**
  * When the menu is enabled, writes each entry's label to the debug output, calling each entry's update function if it
- * is set, then calls the input handler if one is set.
+ * is set, then calls the input handler if one is set and the flags have MENU_INPUT_ENABLED.
  *
  * @param menu The menu to update and display.
  *
