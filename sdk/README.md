@@ -869,6 +869,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/color_hsv.py build/sdk
    ```
 
+   libtga's colour-mapped decode (#769, #770), [`tests/tga_cmap`](tests/tga_cmap): two images of 16 and 17 colours
+   (`make_images.py`), each decoded with `tga_cmap_decode`, `tga_image_decode` and `tga_image_decode_tiled` with the
+   colour of entry 5, of entry 0 and of no entry read as transparent, every buffer printed through `--sci-out`.
+   `tga_cmap.py` checks each pixel against the image file: its colour through the decoded palette, the transparent
+   colour's pixels on entry 0, and the linear buffer two pixels a byte up to 16 colours and one above. Its control is
+   the sdk at 56d0b648, whose indices stay the file's and whose 17 colours are packed in 4 bits:
+
+   ```
+   py sdk/tests/tga_cmap.py build/sdk
+   ```
+
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
    Gouraud, one past the far level, one off screen, one across the screen's side), one disc for each of
    the three frames in `scene_frames`. `mic3d.py` projects the scene in floating point
