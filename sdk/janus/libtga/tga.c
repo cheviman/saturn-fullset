@@ -31,6 +31,9 @@
 #define TGA_HEADER_LEN 18
 #define TGA_FOOTER_LEN 26
 
+/* A packed byte holds two indices of 4 bits, so a colour map of more entries than this takes a byte a pixel (#770). */
+#define TGA_CMAP_PACKED_ENTRIES 16
+
 static int32_t cmap_image_decode_tiled(uint8_t *dst, const tga_t *tga);
 static int32_t cmap_rle_image_decode_tiled(uint16_t *dst, const tga_t *tga);
 static int32_t cmap_image_decode(uint8_t *dst, const tga_t *tga);
@@ -327,7 +330,7 @@ cmap_image_decode(uint8_t *dst, const tga_t *tga)
     uint32_t pixels;
     pixels = tga->tga_width * tga->tga_height;
 
-    if ((tga->tga_cmap_len - 1) <= 16) {
+    if (tga->tga_cmap_len <= TGA_CMAP_PACKED_ENTRIES) {
         for (pixel_idx = 0; pixel_idx < pixels; pixel_idx += 2) {
             *dst++ = ((buf[pixel_idx] & 0x0F) << 4) |
                 (buf[pixel_idx + 1] & 0x0F);
