@@ -37,6 +37,11 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | `sdk/tests/song/song.sf2` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
 | `sdk/tests/tga_cmap/colours16.tga` | made for this repository by `make_images.py` (#769, #770) | CC0-1.0 |
 | `sdk/tests/tga_cmap/colours17.tga` | made for this repository by `make_images.py` (#769, #770) | CC0-1.0 |
+| `sdk/tests/tga_cmap/map15.tga` | made for this repository by `make_images.py` (#775) | CC0-1.0 |
+| `sdk/tests/tga_cmap/map16.tga` | made for this repository by `make_images.py` (#775) | CC0-1.0 |
+| `sdk/tests/tga_cmap/odd.tga` | made for this repository by `make_images.py` (#776) | CC0-1.0 |
+| `sdk/tests/tga_cmap/rle16.tga` | made for this repository by `make_images.py` (#775) | CC0-1.0 |
+| `sdk/tests/tga_cmap/true16.tga` | made for this repository by `make_images.py` (#775) | CC0-1.0 |
 | `sdk/tests/text/en.po` | made for this repository (5a75fcf, #38) | CC0-1.0 |
 | `sdk/tests/text/es.po` | made for this repository (5a75fcf, #38) | CC0-1.0 |
 | `sdk/tests/text/font.png` | made for this repository by `make_font.py` (5a75fcf, #38) | CC0-1.0 |
