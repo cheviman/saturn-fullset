@@ -25,9 +25,6 @@
     ((((c)[0] >> 3) << 10) | (((c)[1] >> 3) << 5) | ((c)[2] >> 3))
 #define BGRA32_DATA_TO_RGB555 BGR24_DATA_TO_RGB555
 
-#define RGB24_TO_RGB555(r, g, b)                                               \
-    ((((b) >> 3) << 10) | (((g) >> 3) << 5)((r) >> 3))
-
 #define READ_LITTLE_ENDIAN_16(a, i)                                            \
     (((uint32_t)(a)[(i)]) | ((uint32_t)(a)[(i) + 1]) << 8)
 
@@ -283,6 +280,8 @@ tga_error_stringify(int error)
         return "File not supported";
     case TGA_MEMORY_ERROR:
         return "Memory error";
+    case TGA_MEMORY_UNALIGNMENT_ERROR:
+        return "Memory alignment error";
     default:
         return "Unknown error";
     }

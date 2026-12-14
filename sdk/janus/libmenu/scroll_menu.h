@@ -33,20 +33,15 @@ typedef enum {
 
 /**
  * A scroll menu's state: the entry array, the flags, an application data pointer, an embedded menu_t, the input and
- * update callbacks, the cursor fields _y and _gp, and view_height, top_index and bottom_index.
+ * update callbacks, the cursor fields _y and _gp, and view_height, top_index and bottom_index, which the program sets
+ * to the size of its view and of its list.
  */
 struct scroll_menu {
-        /**
-         * A field of the scroll menu; scroll_menu_init sets it to 0 and nothing else in these files reads or writes it.
-         */
+        /** The entries the view shows at once. The program sets it; the cursor moves read it. */
         menu_cursor_t view_height;
-        /**
-         * A field of the scroll menu; scroll_menu_init sets it to 0 and nothing else in these files reads or writes it.
-         */
+        /** The view's lowest first entry. The program sets it; the cursor moves read it. */
         menu_cursor_t top_index;
-        /**
-         * A field of the scroll menu; scroll_menu_init sets it to 0 and nothing else in these files reads or writes it.
-         */
+        /** The list's last entry, its count less 1. The program sets it; the cursor moves read it. */
         menu_cursor_t bottom_index;
 
         /** Array of menu entries. */
