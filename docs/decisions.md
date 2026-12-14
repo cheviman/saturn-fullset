@@ -13214,3 +13214,18 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Not measured:** macOS; CI; the console; #711's
     toolchain is not installed yet.
   - **Filed:** the issues the sessions proposed, #759-#771, and #772 from the spec side.
+- **Round sdk-r13's last branch, 14-12-2026** (#604, #593 and #554: r13-sync, joined over main's 856f976f in
+  `r13-sync-join`). The branch: 0145660a (the VDP1 change disc), 77577f14 (the variable interval reads CEF past
+  VBLANK-OUT's line 2 and clears VBE there; libgame2d's V-blank erase back), eb7087cf and 216b67fd (the console's
+  batch 2: four discs and rows9's 240 fps film), dac3fe46 (#554: the native takes FBCR whole at VBLANK-OUT and changes
+  at the display's first H-Blank-IN), f06b2131 (main merged: #593's erase re-expressed on #716's setFrameSync for
+  FRAME_SYNC_LIST; FRAME_SYNC_FIELD needs none). The entries above for #604, #593 and #554 have the measurements.
+  - **The join:** no conflict left (f06b2131 settled them). Every program's hash moved (vdp_sync.c is in libjanus):
+    675 on Windows and Linux alike, two of them new.
+  - **The checks:** Windows: emu ctest 78 of 78; libgame2d's primitives, pong, features, limits, cost, meter, fields,
+    sync, blend, effects, lines, mosaic, rotated and rotmap with their controls; mic3d modes (89 discs) and its
+    controls, clear_probe, dual (four forms); vdp1_change and its control; perf_meter and its four controls;
+    blend_sample, vdp1_callback, intback_drop: all pass. Linux: the build, the hashes and the emu ctest, 84 of 84.
+  - **Not run again** (Sebas, 14-12-2026: closing pending work, not a ten-hour test): the SDK discs' and the 12
+    games' A/B. They ran at dac3fe46, and f06b2131 changed only comments in the emulator's VDP1 code.
+  - **Not measured:** macOS; interlace, PAL and 256 lines on the console.
