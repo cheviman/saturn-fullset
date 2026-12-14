@@ -243,10 +243,16 @@ extern fix16_t fix16_vec2_sqr_length(const fix16_vec2_t *v0);
 /// in integers: 1.41 times the cycles on average for the test's variant, so the bound stands (Sebas, #628).
 /// The zero vector stays the zero vector.
 ///
+/// @note It divides with the DIVU: not from an interrupt handler, which has @ref fix16_vec2_normalize_table_newton2
+/// (cpu/divu.h says who may, #765).
+///
 /// @param v0 The vector, made unit in place.
 extern void fix16_vec2_normalize(fix16_vec2_t *v0);
 
 /// @brief The unit vector of a vector, for any vector fix16 holds (#302), as @ref fix16_vec2_normalize.
+///
+/// @note It divides with the DIVU: not from an interrupt handler, which has
+/// @ref fix16_vec2_normalized_table_newton2 (cpu/divu.h says who may, #765).
 ///
 /// @param      v0     The vector.
 /// @param[out] result Its unit vector; the zero vector for the zero vector.

@@ -141,6 +141,8 @@ extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_a
 /// @brief Transforms a point through the view matrix and divides by depth for perspective projection, using the CPU's
 /// divider (cpu_divu).
 ///
+/// @note It divides with the DIVU: not from an interrupt handler (cpu/divu.h says who may, #765).
+///
 /// @param view_matrix The view matrix to transform the point by.
 /// @param view_distance The distance from the eye to the screen, 16.16.
 /// @param point The point in world space, 16.16.
@@ -168,6 +170,8 @@ extern void math3d_point_perspective_xform(const fix16_mat43_t *view_matrix,
 ///
 /// //? A z of 0, and a quotient past 32 bits (z under view_distance / 32768 in size), are the divider's overflow,
 /// whose quotient the console isn't measured for (#519).
+///
+/// @note It divides with the DIVU: not from an interrupt handler (cpu/divu.h says who may, #765).
 ///
 /// @param      view_distance The distance from the eye to the screen, 16.16.
 /// @param      view_point    The point in view space, 16.16.

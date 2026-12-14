@@ -340,10 +340,16 @@ extern fix16_t fix16_vec3_sqr_length(const fix16_vec3_t *v0);
 /// variant, so the bound stands (Sebas, #628, 10-12-2026).
 /// The zero vector stays the zero vector.
 ///
+/// @note It divides with the DIVU: not from an interrupt handler, which has @ref fix16_vec3_normalize_table_newton2
+/// (cpu/divu.h says who may, #765).
+///
 /// @param v0 The vector, made unit in place.
 extern void fix16_vec3_normalize(fix16_vec3_t *v0);
 
 /// @brief The unit vector of a vector, for any vector fix16 holds (#136), as @ref fix16_vec3_normalize.
+///
+/// @note It divides with the DIVU: not from an interrupt handler, which has
+/// @ref fix16_vec3_normalized_table_newton2 (cpu/divu.h says who may, #765).
 ///
 /// @param      v0     The vector.
 /// @param[out] result Its unit vector; the zero vector for the zero vector.
@@ -357,7 +363,9 @@ extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
 /// it, and a read of its result waits until the division ends (SH7604 Hardware Manual, 10.4.1, p.293). Between
 /// this and @ref fix16_vec3_normalize_end the vector holds a copy of itself scaled by a power of two, with the same
 /// direction, and nothing may use the DIVU: a division there (@ref fix16_div, the cpu_divu functions) takes its
-/// registers, and the end then reads that division's quotient.
+/// registers, and the end then reads that division's quotient. An interrupt handler that divides with the DIVU is
+/// such a division, so neither half is called from one, and the program's handlers don't divide with it (cpu/divu.h
+/// says who may, #765).
 ///
 /// @param v0 The vector, scaled in place.
 extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
