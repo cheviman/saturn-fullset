@@ -1826,6 +1826,18 @@
 			"params": [],
 			"srl": 1
 		},
+		"slTransferEntry": {
+			"header": "sl_def.h",
+			"module": "system",
+			"returns": "bool",
+			"params": [
+				"void *",
+				"void *",
+				"uint16_t"
+			],
+			"srl": 0,
+			"behavior": "Adds a copy (source, destination, byte count) to the frame's transfer list; returns true while the frame has room, and false once the frame's 20 entries are used and for a count of 0 (system.md, slTransferEntry)."
+		},
 		"slTranslate": {
 			"header": "sl_def.h",
 			"module": "math",
