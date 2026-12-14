@@ -3014,6 +3014,12 @@ doesn't meet them either (#745): the read of SF and its write are taken under a 
 CPUs and the VBLANK-IN handler take (`smpc_smc_claim`, `smpc_smc.c`); the handler tries once and skips its INTBACK
 when the slave holds it. `smpc_race_slave` sweeps the same commands from the slave, and `smpc_race_slave_control`
 sends them as after #556 (the slave's own interrupts masked, nothing against the master) and must show dual issues.
+Nothing takes SF between a command's end and the read of its result either (#757): the SMPC writes a command's code
+to OREG31 when it begins one (ST-169-R1 p. 21), so `smpc_smc_call` and `smpc_rtc_settime_call` keep the lock from the
+take of SF until OREG31 is read (`smpc_smc_hold`, `smpc_smc_release`), with interrupts on: the VBLANK-IN handler
+skips that field's INTBACK and the other CPU waits for the lock. The `_tail` discs (`smpc_race_tail` and
+`smpc_race_slave_tail`) time each shot's SNDOFF to end at VBLANK-IN instead of starting there; their controls send the
+commands as before #757 (OREG31 read after the lock is given back) and must read OREG31s that aren't their command's.
 Not measured on the console.
 
 ```

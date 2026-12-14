@@ -6,6 +6,7 @@
  *
  * Modified:     13-12-2026 (Sebastian Toyos: SETTIME's day of the week and day where ST-169-R1 puts them, SF taken
  *               before its parameters, and smpc_rtc_time_bcd_to's year digits in order, #749)
+ *               14-12-2026 (Sebastian Toyos: SETTIME holds the lock until OREG31 is read, smpc_smc_hold, #757)
  */
 
 #include <smpc/rtc.h>
@@ -35,8 +36,9 @@ smpc_rtc_settime_call(const smpc_time_t *time)
 {
         /* SF first, then the parameters, then the command (ST-169-R1, 2.2, p. 13): IREG0 is also how the program
          * answers an INTBACK between its batches (continue and break, p. 50, figure 3.7, p. 58), so parameters written
-         * while one runs would reach it. */
-        smpc_smc_wait(true);
+         * while one runs would reach it. The lock is kept until OREG31 is read, so no other command can begin and
+         * write its own code there first (#757). */
+        const bool held = smpc_smc_hold();
 
         MEMORY_WRITE(8, IREG(0), time->year >> 8);
         MEMORY_WRITE(8, IREG(1), time->year & 0xFF);
@@ -51,7 +53,11 @@ smpc_rtc_settime_call(const smpc_time_t *time)
 
         smpc_smc_wait(false);
 
-        return MEMORY_READ(8, OREG(31));
+        const uint8_t result = MEMORY_READ(8, OREG(31));
+
+        smpc_smc_release(held);
+
+        return result;
 }
 
 const smpc_time_t *

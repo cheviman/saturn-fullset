@@ -11890,6 +11890,40 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   //? TAS.B between the two SH-2 of the console is the manual's statement only: not measured on the console, nor
   are Linux and macOS.
 
+### A command whose result is read keeps the SMPC's lock until it is read (#757, 14-12-2026)
+
+- **The gap:** the SMPC writes a command's code to OREG31 when it begins the command (ST-169-R1, the result
+  parameters, p. 21), and that code is the whole result of every command `smpc_smc_call` sends. #745 kept the lock
+  for the read of SF and its write only, so once SF read 0 again Janus's VBLANK-IN handler (on the caller's CPU, or on
+  the master while the slave calls) could take SF and send INTBACK before the caller read OREG31, and the caller read
+  10H. #745's sweep never saw it: its shots start at VBLANK-IN, and a command ends about one command's time later.
+- **Decided:** the claim's protection, not the INTBACK held off by a flag of the handler's own: it covers the other
+  CPU too. `smpc_smc_hold` (`smpc_smc.c`) waits for SF at 0, takes it as `smpc_smc_claim` does and keeps the lock,
+  with the CPU's interrupts as they were, until `smpc_smc_release` after OREG31 is read; `smpc_smc_call` and
+  `smpc_rtc_settime_call` use them. Meanwhile the VBLANK-IN handler's one try fails and that field's INTBACK waits for
+  the next, as when SF reads 1; the other CPU waits. This replaces #745's "only that read and write are under the
+  lock", which was there so that a handler of the same CPU couldn't find the lock held by the code it interrupted:
+  - a hold lasts the command (30 us for most, over 100 ms for a clock change, ST-169-R1's command pages), so a CPU
+    that waits for the lock now waits with its interrupts as they were, on a plain read, and masks them for each
+    TAS.B only (before, `smpc_smc_claim(true)` spun with them masked);
+  - the holder's CPU is written beside the lock (`_smc_owner`, from BCR1's MASTER bit through
+    `cpu_dual_executor_get`). A waiting take that finds its own CPU holding it (an assert's or an exception's
+    `__reset`, a crash's NMI, a program's handler) sends its command under that hold instead of waiting for good;
+    the one try of the VBLANK-IN handler still gives up then. //? The interrupted caller then reads the handler's
+    command's code, and a handler that lands between SF's take and COMREG still waits for good, both as before #757.
+  - //? A slave that crashes during a hold leaves the lock taken, and the master's `__reset` (CDOFF, SSHOFF) waits
+    for good: before, the slave kept it for a few masked instructions. Proposed as an issue (s05-smpc's notes).
+- **The check** (`sdk/tests/smpc_race.py`, native from wt-r13-join's emu-join, Windows, 40 of 40): four `_tail`
+  discs sweep the same 388 shots with each SNDOFF's end at VBLANK-IN, after measuring one SNDOFF (93 to 131 ticks of
+  the FRT). From the master, `smpc_race_tail_control` (OREG31 read after the lock is given back, as #745 left it):
+  2291 commands, 1509 INTBACKs, 172 OREG31 that weren't their command's; `smpc_race_tail`: 2144 commands, 1362
+  INTBACKs, 0 wrong, 0 dual issues. From the slave, `smpc_race_slave_tail_control`: 33 wrong; `smpc_race_slave_tail`:
+  0 wrong, 0 dual issues. The fix's discs send about 150 fewer INTBACKs than their controls: the fields whose VBLANK-IN
+  fell in a hold, where the controls' INTBACK went out. The start-of-command discs as before: 0 for the fixes, 6 and
+  9 dual issues for their controls. `smpc_test` (host) passes with MSVC and with gcc on Linux.
+  //? Not measured: the console, macOS, and the programs' hashes (every program that sends an SMPC command, reads
+  the pads or links `__reset` moves its own).
+
 ### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
 
 - **The disagreement:** `smpc_rtc_settime_call` put the day in IREG2's bits 7-4 and the day of the week in IREG3,
