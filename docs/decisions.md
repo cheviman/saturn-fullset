@@ -5028,6 +5028,46 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     as that source's format does (0 files, 8,056 blocks free), not by the SAROO's delete. Sebas says the pad
     files of the run before and, on purpose, the Daytona and Rally saves the memory manager had shown there were
     theirs to delete: their absence is not damage. //? There is no copy from before the runs.
+  - **The console run with the BIOS's own library is still pending, and the disc for it is built** (30-11-2026).
+    `T-35 save 22b09adb`: `sdk/tests/save` from c80a1d8, SHA-256 of the ISO
+    `22b09adb1bba851497c4850a2f8bef54389242ab627f08155b94ff37bd4bb9ea`, 165,888 bytes; `save.py` passes its 20 cases
+    with it on the native (Windows, the round's emulator at c80a1d8). The bench has a SAROO and no CD burner (#324),
+    and the SAROO's configuration (tpunix/SAROO, `doc/saroocfg.txt`, read 30-11-2026) has no option that leaves the
+    BIOS's library in: its options are the menu language, debug flags, the MCU's auto-update, the play, pend and
+    sector delays, the 1M and 4M expansion cards, memory pokes, multi-disc and categories; nothing names a save,
+    the backup memory or `SS_SAVE`/`SS_MEMS`. So on this bench no run reaches the BIOS's library or its memory
+    manager, and #35 stays open for that run: a CD-R on the console's own drive (swap trick or modchip) with the
+    SAROO out of the slot, and a backup cartridge for the manager's copy. Without X the run leaves `SAVE_B` alone
+    (3,000 bytes: 53 blocks of 64 in the internal memory, 6 of 512 in a 4 Mbit cartridge), which is what the
+    manager must list, copy and delete; the issue has the step list. //? Whether the SAROO's menu, booting a real
+    CD from the drive, keeps its library in is not in its documentation.
+  - **The disc on the SAROO without X** (30-11-2026, US Model 2, SAROO firmware 0.9, `T-35 save 22b09adb` from its
+    SD, read from three photos of the screen): the save API over the SAROO's library, which is what a player with a
+    SAROO has, not the BIOS's. Boot 1, no button: the SAROO's internal slot still held 29-11's `SAVE_B`, so there it
+    was run 2 (`INT VERIFY SAVE_B: ok`, `INT NO SAVE_FILL (RUN 1 WITHOUT X)`, `INT READ SAVE_B: 0 DIFFER`), and the
+    cartridge memory, emptied on 29-11, took run 1 whole (`CART: RUN 1...`, `CART: DONE`). Boot 2, no button: run 2
+    on both, verify ok and read with 0 bytes different. Boot 3 with C: `1 OF THIS TEST'S FILES DELETED` on each,
+    then run 1 again. Every screen ended `SAVE TEST DONE: ALL AS EXPECTED` with no `!` line: line for line the
+    emulator's run 2 without the flip and its `clean-own` case. So write, list, find, verify, read and delete by name
+    and comment go through the SAROO's library as through the BIOS's, with the sizes the test writes without X
+    (1,000 and 3,000 bytes). It is still not the BIOS's library: #35's console point stays as above.
+  - **What those three boots left on the SAROO's SD, read on the PC** (30-11-2026, copies of `SS_SAVE.BIN` and
+    `SS_MEMS.BIN` taken after boot 3, read with a script outside the repo after the layouts the bytes show, which
+    are the public source's as described above). The internal memory is the 64 KB slot of `JANUS     V1.000` in
+    `SS_SAVE.BIN` (its seventh, at 0x70000; the file's first block lists the product IDs, 16 bytes each): a
+    "SaroSave" block 0 with the block size (128) and the free count at 0x0C and 0x0E and a used-block bitmap at 0x40;
+    a file's first block holds its name (12 bytes), size (4, big-endian), comment (11), language, date (4, the
+    community's minutes since 1980) and, at 0x40, its own bitmap of data blocks, which hold whole 128-byte pieces
+    of the data with no header. The cartridge memory is "SaroMems": 8,388,608 bytes and the free count in its
+    header, a name index at 0x400 (16 bytes a file), and a file's 1,024-byte header with the same fields and, at
+    0x40, the list of its data blocks (16-bit, 0-ended). In both, `SAVE_B` (comment `SECOND`, language 1, 3,000
+    bytes) is the only file indexed, and its bytes are, all 3,000, what the test writes; `SAVE_A_1234`'s header and
+    its 1,000 bytes are still in place (blocks 1 to 9 of the slot, blocks 8 and 9 of the cartridge) but out of
+    the bitmap and the index: deleted. The free counts agree with the bitmap (486 of 512 in the slot) and with
+    29-11's wipe (8,056 less `SAVE_B`'s 4 blocks: 8,052). The ten pad files of 29-11 are still in the cartridge's
+    data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
+    which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
+    writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
