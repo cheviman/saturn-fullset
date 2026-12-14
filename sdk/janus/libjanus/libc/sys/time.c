@@ -1,14 +1,19 @@
 /**
  *    Name:         time.c
  *    Description:  The clocks picolibc asks the system for (#498): gettimeofday and CLOCK_REALTIME read the SMPC's
- *                  RTC, CLOCK_MONOTONIC the FRT of the CPU that asks; clock_getres says what each one resolves
- *    Version:      0.1.0
+ *                  RTC, CLOCK_MONOTONIC the FRT of the CPU that asks; clock_getres says what each one resolves;
+ *                  times, which clock() calls, counts that same FRT
+ *    Version:      0.2.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
+ *                  13-12-2026 (no _GNU_SOURCE: Janus has _POSIX_MONOTONIC_CLOCK, #565)
+ *                  13-12-2026 (0.2.0: times, so picolibc's clock() links and has a time, #564)
+ *                  13-12-2026 (the console's INTBACK timing in the comments, #744)
  *    Author:       Sebastian Toyos
  *
  *    picolibc's time() calls gettimeofday, its timespec_get() and timespec_getres() call clock_gettime and
  *    clock_getres (TIME_UTC as CLOCK_REALTIME, TIME_MONOTONIC as CLOCK_MONOTONIC), and libjanus gave none of them.
+ *    Its clock() calls times (#564).
  *
  *    The date and time: the SMPC's RTC, the console's only clock of the calendar, which counts seconds on its
  *    battery (ST-169-R1, 2.5). A program that reads the pads has it with every frame's INTBACK (smpc_peripheral.c),
@@ -27,15 +32,12 @@
  *    has its own: the master's and the slave's are two clocks.
  */
 
-// CLOCK_MONOTONIC: picolibc's time.h shows it only to a GNU program or with _POSIX_MONOTONIC_CLOCK, which its
-// sys/features.h defines for RTEMS alone.
-#define _GNU_SOURCE
-
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/cdefs.h>
 #include <sys/time.h>
+#include <sys/times.h>
 #include <time.h>
 
 #include <cpu/dual.h>
@@ -84,7 +86,9 @@
 #define INTC_MASK_ALL		15
 
 // ST-169-R1, 2.3 "Command Issue Timing" (p. 17, figure 2.5): no command may go out for 300 us from V-BLANK-IN, and
-// an INTBACK goes out after them, before V-BLANK-OUT.
+// an INTBACK goes out after them, before V-BLANK-OUT. The console doesn't need the hold (#744, docs/decisions.md):
+// an INTBACK sent 300 us before V-BLANK-IN, at it or 600 us after it answers alike. The wait is kept: it is inside
+// the window measured, and costs at most 300 us an ask.
 #define SMPC_VBLANK_IN_HOLD_US	300UL
 #define US_PER_MS		1000UL
 
@@ -97,8 +101,8 @@
 #define SMPC_SF_BUSY		0x01
 
 // The status only ends "approximately 300 us after INTBACK command issue" (ST-169-R1, p. 17; p. 42 gives its time as
-// "TBD"): an SMPC that has not ended it ten times as late is taken as one that holds no time.
-//? Not measured on the console.
+// "TBD"): an SMPC that has not ended it ten times as late is taken as one that holds no time. The console's status
+// request came 261 us after COMREG, 301 us at most when the command lands on V-BLANK-IN (#744, docs/decisions.md).
 #define INTBACK_STATUS_WAIT_US	3000UL
 
 // OREG0's STE (ST-169-R1, p. 39): 1 when the RTC's time has been set, 0 when it holds none.
@@ -510,4 +514,43 @@ clock_getres(clockid_t clock_id, struct timespec *res)
 		errno = EINVAL;
 		return -1;
 	}
+}
+
+// times (POSIX), for picolibc's clock(), which returns the sum of the four fields, or (clock_t)-1 when times does
+// (C17 7.27.2.1: the processor time, in CLOCKS_PER_SEC units). picolibc's time.h makes CLOCKS_PER_SEC 1,000,000 on
+// sh2eb-elf (its machine/time.h names no other for SH) and CLK_TCK the same, so the fields count microseconds.
+//
+// A program has its CPU to itself: no other process, no system time and no children, so tms_utime is this CPU's
+// time since the era began and the other three fields are 0; what times returns, the real time from the same point,
+// is the same count. The era (C17 leaves it to the implementation, "related only to the program invocation") is
+// CLOCK_MONOTONIC's on the CPU that asks: its first read on that CPU, by times or clock_gettime. The count is the
+// FRT's, as CLOCK_MONOTONIC's, truncated to whole microseconds, so clock() never goes back either. Its resolution is
+// the coarser of the microsecond and the FRT's tick: 8, 32 or 128 cycles of phi (TCR's CKS1-0, SH7604 hardware
+// manual, 11.2.6, p. 302), phi being 26.8741 or 28.6364 MHz on NTSC and 26.6875 or 28.4375 MHz on PAL (ST-169-R1 p.3,
+// table 1.1; cpu/frt.h): at phi/8, Janus's start's divisor (cpu_init.c), a tick is 279 to 300 ns and the microsecond
+// is the step; at phi/32, 1.12 to 1.20 us, and at phi/128, 4.47 to 4.80 us. clock_t is 64 bits in picolibc
+// (sys/_types.h): it doesn't wrap in any program's run. The external clock (CKS 11) has no time: -1 and EINVAL, as
+// clock_gettime gives for it.
+#define NS_PER_CLOCK_TICK	(NS_PER_SECOND / CLOCKS_PER_SEC)
+
+__used clock_t
+times(struct tms *buffer)
+{
+	uint64_t ns;
+
+	if (!_monotonic_ns(&ns)) {
+		errno = EINVAL;
+		return (clock_t)-1;
+	}
+
+	const clock_t ticks = (clock_t)(ns / NS_PER_CLOCK_TICK);
+
+	if (buffer != NULL) {
+		buffer->tms_utime = ticks;
+		buffer->tms_stime = 0;
+		buffer->tms_cutime = 0;
+		buffer->tms_cstime = 0;
+	}
+
+	return ticks;
 }

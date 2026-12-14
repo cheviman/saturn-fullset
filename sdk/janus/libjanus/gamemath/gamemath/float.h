@@ -8,6 +8,12 @@
 #ifndef _JANUS_GAMEMATH_FLOAT_H_
 #define _JANUS_GAMEMATH_FLOAT_H_
 
+/**
+ * @file
+ * @brief Provides C++-only inline definitions of floating-point fmod and fmodf remainder functions for the game math
+ * library.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>

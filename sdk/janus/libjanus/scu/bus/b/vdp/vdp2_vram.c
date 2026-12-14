@@ -125,10 +125,18 @@ vdp2_vram_cycp_clear(void)
     vdp2_vram_cycp_bank_clear(VDP2_VRAM_BANK_B1);
 }
 
+/* The cycle pattern registers are one longword a bank, A0, A1, B0 and B1 in that order (CYCA0 to CYCB1, 180010H to
+ * 18001EH; ST-058-R2 3.3, VRAM Cycle Pattern Register, p. 39): a bank's index is its number's two low bits, the
+ * same in the getter, the setter and the clear (#731). Below the asserts of the functions every program links
+ * (vdp2_vram_control_set's), so their __LINE__ stays and those programs' hashes with it. */
+#define CYCP_BANK_MASK          0x3U
+/* Code 1111 is "no access" in every one of a bank's eight timings (p. 39) */
+#define CYCP_NO_ACCESS          0xFFFFFFFFUL
+
 vdp2_vram_cycp_bank_t *
 vdp2_vram_cycp_bank_get(vdp2_vram_bank_t bank)
 {
-    return (vdp2_vram_cycp_bank_t *)&_state_vdp2()->shadow_regs.cyc[bank & 3];
+    return (vdp2_vram_cycp_bank_t *)&_state_vdp2()->shadow_regs.cyc[bank & CYCP_BANK_MASK];
 }
 
 void
@@ -137,11 +145,11 @@ vdp2_vram_cycp_bank_set(vdp2_vram_bank_t bank,
 {
     assert(cycp_bank != NULL);
 
-    _state_vdp2()->shadow_regs.cyc[bank & 3] = cycp_bank->raw;
+    _state_vdp2()->shadow_regs.cyc[bank & CYCP_BANK_MASK] = cycp_bank->raw;
 }
 
 void
 vdp2_vram_cycp_bank_clear(vdp2_vram_bank_t bank)
 {
-    _state_vdp2()->shadow_regs.cyc[bank] = 0xFFFFFFFF;
+    _state_vdp2()->shadow_regs.cyc[bank & CYCP_BANK_MASK] = CYCP_NO_ACCESS;
 }

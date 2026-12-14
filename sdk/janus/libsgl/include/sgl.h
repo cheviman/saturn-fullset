@@ -10,6 +10,11 @@
  *    this file.
  */
 
+/**
+ * @file
+ * @brief SGL's header of this name, the 2 names of it interface.json gives.
+ */
+
 #ifndef _JANUS_SGL_SGL_H_
 #define _JANUS_SGL_SGL_H_
 

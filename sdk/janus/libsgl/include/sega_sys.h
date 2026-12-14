@@ -10,6 +10,11 @@
  *    this file.
  */
 
+/**
+ * @file
+ * @brief SGL's header of this name, the 3 names of it interface.json gives.
+ */
+
 #ifndef _JANUS_SGL_SEGA_SYS_H_
 #define _JANUS_SGL_SEGA_SYS_H_
 
@@ -21,7 +26,15 @@
 extern "C" {
 #endif
 
+/**
+ * Declared under SGL's name in sega_sys.h (the system module), taking an int32_t. libsgl has no body for it yet, so a
+ * program that calls it doesn't link (libsgl's README, "Where it stands").
+ */
 extern void SYS_CheckTrack(int32_t);
+/**
+ * Declared under SGL's name in sega_sys.h (the system module), taking an int32_t. libsgl has no body for it yet, so a
+ * program that calls it doesn't link (libsgl's README, "Where it stands").
+ */
 extern void SYS_Exit(int32_t);
 
 #ifdef __cplusplus

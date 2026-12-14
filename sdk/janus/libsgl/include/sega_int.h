@@ -10,6 +10,11 @@
  *    this file.
  */
 
+/**
+ * @file
+ * @brief SGL's header of this name, the 3 names of it interface.json gives.
+ */
+
 #ifndef _JANUS_SGL_SEGA_INT_H_
 #define _JANUS_SGL_SEGA_INT_H_
 
@@ -23,7 +28,9 @@ extern "C" {
 #endif
 
 /* The constants, with the value, size and signedness interface.json gives each. */
+/** The value 32, an integer constant named INT_MSK_DSP in sega_int.h; libsgl's code doesn't use it. */
 #define INT_MSK_DSP 32
+/** The value 0, an integer constant named INT_MSK_NULL in sega_int.h; libsgl's code doesn't use it. */
 #define INT_MSK_NULL 0
 
 #ifdef __cplusplus

@@ -10,6 +10,9 @@
 #ifndef _JANUS_CPU_H_
 #define _JANUS_CPU_H_
 
+/// @file
+/// @brief Umbrella header that includes all of the CPU subsystem's public headers.
+
 #include <cpu/cache.h>
 #include <cpu/divu.h>
 #include <cpu/dmac.h>

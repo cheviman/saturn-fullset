@@ -5,15 +5,20 @@ Description:  The controls of vdp2_test's register-level and VRAM table checks (
               (#613, #614): each one is a copy of Janus's VDP2 folder with one rule of vdp2_regs.c, vdp2_vram_tables.c,
               vdp2_scrn_fields.c or vdp2/fields.h broken, built as vdp2_test's VDP_DIR, which must fail the checks
               that rule answers for, and only those.
-Version:      0.4.0
+Version:      0.8.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
               09-12-2026 (0.4.0: the controls of the reduction step, the rotation tables, RPTA, the coefficient table
               and the perspective table, #615)
+              13-12-2026 (0.5.0: vdp2_scrn_rotation_rp_table_set's RPTA, #672; the pattern name supplement's one rule,
+              #671; --only)
+              13-12-2026 (0.6.0: vdp2_scrn_rotation_rp_mode_set's RPMD, #728)
+              13-12-2026 (0.7.0: vdp2_scrn_rotation_coeff_params_set's KTCTL, #729)
+              13-12-2026 (0.8.0: vdp2_vram_cycp_bank_clear's bank, #731)
 Author:       Sebastian Toyos
 
-    py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc]
+    py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc] [--only TEXT ...]
 
 Each control first checks that its text is in the source once and that the copy differs from it, so a control that
 changes nothing fails as a control (a rule broken where the code no longer has it). Then vdp2_test is configured,
@@ -32,7 +37,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VDP_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "janus", "libjanus", "scu", "bus", "b", "vdp"))
-GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS")
+GROUPS = ("REGS", "RPT", "KTABLE", "BACK", "FIELDS", "RPMD", "KTCTL", "CYCP")
 
 # (name, file, text, broken text, the checks that must fail, by the start of their text)
 CONTROLS = [
@@ -147,12 +152,14 @@ CONTROLS = [
 	("colors of 4 bytes taken as 2", "vdp2_scrn_fields.c",
 	 "vdp2_fields_crmd_four_bytes(vdp2_regs_word_get(RAMCTL))", "false",
 	 ["vdp2_scrn_pnc_set, NBG3"]),
+	# Bits 1 and 0 are the ones Figure 4.10 (2) leaves unread: vdp2_scrn_pnd_set's check against the figure can't see
+	# them, pnc_set's exact word does (#671).
 	("mode 1's 1 by 1 supplement from bits 14 to 10", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7000", "#define VDP2_FIELDS_SCN_1X1_MODE1\t0x7C00",
-	 ["vdp2_scrn_pnc_set, NBG1", "vdp2_fields_pnc_supplement is"]),
+	 ["vdp2_scrn_pnc_set, NBG1"]),
 	("the 2 by 2 supplement without the character's bits 1 and 0", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x3", "#define VDP2_FIELDS_SCN_2X2_LOW\t\t0x0",
-	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_fields_pnc_supplement is"]),
+	 ["vdp2_scrn_pnc_set, NBG3", "vdp2_scrn_pnc_set, RBG0", "vdp2_scrn_pnd_set's supplement is Figure 4.10's"]),
 	("the bit map's field taking the character size", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7E", "#define VDP2_FIELDS_CHCTL_BITMAP\t0x7F",
 	 ["vdp2_scrn_bitmap_control_set, NBG1", "vdp2_scrn_bitmap_control_set, RBG0"]),
@@ -197,10 +204,17 @@ CONTROLS = [
 	("RPTA in bytes, not words", "vdp2_scrn_fields.c",
 	 "vdp2_fields_word_address(vdp2_fields_vram_place((uint32_t)address));",
 	 "vdp2_fields_vram_place((uint32_t)address);",
-	 ["vdp2_scrn_rotation_table_address_set"]),
+	 # #672: vdp2_scrn_rotation_rp_table_set takes the same rule.
+	 ["vdp2_scrn_rotation_table_address_set", "vdp2_scrn_rotation_rp_table_set"]),
 	("RPTAL's bit 0 written", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_RPTAL_MASK		0xFFFE", "#define VDP2_FIELDS_RPTAL_MASK		0xFFFF",
 	 ["vdp2_scrn_rotation_table_address_set"]),
+	# #672: vdp2_scrn_rotation_rp_table_set's RPTA from the byte address, as libyaul wrote it, at the registers' places.
+	("rp_table_set's RPTA from the byte address", "vdp2_scrn_rotation.c",
+	 "    vdp2_scrn_rotation_table_address_set(rotation_params->rp_table_base);\n",
+	 "    vdp2_regs_bits_set(RPTAU, VDP2_FIELDS_RPTAU_MASK, (uint16_t)VDP2_VRAM_BANK(rotation_params->rp_table_base));\n"
+	 "    vdp2_regs_bits_set(RPTAL, VDP2_FIELDS_RPTAL_MASK, (uint16_t)rotation_params->rp_table_base);\n",
+	 ["vdp2_scrn_rotation_rp_table_set"]),
 	("Mx less the center's y", "vdp2_scrn_fields.c",
 	 "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cx", "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cy",
 	 ["vdp2_scrn_rotation_matrix_set"]),
@@ -209,7 +223,9 @@ CONTROLS = [
 	 ["vdp2_scrn_rotation_matrix_set"]),
 	("KTCTL's bits 7 to 5 written", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_KTCTL_FIELDS	0x001F", "#define VDP2_FIELDS_KTCTL_FIELDS	0x00FF",
-	 ["vdp2_scrn_rotation_coeff_set"]),
+	 # #729: vdp2_scrn_rotation_coeff_params_set clears a parameter's fields by the same mask, so 5A5AH's bit 6 (A) or
+	 # 14 (B) goes with them in every step.
+	 ["vdp2_scrn_rotation_coeff_set", "vdp2_scrn_rotation_coeff_params_set"]),
 	("B's offset in A's bits", "vdp2_scrn_fields.c",
 	 "const uint32_t ktaof_shift = b ? VDP2_FIELDS_KTAOF_RB_SHIFT : 0;", "const uint32_t ktaof_shift = 0;",
 	 ["vdp2_scrn_rotation_coeff_set"]),
@@ -225,6 +241,26 @@ CONTROLS = [
 	("the line color one number off", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_COEFF_LINE_ROUND	6", "#define VDP2_FIELDS_COEFF_LINE_ROUND	7",
 	 ["vdp2_fields_coeff_perspective: transparent"]),
+	# #728: RPMD cleared of bit 0 alone, as before: from mode 3 (5A5BH), mode 0 reads 2 and mode 1 reads 3; mode 2 reads
+	# 2, right by chance.
+	("RPMD's bit 1 never cleared", "vdp2_scrn_rotation.c",
+	 "rpmd &= (uint16_t)~VDP2_FIELDS_RPMD;", "rpmd &= 0xFFFE;",
+	 ["vdp2_scrn_rotation_rp_mode_set: mode 0 after mode 3", "vdp2_scrn_rotation_rp_mode_set: mode 1 after mode 3"]),
+	# #729: KTCTL &= 0xFFFF, as before, for each parameter: the first call's bits stay, so the table enabled from
+	# 5A5AH passes (1BH over 1AH) and its mode changed and turned off fail.
+	("KTCTL's A fields never cleared", "vdp2_scrn_rotation.c",
+	 "ktctl &= (uint16_t)~VDP2_FIELDS_KTCTL_FIELDS;", "ktctl &= 0xFFFF;",
+	 ["vdp2_scrn_rotation_coeff_params_set, parameter A: its mode",
+	  "vdp2_scrn_rotation_coeff_params_set, parameter A: turned"]),
+	("KTCTL's B fields never cleared", "vdp2_scrn_rotation.c",
+	 "ktctl &= (uint16_t)~(VDP2_FIELDS_KTCTL_FIELDS << VDP2_FIELDS_KTCTL_RB_SHIFT);", "ktctl &= 0xFFFF;",
+	 ["vdp2_scrn_rotation_coeff_params_set, parameter B: its mode",
+	  "vdp2_scrn_rotation_coeff_params_set, parameter B: turned"]),
+	# #731: the clear's bank unmasked, as before: numbers 4 to 7 write past the four words (BGON to BMPNB, 180020H to
+	# 18002EH) and leave their bank's word.
+	("the clear's bank unmasked", "vdp2_vram.c",
+	 "shadow_regs.cyc[bank & CYCP_BANK_MASK] = CYCP_NO_ACCESS;", "shadow_regs.cyc[bank] = CYCP_NO_ACCESS;",
+	 ["vdp2_vram_cycp_bank_clear"]),
 ]
 
 
@@ -289,13 +325,22 @@ def main():
 	parser.add_argument("--cmake", default="cmake")
 	parser.add_argument("--generator")
 	parser.add_argument("--cc")
+	parser.add_argument("--only", action="append", metavar="TEXT",
+		help="run only the controls whose name holds this text (more than once for several)")
 	args = parser.parse_args()
 	bad = 0
+	ran = 0
 	for name, file, old, new, must_fail in CONTROLS:
+		if args.only and not any(text in name for text in args.only):
+			continue
+		ran += 1
 		problems = control(args, name, file, old, new, must_fail)
 		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 			f"{len(must_fail)} kinds of check fail, as they must"))
 		bad += bool(problems)
+	if ran == 0:
+		print("FAIL no control's name holds --only's text")
+		return 1
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

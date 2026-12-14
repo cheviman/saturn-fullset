@@ -50,8 +50,8 @@
 // (BEF's text, the same page).
 //? How soon after the PTMR write CEF reads 0 is not in the manual: each run records its first read's EDSR.
 #define EDSR_CEF		0x0002
-// FBCR's FCM and FCT take effect at a field change (4.2, p. 38): two fields after the write, the manual mode
-// is in force whichever field the write fell in.
+// FBCR's FCM and FCT take effect when a field changes (4.2, p. 38): two fields after the write, the
+// manual mode is in force whichever field the write fell in.
 #define SETTLE_FIELDS		2
 
 // The CPU's interrupt mask: nothing comes in during the measurement, the FRT's overflow either (the poll loop counts

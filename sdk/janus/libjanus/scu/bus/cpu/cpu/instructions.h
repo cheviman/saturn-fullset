@@ -8,6 +8,10 @@
 #ifndef _JANUS_CPU_INSTRUCTIONS_H_
 #define _JANUS_CPU_INSTRUCTIONS_H_
 
+/// @file
+/// @brief Inline SH-2 instruction wrappers: trap, sleep, byte/word swap, MAC, sign-extend,
+/// negate, rotate, extract and nop.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>
@@ -59,6 +63,7 @@ __END_ASM
 /// @param x Value to be swapped.
 ///
 /// @see cpu_bswap16
+/// @return @p x with bits 15-8 and 7-0 exchanged; bits 31-16 as they were.
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_instr_swapb(uint32_t x)
@@ -77,6 +82,7 @@ cpu_instr_swapb(uint32_t x)
 /// @details Swap the upper and lower 2-bytes of a 4-byte value.
 ///
 /// @param x Value to be swapped.
+/// @return @p x with bits 31-16 and 15-0 exchanged.
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_instr_swapw(uint32_t x)

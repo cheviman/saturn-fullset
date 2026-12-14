@@ -8,6 +8,9 @@
 #ifndef _JANUS_SMPC_MAP_H_
 #define _JANUS_SMPC_MAP_H_
 
+/// @file
+/// @brief Declares the SMPC memory map: IREG/OREG access macros and I/O register offsets.
+
 #include <scu/map.h>
 
 /// The number of IREG I/O registers available.

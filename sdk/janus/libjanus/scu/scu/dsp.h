@@ -8,6 +8,9 @@
 #ifndef _JANUS_SCU_DSP_H_
 #define _JANUS_SCU_DSP_H_
 
+/// @file
+/// @brief SCU-DSP control: program load, start/stop, RAM access, and status.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -73,7 +76,7 @@ typedef struct scu_dsp_status {
     bool ex:1;
     unsigned int :1;
     unsigned int :7;
-    /// Not yet documented.
+    /// @brief Program counter value, range 0 to 255.
     scu_dsp_pc_t pc:8;
 } __packed __aligned(4) scu_dsp_status_t;
 
@@ -148,6 +151,7 @@ extern void scu_dsp_program_stop(void);
 /// state on the SCU to never update.
 ///
 /// This function should be used to debug on real hardware.
+/// @return The program counter value captured before stepping.
 extern scu_dsp_pc_t scu_dsp_program_step(void);
 
 /// @brief Determine if the SCU-DSP DMA transfer is occurring.

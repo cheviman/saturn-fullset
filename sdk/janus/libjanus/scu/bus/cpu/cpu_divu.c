@@ -61,11 +61,13 @@ cpu_divu_ovfi_set(cpu_divu_ihr_t ihr)
 
     cpu_divu_ihr_t * const ovfi_ihr = _ovfi_ihr_get();
 
-    *ovfi_ihr = __BIOS_DEFAULT_HANDLER;
+    /* The handler before the interrupt is turned on below, and kept: the interrupt reads it, and the compiler
+     * never sees it called, so without the barrier the store could come after the enable's write or go as dead
+     * (#741, as callback_set's slots) */
+    *ovfi_ihr = (ihr != NULL) ? ihr : __BIOS_DEFAULT_HANDLER;
+    __compiler_membar();
 
     if (ihr != NULL) {
-        *ovfi_ihr = ihr;
-
         __cpu_intc_master_claim(CPU_INTC_INTERRUPT_DIVU_OVFI, _master_ovfi_handler);
 
         cpu_ioregs->dvcr |= 0x00000002;

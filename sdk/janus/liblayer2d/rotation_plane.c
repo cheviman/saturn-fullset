@@ -5,17 +5,18 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.1.3
+ *    Version:      0.2.2
  *    Created:      24-11-2026
- *    Modified:     02-12-2026 (#388: rotation_layer_usage_add)
+ *    Modified:     12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
+ *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
+ *                  13-12-2026 (0.2.2: the supplement through Janus's vdp2_fields_pnc_supplement, #671)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. The registers
  *    are written here and not through Janus's vdp2_scrn_rotation_* setters, which the issue found untested and
  *    which don't do what the manual says: vdp2_scrn_rotation_rp_mode_set clears only RPMD's bit 0, so mode 3 can't
- *    go back to 1; vdp2_scrn_rotation_coeff_params_set ANDs KTCTL with FFFFH, clearing nothing; and
- *    vdp2_scrn_rotation_rp_table_set writes the table's address into RPTAL as it is, where the register holds half
- *    of it (see _RPTA below).
+ *    go back to 1; vdp2_scrn_rotation_coeff_params_set ANDs KTCTL with FFFFH, clearing nothing. RPTA, the table's
+ *    address in words, is Janus's vdp2_scrn_rotation_table_address_set (#672).
  */
 
 #include <assert.h>
@@ -25,7 +26,9 @@
 #include <dbgio/dbgio.h>
 #include <gamemath/fix16/fix16_trig.h>
 #include <vdp2/cram.h>
+#include <vdp2/fields.h>
 #include <vdp2/map.h>
+#include <vdp2/scrn_fields.h>
 #include <vdp2/tvmd.h>
 #include <vdp2/vram.h>
 
@@ -83,7 +86,7 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _CHCTLB_R0BMEN		0x0200U
 #define _CHCTLB_R0CHSZ		0x0100U
 // PNCN0 and PNCR (p. 77): one-word pattern names bit 15 (NxPNB), supplement mode bit 14 (0: mode 0), the
-// supplement bits 9-0 (pattern_name_supplement).
+// supplement bits 9-0 (_supplement).
 #define _PNC_ONE_WORD		0x8000U
 // PLSZ (p. 81): RAPLSZ bits 9-8, RAOVR 11-10, RBPLSZ 13-12, RBOVR 15-14; plane size 0 is 1 H page x 1 V page.
 #define _PLSZ_A_SHIFT		8
@@ -118,13 +121,6 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _KTAOF_B_SHIFT		8
 #define _KTAOF_FIELD_MASK	0x7U
 #define _KTAOS_UNIT		0x10000UL
-// RPTA (p. 158). The register holds the table's address halved: the manual's example puts parameter A at 260H for
-// the value 130H or 170H, with B at 80H past A (Figure 6.4, p. 156), which the value's bit 6 (RPTA6, ignored, 0 for
-// A and 1 for B) is once doubled. The bit names (RPTA18 to RPTA1) read as address bits instead; the example and
-// the figure agree with each other and with the native emulator (vdp2.cpp's resp << 1), and are taken.
-#define _RPTAU_SHIFT		17
-#define _RPTAU_MASK		0x7U
-#define _RPTAL_MASK		0xFFFEU
 
 // The parameter table's fields (Figure 6.3, p. 156) and their bits (Figure 6.2, pp. 153-155), as 16.16 words.
 #define _T_XST			0x00
@@ -324,6 +320,14 @@ _supplement_palette(const rotation_plane_t *plane, plane_cell_t cell)
 {
 	return (plane->colours == PLANE_BANKS_COLOURS_16) ?
 	    pattern_name_palette_number(plane->colours, PLANE_CELL_PALETTE(cell)) : 0;
+}
+
+// The pattern name control's supplement, bits 7-0, for a one-word name in supplement mode 0 (Figure 4.10, pp. 71-73):
+// Janus's rule (#671). _supplement_palette gives 0 past 16 colours, where the VDP2 reads no palette bits from it.
+static uint16_t
+_supplement(const rotation_plane_t *plane, uint32_t chr, uint32_t palette_number)
+{
+	return vdp2_fields_pnc_supplement(chr, palette_number, plane->big, false, plane->colours == PLANE_BANKS_COLOURS_16);
 }
 
 // Whether the screen's maps and screen-over cells can be named in one word (pattern_name.h), the characters set
@@ -544,14 +548,27 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 			rdbs |= (uint16_t)(_RDBS_CG << (cg_bank[s] * _RDBS_BITS));
 		}
 	}
-	// The tables, after the data in their bank.
+	// The tables, after the data in their bank, or at its end under its reserved bytes (#720).
 	{
 		const uint32_t base = (uint32_t)config->table_bank * PLANE_BANKS_BANK_SIZE;
 
-		layer->table_vram = _align(base + used[config->table_bank], ROTATION_TABLES_BYTES);
-		layer->coef_vram[ROTATION_PARAM_A] = _align(layer->table_vram + ROTATION_TABLES_BYTES, ROTATION_COEF_BYTES);
-		layer->coef_vram[ROTATION_PARAM_B] = layer->coef_vram[ROTATION_PARAM_A] + ROTATION_COEF_BYTES;
-		used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
+		if (config->tables_at_end) {
+			const uint32_t end = base + PLANE_BANKS_BANK_SIZE -
+			    plane_banks_kept(config->table_bank, config->reserved[config->table_bank]);
+
+			layer->coef_vram[ROTATION_PARAM_B] = ((end / ROTATION_COEF_BYTES) - 1) * ROTATION_COEF_BYTES;
+			layer->coef_vram[ROTATION_PARAM_A] = layer->coef_vram[ROTATION_PARAM_B] - ROTATION_COEF_BYTES;
+			layer->table_vram = layer->coef_vram[ROTATION_PARAM_A] - ROTATION_TABLES_BYTES;
+			assert((layer->table_vram >= base + used[config->table_bank]) ||
+			    !"rotation: the tables at the bank's end run into the layer's data");
+			used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
+		} else {
+			layer->table_vram = _align(base + used[config->table_bank], ROTATION_TABLES_BYTES);
+			layer->coef_vram[ROTATION_PARAM_A] = _align(layer->table_vram + ROTATION_TABLES_BYTES,
+			    ROTATION_COEF_BYTES);
+			layer->coef_vram[ROTATION_PARAM_B] = layer->coef_vram[ROTATION_PARAM_A] + ROTATION_COEF_BYTES;
+			used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
+		}
 		assert(((uint32_t)layer->height * _COEF_BYTES <= ROTATION_COEF_BYTES) ||
 		    !"rotation: more display lines than a coefficient table holds");
 	}
@@ -624,7 +641,8 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 		bgon &= (uint16_t)~(_BGON_NBG_ON | _BGON_N0TPON);
 	}
 	regs->ramctl = (uint16_t)((regs->ramctl & ~_RDBS_MASK) | rdbs);
-	regs->plsz = 0;
+	// The rotation parameters' fields only: N0PLSZ to N3PLSZ (bits 0 to 7, p. 81) are the normal screens' (#720).
+	regs->plsz &= (uint16_t)~((_PLSZ_PARAM_MASK << _PLSZ_A_SHIFT) | (_PLSZ_PARAM_MASK << _PLSZ_B_SHIFT));
 	for (uint32_t s = 0; s < ROTATION_SCREENS; s++) {
 		rotation_state_t * const state = &layer->rbg[s];
 		const rotation_plane_t * const plane = state->plane;
@@ -697,14 +715,14 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 					regs->ovpnrb = word;
 				}
 			}
-			const uint16_t supplement = pattern_name_supplement(plane->big, over_chr, over_pal);
+			const uint16_t supplement = _supplement(plane, over_chr, over_pal);
 
 			// Both parameters' over cells take the one supplement.
 			for (uint8_t p = 0; p < ROTATION_PARAMS; p++) {
 				const rotation_image_t * const image = &plane->image[p];
 
 				assert(((params & (1U << p)) == 0) || (image->over != ROTATION_OVER_PATTERN) ||
-				    (pattern_name_supplement(plane->big,
+				    (_supplement(plane,
 				    state->first_char + (uint32_t)PLANE_CELL_TILE(image->over_cell) * state->tile_chars,
 				    _supplement_palette(plane, image->over_cell)) ==
 				    supplement) || !"rotation: the two screen-over cells need different supplement bits");
@@ -749,8 +767,8 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	regs->rprctl = 0;
 	regs->ktctl = 0;
 	regs->ktaof = 0;
-	regs->rptau = (uint16_t)((layer->table_vram >> _RPTAU_SHIFT) & _RPTAU_MASK);
-	regs->rptal = (uint16_t)((layer->table_vram >> 1) & _RPTAL_MASK);
+	// RPTA in words (ST-058-R2 6.3, p. 158-159): Janus's rule (#672).
+	vdp2_scrn_rotation_table_address_set((vdp2_vram_t)VDP2_VRAM_ADDR(0, layer->table_vram));
 	regs->bgon = bgon;
 }
 

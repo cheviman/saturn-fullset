@@ -28,6 +28,9 @@
 #ifndef _JANUS_FLASH_MAP_H_
 #define _JANUS_FLASH_MAP_H_
 
+/// @file
+/// @brief Flash memory map for the A bus CS0 area: the FLASH base macro and flash I/O register offsets.
+
 /// @addtogroup MEMORY_MAP_AREAS
 /// @{
 

@@ -5,9 +5,10 @@
  *                  wherever that screen is the top or the second image (VDP2 User's Manual ST-058-R2, 12.2,
  *                  pp. 238-239; CCCTL, p. 240). It shows only through the colour calculation of the top image
  *                  over it (vdp2_scrn_cc_set): a screen with its own colour calculation off shows as it is.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The hardware takes it only in the normal TV modes with colour RAM mode 0, and without the line colour
@@ -21,6 +22,14 @@
  *        vdp2_sync();
  */
 
+/**
+ * @file
+ * @brief The gradation calculation (#308): CCCTL's BOKEN and BOKN turn it on for one screen, whose dots the VDP2 blends
+ * with the two to their left, 1:1:2 in quarters, as the second image wherever that screen is the top or the second
+ * image (VDP2 User's Manual ST-058-R2, 12.2, pp. 238-239; CCCTL, p. 240). It shows only through the colour calculation
+ * of the top image over it (vdp2_scrn_cc_set): a screen with its own colour calculation off shows as it is.
+ */
+
 #ifndef _LAYER2D_GRADATION_H_
 #define _LAYER2D_GRADATION_H_
 
@@ -30,12 +39,15 @@
 
 __BEGIN_DECLS
 
-// Turns the gradation calculation on for `screen`: VDP2_SCRN_NBG0 (NBG0, or RBG1 when it takes NBG0's place),
-// NBG1, NBG2, NBG3, RBG0 or the sprite. Asserts on any other screen and on what p. 238 refuses: a hi-res or
-// exclusive monitor mode, colour RAM mode 1 or 2; and on the line colour screen inserted anywhere (p. 239).
+/// Turns the gradation calculation on for `screen`: VDP2_SCRN_NBG0 (NBG0, or RBG1 when it takes NBG0's place),
+/// NBG1, NBG2, NBG3, RBG0 or the sprite. Asserts on any other screen and on what p. 238 refuses: a hi-res or
+/// exclusive monitor mode, colour RAM mode 1 or 2; and on the line colour screen inserted anywhere (p. 239).
+///
+/// @param screen The screen to turn gradation on for: VDP2_SCRN_NBG0 (NBG0, or RBG1 when it takes NBG0's place), NBG1,
+/// 	        NBG2, NBG3, RBG0 or the sprite.
 void gradation_set(vdp2_scrn_t screen);
 
-// Turns it off (BOKEN 0); BOKN is left as it is, which the VDP2 does not read then (p. 240).
+/// Turns it off (BOKEN 0); BOKN is left as it is, which the VDP2 does not read then (p. 240).
 void gradation_clear(void);
 
 __END_DECLS

@@ -10,6 +10,11 @@
  *    this file.
  */
 
+/**
+ * @file
+ * @brief SGL's header of this name, which a SaturnRingLib program includes: none of its names is used yet.
+ */
+
 #ifndef _JANUS_SGL_SEGA_PCM_H_
 #define _JANUS_SGL_SEGA_PCM_H_
 

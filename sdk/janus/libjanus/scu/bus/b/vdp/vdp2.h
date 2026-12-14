@@ -8,6 +8,9 @@
 #ifndef _JANUS_VDP2_H_
 #define _JANUS_VDP2_H_
 
+/// @file
+/// @brief Declares the VDP2 synchronization functions vdp2_sync and vdp2_sync_wait.
+
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
 #include <vdp2/sprite.h>
@@ -17,7 +20,22 @@
 
 __BEGIN_DECLS
 
+/// @brief Requests a VDP2 synchronization at the next VBLANK by setting SYNC_FLAG_VDP2_SYNC.
+/// @details Returns at once if a sync is already pending. With interrupts masked (level 15) it reads
+/// the shadow
+/// TVMD's interlace bits 7-6: 2 asks for single-density interlace, 3 for double-density.
+/// @par Example
+/// @code{.c}
+/// vdp2_sync();
+/// @endcode
 extern void vdp2_sync(void);
+/// @brief Blocks until the VDP2 synchronization flag is cleared by the handler.
+/// @details Spins on SYNC_FLAG_VDP2_SYNC with every interrupt level unmasked (mask 0), then puts the
+/// mask back.
+/// @par Example
+/// @code{.c}
+/// vdp2_sync_wait();
+/// @endcode
 extern void vdp2_sync_wait(void);
 
 __END_DECLS

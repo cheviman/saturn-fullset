@@ -3,9 +3,10 @@
 Name:         access_place.py
 Description:  Janus's placement of the cycle patterns (vdp2/access.h, vdp2_access.c, #484, #616) on every case of
               slScrAutoDisp's records, each pattern checked against access.h's limits, with controls that break one
-Version:      0.1.1
+Version:      0.1.2
 Created:      09-12-2026
 Modified:     09-12-2026 (0.1.1: the base state is Janus's first-state-base.inc, #584's, at the join)
+              13-12-2026 (0.1.2: the comment on -mno-ms-bitfields, #742)
 Author:       Sebastian Toyos
 
     py sdk/tests/access_place.py [--cc gcc]
@@ -151,7 +152,8 @@ def run(cc, folder, access_c, header):
 			shutil.copyfile(path, copy)
 		sources.append(copy)
 	exe = os.path.join(folder, "access_place.exe" if os.name == "nt" else "access_place")
-	# vdp2_ioregs_t has an unnamed 16-bit field that MinGW's default bit-field rule lays out apart (sdk/tests/vdp2).
+	# vdp2_ioregs_t had an unnamed 16-bit field that MinGW's default bit-field rule laid out apart; since #742 it is a
+	# named field and vdp2/map.h checks its layout on any compiler. The flag stays.
 	layout = ["-mno-ms-bitfields"] if os.name == "nt" else []
 	build = subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-U_FORTIFY_SOURCE"] + layout +
 		["-I", VDP2_HOST, "-I", MM_HOST, "-I", folder, "-I", JANUS_VDP, "-I", JANUS_GAMEMATH, "-o", exe] + sources,

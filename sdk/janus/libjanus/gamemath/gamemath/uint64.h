@@ -1,9 +1,10 @@
 /**
  *    Name:         uint64.h
  *    Description:  Unsigned 64-bit integers: the integer square root of a 64-bit value (#585)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The root is the exact floor(sqrt(v)) for every v from 0 to 2^64 - 1: no step is rounded, so it is the largest
@@ -11,6 +12,11 @@
  *    difference squared is up to 2^62, three of them under 2^64), the root itself a fix16 when the sum is of fix16
  *    values (sqrt(2^32 * 2^32) = 2^32 for 2^16 * 2^16, the units squared). fix16_sqrt takes a fix16 and gives a fix16;
  *    this takes the 64-bit sum whole, before anything is dropped.
+ */
+
+/**
+ * @file
+ * @brief Unsigned 64-bit integers: the integer square root of a 64-bit value (#585).
  */
 
 #ifndef _JANUS_GAMEMATH_UINT64_H_

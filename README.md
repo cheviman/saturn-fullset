@@ -40,7 +40,8 @@ everything is shared.
 — Sebastian Toyos, 16-11-2026
 
 **Status, 09-12-2026:** the SDK builds discs that run on the emulator and boot on a console through a SAROO.
-Start at [`sdk/README.md`](sdk/README.md): [from nothing to a disc](sdk/README.md#from-nothing-to-a-disc) builds
+New to it? [Getting started](sdk/GETTING_STARTED.md) takes you from the package to your own disc in the emulator and
+on a SAROO, in five steps. Building the SDK itself starts at [`sdk/README.md`](sdk/README.md): [from nothing to a disc](sdk/README.md#from-nothing-to-a-disc) builds
 the SDK from this repository, and [a project of your own](sdk/README.md#installing-and-a-project-of-your-own)
 installs it and makes a project with `janus new`. The toolchain, GCC for the SH-2 and for the 68000, is built from
 its sources ([`sdk/toolchain`](sdk/toolchain/README.md)). The SDK's checks run its discs on the native emulator in

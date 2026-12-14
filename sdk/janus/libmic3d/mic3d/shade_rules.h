@@ -5,10 +5,19 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
+ */
+
+/**
+ * @file
+ * @brief libmic3d's rules for a face's light level and depth level that are a function of their inputs alone (#580):
+ * render_mesh_xform calls them for RENDER_FLAGS_FLAT_LIGHTING with LIGHT_FLAT_RULE_ONE_LEVEL and for
+ * RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set (mic3d.h), and a program that works its faces out itself
+ * calls them on its own. They read no state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
  */
 
 #ifndef _MIC3D_SHADE_RULES_H_
@@ -19,36 +28,59 @@
 
 #include <gamemath/fix16/fix16_mat43.h>
 
-// A Gouraud table's entry, and so a light level: 5 bits a channel, red in bits 4-0, green 9-5, blue 14-10; the
-// VDP1 adds the entry less 10H to the part's colour and keeps the sum in 00H..1FH, so 10H leaves a channel as it is
-// (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing, page 64, Table 5.3). Bit 15 set is an RGB code (§6.4
-// Color Calculation, page 93).
+/// A Gouraud table's entry, and so a light level: 5 bits a channel, red in bits 4-0, green 9-5, blue 14-10; the
+/// VDP1 adds the entry less 10H to the part's colour and keeps the sum in 00H..1FH, so 10H leaves a channel as it is
+/// (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing, page 64, Table 5.3). Bit 15 set is an RGB code (§6.4
+/// Color Calculation, page 93).
 #define SHADE_RULES_CHANNELS		3
+/** Number of bits in one colour channel of a Gouraud entry, 5. */
 #define SHADE_RULES_CHANNEL_BITS	5
+/** The largest value a single 5-bit channel of a Gouraud entry can hold, 0x1F. */
 #define SHADE_RULES_CHANNEL_MAX		0x1F
+/**
+ * The Gouraud entry value that leaves a channel unchanged: the VDP1 adds the entry less 10H to the part's colour (VDP1
+ * User's Manual ST-013-R3, Table 5.3).
+ */
 #define SHADE_RULES_ENTRY_NEUTRAL	0x10
+/**
+ * Bit 15 of a Gouraud entry, which marks the entry as an RGB code (VDP1 User's Manual ST-013-R3, §6.4 Color
+ * Calculation, page 93).
+ */
 #define SHADE_RULES_RGB_CODE		0x8000
 
-// The light level's arithmetic: 1.0 in fix16, and 1000H, a sixteenth of it, one level.
+/// The light level's arithmetic: 1.0 in fix16, and 1000H, a sixteenth of it, one level.
 #define SHADE_RULES_FIX16_ONE		0x10000
+/**
+ * Right-shift in bits to divide a fix16 dot product by 1000H and obtain a light level; 12, which is one sixteenth of
+ * fix16's one.
+ */
 #define SHADE_RULES_LEVEL_SHIFT		12
 
-// A shift past these moves every bit of a 64-bit number out: C leaves a shift by 64 or more undefined, so the
-// depth level stops there (the result is already 0 or the top by then).
+/// A shift past these moves every bit of a 64-bit number out: C leaves a shift by 64 or more undefined, so the
+/// depth level stops there (the result is already 0 or the top by then).
 #define SHADE_RULES_SHIFT_RIGHT_MAX	63
+/**
+ * Largest left-shift a 64-bit depth level can take before the result is past every top; 31, beyond which
+ * render_depth_shift_grda returns the top instead.
+ */
 #define SHADE_RULES_SHIFT_LEFT_MAX	31
-// Levels of 32 bits or more: no top is kept but the 32 bits of the level.
+/// Levels of 32 bits or more: no top is kept but the 32 bits of the level.
 #define SHADE_RULES_LEVELS_LOG2_MAX	32
 
-// The light level of one light (LIGHT_FLAT_RULE_ONE_LEVEL): d is the light's direction, in the face's axes, dotted
-// with the face's normal (fix16_vec3_dot: the 64-bit sum of the three products floored by 2^16), and
-//
-//   level = (10000H - d) / 1000H, floored, for a face seen from its front
-//   level = (10000H + d) / 1000H, floored, for a face seen from its back
-//
-// kept from 0 to 31: a Gouraud entry, 16 for a light at a right angle to the normal, 31 for a normal against it
-// seen from the front, 0 for one along it. The floor is the arithmetic shift of a 64-bit number, so a negative one
-// goes down too.
+/// The light level of one light (LIGHT_FLAT_RULE_ONE_LEVEL): d is the light's direction, in the face's axes, dotted
+/// with the face's normal (fix16_vec3_dot: the 64-bit sum of the three products floored by 2^16), and
+///
+///   level = (10000H - d) / 1000H, floored, for a face seen from its front
+///   level = (10000H + d) / 1000H, floored, for a face seen from its back
+///
+/// kept from 0 to 31: a Gouraud entry, 16 for a light at a right angle to the normal, 31 for a normal against it
+/// seen from the front, 0 for one along it. The floor is the arithmetic shift of a 64-bit number, so a negative one
+/// goes down too.
+///
+/// @param d The light's direction in the face's axes dotted with the face's normal, the 64-bit sum of the three
+/// 	        products floored by 2^16.
+/// @param back true for a face seen from its back, false for one seen from its front.
+/// @return The light level kept from 0 to 31.
 static inline uint32_t
 light_level_one(int32_t d, bool back)
 {
@@ -62,9 +94,13 @@ light_level_one(int32_t d, bool back)
 	return (level > SHADE_RULES_CHANNEL_MAX) ? SHADE_RULES_CHANNEL_MAX : (uint32_t)level;
 }
 
-// A colour moved by a light level, as the VDP1 moves a part's colour by a Gouraud entry with the level in each
-// channel (Table 5.3): each 5-bit channel c of color becomes c + level - 16, kept from 0 to 31, and bit 15 is set,
-// whatever color's is, so the result is an RGB code.
+/// A colour moved by a light level, as the VDP1 moves a part's colour by a Gouraud entry with the level in each
+/// channel (Table 5.3): each 5-bit channel c of color becomes c + level - 16, kept from 0 to 31, and bit 15 is set,
+/// whatever color's is, so the result is an RGB code.
+///
+/// @param color The colour to move, its 5-bit channels.
+/// @param level The light level, 16 neutral, added to each channel.
+/// @return The colour with each channel moved by level - 16, kept from 0 to 31, and bit 15 set.
 static inline uint16_t
 light_level_color(uint16_t color, uint32_t level)
 {
@@ -82,11 +118,18 @@ light_level_color(uint16_t color, uint32_t level)
 	return lit;
 }
 
-// A face's colour lit by one light's level, for a caller that has a face's normal and the light in its own axes
-// and not libmic3d's lights: the light's direction dir turned into the face's axes, component k row k of turn
-// dotted with dir (fix16_mat33_vec3_mul), d that dotted with normal (fix16_vec3_dot), and color moved by
-// light_level_one(d, back). For a mesh drawn with a world rotation R, turn is R transposed (row k of it R's column
-// k), the turn render_mesh_xform gives the lights (W = L R).
+/// A face's colour lit by one light's level, for a caller that has a face's normal and the light in its own axes
+/// and not libmic3d's lights: the light's direction dir turned into the face's axes, component k row k of turn
+/// dotted with dir (fix16_mat33_vec3_mul), d that dotted with normal (fix16_vec3_dot), and color moved by
+/// light_level_one(d, back). For a mesh drawn with a world rotation R, turn is R transposed (row k of it R's column
+/// k), the turn render_mesh_xform gives the lights (W = L R).
+///
+/// @param turn The light's direction turned into the face's axes, row k of it the light's column k.
+/// @param dir The light's direction in world axes.
+/// @param normal The face's normal in its own axes.
+/// @param back true for a face seen from its back, false for one seen from its front.
+/// @param color The face's colour to move.
+/// @return The colour lit by the light's level.
 static inline uint16_t
 light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const fix16_vec3_t *normal, bool back,
     uint16_t color)
@@ -98,15 +141,22 @@ light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const 
 	return light_level_color(color, light_level_one(fix16_vec3_dot(&light, normal), back));
 }
 
-// A depth level by a shift (render_depth_cue_shift_set): 2^levels_log2 levels over 2^range_log2 keys from near,
-// each level 2^(range_log2 - levels_log2) keys deep,
-//
-//   level = (key - near) / 2^(range_log2 - levels_log2), floored, kept from 0 to 2^levels_log2 - 1
-//   CMDGRDA = table + level, its low 16 bits
-//
-// With range_log2 below levels_log2 it is the same arithmetic, (key - near) times 2^(levels_log2 - range_log2),
-// each key that many levels. A key below near takes level 0. With levels_log2 of 32 or more the level keeps its
-// 32 bits.
+/// A depth level by a shift (render_depth_cue_shift_set): 2^levels_log2 levels over 2^range_log2 keys from near,
+/// each level 2^(range_log2 - levels_log2) keys deep,
+///
+///   level = (key - near) / 2^(range_log2 - levels_log2), floored, kept from 0 to 2^levels_log2 - 1
+///   CMDGRDA = table + level, its low 16 bits
+///
+/// With range_log2 below levels_log2 it is the same arithmetic, (key - near) times 2^(levels_log2 - range_log2),
+/// each key that many levels. A key below near takes level 0. With levels_log2 of 32 or more the level keeps its
+/// 32 bits.
+///
+/// @param key The depth key to place between near and the far end of the range.
+/// @param near The depth key of the near end of the range.
+/// @param range_log2 The log2 of the number of keys in the range.
+/// @param levels_log2 The log2 of the number of depth levels, 32 or more keeps the level's 32 bits.
+/// @param table The base of the CMDGRDA table the level is added to.
+/// @return The low 16 bits of table + level.
 static inline uint16_t
 render_depth_shift_grda(int32_t key, int64_t near, uint32_t range_log2, uint32_t levels_log2, uint16_t table)
 {

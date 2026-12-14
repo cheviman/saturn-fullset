@@ -8,6 +8,9 @@
 #ifndef _JANUS_VDP2_TVMD_H_
 #define _JANUS_VDP2_TVMD_H_
 
+/// @file
+/// @brief VDP2 TV mode and TVSTAT registers: display timing, interlace, resolution and blanking.
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -35,36 +38,59 @@ __BEGIN_DECLS
 // 26-11-2026: 263 lines of 1708 cycles in 320 mode and of 1820 in 352); htmlsaturn's 262 (bus.js:689) was wrong.
 //? PAL's 313 lines are not measured on a console, so no API gives the line count yet.
 
+/// @brief Which field of an interlaced display the counters are scanning.
 typedef enum vdp2_tvmd_tv_field {
+    /// @brief The even field.
     VDP2_TVMD_TV_FIELD_SCAN_EVEN = 0,
+    /// @brief The odd field.
     VDP2_TVMD_TV_FIELD_SCAN_ODD  = 1
 } vdp2_tvmd_tv_field_t;
 
+/// @brief The TV standard the console is set to, from TVSTAT's PAL bit.
 typedef enum vdp2_tvmd_tv_standard {
+    /// @brief NTSC standard.
     VDP2_TVMD_TV_STANDARD_NTSC = 0,
+    /// @brief PAL standard.
     VDP2_TVMD_TV_STANDARD_PAL  = 1
 } vdp2_tvmd_tv_standard_t;
 
+/// @brief Interlace mode of the display, set through TVMD's LSMD bits.
 typedef enum vdp2_tvmd_interlace {
+    /// @brief No interlace.
     VDP2_TVMD_INTERLACE_NONE   = 0,
+    /// @brief Single interlace.
     VDP2_TVMD_INTERLACE_SINGLE = 1,
+    /// @brief Double interlace.
     VDP2_TVMD_INTERLACE_DOUBLE = 2
 } vdp2_tvmd_interlace_t;
 
+/// @brief Vertical resolution of the display.
 typedef enum vdp2_tvmd_vert {
+    /// @brief 224 lines.
     VDP2_TVMD_VERT_224 = 0,
+    /// @brief 240 lines.
     VDP2_TVMD_VERT_240 = 1,
+    /// @brief 256 lines.
     VDP2_TVMD_VERT_256 = 2
 } vdp2_tvmd_vert_t;
 
+/// @brief Horizontal resolution of the display.
 typedef enum vdp2_tvmd_horz {
+    /// @brief 320 pixels wide.
     VDP2_TVMD_HORZ_NORMAL_A  = 0, /* 320x */
+    /// @brief 352 pixels wide.
     VDP2_TVMD_HORZ_NORMAL_B  = 1, /* 352x */
+    /// @brief 640 pixels wide.
     VDP2_TVMD_HORZ_HIRESO_A  = 2, /* 640x */
+    /// @brief 704 pixels wide.
     VDP2_TVMD_HORZ_HIRESO_B  = 3, /* 704x */
+    /// @brief 320x480.
     VDP2_TVMD_HORZ_NORMAL_AE = 4, /* 320x480 */
+    /// @brief 352x480.
     VDP2_TVMD_HORZ_NORMAL_BE = 5, /* 352x480 */
+    /// @brief 640x480.
     VDP2_TVMD_HORZ_HIRESO_AE = 6, /* 640x480 */
+    /// @brief 704x480.
     VDP2_TVMD_HORZ_HIRESO_BE = 7  /* 704x480 */
 } vdp2_tvmd_horz_t;
 
@@ -74,16 +100,28 @@ typedef enum vdp2_tvmd_horz {
 // takes them: a V-blank wait or a PAL check in the middle of a frame no longer eats the Stunner's shot (#36).
 //? A read interrupted between its load of TVSTAT and the OR, by a handler that reads TVSTAT too, hands the flag
 //? to that handler one frame late; Janus's only such handler is the Stunner's, at VBLANK-IN.
+/// @brief TVSTAT bit 9: the H/V counters latched on an external signal; cleared when TVSTAT is read.
 #define VDP2_TVSTAT_EXLTFG 0x0200
+/// @brief TVSTAT bit 8: the H/V counters latched on an external sync signal; cleared when TVSTAT is
+/// read.
 #define VDP2_TVSTAT_EXSYFG 0x0100
 // EXTEN's EXLTEN (bit 9): 1 latches the H/V counters on the external signal, 0 when EXTEN is read (ST-058-R2,
 // EXTEN).
+/// @brief EXTEN bit 9 (EXLTEN): at 1 the H/V counters latch on the external signal, at 0 on a read of
+/// EXTEN.
 #define VDP2_EXTEN_EXLTEN  0x0200
 
 extern volatile uint16_t __vdp2_tvstat_latched;
 // The EXTEN Janus keeps during the display: EXLTEN while a Stunner is read (vdp2_tvmd_external_latch_set()).
 extern volatile uint16_t __vdp2_exten;
 
+/// @brief Reads TVSTAT and latches the EXLTFG and EXSYFG flags until a waiter takes them.
+/// @chip VDP2 (TVSTAT at VDP2_IOREG_BASE)
+/// @return The value read from TVSTAT.
+/// @par Example
+/// @code{.c}
+/// uint16_t tvstat = vdp2_tvmd_tvstat_get();
+/// @endcode
 static inline uint16_t __always_inline
 vdp2_tvmd_tvstat_get(void)
 {
@@ -96,12 +134,26 @@ vdp2_tvmd_tvstat_get(void)
     return tvstat;
 }
 
+/// @brief Whether the display is in V-BLANK-IN (retrace).
+/// @chip VDP2 (TVSTAT at VDP2_IOREG_BASE)
+/// @return True when TVSTAT's VBLANK bit is set.
+/// @par Example
+/// @code{.c}
+/// bool in = vdp2_tvmd_vblank_in();
+/// @endcode
 static inline bool __always_inline
 vdp2_tvmd_vblank_in(void)
 {
     return ((vdp2_tvmd_tvstat_get() & 0x0008) == 0x0008);
 }
 
+/// @brief Whether the display is in V-BLANK-OUT (active scan).
+/// @chip VDP2 (TVSTAT at VDP2_IOREG_BASE)
+/// @return True when TVSTAT's VBLANK bit is clear.
+/// @par Example
+/// @code{.c}
+/// bool out = vdp2_tvmd_vblank_out();
+/// @endcode
 static inline bool __always_inline
 vdp2_tvmd_vblank_out(void)
 {
@@ -110,6 +162,13 @@ vdp2_tvmd_vblank_out(void)
 
 // With the display off (TVMD's DISP 0) TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21): this wait
 // returns at once, and vdp2_tvmd_vblank_out_wait never returns. vdp2_tvmd_vblank_in_next_wait counts fields either way.
+/// @brief Waits until V-BLANK-IN starts (TVSTAT's VBLANK goes to 1).
+/// @chip VDP2 (TVSTAT)
+/// @details With the display off (TVMD's DISP 0) VBLANK reads 1 constantly, so this returns at once.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_vblank_in_wait();
+/// @endcode
 static inline void __always_inline
 vdp2_tvmd_vblank_in_wait(void)
 {
@@ -118,6 +177,13 @@ vdp2_tvmd_vblank_in_wait(void)
     /* Start of V-BLANK-IN */
 }
 
+/// @brief Waits until V-BLANK-OUT starts (TVSTAT's VBLANK goes to 0).
+/// @chip VDP2 (TVSTAT)
+/// @details With the display off (TVMD's DISP 0) VBLANK reads 1 constantly, so this never returns.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_vblank_out_wait();
+/// @endcode
 static inline void __always_inline
 vdp2_tvmd_vblank_out_wait(void)
 {
@@ -126,6 +192,12 @@ vdp2_tvmd_vblank_out_wait(void)
     /* Start of V-BLANK-OUT */
 }
 
+/// @brief Spins while EXTEN's bit 9 (EXLTEN) reads 1.
+/// @chip VDP2 (EXTEN)
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_extern_wait();
+/// @endcode
 static inline void __always_inline
 vdp2_tvmd_extern_wait(void)
 {
@@ -139,6 +211,13 @@ vdp2_tvmd_extern_wait(void)
 // read and back to __vdp2_exten after. The latch overwrites the counters, so a shot not yet taken is dropped, and
 // with it the EXLTFG an emulator sets on this path (Yabause does, Mednafen and the manual's "latched through
 // external signals" don't); libyaul polled TVSTAT until that flag read 0.
+/// @brief Latches the H/V counters by reading EXTEN with EXLTEN temporarily cleared.
+/// @chip VDP2 (EXTEN, TVSTAT)
+/// @details Clears EXLTEN for the read, restores it after, then clears the latched EXLTFG flag.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_extern_latch();
+/// @endcode
 static inline void __always_inline
 vdp2_tvmd_extern_latch(void)
 {
@@ -155,6 +234,13 @@ vdp2_tvmd_extern_latch(void)
     __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
 }
 
+/// @brief Returns the horizontal counter, masked to 10 bits.
+/// @chip VDP2 (HCNT)
+/// @return The horizontal counter value (0-1023).
+/// @par Example
+/// @code{.c}
+/// uint16_t hc = vdp2_tvmd_hcount_get();
+/// @endcode
 static inline uint16_t __always_inline
 vdp2_tvmd_hcount_get(void)
 {
@@ -163,6 +249,13 @@ vdp2_tvmd_hcount_get(void)
     return (vdp2_ioregs->hcnt & 0x03FF);
 }
 
+/// @brief Returns the vertical counter, masked to 10 bits.
+/// @chip VDP2 (VCNT)
+/// @return The vertical counter value (0-1023).
+/// @par Example
+/// @code{.c}
+/// uint16_t vc = vdp2_tvmd_vcount_get();
+/// @endcode
 static inline uint16_t __always_inline
 vdp2_tvmd_vcount_get(void)
 {
@@ -172,8 +265,11 @@ vdp2_tvmd_vcount_get(void)
 }
 
 // TVMD's LSMD (bits 7-6) and its double-density interlace (11B), ST-058-R2 TVMD.
+/// @brief Bit position of the LSMD field in TVMD (bits 7-6).
 #define VDP2_TVMD_LSMD_SHIFT  6
+/// @brief Mask for the LSMD field in TVMD.
 #define VDP2_TVMD_LSMD_MASK   0x0003
+/// @brief LSMD value selecting double-density interlace.
 #define VDP2_TVMD_LSMD_DOUBLE 0x0003
 
 // Waits for the field's line scanline. In double-density interlace VCNT holds the line in VCT9-VCT1 and the
@@ -182,6 +278,14 @@ vdp2_tvmd_vcount_get(void)
 // even field never saw VCNT 0 and ran a whole field more, inside the VBLANK-OUT handler: the next VBLANK-OUT
 // waited behind it and that field wrote no FBCR (#128).
 //ok, 27-11-2026
+/// @brief Waits until VCNT matches the given scanline, accounting for double-density interlace.
+/// @chip VDP2 (VCNT, TVMD)
+/// @details In double-density interlace the counter is shifted right by 1 to get the line number.
+/// @param scanline The line number to wait for (masked to 0-1023).
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_vcount_wait(0);
+/// @endcode
 static inline void __always_inline
 vdp2_tvmd_vcount_wait(uint16_t scanline)
 {
@@ -202,6 +306,13 @@ vdp2_tvmd_vcount_wait(uint16_t scanline)
     }
 }
 
+/// @brief Returns whether the console is PAL or NTSC from TVSTAT's bit 0.
+/// @chip VDP2 (TVSTAT)
+/// @return VDP2_TVMD_TV_STANDARD_PAL or VDP2_TVMD_TV_STANDARD_NTSC.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_tv_standard_t std = vdp2_tvmd_tv_standard_get();
+/// @endcode
 static inline vdp2_tvmd_tv_standard_t __always_inline
 vdp2_tvmd_tv_standard_get(void)
 {
@@ -214,18 +325,38 @@ vdp2_tvmd_tv_standard_get(void)
 //? Nominal rates. The exact ones come from the console's crystals and are not measured here: htmlsaturn
 //? runs NTSC at 60000/1001 fields per second and PAL at 50 (bus.js:645).
 //ok, 18-11-2026
+/// @brief Returns the nominal field rate: 50 for PAL, 60 for NTSC.
+/// @return 50 or 60 fields per second.
+/// @par Example
+/// @code{.c}
+/// uint8_t rate = vdp2_tvmd_refresh_rate_get();
+/// @endcode
 static inline uint8_t __always_inline
 vdp2_tvmd_refresh_rate_get(void)
 {
     return (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? 50 : 60;
 }
 
+/// @brief Returns the current field scan (even or odd) from TVSTAT's bit 1.
+/// @chip VDP2 (TVSTAT)
+/// @return VDP2_TVMD_TV_FIELD_SCAN_EVEN or VDP2_TVMD_TV_FIELD_SCAN_ODD.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_tv_field_t fs = vdp2_tvmd_field_scan_get();
+/// @endcode
 static inline vdp2_tvmd_tv_field_t __always_inline
 vdp2_tvmd_field_scan_get(void)
 {
     return (vdp2_tvmd_tv_field_t)((vdp2_tvmd_tvstat_get() >> 1) & 0x0001);
 }
 
+/// @brief Returns whether the VDP2 display is on (TVMD's DISP bit 15).
+/// @chip VDP2 (TVMD)
+/// @return true if DISP is set, false otherwise.
+/// @par Example
+/// @code{.c}
+/// bool on = vdp2_tvmd_display();
+/// @endcode
 static inline bool __always_inline
 vdp2_tvmd_display(void)
 {
@@ -234,26 +365,89 @@ vdp2_tvmd_display(void)
     return ((vdp2_ioregs->tvmd & 0x8000) == 0x8000);
 }
 
+/// @brief Clears TVMD's DISP bit to turn the display off.
+/// @chip VDP2 (TVMD)
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_display_clear();
+/// @endcode
 extern void vdp2_tvmd_display_clear(void);
+/// @brief Sets TVMD's DISP bit to turn the display on.
+/// @chip VDP2 (TVMD)
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_display_set();
+/// @endcode
 extern void vdp2_tvmd_display_set(void);
+/// @brief Writes the current display resolution into the given pointers.
+/// @param width Receives the horizontal resolution in pixels.
+/// @param height Receives the vertical resolution in lines.
+/// @par Example
+/// @code{.c}
+/// uint16_t w, h;
+/// vdp2_tvmd_display_res_get(&w, &h);
+/// @endcode
 extern void vdp2_tvmd_display_res_get(uint16_t *width, uint16_t *height);
+/// @brief Sets the display resolution, interlace mode, and CPU clock speed.
+/// @chip VDP2 (TVMD)
+/// @details May change the CPU clock and restart the slave CPU if the clock speed changes.
+/// @param interlace Interlace mode (NONE, SINGLE, or DOUBLE).
+/// @param horizontal Horizontal resolution and mode (NORMAL_A through HIRESO_BE).
+/// @param vertical Vertical resolution (224, 240, or 256 lines).
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
+///   VDP2_TVMD_VERT_224);
+/// @endcode
 extern void vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t horizontal,
   vdp2_tvmd_vert_t vertical);
+/// @brief Enables or disables the back screen border (TVMD's BDCLMD bit).
+/// @chip VDP2 (TVMD)
+/// @param enable true to enable the border, false to disable it.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_border_set(true);
+/// @endcode
 extern void vdp2_tvmd_border_set(bool enable);
 
 // Waits for the start of the V blank count times, from outside it: count fields, with the display on or off (#416).
 // On, by TVSTAT's VBLANK; off, when that bit reads 1 all the time, by the V counter, which it latches by reading
 // EXTEN (a Stunner's shot not yet taken is dropped, as in vdp2_tvmd_vcount_wait).
 //? The V counter running with the display off is not measured on a console (vdp2_tvmd.c).
+/// @brief Waits for the start of V-BLANK-IN a given number of times.
+/// @details Counts fields whether the display is on or off; with the display off it uses the V counter.
+/// @param count Number of V-BLANK-IN periods to wait for.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_vblank_in_next_wait(1);
+/// @endcode
 extern void vdp2_tvmd_vblank_in_next_wait(uint32_t count);
 
 // The Stunner's latch (#36, Stunner bulletin "Initialization" and "Reading Coordinates"): with enable, EXTEN's
 // EXLTEN goes to 1 in the register and in vdp2_sync()'s copy, so the H/V counters latch on port bit 6 (SMPC EXLE)
 // instead of on reads of EXTEN.
+/// @brief Sets or clears EXLTEN in EXTEN to control the external latch source.
+/// @chip VDP2 (EXTEN)
+/// @details Writes the register directly and updates the shadow copy used by vdp2_sync().
+/// @param enable true to set EXLTEN (latch on external signal), false to clear it.
+/// @par Example
+/// @code{.c}
+/// vdp2_tvmd_external_latch_set(true);
+/// @endcode
 extern void vdp2_tvmd_external_latch_set(bool enable);
 
 // Whether the counters latched on the external signal since the last call (TVSTAT's EXLTFG, kept by
 // vdp2_tvmd_tvstat_get()); if so, HCNT and VCNT as latched, 10 bits each (ST-058-R2, HCNT and VCNT).
+/// @brief Returns whether the counters latched on the external signal, and reads them.
+/// @chip VDP2 (TVSTAT, HCNT, VCNT)
+/// @param hcnt Receives the latched horizontal counter if a latch occurred.
+/// @param vcnt Receives the latched vertical counter if a latch occurred.
+/// @return true if a new latch was available, false otherwise.
+/// @par Example
+/// @code{.c}
+/// uint16_t hc, vc;
+/// bool latched = vdp2_tvmd_external_latch_get(&hc, &vc);
+/// @endcode
 extern bool vdp2_tvmd_external_latch_get(uint16_t *hcnt, uint16_t *vcnt);
 
 __END_DECLS

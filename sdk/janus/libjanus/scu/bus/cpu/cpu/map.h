@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_MAP_H_
 #define _JANUS_CPU_MAP_H_
 
+/// @file
+/// @brief CPU I/O register map: the cpu_ioregs_t layout at 0x0E00 and per-register address macros.
+
 #include <sys/cdefs.h>
 
 #include <scu/map.h>
@@ -206,6 +209,7 @@ typedef struct cpu_ioregs {
                         uint8_t  drcr1;
                 } __packed;
 
+                /// @brief Access to the DRCR bytes as an array; DRCR0 at 0x0E71, DRCR1 at 0x0E72.
                 uint8_t drcrn[2];
         };
 #pragma GCC diagnostic pop
@@ -498,10 +502,13 @@ typedef struct cpu_ioregs {
 #pragma GCC diagnostic ignored "-Wpedantic"
         union {
                 struct {
+                        /// @brief DMAC channel 0 registers: SAR0, DAR0, TCR0, CHCR0.
                         cpu_dmac_ioregs_t channel0;
+                        /// @brief DMAC channel 1 registers: SAR1, DAR1, TCR1, CHCR1.
                         cpu_dmac_ioregs_t channel1;
                 };
 
+                /// @brief Access to both DMAC channels as an array indexed 0 or 1.
                 cpu_dmac_ioregs_t channels[2];
         };
 #pragma GCC diagnostic pop

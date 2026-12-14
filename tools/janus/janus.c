@@ -3,10 +3,13 @@
  *    Description:  The SDK's command line: janus new makes a project from the installed template, janus add adds an optional library to one,
  *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
- *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45).
- *    Version:      0.3.0
+ *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
+ *                  chevoz's window (#739).
+ *    Version:      0.4.0
  *    Created:      18-11-2026
- *    Modified:     12-12-2026 (0.3.0: run, #45; 0.2.0: check and framecheck, #658), 26-11-2026
+ *    Modified:     13-12-2026 (0.4.0: run --window, chevoz with the disc, #739; --version names the SDK's version
+ *                  too, #737), 12-12-2026 (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and
+ *                  framecheck, #658), 26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -44,6 +47,14 @@ extern char **environ;
 #include "framecheck.h"
 #include "cJSON.h"
 #include "stb_image.h"
+
+/* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
+ * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
+ * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
+#define JANUS_TOOL_VERSION "0.4.0"
+#ifndef JANUS_SDK_VERSION
+#error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
+#endif
 
 /* ---- string helpers ---- */
 
@@ -1054,8 +1065,10 @@ static const char *const check_bios_names[][2] = {
 #define CHECK_BIOS_DEFAULT "us"
 #ifdef _WIN32
 #define CHECK_HEADLESS_NAME "chevoz_headless.exe"
+#define CHECK_WINDOW_NAME "chevoz.exe"
 #else
 #define CHECK_HEADLESS_NAME "chevoz_headless"
+#define CHECK_WINDOW_NAME "chevoz"
 #endif
 
 static void print_lines(const fc_lines *l)
@@ -1157,6 +1170,7 @@ out:
 typedef struct {
 	char *dir;       /* the file's folder: relative paths in it are from there */
 	char *native;    /* [emulator] native */
+	char *window;    /* [emulator] window: chevoz, the emulator with a window */
 	char *bios;      /* [bios] default: us, eur, jp or a file */
 	char *bios_dir;  /* [bios] dir */
 	char *firmware;  /* [cdblock] firmware */
@@ -1164,7 +1178,7 @@ typedef struct {
 
 static void free_ini(check_ini *ini)
 {
-	free(ini->dir); free(ini->native); free(ini->bios); free(ini->bios_dir); free(ini->firmware);
+	free(ini->dir); free(ini->native); free(ini->window); free(ini->bios); free(ini->bios_dir); free(ini->firmware);
 	memset(ini, 0, sizeof(*ini));
 }
 
@@ -1209,6 +1223,7 @@ static int read_ini(const char *path, check_ini *ini)
 				lower_ascii(key);
 				char **slot = NULL;
 				if (strcmp(section, "emulator") == 0 && strcmp(key, "native") == 0) slot = &ini->native;
+				else if (strcmp(section, "emulator") == 0 && strcmp(key, "window") == 0) slot = &ini->window;
 				else if (strcmp(section, "bios") == 0 && strcmp(key, "default") == 0) slot = &ini->bios;
 				else if (strcmp(section, "bios") == 0 && strcmp(key, "dir") == 0) slot = &ini->bios_dir;
 				else if (strcmp(section, "cdblock") == 0 && strcmp(key, "firmware") == 0) slot = &ini->firmware;
@@ -1395,13 +1410,14 @@ static char *find_ini(const char *root, const char *project, const char *config)
 typedef struct {
 	char *ini_file;	/* the emulator.ini read, NULL when there was none */
 	char *headless;
+	char *window;	/* chevoz: looked for only by janus run --window */
 	char *bios;
 	char *firmware;	/* NULL: the headless's own CD block */
 } emu_paths;
 
 static void free_emu_paths(emu_paths *p)
 {
-	free(p->ini_file); free(p->headless); free(p->bios); free(p->firmware);
+	free(p->ini_file); free(p->headless); free(p->window); free(p->bios); free(p->firmware);
 	memset(p, 0, sizeof(*p));
 }
 
@@ -1421,10 +1437,13 @@ static int resolve_emulator(const char *root, const char *project, const char *c
 	if (ini.native) {
 		out->headless = ini_path(&ini, ini.native);
 	} else {
-		/*? #657: the package puts the headless beside janus, in the install's bin/; until it does, a build's
-		   chevoz_headless is named in emulator.ini's [emulator] native. */
+		/* The SDK's package puts the headless beside janus, in the install's bin/ (#657, tools/package/package.py);
+		   an install made from the repository has none there, and names a build's in [emulator] native. */
 		out->headless = str_join(root, "bin/" CHECK_HEADLESS_NAME);
 	}
+	/* chevoz, the emulator with a window, is beside the headless in the package's bin/ (#739); a build of emu/ names
+	   its own in [emulator] window. Only janus run --window needs it, and says when it isn't there. */
+	out->window = ini.window ? ini_path(&ini, ini.window) : str_join(root, "bin/" CHECK_WINDOW_NAME);
 	if (!out->headless || !path_exists(out->headless)) {
 		fprintf(stderr, "janus: no headless at %s: set [emulator] native in an %s (--config, %s, the project's or "
 			"the install's share/janus/)\n", out->headless ? out->headless : "?", CHECK_INI_NAME, CHECK_INI_ENV);
@@ -1757,23 +1776,26 @@ static int run_attached(char *const *argv)
    preset's build folder (saturn by default; VS Code's launch.json asks for saturn-debug). Plain: the disc for n frames, its last frame written to the png.
    --gdb: the disc held before its first frame for gdb on 127.0.0.1:<port> (0: the system picks one; the headless says
    which on stderr, "GDB: listening on 127.0.0.1:<port>"). --mcp: the headless's MCP server on stdin and stdout, the
-   machine loaded by its tools. */
+   machine loaded by its tools. --window: the disc in chevoz's window, with the same BIOS, until the window is closed
+   (#739). */
 static int cmd_run(const char *root, int argc, char **argv)
 {
 	const char *project = ".", *config = NULL, *disc = NULL, *frames = RUN_FRAMES_DEFAULT, *png = NULL, *gdb = NULL;
 	const char *preset = RUN_PRESET_DEFAULT;
-	int mcp = 0, have_project = 0;
+	int mcp = 0, window = 0, have_project = 0, frames_given = 0;
 	for (int i = 2; i < argc; i++) {
 		const char *a = argv[i];
 		if (strcmp(a, "--mcp") == 0) {
 			mcp = 1;
+		} else if (strcmp(a, "--window") == 0) {
+			window = 1;
 		} else if (strcmp(a, "--config") == 0 || strcmp(a, "--disc") == 0 || strcmp(a, "--frames") == 0
 			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0) {
 			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a value\n", a); return 2; }
 			const char *v = argv[++i];
 			if (strcmp(a, "--config") == 0) config = v;
 			else if (strcmp(a, "--disc") == 0) disc = v;
-			else if (strcmp(a, "--frames") == 0) frames = v;
+			else if (strcmp(a, "--frames") == 0) { frames = v; frames_given = 1; }
 			else if (strcmp(a, "--png") == 0) png = v;
 			else if (strcmp(a, "--preset") == 0) preset = v;
 			else gdb = v;
@@ -1788,8 +1810,13 @@ static int cmd_run(const char *root, int argc, char **argv)
 			return 2;
 		}
 	}
-	if (mcp && gdb) {
-		fprintf(stderr, "janus: run takes --gdb or --mcp, not both\n");
+	if ((mcp + (gdb != NULL) + window) > 1) {
+		fprintf(stderr, "janus: run takes one of --gdb, --mcp and --window\n");
+		return 2;
+	}
+	/* The window runs until it is closed and shows every frame: a count of frames and a png are the plain run's. */
+	if (window && (frames_given || png)) {
+		fprintf(stderr, "janus: --window takes no --frames or --png\n");
 		return 2;
 	}
 	for (const char *c = gdb ? gdb : "0"; *c; c++) {
@@ -1828,7 +1855,20 @@ static int cmd_run(const char *root, int argc, char **argv)
 			fprintf(stderr, "janus: %s: no such disc\n", cue);
 			goto out;
 		}
-		if (gdb) {
+		if (window) {
+			if (!emu.window || !path_exists(emu.window)) {
+				fprintf(stderr, "janus: no chevoz at %s: set [emulator] window in an %s\n",
+					emu.window ? emu.window : "?", CHECK_INI_NAME);
+				goto out;
+			}
+			/* chevoz runs its own CD block, as the headless's --gdb does: it takes no firmware. */
+			if (emu.firmware) fprintf(stderr, "janus: --window runs chevoz's own CD block, not %s\n", emu.firmware);
+			args[0] = emu.window;
+			args[na++] = "--bios";
+			args[na++] = emu.bios;
+			args[na++] = "--disc";
+			args[na++] = cue;
+		} else if (gdb) {
 			/* The headless's --gdb runs its own CD block: it takes no firmware. */
 			if (emu.firmware) fprintf(stderr, "janus: --gdb runs the headless's own CD block, not %s\n", emu.firmware);
 			args[na++] = "--gdb";
@@ -1861,11 +1901,12 @@ static int cmd_run(const char *root, int argc, char **argv)
 		}
 	}
 	args[na] = NULL;
-	if (!mcp && !gdb) printf("janus: %s, %s frames; the last frame: %s\n", cue, frames, frame);
+	if (window) printf("janus: %s in chevoz's window\n", cue);
+	else if (!mcp && !gdb) printf("janus: %s, %s frames; the last frame: %s\n", cue, frames, frame);
 	fflush(stdout);
 	rc = run_attached(args);
 	if (rc < 0) {
-		fprintf(stderr, "janus: %s did not start\n", emu.headless);
+		fprintf(stderr, "janus: %s did not start\n", args[0]);
 		rc = 2;
 	}
 
@@ -1884,7 +1925,7 @@ static void print_usage(FILE *f)
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
-	fprintf(f, "                 [--frames <n>] [--png <file>] | [--gdb <port>] | [--mcp]\n");
+	fprintf(f, "                 [--frames <n>] [--png <file>] | [--gdb <port>] | [--mcp] | [--window]\n");
 	fprintf(f, "       janus --version\n");
 	fprintf(f, "       janus --help\n");
 }
@@ -1935,7 +1976,7 @@ int main(int c_argc, char **c_argv)
 	const char *cmd = argv[1];
 
 	if (strcmp(cmd, "--version") == 0) {
-		printf("janus 0.3.0\n");
+		printf("janus %s, Janus SDK %s\n", JANUS_TOOL_VERSION, JANUS_SDK_VERSION);
 		rc = 0;
 		goto done;
 	}

@@ -11,6 +11,9 @@
 #ifndef _JANUS_KERNEL_MM_LWRAM_H_
 #define _JANUS_KERNEL_MM_LWRAM_H_
 
+/// @file
+/// @brief The low work RAM allocator: malloc, memalign, realloc and free for the 1 MB at 0x00200000.
+
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -43,20 +46,30 @@ __BEGIN_DECLS
 
 /// @brief A block of @p n bytes from low work RAM, 4-aligned (TLSF's alignment on a 32-bit CPU), or NULL when
 /// no block that big is free or there is no heap.
+/// @param n Size in bytes of the block to allocate.
+/// @return Pointer to the allocated block, or NULL if no block that big is free or there is no heap.
 extern void *lwram_malloc(size_t n);
 
 /// @brief A block of @p n bytes from low work RAM whose address is a multiple of @p align (a power of 2), or NULL.
+/// @param align Alignment in bytes, a power of 2.
+/// @param n Size in bytes of the block to allocate.
+/// @return Pointer to the allocated block, or NULL on failure or when there is no heap.
 extern void *lwram_memalign(size_t align, size_t n);
 
 /// @brief @p old resized to @p n bytes, its bytes kept up to the smaller size, maybe moved; NULL leaves @p old as
 /// it was. @p old NULL is lwram_malloc.
+/// @param old Pointer to a previously allocated block, or NULL to allocate a new one.
+/// @param n New size in bytes.
+/// @return Pointer to the resized block, or NULL on failure or when there is no heap.
 extern void *lwram_realloc(void *old, size_t n);
 
 /// @brief Gives back a block from lwram_malloc, lwram_memalign or lwram_realloc. NULL does nothing.
+/// @param addr Pointer to a block returned by lwram_malloc, lwram_memalign or lwram_realloc.
 extern void lwram_free(void *addr);
 
 /// @brief Whether low work RAM has a heap: false when a stack there leaves too little below its end. Makes the
 /// heap when it can.
+/// @return true if low work RAM has a heap, false if a stack there leaves too little below its end.
 extern bool lwram_heap_present(void);
 
 /// @}

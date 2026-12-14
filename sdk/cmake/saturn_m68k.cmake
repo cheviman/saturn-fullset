@@ -4,9 +4,9 @@
 #               binary inside an SH-2 program, which copies it into sound RAM; saturn_add_sound_driver():
 #               Janus's 68000 sound driver (sdk/sound) inside an SH-2 program, for libjanus's scsp_sound_*
 #               API (#106). No shell.
-# Version:      0.5.0
+# Version:      0.6.0
 # Created:      21-11-2026
-# Modified:     02-12-2026
+# Modified:     12-12-2026 (0.6.0: the package's m68k-elf, #657), 02-12-2026
 # Author:       Sebastian Toyos
 
 #   saturn_add_m68k_program(<name>
@@ -40,12 +40,20 @@
 # never stops the configure: for a folder of the SDK's own build that has a 68k program only when the toolchain is
 # there (the stream sample, #175), since a project with no 68k program doesn't need it.
 #
-# The 68k toolchain is looked for in SATURN_M68K_TOOLCHAIN (a CMake variable or an environment variable),
-# and by default where janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR):
-# ~/.local/x-tools/m68k-elf. A project with no 68k program doesn't need it: it is looked for only when
-# saturn_add_m68k_program is called.
+# The 68k toolchain is looked for in SATURN_M68K_TOOLCHAIN (a CMake variable or an environment variable); in an
+# installed Janus, then in its m68k-elf folder, where the SDK's package holds it (#657); and by default where
+# janus-build-scripts' crosstool-ng configuration installs it (CT_PREFIX_DIR): ~/.local/x-tools/m68k-elf. A project
+# with no 68k program doesn't need it: it is looked for only when saturn_add_m68k_program is called.
 
 include_guard(GLOBAL)
+
+# Installed, this file is <prefix>/share/janus/cmake/saturn_m68k.cmake, beside JanusConfig.cmake (as sh2eb-elf.cmake
+# tells an install from the repository), and the package's 68k toolchain is <prefix>/m68k-elf: a global property, since
+# the functions below run in the scope of the folder that calls them, not this file's.
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/JanusConfig.cmake")
+	get_filename_component(_saturn_m68k_packaged "${CMAKE_CURRENT_LIST_DIR}/../../../m68k-elf" ABSOLUTE)
+	set_property(GLOBAL PROPERTY SATURN_M68K_PACKAGED "${_saturn_m68k_packaged}")
+endif()
 
 function(_saturn_m68k_tools)
 	# Set here and not at this file's top: a function sees the variables of the folder that calls it, not those
@@ -85,9 +93,12 @@ macro(_saturn_m68k_lookup)
 	else()
 		set(_exe "")
 	endif()
+	get_property(_saturn_m68k_packaged GLOBAL PROPERTY SATURN_M68K_PACKAGED)
 	if(NOT SATURN_M68K_TOOLCHAIN)
 		if(DEFINED ENV{SATURN_M68K_TOOLCHAIN})
 			set(SATURN_M68K_TOOLCHAIN "$ENV{SATURN_M68K_TOOLCHAIN}")
+		elseif(_saturn_m68k_packaged AND EXISTS "${_saturn_m68k_packaged}/bin/${SATURN_M68K_PREFIX}-gcc${_exe}")
+			set(SATURN_M68K_TOOLCHAIN "${_saturn_m68k_packaged}")
 		elseif(DEFINED ENV{HOME})
 			set(SATURN_M68K_TOOLCHAIN "$ENV{HOME}/.local/x-tools/${SATURN_M68K_PREFIX}")
 		else()

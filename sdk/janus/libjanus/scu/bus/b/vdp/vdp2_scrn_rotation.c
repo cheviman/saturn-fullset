@@ -8,6 +8,7 @@
 #include <assert.h>
 
 #include <vdp2/cram.h>
+#include <vdp2/fields.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
 
@@ -56,18 +57,21 @@ vdp2_scrn_rotation_cell_format_set(const vdp2_scrn_cell_format_t *cell_format,
     vdp2_scrn_pnd_set(cell_format);
 }
 
+/* RPMD's mode is bits 1 and 0 (ST-058-R2 6.3, Rotation Parameter Mode Register, p. 162): both are cleared before
+ * the new mode goes in, so a mode 2 or 3 doesn't stay under a later 0 or 1 (#728). */
 void
 vdp2_scrn_rotation_rp_mode_set(const vdp2_scrn_rotation_params_t *rotation_params)
 {
-    _state_vdp2()->shadow_regs.rpmd &= 0xFFFE;
-    _state_vdp2()->shadow_regs.rpmd |= rotation_params->rp_mode;
+    _state_vdp2()->shadow_regs.rpmd &= (uint16_t)~VDP2_FIELDS_RPMD;
+    _state_vdp2()->shadow_regs.rpmd |= rotation_params->rp_mode & VDP2_FIELDS_RPMD;
 }
 
+/* RPTA holds the table's address in words, not bytes (ST-058-R2 6.3, p. 158-159; Figure 6.4's example, p. 156):
+ * vdp2_scrn_rotation_table_address_set's rule, the only one in Janus (#672). */
 void
 vdp2_scrn_rotation_rp_table_set(const vdp2_scrn_rotation_params_t *rotation_params)
 {
-    _state_vdp2()->shadow_regs.rptau = VDP2_VRAM_BANK(rotation_params->rp_table_base);
-    _state_vdp2()->shadow_regs.rptal = rotation_params->rp_table_base & 0xFFFE;
+    vdp2_scrn_rotation_table_address_set(rotation_params->rp_table_base);
 }
 
 void
@@ -147,6 +151,9 @@ vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *rotation_param
     }
 }
 
+/* KTCTL holds parameter A's coefficient fields in bits 4 to 0 and B's in bits 12 to 8 (ST-058-R2 6.4, Coefficient
+ * Table Control Register, p. 168-169): each call clears its own parameter's fields, the other's kept, before writing
+ * them, so a table once enabled can be turned off and its mode changed (#729). */
 void
 vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_params)
 {
@@ -155,7 +162,7 @@ vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_
 
     switch (rotation_params->rp_mode) {
     case VDP2_SCRN_RP_MODE_0:
-        _state_vdp2()->shadow_regs.ktctl &= 0xFFFF;
+        _state_vdp2()->shadow_regs.ktctl &= (uint16_t)~VDP2_FIELDS_KTCTL_FIELDS;
 
         if (coeff_params->enable) {
             _state_vdp2()->shadow_regs.ktctl |= (coeff_params->enable << 0) |
@@ -165,7 +172,7 @@ vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_
         }
         break;
     case VDP2_SCRN_RP_MODE_1:
-        _state_vdp2()->shadow_regs.ktctl &= 0xFFFF;
+        _state_vdp2()->shadow_regs.ktctl &= (uint16_t)~(VDP2_FIELDS_KTCTL_FIELDS << VDP2_FIELDS_KTCTL_RB_SHIFT);
 
         if (coeff_params->enable) {
             _state_vdp2()->shadow_regs.ktctl |= (coeff_params->enable << 8) |

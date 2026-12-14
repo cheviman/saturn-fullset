@@ -4,9 +4,10 @@
 #	              with their members, the enumerations, the constants, the prototypes and the variables, each
 #	              header under the name a program includes. The macros are written by hand beside them
 #	              (<header>_macros.h), from the behavior interface.json gives each one in words.
-#	Version:      0.2.0
+#	Version:      0.3.0
 #	Created:      28-11-2026
-#	Modified:     08-12-2026 (0.2.0: sgl_names.txt, the names the build keeps out of every other library, #484)
+#	Modified:     13-12-2026 (0.3.0: each declaration's doc comment from docs.txt, #44); 08-12-2026 (0.2.0:
+#	              sgl_names.txt, the names the build keeps out of every other library, #484)
 #	Author:       Sebastian Toyos
 #
 #	The clean room (docs/cleanroom.md): this side reads only spec/, the hardware manuals and Janus. Nothing
@@ -14,6 +15,11 @@
 #
 #	    py sdk/janus/libsgl/gen_interface.py           writes include/*.h, interface_check.c and sgl_names.txt
 #	    py sdk/janus/libsgl/gen_interface.py --check   fails if a written file differs from what it would write
+#
+#	docs.txt holds each name's documentation, in our words (#44): what it is, which of our libraries' calls it
+#	goes to and its SGL exceptions, from libsgl's code. Each block, "@@ <name>" and its text, becomes the
+#	/** */ comment right above the declaration (a member is "<type>.<member>", an enumerator its own name),
+#	so clangd shows it on hover. interface.json says nothing in words but for the macros, so the text lives here.
 #
 #	interface_check.c asserts, at compile time, every structure's size and every member's offset, every
 #	enumeration's size and values and every constant's value, size and signedness against interface.json:
@@ -34,12 +40,15 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 SPEC = os.path.join(ROOT, "spec", "sgl", "interface.json")
 INCLUDE_DIR = os.path.join(HERE, "include")
 CHECK_FILE = os.path.join(HERE, "interface_check.c")
+DOCS_FILE = os.path.join(HERE, "docs.txt")
 NAMES_FILE = os.path.join(HERE, "sgl_names.txt")
 
 # libsgl's own header, which interface.json doesn't list (README.md, "The parts"), is SGL's face too.
 OWN_HEADERS = ["libsgl.h"]
 
 DATE = "28-11-2026"
+WIDTH = 120	# the repository's line, with a tab as 8 columns
+TAB = 8
 AUTHOR = "Sebastian Toyos"
 
 # The headers a program includes that interface.json doesn't list: none since #258, which lists sega_pcm.h
@@ -74,6 +83,101 @@ def header_comment(name, description):
 		" *    Written by gen_interface.py from spec/sgl/interface.json (#18, #22): edit the generator, not\n"
 		" *    this file.\n"
 		" */\n")
+
+
+def load_docs(path):
+	"""docs.txt's blocks: "@@ <name>" on a line, then the text, until the next "@@" or the end. "#" lines before
+	the first block are the file's own comments."""
+	docs, key = {}, None
+	if not os.path.exists(path):
+		return docs
+	with open(path, encoding="utf-8") as f:
+		for raw in f.read().splitlines():
+			if raw.startswith("@@ "):
+				key = raw[3:].strip()
+				if key in docs:
+					raise SystemExit(f"gen_interface: docs.txt has two blocks for {key}")
+				docs[key] = []
+			elif key is not None:
+				docs[key].append(raw.rstrip())
+	for key, body in docs.items():
+		while body and not body[-1].strip():
+			body.pop()
+		while body and not body[0].strip():
+			body.pop(0)
+	return docs
+
+
+def doc_comment(body, pad):
+	"""A doc block's /** */ lines at indentation pad: one line when it fits, else a paragraph a run of lines
+	cut at WIDTH, the code between @code and @endcode as written."""
+	text = [l.strip() for l in body if l.strip()]
+	if not text:
+		return []
+	if len(text) == 1 and not text[0].startswith("@code"):
+		one = f"{pad}/** {text[0]} */"
+		if len(one.expandtabs(TAB)) <= WIDTH:
+			return [one]
+	out, para, code = [f"{pad}/**"], [], False
+
+	def flush():
+		line = f"{pad} *"
+		for w in " ".join(para).split():
+			if line != f"{pad} *" and len(f"{line} {w}".expandtabs(TAB)) > WIDTH:
+				out.append(line)
+				line = f"{pad} *"
+			line += " " + w
+		if para:
+			out.append(line)
+		para.clear()
+
+	for l in body:
+		t = l.strip()
+		if code:
+			if t.startswith("@endcode"):
+				out.append(f"{pad} * @endcode")
+			else:
+				out.append(f"{pad} * {l.rstrip()}".rstrip())
+			code = not t.startswith("@endcode")
+		elif t.startswith("@code"):
+			flush()
+			out.append(f"{pad} * {t}")
+			code = True
+		elif not t:
+			flush()
+			out.append(f"{pad} *")
+		else:
+			if t.startswith("@") and para:
+				flush()
+			para.append(t)
+	flush()
+	out.append(f"{pad} */")
+	return out
+
+
+DOCS = {}
+
+
+def doc(key, pad=""):
+	return doc_comment(DOCS.get(key, []), pad)
+
+
+def doc_after(key, pad, line):
+	"""line with its member's doc after it, /**< */: Doxygen gives a doc block above "struct {" to the anonymous
+	type, not to the member it declares, so a nested member's doc goes after its name."""
+	words = " ".join(l.strip() for l in DOCS.get(key, []) if l.strip()).split()
+	if not words:
+		return [line]
+	one = f"{line} /**< {' '.join(words)} */"
+	if len(one.expandtabs(TAB)) <= WIDTH:
+		return [one]
+	out, cur = [f"{line} /**<"], f"{pad} *"
+	for w in words:
+		if cur != f"{pad} *" and len(f"{cur} {w}".expandtabs(TAB)) > WIDTH:
+			out.append(cur)
+			cur = f"{pad} *"
+		cur += " " + w
+	return out + [cur, f"{pad} */"]
 
 
 def c_type(text):
@@ -204,8 +308,9 @@ class Interface:
 		return out
 
 
-def body_text(body, indent):
-	"""A struct or union body, members at their declared types, nested anonymous ones written in place."""
+def body_text(body, indent, path):
+	"""A struct or union body, members at their declared types, nested anonymous ones written in place; path is
+	the docs' key of the body ("<type>." and the members above it)."""
 	pad = "\t" * indent
 	lines = []
 	for m in body["members"]:
@@ -213,10 +318,11 @@ def body_text(body, indent):
 		if isinstance(t, dict):
 			if t["kind"] in ("struct", "union"):
 				lines.append(f"{pad}{t['kind']} {{")
-				lines.extend(body_text(t, indent + 1))
-				lines.append(f"{pad}}} {m['name']};")
+				lines.extend(body_text(t, indent + 1, f"{path}{m['name']}."))
+				lines += doc_after(path + m["name"], pad, f"{pad}}} {m['name']};")
 				continue
 			raise SystemExit(f"gen_interface: member {m['name']} of kind {t['kind']}")
+		lines += doc(path + m["name"], pad)
 		lines.append(f"{pad}{declare(t, m['name'])};")
 	return lines
 
@@ -224,24 +330,26 @@ def body_text(body, indent):
 def enum_text(head, body, tail):
 	lines = [f"{head} {{"]
 	for value_name, value in body["values"]:
+		lines += doc(value_name, "\t")
 		lines.append(f"\t{value_name} = {value},")
 	lines.append(f"}}{tail};")
 	return lines
 
 
 def type_text(name, t):
+	head = doc(name)
 	if t["kind"] == "typedef":
 		body = t["is"]
 		if isinstance(body, str):
-			return [f"typedef {declare(body, name)};"]
+			return head + [f"typedef {declare(body, name)};"]
 		if body["kind"] in ("struct", "union"):
-			return [f"typedef {body['kind']} {{"] + body_text(body, 1) + [f"}} {name};"]
+			return head + [f"typedef {body['kind']} {{"] + body_text(body, 1, f"{name}.") + [f"}} {name};"]
 		if body["kind"] == "enum":
-			return enum_text("typedef enum", body, f" {name}")
+			return head + enum_text("typedef enum", body, f" {name}")
 	if t["kind"] == "struct":
-		return [f"{name} {{"] + body_text(t, 1) + ["};"]
+		return head + [f"{name} {{"] + body_text(t, 1, f"{name}.") + ["};"]
 	if t["kind"] == "enum":
-		return enum_text(name, t, "")
+		return head + enum_text(name, t, "")
 	raise SystemExit(f"gen_interface: type {name} of kind {t['kind']}")
 
 
@@ -271,7 +379,9 @@ def write_header(iface, header):
 		desc = "SGL's header of this name, which a SaturnRingLib program includes: none of its names is used yet"
 	else:
 		desc = f"SGL's header of this name, the {provides} names of it interface.json gives"
-	out = [header_comment(header, desc), f"#ifndef {guard(header)}", f"#define {guard(header)}", ""]
+	out = [header_comment(header, desc)]
+	out += doc_comment(["@file", f"@brief {desc}."], "") + [""]
+	out += [f"#ifndef {guard(header)}", f"#define {guard(header)}", ""]
 	out += ["#include <stdbool.h>", "#include <stddef.h>", "#include <stdint.h>"]
 	for dep in iface.header_deps(header):
 		out.append(f'#include "{dep}"')
@@ -280,7 +390,9 @@ def write_header(iface, header):
 	consts = sorted((n, c) for n, c in iface.data["constants"].items() if c["header"] == header)
 	if consts:
 		out.append("/* The constants, with the value, size and signedness interface.json gives each. */")
-		out += [constant_text(n, c) for n, c in consts]
+		for n, c in consts:
+			out += doc(n)
+			out.append(constant_text(n, c))
 		out.append("")
 
 	types = iface.ordered_types(header)
@@ -298,11 +410,13 @@ def write_header(iface, header):
 		out.append("/* What the program defines and the library reads (the work area), and what the library")
 		out.append(" * defines and the program reads: interface.json's defined_by. */")
 		for n, v in variables:
+			out += doc(n)
 			out.append(f"extern {declare(v['type'], n)}; /* defined by the {v['defined_by']} */")
 		out.append("")
 
 	functions = sorted((n, f) for n, f in iface.data["functions"].items() if f["header"] == header)
 	for n, f in functions:
+		out += doc(n)
 		params = ", ".join(c_type(p) for p in f["params"]) or "void"
 		out.append(f"extern {c_type(f['returns'])} {n}({params});")
 	if functions:
@@ -373,6 +487,7 @@ def main():
 	args = parser.parse_args()
 	with open(SPEC, encoding="utf-8") as f:
 		iface = Interface(json.load(f))
+	DOCS.update(load_docs(DOCS_FILE))
 	files = {os.path.join(INCLUDE_DIR, h): write_header(iface, h) for h in iface.headers}
 	files[CHECK_FILE] = write_check(iface)
 	files[NAMES_FILE] = write_names(iface)

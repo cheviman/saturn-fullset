@@ -44,10 +44,6 @@
 #define IREG0_STATUS      0x01
 #define IREG2_INTBACK     0xF0
 
-/* SF: 1 while a command runs. The SH-2 sets it before issuing one and the SMPC clears it when the
- * command ends (ST-169 section 2.2). */
-#define SMPC_SF_BUSY      0x01
-
 /* SR */
 #define NPE               0x20 /* Remaining Peripheral Existence */
 #define PDL               0x40 /* Peripheral Data Location */
@@ -232,7 +228,10 @@ __smpc_peripheral_vblank_in(void)
                         return;
                 }
         }
-        if (MEMORY_READ(8, SMPC(SF)) & SMPC_SF_BUSY) {
+        // SF taken here, before anything is changed: a command of the slave's or one the program started holds the
+        // SMPC, and this field's INTBACK is skipped. The claim makes one try at the other CPU's lock (smpc_smc.c, #745),
+        // as this handler can't wait for the other CPU.
+        if (!smpc_smc_claim(false)) {
                 return;
         }
         if (_intback_pending) {
@@ -267,8 +266,7 @@ __smpc_peripheral_vblank_in(void)
         }
         _ireg1 = ireg1;
 
-        // SF first, then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
-        MEMORY_WRITE(8, SMPC(SF), SMPC_SF_BUSY);
+        // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
         MEMORY_WRITE(8, IREG(0), IREG0_STATUS);
         MEMORY_WRITE(8, IREG(1), ireg1);
         MEMORY_WRITE(8, IREG(2), IREG2_INTBACK);
@@ -494,11 +492,14 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
          * With no bytes the INTBACK before, nothing was pressed then: the button bytes, which held and released are
          * read from, go in released, and the other bytes, with no earlier reading, as this INTBACK's (#467). Before,
          * they were the bytes of the last peripheral there, so a pad plugged in again held what it held when it was
-         * pulled out. */
+         * pulled out.
+         * The same for a byte past the size the peripheral had the INTBACK before (peripheral->size, still that
+         * one's here): it had no reading then (#557). A 3D pad going from digital mode to analog grows from 2 bytes
+         * to 6, and its axes' previous bytes were the ones of the last time it was in analog mode. */
         for (uint32_t i = 0; i < size; i++) {
                 const uint8_t byte = PC_GET_DATA_BYTE(_oreg_offset, i);
 
-                if (had_data) {
+                if (had_data && (i < peripheral->size)) {
                         peripheral->previous_data[i] = peripheral->data[i];
                 } else {
                         peripheral->previous_data[i] = (i < SMPC_PAD_BUTTON_BYTES) ?

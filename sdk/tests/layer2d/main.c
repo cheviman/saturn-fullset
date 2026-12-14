@@ -5,9 +5,10 @@
  *                  Gouraud tables are placed and loaded by the layer (#121); the planes are still by hand, as
  *                  a program does it today with Janus. layer2d.py checks what it leaves in the chips against
  *                  what it works out from scene.h.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      21-11-2026
  *    Modified:     23-11-2026
+ *                  13-12-2026 (0.3.1: vdp2_cram_mode_set given the mode, not mode 0's size, #730)
  *    Author:       Sebastian Toyos
  */
 
@@ -46,6 +47,11 @@
 #define DRAWN_ROW_MOVED (-1)
 #define DRAWN_MOVED_DX 0
 #endif
+
+// RAMCTL's colour RAM mode 0: 1024 colours of 5 bits a channel, the mode the palettes are written in (CRMD = 00;
+// ST-058-R2 3.4, Color RAM Mode, p. 43-45). vdp2_cram_mode_set takes the mode's number; VDP2_CRAM_MODE_0_SIZE, the
+// bytes it fills, was passed before #730 and landed as mode 0 only because 800H << 12 is cut to 0 in RAMCTL's 16 bits.
+#define CRAM_MODE_RGB555_1024 0
 
 #if LAYER2D_CONTROL == LAYER2D_CONTROL_PLANE_SCROLLED
 #define DRAWN_NBG0_SCROLL_X (SCENE_NBG0_SCROLL_X + 1)
@@ -140,7 +146,7 @@ _scene_vdp2_set(void)
 	vdp2_vram_control_set(&vram_ctl);
 
 	// Mode 0: RGB555, 1024 colours, the mode the scene's palettes are written in.
-	vdp2_cram_mode_set(VDP2_CRAM_MODE_0_SIZE);
+	vdp2_cram_mode_set(CRAM_MODE_RGB555_1024);
 
 	// Colour RAM: each plane's 16 colours at the slot its palette number names (16 entries a palette).
 	volatile uint16_t * const cram_nbg0 =

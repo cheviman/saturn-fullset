@@ -4,15 +4,17 @@
  *                  with the Janus setters it calls (#571): libsgl's copy of the registers is Janus's shadow, so the
  *                  shadow here is the test's, between its guard words (sgl_internal.h), and a setter that writes
  *                  outside it is caught as libsgl's own writes are.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
  *    Modified:     08-12-2026 (0.2.0: Janus's register-level calls and its writes to the bus, #581)
+ *                  13-12-2026 (0.2.1: vdp2_ioregs_t's layout is the Saturn's on every compiler, #742)
  *    Author:       Sebastian Toyos
  *
  *    The setters reach only the shadow, by name, as in sdk/tests/vdp2/host/vdp-internal.h, whose other stubs
- *    (assert.h, gamemath/fix16.h, scu/map.h) the test takes from there. vdp2_ioregs_t has an unnamed 16-bit field,
- *    which MinGW's and MSVC's bit-field rule lays out apart (MSVC pads the union to 296): the test builds with
- *    -mno-ms-bitfields, and the size check below stops any build where the shadow isn't the Saturn's 288 bytes.
+ *    (assert.h, gamemath/fix16.h, scu/map.h) the test takes from there. vdp2_ioregs_t had an unnamed 16-bit field,
+ *    which MinGW's and MSVC's bit-field rule laid out apart (296 bytes); since #742 it is a named field and
+ *    vdp2/map.h checks the size and every offset on any compiler. The test still builds with -mno-ms-bitfields, and
+ *    the size check below stays.
  */
 
 #ifndef SGL_REGISTERS_VDP_INTERNAL_H

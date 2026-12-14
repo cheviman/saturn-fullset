@@ -2,9 +2,10 @@
  *    Name:         fix16_mat43_stack.h
  *    Description:  A stack of fix16_mat43_t and the transforms that change a matrix in place: multiplied, moved,
  *                  scaled and turned about x, y or z by a given sine and cosine (#569)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.2.0: the stack started at a level, fix16_mat43_stack_level_init, #585)
+ *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *                  09-12-2026 (0.2.0: the stack started at a level, fix16_mat43_stack_level_init, #585)
  *    Author:       Sebastian Toyos
  *
  *    A fix16_mat43_t takes a point p to rotation p + translation, p a column (fix16_mat43_mul's convention). Every
@@ -38,6 +39,12 @@
  *    | turned about x, y or z          | fix16_mat43_inplace_x_sincos_rotate, _y_, _z_               |
  *    | its rotation transposed         | fix16_mat33_inplace_transpose on its rotation               |
  *    | a point, a vector through it    | fix16_mat43_pos3_mul, fix16_mat43_vec3_mul                  |
+ */
+
+/**
+ * @file
+ * @brief A stack of fix16_mat43_t and the transforms that change a matrix in place: multiplied, moved, scaled and
+ * turned about x, y or z by a given sine and cosine (#569).
  */
 
 #ifndef _JANUS_GAMEMATH_FIX16_MAT43_STACK_H_
@@ -81,6 +88,9 @@ extern bool fix16_mat43_stack_level_init(fix16_mat43_stack_t *stack, fix16_mat43
     uint32_t level);
 
 /// @brief The current matrix.
+///
+/// @param stack The stack whose current matrix is wanted.
+/// @return The current matrix at the stack's level.
 static inline fix16_mat43_t *
 fix16_mat43_stack_top(fix16_mat43_stack_t *stack)
 {
@@ -90,40 +100,67 @@ fix16_mat43_stack_top(fix16_mat43_stack_t *stack)
 /// @brief A copy of the current matrix becomes the current matrix, one level up.
 ///
 /// @returns false, and the stack unchanged, when its last level is the current one.
+///
+/// @param stack The stack; a copy of its current matrix becomes the current one, one level up.
 extern bool fix16_mat43_stack_push(fix16_mat43_stack_t *stack);
 
 /// @brief The unit matrix becomes the current matrix, one level up.
 ///
 /// @returns false, and the stack unchanged, when its last level is the current one.
+///
+/// @param stack The stack; the unit matrix becomes its current matrix, one level up.
 extern bool fix16_mat43_stack_identity_push(fix16_mat43_stack_t *stack);
 
 /// @brief The matrix one level down becomes the current one again.
 ///
 /// @returns false, and the stack unchanged, at level 0.
+///
+/// @param stack The stack; the matrix one level down becomes the current one again.
 extern bool fix16_mat43_stack_pop(fix16_mat43_stack_t *stack);
 
 /// @brief @p m0 becomes @p m0 x @p m1 (fix16_mat43_mul's product): @p m1 may be @p m0.
+///
+/// @param m0 Becomes @p m0 x @p m1.
+/// @param m1 The right factor; may be @p m0.
 extern void fix16_mat43_inplace_mul(fix16_mat43_t *m0, const fix16_mat43_t *m1);
 
 /// @brief @p m0 becomes @p m0 x (move by @p v): its translation becomes rotation @p v + translation, one floored
 /// sum per component plus the old translation (fix16_mat43_pos3_mul); its rotation stays.
+///
+/// @param m0 Becomes @p m0 x (move by @p v); its translation becomes the rotated @p v plus the old translation.
+/// @param v The move applied to the rotation before the old translation is added.
 extern void fix16_mat43_inplace_translate(fix16_mat43_t *m0, const fix16_vec3_t *v);
 
 /// @brief @p m0 becomes @p m0 x (scale by @p v): column x of its rotation times v.x, y times v.y, z times v.z,
 /// each element one floored product; its translation stays.
+///
+/// @param m0 Becomes @p m0 x (scale by @p v); each rotation column x times v.x, y times v.y, z times v.z.
+/// @param v The scale per component.
 extern void fix16_mat43_inplace_scale(fix16_mat43_t *m0, const fix16_vec3_t *v);
 
 /// @brief @p m0 becomes @p m0 x (the turn about x whose sine and cosine are @p sin_value and @p cos_value): in
 /// each row, y becomes y cos + z sin and z becomes -y sin + z cos, each one floored sum; x and the translation
 /// stay. It turns as fix16_mat43_x_rotate does, whose two products are floored apart.
+///
+/// @param m0 Becomes @p m0 x (the turn about x); in each row y becomes y cos + z sin and z becomes -y sin + z cos.
+/// @param sin_value The sine of the turn.
+/// @param cos_value The cosine of the turn.
 extern void fix16_mat43_inplace_x_sincos_rotate(fix16_mat43_t *m0, fix16_t sin_value, fix16_t cos_value);
 
 /// @brief The turn about y: in each row, x becomes x cos - z sin and z becomes x sin + z cos; y and the
 /// translation stay (fix16_mat43_y_rotate's turn).
+///
+/// @param m0 Becomes @p m0 x (the turn about y); in each row x becomes x cos - z sin and z becomes x sin + z cos.
+/// @param sin_value The sine of the turn.
+/// @param cos_value The cosine of the turn.
 extern void fix16_mat43_inplace_y_sincos_rotate(fix16_mat43_t *m0, fix16_t sin_value, fix16_t cos_value);
 
 /// @brief The turn about z: in each row, x becomes x cos + y sin and y becomes -x sin + y cos; z and the
 /// translation stay (fix16_mat43_z_rotate's turn).
+///
+/// @param m0 Becomes @p m0 x (the turn about z); in each row x becomes x cos + y sin and y becomes -x sin + y cos.
+/// @param sin_value The sine of the turn.
+/// @param cos_value The cosine of the turn.
 extern void fix16_mat43_inplace_z_sincos_rotate(fix16_mat43_t *m0, fix16_t sin_value, fix16_t cos_value);
 
 __END_DECLS

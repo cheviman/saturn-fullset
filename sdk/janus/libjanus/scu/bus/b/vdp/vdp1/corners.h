@@ -16,6 +16,11 @@
 #ifndef _JANUS_VDP1_CORNERS_H_
 #define _JANUS_VDP1_CORNERS_H_
 
+/// @file
+/// @brief Pure functions on a VDP1 four-corner command's table: corner coordinates, inside-rectangle
+/// test,
+/// corner swap, and starting the command at another corner with the same picture.
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -25,28 +30,47 @@
 /// A command table's words: CMDCTRL at +00H, and the corners' x and y from +0CH, A, B, C and D in turn, each a word
 /// (ST-013-R3 7.6, Distorted Sprite Draw Command, p.124; the polygon's table has them in the same place, 7.7).
 #define VDP1_CORNERS_COUNT		4
+/// @brief Word index 0 in the command table: CMDCTRL.
 #define VDP1_CORNERS_CTRL_WORD		0
+/// @brief Word index 6 in the command table: corner A's x (+0CH).
 #define VDP1_CORNERS_XA_WORD		6	/* +0CH */
+/// @brief Words per corner in the command table: x and y.
 #define VDP1_CORNERS_WORDS		2	/* a corner's x and y */
 
 /// CMDCTRL's Dir, the character read direction: bit 4 reverses it across, bit 5 down (ST-013-R3 chapter 6, Character
 /// Read Direction, Figure 6.4, p.77; 7.6, CMDCTRL).
 #define VDP1_CORNERS_DIR_ACROSS		0x0010
+/// @brief CMDCTRL bit 5: reverses the character read direction down.
 #define VDP1_CORNERS_DIR_DOWN		0x0020
 
 /// The corner numbers: A, B, C, D.
 #define VDP1_CORNERS_A			0
+/// @brief Corner number 1: B.
 #define VDP1_CORNERS_B			1
+/// @brief Corner number 2: C.
 #define VDP1_CORNERS_C			2
+/// @brief Corner number 3: D.
 #define VDP1_CORNERS_D			3
 
 /// Corner k's x, as the signed word the table holds (its y is the next word).
+/// @param table  The command table's words.
+/// @param k    Corner number (0-3).
+/// @return Corner k's x as a signed 16-bit value.
 static inline int32_t
 vdp1_corners_x(const uint16_t *table, uint32_t k)
 {
 	return (int16_t)table[VDP1_CORNERS_XA_WORD + k * VDP1_CORNERS_WORDS];
 }
 
+/// @brief Returns corner k's y from the command table as a signed 16-bit value.
+/// @param table  The command table's words.
+/// @param k      Corner number (0-3).
+/// @return Corner k's y as a signed 16-bit value.
+/// @par Example
+/// @code{.c}
+/// uint16_t table[14] = {0};
+/// int32_t y = vdp1_corners_y(table, VDP1_CORNERS_A);
+/// @endcode
 static inline int32_t
 vdp1_corners_y(const uint16_t *table, uint32_t k)
 {
@@ -54,12 +78,28 @@ vdp1_corners_y(const uint16_t *table, uint32_t k)
 }
 
 /// Whether a point is inside a rectangle, its edges included.
+/// @param x      Point's x coordinate.
+/// @param y      Point's y coordinate.
+/// @param left   Left edge of the rectangle.
+/// @param top    Top edge of the rectangle.
+/// @param right  Right edge of the rectangle.
+/// @param bottom Bottom edge of the rectangle.
+/// @return true when the point is inside the rectangle, edges included.
 static inline bool
 vdp1_corners_inside(int32_t x, int32_t y, int32_t left, int32_t top, int32_t right, int32_t bottom)
 {
 	return (x >= left) && (x <= right) && (y >= top) && (y <= bottom);
 }
 
+/// @brief Swaps the x and y words of two corners in the command table.
+/// @param table  The command table's words.
+/// @param a      First corner number to swap.
+/// @param b      Second corner number to swap.
+/// @par Example
+/// @code{.c}
+/// uint16_t table[14] = {0};
+/// vdp1_corners_swap(table, VDP1_CORNERS_A, VDP1_CORNERS_B);
+/// @endcode
 static inline void
 vdp1_corners_swap(uint16_t *table, uint32_t a, uint32_t b)
 {
@@ -77,6 +117,8 @@ vdp1_corners_swap(uint16_t *table, uint32_t a, uint32_t b)
 /// across (B first: B A D C), D with A for one down (D first: D C B A), both for C (C D A B), and Dir turns over
 /// with each, since "the inversions cancel each other out" (ST-013-R3 7.6, p.124: Dir and the order of the
 /// vertices both invert the character).
+/// @param table  The command table's words, modified in place.
+/// @param first  The corner to start at: VDP1_CORNERS_A, B, C, or D.
 static inline void
 vdp1_corners_start_at(uint16_t *table, uint32_t first)
 {

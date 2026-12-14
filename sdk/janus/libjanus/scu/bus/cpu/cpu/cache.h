@@ -8,6 +8,9 @@
 #ifndef _JANUS_CPU_CACHE_H_
 #define _JANUS_CPU_CACHE_H_
 
+/// @file
+/// @brief CPU cache control: partitions, CCR bits, enable/disable, purge, and way reads.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
@@ -149,7 +152,7 @@ static_assert(sizeof(cpu_cache_data_way_t) == (CPU_CACHE_WAY_SIZE / CPU_CACHE_LI
 #define CPU_CACHE_CCR_CE        0x01U
 /// @brief CCR's cache purge bit, CP: writing 1 purges every way (8.2, p.214).
 #define CPU_CACHE_CCR_CP        0x10U
-/// @brief CCR's TW, OD and ID bits (8.2, p.215), which @ref cpu_cache_way_mode_set clears.
+/// @brief CCR's TW, OD and ID bits (8.2, p.215), which cpu_cache_way_mode_set() clears.
 #define CPU_CACHE_CCR_MODE_BITS 0x0EU
 /// @brief CCR's way select, W1 and W0, bits 7 and 6: the way the address array
 /// reads and writes (8.2, p.214; 8.4.9, p.225).

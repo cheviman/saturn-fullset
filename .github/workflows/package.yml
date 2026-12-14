@@ -1,0 +1,362 @@
+# Name:         package.yml
+# Description:  The SDK's packages (#657) and their GPL sources (#659), from one commit: the toolchains built from
+#               janus-build-scripts (#19) for Linux x64, Windows x64 and macOS universal, then one package per platform
+#               with tools/package/package.py, its check on a clean runner, and the release's source folder with the
+#               check that every copyleft component has its source (and that check's control).
+# Version:      0.3.0
+# Created:      12-12-2026
+# Modified:     13-12-2026 (0.3.0: chevoz in the packages, SDL and imgui checked out, SDL3's headers on Linux, #739;
+#               Linux's toolchain and package built on Ubuntu 22.04, glibc 2.35, #723)
+# Author:       Sebastian Toyos
+#
+# Runs by hand (Actions, "package", Run workflow) and on a tag v*: a toolchain takes about an hour on a runner, so it is
+# not a check of every push. The toolchains are cached by what builds them (the configuration, the patches, build.py and
+# crosstool-ng's commit): a run whose recipe didn't change takes them from the cache, with the tarballs they were built
+# from. The release itself (attaching these artifacts to v0.1.0's page) is #668.
+#
+# The steps that build a toolchain run in bash: crosstool-ng and GCC's configure are shell scripts, the one step of the
+# SDK that needs a POSIX shell (sdk/toolchain/README.md). Every other step is a Python script, the same on the three
+# runners.
+
+name: package
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Build the macOS toolchains and package (macOS runners cost ten times the minutes on a private repository)"
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  # ---- the toolchains ----
+
+  # Linux x64, built on Ubuntu 22.04 (glibc 2.35, #723): a Linux program asks for the glibc of the machine that built it
+  # or a later one, so the package runs on Ubuntu 22.04 and later, Debian 12 and later, and the other distributions of
+  # glibc 2.35 or later (sdk/toolchain/README.md, Linux). Sebas chose Ubuntu's 22.04 on 13-12-2026.
+  toolchain-linux:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [sh2eb-elf, m68k-elf]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: crosstool-ng's submodule
+        run: git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
+      - name: Cache key
+        id: key
+        run: echo "ctng=$(python3 tools/package/ci.py submodule sdk/toolchain/janus-build-scripts/crosstool-ng)" >> "$GITHUB_OUTPUT"
+      - name: Toolchains from the cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/x-tools
+            ~/tarballs
+            ~/libc-source
+          key: toolchain-linux-ubuntu2204-${{ matrix.target }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}/**', matrix.target), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
+      - name: What crosstool-ng needs (sdk/toolchain/README.md, Linux step 1)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson ninja-build \
+            ncurses-dev pkg-config python3-dev texinfo unzip xz-utils
+      - name: Linux toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host linux --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
+      # ~/libc-source stays empty: the Linux toolchain links glibc dynamically, gdb included (sdk/toolchain/README.md).
+      # A gdb linked statically would carry glibc, and package.py would then ask for its source here (#659).
+      - name: Pack
+        run: |
+          python3 tools/package/ci.py pack ~/x-tools/${{ matrix.target }} toolchain-linux-x64-${{ matrix.target }}.tar.xz
+          mkdir -p ~/libc-source
+          python3 tools/package/ci.py pack ~/tarballs tarballs-${{ matrix.target }}.tar.xz
+          python3 tools/package/ci.py pack ~/libc-source libc-source-${{ matrix.target }}.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-linux-${{ matrix.target }}
+          path: |
+            toolchain-linux-x64-${{ matrix.target }}.tar.xz
+            tarballs-${{ matrix.target }}.tar.xz
+            libc-source-${{ matrix.target }}.tar.xz
+          compression-level: 0
+
+  # Windows x64: a Canadian build (built on Linux, runs on Windows) with the Linux toolchain above first on the PATH.
+  # It stays on Ubuntu, whose mingw-w64 (GCC 13, posix threads) built every Windows toolchain measured so far; a Windows
+  # program doesn't ask for glibc.
+  toolchain-windows:
+    needs: toolchain-linux
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [sh2eb-elf, m68k-elf]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: crosstool-ng's submodule
+        run: git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
+      - name: Cache key
+        id: key
+        run: echo "ctng=$(python3 tools/package/ci.py submodule sdk/toolchain/janus-build-scripts/crosstool-ng)" >> "$GITHUB_OUTPUT"
+      - name: Toolchain from the cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/x-tools/HOST-x86_64-w64-mingw32
+            ~/tarballs
+          key: toolchain-windows-${{ matrix.target }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}/**', matrix.target), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
+      - uses: actions/download-artifact@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: toolchain-linux-${{ matrix.target }}
+          path: linux
+      # The Linux toolchain into ~/x-tools/<target> (build.py's default for --linux) and its tarballs into ~/tarballs,
+      # so that crosstool-ng downloads only what the Windows build adds.
+      - name: The Linux toolchain and its tarballs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 tools/package/ci.py unpack linux/toolchain-linux-x64-${{ matrix.target }}.tar.xz ~/x-tools
+          python3 tools/package/ci.py unpack linux/tarballs-${{ matrix.target }}.tar.xz ~
+      - name: What crosstool-ng and the Canadian build need (sdk/toolchain/README.md, Linux step 1, Windows step 2)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson ninja-build \
+            ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+      - name: Windows toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host windows --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
+      - name: Pack
+        run: |
+          python3 tools/package/ci.py pack ~/x-tools/HOST-x86_64-w64-mingw32/${{ matrix.target }} toolchain-windows-x64-${{ matrix.target }}.tar.xz
+          python3 tools/package/ci.py pack ~/tarballs tarballs-windows-${{ matrix.target }}.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-windows-${{ matrix.target }}
+          path: |
+            toolchain-windows-x64-${{ matrix.target }}.tar.xz
+            tarballs-windows-${{ matrix.target }}.tar.xz
+          compression-level: 0
+
+  # macOS, one per architecture, on that architecture's runner; toolchain-macos-universal joins them.
+  toolchain-macos:
+    if: github.event_name != 'workflow_dispatch' || inputs.macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14
+          #? the Intel runner's label: macos-13 is retired; macos-15-intel is GitHub's Intel image named in its 2025
+          # notice. Not run yet (12-12-2026): the first run says whether the label exists.
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: crosstool-ng's submodule
+        run: git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
+      - name: Cache key
+        id: key
+        run: echo "ctng=$(python3 tools/package/ci.py submodule sdk/toolchain/janus-build-scripts/crosstool-ng)" >> "$GITHUB_OUTPUT"
+      - name: Toolchains from the cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/x-tools
+            ~/tarballs
+          key: toolchain-macos-${{ matrix.arch }}-${{ steps.key.outputs.ctng }}-${{ hashFiles('sdk/toolchain/janus-build-scripts/configs/**/native-macos.config', 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
+      #? The GNU tools crosstool-ng's configure asks for on macOS, from Homebrew, first on PATH. Taken from crosstool-ng's
+      # docs and libyaul-build-scripts#8, not run yet (12-12-2026).
+      - name: What crosstool-ng needs (Homebrew)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install autoconf automake bash binutils bison coreutils flex gawk gnu-sed grep help2man libtool lzip make \
+            meson ncurses ninja texinfo wget xz
+          for f in coreutils gnu-sed grep make; do echo "$(brew --prefix)/opt/$f/libexec/gnubin" >> "$GITHUB_PATH"; done
+          for f in bison flex texinfo libtool ncurses binutils; do echo "$(brew --prefix)/opt/$f/bin" >> "$GITHUB_PATH"; done
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+      # crosstool-ng refuses a file system that doesn't tell a from A, which is macOS's default
+      # (libyaul-build-scripts#8): the build and the toolchain go on a case-sensitive volume of their own.
+      - name: A case-sensitive volume
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          hdiutil create -size 30g -fs "Case-sensitive APFS" -volname ct -type SPARSE ~/ct.sparseimage
+          hdiutil attach ~/ct.sparseimage -mountpoint /Volumes/ct
+      - name: Toolchains
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for t in sh2eb-elf m68k-elf; do
+            python3 sdk/toolchain/build.py --target $t --host macos --prefix /Volumes/ct/x-tools --work /Volumes/ct/work --tarballs ~/tarballs
+          done
+          mkdir -p ~/x-tools
+          cp -R /Volumes/ct/x-tools/. ~/x-tools/
+      - name: Pack
+        run: |
+          python3 tools/package/ci.py pack ~/x-tools/sh2eb-elf toolchain-macos-${{ matrix.arch }}-sh2eb-elf.tar.xz
+          python3 tools/package/ci.py pack ~/x-tools/m68k-elf toolchain-macos-${{ matrix.arch }}-m68k-elf.tar.xz
+          python3 tools/package/ci.py pack ~/tarballs tarballs-macos-${{ matrix.arch }}.tar.xz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-macos-${{ matrix.arch }}
+          path: |
+            toolchain-macos-${{ matrix.arch }}-*.tar.xz
+            tarballs-macos-${{ matrix.arch }}.tar.xz
+          compression-level: 0
+
+  toolchain-macos-universal:
+    needs: toolchain-macos
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-macos-*
+          merge-multiple: true
+      - name: One universal folder from the two (lipo)
+        run: |
+          for t in sh2eb-elf m68k-elf; do
+            python3 tools/package/ci.py unpack toolchain-macos-arm64-$t.tar.xz arm64
+            python3 tools/package/ci.py unpack toolchain-macos-x86_64-$t.tar.xz x86_64
+            python3 tools/package/lipo_merge.py arm64/$t x86_64/$t universal/$t
+            python3 tools/package/ci.py pack universal/$t toolchain-macos-universal-$t.tar.xz
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toolchain-macos-universal
+          path: toolchain-macos-universal-*.tar.xz
+          compression-level: 0
+
+  # ---- the packages ----
+
+  # Linux on Ubuntu 22.04 like its toolchain: Janus, the host tools and the headless are built here, and each asks for
+  # this machine's glibc (2.35) and libstdc++ (GLIBCXX_3.4.30) or later ones; package.py checks the ceiling
+  # (tools/package/glibc_ceiling.py), and the clean check runs here, the oldest system the package is for.
+  package-linux:
+    needs: toolchain-linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules the package's build reads
+        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-linux-*
+          merge-multiple: true
+          path: artifacts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Ninja
+        run: python -m pip install ninja
+      # chevoz's window (#739): the headers SDL3 builds its X11, Wayland, audio and input backends from
+      # (emu/third_party/SDL/docs/README-linux.md, Ubuntu 22.04; XTEST is off in emu/CMakeLists.txt). SDL loads their
+      # libraries when chevoz starts, so the package asks for none of them, only glibc.
+      - name: SDL3's build headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev \
+            libgbm-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libusb-1.0-0-dev
+      - name: Package, and its check on this clean runner (manifest, janus new, build; no BIOS for janus check)
+        run: python tools/package/ci.py package linux-x64 artifacts dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux-x64
+          path: dist/janus-*
+          compression-level: 0
+
+  package-windows:
+    needs: [toolchain-linux, toolchain-windows]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules the package's build reads
+        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui
+      # The Windows toolchains, and the Linux jobs' tarballs and glibc folder: the package names its sources by them.
+      # Two downloads by name: a pattern of both would also take the macOS jobs' artifacts, which this job doesn't
+      # wait for.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-linux-*
+          merge-multiple: true
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-windows-*
+          merge-multiple: true
+          path: artifacts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # What a user installs too (#474's getting started): CMake is on every runner; Ninja from PyPI, a single program.
+      - name: Ninja
+        run: python -m pip install ninja
+      - name: Package, and its check on this clean runner (manifest, janus new, build; no BIOS for janus check)
+        run: python tools/package/ci.py package windows-x64 artifacts dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows-x64
+          path: dist/janus-*
+          compression-level: 0
+
+  package-macos:
+    needs: toolchain-macos-universal
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules the package's build reads
+        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: toolchain-mac*
+          merge-multiple: true
+          path: artifacts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Ninja
+        run: python -m pip install ninja
+      - name: Package, and its check on this clean runner (arm64; the x86_64 half by hand on the Intel Mac, #19)
+        run: python tools/package/ci.py package macos-universal artifacts dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos-universal
+          path: dist/janus-*
+          compression-level: 0
+
+  # ---- the release's sources (#659) ----
+
+  sources:
+    needs: [toolchain-linux, toolchain-windows, package-linux, package-windows, package-macos]
+    if: ${{ !cancelled() && needs.package-linux.result == 'success' && needs.package-windows.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules the source archive holds
+        run: git submodule update --init sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui sdk/toolchain/janus-build-scripts/crosstool-ng
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: The sources, and the check that every copyleft component has its own (with the check's control)
+        run: python3 tools/package/ci.py sources artifacts sources
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources
+          path: sources/*
+          compression-level: 0

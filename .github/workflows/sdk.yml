@@ -1,0 +1,217 @@
+# Name:         sdk.yml
+# Description:  The SDK's checks on GitHub Actions (#19), Linux x64 and macOS arm64: the sh2eb-elf toolchain
+#               (sdk/toolchain/build.py, cached by its configuration, patches, script and crosstool-ng's commit),
+#               the host tools, the native emulator's headless and its ctest, the SDK and every program's hash,
+#               then sdk/tests/ci_checks.py, which names each check it doesn't run and why. The two platforms'
+#               A.BIN hashes are compared last: the same sources must give the same programs on both.
+# Version:      0.2.0
+# Created:      13-12-2026
+# Modified:     13-12-2026 (0.2.0: Doxygen and doxygen-awesome-css for #44's check in ci_checks.py; 0.1.1: build.py's
+#               command line joined with the package's: --target and --host)
+# Author:       Sebastian Toyos
+#
+# When it runs: by hand (Actions > SDK checks > Run workflow, or gh workflow run sdk.yml --ref <branch>
+# [-f platforms=linux-x64|macos-arm64]). Not on every push: the repository is private, so every minute is the
+# account's (2000 a month on the free plan) and macOS counts ten times; three pushes a day would spend the month in
+# days. Once the repository is public (#661) standard runners are free and this goes to every push.
+#
+# Never uploaded, in any form (repository, artifact, cache): BIOS files and commercial games. The checks that boot a
+# disc on the native need a BIOS, so they don't run here; ci_checks.py lists each one as not run, with the reason.
+# How to run them on macOS anyway (by hand on the Intel Mac, a self-hosted runner, our boot ROM #297): #722.
+# Windows x64 isn't a job yet: its toolchain is a Canadian build made on Linux with steps of its own after ct-ng
+# (sdk/toolchain/README.md, "Windows"), #19.
+
+name: SDK checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: which platforms
+        type: choice
+        options: [all, linux-x64, macos-arm64]
+        default: all
+
+# One run per branch at a time, a newer one waiting: a cancelled run would lose a toolchain build of up to two hours.
+concurrency:
+  group: sdk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: ${{ matrix.name }}
+    # Each platform's runner, toolchain configuration and host C compiler for the --cc forms (Apple's gcc is clang).
+    runs-on: ${{ fromJSON('{"linux-x64":"ubuntu-24.04","macos-arm64":"macos-15"}')[matrix.name] }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.platforms != 'all' && format('["{0}"]', inputs.platforms) || '["linux-x64","macos-arm64"]') }}
+    env:
+      # build.py's host, and the configuration it builds from (configs/<CONFIG>.config), which the cache key hashes.
+      HOST: ${{ fromJSON('{"linux-x64":"linux","macos-arm64":"macos"}')[matrix.name] }}
+      CONFIG: ${{ fromJSON('{"linux-x64":"sh2eb-elf/native-linux","macos-arm64":"sh2eb-elf/native-macos"}')[matrix.name] }}
+      HOST_CC: ${{ fromJSON('{"linux-x64":"gcc","macos-arm64":"clang"}')[matrix.name] }}
+      # Under build/ (ignored by git), with no '..': actions/cache refuses relative parts in a path.
+      TOOLCHAIN: ${{ github.workspace }}/build/x-tools/sh2eb-elf
+      # Where sdk/toolchain/sh1/check.py and install.cmake look when not told.
+      SATURN_TOOLCHAIN: ${{ github.workspace }}/build/x-tools/sh2eb-elf
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      # The submodules the build and the checks read: libyaul's ip folder (LIBYAUL_IP_DIR), cJSON (sdk/tests/cjson),
+      # libchdr (the emulator's CHD discs) and doxygen-awesome-css (the documentation's check, #44). crosstool-ng only
+      # when the toolchain is built.
+      - name: Submodules
+        run: git submodule update --init --depth 1 sdk/libyaul sdk/tests/cjson/cJSON emu/third_party/libchdr sdk/docs/doxygen-awesome-css
+
+      - name: Toolchain key
+        id: key
+        run: echo "ctng=$(git rev-parse HEAD:sdk/toolchain/janus-build-scripts/crosstool-ng)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the toolchain
+        id: toolchain
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.TOOLCHAIN }}
+          key: toolchain-${{ matrix.name }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}.config', env.CONFIG), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py', 'sdk/toolchain/nosys/**') }}
+
+      - name: Packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          if [ "${{ steps.toolchain.outputs.cache-hit }}" != "true" ]; then
+            # sdk/toolchain/README.md's list for Ubuntu 24.04, without mingw-w64 (only the Windows-hosted build needs it).
+            sudo apt-get install -y autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson \
+              ncurses-dev python3-dev texinfo unzip xz-utils wget
+          fi
+
+      - name: Packages (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ninja
+          if [ "${{ steps.toolchain.outputs.cache-hit }}" != "true" ]; then
+            # build.py's BREW list.
+            brew install autoconf automake bash binutils bison coreutils findutils flex gawk gettext gnu-sed gnu-tar \
+              grep help2man libtool lzip m4 make meson ncurses ninja texinfo wget xz zstd
+          fi
+
+      - name: Build the toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
+          python3 -u sdk/toolchain/build.py --target sh2eb-elf --host "$HOST" --prefix "$(dirname "$TOOLCHAIN")"
+
+      # Saved as soon as it is built, so a later step's failure doesn't throw the build away.
+      - name: Save the toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.TOOLCHAIN }}
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+
+      - name: crosstool-ng's log
+        if: failure() && steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ct-ng-log-${{ matrix.name }}
+          path: |
+            build/toolchain/**/build.log*
+            build/toolchain/**/.config
+          if-no-files-found: ignore
+
+      # The documentation's check (#44, sdk/docs/build.py): Doxygen 1.18.0, the release's Linux archive checked by
+      # GitHub's digest (as docs.yml); on macOS Homebrew's, whose version build.py prints (it may warn differently).
+      - name: Doxygen (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/doxygen.tar.gz" \
+            https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.linux.bin.tar.gz
+          echo "14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90  $RUNNER_TEMP/doxygen.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/doxygen.tar.gz" -C "$RUNNER_TEMP"
+          echo "JANUS_DOXYGEN=$RUNNER_TEMP/doxygen-1.18.0/bin/doxygen" >> "$GITHUB_ENV"
+
+      - name: Doxygen (macOS)
+        if: runner.os == 'macOS'
+        run: brew install doxygen
+
+      - name: Host tools
+        run: |
+          cmake -S tools -B build/tools -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/tools
+
+      # vdp1-hss.txt is worked out from the VDP1 manual by hss.py, so its test registers; the emulator's other case
+      # files are exported from htmlsaturn, which CI doesn't have (ci_checks.py's --not-run lines below).
+      - name: Emulator (headless)
+        run: |
+          mkdir -p build/emu
+          python3 emu/tests/vdp1/hss.py build/emu/vdp1-hss.txt
+          cmake -S emu -B build/emu -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHEVOZ_PROGRAMS=ON -DCHEVOZ_WINDOW=OFF
+          cmake --build build/emu
+
+      - name: Emulator's ctest
+        run: ctest --test-dir build/emu --output-on-failure
+
+      # No m68k-elf toolchain here yet (#19): samples/stream and samples/music aren't built, as sdk/CMakeLists.txt says.
+      - name: SDK
+        run: |
+          cmake -S sdk -B build/sdk -G Ninja --toolchain "$PWD/sdk/cmake/sh2eb-elf.cmake" -DCMAKE_BUILD_TYPE=Release \
+            "-DSATURN_TOOLCHAIN=$TOOLCHAIN" "-DSATURN_HOST_TOOLS=$PWD/build/tools" \
+            "-DLIBYAUL_IP_DIR=$PWD/sdk/libyaul/libyaul/ip"
+          cmake --build build/sdk
+
+      - name: Programs' hashes
+        run: |
+          python3 - <<'EOF'
+          import hashlib, pathlib
+          root = pathlib.Path("build/sdk")
+          # Each disc's program, in its <name>.cd folder, as the round joins hash them.
+          lines = sorted(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}"
+          	for p in root.rglob("A.BIN") if any(part.endswith(".cd") for part in p.relative_to(root).parts))
+          assert lines, "no A.BIN in a .cd folder under build/sdk"
+          pathlib.Path("build/a-bin-sha256.txt").write_text("\n".join(lines) + "\n")
+          print(f"{len(lines)} A.BIN hashed")
+          EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: a-bin-sha256-${{ matrix.name }}
+          path: build/a-bin-sha256.txt
+
+      - name: Checks
+        run: >
+          python3 -u sdk/tests/ci_checks.py --cc "$HOST_CC"
+          --not-run "emu sh2_differential=its case file is exported from htmlsaturn (emu/CMakeLists.txt), not in the repository"
+          --not-run "emu m68k_differential=its case file is exported from htmlsaturn's EstyJs core, not in the repository"
+          --not-run "emu scsp_dspfloat=its case file is exported from htmlsaturn, not in the repository"
+          --not-run "emu cd_listing=its case file is exported from htmlsaturn, not in the repository"
+          --not-run "emu scu_dsp_dma=its case file is exported from htmlsaturn, not in the repository"
+          --not-run "emu vdp2_cells=its case file is exported from htmlsaturn, not in the repository"
+
+      - name: Checks' logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-logs-${{ matrix.name }}
+          path: build/ci-logs
+          if-no-files-found: ignore
+
+  same-programs:
+    name: same A.BIN on both
+    needs: checks
+    if: always() && inputs.platforms == 'all'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: a-bin-sha256-*
+      - name: Compare
+        run: |
+          ls -R
+          diff a-bin-sha256-linux-x64/a-bin-sha256.txt a-bin-sha256-macos-arm64/a-bin-sha256.txt
+          echo "$(wc -l < a-bin-sha256-linux-x64/a-bin-sha256.txt) A.BIN the same on Linux and macOS"

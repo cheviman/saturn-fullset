@@ -8,10 +8,14 @@
 #ifndef _JANUS_VDP2_MAP_H_
 #define _JANUS_VDP2_MAP_H_
 
+/// @file
+/// @brief VDP2 I/O register map: register offsets, the register shadow type, and register-level access.
+
 #include <sys/cdefs.h>
 
 #include <assert.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #if !defined(__cplusplus)
@@ -1038,7 +1042,9 @@ typedef union vdp2_ioregs {
         uint16_t hcnt;
         /// @brief VDP2 I/O register.
         uint16_t vcnt;
-        unsigned int :16;
+        /// @brief No register: 18000CH is reserved (ST-058-R2 16.1, p. 296). A field, not an unnamed bit-field, so
+        /// every compiler gives it 2 bytes (#742).
+        uint16_t reserved_00c;
         /// @brief VDP2 I/O register.
         uint16_t ramctl;
 
@@ -1428,7 +1434,9 @@ typedef union vdp2_ioregs {
         uint16_t prinb;
         /// @brief VDP2 I/O register.
         uint16_t prir;
-        unsigned int :16;
+        /// @brief No register: 1800FEH is reserved (ST-058-R2 16.1). A field for the same reason as reserved_00c.
+        uint16_t reserved_0fe;
+        /// @brief Color calculation ratio for sprites 0 and 1 (CCRSA, offset 0x0100).
         uint16_t ccrsa;
         /// @brief VDP2 I/O register.
         uint16_t ccrsb;
@@ -1463,18 +1471,210 @@ typedef union vdp2_ioregs {
     };
 } vdp2_ioregs_t;
 
-static_assert(sizeof(vdp2_ioregs_t) == 288);
+/// The shadow is the register block as the VDP2 has it, on every compiler that builds it, the PC's included: 120H
+/// bytes, each field at its register's offset (ST-058-R2 16.1, Register Map, p. 296-314), so a setter that writes a
+/// field by name writes the word the hardware reads at that offset (#742: MSVC gave an unnamed 16-bit bit-field of
+/// unsigned int four bytes and laid every register from RAMCTL on 2 to 8 bytes late, 128H in all). The C11 keyword,
+/// not assert.h's static_assert, so a host test's assert.h that leaves the Saturn size checks out keeps these.
+#if defined(__cplusplus)
+#define __VDP2_IOREGS_CHECK(e)	static_assert(e, #e)
+#else
+#define __VDP2_IOREGS_CHECK(e)	_Static_assert(e, #e)
+#endif /* __cplusplus */
+#define __VDP2_IOREGS_AT(field, offset)	__VDP2_IOREGS_CHECK(offsetof(vdp2_ioregs_t, field) == (offset))
+
+__VDP2_IOREGS_CHECK(sizeof(vdp2_ioregs_t) == (COBB + sizeof(uint16_t)));
+__VDP2_IOREGS_CHECK(sizeof(((vdp2_ioregs_t *)0)->buffer) == sizeof(vdp2_ioregs_t));
+__VDP2_IOREGS_AT(tvmd, TVMD);
+__VDP2_IOREGS_AT(exten, EXTEN);
+__VDP2_IOREGS_AT(tvstat, TVSTAT);
+__VDP2_IOREGS_AT(vrsize, VRSIZE);
+__VDP2_IOREGS_AT(hcnt, HCNT);
+__VDP2_IOREGS_AT(vcnt, VCNT);
+__VDP2_IOREGS_AT(ramctl, RAMCTL);
+__VDP2_IOREGS_AT(cyca0l, CYCA0L);
+__VDP2_IOREGS_AT(cyca0u, CYCA0U);
+__VDP2_IOREGS_AT(cyca1l, CYCA1L);
+__VDP2_IOREGS_AT(cyca1u, CYCA1U);
+__VDP2_IOREGS_AT(cycb0l, CYCB0L);
+__VDP2_IOREGS_AT(cycb0u, CYCB0U);
+__VDP2_IOREGS_AT(cycb1l, CYCB1L);
+__VDP2_IOREGS_AT(cycb1u, CYCB1U);
+__VDP2_IOREGS_AT(cyc, CYCA0L);
+__VDP2_IOREGS_AT(bgon, BGON);
+__VDP2_IOREGS_AT(mzctl, MZCTL);
+__VDP2_IOREGS_AT(sfsel, SFSEL);
+__VDP2_IOREGS_AT(sfcode, SFCODE);
+__VDP2_IOREGS_AT(chctla, CHCTLA);
+__VDP2_IOREGS_AT(chctlb, CHCTLB);
+__VDP2_IOREGS_AT(bmpna, BMPNA);
+__VDP2_IOREGS_AT(bmpnb, BMPNB);
+__VDP2_IOREGS_AT(pncn0, PNCN0);
+__VDP2_IOREGS_AT(pncn1, PNCN1);
+__VDP2_IOREGS_AT(pncn2, PNCN2);
+__VDP2_IOREGS_AT(pncn3, PNCN3);
+__VDP2_IOREGS_AT(pncr, PNCR);
+__VDP2_IOREGS_AT(plsz, PLSZ);
+__VDP2_IOREGS_AT(mpofn, MPOFN);
+__VDP2_IOREGS_AT(mpofr, MPOFR);
+__VDP2_IOREGS_AT(mpabn0, MPABN0);
+__VDP2_IOREGS_AT(mpcdn0, MPCDN0);
+__VDP2_IOREGS_AT(mpabn1, MPABN1);
+__VDP2_IOREGS_AT(mpcdn1, MPCDN1);
+__VDP2_IOREGS_AT(mpabn2, MPABN2);
+__VDP2_IOREGS_AT(mpcdn2, MPCDN2);
+__VDP2_IOREGS_AT(mpabn3, MPABN3);
+__VDP2_IOREGS_AT(mpcdn3, MPCDN3);
+__VDP2_IOREGS_AT(mpabra, MPABRA);
+__VDP2_IOREGS_AT(mpcdra, MPCDRA);
+__VDP2_IOREGS_AT(mpefra, MPEFRA);
+__VDP2_IOREGS_AT(mpghra, MPGHRA);
+__VDP2_IOREGS_AT(mpijra, MPIJRA);
+__VDP2_IOREGS_AT(mpklra, MPKLRA);
+__VDP2_IOREGS_AT(mpmnra, MPMNRA);
+__VDP2_IOREGS_AT(mpopra, MPOPRA);
+__VDP2_IOREGS_AT(mpabrb, MPABRB);
+__VDP2_IOREGS_AT(mpcdrb, MPCDRB);
+__VDP2_IOREGS_AT(mpefrb, MPEFRB);
+__VDP2_IOREGS_AT(mpghrb, MPGHRB);
+__VDP2_IOREGS_AT(mpijrb, MPIJRB);
+__VDP2_IOREGS_AT(mpklrb, MPKLRB);
+__VDP2_IOREGS_AT(mpmnrb, MPMNRB);
+__VDP2_IOREGS_AT(mpoprb, MPOPRB);
+__VDP2_IOREGS_AT(scxin0, SCXIN0);
+__VDP2_IOREGS_AT(scxdn0, SCXDN0);
+__VDP2_IOREGS_AT(scyin0, SCYIN0);
+__VDP2_IOREGS_AT(scydn0, SCYDN0);
+#if !defined(__cplusplus)
+__VDP2_IOREGS_AT(sc0, SCXIN0);
+#endif /* !__cplusplus */
+__VDP2_IOREGS_AT(zmxin0, ZMXIN0);
+__VDP2_IOREGS_AT(zmxdn0, ZMXDN0);
+__VDP2_IOREGS_AT(zmyin0, ZMYIN0);
+__VDP2_IOREGS_AT(zmydn0, ZMYDN0);
+#if !defined(__cplusplus)
+__VDP2_IOREGS_AT(zm0, ZMXIN0);
+#endif /* !__cplusplus */
+__VDP2_IOREGS_AT(scxin1, SCXIN1);
+__VDP2_IOREGS_AT(scxdn1, SCXDN1);
+__VDP2_IOREGS_AT(scyin1, SCYIN1);
+__VDP2_IOREGS_AT(scydn1, SCYDN1);
+#if !defined(__cplusplus)
+__VDP2_IOREGS_AT(sc1, SCXIN1);
+#endif /* !__cplusplus */
+__VDP2_IOREGS_AT(zmxin1, ZMXIN1);
+__VDP2_IOREGS_AT(zmxdn1, ZMXDN1);
+__VDP2_IOREGS_AT(zmyin1, ZMYIN1);
+__VDP2_IOREGS_AT(zmydn1, ZMYDN1);
+#if !defined(__cplusplus)
+__VDP2_IOREGS_AT(zm1, ZMXIN1);
+#endif /* !__cplusplus */
+__VDP2_IOREGS_AT(scxn2, SCXN2);
+__VDP2_IOREGS_AT(scyn2, SCYN2);
+#if !defined(__cplusplus)
+__VDP2_IOREGS_AT(scn2, SCXN2);
+#endif /* !__cplusplus */
+__VDP2_IOREGS_AT(scxn3, SCXN3);
+__VDP2_IOREGS_AT(scyn3, SCYN3);
+#if !defined(__cplusplus)
+__VDP2_IOREGS_AT(scn3, SCXN3);
+#endif /* !__cplusplus */
+__VDP2_IOREGS_AT(zmctl, ZMCTL);
+__VDP2_IOREGS_AT(scrctl, SCRCTL);
+__VDP2_IOREGS_AT(vcstau, VCSTAU);
+__VDP2_IOREGS_AT(vcstal, VCSTAL);
+__VDP2_IOREGS_AT(vcsta, VCSTAU);
+__VDP2_IOREGS_AT(lsta0u, LSTA0U);
+__VDP2_IOREGS_AT(lsta0l, LSTA0L);
+__VDP2_IOREGS_AT(lsta0, LSTA0U);
+__VDP2_IOREGS_AT(lsta1u, LSTA1U);
+__VDP2_IOREGS_AT(lsta1l, LSTA1L);
+__VDP2_IOREGS_AT(lsta1, LSTA1U);
+__VDP2_IOREGS_AT(lctau, LCTAU);
+__VDP2_IOREGS_AT(lctal, LCTAL);
+__VDP2_IOREGS_AT(lcta, LCTAU);
+__VDP2_IOREGS_AT(bktau, BKTAU);
+__VDP2_IOREGS_AT(bktal, BKTAL);
+__VDP2_IOREGS_AT(bkta, BKTAU);
+__VDP2_IOREGS_AT(rpmd, RPMD);
+__VDP2_IOREGS_AT(rprctl, RPRCTL);
+__VDP2_IOREGS_AT(ktctl, KTCTL);
+__VDP2_IOREGS_AT(ktaof, KTAOF);
+__VDP2_IOREGS_AT(ovpnra, OVPNRA);
+__VDP2_IOREGS_AT(ovpnrb, OVPNRB);
+__VDP2_IOREGS_AT(rptau, RPTAU);
+__VDP2_IOREGS_AT(rptal, RPTAL);
+__VDP2_IOREGS_AT(rpta, RPTAU);
+__VDP2_IOREGS_AT(wpsx0, WPSX0);
+__VDP2_IOREGS_AT(wpsy0, WPSY0);
+__VDP2_IOREGS_AT(wpex0, WPEX0);
+__VDP2_IOREGS_AT(wpey0, WPEY0);
+__VDP2_IOREGS_AT(wpsx1, WPSX1);
+__VDP2_IOREGS_AT(wpsy1, WPSY1);
+__VDP2_IOREGS_AT(wpex1, WPEX1);
+__VDP2_IOREGS_AT(wpey1, WPEY1);
+__VDP2_IOREGS_AT(wctla, WCTLA);
+__VDP2_IOREGS_AT(wctlb, WCTLB);
+__VDP2_IOREGS_AT(wctlc, WCTLC);
+__VDP2_IOREGS_AT(wctld, WCTLD);
+__VDP2_IOREGS_AT(lwta0u, LWTA0U);
+__VDP2_IOREGS_AT(lwta0l, LWTA0L);
+__VDP2_IOREGS_AT(lwta0, LWTA0U);
+__VDP2_IOREGS_AT(lwta1u, LWTA1U);
+__VDP2_IOREGS_AT(lwta1l, LWTA1L);
+__VDP2_IOREGS_AT(lwta1, LWTA1U);
+__VDP2_IOREGS_AT(spctl, SPCTL);
+__VDP2_IOREGS_AT(sdctl, SDCTL);
+__VDP2_IOREGS_AT(craofa, CRAOFA);
+__VDP2_IOREGS_AT(craofb, CRAOFB);
+__VDP2_IOREGS_AT(lnclen, LNCLEN);
+__VDP2_IOREGS_AT(sfprmd, SFPRMD);
+__VDP2_IOREGS_AT(ccctl, CCCTL);
+__VDP2_IOREGS_AT(sfccmd, SFCCMD);
+__VDP2_IOREGS_AT(prisa, PRISA);
+__VDP2_IOREGS_AT(prisb, PRISB);
+__VDP2_IOREGS_AT(prisc, PRISC);
+__VDP2_IOREGS_AT(prisd, PRISD);
+__VDP2_IOREGS_AT(prina, PRINA);
+__VDP2_IOREGS_AT(prinb, PRINB);
+__VDP2_IOREGS_AT(prir, PRIR);
+__VDP2_IOREGS_AT(ccrsa, CCRSA);
+__VDP2_IOREGS_AT(ccrsb, CCRSB);
+__VDP2_IOREGS_AT(ccrsc, CCRSC);
+__VDP2_IOREGS_AT(ccrsd, CCRSD);
+__VDP2_IOREGS_AT(ccrna, CCRNA);
+__VDP2_IOREGS_AT(ccrnb, CCRNB);
+__VDP2_IOREGS_AT(ccrr, CCRR);
+__VDP2_IOREGS_AT(ccrlb, CCRLB);
+__VDP2_IOREGS_AT(clofen, CLOFEN);
+__VDP2_IOREGS_AT(clofsl, CLOFSL);
+__VDP2_IOREGS_AT(coar, COAR);
+__VDP2_IOREGS_AT(coag, COAG);
+__VDP2_IOREGS_AT(coab, COAB);
+__VDP2_IOREGS_AT(cobr, COBR);
+__VDP2_IOREGS_AT(cobg, COBG);
+__VDP2_IOREGS_AT(cobb, COBB);
+
+#undef __VDP2_IOREGS_AT
+#undef __VDP2_IOREGS_CHECK
 
 /// @}
 
+/// @brief A Colour RAM address as a CPU address (uintptr_t), used to name a range of CRAM.
 typedef uintptr_t vdp2_cram_t;
+/// @brief A VRAM address as a CPU address (uintptr_t), used to name a range of VRAM.
 typedef uintptr_t vdp2_vram_t;
 
 __BEGIN_DECLS
 
-/// @brief Not yet documented.
-///
-/// @returns Not yet documented.
+/// @brief Returns a pointer to the VDP2 register shadow.
+/// @details The pointer is to the shadow the library keeps, not to the VDP2 hardware;
+/// callers read fields through it (e.g. tvmd for the horizontal resolution).
+/// @return Pointer to the vdp2_ioregs_t shadow.
+/// @par Example
+/// @code{.c}
+/// const vdp2_ioregs_t * const regs = vdp2_regs_get();
+/// @endcode
 extern vdp2_ioregs_t *vdp2_regs_get(void);
 
 /// @brief The register shadow itself, the one @ref vdp2_regs_get returns, under a name the linker knows.
@@ -1484,9 +1684,13 @@ extern vdp2_ioregs_t *vdp2_regs_get(void);
 /// shadow is the VDP2 state's first member (vdp-internal.c checks it), so this is the state's address.
 extern vdp2_ioregs_t vdp2_regs_shadow;
 
-/// @brief Not yet documented.
-///
-/// @returns Not yet documented.
+/// @brief Returns a copy of the VDP2 register shadow.
+/// @details The copy is a snapshot; later changes to the shadow do not affect it.
+/// @return A vdp2_ioregs_t value copied from the shadow.
+/// @par Example
+/// @code{.c}
+/// vdp2_ioregs_t snap = vdp2_regs_copy_get();
+/// @endcode
 extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 
 /// @defgroup VDP2_REGS_WORDS Register-level access to the shadow (#581)
@@ -1504,6 +1708,7 @@ extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 
 /// @brief A register's word in the shadow.
 /// @param offset The register's offset, even.
+/// @return The 16-bit word the shadow holds at that offset.
 extern uint16_t vdp2_regs_word_get(uint32_t offset);
 
 /// @brief A register's word in the shadow written whole.

@@ -6,6 +6,7 @@
  */
 
 #include <vdp2/cram.h>
+#include <vdp2/fields.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
 #include <assert.h>
@@ -297,15 +298,6 @@ vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
 void
 vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
 {
-    uint16_t auxiliary_mode_bits;
-    auxiliary_mode_bits = 0x0000;
-
-    uint16_t scn_bits; /* Supplementary character number bits */
-    scn_bits = 0;
-
-    uint16_t spn_bits; /* Supplementary palette number bits */
-    spn_bits = 0;
-
     const uint16_t character_number = VDP2_SCRN_PND_CP_NUM(cell_format->cpd_base);
 
     uint16_t palette_number;
@@ -355,78 +347,19 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
 
     switch (cell_format->pnd_size) {
     case 1: /* Pattern name data size: 1-word */
+        assert(((cell_format->char_size == VDP2_SCRN_CHAR_SIZE_1X1) ||
+          (cell_format->char_size == VDP2_SCRN_CHAR_SIZE_2X2)) &&
+          "vdp2_scrn_pnd_set: a character size it doesn't take");
+        assert(((cell_format->aux_mode == VDP2_SCRN_AUX_MODE_0) || (cell_format->aux_mode == VDP2_SCRN_AUX_MODE_1)) &&
+          "vdp2_scrn_pnd_set: a character number supplement mode it doesn't take");
 
-        /* Depending on the Color RAM mode, there are "invalid"
-         * CRAM banks.
-         *
-         * Mode 0 (1024 colors, mirrored, 64 banks)
-         * Mode 1 (2048 colors, 128 banks)
-         * Mode 2 (1024 colors) */
-
-        switch (cell_format->ccc) {
-        case VDP2_SCRN_CCC_PALETTE_16:
-            spn_bits = ((palette_number >> 4) & 0x07) << 5;
-            break;
-        case VDP2_SCRN_CCC_PALETTE_256:
-        case VDP2_SCRN_CCC_PALETTE_2048:
-        case VDP2_SCRN_CCC_RGB_32768:
-        case VDP2_SCRN_CCC_RGB_16770000:
-        default:
-            /* Only 16 colours have supplement palette bits (Figure 4.10) */
-            spn_bits = 0x0000;
-            break;
-        }
-
-        /* Character number supplement mode */
-        switch (cell_format->aux_mode) {
-        case 0:
-            /* Auxiliary mode 0; flip function can be used */
-            /* Supplementary character number */
-            switch (cell_format->char_size) {
-            case VDP2_SCRN_CHAR_SIZE_1X1:
-                /* Character number in pattern name table: bits 9~0
-                 * Character number in supplemental data:  bits 14 13 12 11 10 */
-                scn_bits = (character_number & 0x7C00U) >> 10;
-                break;
-            case VDP2_SCRN_CHAR_SIZE_2X2:
-                /* Character number in pattern name table: bits 11~2
-                 * Character number in supplemental data:  bits 14 13 12  1  0 */
-                scn_bits = ((((character_number >> 12) & 0x7) << 2) |
-                  (character_number & 0x03));
-                break;
-            default:
-                assert(!"vdp2_scrn_pnd_set: a character size it doesn't take");
-                break;
-            }
-            break;
-        case 1:
-            /* Auxiliary mode 1; flip function cannot be used */
-            /* Supplementary character number */
-            switch (cell_format->char_size) {
-            case VDP2_SCRN_CHAR_SIZE_1X1:
-                /* Character number in pattern name table: bits 11~0
-                 * Character number in supplemental data:  bits 14 13 12 __ __ */
-                scn_bits = (character_number & 0x7000U) >> 10;
-                break;
-            case VDP2_SCRN_CHAR_SIZE_2X2:
-                /* Character number in pattern name table: bits 13~2
-                 * Character number in supplemental data:  bits 14 __ __  1  0 */
-                scn_bits = ((((character_number >> 12) & 0x7) << 2) |
-                  (character_number & 0x03));
-                break;
-            default:
-                assert(!"vdp2_scrn_pnd_set: a character size it doesn't take");
-                break;
-            }
-
-            auxiliary_mode_bits = 0x4000;
-            break;
-        default:
-            assert(!"vdp2_scrn_pnd_set: a character number supplement mode it doesn't take");
-            break;
-        }
-
-        *pnc_reg |= 0x8000 | auxiliary_mode_bits | scn_bits | spn_bits;
+        /* The supplement is vdp2/fields.h's, the one rule of Figure 4.10 (1) to (8), p. 71-73 (#671): supplement
+         * mode 1 (CNSM) leaves no room for the flips, and only 16 colors have supplementary palette bits. */
+        *pnc_reg |= VDP2_FIELDS_PNC_1WORD |
+          ((cell_format->aux_mode == VDP2_SCRN_AUX_MODE_1) ? VDP2_FIELDS_PNC_CNSM : 0) |
+          vdp2_fields_pnc_supplement(character_number, palette_number,
+            cell_format->char_size == VDP2_SCRN_CHAR_SIZE_2X2, cell_format->aux_mode == VDP2_SCRN_AUX_MODE_1,
+            cell_format->ccc == VDP2_SCRN_CCC_PALETTE_16);
         break;
     case 2: /* Pattern name data size: 2-words */
         break;

@@ -3,10 +3,11 @@
  *    Description:  The SH7604's user break controller (#194): the stack guard on channel A of each CPU and the
  *                  handler of vector 12 that reports a stack overflow. libyaul's file was an empty
  *                  cpu_ubc_init.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      26-11-2026
  *    Modified:     30-11-2026
  *                  09-12-2026 (0.3.0: the master's left to the BIOS with the start's SYS_START_EXCEPTIONS_BIOS, #583)
+ *                  13-12-2026 (0.4.0: the master's guard at main's stack, the start's description's, #663)
  *    Author:       Sebastian Toyos
  */
 
@@ -22,6 +23,8 @@
 #include <cpu/ubc.h>
 
 #include <crash/crash-internal.h>
+
+#include <sys/init.h>
 
 #include "cpu-internal.h"
 
@@ -45,6 +48,26 @@
 extern void __exception_user_break_master(void);
 extern void __exception_user_break_slave(void);
 
+// main's stack, which the master's guard watches and its report names (#663): the start's description's when it gives
+// one (sys/init.h's stack and stack_end), else the IP's, where main runs then. Before, the guard always watched the
+// IP's: a description that put main elsewhere (libsgl's MasterStack, 060FFC00) had its overflow go unseen, and
+// the report named the IP's bounds. NULL: the description gives a stack and not its end, and there is no guard.
+static const void *
+_master_stack_end(void)
+{
+	if (sys_start.stack == NULL) {
+		return cpu_dual_master_stack_end_get();
+	}
+
+	return (sys_start.stack_end != NULL) ? *sys_start.stack_end : NULL;
+}
+
+static const void *
+_master_stack_top(void)
+{
+	return (sys_start.stack == NULL) ? cpu_dual_master_stack_get() : *sys_start.stack;
+}
+
 void
 __cpu_ubc_init(void)
 {
@@ -67,7 +90,12 @@ __cpu_ubc_init(void)
 	MEMORY_WRITE(16, CPU(BBRB), BBR_OFF);
 	MEMORY_WRITE(16, CPU(BRCR), BRCR_UMD);
 
-	cpu_ubc_stack_guard_set(master ? cpu_dual_master_stack_end_get() : cpu_dual_slave_stack_end_get());
+	const void * const stack_end = master ? _master_stack_end() : cpu_dual_slave_stack_end_get();
+
+	// No end known: channel A stays off, as written above.
+	if (stack_end != NULL) {
+		cpu_ubc_stack_guard_set(stack_end);
+	}
 }
 
 void
@@ -119,7 +147,7 @@ _overflow_put(const crash_t *crash, crash_puts_t puts, const char *cpu, const vo
 static void
 _master_overflow_put(const crash_t *crash, crash_puts_t puts)
 {
-	_overflow_put(crash, puts, "master", cpu_dual_master_stack_end_get(), cpu_dual_master_stack_get());
+	_overflow_put(crash, puts, "master", _master_stack_end(), _master_stack_top());
 }
 
 static void

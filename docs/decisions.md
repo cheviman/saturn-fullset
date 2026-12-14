@@ -1541,7 +1541,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - **The native headless starts with the console's SMEM, and keeps it in a file written once, after the
   last frame** (22-11-2026, #151). The SMPC's SMEM is 4 bytes of battery-backed memory (ST-169-R1 p.44),
   written all four at once by SETSMEM (17H, IREG0-3, Table 2.2) and read back in INTBACK's status, OREG12-15
-  (p.41); a cold reset, which is the main power coming on with no battery, clears it to 0 (p.44). The bus
+  (p.41); a cold reset, which is the main power coming on with no battery, zeroes all four bytes (p.44). The bus
   has no battery, so the headless is the battery: `--smem <8 hex digits>` (SMEM1 first) gives the bytes at
   power-on, and `--smem-file <file>` reads them from the file at power-on (a missing file reads as all zeros,
   as when a battery is fitted during a power-off, p.44) and writes SMEM back after the last frame.
@@ -4398,12 +4398,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     kept them in SH-2 cycles at 26.8741 MHz, so in the 352 modes and on PAL they were other times. They are now
     kept in microseconds (`SMPC_TIME_*_US`) and turned into cycles at `clockHz()` when the command is issued, the
     clock before a CKCHG changes it. Whether the SMPC's own clock follows CKCHG is not stated (`//?`).
-  - INTBACK's status ends about 300 us after the INTBACK command is issued, and the SMPC sends an interrupt request
-    (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of p.12 as
-    the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the maximum of the
-    whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console it waits for
-    V-BLANK-OUT, which the native didn't until #281.
-  - RESD: at power-on the setting is disabled by default (p.33, p.34) and "1: Reset disable (default)" (p.39);
+  - INTBACK's status ends roughly 300 us after the command is issued, at which point an SMPC interrupt is also
+    raised (p.17). bus.js gave it its 2000-cycle default (~75 us) because the only copy it had read the "320m" of
+    p.12 as the status's time, which the games' ~0.8 INTBACK a frame ruled out; p.17 and p.36 make 320 ms the
+    maximum of the whole INTBACK with its peripheral data. A peripheral batch keeps the 2000 cycles: on the console
+    it waits for V-BLANK-OUT, which the native didn't until #281.
+  - RESD: power on leaves it disabled (p.33, p.34), and 1 means Reset disable, the default (p.39);
     `smpcResetHab` started enabled (bus.js, a `//!wip` since 16-07-2026 for want of a way to measure the boot).
   - OREG10's bit 4 is "1B" in the manual (p.40), as bits 5 and 2; the native reported the slave there, as Mednafen
     does (Yabause keeps the 1). The manual is chosen over an emulator; a console reading of OREG10 with the slave off
@@ -8765,14 +8765,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   splitting the 32bit value into two halves written at 16X intervals (0-64). The add field's bits are the SCU's DMA
   write add value (Table 3.3, p. 43: 001B 2 bytes up to 111B 128), whose restrictions per area "apply also to the
   DMA instruction of DSP" (the bulletin, item 18: work RAM-H 010B; A-bus areas 1-3 010B, area 4 000B and 010B;
-  VDP1, VDP2, SCSP all). The native stepped WA0 by add / 2 long words with the immediate count (add 1 by one) and by
-  add with the count from data RAM, so Jo's benchmark (add 2 into work RAM-H, count from data RAM) wrote every other
-  long word past its array and took an address error near frame 695. Now:
+  VDP1, VDP2, SCSP all). The native stepped WA0 by add / 2 long words with the immediate count (add 1 by one) and
+  by add with the count from data RAM, so Jo's benchmark (add 2 into work RAM-H, count from data RAM) wrote every
+  other long word past its array and took an address error near frame 695. Now:
   - **B-bus:** each long word is two 16-bit writes, the high half first, each 2 x add bytes after the last; WA0
     moves by add. The native wrote one 32-bit word there, its halves 2 bytes apart whatever the add.
-  - **Work RAM-H and the A-bus**, a 32-bit write: 010B (add 2) moves one long word, the value p. 43 and item 18 give
-    work RAM-H. `//?` The values they don't allow there keep the immediate form's step (add 1 one long word, add 2n
-    n); the SCU's own DMA (`system_bus.cpp`) moves one long word for any of them. The console decides.
+  - **Work RAM-H and the A-bus**, a 32-bit write: 010B (add 2) moves one long word, the value p. 43 and item 18
+    give work RAM-H. `//?` The values they don't allow there keep the immediate form's step (add 1 one long word,
+    add 2n n); the SCU's own DMA (`system_bus.cpp`) moves one long word for any of them. The console decides.
   - **Not changed:** the DMA from the bus to data RAM (both counts already one rule, htmlsaturn's); a proposed
     issue checks it against the bulletin's items 16 and 27.
 - **htmlsaturn's case file** (`scu_dsp_dma`, #63) has the old step for the count from data RAM at add 2: its four
@@ -10616,6 +10616,30 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   doorbell's burst (`system_bus.cpp`, up to 400 slave steps inside the master's write) runs without the frame hooks
   (issue proposed by #688). Linux and macOS not run here.
 
+### The doorbell's burst steps the slave through the frame loop's hooks (#688, 13-12-2026)
+
+- **Every slave step the burst makes goes through the step stepsBlock makes** (`machine.cpp`'s `slaveStep`, which
+  calls `sh2Before` and `sh2After` around `step()`), handed to the bus as `slaveBurstStep` when the chips are wired.
+  Before, the burst's up to 400 steps were the only SH-2 steps a debugger never saw: a slave job a doorbell starts
+  (every Janus job: `cpu_dual_slave_notify` rings it) ran whole inside the master's write, so its breakpoints never
+  stopped and a watchpoint reported its writes with the slave already back in its wait loop.
+- **A stop there holds the frame inside the master's write**, as #447 decided for the SCU DSP's steps inside the PPAF
+  write: the frame goes on from where it stood. Not taken: the burst taken out. It is a timing choice of its own
+  (Cinepak's double doorbell, Sonic 3D Blast's f1525), and the debugger must judge the program as it runs without one.
+- **Nothing changes with nobody debugging**: with no hooks set the step is the one it was. A test's rig with no frame
+  loop (no `slaveBurstStep`) steps the slave bare, as before.
+- Measured (Windows, MSVC, sh2eb-elf-gdb 16.3; Linux, WSL Ubuntu 24.04, GCC 13, the Linux toolchain's gdb 16.3):
+  `tests/debug/gdb.py`'s slave job now starts on the doorbell (`target.c` rings 0x21000000 and the slave waits on
+  FTCSR's ICF), and the session stops thread 2 in the job at its first three rings and watches what the job writes,
+  2 -> 3 inside the job. With the SDK program (`--bios`, `--sample`: Janus's cpu-dual example built with the SDK at
+  67e6fa8a, BIOS 1.01a), thread 2 stops at `_slave_entry`'s first instruction at each of its ten jobs, and a
+  watchpoint on `_slave_counter` reports 0 -> 1 ... 9 -> 10, each by thread 2 inside `_slave_entry`; frame 900 with
+  the breakpoints, and with the watchpoint, hit and resumed is the run's without them (state 4195c18b), and frame 901
+  differs. Control: the join's emulator (67e6fa8a, without this) fails the slave's 14 checks and passes the other 20:
+  the slave never stops in a job (gdb's continue hangs until the test's 300 s), and cpu-dual's watchpoint reports
+  0 -> 1, 1 -> 5, 5 -> 8 ... with the slave already back in `__slave_ici_entry`. Without a debugger every frame's hash of 1800 is the same before and after
+  on cpu-dual, mic3d_dual, Sonic 3D Blast, Sonic R and Sega Rally. macOS not run.
+
 ### Time travel: a state every 60 frames and a run forward from it (#10, 12-12-2026)
 
 - **A step back loads a state and runs forward; nothing runs backwards and nothing is patched.** The session keeps a
@@ -11474,9 +11498,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   registers against their `@brief` in the installed header, with a control (one register's hover doesn't carry the
   other's text). It is a README test, as the SDK's other tests of an installed Janus are, not a ctest. Not done: F5
   pressed in VS Code itself and a hover seen in its window (the C/C++ and clangd extensions aren't on the machine,
-  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb dies at
-  startup (0xC0000374) unless `TERM` is one of a few terminals (#711): the check gives gdb `TERM=xterm` when the
-  environment has none, and the launch file says so, until #711.
+  and installing them into the user's profile wasn't asked); Linux and macOS. On Windows the toolchain's gdb died at
+  startup (0xC0000374) unless `TERM` was one of a few terminals: fixed in the toolchain by #711 (below), and the
+  check gives gdb the environment as it is.
+
+### gdb on Windows: ncurses 6.1's second free, taken out with upstream's own fix (#711, 13-12-2026)
+
+- **The heap corruption is ncurses's, not readline's or gdb's.** crosstool-ng builds the host's ncurses for mingw with
+  `--enable-term-driver`, no terminal database and five fallbacks. On a terminal neither driver takes, the tinfo
+  driver's `drv_CanHandle` calls `del_curterm`, which frees the TERMINAL, the control block's first member and so the
+  block; `_nc_setupterm` then frees the descriptions again and the block. readline asks `tgetent` for `dumb` when
+  `TERM` is unset. Measured with ncurses 6.1 alone (built in WSL with crosstool-ng's options and patches, a program
+  that only calls `tgetent`, or only `setupterm`): 0xC0000374 with `TERM` unset, `dumb`, `ansi`, `cygwin` and a
+  name that doesn't exist; exit 0 with `xterm` and `#win32con`. Patched, all of them exit 0, `tgetent` answers -1
+  where it found nothing and the heap validates after it (`_heapchk`, `HeapValidate`).
+- **The fix is upstream's**, ncurses patch 20180217 ("remove incorrect free() from 20170617 changes", reported on
+  bug-ncurses on 17-02-2018); crosstool-ng's 6.1 stops at 20180129. It goes in as a local patch
+  (`sdk/toolchain/janus-build-scripts/patches/ncurses/6.1`), in the Windows configuration only
+  (`CT_NCURSES_PATCH_ORDER="bundled,local"`): the lines are inside `USE_TERM_DRIVER`, which the Linux and macOS hosts
+  don't build. Not taken: a wrapper or a launch setting that sets `TERM` (it hides the fault from every other way gdb
+  is started), and a newer ncurses (a version of the whole library changed for two lines, unmeasured).
+- Measured (13-12-2026): the Windows toolchain rebuilt with `sdk/toolchain/build.py` from this configuration (3258 s
+  in WSL, beside other builds); its configuration differs from the one in use only in the ncurses lines, and
+  `sh2eb-elf-gdb.exe` is its only program with ncurses in it. Its gdb, `-nx -q -batch -ex "file newgame.elf" -ex
+  "info line main"`: exit 0 and the line of `main` with `TERM` unset, `dumb`, `ansi`, `cygwin`, `nonexistent`,
+  `xterm`, `xterm-256color`, `vt100` and `#win32con`; the gdb in use, 0xC0000374 with the first five.
+  `sdk/tests/vscode_template.py` from PowerShell with no `TERM`, its own `TERM` taken out: passes with the new gdb
+  (F5 stops at main and at the breakpoint in main.c), and fails with the old one (gdb answers nothing). Not measured:
+  the SDK's programs built with the rebuilt toolchain (only gdb's sources changed, but the two builds' other files
+  differ by their install prefix, which the linker scripts carry, and by archive headers).
 
 ### Profiling zones: a longword to CS0 that the native times per SH-2, written for Perfetto (#693, 12-12-2026)
 
@@ -11632,10 +11682,318 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - The four `mic3d_dual` discs print other times (the split master 12,627 us against 12,424) with the same hashes.
     - libmic3d's mode discs show their first 1 to 69 frames from 690 a frame sooner and end on the same frame.
     - The double-density discs differ only at their first one or two frames.
+- **Over origin/main 856f976f** (14-12-2026), where libgame2d gained `setFrameSync` (#716):
+  - `FRAME_SYNC_LIST`, initGame's, takes #593's clear back on the new design: VBE's erase over lines 0 to 175 in the
+    blank (`_env_set`, `VDP1_SYNC_MODE_ERASE_CHANGE` in initGame and in setFrameSync's return to it) and the polygon
+    over lines 176 to 223. #716 had kept 8174aa67's polygon over the whole screen with the erase area off it.
+  - `FRAME_SYNC_FIELD` needs nothing: the 1-cycle mode erases the displayed buffer each field with VBE 0, and
+    Janus asks no change in it. `sync.py` still sees one frame a field with the change past VBLANK-OUT.
+  - Run again on the merged native (Windows, BIOS 1.01a (U)), all pass: ctest 83 of 83 (`vdp1_change_time` 0
+    failures, its DIL control 1), `vdp1_change.py` and `--control`, `fields.py` and its control, `pong.py` and its
+    control, `primitives.py`, `features.py`, `limits.py`, `cost.py`, `meter.py`, `clear_probe.py --rows`,
+    `perf_meter.py`, `vdp1_callback.py --set all`, `blend_sample.py` and `--control-clamp`, `intback_drop.py`,
+    `mic3d/dual.py` and `--stale`, and #716-#721's `sync.py`, `blend.py`, `effects.py`, `lines.py`, `mosaic.py`,
+    `rotated.py`, `rotmap.py`. The games A/B and the SDK's whole disc set weren't run again after the merge.
 - **Not measured:** interlace, PAL and 256 lines on the console; Linux and macOS; the cycle between VBLANK-OUT and
   line 0's H-Blank-IN where FBCR is taken; the native's VCNT, which doesn't jump in the blank (the console's runs 224
   to about 232, then 489 to 511); the erase of the displayed buffer in a blank with no change, which the native still
   doesn't do.
+
+### The SDK's package: a toolchain folder with Janus in it, its manifest, and the release's GPL sources (#657, #19, #659, 12-12-2026)
+
+- **What a package is:** one archive per platform (`janus-<version>-windows-x64.zip`, `-linux-x64.tar.xz`,
+  `-macos-universal.tar.xz`) holding one folder, which is the sh2eb-elf toolchain's with Janus installed in it, the
+  layout `sdk/CMakeLists.txt`'s install already had (Janus's toolchain file finds the GCC beside it), plus the host
+  tools and `chevoz_headless` in `bin/` and the m68k-elf toolchain whole in `m68k-elf/`, where `saturn_m68k.cmake`
+  now looks in an installed Janus (a global property set when it sits beside JanusConfig.cmake: the repository's
+  build doesn't see it, so no program of the tree changes). `MANIFEST.json` lists every file (component, size,
+  SHA-256) and every component (version, license, commit, its sources in the release); `LICENSES.md` is the same as a
+  table. `tools/package/README.md` has the commands.
+- **A package is made only from a toolchain built from its commit's recipe:** crosstool-ng keeps the `.config` it
+  built with in `share/<target>-ct-ng.config.bz2`; `package.py` compares it with
+  `janus-build-scripts/configs/<target>/<platform's file>` symbol by symbol, leaving out `CT_CONFIGURE_has_*`
+  (crosstool-ng's configure's view of the machine, not a choice). Measured on this machine's toolchains: the Windows
+  `sh2eb-elf-sh1` (05-12) and `m68k-elf` match theirs with 0 symbols differing; `~/.local/x-tools/sh2eb-elf`, the one
+  in daily use on Windows and on WSL, differs in 6 (`CT_CC_GCC_MULTILIB_LIST` and the local patches' five): it is the
+  toolchain from before #463's `-m1` multilib.
+- **Why the host programs are linked the way they are:** on Windows with MSVC's runtime inside (`/MT`), since a clean
+  Windows has no Visual C++ Redistributable: the packaged `janus`, `satdisc` and `chevoz_headless` name only
+  KERNEL32, SHELL32 and WS2_32, and the toolchain's programs msvcrt and the `libwinpthread-1.dll` beside them. On
+  macOS both architectures from macOS 12 (the Intel Mac's Monterey). On Linux libstdc++ and libgcc inside the
+  headless; glibc shared.
+- **Linux's gdb links glibc dynamically (Sebas, 13-12-2026):** libyaul's configuration linked `sh2eb-elf-gdb`
+  statically (`CT_GDB_CROSS_STATIC=y`), so the building machine's glibc (LGPL-2.1-or-later) was inside it and its
+  source would have gone in the release. The toolchain's other programs already linked it dynamically (`objdump -T`:
+  `GLIBC_2.38` for gcc, as, ld and cc1 built on Ubuntu 24.04), and every distribution has glibc:
+  `native-linux.config` no longer sets it, and CI no longer fetches glibc's source. `package.py` still names a glibc
+  component for a gdb that is static, so a toolchain built with libyaul's setting fails `check_sources.py` without
+  that source. Every Linux program of the package asks for the glibc it was built with or later (2.38 from Ubuntu
+  24.04: not Ubuntu 22.04's 2.35 nor Debian 12's 2.36); building on an older base is a separate choice.
+- **macOS:** `native-macos.config` is `native-linux.config` with the static links off (macOS has no static C
+  library). `//?` Not built yet: no Mac here, and CI was not run (below).
+- **Measured (12-12-2026, Windows, the toolchains above with the m68k-elf's three WSL links followed):** the package
+  at a26bbd49 is `janus-0.1.0-windows-x64.zip`, 189,107,521 bytes, 1988 files (sh2eb-elf 1509, m68k-elf 200, Janus
+  250, host tools 6, headless 1, package 22), made in 465 s the first time (the headless 159.5 s) and 119 s again.
+  `clean_check.py --control` on it, with US BIOS 1.01a: the 1988 files are the manifest's; in a session with its own
+  home folder and a PATH of System32, CMake and Ninja only, `janus_check.py` passes (the fresh project, the changed
+  line's 111 pixels, `--accept`) in 134.9 s; one byte of `main.c` changed fails the manifest's check, and the package
+  without `bin/chevoz_headless.exe` fails janus check. `sources.py` writes the release's sources for it in 55 s (the
+  tree at the commit with its three submodules, 5991 files, 8.8 MB, and the 14 tarballs) and `check_sources.py
+  --control` passes for its three copyleft components and fails both controls.
+- **Measured (12/13-12-2026, Linux: WSL's Ubuntu 24.04.4, glibc 2.39, CMake 3.28.3, Ninja 1.11.1):** `build.py` built
+  sh2eb-elf in 4087 s (crosstool-ng 3585 s of it) and m68k-elf in 1285 s from this commit's configs, both matching
+  them. The package at a26bbd49 is `janus-0.1.0-linux-x64.tar.xz`, 99,805,956 bytes, 1980 files (sh2eb-elf 1505,
+  m68k-elf 196, Janus 250, host tools 6, headless 1, package 22), made in 400 s (294 s of it xz). Its `sh2eb-elf-gdb`
+  is statically linked, and the manifest names glibc. `clean_check.py --control`, same BIOS: the 1980 files are the
+  manifest's, `janus_check.py` passes in 79.5 s (102 s in all), both controls fail as they must. `sources.py` writes
+  its sources in 46 s; `check_sources.py` fails on glibc, as it must then: WSL has no `deb-src` and its source was
+  not fetched. Again at 45666624, with gdb dynamic: sh2eb-elf rebuilt in 1542 s (alone on the machine; the first
+  build shared it with the Windows builds), its gdb dynamically linked (`GLIBC_2.38`); the package (99,290,308 bytes,
+  1980 files, 211 s with the build folders kept) passes `clean_check.py --control` (janus_check 30.4 s, both controls
+  fail), and `check_sources.py --control` passes for its three copyleft components with no glibc and fails both
+  controls.
+- **The toolchain rebuilt from the release's sources alone (#659, 13-12-2026, WSL):** from the Linux package's
+  sources (the tree's archive at a26bbd49 and the 14 tarballs), `build.py --offline` built sh2eb-elf in a network
+  namespace of its own (`unshare --net`; crosstool-ng took the tarballs from the folder in 1.45 s) in 3877 s. The SDK
+  built from the archive's tree with that toolchain and with the package's: the 113 binaries (each sample's `.bin`,
+  `A.BIN`, `IP.BIN`, and CMake's two compiler probes) are the same byte for byte. The 26 discs differed in 18 bytes
+  each, the ISO 9660 dates, minute 46 against 47 (the control: the comparison sees a difference); with
+  `SOURCE_DATE_EPOCH` set to the commit's time on both sides (#336) all 139 files are the same (`hello.iso`
+  219f5465…). This was with the static gdb's recipe (a26bbd49); not run again at 45666624, whose change is only how
+  gdb links.
+- **One `build.py` for both workflows (13-12-2026, the merge of main's 053fc38e at bdcc46d1):** main's macOS work
+  (Homebrew's PATH, the case-sensitive image, `nosys.specs`) joined this branch's (the Windows steps, `--tarballs`,
+  `--offline`); the command line kept is `--target --host`, and `sdk.yml` passes its host. Measured in WSL's Ubuntu
+  24.04 from a clone at bdcc46d1: a work folder on a case-insensitive file system (`/mnt/c`) is refused before
+  crosstool-ng runs (the control); sh2eb-elf built `--offline` from the tarballs in 948 s (crosstool-ng's own build
+  161 s before it), its tree the 45666624 one's file for file plus `nosys.specs` and `libnosys-saturn.a`; m68k-elf
+  built the plain way in 431 s, its tree the same file for file; the package from them in 205 s (1980 files) and
+  `clean_check.py --control` passed in 36 s, both controls failing as they must.
+- **The Linux package is built on Ubuntu 22.04 (#723, Sebas 13-12-2026: "pone el ubuntu"):** a Linux program asks
+  for the glibc of the machine that built it or a later one, and on 24.04 that was 2.38 (out: Ubuntu 22.04, Debian
+  12). On 22.04 the package runs on Ubuntu 22.04 and later, Debian 12 and later and glibc 2.35 / libstdc++ 3.4.30
+  and later; Ubuntu 20.04 and Debian 11 stay out (#723 asked for 2.31: not met, by that choice). AlmaLinux 8
+  (glibc 2.28) was proposed and dropped. `glibc_ceiling.py` checks every program against 2.35 / 3.4.30, with a
+  control; package.py refuses one over it, check_sources.py a manifest that says so. Measured in WSL's 22.04.5:
+  sh2eb-elf 1090 s, m68k-elf 492 s, the package from 164feb51 205 s with 0 of 99 programs over (highest GLIBC_2.34;
+  GLIBCXX_3.4.30 only gdb), `clean_check.py --control` PASS on 22.04 and on 24.04, `check_sources.py --control`
+  PASS; the control, the 24.04-built package, fails on 22.04 (GLIBC_2.36 and 2.38 not found). A clean 22.04 needs
+  pkg-config for binutils' zstd; `--offline` needs util-linux 2.38 (24.04), not 22.04's.
+- **CI runs after the repository is public (#661):** Sebas, 13-12-2026: `.github/workflows/package.yml` is not run
+  while the repository is private, where Actions' minutes are paid (macOS ten times), and gets no push trigger; its
+  first run is by hand (Run workflow) once #661 makes the minutes free.
+- **Not measured:** CI (above); macOS; a clean machine of any platform (the clean session leaves out the user's
+  folders and PATH, not the system's).
+
+### Janus has POSIX's Monotonic Clock option: _POSIX_MONOTONIC_CLOCK in its sys/cdefs.h, not _POSIX_TIMERS (#565, 13-12-2026)
+
+- **The gap:** picolibc's `time.h` declares `CLOCK_MONOTONIC` only to a GNU program (`_GNU_SOURCE`) or when
+  `_POSIX_MONOTONIC_CLOCK` is defined, and its `sys/features.h` defines that for RTEMS alone. So since #498 a program
+  that used the clock had to say `_GNU_SOURCE`, the default dialect (gnu17, `_DEFAULT_SOURCE`) included, and
+  `sdk/tests/clocks/main.c` and `libc/sys/time.c` did.
+- **Decided:** Janus defines `_POSIX_MONOTONIC_CLOCK` as 200809L, one of the three values POSIX.1-2017 allows the
+  option's macro (-1, 0 or 200809L, XBD `<unistd.h>`, "Constants for Options and Option Groups"), because it has
+  the option: `clock_gettime` and `clock_getres` take `CLOCK_MONOTONIC` (#498). It goes in Janus's own
+  `sys/cdefs.h`, after picolibc's: `time.h` includes `sys/cdefs.h` before it tests the macro, and `sys/unistd.h`
+  before `sys/features.h`, so every header that reads it sees it; no compile flag and no change to the toolchain.
+  `_POSIX_TIMERS` is not defined: that option also promises `clock_settime`, `nanosleep` and the `timer_` functions,
+  and Janus has none of them. //? Whether POSIX ties the Monotonic Clock option to the Timers option was not checked
+  against the standard's text.
+- **What a strict program still needs:** `-std=c11` alone hides every POSIX name (`__STRICT_ANSI__`), so
+  `clock_gettime` itself is undeclared; such a program asks for POSIX with `_POSIX_C_SOURCE` (POSIX.1-2017, XSH
+  2.2.1), as on any POSIX system, and then has `CLOCK_MONOTONIC` with no `_GNU_SOURCE`. `time.c` dropped its
+  `_GNU_SOURCE`; `clocks/main.c` keeps one for `CLOCK_PROCESS_CPUTIME_ID`, the unsupported clock it asks for.
+- **The check** (`sdk/tests/clocks.py`): `clocks/c11.c`, compiled `-std=c11 -D_POSIX_C_SOURCE=200809L` into both
+  discs, reads the clock (returns 0) on the native; it also compiles in the default dialect with no feature macro; the
+  control, the same compile without Janus's `sys/cdefs.h`, fails with `'CLOCK_MONOTONIC' undeclared`.
+  Not measured: Linux and macOS (the toolchain's headers are the same picolibc).
+
+### clock() is CLOCK_MONOTONIC's FRT count in microseconds: Janus's times (#564, 13-12-2026)
+
+- **The gap:** picolibc's `clock()` calls `times()` and returns the sum of `struct tms`' four fields, and nothing
+  defined `times()`: a program calling `clock()` didn't link.
+- **Decided:** `times()` in `libc/sys/time.c`. The unit is picolibc's `CLOCKS_PER_SEC` on sh2eb-elf, 1,000,000 (its
+  `time.h`'s default; `machine/time.h` names none for SH), so the fields count microseconds. A program has its CPU
+  alone, with no system time and no children: `tms_utime` is the CPU's time and the other three are 0, and the
+  return value (real time) is the same count. The count is CLOCK_MONOTONIC's on the CPU that asks (the FRT through
+  TCR's divisor, SH7604 hardware manual 11.2.6, p. 302), so its era is that clock's first read on that CPU (C17
+  7.27.2.1 leaves the era to the implementation), it never goes back, and it is truncated to whole microseconds.
+  Resolution: the coarser of the microsecond and the FRT's tick, which is 279 to 300 ns at phi/8 (Janus's start's
+  divisor) for phi 26.8741/28.6364 MHz NTSC and 26.6875/28.4375 MHz PAL (ST-169-R1 p. 3, table 1.1), 1.12 to 1.20 us
+  at phi/32 and 4.47 to 4.80 us at phi/128. `clock_t` is 64 bits in picolibc. The external clock (CKS 3) has no time:
+  -1 and `EINVAL`, as `clock_gettime` gives for it.
+- **The check** (`sdk/tests/clocks.py`, native, Windows): at each end of the 5 RTC seconds' span `clock()` is read
+  between two CLOCK_MONOTONIC reads, and must lie between them in microseconds, with `CLOCKS_PER_SEC` 1,000,000:
+  628,510 between 628,429 and 628,581 us at the start, 5,643,046 between 5,642,964 and 5,643,117 at the end (the
+  `clocks` disc; `clocks_pads` the same way). The control's `times` stub (-1, `ENOSYS`, what a program had to write
+  before) fails both. Not measured: Linux and macOS, the console.
+
+### The master's stack guard is at main's stack's end: sys_start_t's stack_end (#663, 13-12-2026)
+
+- **The gap:** the start's description (`sys_start_t`, #583) can give main its own stack, but the UBC's guard (#194)
+  was armed at the IP's stack's end whatever the description said: an overflow of main's stack went past its end
+  unreported, and the guard watched memory main no longer used.
+- **Decided:** `sys_start_t` gains `stack_end`, the variable that holds where the given stack ends (a multiple of
+  `CPU_UBC_STACK_GUARD_SIZE`, as the guard's address mask takes its low bits out of the compare). Without `stack` it
+  is ignored and the guard stays at the IP's stack's end, as before. With `stack` and no `stack_end` the end is
+  unknown and no guard is armed: a guard at a guessed address would watch the wrong memory, or stop a program that is right.
+  libsgl's start gives SGL's stack without an end (where SGL's master stack ends is not in spec/: an unknown, not an
+  SGL exception), so an SGL program has no master guard. The exception trampoline still moves R15 to the IP's
+  stack's top, which is free while main runs on its own.
+- **The check** (`sdk/tests/stack.py`, native, Windows): stack_given runs stack_past's recursion on a stack the
+  description gives main (0x060EE000 to 0x060F0000) and must stop with the guard's report naming those bounds;
+  stack_given_ip, its control, arms the guard at the IP's stack's end as Janus did before, and the same recursion
+  goes past the given end and comes back with nothing reported. 7/7 pass.
+
+### A program's SMPC command takes SF with interrupts masked, so it can't meet Janus's INTBACK (#556, 13-12-2026)
+
+- **The gap:** `smpc_smc_wait(true)` read SF at 0 and then wrote it to 1. A VBLANK-IN taken between the two ran
+  Janus's handler (`smpc_peripheral.c`), which read SF at 0 too and sent INTBACK; the program's command then went to
+  COMREG over it: a dual issue, which ST-169-R1's command issue limitations (p. 19) tell a program with several
+  tasks to prevent. On the native the command takes the INTBACK's place and that field's pads are lost.
+- **Decided:** SF is read at 0 and written to 1 with every interrupt of the CPU masked, the wait before it unmasked
+  (an INTBACK holds SF at 1 between its batches, ST-169-R1 p. 43, and its batches come by the SMPC's interrupt). The
+  handler already skips its INTBACK when SF reads 1, so the order is: a command the program has started keeps the
+  SMPC, and that field's INTBACK is skipped. //? Two CPUs that send commands still meet through SF alone.
+- **The check** (`sdk/tests/smpc_race.py`, native, Windows): SNDOFF then SNDON sent at a phase swept across
+  VBLANK-IN, 388 shots (offsets of -48 to +48 FRT ticks, 4 sub-steps each), while the pads are read every field; in
+  `--events`, a command written to COMREG with no read of SF at 0 since the one before is a dual issue. With the
+  fix: 2369 commands, 1591 INTBACKs, 0 dual issues, every answer's OREG31 its command. The control, the commands sent
+  as before: 2370 commands, 1592 INTBACKs, 6 dual issues, each SNDOFF (07) over an INTBACK (10); OREG31 was right
+  every time there too, so what is lost is the INTBACK's answer. Not measured: the console (what it does with a
+  command written while INTBACK runs is ST-169's "SMPC error or deadlock", not seen), Linux and macOS.
+- **Seen, not changed:** ST-169-R1 disagrees with itself on when INTBACK goes out. p. 17 prohibits any command for
+  300 us from V-BLANK-IN (the SMPC's own tasks run then) and puts INTBACK after those 300 us; p. 56, for a collection
+  without time optimization (Janus's), puts it from 300 us before V-BLANK-IN. Janus sends it in the VBLANK-IN handler,
+  inside p. 17's 300 us, and the test's shots are there too by design (that is where the race is). Which page the
+  console follows is not measured: proposed as its own issue.
+
+### Both CPUs and the VBLANK-IN handler take SF under one TAS.B lock (#745, 13-12-2026)
+
+- **The gap:** #556 masked the CPU's interrupts between the read of SF and its write, which keeps the master's own
+  VBLANK-IN INTBACK out, not the other CPU: the slave and the master's handler could both read SF at 0 and both write
+  COMREG (ST-169-R1's command issue limitations, p. 19).
+- **Decided:** a lock, not a master-only rule: a program may send commands from the slave. `smpc_smc_claim`
+  (`smpc_smc.c`) masks the CPU's interrupts to 15, takes a byte of work RAM of its own with TAS.B through its
+  cache-through address (the bus is not released between TAS.B's read and write, SH7604 hardware manual 7.10, p. 202;
+  the same lock as `atomic.c`'s, #497), reads SF and sets it when it reads 0, and gives the lock back. Only that read
+  and write are under the lock, a few instructions: the command and its wait are not, so a handler of the same CPU
+  that sends a command can't find the lock held by the code it interrupted. `smpc_smc_wait(true)` spins on the lock;
+  Janus's VBLANK-IN handler tries once and skips that field's INTBACK when the slave holds it, as it skips it when SF
+  reads 1: a level-15 handler that waited on the other CPU would hang the master if that CPU never let go (its NMI).
+  Not covered: `crash.c`'s slave asks for the master's NMI without the claim, on purpose (it must not wait).
+- **The check** (`sdk/tests/smpc_race.py`, native, Windows, 20/20): `smpc_race_slave` sweeps SNDOFF and SNDON from
+  the slave across VBLANK-IN (388 shots) while the master reads the pads every field: 2371 commands, 1593 INTBACKs,
+  0 dual issues, every OREG31 its command. Its control, `smpc_race_slave_control`, takes SF as #556 did (the slave's
+  interrupts masked, nothing against the master): 2364 commands, 1586 INTBACKs, 10 dual issues (SNDOFF over INTBACK
+  and INTBACK over SNDOFF) and 4 wrong OREG31. The master's discs as before: 0 dual issues, and 5 for the control.
+  //? TAS.B between the two SH-2 of the console is the manual's statement only: not measured on the console, nor
+  are Linux and macOS.
+
+### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
+
+- **The disagreement:** `smpc_rtc_settime_call` put the day in IREG2's bits 7-4 and the day of the week in IREG3,
+  while INTBACK's reader took the day of the week from OREG3's bits 7-4 and the day from OREG4.
+- **Decided:** ST-169-R1's layout, the same on both sides: SETTIME's IREG2 is the day of the week in bits 7-4 and the
+  month in bits 3-0, IREG3 the day in BCD (p. 46); INTBACK's status gives them back in OREG3 and OREG4 the same way
+  (p. 39). SETTIME was the wrong one. `smpc_rtc_time_bcd_to` also put the year's BCD digits in reverse order (1996
+  became 6991H).
+- **The console** (SAROO, `tests/smpc_settime` at 064c16d7, 13-12-2026, photo): `fix PASS`, every field read back
+  equal (2026-0c-05 wd 6 12:34:56, OREG31 16H); the control, the old layout (IREG2 5CH, IREG3 06H), reads day 06 and
+  `control DIFFERS`; the clock was put back to the time it had (`restored` and `now` equal, 0 s elapsed). The
+  control's day of the week reads 5, the one sent, while the date it reads, 06-12-2026, is a Sunday (0): the SMPC
+  keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
+  Not run on Linux or macOS.
+
+### INTBACK may go out at V-BLANK-IN: ST-169-R1 p. 56 holds, p. 17's 300 us hold doesn't (#744, 13-12-2026)
+
+- **The disagreement:** ST-169-R1 p. 17 (2.3, figure 2.5) holds every command for 300 us from V-BLANK-IN and puts
+  INTBACK after it; p. 56 (collection without time optimization, the one Janus uses) starts INTBACK from 300 us
+  before V-BLANK-IN. Janus's VBLANK-IN handler sends it at V-BLANK-IN, inside p. 17's hold.
+- **The console** (SAROO, `tests/smpc_intback_when` at 064c16d7, 13-12-2026, photo): INTBACK with the status and
+  Janus's pad parameters sent 300 us before V-BLANK-IN, at V-BLANK-IN and 600 us after it (the control, inside both
+  pages), 30 rounds each, counterbalanced: all three got 30 statuses, 30 valid RTC times and 30 pad answers (port 1
+  F1H 02H), SF never busy before the command, none stuck. **p. 56 wins**: Janus keeps sending it at V-BLANK-IN.
+- **Measured on the way:** the status's interrupt request comes 875-877 FRT ticks after COMREG at -300 us and at
+  +600 us (260.5-261.1 us at 3359 ticks a millisecond) and 996-1012 at V-BLANK-IN (296.5-301.3 us): the SMPC answers
+  about 36 us later when the command lands on its V-BLANK-IN. The native takes 911-987 ticks wherever it lands:
+  an emulator issue. Only these three points were measured, not the rest of the field. `time.c` keeps its 300 us
+  wait after a V-BLANK-IN seen: not needed, not wrong.
+
+### A 3D pad answers as a standard pad in digital mode, ID 16H with 6 bytes in analog mode (#747, 13-12-2026)
+
+- **The gap:** ST-169-R1 has no 3D pad in digital mode; smpc_test assumed the standard pad's ID and bytes.
+- **The console** (SAROO, `tests/smpc_pad_dump` at 064c16d7, 13-12-2026, photos): a 3D pad on port 1, its mode
+  switch flipped while the disc ran. Digital mode: port status F1H, ID 02H (the standard pad's, Table 3.18, p. 82),
+  2 bytes, FF FF with no button pressed (504 readings). Analog mode: ID 16H, 6 bytes, at rest FF FF 80 80 00 00 (261
+  readings). The run before it had a standard pad alone on port 1: ID 02H, FF FF at rest. With no button pressed
+  both pads' second byte reads FFH, where smpc_test's standard-pad frames write FCH (`PAD_NONE_BYTE1`, left as it
+  is: an issue proposal in round sdk01-r4's notes).
+- **Port 2 read nothing, once:** in the second run that same standard pad, moved to port 2, read F0H throughout and
+  its buttons changed nothing. It did not come back (#752): later the same pad alone on port 2, the pads swapped,
+  and the 3D pad (analog) on port 1 with the standard pad on port 2 all read both ports with this disc, and
+  `tests/smpc_intback_raw` shows the SMPC giving both ports in one batch, end to end, as Janus reads them
+  (`f1 16 ff ff 80 80 00 00` then `f1 02 ff ff`, SR C5H with both ports 255-byte, C0H with both 15-byte). Not a
+  fault of Janus's collection; the failed run's cause is not known (the pad's plug is the likeliest, not measured).
+- **Taken:** smpc_test's mode-switch frames use the 3D pad's bytes (`PAD_3D_NONE_BYTE1`). Janus needs no change: it
+  takes each INTBACK's ID and size as they come (#557).
+
+### log.py's and profile_zones's timings moved by #556 were the bus's phase, not a fault (#758, 13-12-2026)
+
+- **The failures:** after #556 (9ae2edb5, SF taken with the CPU's interrupts masked) release log_buffer's fields
+  read 56,150 ticks against 56,152 for the one with nothing (1 allowed), and profile_zones's slave zone 0 of round 4
+  measured 64,048 cycles (0.077%, 0.05% allowed). #745's change to the same function moved them again: log.py
+  passed, profile_zones still failed.
+- **profile_zones, from the trace and the events:** the extra was only in the slave's zone 0 (64,011 to 64,059 from
+  round to round with the same code), never in its zone 2 (128,009 every round), and no chip register was touched
+  inside it. Zone 0 is the first thing the slave runs once the notify wakes it, while the master is still on the
+  bus with the rest of the notify and its own round's start (its first zone began up to 17.2 us after the slave's):
+  the slave's first accesses waited for the master's by the phase between them. Warming the loops before the zones
+  did not change it; making the slave wait 2,000 cycles before its round did: with the notify's point swept across
+  7 rounds by 104 cycles a step, the slave's zone 0 measured 64,011 in every round, as the master's. Taken: that
+  wait (`PROFILE_ZONES_SLAVE_SETTLE_ITERATIONS`); the control (`--control length`) still fails every zone.
+- **log.py, from the events:** V-blank in is taken every 449,204 cycles exactly, but Janus's handler reaches its last
+  register write 509 to 519 cycles after it, field to field, with the same code: the field's ticks, read in the
+  callback after the handler, move with that path. A field (56,150.5 ticks at phi/8) with both ends moved by up to
+  10 cycles and each read cut to a tick reads 56,149 to 56,152, so two fields with the same work differ by up to
+  3 ticks: `TICKS_TOLERANCE` 3, from that arithmetic. The control (the field that prints, 7 fields) still fails.
+  //? What makes the handler's path vary (refresh, write buffer, the instruction the interrupt lands on) is not split.
+- **Measured:** profile_zones PASS (slave zone 0 64,011 in rounds 1-7, doubling 63,998), its control fails every
+  zone; log.py every check passed and every control failed. Windows only, native from emu-join (e52f3cb3).
+
+### A 5-bit colour channel widens to 8 bits with its top bits under it: x << 3 | x >> 2 (#44, 13-12-2026)
+
+- Sebas, 13-12-2026: gamemath's `RGB1555_RGB888` (and `rgb1555_rgb888_conv`, which calls it) widens each channel
+  as `x << 3 | x >> 2`: 0 to 0, 1 to 8, 16 to 132, 31 to 255, the 32 values spread evenly over 0 to 255. libyaul's
+  rule put the value's own low 3 bits under it (1 to 9, 16 to 128), which differs at 28 of the 32 values. A choice
+  of arithmetic, not a hardware fact. Found while documenting gamemath (#44); no other 5 to 8 widening is in the
+  repository.
+- `sdk/tests/rgb1555_rgb888.py`: every 5-bit value of each channel through the macro and the function on the native,
+  against the formula. Its control, libyaul's rule, fails 62 of the 64 results there (only the line whose three
+  channels are all 0, 10, 21 or 31 agrees), and the check fails it offline before each run.
+
+### The 0.1 package ships chevoz, the emulator with a window: janus run --window (#739, 13-12-2026)
+
+- **Sebas, 13-12-2026:** of the three ways getting started could end (say the 0.1 has no window and show
+  `build/run/frame.png`; link the emulator's own release once #656 splits it out; ship the window in the package), he
+  chose the window in the package, knowing what it costs: SDL3 and Dear ImGui built into `chevoz` on three platforms,
+  a GPU backend on the user's machine (Direct3D 12 or Vulkan on Windows, Vulkan on Linux, Metal on macOS), and a
+  bigger archive.
+- **How:** `package.py` builds `emu/` once with `CHEVOZ_WINDOW=ON` and copies `chevoz` beside `chevoz_headless` in
+  `bin/`; `janus run --window` runs it with the emulator.ini's BIOS and the project's disc (`[emulator] window` names
+  another, as `native` does for the headless). SDL3's, ImGui's and the fonts' licence files go in
+  `share/janus/licenses/`, and the release's source archive carries SDL's and ImGui's submodules, since chevoz is
+  GPL v2 or later and its source is the whole program's. On Linux SDL3 is built with its X11, Wayland, audio and input
+  backends and loads their libraries when chevoz starts, so the package still asks only for glibc.
+- **What the package's check proves, and what it doesn't:** a window can't open on a check's session, but chevoz's
+  `--frame-hashes` run is the same core with no window: `clean_check.py` runs the template's disc for 1200 frames in
+  `chevoz` and in `chevoz_headless` and requires every frame's hash to be the same (its control: without
+  `bin/chevoz` the run fails). The window itself (SDL3, the GPU, the pad) is seen only by opening it.
+- **Measured, 13-12-2026:** on Windows the package (built from a work tree at 255f2ed4) passed `clean_check.py
+  --control`, chevoz and the headless 20.0 s each for the 1200 frames with the same hashes, and `janus run --window`
+  opened the window on Direct3D 12 with the project's frame. On Ubuntu 22.04 (WSL), emu built as the linux-x64 job
+  builds it: `ldd chevoz` lists only libc and libm, both programs ask for nothing above GLIBC_2.34 (the 2.33 control
+  fails), and chevoz gave the headless's 1200 hashes. Not built on macOS.
 
 ## Hardware on the bench
 
@@ -12752,3 +13110,107 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - macOS and the console (#712 is the zones' console side);
     - the SDK discs' frames A/B for this round's emulator change: `--zones` acts only when given, and ctest passes;
     - #713, the slave's cycle counter.
+- **Round sdk01-r2, 13-12-2026** (#660, #716-#721, #723; #657, #19 and #659 in part: the SDK 0.1 milestone). Three
+  branches merged into `emu-join` in s484c's join worktree, over origin/main's 66a75157:
+  - s02-quotes: c4ddbebc, e63bc33d, 02d68213, 6f08b3f6 and 6da305a3 (#660);
+  - s02-game2d: 92330df1 (#716), a65a1ddc (#719), 2d398e8d (#717), 21b351c9 (#718), 477b52ff (#721), 29a42163 (#720);
+  - s02-package, ending at f378b00a (#657, #19, #659, #723).
+
+  origin/main had two commits from another session, 053fc38e and 66a75157 (#19, #722): sdk.yml with its own
+  `sdk/toolchain/build.py`. That file was add/add against the package's. The package's session merged the two into
+  one script (bdcc46d1), keeping the `--target --host` command line and changing sdk.yml's one call.
+  - **Measured:**
+    - Builds and the emulator's ctest pass on Windows (MSVC Release) and Linux (WSL).
+    - The SDK has 670 programs, Linux's hashes equal to Windows's. Against 93728b1f's build, 118 differ, all of them
+      discs that link libgame2d or liblayer2d's rotation plane: the game2d tests, rotation, dbgio_planes and the
+      pong and primitives samples (27 of them new). The quotes' commits move no program, and the package's merge
+      moves none against the first join.
+    - Every check for the changed programs passes on Windows: the 13 game2d scripts (sync, rotated, lines, mosaic,
+      effects, blend, rotmap, features, limits, meter, fields, primitives and pong, each with its controls caught)
+      and cost.py; rotation, with its three controls failing; dbgio_planes.
+    - The package's tests: lipo_merge_test passes on both platforms. sources_test passes on Windows once
+      sdk/libyaul and crosstool-ng are checked out; it can't run in the Linux copy, which has no `.git`.
+      janus_check on an installed Janus passes, and its control fails.
+    - The package's own measurements are in its entries above: archives on Windows and Linux, clean_check --control
+      on Ubuntu 22.04 and 24.04, the glibc ceiling and its control, and the offline rebuild.
+  - **Not measured:**
+    - CI: Sebas's decision is that its first run comes after #661.
+    - macOS, and a really clean machine.
+    - The console.
+  - **Still open:**
+    - #657, #19 and #659: their Done when needs CI's archives, the Intel Mac and the release.
+    - #664: EMBER TIDE itself, after the library work.
+    - #724: Sebas lowered the threshold to 8 words.
+- **Round sdk01-r3, 13-12-2026** (#44, #474, #662, #688, #711, #553, #556, #557, #564, #565, #567, #617, #663, #667,
+  #671, #672, #676: the SDK 0.1 milestone). Six branches merged into `emu-join` in s484c's join worktree, over
+  67e6fa8a, in this order:
+  - s03-janus-sys: 6fa283cc (#565), 83f352c6 (#564), 1295b53c (#557), daf2951d (#663), 9ae2edb5 (#556), aa918c8d (#567);
+  - s03-janus-vdp: 4aaa9950 (#672), 5d2cd910 (#671), b6d3820e (#617), aaeab8f4 (#553), 8725a613 (#667),
+    0b707f80 (#676), 2bcb944d;
+  - s03-gdb: 71f71354 (#688), 5b643ccd (#711);
+  - s03-doc-janus, 444f07be..02759079 (#44, libjanus). Its four conflicts with the fixes' headers (`scsp_init`,
+    `vdp_sync_vblank_in_set`, `cpu_ubc_stack_guard_set`, `smc.h`'s SF wait) keep the fixes' wording, with the Doxygen
+    tags around it;
+  - s03-doc-libs, abb46b5a..2cc51da5 (#44, the other libraries, and `RGB1555_RGB888` taking the high bits, Sebas's
+    choice). `pattern_name_supplement` stays removed (#671) and its new comment goes with it;
+  - s03-site, e0eb408c..dbdb37f0 (#474, #662).
+  - **Measured:**
+    - Builds pass on Windows (MSVC Release and Ninja) and Linux (WSL), and so does the emulator's ctest (83 of 83 on
+      Linux, `debug_gdb` among them).
+    - All 670 programs change hash: #663's `__cpu_ubc_init` in every start, and the doc comments, which move the
+      `__LINE__` that asserts keep. Linux's 670 hashes equal Windows's.
+    - The whole list ran on Windows, in lanes, in 155 min: 423 commands and the host tests. Judged by their FAIL
+      lines:
+      - known as before (s484c's run): `crash.py`'s 27 (#679), `bus_timing`'s dual S_NOPS_CT_M_HWRAM_RL (8.1%, it
+        was 8.6%), and `sh2_divu_edges_control`, red as it must be;
+      - controls that exit 0 when they're caught, which the run's rule took for failures: `game2d_fields_control`,
+        `vdp_sync --control`, `profile_zones --control length`, `docs/build.py --control`;
+      - `docs/build.py --check`, which the lanes ran with devkitPro's Doxygen: with 1.18.0 it passes on Windows and
+        Linux, 180 headers in 12 libraries and 0 warnings, and its control passes;
+      - already failing on 67e6fa8a: `assets_cc0.py`, 19 test assets missing from `sdk/ASSETS.md` since sdk01-r1/r2
+        (#751), and `crash_symbols_default.py`, whose Multi-Config install can't find `janus.vsix`;
+      - new: `log.py`'s release log_buffer (a tick over its resolution) and `profile_zones.py`'s slave round 4 (37
+        cycles). Bisected to 9ae2edb5 (#556): 67e6fa8a, 1295b53c and daf2951d pass in the same worktree. The cause
+        isn't known yet: #758, in round sdk01-r4 with #745.
+    - #711's toolchain (`x-tools/sh2eb-elf-711`) builds the joined SDK's 670 programs with hashes identical to the
+      installed toolchain's.
+  - **Not measured:** macOS (#688's macOS part); CI, whose first run comes after #661; the console (#556 and #557
+    keep their console part).
+  - **Filed:** the 26 issues the sessions proposed (#725-#750), then #751 and #758. Round sdk01-r4 started on them
+    the same day, from this tree.
+- **Round sdk01-r4, 13-12-2026** (#725-#749 and #758: the issues round sdk01-r3 filed, the SDK 0.1 milestone). Seven
+  branches merged into `emu-join` in s484c's join worktree, over 1a9f1e89, in this order: s04-vdp2 e0871655 (#728,
+  #729, #730, #731, #742), s04-vdp1 09c9755c (#725, #726, #727), s04-callbacks bd41edfd (#741), s04-libs 3ad960d5
+  (#732, #733, #734, #735), s04-smpc 873f9242 (#744, #745, #747, #749), s04-tools 05a97d1c (#736, #737, #743, #748),
+  s04-docs 8b3a02bf (#738, #739), and s04-smpc again 1c699ffa (#758, measured after the run). The docs merge's
+  conflicts were the Modified lines of `sdk/CMakeLists.txt` and `janus.c`: both entries kept, and `JANUS_TOOL_VERSION`
+  follows `janus.c`'s header to 0.4.0 (run --window). #746's spec half (s04-spec-stack) waits for Sebas's review; #740
+  keeps the SAROO photo and the clean-machine times; #750 moved to the SDK milestone (no USB cart).
+  - **Fixed in the join:** cb9d2676, #736's stamp named its files from `sdk/..` and libjanus staged `bcl.h` as
+    `libbcl/./bcl.h`, two rules for one file that stopped Ninja on both platforms (s04-tools' build had no stamp yet,
+    so it didn't meet it); both now in their normal form. 694e1975: the SDK README names `compare_builds.py`,
+    `assets_cc0.py` takes `compare_builds.txt` for no asset, and `vdp2/access.h` cites the cycle pattern register from
+    ST-058-R2 3.3, p. 39 (3.2 is its figure).
+  - **Measured:**
+    - Builds pass on Windows (MSVC Release and Ninja) and Linux (WSL), and so does the emulator's ctest on Linux.
+    - All 670 programs change hash (#741's barrier in every callback setter), and three are new (the fiber sample and
+      its control, menu): 673. Linux's 673 hashes equal Windows's. 1c699ffa and 694e1975 move none.
+    - The whole list ran on Windows, in lanes, in 143 min (438 commands and the host tests), the round's own steps
+      added: `isr_setters`, the tga, fiber and menu samples with their two controls, the tools' stamp and `--version`
+      tests. Judged by their FAIL lines:
+      - known as before: `crash.py`'s 27 (#679), `bus_timing`'s dual S_NOPS_CT_M_HWRAM_RL (7.95%), and
+        `sh2_divu_edges_control`, red as it must be; `assets_cc0.py`'s 19 (#751), whose control can't be caught
+        while the list fails; `crash_symbols_default.py` (no `janus.vsix` in the Multi-Config install);
+      - `docs/build.py --check` and `--control`, which the lanes ran with devkitPro's Doxygen: with 1.18.0 both pass,
+        0 warnings;
+      - new: `cache_timing.py`'s CACHED_S3, 2.070 against the console's 2.098-2.102. Bisected (s04-callbacks, in a
+        worktree of its own) to the smpc merge 873f9242, which moves no measured loop (`_ct_kernel_store_g3` stays at
+        0x060042C0) but shortens `___reset` and `__slave_start`: the case #404 describes. The tree before it fails too
+        with other paddings, 2N - N is 1426 to 1428 on the native against 1433-1434 on the console (#227); r3 passed
+        by where the linker put the program. The tables are in #404.
+    - With #758 merged: `log.py` and `profile_zones.py` pass, with their controls failing.
+    - Linux ran the docs check and control, vdp2's and plane_banks's host tests with gcc and clang (#742), and the
+      stamp and `--version` tests: all pass.
+  - **Not measured:** macOS; CI; the console; #711's
+    toolchain is not installed yet.
+  - **Filed:** the issues the sessions proposed, #759-#771, and #772 from the spec side.

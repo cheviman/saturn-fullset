@@ -2,15 +2,20 @@
  *    Name:         entry.sx
  *    Description:  The test's main (#583): R15, SR, GBR and VBR as main's first instruction sees them, and r4 and r5,
  *                  main's arguments, kept for main.c before any of them changes
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026
+ *                  13-12-2026 (0.2.0: START_OPTIONS_ARGS_UNSET, the control of main's arguments, #567)
  *    Author:       Sebastian Toyos
  *
  *    In assembly because a main in C pushes its frame and saves registers before its first line: R15 would be read
  *    below the value the start gave, and SR's T after a compare. Nothing here writes R15, SR or GBR, and T is not
  *    changed before stc sr (mov.l and mov leave it, SH7604 hardware manual, table 2.1, p. 17's instruction list).
  *    start_options_main gets r4 and r5 as main got them, and the start's return address in PR.
+ *
+ *    START_OPTIONS_ARGS_UNSET (the control's sgl disc, #567) keeps r2 and r3 in argc's and argv's place: registers
+ *    the step into main sets for nothing, so what main reads there is what it would get from a start that jumps to it
+ *    with r4 and r5 as they were, as libsgl's start.sx did before #583. start_options.py's args check must fail on it.
  */
 
 /* start_options_regs' longwords, in this order (main.c's REG_*) */
@@ -36,8 +41,13 @@ _main:
 	mov.l	r1, @(REG_GBR, r0)
 	stc	vbr, r1
 	mov.l	r1, @(REG_VBR, r0)
+#if defined(START_OPTIONS_ARGS_UNSET)
+	mov.l	r2, @(REG_ARGC, r0)
+	mov.l	r3, @(REG_ARGV, r0)
+#else
 	mov.l	r4, @(REG_ARGC, r0)
 	mov.l	r5, @(REG_ARGV, r0)
+#endif
 	mov.l	.Lmain, r0
 	jmp	@r0
 	nop

@@ -4,9 +4,12 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.3.3
+ *    Version:      0.8.2
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back; 08-12: #46 the Pong at 30; 02-12: #379, #385, #406, #423 60 on the native)
+ *    Modified:     14-12-2026 (0.8.2: #604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back);
+ *                  13-12-2026 (0.8.1: a doc comment for every public name, #44);
+ *                  12-12-2026 (#720: the rotation map; #716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient, #721 drawSpriteBlend); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
+ *                  02-12: #379, #385, #406, #423 60 on the native)
  *    Author:       Sebastian Toyos
  *
  *    A program that takes it with LIBRARIES game2d (saturn_add_disc, which adds liblayer2d) and draws a ball the pad
@@ -71,6 +74,13 @@
  *    PERF_METER_OUTPUT_PROGRAM takes neither: the game draws perf_meter_row_get's rows itself, drawText among ways.
  */
 
+/**
+ * @file
+ * @brief libgame2d, the high-level layer (#46): a game talks about the game, not the chips. One call draws a thing, in
+ * immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame closes the list, changes the
+ * frame buffers and reads the pads. It stands on liblayer2d and libjanus, and a game can call those too (below).
+ */
+
 #ifndef _GAME2D_H_
 #define _GAME2D_H_
 
@@ -85,62 +95,76 @@ __BEGIN_DECLS
  * The screen and the limits.
  */
 
-// The screen's dots: 320 x 224, not interlaced, on NTSC and on PAL.
+/// The screen's dots: 320 x 224, not interlaced, on NTSC and on PAL.
 #define GAME_WIDTH			320
+/** The screen's dots: 320 x 224, not interlaced, on NTSC and on PAL. */
 #define GAME_HEIGHT			224
 
-// The VDP1 commands a frame holds, with Janus's partitions (vdp1/vram.h: 2048 tables and the one it keeps): the
-// list's preamble, the polygon that clears and its end aren't the game's.
+/// The VDP1 commands a frame holds, with Janus's partitions (vdp1/vram.h: 2048 tables and the one it keeps): the
+/// list's preamble, the polygon that clears and its end aren't the game's.
 #define GAME_COMMANDS_MAX		2044
 
-// The depth of everything this layer draws in liblayer2d's draw list.
+/// The depth of everything this layer draws in liblayer2d's draw list.
 #define GAME_DEPTH			0x8000
 
-// The largest circle drawCircle takes.
+/// The largest circle drawCircle takes.
 #define GAME_RADIUS_MAX			1023
 
-// The colours drawText takes in a frame. Each one is a lookup table of VDP1 VRAM, 32 bytes.
+/// The colours drawText takes in a frame. Each one is a lookup table of VDP1 VRAM, 32 bytes.
 #define GAME_TEXT_COLORS_MAX		16
 
-// The sprites of 256 colours (sprite8) loaded at once: each takes 256 entries of colour RAM.
+/// The sprites of 256 colours (sprite8) loaded at once: each takes 256 entries of colour RAM.
 #define GAME_SPRITE_PALETTES_MAX	4
+/** The number of entries in colour RAM a 256-colour sprite palette takes. */
 #define GAME_SPRITE_PALETTE_SIZE	256
 
-// The players: an input device each, up to a 6-player multitap on both ports.
+/// The players: an input device each, up to a 6-player multitap on both ports.
 #define GAME_PLAYERS_MAX		12
 
-// The SCSP's slots (ST-077-R2, p. 25): the sounds that play at once, less the voices of the loaded music.
+/// The SCSP's slots (ST-077-R2, p. 25): the sounds that play at once, less the voices of the loaded music.
 #define GAME_SOUND_SLOTS		32
-// A sound's loudest volume, and its furthest pan to a side.
+/// A sound's loudest volume, and its furthest pan to a side.
 #define GAME_VOLUME_MAX			255
+/** A sound's furthest pan to a side. */
 #define GAME_PAN_MAX			15
 
-// The tile maps loaded at once: the VDP2's four scroll planes, NBG0 to NBG3.
+/// The tile maps loaded at once: the VDP2's four scroll planes, NBG0 to NBG3.
 #define GAME_TILE_MAPS_MAX		4
 
 /*
  * Colours.
  */
 
-// A colour: the VDP1's and VDP2's RGB word, red in bits 4-0, green 9-5, blue 14-10, and bit 15, which the VDP1
-// wants set on an RGB word (ST-013-R3, 6.3, p. 91).
+/// A colour: the VDP1's and VDP2's RGB word, red in bits 4-0, green 9-5, blue 14-10, and bit 15, which the VDP1
+/// wants set on an RGB word (ST-013-R3, 6.3, p. 91).
 typedef unsigned short Color;
 
+/** The bit (bit 15) that the VDP1 wants set on an RGB word. */
 #define COLOR_OPAQUE			0x8000
 
-// A colour from its channels, 0 to 31 each.
+/// A colour from its channels, 0 to 31 each.
 #define COLOR_RGB(red, green, blue)                                                                        \
 	((Color)(COLOR_OPAQUE | (((blue) & 0x1F) << 10) | (((green) & 0x1F) << 5) | ((red) & 0x1F)))
 
+/** Black: red 0, green 0, blue 0. */
 #define COLOR_BLACK			COLOR_RGB(0, 0, 0)
+/** Gray: red 16, green 16, blue 16. */
 #define COLOR_GRAY			COLOR_RGB(16, 16, 16)
+/** White: red 31, green 31, blue 31. */
 #define COLOR_WHITE			COLOR_RGB(31, 31, 31)
+/** Red: red 31, green 0, blue 0. */
 #define COLOR_RED			COLOR_RGB(31, 0, 0)
+/** Orange: red 31, green 16, blue 0. */
 #define COLOR_ORANGE			COLOR_RGB(31, 16, 0)
+/** Yellow: red 31, green 31, blue 0. */
 #define COLOR_YELLOW			COLOR_RGB(31, 31, 0)
+/** Green: red 0, green 31, blue 0. */
 #define COLOR_GREEN			COLOR_RGB(0, 31, 0)
+/** Cyan: red 0, green 31, blue 31. */
 #define COLOR_CYAN			COLOR_RGB(0, 31, 31)
+/** Blue: red 0, green 0, blue 31. */
 #define COLOR_BLUE			COLOR_RGB(0, 0, 31)
+/** Magenta: red 31, green 0, blue 31. */
 #define COLOR_MAGENTA			COLOR_RGB(31, 0, 31)
 
 /*
@@ -158,7 +182,7 @@ typedef unsigned short Color;
  *
  * Cost: up to three fields; once.
  *
- * Example: the one at this file's start.
+ * See the example at this file's start.
  */
 extern void initGame(void);
 
@@ -183,9 +207,48 @@ extern void initGame(void);
  *
  * Cost: the wait; a command and 15,360 dots for the polygon; a read of work RAM a command.
  *
- * Example: the one at this file's start.
+ * See the example at this file's start.
  */
 extern void endFrame(void);
+
+/// How endFrame shows a frame (setFrameSync).
+typedef enum FrameSync {
+	/// The frame shown whole when the VDP1 has drawn it, however many fields that takes (initGame's).
+	FRAME_SYNC_LIST,
+	/// One frame a field: the VDP1's 1-cycle mode.
+	FRAME_SYNC_FIELD
+} FrameSync;
+
+/**
+ * Chooses how endFrame shows the frames, from the next endFrame on.
+ *
+ * FRAME_SYNC_LIST, initGame's: the frame is shown whole when the VDP1 has drawn it, however many fields that takes. It
+ * runs at 60 on the console since #604 (endFrame's).
+ *
+ * FRAME_SYNC_FIELD: the VDP1's 1-cycle mode (FBCR FCM 0 FCT 0, VDP1 User's Manual ST-013-R3, 4.2, p. 38). It changes
+ * the frame buffers by itself every field, and erases the one on the screen while it is shown (Table 4.3 (a), p. 41),
+ * so no write of the program's has to reach a blank in time. A frame's list is drawn in the field after its endFrame
+ * and shown in the one after that. The VDP2's registers of that frame are committed at the VBLANK-IN before that
+ * field, from a copy endFrame keeps, so the tile maps and the background change with the sprites, and
+ * setTileMapLineScroll's tables are written in that blank with them. The tiles a scroll brings into a map are
+ * written into VRAM when drawTileMap is called, a field ahead of the registers, outside the window on the screen.
+ *
+ * What a list doesn't draw in its field is cut, and a game in this mode keeps each frame inside one field. A frame
+ * whose code takes longer is shown a field later, and the field between shows the frame before (the VDP1 draws the
+ * same list again). endFrame writes the next list only once the VDP1 has ended the one before (EDSR CEF, 4.6, p.
+ * 52).
+ * //? The console hasn't run it (#716); the native shows one field a frame (sdk/tests/game2d/sync.py).
+ *
+ * Takes the VDP1's environment (the erase's area and colour), its sync mode and the render callback. Call it
+ * between frames, not inside a scene's draw.
+ *
+ * Cost: up to two fields, once.
+ *
+ * Example: initGame(); setFrameSync(FRAME_SYNC_FIELD);
+ *
+ * @param sync FRAME_SYNC_LIST or FRAME_SYNC_FIELD; the mode from the next endFrame on.
+ */
+extern void setFrameSync(FrameSync sync);
 
 /**
  * The frames ended since initGame: 0 in the first one.
@@ -195,6 +258,8 @@ extern void endFrame(void);
  * Cost: a read of work RAM.
  *
  * Example: if ((getFrameCount() / 30) % 2 == 0) { drawText("PRESS START", 116, 160, COLOR_WHITE); }
+ *
+ * @return The frames ended since initGame: 0 in the first one.
  */
 extern unsigned int getFrameCount(void);
 
@@ -209,16 +274,39 @@ extern unsigned int getFrameCount(void);
  * Cost: no command and no dots; a write to VDP2 VRAM when the colour changes.
  *
  * Example: clearBackground(COLOR_RGB(4, 8, 16));
+ *
+ * @param color The colour behind everything, from this frame on.
  */
 extern void clearBackground(Color color);
+
+/**
+ * A colour a line behind everything, from top to bottom, from this frame on: a sky, a sea, a dusk (#718).
+ *
+ * top, bottom: the first and the last line's colours; line y's red, green and blue are top's plus (bottom's - top's)
+ * * y / (GAME_HEIGHT - 1), truncated toward 0 (liblayer2d's back_gradient_fill). The VDP2's back screen in its line
+ * mode (BKCLMD, ST-058-R2 7.2, p. 175). It stays until clearBackground is called; the last call of a frame shows.
+ * The table goes into VRAM libgame2d keeps (the first call places the tile maps around it), in the vertical blank
+ * where the frame's registers are committed.
+ *
+ * Cost: GAME_HEIGHT colours worked out and written into VRAM in the blank each frame, about 3,000 cycles.
+ * //? An estimate; cost.py hasn't measured it.
+ *
+ * Example: clearBackgroundGradient(COLOR_RGB(0, 0, 8), COLOR_RGB(24, 16, 0));
+ *
+ * @param top The colour of the first line.
+ * @param bottom The colour of the last line.
+ */
+extern void clearBackgroundGradient(Color top, Color bottom);
 
 /*
  * The camera.
  */
 
-// Where the camera is: the point of the world at the screen's top left.
+/// Where the camera is: the point of the world at the screen's top left.
 typedef struct Camera {
+	/** The camera's x: the world's x at the screen's left. */
 	int x;
+	/** The camera's y: the world's y at the screen's top. */
 	int y;
 } Camera;
 
@@ -233,6 +321,8 @@ typedef struct Camera {
  * Cost: two subtractions a draw call.
  *
  * Example: beginCamera(camera); drawTileMap(level, 0, 0); drawSprite(hero, x, y); endCamera();
+ *
+ * @param camera Where the camera is: the world point at the screen's top left.
  */
 extern void beginCamera(Camera camera);
 
@@ -241,7 +331,7 @@ extern void beginCamera(Camera camera);
  *
  * Cost: a write to work RAM. No chip.
  *
- * Example: beginCamera's.
+ * See beginCamera's example.
  */
 extern void endCamera(void);
 
@@ -259,6 +349,12 @@ extern void endCamera(void);
  * Cost: 1 command, width x height dots on the screen and about 500 cycles.
  *
  * Example: drawRectangle(10, 10, 100, 50, COLOR_RED);
+ *
+ * @param x The x of the rectangle's top-left dot.
+ * @param y The y of the rectangle's top-left dot.
+ * @param width The rectangle's width in dots, 0 or more; with a 0 it draws nothing.
+ * @param height The rectangle's height in dots, 0 or more; with a 0 it draws nothing.
+ * @param color The rectangle's colour.
  */
 extern void drawRectangle(int x, int y, int width, int height, Color color);
 
@@ -275,6 +371,12 @@ extern void drawRectangle(int x, int y, int width, int height, Color color);
  * Cost: 1 command, a dot for each step of its longer side (those past the screen too) and about 500 cycles.
  *
  * Example: drawLine(0, 0, GAME_WIDTH - 1, GAME_HEIGHT - 1, COLOR_WHITE);
+ *
+ * @param x0 The x of the first end.
+ * @param y0 The y of the first end.
+ * @param x1 The x of the second end.
+ * @param y1 The y of the second end.
+ * @param color The line's colour.
  */
 extern void drawLine(int x0, int y0, int x1, int y1, Color color);
 
@@ -299,6 +401,11 @@ extern void drawLine(int x0, int y0, int x1, int y1, Color color);
  * A radius r takes about 1.17 x r commands; the boxes off the screen take none.
  *
  * Example: drawCircle(160, 112, 30, COLOR_BLUE);
+ *
+ * @param x The x of the centre's dot.
+ * @param y The y of the centre's dot.
+ * @param radius 0 (one dot) to GAME_RADIUS_MAX.
+ * @param color The circle's colour.
  */
 extern void drawCircle(int x, int y, int radius, Color color);
 
@@ -308,10 +415,15 @@ extern void drawCircle(int x, int y, int radius, Color color);
 
 // A game's own font, as loadFont left it. The fields are the layer's.
 struct text_font;
+/** A game's own font, as loadFont left it, with the layer's state for drawing text in it. */
 typedef struct Font {
+	/** The font data loadFont was given, kept as-is for the duration. */
 	const struct text_font *font;
+	/** The VDP1 VRAM offset of the font's glyphs. */
 	uint32_t glyphs;
+	/** The VDP1 VRAM offset of the font's colour lookup table. */
 	uint32_t colors;
+	/** Dots between two glyphs, as loadFont received it. */
 	uint8_t spacing;
 } Font;
 
@@ -335,6 +447,11 @@ typedef struct Font {
  * writes to VDP1 VRAM.
  *
  * Example: drawText("PRESS START", 100, 200, COLOR_WHITE);
+ *
+ * @param text The string to draw; '\n' goes to the next line, back to x.
+ * @param x The x of the first character's top-left dot.
+ * @param y The y of the first character's top-left dot.
+ * @param color The letters' colour; what is around them shows what is under.
  */
 extern void drawText(const char *text, int x, int y, Color color);
 
@@ -346,6 +463,9 @@ extern void drawText(const char *text, int x, int y, Color color);
  * Cost: about 300 cycles a character.
  *
  * Example: drawText(text, (GAME_WIDTH - measureText(text)) / 2, 100, COLOR_WHITE);
+ *
+ * @param text The string to measure.
+ * @return The width of its longest line in dots, 8 dots a character.
  */
 extern int measureText(const char *text);
 
@@ -353,7 +473,7 @@ extern int measureText(const char *text);
  * Loads a font of the game's own.
  *
  * font: what liblayer2d's TEXT_FONT makes of satasset's font format (saturn_add_asset's FORMAT font), which stays
- * where it is while the font is used. palette: its 16 colours (<symbol>_palette). spacing: dots between two glyphs
+ * where it is while the font is used. palette: its 16 colours (\<symbol\>_palette). spacing: dots between two glyphs
  * of a font with widths. Returns the font. Puts its glyphs and its colours in VDP1 VRAM, and an assert stops one
  * that doesn't fit.
  *
@@ -365,6 +485,11 @@ extern int measureText(const char *text);
  *     #include "letters.h"
  *     static const text_font_t letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
  *     const Font font = loadFont(&letters_font, letters_palette, 1);
+ *
+ * @param font The font data, as TEXT_FONT makes it; it stays where it is while the font is used.
+ * @param palette The font's 16 colours.
+ * @param spacing Dots between two glyphs of a font with widths, 0 to 255.
+ * @return The loaded font, with its VDP1 VRAM offsets.
  */
 extern Font loadFont(const struct text_font *font, const uint16_t *palette, int spacing);
 
@@ -377,6 +502,8 @@ extern Font loadFont(const struct text_font *font, const uint16_t *palette, int 
  * Cost: none worth counting.
  *
  * Example: unloadFont(font);
+ *
+ * @param font The font from loadFont, not used again nor in a frame that already drew with it.
  */
 extern void unloadFont(Font font);
 
@@ -392,6 +519,11 @@ extern void unloadFont(Font font);
  * //? cost.py measures drawText only.
  *
  * Example: drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
+ *
+ * @param font The font from loadFont.
+ * @param text The UTF-8 string; a character the font lacks draws its '?', or nothing when it has none.
+ * @param x The x of the first glyph's top-left dot.
+ * @param y The y of the first glyph's top-left dot.
  */
 extern void drawTextFont(Font font, const char *text, int x, int y);
 
@@ -399,45 +531,70 @@ extern void drawTextFont(Font font, const char *text, int x, int y);
  * Sprites.
  */
 
-// A sprite sheet satasset converted (saturn_add_asset's FORMAT sprite4, sprite8 or sprite16 with FRAME <w>x<h>).
+/// A sprite sheet satasset converted (saturn_add_asset's FORMAT sprite4, sprite8 or sprite16 with FRAME \<w\>x\<h\>).
 typedef struct SpriteAsset {
+	/** Pointer to the sheet's pixel data. */
 	const void *data;
+	/** Pointer to the sheet's palette; 0 for a 32768-colour (sprite16) sheet. */
 	const uint16_t *palette;
+	/** Size of one frame in bytes. */
 	uint32_t frameSize;
+	/** Width of one frame in dots, a multiple of 8 as satasset pads the right with transparent dots. */
 	uint16_t frameWidth;
+	/** Height of one frame in dots. */
 	uint16_t frameHeight;
+	/** Number of frames in the sheet. */
 	uint16_t frames;
+	/** Bits per dot: 4, 8 or 16. */
 	uint8_t bpp;
 } SpriteAsset;
 
-// The asset of the sheet satasset wrote as <symbol>: SPRITE_ASSET(car, CAR) for 16 and 256 colours (sprite4,
-// sprite8), SPRITE_ASSET_RGB(car, CAR) for 32768 (sprite16).
+/// The asset of the sheet satasset wrote as \<symbol\>: SPRITE_ASSET(car, CAR) for 16 and 256 colours (sprite4,
+/// sprite8), SPRITE_ASSET_RGB(car, CAR) for 32768 (sprite16).
 #define SPRITE_ASSET(symbol, SYMBOL)                                                                       \
 	{ .data = (symbol), .palette = symbol##_palette, .frameSize = SYMBOL##_FRAME_SIZE,                 \
 	  .frameWidth = SYMBOL##_FRAME_WIDTH, .frameHeight = SYMBOL##_FRAME_HEIGHT,                        \
 	  .frames = SYMBOL##_FRAMES, .bpp = SYMBOL##_BPP }
+/**
+ * Initialises a SpriteAsset for a 32768-colour sheet (satasset's sprite16 format); palette is 0 because the dots carry
+ * their own colours.
+ */
 #define SPRITE_ASSET_RGB(symbol, SYMBOL)                                                                   \
 	{ .data = (symbol), .palette = 0, .frameSize = SYMBOL##_FRAME_SIZE,                                \
 	  .frameWidth = SYMBOL##_FRAME_WIDTH, .frameHeight = SYMBOL##_FRAME_HEIGHT,                        \
 	  .frames = SYMBOL##_FRAMES, .bpp = SYMBOL##_BPP }
 
-// A loaded sprite. width, height and frames are the game's to read; the rest is the layer's. The width is a multiple
-// of 8, as satasset pads a frame on the right with dots that show nothing.
+/// A loaded sprite. width, height and frames are the game's to read; the rest is the layer's. The width is a multiple
+/// of 8, as satasset pads a frame on the right with dots that show nothing.
 typedef struct Sprite {
+	/** The VDP1 VRAM offset of the sprite's frame data. */
 	uint32_t chars;
+	/**
+	 * The sprite's colour lookup table, or 0 when its dots are the colours: 16 colours in VDP1 VRAM (32 bytes) for
+	 * a 16-colour sheet, 256 in colour RAM (entries 1024 to 2047 are the sprites') for a 256-colour one.
+	 */
 	uint32_t palette;
+	/** Size of one frame in bytes. */
 	uint32_t frameSize;
+	/** Width of one frame in dots, a multiple of 8. */
 	short width;
+	/** Height of one frame in dots. */
 	short height;
+	/** Number of frames in the sprite. */
 	short frames;
+	/** Bits per dot: 4, 8 or 16. */
 	short bpp;
 } Sprite;
 
-// How a sprite is turned over.
+/// How a sprite is turned over.
 typedef enum Flip {
+	/** No flip; the frame is drawn as it is stored. */
 	FLIP_NONE,
+	/** The frame is turned over left to right inside the same box. */
 	FLIP_HORIZONTAL,
+	/** The frame is turned over top to bottom inside the same box. */
 	FLIP_VERTICAL,
+	/** The frame is turned over both ways inside the same box. */
 	FLIP_BOTH
 } Flip;
 
@@ -456,6 +613,9 @@ typedef enum Flip {
  *     #include "car.h"
  *     static const SpriteAsset car_asset = SPRITE_ASSET(car, CAR);
  *     const Sprite car_sprite = loadSprite(&car_asset);
+ *
+ * @param asset The sheet; its data isn't read after this call.
+ * @return The loaded sprite, with its VDP1 VRAM offset and its colours.
  */
 extern Sprite loadSprite(const SpriteAsset *asset);
 
@@ -468,6 +628,8 @@ extern Sprite loadSprite(const SpriteAsset *asset);
  * Cost: none worth counting.
  *
  * Example: unloadSprite(boss);
+ *
+ * @param sprite The sprite from loadSprite, not used again nor in a frame that already drew it.
  */
 extern void unloadSprite(Sprite sprite);
 
@@ -480,6 +642,10 @@ extern void unloadSprite(Sprite sprite);
  * Cost: 1 command, width x height dots (the transparent ones too) and about 700 cycles.
  *
  * Example: drawSprite(car, 160, 120);
+ *
+ * @param sprite The sprite from loadSprite.
+ * @param x The x of its top-left dot.
+ * @param y The y of its top-left dot.
  */
 extern void drawSprite(Sprite sprite, int x, int y);
 
@@ -492,6 +658,12 @@ extern void drawSprite(Sprite sprite, int x, int y);
  * Cost: drawSprite's.
  *
  * Example: drawSpriteFrame(hero, 2, x, y, FLIP_HORIZONTAL);
+ *
+ * @param sprite The sprite from loadSprite.
+ * @param frame The frame to draw, 0 to sprite.frames - 1.
+ * @param x The x of its top-left dot.
+ * @param y The y of its top-left dot.
+ * @param flip How the frame is turned over, inside the same box.
  */
 extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
 
@@ -506,31 +678,116 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  * Cost: 1 command, the larger of both sizes' dots, and about 700 cycles.
  *
  * Example: drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
+ *
+ * @param sprite The sprite from loadSprite.
+ * @param frame The frame to draw, 0 to sprite.frames - 1.
+ * @param x The x of its top-left dot.
+ * @param y The y of its top-left dot.
+ * @param width The width it is drawn at, 0 (nothing) or more.
+ * @param height The height it is drawn at, 0 (nothing) or more.
+ * @param flip How the frame is turned over, inside the same box.
  */
 extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, int height, Flip flip);
+
+/// drawSpriteRotated's angle: GAME_TURN steps a whole turn (gamemath's angle_t, its sine table's 1024 a turn under the
+/// top 10 bits), and its scale: GAME_SCALE_ONE the frame's own size.
+#define GAME_TURN			65536
+/** The frame's own size when drawing a rotated sprite; 2 * GAME_SCALE_ONE is twice as large. */
+#define GAME_SCALE_ONE			256
+
+/**
+ * One of a sprite's frames turned and scaled about its centre (#719).
+ *
+ * (x, y): where the frame's centre dot is drawn, the dot (width - 1) / 2, (height - 1) / 2 of the frame (ST-013-R3,
+ * Figure 6.1, p. 73: the centre zoom point, its fraction dropped). angle: clockwise on the screen, GAME_TURN a turn;
+ * any int, taken modulo GAME_TURN. scale: GAME_SCALE_ONE is the frame's size, 2 * GAME_SCALE_ONE twice; 0 or less
+ * stops on an assert. flip: as drawSpriteFrame's. A VDP1 distorted sprite whose four corners are liblayer2d's
+ * sprite_turn's (sprite_turn.h: each corner exact, rounded once to the nearest dot); they must be inside
+ * -1024..1023 on the screen, which the draw list checks. A frame whose turned box has no dot on the screen adds
+ * no command.
+ *
+ * Cost: 1 command, the dots of the turned box, and about 1,500 cycles.
+ * //? The cycles are an estimate from sprite_turn's eight products; cost.py hasn't measured this call.
+ *
+ * Example: drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
+ *
+ * @param sprite The sprite from loadSprite.
+ * @param frame The frame to draw, 0 to sprite.frames - 1.
+ * @param x The x of where the frame's centre dot is drawn.
+ * @param y The y of where the frame's centre dot is drawn.
+ * @param angle Clockwise on the screen, GAME_TURN a turn; any int, taken modulo GAME_TURN.
+ * @param scale GAME_SCALE_ONE is the frame's size; 0 or less stops on an assert.
+ * @param flip How the frame is turned over, inside the same box.
+ */
+extern void drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, Flip flip);
+
+/// The sprites' colour calculation ratio registers (CCRSA to CCRSD, ST-058-R2 p. 210): drawSpriteBlend's shares take
+/// all but the first.
+#define GAME_BLEND_RATIOS		8
+
+/**
+ * One of a sprite's frames blended with what is under it: an explosion's glow, a ghost, smoke (#721).
+ *
+ * share: the sprite's part of each dot's colour in 32nds, 0 to 31, the rest the colour of the tile map or the back
+ * screen under it; the rest as drawSpriteFrame. A sheet of 256 colours (sprite8) only: an RGB dot (sprite4's and
+ * sprite16's) carries no priority or ratio bits (ST-058-R2 Figure 9.2, p. 203), and an assert stops one. The VDP2's
+ * colour calculation by the top image's ratio, top : second = (31 - n) : (n + 1) with n = 31 - share (pp. 240-244),
+ * taken by these sprites alone: they have a priority number of their own, which no map has. Up to 7 shares a
+ * frame (the ratio registers); an assert stops an eighth. A sprite under it is not blended with it: the VDP1 drew
+ * over it in the frame buffer, and the VDP2 blends the frame buffer's dot with the screen under the sprites.
+ * //? How the VDP2 rounds the blend isn't in the manual's table: a channel may be a level either way.
+ *
+ * Cost: drawSprite's, and about 300 cycles.
+ *
+ * Example: drawSpriteBlend(explosion, f, x, y, 16, FLIP_NONE);
+ *
+ * @param sprite The sprite from loadSprite; a sheet of 256 colours (sprite8) only.
+ * @param frame The frame to draw, 0 to sprite.frames - 1.
+ * @param x The x of its top-left dot.
+ * @param y The y of its top-left dot.
+ * @param share The sprite's part of each dot's colour in 32nds, 0 to 31.
+ * @param flip How the frame is turned over, inside the same box.
+ */
+extern void drawSpriteBlend(Sprite sprite, int frame, int x, int y, int share, Flip flip);
 
 /*
  * Buttons.
  */
 
-// The Saturn pad's buttons, and what other devices have in their place (input.h): a Mega Drive pad's, a 3D Control
-// Pad's, a wheel's, a mouse's Start and a Stunner's trigger. Several together are BUTTON_A | BUTTON_C.
+/// The Saturn pad's buttons, and what other devices have in their place (input.h): a Mega Drive pad's, a 3D Control
+/// Pad's, a wheel's, a mouse's Start and a Stunner's trigger. Several together are BUTTON_A | BUTTON_C.
 #define BUTTON_RIGHT			0x8000U
+/** The D-pad left button. */
 #define BUTTON_LEFT			0x4000U
+/** The D-pad down button. */
 #define BUTTON_DOWN			0x2000U
+/** The D-pad up button. */
 #define BUTTON_UP			0x1000U
+/** The pad's Start button. */
 #define BUTTON_START			0x0800U
+/** The pad's A button. */
 #define BUTTON_A			0x0400U
+/** The pad's C button. */
 #define BUTTON_C			0x0200U
+/** The pad's B button. */
 #define BUTTON_B			0x0100U
+/** The pad's R button. */
 #define BUTTON_R			0x0080U
+/** The pad's X button. */
 #define BUTTON_X			0x0040U
+/** The pad's Y button. */
 #define BUTTON_Y			0x0020U
+/** The pad's Z button. */
 #define BUTTON_Z			0x0010U
+/** The pad's L button. */
 #define BUTTON_L			0x0008U
+/** The left button of the mouse. */
 #define BUTTON_MOUSE_LEFT		0x00020000U
+/** The right button of the mouse. */
 #define BUTTON_MOUSE_RIGHT		0x00040000U
+/** The middle button of the mouse. */
 #define BUTTON_MOUSE_MIDDLE		0x00080000U
+/** The trigger of a Stunner. */
 #define BUTTON_TRIGGER			0x00100000U
 
 /**
@@ -543,6 +800,9 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  * Cost: about 100 cycles.
  *
  * Example: if (isButtonDown(BUTTON_A)) { x++; }
+ *
+ * @param buttons A BUTTON_* or several, any of them will do.
+ * @return true when one of the buttons is down as endFrame last read them, false with no pad.
  */
 extern bool isButtonDown(unsigned int buttons);
 
@@ -554,6 +814,9 @@ extern bool isButtonDown(unsigned int buttons);
  * Cost: about 100 cycles.
  *
  * Example: if (isButtonPressed(BUTTON_START)) { paused = !paused; }
+ *
+ * @param buttons A BUTTON_* or several, any of them will do.
+ * @return true when one of the buttons went down this frame.
  */
 extern bool isButtonPressed(unsigned int buttons);
 
@@ -565,6 +828,9 @@ extern bool isButtonPressed(unsigned int buttons);
  * Cost: about 100 cycles.
  *
  * Example: if (isButtonReleased(BUTTON_A)) { shoot(charge); }
+ *
+ * @param buttons A BUTTON_* or several, any of them will do.
+ * @return true when one of the buttons went up this frame.
  */
 extern bool isButtonReleased(unsigned int buttons);
 
@@ -577,6 +843,10 @@ extern bool isButtonReleased(unsigned int buttons);
  * Cost: about 100 cycles, and more for a later player.
  *
  * Example: if (isPlayerButtonDown(2, BUTTON_UP)) { paddle2--; }
+ *
+ * @param player 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first.
+ * @param buttons A BUTTON_* or several, any of them will do.
+ * @return true when one of the buttons is down for that player, false with no device.
  */
 extern bool isPlayerButtonDown(int player, unsigned int buttons);
 
@@ -586,6 +856,10 @@ extern bool isPlayerButtonDown(int player, unsigned int buttons);
  * Cost: about 100 cycles. No chip.
  *
  * Example: if (isPlayerButtonPressed(2, BUTTON_START)) { players = 2; }
+ *
+ * @param player 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first.
+ * @param buttons A BUTTON_* or several, any of them will do.
+ * @return true when one of the buttons went down this frame for that player.
  */
 extern bool isPlayerButtonPressed(int player, unsigned int buttons);
 
@@ -595,6 +869,9 @@ extern bool isPlayerButtonPressed(int player, unsigned int buttons);
  * Cost: about 100 cycles. No chip.
  *
  * Example: const int players = isPlayerConnected(2) ? 2 : 1;
+ *
+ * @param player 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first.
+ * @return true when the player has a device with buttons.
  */
 extern bool isPlayerConnected(int player);
 
@@ -602,29 +879,41 @@ extern bool isPlayerConnected(int player);
  * Sounds.
  *
  * Janus's 68000 sound driver plays them, so a program with sound embeds it, with the 68000's toolchain:
- * saturn_add_sound_driver(<program>) (without it, the link stops at janus_sound_driver_m68k).
+ * saturn_add_sound_driver(\<program\>) (without it, the link stops at janus_sound_driver_m68k).
  */
 
-// A sound satasset converted (saturn_add_asset's FORMAT pcm): SOUND_ASSET(engine, ENGINE).
+/// A sound satasset converted (saturn_add_asset's FORMAT pcm): SOUND_ASSET(engine, ENGINE).
 typedef struct SoundAsset {
+	/** Pointer to the sound's sample data. */
 	const void *data;
+	/** The number of samples in the sound. */
 	uint32_t samples;
+	/** The sound's FNS, from the converted asset. */
 	uint16_t fns;
+	/** The sound's octave. */
 	uint8_t octave;
+	/** The sound's bits, from the converted asset. */
 	uint8_t bits;
 } SoundAsset;
 
+/** Builds a SoundAsset from a satasset converted with FORMAT pcm. */
 #define SOUND_ASSET(symbol, SYMBOL)                                                                        \
 	{ .data = (symbol), .samples = SYMBOL##_SAMPLES, .fns = SYMBOL##_FNS, .octave = SYMBOL##_OCT,      \
 	  .bits = SYMBOL##_BITS }
 
-// A loaded sound. The fields are the layer's.
+/// A loaded sound. The fields are the layer's.
 typedef struct Sound {
+	/** The address of the sound in sound RAM. */
 	uint32_t address;
+	/** The length of the sound. */
 	uint32_t length;
+	/** The sound's ring value. */
 	uint32_t ring;
+	/** The sound's FNS. */
 	short fns;
+	/** The sound's octave. */
 	signed char octave;
+	/** The sound's bits8 flag. */
 	bool bits8;
 } Sound;
 
@@ -642,6 +931,9 @@ typedef struct Sound {
  *     #include "jump.h"
  *     static const SoundAsset jump_asset = SOUND_ASSET(jump, JUMP);
  *     const Sound jump_sound = loadSound(&jump_asset);
+ *
+ * @param asset The sound to load; its data isn't read after this call.
+ * @return The loaded sound, ready to play.
  */
 extern Sound loadSound(const SoundAsset *asset);
 
@@ -657,6 +949,8 @@ extern Sound loadSound(const SoundAsset *asset);
  * waits for them.
  *
  * Example: playSound(engine);
+ *
+ * @param sound The sound from loadSound, played once at full volume in the centre.
  */
 extern void playSound(Sound sound);
 
@@ -671,6 +965,11 @@ extern void playSound(Sound sound);
  * Cost: playSound's.
  *
  * Example: playSoundEx(engine, 180, -5, true);
+ *
+ * @param sound The sound from loadSound.
+ * @param volume 0 to GAME_VOLUME_MAX, the loudest.
+ * @param pan -GAME_PAN_MAX (left) to GAME_PAN_MAX (right), 0 the centre.
+ * @param loop true to repeat from the first sample until stopSound.
  */
 extern void playSoundEx(Sound sound, int volume, int pan, bool loop);
 
@@ -682,6 +981,8 @@ extern void playSoundEx(Sound sound, int volume, int pan, bool loop);
  * Cost: as playSound's when it has played, else about 100 cycles.
  *
  * Example: stopSound(engine);
+ *
+ * @param sound The sound from loadSound to stop.
  */
 extern void stopSound(Sound sound);
 
@@ -693,6 +994,9 @@ extern void stopSound(Sound sound);
  * Cost: about 100 cycles.
  *
  * Example: if (!isSoundPlaying(voice)) { playSound(next); }
+ *
+ * @param sound The sound from loadSound to check.
+ * @return true when the sound still plays, up to 5 frames after its end.
  */
 extern bool isSoundPlaying(Sound sound);
 
@@ -711,20 +1015,30 @@ extern void unloadSounds(void);
  * Music, with the same driver as the sounds.
  */
 
-// A song satasset converted from a .mid and its .sf2 (saturn_add_asset's FORMAT song SOUNDFONT <file.sf2>, after
-// saturn_add_sound_driver): MUSIC_ASSET(stage1, STAGE1).
+/// A song satasset converted from a .mid and its .sf2 (saturn_add_asset's FORMAT song SOUNDFONT <file.sf2>, after
+/// saturn_add_sound_driver): MUSIC_ASSET(stage1, STAGE1).
 typedef struct MusicAsset {
+	/** Pointer to the song's image. */
 	const void *data;
+	/** The size of the song, from the converted asset. */
 	uint32_t size;
 } MusicAsset;
 
+/** Builds a MusicAsset from a satasset converted with FORMAT song SOUNDFONT. */
 #define MUSIC_ASSET(symbol, SYMBOL)	{ .data = (symbol), .size = SYMBOL##_SIZE }
 
-// A loaded song. voices and tracks are the game's to read; the rest is the layer's.
+/// A loaded song. voices and tracks are the game's to read; the rest is the layer's.
 typedef struct Music {
+	/** The song's address in sound RAM, where its image and samples were loaded. */
 	uint32_t address;
+	/** The song's size in sound RAM; the layer's, not the game's. */
 	uint32_t size;
+	/** How many voices the song uses; the game reads it to know which sound slots the music took. */
 	short voices;
+	/**
+	 * The song's tracks, the game's to read; they can be changed while it plays with scsp_sound_song_tracks_set
+	 * (scsp.h).
+	 */
 	short tracks;
 } Music;
 
@@ -743,6 +1057,9 @@ typedef struct Music {
  *     #include "stage1.h"
  *     static const MusicAsset stage1_asset = MUSIC_ASSET(stage1, STAGE1);
  *     const Music stage1_music = loadMusic(&stage1_asset);
+ *
+ * @param asset The song to load; its data isn't read after this call.
+ * @return The loaded music, ready to play.
  */
 extern Music loadMusic(const MusicAsset *asset);
 
@@ -756,6 +1073,9 @@ extern Music loadMusic(const MusicAsset *asset);
  * Cost: playSound's.
  *
  * Example: playMusic(stage1_music, true);
+ *
+ * @param music The song from loadMusic.
+ * @param loop true to start over at the end.
  */
 extern void playMusic(Music music, bool loop);
 
@@ -772,15 +1092,18 @@ extern void stopMusic(void);
  * Animations.
  */
 
-// Frames of a sprite sheet, one after another. The game fills the first four; elapsed starts at 0 and is the
-// layer's.
+/// Frames of a sprite sheet, one after another. The game fills the first four; elapsed starts at 0 and is the
+/// layer's.
 typedef struct Animation {
-	// The sheet's first frame, how many there are, and the game's frames each one shows.
+	/// The sheet's first frame, how many there are, and the game's frames each one shows.
 	unsigned short first;
+	/** How many frames the animation's sheet has. */
 	unsigned short count;
+	/** How many game frames each sheet frame shows before moving to the next. */
 	unsigned short ticks;
-	// From its last frame back to the first; without it, it stays on the last.
+	/// From its last frame back to the first; without it, it stays on the last.
 	bool loop;
+	/** The layer's counter of game frames since the animation started; starts at 0. */
 	unsigned int elapsed;
 } Animation;
 
@@ -792,6 +1115,8 @@ typedef struct Animation {
  * Cost: about 100 cycles.
  *
  * Example: Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true }; ... updateAnimation(&walk);
+ *
+ * @param animation The animation to move on by one game frame.
  */
 extern void updateAnimation(Animation *animation);
 
@@ -801,6 +1126,8 @@ extern void updateAnimation(Animation *animation);
  * Cost: about 100 cycles. No chip.
  *
  * Example: if (isButtonPressed(BUTTON_B)) { resetAnimation(&attack); }
+ *
+ * @param animation The animation to take back to its start.
  */
 extern void resetAnimation(Animation *animation);
 
@@ -812,6 +1139,9 @@ extern void resetAnimation(Animation *animation);
  * Cost: about 100 cycles, a division among them.
  *
  * Example: drawSpriteFrame(hero, getAnimationFrame(&walk), x, y, FLIP_HORIZONTAL);
+ *
+ * @param animation The animation to read.
+ * @return The frame of its sheet the animation shows now, for drawSpriteFrame.
  */
 extern int getAnimationFrame(const Animation *animation);
 
@@ -823,6 +1153,9 @@ extern int getAnimationFrame(const Animation *animation);
  * Cost: about 100 cycles.
  *
  * Example: if (isAnimationOver(&explosion)) { alive = false; }
+ *
+ * @param animation The animation to check.
+ * @return true when an animation that doesn't loop has shown its last frame for all its ticks.
  */
 extern bool isAnimationOver(const Animation *animation);
 
@@ -834,6 +1167,12 @@ extern bool isAnimationOver(const Animation *animation);
  * Cost: drawSprite's, and getAnimationFrame's.
  *
  * Example: drawAnimation(hero, &walk, x, y, left ? FLIP_HORIZONTAL : FLIP_NONE);
+ *
+ * @param sprite The sprite to draw.
+ * @param animation The animation whose current frame to draw.
+ * @param x The horizontal position in screen dots.
+ * @param y The vertical position in screen dots.
+ * @param flip The flip to apply to the sprite.
  */
 extern void drawAnimation(Sprite sprite, const Animation *animation, int x, int y, Flip flip);
 
@@ -841,37 +1180,58 @@ extern void drawAnimation(Sprite sprite, const Animation *animation, int x, int 
  * Tile maps.
  */
 
-// A tile set and its map satasset converted (saturn_add_asset's FORMAT tile4 or tile8, with CELL 16 for 16x16
-// tiles): TILE_MAP_ASSET(level, LEVEL).
+/// A tile set and its map satasset converted (saturn_add_asset's FORMAT tile4 or tile8, with CELL 16 for 16x16
+/// tiles): TILE_MAP_ASSET(level, LEVEL).
 typedef struct TileMapAsset {
+	/** The tile set's pixel data, from satasset's FORMAT tile4 or tile8. */
 	const void *tiles;
+	/** The tile map's indices, from satasset's map data. */
 	const uint32_t *map;
+	/** The colour palettes, from satasset's palette data. */
 	const uint16_t *palettes;
+	/** How many tiles the set has. */
 	uint16_t tileCount;
+	/** The tile set's tile size, from satasset's SYMBOL_TILE_SIZE. */
 	uint16_t tileSize;
+	/** How many tiles wide the map is. */
 	uint16_t mapWidth;
+	/** How many tiles tall the map is. */
 	uint16_t mapHeight;
+	/**
+	 * One tile's side in dots: 8, or 16 for CELL 16 tiles, as rotation_map.c's assert says (PLANE_CELL_DOTS or
+	 * PLANE_TILE_DOTS_BIG); the map's width in dots is mapWidth times it.
+	 */
 	uint8_t tileSide;
+	/** How many palettes the map uses. */
 	uint8_t paletteCount;
+	/** Bits per pixel of the tile set (4 or 8). */
 	uint8_t bpp;
 } TileMapAsset;
 
+/** Initializes a TileMapAsset from satasset's generated symbols for a tile map. */
 #define TILE_MAP_ASSET(symbol, SYMBOL)                                                                     \
 	{ .tiles = (symbol), .map = symbol##_map, .palettes = symbol##_palette,                            \
 	  .tileCount = SYMBOL##_TILES, .tileSize = SYMBOL##_TILE_SIZE,                                     \
 	  .mapWidth = SYMBOL##_MAP_WIDTH, .mapHeight = SYMBOL##_MAP_HEIGHT,                                \
 	  .tileSide = SYMBOL##_TILE_SIDE, .paletteCount = SYMBOL##_PALETTES, .bpp = SYMBOL##_BPP }
 
-// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index and unloads are the
-// layer's: the unloadTileMaps calls before it was loaded, so one from before the last stops on an assert.
+/// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index and unloads are the
+/// layer's: the unloadTileMaps calls before it was loaded, so one from before the last stops on an assert.
 typedef struct TileMap {
+	/** The layer's scroll plane index (NBG0 to NBG3). */
 	int index;
+	/** The map's width in screen dots, for the game's camera limits. */
 	int width;
+	/** The map's height in screen dots, for the game's camera limits. */
 	int height;
+	/**
+	 * The layer's count of unloadTileMaps calls before this map was loaded, so one from before the last stops on an
+	 * assert.
+	 */
 	uint32_t unloads;
 } TileMap;
 
-// What getTile returns outside the map.
+/// What getTile returns outside the map.
 #define GAME_NO_TILE			(-1)
 
 /**
@@ -895,6 +1255,9 @@ typedef struct TileMap {
  *     #include "level.h"
  *     static const TileMapAsset level_asset = TILE_MAP_ASSET(level, LEVEL);
  *     const TileMap level_map = loadTileMap(&level_asset);
+ *
+ * @param asset The tile map to load; its tiles, palettes and map stay where they are while it is loaded.
+ * @return The loaded tile map, which shows once drawTileMap draws it.
  */
 extern TileMap loadTileMap(const TileMapAsset *asset);
 
@@ -920,8 +1283,255 @@ extern void unloadTileMaps(void);
  * Cost: about 200 cycles. No command and no dots.
  *
  * Example: setTileMapFront(trees, true);
+ *
+ * @param map The tile map from loadTileMap to put over or under the sprites.
+ * @param front true to put it over the sprites, shapes and text.
  */
 extern void setTileMapFront(TileMap map, bool front);
+
+/// setTileMapLineScroll's offsets: one a display line.
+#define GAME_LINE_SCROLL_LINES		GAME_HEIGHT
+
+/**
+ * Moves each display line of a tile map across by its own offset: waves, heat, a road's curve, parallax by bands
+ * (#717).
+ *
+ * map: the first or the second map loaded (NBG0 and NBG1 have the VDP2's line scroll tables, ST-058-R2 5.3, p. 131);
+ * an assert stops another. offsets: GAME_LINE_SCROLL_LINES ints, offsets[i] the dots line i of the screen shows the
+ * map further right than drawTileMap put it, -1024 to 1023; NULL takes the line scroll off. The table is copied:
+ * the array may change after the call. The map must fill its page whole, a side of 64, 32, 16, 8, 4, 2 or 1 tiles
+ * (liblayer2d's scroll_plane: the lines show rows and columns outside the scroll's window), or the load's assert
+ * names it.
+ *
+ * The frame's table goes in with its VDP2 registers, in the vertical blank where they are committed (both
+ * syncs, setFrameSync), so the lines change with the sprites and never in the middle of a field. The first call
+ * for a map places the maps again (the table's VRAM is planned with theirs), with the display off a field, as a load
+ * does: call it first where a load would go, then every frame as needed.
+ *
+ * Cost: GAME_LINE_SCROLL_LINES words copied, about 2,000 cycles, and as many written into VRAM in the blank.
+ * //? The cycles are an estimate (a word a few cycles); cost.py hasn't measured it.
+ *
+ * Example: for (int i = 0; i < GAME_LINE_SCROLL_LINES; i++) waves[i] = sine_table[(i + t) & 63] >> 4;
+ *          setTileMapLineScroll(sea, waves);
+ *
+ * @param map The first or the second map loaded (NBG0 or NBG1); an assert stops another.
+ * @param offsets GAME_LINE_SCROLL_LINES ints, offsets[i] the dots line i shows the map further right, -1024 to 1023;
+ * 	        NULL takes the line scroll off.
+ */
+extern void setTileMapLineScroll(TileMap map, const int *offsets);
+
+/**
+ * Draws a tile map in blocks of size x size dots, each the colour of its top-left dot (ST-058-R2 p. 117): a
+ * transition, a hit, a dream (#717).
+ *
+ * map: any map loaded. size: 1 (none) to 16. The VDP2 has one mosaic size for all its screens (MZCTL, p. 118):
+ * maps with a mosaic share it, and an assert stops a second size while another map has one. Its VDP2 register goes
+ * with the frame's, from this frame on. The blocks lie on the screen's grid, from its top-left dot.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapMosaic(level, 1 + fade_step / 4);
+ *
+ * @param map Any map loaded.
+ * @param size The block size in dots, 1 (none) to 16; the VDP2 has one mosaic size for all its screens.
+ */
+extern void setTileMapMosaic(TileMap map, int size);
+
+/// setTileMapBlend's share: the map's colour whole, no colour calculation.
+#define GAME_BLEND_NONE			32
+
+/**
+ * Blends a tile map with what is under it: fog, water, glass, a ghost level (#718).
+ *
+ * map: any map loaded. share: the map's part of each dot's colour in 32nds, 0 to 31, the rest the colour of what is
+ * under it (the next map, the sprites under it, or the back screen); GAME_BLEND_NONE (32) turns it off, the map's
+ * colour whole. The VDP2's colour calculation by the top image's ratio (ST-058-R2 12, pp. 240-244): top : second =
+ * (31 - n) : (n + 1) with n = 31 - share. It works where the map is the top image: a sprite or a map over it hides
+ * it as usual. Its registers go with the frame's, from this frame on.
+ * //? How the VDP2 rounds the blend isn't in the manual's table: a channel may be a level either way (cc_ratio.py).
+ *
+ * Cost: about 300 cycles. No command and no dots.
+ *
+ * Example: setTileMapBlend(fog, 12);
+ *
+ * @param map Any map loaded.
+ * @param share The map's part of each dot's colour in 32nds, 0 to 31; GAME_BLEND_NONE (32) turns it off.
+ */
+extern void setTileMapBlend(TileMap map, int share);
+
+/// The VDP2's two windows (ST-058-R2 chapter 8): each a rectangle (setWindow) or a span a line (setWindowLines).
+#define GAME_WINDOWS			2
+/** The VDP2's two windows (ST-058-R2 chapter 8): each a rectangle (setWindow) or a span a line (setWindowLines). */
+typedef enum ScreenWindow {
+	/** The VDP2's first window. */
+	SCREEN_WINDOW_0,
+	/** The VDP2's second window. */
+	SCREEN_WINDOW_1
+} ScreenWindow;
+
+/// Where a tile map shows with a window (setTileMapWindow).
+typedef enum WindowShow {
+	/** Shows a tile map whole, ignoring any window. */
+	WINDOW_SHOWS_ALL,
+	/** Shows a tile map only inside the window. */
+	WINDOW_SHOWS_INSIDE,
+	/** Shows a tile map only outside the window. */
+	WINDOW_SHOWS_OUTSIDE
+} WindowShow;
+
+/// One line of a line window: its first dot and its width.
+typedef struct WindowSpan {
+	/** The first dot of the span on the screen. */
+	int x;
+	/** The width of the span in dots. */
+	int width;
+} WindowSpan;
+
+/**
+ * Makes a window a rectangle on the screen (#718).
+ *
+ * window: SCREEN_WINDOW_0 or SCREEN_WINDOW_1. (x, y), width, height: the screen's dots, the camera not taken, a dot
+ * or more each way and all of it on the screen; an assert stops another. It takes the place of the window's lines.
+ * The window does nothing until a map uses it (setTileMapWindow). Its registers go with the frame's.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setWindow(SCREEN_WINDOW_0, 200, 20, 80, 80);
+ *
+ * @param window SCREEN_WINDOW_0 or SCREEN_WINDOW_1.
+ * @param x The rectangle's left dot on the screen.
+ * @param y The rectangle's top dot on the screen.
+ * @param width The rectangle's width in dots, one or more.
+ * @param height The rectangle's height in dots, one or more.
+ */
+extern void setWindow(ScreenWindow window, int x, int y, int width, int height);
+
+/**
+ * Makes a window one span a line: a beam, a spotlight, a wipe, a shape (#718).
+ *
+ * window: SCREEN_WINDOW_0 or SCREEN_WINDOW_1. y, count: the screen's lines y to y + count - 1, all on it. spans:
+ * count of them, spans[i] line y + i's, a dot or more on the screen; the lines outside are outside the window. The
+ * table is copied: the array may change after the call. It goes into VRAM libgame2d keeps (the first call places the
+ * tile maps around it, as setTileMapLineScroll's does), in the vertical blank where the frame's registers are
+ * committed, so the window changes with the sprites.
+ * //? A line with no dot in the window (a start past its end) isn't in our copy of the manual: every line has one.
+ *
+ * Cost: count * 2 words worked out, about 10 cycles a line, and written into VRAM in the blank.
+ *
+ * Example: setWindowLines(SCREEN_WINDOW_1, 120, 80, beam_spans);
+ *
+ * @param window SCREEN_WINDOW_0 or SCREEN_WINDOW_1.
+ * @param y The first screen line the window covers.
+ * @param count The number of lines and spans, one or more.
+ * @param spans count spans, spans[i] line y + i's; the table is copied.
+ */
+extern void setWindowLines(ScreenWindow window, int y, int count, const WindowSpan *spans);
+
+/**
+ * Shows a tile map only inside a window, only outside it, or whole again (#718).
+ *
+ * map: any map loaded. window: the window. show: WINDOW_SHOWS_INSIDE, WINDOW_SHOWS_OUTSIDE or WINDOW_SHOWS_ALL. Where
+ * the map isn't shown, what is under it shows (the VDP2's transparent process window, ST-058-R2 8, p. 193). One window
+ * a map. Its registers go with the frame's.
+ *
+ * Cost: about 200 cycles. No command and no dots.
+ *
+ * Example: setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
+ *
+ * @param map Any map loaded.
+ * @param window The window to use.
+ * @param show WINDOW_SHOWS_INSIDE, WINDOW_SHOWS_OUTSIDE or WINDOW_SHOWS_ALL.
+ */
+extern void setTileMapWindow(TileMap map, ScreenWindow window, WindowShow show);
+
+/// drawRotationFloor's eye: its distance from the screen in screen dots, half the screen's width, so the screen
+/// spans 90 degrees across.
+#define GAME_FLOOR_FOCAL		(GAME_WIDTH / 2)
+
+/// The loaded rotation map: width and height its dots, unloads the layer's (as TileMap's).
+typedef struct RotationMap {
+	/** The map's width in dots. */
+	int width;
+	/** The map's height in dots. */
+	int height;
+	/**
+	 * The count of unloadRotationMap calls when the map was loaded; an assert compares it, so a map from before the
+	 * last unload is no longer loaded.
+	 */
+	uint32_t unloads;
+} RotationMap;
+
+/**
+ * Loads a map onto the rotation screen, RBG0, to turn and scale whole or to lay as a floor (#720).
+ *
+ * asset: a tile map's (satasset tile4 or tile8, TILE_MAP_ASSET), its sides one, two or four pages (64, 128 or 256
+ * tiles of 8x8, 32, 64 or 128 of 16x16; rotation_plane.h). One at a time; an assert stops a second. It takes
+ * VRAM-A0 and A1 whole (a bank the rotation screen reads is its own, RAMCTL RDBS, p. 149), so the tile maps are
+ * placed again in VRAM-B0 and B1, and the last 256 colours of theirs; its tables go at VRAM-B1's end, under
+ * libgame2d's. It is behind every tile map, and the sprites over it. It shows in the frames that draw it.
+ *
+ * Cost: its tiles and map written into VRAM, the display off for two fields, as loadTileMap's.
+ *
+ * Example: RotationMap emblem = loadRotationMap(&emblem_asset);
+ *
+ * @param asset A tile map's asset (tile4 or tile8), its sides one, two or four pages; one at a time.
+ * @return The loaded rotation map, its width and height in dots.
+ */
+extern RotationMap loadRotationMap(const TileMapAsset *asset);
+
+/**
+ * Takes the rotation map off the screen and frees it; the tile maps may take VRAM-A again at their next load (#720).
+ *
+ * Cost: a field, the screen off before its map goes.
+ *
+ * Example: unloadRotationMap();
+ */
+extern void unloadRotationMap(void);
+
+/**
+ * Shows the rotation map turned and scaled, this frame (#720).
+ *
+ * (x, y): the map's dot shown at the screen's centre, the camera taken. angle: clockwise on the screen, GAME_TURN a
+ * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
+ * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154). The map repeats across the plane.
+ * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
+ * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
+ *
+ * Cost: the parameter table worked out and written in the blank, about 2,000 cycles. //? An estimate.
+ *
+ * Example: drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ *
+ * @param map The loaded rotation map.
+ * @param x The map's dot shown at the screen's centre horizontally, the camera taken.
+ * @param y The map's dot shown at the screen's centre vertically, the camera taken.
+ * @param angle Clockwise on the screen in the sine table's 1024 steps a turn.
+ * @param scale GAME_SCALE_ONE its size, 512 twice it, 3 or more.
+ */
+extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale);
+
+/**
+ * Lays the rotation map as a floor in perspective under a horizon, this frame (#720).
+ *
+ * (x, y): the map point under the eye. heading: the way the eye looks along the map, GAME_TURN a turn. height: the
+ * eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line, 0 to GAME_HEIGHT - 2: the lines
+ * on and above it are transparent (a sky map or the back screen shows there). The eye is GAME_FLOOR_FOCAL dots
+ * from the screen on its middle column; line V under the horizon shows the map at depth height * GAME_FLOOR_FOCAL /
+ * (V - horizon) (rotation_floor_t). Written into VRAM in the blank where the frame's registers are committed; a
+ * frame that turns from drawRotationMap to a floor or back shows its first table with the frame before's
+ * coefficient setting (KTCTL).
+ *
+ * Cost: a coefficient a line worked out and written in the blank, about 20,000 cycles. //? An estimate.
+ *
+ * Example: drawRotationFloor(track, car_x, car_y, car_heading, 24, 80);
+ *
+ * @param map The loaded rotation map.
+ * @param x The map point under the eye horizontally.
+ * @param y The map point under the eye vertically.
+ * @param heading The way the eye looks along the map, GAME_TURN a turn.
+ * @param height The eye's height over the map, 1 to 127 map dots.
+ * @param horizon The horizon's screen line, 0 to GAME_HEIGHT - 2.
+ */
+extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int height, int horizon);
 
 /**
  * A tile map, in this frame: one that a frame doesn't draw isn't on the screen.
@@ -938,6 +1548,10 @@ extern void setTileMapFront(TileMap map, bool front);
  * 16x16 ones): a longer jump can show its old tiles for a field.
  *
  * Example: beginCamera(camera); drawTileMap(level_map, 0, 0); endCamera();
+ *
+ * @param map A map from loadTileMap, drawn once a frame.
+ * @param x The x of where the map's top-left dot goes, or where it is in the world with a camera.
+ * @param y The y of where the map's top-left dot goes, or where it is in the world with a camera.
  */
 extern void drawTileMap(TileMap map, int x, int y);
 
@@ -951,6 +1565,11 @@ extern void drawTileMap(TileMap map, int x, int y);
  * Cost: about 300 cycles, two divisions among them.
  *
  * Example: if (getTile(level_map, x, y + 16) == TILE_FLOOR) { falling = false; }
+ *
+ * @param map A map from loadTileMap.
+ * @param x The dot's column from the map's top left.
+ * @param y The dot's row from the map's top left.
+ * @return The tile's number in its tile set, or GAME_NO_TILE outside the map.
  */
 extern int getTile(TileMap map, int x, int y);
 
@@ -958,10 +1577,15 @@ extern int getTile(TileMap map, int x, int y);
  * Collisions, between what the calls above draw: two things collide when they have a dot in common.
  */
 
+/** A rectangle, as drawRectangle draws it. */
 typedef struct Rectangle {
+	/** The rectangle's x. */
 	int x;
+	/** The rectangle's y. */
 	int y;
+	/** The rectangle's width. */
 	int width;
+	/** The rectangle's height. */
 	int height;
 } Rectangle;
 
@@ -973,6 +1597,10 @@ typedef struct Rectangle {
  * Cost: about 100 cycles.
  *
  * Example: if (checkCollisionRectangles(hero_box, coin_box)) { coins++; }
+ *
+ * @param a The first rectangle; one with no dots collides with nothing.
+ * @param b The second rectangle, the same way.
+ * @return true when the two have at least one dot in common.
  */
 extern bool checkCollisionRectangles(Rectangle a, Rectangle b);
 
@@ -986,6 +1614,14 @@ extern bool checkCollisionRectangles(Rectangle a, Rectangle b);
  * Cost: about 100 cycles.
  *
  * Example: if (checkCollisionCircles(x, y, 8, enemy_x, enemy_y, 12)) { hit(); }
+ *
+ * @param x0 The first circle's centre x.
+ * @param y0 The first circle's centre y.
+ * @param radius0 The first circle's radius, 0 or more.
+ * @param x1 The second circle's centre x.
+ * @param y1 The second circle's centre y.
+ * @param radius1 The second circle's radius, 0 or more.
+ * @return true when the centres are closer than both radiuses and 1.
  */
 extern bool checkCollisionCircles(int x0, int y0, int radius0, int x1, int y1, int radius1);
 
@@ -998,6 +1634,12 @@ extern bool checkCollisionCircles(int x0, int y0, int radius0, int x1, int y1, i
  * Cost: about 100 cycles.
  *
  * Example: if (checkCollisionCircleRectangle(ball_x, ball_y, 4, paddle)) { ball_dx = -ball_dx; }
+ *
+ * @param x The circle's centre x.
+ * @param y The circle's centre y.
+ * @param radius The circle's radius, 0 or more.
+ * @param rectangle The rectangle; one with no dots collides with nothing.
+ * @return true when the circle and the rectangle have a dot in common.
  */
 extern bool checkCollisionCircleRectangle(int x, int y, int radius, Rectangle rectangle);
 
@@ -1009,6 +1651,11 @@ extern bool checkCollisionCircleRectangle(int x, int y, int radius, Rectangle re
  * Cost: about 100 cycles.
  *
  * Example: if (checkCollisionPoint(cursor_x, cursor_y, button)) { press(); }
+ *
+ * @param x The dot's x.
+ * @param y The dot's y.
+ * @param rectangle The rectangle to test against.
+ * @return true when the dot is in the rectangle.
  */
 extern bool checkCollisionPoint(int x, int y, Rectangle rectangle);
 
@@ -1016,7 +1663,7 @@ extern bool checkCollisionPoint(int x, int y, Rectangle rectangle);
  * Input by actions: the game asks for what it does (jump), and one place says which button does it.
  */
 
-// The actions, 0 to GAME_ACTIONS_MAX - 1: the game's own enum.
+/// The actions, 0 to GAME_ACTIONS_MAX - 1: the game's own enum.
 #define GAME_ACTIONS_MAX		32
 
 /**
@@ -1032,6 +1679,10 @@ extern bool checkCollisionPoint(int x, int y, Rectangle rectangle);
  *
  *     enum { ACTION_JUMP, ACTION_SHOOT };
  *     bindAction(ACTION_JUMP, 1, BUTTON_B | BUTTON_UP);
+ *
+ * @param action The game's number for the action, 0 to GAME_ACTIONS_MAX - 1.
+ * @param player The player, 1 to GAME_PLAYERS_MAX.
+ * @param buttons A BUTTON_* or several, when any of them will do.
  */
 extern void bindAction(int action, int player, unsigned int buttons);
 
@@ -1043,6 +1694,9 @@ extern void bindAction(int action, int player, unsigned int buttons);
  * Cost: about 200 cycles.
  *
  * Example: if (isActionDown(ACTION_SHOOT)) { charge++; }
+ *
+ * @param action An action bound by bindAction.
+ * @return true when any of the action's buttons is down.
  */
 extern bool isActionDown(int action);
 
@@ -1052,6 +1706,9 @@ extern bool isActionDown(int action);
  * Cost: about 200 cycles. No chip.
  *
  * Example: if (isActionPressed(ACTION_JUMP)) { playSound(jump_sound); }
+ *
+ * @param action An action bound by bindAction.
+ * @return true when an action's button went down this frame.
  */
 extern bool isActionPressed(int action);
 
@@ -1061,6 +1718,9 @@ extern bool isActionPressed(int action);
  * Cost: about 200 cycles. No chip.
  *
  * Example: if (isActionReleased(ACTION_SHOOT)) { shoot(charge); }
+ *
+ * @param action An action bound by bindAction.
+ * @return true when an action's button went up this frame.
  */
 extern bool isActionReleased(int action);
 
@@ -1068,12 +1728,16 @@ extern bool isActionReleased(int action);
  * Scenes: the parts of a game (a title, a level, the end), one at a time.
  */
 
-// A scene's functions. update moves the game and draw draws it, once a frame each; enter and leave, which can be
-// left out (0), start and end the scene: what it loads, what it frees.
+/// A scene's functions. update moves the game and draw draws it, once a frame each; enter and leave, which can be
+/// left out (0), start and end the scene: what it loads, what it frees.
 typedef struct Scene {
+	/** Starts the scene: loads what it needs; may be 0 to leave it out. */
 	void (*enter)(void);
+	/** Moves the scene forward, called once a frame. */
 	void (*update)(void);
+	/** Draws the scene, called once a frame after update. */
 	void (*draw)(void);
+	/** Ends the scene: frees what it loaded; may be 0 to leave it out. */
 	void (*leave)(void);
 } Scene;
 
@@ -1090,6 +1754,8 @@ typedef struct Scene {
  *     static const Scene title = { .update = titleUpdate, .draw = titleDraw };
  *     initGame();
  *     runScenes(&title);
+ *
+ * @param first The first scene to run.
  */
 extern void runScenes(const Scene *first);
 
@@ -1102,6 +1768,8 @@ extern void runScenes(const Scene *first);
  * Cost: a write to work RAM.
  *
  * Example: if (isButtonPressed(BUTTON_START)) { setScene(&level1); }
+ *
+ * @param scene The scene to go to when this frame ends; must have its update and its draw.
  */
 extern void setScene(const Scene *scene);
 

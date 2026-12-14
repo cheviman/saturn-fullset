@@ -2,9 +2,10 @@
  *    Name:         fs_load.h
  *    Description:  fs_load(): one call that reads a file the build packed (saturn_add_disc's COMPRESSED) from the
  *                  disc and unpacks it to memory (#34). The file's header and its format: fs_pack.h.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *                  01-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The file is found with cdfs_path_find() and read whole with cd_block_sectors_read(), the calls a program reads
@@ -24,6 +25,12 @@
  *    With nothing playing they go as fast as before. The bytes and the statuses are the same either way.
  */
 
+/**
+ * @file
+ * @brief fs_load(): one call that reads a file the build packed (saturn_add_disc's COMPRESSED) from the disc and
+ * unpacks it to memory (#34). The file's header and its format: fs_pack.h.
+ */
+
 #ifndef _FS_LOAD_H_
 #define _FS_LOAD_H_
 
@@ -34,30 +41,50 @@
 extern "C" {
 #endif
 
+/** The outcome of a file load or size query. */
 typedef enum fs_load_status {
+	/** The file was found, read and unpacked (or its size read) successfully. */
 	FS_LOAD_OK = 0,
-	FS_LOAD_NOT_FOUND,		/* no file by that path (or it is a folder) */
-	FS_LOAD_READ_FAILED,		/* the CD block failed the read */
-	FS_LOAD_NO_MEMORY,		/* malloc() had no room for the stream */
-	FS_LOAD_NOT_PACKED,		/* no packed file's header: not COMPRESSED, or of another version */
-	FS_LOAD_OTHER_FORMAT,		/* packed in a format other than FS_PACK_FORMAT: a stale build of the data */
-	FS_LOAD_SIZE_MISMATCH,		/* the sizes don't close: the file's against its header's, or the unpacked bytes against the header's */
-	FS_LOAD_BROKEN,			/* the stream's CRC is not the header's, or the decoder refused the stream */
-	FS_LOAD_DESTINATION_TOO_SMALL,	/* the file unpacks to more than the destination's size */
-	FS_LOAD_STATUSES
+	FS_LOAD_NOT_FOUND,		/**< no file by that path (or it is a folder) */
+	FS_LOAD_READ_FAILED,		/**< the CD block failed the read */
+	FS_LOAD_NO_MEMORY,		/**< malloc() had no room for the stream */
+	FS_LOAD_NOT_PACKED,		/**< no packed file's header: not COMPRESSED, or of another version */
+	FS_LOAD_OTHER_FORMAT,		/**< packed in a format other than FS_PACK_FORMAT: a stale build of the data */
+	FS_LOAD_SIZE_MISMATCH,		/**< the sizes don't close: the file's against its header's, or the unpacked bytes against the header's */
+	FS_LOAD_BROKEN,			/**< the stream's CRC is not the header's, or the decoder refused the stream */
+	FS_LOAD_DESTINATION_TOO_SMALL,	/**< the file unpacks to more than the destination's size */
+	FS_LOAD_STATUSES		/**< how many statuses there are; not one of them */
 } fs_load_status_t;
 
-/* Loads the packed file at path ("<folder>/<name>", as cdfs_path_find() takes it) into destination, which holds
+/** Loads the packed file at path ("<folder>/<name>", as cdfs_path_find() takes it) into destination, which holds
  * destination_size bytes. On FS_LOAD_OK, *size (when size isn't NULL) is the bytes written. On any other status
- * nothing is promised of the destination's bytes but that none past destination_size was written. */
+ * nothing is promised of the destination's bytes but that none past destination_size was written.
+ *
+ * @param path The packed file's path, "<folder>/<name>", as cdfs_path_find() takes it.
+ * @param destination Where to unpack into.
+ * @param destination_size The destination's capacity in bytes; the file must unpack to no more than this.
+ * @param size Set to the bytes written on FS_LOAD_OK; NULL to skip it.
+ * @return FS_LOAD_OK on success, or the status saying what went wrong.
+ */
 extern fs_load_status_t fs_load(const char *path, void *destination, size_t destination_size, size_t *size);
 
-/* The size the packed file at path unpacks to, from its header (one sector read), so a program can allocate its
+/** The size the packed file at path unpacks to, from its header (one sector read), so a program can allocate its
  * destination: FS_LOAD_OK, FS_LOAD_NOT_FOUND, FS_LOAD_READ_FAILED, FS_LOAD_NOT_PACKED, FS_LOAD_OTHER_FORMAT or
- * FS_LOAD_SIZE_MISMATCH. The stream isn't checked: fs_load() does that. */
+ * FS_LOAD_SIZE_MISMATCH. The stream isn't checked: fs_load() does that.
+ *
+ * @param path The packed file's path, "<folder>/<name>", as cdfs_path_find() takes it.
+ * @param size Set to the unpacked size in bytes on FS_LOAD_OK.
+ * @return FS_LOAD_OK, FS_LOAD_NOT_FOUND, FS_LOAD_READ_FAILED, FS_LOAD_NOT_PACKED, FS_LOAD_OTHER_FORMAT or
+ * 	        FS_LOAD_SIZE_MISMATCH.
+ */
 extern fs_load_status_t fs_load_size(const char *path, size_t *size);
 
-/* The status's name, "FS_LOAD_OK" and so on; "?" for a value that isn't one. */
+/**
+ * The status's name, "FS_LOAD_OK" and so on; "?" for a value that isn't one.
+ *
+ * @param status The status to name.
+ * @return The status's name, "FS_LOAD_OK" and so on; "?" for a value that isn't one.
+ */
 extern const char *fs_load_status_name(fs_load_status_t status);
 
 #ifdef __cplusplus

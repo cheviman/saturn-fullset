@@ -2,9 +2,9 @@
 """
 Name:         janus_test.py
 Description:  Tests `janus new` against a template written here, in a fake installed Janus.
-Version:      0.1.0
+Version:      0.1.1
 Created:      18-11-2026
-Modified:     26-11-2026
+Modified:     13-12-2026 (0.1.1: --version names the SDK's version, read from sdk/CMakeLists.txt, #737), 26-11-2026
 Author:       Sebastian Toyos
 
 Why a template of its own and not the SDK's: what is checked is the copy, not one template's contents.
@@ -14,6 +14,7 @@ and the root goes into CMakeUserPresets.json as UTF-8.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,16 @@ from pathlib import Path
 
 
 EXE = ".exe" if os.name == "nt" else ""
+REPO = Path(__file__).resolve().parents[2]
+
+
+def versions():
+	"""(janus's own version, the SDK's) as the sources say them (#737): the tool's is JANUS_TOOL_VERSION in janus.c,
+	the SDK's sdk/CMakeLists.txt's project(janus VERSION ...), the line tools/package/package.py names the package by.
+	Read from the files, not from janus: what janus prints is what is checked."""
+	tool = re.search(r'#define JANUS_TOOL_VERSION "(\d+\.\d+\.\d+)"', (REPO / "tools/janus/janus.c").read_text(encoding="utf-8"))
+	sdk = re.search(r"project\(janus VERSION (\d+\.\d+\.\d+)", (REPO / "sdk/CMakeLists.txt").read_text(encoding="utf-8"))
+	return tool.group(1), sdk.group(1)
 
 # The template. Its files cover what janus must handle: a .in file with every token and a lone '@'
 # (copied as is); bytes that must not change (CRLF, a stray CR, a non-UTF-8 byte); a dotfile; a .in
@@ -285,8 +296,11 @@ def main():
 			shutil.rmtree(base / "long")
 
 		# 11. The command line itself.
+		# --version: the tool's version and the SDK's (#737), as `janus 0.4.0, Janus SDK 0.1.0`.
+		tool, sdk = versions()
+		want = f"janus {tool}, Janus SDK {sdk}".encode()
 		r = run(janus, "--version")
-		check(r.returncode == 0 and r.stdout.strip() == b"janus 0.1.0", f"--version: {r.returncode} {r.stdout!r}")
+		check(r.returncode == 0 and r.stdout.strip() == want, f"--version: {r.returncode} {r.stdout!r}, not {want!r}")
 		r = run(janus)
 		check(r.returncode != 0, "no arguments: exit 0")
 		r = run(janus, "new")

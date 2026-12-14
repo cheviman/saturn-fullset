@@ -3,15 +3,24 @@
  * See LICENSE for details.
  *
  * Israel Jacquez <mrkotfw@gmail.com>
+ *
+ * Modified:     13-12-2026 (Sebastian Toyos: SF taken with interrupts masked, so a command can't meet the INTBACK
+ *               sent at VBLANK-IN, #556)
+ *               13-12-2026 (Sebastian Toyos: SF taken through smpc_smc_claim, which keeps the other CPU out too, #745)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
 #define _JANUS_SMPC_SMC_H_
 
+/// @file
+/// @brief Declares SMPC command codes and inline functions to send them via COMREG and poll SF.
+
 #include <sys/cdefs.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 
+#include <cpu/intc.h>
 #include <smpc/map.h>
 
 __BEGIN_DECLS
@@ -57,29 +66,51 @@ typedef enum cpu_smpc_cmd {
         SMPC_SMC_RESDISA  = 0x1A
 } cpu_smpc_cmd_t;
 
-/// @brief Wait either to call an SMPC command, or wait until called SMPC
-/// command has ended.
+/// SF's bit 0: 1 while a command runs (ST-169-R1, section 2.2's flows, figures 2.2 to 2.4).
+#define SMPC_SMC_SF_BUSY 0x01
+
+/// SR's interrupt mask at its highest, I3-I0 at 15 (SH7604 hardware manual, 2.1.2, p. 16).
+#define SMPC_SMC_MASK_ALL 15
+
+/// @brief One try at taking the SMPC for a command: reads SF and, when it reads 0, sets it to 1 for the caller, with
+/// this CPU's interrupts masked and the other CPU kept out by a lock (smpc_smc.c, #745).
+/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
 ///
-/// @details If @p enter is `false`, wait until the called SMPC command has
-/// ended. If @p is `true`, then wait until the SMPC is ready for another
-/// command to be called.
+/// @param spin true to wait while the other CPU holds the lock (a few instructions), false to give up then.
+/// @return true when SF read 0 and is now the caller's, who writes the parameters and COMREG next.
+extern bool smpc_smc_claim(bool spin);
+
+/// @brief Waits while SF's bit 0 reads 1 (the SMPC is busy with a command); with @p enter, then takes SF for the
+/// command about to be written, through smpc_smc_claim(), so neither Janus's VBLANK-IN INTBACK nor the other CPU's
+/// command can slip in between the read and the write (#556, #745).
+/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
 ///
-/// @note There is no real need to call use this function, as there are inlined
+/// @note There is no real need to call this function, as there are inlined
 /// functions that handle the call to SMPC commands.
 ///
-/// @details enter Wait to call or wait for SMPC command
-///
-/// @returns The value of the 31st `OREG` register.
+/// @param enter true before a command is written (SF is then set), false to wait for one to end.
 static inline void __always_inline
 smpc_smc_wait(bool enter)
 {
-        volatile uint8_t *reg_sf;
-        reg_sf = (volatile uint8_t *)SMPC(SF);
+        volatile uint8_t * const reg_sf = (volatile uint8_t *)SMPC(SF);
 
-        while ((*reg_sf & 0x01) == 0x01);
+        if (!enter) {
+                while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
 
-        if (enter) {
-                *reg_sf = 0x01;
+                return;
+        }
+
+        // ST-169-R1's command issue limitations (p. 19): where several tasks issue commands, the program keeps any two
+        // from being issued at once. Janus's VBLANK-IN handler issues INTBACK when it takes SF, and either CPU may
+        // send commands, so SF is read at 0 and set to 1 in one claim that masks this CPU's interrupts and locks the
+        // other CPU out (smpc_smc_claim). The wait itself stays unmasked and unlocked: an INTBACK running holds SF at
+        // 1 between its batches (ST-169-R1, p. 43), and its batches are taken by the SMPC's interrupt.
+        for (;;) {
+                while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
+
+                if (smpc_smc_claim(true)) {
+                        return;
+                }
         }
 }
 
@@ -89,6 +120,7 @@ smpc_smc_wait(bool enter)
 /// functions that handle the call to SMPC commands.
 ///
 /// @param cmd The SMPC command
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_call(cpu_smpc_cmd_t cmd)
 {
@@ -104,6 +136,7 @@ smpc_smc_call(cpu_smpc_cmd_t cmd)
 /// @brief Call SMPC command to turn CD-block off.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_cdoff_call(void)
 {
@@ -113,6 +146,7 @@ smpc_smc_cdoff_call(void)
 /// @brief SMPC command to turn CD-block on.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_cdon_call(void)
 {
@@ -122,6 +156,7 @@ smpc_smc_cdon_call(void)
 /// @brief Call SMPC command to change clock to 320-mode.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_ckchg320_call(void)
 {
@@ -131,6 +166,7 @@ smpc_smc_ckchg320_call(void)
 /// @brief Call SMPC command to change clock to 352-mode.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_ckchg352_call(void)
 {
@@ -144,6 +180,9 @@ smpc_smc_ckchg352_call(void)
 ///
 /// @warning Do not use this function, as Janus uses this function to SMPC status
 /// and fetch peripheral data.
+/// @param ireg0 Value written to IREG(0), masked to bit 0.
+/// @param ireg1 Value written to IREG(1), masked to bits 0-6.
+/// @return Always 0; the function does not wait for the command to finish.
 static inline uint8_t __always_inline
 smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
 {
@@ -162,6 +201,7 @@ smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
 /// @brief Call SMPC command to turn master CPU on.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_mshon_call(void)
 {
@@ -169,6 +209,7 @@ smpc_smc_mshon_call(void)
 }
 
 /// @brief Call SMPC command to send an NMI request to the master CPU.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_nmireq_call(void)
 {
@@ -176,6 +217,7 @@ smpc_smc_nmireq_call(void)
 }
 
 /// @brief SMPC command to acquire SMPC status and peripheral data.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_resdisa_call(void)
 {
@@ -183,6 +225,7 @@ smpc_smc_resdisa_call(void)
 }
 
 /// @brief Call SMPC command to enable NMI generation.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_resenab_call(void)
 {
@@ -190,6 +233,7 @@ smpc_smc_resenab_call(void)
 }
 
 /// @brief Call SMPC command to set data to SMEM.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_setsmem_call(void)
 {
@@ -199,6 +243,7 @@ smpc_smc_setsmem_call(void)
 /// @brief Call SMPC command to turn sound CPU off.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_sndoff_call(void)
 {
@@ -208,6 +253,7 @@ smpc_smc_sndoff_call(void)
 /// @brief Call SMPC command to turn sound CPU on.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_sndon_call(void)
 {
@@ -217,6 +263,7 @@ smpc_smc_sndon_call(void)
 /// @brief Call SMPC command to turn slave CPU off.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_sshoff_call(void)
 {
@@ -226,6 +273,7 @@ smpc_smc_sshoff_call(void)
 /// @brief Call SMPC command to turn slave CPU on.
 ///
 /// @warning Do not use this function.
+/// @return The value read from OREG(31) after the command completes.
 static inline uint8_t __always_inline
 smpc_smc_sshon_call(void)
 {

@@ -20,8 +20,6 @@
 			"cwd": "${workspaceFolder}",
 			"MIMode": "gdb",
 			"miDebuggerPath": "${config:janus.toolchain}/bin/sh2eb-elf-gdb",
-			// //? #711: on Windows the toolchain's gdb dies at startup unless TERM is xterm, vt100 or #win32con, and VS
-			// Code's environment usually has no TERM: until #711, set TERM=xterm in the user's environment.
 			"windows": {
 				"miDebuggerPath": "${config:janus.toolchain}/bin/sh2eb-elf-gdb.exe"
 			},

@@ -6,10 +6,11 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
               dbgio, the slave, the lines still in the FIFO when the program ends, an assert's text on the
               SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
-Version:      0.4.0
+Version:      0.4.1
 Created:      30-11-2026
 Modified:     09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
               the tree's Janus where a build's options leave it the tree's, #622)
+              13-12-2026 (0.4.1: log_buffer's fields compared within the handler's phase, #758)
 Author:       Sebastian Toyos
 
 Why it is built this way: what the SCI must send is worked out here from the test's own sources and the level
@@ -87,8 +88,15 @@ TIME_NAMES = ["nothing", "first", "few", "print"]
 # The lines of a burst the FIFO takes: the whole ones in its bytes. buffer.c says why what the SCI takes meanwhile
 # can't let one more in.
 BURST_FIT = FIFO_SIZE // len(BURST_LINE % ("first", 0))
-# One tick of the FRT either way: the resolution the times are compared with.
-TICKS_RESOLUTION = 1
+# What two fields' ticks may differ by with the same work in them (#758). A field's ticks are read in the V-blank in
+# callback, after Janus's handler: its read point moves with the handler's path, which on the native takes 509 to
+# 519 cycles from the interrupt to its last register write, field to field, with the same code (the waits of its bus
+# accesses by the bus's phase; --events over 350 fields, 13-12-2026). A field of 449,204 cycles is 56,150.5 ticks at
+# phi/8; with both ends' reads moved by up to 10 cycles (1.25 ticks) and each read cut to a tick, a field reads
+# 56,149 to 56,152: two fields differ by 3 at most. #556's SF take moved the phase and the release fields read 56,150
+# against 56,152, past the 1 tick this was before. The control still fails by thousands: the field that prints waits
+# for the SCI.
+TICKS_TOLERANCE = 3
 
 # order.c.
 PRINTS = 12
@@ -437,7 +445,7 @@ def check_buffer(run, build, config, base):
 		print("     %-8s %d fields, %d ticks, work %d" % ((name,) + times[name]))
 	fields, ticks, _ = times["nothing"]
 	for name in ("first", "few"):
-		check(times[name][0] == fields == 1 and abs(times[name][1] - ticks) <= TICKS_RESOLUTION,
+		check(times[name][0] == fields == 1 and abs(times[name][1] - ticks) <= TICKS_TOLERANCE,
 			"%s log_buffer: the field with %s takes what the one with nothing does" % (config, name),
 			"%s against %s" % (times[name], times["nothing"]))
 	check(times["print"][0] > 1, "control: %s the field that prints waits for the SCI (%d fields)"

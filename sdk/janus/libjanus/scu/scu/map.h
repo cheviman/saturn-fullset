@@ -8,6 +8,10 @@
 #ifndef _JANUS_SCU_MAP_H_
 #define _JANUS_SCU_MAP_H_
 
+/// @file
+/// @brief Declares the Sega Saturn memory map, the MEMORY_READ/MEMORY_WRITE macros, and the SCU I/O
+/// register layout.
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -91,6 +95,11 @@
 #define VDP1_VRAM(x)            (0x25C00000UL + (x))
 
 /// @brief Specify offset @p x for address space.
+///
+/// @details The VDP1's two frame buffers share this one 256 KB window, 080000H-0BFFFFH of the VDP1's space:
+/// the CPU reaches only the screen being drawn, never the one displayed, and 0C0000H-0FFFFFH is reserved
+/// (ST-013-R3, p. 18, Figure 2.1). There is no address for the other buffer (#725 removed VDP1_FB_POINT,
+/// which put it at 0C0000H).
 ///
 /// @param x The byte offset.
 #define VDP1_FB(x)              (0x25C80000UL + (x))

@@ -41,7 +41,7 @@ the targets that don't use LRA. A newer GCC comes in when it is measured, not be
 
 Building the toolchain needs a POSIX shell: crosstool-ng and GCC's `configure` are shell scripts.
 That's the toolchain's own build, not the SDK's. Building a game needs no shell. Prebuilt
-toolchains for the three platforms are issue #19.
+toolchains for the three platforms come in the SDK's package (#19, #657, `tools/package/README.md`).
 
 ## The SH-1: the `-m1` multilib
 
@@ -92,14 +92,35 @@ byte for byte, 603 of them discs' programs (`A.BIN`), on Linux and on Windows.
 a toolchain that runs on a 32-bit Linux, with its helper `target-i686-pc-linux-gnu.config`. Janus drops
 both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build to make or check there.
 
+## gdb on Windows: ncurses's local patch
+
+The Windows-hosted `sh2eb-elf-gdb` died at startup with 0xC0000374 (heap corruption) unless `TERM` named one of
+ncurses's compiled-in terminals (#711): VS Code on Windows starts it with no `TERM`. The fault is ncurses 6.1's,
+neither readline's nor gdb's. crosstool-ng builds the host's ncurses for mingw with `--enable-term-driver`, no
+terminal database and the fallbacks `linux,xterm,xterm-color,xterm-256color,vt100`; readline asks `tgetent` for
+`dumb` when `TERM` is unset, and on a terminal neither driver takes, ncurses frees the terminal's control block twice
+(the tinfo driver's `del_curterm`, then `_nc_setupterm`). Measured on 13-12-2026 with ncurses 6.1 alone, built with
+those options and a program that calls only `tgetent` (or only `setupterm`): 0xC0000374 with `TERM` unset, `dumb`,
+`ansi`, `cygwin` and a name that doesn't exist; exit 0 with `xterm` and `#win32con`. With the patch, every one of them
+exits 0, `tgetent` answers -1 where it found nothing, and the heap validates (`_heapchk`, `HeapValidate`) after it.
+
+Upstream removed the second free in its patch 20180217 ("remove incorrect free() from 20170617 changes"); crosstool-ng's
+6.1 stops at 20180129. The configuration for Windows takes the same two lines out with a local patch,
+[`janus-build-scripts/patches/ncurses/6.1`](janus-build-scripts/patches/ncurses/6.1), applied after crosstool-ng's
+(`CT_NCURSES_PATCH_ORDER="bundled,local"`, as GCC's). Only the Windows configuration changes: the lines are inside
+`USE_TERM_DRIVER`, which the Linux and macOS hosts don't build, and ncurses is linked into gdb alone.
+
 ## Linux (and WSL on Windows)
 
 1. The packages crosstool-ng asks for (Ubuntu 24.04):
 
    ```
    sudo apt install autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson \
-       ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64
+       ncurses-dev pkg-config python3-dev texinfo unzip xz-utils mingw-w64
    ```
+
+   `pkg-config` is how binutils' configure finds the zstd crosstool-ng builds for it (`--with-zstd`); a clean
+   Ubuntu 22.04 doesn't have it, and binutils stops on "pkgconfig/libzstd.pc is not found" (13-12-2026).
 
    `mingw-w64` is only for the Windows-hosted toolchain below.
 
@@ -123,6 +144,14 @@ both: every tool of the SDK is built and run 64-bit, so there is no `-m1` build 
    It installs into `~/.local/x-tools/sh2eb-elf` (the configuration's `CT_PREFIX_DIR`), which is
    where `sdk/cmake/sh2eb-elf.cmake` looks by default. With `CT_PREFIX=<folder>` in the environment it
    installs into `<folder>/sh2eb-elf` instead, beside the one in use. The source tarballs stay in `~/src`.
+
+   `sh2eb-elf-gdb` is linked against the system's glibc like the toolchain's other programs: libyaul's
+   configuration linked it statically (`CT_GDB_CROSS_STATIC`), which put the building machine's glibc
+   (LGPL-2.1-or-later) inside it, and the SDK's package would have had to ship glibc's source with it (#659).
+   Decided by Sebas on 13-12-2026. Every program here asks for the glibc of the machine that built it or a later
+   one: built on Ubuntu 24.04, 2.38 (measured with `objdump -T`). The release's Linux toolchain is built on Ubuntu
+   22.04 (glibc 2.35, #723), with the same packages, so it runs on 22.04 and later and Debian 12 and later
+   (`tools/package/README.md`); `build.py` says when the machine it runs on is newer than that.
 
 4. `nosys.specs`, from the repository's root (below):
 
@@ -315,10 +344,52 @@ CMake uses.
 
 ## macOS
 
-crosstool-ng runs on macOS with Homebrew's packages; janus-build-scripts has no configuration for
-it yet. It comes with #19.
+`janus-build-scripts/configs/<target>/native-macos.config` (#19): the `native-linux.config` of each target with what
+macOS can't do left out, nothing else. macOS has no static C library, so a program can't be linked statically there:
+`CT_WANTS_STATIC_LINK` and `CT_WANTS_STATIC_LINK_CXX` are not set (and crosstool-ng's own
+`CT_CONFIGURE_has_static_link`, which its configure writes about the machine). The `-m1` multilib and the local
+patches are the same as on the other two.
 
-So there is no `-m1` multilib on macOS yet either. The configuration #19 adds needs what the Linux and Windows
-ones have ([The SH-1](#the-sh-1-the--m1-multilib)): `CT_CC_GCC_MULTILIB_LIST="m1,m2"` and the local patches,
-copied beside `.config`. [`sh1/check.py`](sh1/check.py) uses Python's standard library alone; it has not
-run on macOS.
+The SDK's macOS package is one universal folder (decided 09-12-2026 on #19): the toolchain is built on an arm64 Mac
+and on an x86_64 one, and [`tools/package/lipo_merge.py`](../../tools/package/lipo_merge.py) makes one folder of the
+two, each pair of Mach-O programs joined with `lipo`, every other file the same bytes on both or it says which.
+
+crosstool-ng refuses a file system that does not tell upper from lower case, which is macOS's default
+(libyaul-build-scripts#8, where a user fell back to Docker): the build and the toolchain go on a case-sensitive APFS
+volume, which a disk image gives without touching the system's. `build.py` makes it: when the work folder is not
+case-sensitive it creates a sparse image beside it (`<work>/macos-<target>-cs.sparseimage`), builds and installs
+there, copies the toolchain out to the prefix with `ditto` (refusing names that differ only in case) and detaches it.
+It also puts Homebrew's GNU tools first on the PATH, from their `gnubin` folders, and binutils last, as
+crosstool-ng's own CI does, so that Apple's `ar` and `ranlib` still build the host's programs:
+
+```
+brew install autoconf automake bash binutils bison coreutils findutils flex gawk gettext gnu-sed gnu-tar grep \
+  help2man libtool lzip m4 make meson ncurses ninja texinfo wget xz zstd
+python3 sdk/toolchain/build.py --target sh2eb-elf --host macos
+```
+
+`//?` Not run yet (12-12-2026): no Mac here. CI's two macOS runners (`.github/workflows/package.yml`) are the first
+build, with GNU's tools from Homebrew first on PATH; what they need beyond that list is still to be found, and what is
+solved for macOS goes to libyaul-build-scripts as a PR (#19). [`sh1/check.py`](sh1/check.py) uses Python's standard
+library alone; it has not run on macOS either.
+
+## build.py: the same steps on every machine
+
+[`build.py`](build.py) runs one of the builds above with this commit's configuration as it is (the package checks
+that the toolchain's own copy of its configuration is this commit's file, `tools/package/README.md`):
+
+```
+python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos [--prefix <folder>]
+```
+
+The toolchain goes to `<prefix>/<target>` (`~/.local/x-tools` by default, where `sdk/cmake/sh2eb-elf.cmake` looks),
+the work to `build/toolchain/<host>/<target>` (or `--work`), and each stage says how long it took. For sh2eb-elf on
+Linux and macOS it installs `nosys.specs` last (`nosys/install.cmake`); the Windows toolchain's is installed by
+the package on Windows, where its `.exe` runs. CI's two workflows build with it: `.github/workflows/sdk.yml` (the
+SDK's checks) and `.github/workflows/package.yml` (the packages). For `--host windows` it also does steps 2, 4, 5 and the link copies of step 6 of the Windows section (the mingw-w64
+posix shim, the LTO plugin with a 64-bit off_t, `libwinpthread-1.dll`, the links as files), and step 3's mount
+namespace when it runs in WSL. `--tarballs <folder>` keeps the upstream tarballs there (through HOME, since the
+configuration names `${HOME}/src`), and `--offline` builds in a network namespace of its own, from those tarballs
+alone (#659). `--crosstool-ng <folder>` is for a tree checked out on Windows and built in WSL: `core.autocrlf` gives
+the submodule CRLF line ends, and its `bootstrap` stops on `bash\r`. `git -c core.autocrlf=false archive` of the
+submodule, unpacked in WSL, has LF (a plain `git archive` converts as the checkout does).

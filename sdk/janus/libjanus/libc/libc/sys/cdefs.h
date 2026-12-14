@@ -33,15 +33,21 @@
 /**
  *    Name:         cdefs.h
  *    Description:  Janus's sys/cdefs.h: picolibc's, and the macros of libyaul's that Janus's sources use
- *                  and picolibc's lacks or defines otherwise (#48)
- *    Version:      0.1.0
+ *                  and picolibc's lacks or defines otherwise (#48), and the POSIX options Janus has (#565)
+ *    Version:      0.3.0
  *    Created:      24-11-2026
  *    Modified:     24-11-2026
+ *                  13-12-2026 (0.2.0: _POSIX_MONOTONIC_CLOCK, #565)
+ *                  13-12-2026 (0.3.0: __compiler_membar, #741)
  *    Author:       Sebastian Toyos
  */
 
 #ifndef _LIB_SYS_CDEFS_H_
 #define _LIB_SYS_CDEFS_H_
+
+/// @file
+/// @brief Janus's sys/cdefs.h: picolibc's, and the macros of libyaul's that Janus's sources use
+/// and picolibc's lacks or defines otherwise (#48)
 
 /* A system header, as picolibc's is: -pedantic would warn of #include_next, a GCC extension, in every
  * file that includes this one */
@@ -49,6 +55,16 @@
 
 /* picolibc's, found after this folder in the include path */
 #include_next <sys/cdefs.h>
+
+/* The Monotonic Clock option (#565): clock_gettime and clock_getres take CLOCK_MONOTONIC, the FRT of the CPU that asks
+ * (libc/sys/time.c, #498). POSIX.1-2017 gives the option's macro -1, 0 or 200809L (XBD <unistd.h>, "Constants for
+ * Options and Option Groups"), and picolibc's time.h shows CLOCK_MONOTONIC only with it or to a GNU program; its
+ * sys/features.h defines it for RTEMS alone. Here, because every header that reads it (time.h, sys/unistd.h through
+ * sys/features.h) includes sys/cdefs.h first. _POSIX_TIMERS is not defined: the Timers option also promises
+ * clock_settime, nanosleep and the timer_ functions, and Janus has none of them. */
+#ifndef _POSIX_MONOTONIC_CLOCK
+#define _POSIX_MONOTONIC_CLOCK 200809L
+#endif /* !_POSIX_MONOTONIC_CLOCK */
 
 /* libyaul's cdefs.h included it, and Janus's headers take size_t and NULL from there */
 #include <stddef.h>
@@ -98,6 +114,13 @@
 #ifndef __declare_asm
 #define __declare_asm(...) __asm__ volatile (__VA_ARGS__)
 #endif /* __declare_asm */
+
+/* A compiler barrier, no instruction: GCC may not move a load or a store across it, keep a value read before it, or
+ * drop a store before it as dead. For memory an interrupt handler reads, which the compiler never sees called: the
+ * setters of the handlers' callbacks end with it (#741). The name is FreeBSD's sys/cdefs.h's. */
+#ifndef __compiler_membar
+#define __compiler_membar() __asm__ volatile ("" : : : "memory")
+#endif /* !__compiler_membar */
 
 /*
  * The identifier __func__ is implicitly declared by the translator as if,

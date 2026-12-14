@@ -2,9 +2,10 @@
  *    Name:         pattern_name.c
  *    Description:  The pattern names of a cell plane (pattern_name.h), shared by the scroll planes (#122) and the
  *                  rotation planes (#124). Moved here from scroll_plane.c, the rules as they were.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-11-2026
  *    Modified:     24-11-2026
+ *                  13-12-2026 (0.1.1: the pattern name control's supplement is Janus's vdp2_fields_pnc_supplement, #671)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -32,16 +33,6 @@
 #define _SUPPLEMENT_CHARS_2X2	0x7003U
 // At 16 colours, the palette number bits the supplement holds: 6-4.
 #define _SUPPLEMENT_PALETTE	0x70U
-// The pattern name control register (p. 77): supplementary palette number bits 7-5 (palette bits 6-4) and
-// character number bits 4-0.
-#define _PNC_SPLT_SHIFT		5
-#define _PNC_SPLT_MASK		0x7U
-#define _PNC_SCN_MASK		0x1FU
-// 1x1 cells: SCN is character bits 14-10. 2x2: SCN bits 4-2 are character bits 14-12, bits 1-0 are bits 1-0.
-#define _PNC_SCN_1X1_SHIFT	10
-#define _PNC_SCN_2X2_HIGH_SHIFT	12
-#define _PNC_SCN_2X2_HIGH_MASK	0x7U
-#define _PNC_SCN_2X2_LOW_MASK	0x3U
 
 uint32_t
 pattern_name_palette_number(plane_banks_colours_t colours, uint8_t palette)
@@ -109,15 +100,4 @@ pattern_name_word(plane_banks_colours_t colours, bool big, bool two_words, uint3
 	const uint32_t chr_field = big ? ((chr >> 2) & _PN1_CHAR_MASK) : (chr & _PN1_CHAR_MASK);
 
 	return (pal_field << _PN1_PALETTE) | (flip_v << _PN1_FLIP_V) | (flip_h << _PN1_FLIP_H) | chr_field;
-}
-
-uint16_t
-pattern_name_supplement(bool big, uint32_t chr, uint32_t palette_number)
-{
-	const uint32_t splt = ((palette_number & _SUPPLEMENT_PALETTE) >> 4) & _PNC_SPLT_MASK;
-	const uint32_t scn = big ?
-	    ((((chr >> _PNC_SCN_2X2_HIGH_SHIFT) & _PNC_SCN_2X2_HIGH_MASK) << 2) | (chr & _PNC_SCN_2X2_LOW_MASK)) :
-	    ((chr >> _PNC_SCN_1X1_SHIFT) & _PNC_SCN_MASK);
-
-	return (uint16_t)((splt << _PNC_SPLT_SHIFT) | (scn & _PNC_SCN_MASK));
 }

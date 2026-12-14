@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.4
+# Version:      0.3.10
 # Created:      30-11-2026
-# Modified:     08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -174,3 +174,87 @@ saturn_add_sound_driver(game2d_music)
 saturn_add_asset(game2d_music "${_samples}/pcm/tone8.wav" FORMAT pcm NAME beep)
 saturn_add_asset(game2d_music "${CMAKE_CURRENT_SOURCE_DIR}/../song/song.mid" FORMAT song
 	SOUNDFONT "${CMAKE_CURRENT_SOURCE_DIR}/../song/song.sf2")
+
+# setFrameSync's one field a frame (sync.c, #716), which sync.py reads; its controls draw the rectangle a frame ahead
+# of the map (AHEAD) and wait a field more before each endFrame (EXTRA_FIELD).
+foreach(_control IN ITEMS "game2d_sync|AHEAD=0" "game2d_sync_ahead|AHEAD=1" "game2d_sync_slow|EXTRA_FIELD=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES sync.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D SYNC")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/sync_map.png" FORMAT tile4)
+endforeach()
+
+# drawSpriteRotated (rotated.c, #719) with the Cheviman Ports logo, which rotated.py reads; its control turns every
+# case 1024 steps more.
+foreach(_control IN ITEMS "game2d_rotated|ANGLE_SHIFT=0" "game2d_rotated_control|ANGLE_SHIFT=1024")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES rotated.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D ROTATED")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/logo.png" FORMAT sprite16 FRAME 144x96)
+endforeach()
+
+# setTileMapLineScroll (lines.c, #717) in both syncs, which lines.py reads; its control moves the lines a line further
+# than its rectangle. setTileMapMosaic (mosaic.c), which mosaic.py reads; its control draws blocks of 3.
+foreach(_control IN ITEMS "game2d_lines|FIELD=1" "game2d_lines_list|FIELD=0" "game2d_lines_control|PHASE=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES lines.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D LINES")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/lines_map.png" FORMAT tile4)
+endforeach()
+foreach(_control IN ITEMS "game2d_mosaic|SIZE=4" "game2d_mosaic_control|SIZE=3")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES mosaic.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MOSAIC")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/mosaic_map.png" FORMAT tile8)
+endforeach()
+
+# #718's calls in one scene (effects.c), which effects.py reads, in both syncs; each control changes one call: the fog's
+# share, the rectangle, the beam's lines and the gradient.
+foreach(_control IN ITEMS "game2d_effects|CONTROL=0" "game2d_effects_field|FIELD=1" "game2d_effects_blend|CONTROL=1"
+		"game2d_effects_rect|CONTROL=2" "game2d_effects_lines|CONTROL=3" "game2d_effects_sky|CONTROL=4")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES effects.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D EFFECTS")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/fog.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/panel.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/beam.png" FORMAT tile4)
+endforeach()
+
+# drawSpriteBlend (blend.c, #721), which blend.py reads: in both syncs, with four maps behind (the blend's number over
+# the sprites'), and its control, the first sprite blended 8 32nds more.
+foreach(_control IN ITEMS "game2d_blend|CONTROL=0" "game2d_blend_field|FIELD=1" "game2d_blend_four|FOUR=1"
+		"game2d_blend_control|CONTROL=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES blend.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D BLEND")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/glow.png" FORMAT sprite8 FRAME 32x32)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/ground.png" FORMAT tile4)
+endforeach()
+
+# The rotation map (rotmap.c, #720), which rotmap.py reads: turned in both syncs, as a floor, and its controls, VRAM-B1
+# marked RBG0's (for --vdp2-reads) and the map turned 2 degrees more (for the frame); and the map drawn only at first, in
+# both syncs, whose frame must have no RBG0. The definitions of a disc are separated by commas.
+foreach(_control IN ITEMS "game2d_rotmap|CONTROL=0" "game2d_rotmap_field|FIELD=1" "game2d_rotmap_floor|FLOOR=1"
+		"game2d_rotmap_reads|CONTROL=1" "game2d_rotmap_turn|CONTROL=2" "game2d_rotmap_hide|HIDE=1"
+		"game2d_rotmap_hide_field|FIELD=1,HIDE=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	string(REPLACE "," ";" _definition "${_definition}")
+	saturn_add_disc(${_disc} SOURCES rotmap.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D ROTMAP")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/checker.png" FORMAT tile4)
+	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/band.png" FORMAT tile4)
+endforeach()

@@ -105,8 +105,7 @@ callback_list_callback_remove(callback_list_t *callback_list, callback_id_t id)
     assert(callback_list->count > 0);
     assert((uint32_t)id < callback_list->count);
 
-    callback_list->callbacks[id].handler = _default_handler;
-    callback_list->callbacks[id].work = NULL;
+    callback_init(&callback_list->callbacks[id]);
 }
 
 void
@@ -128,6 +127,9 @@ callback_init(callback_t *callback)
 
     callback->handler = _default_handler;
     callback->work = NULL;
+
+    /* Kept, as callback_set's */
+    __compiler_membar();
 }
 
 void
@@ -137,6 +139,14 @@ callback_set(callback_t *callback, callback_handler_t handler, void *work)
 
     callback->handler = (handler != NULL) ? handler : _default_handler;
     callback->work = work;
+
+    /* Interrupt handlers read the slots (vdp_sync.c's V-blank and VDP1 ones, vdp_dma's list, scu_dma.c's level
+     * ends, cpu_dmac.c, cpu_sci.c), and the compiler never sees them called. A program that sets one, does
+     * something that reads nothing (prints) and idles had the store dropped as dead under LTO, and the interrupt
+     * called the handler from before: six setters of sdk/tests/isr_setters on e52f3cb3 (#741). The barrier keeps the
+     * store before the setter returns. A volatile slot would too, but every read of it would be volatile, and
+     * callback_t is a public type */
+    __compiler_membar();
 }
 
 static void

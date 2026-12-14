@@ -70,7 +70,8 @@
  * not build its frame where R15 is: when the guard asked for the break, R15 is in the stack's last 256
  * bytes or past them. One longword goes there, R0's, under the PC and SR the CPU stacked; the registers
  * are then written as a cpu_registers_t at the stack's own top, which nothing will return to, and R15
- * moves there before C is called. Interrupts are already masked: accepting a user break sets SR's mask
+ * moves there before C is called. The master's is the IP's top (___master_stack) also when the start's
+ * description runs main on another stack (#663): only the start ran there, and nothing returns to it. Interrupts are already masked: accepting a user break sets SR's mask
  * to 15 (SH7604 hardware manual, 5.2.2, p. 82).
  *
  * cpu_registers_t from its lowest address: sp, r0-r14, macl, mach, vbr, gbr, pr, pc, sr: 23 longwords,

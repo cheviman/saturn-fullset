@@ -12,6 +12,10 @@
 #ifndef _JANUS_CPU_UBC_H_
 #define _JANUS_CPU_UBC_H_
 
+/// @file
+/// @brief The SH7604's user break controller as Janus uses it: a stack guard on channel A of each CPU.
+/// @details Janus takes channel A of both CPUs for the stack guard and leaves channel B to the program.
+
 #include <sys/cdefs.h>
 
 #include <stdint.h>
@@ -50,9 +54,11 @@ __BEGIN_DECLS
 #define CPU_UBC_STACK_GUARD_SIZE 0x100
 
 /// @brief Puts the calling CPU's stack guard at @p stack_end, the lowest address of its stack and a multiple
-/// of CPU_UBC_STACK_GUARD_SIZE. Janus calls it for each CPU at its start with the end the disc was built with
-/// (IP_MASTER_STACK_ADDR - IP_MASTER_STACK_SIZE, and the slave's); a program that moves its stack by hand
-/// calls it again.
+/// of CPU_UBC_STACK_GUARD_SIZE. Janus calls it for each CPU at its start: the master's at main's stack's end, the
+/// start's description's stack_end (sys/init.h, #663), or the end the disc was built with (IP_MASTER_STACK_ADDR -
+/// IP_MASTER_STACK_SIZE) when the description gives no stack; the slave's at the end the disc was built with. A
+/// program that moves its stack by hand calls it again.
+/// @param stack_end Lowest address of the stack, a multiple of CPU_UBC_STACK_GUARD_SIZE.
 extern void cpu_ubc_stack_guard_set(const void *stack_end);
 
 /// @brief Takes the calling CPU's stack guard away: channel A breaks on nothing.

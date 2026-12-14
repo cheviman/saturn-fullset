@@ -3,6 +3,9 @@
  * See LICENSE for details.
  *
  * Israel Jacquez <mrkotfw@gmail.com>
+ *
+ * Modified:     13-12-2026 (Sebastian Toyos: SETTIME's day of the week and day where ST-169-R1 puts them, SF taken
+ *               before its parameters, and smpc_rtc_time_bcd_to's year digits in order, #749)
  */
 
 #include <smpc/rtc.h>
@@ -16,19 +19,39 @@ static uint8_t _bcd_from(uint8_t value);
 static uint8_t _bcd_to(uint8_t value);
 static void _bcd_year_convert(uint16_t year, uint8_t *digits);
 
+//ok, 13-12-2026
+/* SETTIME's parameters (ST-169-R1, SETTIME, p. 46): IREG0-1 the year's four BCD digits, IREG2 the day of the week (0
+ * Sunday to 6 Saturday) in bits 7-4 and the month (1 to C, hexadecimal) in bits 3-0, IREG3 the day of the month in
+ * BCD, IREG4-6 the hours, minutes and seconds in BCD. INTBACK's status gives the time back in the same layout, OREG1-7
+ * (p. 39), as smpc_peripheral.c reads it. Before #749 IREG2 had the day of the month in bits 7-4 (its tens digit
+ * lost past the byte) and IREG3 the day of the week. */
+#define SETTIME_WEEK_DAY_SHIFT  4
+#define SETTIME_MONTH_MASK      0x0F
+#define SETTIME_WEEK_DAY_MASK   0x0F
+
 /* Command type: RTC */
 uint8_t
 smpc_rtc_settime_call(const smpc_time_t *time)
 {
+        /* SF first, then the parameters, then the command (ST-169-R1, 2.2, p. 13): IREG0 is also how the program
+         * answers an INTBACK between its batches (continue and break, p. 50, figure 3.7, p. 58), so parameters written
+         * while one runs would reach it. */
+        smpc_smc_wait(true);
+
         MEMORY_WRITE(8, IREG(0), time->year >> 8);
         MEMORY_WRITE(8, IREG(1), time->year & 0xFF);
-        MEMORY_WRITE(8, IREG(2), (time->day << 4) | time->month);
-        MEMORY_WRITE(8, IREG(3), time->week_day);
+        MEMORY_WRITE(8, IREG(2), ((time->week_day & SETTIME_WEEK_DAY_MASK) << SETTIME_WEEK_DAY_SHIFT) |
+            (time->month & SETTIME_MONTH_MASK));
+        MEMORY_WRITE(8, IREG(3), time->day);
         MEMORY_WRITE(8, IREG(4), time->hours);
         MEMORY_WRITE(8, IREG(5), time->minutes);
         MEMORY_WRITE(8, IREG(6), time->seconds);
 
-        return smpc_smc_call(SMPC_RTC_SETTIME);
+        MEMORY_WRITE(8, SMPC(COMREG), SMPC_RTC_SETTIME);
+
+        smpc_smc_wait(false);
+
+        return MEMORY_READ(8, OREG(31));
 }
 
 const smpc_time_t *
@@ -56,10 +79,12 @@ smpc_rtc_time_bcd_to(const smpc_time_dec_t *time_dec, smpc_time_t *time)
 
         _bcd_year_convert(time_dec->year, year_digits);
 
-        time->year = (year_digits[0] << 12) |
-                     (year_digits[1] << 8) |
-                     (year_digits[2] << 4) |
-                      year_digits[3];
+        /* _bcd_year_convert gives the ones first: digits[0] the ones, [3] the thousands. Before #749 they went in
+         * the other order, 1996 to 6991H. */
+        time->year = (year_digits[3] << 12) |
+                     (year_digits[2] << 8) |
+                     (year_digits[1] << 4) |
+                      year_digits[0];
 
         time->week_day = time_dec->week_day;
         time->month = time_dec->month;

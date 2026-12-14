@@ -31,6 +31,12 @@
 #ifndef _JANUS_GAMEMATH_FIX16_H_
 #define _JANUS_GAMEMATH_FIX16_H_
 
+/**
+ * @file
+ * @brief Declares the fix16_t Q16.16 fixed-point type with inline arithmetic, conversion, and low-level multiplication
+ * primitives for the Sega Saturn.
+ */
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -137,12 +143,17 @@ struct fix16_t {
 static_assert(sizeof(fix16_t) == 4);
 #endif /* !__cplusplus */
 
-/// @brief Not yet documented.
+/// @brief The low 32 bits of the 64-bit product of two fix16 values: the SH-2's dmuls.l, its MACL.
 ///
 /// @param a Operand.
 /// @param b Operand.
 ///
-/// @returns The value.
+/// @return The low 32 bits of a × b.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_low_mul(FIX16(2.5), FIX16(4.0));
+/// @endcode
 __BEGIN_ASM
 static inline int32_t __always_inline
 fix16_low_mul(fix16_t a, fix16_t b)
@@ -162,12 +173,17 @@ fix16_low_mul(fix16_t a, fix16_t b)
 }
 __END_ASM
 
-/// @brief Not yet documented.
+/// @brief The high 32 bits of the 64-bit product of two fix16 values: the SH-2's dmuls.l, its MACH.
 ///
 /// @param a Operand.
 /// @param b Operand.
 ///
-/// @returns The value.
+/// @return The high 32 bits of a × b.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_high_mul(FIX16(2.5), FIX16(4.0));
+/// @endcode
 __BEGIN_ASM
 static inline int32_t __always_inline
 fix16_high_mul(fix16_t a, fix16_t b)
@@ -187,12 +203,18 @@ fix16_high_mul(fix16_t a, fix16_t b)
 }
 __END_ASM
 
-/// @brief Not yet documented.
+/// @brief Multiplies two fix16 values: the 64-bit product of dmuls.l shifted right 16 bits (xtrct of MACH and MACL),
+/// its fraction cut toward negative infinity.
 ///
 /// @param a Operand.
 /// @param b Operand.
 ///
-/// @returns The value.
+/// @return The product a × b in fix16.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_mul(FIX16(2.5), FIX16(4.0));
+/// @endcode
 __BEGIN_ASM
 static inline fix16_t __always_inline
 fix16_mul(fix16_t a, fix16_t b)
@@ -217,33 +239,48 @@ fix16_mul(fix16_t a, fix16_t b)
 __END_ASM
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Converts a 32-bit integer to fix16 by shifting left 16 bits.
 ///
-/// @param value Operand.
+/// @param value The integer to convert.
 ///
-/// @returns The value.
+/// @return The integer as a fix16 value.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_int32_from(42);
+/// @endcode
 static inline fix16_t __always_inline
 fix16_int32_from(int32_t value)
 {
     return (value * FIX16(1.0));
 }
 
-/// @brief Not yet documented.
+/// @brief Converts a fix16 value to a 32-bit integer by shifting right 16 bits, truncating toward negative infinity.
 ///
-/// @param value Operand.
+/// @param value The fix16 value to convert.
 ///
-/// @returns The value.
+/// @return The integer part of the fix16 value.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_int32_to(FIX16(2.5));
+/// @endcode
 static inline int32_t __always_inline
 fix16_int32_to(fix16_t value)
 {
     return (value >> 16);
 }
 
-/// @brief Not yet documented.
+/// @brief Converts a fix16 value to a 32-bit integer, rounding to nearest, a half away from zero.
 ///
-/// @param value Operand.
+/// @param value The fix16 value to convert.
 ///
-/// @returns The value.
+/// @return The nearest integer to the fix16 value.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_round_int32_to(FIX16(2.5));
+/// @endcode
 static inline int32_t __always_inline
 fix16_round_int32_to(fix16_t value)
 {
@@ -254,22 +291,32 @@ fix16_round_int32_to(fix16_t value)
     return ((value - (FIX16(1.0) / 2)) / FIX16(1.0));
 }
 
-/// @brief Not yet documented.
+/// @brief Returns the integer part of a fix16 value as raw bits (the high 16 bits shifted into a 32-bit word).
 ///
-/// @param value Operand.
+/// @param value The fix16 value.
 ///
-/// @returns The value.
+/// @return The integer part in raw form (value & 0xFFFF0000).
+///
+/// @par Example
+/// @code{.c}
+/// fix16_integral(FIX16(2.5));
+/// @endcode
 static inline uint32_t __always_inline
 fix16_integral(fix16_t value)
 {
     return (value & 0xFFFF0000UL);
 }
 
-/// @brief Not yet documented.
+/// @brief Returns the fractional part of a fix16 value as raw bits (the low 16 bits).
 ///
-/// @param value Operand.
+/// @param value The fix16 value.
 ///
-/// @returns The value.
+/// @return The fractional part in raw form (value & 0x0000FFFF).
+///
+/// @par Example
+/// @code{.c}
+/// fix16_fractional(FIX16(2.5));
+/// @endcode
 static inline uint32_t __always_inline
 fix16_fractional(fix16_t value)
 {
@@ -277,11 +324,16 @@ fix16_fractional(fix16_t value)
 }
 
 // TODO: Does not compile for C++
-/// @brief Not yet documented.
+/// @brief Rounds a fix16 value down to the nearest integer, keeping the result in fix16 form.
 ///
-/// @param value Operand.
+/// @param value The fix16 value.
 ///
-/// @returns The value.
+/// @return The value rounded down to an integer, as fix16.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_floor(FIX16(2.7));
+/// @endcode
 static inline fix16_t __always_inline
 fix16_floor(fix16_t value)
 {
@@ -289,11 +341,16 @@ fix16_floor(fix16_t value)
 }
 
 // TODO: Does not compile for C++
-/// @brief Not yet documented.
+/// @brief Rounds a fix16 value up to the nearest integer, keeping the result in fix16 form.
 ///
-/// @param value Operand.
+/// @param value The fix16 value.
 ///
-/// @returns The value.
+/// @return The value rounded up to an integer, as fix16.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_ceil(FIX16(2.1));
+/// @endcode
 static inline fix16_t __always_inline
 fix16_ceil(fix16_t value)
 {
@@ -303,22 +360,22 @@ fix16_ceil(fix16_t value)
 
 __BEGIN_DECLS
 
-/// @brief Not yet documented.
+/// @brief Adds two fix16 values, telling whether the sum overflowed.
 ///
-/// @param a        Operand.
-/// @param b        Operand.
-/// @param sum[out] Sum.
+/// @param      a   Operand.
+/// @param      b   Operand.
+/// @param[out] sum The sum; left as it was when the sum overflows.
 ///
-/// @returns If overflow occurred.
+/// @returns true when the sum overflowed.
 extern bool fix16_overflow_add(fix16_t a, fix16_t b, fix16_t *sum);
 
-/// @brief Not yet documented.
+/// @brief Subtracts @p b from @p a, telling whether the difference overflowed.
 ///
-/// @param a         Operand.
-/// @param b         Operand.
-/// @param diff[out] Sum.
+/// @param      a    Operand.
+/// @param      b    Operand.
+/// @param[out] diff The difference; left as it was when it overflows.
 ///
-/// @returns If overflow occurred.
+/// @returns true when the difference overflowed.
 extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 
 /// @brief The fixed-point ratio @p dividend / @p divisor: (dividend << 16) / divisor by the division unit, 64 by
@@ -337,22 +394,32 @@ extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 /// @returns The quotient.
 extern fix16_t fix16_div(fix16_t dividend, fix16_t divisor);
 
-/// @brief Not yet documented.
+/// @brief Linearly interpolates between two fix16 values by a fraction t.
 ///
-/// @param a Operand.
-/// @param b Operand.
-/// @param t Operand.
+/// @param a The start value.
+/// @param b The end value.
+/// @param t The interpolation factor (0.0 to 1.0 for a result between a and b).
 ///
-/// @returns The value.
+/// @return a × (1 − t) + b × t.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_lerp(FIX16(0.0), FIX16(10.0), FIX16(0.5));
+/// @endcode
 extern fix16_t fix16_lerp(fix16_t a, fix16_t b, fix16_t t);
 
-/// @brief Not yet documented.
+/// @brief Linearly interpolates between two fix16 values by an 8-bit fraction, where t = 0 gives a and t = 255 gives b.
 ///
-/// @param a Operand.
-/// @param b Operand.
-/// @param t Operand.
+/// @param a The start value.
+/// @param b The end value.
+/// @param t The interpolation factor, 0 to 255.
 ///
-/// @returns The value.
+/// @return a × (1 − t/255) + b × (t/255), with t/255 rounded to nearest in fix16.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_lerp8(FIX16(0.0), FIX16(10.0), 128);
+/// @endcode
 extern fix16_t fix16_lerp8(fix16_t a, fix16_t b, const uint8_t t);
 
 /// @brief The square root, cut to the step below (the floor of the exact root).
@@ -366,13 +433,19 @@ extern fix16_t fix16_lerp8(fix16_t a, fix16_t b, const uint8_t t);
 /// @returns The root.
 extern fix16_t fix16_sqrt(fix16_t value);
 
-/// @brief Not yet documented.
+/// @brief Formats a fix16 value as a decimal string with a chosen number of decimal places.
 ///
-/// @param      value    Not yet documented.
-/// @param[out] buffer   Not yet documented.
-/// @param      decimals Not yet documented.
+/// @param value The fix16 value to format.
+/// @param buffer The buffer to write into; must hold the sign, the integer digits, a dot, the decimal digits, and a
+/// NUL.
+/// @param decimals The number of decimal places (0 to 7).
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The string length, not counting the `NUL` character.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_str(FIX16(3.14159), buf, 3);
+/// @endcode
 extern size_t fix16_str(fix16_t value, char *buffer, int32_t decimals);
 
 __END_DECLS

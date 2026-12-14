@@ -9,6 +9,12 @@
 #ifndef _JANUS_GAMEMATH_FIX16_VEC2_H_
 #define _JANUS_GAMEMATH_FIX16_VEC2_H_
 
+/**
+ * @file
+ * @brief Declares the 2D fixed-point vector type and the functions for its length, normalization, dot product and
+ * string form.
+ */
+
 #include <gamemath/fix16.h>
 
 /// @addtogroup MATH_FIX16_VECTOR
@@ -17,20 +23,20 @@
 /// @{
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Initializes a 2D fixed-point vector with the given x and y components.
 ///
-/// @param x Not yet documented.
-/// @param y Not yet documented.
+/// @param x The x component, converted to fix16.
+/// @param y The y component, converted to fix16.
 #define FIX16_VEC2_INITIALIZER(x, y)                                           \
 {                                                                              \
         FIX16(x),                                                              \
         FIX16(y)                                                               \
 }
 
-/// @brief Not yet documented.
+/// @brief Creates a 2D fixed-point vector literal with the given x and y components.
 ///
-/// @param x Not yet documented.
-/// @param y Not yet documented.
+/// @param x The x component, converted to fix16.
+/// @param y The y component, converted to fix16.
 #define FIX16_VEC2(x, y)                                                       \
 ((fix16_vec2_t){                                                               \
         FIX16(x),                                                              \
@@ -39,19 +45,19 @@
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
-/// @param x Not yet documented.
+/// @brief A 2D vector of fixed-point numbers.
 typedef struct fix16_vec2 {
-    /// @param x Not yet documented.
+    /// @brief The vector's x component.
     fix16_t x;
-    /// @param x Not yet documented.
+    /// @brief The vector's y component.
     fix16_t y;
 } fix16_vec2_t;
 #else
-/// @brief Not yet documented.
+/// @brief The C++ form of the 2D fixed-point vector type.
 struct fix16_vec2_t {
-    /// @brief Not yet documented.
+    /// @brief The vector's x component.
     fix16_t x;
-    /// @brief Not yet documented.
+    /// @brief The vector's y component.
     fix16_t y;
 
     fix16_vec2_t() { }
@@ -63,9 +69,14 @@ static_assert(sizeof(fix16_vec2_t) == 8);
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
-/// @brief Not yet documented.
+/// @brief Sets a vector to zero.
 ///
-/// @param result Not yet documented.
+/// @param result The vector to set.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_zero(&v);
+/// @endcode
 static inline void __always_inline
 fix16_vec2_zero(fix16_vec2_t *result)
 {
@@ -73,10 +84,15 @@ fix16_vec2_zero(fix16_vec2_t *result)
     result->y = FIX16(0.0);
 }
 
-/// @brief Not yet documented.
+/// @brief Copies a vector.
 ///
-/// @param      v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param v0 The vector to copy.
+/// @param[out] result The destination vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_dup(&src, &dst);
+/// @endcode
 static inline void __always_inline
 fix16_vec2_dup(const fix16_vec2_t * __restrict v0,
   fix16_vec2_t * __restrict result)
@@ -85,11 +101,16 @@ fix16_vec2_dup(const fix16_vec2_t * __restrict v0,
     result->y = v0->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Adds two vectors, component by component.
 ///
-/// @param      v0     Not yet documented.
-/// @param      v1     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param v0 The first vector.
+/// @param v1 The second vector.
+/// @param[out] result The sum.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_add(&a, &b, &sum);
+/// @endcode
 static inline void __always_inline
 fix16_vec2_add(const fix16_vec2_t * __restrict v0,
   const fix16_vec2_t * __restrict v1, fix16_vec2_t * __restrict result)
@@ -98,11 +119,16 @@ fix16_vec2_add(const fix16_vec2_t * __restrict v0,
     result->y = v0->y + v1->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Subtracts v0 from v1, component by component.
 ///
-/// @param      v1     Not yet documented.
-/// @param      v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param v1 The vector to subtract from.
+/// @param v0 The vector to subtract.
+/// @param[out] result The difference.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_sub(&a, &b, &diff);
+/// @endcode
 static inline void __always_inline
 fix16_vec2_sub(const fix16_vec2_t * __restrict v1,
   const fix16_vec2_t * __restrict v0, fix16_vec2_t * __restrict result)
@@ -111,10 +137,15 @@ fix16_vec2_sub(const fix16_vec2_t * __restrict v1,
     result->y = v1->y - v0->y;
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a vector in place by a scalar.
 ///
-/// @param      scalar Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param scalar The factor.
+/// @param result The vector to scale in place.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_scale(FIX16(2.0), &v);
+/// @endcode
 static inline void __always_inline
 fix16_vec2_scale(fix16_t scalar, fix16_vec2_t *result)
 {
@@ -122,11 +153,16 @@ fix16_vec2_scale(fix16_t scalar, fix16_vec2_t *result)
     result->y = fix16_mul(scalar, result->y);
 }
 
-/// @brief Not yet documented.
+/// @brief Multiplies a vector by a scalar into a separate result.
 ///
-/// @param      scalar Not yet documented.
-/// @param      v0     Not yet documented.
-/// @param[out] result Not yet documented.
+/// @param scalar The factor.
+/// @param v0 The vector to scale.
+/// @param[out] result The scaled vector.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_scaled(FIX16(2.0), &v, &out);
+/// @endcode
 static inline void __always_inline
 fix16_vec2_scaled(fix16_t scalar, const fix16_vec2_t * __restrict v0,
   fix16_vec2_t * __restrict result)
@@ -135,12 +171,17 @@ fix16_vec2_scaled(fix16_t scalar, const fix16_vec2_t * __restrict v0,
     result->y = fix16_mul(scalar, v0->y);
 }
 
-/// @brief Not yet documented.
+/// @brief Computes the dot product of two vectors using the SH-2 MAC instructions.
 ///
-/// @param a Not yet documented.
-/// @param b Not yet documented.
+/// @param a The first vector.
+/// @param b The second vector.
 ///
-/// @returns The value.
+/// @return The dot product.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t d = fix16_vec2_inline_dot(&a, &b);
+/// @endcode
 __BEGIN_ASM
 static inline fix16_t __always_inline
 fix16_vec2_inline_dot(const fix16_vec2_t *a, const fix16_vec2_t *b)
@@ -238,21 +279,32 @@ extern void fix16_vec2_normalize_table_newton2(fix16_vec2_t *v0);
 extern void fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict v0,
     fix16_vec2_t * __restrict result);
 
-/// @brief Not yet documented.
+/// @brief Computes the dot product of two vectors.
 ///
-/// @param v0 Not yet documented.
-/// @param v1 Not yet documented.
+/// @param v0 The first vector.
+/// @param v1 The second vector.
 ///
-/// @returns The value.
+/// @return The dot product.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_t d = fix16_vec2_dot(&a, &b);
+/// @endcode
 extern fix16_t fix16_vec2_dot(const fix16_vec2_t *v0, const fix16_vec2_t *v1);
 
-/// @brief Not yet documented.
+/// @brief Writes a vector's components as a parenthesized, comma-separated string into a caller-provided buffer.
 ///
-/// @param      v0       Not yet documented.
-/// @param[out] buffer   Not yet documented.
-/// @param      decimals Not yet documunted.
+/// @param v0 The vector whose components are formatted.
+/// @param[out] buffer The character buffer receiving the string; must be large enough for the output plus a NUL
+/// terminator.
+/// @param decimals The number of fractional digits to show in each component's fixed-point representation.
 ///
-/// @returns The string length, not counting the `NUL` character.
+/// @return The number of characters written to buffer, not counting the NUL terminator.
+///
+/// @par Example
+/// @code{.c}
+/// fix16_vec2_str(&v, buf, 3);
+/// @endcode
 extern size_t fix16_vec2_str(const fix16_vec2_t *v0, char *buffer, int32_t decimals);
 
 /// @}

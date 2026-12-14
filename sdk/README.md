@@ -1,5 +1,9 @@
 # Janus
 
+To make a game with the SDK, start at [getting started](GETTING_STARTED.md): the package installed, a project of
+your own and its disc in the emulator and on a SAROO. This page builds the SDK itself from the repository, and holds
+the guides and measurements the documentation site cuts per library ([`docs/`](docs/README.md)).
+
 The SDK. Its codename is Janus; why, in [`../docs/decisions.md`](../docs/decisions.md). For now it
 is the base everything else stands on: libjanus (libyaul renamed) built with CMake, the disc build,
 and the first sample checked in an emulator. The middle layer, the SGL face and the high-level API
@@ -116,6 +120,19 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/framecheck.py build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
+   ```
+
+   The examples of three of the optional libraries' guides (#738) are samples with a frame check each. tga decodes a
+   TGA held in the program with libtga and shows it as a bitmap. fiber has the program and two fibers take turns
+   painting the back screen's bands, and its control disc never yields to them. menu is a libmenu menu of three
+   colours: the check presses Down and A, and the same disc with no input is its control. Each control must fail:
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/tga/tga.cue sdk/samples/tga/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/fiber/fiber.cue sdk/samples/fiber/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/fiber/fiber_control.cue sdk/samples/fiber/expected.json
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expected.json
    ```
 
    `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
@@ -712,6 +729,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fix16_cross.py build/sdk
    ```
 
+   gamemath's 5-bit to 8-bit colour widening (#44), [`tests/rgb1555_rgb888`](tests/rgb1555_rgb888):
+   `RGB1555_RGB888` and `rgb1555_rgb888_conv` on every 5-bit value of each channel (32 lines, red, green and blue
+   each running through all 32), printed through `--sci-out`. `rgb1555_rgb888.py` checks each channel against
+   `x << 3 | x >> 2` (1 to 8, 16 to 132, 31 to 255). libyaul's rule, the control, fails 62 of the 64 results; the
+   script fails it offline before every run:
+
+   ```
+   py sdk/tests/rgb1555_rgb888.py build/sdk
+   ```
+
    janus.h in a C++ program under C++20 and C++17 (#339), [`tests/fix16_mat33_cxx`](tests/fix16_mat33_cxx):
    `fix16_mat33_t` built from nine different values (at run time, at compile time and by `from_double`) and from
    three rows (#354, at run time and at compile time), two discs, `-std=c++20` and the SDK's `-std=c++17`, each
@@ -796,12 +823,48 @@ come on top of this (the SDK milestone's issues).
    fit), `fix16_lerp8` (4 pairs at 9 weights), `fix16_high_mul` (8 pairs) and `fix16_atan2` (19 points: every octant,
    the axes, a large, a small and an odd radius), printed through `--sci-out`. `fix16_upstream_fixes.py` checks each
    against the function's contract worked out in Python: the exact 32-bit overflow and sum, a + (b - a) * t / 255
-   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the approximation's own
-   bound (747 units of a 65536 turn). Its control is the sdk before #496, a reference configured from bb545e51's
+   within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the bound of the
+   approximation #496 left (747 units of a 65536 turn; `fix16_atan2.py` checks #735's table within a unit). Its control is the sdk before #496, a reference configured from bb545e51's
    `sdk/`, which fails 57 of the 78 (add 5, sub 4, lerp8 31, high_mul 5, atan2 12):
 
    ```
    py sdk/tests/fix16_upstream_fixes.py build/sdk
+   ```
+
+   libfiber's deinit and header (#732, #733), [`tests/fiber_deinit`](tests/fiber_deinit): two fibers take their
+   stacks from the disc's own allocator, one runs and yields back, and each is deinitialized twice; the lines on
+   `--sci-out` give the block each got and the pointers the free callback was handed. `fiber_deinit.py` checks that
+   the first deinit hands back that block once, clears the saved stack pointer and the stack, and that the second
+   frees nothing; the disc's `header_only.c` includes `fiber.h` alone, so the build is #733's check. Its control is
+   the sdk at e52f3cb3: its `fiber.h` stops the build (`unknown type name 'ssize_t'`), and with that header fixed its
+   `fiber.c` fails 6 of the 10 checks (the callback got the saved stack pointer's address, every time):
+
+   ```
+   py sdk/tests/fiber_deinit.py build/sdk
+   ```
+
+   gamemath's `fix16_atan2` over the circle (#735), [`tests/fix16_atan2`](tests/fix16_atan2): 23 named points (the
+   origin, the axes, fix16's corners, equal sizes, the smallest ratios), 2048 points of a walk around a square (every
+   angle) and 2048 of a known generator with sizes from fix16's largest to one step, the angles printed through
+   `--sci-out` with a hash of the points. `fix16_atan2.py` builds the same points and checks each angle against
+   `math.atan2` within the function's stated bound, 0.797 units of a 65536 turn (the sum of its roundings,
+   worked out from `gen_atan.py`'s table), and prints the cycles a call takes against an empty call. Its control is
+   the sdk at e52f3cb3, whose ratio times an eighth of a turn fails 3864 of the 4119 (743 units at worst, and a
+   quarter turn where x + y overflowed):
+
+   ```
+   py sdk/tests/fix16_atan2.py build/sdk
+   ```
+
+   gamemath's `rgb888_hsv_conv` (#734), [`tests/color_hsv`](tests/color_hsv): every grey, a lattice of 216 colors
+   (each component at 0, 51, ... 255) and 2048 colors of a known generator, each `hsv_t` printed through
+   `--sci-out` with a hash of the colors. `color_hsv.py` checks each against Python's `colorsys.rgb_to_hsv`: the
+   value exactly, the saturation (255 steps) and the hue (256 steps a turn) within half a step, a grey's hue and
+   saturation 0. Its control is the sdk at e52f3cb3, whose empty body left every `hsv_t` as the disc filled it:
+   2520 of 2520 fail:
+
+   ```
+   py sdk/tests/color_hsv.py build/sdk
    ```
 
    libmic3d's test (#109) draws `tests/mic3d/scene.h` with libmic3d: six meshes (untextured, textured,
@@ -1229,6 +1292,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/model/model.py build/sdk/tests/model/model_house_gltf.cue --gltf sdk/tests/model/house_tri.glb --control vertex_moved --out build/sdk/tests/model/gltf_vertex_moved
    ```
 
+   A change that should move no picture is checked by running the same discs on the builds before and after it
+   (#743): [`tests/compare_builds.py`](tests/compare_builds.py) runs every disc of a list on build A twice and on
+   build B once, and says which discs' frame and dump differ between the builds. A's second run is the control: a
+   disc whose two runs on the same build differ is reported as not repeatable, not judged. The list is
+   [`tests/compare_builds.txt`](tests/compare_builds.txt) unless `--discs` names another: every sample and the
+   tests that set TV modes or commit VDP2 registers from paths of their own. It needs two build folders, so it is
+   not part of the check above:
+
+   ```
+   py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> --threads 12
+   ```
+
+   The host tools' stamp (#736) and janus's `--version` (#737) have their tests in
+   [`../tools/README.md`](../tools/README.md).
+
 ## Installing, and a project of your own
 
 After the build, Janus installs into a folder, and projects outside this repository build against it.
@@ -1269,8 +1347,10 @@ cd mygame
 `janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
 `build/run/frame.png`; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
-serves the headless's MCP tools (#447) on stdin and stdout. `--preset` picks the build folder whose disc it runs
-(`saturn` by default), `--disc` a disc of your own.
+serves the headless's MCP tools (#447) on stdin and stdout; `--window` opens the disc in `chevoz`, the emulator with a
+window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
+`[emulator] window` names. `--preset` picks the build folder whose disc it runs (`saturn` by default), `--disc` a disc
+of your own.
 
 ```
 <folder>/bin/janus run --preset saturn-debug
@@ -1301,9 +1381,6 @@ server's `tools/list`, and the extension's hover on two registers (its code run 
 python3 sdk/tests/vscode_template.py <folder> <emulator.ini>
 ```
 
-On Windows the toolchain's gdb dies at startup unless `TERM` is `xterm`, `vt100` or `#win32con` (#711): until
-that is fixed, set `TERM=xterm` in the user's environment before VS Code starts; the check sets it for gdb itself.
-
 ```cmake
 find_package(Janus 0.1 REQUIRED)
 saturn_add_disc(mygame
@@ -1314,7 +1391,9 @@ saturn_add_disc(mygame
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
 layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
-`LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there:
+`LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders
+([`janus/libtga`](janus/libtga/README.md), [`janus/libfiber`](janus/libfiber/README.md),
+[`janus/libmenu`](janus/libmenu/README.md)), each with its sample:
 
 ```
 cd mygame
@@ -2693,7 +2772,9 @@ color RAM and VDP1 VRAM at main, and prints them over the SCI; `start_options.py
 start, every field given, chips started with the BIOS's vectors and levels, chips left with Janus's, libsgl's)
 against sys/init.h, the SH7604 hardware manual, spec/sgl/system.md and a `bios` disc's dump. The control,
 `--control default`, builds every disc with another description: each check of an option the swap changed must
-fail, every other one pass, and each disc's link map must show the other `start.c` taken.
+fail, every other one pass, and each disc's link map must show the other `start.c` taken. The control's libsgl disc
+also reads main's arguments from registers no start sets, as libsgl's own start left them before #583 (#567): its
+argument check must fail.
 
 ```
 python3 sdk/tests/start_options.py build/sdk
@@ -2722,16 +2803,19 @@ picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/s
 `gettimeofday`, `timespec_get(TIME_UTC)` and `clock_gettime(CLOCK_REALTIME)` read the SMPC's RTC, a second at a time
 and taken as UTC; `clock_gettime(CLOCK_MONOTONIC)` and `timespec_get(TIME_MONOTONIC)` count the FRT of the CPU that
 asks, from 0 at its first read, in nanoseconds at the CPU clock in force (which takes the FRT's overflow interrupt,
-as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. A program that reads the pads has the RTC from every
+as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. `clock()` is that count in microseconds
+(`CLOCKS_PER_SEC` 1,000,000, picolibc's), through Janus's `times()` (#564). A program that reads the pads has the RTC from every
 frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
 (300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
 frame. With the display off there is no V-BLANK-IN to see: `time()` gives -1 with `EAGAIN`. `CLOCK_MONOTONIC` needs
-`_GNU_SOURCE`: picolibc's `time.h` shows it to a GNU program or where `_POSIX_MONOTONIC_CLOCK` is defined, which
-picolibc's `sys/features.h` does only for RTEMS. The check,
+no feature macro: Janus's `sys/cdefs.h` defines `_POSIX_MONOTONIC_CLOCK`, which picolibc's `time.h` shows it for
+(#565); a strict C11 program asks for POSIX with `_POSIX_C_SOURCE`, as on any system. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
-display off's `EAGAIN` within 12 ms, and the monotonic time between two of the RTC's seconds five apart within three
-frames of 5 s (`--span` times another span), on a disc that asks the SMPC and one that reads the pads; the control,
+display off's `EAGAIN` within 12 ms, the monotonic time between two of the RTC's seconds five apart within three
+frames of 5 s (`--span` times another span), `clock()` between two monotonic reads at each end of that span, and
+`CLOCK_MONOTONIC` read from a file built as strict C11 (and compiled alone: without Janus's `sys/cdefs.h` it must not
+build), on a disc that asks the SMPC and one that reads the pads; the control,
 `--control none`, has the clocks Janus had before, none, and every check but the last line must fail.
 
 ```
@@ -2885,12 +2969,79 @@ python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --e
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+The check of the VDP1 order lists, [`tests/vdp1_orderlist`](tests/vdp1_orderlist) (#726, #727): a program allocates
+two lists of 5 entries with `vdp1_cmdt_orderlist_alloc`, with a guard after each block, ends one with
+`vdp1_cmdt_orderlist_vram_patch` and the other with `vdp1_cmdt_orderlist_end`, and sends each through the SCU's
+indirect DMA to VDP1 VRAM; past each list's last entry a trap entry copies a marker table, so a list whose end the
+SCU misses shows it in VRAM. What each must give is Sega's list of SCU specification changes, item 25: 12 bytes an
+entry, the table on the boundary of the power of two its size rounds up to (32 at the least), and bit 31 of the
+last entry's read address ending it, the same word both ways. `--control alloc` builds the program with the
+allocation as it was before #726 (one entry): its size and guard checks must fail and the rest pass;
+`--control patch` with `vram_patch` as it was before #727 (the bit in the byte number): its end word, its trap
+and the two lists' agreement must fail and the rest pass.
+
+```
+python3 sdk/tests/vdp1_orderlist.py build/sdk
+python3 sdk/tests/vdp1_orderlist.py build/sdk --control alloc
+python3 sdk/tests/vdp1_orderlist.py build/sdk --control patch
+```
+
+The VDP1's two frame buffers share one CPU window, `VDP1_FB(offset)` from 0x25C80000 for 256 KB: the CPU reaches
+only the screen being drawn, and the 256 KB after it are reserved (ST-013-R3, p. 18). `VDP1_FB_POINT`, which put
+the other buffer there, is gone (#725). The check, [`tests/vdp1_fb_point.py`](tests/vdp1_fb_point.py), compiles a
+file that includes `<janus.h>` and `<vdp1/vram.h>` against a build's headers and stops if the macro is defined;
+`--control` runs it on a build of a tree from before #725, where it must be found.
+
+```
+python3 sdk/tests/vdp1_fb_point.py build/sdk
+python3 sdk/tests/vdp1_fb_point.py <build of the SDK before #725> --control
+```
+
 The check of a lost INTBACK answer, [`tests/intback_drop`](tests/intback_drop) (#443): the `drop` disc reads the pad's Down, masks the SMPC's interrupt across one VBLANK-IN so that the INTBACK issued at the first gets no answer, counts the fields of the next 60 that complete a collection and waits for Down released; the `none` disc does the same without the mask. Both must read Down, complete collections after it and read the release. An INTBACK still pending at the VBLANK-IN after its own, with SF ready, ran out of time (ST-169-R1 p.50) and is dropped and issued again. The control is no flag: run against the SDK before #443, `drop` must fail (no collection after the drop, the release never read: the pads stay dead) and `none` pass.
 
 ```
 python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
 python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
+
+A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
+and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF busy and skips that field's INTBACK.
+The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept
+across VBLANK-IN (388 shots) while the pads are read every field; in the native's `--events` no command may reach
+COMREG without a read of SF at 0 since the one before (ST-169-R1 p. 19), and every answer's OREG31 must be its
+command. The control, `smpc_race_control`, sends them as before #556 and must show such dual issues. The other CPU
+doesn't meet them either (#745): the read of SF and its write are taken under a TAS.B lock in work RAM that both
+CPUs and the VBLANK-IN handler take (`smpc_smc_claim`, `smpc_smc.c`); the handler tries once and skips its INTBACK
+when the slave holds it. `smpc_race_slave` sweeps the same commands from the slave, and `smpc_race_slave_control`
+sends them as after #556 (the slave's own interrupts masked, nothing against the master) and must show dual issues.
+Not measured on the console.
+
+```
+python3 sdk/tests/smpc_race.py build/sdk
+```
+
+SETTIME's parameters where ST-169-R1 puts them (#749): `smpc_rtc_settime_call` writes the day of the week in IREG2's
+bits 7-4 with the month and the day in IREG3 (p. 46), the layout INTBACK's status gives back in OREG1-7 (p. 39);
+before #749 the day went in IREG2 and the day of the week in IREG3. `smpc_rtc_time_bcd_to` also put the year's BCD
+digits in reverse order (1996 became 6991H). The disc, [`tests/smpc_settime`](tests/smpc_settime), sets Saturday
+05-12-2026 12:34:56, reads it back from Janus's INTBACK and compares every field; its control sets the same date the
+old way and must read day 06; it puts the clock back at the end (the time it had plus the disc's seconds) and the
+check reads that date back. On the console (SAROO, 13-12-2026) the fix read every field back and the control
+read day 06; the SMPC keeps the day of the week it is sent (the control's 5) where the native counts it from the
+date (0), so the check shows that day of the week without failing on it.
+
+```
+python3 sdk/tests/smpc_settime.py build/sdk
+```
+
+Two console discs with no check of their own, since their answer is the console's (SAROO). The first is
+[`tests/smpc_intback_when`](tests/smpc_intback_when) (#744). ST-169-R1 p. 17 says INTBACK goes out 300 us after
+VBLANK-IN or later, while p. 56 allows it before that. The disc sends 30 counterbalanced rounds at 300 us before
+VBLANK-IN, at VBLANK-IN and at 600 us after it (the control). It counts the status, the RTC and the pad data each
+case gets back. On the console (13-12-2026) all three got 30 statuses, RTC times and pad answers out of 30: p. 56
+holds, and Janus keeps sending INTBACK at VBLANK-IN. The second is [`tests/smpc_pad_dump`](tests/smpc_pad_dump) (#747): it shows both ports' status,
+ID and data bytes as Janus collects them, and every distinct frame it saw. A 3D pad goes in port 1 with its mode
+switch flipped both ways, and a standard pad goes in port 2 (the control).
 
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
@@ -3180,13 +3331,19 @@ saturn_add_disc(game
 `cpu_ubc_stack_guard_set` puts the calling CPU's guard somewhere else, for a program that switches stacks by
 hand, and `cpu_ubc_stack_guard_clear` takes it away.
 
-The check, [`tests/stack`](tests/stack): five discs from one `main.c`. A recursion without end on the master must
+When the start's description gives main a stack (`sys_start_t`'s `stack`), its `stack_end` says where that stack
+ends and the master's guard goes there; with no `stack_end` the end is unknown and the master has no guard (libsgl's
+start, #663).
+
+The check, [`tests/stack`](tests/stack): seven discs from one `main.c`. A recursion without end on the master must
 write `Stack overflow (master)` with the stack's bounds, the stack pointer within the guard and the PC in the
 program; the same on the slave, while the master goes on; the same recursion 100 levels deep must finish and
 print the sum it got back; and a recursion that goes 256 bytes past the stack's end and comes back must be reported
 by the guard, and with the guard taken away (the test's own control, one call apart) must come back and say how far it
-went, with nothing that reports it. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
-stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the five must fail that way. On an
+went, with nothing that reports it. The same recursion on a stack the start's description gives main must be reported
+with that stack's bounds, and with the guard at the IP's stack, as before #663 (its control), go past the end
+unreported. Each disc has a limit of 3 or 4 minutes (`LIMITS`): one that doesn't end is
+stopped and fails by name (#377). `--control limit` gives every disc 1 second, and the seven must fail that way. On an
 emulator without the user break controller the three discs that expect the guard's report fail.
 
 ```

@@ -2,10 +2,17 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *                  01-12-2026
  *    Author:       Sebastian Toyos
+ */
+
+/**
+ * @file
+ * @brief Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound in work RAM
+ * or in sound RAM, and loops to the sample. The file system's reads go on working.
  */
 
 #ifndef _JANUS_CODEC_STREAM_H_
@@ -66,6 +73,10 @@ extern "C" {
 #define CODEC_STREAM_PARTITION		23
 /// @brief The sectors of the file read ahead into the CD block at most, and the ones left when it reads again.
 #define CODEC_STREAM_SECTORS_AHEAD	64
+/**
+ * The number of sectors left in the CD block's partition when the drive is asked to read ahead again; about 1.8 s of
+ * sound at 44.1 kHz stereo.
+ */
 #define CODEC_STREAM_SECTORS_LOW	32
 /// @brief The window, in sectors: a power of two, with room for a frame however it lies (4 sectors) twice.
 #define CODEC_STREAM_WINDOW_SECTORS	8
@@ -74,11 +85,20 @@ extern "C" {
 
 /// @brief What codec_stream_config_t's fields may hold, and the ones it has by default.
 #define CODEC_STREAM_UPDATES_MIN	20
+/**
+ * The most times a second the program may call codec_stream_update(), the upper bound of the allowed range
+ * CODEC_STREAM_UPDATES_MIN to CODEC_STREAM_UPDATES_MAX.
+ */
 #define CODEC_STREAM_UPDATES_MAX	60
+/**
+ * A brace-enclosed initializer for codec_stream_config_t with the default settings: slot 30, 2 channels, 8 blocks, 50
+ * updates per second, master decoding.
+ */
 #define CODEC_STREAM_CONFIG_DEFAULT { \
 	.slot = 30, .channels = 2, .blocks = 8, .updates = 50, .workers = CPU_JOB_MASTER \
 }
 
+/** The return value of a call that succeeded. */
 #define CODEC_STREAM_OK			0
 /// @brief A value out of its range, or a sound with more channels than the configuration's.
 #define CODEC_STREAM_ERROR_ARGUMENT	(-1)
@@ -109,7 +129,9 @@ typedef struct codec_stream_config {
 
 /// @brief A sound on the disc, as codec_stream_file_open found it.
 typedef struct codec_stream_file {
+	/** The file access descriptor for the sound's file on the disc, as codec_stream_file_open found it. */
 	fad_t fad;
+	/** The QOA format information of the sound, as codec_stream_file_open read it. */
 	codec_qoa_info_t info;
 } codec_stream_file_t;
 
@@ -118,6 +140,10 @@ typedef struct codec_stream_play {
 	/// The slots' TL, 0 (the loudest) to 255 (ST-077-R2 p. 72), and a mono sound's DIPAN (p. 86). A stereo sound's
 	/// channels are each on its own side. scsp_sound_level_set() changes them while it plays.
 	uint8_t level;
+	/**
+	 * The DIPAN of a mono sound, set on the SCSP; a stereo sound's channels are each on their own side and this is
+	 * not used for them.
+	 */
 	uint8_t pan;
 	/// Whether it plays again from loop_start once it has played its last sample, over and over.
 	bool loop;
@@ -128,11 +154,16 @@ typedef struct codec_stream_play {
 	uint32_t loop_start;
 } codec_stream_play_t;
 
+/**
+ * The state of the sound: stopped, starting (reading and decoding what is needed to begin), playing, or failed (the
+ * file could not be read or is not the sound it claimed to be).
+ */
 typedef enum codec_stream_state {
 	/// Nothing plays: not yet, or it ended, or it was stopped.
 	CODEC_STREAM_STOPPED,
 	/// Reading and decoding what is needed to start.
 	CODEC_STREAM_STARTING,
+	/// Playing: the sound driver took the feed, and the samples go on being decoded into it.
 	CODEC_STREAM_PLAYING,
 	/// The file isn't the sound it said it was, or can't be read: it was tried again, then stopped.
 	CODEC_STREAM_FAILED
@@ -143,20 +174,38 @@ typedef struct codec_stream_stats {
 	/// The times the sound ran out, each a silence, and the blocks (SCSP_SOUND_RING_BLOCK samples) with silence in
 	/// them because of it. Counted once there is something to play again.
 	uint32_t underruns;
+	/**
+	 * The number of feed blocks (8,192 bytes of sound RAM each, per channel) that contain silence because the sound
+	 * ran out; counted once there is something to play again.
+	 */
 	uint32_t silent_blocks;
 	/// What there is ahead: samples of a channel in sound RAM (at least) and sectors in the CD block; and the least
 	/// there was of each since it began to play, or UINT32_MAX before then. The sectors' is from the first time they
 	/// were all there, and to when the last one of a sound without a loop was asked for.
 	uint32_t samples_ahead;
+	/**
+	 * The least number of samples of one channel that were ahead in sound RAM at any time since the play began, or
+	 * UINT32_MAX before then.
+	 */
 	uint32_t samples_ahead_min;
+	/** The number of file sectors currently read ahead and available in the CD block's partition. */
 	uint32_t sectors_ahead;
+	/**
+	 * The least number of sectors that were ahead in the CD block at any time since the first time they were all
+	 * there, or UINT32_MAX before then; for a sound without a loop, tracked to when the last one was asked for.
+	 */
 	uint32_t sectors_ahead_min;
 	/// Sectors taken, and times it went back to loop_start.
 	uint32_t sectors;
+	/** The number of times the sound has gone back to loop_start and started over. */
 	uint32_t loops;
 	/// Times its read ahead went on after another read or a stop, and times something else emptied its partition,
 	/// or a command failed, or a frame wasn't the one expected, and it was read again.
 	uint32_t resumed;
+	/**
+	 * The number of times the stream had to read sectors again because something else emptied its partition, a
+	 * command failed, or a frame was not the one expected.
+	 */
 	uint32_t read_again;
 } codec_stream_stats_t;
 
@@ -168,12 +217,17 @@ typedef struct codec_stream_stats {
 /// (CODEC_STREAM_ERROR_SOUND, and the feed is kept as it was): sound RAM is given back only by scsp_sound_init().
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND.
+///
+/// @param config The channels, slot, blocks, updates and workers for the feed to take.
 int32_t codec_stream_init(const codec_stream_config_t *config);
 
 /// @brief Finds a sound on the disc and reads its first sector, for codec_stream_play. A game opens all its sounds
 /// as it loads: this waits for the drive, with a seek or more for each folder of the path. cd_block_init() first.
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_NOT_FOUND, _READ or _FORMAT.
+///
+/// @param path The path of the sound on the disc.
+/// @param file Where the found file's info and starting FAD are written.
 int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 
 /// @brief Starts a sound, after stopping the one that plays. It doesn't wait for the drive: the sound is heard once
@@ -181,6 +235,9 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 /// ms at 44.1 kHz and 310 at 22), and the drive has come to the file.
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT, or _SOUND before codec_stream_init.
+///
+/// @param file The opened sound to play.
+/// @param play The level, pan, loop and loop_start for the sound.
 int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *play);
 
 /// @brief Stops the sound. It waits for the job being decoded, if any (up to 14 ms of the slave, and what the slave
@@ -192,12 +249,26 @@ void codec_stream_stop(void);
 /// with the slave, 1.7 and 5.2. With nothing playing it does nothing.
 void codec_stream_update(void);
 
+/**
+ * Returns the current state of the sound.
+ *
+ * @return The state: CODEC_STREAM_STOPPED, CODEC_STREAM_STARTING, CODEC_STREAM_PLAYING, or CODEC_STREAM_FAILED.
+ *
+ * @par Example
+ * @code{.c}
+ * if (codec_stream_state_get() == CODEC_STREAM_PLAYING) { ... }
+ * @endcode
+ */
 codec_stream_state_t codec_stream_state_get(void);
 
 /// @brief The play's figures so far; of the last one when none plays. A copy of 40 bytes.
+///
+/// @param stats Where the 40 bytes of play's figures are written.
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.
+///
+/// @return The feed the sound plays through, where its samples are in sound RAM.
 const scsp_sound_feed_t *codec_stream_feed_get(void);
 
 #ifdef __cplusplus

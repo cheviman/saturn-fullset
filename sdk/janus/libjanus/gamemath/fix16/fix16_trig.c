@@ -13,6 +13,7 @@
 #include <gamemath/fix16/fix16_trig.h>
 
 #include "fix16_sin.inc"
+#include "fix16_atan.inc"
 
 typedef uint32_t brad_t;
 
@@ -76,48 +77,79 @@ fix16_tan(const angle_t angle)
     return result;
 }
 
+/* An eighth, a quarter and a half of a turn in angle_t, 65536 a turn (gamemath/angle.h). */
+#define ATAN2_EIGHTH_TURN       (0x2000UL)
+#define ATAN2_QUARTER_TURN      (0x4000UL)
+#define ATAN2_HALF_TURN         (0x8000UL)
+/* The division unit divides signed numbers (SH7604 Hardware Manual, 10.1.1, p.287), so its 32-bit divisor is under
+ * 2^31: a size of 2^31, fix16's -32768.0 made positive, doesn't fit, and then both sizes are halved. */
+#define ATAN2_SIZE_TOP_BIT      (0x80000000UL)
+/* The ratio's fraction bits under the table's index: the interpolation weight. */
+#define ATAN2_WEIGHT_BITS       (16 - FIX16_ATAN_TABLE_STEPS_SHIFT)
+#define ATAN2_WEIGHT_MASK       ((1UL << ATAN2_WEIGHT_BITS) - 1)
+/* The interpolated angle's fraction: the weight's bits and the table's own. */
+#define ATAN2_SUM_SHIFT         (ATAN2_WEIGHT_BITS + FIX16_ATAN_TABLE_FRACTION_SHIFT)
+
+/* The arctangent of a ratio from 0 to 1.0 (fix16) in angle_t units, 0 to an eighth of a turn: linear between the
+ * table's two entries around it, rounded to the nearest unit. */
+static inline uint32_t __always_inline
+_atan_eighth(uint32_t ratio)
+{
+    const uint32_t index = ratio >> ATAN2_WEIGHT_BITS;
+
+    if (index >= FIX16_ATAN_TABLE_STEPS) {
+        return ATAN2_EIGHTH_TURN;
+    }
+
+    const uint32_t weight = ratio & ATAN2_WEIGHT_MASK;
+    const uint32_t below = _lut_atan[index];
+    const uint32_t above = _lut_atan[index + 1];
+    const uint32_t sum = (below << ATAN2_WEIGHT_BITS) + ((above - below) * weight);
+
+    return ((sum + (1UL << (ATAN2_SUM_SHIFT - 1))) >> ATAN2_SUM_SHIFT);
+}
+
+/* The ratio small / large in fix16, from the division unit; small <= large and 0 < large < 2^31. */
+static inline uint32_t __always_inline
+_ratio(uint32_t small, uint32_t large)
+{
+    cpu_divu_fix16_set((fix16_t)small, (fix16_t)large);
+
+    return (uint32_t)cpu_divu_quotient_get();
+}
+
+/* The point is turned into the first eighth of a turn by its sizes (the smaller over the larger is the ratio, 0 to
+ * 1.0), the eighth's angle comes from gen_atan.py's table, and the quadrant's signs turn it back (#735). */
 angle_t
 fix16_atan2(fix16_t y, fix16_t x)
 {
-    if (y == FIX16(0.0)) {
-        return ((x >= FIX16(0.0)) ? RAD2ANGLE(0.0f) : RAD2ANGLE(M_PI));
+    uint32_t x_size = (x < 0) ? -(uint32_t)x : (uint32_t)x;
+    uint32_t y_size = (y < 0) ? -(uint32_t)y : (uint32_t)y;
+
+    if ((x_size | y_size) == 0) {
+        return 0;
     }
 
-    angle_t phi;
-    phi = RAD2ANGLE(0.0f);
-
-    if (y < FIX16(0.0)) {
-        x = -x;
-        y = -y;
-        phi = RAD2ANGLE(M_PI);
+    if (((x_size | y_size) & ATAN2_SIZE_TOP_BIT) != 0) {
+        x_size >>= 1;
+        y_size >>= 1;
     }
 
-    if (x <= FIX16(0.0)) {
-        const fix16_t t = -x;
+    uint32_t angle;
 
-        x = y;
-        y = t;
-        phi += RAD2ANGLE(M_PI * 0.5f);
+    if (y_size <= x_size) {
+        angle = _atan_eighth(_ratio(y_size, x_size));
+    } else {
+        angle = ATAN2_QUARTER_TURN - _atan_eighth(_ratio(x_size, y_size));
     }
 
-    if (x <= y) {
-        const fix16_t t = y - x;
-
-        x = x + y;
-        y = t;
-        phi += RAD2ANGLE(M_PI * 0.25f);
+    if (x < 0) {
+        angle = ATAN2_HALF_TURN - angle;
     }
 
-    cpu_divu_fix16_set(y, x);
+    if (y < 0) {
+        angle = -angle;
+    }
 
-    const fix16_t q = cpu_divu_quotient_get();
-
-    /* Perform effectively dphi=atan(q), but instead convert to angle_t.
-     *
-     * Since q ranges from [-1,1], this can be scaled to π/4. However an
-     * extra step is taken to convert to angle_t: Dividing by 2π:
-     * q*((π/4)/(2π)) */
-    const angle_t dphi = fix16_mul(q, FIX16(0.125f));
-
-    return (phi + dphi);
+    return (angle_t)(uint16_t)angle;
 }

@@ -1,8 +1,14 @@
 /// @defgroup GAME_MATH Game Math
-/// Not yet documented.
+/// Janus's math for games: fix16_t fixed point, angles, vectors, matrices, planes and colors.
 
 #ifndef _JANUS_GAMEMATH_H_
 #define _JANUS_GAMEMATH_H_
+
+/**
+ * @file
+ * @brief Aggregates all Game Math library headers, including fixed-point trigonometry, matrices, vectors, planes,
+ * colors, and integer/float type utilities.
+ */
 
 #include <gamemath/angle.h>
 #include <gamemath/color.h>

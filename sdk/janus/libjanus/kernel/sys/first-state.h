@@ -23,6 +23,12 @@
 #ifndef _JANUS_KERNEL_SYS_FIRST_STATE_H_
 #define _JANUS_KERNEL_SYS_FIRST_STATE_H_
 
+/// @file
+/// @brief Ordered steps that set a system's first state: clock, VRAM clear, data copies, VDP2 and VDP1
+/// registers,
+/// command tables, display size, and program callbacks, run in order by first_state_set.
+/// @details The base state and cell set are data a program places in its own steps.
+
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
@@ -36,13 +42,16 @@ __BEGIN_DECLS
 
 /* A command table's words that a step writes: CMDCTRL to CMDGRDA, the first 15 of its 16; the 16th is the table's
  * dummy word, which no command reads (ST-013-R3 5.4 Command Tables, p. 66, and chapter 6, p. 69). */
+/// @brief Command table words a step writes: CMDCTRL to CMDGRDA, the first 15 of 16.
 #define FIRST_STATE_VDP1_CMDT_WORDS     15
 
 /* VDP2's registers, 180000H to 18011EH: 144 words, the register shadow's (ST-058-R2 16.1, p. 296-314; vdp2/map.h's
  * vdp2_ioregs_t). */
+/// @brief Number of VDP2 register words in the shadow, 180000H to 18011EH (144 words).
 #define FIRST_STATE_VDP2_REG_COUNT      144
 
 /* What a step does. */
+/// @brief What a first-state step does.
 typedef enum first_state_kind {
 	/* The system clock a horizontal resolution runs on, changed through the boot ROM's routine if the clock isn't
 	 * that one already: the 320 mode's (26.8741 MHz on NTSC) for 320 and 640 dots, the 352 mode's (28.6364 MHz) for
@@ -51,19 +60,26 @@ typedef enum first_state_kind {
 	 * CKCHG320 p. 31): the routine leaves the slave SH-2 off and the VDP1, VDP2, SCU and SCSP at their power-on
 	 * values, so the step starts the slave again (as cpu_dual had it, vdp2_tvmd_display_res_set's way) only when
 	 * asked: a program whose chips start after the step leaves it off. */
+	/// @brief Sets the system clock for a horizontal resolution through the boot ROM's routine.
+	/// @details Starts the slave SH-2 only when slave_restart is set.
 	FIRST_STATE_CLOCK,
 	/* VDP2 VRAM's 512 KB cleared, 25E00000H to 25E7FFFFH (ST-058-R2 3.1, Address Map), by the C library's memset. */
+	/// @brief Clears VDP2 VRAM (512 KB at 25E00000H) with memset.
 	FIRST_STATE_VDP2_VRAM_CLEAR,
 	/* Bytes copied to bus addresses, a list of blocks in order, each by the C library's memcpy: VDP2 VRAM takes the
 	 * CPU's byte, word and longword writes (ST-058-R2 1.2, p. 3). //? Color RAM's byte writes are not stated in
 	 * ST-058-R2: a block there is word-aligned and a whole number of words, as the base state's. */
+	/// @brief Copies blocks of bytes to bus addresses by memcpy, in order.
 	FIRST_STATE_BYTES,
 	/* 16-bit words written to a bus address one after another, a write each: VDP1 VRAM and its tables (ST-013-R3
 	 * 2.1, VRAM, p. 19). */
+	/// @brief Writes 16-bit words one after another to a bus address.
 	FIRST_STATE_WORDS,
 	/* The whole register shadow from 144 words, 180000H to 18011EH in order. */
+	/// @brief Writes the whole 144-word VDP2 register shadow from a given array.
 	FIRST_STATE_VDP2_REGS,
 	/* Register words of the shadow: each a register's offset from 180000H (vdp2/map.h's names) and its value. */
+	/// @brief Writes individual VDP2 register words by offset and value.
 	FIRST_STATE_VDP2_REG_WORDS,
 	/* TVMD's LSMD, VRESO and HRESO in the shadow (ST-058-R2 TVMD, p. 17), DISP and BDCLMD left as the shadow has
 	 * them, and the display's size kept for vdp2_tvmd_display_res_get: the width HRESO gives (320, 352, 640, 704
@@ -71,94 +87,148 @@ typedef enum first_state_kind {
 	 * double-density interlace (LSMD 11). Nothing is written to the VDP2 and the clock isn't changed: that is
 	 * FIRST_STATE_VDP2_REGS_WRITE's and FIRST_STATE_CLOCK's. //? 256 lines on an NTSC console are not measured
 	 * (vdp2_tvmd_display_res_set refuses them, #37): the step writes what the program describes. */
+	/// @brief Sets TVMD fields (LSMD, VRESO, HRESO) in the shadow and records the display size.
+	/// @details Does not write to VDP2 or change the clock.
 	FIRST_STATE_TV_MODE,
 	/* The shadow to the VDP2's registers now: 144 writes of a word, 180000H to 18011EH in order, each the word the
 	 * shadow holds, the read-only TVSTAT, HCNT and VCNT among them (ST-058-R2 16.1: writes there change nothing). */
+	/// @brief Writes the 144-word VDP2 register shadow to the hardware registers in order.
 	FIRST_STATE_VDP2_REGS_WRITE,
 	/* Command tables' words in VDP1 VRAM from its start, 32 bytes a table (ST-013-R3 5.4, p. 66): of each table,
 	 * the words whose bit is set in its mask (bit w for word w, CMDCTRL's bit 0 to CMDGRDA's bit 14), in order; the
 	 * others keep what VDP1 VRAM holds. */
+	/// @brief Writes selected words of VDP1 command tables to VDP1 VRAM, guided by a per-table mask.
 	FIRST_STATE_VDP1_CMDT,
 	/* The coordinates that follow the display's size, written to three command tables in VDP1 VRAM: the system
 	 * clipping table's CMDXC and CMDYC (ST-013-R3 7.1, p. 110: the lower-right corner, the display's last dot) and
 	 * the user clipping table's (7.2, p. 112), width - 1 and height - 1; and the local coordinate table's CMDXA and
 	 * CMDYA (7.3, p. 116), the display's centre, width / 2 and height / 2. The size is FIRST_STATE_TV_MODE's (or
 	 * Janus's start's 320 by 224). */
+	/// @brief Writes clipping and local coordinate table entries for the current display size.
 	FIRST_STATE_VDP1_CMDT_DISPLAY,
 	/* VDP1 register writes in order, each a register's offset from 100000H (vdp1/map.h's TVMR, FBCR, PTMR, EWDR,
 	 * EWLR, EWRR: ST-013-R3 chapter 4, p. 33-47) and its value, written at once. */
+	/// @brief Writes VDP1 registers in order by offset and value.
 	FIRST_STATE_VDP1_REGS,
 	/* A function of the program's with its work, run at its place in the order. */
+	/// @brief Calls a program function with its work pointer at this point in the step order.
 	FIRST_STATE_CALL
 } first_state_kind_t;
 
 /* A block of bytes a FIRST_STATE_BYTES step copies. */
+/// @brief A block of bytes to copy to a bus address in a FIRST_STATE_BYTES step.
 typedef struct first_state_bytes {
+	/// @brief Destination bus address for the byte block.
 	uint32_t address;
+	/// @brief Pointer to the source bytes.
 	const void *bytes;
+	/// @brief Number of bytes to copy.
 	uint32_t size;
 } first_state_bytes_t;
 
 /* A register's offset from its chip's block and the word written there. */
+/// @brief A register offset from its chip's base and the word value to write.
 typedef struct first_state_reg {
+	/// @brief Register offset from the chip's base address.
 	uint16_t offset;
+	/// @brief The 16-bit value to write at the offset.
 	uint16_t value;
 } first_state_reg_t;
 
+/// @brief One step of a first-state sequence: a kind and its parameters in a union.
 typedef struct first_state_step {
+	/// @brief The kind of step, which selects which union member is active.
 	first_state_kind_t kind;
 
 	union {
+		/// @brief Parameters for FIRST_STATE_CLOCK.
 		struct {
+			/// @brief Horizontal resolution the clock is set for.
 			vdp2_tvmd_horz_t horizontal;
+			/// @brief When true, starts the slave SH-2 after the clock change.
 			bool slave_restart;
-		} clock;
+		} clock; ///< FIRST_STATE_CLOCK: the clock step's parameters.
 
+		/// @brief Parameters for FIRST_STATE_BYTES.
 		struct {
+			/// @brief Array of byte blocks to copy, in order.
 			const first_state_bytes_t *list;
+			/// @brief Number of byte blocks in the list for a FIRST_STATE_BYTES step.
 			uint32_t count;
-		} bytes;
+		} bytes; ///< FIRST_STATE_BYTES: blocks of bytes copied to bus addresses in order.
 
+		/// @brief FIRST_STATE_WORDS: 16-bit words written to a bus address one after another.
 		struct {
+			/// @brief Bus address where the words are written.
 			uint32_t address;
+			/// @brief Pointer to the 16-bit words to write.
 			const uint16_t *words;
+			/// @brief Number of 16-bit words to write.
 			uint32_t count;
-		} words;
+		} words; ///< FIRST_STATE_WORDS: 16-bit words written one after another.
 
 		/* FIRST_STATE_VDP2_REGS: FIRST_STATE_VDP2_REG_COUNT words. */
+		/// @brief FIRST_STATE_VDP2_REGS: the 144-word VDP2 register shadow (180000H to 18011EH).
 		const uint16_t *vdp2_regs;
 
 		/* FIRST_STATE_VDP2_REG_WORDS and FIRST_STATE_VDP1_REGS. */
+		/// @brief FIRST_STATE_VDP2_REG_WORDS and FIRST_STATE_VDP1_REGS: register offset-value pairs.
 		struct {
+			/// @brief Pointer to the array of register offset-value pairs.
 			const first_state_reg_t *list;
+			/// @brief Number of register offset-value pairs in the list.
 			uint32_t count;
-		} regs;
+		} regs; ///< FIRST_STATE_VDP2_REG_WORDS and FIRST_STATE_VDP1_REGS.
 
+		/// @brief FIRST_STATE_TV_MODE: interlace, horizontal and vertical resolution for TVMD.
 		struct {
+			/// @brief Interlace mode written to TVMD's LSMD.
 			vdp2_tvmd_interlace_t interlace;
+			/// @brief Horizontal resolution written to TVMD's HRESO.
 			vdp2_tvmd_horz_t horizontal;
+			/// @brief Vertical resolution written to TVMD's VRESO.
 			vdp2_tvmd_vert_t vertical;
-		} tv_mode;
+		} tv_mode; ///< FIRST_STATE_TV_MODE: TVMD fields and the display size they give.
 
+		/// @brief FIRST_STATE_VDP1_CMDT: command table words in VDP1 VRAM selected by a mask.
 		struct {
 			/* The tables first to first + count - 1; words[k] and masks[k] are table first + k's. */
+			/// @brief Index of the first command table in VDP1 VRAM.
 			uint32_t first;
+			/// @brief Number of command tables written (tables first to first + count - 1).
 			uint32_t count;
+			/// @brief Array of command table words, FIRST_STATE_VDP1_CMDT_WORDS (15) per table.
 			const uint16_t (*words)[FIRST_STATE_VDP1_CMDT_WORDS];
+			/// @brief Bitmask per table: bit w set writes word w (bit 0 CMDCTRL to bit 14 CMDGRDA).
 			const uint16_t *masks;
-		} cmdt;
+		} cmdt; ///< FIRST_STATE_VDP1_CMDT: selected command table words written to VDP1 VRAM.
 
+		/// @brief FIRST_STATE_VDP1_CMDT_DISPLAY: table indices for clipping and local coordinates.
 		struct {
+			/// @brief Index of the system clipping table whose CMDXC and CMDYC are written.
 			uint8_t system_clip;
+			/// @brief Index of the user clipping table whose CMDXC and CMDYC are written.
 			uint8_t user_clip;
+			/// @brief Index of the local coordinate table whose CMDXA and CMDYA are written.
 			uint8_t local;
-		} cmdt_display;
+		} cmdt_display; ///< FIRST_STATE_VDP1_CMDT_DISPLAY: display-size coordinates to three tables.
 
+		/// @brief FIRST_STATE_CALL: a program's callback run at this step's position.
 		callback_t call;
 	};
 } first_state_step_t;
 
 /* The steps, run in order: count of them from steps. */
+/// @brief Runs an ordered list of first-state steps, each as its kind says, and nothing else.
+/// @chip VDP1, VDP2 (VRAM, registers, command tables), system clock
+/// @param steps Array of steps to run in order.
+/// @param count Number of steps in the array.
+/// @par Example
+/// @code{.c}
+/// first_state_step_t s;
+/// s.kind = FIRST_STATE_VDP2_VRAM_CLEAR;
+/// first_state_set(&s, 1);
+/// @endcode
 extern void first_state_set(const first_state_step_t *steps, uint32_t count);
 
 /* The base state: one any program can take, written by gen_first_state_base.py into first-state-base.inc from the
@@ -172,48 +242,73 @@ extern void first_state_set(const first_state_step_t *steps, uint32_t count);
 /* The 144 VDP2 registers for 320 by 224, 180000H to 18011EH. //? The words at 18000CH and 1800FEH, which ST-058-R2
  * 16.1 names no register for, are 0100 (the judge's verdict on #18, #259) and 0000: what 0100 is for is not in spec/
  * (#255). */
+/// @brief The 144 VDP2 register shadow words for 320 by 224, 180000H to 18011EH in order.
 extern const uint16_t first_state_base_vdp2_regs[FIRST_STATE_VDP2_REG_COUNT];
 /* What differs for 704 by 480 besides TVMD (which FIRST_STATE_TV_MODE gives): SPCTL's sprite type for a frame
  * buffer of 8 bits a dot (ST-058-R2 SPCTL; ST-013-R3 1.2, the high-resolution modes). */
+/// @brief VDP2 register words that differ for 704 by 480 besides TVMD (e.g. SPCTL sprite type).
 extern const first_state_reg_t first_state_base_vdp2_regs_704x480[];
+/// @brief Number of entries in first_state_base_vdp2_regs_704x480.
 extern const uint32_t first_state_base_vdp2_regs_704x480_count;
 
 /* The two rotation parameter tables in VDP2 VRAM (ST-058-R2 chapter 6, Data Configuration of the Rotation Parameter
  * Table, p. 153), and the bytes of them that differ for each other size measured. */
+/// @brief The two rotation parameter tables in VDP2 VRAM for 320 by 224, as byte blocks.
 extern const first_state_bytes_t first_state_base_vdp2_vram[];
+/// @brief Number of entries in first_state_base_vdp2_vram.
 extern const uint32_t first_state_base_vdp2_vram_count;
+/// @brief VDP2 VRAM byte blocks that differ for 320 by 240 from the 320 by 224 base.
 extern const first_state_bytes_t first_state_base_vdp2_vram_320x240[];
+/// @brief Number of entries in first_state_base_vdp2_vram_320x240.
 extern const uint32_t first_state_base_vdp2_vram_320x240_count;
+/// @brief VDP2 VRAM byte blocks that differ for 320 by 256 from the 320 by 224 base.
 extern const first_state_bytes_t first_state_base_vdp2_vram_320x256[];
+/// @brief Number of entries in first_state_base_vdp2_vram_320x256.
 extern const uint32_t first_state_base_vdp2_vram_320x256_count;
+/// @brief VDP2 VRAM byte blocks that differ for 704 by 480 from the 320 by 224 base.
 extern const first_state_bytes_t first_state_base_vdp2_vram_704x480[];
+/// @brief Number of entries in first_state_base_vdp2_vram_704x480.
 extern const uint32_t first_state_base_vdp2_vram_704x480_count;
 
 /* VDP1's command tables 0 to 3 and the words of each the base state writes (bit w for word w): 0 system clipping,
  * 1 user clipping, 2 local coordinates, 3 END (ST-013-R3 7.10, p. 132), its words after CMDCTRL the program's. The
  * clipping corner and the local coordinates are 320 by 224's: FIRST_STATE_VDP1_CMDT_DISPLAY gives them for any
  * size, the measured ones included (gen_first_state_base.py checks it). */
+/// @brief Number of base-state VDP1 command tables: system clip, user clip, local, END.
 #define FIRST_STATE_BASE_VDP1_CMDT_COUNT        4
+/// @brief Index of the system clipping table (table 0) in first_state_base_vdp1_cmdt.
 #define FIRST_STATE_BASE_VDP1_SYSTEM_CLIP       0
+/// @brief Index of the user clipping table (table 1) in first_state_base_vdp1_cmdt.
 #define FIRST_STATE_BASE_VDP1_USER_CLIP         1
+/// @brief Index of the local coordinate table (table 2) in first_state_base_vdp1_cmdt.
 #define FIRST_STATE_BASE_VDP1_LOCAL             2
+/// @brief Index of the END table (table 3) in first_state_base_vdp1_cmdt.
 #define FIRST_STATE_BASE_VDP1_END               3
+/// @brief Base-state VDP1 command table words, 15 per table, 4 tables (320 by 224 values).
 extern const uint16_t first_state_base_vdp1_cmdt[FIRST_STATE_BASE_VDP1_CMDT_COUNT][FIRST_STATE_VDP1_CMDT_WORDS];
+/// @brief Bit mask per table: bit w set means word w is written in a FIRST_STATE_VDP1_CMDT step.
 extern const uint16_t first_state_base_vdp1_cmdt_masks[FIRST_STATE_BASE_VDP1_CMDT_COUNT];
 
 /* 32 Gouraud shading tables of 4 words at the end of VDP1 VRAM, table k's four corners the grey k (RGB 5:5:5, k from
  * 0 to 31: ST-013-R3 5.3, p. 64). */
+/// @brief Bus address where the 32 Gouraud shading tables are placed in VDP1 VRAM.
 extern const uint32_t first_state_base_vdp1_greys_address;
+/// @brief 32 Gouraud shading tables of 4 words each, table k's corners the grey k (RGB 5:5:5).
 extern const uint16_t first_state_base_vdp1_greys[];
+/// @brief Number of uint16_t words in first_state_base_vdp1_greys (128).
 extern const uint32_t first_state_base_vdp1_greys_count;
 
 /* Color RAM's words (ST-058-R2 3.5, Color RAM Mode; RGB 5:5:5). */
+/// @brief The base state's colour RAM: one block of 15 words (RGB 5:5:5) from 0x25F00002.
 extern const first_state_bytes_t first_state_base_cram[];
+/// @brief Number of entries in first_state_base_cram.
 extern const uint32_t first_state_base_cram_count;
 
 /* VDP1's registers: TVMR, FBCR, PTMR (draw at the frame change), EWDR, EWLR, EWRR, in that order. //? EWRR for the
  * other sizes is not in spec/ (#255): 320 by 224's. */
+/// @brief VDP1 register words in order: TVMR, FBCR, PTMR, EWDR, EWLR, EWRR (320 by 224 values).
 extern const first_state_reg_t first_state_base_vdp1_regs[];
+/// @brief Number of entries in first_state_base_vdp1_regs.
 extern const uint32_t first_state_base_vdp1_regs_count;
 
 /* The cell set: 151 cells of 8 by 8 dots in 256 colors, 64 bytes each (ST-058-R2 4.4, Character Pattern), cell k
@@ -221,7 +316,9 @@ extern const uint32_t first_state_base_vdp1_regs_count;
  * first-state-cells.inc and first-state-cells.bin. Copied 40H bytes past the start of an area of 64-byte cells, the
  * font's character c is the area's cell c. One copy in the program, which a program copies where it wants with
  * FIRST_STATE_BYTES steps. */
+/// @brief Total bytes of the cell set: 151 cells of 8 by 8 dots in 256 colors, 64 bytes each.
 #define FIRST_STATE_CELLS_BYTES         9664
+/// @brief The cell set: 151 cells of 8 by 8 dots, cell k the dbgio font's character k + 1.
 extern const uint8_t first_state_cells[FIRST_STATE_CELLS_BYTES];
 
 __END_DECLS

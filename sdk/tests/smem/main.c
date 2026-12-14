@@ -18,7 +18,7 @@
 #include "smem_test.h"
 
 // INTBACK's parameters to acquire only the SMPC status (ST-169-R1 p.42, "Method for Acquiring Only SMPC
-// Status"): IREG0 01H returns the time, cartridge and area codes, terminal status, SMEM, and the reset
+// Status"): IREG0 01H returns the elapsed time, cartridge and area codes, terminal status, SMEM, and reset
 // button mode; IREG1 00H has PEN at 0, so no peripheral data follows and the command ends on its own; IREG2 is always F0H.
 #define INTBACK_IREG0_STATUS	0x01
 #define INTBACK_IREG1_NO_PERIPH	0x00
