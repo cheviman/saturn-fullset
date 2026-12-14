@@ -178,9 +178,9 @@ def check(got):
 
 	if second_ok:
 		second_detail = f"every compared word of tables 4 and 5 as sprite.md gives them in {SECOND_FRAMES} of {SECOND_FRAMES} frames"
-	else:
-		count = sum(1 for j in range(SECOND_FRAMES) if j in got["clip"] and j in got["local"])
-		second_detail = f"every compared word of tables 4 and 5 as sprite.md gives them in {count} of {SECOND_FRAMES} frames; {first_diff}"
+	elif first_diff is not None:	# a missing line already said so
+		# The frames before the first that differs: the loop stops there.
+		second_detail = f"every compared word of tables 4 and 5 as sprite.md gives them in {j} of {SECOND_FRAMES} frames; {first_diff}"
 
 	return lag_ok, lag_detail, second_ok, second_detail
 
