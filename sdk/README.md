@@ -2969,21 +2969,24 @@ python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --e
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
-The check of the VDP1 order lists, [`tests/vdp1_orderlist`](tests/vdp1_orderlist) (#726, #727): a program allocates
-two lists of 5 entries with `vdp1_cmdt_orderlist_alloc`, with a guard after each block, ends one with
-`vdp1_cmdt_orderlist_vram_patch` and the other with `vdp1_cmdt_orderlist_end`, and sends each through the SCU's
-indirect DMA to VDP1 VRAM; past each list's last entry a trap entry copies a marker table, so a list whose end the
+The check of the VDP1 order lists, [`tests/vdp1_orderlist`](tests/vdp1_orderlist) (#726, #727, #759): a program
+allocates two lists of 5 entries with `vdp1_cmdt_orderlist_alloc`, with a guard after each block, ends one with
+`vdp1_cmdt_orderlist_vram_patch` and the other with `vdp1_cmdt_orderlist_end`, and sends each to VDP1 VRAM through
+`vdp1_sync_cmdt_orderlist_put`, the SCU's indirect DMA as vdp_sync starts it; past each list's last entry a trap entry copies a marker table, so a list whose end the
 SCU misses shows it in VRAM. What each must give is Sega's list of SCU specification changes, item 25: 12 bytes an
 entry, the table on the boundary of the power of two its size rounds up to (32 at the least), and bit 31 of the
 last entry's read address ending it, the same word both ways. `--control alloc` builds the program with the
 allocation as it was before #726 (one entry): its size and guard checks must fail and the rest pass;
 `--control patch` with `vram_patch` as it was before #727 (the bit in the byte number): its end word, its trap
-and the two lists' agreement must fail and the rest pass.
+and the two lists' agreement must fail and the rest pass; `--control assert` with the asserts `_vdp1_dma_transfer`
+had before #759 (DxR and DxC not 0, which an indirect handle never has): the first list stops on the assert, so
+the lines after it, the done line and the check that no assert came must fail, and the rest pass.
 
 ```
 python3 sdk/tests/vdp1_orderlist.py build/sdk
 python3 sdk/tests/vdp1_orderlist.py build/sdk --control alloc
 python3 sdk/tests/vdp1_orderlist.py build/sdk --control patch
+python3 sdk/tests/vdp1_orderlist.py build/sdk --control assert
 ```
 
 The VDP1's two frame buffers share one CPU window, `VDP1_FB(offset)` from 0x25C80000 for 256 KB: the CPU reaches

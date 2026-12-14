@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
 """
 Name:         vdp1_orderlist.py
-Description:  The VDP1 order list test (#726, #727) on the native emulator: builds sdk/tests/vdp1_orderlist,
+Description:  The VDP1 order list test (#726, #727, #759) on the native emulator: builds sdk/tests/vdp1_orderlist,
               runs its disc with --sci-out and checks the lines the program prints against Sega's list of SCU
               specification changes, item 25: an indirect table's entries are 12 bytes (byte number, write
               address, read address), the table starts on the boundary of the power of two its size rounds up
-              to (32 bytes at the least), and bit 31 of the last entry's read address ends it.
-Version:      0.1.0
+              to (32 bytes at the least), and bit 31 of the last entry's read address ends it. The lists go
+              through vdp1_sync_cmdt_orderlist_put, and no assert may stop the program (#759).
+Version:      0.2.0
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     14-12-2026 (0.2.0: the lists through vdp1_sync_cmdt_orderlist_put; no assert; --control assert, #759)
 Author:       Sebastian Toyos
 
-The controls, --control alloc and --control patch, are the same program with one function as it was before
+The controls, --control alloc, patch and assert, are the same program with one function as it was before
 its fix: alloc is vdp1_cmdt_orderlist_alloc as before #726, asking for one entry whatever the count, so its
 block is too small and its guard is written past; patch is vdp1_cmdt_orderlist_vram_patch as before #727,
 whose end bit is in the last entry's byte number instead of its read address, so the SCU does not see the
-end and runs the trap.
+end and runs the trap; assert is _vdp1_dma_transfer's asserts as before #759, DxR and DxC not 0, which the
+order list's indirect handle never has, so the first list stops the program before it is sent.
 
-    py sdk/tests/vdp1_orderlist.py <repository's build of the sdk> [--control alloc|patch] [--keep <folder>]
+    py sdk/tests/vdp1_orderlist.py <repository's build of the sdk> [--control alloc|patch|assert] [--keep <folder>]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, so the project is
@@ -48,6 +50,9 @@ ENTRY_BYTES = 12
 BOUNDARY_MIN = 32
 
 LISTS = ("vram_patch", "orderlist_end")
+
+# The start of the line Janus's assert sends to the SCI (libjanus/libc/exit/assert.c, #25): a program stopped by one
+ASSERT_TEXT = 'Assertion "'
 
 ALLOC = re.compile(r'^alloc (\w+) (\d+) (?:(unrecorded)|0x([0-9a-f]{8}) size (\d+) align (\d+) guard (ok|bad (\d+)))$')
 END = re.compile(r'^end (\w+) len ([01]) dst ([01]) src ([01])$')
@@ -142,6 +147,8 @@ def check(lines, entries, tables):
 			f"vram_patch len {ends[0][0]} dst {ends[0][1]} src {ends[0][2]}, orderlist_end len {ends[1][0]} "
 			f"dst {ends[1][1]} src {ends[1][2]}"))
 
+	asserted = [line for line in lines if ASSERT_TEXT in line]
+	results.append((None, "no assert", not asserted, asserted[0] if asserted else ""))
 	results.append((None, "done", LAST_LINE in lines, ""))
 	return results
 
@@ -150,9 +157,10 @@ def main():
 	parser = argparse.ArgumentParser(description="The VDP1 order list test (#726, #727) on the native emulator.")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
-	parser.add_argument("--control", choices=["alloc", "patch"],
+	parser.add_argument("--control", choices=["alloc", "patch", "assert"],
 		help="alloc: vdp1_cmdt_orderlist_alloc as before #726, one entry asked for; patch: "
-		"vdp1_cmdt_orderlist_vram_patch as before #727, its end bit in the byte number")
+		"vdp1_cmdt_orderlist_vram_patch as before #727, its end bit in the byte number; assert: "
+		"_vdp1_dma_transfer's asserts as before #759, DxR and DxC not 0")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 	keep = Path(args.keep).resolve() if args.keep else None
@@ -243,8 +251,13 @@ def main():
 			# The control's checks are the ones its bug must fail, and only those.
 			if args.control == "alloc":
 				want = {(n, "size") for n in LISTS} | {(n, "guard") for n in LISTS}
-			else:
+			elif args.control == "patch":
 				want = {("vram_patch", "end in src"), ("vram_patch", "trap"), (None, "same end word")}
+			else:
+				# The first send stops on the assert: the lines after it never come, so "same end word", which
+				# needs both lists' end lines, isn't checked
+				want = ({(n, "line end") for n in LISTS} | {(n, "line vram") for n in LISTS} |
+					{(None, "no assert"), (None, "done")})
 			if not want:
 				print(f"FAIL: the control {args.control} proves nothing")
 				return 1

@@ -1,13 +1,14 @@
 /**
  *    Name:         main.c
- *    Description:  The VDP1 order list test (#726, #727): allocates two order lists through
+ *    Description:  The VDP1 order list test (#726, #727, #759): allocates two order lists through
  *                  vdp1_cmdt_orderlist_alloc, with a guard after each block, ends one with
  *                  vdp1_cmdt_orderlist_vram_patch and the other with vdp1_cmdt_orderlist_end, sends both to VDP1
- *                  VRAM through the SCU's indirect DMA and prints what it finds through stdout (the master's SCI),
- *                  which vdp1_orderlist.py checks.
- *    Version:      0.1.0
+ *                  VRAM through vdp1_sync_cmdt_orderlist_put, the SCU's indirect DMA as vdp_sync starts it, and
+ *                  prints what it finds through stdout (the master's SCI), which vdp1_orderlist.py checks.
+ *    Version:      0.2.0
  *    Created:      13-12-2026
- *    Modified:     13-12-2026
+ *    Modified:     14-12-2026 (0.2.0: the lists through vdp1_sync_cmdt_orderlist_put; the control of its old asserts,
+ *                  #759)
  *    Author:       Sebastian Toyos
  *
  *    The program judges nothing against a value of its own: it prints where each block is, its size, the
@@ -22,6 +23,7 @@
 
 #include <janus.h>
 
+#include <assert.h>
 #include <malloc.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -57,8 +59,6 @@
 
 /* Fields a transfer may take before it counts as stuck */
 #define STUCK_FIELDS		60
-/* The SCU DMA level the lists go through: vdp_sync takes 0 and 1 (vdp_sync.c) */
-#define SEND_DMA_LEVEL		2
 
 /* The words of an SCU indirect table entry (the bulletin, item 25): byte number, write address, read address */
 #define ENTRY_WORDS		3
@@ -136,9 +136,45 @@ _orderlist_vram_patch(vdp1_cmdt_orderlist_t *cmdt_orderlist, const vdp1_cmdt_t *
 #define _orderlist_vram_patch(l, b, n)	vdp1_cmdt_orderlist_vram_patch(l, b, n)
 #endif /* VDP1_ORDERLIST_CONTROL_PATCH */
 
+#ifdef VDP1_ORDERLIST_CONTROL_ASSERT
+/* The control (vdp1_orderlist.py --control assert): _vdp1_dma_transfer's asserts as they were before #759, on the
+ * handle vdp1_sync_cmdt_orderlist_put gives it. That function and its handle are vdp_sync.c's own (static), so the
+ * handle is made here as vdp_sync makes it, an indirect one from scu_dma_config_buffer with the table's address
+ * written after; the asserts are __assert_func's calls, which assert.h makes them, since a program is built with
+ * NDEBUG (janus-assert.specs). DxR and DxC are 0 in indirect mode, so the first one stops the program there */
+static void
+_old_transfer_asserts(const vdp1_cmdt_orderlist_t *list)
+{
+	const scu_dma_level_cfg_t cfg = {
+		.mode          = SCU_DMA_MODE_INDIRECT,
+		.xfer.indirect = (void *)0xFFFFFFFF,
+		.space         = SCU_DMA_SPACE_BUS_B,
+		.stride        = SCU_DMA_STRIDE_2_BYTES,
+		.update        = SCU_DMA_UPDATE_NONE
+	};
+	scu_dma_handle_t handle = { 0 };
+
+	scu_dma_config_buffer(&handle, &cfg);
+	handle.dnw = CPU_CACHE_THROUGH | (uintptr_t)list;
+
+	if ((handle.dnr & ~CPU_ADDRESS_PARTITION_MASK) == 0x00000000) {
+		__assert_func(__FILE__, __LINE__, __func__, "(dma_handle->dnr & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000");
+	}
+	if ((handle.dnw & ~CPU_ADDRESS_PARTITION_MASK) == 0x00000000) {
+		__assert_func(__FILE__, __LINE__, __func__, "(dma_handle->dnw & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000");
+	}
+	if (handle.dnc == 0) {
+		__assert_func(__FILE__, __LINE__, __func__, "dma_handle->dnc != 0");
+	}
+}
+#else
+#define _old_transfer_asserts(list)	((void)(list))
+#endif /* VDP1_ORDERLIST_CONTROL_ASSERT */
+
 static vdp1_cmdt_t _cmdts[2][LIST_TABLES];
 static vdp1_cmdt_t _marker;
-static scu_dma_handle_t _dma_handle;
+/* Set by vdp_sync's put callback, from the end of the list's DMA */
+static volatile bool _put_done;
 
 static void
 _table_fill(vdp1_cmdt_t *cmdt, uint32_t list, uint32_t table)
@@ -218,33 +254,35 @@ _list_sources_set(vdp1_cmdt_orderlist_t *list, uint32_t l, uint32_t trap_table)
 	trap->src = (uintptr_t)&_marker | SCU_DMA_INDIRECT_TABLE_END;
 }
 
-/* Sends the list through the SCU's indirect DMA, on a level vdp_sync does not use, and waits for it. Returns
- * false if it stays busy.
- *
- *? Not vdp1_sync_cmdt_orderlist_put, the path a program takes: its _vdp1_dma_transfer asserts that DxR and DxC
- *? are not 0, which an indirect handle never has (scu_dma_config_buffer sets both to 0; the SCU manual, p. 41,
- *? gives DxR no meaning in indirect mode), so every order list stops there. Proposed as an issue in round
- *? sdk01-r4's notes (s04-vdp1.md); this test moves to vdp_sync once it is fixed */
+static void
+_put_end(void *work __unused)
+{
+	_put_done = true;
+}
+
+/* Sends the list through vdp1_sync_cmdt_orderlist_put, the path a program takes, and waits for vdp_sync's put
+ * callback, which the end of its DMA calls (#759: its _vdp1_dma_transfer asserted that DxR and DxC were not 0, which
+ * an indirect handle never has, so every order list stopped there). Returns false if the callback doesn't come
+ * within STUCK_FIELDS fields; vdp1_sync_put_wait would wait for ever */
 static bool
 _list_send(const vdp1_cmdt_orderlist_t *list)
 {
-	const scu_dma_level_cfg_t cfg = {
-		.mode          = SCU_DMA_MODE_INDIRECT,
-		.xfer.indirect = (scu_dma_xfer_t *)list,
-		.space         = SCU_DMA_SPACE_BUS_B,
-		.stride        = SCU_DMA_STRIDE_2_BYTES,
-		.update        = SCU_DMA_UPDATE_NONE
-	};
+	_put_done = false;
 
-	scu_dma_config_buffer(&_dma_handle, &cfg);
-	scu_dma_config_set(SEND_DMA_LEVEL, SCU_DMA_START_FACTOR_ENABLE, &_dma_handle, NULL);
-	scu_dma_level_fast_start(SEND_DMA_LEVEL);
+	_old_transfer_asserts(list);
+	vdp1_sync_cmdt_orderlist_put(list);
 
-	for (uint32_t field = 0; (field < STUCK_FIELDS) && (scu_dma_level_busy(SEND_DMA_LEVEL) != 0); field++) {
+	for (uint32_t field = 0; (field < STUCK_FIELDS) && !_put_done; field++) {
 		vdp2_tvmd_vblank_in_next_wait(1);
 	}
 
-	return (scu_dma_level_busy(SEND_DMA_LEVEL) == 0);
+	if (!_put_done) {
+		return false;
+	}
+
+	vdp1_sync_put_wait();
+
+	return true;
 }
 
 /* Prints which of the last entry's words carry bit 31, then how many of the list's tables reached VRAM and
@@ -273,6 +311,8 @@ main(void)
 {
 	vdp2_sync();
 	vdp2_sync_wait();
+
+	vdp1_sync_put_set(_put_end, NULL);
 
 	for (uint32_t l = 0; l < 2; l++) {
 		for (uint32_t t = 0; t < LIST_TABLES; t++) {
