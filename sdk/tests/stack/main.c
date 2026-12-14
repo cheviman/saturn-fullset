@@ -32,8 +32,9 @@
  *    The last four are programs on the SGL face (LIBRARIES sgl, #746), whose start is libsgl's description: main on
  *    MasterStack, the master's guard at the stack's end libsgl's start works out from the program's TransList and
  *    MasterStack, put there with Janus's screen by sys_crash_screen_set. Each starts SGL (slInitSystem), asks for the
- *    screen, writes the transfer list's 240 bytes at TransList with the CPU, as slTransferEntry does
- *    (spec/sgl/system.md, "The system area: the transfer list and the master's stack"), and then recurses until a
+ *    screen, writes the transfer list's 240 bytes at TransList with the CPU, as SGL's slTransferEntry does
+ *    (spec/sgl/system.md, "The system area: the transfer list and the master's stack"; libsgl's keeps its table on
+ *    Janus's heap, #788, and leaves those bytes to the program), and then recurses until a
  *    level's frame is below the list's end, the end of the stack's room there, and comes back:
  *      STACK_TEST_SGL        the default work area (libsgl's workarea.c): the guard stops the recursion, and the report
  *                            names the stack 060FB900 to 060FFC00. The list's write before it trips nothing.
@@ -135,7 +136,7 @@ const sys_start_t sys_start = {
 // What the list's longwords get: any value a transfer could hold.
 #define SGL_TEST_LIST_WORD	0x5A5A5A5AUL
 
-// The list's 240 bytes at the program's TransList, written by the CPU as slTransferEntry writes its transfers.
+// The list's 240 bytes at the program's TransList, written by the CPU as SGL's slTransferEntry writes its transfers.
 static void __noinline
 sgl_list_write(void)
 {

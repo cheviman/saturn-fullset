@@ -23,9 +23,10 @@
  *    - stack_end: the first multiple of the guard's size (CPU_UBC_STACK_GUARD_SIZE) at or above the transfer list's
  *      end, TransList + SGL_TRANS_LIST_SIZE: 060FB900 with the default work area. The master's stack is the system
  *      area above the list (system.md, "The system area: the transfer list and the master's stack", #746), so a
- *      stack that reaches the list's end has used its room. Not TransList: slTransferEntry writes the list's 240
- *      bytes with the CPU (system.md), and a guard there would stop a program for adding a transfer. Rounded up,
- *      not down: the guard watches a whole block (cpu/ubc.h), and the block below 060FB900 holds the list. The 16
+ *      stack that reaches the list's end has used its room. Not TransList: the list's 240 bytes are the list's, not
+ *      the stack's. SGL's slTransferEntry writes them with the CPU (system.md); libsgl's keeps its table on Janus's
+ *      heap (#788) and leaves them to the program, and a guard there would stop a program that writes them. Rounded
+ *      up, not down: the guard watches a whole block (cpu/ubc.h), and the block below 060FB900 holds the list. The 16
  *      bytes from the list's end to the guard go unwatched: a stack going down writes the guard's block before
  *      them. The end is the program's own variables', read before any constructor of the program's
  *      (_sgl_master_stack_end_set), not sgl_layout.h's values: a program with a work area of its own places them.

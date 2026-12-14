@@ -36,9 +36,10 @@ stack's bounds; stack_given_ip, the control, puts the guard back at the IP's sta
 
 The last four (#746) are programs on the SGL face, whose start is libsgl's description: main on MasterStack, the guard
 at the stack's end libsgl's start works out from the program's TransList and MasterStack. Each writes the transfer
-list's 240 bytes at TransList, as slTransferEntry does, then recurses below the list's end, the end of the stack's room
-(spec/sgl/system.md, "The system area: the transfer list and the master's stack"). The expected end is the list's end
-rounded up to the guard's block, worked out here from the spec's layout, never read from libsgl. stack_sgl, the
+list's 240 bytes at TransList, as SGL's slTransferEntry does (libsgl's keeps its table on Janus's heap, #788), then
+recurses below the list's end, the end of the stack's room (spec/sgl/system.md, "The system area: the transfer list
+and the master's stack"). The expected end is the list's end rounded up to the guard's block, worked out here from the
+spec's layout, never read from libsgl. stack_sgl, the
 default work area, must stop with the report naming 060FB900 to 060FFC00 and the stack pointer at the guard, not at the
 list's write; stack_sgl_moved, the program's own TransList 060FD000 and MasterStack 060FF000, with 060FD100 to
 060FF000, so the end is the program's variables' and not libsgl's defaults. stack_sgl_no_end, the control of libsgl's
