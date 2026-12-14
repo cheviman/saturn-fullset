@@ -47,6 +47,31 @@ __BEGIN_DECLS
 /// @brief The number of SCU-DMA levels.
 #define SCU_DMA_LEVEL_COUNT (3)
 
+/* The bits of a level's set registers that Janus writes (SCU User's Manual, third version, 1994: DxAD Figure 3.5,
+ * p. 42, and Tables 3.2 and 3.3, p. 43; DxEN Figure 3.9, p. 45; DxMD Figure 3.10 and Table 3.4, p. 46; the register
+ * list, p. 163) (#784) */
+
+/// @brief DxAD's read address add value, DxRA (bit 8): 1 adds 4 bytes after each read, 0 nothing (Table 3.2, p. 43).
+#define SCU_DMA_DNAD_RA      (0x00000100UL)
+/// @brief DxAD's write address add value, DxWA (bits 2-0): a @ref scu_dma_stride_t (Table 3.3, p. 43).
+#define SCU_DMA_DNAD_WA_MASK (0x00000007UL)
+
+/// @brief DxEN's enable bit (bit 8, Figure 3.9, p. 45).
+#define SCU_DMA_DNEN_EN      (0x00000100UL)
+/// @brief DxEN's start bit, DxGO (bit 0): starts the level once, when its start factor is 111B (p. 45).
+#define SCU_DMA_DNEN_GO      (0x00000001UL)
+
+/// @brief DxMD's mode bit, DxMOD (bit 24): 0 direct mode, 1 indirect mode (Figure 3.10, p. 46; p. 163).
+#define SCU_DMA_DNMD_MOD     (0x01000000UL)
+/// @brief DxMD's read address update bit, DxRUP (bit 16): with 1 the register holds, after the transfer, the address
+/// the transfer reached; with 0 the one it started from (p. 46; p. 163).
+#define SCU_DMA_DNMD_RUP     (0x00010000UL)
+/// @brief DxMD's write address update bit, DxWUP (bit 8): the same for the write address, which in indirect mode is
+/// the table's: with 1 a restart goes on past the entries done, with 0 it runs the table again (p. 24; p. 46).
+#define SCU_DMA_DNMD_WUP     (0x00000100UL)
+/// @brief DxMD's start factor, DxFT2-0 (bits 2-0): a @ref scu_dma_start_factor_t (Table 3.4, p. 46).
+#define SCU_DMA_DNMD_FT_MASK (0x00000007UL)
+
 /// @brief SCU-DMA transfer mode.
 typedef enum scu_dma_mode {
     /// @brief SCU-DMA direct mode.
@@ -110,9 +135,9 @@ typedef enum scu_dma_update {
     /// @brief Do not update read or write address.
     SCU_DMA_UPDATE_NONE = 0x00000000UL,
     /// @brief Read address update.
-    SCU_DMA_UPDATE_RUP  = 0x00010000UL,
+    SCU_DMA_UPDATE_RUP  = SCU_DMA_DNMD_RUP,
     /// @brief Write address update.
-    SCU_DMA_UPDATE_WUP  = 0x00000100UL
+    SCU_DMA_UPDATE_WUP  = SCU_DMA_DNMD_WUP
 } scu_dma_update_t;
 
 /// @brief The bit that signifies the end of the transfer table.

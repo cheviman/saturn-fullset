@@ -27,11 +27,6 @@
 #define SCU_DMA_LEVEL_VDP1  0
 #define SCU_DMA_LEVEL_QUEUE 1
 
-/* DxMD's mode bit, MOD (bit 24): 0 direct, 1 indirect (SCU User's Manual,
- * DxMD, p. 46, and its register list, p. 163). scu_dma_config_buffer sets it
- * in the handle's dnmd for an indirect handle */
-#define SCU_DMA_DNMD_INDIRECT 0x01000000UL
-
 #define SCU_MASK_MASK   (SCU_IC_MASK_VBLANK_IN |                               \
                          SCU_IC_MASK_VBLANK_OUT |                              \
                          SCU_IC_MASK_LEVEL_0_DMA_END |                         \
@@ -1329,9 +1324,9 @@ _vdp1_dma_transfer(const scu_dma_handle_t *dma_handle)
      * so scu_dma_config_buffer leaves both 0 and the order list's handle has
      * them 0 (#759) */
     assert((dma_handle->dnw & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000);
-    assert(((dma_handle->dnmd & SCU_DMA_DNMD_INDIRECT) != 0) ||
+    assert(((dma_handle->dnmd & SCU_DMA_DNMD_MOD) != 0) ||
       ((dma_handle->dnr & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000));
-    assert(((dma_handle->dnmd & SCU_DMA_DNMD_INDIRECT) != 0) || (dma_handle->dnc != 0));
+    assert(((dma_handle->dnmd & SCU_DMA_DNMD_MOD) != 0) || (dma_handle->dnc != 0));
 
     scu_dma_config_set(SCU_DMA_LEVEL_VDP1, SCU_DMA_START_FACTOR_ENABLE, dma_handle, NULL);
     scu_dma_level_end_set(SCU_DMA_LEVEL_VDP1, _vdp1_dma_level_end_handler, NULL);
