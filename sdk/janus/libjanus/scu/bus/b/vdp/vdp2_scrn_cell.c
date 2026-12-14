@@ -304,13 +304,13 @@ vdp2_scrn_pnd_set(const vdp2_scrn_cell_format_t *cell_format)
     palette_number = 0;
 
     switch ((vdp2_cram_mode_get())) {
-    case 0:
+    case VDP2_CRAM_MODE_0:
         palette_number = VDP2_SCRN_PND_MODE_0_PAL_NUM(cell_format->palette_base);
         break;
-    case 1:
+    case VDP2_CRAM_MODE_1:
         palette_number = VDP2_SCRN_PND_MODE_1_PAL_NUM(cell_format->palette_base);
         break;
-    case 2:
+    case VDP2_CRAM_MODE_2:
         palette_number = VDP2_SCRN_PND_MODE_2_PAL_NUM(cell_format->palette_base);
         break;
     default:

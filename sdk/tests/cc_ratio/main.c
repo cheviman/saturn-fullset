@@ -13,9 +13,10 @@
  *                  calculation off: its patches show the top image whole, and cc_ratio.py checks that.
  *                  CC_RATIO_SWAPPED breaks the pattern name bank rule on purpose (p. 33), to see on the console
  *                  which screens lose their pattern names; it is not a measurement of the ratio.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-11-2026
  *    Modified:     29-11-2026
+ *                  14-12-2026 (0.2.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -84,10 +85,9 @@
 // Two timings of no access (VDP2_VRAM_CYCP_NO_ACCESS, Table 3.5, p. 40), a byte of a cycle pattern register.
 #define CYCP_NO_ACCESS_BYTE ((VDP2_VRAM_CYCP_NO_ACCESS << 4) | VDP2_VRAM_CYCP_NO_ACCESS)
 
-// Colour RAM mode 2: RGB 8 bits each, 1024 colours (3.4, p. 42), a long word each, R in bits 7-0, G 15-8, B
-// 23-16, as RGB555 puts R lowest (the native's colorFromCram, proved on the FMV Sonic). VDP2_CRAM_ADDR takes a
-// word index, so entry e is at word 2e.
-#define CRAM_MODE_RGB888 2
+// Colour RAM mode 2 (VDP2_CRAM_MODE_2): RGB 8 bits each, 1024 colours (3.4, p. 42), a long word each, R in bits
+// 7-0, G 15-8, B 23-16, as RGB555 puts R lowest (the native's colorFromCram, proved on the FMV Sonic). VDP2_CRAM_ADDR
+// takes a word index, so entry e is at word 2e.
 #define CRAM_LONG(entry) ((volatile uint32_t *)VDP2_CRAM_ADDR((entry) * 2))
 #define RGB888_GREY(g) (((uint32_t)(g) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(g))
 #define PALETTE_WORDS 16
@@ -267,7 +267,7 @@ _vdp2_set(void)
 	vdp2_vram_control_set(&vram_ctl);
 
 	// The colours that don't change with the page: the tops, the sprite strips, the greys.
-	vdp2_cram_mode_set(CRAM_MODE_RGB888);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_2);
 	for (uint32_t row = 0; row < CC_RATIO_ROWS; row++) {
 		const uint8_t top = _tops[row];
 		const uint8_t second = _second(row);

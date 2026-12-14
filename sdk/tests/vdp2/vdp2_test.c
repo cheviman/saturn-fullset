@@ -19,8 +19,9 @@
  *                  writes RPTA from the word address (#672) and vdp2_scrn_pnd_set's supplement is Figure 4.10's
  *                  (#671), and that vdp2_scrn_rotation_rp_mode_set writes RPMD's two bits whole (#728) and
  *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729), and that
- *                  the cycle pattern calls take a bank number's two low bits alike (#731).
- *    Version:      0.15.0
+ *                  the cycle pattern calls take a bank number's two low bits alike (#731), and that
+ *                  vdp2_cram_mode_set takes only the colour RAM modes the manual gives and writes CRMD alone (#760).
+ *    Version:      0.16.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
@@ -30,6 +31,7 @@
  *                  13-12-2026 (0.13.0: rp_mode_set's RPMD from mode 3, #728)
  *                  13-12-2026 (0.14.0: coeff_params_set's KTCTL fields for A and B, #729)
  *                  13-12-2026 (0.15.0: the cycle pattern words by bank number, #731)
+ *                  14-12-2026 (0.16.0: vdp2_cram.c built in place of its getter's copy; its mode setter, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -66,18 +68,17 @@ uint64_t vdp2_test_ioregs[VDP2_TEST_IOREGS_WORDS];
 // vdp2_vram.c's start, which no header declares: Janus's vdp2 init calls it.
 void __vdp2_vram_init(void);
 
-// __vdp2_vram_init clears VRAM with the SH-2's DMAC; the test has neither, and reads no VRAM.
+// vdp2_cram.c's starts, which no header declares either: __vdp2_cram_init clears colour RAM through the DMAC below.
+void __vdp2_cram_init(void);
+void __vdp2_cram_kept_init(void);
+
+// __vdp2_vram_init and __vdp2_cram_init clear VRAM and colour RAM with the SH-2's DMAC; the test has neither, and
+// reads no VRAM.
 void cpu_dmac_memset(cpu_dmac_channel_t ch, void *dst, uint32_t value, size_t size) {
 	(void)ch;
 	(void)dst;
 	(void)value;
 	(void)size;
-}
-
-// Same body as Janus's vdp2_cram.c; that file is not built because its other functions write the
-// VDP2's ports and the CPU's DMAC.
-vdp2_cram_mode_t vdp2_cram_mode_get(void) {
-	return (vdp2_cram_mode_t)((__state_vdp2.shadow_regs.ramctl >> 12) & 0x03);
 }
 
 // CRAM mode 1 in RAMCTL bits 12-13, the mode Janus's __vdp2_cram_init() sets at start.
@@ -392,8 +393,17 @@ static int g_failures = 0;
 static jmp_buf g_assert_jump;
 static volatile bool g_assert_armed = false;
 static const char *volatile g_assert_text = NULL;
+// A case that goes on past the assert, as a libjanus built without its asserts does (#760): the assert is counted
+// and returns.
+static volatile bool g_assert_passed_over = false;
+static volatile int g_assert_count = 0;
 
 void vdp2_test_assert_failed(const char *file, int line, const char *expression) {
+	if (g_assert_passed_over) {
+		g_assert_text = expression;
+		g_assert_count++;
+		return;
+	}
 	if (g_assert_armed) {
 		g_assert_text = expression;
 		longjmp(g_assert_jump, 1);
@@ -2096,6 +2106,156 @@ static void cycp_checks(void) {
 	    cycp_get_case());
 }
 
+#ifdef VDP2_TEST_CRAM
+// The colour RAM mode (#760). RAMCTL's CRMD is bits 13 and 12, CRKTE bit 15 (ST-058-R2 3.4, RAM Control Register,
+// p. 45); CRMD's codes are 0 to 2, and 3 is a setting not allowed (RAMCTL's CRMD table, p. 333). The expected values
+// are these bits, not Janus's names. vdp2_cram_mode_set shifted the mode in unmasked: past 3 it reached CRKTE and
+// bit 14, and #730's VDP2_CRAM_MODE_0_SIZE (800H) was cut to nothing.
+#define RAMCTL_CRMD_SHIFT	12
+#define RAMCTL_CRMD_MASK	0x3000
+#define CRMD_CODES		3	// 0 to 2 (p. 333)
+// RAMCTL before the setter: nothing set, every bit set, and two of the bits around CRMD set and cleared (CRKTE,
+// bit 14, the VRAM modes and the RDBS fields), each with a CRMD of its own, so a bit the setter moves is seen.
+static const uint16_t cram_ramctl_given[] = { 0x0000, 0xFFFF, 0x8F5A, 0x4CE4, 0x90A5, 0x6333 };
+#define CRAM_RAMCTL_GIVEN	(sizeof cram_ramctl_given / sizeof cram_ramctl_given[0])
+// Modes past the manual's: CRMD's 3, the first past CRMD's two bits, CRKTE's bit when shifted, #730's 800H and
+// every bit.
+static const vdp2_cram_mode_t cram_modes_refused[] = { 3, 4, 8, 0x800, 0xFFFFFFFFu };
+#define CRAM_MODES_REFUSED	(sizeof cram_modes_refused / sizeof cram_modes_refused[0])
+
+// The VDP2's RAMCTL as the setter wrote it to the register block.
+static uint16_t cram_ramctl_written(void) {
+	return ((const vdp2_ioregs_t *)(const void *)vdp2_test_ioregs)->ramctl;
+}
+
+// RAMCTL given, in the shadow, and a register value no case writes, so a write the setter leaves out is seen.
+static void cram_reset(uint16_t ramctl) {
+	reset_state();
+	memset(vdp2_test_ioregs, 0, sizeof vdp2_test_ioregs);
+	((vdp2_ioregs_t *)(void *)vdp2_test_ioregs)->ramctl = 0xDEAD;
+	__state_vdp2.shadow_regs.ramctl = ramctl;
+}
+
+static bool cram_names_case(void) {
+	const vdp2_cram_mode_t names[CRMD_CODES] = { VDP2_CRAM_MODE_0, VDP2_CRAM_MODE_1, VDP2_CRAM_MODE_2 };
+	bool ok = true;
+	for (uint32_t code = 0; code < CRMD_CODES; code++) {
+		if (names[code] != code) {
+			printf("     VDP2_CRAM_MODE_%u is %lu, CRMD's code %u\n", (unsigned)code, (unsigned long)names[code],
+			    (unsigned)code);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+// Modes 0 to 2: CRMD takes the code, every other bit stays, and the register gets the shadow; no assert.
+static bool cram_set_case(void) {
+	bool ok = true;
+	g_assert_passed_over = true;
+	for (uint32_t code = 0; code < CRMD_CODES; code++) {
+		for (size_t g = 0; g < CRAM_RAMCTL_GIVEN; g++) {
+			cram_reset(cram_ramctl_given[g]);
+			g_assert_count = 0;
+			vdp2_cram_mode_set((vdp2_cram_mode_t)code);
+			const uint16_t want = (uint16_t)((cram_ramctl_given[g] & ~RAMCTL_CRMD_MASK) | (code << RAMCTL_CRMD_SHIFT));
+			const uint16_t got = __state_vdp2.shadow_regs.ramctl;
+			if ((got != want) || (cram_ramctl_written() != want) || (g_assert_count != 0)) {
+				printf("     mode %u from RAMCTL %04XH: shadow %04XH, register %04XH, expected %04XH, %d asserts\n",
+				    (unsigned)code, cram_ramctl_given[g], got, cram_ramctl_written(), want, g_assert_count);
+				ok = false;
+			}
+		}
+	}
+	g_assert_passed_over = false;
+	return ok;
+}
+
+// The getter reads CRMD alone, whatever the other bits.
+static bool cram_get_case(void) {
+	bool ok = true;
+	for (size_t g = 0; g < CRAM_RAMCTL_GIVEN; g++) {
+		cram_reset(cram_ramctl_given[g]);
+		const uint32_t want = (cram_ramctl_given[g] & RAMCTL_CRMD_MASK) >> RAMCTL_CRMD_SHIFT;
+		if (vdp2_cram_mode_get() != want) {
+			printf("     RAMCTL %04XH: mode %lu, expected %lu\n", cram_ramctl_given[g],
+			    (unsigned long)vdp2_cram_mode_get(), (unsigned long)want);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+// A mode past 2 stops on the setter's assert, once.
+static bool cram_refused_case(void) {
+	bool ok = true;
+	g_assert_passed_over = true;
+	for (size_t m = 0; m < CRAM_MODES_REFUSED; m++) {
+		cram_reset(cram_ramctl_given[0]);
+		g_assert_count = 0;
+		g_assert_text = NULL;
+		vdp2_cram_mode_set(cram_modes_refused[m]);
+		if ((g_assert_count != 1) || (g_assert_text == NULL) ||
+		    (strstr(g_assert_text, "a colour RAM mode the manual gives") == NULL)) {
+			printf("     mode %lXH: %d asserts\n", (unsigned long)cram_modes_refused[m], g_assert_count);
+			ok = false;
+		}
+	}
+	g_assert_passed_over = false;
+	return ok;
+}
+
+// Past its assert, as without libjanus's asserts, a mode past 2 changes CRMD alone: every other bit of RAMCTL stays,
+// in the shadow and in the register.
+static bool cram_refused_crmd_alone_case(void) {
+	bool ok = true;
+	g_assert_passed_over = true;
+	for (size_t m = 0; m < CRAM_MODES_REFUSED; m++) {
+		for (size_t g = 0; g < CRAM_RAMCTL_GIVEN; g++) {
+			cram_reset(cram_ramctl_given[g]);
+			vdp2_cram_mode_set(cram_modes_refused[m]);
+			const uint16_t got = __state_vdp2.shadow_regs.ramctl;
+			if (((got & ~RAMCTL_CRMD_MASK) != (cram_ramctl_given[g] & ~RAMCTL_CRMD_MASK)) ||
+			    (cram_ramctl_written() != got)) {
+				printf("     mode %lXH from RAMCTL %04XH: shadow %04XH, register %04XH\n",
+				    (unsigned long)cram_modes_refused[m], cram_ramctl_given[g], got, cram_ramctl_written());
+				ok = false;
+			}
+		}
+	}
+	g_assert_passed_over = false;
+	return ok;
+}
+
+// The starts set mode 1, the mode Janus starts in (vdp_init), and leave RAMCTL's other bits.
+static bool cram_init_case(void (*init)(void)) {
+	bool ok = true;
+	for (size_t g = 0; g < CRAM_RAMCTL_GIVEN; g++) {
+		cram_reset(cram_ramctl_given[g]);
+		init();
+		const uint16_t want = (uint16_t)((cram_ramctl_given[g] & ~RAMCTL_CRMD_MASK) | RAMCTL_CRAM_MODE_1);
+		if ((__state_vdp2.shadow_regs.ramctl != want) || (cram_ramctl_written() != want)) {
+			printf("     from RAMCTL %04XH: shadow %04XH, register %04XH, expected %04XH\n",
+			    cram_ramctl_given[g], __state_vdp2.shadow_regs.ramctl, cram_ramctl_written(), want);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+static void cram_checks(void) {
+	check("CRAM", "VDP2_CRAM_MODE_0 to 2 are CRMD's codes 0 to 2", cram_names_case());
+	check("CRAM", "vdp2_cram_mode_set: modes 0 to 2 write CRMD alone, to the shadow and the register",
+	    cram_set_case());
+	check("CRAM", "vdp2_cram_mode_get: CRMD alone", cram_get_case());
+	check("CRAM", "vdp2_cram_mode_set: a mode past 2 asserts", cram_refused_case());
+	check("CRAM", "vdp2_cram_mode_set: past its assert, a mode past 2 changes CRMD alone",
+	    cram_refused_crmd_alone_case());
+	check("CRAM", "__vdp2_cram_init: mode 1, the other bits kept", cram_init_case(__vdp2_cram_init));
+	check("CRAM", "__vdp2_cram_kept_init: mode 1, the other bits kept", cram_init_case(__vdp2_cram_kept_init));
+}
+#endif /* VDP2_TEST_CRAM */
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -2190,6 +2350,13 @@ int main(void) {
 
 	// The cycle pattern words by bank number (#731).
 	cycp_checks();
+
+	// The colour RAM modes and their setter (#760), when the headers measured name the modes.
+#ifdef VDP2_TEST_CRAM
+	cram_checks();
+#else
+	printf("skipped: the colour RAM mode checks (no VDP2_CRAM_MODE_2 in VDP_DIR's vdp2/cram.h)\n");
+#endif
 
 	// The register-level calls and the tables in VRAM (#581), when the setters measured have them.
 #ifdef VDP2_TEST_REGS

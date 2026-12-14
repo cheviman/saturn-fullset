@@ -5,16 +5,19 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <assert.h>
+
 #include <cpu/dmac.h>
 
 #include <vdp2/cram.h>
+#include <vdp2/fields.h>
 
 #include "vdp-internal.h"
 
 void
 __vdp2_cram_init(void)
 {
-    vdp2_cram_mode_set(1);
+    vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 
     cpu_dmac_memset(0, (void *)VDP2_CRAM(0x0000), 0x00000000, VDP2_CRAM_SIZE);
 }
@@ -24,22 +27,29 @@ __vdp2_cram_init(void)
 void
 __vdp2_cram_kept_init(void)
 {
-    vdp2_cram_mode_set(1);
+    vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 }
 
 vdp2_cram_mode_t
 vdp2_cram_mode_get(void)
 {
-    return ((_state_vdp2()->shadow_regs.ramctl >> 12) & 0x03);
+    return ((_state_vdp2()->shadow_regs.ramctl >> VDP2_FIELDS_RAMCTL_CRMD_SHIFT) & VDP2_FIELDS_RAMCTL_CRMD);
 }
 
 void
 vdp2_cram_mode_set(vdp2_cram_mode_t mode)
 {
+    /* CRMD 3 is a setting the manual doesn't allow (ST-058-R2, RAMCTL's CRMD
+     * table, p. 333). The mode was shifted in unmasked: past 3 it set CRKTE
+     * (bit 15) or bit 14, or was cut to nothing in the 16-bit register (#730's
+     * VDP2_CRAM_MODE_0_SIZE gave mode 0). The mask keeps the write to CRMD
+     * when libjanus is built without its asserts (#760) */
+    assert((mode <= VDP2_CRAM_MODE_2) || !"vdp2_cram_mode_set: a colour RAM mode the manual gives, 0 to 2");
+
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
-    _state_vdp2()->shadow_regs.ramctl &= 0xCFFF;
-    _state_vdp2()->shadow_regs.ramctl |= mode << 12;
+    _state_vdp2()->shadow_regs.ramctl &= (uint16_t)~(VDP2_FIELDS_RAMCTL_CRMD << VDP2_FIELDS_RAMCTL_CRMD_SHIFT);
+    _state_vdp2()->shadow_regs.ramctl |= (uint16_t)((mode & VDP2_FIELDS_RAMCTL_CRMD) << VDP2_FIELDS_RAMCTL_CRMD_SHIFT);
 
     vdp2_ioregs->ramctl = _state_vdp2()->shadow_regs.ramctl;
 }
@@ -50,7 +60,7 @@ vdp2_cram_offset_set(vdp2_scrn_t scroll_screen, vdp2_cram_t cram)
     /* The offset is three bits in every mode (CRAOFA/CRAOFB, ST-058-R2 p. 217): 256 entries, 200H bytes in modes 0
      * and 1, 400H in mode 2 (four bytes an entry, Figure 3.10). Mode 2's shift was left unmasked, so the CPU
      * address's 25F00000H base reached the other screens' fields (#309). */
-    cram = ((((vdp2_cram_mode_get()) == 2)
+    cram = ((((vdp2_cram_mode_get()) == VDP2_CRAM_MODE_2)
       ? (cram >> 10)
       : (cram >> 9))) & 0x07;
 

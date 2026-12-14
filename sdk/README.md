@@ -3023,21 +3023,24 @@ python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set long --e
 python3 sdk/tests/vdp1_callback.py <build of the SDK before #437> --set vblank --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
-The check of the VDP1 order lists, [`tests/vdp1_orderlist`](tests/vdp1_orderlist) (#726, #727): a program allocates
-two lists of 5 entries with `vdp1_cmdt_orderlist_alloc`, with a guard after each block, ends one with
-`vdp1_cmdt_orderlist_vram_patch` and the other with `vdp1_cmdt_orderlist_end`, and sends each through the SCU's
-indirect DMA to VDP1 VRAM; past each list's last entry a trap entry copies a marker table, so a list whose end the
+The check of the VDP1 order lists, [`tests/vdp1_orderlist`](tests/vdp1_orderlist) (#726, #727, #759): a program
+allocates two lists of 5 entries with `vdp1_cmdt_orderlist_alloc`, with a guard after each block, ends one with
+`vdp1_cmdt_orderlist_vram_patch` and the other with `vdp1_cmdt_orderlist_end`, and sends each to VDP1 VRAM through
+`vdp1_sync_cmdt_orderlist_put`, the SCU's indirect DMA as vdp_sync starts it; past each list's last entry a trap entry copies a marker table, so a list whose end the
 SCU misses shows it in VRAM. What each must give is Sega's list of SCU specification changes, item 25: 12 bytes an
 entry, the table on the boundary of the power of two its size rounds up to (32 at the least), and bit 31 of the
 last entry's read address ending it, the same word both ways. `--control alloc` builds the program with the
 allocation as it was before #726 (one entry): its size and guard checks must fail and the rest pass;
 `--control patch` with `vram_patch` as it was before #727 (the bit in the byte number): its end word, its trap
-and the two lists' agreement must fail and the rest pass.
+and the two lists' agreement must fail and the rest pass; `--control assert` with the asserts `_vdp1_dma_transfer`
+had before #759 (DxR and DxC not 0, which an indirect handle never has): the first list stops on the assert, so
+the lines after it, the done line and the check that no assert came must fail, and the rest pass.
 
 ```
 python3 sdk/tests/vdp1_orderlist.py build/sdk
 python3 sdk/tests/vdp1_orderlist.py build/sdk --control alloc
 python3 sdk/tests/vdp1_orderlist.py build/sdk --control patch
+python3 sdk/tests/vdp1_orderlist.py build/sdk --control assert
 ```
 
 The VDP1's two frame buffers share one CPU window, `VDP1_FB(offset)` from 0x25C80000 for 256 KB: the CPU reaches
@@ -3698,16 +3701,19 @@ control and bit map must come from an address's place in VRAM by the VDP2's page
 the supplement the same as `vdp2_scrn_pnd_set`'s for every character, and a bank given a use must keep or take it
 from the other banks as the caller says (#614), and the reduction step must be 2^32 / scale, the rotation parameter
 tables, RPTA, a matrix's A to F, Mx and My, KTCTL, KTAOF and KAst where ST-058-R2 6 puts them, and a perspective
-coefficient within half a unit of 1/65536 of 128 / n (#615;
+coefficient within half a unit of 1/65536 of 128 / n (#615), and `vdp2_cram_mode_set` must write each colour RAM
+mode ST-058-R2 3.4 gives in RAMCTL's CRMD and no other bit, `vdp2_cram_mode_get` must read CRMD alone, and a mode
+the manual doesn't give must stop with an assert and, past it, still change CRMD alone (#760;
 [`tests/vdp2/vdp2_test.c`](tests/vdp2/vdp2_test.c)). `VDP_DIR` points it at another copy of the setters, such
-as libyaul's (which has no `vdp2_scrn_cc.c` and no register-level calls: the test then skips those checks, and
+as libyaul's (which has no `vdp2_scrn_cc.c`, no register-level calls and no colour RAM mode names: the test then
+skips those checks, and
 says so):
 
 ```
 cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
-py sdk/tests/vdp2/regs_controls.py              (54 controls of the register-level calls, #581, #613 to #615)
+py sdk/tests/vdp2/regs_controls.py              (61 controls of the register-level calls and the colour RAM mode, #581, #613 to #615, #760)
 py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
 py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)
 ```

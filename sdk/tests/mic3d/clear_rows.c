@@ -14,9 +14,10 @@
  *                  bars and fill with white: the ruler reads where the erase stops. With CLEAR_PROBE_ECD_SPD_OFF it has
  *                  ECD and SPD off: libmic3d's has them on, as vdp1_cmdt_draw_mode_set sets them in a command with
  *                  no character and chapter 9 asks, and the console ran that one.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      01-12-2026
  *    Modified:     08-12-2026
+ *                  14-12-2026 (0.2.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -102,7 +103,7 @@ main(void)
 	mode_env_set(MIC3D_MODE_CASE);
 
 	// Colour RAM mode 1, 2048 RGB555 colours.
-	vdp2_cram_mode_set(1);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 	((volatile uint16_t *)VDP2_CRAM_ADDR(0))[WHITE_CODE] = WHITE_RGB;
 
 	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);

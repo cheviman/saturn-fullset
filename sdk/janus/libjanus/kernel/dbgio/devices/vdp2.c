@@ -75,8 +75,6 @@ static_assert((VDP2_VRAM_ADDR(DEFAULT_NBGX_CPD_BANK + 1, 0) - DEFAULT_NBGX_BLANK
 /* Colour RAM (ST-058-R2, 3.4 and Figures 3.9 and 3.10, pp. 43-44): 1024
  * entries in modes 0 and 2, 2048 in mode 1; a word an entry in modes 0 and 1,
  * a long word in mode 2. Mode 0 writes each word to both halves, 800H apart */
-#define CRAM_MODE_0              0
-#define CRAM_MODE_RGB888         2
 #define CRAM_ENTRIES_1024        1024
 #define CRAM_ENTRIES_2048        2048
 #define CRAM_ENTRY_BYTES         2
@@ -578,7 +576,7 @@ dbgio_vdp2_background_clear(void)
 static uint32_t
 _cram_entry_bytes(vdp2_cram_mode_t mode)
 {
-    return (mode == CRAM_MODE_RGB888) ? CRAM_ENTRY_BYTES_RGB888 : CRAM_ENTRY_BYTES;
+    return (mode == VDP2_CRAM_MODE_2) ? CRAM_ENTRY_BYTES_RGB888 : CRAM_ENTRY_BYTES;
 }
 
 /* Where the default parameters' colours go: the last DBGIO_VDP2_DEFAULT_COLOURS
@@ -588,7 +586,7 @@ _cram_entry_bytes(vdp2_cram_mode_t mode)
 static vdp2_cram_t
 _default_palette_base(vdp2_cram_mode_t mode)
 {
-    const uint32_t entries = (mode == 1) ? CRAM_ENTRIES_2048 : CRAM_ENTRIES_1024;
+    const uint32_t entries = (mode == VDP2_CRAM_MODE_1) ? CRAM_ENTRIES_2048 : CRAM_ENTRIES_1024;
 
     return (vdp2_cram_t)VDP2_CRAM_ADDR(0) +
       ((entries - DBGIO_VDP2_DEFAULT_COLOURS) * _cram_entry_bytes(mode));
@@ -621,7 +619,7 @@ _cram_overlaps(vdp2_cram_t first, vdp2_cram_t end)
         return true;
     }
 
-    return (mode == CRAM_MODE_0) &&
+    return (mode == VDP2_CRAM_MODE_0) &&
       (first < (own_end + CRAM_MODE_0_MIRROR)) && (end > (own_first + CRAM_MODE_0_MIRROR));
 }
 
@@ -1080,7 +1078,7 @@ _shared_font_load(void)
     assert((vdp2_cram_mode_get() == _dev_state->cram_mode) ||
       !"dbgio: the colour RAM mode changed after dbgio started: set the mode first (dbgio.h)");
 
-    if (_dev_state->cram_mode == CRAM_MODE_RGB888) {
+    if (_dev_state->cram_mode == VDP2_CRAM_MODE_2) {
         // A long word an entry in mode 2 (Figure 3.9, p. 44): libyaul copied the words as they are, two to an
         // entry, so NBG3's colours were the words' pairs.
         volatile uint32_t * const cram = (volatile uint32_t *)cell_format->palette_base;

@@ -3,9 +3,10 @@
  *    Description:  The palette sample (#83): two PNGs the build converts with satasset, shown as VDP2 cells,
  *                  a 16-colour one on NBG0 and a 256-colour one on NBG1, over the back screen. Its frame is
  *                  checked against the PNGs' own pixels.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-11-2026
  *    Modified:     23-11-2026
+ *                  14-12-2026 (0.1.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -72,7 +73,7 @@ user_init(void)
 	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), BACK_COLOR);
 	// Colour RAM mode 1: Janus's init already selects it, but the palette offsets below are the mode 1
 	// ones, so it is said here explicitly.
-	vdp2_cram_mode_set(1);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 	vdp2_tvmd_display_set();
 }
 

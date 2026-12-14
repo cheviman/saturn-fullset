@@ -3,9 +3,10 @@
  *    Description:  The program of the test of dbgio's opaque background (#445): dbgio's text over a light picture,
  *                  with the background asked for or not (scene.h), which dbgio_background.py checks dot by dot.
  *                  CMakeLists.txt gives each disc its define.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      03-12-2026
  *    Modified:     03-12-2026
+ *                  14-12-2026 (0.1.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
 
@@ -23,7 +24,6 @@
 
 // The back screen's colour word, the last of VRAM-B1.
 #define BACK_VRAM		VDP2_VRAM_ADDR(3, 0x1FFFE)
-#define CRAM_MODE_RGB888	2
 
 #if DBGIO_BACKGROUND_CASE != SCENE_CASE_MODE2
 // A cell of 16 colours: 4 bytes a row, the left dot in the high nibble (ST-058-R2 4.3, p. 53).
@@ -79,7 +79,7 @@ void
 main(void)
 {
 #if DBGIO_BACKGROUND_CASE == SCENE_CASE_MODE2
-	vdp2_cram_mode_set(CRAM_MODE_RGB888);
+	vdp2_cram_mode_set(VDP2_CRAM_MODE_2);
 	vdp2_sync();
 	vdp2_sync_wait();
 #endif
