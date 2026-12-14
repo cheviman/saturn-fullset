@@ -383,6 +383,8 @@ main(void)
 	_check(room && (vdp_dma_capacity_get() == LIST_ROOM), "capacity", "room", vdp_dma_capacity_get());
 
 #if defined(DMA_LIST_STRIDE_2)
+	//? This control can't fail on the native until #785 lands: the native writes a 2-byte step into work RAM-H
+	//? whole, where the console writes each longword at its address rounded down to 4 (dma_list.py's NATIVE_GAPS).
 	vdp_dma_stride_set(SCU_DMA_STRIDE_2_BYTES);
 #elif defined(DMA_LIST_STRIDE_4)
 	vdp_dma_stride_set(SCU_DMA_STRIDE_4_BYTES);

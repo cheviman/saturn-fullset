@@ -17,11 +17,11 @@ The discs (dma_list/CMakeLists.txt):
     2 bytes into VDP2 VRAM must fail, and only those.
     dma_list_stride2, a control: the 2-byte step for all of them, SGL's (D2AD 0101). On the console the copies of
     more than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry); the native writes
-    them whole (NATIVE_GAPS).
+    them whole until #785 lands (NATIVE_GAPS).
     sgl_transfer: libsgl's slTransferEntry, true for 20 calls, false for two counts of 0 and for the 21st call,
     which write nothing, the 20 copies after slSynch, and SGL's 2-byte step, libsgl's SGL exception (sgl.c). With
-    that step the copies of more than 4 bytes into work RAM-H fail on the console, and pass on the native
-    (NATIVE_GAPS).
+    that step the copies of more than 4 bytes into work RAM-H fail on the console, and pass on the native until #785
+    lands (NATIVE_GAPS).
     sgl_transfer_control, a control: Janus's list given its own settings back after slInitSystem, room for 21 and
     each copy's step from its destination: "call 21" and "step" must fail, and only they.
 
@@ -77,12 +77,12 @@ EXPECTED_BAD = {
 # 000B (emu/src/system_bus/system_bus.cpp, _scuDmaStep), where the console writes it at its address rounded down to 4
 # and adds 2 (spec/sgl/system.md). For each disc, the part of EXPECTED_BAD that passes on the native: the disc's other
 # checks say what they must there, and once the native models the step the whole of EXPECTED_BAD is taken too.
-#? The emulator issue for it is proposed in round sdk01-r6's s06-dma notes (#788): its number goes here.
+#? They pass on the native until #785 lands (the native's 2-byte step into work RAM-H); then this table goes.
 NATIVE_GAPS = {
 	"dma_list_stride2": EXPECTED_BAD["dma_list_stride2"],
 	"sgl_transfer": SGL_WH_STEP2,
 }
-NATIVE_GAP_WHY = "the native writes a 2-byte step into work RAM-H whole"
+NATIVE_GAP_WHY = "the native writes a 2-byte step into work RAM-H whole, #785"
 
 
 def read_log(path):

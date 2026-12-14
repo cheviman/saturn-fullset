@@ -14,8 +14,8 @@
  *    calls: a count of 0, ten copies, another count of 0, ten copies (counts 1 to 8 and 12 in turn, into VDP2 VRAM
  *    and into work RAM-H in turn), and a 21st copy; then slSynch, and every destination checked byte by byte with
  *    the guard bytes around it. "step" checks that libsgl gave the list SGL's 2-byte step: the native writes it into
- *    work RAM-H whole (sdk/tests/dma_list.py's NATIVE_GAPS), so there the copies can't show it; on the console the
- *    copies of more than 4 bytes into work RAM-H must fail. The control, SGL_TRANSFER_CONTROL (CMakeLists.txt), gives
+ *    work RAM-H whole until #785 lands (dma_list.py's NATIVE_GAPS), so there the copies can't show it; on the
+ *    console the copies of more than 4 bytes into work RAM-H must fail. The control, SGL_TRANSFER_CONTROL (CMakeLists.txt), gives
  *    Janus's list its own settings back after slInitSystem, room for 21 and each copy's step from its destination:
  *    "call 21" and "step" must fail, and only they.
  *
