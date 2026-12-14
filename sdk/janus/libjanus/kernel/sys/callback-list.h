@@ -44,6 +44,10 @@ typedef struct callback_list {
 } callback_list_t;
 
 /// @brief Invokes the callback's handler with its work pointer.
+/// @details The pair is read whole, as callback_set() or callback_init() last stored it on either CPU: under the
+/// lock those take, through the slot's cache-through address (the SH-2's cache doesn't see the other CPU's stores).
+/// The handler is called after the lock is given back, so it may set slots itself. Not from an NMI handler: the
+/// lock is taken with the CPU's interrupts masked, which an NMI is not (#781).
 /// @param callback Pointer to the callback to invoke.
 /// @par Example
 /// @code{.c}
@@ -52,14 +56,7 @@ typedef struct callback_list {
 /// callback_set(&cb, NULL, NULL);
 /// callback_call(&cb);
 /// @endcode
-static inline void __always_inline
-callback_call(const callback_t *callback)
-{
-    assert(callback != NULL);
-    assert(callback->handler != NULL);
-
-    callback->handler(callback->work);
-}
+extern void callback_call(const callback_t *callback);
 
 /// @brief Allocates a callback list with the given number of slots.
 /// @param count Number of callback slots to allocate.
@@ -109,6 +106,18 @@ extern void callback_list_process(callback_list_t *callback_list);
 /// callback_list_free(list);
 /// @endcode
 extern void callback_list_rev_process(callback_list_t *callback_list);
+/// @brief Invokes every callback in the list from index 0 to the last, each slot cleared as it is taken.
+/// @details Each slot is read and reset to the default no-op in one step and called after it, so a slot set or added
+/// meanwhile, by an interrupt or by the other CPU, is either called now or kept for the next time: never cleared
+/// without its call, as a set between callback_list_process() and callback_list_clear() can be (#781).
+/// @param callback_list Pointer to the callback list to process and clear.
+/// @par Example
+/// @code{.c}
+/// callback_list_t *list = callback_list_alloc(4);
+/// callback_list_process_clear(list);
+/// callback_list_free(list);
+/// @endcode
+extern void callback_list_process_clear(callback_list_t *callback_list);
 
 /// @brief Registers a handler in the first free slot of the list.
 /// @param callback_list Pointer to the callback list.
@@ -154,6 +163,9 @@ extern void callback_list_clear(callback_list_t *callback_list);
 /// @endcode
 extern void callback_init(callback_t *callback);
 /// @brief Sets a callback's handler and work pointer.
+/// @details Safe against the interrupts of both CPUs: the pair is stored with this CPU's interrupts masked and under
+/// a lock the other CPU's callback_call() takes too, so a call on either CPU gets the old pair or the new one (#762,
+/// #781).
 /// @param callback Pointer to the callback to set.
 /// @param handler Function to call, or NULL to fall back to the default no-op.
 /// @param work Opaque pointer passed to the handler.
