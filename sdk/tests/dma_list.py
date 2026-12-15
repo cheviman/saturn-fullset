@@ -5,9 +5,10 @@ Description:  The test of Janus's frame transfer list and libsgl's slTransferEnt
               the list's longest transfer, the queue's refusals and allocators (#795-#797, #800): builds
               sdk/tests/dma_list's discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.2.0
+Version:      0.2.1
 Created:      14-12-2026
-Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
+Modified:     15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
+              console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
 Author:       Sebastian Toyos
 
 The discs (dma_list/CMakeLists.txt):
@@ -18,20 +19,18 @@ The discs (dma_list/CMakeLists.txt):
     write and adds the step after each one (SCU User's Manual, p. 43, Figure 2.10 p. 26), so the copies of more than
     2 bytes into VDP2 VRAM must fail, and only those.
     dma_list_stride2, a control: the 2-byte step for all of them, SGL's (D2AD 0101). On the console the copies of
-    more than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry); the native writes
-    them whole until #785 lands (NATIVE_GAPS).
+    more than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry), nor on the native
+    since #785.
     sgl_transfer: libsgl's slTransferEntry, true for 20 calls, false for two counts of 0 and for the 21st call,
     which write nothing, the 20 copies after slSynch, and SGL's 2-byte step, libsgl's SGL exception (sgl.c). With
-    that step the copies of more than 4 bytes into work RAM-H fail on the console, and pass on the native until #785
-    lands (NATIVE_GAPS).
+    that step the copies of more than 4 bytes into work RAM-H fail on the console, and on the native since #785.
     sgl_transfer_control, a control: Janus's list given its own settings back after slInitSystem, room for 21 and
     each copy's step from its destination: "call 21" and "step" must fail, and only they.
     dma_direct: Janus's direct copy, scu_dma_transfer, into VDP2 VRAM and into work RAM-H, counts 1 to 8, 12 and 16
     (#795); one transfer of 7104 bytes through the frame's list, and the same count direct on level 1, which moves
     3008 (#796); a queue's refusals past 100000H (#797) and its allocators (#800) (direct.c). Every check must pass.
     dma_direct_stride2, a control: scu_dma_transfer before #795, the 2-byte step for every destination. On the
-    console the copies of more than 4 bytes into work RAM-H don't arrive whole; the native writes them whole until
-    #785 lands (NATIVE_GAPS).
+    console the copies of more than 4 bytes into work RAM-H don't arrive whole, nor on the native since #785.
     dma_direct_stride4, a control: the 4-byte step for every destination: the copies of more than 2 bytes into VDP2
     VRAM must fail, and only those.
 
@@ -91,17 +90,6 @@ EXPECTED_BAD = {
 	# The 2-byte step into work RAM-H, on the console: the bytes past the fourth land over the first four
 	"dma_direct_stride2": frozenset(f"wh {c}" for c in DIRECT_COUNTS if c > 4),
 }
-# The controls the native can't fail yet: it writes a long word into work RAM-H whole and adds 4 for any step but
-# 000B (emu/src/system_bus/system_bus.cpp, _scuDmaStep), where the console writes it at its address rounded down to 4
-# and adds 2 (spec/sgl/system.md). For each disc, the part of EXPECTED_BAD that passes on the native: the disc's other
-# checks say what they must there, and once the native models the step the whole of EXPECTED_BAD is taken too.
-#? They pass on the native until #785 lands (the native's 2-byte step into work RAM-H); then this table goes.
-NATIVE_GAPS = {
-	"dma_list_stride2": EXPECTED_BAD["dma_list_stride2"],
-	"sgl_transfer": SGL_WH_STEP2,
-	"dma_direct_stride2": EXPECTED_BAD["dma_direct_stride2"],
-}
-NATIVE_GAP_WHY = "the native writes a 2-byte step into work RAM-H whole, #785"
 
 
 def read_log(path):
@@ -157,10 +145,6 @@ def check_disc(run, base, disc):
 	if end is None:
 		return ["no end line: the program stopped before its checks' end"]
 	expected = EXPECTED_BAD[disc]
-	gap = NATIVE_GAPS.get(disc, frozenset())
-	if gap and set(bads) == expected - gap:
-		print(f"gap  {disc}: {len(gap)} checks pass on the native that fail on the console ({NATIVE_GAP_WHY})")
-		expected = expected - gap
 	problems = []
 	for name in bads:
 		if name not in expected:
