@@ -111,18 +111,18 @@ __BEGIN_DECLS
 /// @brief DSTA's DSP side DMA operation flag, DDMV (item 13 of Figure 3.13, bit 0: see above).
 #define SCU_DMA_DSTA_DDMV       (0x00000001UL)
 
-/// @brief The flags @ref scu_dma_level0_busy reads: level 0 interrupted, on standby or in operation. All 0 is the
+/// @brief The flags scu_dma_level0_busy() reads: level 0 interrupted, on standby or in operation. All 0 is the
 /// level stopped (p. 49).
 #define SCU_DMA_DSTA_LEVEL0_BUSY (SCU_DMA_DSTA_D0BK | SCU_DMA_DSTA_D0WT | SCU_DMA_DSTA_D0MV)
-/// @brief The flags @ref scu_dma_level1_busy reads: level 1 interrupted, on standby or in operation. All 0 is the
+/// @brief The flags scu_dma_level1_busy() reads: level 1 interrupted, on standby or in operation. All 0 is the
 /// level stopped (p. 49).
 #define SCU_DMA_DSTA_LEVEL1_BUSY (SCU_DMA_DSTA_D1BK | SCU_DMA_DSTA_D1WT | SCU_DMA_DSTA_D1MV)
-/// @brief The flags @ref scu_dma_level2_busy reads: level 2 on standby or in operation; it has no interrupt flag,
+/// @brief The flags scu_dma_level2_busy() reads: level 2 on standby or in operation; it has no interrupt flag,
 /// no level being above it. Both 0 is the level stopped (p. 49).
 #define SCU_DMA_DSTA_LEVEL2_BUSY (SCU_DMA_DSTA_D2WT | SCU_DMA_DSTA_D2MV)
 /* //? D0BK is level 0's interrupt flag, not the DSP's (Figure 3.13 gives the DSP side no interrupt flag); why Janus's
  * //? DSP wait reads it too is not known. Kept, the value it has always had (#799 names, changes nothing). */
-/// @brief The flags @ref scu_dma_dsp_busy reads: the DSP side's standby and operation flags, and D0BK.
+/// @brief The flags scu_dma_dsp_busy() reads: the DSP side's standby and operation flags, and D0BK.
 #define SCU_DMA_DSTA_DSP_BUSY    (SCU_DMA_DSTA_D0BK | SCU_DMA_DSTA_DDWT | SCU_DMA_DSTA_DDMV)
 
 /// @brief SCU-DMA transfer mode.
@@ -536,7 +536,7 @@ extern void scu_dma_config_set(scu_dma_level_t level,
 /// @details Transfer is asynchronous. Use @p scu_dma_transfer_wait to wait for
 /// the transfer to complete. One direct mode transfer, with the write address
 /// add value its destination needs to arrive whole
-/// (@ref scu_dma_write_stride_get: 2 bytes on the B-bus, 4 elsewhere, #795).
+/// (scu_dma_write_stride_get(): 2 bytes on the B-bus, 4 elsewhere, #795).
 /// Level 0 moves up to 100000H bytes, levels 1 and 2 up to 1000H: their byte
 /// count has 12 bits in direct mode, 0 standing for the largest (Technical
 /// Bulletin #39).
