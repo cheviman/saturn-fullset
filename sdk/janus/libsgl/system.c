@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.13.0
+ *    Version:      0.13.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -19,6 +19,7 @@
  *                  09-12-2026 (0.11.0: slInitSystem's state is Janus's first state, SGL's description of it, #584)
  *                  14-12-2026 (0.12.0: the TV mode with the display off, the call's first VDP2 write, #568)
  *                  14-12-2026 (0.13.0: the transfer list's room, transfer.c's slTransferEntry, #788)
+ *                  15-12-2026 (0.13.1: DMA_ScuMemCopy's write step is Janus's, the destination's, #795)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -683,7 +684,9 @@ void
 DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
 {
 	/* The first argument is the destination (system.md). //? Whether the copy is complete at the return is not
-	 * measured: it waits here. */
+	 * measured: it waits here. The write step is Janus's, the destination's (scu_dma_transfer, #795): 4 bytes into
+	 * work RAM-H, as SGL's D0AD 0102 there (system.md), and 2 into the B-bus. //? SGL's step into the B-bus is not
+	 * measured (system.md gives work RAM-H only): no SGL exception is kept for a value not known. */
 	scu_dma_transfer(SGL_SCU_DMA_LEVEL, dst, src, size);
 	scu_dma_transfer_wait(SGL_SCU_DMA_LEVEL);
 }

@@ -534,7 +534,12 @@ extern void scu_dma_config_set(scu_dma_level_t level,
 /// @brief Perform a transfer.
 ///
 /// @details Transfer is asynchronous. Use @p scu_dma_transfer_wait to wait for
-/// the transfer to complete.
+/// the transfer to complete. One direct mode transfer, with the write address
+/// add value its destination needs to arrive whole
+/// (@ref scu_dma_write_stride_get: 2 bytes on the B-bus, 4 elsewhere, #795).
+/// Level 0 moves up to 100000H bytes, levels 1 and 2 up to 1000H: their byte
+/// count has 12 bits in direct mode, 0 standing for the largest (Technical
+/// Bulletin #39).
 ///
 /// @param     level The SCU-DMA level.
 /// @param[in] dst   The pointer to write to.
