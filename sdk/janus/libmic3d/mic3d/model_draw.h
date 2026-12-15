@@ -7,9 +7,10 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's depth with its fraction and its
+ *    Modified:     15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, #820)
+ *                  15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's depth with its fraction and its
  *                  corners against a window, model_depth_drawn for model_key_drawn, #543, #545; a depth cue's table
  *                  of one colour, model_depth_cue_table, #544);
  *                  14-12-2026 (0.1.1: which functions divide with the DIVU, #782);
@@ -317,10 +318,9 @@ typedef struct model_view {
 	/// A face with the near_clip bit whose four corners, where the projection put them, are all outside this
 	/// rectangle isn't drawn (model_corners_outside). NULL: no face is left out by its corners.
 	const model_window_t *near_clip_window;
-	/// The light's direction for a face with the light bit, in the view's axes before the matrix (the program's):
-	/// turned into the model's by the rotation transposed and the face coloured by its one level
-	/// (light_level_one_color, mic3d/shade_rules.h), from the back for a face whose back is seen. NULL: no face is
-	/// lit.
+	/// The light's direction for a face with the light bit, in the view's axes before the matrix (the program's): the
+	/// face coloured by its normal turned by the rotation as the front test turns it, negated for a face whose back
+	/// is seen, times the light negated (light_level_turned_color, mic3d/shade_rules.h). NULL: no face is lit.
 	const fix16_vec3_t *light;
 	/// NULL: no face takes a depth cue.
 	const model_depth_cue_t *depth_cue;

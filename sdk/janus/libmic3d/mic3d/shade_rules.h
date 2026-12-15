@@ -5,9 +5,11 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     15-12-2026 (0.2.0: light_level_turned_color, the light of a face whose normal is turned as the
+ *                  front test turns it, #820);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -139,6 +141,35 @@ light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const 
 	fix16_mat33_vec3_mul(turn, dir, &light);
 
 	return light_level_color(color, light_level_one(fix16_vec3_dot(&light, normal), back));
+}
+
+/// A face's colour lit by one light, for a face whose normal is already turned into the light's axes as the front
+/// test turns it (model_draw: component k the normal's three components times the rotation's row k, added and
+/// floored by 2^16): that turned normal, each component negated in 32 bits for a face seen from its back, d it
+/// dotted with dir negated, the direction toward the light (fix16_vec3_dot: the 64-bit sum of the three products
+/// floored by 2^16), and
+///
+///   level = (10000H + d) / 1000H, floored, kept from 0 to 31 (light_level_one's sum for a back)
+///
+/// and color moved by it. Where the products have no fraction this is light_level_one_color with dir turned into
+/// the face's axes; where they have one, d is on the other side of a fraction from it: spec/sgl/polygon.md, "The rule"
+/// and "Where the rule rounds" (#546), whose records/list_light_turned.txt has 197 quads of 960 that the other way
+/// misses.
+///
+/// @param turned The face's normal turned into the light's axes.
+/// @param dir The light's direction in the same axes.
+/// @param back true for a face seen from its back, false for one seen from its front.
+/// @param color The face's colour to move.
+/// @return The colour lit by the light's level.
+static inline uint16_t
+light_level_turned_color(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bool back, uint16_t color)
+{
+	const fix16_vec3_t normal = back ? (fix16_vec3_t){ (fix16_t)((uint32_t)0 - (uint32_t)turned->x),
+		(fix16_t)((uint32_t)0 - (uint32_t)turned->y), (fix16_t)((uint32_t)0 - (uint32_t)turned->z) } : *turned;
+	const fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),
+		(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };
+
+	return light_level_color(color, light_level_one(fix16_vec3_dot(&normal, &toward), true));
 }
 
 /// A depth level by a shift (render_depth_cue_shift_set): 2^levels_log2 levels over 2^range_log2 keys from near,

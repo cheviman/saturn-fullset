@@ -8,9 +8,11 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.2.0
+Version:      0.3.0
 Created:      09-12-2026
-Modified:     15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's key with its fraction and its
+Modified:     15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, negated from the back,
+              times the light negated, and its control without the light's sign, #820)
+              15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's key with its fraction and its
               corners against a window, run limits_options, #543, #545)
               09-12-2026
 Author:       Sebastian Toyos
@@ -34,8 +36,8 @@ exact integers, not from a run:
   whole part, with near_clip_fraction a near-clip face's key with its depth's fraction under it, and with a
   near-clip window a near-clip face with all four corners outside it (edges inside) left out;
 - the command: the attribute's CMDCTRL, CMDPMOD, CMDCOLR, CMDGRDA; the texture's CMDSRCA and CMDSIZE; a lit face's
-  colour by mic3d/shade_rules.h's one level, the light turned by the rotation transposed, from the back if its back
-  is seen; a cued face's Gouraud bit and level by the shift; corners A to D; put once after; the other words as
+  colour by mic3d/shade_rules.h's light_level_turned_color, the normal turned as the side test turns it, negated if
+  its back is seen, times the light negated; a cued face's Gouraud bit and level by the shift; corners A to D; put once after; the other words as
   the list gave them.
 
 The models are random, from a fixed seed, with runs that put keys on the limits. Each run prints how many faces
@@ -121,8 +123,7 @@ CONTROLS = [
 	("the normal against corner A", "mic3d/model_draw.h", "return (dot >= 0);", "(void)dot;\n\treturn (normal->z >= 0);"),
 	("the normal's z", "mic3d/model_draw.h", "if (cull == MODEL_CULL_NORMAL_Z) {", "if (false) {"),
 	("the normal turned by the rotation", "model_draw.c",
-		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);",
-		"fix16_mat33_vec3_mul(&turn, &face->normal, &normal);"),
+		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);", "normal = face->normal;"),
 	("corner A", "model_draw.c", "back = model_face_back(view->cull, &normal, &corners[0]->view);",
 		"back = model_face_back(view->cull, &normal, &corners[1]->view);"),
 	("the least", "mic3d/model_draw.h", "\tcase MODEL_DEPTH_LEAST:\n\t\treturn least;", "\tcase MODEL_DEPTH_LEAST:\n\t\treturn depths[0];"),
@@ -160,9 +161,15 @@ CONTROLS = [
 	("the texture's CMDSRCA", "model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", ""),
 	("the texture's CMDSIZE after CMDSRCA", "model_draw.c", "model->texture_words_at + sizeof(uint16_t));",
 		"model->texture_words_at);"),
-	("the light from the back", "model_draw.c", "light_level_one_color(&turn, view->light, &face->normal, back, color)",
-		"light_level_one_color(&turn, view->light, &face->normal, false, color)"),
-	("the light turned by the rotation transposed", "model_draw.c", "\tfix16_mat33_inplace_transpose(&turn);\n", "\n"),
+	("the light from the back", "model_draw.c", "light_level_turned_color(&normal, view->light, back, color)",
+		"light_level_turned_color(&normal, view->light, false, color)"),
+	# #386's light (the light turned into the model's axes times the normal) parts from this one only where a product
+	# has a fraction on the edge of a level, which these random models don't reach: sgl_list.py's control on
+	# records/list_light_turned.txt, quads chosen there, is the one that tells them apart (197 of 960, #820).
+	("the light not negated", "mic3d/shade_rules.h",
+		"\tconst fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),\n"
+		"\t\t(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };",
+		"\tconst fix16_vec3_t toward = *dir;"),
 	("the depth cue's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", ""),
 	("the depth cue's level from the key", "model_draw.c", "render_depth_shift_grda(key, cue->near,",
 		"render_depth_shift_grda((uint16_t)(key + 1), cue->near,"),
@@ -192,11 +199,12 @@ def toward_zero(a, b):
 	return q if (a < 0) == (b < 0) else -q
 
 
-def light_color(rotation, light, normal, back, color):
-	"""mic3d/shade_rules.h's light_level_one_color with the turn the rotation transposed."""
-	turned = [dot_floor([rotation[j][k] for j in range(3)], light) for k in range(3)]
-	d = dot_floor(turned, normal)
-	level = ((FIX16_ONE + d) if back else (FIX16_ONE - d)) >> LEVEL_SHIFT
+def light_color(turned, light, back, color):
+	"""mic3d/shade_rules.h's light_level_turned_color (polygon.md 0.3.5, "The rule", #546): the normal turned as the
+	side test turns it, each component negated in 32 bits from the back, times the light negated, floored."""
+	normal = [s32(-v) for v in turned] if back else turned
+	d = dot_floor(normal, [s32(-v) for v in light])
+	level = (FIX16_ONE + d) >> LEVEL_SHIFT
 	level = min(max(level, 0), CHANNEL_MAX)
 	out = RGB_CODE
 	for c in range(3):
@@ -301,7 +309,7 @@ def expected(model, counts):
 		words[WORD_PMOD] = attribute["pmod"]
 		words[WORD_COLR] = attribute["colr"]
 		if lit:
-			words[WORD_COLR] = light_color(rotation, model["light"], face["normal"], back, attribute["colr"])
+			words[WORD_COLR] = light_color(normal, model["light"], back, attribute["colr"])
 			counts["lit from the back" if back else "lit from the front"] += 1
 		words[WORD_GRDA] = attribute["grda"]
 		if options & BIT_TEXTURE:

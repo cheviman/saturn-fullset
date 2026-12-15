@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.20.0
+Version:      0.21.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -49,6 +49,9 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               write_key_planes gone; list_near_state.txt (#818) and list_turned_limits.txt (#819) in NOT_REPLAYED;
               the controls on the near plane's whole part, UseNearClip's fraction and corners, the distance's
               fraction, slSetDepthTbl and slInitSystem's light)
+              15-12-2026 (0.21.0: list_light_turned.txt (polygon.md 0.3.5, #820) replayed, at the end of FILES; the
+              three runs of list_light_start.txt with slLight((0, 0, z)) that LIGHT_VECTORS left out replayed with
+              their differing faces; the control with #386's light, which must miss polygon.md's 197 quads)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -178,11 +181,12 @@ SWEEP_FRAME = 500	# replay.c's
 
 # The PC runs them all in one program, in this order: list_light_start comes before list_models, whose polygon.md
 # quads call slLight, so that its faces with no slLight see slInitSystem's light (#546). list_models' quad "UseLight
-# before any slLight" follows list_light_start's slLight((0, 0, 10000H)) there, which polygon.md says gives the same
-# commands; on the native every file is a disc of its own.
+# before any slLight" follows list_light_start's last slLight((0, 0, 10000H)) there, which polygon.md says gives the
+# same commands; list_light_turned, which leaves its own light, comes last (#820). On the native every file is a disc
+# of its own.
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
 	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
-	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl")
+	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
@@ -202,8 +206,6 @@ VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the
 OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
 STOPPED = "scenarios that stop SGL's program"
 BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
-LIGHT_VECTORS = ("list_light_start's runs with slLight((0, 0, z)) whose commands no light (0, 0, z) gives with the rule"
-	" (polygon.md, slLight's //?: what slLight does to its vector isn't known)")
 
 # What each run must leave out, by file and reason (#18): counted from spec/'s records at 9b621fac by this script's
 # own rules, not by a run. A run that leaves out more or less fails, so a record that changes, or a rule that starts
@@ -216,7 +218,6 @@ LEFT_EXPECTED = {
 	("list_limits", STOPPED): 5,
 	("list_limits", VERTICES): 6,
 	("list_models", FAR): 3,
-	("list_light_start", LIGHT_VECTORS): 3,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
 
@@ -347,7 +348,8 @@ def fixed(text):
 # programs' tables aren't given, list_sort.txt's stands for them.
 TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
 	"list_corners_quads": "list_sort", "list_projection": "list_sort", "list_near_far": "list_sort",
-	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort"}
+	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort",
+	"list_light_turned": "list_sort"}
 TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
@@ -1633,7 +1635,8 @@ def limit_parts(spec):
 # The records that draw each face as its own model (#543, #544, #545, #546): each line a face, its points, sort and
 # option, and its command or none, found in the frame by its CMDCOLR (the face's tag), or for list_light_start by the
 # order the faces were drawn. replay.c's replay_faces draws FACES_FRAME of them a frame.
-FACE_FILES = ("list_projection", "list_near_far", "list_near_levels", "list_light_start", "list_depth_tbl")
+FACE_FILES = ("list_projection", "list_near_far", "list_near_levels", "list_light_start", "list_depth_tbl",
+	"list_light_turned")
 FACES_FRAME = 32	# replay.c's FACES_MAX
 # The native's discs: a file's frames split into discs of at most this many faces, so each disc's tables fit in work
 # RAM beside libsgl (list_near_levels has 8338 faces, about 100 bytes each).
@@ -1781,15 +1784,29 @@ def face_groups_near_levels(spec, name):
 
 
 def face_groups_light_start(spec, name):
-	"""list_light_start.txt's faces with no slLight, and again after slLight((0, 0, 10000H)), whose commands the head
-	says are the same (polygon.md's light before any slLight is that one). The runs with 10001H, FFFFH and FFFEH
-	are left out (LIGHT_VECTORS)."""
+	"""list_light_start.txt's faces with no slLight, and again after each slLight((0, 0, z)) the head names, with the
+	faces it lists after the faces for that z in their own CMDCOLR (polygon.md 0.3.5, "What slLight keeps": slLight
+	keeps z as it is, and the rule gives those lights' faces, #546, #820)."""
 	lines = read_lines(spec, name)
 	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
 	where = f"records/{name}.txt's head"
-	runs = re.findall(r"z ([0-9A-F]+)H: (\d+) faces differ", head)
-	if len(runs) != 4 or ("10000", "0") not in runs:
+	runs = [(int(z, 16), int(n)) for z, n in re.findall(r"z ([0-9A-F]+)H: (\d+) faces differ", head)]
+	if len(runs) != 4 or (0x10000, 0) not in runs:
 		raise SpecError(f"{where}: can't be read: the runs with slLight((0, 0, z))")
+	listed = []
+	for k, line in enumerate(lines):
+		if line.startswith("    "):
+			for item in line.split():
+				m = need(re.fullmatch(r"(\d+)=([0-9A-F]{4})", item), f"records/{name}.txt:{k + 1}", line)
+				listed.append((int(m.group(1)), int(m.group(2), 16)))
+	differ = {}
+	for z, count in runs:
+		differ[z] = dict(listed[:count])
+		if len(differ[z]) != count:
+			raise SpecError(f"records/{name}.txt: the faces listed for z {z:X}H aren't {count}")
+		listed = listed[count:]
+	if listed:
+		raise SpecError(f"records/{name}.txt: {len(listed)} faces listed past the runs the head names")
 	faces = []
 	for k, line in enumerate(lines):
 		if not line.startswith("["):
@@ -1806,16 +1823,75 @@ def face_groups_light_start(spec, name):
 		words[WORD_COLOR] = int(m.group(7), 16)
 		faces.append({"points": points, "normal": tuple(s32(m.group(g)) for g in (3, 4, 5)), "sort": "SORT_CEN|UseLight",
 			"color": LIGHT_COLOR, "matrix": None, "mask": WORD_COLOR_BIT, "words": words, "number": number})
+	if any(n >= len(faces) for z in differ for n in differ[z]):
+		raise SpecError(f"records/{name}.txt: a face listed after the faces isn't one of them")
 	groups = []
-	for light in (None, "slLight((FIXED[3]){ 0, 0, 0x00010000 });"):
-		for first in range(0, len(faces), LIGHT_SLOTS):
-			group_faces = faces[first:first + LIGHT_SLOTS]
+	# list_models, after it on the PC, takes the last light as slInitSystem's: (0, 0, 10000H) goes last. slLight goes
+	# before every frame of a run, not only its first: a native disc can start in the middle of a run, and slLight
+	# keeps the vector as it is given, so calling it again changes nothing (polygon.md, "What slLight keeps").
+	for z in [None] + [z for z, _n in runs if z != 0x10000] + [0x10000]:
+		light = None if z is None else f"slLight((FIXED[3]){{ 0, 0, 0x{z:08X} }});"
+		changed = differ.get(z, {})
+		run_faces = []
+		for face in faces:
+			if face["number"] in changed:
+				face = dict(face, words=list(face["words"]))
+				face["words"][WORD_COLOR] = changed[face["number"]]
+			run_faces.append(face)
+		for first in range(0, len(run_faces), LIGHT_SLOTS):
+			group_faces = run_faces[first:first + LIGHT_SLOTS]
 			if group_faces[0]["number"] % LIGHT_SLOTS:
 				raise SpecError(f"records/{name}.txt: face {group_faces[0]['number']} doesn't start a frame")
-			groups.append({"label": f"face {group_faces[0]['number']}" + (", slLight((0, 0, 10000H))" if light else ""),
-				"before": [light] if light and first == 0 else [], "faces": group_faces, "order": True, "one": False,
+			groups.append({"label": f"face {group_faces[0]['number']}" + (f", slLight((0, 0, {z:X}H))" if light else ""),
+				"before": [light] if light else [], "faces": group_faces, "order": True, "one": False,
 				"after": [], "words": 0})
-	return groups, len(runs) - 1
+	return groups, 0
+
+
+# list_light_turned.txt's quads (its head): the model's four points 20 units about its origin at z 0.
+LIGHT_TURNED_QUADS = 24
+
+
+def face_groups_light_turned(spec, name):
+	"""list_light_turned.txt (polygon.md 0.3.5, "Where the rule rounds", #546, #820): each frame of each set a group,
+	slLight with the frame's light before it, then its 24 quads in the order of their commands, each its own model
+	drawn under its matrix loaded with slLoadMatrix, its CMDCOLR compared."""
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	need(re.search(r"points \(-20, -20, 0\) \(20, -20, 0\) \(20, 20, 0\) \(-20, 20, 0\)", head), where, "the points")
+	need(re.search(rf"CL32KRGB, {LIGHT_COLOR:04X}H", head), where, "the colour")
+	need(re.search(rf"then {LIGHT_TURNED_QUADS} quads", head), where, "the quads a frame")
+	if QUAD_HALF != 20:
+		raise SpecError(f"{where}: its quads are 40 units across, and QUAD_HALF is {QUAD_HALF}")
+	points = [(x * 0x10000, y * 0x10000, z) for x, y, z in square(QUAD_HALF, 0)]
+	groups = []
+	for k, line in enumerate(lines):
+		at = f"records/{name}.txt:{k + 1}"
+		if line.startswith("[set"):
+			m = need(re.fullmatch(r"\[set ([AB]) frame (\d+)\] light ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8})", line), at,
+				line)
+			light = ", ".join(f"(FIXED)0x{m.group(g)}" for g in (3, 4, 5))
+			groups.append({"label": f"set {m.group(1)} frame {m.group(2)}", "frame": int(m.group(2)),
+				"before": [f"slLight((FIXED[3]){{ {light} }});"], "faces": [], "order": True, "one": False, "after": [],
+				"words": 0})
+		elif line.startswith("  [quad"):
+			m = need(re.fullmatch(r"  \[quad (\d+)\.(\d+)\] matrix ((?:[0-9A-F]{8} ){12})normal ([0-9A-F]{8}) ([0-9A-F]{8})"
+				r" ([0-9A-F]{8}) (front|back): ([0-9A-F]{4})", line), at, line)
+			if not groups or int(m.group(1)) != groups[-1]["frame"]:
+				raise SpecError(f"{at}: its frame isn't the light line's before it")
+			words = [0] * (WORDS + 1)
+			words[WORD_COLOR] = int(m.group(8), 16)
+			groups[-1]["faces"].append({"points": points, "normal": tuple(s32(m.group(g)) for g in (4, 5, 6)),
+				"sort": "SORT_CEN|UseLight", "color": LIGHT_COLOR, "matrix": [s32(v) for v in m.group(3).split()],
+				"mask": WORD_COLOR_BIT, "words": words, "number": int(m.group(2))})
+		elif line.strip() and not line.startswith("#"):
+			raise SpecError(f"{at}: can't be read: {line[:80]}")
+	for group in groups:
+		if len(group["faces"]) != LIGHT_TURNED_QUADS:
+			raise SpecError(f"records/{name}.txt: {group['label']} has {len(group['faces'])} quads")
+		del group["frame"]
+	return groups
 
 
 def face_groups_depth_tbl(spec, name):
@@ -1899,6 +1975,8 @@ def face_groups(spec, name):
 		return face_groups_near_levels(spec, name), 0
 	if name == "list_light_start":
 		return face_groups_light_start(spec, name)
+	if name == "list_light_turned":
+		return face_groups_light_turned(spec, name), 0
 	return face_groups_depth_tbl(spec, name), 0
 
 
@@ -1912,9 +1990,7 @@ def face_chunks(groups):
 
 
 def write_faces(writer, name, only_part=None):
-	groups, left = face_groups(writer.spec, name)
-	if only_part in (None, 0):  # once for the file, whichever discs it takes
-		writer.skip(LIGHT_VECTORS, left)
+	groups, _left = face_groups(writer.spec, name)
 	chunks = face_chunks(groups)
 	for group, chunk in zip(groups, chunks):
 		if only_part is not None and chunk != only_part:
@@ -2680,8 +2756,15 @@ BROKEN = (
 		"#define SGL_LIGHT_START_Z\t(SGL_FIXED_ONE - 1)", "list_light_start"),
 	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
 	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
+	# #386's light (polygon.md 0.3.5, "Where the rule rounds", #820): the light turned into the model's axes times the
+	# normal, (10000H - d) / 1000H from the front; BROKEN_MISSES checks that it misses polygon.md's 197 quads.
+	("#386's light", "mic3d/model_draw.c",
+		"\t\tcommand[MODEL_WORD_COLR] = lit ? light_level_turned_color(&normal, view->light, back, color) : color;",
+		"\t\tfix16_mat33_t turn = view->matrix->rotation;\n\n\t\tfix16_mat33_inplace_transpose(&turn);\n"
+		"\t\tcommand[MODEL_WORD_COLR] = lit ? light_level_one_color(&turn, view->light, &face->normal, back, color)"
+		" : color;", "list_light_turned"),
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
-	("the light's index from the front", "mic3d/mic3d/shade_rules.h", "(back ? (int64_t)d : -(int64_t)d)",
+	("the light's sign", "mic3d/mic3d/shade_rules.h", "(back ? (int64_t)d : -(int64_t)d)",
 		"(back ? -(int64_t)d : (int64_t)d)", "list_models"),
 	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "+ (int32_t)level - SHADE_RULES_ENTRY_NEUTRAL;",
 		"+ (int32_t)level;", "list_models"),
@@ -2731,6 +2814,11 @@ BROKEN = (
 )
 
 
+# The broken copies whose misses spec/ counts: (a pattern, one match a miss, and how many). #386's light misses 197 of
+# list_light_turned.txt's 960 quads (polygon.md 0.3.5, "Where the rule rounds", #820).
+BROKEN_MISSES = {"#386's light": (r"^DIFF list_light_turned ", 197)}
+
+
 def controls(args):
 	# Each control is a piece of its own (#612): a run of this script on copies in a folder of its own, all of them in
 	# threads (pieces.py), each returning 1 if it didn't fail as it must; they print in this order whichever ends first.
@@ -2739,7 +2827,8 @@ def controls(args):
 	def later(work, *a, **kw):
 		pending.append(lambda: work(*a, **kw))
 
-	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None, mic3d=None, layer2d=None):
+	def run_on(name, expect, spec=None, libsgl=None, code=1, extra=(), janus_vdp=None, mic3d=None, layer2d=None,
+			misses=None):
 		r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--cc", args.cc, "--errors", "1000000",
 			"--spec", str(spec or args.spec), "--libsgl", str(libsgl or args.libsgl), "--janus-vdp",
 			str(janus_vdp or args.janus_vdp), "--mic3d", str(mic3d or args.mic3d), "--layer2d",
@@ -2751,6 +2840,8 @@ def controls(args):
 			problems.append(f"it ended with code {r.returncode}, not {code}")
 		if "doesn't build" in out:
 			problems.append("it doesn't build: " + out[:300])
+		if misses is not None and len(re.findall(misses[0], out, re.M)) != misses[1]:
+			problems.append(f"it misses {len(re.findall(misses[0], out, re.M))}, where spec/ gives {misses[1]}")
 		found = re.findall(r"^FAIL (\S+): ", out, re.M)
 		print(f"{'FAIL' if problems else 'ok  '} control {name}: " + ("; ".join(problems) or
 			f"it fails as it must{', in ' + ', '.join(found) if found else ''}"))
@@ -2782,7 +2873,7 @@ def controls(args):
 			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 			return run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
 				libsgl=folder / "libsgl", janus_vdp=folder / "vdp", mic3d=folder / "mic3d",
-				layer2d=folder / "liblayer2d")
+				layer2d=folder / "liblayer2d", misses=BROKEN_MISSES.get(rule))
 		finally:
 			shutil.rmtree(folder, ignore_errors=True)
 

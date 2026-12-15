@@ -2,9 +2,11 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     15-12-2026 (0.2.0: the limits by model_depth_drawn, the near-clip faces' corners against
+ *    Modified:     15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, times the light
+ *                  negated, #820)
+ *                  15-12-2026 (0.2.0: the limits by model_depth_drawn, the near-clip faces' corners against
  *                  near_clip_window, #543, #545)
  *                  09-12-2026
  *    Author:       Sebastian Toyos
@@ -65,14 +67,9 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 {
 	const model_attribute_layout_t * const layout = model->layout;
 	const model_point_t * const placed = view->placed;
-	// The light into the model's axes: component k is the rotation's column k dotted with the light
-	// (light_level_one_color's turn, the rotation transposed), worked out for each lit face from the same matrix.
-	fix16_mat33_t turn = view->matrix->rotation;
 	bool drawn = false;
 	uint16_t key = 0;
 	fix16_t depth = 0;
-
-	fix16_mat33_inplace_transpose(&turn);
 
 	model_points_place(model, view);
 
@@ -111,10 +108,11 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 		const bool both = (attribute[layout->plane_at] & layout->plane_double) != 0;
 		const bool lit = ((options & layout->light) != 0) && (view->light != NULL);
 		bool back = false;
+		// The normal turned as the front test turns it, which a lit face's light takes too (polygon.md, "The rule",
+		// #546).
+		fix16_vec3_t normal = { 0 };
 
 		if (!both || lit) {
-			fix16_vec3_t normal;
-
 			fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);
 			back = model_face_back(view->cull, &normal, &corners[0]->view);
 		}
@@ -131,7 +129,7 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 
 		command[MODEL_WORD_CTRL] = _word(attribute, layout->ctrl_at);
 		command[MODEL_WORD_PMOD] = _word(attribute, layout->pmod_at);
-		command[MODEL_WORD_COLR] = lit ? light_level_one_color(&turn, view->light, &face->normal, back, color) : color;
+		command[MODEL_WORD_COLR] = lit ? light_level_turned_color(&normal, view->light, back, color) : color;
 		command[MODEL_WORD_GRDA] = _word(attribute, layout->grda_at);
 		if ((options & layout->texture) != 0) {
 			const uint8_t * const texture = _record(model->textures, _word(attribute, layout->texture_at),

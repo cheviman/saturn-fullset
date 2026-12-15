@@ -1756,8 +1756,9 @@ extern void slKtableRA(void *, uint16_t);
 extern void slKtableRB(void *, uint16_t);
 /**
  * Sets the light direction vector for UseLight polygon faces. The direction argument is a pointer to three FIXED values
- * giving the light's direction in the program's axes; each face turns it into its model's axes at draw time. Goes to no
- * call of our libraries: it copies the three values into libsgl's own light vector, _sgl_light[], as they are given.
+ * giving the light's direction in the program's axes; at draw time each UseLight face's normal, turned by the matrix as
+ * the front test turns it, is dotted with the light negated (libmic3d's light_level_turned_color). Goes to no call of
+ * our libraries: it copies the three values into libsgl's own light vector, _sgl_light[], as they are given.
  *
  * @par Example
  * @code{.c}

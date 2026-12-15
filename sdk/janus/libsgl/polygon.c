@@ -3,7 +3,7 @@
  *    Description:  SGL's models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, and the
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), from spec/sgl/polygon.md, with each rule's
  *                  records in spec/sgl/records/, over libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -18,6 +18,7 @@
  *                  as its options and SGL's layouts and work area as its arguments; libsgl computes nothing, #586)
  *                  15-12-2026 (0.7.0: the near plane's whole part, UseNearClip's key with its fraction and its four
  *                  corners against the window, #543, #545; slSetDepthTbl, #544; slInitSystem's light, #546)
+ *                  15-12-2026 (0.7.1: slLight's rule is polygon.md 0.3.5's, model_draw's turned normal, #820)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -117,13 +118,14 @@ _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gou
  * slNearClipFlag, #818): here a face is drawn or not by the frame it is drawn in alone. */
 #define SGL_NEAR_CLIP_SHIFT	1
 
-/* slLight's rule (polygon.md, slLight, #386) is libmic3d's one light's level (light_level_one, light_level_color),
- * model_draw's light: d is the light turned into the model's axes times the face's normal, the level (10000H - d)
- * / 1000H from the front and (10000H + d) / 1000H from the back, floored and kept from 0 to 31, and each 5-bit
- * channel c of the color becomes c + level - 16, kept from 0 to 31, with bit 15 set whatever the color's is (300
- * quads with random colors, normals, turns and lights; bit 15 by #508's 960 quads in four color modes). Each
- * product is the 64-bit sum of three floored by 2^16 (rounding each product on its own gives the same level in all
- * 300 quads, so polygon.md doesn't tell them apart).
+/* slLight's rule (polygon.md 0.3.5, slLight, "The rule", #386, #546) is libmic3d's model_draw light
+ * (light_level_turned_color, light_level_color): the face's normal turned by the matrix as the front test turns it,
+ * negated for a face seen from the back, times the light negated, the three products added and floored by 2^16, is
+ * d; the level is (10000H + d) / 1000H, floored and kept from 0 to 31, and each 5-bit channel c of the color becomes
+ * c + level - 16, kept from 0 to 31, with bit 15 set whatever the color's is (300 quads with random colors, normals,
+ * turns and lights; bit 15 by #508's 960 quads in four color modes; the roundings by records/list_light_turned.txt's
+ * 960 quads under turned matrices, of which #386's text, the light turned into the model's axes times the normal,
+ * misses 197).
  *
  * The light before any slLight is slInitSystem's, (0, 0, 10000H) exactly (polygon.md, slLight, "The light before any
  * slLight", #546): 783 UseLight faces drawn with no slLight call follow the rule with it, and it is the only light
@@ -273,9 +275,10 @@ _sgl_model_draw(sgl_model_t *kept)
 	model_draw(&model, &view, &list);
 }
 
-/* The light's direction for UseLight faces, in the program's axes: each face turns it into its model's (polygon.md,
- * slLight). //? A light set with a matrix other than the unit one isn't measured (slLight came before slPushMatrix
- * there): the vector is kept as it is given. */
+/* The light's direction for UseLight faces, in the program's axes, kept as it is given: SGL keeps it negated, the
+ * three components exactly, whatever the matrix at the call (polygon.md, "What slLight keeps", #546), and model_draw
+ * negates it when it lights a face. //? What the faces get from a light set under a matrix other than the unit one
+ * isn't measured (polygon.md, slLight). */
 void
 slLight(FIXED *direction)
 {
