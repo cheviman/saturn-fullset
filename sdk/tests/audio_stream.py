@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.3.1
+Version:      0.3.2
 Created:      30-11-2026
-Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     15-12-2026 (0.3.2: read_again by its reason, #821)
+              09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #17): the reference is the files decoded here by the decoder written from QOA's
@@ -109,7 +110,16 @@ SEED = 17
 # The emulator's state names in codec_stream_state_t's order, and codec_stream_stats_t's fields in theirs.
 STATES = ("stopped", "starting", "playing", "failed")
 STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "sectors_ahead", "sectors_ahead_min",
-	"sectors", "loops", "resumed", "read_again")
+	"sectors", "loops", "resumed", "read_again", "again_fewer", "again_more", "again_transfer", "again_frame",
+	"again_count", "bad_header_0", "bad_header_1")
+
+def again_text(stats):
+	"""read_again by its reason (#821), as the disc's screen shows it."""
+	count = stats["again_count"]
+	return (f"read again: {stats['again_fewer']} fewer, {stats['again_more']} more, {stats['again_transfer']} transfer, "
+		f"{stats['again_frame']} frame; last count {count >> 16} against {count & 0xFFFF}, first bad header "
+		f"{stats['bad_header_0']:08X} {stats['bad_header_1']:08X}")
+
 
 # A sound's first outputs, while the key on's attack lasts (sound_stream_analysis.py's ATTACK).
 ATTACK = 24
@@ -586,6 +596,7 @@ def check_reads(disc, h, sounds, files):
 		fails.append(f"the emptied partition was read again {disc.word('W_RESULTS', h['READ_EMPTIED'])} times, not once")
 	print(f"  the other reads' bytes are the files'; resumed {disc.stats['resumed']}, read again {disc.stats['read_again']}, "
 		f"least ahead {disc.stats['samples_ahead_min']} samples and {disc.stats['sectors_ahead_min']} sectors")
+	print(f"  {again_text(disc.stats)}")
 	return fails
 
 
@@ -598,6 +609,7 @@ def check_late(disc, h, sounds, _):
 			f"for {h['LATE_HOLD_LONG']}")
 	more, silences = check_loop_sound(disc, long_sequence(h, sounds), disc.stats["underruns"], disc.stats["silent_blocks"])
 	print(f"  underruns after each stage {after}, silent blocks {disc.stats['silent_blocks']}")
+	print(f"  {again_text(disc.stats)}")
 	return fails + more
 
 
@@ -606,6 +618,12 @@ def check_broken(disc, h, sounds, _):
 	# It's read again three times, and fails the fourth (stream.c's FRAME_TRIES).
 	if disc.stats["read_again"] != 3:
 		fails.append(f"read again {disc.stats['read_again']} times, not 3")
+	# The control of the reasons (#821): all four tries are the broken frame's, and nothing else is read again.
+	print(f"  {again_text(disc.stats)}")
+	reasons = tuple(disc.stats[k] for k in ("again_fewer", "again_more", "again_transfer", "again_frame"))
+	if reasons != (0, 0, 0, 4) or (disc.stats["bad_header_0"], disc.stats["bad_header_1"]) == (0, 0):
+		fails.append(f"read again by reason {reasons} and a bad header {disc.stats['bad_header_0']:08X} "
+			f"{disc.stats['bad_header_1']:08X}: the broken frame's 4 tries alone, and its header, were expected")
 	player = Player(disc)
 	sides = long_sequence(h, sounds)
 	fail = player.begin(sides)

@@ -2,9 +2,10 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *    Modified:     15-12-2026 (0.2.2: read_again counted by its reason, #821);
+ *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -207,6 +208,21 @@ typedef struct codec_stream_stats {
 	 * command failed, or a frame was not the one expected.
 	 */
 	uint32_t read_again;
+	/// read_again by its reason (#821): the partition had fewer sectors than it had (Get Sector Number's 0 for a
+	/// command that failed, asked POLL_TRIES times, counts here too), more than were asked for, a transfer failed, a
+	/// frame's header wasn't the one the file must have there.
+	uint32_t again_fewer;
+	/// read_again because the partition had more sectors than were asked for.
+	uint32_t again_more;
+	/// read_again because a transfer (Get Then Delete Sector Data) failed.
+	uint32_t again_transfer;
+	/// Frames whose header wasn't the one expected: each one read again, but the one past the tries, which fails.
+	uint32_t again_frame;
+	/// The last count that was read again for: the count in the upper 16 bits, what the stream knew it had (fewer) or
+	/// could have (more) in the lower; 0 before one.
+	uint32_t again_count;
+	/// The first frame header that wasn't the one the file must have there, its two words; 0 before one.
+	uint32_t bad_header[2];
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
@@ -261,9 +277,9 @@ void codec_stream_update(void);
  */
 codec_stream_state_t codec_stream_state_get(void);
 
-/// @brief The play's figures so far; of the last one when none plays. A copy of 40 bytes.
+/// @brief The play's figures so far; of the last one when none plays. A copy of 68 bytes.
 ///
-/// @param stats Where the 40 bytes of play's figures are written.
+/// @param stats Where the 68 bytes of play's figures are written.
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.

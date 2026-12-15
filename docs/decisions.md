@@ -5573,6 +5573,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     partition emptied, and the sequence read again from the next sector needed. The order matters: while the
     first version emptied it with the drive still reading, sectors of the old range went in as the new one's (15 reads
     again of a broken frame, where 3 are made).
+  - **On a CD-R in the console's own drive the stream stopped, and the block's reads didn't** (15-12-2026, #821). The
+    music sample stopped after 7 sectors and 5 reads again, `audio_stream`'s reads disc after 14 and 9, and its late
+    disc read 74 with 51 reads again and 26 underruns, where the native reads them all. `sdk/tests/cd_reads` 0.1.0 then
+    read a pattern file of 32 sectors there four ways, every wait bounded (SAROO 5253, CTRL 3000: the console's own
+    block): Janus's `cd_block_sectors_read()` sequence, the same play with the transfer done by the disc, #652's play
+    again from the same start, and this code's read again (halt, Reset Selector, play from the next sector). All four
+    took every sector whole and in order, no wait ran out and no Janus call failed, as on the native; #652's case
+    took 0-8 and then 0-23 again, as the native does. The console's block took 49, 46 and 125 FRT ticks (phi/32)
+    from Get Then Delete Sector Data to DRDY where the native takes 3, and HIRQ before the first transfer was 0DC1
+    where the native's is 0DC5 (CSCT). So the block's commands and the read again's order aren't what stops it;
+    which of the stream's own reasons to read again fires on the console is what its counts by reason measure.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.

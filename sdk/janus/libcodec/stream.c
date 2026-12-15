@@ -2,9 +2,10 @@
  *    Name:         stream.c
  *    Description:  Streamed sound (#17): see stream.h. The drive's reads, the window in work RAM, the decoding and
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     15-12-2026 (0.2.1: read_again counted by its reason, #821);
+ *                  01-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The file's sectors in the order they are played make a sequence: the file's from its first to its last, then,
@@ -52,6 +53,9 @@
 #define HALT_TRIES		200
 // The times a frame that isn't the expected one is read again from the disc.
 #define FRAME_TRIES		3
+// again_count's two counts (codec_stream_stats_t): Get Sector Number's count is CR4's, 16 bits.
+#define COUNT_SHIFT		16
+#define COUNT_MASK		0xFFFFUL
 
 // The most slices of each channel decoded in one piece: 3,000 samples, less than a block of the feed.
 #define PIECE_SLICES		150
@@ -318,7 +322,16 @@ _poll(void)
 	_drive.looked = now;
 
 	// Only this code takes sectors out, and no more come than it asked for.
-	if (count < known || count > _drive.requested - _drive.taken) {
+	const uint32_t asked = _drive.requested - _drive.taken;
+
+	if (count < known || count > asked) {
+		if (count < known) {
+			_stats.again_fewer++;
+			_stats.again_count = (count << COUNT_SHIFT) | (known & COUNT_MASK);
+		} else {
+			_stats.again_more++;
+			_stats.again_count = (count << COUNT_SHIFT) | (asked & COUNT_MASK);
+		}
 		_read_again();
 		return false;
 	}
@@ -395,6 +408,7 @@ _sectors_take(uint32_t sectors)
 		}
 		if (cd_block_transfer_data(0, CODEC_STREAM_PARTITION, &_window[_decoder.put & (WINDOW_SIZE - 1)],
 		    SECTOR_SIZE) != 0) {
+			_stats.again_transfer++;
 			_read_again();
 			return;
 		}
@@ -461,6 +475,11 @@ _frame_open(void)
 		return true;
 	}
 
+	_stats.again_frame++;
+	if (_stats.bad_header[0] == 0 && _stats.bad_header[1] == 0) {
+		_stats.bad_header[0] = header[0];
+		_stats.bad_header[1] = header[1];
+	}
 	_decoder.tries++;
 	if (_decoder.tries > FRAME_TRIES) {
 		codec_stream_stop();

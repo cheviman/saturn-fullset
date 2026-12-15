@@ -2,9 +2,10 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     15-12-2026 (0.1.1: read_again by its reason, #821);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -73,25 +74,25 @@
 #define AST_W_STATE		4
 // codec_stream_stats_t, in its order.
 #define AST_W_STATS		5
-#define AST_STATS_WORDS		10
+#define AST_STATS_WORDS		17
 // The feed, at the last look: its address, and its block, its offset and the block the slot is in (ENTERED).
-#define AST_W_FEED		15
-#define AST_W_BLOCK		16
-#define AST_W_OFFSET		17
-#define AST_W_ENTERED		18
+#define AST_W_FEED		(AST_W_STATS + AST_STATS_WORDS)
+#define AST_W_BLOCK		(AST_W_FEED + 1)
+#define AST_W_OFFSET		(AST_W_FEED + 2)
+#define AST_W_ENTERED		(AST_W_FEED + 3)
 // The blocks looked at as each was written, and the ones that went by before they could be.
-#define AST_W_SEEN		19
-#define AST_W_MISSED		20
+#define AST_W_SEEN		(AST_W_FEED + 4)
+#define AST_W_MISSED		(AST_W_FEED + 5)
 // The time of codec_stream_update(), in us: the calls, all of it, the longest call, and the time they were taken in.
-#define AST_W_CALLS		21
-#define AST_W_TIME		22
-#define AST_W_LONGEST		23
-#define AST_W_WALL		24
+#define AST_W_CALLS		(AST_W_FEED + 6)
+#define AST_W_TIME		(AST_W_FEED + 7)
+#define AST_W_LONGEST		(AST_W_FEED + 8)
+#define AST_W_WALL		(AST_W_FEED + 9)
 // AST_LATE's underruns after each stage, and AST_READS's results: a hash of what each way read, or 0.
-#define AST_W_RESULTS		25
+#define AST_W_RESULTS		(AST_W_FEED + 10)
 #define AST_RESULTS		6
 // Each block's hash as it is in sound RAM, the channels in turn.
-#define AST_W_HASHES		32
+#define AST_W_HASHES		(AST_W_RESULTS + AST_RESULTS)
 #define AST_HASHES_MAX		512
 #define AST_RECORD_WORDS	(AST_W_HASHES + AST_HASHES_MAX)
 
