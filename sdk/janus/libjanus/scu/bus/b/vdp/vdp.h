@@ -73,15 +73,16 @@ extern void vdp_sync_vblank_out_set(callback_handler_t callback_handler,
 extern void vdp_sync_vblank_in_after_set(callback_handler_t callback_handler,
   void *work);
 
-/* The queue runs on SCU DMA level 1, whose transfer byte count is 12 bits: one
- * transfer moves at most 4 KB, a count of 0 being the 4 KB, and a longer count
- * keeps its low 12 bits (the native emulator's SystemBus::_scuDmaCount, which
- * Sega Rally's palette DMAs measured; Yabause and Mednafen do the same).
- * vdp_dma_enqueue queues a longer copy as transfers of at most VDP_DMA_XFER_MAX
- * bytes, each a request of the queue (#198). */
-/// @brief The most bytes one transfer of the queue moves (4 KB): its SCU DMA level counts bytes in 12
-/// bits.
-#define VDP_DMA_XFER_MAX (0x1000)
+/* The queue runs as an indirect table on SCU DMA level 1 (vdp_sync.c), and an indirect entry's byte count has 20 bits
+ * on every level, 0 standing for 100000H (Sega Saturn Technical Bulletin #39, Figure 1; scu/dma.h's
+ * SCU_DMA_INDIRECT_LEN_MAX): one transfer moves up to 100000H bytes. #198's 4 KB came from a 12-bit count, which is
+ * levels 1 and 2's in direct mode only; the native emulator gave it to indirect entries too until #275, and #198's font
+ * of 7104 bytes, of which 3008 arrived, was measured there. On the native since, one level-1 indirect entry of 7104
+ * bytes moves all of them, and a direct level-1 transfer of the same count 3008 (sdk/tests/dma_list.py, dma_direct;
+ * #796). vdp_dma_enqueue queues a copy past 100000H as transfers of at most VDP_DMA_XFER_MAX bytes, each a request of
+ * the queue. */
+/// @brief The most bytes one transfer of the queue moves (100000H): an indirect entry's byte count has 20 bits.
+#define VDP_DMA_XFER_MAX (SCU_DMA_INDIRECT_LEN_MAX)
 
 /* The queue's requests a copy of len bytes takes. */
 /// @brief The number of the queue's requests a copy of len bytes takes.

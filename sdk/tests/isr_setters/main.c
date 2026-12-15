@@ -6,9 +6,9 @@
  *                  the first time the interrupt calls it. Before #741 GCC's LTO could find the setter's store
  *                  dead: nothing after it reads the storage, as the compiler sees the program, so the interrupt
  *                  called the old handler. sdk/tests/isr_setters.py reads what the disc writes to its debug port.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      13-12-2026
- *    Modified:     13-12-2026
+ *    Modified:     15-12-2026 (0.1.1: DMA_BYTES its own 4 KB, VDP_DMA_XFER_MAX being 100000H since #796)
  *    Author:       Sebastian Toyos
  */
 
@@ -50,9 +50,10 @@
 #define PREAMBLE_COUNT (3)
 #define LIST_COUNT     (PREAMBLE_COUNT + 1 + 1)
 
-/* The bytes the DMA discs move: VDP_DMA_XFER_MAX (vdp.h), the most one SCU-DMA transfer of Janus's queue moves; the
- * SCU's levels 1 and 2 move at most 4 KB (vdp.h's note on #198) */
-#define DMA_BYTES (VDP_DMA_XFER_MAX)
+/* The bytes the DMA discs move: 4 KB, the most a direct transfer of levels 1 and 2 moves, their byte count having 12
+ * bits in direct mode (Sega Saturn Technical Bulletin #39, Figure 1), which the end disc's level 2 transfer is. Until
+ * #796 it was VDP_DMA_XFER_MAX, then 4 KB too; the queue's transfers, indirect, now go to 100000H */
+#define DMA_BYTES (0x1000)
 /* Where they go: VDP2 VRAM bank B1's last 4 KB, which no plane of this program shows (it shows only the back colour,
  * user_init) */
 #define DMA_VDP2_DST VDP2_VRAM_ADDR(3, 0x01E000)
