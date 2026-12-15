@@ -4,9 +4,9 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.1.2: read_again by its reason, #821);
+ *    Modified:     15-12-2026 (0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
  *                  05-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -145,7 +145,7 @@ _record(void)
 static void
 _show(void)
 {
-	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.2 (#17), disc %d\n\n", AST_DISC);
+	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.3 (#17), disc %d\n\n", AST_DISC);
 	dbgio_printf("state %lu  frame %lu  failed %lu\n", (unsigned long)RECORD[AST_W_STATE],
 	    (unsigned long)_frames, (unsigned long)RECORD[AST_W_FAILED]);
 	dbgio_printf("underruns %lu, silent blocks %lu\n", (unsigned long)RECORD[AST_W_STATS],
@@ -163,6 +163,10 @@ _show(void)
 	    (unsigned long)RECORD[AST_W_STATS + 13]);
 	dbgio_printf("count %08lX hdr %08lX %08lX\n", (unsigned long)RECORD[AST_W_STATS + 14],
 	    (unsigned long)RECORD[AST_W_STATS + 15], (unsigned long)RECORD[AST_W_STATS + 16]);
+	dbgio_printf("xfer %08lX hirq %04lX\n cr %04lX %04lX %04lX %04lX\n", (unsigned long)RECORD[AST_W_STATS + 17],
+	    (unsigned long)RECORD[AST_W_STATS + 18], (unsigned long)RECORD[AST_W_STATS + 19],
+	    (unsigned long)RECORD[AST_W_STATS + 20], (unsigned long)RECORD[AST_W_STATS + 21],
+	    (unsigned long)RECORD[AST_W_STATS + 22]);
 	dbgio_printf("blocks seen %lu, missed %lu\n\nresults\n", (unsigned long)RECORD[AST_W_SEEN],
 	    (unsigned long)RECORD[AST_W_MISSED]);
 	for (uint32_t i = 0; i < AST_RESULTS; i++) {

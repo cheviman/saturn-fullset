@@ -4,7 +4,7 @@
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
  *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.2: read_again counted by its reason, #821);
+ *    Modified:     15-12-2026 (0.2.2: read_again counted by its reason, and the last failed transfer, #821);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
@@ -223,6 +223,14 @@ typedef struct codec_stream_stats {
 	uint32_t again_count;
 	/// The first frame header that wasn't the one the file must have there, its two words; 0 before one.
 	uint32_t bad_header[2];
+	/// The last transfer that failed (#821): cd_block_transfer_data()'s return, as a 32-bit word (-1, the block busy
+	/// before a command; a status byte with CD_STATUS_WAIT or CD_STATUS_REJECT; 0xAA, DRDY never came), and HIRQ and
+	/// CR1-CR4 read right after it, the answer of the command that failed or of the one before; 0 before one.
+	uint32_t xfer_error;
+	/// HIRQ read right after the last transfer that failed.
+	uint32_t xfer_hirq;
+	/// CR1-CR4 read right after the last transfer that failed.
+	uint32_t xfer_cr[4];
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
@@ -277,9 +285,9 @@ void codec_stream_update(void);
  */
 codec_stream_state_t codec_stream_state_get(void);
 
-/// @brief The play's figures so far; of the last one when none plays. A copy of 68 bytes.
+/// @brief The play's figures so far; of the last one when none plays. A copy of 92 bytes.
 ///
-/// @param stats Where the 68 bytes of play's figures are written.
+/// @param stats Where the 92 bytes of play's figures are written.
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.

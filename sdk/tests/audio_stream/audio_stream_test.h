@@ -74,7 +74,7 @@
 #define AST_W_STATE		4
 // codec_stream_stats_t, in its order.
 #define AST_W_STATS		5
-#define AST_STATS_WORDS		17
+#define AST_STATS_WORDS		23
 // The feed, at the last look: its address, and its block, its offset and the block the slot is in (ENTERED).
 #define AST_W_FEED		(AST_W_STATS + AST_STATS_WORDS)
 #define AST_W_BLOCK		(AST_W_FEED + 1)

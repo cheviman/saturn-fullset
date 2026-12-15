@@ -4,7 +4,7 @@
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
  *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.1: read_again counted by its reason, #821);
+ *    Modified:     15-12-2026 (0.2.1: read_again counted by its reason, and the last failed transfer, #821);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -53,6 +53,14 @@
 #define HALT_TRIES		200
 // The times a frame that isn't the expected one is read again from the disc.
 #define FRAME_TRIES		3
+// The CD block's registers read after a failed transfer (xfer_hirq, xfer_cr), offsets from CD_BLOCK() (scu/map.h), as
+// cd-block-internal.h has them, which isn't a public header.
+#define CD_REG16(off)		(*(volatile uint16_t *)CD_BLOCK(off))
+#define CD_HIRQ			0x0008UL
+#define CD_CR1			0x0018UL
+#define CD_CR2			0x001CUL
+#define CD_CR3			0x0020UL
+#define CD_CR4			0x0024UL
 // again_count's two counts (codec_stream_stats_t): Get Sector Number's count is CR4's, 16 bits.
 #define COUNT_SHIFT		16
 #define COUNT_MASK		0xFFFFUL
@@ -406,9 +414,17 @@ _sectors_take(uint32_t sectors)
 		if (_decoder.put - (_decoder.get & ~(uint32_t)SECTOR_MASK) > WINDOW_SIZE - SECTOR_SIZE) {
 			return;
 		}
-		if (cd_block_transfer_data(0, CODEC_STREAM_PARTITION, &_window[_decoder.put & (WINDOW_SIZE - 1)],
-		    SECTOR_SIZE) != 0) {
+		const int ret = cd_block_transfer_data(0, CODEC_STREAM_PARTITION,
+		    &_window[_decoder.put & (WINDOW_SIZE - 1)], SECTOR_SIZE);
+
+		if (ret != 0) {
 			_stats.again_transfer++;
+			_stats.xfer_error = (uint32_t)ret;
+			_stats.xfer_hirq = CD_REG16(CD_HIRQ);
+			_stats.xfer_cr[0] = CD_REG16(CD_CR1);
+			_stats.xfer_cr[1] = CD_REG16(CD_CR2);
+			_stats.xfer_cr[2] = CD_REG16(CD_CR3);
+			_stats.xfer_cr[3] = CD_REG16(CD_CR4);
 			_read_again();
 			return;
 		}

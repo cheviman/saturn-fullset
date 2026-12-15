@@ -111,14 +111,16 @@ SEED = 17
 STATES = ("stopped", "starting", "playing", "failed")
 STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "sectors_ahead", "sectors_ahead_min",
 	"sectors", "loops", "resumed", "read_again", "again_fewer", "again_more", "again_transfer", "again_frame",
-	"again_count", "bad_header_0", "bad_header_1")
+	"again_count", "bad_header_0", "bad_header_1", "xfer_error", "xfer_hirq", "xfer_cr1", "xfer_cr2", "xfer_cr3",
+	"xfer_cr4")
 
 def again_text(stats):
 	"""read_again by its reason (#821), as the disc's screen shows it."""
 	count = stats["again_count"]
 	return (f"read again: {stats['again_fewer']} fewer, {stats['again_more']} more, {stats['again_transfer']} transfer, "
 		f"{stats['again_frame']} frame; last count {count >> 16} against {count & 0xFFFF}, first bad header "
-		f"{stats['bad_header_0']:08X} {stats['bad_header_1']:08X}")
+		f"{stats['bad_header_0']:08X} {stats['bad_header_1']:08X}; last failed transfer {stats['xfer_error']:08X}, HIRQ "
+		f"{stats['xfer_hirq']:04X}, CR1-CR4 " + " ".join(f"{stats[f'xfer_cr{n}']:04X}" for n in range(1, 5)))
 
 
 # A sound's first outputs, while the key on's attack lasts (sound_stream_analysis.py's ATTACK).

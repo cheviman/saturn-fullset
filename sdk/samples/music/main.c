@@ -4,9 +4,9 @@
  *                  (codec/stream.h) while the program's screen moves. It has an introduction and loops to the sample
  *                  after it. B reads a file meanwhile, as a game that loads does, and A stops the music and starts it
  *                  again. The screen has the stream's figures, and the time its update takes each frame.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.1.2: read_again by its reason, #821);
+ *    Modified:     15-12-2026 (0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
  *                  03-12-2026 (#424 the MAC control)
  *    Author:       Sebastian Toyos
  */
@@ -85,7 +85,7 @@ _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 	codec_stream_stats_t stats;
 
 	codec_stream_stats_get(&stats);
-	dbgio_printf("\x1b[2J\x1b[1;1Hmusic from the disc 0.1.2 (#17)\n\n");
+	dbgio_printf("\x1b[2J\x1b[1;1Hmusic from the disc 0.1.3 (#17)\n\n");
 	dbgio_printf("%s, %lu loops\n\n", _state_names[codec_stream_state_get()], (unsigned long)stats.loops);
 	dbgio_printf("underruns      %lu\n", (unsigned long)stats.underruns);
 	// The least is UINT32_MAX until there is one, which %ld shows as -1.
@@ -96,8 +96,12 @@ _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 	// read_again by its reason, the last count and the first bad header (#821).
 	dbgio_printf(" fewer %lu more %lu xfer %lu frame %lu\n", (unsigned long)stats.again_fewer,
 	    (unsigned long)stats.again_more, (unsigned long)stats.again_transfer, (unsigned long)stats.again_frame);
-	dbgio_printf(" count %08lX\n hdr %08lX %08lX\n\n", (unsigned long)stats.again_count,
+	dbgio_printf(" count %08lX\n hdr %08lX %08lX\n", (unsigned long)stats.again_count,
 	    (unsigned long)stats.bad_header[0], (unsigned long)stats.bad_header[1]);
+	// The last transfer that failed: its return, HIRQ and CR1-CR4 after it (#821).
+	dbgio_printf(" xfer %08lX hirq %04lX\n cr %04lX %04lX %04lX %04lX\n\n", (unsigned long)stats.xfer_error,
+	    (unsigned long)stats.xfer_hirq, (unsigned long)stats.xfer_cr[0], (unsigned long)stats.xfer_cr[1],
+	    (unsigned long)stats.xfer_cr[2], (unsigned long)stats.xfer_cr[3]);
 	dbgio_printf("update: %lu us a frame\n", (unsigned long)(time / SHOW_FRAMES));
 	dbgio_printf("        %lu us the longest\n\n", (unsigned long)longest);
 	dbgio_printf("A: stop, or play from the start\n");
