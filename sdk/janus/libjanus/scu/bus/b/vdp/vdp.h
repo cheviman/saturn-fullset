@@ -105,11 +105,12 @@ extern void vdp_dma_enqueue(void *dst, const void *src, size_t len);
 /// @brief Queues one transfer of len bytes as it is given, with no split: the frame's list copies it at the next
 /// V-blank-in.
 /// @details A transfer table's byte count has 20 bits on every SCU DMA level, 0 being the largest, 100000H (#275):
-/// len 0 is refused.
+/// len 0 is refused, and so is a len over SCU_DMA_INDIRECT_LEN_MAX, 100000H, which would wrap (#797).
 /// @param dst The destination address.
 /// @param src The source address.
-/// @param len The number of bytes, 1 or more.
-/// @return true when queued; false when the list is full or len is 0, and then nothing is written.
+/// @param len The number of bytes, 1 to SCU_DMA_INDIRECT_LEN_MAX.
+/// @return true when queued; false when the list is full or len is 0 or over 100000H, and then nothing is
+/// written.
 /// @par Example
 /// @code{.c}
 /// static uint8_t line[64];

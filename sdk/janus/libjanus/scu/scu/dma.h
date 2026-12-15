@@ -231,6 +231,12 @@ typedef enum scu_dma_update {
 /// scu_dma_xfer_t.src in the table @em will result in the machine locking up.
 #define SCU_DMA_INDIRECT_TABLE_END (0x80000000UL)
 
+/* An indirect table entry's byte count has 20 bits on every level, 0 standing for the largest, 100000H (Sega Saturn
+ * Technical Bulletin #39, 06-05-1996, Figure 1, htmlsaturn's docs/Sattechs.md; #275). A longer count would keep only
+ * its low 20 bits (#797). */
+/// @brief The most bytes one entry of an indirect table moves on any level: 100000H, written as its low 20 bits, 0.
+#define SCU_DMA_INDIRECT_LEN_MAX (0x00100000UL)
+
 /// @brief Different busses.
 typedef enum scu_dma_bus {
     /// @brief None.
