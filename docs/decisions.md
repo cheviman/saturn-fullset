@@ -12347,6 +12347,31 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   on the native (2657 and 3449 FRT ticks for 1024 calls). Not measured: the console. The native's quotient read
   doesn't wait yet for the division (#591), so it breaks fewer than the console would.
 
+### A Janus callback slot belongs to one CPU; a slot both CPUs touch takes callback_shared_* (#781, #794, 14-12-2026)
+
+- **The gap:** the SCU slots (vdp_sync's V-blank and VDP1 callbacks, its DMA queue's callback list, scu_dma's level
+  ends) are read by SCU interrupts, which reach only the master (SCU User's Manual, Figure 1.2, p. 3), but their public
+  setters took any CPU's call, and the slave's store sat in its own cache where the master's handler couldn't see it.
+- **Decided:** every Janus `callback_t` belongs to one CPU. The SCU slots are the master's: their setters (vdp_sync's
+  eight, `vdp_dma_callback_add`/`remove` among them, and `scu_dma_level_end_set`) assert
+  `cpu_dual_executor_get() == CPU_MASTER`, which libjanus keeps in Release. The DMAC and SCI tables are one per CPU, as
+  they were. A one-CPU slot is set with SR 15 and read plainly; a list is taken and cleared one slot at a time with SR
+  15 (`callback_list_process_clear`). A slot a program has both CPUs touch takes `callback_shared_set` /
+  `callback_shared_call` (and `callback_list_shared_*` for a list): one TAS.B lock with SR 15, cache-through reads, the
+  handler called outside the lock, not from an NMI. No SDK code calls an SCU slot's setter from the slave (s06-irq's
+  grep of the libraries, samples and tests for the setters and the slave's entries).
+- **Dead:** a lock on every slot (4146378a): about 200 cycles more per V-blank-in, and sgl_system's intf_f1_6400 gave
+  7 slSynch where the console's record gives 6. One checked setter in callback-list.c (`callback_master_set`): the
+  code it moved made intf_f1_6400 give 7 again, with 5 instructions more on its path. Passing a list's empty slots
+  with one unlocked read: no gain a layout move doesn't hide (about 30 cycles).
+- **The check** (native, BIOS 1.01a, Windows, on 6a27c936): isr_race's dual disc, the slave setting a shared slot and
+  adding to a shared list while the master's FRT interrupt calls them: 0 mixed and 0 stale pairs in 16481 calls, 20000
+  callbacks added and 20000 called; its control, the same cases on the one-CPU functions, 8725 stale of 17508 and a
+  list that never ends. The V-blank-in against 7a3a4965: sgl_handover's handler 1353-1363 cycles in frames without
+  the block (1285-1297), vdp_sync's 597-604 with a callback (587-600) and 551-563 without (518-525). intf_f1_6400
+  keeps 114 cycles from the IST write to the V-blank-out (141 at 7a3a4965): Janus starts slIntFunction's function at
+  +1500 to +1900, the record SGL's at +297, and a layout move eats tens of cycles of that margin (#804).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -13671,3 +13696,57 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
       controls failing as they must in the emulator lanes; the vdp2 host test failed there before 955bf720. Then one
       at a time: `sgl_slave.py`, `sgl_sys.py`, `sgl_window.py` and their controls, `sgl_system.py`'s tvmd and intback
       controls, and the input sample's 14 cases: all as they must.
+- **Round sdk01-r6, 15-12-2026** (#746, #778, #779, #781, #782, #783, #784, #788, #794, #802: 10 issues closed,
+  all in the SDK 0.1 milestone; #780 stays open, its Done when needs the console). Five branches cut from main
+  7a3a4965, merged into `emu-join` in s484c's join worktree, in this order, each by its tip: s06-divu 78d4346f (#782,
+  #783), s06-dma 38b3fab2 (#784, #788), s06-irq 4964fd04 (#781, and #780's console disc), s06-smpc ae826814 (#779,
+  #778) and s06-stack a857cf1a (#746). No merge had a conflict. origin/main at 41739f70 (#332's window, emu/src/app
+  and its tests, no SDK file) merged in before the checks. After the first run, s06-irq again 6a27c936 (#781 redone,
+  #794). The coordinator's commits: 78fea618 (libsgl's transfer.c takes sgl_layout.h's SGL_TRANS_LIST_ENTRIES, one
+  definition with #746's), 23b6c02c (the README's frame transfer list and its check, dma_list), 1d4471ba and 4690d82f
+  (slTransferEntry's doc comment and its @return: the docs check had failed on the undocumented declaration since
+  0b06fdd7), 05e756aa (sgl_list's test puts SortList on the contract's 32768 boundary, #802).
+  - **Decided in the round:**
+    - #788: libsgl keeps SGL's 2-byte write step for every copy as an SGL exception (Sebas, 14-12); Janus's frame list
+      gives each copy its destination's step and takes a room and a step a program sets. The 2-byte controls can't
+      fail on the native until #785.
+    - #779, #778, #781 and #794: their entries above. #781's first lock (a TAS.B lock on every slot) was redone after
+      the join's run: the SCU slots are the master's, a slot both CPUs touch takes callback_shared_*.
+    - #783: pagep goes (nothing called it, memb does the same, #121 had chosen memb). #746: libsgl's start gives
+      stack_end 060FB900, above the transfer list's 240 bytes.
+    - #780, pending: on the native, BIOS 1.01a's scu_ic_mask_chg resets the IST bit of what it unmasks, 4 of 4 runs;
+      the console disc scu_mask_chg is built, and the decision on Janus's timer setters waits for its answer.
+  - **Measured:**
+    - First run, the five branches and origin/main (e641127c): Windows build, 677 programs hashed, 677 of 677 moved
+      since 7a3a4965; Linux (WSL, 3609 s) 677 hashes equal to Windows's. It found four faults:
+      - sgl_system's intf_f1_6400 gave 7 slSynch where the console's record gives 6, in the whole run and in its
+        word, twice and empty controls. Branch by branch: s06-irq's build alone gave 7, s06-dma's and s06-smpc's 6:
+        #781's lock, about 200 cycles more per V-blank-in. Sent back to s06-irq: 6a27c936 (#794).
+      - sgl_list's depth program didn't link (sgl.x's assert at 060FB800): the test's SortList on a 64 KB boundary
+        sat behind a 0xFCC8-byte fill once the round's code moved it, `.bss` 0x44320 to 0x53A70 bytes (#802).
+      - the docs check, on Linux: slTransferEntry undocumented in sl_def.h.
+      - crash_symbols_default: a multi-config install can't find janus.vsix; round s04's join had failed the same
+        (#803). crash.py's 28 failures are #679's, as s06-smpc's notes list them.
+    - Second run, f8395ec1 (6a27c936 merged, 05e756aa, slTransferEntry's comment): cut by the PC's hard reset at about
+      23:40 (Kernel-Power 41, no bugcheck); the rest ran one platform at a time, run.py keeping what had passed at
+      that tree. Windows: build, 677 hashes, equal to Linux's; the 28 host tests on MSVC; in three lanes 39
+      commands, 27 ok and 12 controls failing as they must, none failed; then one at a time dma_list,
+      crash_slave_hold (every check but frame 0's line, #679), sgl_slave, sgl_sys and sgl_window with their controls,
+      sgl_system's tvmd and intback controls and the input sample's 14 cases: all as they must. Linux: 27 steps exit 0
+      before the reset (the smpc and sprite_vram host tests with gcc and clang, smpc_race, smpc_settime, isr_race,
+      isr_setters, vdp_frame, vdp_sync, sgl_handover, dma_list) besides the docs check; after it the build checked
+      whole (its hashes as before the reset, a build that found nothing to do), then stack, sgl_events, sgl_system,
+      sgl_slave, sgl_sys, sgl_window, bss_overflow, start_options, first_state and sgl_list, exit 0, 1208 s. The
+      docs check on 4690d82f: PASS, 0 warnings.
+  - **Not run:** the rest of the whole list's emulator checks (every program's hash moved, but those checks aren't
+    the round's), the ext lane (installed Janus, libgimbal, sh4zam, the examples, Jo Engine), emu's ctest (the round
+    doesn't touch emu/), the controls on Linux (judged on Windows), macOS, the console (#780's disc waits for Sebas's
+    SAROO run).
+  - **Filed:**
+    - #791-#801, the sessions' proposals (SDK 0.1): intback_call's IREG1 mask, smpc_smc_wait(true)'s window, a lock a
+      stopped CPU holds, callback_call's cost (#794, closed in the round), scu_dma_transfer's 2-byte step, the 4 KB
+      split, the 20-bit count's wrap, an indirect table's boundary note, dma.h's DSTA literals, the queue's
+      request alloc, a header left in a reused build folder's stage.
+    - #802 (closed in the round), #803 (crash_symbols_default's janus.vsix), #804 (Janus starts slIntFunction's
+      function at +1500 to +1900 cycles, SGL's record at +297), #805 (a one-CPU callback_call mixing two pairs when a
+      higher interrupt sets its slot).
