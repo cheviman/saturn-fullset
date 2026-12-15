@@ -18,7 +18,7 @@
 dma_queue_t *
 dma_queue_alloc(void)
 {
-    return __dma_queue_request_alloc(malloc);
+    return __dma_queue_request_alloc(malloc, memalign);
 }
 
 void

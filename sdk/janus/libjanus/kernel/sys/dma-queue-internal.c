@@ -15,7 +15,7 @@
 dma_queue_t *
 __dma_queue_alloc(void)
 {
-    return __dma_queue_request_alloc(__malloc);
+    return __dma_queue_request_alloc(__malloc, __memalign);
 }
 
 void
@@ -37,11 +37,16 @@ __dma_queue_deinit(dma_queue_t *queue)
 }
 
 dma_queue_t *
-__dma_queue_request_alloc(malloc_func_t malloc_func)
+__dma_queue_request_alloc(malloc_func_t malloc_func, memalign_func_t memalign_func)
 {
     dma_queue_t * const queue = malloc_func(sizeof(dma_queue_t));
 
-    dma_queue_init(queue);
+    /* dma_queue_alloc's documented NULL: init asserts on a NULL queue */
+    if (queue == NULL) {
+        return NULL;
+    }
+
+    __dma_queue_request_init(queue, memalign_func);
 
     return queue;
 }
@@ -51,7 +56,7 @@ __dma_queue_request_free(dma_queue_t *queue, free_func_t free_func)
 {
     assert(queue != NULL);
 
-    dma_queue_deinit(queue);
+    __dma_queue_request_deinit(queue, free_func);
 
     free_func(queue);
 }
