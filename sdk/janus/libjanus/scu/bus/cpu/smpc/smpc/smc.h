@@ -11,6 +11,7 @@
  *               14-12-2026 (Sebastian Toyos: the parameters and COMREG written under the take's mask, smpc_smc_send and
  *               smpc_smc_hold, #779)
  *               14-12-2026 (Sebastian Toyos: smpc_smc_abandon, a failed CPU's lock given back, #778)
+ *               15-12-2026 (Sebastian Toyos: INTBACK's IREG1 mask keeps bit 7, P2MD1, #791)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -85,11 +86,12 @@ typedef enum cpu_smpc_cmd {
 /// (00H or 01H, ST-169-R1, INTBACK's parameters, p. 37).
 #define SMPC_SMC_INTBACK_IREG0_MASK 0x01
 
-/// INTBACK's IREG1 as smpc_smc_intback_call() takes it: bits 6-0, the mask it has always had (ST-169-R1, p. 37:
-/// P2MD1-P2MD0 in bits 7-6, P1MD1-P1MD0 in 5-4, PEN in 3, OPE in 1).
-/// //? Bit 7 is P2MD1: port 2's 0-byte mode (P2MD 11) can't be asked for through this call. Why it is dropped is not
-/// known; Janus's own INTBACK (smpc_peripheral.c) writes IREG1 itself.
-#define SMPC_SMC_INTBACK_IREG1_MASK 0x7F
+/// INTBACK's IREG1 as smpc_smc_intback_call() takes it: the fields ST-169-R1 defines on p. 37, P2MD1-P2MD0 in bits 7-6,
+/// P1MD1-P1MD0 in 5-4, PEN in 3 and OPE in 1. Bits 2 and 0 can't be written (the figure marks them "---") and go out
+/// as 0. Bit 7 is in the mask: a port's 0-byte mode is mode 11, "the port is not accessed" and left out of the result
+/// (p. 37, figure 3.11 on p. 63), and port 2's has P2MD1 at 1 (#791; the mask was 7FH before, and 11 came out as 01,
+/// 255-byte mode).
+#define SMPC_SMC_INTBACK_IREG1_MASK 0xFA
 
 /// INTBACK's IREG2, always F0H (ST-169-R1, INTBACK's parameters, p. 38).
 #define SMPC_SMC_INTBACK_IREG2 0xF0
@@ -257,7 +259,7 @@ smpc_smc_ckchg352_call(void)
 /// @warning Do not use this function, as Janus uses this function to SMPC status
 /// and fetch peripheral data.
 /// @param ireg0 Value written to IREG(0), masked to bit 0.
-/// @param ireg1 Value written to IREG(1), masked to bits 0-6.
+/// @param ireg1 Value written to IREG(1), masked to bits 7-4, 3 and 1 (@ref SMPC_SMC_INTBACK_IREG1_MASK).
 /// @return Always 0; the function does not wait for the command to finish.
 static inline uint8_t __always_inline
 smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
