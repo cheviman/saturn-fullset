@@ -8,9 +8,11 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.1.0
+Version:      0.2.0
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's key with its fraction and its
+              corners against a window, run limits_options, #543, #545)
+              09-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d_model.py [--cc gcc] [--keep DIR]
@@ -28,7 +30,9 @@ exact integers, not from a run:
   product with corner A at 0 or more; a one-sided face whose back is seen is left out;
 - a face's depth: the least, the greatest, or the four's sum shifted right by 2; its key the depth's whole part,
   rounded down, 16 bits; or the last drawn face's key, and none drawn, the face left out;
-- kept when key * 2^16 >= near, or > near >> shift with the near-clip bit, and <= far;
+- kept when key * 2^16 >= near, or > near >> shift with the near-clip bit, and <= far; with near_whole near's
+  whole part, with near_clip_fraction a near-clip face's key with its depth's fraction under it, and with a
+  near-clip window a near-clip face with all four corners outside it (edges inside) left out;
 - the command: the attribute's CMDCTRL, CMDPMOD, CMDCOLR, CMDGRDA; the texture's CMDSRCA and CMDSIZE; a lit face's
   colour by mic3d/shade_rules.h's one level, the light turned by the rotation transposed, from the back if its back
   is seen; a cued face's Gouraud bit and level by the shift; corners A to D; put once after; the other words as
@@ -128,13 +132,22 @@ CONTROLS = [
 		"(void)sum;\n\treturn (fix16_t)(((int64_t)least + greatest) >> 1);"),
 	("the key rounded down", "mic3d/model_draw.h", "return (uint16_t)(depth >> MODEL_FIX16_SHIFT);",
 		"return (uint16_t)((depth + 0x8000) >> MODEL_FIX16_SHIFT);"),
-	("the key before", "model_draw.c", "(rule == MODEL_DEPTH_PREVIOUS) ? key :", "(rule == MODEL_DEPTH_PREVIOUS) ? (uint16_t)(key + 1) :"),
+	("the key before", "model_draw.c", "(rule == MODEL_DEPTH_PREVIOUS) ? depth :",
+		"(rule == MODEL_DEPTH_PREVIOUS) ? (fix16_t)(depth + MODEL_FIX16_FRACTION + 1) :"),
 	("no key before, not drawn", "model_draw.c", "if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tcontinue;",
-		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tkey = (uint16_t)((view->near >> MODEL_FIX16_SHIFT) + 1);"),
-	("at least the near limit", "mic3d/model_draw.h", "} else if (depth < near) {", "} else if (depth <= near) {"),
-	("the near limit shifted for a near-clip face", "mic3d/model_draw.h", "if (depth <= (int64_t)(near >> near_clip_shift)) {",
-		"if (depth < near) {"),
-	("the far limit kept", "mic3d/model_draw.h", "return (depth <= far);", "return (depth < far);"),
+		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tdepth = (fix16_t)(view->near + MODEL_FIX16_FRACTION + 1);"),
+	("at least the near limit", "mic3d/model_draw.h", "} else if (at < near) {", "} else if (at <= near) {"),
+	("the near limit shifted for a near-clip face", "mic3d/model_draw.h", "return near_clip ? (near >> view->near_clip_shift) : near;",
+		"return near;"),
+	("the far limit kept", "mic3d/model_draw.h", "return (at <= view->far);", "return (at < view->far);"),
+	("the near limit's whole part", "mic3d/model_draw.h", "view->near_whole ? (int64_t)(view->near",
+		"false ? (int64_t)(view->near"),
+	("the whole part shifted in 16.16", "mic3d/model_draw.h", "return near_clip ? (near >> view->near_clip_shift) : near;",
+		"return near_clip ? (((near >> MODEL_FIX16_SHIFT) >> view->near_clip_shift) << MODEL_FIX16_SHIFT) : near;"),
+	("a near-clip face's fraction", "mic3d/model_draw.h",
+		"(near_clip && view->near_clip_fraction) ?", "false ?"),
+	("a near-clip face's corners", "model_draw.c", "if (near_clip && (view->near_clip_window != NULL)", "if (false"),
+	("the window's edges inside", "mic3d/model_draw.h", "(corners[c]->x <= window->right)", "(corners[c]->x < window->right)"),
 	("the near-clip bit", "model_draw.c", "(options & layout->near_clip) != 0", "false"),
 	("the face's record size", "model_draw.c", "_record(model->faces, k,\n\t\t    model->face_bytes)",
 		"_record(model->faces, k,\n\t\t    sizeof(model_face_t))"),
@@ -227,6 +240,7 @@ def expected(model, counts):
 
 	drawn = False
 	key = 0
+	depth_before = 0
 	commands = 0
 	for k, face in enumerate(model["faces"]):
 		attribute = model["attributes"][k if model["own"] else 0]
@@ -237,27 +251,35 @@ def expected(model, counts):
 			continue
 		depths = [placed[c][0][2] for c in face["corners"]]
 		if rule == DEPTH_PREVIOUS:
-			face_key = key
+			depth = depth_before
 			counts["previous"] += 1
 		else:
 			depth = {DEPTH_LEAST: min(depths), DEPTH_GREATEST: max(depths)}.get(rule, sum(depths) >> 2)
-			face_key = (depth >> FIX16_SHIFT) & 0xFFFF
-		at = face_key << FIX16_SHIFT
+		face_key = (depth >> FIX16_SHIFT) & 0xFFFF
 		near_clip = (options & BIT_NEAR_CLIP) != 0
+		at = (face_key << FIX16_SHIFT) | ((depth & FRACTION) if near_clip and model["near_clip_fraction"] else 0)
+		near = (model["near"] & ~FRACTION) if model["near_whole"] else model["near"]
 		if near_clip:
-			near_ok = at > (model["near"] >> model["near_clip_shift"])
+			near_ok = at > (near >> model["near_clip_shift"])
 		else:
-			near_ok = at >= model["near"]
+			near_ok = at >= near
 		if not near_ok:
 			counts["near clip, left out" if near_clip else "near, left out"] += 1
 			continue
 		if at > model["far"]:
 			counts["far, left out"] += 1
 			continue
+		if near_clip and model["window"] is not None:
+			left, top, right, bottom = model["window"]
+			if not any(left <= placed[c][1] <= right and top <= placed[c][2] <= bottom for c in face["corners"]):
+				counts["four corners outside, left out"] += 1
+				continue
 		if at == model["far"]:
 			counts["key at the far limit, kept"] += 1
-		if (not near_clip) and at == model["near"]:
+		if (not near_clip) and at == near:
 			counts["key at the near limit, kept"] += 1
+		if near_clip and model["near_clip_fraction"] and (depth & FRACTION):
+			counts["near clip with a fraction, kept"] += 1
 		both = (attribute["plane"] & BIT_DOUBLE) != 0
 		lit = (options & BIT_LIGHT) != 0 and model["light"] is not None
 		back = False
@@ -272,6 +294,7 @@ def expected(model, counts):
 			counts["back, left out"] += 1
 			continue
 		key = face_key
+		depth_before = depth
 		drawn = True
 		words = [(COMMAND_BASE + COMMAND_STEP * commands + w) & 0xFFFF for w in range(COMMAND_WORDS)]
 		words[WORD_CTRL] = attribute["ctrl"]
@@ -345,6 +368,12 @@ def model_random(rng, run):
 				(near_units >> 2), (near_units >> 2) + 1, far_units - 1, far_units, far_units + 1,
 				rng.randint(near_units, far_units)))
 			p = [rng.randint(-40, 40) << FIX16_SHIFT, rng.randint(-40, 40) << FIX16_SHIFT, max(z, 1) << FIX16_SHIFT]
+			if run.get("fractions") and rng.random() < 0.6:
+				# a fraction on either side of the whole unit, so a key with its fraction falls by the limits
+				p[2] = max(p[2] + rng.choice((-1, 1, rng.randint(-FRACTION, FRACTION))), 1)
+			elif run.get("fractions") and rng.random() < 0.3:
+				# about the near limit's whole part halved in 16.16, which an odd one puts at a half
+				p[2] = max((((near_units << FIX16_SHIFT) >> 1) + rng.choice((-1, 0, 1, 0x2000))), 1)
 		else:
 			p = [rng.randint(-40 * FIX16_ONE, 40 * FIX16_ONE) for _ in range(3)]
 		view_z = dot_floor(rotation[2], p) + translation[2]
@@ -370,24 +399,48 @@ def model_random(rng, run):
 			"pmod": rng.randrange(0x10000), "colr": rng.randrange(0x10000), "grda": rng.randrange(0x10000),
 			"ctrl": rng.randrange(0x10000)})
 	levels = rng.randint(2, 6)
-	return {
+	model = {
 		"rotation": rotation, "translation": translation,
 		"projection": projection,
 		"distance": rng.randint(100 * FIX16_ONE, 300 * FIX16_ONE),
 		"whole": run.get("whole", True),
 		"cull": run.get("cull", CULL_NORMAL_POINT),
 		"near": near, "near_clip_shift": run.get("near_clip_shift", 1), "far": far,
+		"near_whole": run.get("near_whole", False), "near_clip_fraction": run.get("near_clip_fraction", False),
+		"window": None,
 		"light": None if run.get("dark") else unit(rng),
 		"cue": None if run.get("dark") else {"near": rng.randint(0, 120), "range": rng.randint(levels - 2, levels + 6),
 			"levels": levels, "table": rng.randrange(0x2000)},
 		"own": run.get("own", True),
 		"points": points, "faces": faces, "attributes": attributes, "textures": textures}
+	if run.get("window"):
+		model["window"] = window_random(rng, model)
+	return model
+
+
+def window_random(rng, model):
+	"""A near-clip window for a model: a small one, one every corner is inside (the limits alone decide), or one
+	whose right and bottom edges go through a corner of the model, which is inside."""
+	choice = rng.random()
+	if choice < 0.35:
+		w = rng.randint(20, 160)
+		return (-w, -w * 3 // 4, w - 1, w * 3 // 4 - 1)
+	if choice < 0.65:
+		return (-0x7FFF, -0x7FFF, 0x7FFF, 0x7FFF)
+	p = rng.choice(model["points"])
+	view = [s32(dot_floor(model["rotation"][j], p) + model["translation"][j]) for j in range(3)]
+	d = s32(model["distance"] & ~FRACTION) if model["whole"] else model["distance"]
+	scale = toward_zero(d * FIX16_ONE, view[2])
+	x, y = s16((view[0] * scale) >> 32), s16((view[1] * scale) >> 32)
+	return (max(x - 200, -0x8000), max(y - 200, -0x8000), x, y)
 
 
 def model_lines(m):
 	r = m["rotation"]
 	lines = ["matrix " + " ".join(str(v) for v in (*r[0], *r[1], *r[2], *m["translation"])),
 		f"view {m['projection']} {m['distance']} {int(m['whole'])} {m['cull']} {m['near']} {m['near_clip_shift']} {m['far']}",
+		f"limits {int(m['near_whole'])} {int(m['near_clip_fraction'])} "
+		+ ("0 0 0 0 0" if m["window"] is None else "1 " + " ".join(str(v) for v in m["window"])),
 		"light " + ("0 0 0 0" if m["light"] is None else "1 " + " ".join(str(v) for v in m["light"])),
 		"cue " + ("0 0 0 0 0" if m["cue"] is None else
 			f"1 {m['cue']['near']} {m['cue']['range']} {m['cue']['levels']} {m['cue']['table']}"),
@@ -411,6 +464,8 @@ RUNS = {
 	"first": ({"kind": "random", "own": False}, 20),
 	"limits": ({"kind": "limits"}, 80),
 	"limits_quarter": ({"kind": "limits", "near_clip_shift": 2}, 40),
+	"limits_options": ({"kind": "limits", "fractions": True, "near_whole": True, "near_clip_fraction": True,
+		"window": True}, 120),
 	"dark": ({"kind": "random", "dark": True}, 15),
 }
 
@@ -444,7 +499,8 @@ def check(exe, models_by_run, errors=20, quiet=False):
 	for name, models in models_by_run.items():
 		counts = {k: 0 for k in ("drawn", "back, left out", "near, left out", "near clip, left out", "far, left out",
 			"key at the near limit, kept", "key at the far limit, kept", "previous", "previous, none before",
-			"lit from the front", "lit from the back", "textured", "depth cue")}
+			"lit from the front", "lit from the back", "textured", "depth cue", "four corners outside, left out",
+			"near clip with a fraction, kept")}
 		lines = [line for m in models for line in model_lines(m)]
 		want = [line for m in models for line in expected(m, counts)]
 		r = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True)

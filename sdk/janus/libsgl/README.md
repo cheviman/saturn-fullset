@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.26.0
+	Version:      0.27.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -30,6 +30,8 @@
 	              placement of the cycle patterns, #616; Sebas's rulings on #615's 640 and 704 span and #616's F,
 	              #615, #616; 0.26.0: slInitSystem's state is Janus's first state, the base state and the cells
 	              Janus's, #584)
+	              15-12-2026 (0.27.0: slSetDepthTbl over libmic3d's model_depth_cue_table, #544; the interface's
+	              counts as interface.json has them now, DEGtoANG and CL16Look among them, #546)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -73,7 +75,7 @@ to a table number. Both are functions of their inputs alone in `mic3d/shade_rule
 `render_depth_shift_grda`), which libmic3d's `model_draw` calls (#586) for each UseLight and UseDepth face of
 `polygon.c`'s models with SGL's values as they
 were given: the model's matrix, slLight's light, the face's normal, the side its Single_Plane test finds and its
-colour; slSetDepthLimit's near, depth and step, and slSetDepthTbl's table number (0, polygon.md). libsgl computes
+colour; slSetDepthLimit's near, depth and step, and slSetDepthTbl's table number (0 before any call, polygon.md). libsgl computes
 none of it; what stays libsgl's is SGL's: its light and limits, their defaults before any call, and which faces
 take them.
 
@@ -286,10 +288,10 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 9 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slSetDepthTbl, slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
+| polygon | 17 | 10 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
 
-- The interface: 197 functions, 97 types, 144 constants, 43 macros, 34 variables, as `interface.json` has
+- The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
   them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
 - The functions come module by module, from `spec/sgl/<module>.md`:
   - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. On the native, `py

@@ -1,9 +1,9 @@
 /**
  *    Name:         polygon.c
  *    Description:  SGL's models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, and the
- *                  options of a face, slLight and slSetDepthLimit (#508), from spec/sgl/polygon.md, with each rule's
+ *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), from spec/sgl/polygon.md, with each rule's
  *                  records in spec/sgl/records/, over libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -16,6 +16,8 @@
  *                  mic3d/shade_rules.h, with SGL's values, #580)
  *                  09-12-2026 (0.6.0: the model is drawn by libmic3d's model_draw, mic3d/model_draw.h, with SGL's choices
  *                  as its options and SGL's layouts and work area as its arguments; libsgl computes nothing, #586)
+ *                  15-12-2026 (0.7.0: the near plane's whole part, UseNearClip's key with its fraction and its four
+ *                  corners against the window, #543, #545; slSetDepthTbl, #544; slInitSystem's light, #546)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -40,16 +42,19 @@
  *
  *    SGL's choices among model_draw's options (polygon.md since #386):
  *    - The projection: with perspective (slPutPolygon, slPutPolygonS, slPutPolygonX), MODEL_PROJECTION_PERSPECTIVE
- *      with the screen's distance and its fraction cleared, distance_whole (735 of 735 quads; with the fraction kept
- *      5 miss: after slPerspective(DEGtoANG(60.0)) the distance is 01150000 where MsScreenDist holds 011535DB); each
- *      point after the matrix keeps its 16.16 fraction. Without (slDispPolygon), MODEL_PROJECTION_SHIFT.
+ *      with the screen's distance and its fraction cleared, distance_whole (polygon.md, "The projection", #543: the
+ *      1024 quads of records/list_projection.txt; with the fraction kept 447 miss: after slPerspective(DEGtoANG(60.0))
+ *      the distance is 01150000 where MsScreenDist holds 011535DB); each point after the matrix keeps its 16.16
+ *      fraction. Without (slDispPolygon), MODEL_PROJECTION_SHIFT.
  *    - Which side is the front: with perspective, MODEL_CULL_NORMAL_POINT (the normal and the point its Vertices[0]
  *      names, both after the matrix); without, MODEL_CULL_NORMAL_Z (600 of 600 faces each).
  *    - The key's depth: ATTR's sort byte under SGL_SORT_MASK, SORT_BFR, SORT_MIN, SORT_MAX and SORT_CEN, which
  *      are MODEL_DEPTH_PREVIOUS, _LEAST, _GREATEST and _MEAN in that order (polygon.md, "The depth of the key").
- *    - Near and far are the key's: at least the near plane, or above half of it with UseNearClip
- *      (SGL_NEAR_CLIP_SHIFT), and not past the near plane plus slWindow's fifth argument (list.c's far plane); its
- *      corners are never moved to a plane (576 faces).
+ *    - Near and far are the key's (polygon.md, "Near and far are the key's", #543, and slNearClipFlag's "The rule at
+ *      every level", #545): the key's whole part at least the near plane's whole part (near_whole), or with
+ *      UseNearClip the key with its fraction (near_clip_fraction) above half the near plane's whole part
+ *      (SGL_NEAR_CLIP_SHIFT) and not with its four corners outside the window (near_clip_window); and not past the
+ *      near plane plus slWindow's fifth argument (list.c's far plane). Its corners are never moved to a plane.
  *    - The options in ATTR's sort byte (polygon.md, "Options in a model", slLight and slSetDepthLimit, #386): the
  *      command's words are the ATTR's (CMDCTRL its dir, CMDPMOD its atrb, CMDCOLR its color, CMDGRDA its gstb), and
  *      UseTexture adds the texture table entry's CGadr and HVsize in CMDSRCA and CMDSIZE; UseGouraud and
@@ -94,14 +99,22 @@ _Static_assert(offsetof(TEXTURE, HVsize) == (offsetof(TEXTURE, CGadr) + sizeof(u
  * the bit model_draw ORs in for UseDepth are the same. */
 _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gouraud code");
 
-/* With UseNearClip a face is drawn when its key is above half the near plane (polygon.md, "Near and far are the
- * key's": above 40 with the near plane 80, 576 faces). Half is chosen over a fixed 40 because it also gives
- * slNearClipFlag's level 2 (polygon.md: a flat quad, whose key is its z, drawn at 25 and not at 20, near plane
- * 40). //? Level 3 isn't half (drawn at 25 and not at 20 where half is 10), and what UseNearClip's 40 follows
- * with another level isn't measured (polygon.md). //? The key is a whole number and the planes keep their fraction:
- * 46 isn't at least 46.175, slPerspective(DEGtoANG(120.0))'s near plane; that comparison, and a key exactly at
- * the far limit (175 was drawn and 200 wasn't with the limit 180), aren't measured: the far limit is taken as the
- * sprites' (sprite.md: the z equal to it is drawn). */
+/* The near plane N is the screen's distance shifted right by slZdspLevel's level (list.c). Without UseNearClip a
+ * face is drawn when its key's whole part is at least N's whole part; with UseNearClip when its key, fraction
+ * included, is above N's whole part halved, in 16.16 (69 gives 34.5), and not when its four corners are all outside
+ * the window (polygon.md, slNearClipFlag, "The rule at every level", #545: the 8338 faces of
+ * records/list_near_levels.txt at every level from 1 to 7 and both distances; N with its fraction misses 161 with
+ * UseNearClip and 14 without, the key's whole part with UseNearClip 556, the corners left out 238; and "Near and far
+ * are the key's", #543: the 828 faces of records/list_near_far.txt). Level 3's 25 and 20 of slNearClipFlag's first
+ * measurement are the corners': at z 20 its four are outside.
+ *
+ * The far limit is the near plane plus slWindow's fifth argument (list.c), compared with the key's whole part, or
+ * with UseNearClip with the key's fraction: SORT_CEN's 180.75 is drawn without UseNearClip and not with it, with
+ * the limit 180 (polygon.md, "Near and far are the key's"). //? With a near plane that has a fraction, whether the
+ * far limit takes its whole part isn't measured: the far faces were measured with the near plane 80.
+ *
+ * //? What an earlier frame changes in what is drawn nearer than the near plane isn't known (polygon.md,
+ * slNearClipFlag, #818): here a face is drawn or not by the frame it is drawn in alone. */
 #define SGL_NEAR_CLIP_SHIFT	1
 
 /* slLight's rule (polygon.md, slLight, #386) is libmic3d's one light's level (light_level_one, light_level_color),
@@ -112,9 +125,9 @@ _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gou
  * product is the 64-bit sum of three floored by 2^16 (rounding each product on its own gives the same level in all
  * 300 quads, so polygon.md doesn't tell them apart).
  *
- * The light before any slLight: //? slInitSystem's vector isn't in spec/. The quad facing the eye (normal (0, 0,
- * -1)) had CMDCOLR BDFF without the call, the same as after slLight((0, 0, 1)) (polygon.md, slLight): this is that
- * vector, which gives that level (31) to that face. */
+ * The light before any slLight is slInitSystem's, (0, 0, 10000H) exactly (polygon.md, slLight, "The light before any
+ * slLight", #546): 783 UseLight faces drawn with no slLight call follow the rule with it, and it is the only light
+ * with x and y from -1 to 1 and z within 256 of 10000H that gives all their CMDCOLR (records/list_light_start.txt). */
 #define SGL_LIGHT_START_Z	SGL_FIXED_ONE
 
 /* slSetDepthLimit's rule (polygon.md, slSetDepthLimit, #386) is libmic3d's depth level by a shift
@@ -137,10 +150,16 @@ static struct {
 	uint16_t step;
 } _sgl_depth_limit = { SGL_DEPTH_START_NEAR, SGL_DEPTH_START_DEPTH, SGL_DEPTH_START_STEP };
 
-/* //? slSetDepthTbl's second argument is the table number the level is added to (polygon.md: 8000H gave 8006 where 0
- * gave 0006), but what the call writes to VDP1 VRAM (252 bytes from 0x25C40002 for 32 colors) has no rule in spec/,
- * so slSetDepthTbl isn't written and the table number is always 0. */
-#define SGL_DEPTH_TABLE		0
+/* The table number before any slSetDepthTbl: 0, a UseDepth face's CMDGRDA its level alone (polygon.md,
+ * slSetDepthLimit: 0006 for the quad at z 200 with no call). */
+#define SGL_DEPTH_TABLE_START	0
+
+/* VDP1 VRAM's address on the bus (Janus's VDP1_VRAM(0), scu/map.h): slSetDepthTbl's tables go there, as the hardware
+ * reads a Gouraud table from CMDGRDA times 8 bytes into it (ST-013-R3, 6.8, page 106). */
+#define SGL_VDP1_VRAM		0x25C00000UL
+
+/* slSetDepthTbl's table number, the one a UseDepth face's level is added to (polygon.md, slSetDepthTbl, #544). */
+static uint16_t _sgl_depth_table = SGL_DEPTH_TABLE_START;
 
 /* slDispPolygon's second argument: 0 uses the first ATTR for every face, and 1, 2, 3, 5 and 6 each face's own.
  * //? The other values aren't measured: each face's own. */
@@ -220,7 +239,14 @@ _sgl_model_draw(sgl_model_t *kept)
 		.near = _sgl_depth_limit.near,
 		.range_log2 = _sgl_depth_limit.depth,
 		.levels_log2 = _sgl_depth_limit.step,
-		.table = SGL_DEPTH_TABLE
+		.table = _sgl_depth_table
+	};
+	/* The window as the corners see it: its clip about its center, edges in (sprite.md, "Inside and outside"). */
+	const model_window_t window = {
+		.left = (int16_t)(faces.window->left - faces.window->center_x),
+		.top = (int16_t)(faces.window->top - faces.window->center_y),
+		.right = (int16_t)(faces.window->right - faces.window->center_x),
+		.bottom = (int16_t)(faces.window->bottom - faces.window->center_y)
 	};
 	const model_view_t view = {
 		.matrix = &kept->matrix,
@@ -230,7 +256,10 @@ _sgl_model_draw(sgl_model_t *kept)
 		.cull = kept->perspective ? MODEL_CULL_NORMAL_POINT : MODEL_CULL_NORMAL_Z,
 		.near = kept->near,
 		.near_clip_shift = SGL_NEAR_CLIP_SHIFT,
+		.near_whole = true,
+		.near_clip_fraction = true,
 		.far = _sgl_list_far_plane(faces.window, kept->near),
+		.near_clip_window = &window,
 		.light = SGL_AS_VEC3(_sgl_light),
 		.depth_cue = &depth_cue,
 		.placed = (model_point_t *)(uintptr_t)Pbuffer
@@ -266,6 +295,27 @@ slSetDepthLimit(uint32_t near, uint16_t depth, uint16_t step)
 	_sgl_depth_limit.near = near;
 	_sgl_depth_limit.depth = depth;
 	_sgl_depth_limit.step = step;
+}
+
+/* slSetDepthTbl's rule (polygon.md, slSetDepthTbl, #544): count Gouraud tables written into VDP1 VRAM before it
+ * returns, from number * 8 on, table i with table[i] at all four corners as it is (libmic3d's model_depth_cue_table,
+ * a level of one colour), and number the table number UseDepth faces add their level to, which isn't kept to count
+ * (18 cases: every word and all 108 faces of records/list_depth_tbl.txt). The table is copied by the call, and count
+ * isn't kept to 32 (33 and 64 wrote 33 and 64 tables). //? count 0, and tables past VDP1 VRAM's end, aren't
+ * measured: here count 0 writes nothing and tables past the end are written at their address as given. */
+void
+slSetDepthTbl(uint16_t *table, uint16_t number, uint16_t count)
+{
+	for (uint32_t k = 0; k < count; k++) {
+		uint16_t words[MODEL_DEPTH_CUE_TABLE_WORDS];
+		const uint32_t address = SGL_VDP1_VRAM + (((uint32_t)number + k) * MODEL_DEPTH_CUE_TABLE_BYTES);
+
+		model_depth_cue_table(table[k], words);
+		for (uint32_t w = 0; w < MODEL_DEPTH_CUE_TABLE_WORDS; w++) {
+			_sgl_bus_write16(address + (w * (uint32_t)sizeof(uint16_t)), words[w]);
+		}
+	}
+	_sgl_depth_table = number;
 }
 
 /* Returns 0 for the limits alone (sprite.md, "The limits"): a model whose faces are all turned away, too near or

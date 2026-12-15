@@ -3,7 +3,7 @@
  *    Description:  libsgl's VDP1 list against spec/sgl/records/list_*.txt (#18, #271): runs the cases
  *                  sgl_list.py writes, on the PC (SGL_HOST_TEST) or on the Saturn, and prints what differs and
  *                  how much was compared
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn through the coordinate limits, #401)
  *                  07-12-2026 (0.2.1: replay_reset puts slInitSystem's screen distance back too, as slPerspective
@@ -11,6 +11,8 @@
  *                  07-12-2026 (0.3.0: each file's texture table, SpriteBuf cleared where a program starts, a frame
  *                  sent as slSynch sends it, #509, #511)
  *                  07-12-2026 (0.4.0: replay_vram_last, the 16th word VDP1 VRAM holds, #509)
+ *                  15-12-2026 (0.5.0: replay_faces, each face its own model, and VDP1 VRAM's words about
+ *                  slSetDepthTbl's tables, #543, #544, #545, #546)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -67,6 +69,13 @@ _word(uint32_t table, uint32_t word)
 {
 	return _vram[table * TABLE_WORDS + word];
 }
+
+/* A word of VDP1 VRAM by its byte offset. */
+static volatile uint16_t *
+_vram_at(uint32_t offset)
+{
+	return &_vram[offset / sizeof(uint16_t)];
+}
 #else
 #include <janus.h>
 
@@ -79,7 +88,21 @@ _word(uint32_t table, uint32_t word)
 {
 	return ((volatile uint16_t *)VDP1_VRAM(0))[table * TABLE_WORDS + word];
 }
+
+static volatile uint16_t *
+_vram_at(uint32_t offset)
+{
+	return (volatile uint16_t *)VDP1_VRAM(offset);
+}
 #endif
+
+/* replay_faces' frame: no more faces than the records draw in one (sgl_list.py's FACES_FRAME). */
+#define FACES_MAX		32
+#define FACE_CORNERS		4
+/* SGL's ATTRIBUTE as the records' heads give it (CMDPMOD 00E8): sprPolygon's bits 30 and 31 in atrb's 6 and 7 and
+ * its low bits in dir, SPR_ATTRIBUTE's rule (sl_def_macros.h, interface.json's sentence). */
+#define FACE_ATRB		((uint16_t)(CL32KRGB | ((sprPolygon >> SPR_ATTR_ATRB_SHIFT) & SPR_ATTR_ATRB_MASK)))
+#define FACE_DIR		((uint16_t)(sprPolygon & SPR_ATTR_DIR_MASK))
 
 static struct {
 	const char *file;
@@ -423,6 +446,115 @@ replay_turn_sizes(uint16_t angle, FIXED cosine, FIXED sine)
 	if (((c != cosine) || (s != sine)) && _diff()) {
 		printf("angle %04X gives sizes %ld %ld where the record has %ld %ld\n", angle, (long)c, (long)s,
 		    (long)cosine, (long)sine);
+	}
+}
+
+/* Each face's own model, kept until the frame is drawn (sprite.md, "When SGL reads a model"). */
+static POINT _face_points[FACES_MAX][FACE_CORNERS];
+static POLYGON _face_polygons[FACES_MAX];
+static ATTR _face_attributes[FACES_MAX];
+static PDATA _face_models[FACES_MAX];
+
+void
+replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one)
+{
+	uint32_t drawn = 0;
+
+	for (uint32_t k = 0; (k < count) && (k < FACES_MAX); k++) {
+		const replay_face_t * const face = &faces[k];
+
+		for (uint32_t c = 0; c < FACE_CORNERS; c++) {
+			for (uint32_t a = 0; a < XYZ; a++) {
+				_face_points[k][c][a] = face->points[c][a];
+			}
+		}
+		_face_polygons[k] = (POLYGON){ { face->normal[X], face->normal[Y], face->normal[Z] }, { 0, 1, 2, 3 } };
+		_face_attributes[k] = (ATTR){ Dual_Plane, (uint8_t)face->sort, 0, FACE_ATRB, face->color, 0, FACE_DIR };
+		_face_models[k] = (PDATA){ _face_points[k], FACE_CORNERS, &_face_polygons[k], 1, &_face_attributes[k] };
+		slPushMatrix();
+		if (face->matrix != NULL) {
+			slLoadMatrix((FIXED (*)[XYZ])(uintptr_t)face->matrix);
+		} else {
+			slUnitMatrix(CURRENT);
+		}
+		replay_returned(slPutPolygon(&_face_models[k]));
+		slPopMatrix();
+		drawn += (face->expected.mask != 0);
+	}
+	replay_frame();
+	for (uint32_t k = 0; returned_one && (k < count) && (k < _replay.returned) && (k < RETURNS_MAX); k++) {
+		_replay.values++;
+		if ((_replay.returns[k] != 1) && _diff()) {
+			printf("face %u (%04X) returned %u where the record has 1\n", (unsigned)k, faces[k].color,
+			    _replay.returns[k]);
+		}
+	}
+	replay_returns("", false);
+
+	uint32_t next = TABLE_FIRST;
+
+	for (uint32_t k = 0; k < count; k++) {
+		const replay_face_t * const face = &faces[k];
+		uint32_t table = 0;
+
+		if (by_order) {
+			table = next++;
+		} else {
+			for (uint32_t t = TABLE_FIRST; t < (TABLE_FIRST + count); t++) {
+				if ((_word(t, 0) & CTRL_END) != 0) {
+					break;
+				}
+				if (_word(t, WORD_COLOR) == face->color) {
+					table = t;
+					break;
+				}
+			}
+		}
+		if (face->expected.mask == 0) {
+			_replay.commands++;
+			if ((table != 0) && _diff()) {
+				printf("face %u (%04X) has table %u where the record has no command\n", (unsigned)k, face->color,
+				    (unsigned)table);
+			}
+		} else if (table == 0) {
+			_replay.commands++;
+			if (_diff()) {
+				printf("face %u (%04X) has no command where the record has one\n", (unsigned)k, face->color);
+			}
+		} else {
+			replay_command(table, &face->expected);
+		}
+	}
+	replay_end(TABLE_FIRST + drawn);
+}
+
+void
+replay_vram_fill(uint32_t first, uint32_t last, uint16_t value)
+{
+	for (uint32_t offset = first; offset < last; offset += sizeof(uint16_t)) {
+		*_vram_at(offset) = value;
+	}
+}
+
+void
+replay_vram_words(uint32_t first, uint32_t last, uint16_t value, uint32_t count, const uint32_t (*listed)[2])
+{
+	uint32_t k = 0;
+
+	for (uint32_t offset = first; offset < last; offset += sizeof(uint16_t)) {
+		const bool given = (k < count) && (listed[k][0] == offset);
+		const uint16_t expected = given ? (uint16_t)listed[k][1] : value;
+		const uint16_t word = *_vram_at(offset);
+
+		_replay.words++;
+		k += given;
+		if ((word != expected) && _diff()) {
+			printf("VDP1 VRAM %05X is %04X where the record has %04X\n", (unsigned)offset, word, expected);
+		}
+	}
+	if ((k != count) && _diff()) {
+		printf("%u of the record's %u words are outside %05X to %05X or out of order\n", (unsigned)(count - k),
+		    (unsigned)count, (unsigned)first, (unsigned)last);
 	}
 }
 

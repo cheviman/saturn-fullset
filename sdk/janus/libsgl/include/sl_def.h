@@ -2405,8 +2405,9 @@ extern void slSetAmbient(uint16_t);
  */
 extern void slSetDepthLimit(uint32_t, uint16_t, uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *, an uint16_t and an uint16_t. libsgl
- * has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Writes count Gouraud tables into VDP1 VRAM from number * 8 bytes on before it returns, table i with table[i] at all
+ * four corners (libmic3d's model_depth_cue_table), and makes number the table number UseDepth faces add their level to;
+ * the table is copied by the call and count isn't kept to 32.
  */
 extern void slSetDepthTbl(uint16_t *, uint16_t, uint16_t);
 /**
