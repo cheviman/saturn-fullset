@@ -2308,6 +2308,13 @@ extern void slScrMatConv(void);
  * screen's middle, where gamemath's spans the full screen; libsgl halves width and height in those modes to match,
  * which a copy without it misses in 55 of the 198 tables.
  *
+ * SGL exception: SGL divides the span first, in 32 bits: q is (|W x| + |H y|) / 511 with each product and the sum kept
+ * to 32 bits and read as signed, and KAst, dKAst and dKAx are 64-bit dividends over q, 7FFFFFFF or 80000000 past 32
+ * bits and by 0 as the SH-2's division unit gives them (scroll.md, #541).
+ *
+ * SGL exception: Mx and My are the translation less the center SGL keeps beside the tables (set by slInitSystem and
+ * slRparaInitSet), not the table's own Cx and Cy; the two differ only when a program writes Cx or Cy in the table.
+ *
  * @par Example
  * @code{.c}
  * slScrMatSet();

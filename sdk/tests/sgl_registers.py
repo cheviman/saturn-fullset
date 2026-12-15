@@ -5,9 +5,12 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.7.0
+Version:      0.8.0
 Created:      28-11-2026
-Modified:     15-12-2026 (0.7.0: slColOffsetBUse's round 2 replayed with the call its section says each line made
+Modified:     15-12-2026 (0.8.0: records/slScrMatSet.txt's 480 tables whole, line 385's KAst, dKAst and dKAx among
+              them, and records/slScrMatSet_wrap.txt's 639 and its center, written into SGL's copy; the controls on
+              slScrMatSet's 32 bits with the cases scroll.md says each broken copy misses, #541),
+              15-12-2026 (0.7.0: slColOffsetBUse's round 2 replayed with the call its section says each line made
               before it, slColOffsetOn(0), and no longer set aside; records/scroll_col_offset.txt's three parts, with
               slColOffsetOn's rule, #540; the source controls print every difference; DEGtoANG is sl_def.h's,
               #546),
@@ -41,7 +44,7 @@ ones before it left:
   slRparaInitSet, slCurRpara, slKtableRA/RB, slMapNbg2, slColOffsetAUse/BUse, and the numbers past 11FH of
   slBMPalette, slColRate, slPriority and slZoomMode, which must write nothing outside SGL's copy (guard words
   around it, sgl_internal.h); slMakeKtable's table against the SHA-256 scroll.md gives; and
-  records/slScrMatSet.txt, for slScrMatSet and slScrMatConv. The rotation tables are compared in VDP2 VRAM after
+  records/slScrMatSet.txt, for slScrMatSet and slScrMatConv, and records/slScrMatSet_wrap.txt for slScrMatSet (#541). The rotation tables are compared in VDP2 VRAM after
   the V-blank's copy (_sgl_rotation_commit);
 - slScrAutoDisp (#522, #531): records/slScrAutoDisp.txt and slScrAutoDisp_banks.txt, every line from the base state
   (in the resolution it names), forward and reversed, its return as the header's bool and every register; a call
@@ -722,36 +725,86 @@ def matset_setup(width, height):
 		"slCurRpara(0);", "static FIXED matrix[4][3];", "static FIXED got[4][3];"]
 
 
+# What scroll.md's slScrMatSet says the 32-bit rule gives (#541): every longword of records/slScrMatSet_wrap.txt's
+# part 1 and of records/slScrMatSet.txt, the line past 2^31 among them.
+MATSET_ALL = r"The rule gives every longword of the (\d+) and of slScrMatSet\.txt's (\d+), line (\d+) among them"
+
+
 def matset_runs(spec, name, start, lines, regs, known, secs):
-	"""slScrMatSet (#250, #380): every table of records/slScrMatSet.txt, from the matrix the case gave slScrMatSet
-	(for a "conv" case, the one slScrMatConv left, so that this run doesn't depend on slInversMatrix, #256)."""
+	"""slScrMatSet (#250, #380, #541): every table of records/slScrMatSet.txt, from the matrix the case gave
+	slScrMatSet (for a "conv" case, the one slScrMatConv left, so that this run doesn't depend on slInversMatrix,
+	#256), whole: the case past 2^31 too, by #541's rule; and records/slScrMatSet_wrap.txt's run."""
 	cases, (width, height) = matset_cases(spec)
 	count, _conv, says = matset_counts(secs)
 	start, lines = secs["slScrMatSet"]
 	where = f"scroll.md:{start}"
-	m = search(r"and KAst, dKAst and dKAx in (\d+): in the other one (\d+) \|x\| \+ (\d+) \|y\| passes 2\^31",
-		section_text(lines), where, "the cases the rule leaves out")
-	ruled, w, h = int(m.group(1)), int(m.group(2)), int(m.group(3))
+	text = " ".join(section_text(lines).split())
+	m = search(r"in the other one (\d+) \|x\| \+ (\d+) \|y\| passes 2\^31", text, where, "the case past 2^31")
+	w, h = int(m.group(1)), int(m.group(2))
 	if (w, h) != (width - 1, height - 1):
 		raise SpecError(f"{where}: {w} and {h} aren't the last dot and line of the record's resolution")
-	members = table_members(spec)
-	k_index = sorted(members[n][0] // 4 for n in ("KAST", "DKAST", "DKA"))
-	steps, past = [], 0
+	ruled = search(MATSET_ALL, text, where, "the cases #541's rule gives")
+	steps, past = [], []
 	for where, kind, before, after, table in cases:
 		given = after if kind == "conv" else before
 		signed = [v - (1 << 32) if v & 0x80000000 else v for v in given]
-		over = w * abs(signed[2]) + h * abs(signed[5]) >= 1 << 31
-		past += over
+		if w * abs(signed[2]) + h * abs(signed[5]) >= 1 << 31:
+			past.append(where)
 		code = [f"memcpy(matrix, (FIXED[4][3]){fixed_matrix(given)}, sizeof(matrix))", "slLoadMatrix(matrix)",
 			"slScrMatSet()"]
-		text = f"{kind}: slScrMatSet()" + (", without KAst, dKAst and dKAx: past 2^31" if over else "")
-		steps.append(Step(where, text, code, None,
-			check=compare_tables(BASE_TABLES, table, skip=k_index if over else ())))
-	if len(cases) - past != ruled:
-		raise SpecError(f"scroll.md:{start}: the rule gives KAst, dKAst and dKAx in {ruled} cases, and"
-			f" {len(cases) - past} of records/slScrMatSet.txt's don't pass 2^31")
-	print(f"     slScrMatSet: {past} case past 2^31 checked without KAst, dKAst and dKAx (scroll.md: not measured)")
-	return Run(name, "records/slScrMatSet.txt", steps, count, says, setup=matset_setup(width, height))
+		steps.append(Step(where, f"{kind}: slScrMatSet()", code, None, check=compare_tables(BASE_TABLES, table)))
+	if int(ruled.group(2)) != len(cases) or [f"records/slScrMatSet.txt:{ruled.group(3)}"] != past:
+		raise SpecError(f"scroll.md:{start}: #541's rule names {ruled.group(2)} cases and line {ruled.group(3)} past"
+			f" 2^31, and records/slScrMatSet.txt has {len(cases)} with {', '.join(past) or 'none'} past it")
+	print(f"     slScrMatSet: {past[0]}, past 2^31, checked whole (#541)")
+	return [Run(name, "records/slScrMatSet.txt", steps, count, says, setup=matset_setup(width, height)),
+		matset_wrap_run(spec, name, start, text, int(ruled.group(1)))]
+
+
+def matset_wrap_run(spec, name, start, text, ruled):
+	"""records/slScrMatSet_wrap.txt (#541): part 1's tables, each from its matrix loaded with slLoadMatrix, then part
+	2's: the unit matrix, Cx and Cy written into SGL's copy of table A (_sgl_rotation_table, sgl_internal.h), and the
+	translation its head names, slScrMatSet after it taking Mx and My from the center kept beside the tables."""
+	shown = "records/slScrMatSet_wrap.txt"
+	record = read_text(os.path.join(spec, "sgl", "records", "slScrMatSet_wrap.txt"), shown)
+	head = " ".join(line[1:].strip() for line in record.split("\n") if line.startswith("#"))
+	tv = re.search(r"\b(TV_\d+x\d+)\b", head)
+	at = re.search(r"slRparaInitSet with table A at 0x([0-9A-F]+)", head)
+	written = re.search(r"that copy's longword (\d+) \(Cx and Cy\) was written ([0-9A-F]{8})H", head)
+	moved = re.search(r"then slTranslate\(([^)]*)\) and slScrMatSet", head)
+	if not (tv and at and written and moved) or int(at.group(1), 16) != BASE_TABLES:
+		raise SpecError(f"{shown}'s head can't be read: its resolution, table A's address, the copy's write and the"
+			" translation")
+	width, height = tv_size(tv.group(1))
+	translate = ", ".join(f"toFIXED({v.strip()})" for v in moved.group(1).split(","))
+	steps, part1 = [], 0
+	for number, line in enumerate(record.split("\n"), 1):
+		if not line or line.startswith("#"):
+			continue
+		where = f"{shown}:{number}"
+		m = re.fullmatch(r"(unit|copy|moved|(?:[0-9A-F]{8} ){11}[0-9A-F]{8}) -> ((?:[0-9A-F]{8} ?)+)", line.strip())
+		table = m and [int(v, 16) for v in m.group(2).split()]
+		if not m or len(table) != TABLE_LONGS:
+			raise SpecError(f"{where}: can't be read: {line[:80]}")
+		kind = m.group(1).strip()
+		if kind == "unit":
+			code = ["memcpy(matrix, (FIXED[4][3]){ { 1 << 16, 0, 0 }, { 0, 1 << 16, 0 }, { 0, 0, 1 << 16 },"
+				" { 0, 0, 0 } }, sizeof(matrix))", "slLoadMatrix(matrix)", "slScrMatSet()"]
+		elif kind == "copy":
+			code = [f"_sgl_rotation_table(0)[{written.group(1)}] = 0x{written.group(2)}"]
+		elif kind == "moved":
+			code = [f"slTranslate({translate})", "slScrMatSet()"]
+		else:
+			part1 += 1
+			given = [int(v, 16) for v in kind.split()]
+			code = [f"memcpy(matrix, (FIXED[4][3]){fixed_matrix(given)}, sizeof(matrix))", "slLoadMatrix(matrix)",
+				"slScrMatSet()"]
+			kind = "slScrMatSet()"
+		steps.append(Step(where, kind, code, None, check=compare_tables(BASE_TABLES, table)))
+	if part1 != ruled:
+		raise SpecError(f"scroll.md:{start}: #541's rule names {ruled} matrices, and {shown}'s part 1 has {part1}")
+	return Run(name, shown, steps, len(steps), f"{shown}, its {ruled} matrices and part 2",
+		setup=matset_setup(width, height))
 
 
 def matconv_runs(spec, name, start, lines, regs, known, secs):
@@ -1755,9 +1808,10 @@ def controls(args):
 	def source_control(*a, **kw):
 		later(source_copy_control, *a, **kw)
 
-	def source_copy_control(name, functions, old, new, expect, lines=None, janus=None):
+	def source_copy_control(name, functions, old, new, expect, lines=None, janus=None, misses=None):
 		"""lines: how many distinct lines of slScrAutoDisp's records the broken copy must miss, as scroll.md
-		gives it for that copy. janus: the Janus source the copy breaks instead of scroll.c (#616)."""
+		gives it for that copy. janus: the Janus source the copy breaks instead of scroll.c (#616). misses: (a
+		pattern whose group is a record's line, how many distinct lines spec/ says the copy misses)."""
 		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
 		try:
 			path = os.path.join(JANUS_VDP, janus) if janus else os.path.join(LIBSGL, "scroll.c")
@@ -1781,6 +1835,10 @@ def controls(args):
 				missed = set(re.findall(r"^ +DIFF .*?(records/slScrAutoDisp\w*\.txt:\d+):", out, re.M))
 				if len(missed) != lines:
 					problems.append(f"it misses {len(missed)} lines of the records, where scroll.md says {lines}")
+			if misses is not None:
+				missed = set(re.findall(misses[0], out, re.M))
+				if len(missed) != misses[1]:
+					problems.append(f"it misses {len(missed)} lines, where spec/ gives {misses[1]}")
 			if changed.returncode != 1:
 				problems.append(f"it ended with code {changed.returncode}, not 1")
 			differences = len(re.findall(r"^ +DIFF ", out, re.M))
@@ -1830,8 +1888,29 @@ def controls(args):
 	source_control("slScrMatSet without tz's sign", ["slScrMatSet"],
 		"if (tz > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
 	source_control("slScrMatSet taking the translation's y for Mx", ["slScrMatSet"],
-		"plane.translation.x, plane.translation.y);", "plane.translation.y, plane.translation.y);",
+		"_sgl_center_kept(r, plane.translation.x, plane.translation.y);",
+		"_sgl_center_kept(r, plane.translation.y, plane.translation.y);",
 		[r"DIFF slScrMatSet .*longword 17,"])
+	# #541: the broken copies scroll.md names, each with the lines of records/slScrMatSet_wrap.txt's 639 it says the
+	# copy misses (S divided as unsigned 178, N from the signs of x and y 349, the three 7FFFFFFF whenever q is 0 3);
+	# N read as unsigned in the dividend (47, this side's: scroll.md says "in 32 bits"); no saturation past 32 bits;
+	# and Mx and My from the table's own Cx and Cy, which the "moved" line must see.
+	wrap = r"DIFF slScrMatSet records/slScrMatSet_wrap\.txt (records/slScrMatSet_wrap\.txt:\d+):"
+	source_control("slScrMatSet with S divided as unsigned", ["slScrMatSet"],
+		"(int32_t)(a + b) / SGL_KTABLE_SPAN;", "(int32_t)((a + b) / SGL_KTABLE_SPAN);", [wrap], misses=(wrap, 178))
+	source_control("slScrMatSet with N from the signs of x and y", ["slScrMatSet"],
+		"((p < 0) ? a : 0) + ((s < 0) ? b : 0)", "((x < 0) ? a : 0) + ((y < 0) ? b : 0)", [wrap], misses=(wrap, 349))
+	source_control("slScrMatSet with the three 7FFFFFFF whenever q is 0", ["slScrMatSet"],
+		"return (uint32_t)((dividend >= 0) ? SGL_KTABLE_HIGH : SGL_KTABLE_LOW);", "return (uint32_t)SGL_KTABLE_HIGH;",
+		[wrap], misses=(wrap, 3))
+	source_control("slScrMatSet with N unsigned in the dividend", ["slScrMatSet"],
+		"(int64_t)n * SGL_FIXED_ONE_UNIT", "(int64_t)(uint32_t)n * SGL_FIXED_ONE_UNIT", [wrap], misses=(wrap, 47))
+	source_control("slScrMatSet without the saturation past 32 bits", ["slScrMatSet"],
+		"\tif (quotient > SGL_KTABLE_HIGH) {\n\t\treturn (uint32_t)SGL_KTABLE_HIGH;\n\t}\n", "",
+		[wrap + r" .*longword 2[123],"])
+	source_control("slScrMatSet with Mx and My from the table's Cx and Cy", ["slScrMatSet"],
+		"\t_sgl_center_kept(r, plane.translation.x, plane.translation.y);\n", "",
+		[r"DIFF slScrMatSet records/slScrMatSet_wrap\.txt records/slScrMatSet_wrap\.txt:\d+: moved: .*longword 17,"])
 	source_control("past 11FH written into the memory after the copy",
 		["slBMPalette", "slColRate", "slPriority", "slZoomMode"],
 		"if ((offset < 0) || (offset >= SGL_COPY_BYTES)) {", "if (offset < 0) {",

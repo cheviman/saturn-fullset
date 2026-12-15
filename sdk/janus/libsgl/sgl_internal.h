@@ -2,13 +2,14 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.4.0: the copy between guard words on the PC, the rotation tables' copy, #521)
  *                  07-12-2026 (0.4.1: the tv modes, from system.c, which list.c reads too, #505)
  *                  08-12-2026 (0.4.2: slIntFunction's function in the system state, #547)
  *                  08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, one image, #571)
  *                  09-12-2026 (0.6.0: the frame's count, wait and V-blank steps are Janus's vdp_frame, #582)
+ *                  15-12-2026 (0.7.0: _sgl_rotation_table, a table of the rotation tables' copy, #541)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -83,6 +84,9 @@ void _sgl_transfer_init(void);
  * A at 0 and B at 80H, big-endian as in VRAM); _sgl_rotation_commit writes both tables where they go. */
 void _sgl_rotation_init(uint32_t address, const uint8_t *tables);
 void _sgl_rotation_commit(void);
+/* Table which (0 A, 1 B) of that copy, SGL's work area: a program may write it, as scroll.md's slScrMatSet (#541)
+ * wrote Cx and Cy there, and VDP2 gets what it holds at the next V-blank; sgl_registers.py writes it the same way. */
+uint32_t *_sgl_rotation_table(uint32_t which);
 
 #ifdef SGL_HOST_TEST
 #include "sgl_host_map.h"	/* the register offsets of Janus's vdp2/map.h, written by the test */

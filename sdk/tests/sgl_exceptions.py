@@ -5,7 +5,7 @@ Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (
               lines are taken out of a copy of scroll.c, and sgl_registers.py replays the function's states of spec/'s
               records against the copy. What it misses is what the exception makes SGL's, and must be the count
               scroll.c's comment gives it.
-Version:      0.5.1
+Version:      0.6.0
 Created:      09-12-2026
 Modified:     09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
               09-12-2026 (0.3.0: the files of several functions counted too, scroll_mixed, scroll_kept and
@@ -14,6 +14,8 @@ Modified:     09-12-2026 (0.2.0: #614's exceptions; a line found by the text aft
               exceptions, #615), 09-12-2026 (0.5.0: slScrAutoDisp's, #616)
               15-12-2026 (0.5.1: slColOffsetOn's and slColOffsetBUse's counts, 27 and 102, over #540's runs of
               round 2 and records/scroll_col_offset.txt)
+              15-12-2026 (0.6.0: slScrMatSet's span over records/slScrMatSet_wrap.txt too, and its center kept beside
+              the tables, #541)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_exceptions.py [--cc gcc] [--jobs 8] [--only slCharNbg0]
@@ -193,7 +195,11 @@ EXCEPTIONS = [
 	 {"slRparaInitSet": 4}),
 	("slScrMatSet, the span divided first",
 	 ["\t_sgl_ramp_q(r, m[0][2], m[1][2], m[SGL_MATRIX_ROW_T][2], width - 1, height - 1);\n"],
-	 {"slScrMatSet": 450}),
+	 {"slScrMatSet": 1078}),
+	# #541: Mx and My from the center kept beside the tables, not the table's Cx and Cy.
+	("slScrMatSet, the center kept beside the tables",
+	 ["\t_sgl_center_kept(r, plane.translation.x, plane.translation.y);\n"],
+	 {"slScrMatSet": 1}),
 	# slScrMatSet's half the screen at 640 and 704 dots: scroll.md's #380 run, which spec/ has no record of (55 of 198).
 	("slKtableRA and slKtableRB, KTCTL's byte past the fields",
 	 ["\t_sgl_past_field(KTCTL, (uint16_t)(VDP2_FIELDS_KTCTL_FIELDS << shift), (uint16_t)byte_mask,\n"

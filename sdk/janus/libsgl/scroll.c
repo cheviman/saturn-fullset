@@ -1,9 +1,12 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      28-11-2026
- *    Modified:     09-12-2026 (0.11.0: the matrix's words through gamemath's fix16_mat43_words_load and _store, as
+ *    Modified:     15-12-2026 (0.12.0: slScrMatSet's KAst, dKAst and dKAx in 32 bits, the division unit's saturation
+ *                  and its result by 0, and Mx and My from a center kept beside the tables, #541; slColOffsetOn's
+ *                  rule and slColOffsetBUse's round 2, #540),
+ *                  09-12-2026 (0.11.0: the matrix's words through gamemath's fix16_mat43_words_load and _store, as
  *                  math.c's since #585; Sebas's rulings of 09-12-2026 on #615's 640 and 704 span and #616's F,
  *                  #615, #616),
  *                  09-12-2026 (0.10.0: slScrAutoDisp over Janus's placement of the cycle patterns, SGL's choices
@@ -911,6 +914,10 @@ slBack1ColSet(void *address, uint16_t color)
 
 static vdp2_scrn_rotation_table_t _sgl_rotation[SGL_RPARA_COUNT];
 static uint32_t _sgl_rotation_current = SGL_RPARA_A;
+/* The center slScrMatSet takes Mx and My from, kept beside the tables as table A's Cx and Cy longword: what
+ * slInitSystem's tables hold (256.0 and 256.0) and then what slRparaInitSet puts in them (scroll.md, slScrMatSet,
+ * #380, #541). */
+static uint32_t _sgl_rotation_center;
 
 void
 _sgl_rotation_init(uint32_t address, const uint8_t *tables)
@@ -920,6 +927,13 @@ _sgl_rotation_init(uint32_t address, const uint8_t *tables)
 	}
 	vdp2_scrn_rotation_tables_set((vdp2_vram_t)address, (const vdp2_scrn_rotation_table_t *)_sgl_rotation);
 	_sgl_rotation_current = SGL_RPARA_A;
+	_sgl_rotation_center = _sgl_rotation[SGL_RPARA_A][VDP2_FIELDS_RPT_CX_CY];
+}
+
+uint32_t *
+_sgl_rotation_table(uint32_t which)
+{
+	return _sgl_rotation[(which == SGL_RPARA_A) ? SGL_RPARA_A : SGL_RPARA_B];
 }
 
 void
@@ -960,6 +974,7 @@ slRparaInitSet(ROTSCROLL *address)
 		vdp2_scrn_rotation_table_init(_sgl_rotation[t], _sgl_system.width, _sgl_system.height,
 		    _sgl_system.screen_dist);
 	}
+	_sgl_rotation_center = _sgl_rotation[SGL_RPARA_A][VDP2_FIELDS_RPT_CX_CY];
 }
 
 /* 0 chooses table A for slScrMatSet, and every other value B; A before any call (scroll.md, #250, #380). */
@@ -971,7 +986,10 @@ slCurRpara(uint16_t which)
 
 /* The coefficient's address goes from 0 to 511 over the screen's corners (scroll.md, #380). */
 #define SGL_KTABLE_SPAN		511
-#define SGL_KTABLE_NONE		0x7FFFFFFF	/* KAst, dKAst and dKAx with q at 0 */
+/* The SH-2's division unit past 32 bits, and by 0 (scroll.md, slScrMatSet, #541: 7FFF FFFF0000H / 1 gives 7FFFFFFFH
+ * and its negative 80000000H; 1.0, -1.0 and 0 by 0 give 7FFFFFFFH, 80000000H and 7FFFFFFFH, on the console too). */
+#define SGL_KTABLE_HIGH		INT32_MAX
+#define SGL_KTABLE_LOW		INT32_MIN
 #define SGL_HIRES_640		640
 #define SGL_HIRES_704		704
 #define SGL_HIRES_HALF		2
@@ -982,47 +1000,81 @@ _sgl_abs(FIXED v)
 	return (v < 0) ? (uint32_t)0 - (uint32_t)v : (uint32_t)v;
 }
 
-/* SGL exception, the span divided first (#615): SGL takes q = (W |x| + H |y|) / 511, rounded down, in FIXED's units,
- * with W and H the ramp's last dot and line, and divides by it: dKAx = (x << 16) / q and dKAst = (y << 16) / q, cut
- * toward 0, both with their signs changed when tz is above 0, as x and y are for KAst; KAst = ((W (-x) when x is
- * negative + H (-y) when y is negative) << 16) / q; all three 7FFFFFFF with q at 0 (scroll.md, #250, #380;
- * records/slScrMatSet.txt: the rule gives all 479 of its matrices, q one more 1 of them and the sign kept with tz
- * 252). Rounding q down first loses up to a unit of it: on those matrices SGL's KAst, dKAst and dKAx are off the
- * exact ramp by up to 28542, 730.6 and 607.3 units of 1/65536, and the exact ramp is 29 of them
- * (sdk/tests/screen_plane.py) (a copy without it misses 450 of the 480).
- * //? W |x| + H |y| from 2^31 on isn't measured: in records/slScrMatSet.txt's one such case SGL's KAst, dKAst and
- * dKAx aren't the rule's (KAst 01FF0005, dKAst FFFFFFFE, dKAx 00020B41), and the 32-bit unsigned sum here doesn't
- * give them either; sgl_registers checks that case without those three. */
+/* A 64-bit dividend over q as the SH-2's division unit leaves it: truncated toward 0, 7FFFFFFF past 32 bits above and
+ * 80000000 below, and by 0 7FFFFFFF when the dividend is 0 or more and 80000000 when it is below 0 (scroll.md,
+ * slScrMatSet, #541). */
+static inline uint32_t
+_sgl_ramp_div(int64_t dividend, int32_t q)
+{
+	if (q == 0) {
+		return (uint32_t)((dividend >= 0) ? SGL_KTABLE_HIGH : SGL_KTABLE_LOW);
+	}
+
+	const int64_t quotient = dividend / q;
+
+	if (quotient > SGL_KTABLE_HIGH) {
+		return (uint32_t)SGL_KTABLE_HIGH;
+	}
+	if (quotient < SGL_KTABLE_LOW) {
+		return (uint32_t)SGL_KTABLE_LOW;
+	}
+	return (uint32_t)(int32_t)quotient;
+}
+
+/* SGL exception, the span divided first, in 32 bits (#615, #541): SGL takes x = M02 and y = M12, their signs changed
+ * when tz is above 0, p = W x and r = H y each kept to 32 bits and read as signed, a and b their absolute values
+ * (80000000H stays), S = a + b in 32 bits read as signed and q = S / 511 truncated toward 0, with W and H the ramp's
+ * last dot and line; N = a when p is below 0 plus b when r is below 0, in 32 bits; KAst = (N << 16) / q,
+ * dKAst = (y << 16) / q and dKAx = (x << 16) / q, each by _sgl_ramp_div (scroll.md, #250, #380, #541;
+ * records/slScrMatSet.txt's 480 and records/slScrMatSet_wrap.txt's 639, all given). While W |x| + H |y| stays below
+ * 2^31 that is q rounded down from the exact span, which loses up to a unit of it: on records/slScrMatSet.txt's
+ * matrices SGL's KAst, dKAst and dKAx are off the exact ramp by up to 28542, 730.6 and 607.3 units of 1/65536, and
+ * the exact ramp is 29 of them (sdk/tests/screen_plane.py). From 2^31 on the products and the sum wrap, and KAst
+ * isn't the screen's corners' any more (a copy without it misses 1078 of the two records' 1122 tables).
+ * N as the 64-bit dividend is read as signed: scroll.md says "in 32 bits", and N read as unsigned misses 47 of the
+ * 639 (records/slScrMatSet_wrap.txt, where N reaches 80000000H and above). */
 static inline void
 _sgl_ramp_q(uint32_t *r, FIXED x, FIXED y, FIXED tz, uint32_t w, uint32_t h)
 {
-	const uint32_t q = (w * _sgl_abs(x) + h * _sgl_abs(y)) / SGL_KTABLE_SPAN;
-
-	if (q == 0) {
-		r[VDP2_FIELDS_RPT_KAST] = SGL_KTABLE_NONE;
-		r[VDP2_FIELDS_RPT_DKAST] = SGL_KTABLE_NONE;
-		r[VDP2_FIELDS_RPT_DKAX] = SGL_KTABLE_NONE;
-		return;
-	}
-
 	if (tz > 0) {
 		x = (FIXED)((uint32_t)0 - (uint32_t)x);
 		y = (FIXED)((uint32_t)0 - (uint32_t)y);
 	}
 
-	const uint32_t start = ((x < 0) ? w * _sgl_abs(x) : 0) + ((y < 0) ? h * _sgl_abs(y) : 0);
+	const int32_t p = (int32_t)(w * (uint32_t)x);
+	const int32_t s = (int32_t)(h * (uint32_t)y);
+	const uint32_t a = _sgl_abs(p);
+	const uint32_t b = _sgl_abs(s);
+	const int32_t q = (int32_t)(a + b) / SGL_KTABLE_SPAN;
+	const int32_t n = (int32_t)(((p < 0) ? a : 0) + ((s < 0) ? b : 0));
 
-	r[VDP2_FIELDS_RPT_DKAX] = (uint32_t)(int32_t)(((int64_t)x * SGL_FIXED_ONE_UNIT) / (int64_t)q);
-	r[VDP2_FIELDS_RPT_DKAST] = (uint32_t)(int32_t)(((int64_t)y * SGL_FIXED_ONE_UNIT) / (int64_t)q);
-	r[VDP2_FIELDS_RPT_KAST] = (uint32_t)(((uint64_t)start << SGL_FIXED_BITS) / q);
+	r[VDP2_FIELDS_RPT_KAST] = _sgl_ramp_div((int64_t)n * SGL_FIXED_ONE_UNIT, q);
+	r[VDP2_FIELDS_RPT_DKAST] = _sgl_ramp_div((int64_t)y * SGL_FIXED_ONE_UNIT, q);
+	r[VDP2_FIELDS_RPT_DKAX] = _sgl_ramp_div((int64_t)x * SGL_FIXED_ONE_UNIT, q);
+}
+
+/* SGL exception, the center kept (#541): Janus's vdp2_scrn_rotation_matrix_set takes Mx and My from the table's own
+ * Cx and Cy, the center the VDP2 adds back (ST-058-R2 6.1, p. 147), and SGL from the center it keeps beside the
+ * tables (_sgl_rotation_center). The two differ only when a program writes Cx or Cy in the table itself: with
+ * 0123H and 0045H written there, slScrMatSet after slTranslate(10.0, -20.0, 0) gave Mx -150.0 and My -132.0, where
+ * the table's would give -281.0 and -89.0 (scroll.md, slScrMatSet; records/slScrMatSet_wrap.txt's "moved") (a copy
+ * without it misses 1). */
+static inline void
+_sgl_center_kept(uint32_t *r, FIXED x, FIXED y)
+{
+	const uint32_t cx = (uint32_t)(int32_t)(int16_t)(_sgl_rotation_center >> VDP2_FIELDS_RPT_HIGH_SHIFT);
+	const uint32_t cy = (uint32_t)(int32_t)(int16_t)(_sgl_rotation_center & VDP2_FIELDS_RPT_WORD_MASK);
+
+	r[VDP2_FIELDS_RPT_MX] = (uint32_t)x - (cx << VDP2_FIELDS_RPT_HIGH_SHIFT);
+	r[VDP2_FIELDS_RPT_MY] = (uint32_t)y - (cy << VDP2_FIELDS_RPT_HIGH_SHIFT);
 }
 
 /* The current matrix, M, in the table slCurRpara chose (scroll.md, #250, #380; records/slScrMatSet.txt): A to F, Mx
  * and My are Janus's vdp2_scrn_rotation_matrix_set from M's first two rows and translation (Mx and My the
  * translation less the table's Cx and Cy), and KAst, dKAst and dKAx gamemath's exact ramp of the coefficient's
  * address from 0 to 511 over the screen, along M02 and M12, the other way when tz is above 0
- * (fix16_screen_plane.h, #615); the rest of the table stays. Whether Mx reads the table's Cx or a center kept beside
- * it isn't measured (the same in every case).
+ * (fix16_screen_plane.h, #615); the rest of the table stays. SGL's exceptions on top: the ramp's q first, in 32 bits
+ * (_sgl_ramp_q), and the center kept beside the tables (_sgl_center_kept).
  * SGL exception, half the screen at 640 and 704 dots (Sebas's ruling of 09-12-2026, #615): there SGL's ramp spans
  * half the width and half the height, so it reaches 511 at the screen's middle, where gamemath's spans the screen it
  * is given (scroll.md, #380's 22 resolutions: the width and height less 1 everywhere misses 55 of the 198 tables;
@@ -1048,6 +1100,7 @@ slScrMatSet(void)
 	};
 
 	vdp2_scrn_rotation_matrix_set(r, rows, plane.translation.x, plane.translation.y);
+	_sgl_center_kept(r, plane.translation.x, plane.translation.y);
 	if ((width == SGL_HIRES_640) || (width == SGL_HIRES_704)) {
 		width /= SGL_HIRES_HALF;
 		height /= SGL_HIRES_HALF;
