@@ -1,8 +1,9 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.3.1
+# Version:      0.3.2
 # Created:      17-11-2026
-# Modified:     15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
+# Modified:     15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
+#               15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
 #               08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
 # Author:       Sebastian Toyos
 
@@ -210,22 +211,29 @@ add_custom_target(janus_stage ALL DEPENDS ${_stage_outputs})
 add_dependencies(janus_stage janus janus_support)
 
 # Copy link scripts, specs, and headers to the stage at configure time.
+# What this configure staged, for the prunes below (#801, #815): the headers under include/, and the linker scripts and
+# specs files in lib/ and lib/ldscripts/. Global properties: the optional libraries stage theirs from inside a function.
+set_property(GLOBAL PROPERTY LIBJANUS_STAGED_HEADERS "")
+set_property(GLOBAL PROPERTY LIBJANUS_STAGED_LINK_FILES "")
+
+# A file of LDSCRIPTS or SPECS into the stage's lib/ldscripts/ or lib/, under its own name. A SPECS list may name a
+# linker script too (libsgl's sgl.x). In lib/ the prune looks at *.specs and *.x only, the rest there being the build's.
+function(_libjanus_stage_link_file source folder)
+	get_filename_component(_name "${source}" NAME)
+	set(_dst "${SATURN_JANUS_STAGE}/${folder}/${_name}")
+	file(COPY_FILE "${source}" "${_dst}" ONLY_IF_DIFFERENT)
+	set_property(GLOBAL APPEND PROPERTY LIBJANUS_STAGED_LINK_FILES "${_dst}")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+endfunction()
+
 file(MAKE_DIRECTORY "${SATURN_JANUS_STAGE}/lib/ldscripts")
 foreach(_script IN LISTS LIBJANUS_LDSCRIPTS)
-	get_filename_component(_script_name "${_script}" NAME)
-	file(COPY_FILE "${_libjanus_src_root}/${_script}" "${SATURN_JANUS_STAGE}/lib/ldscripts/${_script_name}" ONLY_IF_DIFFERENT)
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libjanus_src_root}/${_script}")
+	_libjanus_stage_link_file("${_libjanus_src_root}/${_script}" lib/ldscripts)
 endforeach()
 
 foreach(_spec IN LISTS LIBJANUS_SPECS)
-	get_filename_component(_spec_name "${_spec}" NAME)
-	file(COPY_FILE "${_libjanus_src_root}/${_spec}" "${SATURN_JANUS_STAGE}/lib/${_spec_name}" ONLY_IF_DIFFERENT)
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libjanus_src_root}/${_spec}")
+	_libjanus_stage_link_file("${_libjanus_src_root}/${_spec}" lib)
 endforeach()
-
-# Every path this configure staged under include/, for _libjanus_stage_prune_headers (#801). A global property: the
-# optional libraries stage theirs from inside a function.
-set_property(GLOBAL PROPERTY LIBJANUS_STAGED_HEADERS "")
 
 # A library's INSTALL_HEADER_FILES into the stage's include/, as env.mk's install rule puts them.
 function(_libjanus_stage_headers src_root entries)
@@ -338,41 +346,48 @@ function(_janus_optional_library project)
 		add_dependencies(janus_${_name} janus_${_name}_stage)
 	endif()
 	foreach(_spec IN LISTS LIBJANUS_SPECS)
-		get_filename_component(_spec_name "${_spec}" NAME)
-		file(COPY_FILE "${_dir}/${_spec}" "${SATURN_JANUS_STAGE}/lib/${_spec_name}" ONLY_IF_DIFFERENT)
-		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_dir}/${_spec}")
+		_libjanus_stage_link_file("${_dir}/${_spec}" lib)
 	endforeach()
 endfunction()
 foreach(_project IN LISTS _janus_projects)
 	_janus_optional_library(${_project})
 endforeach()
 
-# The stage's include/ holds the headers the lists name and nothing else (#801). They are copied above at configure,
-# and a copy stayed after its entry left INSTALL_HEADER_FILES: a build folder configured again kept the header in the
-# stage, and the install, which takes the stage's whole folder, put it in Janus (#783: mm/pagep.h). What this configure
-# didn't stage is taken out, and the folders that leaves empty, up to include/. The headers that stay are not touched:
-# ONLY_IF_DIFFERENT above kept their dates, and a date moved would build every program that includes them again.
-# Paths compare without case: Windows and macOS don't tell the case apart, and the stage's copy keeps the spelling it
-# was first staged with.
-function(_libjanus_stage_prune_headers)
-	get_property(_staged GLOBAL PROPERTY LIBJANUS_STAGED_HEADERS)
+# The stage holds the headers, linker scripts and specs files the lists name and no others (#801, #815). They are
+# copied above at configure, and a copy stayed after its entry left its list: a build folder configured again kept the
+# file in the stage, and the install, which takes the stage's whole folder, put it in Janus (#783: mm/pagep.h). What
+# this configure didn't stage is taken out. The files that stay are not touched: ONLY_IF_DIFFERENT above kept their
+# dates, and a date moved would build every program that reads them again. Paths compare without case: Windows and macOS
+# don't tell the case apart, and the stage's copy keeps the spelling it was first staged with.
+# out: the files of present (a glob of the stage) that the global property staged doesn't name, in their normal form.
+function(_libjanus_stage_unstaged staged present out)
+	get_property(_staged GLOBAL PROPERTY ${staged})
 	set(_wanted "")
 	foreach(_path IN LISTS _staged)
 		cmake_path(SET _path NORMALIZE "${_path}")
 		string(TOLOWER "${_path}" _path)
 		list(APPEND _wanted "${_path}")
 	endforeach()
+	set(_unstaged "")
+	foreach(_file IN LISTS present)
+		cmake_path(SET _path NORMALIZE "${_file}")
+		string(TOLOWER "${_path}" _key)
+		if(NOT _key IN_LIST _wanted)
+			list(APPEND _unstaged "${_path}")
+		endif()
+	endforeach()
+	set(${out} "${_unstaged}" PARENT_SCOPE)
+endfunction()
+
+# include/, and the folders that leaves empty, up to include/.
+function(_libjanus_stage_prune_headers)
 	set(_include "${SATURN_JANUS_STAGE}/include")
 	cmake_path(SET _include NORMALIZE "${_include}")
 	file(GLOB_RECURSE _present LIST_DIRECTORIES false "${_include}/*")
-	foreach(_file IN LISTS _present)
-		cmake_path(SET _path NORMALIZE "${_file}")
-		string(TOLOWER "${_path}" _key)
-		if(_key IN_LIST _wanted)
-			continue()
-		endif()
-		file(REMOVE "${_file}")
-		message(STATUS "libjanus: ${_file} is in no INSTALL_HEADER_FILES: taken out of the stage")
+	_libjanus_stage_unstaged(LIBJANUS_STAGED_HEADERS "${_present}" _stale)
+	foreach(_path IN LISTS _stale)
+		file(REMOVE "${_path}")
+		message(STATUS "libjanus: ${_path} is in no INSTALL_HEADER_FILES: taken out of the stage")
 		cmake_path(GET _path PARENT_PATH _dir)
 		while(NOT _dir STREQUAL _include)
 			# Never above include/: the glob found the file there, so this holds, and stops a loop that would
@@ -391,3 +406,16 @@ function(_libjanus_stage_prune_headers)
 	endforeach()
 endfunction()
 _libjanus_stage_prune_headers()
+
+# lib/ also holds the archives and start objects, which the build makes there: only *.specs and *.x are looked at, and
+# every file of lib/ldscripts/.
+function(_libjanus_stage_prune_link_files)
+	set(_lib "${SATURN_JANUS_STAGE}/lib")
+	file(GLOB _present LIST_DIRECTORIES false "${_lib}/*.specs" "${_lib}/*.x" "${_lib}/ldscripts/*")
+	_libjanus_stage_unstaged(LIBJANUS_STAGED_LINK_FILES "${_present}" _stale)
+	foreach(_path IN LISTS _stale)
+		file(REMOVE "${_path}")
+		message(STATUS "libjanus: ${_path} is in no LDSCRIPTS or SPECS list: taken out of the stage")
+	endforeach()
+endfunction()
+_libjanus_stage_prune_link_files()

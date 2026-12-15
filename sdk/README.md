@@ -3669,14 +3669,16 @@ python3 sdk/tests/install_collision.py build/sdk
 python3 sdk/tests/install_collision.py build/sdk --control crt0
 ```
 
-And that the stage's `include/` holds the headers the `build-files.mk` list and nothing else, also in a build folder
-configured again (#801): libjanus's headers are copied into the stage at configure and the install takes the stage's
-whole folder, so a header taken out of a list used to stay in the stage and in the install. It configures the sdk with
-a copy of `sdk/janus`, adds three entries to the copy's `libjanus/build-files.mk` (one in a folder of its own, one two
-folders down, one in a folder other headers share), configures the same folder again, takes them out and configures
-once more: the stage must be the first one's (the same files, the same dates, so no program is built again for them),
-and an install of it must hold none of the three. Nothing is compiled; it needs a Ninja reference build. Its control is
-`--sdk` on a tree from before #801, which must fail with the three headers still in the stage and the install:
+And that the stage holds the headers, linker scripts and specs files the `build-files.mk` list and nothing else, also
+in a build folder configured again (#801, #815): they are copied into the stage at configure and the install takes the
+stage's whole folder, so a file taken out of a list used to stay in the stage and in the install. It configures the sdk
+with a copy of `sdk/janus`, adds entries to the copy's lists (three headers of libjanus's, one in a folder of its own,
+one two folders down, one in a folder other headers share; a linker script and a specs file of libjanus's; a specs file
+and a linker script of libsgl's), configures the same folder again, takes them out and configures once more: the stage
+must be the first one's (the same files, the same dates, so no program is built again for them), with the archives and
+objects of `lib/` untouched, and an install of it must hold none of them. Nothing is compiled; it needs a Ninja
+reference build. Its control is `--sdk` on a05dbc98's `sdk/` (`git archive`), which must fail with the linker scripts
+and specs files still in the stage and the install:
 
 ```
 python3 sdk/tests/stage_headers.py build/sdk
