@@ -28,7 +28,10 @@ extern void __dma_queue_free(dma_queue_t *queue);
 extern void __dma_queue_init(dma_queue_t *queue);
 extern void __dma_queue_deinit(dma_queue_t *queue);
 
-extern dma_queue_t *__dma_queue_request_alloc(malloc_func_t malloc_func);
+/* The queue from malloc_func and its table from memalign_func; __dma_queue_request_free gives both to free_func. Each
+ * passes its own functions on: until #800 they called the public dma_queue_init and _deinit, so the table of a queue
+ * on Janus's heap came from libc's memalign and went back to libc's free */
+extern dma_queue_t *__dma_queue_request_alloc(malloc_func_t malloc_func, memalign_func_t memalign_func);
 extern void __dma_queue_request_free(dma_queue_t *queue, free_func_t free_func);
 extern void __dma_queue_request_init(dma_queue_t *queue, memalign_func_t memalign_func);
 extern void __dma_queue_request_deinit(dma_queue_t *queue, free_func_t free_func);

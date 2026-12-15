@@ -187,11 +187,15 @@ scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
 void
 scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)
 {
+    /* The write address add value is the destination's (scu_dma_write_stride_get, as the frame's list since #788):
+     * 2 bytes on the B-bus, whose writes are 16 bits with the value added after each, and 4 elsewhere (SCU User's
+     * Manual, Table 3.3 and p. 43). Until #795 it was 2 for every destination, so a copy of more than 4 bytes into
+     * work RAM-H didn't arrive whole on the console (spec/sgl/system.md, slTransferEntry; the native until #785) */
     const scu_dma_handle_t dma_handle = {
         .dnr = CPU_CACHE_THROUGH | (uintptr_t)src,
         .dnw = (uintptr_t)dst,
         .dnc = len,
-        .dnad = SCU_DMA_DNAD_RA | SCU_DMA_STRIDE_2_BYTES,
+        .dnad = SCU_DMA_DNAD_RA | scu_dma_write_stride_get((uintptr_t)dst),
         .dnmd = SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP
     };
 

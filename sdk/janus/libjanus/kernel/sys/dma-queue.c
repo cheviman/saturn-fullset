@@ -18,7 +18,7 @@
 dma_queue_t *
 dma_queue_alloc(void)
 {
-    return __dma_queue_request_alloc(malloc);
+    return __dma_queue_request_alloc(malloc, memalign);
 }
 
 void
@@ -45,8 +45,9 @@ dma_queue_enqueue(dma_queue_t *queue, void *dst, const void *src, size_t len)
     assert(queue != NULL);
 
     /* A transfer table's byte count of 0 is the SCU's largest, 100000H (#275): the request is refused, not queued as
-     * a megabyte's copy (#788) */
-    if (len == 0) {
+     * a megabyte's copy (#788). Past SCU_DMA_INDIRECT_LEN_MAX it is refused too: the count's 20 bits would wrap, and
+     * 100001H would copy 1 byte (#797). 100000H itself is taken, its low 20 bits being the 0 that stands for it */
+    if ((len == 0) || (len > SCU_DMA_INDIRECT_LEN_MAX)) {
         return -1;
     }
 

@@ -77,11 +77,13 @@ extern void dma_queue_deinit(dma_queue_t *queue);
 /// @brief Enqueues one SCU DMA transfer descriptor into the queue.
 /// @details Fills the next scu_dma_xfer_t of the table, with interrupts masked (level 15) meanwhile. A length of 0
 /// is refused: in a transfer table the SCU takes a byte count of 0 as its largest, 100000H (#275), not as nothing.
+/// A length over SCU_DMA_INDIRECT_LEN_MAX (100000H) is refused too: the count has 20 bits, so it would wrap (#797).
 /// @param queue Pointer to the queue.
 /// @param dst Destination address for the transfer.
 /// @param src Source address for the transfer.
-/// @param len Transfer length in bytes, 1 or more.
-/// @return 0 on success, -1 when the queue is full or len is 0; a refused request writes nothing.
+/// @param len Transfer length in bytes, 1 to SCU_DMA_INDIRECT_LEN_MAX.
+/// @return 0 on success, -1 when the queue is full or len is 0 or over SCU_DMA_INDIRECT_LEN_MAX; a refused request
+/// writes nothing.
 /// @par Example
 /// @code{.c}
 /// static uint8_t from[256];

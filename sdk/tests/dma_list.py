@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
 Name:         dma_list.py
-Description:  The test of Janus's frame transfer list and libsgl's slTransferEntry (#788): builds sdk/tests/dma_list's
-              discs against a reference build of the SDK, runs them on the native emulator and reads their debug log.
-Version:      0.1.0
+Description:  The test of Janus's frame transfer list and libsgl's slTransferEntry (#788), and of Janus's direct copy,
+              the list's longest transfer, the queue's refusals and allocators (#795-#797, #800): builds
+              sdk/tests/dma_list's discs against a reference build of the SDK, runs them on the native emulator and
+              reads their debug log.
+Version:      0.2.0
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
 Author:       Sebastian Toyos
 
 The discs (dma_list/CMakeLists.txt):
@@ -24,6 +26,14 @@ The discs (dma_list/CMakeLists.txt):
     lands (NATIVE_GAPS).
     sgl_transfer_control, a control: Janus's list given its own settings back after slInitSystem, room for 21 and
     each copy's step from its destination: "call 21" and "step" must fail, and only they.
+    dma_direct: Janus's direct copy, scu_dma_transfer, into VDP2 VRAM and into work RAM-H, counts 1 to 8, 12 and 16
+    (#795); one transfer of 7104 bytes through the frame's list, and the same count direct on level 1, which moves
+    3008 (#796); a queue's refusals past 100000H (#797) and its allocators (#800) (direct.c). Every check must pass.
+    dma_direct_stride2, a control: scu_dma_transfer before #795, the 2-byte step for every destination. On the
+    console the copies of more than 4 bytes into work RAM-H don't arrive whole; the native writes them whole until
+    #785 lands (NATIVE_GAPS).
+    dma_direct_stride4, a control: the 4-byte step for every destination: the copies of more than 2 bytes into VDP2
+    VRAM must fail, and only those.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -50,8 +60,11 @@ PROJECT = HERE / "dma_list"
 # The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py)
 FRAMES = 1200
 # The disc names, in the order the discs are run
-DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control")
+DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
+	"dma_direct", "dma_direct_stride4", "dma_direct_stride2")
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
+# direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
+DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
 FRAMES_CHECKED = (1, 2)
 # sgl.c's 20 copies: copy n (from 1) goes into work RAM-H when n is even, with COUNTS[(n - 1) % 9] bytes
 SGL_COPIES = 20
@@ -72,6 +85,11 @@ EXPECTED_BAD = {
 	"sgl_transfer": SGL_WH_STEP2,
 	# The control: with room for 21 the 21st call is taken, and the step is Janus's own, so the copies arrive whole
 	"sgl_transfer_control": frozenset({"call 21", "step"}),
+	"dma_direct": frozenset(),
+	# The 4-byte step on the B-bus, as dma_list_stride4's: a copy of 3 bytes or more into VDP2 VRAM leaves a hole
+	"dma_direct_stride4": frozenset(f"v2 {c}" for c in DIRECT_COUNTS if c > 2),
+	# The 2-byte step into work RAM-H, on the console: the bytes past the fourth land over the first four
+	"dma_direct_stride2": frozenset(f"wh {c}" for c in DIRECT_COUNTS if c > 4),
 }
 # The controls the native can't fail yet: it writes a long word into work RAM-H whole and adds 4 for any step but
 # 000B (emu/src/system_bus/system_bus.cpp, _scuDmaStep), where the console writes it at its address rounded down to 4
@@ -81,6 +99,7 @@ EXPECTED_BAD = {
 NATIVE_GAPS = {
 	"dma_list_stride2": EXPECTED_BAD["dma_list_stride2"],
 	"sgl_transfer": SGL_WH_STEP2,
+	"dma_direct_stride2": EXPECTED_BAD["dma_direct_stride2"],
 }
 NATIVE_GAP_WHY = "the native writes a 2-byte step into work RAM-H whole, #785"
 
