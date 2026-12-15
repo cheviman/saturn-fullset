@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  The test project of #788: Janus's frame transfer list (vdp.h's vdp_dma_*) and libsgl's slTransferEntry
-#               over it. sdk/tests/dma_list.py configures it and reads its discs' debug port.
-# Version:      0.1.0
+#               over it; and of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
+#               refusals and allocators. sdk/tests/dma_list.py configures it and reads its discs' debug port.
+# Version:      0.2.0
 # Created:      14-12-2026
-# Modified:     14-12-2026
+# Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -53,3 +54,25 @@ saturn_add_disc(sgl_transfer_control
 	IP_TITLE "SATURN-FULLSET DMA LIST"
 )
 target_compile_definitions(sgl_transfer_control PRIVATE SGL_TRANSFER_CONTROL)
+
+# dma_direct (direct.c): Janus's direct copy, scu_dma_transfer, into VDP2 VRAM and into work RAM-H with counts 1 to 8,
+# 12 and 16, every byte checked (#795); one transfer of 7104 bytes through the frame's list, and the same count direct
+# on level 1, which moves 3008 of them (its 12-bit count, the known case) (#796); a queue's refusals past 100000H (#797)
+# and its allocators, each call passing on the functions it was given (#800). The controls, scu_dma_transfer's handle
+# as it was before #795 with one write step for every destination: dma_direct_stride2, 2 bytes, where on the console
+# the copies of more than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry; the native
+# until #785); dma_direct_stride4, 4 bytes, where the copies of more than 2 bytes into VDP2 VRAM can't.
+saturn_add_disc(dma_direct
+	SOURCES direct.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_direct_stride2
+	SOURCES direct.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_direct_stride2 PRIVATE DMA_DIRECT_STRIDE_2)
+saturn_add_disc(dma_direct_stride4
+	SOURCES direct.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_direct_stride4 PRIVATE DMA_DIRECT_STRIDE_4)
