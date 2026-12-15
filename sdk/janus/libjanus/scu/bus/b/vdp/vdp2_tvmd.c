@@ -90,6 +90,9 @@ __vdp2_tvmd_clock_set(vdp2_tvmd_horz_t horizontal, bool slave_restart)
 
     bios_clock_speed_chg((uint8_t)clock);
 
+    /* The routine stops the slave wherever it was: the locks it may have held are given back (#793) */
+    __cpu_dual_slave_stopped();
+
     if (slave_restart) {
         /* The routine leaves the slave off (ST-169-R1, CKCHG352 p.30,
          * CKCHG320 p.31): cpu_dual starts it again as it was (#238) */

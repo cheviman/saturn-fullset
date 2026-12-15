@@ -106,6 +106,26 @@ extern bool __cpu_crash_screen(void);
 extern void __cpu_init(void);
 extern void __cpu_divu_init(void);
 extern void __cpu_dual_restart(void);
+
+/* The locks both CPUs take given back, by the master once the slave is stopped (#793): callback-list.c's, and
+ * atomic.c's, weak, so a program with no atomic links none of atomic.c and has no lock to give back */
+extern void __callback_lock_abandon(void);
+extern void __atomic_lock_abandon(void) __weak;
+
+/* A slave stopped while it holds a lock both CPUs take leaves it taken, and the master's next take waits for good
+ * (#793). Called by the master on every stop path of Janus's once the slave is off: SSHOFF in cpu_dual.c's _slave_start
+ * (cpu_dual_comm_mode_set, __cpu_dual_restart), the clock change (__vdp2_tvmd_clock_set), the reset of the crash screen
+ * (__reset). Inline, so a stop path outside cpu_dual.c doesn't link cpu_dual.c for it (a program may link a cpu_dual
+ * of its own: sdk/tests/cpu_dual_entry's control) */
+static inline void __always_inline
+__cpu_dual_slave_stopped(void)
+{
+    __callback_lock_abandon();
+
+    if (__atomic_lock_abandon != NULL) {
+        __atomic_lock_abandon();
+    }
+}
 extern void __cpu_dmac_init(void);
 extern void __cpu_sci_init(void);
 extern void __cpu_sci_stdio_init(void);

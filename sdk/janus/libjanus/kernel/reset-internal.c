@@ -22,6 +22,8 @@
 
 #include <dbgio/dbgio-internal.h>
 
+#include <cpu-internal.h>
+
 void
 __reset(void)
 {
@@ -38,6 +40,9 @@ __reset(void)
 
     smpc_smc_cdoff_call();
     smpc_smc_sshoff_call();
+
+    /* The locks a slave stopped inside a hold would keep (#793): the crash screen takes them after */
+    __cpu_dual_slave_stopped();
 
     vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
       VDP2_TVMD_VERT_224);

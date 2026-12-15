@@ -2861,6 +2861,18 @@ python3 sdk/tests/isr_setters.py build/sdk
 python3 sdk/tests/isr_race.py build/sdk
 ```
 
+A slave stopped while it holds one of the locks both CPUs take, callback-list.c's or atomic.c's, would leave it taken,
+and the master's next take would wait for good (#793). Every path of Janus's that stops the slave gives both back once
+it is off: SSHOFF in `cpu_dual_comm_mode_set` and `__cpu_dual_restart`, the clock change of
+`vdp2_tvmd_display_res_set`, and the crash screen's reset. [`tests/slave_stop_locks`](tests/slave_stop_locks) stops the
+slave inside each lock, `callback_list_shared_callback_add` scanning 32768 slots and the generic `__atomic_store`
+copying 64 KB, through SSHOFF and through a clock change, and the master's take must return; its control is SSHOFF
+alone, as every stop was before, and its take must wait for good. What the slave was writing may be left half written.
+
+```
+python3 sdk/tests/slave_stop_locks.py build/sdk
+```
+
 picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/sys/time.c)): `time()`,
 `gettimeofday`, `timespec_get(TIME_UTC)` and `clock_gettime(CLOCK_REALTIME)` read the SMPC's RTC, a second at a time
 and taken as UTC; `clock_gettime(CLOCK_MONOTONIC)` and `timespec_get(TIME_MONOTONIC)` count the FRT of the CPU that
