@@ -3549,7 +3549,9 @@ Debug program without `satsym` and then with it. It needs no emulator, and a Nin
 `plain`, on libjanus, and `sgl_plain`, on libsgl, in Debug and in Release (#433): each links its configuration's
 `libjanus.a`, `libsgl.a` and start file, which the stage keeps in `janus/lib/<config>/` (the maps say which),
 each Debug `.bin` carries its symbols (the anchor `satsym embed` writes, and the table after the program) and
-each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release` puts Release's `libjanus.a` in `sh2eb-elf/lib`. With `-G Ninja`
+each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release`,
+run after Release's whole build (the install takes what the build made, `janus.vsix` among it, which the two programs'
+targets don't ask for, #803), puts Release's `libjanus.a` in `sh2eb-elf/lib` and `janus.vsix` in `share/janus/vscode`. With `-G Ninja`
 every file stays where it was. The control for #433 is `--sdk` on a tree from before it, whose link finds no
 `janus/lib/libjanus.a`:
 

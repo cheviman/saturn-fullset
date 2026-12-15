@@ -11,12 +11,14 @@ Description:  CRASH_SYMBOLS' default in sdk/cmake/saturn.cmake (#25): configures
               in Release: each links its configuration's libjanus.a, libsgl.a and start file (the maps say which),
               each Debug .bin is objcopy's with its anchor (__crash_symbols) written and the table after it, each
               Release .bin is objcopy's with the anchor's size 0, both kept side by side;
-              and the install of Release puts that configuration's libjanus.a in lib/.
+              and the install of Release, after the build of its all, puts that configuration's libjanus.a in lib/ and
+              janus.vsix in share/janus/vscode.
               Control: --sdk a tree whose saturn.cmake asks CMAKE_BUILD_TYPE (before 03-12-2026); it must fail.
               Control for #433: --sdk a tree before it (sdk-r5-join), whose Multi-Config link finds no libjanus.a.
-Version:      0.2.0
+Version:      0.2.1
 Created:      03-12-2026
-Modified:     03-12-2026
+Modified:     15-12-2026 (0.2.1: the install is run after Release's all, which holds janus.vsix, #803),
+              03-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/crash_symbols_default.py reference [--sdk FOLDER] [--no-build] [--keep FOLDER]
@@ -157,12 +159,20 @@ def multi_build(check, cmake, multi, base, env):
 					f"objcopy's {len(bare)}")
 	if "Release" not in built:
 		return
+	# An install takes what the build made (sdk/CMakeLists.txt: "the install, after the build"). The two programs'
+	# targets above ask for the archives and the start files, and not for janus.vsix, which janus_vsix packs as part of
+	# the configuration's all: installed after them alone, cmake stops at "file INSTALL cannot find ... janus.vsix" (#803).
+	cmd = [cmake, "--build", multi, "--config", "Release"]
+	r = run(cmd, env)
+	if not check(r.returncode == 0, "Multi-Config, Release: all builds", buildlog.command_failure(cmd, r)):
+		return
 	# The install of one configuration puts its archives where an installed Janus has them, in lib/ (sdk/CMakeLists.txt).
 	prefix = base / "multi-install"
 	shutil.rmtree(prefix, ignore_errors=True)
 	cmd = [cmake, "--install", multi, "--config", "Release", "--prefix", prefix]
 	r = run(cmd, env)
 	if check(r.returncode == 0, "Multi-Config: cmake --install --config Release", buildlog.command_failure(cmd, r)):
+		check((prefix / "share" / "janus" / "vscode" / "janus.vsix").is_file(), "  share/janus/vscode/janus.vsix is installed")
 		lib = prefix / "sh2eb-elf" / "lib"
 		installed = lib / "libjanus.a"
 		built_lib = stage / "Release" / "libjanus.a"
