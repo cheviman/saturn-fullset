@@ -27,7 +27,7 @@
 #define PARTITION_SHIFT              29
 #define PARTITION_CACHE_THROUGH_LAST 1
 
-/* The lock both CPUs take to read or write a slot: 0 when free, bit 7 set by the TAS.B that took it. TAS.B doesn't
+/* The lock both CPUs take to read or write a shared slot: 0 when free, bit 7 set by the TAS.B that took it. TAS.B doesn't
  * release the bus between its read and its write (7.10, p. 202), so of two CPUs that try at once one gets the byte at
  * 0; its read is cache-through (8.4.4, p. 221), and the byte is written back through its cache-through address, so
  * neither CPU's cache keeps a copy. atomic.c's lock, the same way (#497), but a byte of its own: a callback never waits
@@ -42,6 +42,7 @@ static void _lock_give(uint8_t sr_mask);
 static volatile callback_t *_slot_through(const callback_t *callback);
 static void _slot_store(callback_t *callback, callback_handler_t handler, void *work);
 static void _pair_write(callback_t *callback, callback_handler_t handler, void *work);
+static void _shared_pair_write(callback_t *callback, callback_handler_t handler, void *work);
 
 callback_list_t *
 callback_list_alloc(uint32_t count)
@@ -107,10 +108,38 @@ callback_list_process_clear(callback_list_t *callback_list)
     assert(callback_list->callbacks != NULL);
     assert(callback_list->count > 0);
 
-    /* Each slot is read and cleared under one hold of the lock, and called after it: a slot set meanwhile, from this
-     * CPU's code or from the other CPU, is set before the take and called here, or after it and kept for the next
-     * time. With callback_list_process and then callback_list_clear, one set between a slot's call and the clear was
-     * cleared without a call (#781) */
+    /* Each slot is read and cleared with this CPU's interrupts masked, and called after: an add of an interrupt, or of
+     * a callback of this list, is made before the read and called here, or after it and kept for the next time. With
+     * callback_list_process and then callback_list_clear, one made between a slot's call and the clear was cleared
+     * without a call (#781). The mask's restore has a "memory" clobber (cpu_reg_sr_set): the reads and stores stay
+     * inside it */
+    for (uint32_t i = 0; i < callback_list->count; i++) {
+        callback_t * const callback = &callback_list->callbacks[i];
+        const uint8_t sr_mask = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(MASK_ALL);
+
+        const callback_handler_t handler = callback->handler;
+        void * const work = callback->work;
+
+        callback->handler = _default_handler;
+        callback->work = NULL;
+
+        cpu_intc_mask_set(sr_mask);
+
+        handler(work);
+    }
+}
+
+void
+callback_list_shared_process_clear(callback_list_t *callback_list)
+{
+    assert(callback_list != NULL);
+    assert(callback_list->callbacks != NULL);
+    assert(callback_list->count > 0);
+
+    /* callback_list_process_clear's step under the lock, the slot read through its cache-through address: an add of
+     * the other CPU too is made before the take and called here, or after it and kept for the next time (#781) */
     for (uint32_t i = 0; i < callback_list->count; i++) {
         callback_t * const callback = &callback_list->callbacks[i];
         const uint8_t sr_mask = _lock_take();
@@ -133,9 +162,42 @@ callback_list_callback_add(callback_list_t *callback_list,
     assert(callback_list->callbacks != NULL);
     assert(callback_list->count > 0);
 
+    /* The free slot is found and taken with this CPU's interrupts masked: before #781 an interrupt that added between
+     * the scan and the store took the same slot, and one of the two adds was lost */
+    const uint8_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(MASK_ALL);
+
+    uint32_t id;
+    for (id = 0; id < callback_list->count; id++) {
+        callback_t * const callback = &callback_list->callbacks[id];
+
+        if (callback->handler == _default_handler) {
+            callback->handler = (handler != NULL) ? handler : _default_handler;
+            callback->work = work;
+
+            break;
+        }
+    }
+
+    cpu_intc_mask_set(sr_mask);
+
+    assert(id != callback_list->count);
+
+    return (id != callback_list->count) ? (callback_id_t)id : -1;
+}
+
+callback_id_t
+callback_list_shared_callback_add(callback_list_t *callback_list,
+    callback_handler_t handler, void *work)
+{
+    assert(callback_list != NULL);
+    assert(callback_list->callbacks != NULL);
+    assert(callback_list->count > 0);
+
     /* The free slot is found and taken under one hold of the lock: two CPUs that add at once take two slots, and the
-     * other CPU's callback_list_process_clear can't clear the slot between the two (#781). The hold reads every slot
-     * up to the free one, through its cache-through address, so the other CPU may wait that long: a few cycles a
+     * other CPU's callback_list_shared_process_clear can't clear the slot between the two (#781). The hold reads every
+     * slot up to the free one, through its cache-through address, so the other CPU may wait that long: a few cycles a
      * slot */
     const uint8_t sr_mask = _lock_take();
 
@@ -197,13 +259,20 @@ callback_set(callback_t *callback, callback_handler_t handler, void *work)
 }
 
 void
-callback_call(const callback_t *callback)
+callback_shared_set(callback_t *callback, callback_handler_t handler, void *work)
+{
+    assert(callback != NULL);
+
+    _shared_pair_write(callback, (handler != NULL) ? handler : _default_handler, work);
+}
+
+void
+callback_shared_call(const callback_t *callback)
 {
     assert(callback != NULL);
 
     /* The pair is read under the lock, through its cache-through address, and called after the lock is given back:
-     * a handler may set a slot itself (vdp_sync.c's VDP1 DMA end sets its own level's), and the lock is not taken
-     * twice */
+     * a handler may set a shared slot itself, and the lock is not taken twice */
     const uint8_t sr_mask = _lock_take();
     const volatile callback_t * const through = _slot_through(callback);
     const callback_handler_t handler = through->handler;
@@ -225,8 +294,8 @@ _default_handler(void *work __unused)
  * interrupt of its own CPU can come in between and wait for it (so an NMI handler, level 16, must not call a slot:
  * it could find its own CPU holding the lock). The other CPU waits those few instructions.
  *? A CPU stopped while it holds the lock (the master's SSHOFF or clock change while the slave sets a slot, a crash
- *? of the slave there) leaves it taken, and the next slot read waits for good: nothing gives it back yet. The same
- *? holds for atomic.c's lock */
+ *? of the slave there) leaves it taken, and the next shared slot read waits for good: nothing gives it back yet
+ *? (#793). The same holds for atomic.c's lock */
 static inline uint8_t __always_inline
 _lock_take(void)
 {
@@ -282,21 +351,40 @@ _slot_store(callback_t *callback, callback_handler_t handler, void *work)
 }
 
 /* Interrupt handlers read the slots (vdp_sync.c's V-blank and VDP1 ones, vdp_dma's list, scu_dma.c's level ends,
- * cpu_dmac.c, cpu_sci.c), and either CPU may set one. The pair is stored with SR's mask at 15 and under the lock, so
- * an interrupt of either CPU sees the old pair or the new one, never one's handler with the other's work.
- * On one CPU, before #762 the two stores were plain, and an interrupt in between called the new handler with the old
- * work (sdk/tests/isr_race's callback disc on 56d0b648: 535 of 39173 calls). One that asks meanwhile is taken a few
- * instructions later, at the restore. Masked rather than the handler pointed at the default while the work is
- * stored: that way an interrupt in between would call neither pair, and a V-blank handler would lose its frame's
- * call; here none is lost, only delayed. scu_ic_ihr_set holds its two stores the same way.
- * Across the CPUs (#781), the mask is only this CPU's: the lock keeps the other's callback_call out of the two
- * stores, and that call reads the slot through its cache-through address, where a cached read gave a pair the other
- * CPU had replaced (sdk/tests/isr_race's dual disc).
- * The lock's give and the SR restore have "memory" clobbers, which also keep the stores before the setter returns,
- * as #741's barrier did: the compiler never sees the slots called, and under LTO a program that set one, printed and
- * idled had the store dropped as dead (six setters of sdk/tests/isr_setters on e52f3cb3) */
+ * cpu_dmac.c, cpu_sci.c). The pair is stored with SR's mask at 15, so an interrupt of this CPU sees the old pair or
+ * the new one, never one's handler with the other's work: before #762 the two stores were plain, and one in between
+ * called the new handler with the old work (sdk/tests/isr_race's callback disc on 56d0b648: 535 of 39173 calls).
+ * One that asks meanwhile is taken a few instructions later, at the restore. Masked rather than the handler pointed
+ * at the default while the work is stored: that way an interrupt in between would call neither pair, and a V-blank
+ * handler would lose its frame's call; here none is lost, only delayed. scu_ic_ihr_set holds its two stores the same
+ * way.
+ * The restore's write of SR has a "memory" clobber (cpu_reg_sr_set), which also keeps the stores before the setter
+ * returns, as #741's barrier did: the compiler never sees the slots called, and under LTO a program that set one,
+ * printed and idled had the store dropped as dead (six setters of sdk/tests/isr_setters on e52f3cb3). Not volatile
+ * slots: every read of one would be volatile, and callback_t is a public type.
+ * The mask is this CPU's: every slot of Janus's is one CPU's (the SCU's interrupts reach the master alone, SCU
+ * User's Manual figure 1.2, p. 3, and vdp_sync.c's and scu_dma.c's setters assert the master; cpu_dmac.c's and
+ * cpu_sci.c's tables are each CPU's own). A slot both CPUs set takes _shared_pair_write (#781) */
 static void
 _pair_write(callback_t *callback, callback_handler_t handler, void *work)
+{
+    const uint8_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(MASK_ALL);
+    callback->handler = handler;
+    callback->work = work;
+    cpu_intc_mask_set(sr_mask);
+}
+
+/* _pair_write across the CPUs (#781): the mask is only this CPU's, so the lock keeps the other's
+ * callback_shared_call out of the two stores, and that call reads the slot through its cache-through address, where a
+ * cached read gave a pair the other CPU had replaced (sdk/tests/isr_race's dual disc). Not every slot this way: on
+ * Janus's V-blank-in the lock and the reads past the cache made the handler about 200 master cycles longer
+ * (sgl_handover on the native), and libsgl's slIntFunction ran past the V-blank-out in sgl_system's intf_f1_6400
+ * (#794). The lock's give and the SR restore have "memory" clobbers, which keep the stores before the setter
+ * returns, as _pair_write's restore does */
+static void
+_shared_pair_write(callback_t *callback, callback_handler_t handler, void *work)
 {
     const uint8_t sr_mask = _lock_take();
 

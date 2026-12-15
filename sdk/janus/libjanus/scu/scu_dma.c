@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <cpu/cache.h>
+#include <cpu/dual.h>
 #include <cpu/intc.h>
 #include <cpu/instructions.h>
 
@@ -214,6 +215,9 @@ scu_dma_level_end_set(scu_dma_level_t level, scu_dma_callback_t callback,
     void *work)
 {
     assert(level <= 2);
+    /* The master's: a level's end interrupt reaches the master alone (SCU User's Manual figure 1.2, p. 3), and the
+     * slot is read there without callback_shared_call's lock (#781, #794, vdp_sync.c's slots) */
+    assert(cpu_dual_executor_get() == CPU_MASTER);
 
     callback_set(&_level_state.callbacks[level], callback, work);
 }

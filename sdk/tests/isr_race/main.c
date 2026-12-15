@@ -6,14 +6,16 @@
  *                  first call may go to the handler from before. The callback disc (#762) sets a callback_t in
  *                  a loop, two pairs in turn, while an FRT interrupt every few hundred cycles calls it: no call may
  *                  see one pair's handler with the other's work. The dual disc (#781) sets a callback_t from the
- *                  slave, two pairs in turn, while an FRT interrupt of the master calls it, and adds callbacks to a
- *                  list from the slave while the master's interrupt takes them: no call may see a mixed or a stale
- *                  pair, no added callback may be lost. Each disc runs, beside Janus's setter, the setter as it was
+ *                  slave with callback_shared_set, two pairs in turn, while an FRT interrupt of the master calls it
+ *                  with callback_shared_call, and adds callbacks to a list from the slave while the master's interrupt
+ *                  takes them (callback_list_shared_*): no call may see a mixed or a stale pair, no added callback
+ *                  may be lost. Each disc runs, beside Janus's setter, the setter as it was
  *                  before its issue, copied here: the control, which must miss. sdk/tests/isr_race.py reads what the
  *                  discs write to their debug port.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      14-12-2026
- *    Modified:     14-12-2026
+ *    Modified:     14-12-2026 (0.3.0: the dual disc's library cases on callback_shared_* and
+ *                  callback_list_shared_*, the functions for a slot both CPUs touch, #794)
  *    Author:       Sebastian Toyos
  */
 
@@ -26,7 +28,7 @@
 /* The discs (CMakeLists.txt) */
 #define TEST_DISC_TIMER    (1) /* scu_timer_t0_set and scu_timer_t1_set against a timer already waiting */
 #define TEST_DISC_CALLBACK (2) /* callback_set in a loop against a fast interrupt */
-#define TEST_DISC_DUAL     (3) /* callback_set on the slave against the master's interrupt (#781) */
+#define TEST_DISC_DUAL     (3) /* callback_shared_set on the slave against the master's interrupt (#781) */
 
 #ifndef TEST_DISC
 #error "TEST_DISC is not set: CMakeLists.txt gives each disc one"
@@ -434,12 +436,13 @@ static void _list_take_before_781(callback_list_t *list);
 static bool _list_add_library(callback_list_t *list, callback_handler_t handler, void *work);
 static void _list_take_library(callback_list_t *list);
 
-/* "before" is #762's code on both sides, which the master's cache keeps stale; "through" reads memory but without
- * the lock, which mixes pairs; "library" is Janus's */
+/* "before" is #762's code on both sides, which the master's cache keeps stale (callback_set and callback_call, for a
+ * slot one CPU sets and reads, are still that code); "through" reads memory but without the lock, which mixes pairs;
+ * "library" is Janus's for a slot both CPUs touch */
 static const dual_case_t _dual_cases[] = {
 	{ "before",  _dual_set_before_781, _dual_call_before_781 },
 	{ "through", _dual_set_before_781, _dual_call_through },
-	{ "library", callback_set,         callback_call }
+	{ "library", callback_shared_set,  callback_shared_call }
 };
 
 #define DUAL_CASE_COUNT (sizeof(_dual_cases) / sizeof(_dual_cases[0]))
@@ -521,19 +524,20 @@ _list_take_before_781(callback_list_t *list)
 	}
 }
 
-/* Janus's add, called only when the list has room (waits_for_room): it asserts on a full list */
+/* Janus's add for a list both CPUs touch, called only when the list has room (waits_for_room): it asserts on a full
+ * list */
 static bool
 _list_add_library(callback_list_t *list, callback_handler_t handler, void *work)
 {
-	return (callback_list_callback_add(list, handler, work) >= 0);
+	return (callback_list_shared_callback_add(list, handler, work) >= 0);
 }
 
-/* Janus's take: each slot read and cleared in one hold of the lock and called after it, so a slot the slave adds is
- * either called now or kept for the next take */
+/* Janus's take for a list both CPUs touch: each slot read and cleared in one hold of the lock and called after it, so
+ * a slot the slave adds is either called now or kept for the next take */
 static void
 _list_take_library(callback_list_t *list)
 {
-	callback_list_process_clear(list);
+	callback_list_shared_process_clear(list);
 }
 
 /* The slave's spin, as the other discs each have their own */

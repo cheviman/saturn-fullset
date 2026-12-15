@@ -11,6 +11,7 @@
 
 #include <cpu/cache.h>
 #include <cpu/dmac.h>
+#include <cpu/dual.h>
 #include <cpu/intc.h>
 
 #include <scu/ic.h>
@@ -643,21 +644,32 @@ vdp1_sync_render(void)
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
 }
 
+/* The slots below are the master's: the SCU's interrupts that call them (V-blank-in and -out, VDP1's sprite draw
+ * end, SCU DMA's level ends) reach the master alone (SCU User's Manual figure 1.2, p. 3), and the rest of this file's
+ * state has no guard against the other CPU either. So they are set on the master, which each setter asserts, and
+ * read without callback_shared_call's lock: on the V-blank-in that lock made the handler about 200 master cycles
+ * longer, enough for libsgl's slIntFunction to run past the V-blank-out in sgl_system's intf_f1_6400 (#781, #794) */
 void
 vdp1_sync_put_set(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_set(&_vdp1_put_callback, callback_handler, work);
 }
 
 void
 vdp1_sync_render_set(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_set(&_vdp1_render_callback, callback_handler, work);
 }
 
 void
 vdp1_sync_transfer_over_set(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_set(&_vdp1_transfer_over_callback, callback_handler, work);
 }
 
@@ -711,30 +723,40 @@ vdp2_sync_wait(void)
 callback_id_t
 vdp_dma_callback_add(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     return callback_list_callback_add(_dma_callback_list, callback_handler, work);
 }
 
 void
 vdp_dma_callback_remove(callback_id_t callback_id)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_list_callback_remove(_dma_callback_list, callback_id);
 }
 
 void
 vdp_sync_vblank_in_set(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_set(&_vblank_in_callback, callback_handler, work);
 }
 
 void
 vdp_sync_vblank_out_set(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_set(&_vblank_out_callback, callback_handler, work);
 }
 
 void
 vdp_sync_vblank_in_after_set(callback_handler_t callback_handler, void *work)
 {
+    assert(cpu_dual_executor_get() == CPU_MASTER);
+
     callback_set(&_vblank_in_after_callback, callback_handler, work);
 }
 
@@ -761,8 +783,8 @@ _dma_queue_transfer(void)
 
     dma_queue_clear(dma_queue);
 
-    /* Each slot taken and cleared in one step: a vdp_dma_callback_add() of the other CPU, or of a callback of this
-     * list, between a slot's call and a clear of the whole list was cleared without its call (#781) */
+    /* Each slot taken and cleared in one step: a vdp_dma_callback_add() of a callback of this list between a slot's
+     * call and a clear of the whole list was cleared without its call (#781) */
     callback_list_process_clear(_dma_callback_list);
 }
 

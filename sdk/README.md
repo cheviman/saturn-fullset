@@ -2845,10 +2845,12 @@ The setters of what an interrupt calls hold against that interrupt and against t
 program set. [`tests/isr_race`](tests/isr_race) races them. In the timer disc, `scu_timer_t0_set` and `t1_set` are
 called 512 times at every point after a fire, and the old handler must never get the first call. In the callback disc,
 `callback_set` is called 200000 times against an FRT interrupt about every 320 cycles, and no call may see one pair's
-handler with the other's work. In the dual disc, the slave calls `callback_set` 100000 times while the master's FRT
-interrupt calls the slot, and no call may see a mixed pair or one the slave has long replaced (the SH-2's cache doesn't
-see the other CPU's stores). Then the slave adds 20000 callbacks to a list of 4 slots while the interrupt calls and
-clears them with `callback_list_process_clear`, and every add must be called once. Each disc carries the code as it
+handler with the other's work. In the dual disc, the slave calls `callback_shared_set` 100000 times while the master's
+FRT interrupt calls the slot with `callback_shared_call`, and no call may see a mixed pair or one the slave has long
+replaced (the SH-2's cache doesn't see the other CPU's stores). Then the slave adds 20000 callbacks to a list of 4
+slots with `callback_list_shared_callback_add` while the interrupt calls and clears them with
+`callback_list_shared_process_clear`, and every add must be called once. `callback_set` and `callback_call` are for a
+slot one CPU sets and reads, as every slot of Janus's is, and cost no more than before #781 (#794). Each disc carries the code as it
 was before its fix as a control, and the control must fail.
 
 ```
