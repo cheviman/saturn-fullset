@@ -324,6 +324,9 @@ typedef union scu_dma_xfer_type {
     scu_dma_xfer_t direct;
 } scu_dma_xfer_type_t;
 
+/* The indirect table's boundary is the bulletin's (No. 25), which replaced the note's 16 bytes for one transfer (the
+ * next power of two over 12) with 32 at the least (#798). //? What the SCU does with a table off its boundary (the old
+ * note said the machine locks up) is said by neither the manual nor the bulletin, and was not measured. */
 /// @brief Defines a SCU-DMA level configuration.
 ///
 /// @details Details goes here.
@@ -334,23 +337,18 @@ typedef union scu_dma_xfer_type {
 ///     memory transfer source address and @ref scu_dma_xfer_t.src with @ref
 ///     SCU_DMA_INDIRECT_TABLE_END. Otherwise, the machine @em will lock up.
 ///
-///   - The base pointer to the table of transfers (@ref scu_dma_xfer_type_t.indirect)
-///     must be byte aligned proportional to the
-///     number of transfers in the table. Ignoring this condition @em will cause
-///     the machine to lock up.
+///   - The table of transfers (@ref scu_dma_xfer_type_t.indirect) must start
+///     on a boundary that grows with its size: Sega's bulletin on the SCU
+///     (No. 25, htmlsaturn's docs/Sattechs.md) asks for the smallest of 32,
+///     64, 128, 256, ... bytes that is not below the table's size, 12 bytes a
+///     transfer. So 32 bytes is the least, even for one transfer: 32 for up to
+///     2 transfers (24 bytes), 64 for 3 to 5, 256 for 11 to 21, 1024 for 43
+///     to 85. dma_queue_table_align (sys/dma-queue.h) gives it for a number of
+///     transfers.
 ///
-///     For example, if the transfer count in the table is 1, and because this
-///     structure is 12 bytes, first round to the nearest power of 2, the
-///     alignment of the table must be on a 16-byte boundary. If the the
-///     transfer count is 3 (36 bytes rounded to 64), then the table must be on
-///     a 64-byte boundary.
-///
-///     Effectively, the formula to determine the byte alignment is
-///     @f$2^{\lceil\log_2 N\rceil}@f$-bytes where @f$N@f$ is the size of the
-///     transfer table in bytes.
-///
-///     When allocating dynamically, use memalign(). Otherwise, when
-///     statically allocating, use the `__aligned` GCC attribute.
+///     When allocating dynamically, use memalign() with that boundary.
+///     Otherwise, when statically allocating, use the `__aligned` GCC
+///     attribute.
 typedef struct scu_dma_level_cfg {
     /// Transfer space.
     scu_dma_space_t space:3;
