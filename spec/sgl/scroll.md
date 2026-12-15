@@ -1,7 +1,7 @@
 <!--
 	Name:         scroll.md
 	Description:  The behavior of SGL and SBL functions, module scroll (#22)
-	Version:      0.3.1
+	Version:      0.3.2
 	Created:      28-11-2026
 	Modified:     15-12-2026
 	Author:       Sebastian Toyos
@@ -2894,7 +2894,7 @@ Measured (#380): native emulator, commit 9b621fac (sdk-r9-base's build), Sega's 
 
 Measured (#541): native emulator, Sega's SGL, TV_320x224, table A after slRparaInitSet and slCurRpara(RA): 639 matrices loaded with slLoadMatrix, the table filled with 5A5A5A5A before each and read two slSynch after slScrMatSet: slScrMatSet.txt's line 385 again (the same three longwords, 01FF0005, FFFFFFFE and 00020B41), x about 2^31 / 319 and y about 2^31 / 223 one unit at a time and up to 9 times past them, with the other at 0, 73H, -73H, -1.0 or 5.0 and tz on either side of 0, and 120 random; forward and reversed ([`records/slScrMatSet_wrap.txt`](records/slScrMatSet_wrap.txt)). The rule gives every longword of the 639 and of slScrMatSet.txt's 480, line 385 among them; broken copies miss: without 32 bits 555 of the 639, S divided as unsigned 178, N from the signs of x and y rather than of p and r 349, the three 7FFFFFFF whenever q is 0 3. The center: after the matrices, SGL's copy of table A was looked for in work RAM-H and found once, holding the 24 longwords VRAM had; Cx and Cy written there as 0123H and 0045H reached VRAM at the next V-blank, and slScrMatSet after slTranslate(10.0, -20.0, 0) gave Mx -150.0 and My -132.0, where the copy's Cx and Cy would give -281.0 and -89.0.
 
-//? Not measured: on the console (a quotient past 32 bits, and by 0, are the native's division unit's).
+On the console (#541, SAROO, 15-12-2026): a program that runs the 639 matrices of slScrMatSet_wrap.txt and compares KAst, dKAst and dKAx with the native's showed all 639 the same (a CRC16 of the 1917 words, 4CFE, equal), and so did six of them printed whole (line 385's, a quotient past 32 bits of each sign, and three by 0), Mx and My with Cx and Cy changed in SGL's copy (FF6A0000H and FF7C0000H), and the SH-2's division unit alone: 7FFF FFFF0000H / 1 gives 7FFFFFFFH and its negative 80000000H, 1.0, -1.0 and 0 by 0 give 7FFFFFFFH, 80000000H and 7FFFFFFFH, each with DVCR's overflow bit at 1, 100.0 / 7 gives E4924H remainder 4, and 1.0 by 0 in 32 bits 7FFFFFFFH; the remainders were the native's too.
 
 ## `slScrPosNbg0`
 
