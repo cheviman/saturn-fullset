@@ -5,12 +5,14 @@
  *                  timer 0 unmasked by it, kept masked by it, left masked while it unmasks another source, and
  *                  already unmasked while it unmasks another, each with SR's mask at 15 so that nothing takes the
  *                  interrupt before the bit is read. On the native emulator with BIOS 1.01a only the bit of what the
- *                  call unmasks is reset (the rows under "native"). The control is the direct IMS write, which scu_ist
- *                  measured on the console: the bit stays 1 and the interrupt is taken once when the CPU's mask opens.
+ *                  call unmasks is reset and that fire is lost (the rows under "native"). The control is the direct
+ *                  IMS write. The console (SAROO, 15-12-2026) answered: the call loses nothing, as the direct write
+ *                  (both read the bit 0 after the unmask and take the interrupt once at the open), and the bit stays 1
+ *                  after the interrupt in "bkeep"; the native differs in dir, bios and bkeep (#822).
  *                  Shown on the screen for a console photo.
  *    Version:      0.1.0
  *    Created:      14-12-2026
- *    Modified:     14-12-2026
+ *    Modified:     15-12-2026
  *    Author:       Sebastian Toyos
  */
 

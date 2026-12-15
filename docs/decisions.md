@@ -12418,6 +12418,23 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   keeps 114 cycles from the IST write to the V-blank-out (141 at 7a3a4965): Janus starts slIntFunction's function at
   +1500 to +1900, the record SGL's at +297, and a layout move eats tens of cycles of that margin (#804).
 
+- **The BIOS's mask change loses no fire on the console; Janus's setters keep unmasking through it** (15-12-2026,
+  #780). The console's run of `sdk/tests/scu_mask_chg` 0.1.0 (Sebas's photo, SAROO, the console's own BIOS, its
+  version not recorded; 4 runs a case; SR's mask at 15 from timer 0's IST reset until after the change; line 3
+  `control OK: 0 of 52 off`). Timer 0 fired while masked. Once `scu_ic_mask_chg` unmasked it, IST bit 3 read 0 and the
+  interrupt was taken once when SR's mask opened, the same as the direct IMS write (both 0/4 at the call, 1-1
+  entries, 0/4 after). The bit stayed 1, with no entry, when the call kept timer 0 masked or unmasked another source
+  (4/4). The native with BIOS 1.01a had lost that fire (0/4, no entry), and that answer had become
+  `scu_ic_mask_chg`'s doc and a `//?` in scu_timer.c's `_timer_set`. Both now give the console's, and `_timer_set`
+  keeps the BIOS's call.
+  - **The native differs from the console in three rows, filed as #822:**
+    - dir: the native keeps the bit at 1 after the unmask (4/4).
+    - bios: the native takes no entry.
+    - bkeep: timer 0 was already unmasked when it rose. The console leaves the bit at 1 after the interrupt was
+      taken (4/4); the native's acknowledge clears it (0/4).
+  - bkeep goes against #284's rule as written, that the acknowledge clears the bit. The rule that gives these three
+    rows and scu_ist's together is not known (#822 lists the disc that would separate the readings).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
