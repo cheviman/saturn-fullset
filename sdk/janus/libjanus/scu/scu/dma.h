@@ -72,6 +72,59 @@ __BEGIN_DECLS
 /// @brief DxMD's start factor, DxFT2-0 (bits 2-0): a @ref scu_dma_start_factor_t (Table 3.4, p. 46).
 #define SCU_DMA_DNMD_FT_MASK (0x00000007UL)
 
+/* DSTA's flags (the same manual: Figure 3.13, p. 48, its 13 items from bit 31 down, and Figure 1.9, p. 9; each
+ * flag's bit in its description, pp. 48-49, and in the register list, pp. 163-164) (#799).
+ * D1WT's description gives bit 19 (p. 49) and the register list bit 9 (p. 164): bit 9 is taken, the one the figure's
+ * order allows (item 8, between D2MV's bit 12 and D1MV's bit 8) and the one Janus has always read.
+ * //? DDWT and DDMV, the DSP side's items 12 and 13, sit below D0MV's bit 4 in the figure; the page that gives their
+ * //? bits (p. 50) is missing from htmlsaturn's copy of the manual, so bits 1 and 0 are Janus's own values, as the
+ * //? native emulator reads them too (emu/src/system_bus/system_bus.cpp, SCU_DSTA_DDWT), not read in the text. */
+
+/// @brief DSTA's DSP-bus access flag, DACSD (bit 22): a DMA is accessing the DSP bus (p. 48).
+#define SCU_DMA_DSTA_DACSD      (0x00400000UL)
+/// @brief DSTA's B-bus access flag, DACSB (bit 21): a DMA is accessing the B-bus (p. 48).
+#define SCU_DMA_DSTA_DACSB      (0x00200000UL)
+/// @brief DSTA's A-bus access flag, DACSA (bit 20): a DMA is accessing the A-bus (p. 48).
+#define SCU_DMA_DSTA_DACSA      (0x00100000UL)
+/// @brief The first bit of DSTA's three bus access flags, DACSA: the flags read as a @ref scu_dma_bus_t from it.
+#define SCU_DMA_DSTA_DACS_SHIFT (20)
+/// @brief DSTA's three bus access flags, DACSA to DACSD, once shifted down by @ref SCU_DMA_DSTA_DACS_SHIFT.
+#define SCU_DMA_DSTA_DACS_MASK  (0x00000007UL)
+/// @brief DSTA's level 1 interrupt flag, D1BK (bit 17): level 1 is interrupted by a higher level (p. 49).
+#define SCU_DMA_DSTA_D1BK       (0x00020000UL)
+/// @brief DSTA's level 0 interrupt flag, D0BK (bit 16): level 0 is interrupted by a higher level (p. 49).
+#define SCU_DMA_DSTA_D0BK       (0x00010000UL)
+/// @brief DSTA's level 2 standby flag, D2WT (bit 13, p. 49; p. 164).
+#define SCU_DMA_DSTA_D2WT       (0x00002000UL)
+/// @brief DSTA's level 2 operation flag, D2MV (bit 12, p. 49; p. 164).
+#define SCU_DMA_DSTA_D2MV       (0x00001000UL)
+/// @brief DSTA's level 1 standby flag, D1WT (bit 9, p. 164; see above for p. 49's bit 19).
+#define SCU_DMA_DSTA_D1WT       (0x00000200UL)
+/// @brief DSTA's level 1 operation flag, D1MV (bit 8, p. 49; p. 163).
+#define SCU_DMA_DSTA_D1MV       (0x00000100UL)
+/// @brief DSTA's level 0 standby flag, D0WT (bit 5, p. 49; p. 163).
+#define SCU_DMA_DSTA_D0WT       (0x00000020UL)
+/// @brief DSTA's level 0 operation flag, D0MV (bit 4, p. 163).
+#define SCU_DMA_DSTA_D0MV       (0x00000010UL)
+/// @brief DSTA's DSP side DMA standby flag, DDWT (item 12 of Figure 3.13, bit 1: see above).
+#define SCU_DMA_DSTA_DDWT       (0x00000002UL)
+/// @brief DSTA's DSP side DMA operation flag, DDMV (item 13 of Figure 3.13, bit 0: see above).
+#define SCU_DMA_DSTA_DDMV       (0x00000001UL)
+
+/// @brief The flags @ref scu_dma_level0_busy reads: level 0 interrupted, on standby or in operation. All 0 is the
+/// level stopped (p. 49).
+#define SCU_DMA_DSTA_LEVEL0_BUSY (SCU_DMA_DSTA_D0BK | SCU_DMA_DSTA_D0WT | SCU_DMA_DSTA_D0MV)
+/// @brief The flags @ref scu_dma_level1_busy reads: level 1 interrupted, on standby or in operation. All 0 is the
+/// level stopped (p. 49).
+#define SCU_DMA_DSTA_LEVEL1_BUSY (SCU_DMA_DSTA_D1BK | SCU_DMA_DSTA_D1WT | SCU_DMA_DSTA_D1MV)
+/// @brief The flags @ref scu_dma_level2_busy reads: level 2 on standby or in operation; it has no interrupt flag,
+/// no level being above it. Both 0 is the level stopped (p. 49).
+#define SCU_DMA_DSTA_LEVEL2_BUSY (SCU_DMA_DSTA_D2WT | SCU_DMA_DSTA_D2MV)
+/* //? D0BK is level 0's interrupt flag, not the DSP's (Figure 3.13 gives the DSP side no interrupt flag); why Janus's
+ * //? DSP wait reads it too is not known. Kept, the value it has always had (#799 names, changes nothing). */
+/// @brief The flags @ref scu_dma_dsp_busy reads: the DSP side's standby and operation flags, and D0BK.
+#define SCU_DMA_DSTA_DSP_BUSY    (SCU_DMA_DSTA_D0BK | SCU_DMA_DSTA_DDWT | SCU_DMA_DSTA_DDMV)
+
 /// @brief SCU-DMA transfer mode.
 typedef enum scu_dma_mode {
     /// @brief SCU-DMA direct mode.
@@ -345,7 +398,7 @@ scu_dma_dsp_busy(void)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
-    return (scu_ioregs->dsta & 0x00010003);
+    return (scu_ioregs->dsta & SCU_DMA_DSTA_DSP_BUSY);
 }
 
 /// @brief Wait until SCU-DSP DMA is no longer in operation/standby.
@@ -362,7 +415,7 @@ scu_dma_bus_access_busy(void)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
-    return (scu_dma_bus_t)((scu_ioregs->dsta >> 20) & 0x07);
+    return (scu_dma_bus_t)((scu_ioregs->dsta >> SCU_DMA_DSTA_DACS_SHIFT) & SCU_DMA_DSTA_DACS_MASK);
 }
 
 /// @brief Wait until the mask of bus(es) are no longer being accessed during
@@ -383,7 +436,7 @@ scu_dma_level0_busy(void)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
-    return (scu_ioregs->dsta & 0x00010030);
+    return (scu_ioregs->dsta & SCU_DMA_DSTA_LEVEL0_BUSY);
 }
 
 /// @brief Obtain the status of SCU-DMA level 1.
@@ -394,7 +447,7 @@ scu_dma_level1_busy(void)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
-    return (scu_ioregs->dsta & 0x00020300);
+    return (scu_ioregs->dsta & SCU_DMA_DSTA_LEVEL1_BUSY);
 }
 
 /// @brief Obtain the status of SCU-DMA level 2.
@@ -405,7 +458,7 @@ scu_dma_level2_busy(void)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
-    return (scu_ioregs->dsta & 0x00003000);
+    return (scu_ioregs->dsta & SCU_DMA_DSTA_LEVEL2_BUSY);
 }
 
 /// @brief Obtain the status of SCU-DMA level.
