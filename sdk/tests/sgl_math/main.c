@@ -4,9 +4,10 @@
  *                  math.md's records, from the state a program starts in, and prints what the record shows (the
  *                  matrix read back, the values returned, what was written through a pointer) over the master's
  *                  SCI; sgl_math.py reads them from --sci-out and compares them with the records.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      28-11-2026
- *    Modified:     08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
+ *    Modified:     15-12-2026 (0.1.3: libsgl's DEGtoANG, interface.json's since #546, in place of the local copy)
+ *                  08-12-2026 (0.1.2: the cost of slRotY, slTranslate and slCalcPoint, #569)
  *    Author:       Sebastian Toyos
  *
  *    The cases run after slInitSystem and 8 frames, as the records' probe program does (spec/README.md, "The
@@ -31,10 +32,6 @@
 /* toFIXED as math.md's records use it: slCalcPoint's record gives toFIXED(-0.2) as FFFFCCCD and toFIXED(0.1)
  * as 00001999, the value times 65536 cut towards zero, which C's conversion does. */
 #define TEST_FIXED(x)		((FIXED)((x) * 65536.0))
-
-/* DEGtoANG as the records use it. //? Its value is not in spec/ (SaturnRingLib doesn't use the macro, so
- * interface.json doesn't have it, #256): the degrees times 65536 / 360, cut towards zero, is read here. */
-#define TEST_ANGLE(d)		((ANGLE)((d) * 65536.0 / 360.0))
 
 #define TEST_MATRIX_VALUES	12
 #define TEST_POINT_VALUES	3
@@ -223,32 +220,32 @@ main(void)
 	_print_current("slScale");
 
 	_start_state();
-	slRotX(TEST_ANGLE(30.0));
+	slRotX(DEGtoANG(30.0));
 	_print_current("slRotX");
 
 	_start_state();
-	slRotY(TEST_ANGLE(30.0));
+	slRotY(DEGtoANG(30.0));
 	_print_current("slRotY");
 
 	_start_state();
-	slRotZ(TEST_ANGLE(30.0));
+	slRotZ(DEGtoANG(30.0));
 	_print_current("slRotZ");
 
 	_start_state();
-	slRotAX(TEST_FIXED(0.0), TEST_FIXED(0.0), TEST_FIXED(1.0), TEST_ANGLE(30.0));
+	slRotAX(TEST_FIXED(0.0), TEST_FIXED(0.0), TEST_FIXED(1.0), DEGtoANG(30.0));
 	_print_current("slRotAX");
 
 	/* slInversMatrix's record: after slTranslate(10, -4, 3) and slRotY(30 degrees). */
 	_start_state();
 	slTranslate(TEST_FIXED(10.0), TEST_FIXED(-4.0), TEST_FIXED(3.0));
-	slRotY(TEST_ANGLE(30.0));
+	slRotY(DEGtoANG(30.0));
 	slInversMatrix();
 	_print_current("slInversMatrix");
 
 	/* slUnitTranslate's record: after slTranslate(7, -2, 5.5) and slRotZ(45 degrees). */
 	_start_state();
 	slTranslate(TEST_FIXED(7.0), TEST_FIXED(-2.0), TEST_FIXED(5.5));
-	slRotZ(TEST_ANGLE(45.0));
+	slRotZ(DEGtoANG(45.0));
 	slUnitTranslate(CURRENT);
 	_print_current("slUnitTranslate");
 
@@ -290,7 +287,7 @@ main(void)
 		}
 		_start_state();
 		if (lookat_cases[k].turned) {
-			slRotZ(TEST_ANGLE(30.0));
+			slRotZ(DEGtoANG(30.0));
 			slTranslate(TEST_FIXED(1.0), TEST_FIXED(2.0), TEST_FIXED(3.0));
 		}
 		slLookAt(cam, target, (ANGLE)lookat_cases[k].angle);

@@ -1,9 +1,10 @@
 /**
  *    Name:         sl_def_macros.h
  *    Description:  The macros of sl_def.h, from the behavior spec/sgl/interface.json gives each one in words (#18)
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      28-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     15-12-2026 (0.1.2: DEGtoANG, #546);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  28-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -38,6 +39,13 @@
 		(uint16_t)(g), \
 		(uint16_t)((d) & SPR_ATTR_DIR_MASK) \
 	}
+
+/** An ANGLE from degrees d (interface.json, DEGtoANG, #546): d times 65536 divided by 360, worked out in double
+ * whatever d's type, then converted to ANGLE, which cuts toward zero; a constant expression with a constant d. Only
+ * -180 degrees up to but not including 180 give a value ANGLE holds. It is gamemath's DEG2ANGLE's arithmetic
+ * (gamemath/angle.h, the same product and quotient in double, cut to a signed 16-bit angle_t), written out here
+ * because sl_def.h is included from C and C++ with no Janus header, and DEG2ANGLE is C's only. */
+#define DEGtoANG(d) ((ANGLE)((d) * 65536.0 / 360.0))
 
 /** Sets the palette for NBG0. */
 #define slBMPaletteNbg0(p) slBMPalette(bmNBG0, (p))

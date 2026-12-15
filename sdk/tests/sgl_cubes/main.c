@@ -4,9 +4,10 @@
  *                  z 300, turned three ways, drawn with slPutPolygon every frame with one option in every face's
  *                  sort byte: UseLight, UseDepth or UseTexture. The spec side links this same file with SGL and
  *                  compares the two discs frame by frame (spec/README.md, "Asking for a verdict").
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     15-12-2026 (0.1.1: sl_def.h's CL16Look, interface.json's since #546, in place of the local copy)
+ *                  07-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The cubes are polygon.md's "Options in a model": each face its own texno (0 to 3), color mode (CL16Bnk,
@@ -39,11 +40,6 @@
 /* FIXED from whole units (FIXED is 16.16: system.md). */
 #define TEST_FIXED_SHIFT	16
 #define TEST_FIXED(units)	((FIXED)((int32_t)(units) * ((int32_t)1 << TEST_FIXED_SHIFT)))
-
-/* CMDPMOD's color mode, bits 5 to 3, 1: 16 colors through a lookup table (ST-013-R3, chapter 6, CMDPMOD). sl_def.h
- * has CL16Bnk 0, CL256Bnk 32 (mode 4) and CL32KRGB 40 (mode 5), the same field. //? SGL's CL16Look isn't in
- * spec/sgl/interface.json: this is the manual's value, which a disc built with SGL's header must also have. */
-#define TEST_CL16_LOOK		(1 << 3)
 
 /* The records' texture table (records/list_sort.txt's head), four-aligned: SGL reads it 32 bits at a time
  * (system.md, "The texture table"). */
@@ -137,11 +133,11 @@ static POLYGON _faces[TEST_FACES] = {
  * colors keep bit 15 set, as polygon.md's quads did. */
 static ATTR _attributes[TEST_FACES] = {
 	{ Dual_Plane, TEST_SORT, 0, CL16Bnk, 0x0010, TEST_GOURAUD + 0, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 1, TEST_CL16_LOOK, TEST_LOOKUP0, TEST_GOURAUD + 1, TEST_DIR },
+	{ Dual_Plane, TEST_SORT, 1, CL16Look, TEST_LOOKUP0, TEST_GOURAUD + 1, TEST_DIR },
 	{ Dual_Plane, TEST_SORT, 2, CL256Bnk, 0x0100, TEST_GOURAUD + 2, TEST_DIR },
 	{ Dual_Plane, TEST_SORT, 3, CL32KRGB, 0xBDEF, TEST_GOURAUD + 3, TEST_DIR },
 	{ Dual_Plane, TEST_SORT, 0, CL16Bnk, 0x0020, TEST_GOURAUD + 4, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 1, TEST_CL16_LOOK, TEST_LOOKUP1, TEST_GOURAUD + 5, TEST_DIR }
+	{ Dual_Plane, TEST_SORT, 1, CL16Look, TEST_LOOKUP1, TEST_GOURAUD + 5, TEST_DIR }
 };
 
 static PDATA _cube = { _points, TEST_POINTS, _faces, TEST_FACES, _attributes };

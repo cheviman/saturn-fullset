@@ -1776,6 +1776,9 @@ The value 24, a constant of sl_def.h; libsgl's code doesn't use it.
 @@ CL16Bnk
 The value 0, a constant of sl_def.h; libsgl's code doesn't use it.
 
+@@ CL16Look
+The value 8, a constant of sl_def.h (CMDPMOD's colour mode 1, a look-up table of 16 colours, ST-013-R3, CMDPMOD); libsgl's code doesn't use it.
+
 @@ CL256Bnk
 The value 32, a constant of sl_def.h; libsgl's code doesn't use it.
 

@@ -22,12 +22,6 @@
 /* toFIXED as the records use it (math.md: cut towards zero). */
 #define toFIXED(a)	((FIXED)((a) * 65536.0))
 
-/* DEGtoANG as the records use it, sgl_math's and sgl_registers.py's: the degrees times 65536 / 360, cut towards
- * zero. //? Its value is not in spec/ (interface.json doesn't have the macro, #256). For the records' 60, 90 and
- * 120 degrees, cut or rounded give the same half angle in slPerspective's steps of 8 (polygon.md): 1365, 2048 and
- * 2731. */
-#define DEGtoANG(d)	((ANGLE)((d) * 65536.0 / 360.0))
-
 #define REPLAY_WORDS	16	/* a command's, CMDCTRL to CMDGRDA, and the 16th, which the VDP1 doesn't read */
 
 /* A command as the record gives it: the words of the mask are compared (bit k is word k). */

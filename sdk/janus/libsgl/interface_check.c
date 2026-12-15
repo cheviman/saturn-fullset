@@ -686,6 +686,7 @@ _Static_assert(CHAR_SIZE_1x1 == 0 && sizeof(CHAR_SIZE_1x1) == 4 && (0 * CHAR_SIZ
 _Static_assert(CHAR_SIZE_2x2 == 1 && sizeof(CHAR_SIZE_2x2) == 4 && (0 * CHAR_SIZE_2x2 - 1) < 0, "CHAR_SIZE_2x2");
 _Static_assert(CL128Bnk == 24 && sizeof(CL128Bnk) == 4 && (0 * CL128Bnk - 1) < 0, "CL128Bnk");
 _Static_assert(CL16Bnk == 0 && sizeof(CL16Bnk) == 4 && (0 * CL16Bnk - 1) < 0, "CL16Bnk");
+_Static_assert(CL16Look == 8 && sizeof(CL16Look) == 4 && (0 * CL16Look - 1) < 0, "CL16Look");
 _Static_assert(CL256Bnk == 32 && sizeof(CL256Bnk) == 4 && (0 * CL256Bnk - 1) < 0, "CL256Bnk");
 _Static_assert(CL32KRGB == 40 && sizeof(CL32KRGB) == 4 && (0 * CL32KRGB - 1) < 0, "CL32KRGB");
 _Static_assert(CL64Bnk == 16 && sizeof(CL64Bnk) == 4 && (0 * CL64Bnk - 1) < 0, "CL64Bnk");
