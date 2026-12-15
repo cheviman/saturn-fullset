@@ -3195,6 +3195,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `SystemBus::_scuDmaCount`, which Sega Rally's palette DMAs measured). libyaul's comment said level 0, its code
   used 1. `vdp_dma_enqueue` queues a longer copy as transfers of at most `VDP_DMA_XFER_MAX` (4 KB), a request each,
   and `sprite_vram_load` asks for room for all of them. Found by #38's font: 7104 bytes, of which 3008 arrived.
+  **Since 15-12-2026 (#796) the split is 100000H:** `VDP_DMA_XFER_MAX` is `SCU_DMA_INDIRECT_LEN_MAX`, an indirect
+  entry's 20-bit count. The 12-bit count is levels 1 and 2's in direct mode only (Technical Bulletin #39); the native
+  gave it to indirect entries too until #275, and the font was measured there. On the native since, one level-1
+  indirect entry of 7104 bytes moves all of them and a direct transfer of the same count 3008 (`dma_list.py`'s
+  dma_direct, on 07204196's library and on #796's).
 - **The console's language is the low nibble of SMEM4** (25-11-2026, #38). Measured on the native emulator running
   the US 1.01a, Japanese 1.01 and European BIOS with an audio CD in (the CD player names its buttons in the BIOS's
   language), `--smem` at power-on: 0 English, 1 German, 2 French, 3 Spanish, 4 Italian, 5 Japanese; 6 and 15 show
@@ -12421,6 +12426,11 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 
 ## Dead hypotheses
 
+- **The rotation tables' SCU DMA entries built once and refilled only when the tables move** (15-12-2026, #804). With
+  33f222f6's two entries in the registers' indirect transfer, the "prebuilt" version (two aligned tables) took 1273
+  stepped cycles from the V-blank-in to slIntFunction's function against 1274, and 915-922 in the later frames
+  against 933-950 (a layout difference). No gain; not kept.
+
 - **The DIVU overflows on a quotient outside signed 32 bits, and on two negatives with the maximum quotient and a
   remainder, as 10.3.3 of the SH7604 manual reads** (123c00b7, 07-12-2026, #519). The console's run of `sh2_divu`
   (08-12-2026, SUM 571865D6) overflowed 2^31 / -1 (quotient -2^31, which fits), didn't overflow -(2^32-1) / -2
@@ -13791,3 +13801,60 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - #802 (closed in the round), #803 (crash_symbols_default's janus.vsix), #804 (Janus starts slIntFunction's
       function at +1500 to +1900 cycles, SGL's record at +297), #805 (a one-CPU callback_call mixing two pairs when a
       higher interrupt sets its slot).
+- **Round sdk01-r7, 15-12-2026** (#785, #791, #792, #793, #795, #796, #797, #798, #799, #800, #801, #803, #804, #805:
+  14 issues closed; #780 stays open, its disc waits for the console). Five branches cut from main 07204196, merged
+  into `emu-join` in s484c's join worktree, in this order, each by its tip: s07-build f5d81489 (#801, #803), s07-smpc
+  b8520d42 (#791, #792), s07-dma 2419155d (#795-#800), s07-emu 6c835b72 (#785) and s07-irq 50351083 (#793, #804,
+  #805). No merge had a conflict; origin/main hadn't moved. The coordinator's commits: d745e510 (dma_list.py loses its
+  table of the native's gaps: since #785 the native writes a 2-byte step into work RAM-H as the console does, and
+  dma_list_stride2, sgl_transfer and dma_direct_stride2 must fail all their work RAM-H checks), 2be46715 (vdp_sync.c's
+  vdp_dma_enqueue comment gives #796's limit; same line count), c7eb847a (dma.h's five references to static inline
+  functions as `name()`: Doxygen 1.18 resolved none of the `@ref`s).
+  - **Decided in the round:**
+    - #791 and #792: their entries above (IREG1's mask FAH; `smpc_smc_wait(void)`).
+    - #785: the native's SCU DMA, a stretch into work RAM-H with DxWA 001B, writes each long word at the write
+      address with its two low bits cleared and moves it 2 (`SCU_STEP_WRAMH_ADD2`), as the console's #773 run gave.
+      The test `emu/tests/scu/dma_write_add_wramh.cpp` has its own known answer and a control with add 4.
+    - #795: `scu_dma_transfer` writes with `scu_dma_write_stride_get` of its destination, 2 bytes on the B-bus, 4
+      elsewhere, as the frame list since #788. #796: the queue's split is 100000H (#198's entry above). #797:
+      `dma_queue_enqueue` refuses more than 100000H, as it refuses 0. #798: an indirect table starts on bulletin
+      No. 25's 32-byte boundary, the note points at `dma_queue_table_align`. #799: DSTA's flags named from the SCU
+      manual's Figure 3.13, the programs byte-identical with `__LINE__` pinned (677 of 677). #800: the queue's
+      request alloc and free pass their functions on.
+    - #804: the rotation tables go as two more entries of the registers' SCU DMA transfer at the V-blank-in, not by
+      the CPU (the CPU copy stays the fallback). slIntFunction's function now starts at +1304 cycles in the step's
+      first frame (+1844 before, SGL's record +297) and +1026..+1046 later (+1574..+1588). What still stands between,
+      each named in s07-irq's notes: the BIOS's dispatch and Janus's entry (127), the SMPC peripheral step (120-140,
+      #813), the SCU DMA start (about 300, #812) and the first frame's cold cache (about 270). The margin the issue
+      asked for is met: intf_f1_6400 has 665 cycles from the IST write to the V-blank-out (128 at 07204196), and
+      sgl_system.py fails under 300.
+    - #805: callback_call reads its pair with SR's mask at 15. #793: `__cpu_dual_slave_stopped` gives back both TAS.B
+      locks when Janus stops the slave; `sdk/tests/slave_stop_locks` stops it holding each.
+    - #801: a configure prunes from the stage's include/ what the build-files.mk no longer list
+      (`sdk/tests/stage_headers.py`, its control on 07204196's tree). #803: crash_symbols_default builds Release's
+      `all` before the install.
+  - **Measured,** on 2be46715:
+    - Windows: build, 677 programs hashed, 677 of 677 moved since 07204196 (every SH-2 program: callback_call and
+      the V-blank-in path). Linux (WSL, 2920 s): the same 677 hashes as Windows.
+    - Windows, five lanes, 43 min: the 28 host tests on MSVC; emu's ctest 85 of 85; 53 emulator commands, 38 ok, 14
+      controls failing as they must, and crash.py with its 28 failures, the ones #679 lists. Then, one at a time,
+      23 as expected: cdres, stage_headers' control (07204196's stage) failing, sgl_slave, sgl_sys and sgl_window
+      with their controls, sgl_system's tvmd and intback controls, the input sample's 14 cases.
+    - Linux: emu's build and ctest (85 of 85), the SDK build, the smpc and sprite_vram host tests with gcc and
+      clang, and 28 checks exit 0: smpc_race, smpc_settime, smpc_intback_p2md, cart_intback, smem_intback, cdres,
+      isr_race, isr_setters, vdp_frame, vdp_sync, sgl_handover, sgl_events, sgl_system (and --intf-only),
+      sgl_slave, sgl_sys, sgl_window, dma_list, slave_stop_locks, cpu_dual_entry, atomics, clocks, bss_overflow,
+      start_options, first_state, sgl_list, stage_headers, crash_symbols_default. The docs check failed on dma.h's
+      five `@ref`s; with c7eb847a's change, PASS with 0 warnings.
+    - intf_f1_6400's margin, both platforms: 665 cycles (first mid frame; the later ones 980-997).
+    - dma_list with the gap table gone: every case passes and its controls fail as they must (dma_list_stride2 10
+      checks, sgl_transfer 5, dma_direct_stride2 6, dma_direct_stride4 8, dma_list_stride4 18).
+  - **Not run:** the whole list's other emulator checks (every SH-2 program's hash moved; those checks aren't the
+    round's), the ext lane, macOS, the console (#780's disc; the five console issues below), and #785's last
+    condition: the spec side's #773 probe on the native (cases 29 to 32, B4BF 30B2 97F3 F048) needs a spec-side
+    session. The A/B game set was run by s07-emu only: of its 10 games, no stretch takes the changed path.
+  - **Filed:** #806-#816, the sessions' proposals: smpc_smc_claim still public (#806), INTBACK's 0-byte mode on the
+    console (#807), dma.h's note against reading VDP2 (#808), vdp_dma_enqueue dropping a refused request (#809),
+    DSTA's level bits and D0BK (#810), the 2-byte step outside the one configuration measured (#811), the SCU DMA
+    start's 300 cycles (#812) and the SMPC step (#813) at the V-blank-in, #804's remainder, the frame DMA by DxFT
+    (#814), the stage's stale ldscripts and specs (#815), the install-before-build message (#816).
