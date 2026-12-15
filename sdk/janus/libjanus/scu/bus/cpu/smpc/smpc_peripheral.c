@@ -339,7 +339,7 @@ _intback_vblank(void)
         }
         _ireg1 = ireg1;
 
-        // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_wait(true)).
+        // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_send does).
         MEMORY_WRITE(8, IREG(0), _ireg0);
         MEMORY_WRITE(8, IREG(1), ireg1);
         MEMORY_WRITE(8, IREG(2), IREG2_INTBACK);

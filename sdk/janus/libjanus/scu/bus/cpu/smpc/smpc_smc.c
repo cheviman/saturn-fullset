@@ -2,15 +2,15 @@
  *    Name:         smpc_smc.c
  *    Description:  The SMPC's claim before a command, the same for both CPUs and for Janus's VBLANK-IN INTBACK (#745):
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
- *                  CPU out; the hold of a command whose result is read, the lock kept until it is read (#757); the
- *                  parameters and COMREG written under the same mask as SF's take (#779); and a failed CPU's lock
- *                  given back (#778)
- *    Version:      0.3.1
+ *                  CPU out; the hold of a command whose result is read, until it is read (#757); the parameters and
+ *                  COMREG written under the take's mask (#779); and a failed CPU's lock given back (#778)
+ *    Version:      0.3.2
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
  *                  14-12-2026 (0.3.0: smpc_smc_send, the hold writes the command too, #779)
  *                  14-12-2026 (0.3.1: smpc_smc_abandon, a failed CPU's lock given back, #778)
+ *                  15-12-2026 (0.3.2: comment only: smpc_smc_wait no longer takes SF, #792)
  *    Author:       Sebastian Toyos
  *
  *    Why. A command is issued only once SF reads 0, and whoever issues it sets SF to 1 before the parameters and
@@ -53,8 +53,8 @@
  *    the take, and its command goes out first, or after COMREG, and it waits for that command to end. The mask now
  *    lasts SF's take, at most the SMPC's 7 parameters (ST-169-R1, IREG0-IREG6, p. 6) and COMREG, a few more of the
  *    SMPC's bus cycles against a command's 30 us the hold waits unmasked. smpc_smc_claim is left to callers whose
- *    interrupts are masked through their COMREG write already, as Janus's VBLANK-IN handler's are at its level 15,
- *    and to smpc_smc_wait(true), whose caller writes after it (smc.h says so).
+ *    interrupts are masked through their COMREG write already, as Janus's VBLANK-IN handler's are at its level 15.
+ *    smpc_smc_wait only waits since #792: it took SF too, for a caller that wrote after it, with this window.
  *
  *    A failed CPU (#778). A CPU that fails during a hold never reaches its release, and the other CPU's next command
  *    waits for the lock for good: the master's crash screen sends CDOFF and SSHOFF (__reset), so after a slave's

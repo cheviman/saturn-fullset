@@ -3086,7 +3086,7 @@ A handler that sends a command never meets one taken and not yet sent (#779): on
 it, so `smpc_smc_send` and `smpc_smc_hold` write the parameters and COMREG under the take's own mask, and a handler
 comes before the take or after COMREG. The `_nested` discs sweep the master's FRT compare across main's SNDOFF, its
 handler sending SNDON: `smpc_race_nested` must end, with handlers on both sides of main's take and COMREG, and
-`smpc_race_nested_control`, which sends as before #779 (`smpc_smc_wait(true)`, then COMREG), must hang there, as the
+`smpc_race_nested_control`, which sends as before #779 (`raw.h`'s take, then COMREG), must hang there, as the
 slave reports on its SCI. Not measured on the console.
 
 ```

@@ -11,7 +11,8 @@
  *               14-12-2026 (Sebastian Toyos: the parameters and COMREG written under the take's mask, smpc_smc_send and
  *               smpc_smc_hold, #779)
  *               14-12-2026 (Sebastian Toyos: smpc_smc_abandon, a failed CPU's lock given back, #778)
- *               15-12-2026 (Sebastian Toyos: INTBACK's IREG1 mask keeps bit 7, P2MD1, #791)
+ *               15-12-2026 (Sebastian Toyos: INTBACK's IREG1 mask keeps bit 7, P2MD1, #791; smpc_smc_wait only waits,
+ *               without the SF take it had with enter, #792)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -153,41 +154,22 @@ extern void smpc_smc_release(bool held);
 /// @chip SH-2 (SR's interrupt mask)
 extern void smpc_smc_abandon(void);
 
-/// @brief Waits while SF's bit 0 reads 1 (the SMPC is busy with a command); with @p enter, then takes SF for the
-/// command about to be written, through smpc_smc_claim(), so neither Janus's VBLANK-IN INTBACK nor the other CPU's
-/// command can slip in between the read and the write (#556, #745).
-/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
+/// @brief Waits while SF's bit 0 reads 1: the SMPC is busy with a command, or an INTBACK holds SF at 1 between its
+/// batches (ST-169-R1, p. 43).
+/// @chip SMPC (SF)
 ///
 /// @note There is no real need to call this function, as there are inlined
 /// functions that handle the call to SMPC commands.
 ///
-/// @param enter true before a command is written (SF is then set), false to wait for one to end.
-///
-/// @warning With @p enter, the caller's parameters and COMREG go out with this CPU's interrupts as they are, as
-/// smpc_smc_claim() says: smpc_smc_send() writes them under the claim's mask (#779).
+/// It only waits, and takes nothing: a command is sent with smpc_smc_send() or smpc_smc_hold(), which take SF and
+/// write the parameters and COMREG under one mask (#779). Until #792 this function also took SF, for a caller that
+/// wrote its command after it; a handler of that caller's CPU that sent a command in between waited for good.
 static inline void __always_inline
-smpc_smc_wait(bool enter)
+smpc_smc_wait(void)
 {
         volatile uint8_t * const reg_sf = (volatile uint8_t *)SMPC(SF);
 
-        if (!enter) {
-                while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
-
-                return;
-        }
-
-        // ST-169-R1's command issue limitations (p. 19): where several tasks issue commands, the program keeps any two
-        // from being issued at once. Janus's VBLANK-IN handler issues INTBACK when it takes SF, and either CPU may
-        // send commands, so SF is read at 0 and set to 1 in one claim that masks this CPU's interrupts and locks the
-        // other CPU out (smpc_smc_claim). The wait itself stays unmasked and unlocked: an INTBACK running holds SF at
-        // 1 between its batches (ST-169-R1, p. 43), and its batches are taken by the SMPC's interrupt.
-        for (;;) {
-                while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
-
-                if (smpc_smc_claim(true)) {
-                        return;
-                }
-        }
+        while ((*reg_sf & SMPC_SMC_SF_BUSY) != 0);
 }
 
 /// @brief Call an SMPC command.
@@ -202,7 +184,7 @@ smpc_smc_call(cpu_smpc_cmd_t cmd)
 {
         const bool held = smpc_smc_hold(cmd, NULL, 0);
 
-        smpc_smc_wait(false);
+        smpc_smc_wait();
 
         const uint8_t result = MEMORY_READ(8, OREG(31));
 
@@ -366,7 +348,7 @@ smpc_smc_sysres_call(void)
 {
         smpc_smc_send(SMPC_SMC_SYSRES, NULL, 0);
 
-        smpc_smc_wait(false);
+        smpc_smc_wait();
 
         __builtin_unreachable();
 }

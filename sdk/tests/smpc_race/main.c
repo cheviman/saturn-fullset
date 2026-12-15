@@ -9,14 +9,15 @@
  *                  With SMPC_RACE_TAIL each shot's SNDOFF ends at VBLANK-IN instead of starting there (#757), and its
  *                  control sends the commands as smpc_smc_call did before #757: OREG31 read after the lock is given
  *                  back.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  13-12-2026 (0.2.0: the slave's sweep, #745)
  *                  14-12-2026 (0.3.0: the tail's sweep, #757)
+ *                  15-12-2026 (0.3.1: the tail's control takes SF through raw.h, smpc_smc_wait(true) is gone, #792)
  *    Author:       Sebastian Toyos
  *
- *    The race is a few instructions wide: smpc_smc_wait(true) read SF at 0, then wrote it to 1, and a VBLANK-IN
+ *    The race is a few instructions wide: before #556 Janus's wait read SF at 0, then wrote it to 1, and a VBLANK-IN
  *    taken between the two ran Janus's handler, which read SF at 0 too and sent INTBACK; the program's command then
  *    went to COMREG over it. So the shot's phase is swept finer than that: the field's length is measured once on the
  *    FRT (phi/8, 8 of the CPU's cycles a tick), each shot waits for its VBLANK-IN's expected tick plus an offset of
@@ -45,6 +46,8 @@
 #include <stdio.h>
 
 #include <janus.h>
+
+#include "raw.h"
 
 // The shot's offset from its VBLANK-IN's expected tick, either side: 48 ticks of 8 cycles, 0.28 to 0.30 us a tick
 // (phi 26.8741/28.6364 MHz, ST-169-R1 p. 3, table 1.1), past what TVSTAT's poll and the FRT's wait move a shot by.
@@ -107,13 +110,13 @@ _vblank_in_edge(span_t *span)
 
 #if defined(SMPC_RACE_CONTROL) && defined(SMPC_RACE_TAIL)
 // The tail's control, on either CPU: smpc_smc_call as it was after #745 and before #757, SF taken under the lock and
-// the lock given back at once, OREG31 read once SF reads 0 again with nothing held.
+// the lock given back at once (raw.h's take, #792), OREG31 read once SF reads 0 again with nothing held.
 static uint8_t
 _call(uint8_t command)
 {
-	smpc_smc_wait(true);
+	raw_take();
 	MEMORY_WRITE(8, SMPC(COMREG), command);
-	smpc_smc_wait(false);
+	smpc_smc_wait();
 
 	return MEMORY_READ(8, OREG(31));
 }

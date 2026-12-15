@@ -79,17 +79,16 @@ _command_window_wait(void)
 }
 
 // SF to 1 first, then the parameters, then the command, then wait for SF to fall (ST-169-R1 section 2.2, as
-// Janus's smpc_smc_wait does): the result parameters are set when SF is 0 again.
+// Janus's smpc_smc_hold does, #792): the result parameters are set when SF is 0 again, and the lock is kept until they
+// are read, so no other command can begin and overwrite them (#757).
 static void
 _intback_status(uint32_t read)
 {
+	static const uint8_t iregs[] = { INTBACK_IREG0_STATUS, INTBACK_IREG1_NO_PERIPH, INTBACK_IREG2 };
+
 	_command_window_wait();
-	smpc_smc_wait(true);
-	MEMORY_WRITE(8, IREG(0), INTBACK_IREG0_STATUS);
-	MEMORY_WRITE(8, IREG(1), INTBACK_IREG1_NO_PERIPH);
-	MEMORY_WRITE(8, IREG(2), INTBACK_IREG2);
-	MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_INTBACK);
-	smpc_smc_wait(false);
+	const bool held = smpc_smc_hold(SMPC_SMC_INTBACK, iregs, sizeof(iregs));
+	smpc_smc_wait();
 
 	uint32_t * const rec = &_record[CDRES_W_READ + CDRES_READ_WORDS * read];
 
@@ -98,6 +97,8 @@ _intback_status(uint32_t read)
 	    ((uint32_t)MEMORY_READ(8, OREG(OREG_SYSTEM_STATUS_1)) << SHIFT_8) |
 	    (uint32_t)MEMORY_READ(8, OREG(OREG_SYSTEM_STATUS_2));
 	rec[1] = ((uint32_t)MEMORY_READ(8, OREG(OREG_STATUS)) << SHIFT_8) | (uint32_t)MEMORY_READ(8, OREG(OREG_ECHO));
+
+	smpc_smc_release(held);
 }
 
 static uint32_t
