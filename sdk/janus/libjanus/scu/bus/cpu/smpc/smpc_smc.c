@@ -4,13 +4,14 @@
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
  *                  CPU out; the hold of a command whose result is read, until it is read (#757); the parameters and
  *                  COMREG written under the take's mask (#779); and a failed CPU's lock given back (#778)
- *    Version:      0.3.2
+ *    Version:      0.3.3
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
  *                  14-12-2026 (0.3.0: smpc_smc_send, the hold writes the command too, #779)
  *                  14-12-2026 (0.3.1: smpc_smc_abandon, a failed CPU's lock given back, #778)
  *                  15-12-2026 (0.3.2: comment only: smpc_smc_wait no longer takes SF, #792)
+ *                  15-12-2026 (0.3.3: smpc_smc_claim declared in smpc-internal.h, not in smpc/smc.h, #806)
  *    Author:       Sebastian Toyos
  *
  *    Why. A command is issued only once SF reads 0, and whoever issues it sets SF to 1 before the parameters and
@@ -78,6 +79,8 @@
 
 #include <smpc/map.h>
 #include <smpc/smc.h>
+
+#include "smpc-internal.h"
 
 // 0 when free, bit 7 set by the TAS.B that took it. In .bss, so it is 0 before main (__sys_init clears .bss before
 // the slave can start); reached only through its cache-through address, so neither CPU's cache keeps a copy.

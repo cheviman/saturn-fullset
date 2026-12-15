@@ -15,6 +15,22 @@
 #include <smpc/rtc.h>
 #include <smpc/smem.h>
 
+#include <stdbool.h>
+
+/* One try at taking the SMPC for a command without writing it (smpc_smc.c, #745): SF read and, when it reads 0, set to
+ * 1 for the caller, with this CPU's interrupts masked and the other CPU kept out by a TAS.B lock. spin true waits
+ * while the other CPU holds the lock (for its take, or for a whole command it holds, smpc_smc_hold()), with this
+ * CPU's interrupts as they are; false gives up then, or while a hold of this CPU's own waits for its result (the
+ * VBLANK-IN handler's one try). true when SF read 0 and is now the caller's, who writes the parameters and COMREG
+ * next.
+ *
+ * It gives this CPU's interrupts back before it returns, so a handler of this CPU's that sends a command before the
+ * caller's COMREG write waits for good for an SF no command will clear (#779). Only a caller whose interrupts are
+ * masked through that write uses it, as smpc_peripheral.c's VBLANK-IN handler's are at its level 15; a program sends
+ * with smpc_smc_send() or smpc_smc_hold() (smpc/smc.h), which write the command under the take's own mask. Not in the
+ * public headers for that window (#806). */
+extern bool smpc_smc_claim(bool spin);
+
 extern smpc_time_t __smpc_time;
 
 /* The SMPC's clock as the newest complete INTBACK of the peripheral collection gave it, processed or not
