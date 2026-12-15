@@ -1,9 +1,9 @@
 <!--
 	Name:         scroll.md
 	Description:  The behavior of SGL and SBL functions, module scroll (#22)
-	Version:      0.3.0
+	Version:      0.3.1
 	Created:      28-11-2026
-	Modified:     07-12-2026
+	Modified:     15-12-2026
 	Author:       Sebastian Toyos
 -->
 # VDP2: scroll screens, rotation, color calculation, priorities
@@ -1189,6 +1189,8 @@ When: 18 of 18 variants wrote VDP2 during the call; the others in the transfer a
 
 The rule (#380): CLOFEN and CLOFSL both get the argument's bits ORed in; every other bit of both stays. Measured (#380): native emulator, commit 9b621fac (sdk-r9-base's build), Sega's SGL: 153 lines, CLOFEN and CLOFSL set before each call to FFFF, 0000 or 5A5A each (nine pairs), each with the argument 0 and each of its bits alone, in the program of slColorCalcOn's 102 lines (408 in all), forward and reversed. The rule gives both registers in every line and every other register stays; a copy that clears the bits in CLOFSL, as slColOffsetAUse does, misses 144 of the 153. No VDP2 register was written during any of the 408 calls, where round 2 above counted 18 of 18 during: see slPlaneNbg0's "When".
 
+Why round 2 shows CLOFEN as the argument alone (#540): each of its lines called slColOffsetOn(0) right before slColOffsetBUse (its sweep kept round 1's case, which opens with that call), and slColOffsetOn sets CLOFEN to its argument (its own section). So CLOFEN was 0 before every call and came out as the argument, while CLOFSL, which slColOffsetOn leaves, kept the bits of every line before. #380's rule holds: with slColOffsetOn(0) before each call it gives round 2's 18 lines, and a copy that leaves CLOFSL alone misses all 18. Measured (#540): native emulator, Sega's SGL, SGL's copies of CLOFEN and CLOFSL read right before the calls, right after slColOffsetOn, right after slColOffsetBUse and two frames later: round 2's own 18 lines (slColOffsetOn(0), then slColOffsetBUse with 1, 0, 1 and each bit), the same 18 calls without slColOffsetOn, and 19 lines of slColOffsetOn alone, forward and in the other order ([`records/scroll_col_offset.txt`](records/scroll_col_offset.txt)). The rule gives every reading, and the copies change during the call; CLOFEN replaced by the argument misses 16 of the 18 lines without slColOffsetOn.
+
 //? Not measured: values outside the sweep, and arguments swept together.
 
 ## `slColOffsetOn`
@@ -1221,6 +1223,8 @@ Measured: round 2, one call per variant (each argument changed alone from the fi
 Argument 1, bit by bit against 0 (the register bits that change): bit 0: CLOFEN 0001; bit 1: CLOFEN 0002; bit 2: CLOFEN 0004; bit 3: CLOFEN 0008; bit 4: CLOFEN 0010; bit 5: CLOFEN 0020; bit 6: CLOFEN 0040; bit 7: CLOFEN 0080; bit 8: CLOFEN 0100; bit 9: CLOFEN 0200; bit 10: CLOFEN 0400; bit 11: CLOFEN 0800; bit 12: CLOFEN 1000; bit 13: CLOFEN 2000; bit 14: CLOFEN 4000; bit 15: CLOFEN 8000.
 
 When: VDP2 got each change in SGL's transfer after V-blank-in, 151 to 154 master cycles after the V-blank-in interrupt (18 variants), never during the call.
+
+The rule (#540): CLOFEN becomes the argument, every bit of it, and CLOFSL stays. Measured (#540): native emulator, Sega's SGL, SGL's copies of CLOFEN and CLOFSL both set to 5A5A before each of 19 calls, with 0, 1, 5A5AH, FFFFH and each bit from 1 to 15, read right after the call and two frames later, forward and in the other order ([`records/scroll_col_offset.txt`](records/scroll_col_offset.txt), part O). The rule gives every reading, and a copy that ORs the argument into CLOFEN misses 17 of the 19.
 
 //? Not measured: values outside the sweep, and arguments swept together.
 
