@@ -2,9 +2,10 @@
 # Description:  The test project of #788: Janus's frame transfer list (vdp.h's vdp_dma_*) and libsgl's slTransferEntry
 #               over it; and of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
 #               refusals and allocators. sdk/tests/dma_list.py configures it and reads its discs' debug port.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      14-12-2026
 # Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
+#               15-12-2026 (0.3.0: dma_direct_enqueue_old, #809's control)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -62,6 +63,8 @@ target_compile_definitions(sgl_transfer_control PRIVATE SGL_TRANSFER_CONTROL)
 # as it was before #795 with one write step for every destination: dma_direct_stride2, 2 bytes, where on the console
 # the copies of more than 4 bytes into work RAM-H don't arrive whole (spec/sgl/system.md, slTransferEntry; the native
 # until #785); dma_direct_stride4, 4 bytes, where the copies of more than 2 bytes into VDP2 VRAM can't.
+# vdp_dma_enqueue's answer for a list without room, all of a split copy or none (#809); dma_direct_enqueue_old, its
+# control, calls it as it was before, a refused part dropped and nothing returned.
 saturn_add_disc(dma_direct
 	SOURCES direct.c
 	IP_TITLE "SATURN-FULLSET DMA LIST"
@@ -76,3 +79,8 @@ saturn_add_disc(dma_direct_stride4
 	IP_TITLE "SATURN-FULLSET DMA LIST"
 )
 target_compile_definitions(dma_direct_stride4 PRIVATE DMA_DIRECT_STRIDE_4)
+saturn_add_disc(dma_direct_enqueue_old
+	SOURCES direct.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_direct_enqueue_old PRIVATE DMA_DIRECT_ENQUEUE_OLD)

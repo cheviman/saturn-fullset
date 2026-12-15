@@ -13924,3 +13924,21 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Measured** (`smpc_race`, native emu-join's `chevoz_headless`, Windows, 49 of 49): `smpc_race_tail_control` 188
   wrong answers and 0 dual issues, `smpc_race_slave_tail_control` 46 and 0; the controls on the claim, the same
   library, 184 and 0, 47 and 0.
+
+### vdp_dma_enqueue says whether it queued the copy (#809, 15-12-2026)
+
+- **The gap:** `vdp_dma_enqueue` returned nothing: a copy the frame's list had no room for was dropped, and a
+  split copy (over 100000H) could be left half queued. liblayer2d's `sprite_vram_load` asked for the room itself.
+- **Decided:** `vdp_dma_enqueue` returns whether the copy was queued, and queues every transfer of it or none: the room
+  for all of them is asked first, with interrupts masked until the last is in. A refused copy leaves the list as it
+  was. A length of 0 takes no transfer and returns true. `VDP_DMA_XFER_COUNT` no longer wraps for a length near
+  SIZE_MAX. `sprite_vram_load` returns the answer and asks for nothing itself. The library's other callers
+  (`vdp2_scrn_back.c`, `vdp2_scrn_lncl.c`, `vdp2-async.inc`, liblayer2d's `window.c`) still ignore it, as before.
+- **The check:** `sdk/tests/dma_list.py`'s `dma_direct` fills the list (room for 4) and asks for a copy, a split copy
+  with room for one of its two transfers, and one of SIZE_MAX bytes. Its control, `dma_direct_enqueue_old`, calls
+  `vdp_dma_enqueue` as it was before. `sprite_vram`'s host test passes the refusal on. All pass on the native
+  (Windows); the control fails its 4 checks, the refusals of a full list, of the split copy and of SIZE_MAX bytes,
+  and the split copy queued after its first half was already in.
+- **The programs** (the 30 SH-2 samples, hashed before and after): all move, where #806 alone moves none. The asserts
+  below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
+  linked (hello's debug text flush grows 52 bytes).

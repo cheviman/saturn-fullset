@@ -3,11 +3,11 @@
  *    Description:  The Janus discs of #795, #796, #797 and #800: Janus's direct copy, scu_dma_transfer, into VDP2 VRAM
  *                  and into work RAM-H with counts 1 to 8, 12 and 16, every byte of each destination and of the
  *                  guards around it checked; one transfer of 7104 bytes through the frame's list; a queue's refusals
- *                  past 100000H; the queue's allocators. sdk/tests/dma_list.py reads what the disc writes to its
- *                  debug port.
- *    Version:      0.1.0
+ *                  past 100000H; the queue's allocators; and vdp_dma_enqueue's answer for a list without room (#809).
+ *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
+ *    Version:      0.2.0
  *    Created:      15-12-2026
- *    Modified:     15-12-2026
+ *    Modified:     15-12-2026 (0.2.0: the list full, #809)
  *    Author:       Sebastian Toyos
  *
  *    The direct copies (#795) take the write address add value of their destination: 2 bytes on the B-bus, 4 in work
@@ -22,6 +22,9 @@
  *    case beside them: the same count direct on level 1, whose byte count has 12 bits in direct mode, moves 3008.
  *    #797: a queue of the test's own takes 100000H bytes and refuses 0, 100001H and SIZE_MAX. #800: the queue's
  *    internal allocator calls take the functions they are given, for the table too.
+ *    #809: with the list full, or without room for every transfer of a split copy, vdp_dma_enqueue returns false and
+ *    queues nothing of it. The control, dma_direct_enqueue_old, calls it as it was before: a refused part dropped and
+ *    nothing returned, so its caller could only take the copy as queued.
  *
  *    The log, one line each: "start <disc>", then "ok <check>" or "bad <check> <field>=<value>...", then
  *    "end <bad lines>".
@@ -44,6 +47,8 @@
 #elif defined(DMA_DIRECT_STRIDE_4)
 #define DISC_NAME "dma_direct_stride4"
 #define CONTROL_STRIDE SCU_DMA_STRIDE_4_BYTES
+#elif defined(DMA_DIRECT_ENQUEUE_OLD)
+#define DISC_NAME "dma_direct_enqueue_old"
 #else
 #define DISC_NAME "dma_direct"
 #endif
@@ -96,6 +101,11 @@ static uint8_t _big_src[BIG_BYTES] __aligned(16);
 #define QUEUE_FIRST_COUNT (16)
 #define TABLE_BYTES_16    (192)
 #define TABLE_ALIGN_16    (256)
+
+/* The list's room for _part_enqueue_full's checks */
+#define FULL_ROOM (4)
+/* A split copy of two transfers, one past VDP_DMA_XFER_MAX */
+#define SPLIT_BYTES (QUEUE_LEN_MAX + 1)
 
 /* Every CPU write and read of work RAM-H that a DMA reads or writes goes through it, so neither side sees the cache.
  * The SH-2's cache writes through, so a local array the CPU just wrote reads the same through it */
@@ -163,6 +173,28 @@ _check(bool ok, const char *name, const char *field, uint32_t value)
 	_print_dec(value);
 	_print("\n");
 }
+
+#if defined(DMA_DIRECT_ENQUEUE_OLD)
+/* vdp_dma_enqueue as it was before #809 (a05dbc98's vdp_sync.c): each part asked for on its own, a refused one
+ * dropped and nothing returned, so its caller could only take the copy as queued */
+static bool
+_enqueue(void *dst, const void *src, size_t len)
+{
+	while (len > 0) {
+		const size_t part = (len > VDP_DMA_XFER_MAX) ? VDP_DMA_XFER_MAX : len;
+
+		(void)vdp_dma_xfer_enqueue(dst, src, part);
+
+		dst = (uint8_t *)dst + part;
+		src = (const uint8_t *)src + part;
+		len -= part;
+	}
+
+	return true;
+}
+#else
+#define _enqueue vdp_dma_enqueue
+#endif
 
 /* Waits for the V-blank-in that runs the list: vdp2_sync_wait returns after vdp_sync.c's V-blank-in handler, which
  * runs the list and waits for its end */
@@ -511,13 +543,13 @@ _part_big(void)
 	const uint32_t before = vdp_dma_count_get();
 	const bool ok = vdp_dma_xfer_enqueue((void *)(BIG_V2_XFER + BIG_GUARD), _big_src, BIG_BYTES);
 	const uint32_t after_xfer = vdp_dma_count_get();
-	vdp_dma_enqueue((void *)(BIG_V2_ENQ + BIG_GUARD), _big_src, BIG_BYTES);
+	const bool enq_ok = _enqueue((void *)(BIG_V2_ENQ + BIG_GUARD), _big_src, BIG_BYTES);
 	const uint32_t after_enq = vdp_dma_count_get();
 
 	cpu_intc_mask_set(sr_mask);
 
 	_check(ok && after_xfer == before + 1, "xfer 7104 queued", "count", after_xfer - before);
-	_check(after_enq == after_xfer + 1, "enqueue 7104 count", "requests", after_enq - after_xfer);
+	_check(enq_ok && after_enq == after_xfer + 1, "enqueue 7104 count", "requests", after_enq - after_xfer);
 
 	_frame_end();
 
@@ -537,6 +569,52 @@ _part_big(void)
 	_region_check("direct 7104", true, BIG_V2_DIRECT, BIG_REGION_BYTES, BIG_GUARD, BIG_WRAP, _big_src);
 }
 
+/* #809: the frame's list full, or without room for every transfer of a split copy. vdp_dma_enqueue says whether it
+ * queued the copy, and queues the whole of it or nothing. It masks interrupts for good, so the V-blank-in never runs
+ * the list again: the copies queued here are never made (they would read past _big_src). Last part of main */
+static void
+_part_enqueue_full(void)
+{
+	cpu_intc_mask_set(15);
+
+	const bool sized = vdp_dma_capacity_set(FULL_ROOM);
+	_check(sized && vdp_dma_count_get() == 0, "full: room", "count", vdp_dma_count_get());
+
+	for (uint32_t i = 0; i < (FULL_ROOM - 1); i++) {
+		(void)vdp_dma_xfer_enqueue((void *)BIG_V2_ENQ, _big_src, 4);
+	}
+
+	/* The known case: the last request of the list is taken */
+	bool queued = _enqueue((void *)BIG_V2_ENQ, _big_src, 4);
+	_check(queued && vdp_dma_count_get() == FULL_ROOM, "full: last request", "count", vdp_dma_count_get());
+
+	/* The list full */
+	queued = _enqueue((void *)BIG_V2_ENQ, _big_src, 4);
+	_check(!queued && vdp_dma_count_get() == FULL_ROOM, "full: refused", "queued", queued);
+
+	/* Nothing to copy takes no request */
+	queued = _enqueue((void *)BIG_V2_ENQ, _big_src, 0);
+	_check(queued && vdp_dma_count_get() == FULL_ROOM, "full: 0 bytes", "count", vdp_dma_count_get());
+
+	/* A split copy of two transfers with room for one: none of it is queued */
+	(void)vdp_dma_capacity_set(FULL_ROOM + 1);
+	queued = _enqueue((void *)BIG_V2_ENQ, _big_src, SPLIT_BYTES);
+	_check(!queued && vdp_dma_count_get() == FULL_ROOM, "split: refused", "count", vdp_dma_count_get());
+
+	/* With room for two, both of its transfers */
+	(void)vdp_dma_capacity_set(FULL_ROOM + 2);
+	const uint32_t before = vdp_dma_count_get();
+	queued = _enqueue((void *)BIG_V2_ENQ, _big_src, SPLIT_BYTES);
+	_check(queued && vdp_dma_count_get() == before + 2, "split: queued", "count", vdp_dma_count_get());
+
+	/* A length near the address space's: the requests it takes don't wrap past 32 bits to few, or to none. One
+	 * request of room left, so a wrapped count would be taken */
+	(void)vdp_dma_capacity_set(vdp_dma_count_get() + 1);
+	const uint32_t before_huge = vdp_dma_count_get();
+	queued = _enqueue((void *)BIG_V2_ENQ, _big_src, SIZE_MAX);
+	_check(!queued && vdp_dma_count_get() == before_huge, "huge: refused", "count", vdp_dma_count_get());
+}
+
 int
 main(void)
 {
@@ -549,6 +627,7 @@ main(void)
 	_part_queue_limits();
 	_part_queue_alloc();
 	_part_big();
+	_part_enqueue_full();
 
 	_print("end ");
 	_print_dec(_bad);

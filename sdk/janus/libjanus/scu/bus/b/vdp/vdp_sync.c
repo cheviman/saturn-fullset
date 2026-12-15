@@ -363,12 +363,21 @@ __vdp_sync_init(void)
     scu_ic_mask_chg(SCU_MASK_UNMASK, SCU_IC_MASK_NONE);
 }
 
-void
+bool
 vdp_dma_enqueue(void *dst, const void *src, size_t len)
 {
     /* A transfer of SCU_DMA_LEVEL_QUEUE moves at most VDP_DMA_XFER_MAX bytes
-     * (vdp.h): an indirect entry's count has 20 bits, 100000H (#796). */
-    while (len > 0) {
+     * (vdp.h): an indirect entry's count has 20 bits, 100000H (#796). A copy is
+     * queued whole or not at all (#809): the room for every transfer is asked
+     * first, with interrupts masked until the last one is in, so no handler
+     * takes it meanwhile and dma_queue_enqueue can't refuse a part. */
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(15);
+
+    const bool queued = (VDP_DMA_XFER_COUNT(len) <=
+        (size_t)(_state.dma_queue.capacity - _state.dma_queue.count));
+
+    while (queued && (len > 0)) {
         const size_t part = (len > VDP_DMA_XFER_MAX) ? VDP_DMA_XFER_MAX : len;
 
         dma_queue_enqueue(&_state.dma_queue, dst, src, part);
@@ -377,6 +386,10 @@ vdp_dma_enqueue(void *dst, const void *src, size_t len)
         src = (const uint8_t *)src + part;
         len -= part;
     }
+
+    cpu_intc_mask_set(sr_mask);
+
+    return queued;
 }
 
 uint32_t
