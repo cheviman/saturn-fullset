@@ -3,8 +3,9 @@
 #	              from libsgl's own code and README: what each is, which of our calls it goes to, its SGL
 #	              exceptions. Nothing here comes from Sega's material (docs/cleanroom.md); a name libsgl has no
 #	              body for says only what its prototype shows.
-#	Version:      0.1.0
+#	Version:      0.1.1
 #	Created:      13-12-2026
+#	Modified:     14-12-2026 (0.1.1: slTransferEntry's block, #788)
 #	Author:       Sebastian Toyos
 #
 #	Each block, "@@ <name>" and its text, becomes the /** */ comment above the declaration (a member is
@@ -3914,6 +3915,21 @@ write to the VDP2 during the call.
 @par Example
 @code{.c}
 slTVOn();
+@endcode
+
+@@ slTransferEntry
+Queues one copy of size bytes from src to dst for the next V-blank-in, after the VDP2 registers. Goes to Janus's
+vdp_dma_xfer_enqueue(), on the frame's transfer list that slInitSystem gives room for 20 copies
+(vdp_dma_capacity_set()). Returns true when queued; false from the 21st call in a frame on, and for a size of 0, which
+writes nothing.
+
+SGL exception: every copy's write address goes on by 2 bytes (vdp_dma_stride_set(SCU_DMA_STRIDE_2_BYTES)), where
+Janus's list gives each copy the step its destination needs (scu_dma_write_stride_get()). They differ only off the
+B-bus: on the console a copy of more than 4 bytes into work RAM-H doesn't arrive whole (#788).
+
+@par Example
+@code{.c}
+bool queued = slTransferEntry(src_buffer, dst_buffer, sizeof(src_buffer));
 @endcode
 
 @@ slTranslate
