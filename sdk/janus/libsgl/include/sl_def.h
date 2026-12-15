@@ -2586,12 +2586,13 @@ extern void slTVOn(void);
 /**
  * Queues one copy of size bytes from src to dst for the next V-blank-in, after the VDP2 registers. Goes to Janus's
  * vdp_dma_xfer_enqueue(), on the frame's transfer list that slInitSystem gives room for 20 copies
- * (vdp_dma_capacity_set()). Returns true when queued; false from the 21st call in a frame on, and for a size of 0,
- * which writes nothing.
+ * (vdp_dma_capacity_set()).
  *
  * SGL exception: every copy's write address goes on by 2 bytes (vdp_dma_stride_set(SCU_DMA_STRIDE_2_BYTES)), where
  * Janus's list gives each copy the step its destination needs (scu_dma_write_stride_get()). They differ only off the
  * B-bus: on the console a copy of more than 4 bytes into work RAM-H doesn't arrive whole (#788).
+ *
+ * @return true when queued; false from the 21st call in a frame on, and for a size of 0, which writes nothing.
  *
  * @par Example
  * @code{.c}
