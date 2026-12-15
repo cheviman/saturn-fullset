@@ -3676,9 +3676,10 @@ with a copy of `sdk/janus`, adds entries to the copy's lists (three headers of l
 one two folders down, one in a folder other headers share; a linker script and a specs file of libjanus's; a specs file
 and a linker script of libsgl's), configures the same folder again, takes them out and configures once more: the stage
 must be the first one's (the same files, the same dates, so no program is built again for them), with the archives and
-objects of `lib/` untouched, and an install of it must hold none of them. Nothing is compiled; it needs a Ninja
+objects of `lib/` untouched, and an install of it must hold none of them. Before anything is built it installs once
+(#816): that install must fail naming the build step to run, and install nothing. Nothing is compiled; it needs a Ninja
 reference build. Its control is `--sdk` on a05dbc98's `sdk/` (`git archive`), which must fail with the linker scripts
-and specs files still in the stage and the install:
+and specs files still in the stage and the install, and with CMake's own message for the install before the build:
 
 ```
 python3 sdk/tests/stage_headers.py build/sdk

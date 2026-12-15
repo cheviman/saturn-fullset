@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      17-11-2026
-# Modified:     13-12-2026 (0.2.1: the fiber and menu samples, #738; the host tools checked against this tree,
+# Modified:     15-12-2026 (0.2.2: an install before the build says what to build, #816),
+#               13-12-2026 (0.2.1: the fiber and menu samples, #738; the host tools checked against this tree,
 #               #736), 09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
 # Author:       Sebastian Toyos
 
@@ -209,6 +210,12 @@ endif()
 #   share/janus/vscode                 the VS Code extension (janus.vsix) and its files
 # The host tools (satdisc, janus) install from tools/ into bin/ of the same folder.
 include(CMakePackageConfigHelpers)
+# An install takes what the build made. Without it CMake stops at janus.vsix, the file it makes, with "file INSTALL
+# cannot find ... File exists.", which names no step: the first rule says which (#816).
+install(CODE "if(NOT EXISTS \"${CMAKE_CURRENT_BINARY_DIR}/janus.vsix\")
+	message(FATAL_ERROR \"Janus isn't built (no janus.vsix). Build it first, then install:\n\"
+		\"  cmake --build \\\"${CMAKE_BINARY_DIR}\\\" --config \${CMAKE_INSTALL_CONFIG_NAME}\")
+endif()")
 # Under a generator with several configurations the stage holds each one's archives and start objects in
 # lib/<config> (#433): the install takes the configuration asked of it (cmake --install --config <config>) into
 # lib/, where a single configuration's are, and none of the configurations' folders.

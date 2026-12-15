@@ -1,20 +1,22 @@
 """
 Name:         stage_headers.py
 Description:  The stage holds the headers, linker scripts and specs files the build-files.mk list and no others,
-              also in a build folder that is configured again (#801, #815). libjanus.cmake copies each
-              INSTALL_HEADER_FILES, LDSCRIPTS and SPECS entry into the stage at configure, and the install takes the
-              stage's whole folder: a header taken out of a build-files.mk stayed in the stage, and an install of the
-              reused folder held it (#783: mm/pagep.h), as did a linker script or a specs file.
-              The check configures the sdk with a copy of sdk/janus, adds entries to the copy's lists (three headers
-              of libjanus's, one in its own folder, one two folders down, one in a folder other headers share; a linker
-              script and a specs file of libjanus's; a specs file and a linker script of libsgl's), configures the same
-              folder again, takes them out and configures it once more. The stage after that last configure must be the
-              stage of the first (the same files, the same dates: the files that stay aren't copied again, which would
-              build every program that reads them), with the archives and objects in lib/ untouched, and an install of
-              it must hold none of the entries.
+              also in a build folder that is configured again (#801, #815), and an install before the build says what
+              to build (#816). libjanus.cmake copies each INSTALL_HEADER_FILES, LDSCRIPTS and SPECS entry into the
+              stage at configure, and the install takes the stage's whole folder: a header taken out of a
+              build-files.mk stayed in the stage, and an install of the reused folder held it (#783: mm/pagep.h), as
+              did a linker script or a specs file.
+              The check configures the sdk with a copy of sdk/janus and installs it before anything is built, which
+              must fail naming the build. It then adds entries to the copy's lists (three headers of libjanus's, one
+              in its own folder, one two folders down, one in a folder other headers share; a linker script and a specs
+              file of libjanus's; a specs file and a linker script of libsgl's), configures the same folder again,
+              takes them out and configures it once more. The stage after that last configure must be the stage of the
+              first (the same files, the same dates: the files that stay aren't copied again, which would build every
+              program that reads them), with the archives and objects in lib/ untouched, and an install of it must
+              hold none of the entries.
 Version:      0.2.0
 Created:      15-12-2026
-Modified:     15-12-2026 (0.2.0: the stage's linker scripts and specs files, #815)
+Modified:     15-12-2026 (0.2.0: the stage's linker scripts and specs files, #815; the install before the build, #816)
 Author:       Sebastian Toyos
 
     py sdk/tests/stage_headers.py reference [--sdk FOLDER] [--keep FOLDER]
@@ -24,7 +26,7 @@ Ninja). Nothing is compiled: the files are staged by the configure, and the inst
 extension's package (janus_vsix) built. The expected stage is not a list of this check's own: it is the stage the same
 folder had before the entries were added.
 Control: --sdk a05dbc98's sdk/ (from git archive): the linker scripts and specs files stay in the stage and in the
-install; it must fail.
+install, and the install before the build stops at CMake's own message; it must fail.
 """
 
 import argparse
@@ -158,6 +160,14 @@ def main():
 		clean_files, clean_folders = snapshot(stage)
 		check(bool(clean_files) and not any(p in clean_files for p in [*PROBES, *LIB_PROBES]),
 			f"  the stage holds {len(clean_files)} files and none of the probes")
+
+		# #816: nothing was built yet, so the install must fail, say what to run and install nothing.
+		prefix = base / "install-unbuilt"
+		cmd = [cmake, "--install", build, "--prefix", prefix]
+		r = run(cmd, env)
+		check(r.returncode != 0, "  cmake --install of an unbuilt build fails", buildlog.command_failure(cmd, r))
+		check("cmake --build" in r.stdout + r.stderr, "  and its output names the build step", r.stdout + r.stderr)
+		check(not (prefix / "sh2eb-elf").exists(), "  and it installs nothing")
 
 		# The three header entries and the four lib entries, and the same folder configured again: the files are staged
 		# and an install has them.
