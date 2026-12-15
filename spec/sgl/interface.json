@@ -36,7 +36,7 @@
 			"provides": 47
 		},
 		"sl_def.h": {
-			"provides": 324
+			"provides": 326
 		}
 	},
 	"functions": {
@@ -5749,6 +5749,14 @@
 			"size": 4,
 			"srl": 2
 		},
+		"CL16Look": {
+			"header": "sl_def.h",
+			"value": 8,
+			"type": "signed",
+			"size": 4,
+			"srl": 0,
+			"note": "SaturnRingLib's code doesn't name it; it entered with #546, beside CL16Bnk, CL64Bnk, CL256Bnk and CL32KRGB in the same CMDPMOD field, for the programs and tests that draw in that mode (polygon.md's slLight rule was measured in it, #508). Evaluated by the compiler: 8, an int."
+		},
 		"CL256Bnk": {
 			"header": "sl_def.h",
 			"value": 32,
@@ -6925,6 +6933,16 @@
 			"params": 1,
 			"argument": "pointer to CpkCreatePara",
 			"checked": "compiled with a pointer and with the structure: only the pointer compiles"
+		},
+		"DEGtoANG": {
+			"header": "sl_def.h",
+			"kind": "function-like",
+			"srl": 0,
+			"behavior": "An ANGLE from degrees: the argument times 65536 divided by 360, worked out in double whatever the argument's type (an int or a float is converted first), then converted to ANGLE, which cuts toward zero. The result has type ANGLE (2 bytes, signed), and with a constant argument it is a constant expression (it initializes an int at file scope). Only a product from -32768 to 32767 after the cut, that is from -180 degrees up to but not including 180, gives a value ANGLE holds: past that the conversion is undefined in C, and GCC 14, folding a constant, kept the result at -32768 to 32767 (180.0 gave 32767, -180.0 gave -32768). //? A conversion made at run time, with an argument that isn't a constant, wasn't evaluated.",
+			"params": 1,
+			"type": "ANGLE",
+			"checked": "8832 arguments evaluated by the compiler (GCC 14 for the SH-2, -O2): 2161 whole degrees from -1080 to 1080 as int and as double, 3292 sixteenths, 600 random doubles from -2000 to 2000, 267 floats, 338 doubles just below a whole step of ANGLE and 13 more; the type by _Generic with int, double, float and short arguments. The rule gives all 8832; worked out in float, 337 differ; rounded down instead of cut toward zero, 851; cut toward zero and wrapped to 16 bits, 6762.",
+			"note": "SaturnRingLib's code doesn't name it; it entered with #546: the records of polygon.md and math.md write angles with it."
 		},
 		"GFS_DIRTBL_DIRNAME": {
 			"header": "sega_gfs.h",

@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.19.0
+Version:      0.20.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -42,6 +42,13 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               model_draw.c on the PC, and the controls that broke polygon.c's rules break them in libmic3d's
               model_draw.c and mic3d/model_draw.h, #586; 0.19.0: the controls in threads,
               --jobs, each a piece of pieces.py's, #612; the tree's Janus, #622)
+              15-12-2026 (0.20.0: the records that draw each face as its own model, FACE_FILES: list_projection.txt
+              and list_near_far.txt (#543), list_near_levels.txt (#545), list_light_start.txt (#546) and
+              list_depth_tbl.txt with VDP1 VRAM's words (#544), through replay.c's replay_faces, the native's in discs
+              of FACES_DISC faces; polygon.md's six quads of "Near and far are the key's" are list_near_far.txt's now,
+              write_key_planes gone; list_near_state.txt (#818) and list_turned_limits.txt (#819) in NOT_REPLAYED;
+              the controls on the near plane's whole part, UseNearClip's fraction and corners, the distance's
+              fraction, slSetDepthTbl and slInitSystem's light)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -169,12 +176,21 @@ RETURNS_FRAME = 2
 SAFETY_FRAMES = 1500
 SWEEP_FRAME = 500	# replay.c's
 
-FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_models", "list_limits", "list_z",
-	"list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads")
+# The PC runs them all in one program, in this order: list_light_start comes before list_models, whose polygon.md
+# quads call slLight, so that its faces with no slLight see slInitSystem's light (#546). list_models' quad "UseLight
+# before any slLight" follows list_light_start's slLight((0, 0, 10000H)) there, which polygon.md says gives the same
+# commands; on the native every file is a disc of its own.
+FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
+	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
+	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
-# controls' way to take one out, which must fail too. Empty since #526 replays sprite.md's two records of #513.
-NOT_REPLAYED = {}
+# controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
+NOT_REPLAYED = {
+	"list_near_state": "an earlier frame changes which faces nearer than the near plane are drawn, and why isn't known"
+		" (polygon.md, slNearClipFlag's //?, #818)",
+	"list_turned_limits": "slDispSpriteHV's turned corners at the limits (#539's record): its replay is #819",
+}
 
 # The calls whose value the records print.
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
@@ -186,6 +202,8 @@ VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the
 OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
 STOPPED = "scenarios that stop SGL's program"
 BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
+LIGHT_VECTORS = ("list_light_start's runs with slLight((0, 0, z)) whose commands no light (0, 0, z) gives with the rule"
+	" (polygon.md, slLight's //?: what slLight does to its vector isn't known)")
 
 # What each run must leave out, by file and reason (#18): counted from spec/'s records at 9b621fac by this script's
 # own rules, not by a run. A run that leaves out more or less fails, so a record that changes, or a rule that starts
@@ -198,6 +216,7 @@ LEFT_EXPECTED = {
 	("list_limits", STOPPED): 5,
 	("list_limits", VERTICES): 6,
 	("list_models", FAR): 3,
+	("list_light_start", LIGHT_VECTORS): 3,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
 
@@ -324,9 +343,11 @@ def fixed(text):
 # was (texture 0, 16 dots across, checked against that table); list_corners_out.txt gives texno 0 and no table, and
 # compares only CMDCTRL and the corners, which slDispSprite4P takes from the call (sprite.md), not from the table.
 # list_corners_quads.txt draws no texture. list_corners_turned.txt's head gives its three textures in words of its own
-# ("0 is 16 by 16 dots (CGadr 3550, HVsize 0210), ..."), read by TEXTURES_LISTED.
+# ("0 is 16 by 16 dots (CGadr 3550, HVsize 0210), ..."), read by TEXTURES_LISTED. FACE_FILES draw no texture: their
+# programs' tables aren't given, list_sort.txt's stands for them.
 TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
-	"list_corners_quads": "list_sort"}
+	"list_corners_quads": "list_sort", "list_projection": "list_sort", "list_near_far": "list_sort",
+	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort"}
 TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
@@ -692,46 +713,6 @@ def frame_code(writer, entry, calls, models, case):
 	out.append(f"\treplay_end({end});")
 	writer.count.ends += 1
 	return out
-
-
-def write_key_planes(writer, name):
-	"""polygon.md's "Near and far are the key's" (#386, #507): a quad of 40 units with corners on both sides of the
-	near plane, with SORT_CEN and with UseNearClip, and on both sides of slWindow's far limit, drawn or not by its
-	key alone. The text gives each one's key and whether it was drawn: the key is worked out here and must be the
-	text's."""
-	path = Path(writer.spec) / "sgl" / "polygon.md"
-	if not path.exists():
-		raise SpecError("polygon.md is missing")
-	text = " ".join(path.read_text(encoding="utf-8").split())
-	where = "polygon.md's \"Near and far are the key's\""
-	m = need(re.search(r"A quad of (\d+) units with each of its corners at \d+ or (\d+), \d+ or \2 and \d+ or \2 about the near"
-		r" plane (\d+), in the 16 ways, and at (\d+) or (\d+) about the far limit (\d+) \(slWindow's fifth argument (\d+)\)",
-		text), where, "the quads")
-	size, far_z, near, inner, outer, limit, depth = (int(v) for v in m.groups())
-	if limit != near + depth:
-		raise SpecError(f"{where}: the far limit {limit} isn't the near plane {near} plus {depth}")
-	m = need(re.search(r"With SORT_CEN and the near corners at (\d+), one corner near gives the key (\d+), drawn, and two"
-		r" give (\d+), not drawn; with UseNearClip three near give (\d+), not drawn, and two give (\d+), drawn\.", text),
-		where, "the near corners")
-	near_z, key1, key2, clip3, clip2 = (int(v) for v in m.groups())
-	m = need(re.search(r"a face's key exactly at the far limit \((\d+) was drawn and (\d+) wasn't\)", text), where, "the far keys")
-	far_drawn, far_not = (int(v) for v in m.groups())
-	# (corners at the first z, the sort, drawn, the text's key, the near z, the other z, the window)
-	window = f"slWindow(0, 0, 319, 223, {depth}, 160, 112)"
-	cases = [(1, "SORT_CEN", True, key1, near_z, far_z, None), (2, "SORT_CEN", False, key2, near_z, far_z, None),
-		(3, "SORT_CEN|UseNearClip", False, clip3, near_z, far_z, None), (2, "SORT_CEN|UseNearClip", True, clip2, near_z, far_z, None),
-		(3, "SORT_CEN", True, far_drawn, inner, outer, window), (2, "SORT_CEN", False, far_not, inner, outer, window)]
-	half = size // 2
-	corners = ((-half, -half), (half, -half), (half, half), (-half, half))
-	for number, (first, sort, drawn, key, z1, z2, win) in enumerate(cases, 1):
-		zs = [z1] * first + [z2] * (len(corners) - first)
-		if sum(zs) // len(zs) != key:
-			raise SpecError(f"{where}: the corners at {zs} give the key {sum(zs) // len(zs)}, where it says {key}")
-		points = " ".join(f"({x}, {y}, {z})" for (x, y), z in zip(corners, zs))
-		calls = (f"{win}; " if win else "") + "slPutPolygon(&m1)"
-		write_scenario(writer, name, 0, [f"[polygon.md, key {key} {'drawn' if drawn else 'not drawn'}, {sort}] {calls}",
-			f"    m1: points {points}; faces [normal (0, 0, -1) vertices 0 1 2 3]; attributes [Dual_Plane {sort} color 0001]",
-			f"    every frame: {'0001' if drawn else '0 commands, END in table 3'}"], {})
 
 
 def write_options(writer, name):
@@ -1649,9 +1630,339 @@ def limit_parts(spec):
 	return parts
 
 
+# The records that draw each face as its own model (#543, #544, #545, #546): each line a face, its points, sort and
+# option, and its command or none, found in the frame by its CMDCOLR (the face's tag), or for list_light_start by the
+# order the faces were drawn. replay.c's replay_faces draws FACES_FRAME of them a frame.
+FACE_FILES = ("list_projection", "list_near_far", "list_near_levels", "list_light_start", "list_depth_tbl")
+FACES_FRAME = 32	# replay.c's FACES_MAX
+# The native's discs: a file's frames split into discs of at most this many faces, so each disc's tables fit in work
+# RAM beside libsgl (list_near_levels has 8338 faces, about 100 bytes each).
+FACES_DISC = 1600
+# The two screen distances the records use, and how each is set from slInitSystem's (replay_reset): polygon.md's
+# slPerspective rule gives 011535DB for 60 degrees (records/list_z.txt's run checks it).
+SCREEN_DISTS = {0x00A00000: [], 0x011535DB: ["slPerspective(DEGtoANG(60.0));"]}
+# A face's quad in list_near_far.txt and list_depth_tbl.txt: 40 units across about its origin (their heads).
+QUAD_HALF = 20
+# list_light_start.txt's slots: x = -120 + 16 * s for slot s, the face's number mod 16 (its head).
+LIGHT_SLOT_X0 = -120
+LIGHT_SLOT_STEP = 16
+LIGHT_SLOTS = 16
+LIGHT_COLOR = 0x4210
+LIGHT_Z = 200
+NORMAL_TOWARD_EYE = (0, 0, -0x10000)
+WORD_COLOR = 3
+WORD_COLOR_BIT = 1 << WORD_COLOR
+
+
+def s32(text):
+	"""A 16.16 longword in hex, signed."""
+	value = int(text, 16)
+	return value - (1 << 32) if value & 0x80000000 else value
+
+
+def face_command(text, where):
+	"""(mask, words) of a face's command, or (0, 16 zeros) for "no command"."""
+	if text.strip() == "no command":
+		return 0, [0] * (WORDS + 1)
+	return command_words(text.strip(), where)
+
+
+def face_sort(sort, option, where):
+	if not re.fullmatch(r"SORT_(?:BFR|MIN|MAX|CEN)", sort) or option not in ("No_Option", "UseNearClip", "UseLight", "UseDepth"):
+		raise SpecError(f"{where}: can't be read: the sort {sort} {option}")
+	return sort if option == "No_Option" else f"{sort}|{option}"
+
+
+def square(half, z):
+	return [(-half, -half, z), (half, -half, z), (half, half, z), (-half, half, z)]
+
+
+def face_groups_projection(spec, name):
+	lines = read_lines(spec, name)
+	groups, faces, state = [], [], None
+	k = 0
+	while k < len(lines):
+		line = lines[k]
+		if not line.startswith("["):
+			k += 1
+			continue
+		where = f"records/{name}.txt:{k + 1}"
+		m = need(re.fullmatch(r"\[proj (\d+)\] MsScreenDist ([0-9A-F]{8}); tag ([0-9A-F]{4})", line), where, line)
+		number, dist, tag = int(m.group(1)), int(m.group(2), 16), int(m.group(3), 16)
+		if dist not in SCREEN_DISTS:
+			raise SpecError(f"{where}: MsScreenDist {dist:08X} isn't one this script sets")
+		mm = need(re.fullmatch(r"    M: (.*)", lines[k + 1]), f"records/{name}.txt:{k + 2}", lines[k + 1])
+		matrix = [s32(v) for v in mm.group(1).replace("|", " ").split()]
+		if len(matrix) != 12:
+			raise SpecError(f"records/{name}.txt:{k + 2}: the matrix isn't 12 longwords")
+		mp = need(re.fullmatch(r"    m: points (.*)", lines[k + 2]), f"records/{name}.txt:{k + 3}", lines[k + 2])
+		points = [tuple(s32(v) for v in p.split(", ")) for p in re.findall(r"\(([^)]*)\)", mp.group(1))]
+		if len(points) != 4:
+			raise SpecError(f"records/{name}.txt:{k + 3}: the quad hasn't four points")
+		mask, words = face_command(lines[k + 3], f"records/{name}.txt:{k + 4}")
+		if state != dist or len(faces) == FACES_FRAME:
+			if faces:
+				groups.append(group)
+			faces = []
+			group = {"label": f"proj {number}", "before": ["replay_reset();"] + SCREEN_DISTS[dist], "faces": faces,
+				"order": False, "one": True, "after": [], "words": 0}
+			state = dist
+		faces.append({"points": points, "normal": NORMAL_TOWARD_EYE, "sort": "SORT_CEN", "color": tag, "matrix": matrix,
+			"mask": mask, "words": words})
+		k += 4
+	if faces:
+		groups.append(group)
+	return groups
+
+
+def face_groups_near_far(spec, name):
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	window = need(re.search(r"(slWindow\(\d+, \d+, \d+, \d+, \d+, \d+, \d+\)) at the head of each frame", head),
+		f"records/{name}.txt's head", "the far faces' window").group(1)
+	groups, faces, state = [], [], None
+	for k, line in enumerate(lines):
+		if not line.startswith("["):
+			continue
+		where = f"records/{name}.txt:{k + 1}"
+		m = need(re.fullmatch(r"\[face (\d+)\] (near|far) (SORT_\w+) (\w+); z ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8})"
+			r" ([0-9A-F]{8}); tag ([0-9A-F]{4})", line), where, line)
+		number, kind = int(m.group(1)), m.group(2)
+		zs = [s32(z) for z in m.groups()[4:8]]
+		points = [(x * 0x10000, y * 0x10000, z) for (x, y, _z), z in zip(square(QUAD_HALF, 0), zs)]
+		mask, words = face_command(lines[k + 1], f"records/{name}.txt:{k + 2}")
+		if state != kind or len(faces) == FACES_FRAME:
+			if faces:
+				groups.append(group)
+			faces = []
+			group = {"label": f"face {number}", "before": ["replay_reset();"] + ([f"{window};"] if kind == "far" else []),
+				"faces": faces, "order": False, "one": True, "after": [], "words": 0}
+			state = kind
+		faces.append({"points": points, "normal": NORMAL_TOWARD_EYE, "sort": face_sort(m.group(3), m.group(4), where),
+			"color": int(m.group(9), 16), "matrix": None, "mask": mask, "words": words})
+	if faces:
+		groups.append(group)
+	return groups
+
+
+def face_groups_near_levels(spec, name):
+	groups, faces, state = [], [], None
+	for k, line in enumerate(read_lines(spec, name)):
+		if not line.startswith("["):
+			continue
+		where = f"records/{name}.txt:{k + 1}"
+		m = need(re.fullmatch(r"\[face (\d+)\] MsScreenDist ([0-9A-F]{8}) level (\d+) (SORT_\w+) (\w+); (.*); tag ([0-9A-F]{4}):"
+			r" (.*)", line), where, line)
+		number, dist, level = int(m.group(1)), int(m.group(2), 16), int(m.group(3))
+		if dist not in SCREEN_DISTS:
+			raise SpecError(f"{where}: MsScreenDist {dist:08X} isn't one this script sets")
+		shape = m.group(6)
+		sq = re.fullmatch(r"square ([0-9A-F]{8}) z ([0-9A-F]{8})", shape)
+		if sq:
+			points = square(s32(sq.group(1)), s32(sq.group(2)))
+		else:
+			pm = need(re.fullmatch(r"points (.*)", shape), where, shape)
+			points = [tuple(s32(v) for v in p.split(", ")) for p in re.findall(r"\(([^)]*)\)", pm.group(1))]
+			if len(points) != 4:
+				raise SpecError(f"{where}: the quad hasn't four points")
+		mask, words = face_command(m.group(8), where)
+		if state != (dist, level) or len(faces) == FACES_FRAME:
+			if faces:
+				groups.append(group)
+			faces = []
+			group = {"label": f"face {number}", "before": ["replay_reset();"] + SCREEN_DISTS[dist] + [f"slZdspLevel({level});"],
+				"faces": faces, "order": False, "one": True, "after": [], "words": 0}
+			state = (dist, level)
+		faces.append({"points": points, "normal": NORMAL_TOWARD_EYE, "sort": face_sort(m.group(4), m.group(5), where),
+			"color": int(m.group(7), 16), "matrix": None, "mask": mask, "words": words})
+	if faces:
+		groups.append(group)
+	return groups
+
+
+def face_groups_light_start(spec, name):
+	"""list_light_start.txt's faces with no slLight, and again after slLight((0, 0, 10000H)), whose commands the head
+	says are the same (polygon.md's light before any slLight is that one). The runs with 10001H, FFFFH and FFFEH
+	are left out (LIGHT_VECTORS)."""
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	runs = re.findall(r"z ([0-9A-F]+)H: (\d+) faces differ", head)
+	if len(runs) != 4 or ("10000", "0") not in runs:
+		raise SpecError(f"{where}: can't be read: the runs with slLight((0, 0, z))")
+	faces = []
+	for k, line in enumerate(lines):
+		if not line.startswith("["):
+			continue
+		at = f"records/{name}.txt:{k + 1}"
+		m = need(re.fullmatch(r"\[face (\d+)\] slot (\d+) normal ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8}) (front|back):"
+			r" ([0-9A-F]{4})", line), at, line)
+		number, slot = int(m.group(1)), int(m.group(2))
+		if slot != number % LIGHT_SLOTS:
+			raise SpecError(f"{at}: slot {slot} isn't face {number} mod {LIGHT_SLOTS}")
+		x = LIGHT_SLOT_X0 + LIGHT_SLOT_STEP * slot
+		points = [((x + px) * 0x10000, py * 0x10000, LIGHT_Z * 0x10000) for px, py, _z in square(QUAD_HALF, 0)]
+		words = [0] * (WORDS + 1)
+		words[WORD_COLOR] = int(m.group(7), 16)
+		faces.append({"points": points, "normal": tuple(s32(m.group(g)) for g in (3, 4, 5)), "sort": "SORT_CEN|UseLight",
+			"color": LIGHT_COLOR, "matrix": None, "mask": WORD_COLOR_BIT, "words": words, "number": number})
+	groups = []
+	for light in (None, "slLight((FIXED[3]){ 0, 0, 0x00010000 });"):
+		for first in range(0, len(faces), LIGHT_SLOTS):
+			group_faces = faces[first:first + LIGHT_SLOTS]
+			if group_faces[0]["number"] % LIGHT_SLOTS:
+				raise SpecError(f"records/{name}.txt: face {group_faces[0]['number']} doesn't start a frame")
+			groups.append({"label": f"face {group_faces[0]['number']}" + (", slLight((0, 0, 10000H))" if light else ""),
+				"before": [light] if light and first == 0 else [], "faces": group_faces, "order": True, "one": False,
+				"after": [], "words": 0})
+	return groups, len(runs) - 1
+
+
+def face_groups_depth_tbl(spec, name):
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	limit = need(re.search(r"(slSetDepthLimit\(\d+, \d+, \d+\)) once at the start", head), where, "slSetDepthLimit").group(1)
+	m = need(re.search(r"VDP1 VRAM from \(number \* 8 - (\d+)\) to \(number \* 8 \+ \(count \+ (\d+)\) \* 8 \+ (\d+)\) filled with"
+		r" ([0-9A-F]{4})", head), where, "the span")
+	below, extra, above, fill = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4), 16)
+	m = need(re.search(r"in case (\d+) the table's (\d+) words XORed with ([0-9A-F]{4})", head), where, "the table changed")
+	changed, table_words, xor = int(m.group(1)), int(m.group(2)), int(m.group(3), 16)
+	groups = []
+	for number, case in scenarios(lines, name):
+		if case is None:
+			continue
+		at = f"records/{name}.txt:{number}"
+		m = need(re.fullmatch(r"\[case (\d+)\] slSetDepthTbl\(table, ([0-9A-F]{4}), (\d+)\); table pattern \d+", case[0]), at, case[0])
+		index, table_number, count = int(m.group(1)), int(m.group(2), 16), int(m.group(3))
+		table, after_call, after_synch, faces = [], None, None, []
+		for k, line in enumerate(case[1:], 1):
+			line_at = f"records/{name}.txt:{number + k}"
+			mt = re.fullmatch(r"    table ((?:[0-9A-F]{4} ?)+)", line)
+			if mt:
+				table += [int(w, 16) for w in mt.group(1).split()]
+				continue
+			ma = re.fullmatch(r"    after the call: (\d+) words", line)
+			if ma:
+				after_call = (int(ma.group(1)), [])
+				continue
+			if line == "    after slSynch: the same words":
+				after_synch = after_call
+				continue
+			if line.startswith("      ") and after_call is not None and after_synch is None:
+				for pair in line.split():
+					offset, word = pair.split("=")
+					after_call[1].append((int(offset, 16), int(word, 16)))
+				continue
+			mf = re.fullmatch(r"    face L (\d+) z (\d+) tag ([0-9A-F]{4}): (.*)", line)
+			if mf:
+				mask, words = face_command(mf.group(4), line_at)
+				points = [(x * 0x10000, y * 0x10000, int(mf.group(2)) * 0x10000) for x, y, _z in square(QUAD_HALF, 0)]
+				faces.append({"points": points, "normal": NORMAL_TOWARD_EYE, "sort": "SORT_CEN|UseDepth",
+					"color": int(mf.group(3), 16), "matrix": None, "mask": mask, "words": words})
+				continue
+			raise SpecError(f"{line_at}: can't be read: {line[:100]}")
+		if len(table) != table_words or after_call is None or after_synch is None or len(after_call[1]) != after_call[0]:
+			raise SpecError(f"{at}: the table, or the words after the call or after slSynch, aren't all given")
+		first = table_number * 8 - below
+		last = table_number * 8 + (count + extra) * 8 + above
+		span_words = (last - first) // 2
+		listed = ", ".join(f"{{ 0x{o:05X}, 0x{w:04X} }}" for o, w in after_call[1])
+		before = (["replay_reset();", f"{limit};"] if not groups else []) + [
+			f"replay_vram_fill(0x{first:05X}, 0x{last:05X}, 0x{fill:04X});",
+			f"slSetDepthTbl(depth_table_{index}, 0x{table_number:04X}, {count});",
+			f"replay_vram_words(0x{first:05X}, 0x{last:05X}, 0x{fill:04X}, {len(after_call[1])}, depth_words_{index});"]
+		if index == changed:
+			before.append(f"for (uint32_t k = 0; k < {table_words}; k++) {{ depth_table_{index}[k] ^= 0x{xor:04X}; }}")
+		groups.append({"label": f"case {index}", "before": before, "faces": faces, "order": False, "one": False,
+			"after": [f"replay_vram_words(0x{first:05X}, 0x{last:05X}, 0x{fill:04X}, {len(after_synch[1])}, depth_words_{index});",
+				"replay_frame();"], "words": 2 * span_words,
+			"top": [f"static uint16_t depth_table_{index}[{table_words}] __attribute__((aligned(16))) = {{ "
+				+ ", ".join(f"0x{w:04X}" for w in table) + " };",
+				f"static const uint32_t depth_words_{index}[][2] = {{ {listed} }};"]})
+	if not groups:
+		raise SpecError(f"records/{name}.txt has no case")
+	# The starting values back for the files after this one in the same program: slSetDepthLimit's (polygon.md) and
+	# the table number 0, which slSetDepthTbl with count 0 gives here without writing (polygon.c; count 0 isn't
+	# measured on SGL, so this is the test's own state, not a record's).
+	groups[-1]["after"] += ["slSetDepthLimit(0, 10, 5);", "slSetDepthTbl(depth_table_0, 0, 0);"]
+	return groups
+
+
+def face_groups(spec, name):
+	"""(groups, how many runs left out) of a file of FACE_FILES."""
+	if name == "list_projection":
+		return face_groups_projection(spec, name), 0
+	if name == "list_near_far":
+		return face_groups_near_far(spec, name), 0
+	if name == "list_near_levels":
+		return face_groups_near_levels(spec, name), 0
+	if name == "list_light_start":
+		return face_groups_light_start(spec, name)
+	return face_groups_depth_tbl(spec, name), 0
+
+
+def face_chunks(groups):
+	"""The disc each group goes on, by FACES_DISC faces a disc."""
+	chunks, total = [], 0
+	for group in groups:
+		chunks.append(total // FACES_DISC)
+		total += len(group["faces"])
+	return chunks
+
+
+def write_faces(writer, name, only_part=None):
+	groups, left = face_groups(writer.spec, name)
+	if only_part in (None, 0):  # once for the file, whichever discs it takes
+		writer.skip(LIGHT_VECTORS, left)
+	chunks = face_chunks(groups)
+	for group, chunk in zip(groups, chunks):
+		if only_part is not None and chunk != only_part:
+			continue
+		writer.number += 1
+		label = f"[{group['label']}]"
+		rows = []
+		for k, face in enumerate(group["faces"]):
+			words = list(face["words"])
+			if face["mask"]:
+				first = next(w for w in range(WORDS + 1) if face["mask"] >> w & 1)
+				words[first] = writer.maybe_wrong(words[first], label)
+				writer.count.words += bin(face["mask"]).count("1")
+			writer.count.commands += 1
+			matrix = "NULL"
+			if face["matrix"] is not None:
+				matrix = f"matrix_{writer.number}_{k}"
+				writer.top.append(f"static const FIXED {matrix}[12] = {{ " + ", ".join(str(v) for v in face["matrix"]) + " };")
+			rows.append("\t{ { " + ", ".join("{ " + ", ".join(str(v) for v in p) + " }" for p in face["points"]) + " }, { "
+				+ ", ".join(str(v) for v in face["normal"]) + f" }}, {face['sort']}, 0x{face['color']:04X}, {matrix}, "
+				+ f"{{ 0x{face['mask']:04X}, {{ " + ", ".join(f"0x{w:04X}" for w in words) + " } } },")
+		writer.top += group.get("top", [])
+		writer.top += [f"static const replay_face_t faces_{writer.number}[] = {{"] + rows + ["};", ""]
+		if group["one"]:
+			writer.count.values += len(group["faces"])
+		writer.count.cases += 1
+		writer.count.ends += 1
+		writer.count.words += group["words"]
+		code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{label}");']
+		code += [f"\t{c}" for c in group["before"]]
+		code.append(f"\treplay_faces(faces_{writer.number}, {len(group['faces'])}, {'true' if group['order'] else 'false'},"
+			f" {'true' if group['one'] else 'false'});")
+		code += [f"\t{c}" for c in group["after"]]
+		code += ["}", ""]
+		writer.top += code
+		writer.body.append(f"\tcase{writer.number}();")
+
+
 def write_run(writer, name, only_part=None):
 	"""One run of a file (or of one part of list_limits.txt)."""
 	writer.file = name
+	if name in FACE_FILES:
+		writer.open_run(name if only_part is None else f"{name}:{only_part}")
+		write_faces(writer, name, only_part)
+		if writer.count.cases == 0:
+			raise SpecError(f"records/{name}.txt has no case")
+		writer.close_run()
+		return
 	if name == "list_limits":
 		for part, sizes, found in limit_parts(writer.spec):
 			if only_part and part != only_part:
@@ -1701,7 +2012,6 @@ def write_run(writer, name, only_part=None):
 				last = at
 			write_scenario(writer, name, number, scenario, state)
 		if name == "list_models":
-			write_key_planes(writer, name)
 			write_options(writer, name)
 	if writer.count.cases == 0:
 		raise SpecError(f"records/{name}.txt has no case")
@@ -1904,7 +2214,12 @@ def run_native(args, folder):
 	cases = folder / "cases"
 	cases.mkdir(exist_ok=True)
 	# A disc for each file, since all their cases together don't fit in work RAM, and for each part of the limits.
-	programs = [(name[len("list_"):], USUAL, [(name, None)]) for name in FILES if name != "list_limits"]
+	programs = [(name[len("list_"):], USUAL, [(name, None)]) for name in FILES
+		if name != "list_limits" and name not in FACE_FILES]
+	# FACE_FILES on discs of FACES_DISC faces each, their tables being too big for one.
+	for name in FACE_FILES:
+		parts = max(face_chunks(face_groups(args.spec, name)[0])) + 1
+		programs += [(f"{name[len('list_'):]}_{k}", USUAL, [(name, k)]) for k in range(parts)]
 	programs += [(f"limits_{part}", sizes, [("list_limits", part)]) for part, sizes, _f in limit_parts(args.spec)]
 	writers = {}
 	for name, _sizes, runs in programs:
@@ -2334,15 +2649,35 @@ BROKEN = (
 	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\t\tpoint->x = screen.screen_point.x;\n",
 		"\t\t\tpoint->x = (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n",
 		"list_models"),
-	# Near and far by the key alone (#507, polygon.md): the rule before it left out a face with any corner at the near
-	# plane or nearer, or past the far limit; and UseNearClip's half of the near plane.
-	("near and far by the key", "mic3d/model_draw.c", "if (!model_key_drawn(face_key,",
+	# Near and far by the key alone (#507, #543, polygon.md): the rule before it left out a face with any corner at
+	# the near plane or nearer, or past the far limit; and UseNearClip's half of the near plane. And the levels (#545):
+	# the near plane's whole part, UseNearClip's key with its fraction and its four corners against the window, each
+	# put back to what model_draw does without them.
+	("near and far by the key", "mic3d/model_draw.c", "if (!model_depth_drawn(face_depth, near_clip, view)) {",
 		"if ((depths[0] <= view->near) || (depths[1] <= view->near) || (depths[2] <= view->near) || (depths[3] <= view->near)"
 		" || (depths[0] > view->far) || (depths[1] > view->far) || (depths[2] > view->far) || (depths[3] > view->far)"
-		" || !model_key_drawn(face_key,",
-		"list_models"),
-	("UseNearClip above half the near plane", "mic3d/model_draw.c", "(options & layout->near_clip) != 0", "false", "list_models"),
-	("the far limit by the key", "mic3d/mic3d/model_draw.h", "return (depth <= far);", "return true;", "list_models"),
+		" || !model_depth_drawn(face_depth, near_clip, view)) {",
+		"list_near_far"),
+	("UseNearClip above half the near plane", "mic3d/model_draw.c", "const bool near_clip = (options & layout->near_clip) != 0;",
+		"const bool near_clip = false;", "list_near_far"),
+	("the far limit by the key", "mic3d/mic3d/model_draw.h", "return (at <= view->far);", "return true;", "list_near_far"),
+	("the near plane's whole part", "polygon.c", ".near_whole = true,", ".near_whole = false,", "list_near_levels"),
+	("UseNearClip's key with its fraction", "polygon.c", ".near_clip_fraction = true,", ".near_clip_fraction = false,",
+		"list_near_far"),
+	("UseNearClip's four corners outside the window", "polygon.c", ".near_clip_window = &window,", ".near_clip_window = NULL,",
+		"list_near_levels"),
+	# The projection with the distance's fraction cleared (#543, polygon.md, "The projection").
+	("the distance's fraction cleared", "polygon.c", ".distance_whole = true,", ".distance_whole = false,", "list_projection"),
+	# slSetDepthTbl (#544, polygon.md): its tables written with bit 15 set, the table number left at 0, and count
+	# kept to 32 (polygon.md's broken copies).
+	("slSetDepthTbl's words as they are", "mic3d/mic3d/model_draw.h", "\t\twords[c] = color;", "\t\twords[c] = color | 0x8000;",
+		"list_depth_tbl"),
+	("slSetDepthTbl's table number", "polygon.c", "\t_sgl_depth_table = number;", "\t(void)number;", "list_depth_tbl"),
+	("slSetDepthTbl's count not kept to 32", "polygon.c", "\tfor (uint32_t k = 0; k < count; k++) {\n\t\tuint16_t words",
+		"\tfor (uint32_t k = 0; k < ((count > 32) ? 32U : count); k++) {\n\t\tuint16_t words", "list_depth_tbl"),
+	# slInitSystem's light (#546, polygon.md): (0, 0, 10000H), and 1/65536 less misses 15 faces.
+	("slInitSystem's light", "polygon.c", "#define SGL_LIGHT_START_Z\tSGL_FIXED_ONE",
+		"#define SGL_LIGHT_START_Z\t(SGL_FIXED_ONE - 1)", "list_light_start"),
 	# A face's options (#508, polygon.md): the light's index from the front and from the back, each channel moved by
 	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
@@ -2363,7 +2698,7 @@ BROKEN = (
 	# A SORT_BFR face with no drawn face before it has key 0, which the near plane leaves out too since #507: the
 	# control draws it with a key just past the near plane instead, as if it had one.
 	("SORT_BFR without a face before", "mic3d/model_draw.c", "if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tcontinue;",
-		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tkey = (uint16_t)((view->near >> MODEL_FIX16_SHIFT) + 1);",
+		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tdepth = (fix16_t)(view->near + MODEL_FIX16_FRACTION + 1);",
 		"list_depth"),
 	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
 	# (gamemath's, #576) and SGL's exceptions above, and the levels 1 to 7 only (the rule before #506 took any level,

@@ -1,0 +1,65 @@
+# slColOffsetBUse after slColOffsetOn(0), as round 2 called it, and alone; slColOffsetOn alone (#540)
+# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL.
+# SGL's copies of CLOFEN and CLOFSL (the VDP2_* symbols, which SGL's transfer after V-blank-in sends to VDP2, #380) read right before
+# the line's calls, right after slColOffsetOn (part R), right after the line's last call, and after the two frames that follow it.
+# Parts R and N start from both copies at 0 (written in the copies, then two frames); in part O both are written 5A5A before each
+# line. Each line: the argument, then CLOFEN and CLOFSL at each reading (before, after slColOffsetOn, after the call, two frames
+# later). The parts in the order O, N, R (another program) gave every line the same. The control, the calls off, prints none.
+# part R: slColOffsetOn(0) then slColOffsetBUse(x), round 2's own calls
+x 0001: before 0000 0000 on 0000 0000 after 0001 0001 frames 0001 0001
+x 0000: before 0001 0001 on 0000 0001 after 0000 0001 frames 0000 0001
+x 0001: before 0000 0001 on 0000 0001 after 0001 0001 frames 0001 0001
+x 0002: before 0001 0001 on 0000 0001 after 0002 0003 frames 0002 0003
+x 0004: before 0002 0003 on 0000 0003 after 0004 0007 frames 0004 0007
+x 0008: before 0004 0007 on 0000 0007 after 0008 000F frames 0008 000F
+x 0010: before 0008 000F on 0000 000F after 0010 001F frames 0010 001F
+x 0020: before 0010 001F on 0000 001F after 0020 003F frames 0020 003F
+x 0040: before 0020 003F on 0000 003F after 0040 007F frames 0040 007F
+x 0080: before 0040 007F on 0000 007F after 0080 00FF frames 0080 00FF
+x 0100: before 0080 00FF on 0000 00FF after 0100 01FF frames 0100 01FF
+x 0200: before 0100 01FF on 0000 01FF after 0200 03FF frames 0200 03FF
+x 0400: before 0200 03FF on 0000 03FF after 0400 07FF frames 0400 07FF
+x 0800: before 0400 07FF on 0000 07FF after 0800 0FFF frames 0800 0FFF
+x 1000: before 0800 0FFF on 0000 0FFF after 1000 1FFF frames 1000 1FFF
+x 2000: before 1000 1FFF on 0000 1FFF after 2000 3FFF frames 2000 3FFF
+x 4000: before 2000 3FFF on 0000 3FFF after 4000 7FFF frames 4000 7FFF
+x 8000: before 4000 7FFF on 0000 7FFF after 8000 FFFF frames 8000 FFFF
+# part N: slColOffsetBUse(x) alone
+x 0001: before 0000 0000 after 0001 0001 frames 0001 0001
+x 0000: before 0001 0001 after 0001 0001 frames 0001 0001
+x 0001: before 0001 0001 after 0001 0001 frames 0001 0001
+x 0002: before 0001 0001 after 0003 0003 frames 0003 0003
+x 0004: before 0003 0003 after 0007 0007 frames 0007 0007
+x 0008: before 0007 0007 after 000F 000F frames 000F 000F
+x 0010: before 000F 000F after 001F 001F frames 001F 001F
+x 0020: before 001F 001F after 003F 003F frames 003F 003F
+x 0040: before 003F 003F after 007F 007F frames 007F 007F
+x 0080: before 007F 007F after 00FF 00FF frames 00FF 00FF
+x 0100: before 00FF 00FF after 01FF 01FF frames 01FF 01FF
+x 0200: before 01FF 01FF after 03FF 03FF frames 03FF 03FF
+x 0400: before 03FF 03FF after 07FF 07FF frames 07FF 07FF
+x 0800: before 07FF 07FF after 0FFF 0FFF frames 0FFF 0FFF
+x 1000: before 0FFF 0FFF after 1FFF 1FFF frames 1FFF 1FFF
+x 2000: before 1FFF 1FFF after 3FFF 3FFF frames 3FFF 3FFF
+x 4000: before 3FFF 3FFF after 7FFF 7FFF frames 7FFF 7FFF
+x 8000: before 7FFF 7FFF after FFFF FFFF frames FFFF FFFF
+# part O: slColOffsetOn(y) from CLOFEN 5A5A and CLOFSL 5A5A
+y 0000: before 5A5A 5A5A after 0000 5A5A frames 0000 5A5A
+y 0001: before 5A5A 5A5A after 0001 5A5A frames 0001 5A5A
+y 5A5A: before 5A5A 5A5A after 5A5A 5A5A frames 5A5A 5A5A
+y FFFF: before 5A5A 5A5A after FFFF 5A5A frames FFFF 5A5A
+y 0002: before 5A5A 5A5A after 0002 5A5A frames 0002 5A5A
+y 0004: before 5A5A 5A5A after 0004 5A5A frames 0004 5A5A
+y 0008: before 5A5A 5A5A after 0008 5A5A frames 0008 5A5A
+y 0010: before 5A5A 5A5A after 0010 5A5A frames 0010 5A5A
+y 0020: before 5A5A 5A5A after 0020 5A5A frames 0020 5A5A
+y 0040: before 5A5A 5A5A after 0040 5A5A frames 0040 5A5A
+y 0080: before 5A5A 5A5A after 0080 5A5A frames 0080 5A5A
+y 0100: before 5A5A 5A5A after 0100 5A5A frames 0100 5A5A
+y 0200: before 5A5A 5A5A after 0200 5A5A frames 0200 5A5A
+y 0400: before 5A5A 5A5A after 0400 5A5A frames 0400 5A5A
+y 0800: before 5A5A 5A5A after 0800 5A5A frames 0800 5A5A
+y 1000: before 5A5A 5A5A after 1000 5A5A frames 1000 5A5A
+y 2000: before 5A5A 5A5A after 2000 5A5A frames 2000 5A5A
+y 4000: before 5A5A 5A5A after 4000 5A5A frames 4000 5A5A
+y 8000: before 5A5A 5A5A after 8000 5A5A frames 8000 5A5A

@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 324 names of it interface.json gives
+ *    Description:  SGL's header of this name, the 326 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -12,7 +12,7 @@
 
 /**
  * @file
- * @brief SGL's header of this name, the 324 names of it interface.json gives.
+ * @brief SGL's header of this name, the 326 names of it interface.json gives.
  */
 
 #ifndef _JANUS_SGL_SL_DEF_H_
@@ -43,6 +43,11 @@ extern "C" {
 #define CL128Bnk 24
 /** The value 0, a constant of sl_def.h; libsgl's code doesn't use it. */
 #define CL16Bnk 0
+/**
+ * The value 8, a constant of sl_def.h (CMDPMOD's colour mode 1, a look-up table of 16 colours, ST-013-R3, CMDPMOD);
+ * libsgl's code doesn't use it.
+ */
+#define CL16Look 8
 /** The value 32, a constant of sl_def.h; libsgl's code doesn't use it. */
 #define CL256Bnk 32
 /** The value 40, a constant of sl_def.h; libsgl's code doesn't use it. */
@@ -2400,8 +2405,9 @@ extern void slSetAmbient(uint16_t);
  */
 extern void slSetDepthLimit(uint32_t, uint16_t, uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *, an uint16_t and an uint16_t. libsgl
- * has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Writes count Gouraud tables into VDP1 VRAM from number * 8 bytes on before it returns, table i with table[i] at all
+ * four corners (libmic3d's model_depth_cue_table), and makes number the table number UseDepth faces add their level to;
+ * the table is copied by the call and count isn't kept to 32.
  */
 extern void slSetDepthTbl(uint16_t *, uint16_t, uint16_t);
 /**

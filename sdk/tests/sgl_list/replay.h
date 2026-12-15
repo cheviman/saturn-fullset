@@ -2,11 +2,13 @@
  *    Name:         replay.h
  *    Description:  What the cases sgl_list.py writes from spec/sgl/records/list_*.txt call (#18, #271): the calls
  *                  of each frame, and the comparison of VDP1's tables with the record
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn read through the coordinate limits, #401)
  *                  07-12-2026 (0.3.0: each file's texture table, the 16 words compared, a program's start, #511;
  *                  DEGtoANG as the records use it, #506; replay_vram_last, #509)
+ *                  15-12-2026 (0.4.0: replay_faces, each face its own model, and replay_vram_*, VDP1 VRAM's words
+ *                  about slSetDepthTbl's tables, #543, #544, #545, #546; DEGtoANG is sl_def.h's, #546)
  *    Author:       Sebastian Toyos
  */
 
@@ -21,12 +23,6 @@
 
 /* toFIXED as the records use it (math.md: cut towards zero). */
 #define toFIXED(a)	((FIXED)((a) * 65536.0))
-
-/* DEGtoANG as the records use it, sgl_math's and sgl_registers.py's: the degrees times 65536 / 360, cut towards
- * zero. //? Its value is not in spec/ (interface.json doesn't have the macro, #256). For the records' 60, 90 and
- * 120 degrees, cut or rounded give the same half angle in slPerspective's steps of 8 (polygon.md): 1365, 2048 and
- * 2731. */
-#define DEGtoANG(d)	((ANGLE)((d) * 65536.0 / 360.0))
 
 #define REPLAY_WORDS	16	/* a command's, CMDCTRL to CMDGRDA, and the 16th, which the VDP1 doesn't read */
 
@@ -92,6 +88,31 @@ void replay_turn(uint16_t angle, FIXED cosine, FIXED sine);
 void replay_turn_sizes(uint16_t angle, FIXED cosine, FIXED sine);
 /* Prints "TURN aaaa cosine sine" for every angle from 0001 to FFFF, as replay_turn reads them. */
 void replay_turns_all(void);
+
+/* A face of the records that draw each face as its own model (list_projection, list_near_far, list_near_levels,
+ * list_light_start, list_depth_tbl): a quad of four points, its normal and vertices 0 1 2 3, its ATTR's sort byte
+ * and color with Dual_Plane, CL32KRGB and sprPolygon, drawn with slPushMatrix, slLoadMatrix(matrix) or the unit
+ * matrix, slPutPolygon and slPopMatrix. expected's mask 0: the face has no command. */
+typedef struct {
+	FIXED points[4][3];
+	FIXED normal[3];
+	uint16_t sort;
+	uint16_t color;
+	const FIXED *matrix;	/* slLoadMatrix's 12 longwords, or NULL for the unit matrix */
+	replay_command_t expected;
+} replay_face_t;
+
+/* One frame of count faces: each drawn, the frame, and then each face's command compared. With by_order false a
+ * face's command is the one whose CMDCOLR is the face's color, and none for a face with none; with by_order true the
+ * faces are all drawn and their commands are the frame's in the order they were drawn. END follows the commands.
+ * With returned_one every slPutPolygon must return 1 (the records' heads say so where they printed it). */
+void replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one);
+
+/* VDP1 VRAM's words from first to last (byte offsets in VRAM, last not included) set to value. */
+void replay_vram_fill(uint32_t first, uint32_t last, uint16_t value);
+/* VDP1 VRAM's words from first to last: the count listed (offset and word, in order) must hold their word, and every
+ * other one value. */
+void replay_vram_words(uint32_t first, uint32_t last, uint16_t value, uint32_t count, const uint32_t (*listed)[2]);
 
 /* The quad of P and L, with this color: its own model (P), or the same one for every color (L). */
 PDATA *replay_quad(uint32_t color);

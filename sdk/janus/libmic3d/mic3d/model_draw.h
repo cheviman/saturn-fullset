@@ -7,9 +7,12 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     14-12-2026 (0.1.1: which functions divide with the DIVU, #782);
+ *    Modified:     15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's depth with its fraction and its
+ *                  corners against a window, model_depth_drawn for model_key_drawn, #543, #545; a depth cue's table
+ *                  of one colour, model_depth_cue_table, #544);
+ *                  14-12-2026 (0.1.1: which functions divide with the DIVU, #782);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
@@ -246,6 +249,39 @@ typedef struct model_depth_cue {
 	uint16_t table;
 } model_depth_cue_t;
 
+/// A Gouraud table's colours: the VDP1 reads four from CMDGRDA * 8, one for each corner A to D (VDP1 User's Manual
+/// ST-013-R3, §6.8, page 106), so a table is 8 bytes.
+#define MODEL_DEPTH_CUE_TABLE_WORDS	4
+/** The bytes of one Gouraud table, MODEL_DEPTH_CUE_TABLE_WORDS colours of 16 bits. */
+#define MODEL_DEPTH_CUE_TABLE_BYTES	(MODEL_DEPTH_CUE_TABLE_WORDS * 2)
+
+/// A depth cue level's Gouraud table that shades a face evenly in one colour: the colour at all four corners (one
+/// with four equal entries shades the face evenly, mic3d.h's render_depth_cue_set). The words are written as they
+/// are, bit 15 included.
+///
+/// @param color The level's colour.
+/// @param words The table's four words, corner A's first.
+static inline void
+model_depth_cue_table(uint16_t color, uint16_t words[MODEL_DEPTH_CUE_TABLE_WORDS])
+{
+	for (uint32_t c = 0; c < MODEL_DEPTH_CUE_TABLE_WORDS; c++) {
+		words[c] = color;
+	}
+}
+
+/// A rectangle of the screen in the corners' frame (model_point_t's x and y: whole dots from the projection's
+/// origin), its edges included: a corner is inside when left <= x <= right and top <= y <= bottom.
+typedef struct model_window {
+	/** The leftmost x inside. */
+	int16_t left;
+	/** The topmost y inside. */
+	int16_t top;
+	/** The rightmost x inside. */
+	int16_t right;
+	/** The bottommost y inside. */
+	int16_t bottom;
+} model_window_t;
+
 /// How a model is drawn.
 typedef struct model_view {
 	/// The model's axes into the view's: a point p becomes R p + t, R the matrix's rotation and t its translation,
@@ -264,14 +300,23 @@ typedef struct model_view {
 	bool distance_whole;
 	/** Which side of a face is seen, from its normal turned by the matrix's rotation. */
 	model_cull_t cull;
-	/// A face is kept when its key k, a whole number, has k * 2^16 >= near, or with the face's near_clip bit
-	/// k * 2^16 > (near >> near_clip_shift), and k * 2^16 <= far (model_key_drawn). near and far are 16.16, far 64
-	/// bits so near plus a far distance can't overflow; near_clip_shift 1 halves the near limit.
+	/// A face is kept when its depth d, as model_depth_drawn takes it, has d >= n, or with the face's near_clip bit
+	/// d > (n >> near_clip_shift), and d <= far: n is near, or with near_whole near's whole part (near &
+	/// ~MODEL_FIX16_FRACTION); d is the face's key, a whole number times 2^16, or with near_clip_fraction and the
+	/// face's near_clip bit the key with its depth's fraction under it. near and far are 16.16, far 64 bits so near
+	/// plus a far distance can't overflow; near_clip_shift 1 halves the near limit.
 	fix16_t near;
 	/** Shifts the near limit right for a face with the near_clip bit; 1 halves the near limit. */
 	uint32_t near_clip_shift;
+	/** When true, the near limit is near's whole part, its fraction cleared before it is shifted. */
+	bool near_whole;
+	/** When true, a face with the near_clip bit compares its key with its depth's fraction, not the whole key. */
+	bool near_clip_fraction;
 	/** The far limit on a face's key depth, in 16.16, as 64 bits so near plus a far distance can't overflow. */
 	int64_t far;
+	/// A face with the near_clip bit whose four corners, where the projection put them, are all outside this
+	/// rectangle isn't drawn (model_corners_outside). NULL: no face is left out by its corners.
+	const model_window_t *near_clip_window;
 	/// The light's direction for a face with the light bit, in the view's axes before the matrix (the program's):
 	/// turned into the model's by the rotation transposed and the face coloured by its one level
 	/// (light_level_one_color, mic3d/shade_rules.h), from the back for a face whose back is seen. NULL: no face is
@@ -348,29 +393,64 @@ model_face_key(fix16_t depth)
 	return (uint16_t)(depth >> MODEL_FIX16_SHIFT);
 }
 
-/// Whether a face of key is kept by the near and far limits (model_view_t's near, near_clip_shift and far): the key
-/// is a whole number and the limits keep their fraction, so a key of 46 isn't at least a near of 46.175.
+/// The near limit a face is compared with (model_view_t's near, near_whole and near_clip_shift): near, or its whole
+/// part with near_whole, shifted right by near_clip_shift for a face with the near clip bit. With near_whole the
+/// whole part is shifted in 16.16, so an odd one halved keeps its half: 69 gives 34.5.
 ///
-/// @param key The face's depth key, a whole number.
-/// @param near_clip Whether to apply the near-clip shift to the near limit.
-/// @param near The near depth limit, 16.16.
-/// @param near_clip_shift How much to shift the near limit right when near_clip is set.
-/// @param far The far depth limit, 16.16.
-/// @return true when the face's key falls between the near and far limits.
-static inline bool
-model_key_drawn(uint16_t key, bool near_clip, fix16_t near, uint32_t near_clip_shift, int64_t far)
+/// @param view The view with the near limit and its options.
+/// @param near_clip Whether the face has the near clip bit.
+/// @return The near limit, 16.16.
+static inline int64_t
+model_near_limit(const model_view_t *view, bool near_clip)
 {
-	const int64_t depth = (int64_t)key << MODEL_FIX16_SHIFT;
+	const int64_t near = view->near_whole ? (int64_t)(view->near & ~(fix16_t)MODEL_FIX16_FRACTION) : (int64_t)view->near;
+
+	return near_clip ? (near >> view->near_clip_shift) : near;
+}
+
+/// Whether a face of this depth is kept by the near and far limits (model_view_t's near, near_clip_shift,
+/// near_whole, near_clip_fraction and far). The depth is taken as its key, the low 16 bits of its whole part, times
+/// 2^16, and with near_clip_fraction and near_clip with its fraction under the key: so without them a key of 46
+/// isn't at least a near of 46.175, and with near_whole it is.
+///
+/// @param depth The face's depth, 16.16 (model_face_depth).
+/// @param near_clip Whether the face has the near clip bit.
+/// @param view The view with the limits and their options.
+/// @return true when the face's depth falls between the near and far limits.
+static inline bool
+model_depth_drawn(fix16_t depth, bool near_clip, const model_view_t *view)
+{
+	const int64_t fraction = (near_clip && view->near_clip_fraction) ? (int64_t)(depth & MODEL_FIX16_FRACTION) : 0;
+	const int64_t at = ((int64_t)model_face_key(depth) << MODEL_FIX16_SHIFT) | fraction;
+	const int64_t near = model_near_limit(view, near_clip);
 
 	if (near_clip) {
-		if (depth <= (int64_t)(near >> near_clip_shift)) {
+		if (at <= near) {
 			return false;
 		}
-	} else if (depth < near) {
+	} else if (at < near) {
 		return false;
 	}
 
-	return (depth <= far);
+	return (at <= view->far);
+}
+
+/// Whether all four corners of a face are outside a window (model_window_t, edges inside).
+///
+/// @param corners The face's four placed points, A to D.
+/// @param window The rectangle, in the corners' frame.
+/// @return true when no corner is inside.
+static inline bool
+model_corners_outside(const model_point_t *const corners[MODEL_CORNERS], const model_window_t *window)
+{
+	for (uint32_t c = 0; c < MODEL_CORNERS; c++) {
+		if ((corners[c]->x >= window->left) && (corners[c]->x <= window->right) && (corners[c]->y >= window->top) &&
+		    (corners[c]->y <= window->bottom)) {
+			return false;
+		}
+	}
+
+	return true;
 }
 
 /// Whether a face's back is seen, by the cull's rule, from its normal turned by the matrix's rotation and its
@@ -412,7 +492,8 @@ model_shift_coord(fix16_t v)
 extern void model_points_place(const model_t *model, const model_view_t *view);
 
 /// The model drawn: its points placed (model_points_place), then each face in order, kept or left out by its depth,
-/// its key's limits and its side, and each face kept written in a command list's take gives, with its key:
+/// its limits (model_depth_drawn), with the near clip bit its corners (near_clip_window) and its side, and each face
+/// kept written in a command list's take gives, with its key:
 ///
 ///   CMDCTRL, CMDPMOD, CMDCOLR, CMDGRDA  the attribute's words, as they are
 ///   CMDCOLR                             with the light bit and a light, the attribute's colour lit by the face's

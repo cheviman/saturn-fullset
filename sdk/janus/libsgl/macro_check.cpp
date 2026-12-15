@@ -2,9 +2,10 @@
  *    Name:         macro_check.cpp
  *    Description:  libsgl's macros against the behavior spec/sgl/interface.json gives each one, asserted at
  *                  compile time: which field each accessor names, the values the computed ones give
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      28-11-2026
- *    Modified:     28-11-2026
+ *    Modified:     15-12-2026 (0.1.1: DEGtoANG's values, #546)
+ *                  28-11-2026
  *    Author:       Sebastian Toyos
  *
  *    C++, because a constant expression can compare the address a macro names with a member's, and a
@@ -125,6 +126,14 @@ static_assert(check_attr.dir == 0x0F3F, "SPR_ATTRIBUTE: dir keeps bits 0 to 5 an
 constexpr SPR_ATTR check_attr_low = SPR_ATTRIBUTE(1, 2, 3, 0x0004, 0x40000012);
 static_assert(check_attr_low.atrb == 0x0044 && check_attr_low.dir == 0x0012, "SPR_ATTRIBUTE: bit 30 alone");
 SPR_ATTR check_attr_runtime(uint16_t t, uint32_t d) { return SPR_ATTRIBUTE(t, 0, 0, 0, d); }
+/* DEGtoANG (#546): d * 65536 / 360 in double, cut toward zero, an ANGLE. 60 is 10922.67, 120 21845.33, -0.5 -91.02
+ * and 1 (an int) 182.04; 179.99 is 32766.18, the last whole degree's neighbour ANGLE holds. */
+static_assert(DEGtoANG(60.0) == 10922 && DEGtoANG(120.0) == 21845 && DEGtoANG(90) == 16384, "DEGtoANG: cut");
+static_assert(DEGtoANG(-0.5) == -91 && DEGtoANG(1) == 182 && DEGtoANG(179.99) == 32766, "DEGtoANG: toward zero");
+static_assert(DEGtoANG(60.0f) == 10922, "DEGtoANG: a float worked out in double");
+static_assert(sizeof(DEGtoANG(1)) == sizeof(ANGLE) && (ANGLE)-1 < 0, "DEGtoANG: an ANGLE");
+constexpr ANGLE check_deg = DEGtoANG(45.0);
+static_assert(check_deg == 8192, "DEGtoANG: a constant expression");
 void check_sl_def(void)
 {
 	slBMPaletteNbg0(1);

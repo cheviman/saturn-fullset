@@ -4,9 +4,11 @@
  *                  options from stdin, draws each into a list of its own, and prints the points placed and every
  *                  command written, word by word, for the script to compare with what mic3d/model_draw.h's arithmetic
  *                  gives
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     15-12-2026 (0.2.0: the limits' options, near_whole, near_clip_fraction and near_clip_window,
+ *                  #543, #545)
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The records are laid out here as no other program lays them out, so that model_draw reads them only where
@@ -18,6 +20,7 @@
  *    stdin, one model after another (numbers in decimal):
  *        matrix r00 r01 r02 r10 r11 r12 r20 r21 r22 tx ty tz
  *        view projection distance whole cull near near_clip_shift far
+ *        limits near_whole near_clip_fraction window_given left top right bottom
  *        light given x y z
  *        cue given near range_log2 levels_log2 table
  *        stride own          (own 0: every face takes the first attribute record)
@@ -166,6 +169,7 @@ main(void)
 	while (scanf("%31s", first) == 1) {
 		int64_t m[12];
 		int64_t projection, distance, whole, cull, near, near_clip_shift, far;
+		int64_t near_whole, near_clip_fraction, window_given, left, top, right, bottom;
 		int64_t light_given, lx, ly, lz;
 		int64_t cue_given, cue_near, cue_range, cue_levels, cue_table;
 		int64_t own;
@@ -182,6 +186,10 @@ main(void)
 		}
 		if (!_read("view") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64,
 		    &projection, &distance, &whole, &cull, &near, &near_clip_shift, &far) != 7)) {
+			return 1;
+		}
+		if (!_read("limits") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64,
+		    &near_whole, &near_clip_fraction, &window_given, &left, &top, &right, &bottom) != 7)) {
 			return 1;
 		}
 		if (!_read("light") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &light_given, &lx, &ly, &lz) != 4)) {
@@ -292,6 +300,7 @@ main(void)
 			.texture_bytes = TEXTURE_BYTES,
 			.texture_words_at = TEXTURE_WORDS_AT
 		};
+		const model_window_t window = { (int16_t)left, (int16_t)top, (int16_t)right, (int16_t)bottom };
 		const model_view_t view = {
 			.matrix = &matrix,
 			.projection = (model_projection_t)projection,
@@ -300,7 +309,10 @@ main(void)
 			.cull = (model_cull_t)cull,
 			.near = (fix16_t)near,
 			.near_clip_shift = (uint32_t)near_clip_shift,
+			.near_whole = (near_whole != 0),
+			.near_clip_fraction = (near_clip_fraction != 0),
 			.far = far,
+			.near_clip_window = window_given ? &window : NULL,
 			.light = light_given ? &light : NULL,
 			.depth_cue = cue_given ? &cue : NULL,
 			.placed = _placed

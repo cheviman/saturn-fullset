@@ -2,9 +2,11 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     15-12-2026 (0.2.0: the limits by model_depth_drawn, the near-clip faces' corners against
+ *                  near_clip_window, #543, #545)
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Nothing here reads or writes libmic3d's state (render.c's, light.c's): a program that draws with
@@ -68,6 +70,7 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 	fix16_mat33_t turn = view->matrix->rotation;
 	bool drawn = false;
 	uint16_t key = 0;
+	fix16_t depth = 0;
 
 	fix16_mat33_inplace_transpose(&turn);
 
@@ -92,10 +95,16 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 			depths[c] = corners[c]->view.z;
 		}
 
-		const uint16_t face_key = (rule == MODEL_DEPTH_PREVIOUS) ? key : model_face_key(model_face_depth(rule, depths));
+		// A MODEL_DEPTH_PREVIOUS face takes the depth of the face drawn before it, so its key and, for the near
+		// clip's fraction, the fraction under it.
+		const fix16_t face_depth = (rule == MODEL_DEPTH_PREVIOUS) ? depth : model_face_depth(rule, depths);
+		const uint16_t face_key = model_face_key(face_depth);
+		const bool near_clip = (options & layout->near_clip) != 0;
 
-		if (!model_key_drawn(face_key, (options & layout->near_clip) != 0, view->near, view->near_clip_shift,
-		    view->far)) {
+		if (!model_depth_drawn(face_depth, near_clip, view)) {
+			continue;
+		}
+		if (near_clip && (view->near_clip_window != NULL) && model_corners_outside(corners, view->near_clip_window)) {
 			continue;
 		}
 
@@ -114,6 +123,7 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 		}
 
 		key = face_key;
+		depth = face_depth;
 		drawn = true;
 
 		uint16_t * const command = list->take(list->list, key);

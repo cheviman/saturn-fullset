@@ -36,7 +36,11 @@
  *                              corners, or _PREVIOUS, the face before's key
  *   near, far, near_clip_shift a face kept by its key alone, the near limit
  *                              shifted by near_clip_shift for a face with the
- *                              near clip bit
+ *                              near clip bit; near_whole the near limit's
+ *                              whole part, near_clip_fraction a near-clip
+ *                              face's key with its fraction, near_clip_window
+ *                              a near-clip face with its four corners outside
+ *                              it left out (model_depth_drawn)
  *   model_list_t               the command written in the memory the program's
  *                              list gives (draw_list_work_drawn, liblayer2d)
  *

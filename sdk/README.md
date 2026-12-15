@@ -2007,6 +2007,24 @@ CDON leave its CD block as it was (a TODO in its `cdb.c`), so the read finds the
 python3 sdk/tests/cd_auth.py build/sdk
 ```
 
+### Reads the console's own drive stopped
+
+[`tests/cd_reads`](tests/cd_reads) asks why Janus's reads stopped after a few sectors on a CD-R in the console's own
+drive while the native read them all (#821: the music sample, `audio_stream`'s reads and late discs, `compress`). It
+reads a pattern file, `PAT.BIN`, whose every 32-bit word names its sector and its place in it, four ways: J, Janus's
+own calls in `cd_block_sectors_read()`'s order; C, the same play with the transfer done by the disc (DRDY cleared
+with a plain write, DRDY alone waited for and timed on the FRT); R, #652's case, a play again from the same start
+while the first still reads; S, `codec/stream.c`'s read again (halt, Reset Selector, play from the next sector).
+Every wait has a limit, so a pass that stops shows the command it stopped at instead of hanging the console. The
+screen shows each pass's sectors in the order they came (FF a sector not whole) and the back screen turns green when
+done. `tests/cd_reads.py` writes `PAT.BIN`, builds the disc, runs it and prints the passes; it judges only that the
+disc ran and found its file. On the native J, C and S take sectors 0 to 31 in order and R takes 0 to 8 and then 0
+to 23 again. With `--keep <folder>` the disc stays in `<folder>/build`, for a CD-R.
+
+```
+python3 sdk/tests/cd_reads.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console

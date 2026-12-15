@@ -48,7 +48,7 @@ extern "C" {
 // 213 ms, each 1.8 s, 12% of its time. It has the other 1.6 s of the 1.8 to get to them. When something else is
 // read, that read's 32 sectors take 213 ms too and it's one seek there and one back, so the two may take 1.4 s between
 // them. That is the margin of the read ahead alone. What is decoded, in the feed, is more, for when the program is
-// late. //? A real drive's seek isn't in any manual we have, and wasn't measured: it takes a CD-R (#324). The
+// late. //? A real drive's seek isn't in any manual we have, and wasn't measured: #634 times it on the console. The
 // emulator's takes 7 ms, and a SAROO has no pickup and reads 7 times faster than a 2x drive (docs/decisions.md, #34).
 //
 // Other reads. While a sound plays, cd_block_sector_read(), cd_block_sectors_read() and all that goes through them

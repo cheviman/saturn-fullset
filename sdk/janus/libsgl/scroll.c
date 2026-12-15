@@ -829,13 +829,14 @@ slColOffsetB(int16_t red, int16_t green, int16_t blue)
 	_sgl_past_field(COBB, VDP2_FIELDS_COLOR_OFFSET, SGL_WORD_MASK, (uint16_t)blue);
 }
 
-/* CLOFEN's screens from the argument (vdp2/fields.h, #613). */
+/* CLOFEN's screens from the argument (vdp2/fields.h, #613), and CLOFSL stays (scroll.md, #540: 19 calls from CLOFEN
+ * and CLOFSL 5A5A; a copy that ORs the argument into CLOFEN misses 17). */
 void
 slColOffsetOn(uint16_t screens)
 {
 	vdp2_regs_field_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
 	/* SGL exception, past the field: CLOFEN is the argument whole, 0x80 and 0x100 included (a copy without it
-	 * misses 9). */
+	 * misses 27). */
 	_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, SGL_WORD_MASK, screens);
 }
 
@@ -855,18 +856,15 @@ slColOffsetAUse(uint16_t screens)
 
 /* The screens get color offset B: their bits set in both CLOFEN and CLOFSL; every other bit stays (vdp2/fields.h,
  * #613; scroll.md, #380: 153 lines; a copy that clears them in CLOFSL, as slColOffsetAUse does, misses 144). The
- * section's round 2 disagrees: there CLOFEN is the argument alone (1, 0 and 2 gave 0001, 0000 and 0002). #380 is the
- * one chosen: it is the later sweep, on a named build, from nine starting pairs, forward and reversed, and its "When"
- * (no VDP2 write during any of 408 calls) contradicts round 2's (18 of 18 during) too, as slPlaneNbg0's does: round
- * 2's program for this function didn't see what #380 saw. //? Why round 2 saw CLOFEN replaced isn't known (spec
- * side). */
+ * section's round 2, where CLOFEN came out as the argument alone, called slColOffsetOn(0) before each call, which
+ * clears CLOFEN first (scroll.md, #540): the rule gives its 18 lines too. */
 void
 slColOffsetBUse(uint16_t screens)
 {
 	vdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);
 	vdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);
 	/* SGL exception, past the field: the argument's bits past the screens' are set in both too
-	 * (a copy without it misses 84). */
+	 * (a copy without it misses 102). */
 	_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
 	_sgl_past_field(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, 0, screens);
 }
