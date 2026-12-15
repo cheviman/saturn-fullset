@@ -1,8 +1,9 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      17-11-2026
-# Modified:     08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
+# Modified:     15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
+#               08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
 # Author:       Sebastian Toyos
 
 if(NOT LIBJANUS_DIR)
@@ -222,6 +223,10 @@ foreach(_spec IN LISTS LIBJANUS_SPECS)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libjanus_src_root}/${_spec}")
 endforeach()
 
+# Every path this configure staged under include/, for _libjanus_stage_prune_headers (#801). A global property: the
+# optional libraries stage theirs from inside a function.
+set_property(GLOBAL PROPERTY LIBJANUS_STAGED_HEADERS "")
+
 # A library's INSTALL_HEADER_FILES into the stage's include/, as env.mk's install rule puts them.
 function(_libjanus_stage_headers src_root entries)
 	foreach(_entry IN LISTS entries)
@@ -240,6 +245,7 @@ function(_libjanus_stage_headers src_root entries)
 		get_filename_component(_dst_dir "${_dst_path}" DIRECTORY)
 		file(MAKE_DIRECTORY "${_dst_dir}")
 		file(COPY_FILE "${_src_path}" "${_dst_path}" ONLY_IF_DIFFERENT)
+		set_property(GLOBAL APPEND PROPERTY LIBJANUS_STAGED_HEADERS "${_dst_path}")
 		# In its normal form (a "./" folder field, libbcl's), as sdk/CMakeLists.txt names the host tools' files (#736).
 		cmake_path(SET _src_dep NORMALIZE "${_src_path}")
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_src_dep}")
@@ -250,6 +256,7 @@ _libjanus_stage_headers("${_libjanus_src_root}" "${LIBJANUS_INSTALL_HEADER_FILES
 # Janus's own header for clangd (#32), beside libjanus's intellisense.h, which it complements: a
 # project's .clangd includes both by name, so they have to be on the include path the build already gives.
 file(COPY_FILE "${CMAKE_CURRENT_LIST_DIR}/janus-clangd.h" "${SATURN_JANUS_STAGE}/include/janus-clangd.h" ONLY_IF_DIFFERENT)
+set_property(GLOBAL APPEND PROPERTY LIBJANUS_STAGED_HEADERS "${SATURN_JANUS_STAGE}/include/janus-clangd.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/janus-clangd.h")
 
 # The optional libraries (#71): libyaul's PROJECTS (sdk/janus/Makefile) after libjanus, read from the
@@ -339,3 +346,48 @@ endfunction()
 foreach(_project IN LISTS _janus_projects)
 	_janus_optional_library(${_project})
 endforeach()
+
+# The stage's include/ holds the headers the lists name and nothing else (#801). They are copied above at configure,
+# and a copy stayed after its entry left INSTALL_HEADER_FILES: a build folder configured again kept the header in the
+# stage, and the install, which takes the stage's whole folder, put it in Janus (#783: mm/pagep.h). What this configure
+# didn't stage is taken out, and the folders that leaves empty, up to include/. The headers that stay are not touched:
+# ONLY_IF_DIFFERENT above kept their dates, and a date moved would build every program that includes them again.
+# Paths compare without case: Windows and macOS don't tell the case apart, and the stage's copy keeps the spelling it
+# was first staged with.
+function(_libjanus_stage_prune_headers)
+	get_property(_staged GLOBAL PROPERTY LIBJANUS_STAGED_HEADERS)
+	set(_wanted "")
+	foreach(_path IN LISTS _staged)
+		cmake_path(SET _path NORMALIZE "${_path}")
+		string(TOLOWER "${_path}" _path)
+		list(APPEND _wanted "${_path}")
+	endforeach()
+	set(_include "${SATURN_JANUS_STAGE}/include")
+	cmake_path(SET _include NORMALIZE "${_include}")
+	file(GLOB_RECURSE _present LIST_DIRECTORIES false "${_include}/*")
+	foreach(_file IN LISTS _present)
+		cmake_path(SET _path NORMALIZE "${_file}")
+		string(TOLOWER "${_path}" _key)
+		if(_key IN_LIST _wanted)
+			continue()
+		endif()
+		file(REMOVE "${_file}")
+		message(STATUS "libjanus: ${_file} is in no INSTALL_HEADER_FILES: taken out of the stage")
+		cmake_path(GET _path PARENT_PATH _dir)
+		while(NOT _dir STREQUAL _include)
+			# Never above include/: the glob found the file there, so this holds, and stops a loop that would
+			# otherwise climb to the drive's root if it didn't.
+			cmake_path(IS_PREFIX _include "${_dir}" NORMALIZE _below)
+			if(NOT _below)
+				break()
+			endif()
+			file(GLOB _inside "${_dir}/*")
+			if(_inside)
+				break()
+			endif()
+			file(REMOVE_RECURSE "${_dir}")
+			cmake_path(GET _dir PARENT_PATH _dir)
+		endwhile()
+	endforeach()
+endfunction()
+_libjanus_stage_prune_headers()

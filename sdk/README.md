@@ -3549,7 +3549,9 @@ Debug program without `satsym` and then with it. It needs no emulator, and a Nin
 `plain`, on libjanus, and `sgl_plain`, on libsgl, in Debug and in Release (#433): each links its configuration's
 `libjanus.a`, `libsgl.a` and start file, which the stage keeps in `janus/lib/<config>/` (the maps say which),
 each Debug `.bin` carries its symbols (the anchor `satsym embed` writes, and the table after the program) and
-each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release` puts Release's `libjanus.a` in `sh2eb-elf/lib`. With `-G Ninja`
+each Release `.bin` is objcopy's, both kept in `<config>/` beside their `.elf`, and `cmake --install --config Release`,
+run after Release's whole build (the install takes what the build made, `janus.vsix` among it, which the two programs'
+targets don't ask for, #803), puts Release's `libjanus.a` in `sh2eb-elf/lib` and `janus.vsix` in `share/janus/vscode`. With `-G Ninja`
 every file stays where it was. The control for #433 is `--sdk` on a tree from before it, whose link finds no
 `janus/lib/libjanus.a`:
 
@@ -3618,6 +3620,19 @@ over picolibc's, as every install did before #191, and must fail naming `sh2eb-e
 ```
 python3 sdk/tests/install_collision.py build/sdk
 python3 sdk/tests/install_collision.py build/sdk --control crt0
+```
+
+And that the stage's `include/` holds the headers the `build-files.mk` list and nothing else, also in a build folder
+configured again (#801): libjanus's headers are copied into the stage at configure and the install takes the stage's
+whole folder, so a header taken out of a list used to stay in the stage and in the install. It configures the sdk with
+a copy of `sdk/janus`, adds three entries to the copy's `libjanus/build-files.mk` (one in a folder of its own, one two
+folders down, one in a folder other headers share), configures the same folder again, takes them out and configures
+once more: the stage must be the first one's (the same files, the same dates, so no program is built again for them),
+and an install of it must hold none of the three. Nothing is compiled; it needs a Ninja reference build. Its control is
+`--sdk` on a tree from before #801, which must fail with the three headers still in the stage and the install:
+
+```
+python3 sdk/tests/stage_headers.py build/sdk
 ```
 
 And that a project outside `sdk/` that adds it with `add_subdirectory` builds it too, configured as the
