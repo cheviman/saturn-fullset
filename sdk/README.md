@@ -2850,8 +2850,11 @@ FRT interrupt calls the slot with `callback_shared_call`, and no call may see a 
 replaced (the SH-2's cache doesn't see the other CPU's stores). Then the slave adds 20000 callbacks to a list of 4
 slots with `callback_list_shared_callback_add` while the interrupt calls and clears them with
 `callback_list_shared_process_clear`, and every add must be called once. `callback_set` and `callback_call` are for a
-slot one CPU sets and reads, as every slot of Janus's is, and cost no more than before #781 (#794). Each disc carries the code as it
-was before its fix as a control, and the control must fail.
+slot one CPU sets and reads, as every slot of Janus's is, and cost no more than before #781 (#794). The callback disc
+also runs the other way round (#805): the program calls the slot 200000 times with SR's mask at 4, as a handler of a
+level-4 interrupt does, while the FRT, at 8, sets the other pair at each fire; `callback_call` reads its pair with the
+interrupts masked, and no call may mix two pairs. Each disc carries the code as it was before its fix as a control, and
+the control must fail.
 
 ```
 python3 sdk/tests/isr_setters.py build/sdk

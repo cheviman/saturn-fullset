@@ -1,21 +1,24 @@
 /**
  *    Name:         main.c
- *    Description:  The test program of #761, #762 and #781: a setter racing the interrupt that reads what it sets.
+ *    Description:  The test program of #761, #762, #781 and #805: a setter racing the interrupt that reads what it
+ *                  sets, and a reader racing the interrupt that sets what it reads.
  *                  TEST_DISC chooses the disc. The timer disc (#761) calls an SCU timer's setter with a new handler at
  *                  every point of a line after a fire of the timer, so that the next fire lands inside the setter: no
  *                  first call may go to the handler from before. The callback disc (#762) sets a callback_t in
  *                  a loop, two pairs in turn, while an FRT interrupt every few hundred cycles calls it: no call may
- *                  see one pair's handler with the other's work. The dual disc (#781) sets a callback_t from the
+ *                  see one pair's handler with the other's work. Then (#805) the program calls the slot in a loop
+ *                  with SR's mask at an interrupt's level while the FRT, above it, sets the other pair at each fire:
+ *                  no call may mix them either. The dual disc (#781) sets a callback_t from the
  *                  slave with callback_shared_set, two pairs in turn, while an FRT interrupt of the master calls it
  *                  with callback_shared_call, and adds callbacks to a list from the slave while the master's interrupt
  *                  takes them (callback_list_shared_*): no call may see a mixed or a stale pair, no added callback
  *                  may be lost. Each disc runs, beside Janus's setter, the setter as it was
- *                  before its issue, copied here: the control, which must miss. sdk/tests/isr_race.py reads what the
- *                  discs write to their debug port.
- *    Version:      0.3.0
+ *                  before its issue, copied here (callback_call before #805, for the call cases): the control,
+ *                  which must miss. sdk/tests/isr_race.py reads what the discs write to their debug port.
+ *    Version:      0.4.0
  *    Created:      14-12-2026
- *    Modified:     14-12-2026 (0.3.0: the dual disc's library cases on callback_shared_* and
- *                  callback_list_shared_*, the functions for a slot both CPUs touch, #794)
+ *    Modified:     15-12-2026 (0.4.0: the callback disc's call cases, a higher interrupt setting the slot a call
+ *                  reads, #805)
  *    Author:       Sebastian Toyos
  */
 
@@ -27,7 +30,7 @@
 //ok, 14-12-2026
 /* The discs (CMakeLists.txt) */
 #define TEST_DISC_TIMER    (1) /* scu_timer_t0_set and scu_timer_t1_set against a timer already waiting */
-#define TEST_DISC_CALLBACK (2) /* callback_set in a loop against a fast interrupt */
+#define TEST_DISC_CALLBACK (2) /* callback_set in a loop against a fast interrupt, and callback_call against one (#805) */
 #define TEST_DISC_DUAL     (3) /* callback_shared_set on the slave against the master's interrupt (#781) */
 
 #ifndef TEST_DISC
@@ -72,6 +75,13 @@
 #define RACE_SETS (100000UL)
 /* The loop waits (i & SPIN_MASK) turns after each set, so that the sets don't keep one phase against the FRT */
 #define SPIN_MASK (7UL)
+/* The call cases (#805): the program's SR mask while it calls the slot. A callback_call runs inside an interrupt
+ * handler with the mask at that interrupt's level, which the SH-2 copies to SR's I3-I0 when it takes the interrupt
+ * (SH7604 hardware manual, 5.4.1, step 6, p. 97); any level under FRT_PRIORITY lets the FRT come between the call's
+ * loads */
+#define READER_LEVEL (4)
+/* The calls each call case makes */
+#define CALL_CALLS (200000UL)
 
 static void
 _print(const char *text)
@@ -282,6 +292,23 @@ static const race_case_t _race_cases[] = {
 
 #define RACE_CASE_COUNT (sizeof(_race_cases) / sizeof(_race_cases[0]))
 
+typedef void (*callback_caller_t)(const callback_t *callback);
+
+typedef struct call_case {
+	const char *name;
+	callback_caller_t call;
+} call_case_t;
+
+static void _callback_call_before_805(const callback_t *callback);
+static void _callback_call_library(const callback_t *callback);
+
+static const call_case_t _call_cases[] = {
+	{ "call_before", _callback_call_before_805 },
+	{ "call",        _callback_call_library }
+};
+
+#define CALL_CASE_COUNT (sizeof(_call_cases) / sizeof(_call_cases[0]))
+
 /* The slot the interrupt calls, and the two works: their addresses tell the pairs apart */
 static callback_t _slot;
 static uint32_t _work_a;
@@ -289,6 +316,8 @@ static uint32_t _work_b;
 
 static volatile uint32_t _calls;
 static volatile uint32_t _mixed;
+/* The FRT's sets in a call case */
+static volatile uint32_t _sets;
 
 static void
 _handler_a(void *work)
@@ -359,6 +388,68 @@ _race_case(const race_case_t *c)
 
 	snprintf(line, sizeof(line), "race %s sets=%lu calls=%lu mixed=%lu\n", c->name, (unsigned long)(2 * RACE_SETS),
 	    (unsigned long)_calls, (unsigned long)_mixed);
+	_print(line);
+}
+
+/* callback_call before #805, the control: the handler and the work with two plain loads, which the FRT can come
+ * between */
+static void
+_callback_call_before_805(const callback_t *callback)
+{
+	callback->handler(callback->work);
+}
+
+static void
+_callback_call_library(const callback_t *callback)
+{
+	callback_call(callback);
+}
+
+/* The call cases' interrupt: the other pair at each fire, with the library's setter (#762's, right against this
+ * CPU's interrupts) */
+static void
+_frt_set_ihr(void)
+{
+	if ((_sets & 1) == 0) {
+		callback_set(&_slot, _handler_b, &_work_b);
+	} else {
+		callback_set(&_slot, _handler_a, &_work_a);
+	}
+
+	_sets++;
+
+	cpu_frt_count_set(0);
+}
+
+static void
+_call_case(const call_case_t *c)
+{
+	char line[LINE_SIZE];
+
+	callback_set(&_slot, _handler_a, &_work_a);
+
+	_calls = 0;
+	_mixed = 0;
+	_sets = 0;
+
+	const uint8_t sr_mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(READER_LEVEL);
+
+	cpu_frt_count_set(0);
+	cpu_frt_oca_set(FRT_PERIOD, _frt_set_ihr);
+
+	for (uint32_t i = 0; i < CALL_CALLS; i++) {
+		c->call(&_slot);
+		_spin(i & SPIN_MASK);
+	}
+
+	cpu_frt_oca_clear();
+
+	cpu_intc_mask_set(sr_mask);
+
+	snprintf(line, sizeof(line), "call %s calls=%lu sets=%lu mixed=%lu\n", c->name, (unsigned long)_calls,
+	    (unsigned long)_sets, (unsigned long)_mixed);
 	_print(line);
 }
 #elif TEST_DISC == TEST_DISC_DUAL
@@ -761,6 +852,10 @@ main(void)
 
 	for (uint32_t i = 0; i < RACE_CASE_COUNT; i++) {
 		_race_case(&_race_cases[i]);
+	}
+
+	for (uint32_t i = 0; i < CALL_CASE_COUNT; i++) {
+		_call_case(&_call_cases[i]);
 	}
 #else
 	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
