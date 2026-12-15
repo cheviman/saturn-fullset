@@ -2805,9 +2805,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     Level 1 names (`OVERWORL.ASE`, `TESTGRAS.ASE`), "none" for `testgrass2.aseprite` (not on that disc) and the
     rest as on the native. Screen for screen what the native gives. The test is the emulator's
     (`sdk/tests/long_names.py`); the console run is its check through SAROO.
-    `//?` SAROO's firmware takes the CD block's place, so the console's own drive and CD block reading these
-    directories (what GFS asks it for) are not measured: a CD-R copy booted on the console's own drive is pending,
-    #324 (no burner yet).
+    SAROO's firmware takes the CD block's place, so that run doesn't measure the console's own drive and CD block
+    reading these directories: the CD-R run of 15-12-2026 below does (#324).
   - **Janus's readers:** `cdfs_path_find` (`fopen`'s, #195) already took names of up to 255 bytes. libyaul's
     `cdfs_filelist` held 11 characters (`ISO_FILENAME_MAX_LENGTH`): a whole 8.3 name such as `COVEROFF.TGA` wrote
     its terminator past `name[]` (on the SH-2, big-endian, into the high byte of `starting_fad`, which a FAD below
@@ -2848,6 +2847,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     showed "long names 0.2.0 (#248)" and `R A.BIN 122916 ABS.TXT 6`, the sizes of b8c861b's discs (md5
     131605387e098a6e62761923cfd8b115 and 39f65c55dc21d8ac8557d5156bc7cf12), and the rest of each screen as on
     the native and as the 05a5a30 run. So the console's run stands on the final bytes.
+  - **The console's own drive and CD block** (15-12-2026, #324): the same b8c861b images (SHA-256 5695ad76... and
+    8fa15d08...), burned to CD-R with ImgBurn and put in the console's drive (US Model 2, no modchip). The console
+    started each one from the SAROO's menu, which hands the bus back to the console's own CD block. Sebas's photos show
+    every line of each screen as the native's (`long_names.py` on the native, the same images): `long_names`, the six
+    primary names (`OVERWORLD_TILESET_GRASS.ASEPRIT`, 31 characters, as the native prints it), each `=` line, both
+    `G` lines, the six `F` "ok" and "done"; `long_names_level1`, `OVERWORL.ASE` and `TESTGRAS.ASE`,
+    `testgrass2.aseprite: none` and the rest "ok". So the console's own CD block delivers these directory sectors as
+    the native does, and Janus's walk reads them the same.
 - **Janus plays the disc's audio tracks through the CD block, and the SCSP lets them through by its EFSDL and
   EFPAN** (23-11-2026, #108). `cd-block.h`: `cd_block_cdda_play(first, last, repeat)`, `cd_block_cdda_pause()`,
   `cd_block_cdda_stop()` (`cd-block_cdda.c`); `scsp.h`: `scsp_sound_cdda_level_set(channel, level, pan)`.
@@ -7278,6 +7285,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     whose line and classification data are not measured, so it delivers as before. //? Whether the last write gates
     the read is not measured (every step that read 1 followed a write of 1); bits 1-31 read 0 with the request down.
     The hold and the delivery are #518.
+  - **On the console's own CD block the SAROO's readings don't hold** (15-12-2026, #518): scu_aiack 0.2.0 from
+    origin/main 1eedb66e (SHA-256 ee97c4ff...), burned to CD-R and started from the SAROO's menu from the console's
+    drive, which hands the bus back to the console's own CD block (US Model 2, cold power-on, one run, Sebas's photo).
+    At the start AIACK 00000001, IST 00000004, HIRQ 0FC1, mask 0000. Both repeats gave the same rows:
+    - request off (HIRQ_MASK 0): a write of 1, 0, 1 read **1, 0, 1**, the manual's (Table 3.9); the SAROO read 0, 0, 0;
+    - request on, IMS bit 15 masked (`onims`): AIACK 0, IST's external bits 0001 (bit 16 set while masked), no entry;
+    - on, IMS open, SR masked (`on`): AIACK 0, IST 0001, no entry;
+    - on, SR open (`cpu`): **one entry**, the handler took the request away (mask 0000), IST 0000, AIACK 0;
+    - off again, a write of 1 read 1.
+    So the A-Bus's interrupt from the console's own CD block reaches the SH-2, and AIACK holds what was written:
+    after `offim` wrote 1, the request's arrival left it at 0 with no write. The native's `_scuAiack` (the request
+    as IMS lets it through, the write not read back) is the SAROO's behaviour, not the console's own CD block's.
+    The native gets this as #518 says. //? What clears AIACK when the request arrives with IMS masked, and whether
+    a second request waits for a write of 1, are not separated by this disc: the handler takes the request away.
+
   - **Measured on the native** (Windows, this tree): `emu/tests/scu/interrupts.cpp`'s `aiack_reads_the_request`
     passes with the console's steps (11 of 11 cases); scu_aiack 0.2.0 reads AIACK as the console does in every step
     but `cpu`, where the native delivers the interrupt and its handler takes the request away (the console: no

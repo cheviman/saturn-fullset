@@ -72,7 +72,7 @@
 
 /** The format the build packs COMPRESSED files in and fs_load() unpacks: LZSA2, provisionally (docs/decisions.md,
  * #34): the console's runs (29-11 and 30-11-2026) keep it for its stream size while the load on the console's own
- * drive isn't measured (#324); LZ4 if that drive loads it faster. Changing it is this line: satpack and fs_load()
+ * drive isn't measured (#34); LZ4 if that drive loads it faster. Changing it is this line: satpack and fs_load()
  * both follow it. */
 #define FS_PACK_FORMAT			FS_PACK_FORMAT_LZSA2
 

@@ -45,7 +45,7 @@ The controls, each of which passes only when the check it's for fails for its ow
                        one played at TL 0: the gain must fail, and the same sound held to its own TL must pass.
 
 The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
-but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#324).
+but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
         [--control loop|late|noclear|lea|lea_ram|level]
