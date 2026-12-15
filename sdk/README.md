@@ -3086,11 +3086,25 @@ A handler that sends a command never meets one taken and not yet sent (#779): on
 it, so `smpc_smc_send` and `smpc_smc_hold` write the parameters and COMREG under the take's own mask, and a handler
 comes before the take or after COMREG. The `_nested` discs sweep the master's FRT compare across main's SNDOFF, its
 handler sending SNDON: `smpc_race_nested` must end, with handlers on both sides of main's take and COMREG, and
-`smpc_race_nested_control`, which sends as before #779 (`smpc_smc_wait(true)`, then COMREG), must hang there, as the
+`smpc_race_nested_control`, which sends as before #779 (`raw.h`'s take, then COMREG), must hang there, as the
 slave reports on its SCI. Not measured on the console.
 
 ```
 python3 sdk/tests/smpc_race.py build/sdk
+```
+
+INTBACK's port 2 in 0-byte mode through `smpc_smc_intback_call` (#791): the call masked IREG1 with 7FH and dropped bit 7,
+P2MD1, so P2MD 11 (ST-169-R1 p. 37: the port is not accessed and its data is left out of the result, figure 3.11, p.
+63) went out as 01. The mask is now FAH, the fields p. 37 defines (bits 7-4, 3 and 1). The disc,
+[`tests/smpc_intback_p2md`](tests/smpc_intback_p2md), puts a 6P multitap of six pads on each port, so the result is 38
+bytes against a batch's 32 OREGs: with port 2 in 15-byte mode the first batch is full (NPE) and a second brings the
+rest, and with P2MD 11 the result is port 1's 19 bytes, one batch, no NPE. Its control disc sends as the call did before
+#791 and must read the 38 bytes in two batches with P2MD 11 too. The bytes past the result aren't read: ST-169-R1 doesn't
+say what they hold (the native leaves the last batch's, and OREG31 reads the command's code). The SR's port mode bits
+aren't read either: the manual shows them (figure 3.13) without saying they echo IREG1.
+
+```
+python3 sdk/tests/smpc_intback_p2md.py build/sdk
 ```
 
 SETTIME's parameters where ST-169-R1 puts them (#749): `smpc_rtc_settime_call` writes the day of the week in IREG2's

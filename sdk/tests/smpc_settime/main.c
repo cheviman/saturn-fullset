@@ -128,24 +128,29 @@ _time_text(char *buf, size_t size, const char *what, const smpc_time_t *t)
 }
 
 // SETTIME with the parameters where Janus put them before #749: the day in IREG2's bits 7-4 (its tens digit past the
-// byte) and the day of the week in IREG3. SF is taken first, as Janus does now, so the layout is the only difference.
+// byte) and the day of the week in IREG3. SF is taken and the command written as Janus does now (smpc_smc_hold, #792),
+// so the layout is the only difference.
 static uint8_t
 _settime_before_749(const smpc_time_t *t)
 {
-	smpc_smc_wait(true);
+	const uint8_t iregs[] = {
+		(uint8_t)(t->year >> 8),
+		(uint8_t)(t->year & 0xFF),
+		(uint8_t)((t->day << 4) | t->month),
+		t->week_day,
+		t->hours,
+		t->minutes,
+		t->seconds
+	};
+	const bool held = smpc_smc_hold(SMPC_RTC_SETTIME, iregs, sizeof(iregs));
 
-	MEMORY_WRITE(8, IREG(0), t->year >> 8);
-	MEMORY_WRITE(8, IREG(1), t->year & 0xFF);
-	MEMORY_WRITE(8, IREG(2), (t->day << 4) | t->month);
-	MEMORY_WRITE(8, IREG(3), t->week_day);
-	MEMORY_WRITE(8, IREG(4), t->hours);
-	MEMORY_WRITE(8, IREG(5), t->minutes);
-	MEMORY_WRITE(8, IREG(6), t->seconds);
-	MEMORY_WRITE(8, SMPC(COMREG), SMPC_RTC_SETTIME);
+	smpc_smc_wait();
 
-	smpc_smc_wait(false);
+	const uint8_t result = MEMORY_READ(8, OREG(31));
 
-	return MEMORY_READ(8, OREG(31));
+	smpc_smc_release(held);
+
+	return result;
 }
 
 // Days since 01-01-1970 of a Gregorian date, and back (H. Hinnant's days_from_civil and civil_from_days).

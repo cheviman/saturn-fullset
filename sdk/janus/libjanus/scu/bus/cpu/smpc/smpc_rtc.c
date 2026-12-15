@@ -53,7 +53,7 @@ smpc_rtc_settime_call(const smpc_time_t *time)
          * can begin and write its own code there first (#757). */
         const bool held = smpc_smc_hold(SMPC_RTC_SETTIME, iregs, sizeof(iregs));
 
-        smpc_smc_wait(false);
+        smpc_smc_wait();
 
         const uint8_t result = MEMORY_READ(8, OREG(31));
 

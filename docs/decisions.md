@@ -12149,6 +12149,47 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   //? Not measured: the console, macOS, and a slave that fails inside a hold the master is waiting on with its own
   crash already showing.
 
+### INTBACK's IREG1 keeps P2MD1 and smpc_smc_wait only waits (#791, #792, 15-12-2026)
+
+- **#791, the gap:** `smpc_smc_intback_call` masked IREG1 with 7FH and dropped bit 7, P2MD1, so port 2's 0-byte mode
+  (P2MD 11, ST-169-R1 p. 37: the port is not accessed and its data is left out of the result, figure 3.11, p. 63)
+  went out as 01, 255-byte mode, and port 2's bytes came back. Why the mask dropped it is not written anywhere (the
+  call's only caller, `time.c`, sends IREG1 00H).
+- **Decided:** the mask is `SMPC_SMC_INTBACK_IREG1_MASK` FAH, the fields p. 37 defines: P2MD1-P2MD0 in bits 7-6,
+  P1MD1-P1MD0 in 5-4, PEN in 3, OPE in 1. Bits 2 and 0 can't be written (the figure marks them "---") and go out as 0,
+  as Janus's own INTBACK (`smpc_peripheral.c`) sends them. The 7FH kept those two and dropped a defined field; no
+  caller passed either.
+- **#792, the gap:** `smpc_smc_wait(true)` took SF through `smpc_smc_claim` and gave this CPU's interrupts back before
+  it returned, so a caller that wrote its command after it had #779's window (a handler of its CPU sending in between
+  waits for an SF no command clears). No library code used it; five tests did.
+- **Decided:** `smpc_smc_wait` has no `enter`: it is `smpc_smc_wait(void)` and only waits while SF's bit 0 reads 1,
+  so no program can take SF through it. A call that still passes `false` doesn't compile. The tests that send a
+  command of their own (cartcode, cdres, smem, smpc_settime's before-#749 control) send through `smpc_smc_hold`, wait,
+  read the result and `smpc_smc_release`, as `smpc_smc_call` does. The controls of smpc_race keep a raw path of their
+  own, `sdk/tests/smpc_race/raw.h`'s `raw_take`, the old loop built on `smpc_smc_claim`, which stays public for
+  Janus's VBLANK-IN handler (its interrupts are masked through its COMREG write at level 15).
+  //? `smpc_smc_claim` is still public and has the same window for a caller whose interrupts aren't masked through
+  its COMREG write (smc.h's @warning says so). The tests no longer need it except the controls.
+- **The check for #791** (`sdk/tests/smpc_intback_p2md.py`, native emu-join's `chevoz_headless` of 07204196's emu/,
+  BIOS 1.01a U, Windows): a 6P multitap of six pads on each port makes the result 38 bytes (port status 16H, then
+  each tap's ID 02H and two bytes, 19 a port: figure 3.10, tables 3.21 and 3.10) against a batch's 32 OREGs. Both
+  discs send two INTBACKs, one at each V-BLANK-IN edge, from interrupts masked, through `smpc_smc_intback_call`:
+  P2MD 00 (the 6P's mode, table 3.9) and P2MD 11. `smpc_intback_p2md`: P2MD 00 gives two batches (SR bits 7-5 E0H
+  then 80H, the 38 bytes), P2MD 11 one batch (C0H, port 1's 19 bytes), no NPE, SF freed after the break.
+  `smpc_intback_p2md_control`, which sends as the call did (IREG1 & 7FH): P2MD 11 gives the two batches and the 38
+  bytes, as P2MD 00. With 7FH put back in smc.h the real disc fails: 2 batches, expected 1. The SR's bits 3-0 are not
+  read (the native keeps them at 0 and the manual doesn't say they echo IREG1), nor the OREGs past the result (the
+  native leaves the last batch's there, and OREG31 holds the command's code, 10H).
+- **The check for #792:** `smpc_settime.py` 7 of 7, `smem_intback.py`, `cart_intback.py` and `cdres.py` pass on the
+  same native, and `smpc_race.py` 49 of 49: the fixes 0 wrong and 0 dual, the start-of-command controls 8 and 10 dual
+  issues, the tail controls 183 and 50 wrong, `smpc_race_nested` 256 shots with 0 wrong and its control (`raw_take`,
+  then COMREG) hung at shot 52 with SF at 1, main in its call and the handler in, as before. Every Janus library's
+  disassembly (`libjanus.a` and the eleven others) is identical to 07204196's: no program's code moves for the
+  library; the programs that move are the tests whose own source changed (cartcode, cdres, smem, smpc_settime,
+  smpc_race's discs) and the two new ones.
+  //? Not measured: the console, macOS and Linux (the new check builds its own project, so the join's Linux run
+  covers it).
+
 ### SETTIME's day of the week goes in IREG2's bits 7-4 and the SMPC keeps it as sent (#749, 13-12-2026)
 
 - **The disagreement:** `smpc_rtc_settime_call` put the day in IREG2's bits 7-4 and the day of the week in IREG3,

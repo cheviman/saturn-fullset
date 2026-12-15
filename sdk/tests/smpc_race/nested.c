@@ -4,9 +4,10 @@
  *                  FRT output compare A fires at a moving offset while main sends SNDOFF, and its handler sends SNDON.
  *                  SMPC_RACE_NESTED_CONTROL sends main's command as smpc_smc_call did before #779. The slave watches
  *                  and reports a master that hangs. tests/smpc_race.py reads both CPUs' SCI.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      14-12-2026
  *    Modified:     14-12-2026
+ *                  15-12-2026 (0.1.1: the control takes SF through raw.h, smpc_smc_wait(true) is gone, #792)
  *    Author:       Sebastian Toyos
  *
  *    Once SF is taken (read at 0 and set to 1), nothing but a command clears it (ST-169-R1, 2.2, p. 13). Before #779
@@ -14,7 +15,8 @@
  *    and sent a command waited for SF to read 0 for good. Since #779 the take, the parameters and COMREG go out with
  *    the interrupts masked, so the handler comes either before the take, and its command goes out first, or after
  *    COMREG, and it waits for main's command to end and goes on under main's hold (smpc_smc.c). The control sends as
- *    before #779: smpc_smc_wait(true) takes SF and gives the interrupts back, then COMREG.
+ *    before #779: raw.h's take, which is Janus's smpc_smc_wait(true) of then, takes SF and gives the interrupts back,
+ *    then COMREG.
  *
  *    The window is a few instructions, narrower than an FRT tick (phi/8, 8 of the CPU's cycles), so each shot arms the
  *    compare a tick further, from NESTED_FIRST_TICKS on, and runs 0 to SHOT_SUBSTEPS - 1 turns of a short loop before
@@ -39,6 +41,8 @@
 #include <stdio.h>
 
 #include <janus.h>
+
+#include "raw.h"
 
 // The compare's first offset from the master's FRT count, in ticks of 8 cycles, 0.28 to 0.30 us a tick (phi
 // 26.8741/28.6364 MHz, ST-169-R1 p. 3, table 1.1): past cpu_frt_oca_set's own writes, which a smaller offset can
@@ -113,9 +117,9 @@ static volatile uint32_t _handled __uncached;
 static uint8_t
 _call(uint8_t command)
 {
-	smpc_smc_wait(true);
+	raw_take();
 	MEMORY_WRITE(8, SMPC(COMREG), command);
-	smpc_smc_wait(false);
+	smpc_smc_wait();
 
 	return MEMORY_READ(8, OREG(31));
 }

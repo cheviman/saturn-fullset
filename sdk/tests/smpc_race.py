@@ -41,7 +41,7 @@ Why it is built this way (#556): the reference is ST-169-R1, not the emulator's 
   swept across main's SNDOFF and its handler sends SNDON. smpc_race_nested sends main's command as Janus does (the
   take, the parameters and COMREG with the interrupts masked): it must end, with handlers both before main's take and
   after its COMREG ("before" and "nested" above 0), every answer one of the two commands and every handler's its
-  own. smpc_race_nested_control sends as smpc_smc_call did before #779 (smpc_smc_wait(true), then COMREG): it must
+  own. smpc_race_nested_control sends as smpc_smc_call did before #779 (raw.h's take, then COMREG): it must
   hang there, which the slave reports on its SCI: main in its call, the handler in, and SF at 1 with the master's
   shot count stopped for two of the FRT's periods (37 to 39 ms, past a missed compare's one period and over 1000
   times a command's 30 us, table 2.1, p. 12), so no command was given. These discs run without --events: a hung
