@@ -5,9 +5,13 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.6.2
+Version:      0.7.0
 Created:      28-11-2026
-Modified:     09-12-2026 (0.6.2: the base state is Janus's, first-state-base.inc, #584), 09-12-2026 (0.6.1:
+Modified:     15-12-2026 (0.7.0: slColOffsetBUse's round 2 replayed with the call its section says each line made
+              before it, slColOffsetOn(0), and no longer set aside; records/scroll_col_offset.txt's three parts, with
+              slColOffsetOn's rule, #540; the source controls print every difference; DEGtoANG is sl_def.h's,
+              #546),
+              09-12-2026 (0.6.2: the base state is Janus's, first-state-base.inc, #584), 09-12-2026 (0.6.1:
               --janus, a copy of one of Janus's sources, and the controls that break Janus's vdp2_scrn_fields.c and
               vdp2_access.c, #613 to #616), 09-12-2026 (0.6.0: the controls in threads, --jobs, each a piece of
               pieces.py's, #612),
@@ -25,7 +29,10 @@ ones before it left:
 
 - round 1 of a section: the calls in order, then "VDP2 REG: A to B" (and the VDP2 VRAM words, for a function that
   writes them);
-- round 2 of a section: one line for each call;
+- round 2 of a section: one line for each call, after the call the section says each of its lines made before it
+  (slColOffsetBUse's slColOffsetOn(0), #540);
+- records/scroll_col_offset.txt (#540): slColOffsetBUse after slColOffsetOn(0) and alone, and slColOffsetOn from
+  CLOFEN and CLOFSL 5A5A, the state after each call;
 - #270's, for its 14 functions: the section's lines, then records/<function>.txt's, then the section's under "The
   bytes" (spec/README.md and each section's "Measured (#270)"). A line is one or more statements: calls, a write
   to SGL's copy of a register (VDP2_RAMCTL = 0x1327) or to the work RAM a call reads (memcpy);
@@ -118,21 +125,16 @@ LEFT_STEPS = {}
 
 # The runs of the old records that read, and that a later rule of the same section contradicts: libsgl follows the
 # later rule, which has its own run, and the run of the old record isn't made. An entry whose run doesn't read fails.
-SET_ASIDE = {
-	("slColOffsetBUse", "round 2"): "its CLOFEN is the argument alone (1, 0 and 2 give 0001, 0000 and 0002), where"
-		" #380's rule, measured from CLOFEN FFFF, 0000 and 5A5A, ORs the argument in and keeps every other bit:"
-		" libsgl follows #380, whose run below checks it; why round 2 saw otherwise isn't known (spec side)",
-}
+# None since #540: slColOffsetBUse's round 2 had slColOffsetOn(0) before each call, which round2 now makes.
+SET_ASIDE = {}
 
 # What a record's call may name besides the headers' constants: C23's nullptr, and the probe's own conversions. toFIXED as the
-# records use it cuts towards zero (math.md, slCalcPoint's toFIXED(-0.2) = FFFFCCCD); DEGtoANG likewise.
-# //? DEGtoANG's value is not in spec/ (#256).
+# records use it cuts towards zero (math.md, slCalcPoint's toFIXED(-0.2) = FFFFCCCD). DEGtoANG is sl_def.h's (#546).
 PRELUDE = """
 #if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
 #define nullptr ((void *)0)	/* the records write C23's nullptr (slKtableRA's round 1) */
 #endif
 #define toFIXED(a) ((FIXED)((a) * 65536.0))
-#define DEGtoANG(d) ((ANGLE)((d) * 65536.0 / 360.0))
 """
 
 # The work RAM the calls under "The bytes" read and write (from 001FFFFF to past 00208001): an array, aligned so
@@ -331,11 +333,17 @@ def earlier_calls(start, lines):
 	return []
 
 
+# What a section says each line of its round 2 called before the function (scroll.md's slColOffsetBUse, #540:
+# "each of its lines called slColOffsetOn(0) right before slColOffsetBUse").
+ROUND2_BEFORE = r"each of its lines called (\w+\([^()]*\)) right before {name}\b"
+
+
 def round2(name, start, lines, regs, known):
 	"""Round 2's calls, each with its state, or None."""
 	first = next((k for k, line in enumerate(lines) if line.startswith("Measured: round 2")), None)
 	if first is None:
 		return None
+	before = re.search(ROUND2_BEFORE.format(name=name), section_text(lines))
 	steps = []
 	for k, line in enumerate(lines[first + 1:], first + 1):
 		if not line.startswith("- "):
@@ -347,10 +355,85 @@ def round2(name, start, lines, regs, known):
 		# What is listed is what differs, so a line with the printed values alone has no register that does.
 		registers = [p for p in m.group(2).split("; ") if not p.startswith("printed ")]
 		state = line_state(registers[0], where, regs) if registers else {}
-		steps.append(Step(where, m.group(1), line_code(m.group(1), where, regs, known), state))
+		text = m.group(1) if before is None else f"{before.group(1)}; {m.group(1)}"
+		steps.append(Step(where, text, line_code(text, where, regs, known), state))
 	if not steps:
 		raise SpecError(f"scroll.md:{start + first}: round 2 has no lines")
 	return Run(name, "round 2", steps)
+
+
+# records/scroll_col_offset.txt's parts (#540): (part, the function its run is checked as, the call before the line's,
+# the value both copies are written before each line or None, where scroll.md gives how many lines it has).
+COL_OFFSET_PARTS = (
+	("R", "slColOffsetBUse", "slColOffsetOn(0)", None, r"round 2's own (\d+) lines \(slColOffsetOn\(0\), then"),
+	("N", "slColOffsetBUse", None, None, r", the same (\d+) calls without slColOffsetOn,"),
+	("O", "slColOffsetOn", None, 0x5A5A, r"both set to 5A5A before each of (\d+) calls"),
+)
+COL_OFFSET_LINE = (r"([xy]) ([0-9A-F]{4}): before ([0-9A-F]{4}) ([0-9A-F]{4})(?: on ([0-9A-F]{4}) ([0-9A-F]{4}))?"
+	r" after ([0-9A-F]{4}) ([0-9A-F]{4}) frames ([0-9A-F]{4}) ([0-9A-F]{4})")
+
+
+def col_offset_runs(spec, name, start, lines, regs, known, secs):
+	"""records/scroll_col_offset.txt (#540): a run for each of its parts, from the base state, each line's call (after
+	slColOffsetOn(0) in part R) with CLOFEN and CLOFSL as the record reads them after it. The PC has no frames: a
+	line whose reading two frames later isn't the one after the call can't be replayed and fails, and so does one
+	whose reading before the call isn't the state the line before it left."""
+	shown = "records/scroll_col_offset.txt"
+	text = " ".join(section_text(secs["slColOffsetBUse"][1]).split()) + " " + " ".join(section_text(lines).split())
+	en_reg, sl_reg = regs["CLOFEN"], regs["CLOFSL"]
+	base = base_regs()
+	parts, part = {}, None
+	for number, line in enumerate(read_text(os.path.join(spec, "sgl", "records", "scroll_col_offset.txt"), shown)
+			.split("\n"), 1):
+		where = f"{shown}:{number}"
+		m = re.match(r"# part (\w+): ", line)
+		if m:
+			part = parts.setdefault(m.group(1), [])
+			continue
+		if line.startswith("#") or not line:
+			continue
+		m = re.fullmatch(COL_OFFSET_LINE, line)
+		if not m or part is None:
+			raise SpecError(f"{where}: can't be read: {line[:80]}")
+		part.append((where, m))
+	runs = []
+	for key, function, call_before, written, count in COL_OFFSET_PARTS:
+		if key not in parts:
+			raise SpecError(f"{shown} has no part {key}")
+		said = search(count, text, f"scroll.md:{start}", f"how many lines part {key} of {shown} has")
+		steps, state = [], (base[en_reg >> 1], base[sl_reg >> 1])
+		for where, m in parts.pop(key):
+			value = int(m.group(2), 16)
+			before = (int(m.group(3), 16), int(m.group(4), 16))
+			after = (int(m.group(7), 16), int(m.group(8), 16))
+			if (int(m.group(9), 16), int(m.group(10), 16)) != after:
+				raise SpecError(f"{where}: two frames later isn't the state after the call, and the PC has no frames")
+			if (m.group(5) is None) != (call_before is None):
+				raise SpecError(f"{where}: the reading after slColOffsetOn is part {key}'s only")
+			code = []
+			if written is not None:
+				code += [f"*_sgl_vdp2_reg(0x{en_reg:X}) = 0x{written:04X}", f"*_sgl_vdp2_reg(0x{sl_reg:X}) = 0x{written:04X}"]
+				state = (written, written)
+			if before != state:
+				raise SpecError(f"{where}: before the call it reads {before[0]:04X} {before[1]:04X}, and the line before"
+					f" left {state[0]:04X} {state[1]:04X}")
+			call = f"{function}(0x{value:X})"
+			if call_before is not None:
+				on = (int(m.group(5), 16), int(m.group(6), 16))
+				steps.append(Step(where, f"{call_before}, then CLOFEN {on[0]:04X}, CLOFSL {on[1]:04X}",
+					code + line_code(call_before, where, regs, known),
+					{off: v for off, v in ((en_reg, on[0]), (sl_reg, on[1])) if v != base[off >> 1]}))
+				code = []
+			steps.append(Step(where, call, code + line_code(call, where, regs, known),
+				{off: v for off, v in ((en_reg, after[0]), (sl_reg, after[1])) if v != base[off >> 1]}))
+			state = after
+		lines_read = len({step.where for step in steps})
+		if lines_read != int(said.group(1)):
+			raise SpecError(f"{shown}: part {key} has {lines_read} lines, and scroll.md says {said.group(1)}")
+		runs.append(Run(function, f"scroll_col_offset part {key}", steps, len(steps), f"{shown}'s part {key}"))
+	if parts:
+		raise SpecError(f"{shown}: no run replays part {', '.join(sorted(parts))}")
+	return runs
 
 
 def record_file(spec, name, regs, known):
@@ -1063,6 +1146,7 @@ OTHER_RUNS = {
 	"slMapNbg2": map_nbg2_runs,
 	"slKtableRB": ktable_rule_runs,
 	"slColOffsetBUse": clof_runs,
+	"slColOffsetOn": col_offset_runs,
 }
 
 
@@ -1652,6 +1736,16 @@ def controls(args):
 		lambda spec: shutil.copy(os.path.join(spec, "sgl", "records", "scroll_kept.txt"),
 			os.path.join(spec, "sgl", "records", "scroll_more.txt")) and None,
 		[r"^FAIL records/scroll_more\.txt is one of #270's, and no run replays it$"], 0, 2)
+	# #540: slColOffsetBUse's round 2 without the call before each line, and a wrong value in part O of
+	# records/scroll_col_offset.txt.
+	run_on("slColOffsetBUse's round 2 without slColOffsetOn(0) before each line",
+		lambda spec: edit_section(spec, "slColOffsetBUse", "^Why round 2 shows CLOFEN", 0,
+			lambda l, n: l.replace("each of its lines called slColOffsetOn(0) right before", "each of its lines called"
+			" nothing right before")) and None, [r"DIFF slColOffsetBUse round 2 scroll\.md:"], None, 1)
+	run_on("a wrong CLOFEN in part O of records/scroll_col_offset.txt",
+		lambda spec: edit(spec, "scroll_col_offset", 37, lambda l, n: l.replace("after 0001 5A5A frames 0001 5A5A",
+			"after 0003 5A5A frames 0003 5A5A")) and None,
+		[r"DIFF slColOffsetOn scroll_col_offset part O records/scroll_col_offset\.txt:"], None, 1)
 	run_on("slPlaneNbg1's section without its records",
 		lambda spec: [edit_section(spec, "slPlaneNbg1", "^Measured: round 2", 0, lambda l, n: "Round 2:")
 			and edit_section(spec, "slPlaneNbg1", "^Measured: native", 0, lambda l, n: "Round 1:")
@@ -1677,8 +1771,9 @@ def controls(args):
 				args.cc]
 			for function in functions:
 				command += ["--function", function]
-			if lines is not None:
-				command += ["--errors", "1000000"]
+			# Every difference printed: the runs that must find the copy may come after others of the same
+			# function that use up the print limit (#540's parts of records/scroll_col_offset.txt).
+			command += ["--errors", "1000000"]
 			changed = subprocess.run(command, capture_output=True, text=True)
 			out = changed.stdout + changed.stderr
 			problems += [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)][:3]
@@ -1745,12 +1840,28 @@ def controls(args):
 	source_control("slColOffsetAUse leaving CLOFSL's screens alone", ["slColOffsetAUse"],
 		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, 0);\n", "",
 		[r"DIFF slColOffsetAUse #380 .*register 0x112"])
-	source_control("slColOffsetBUse as round 2 saw it, CLOFEN the argument alone", ["slColOffsetBUse"],
+	# slColOffsetBUse with CLOFEN replaced by the argument: round 2 can't see it (slColOffsetOn(0) clears CLOFEN
+	# before each call, #540), #380's run and records/scroll_col_offset.txt's part N must.
+	source_control("slColOffsetBUse with CLOFEN the argument alone", ["slColOffsetBUse", "slColOffsetOn"],
 		"\tvdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);\n"
 		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);",
 		"\tvdp2_regs_word_set(CLOFEN, screens);\n"
 		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);",
-		[r"DIFF slColOffsetBUse #380 .*register 0x110"])
+		[r"DIFF slColOffsetBUse #380 .*register 0x110", r"DIFF slColOffsetBUse scroll_col_offset part N "])
+	# #540: a copy of slColOffsetBUse that leaves CLOFSL alone misses all 18 lines of round 2 (scroll.md), and one of
+	# slColOffsetOn that ORs the argument into CLOFEN misses 17 of part O's 19.
+	source_control("slColOffsetBUse leaving CLOFSL alone", ["slColOffsetBUse", "slColOffsetOn"],
+		"\tvdp2_regs_field_bits_set(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, SGL_WORD_MASK);\n"
+		"\t/* SGL exception, past the field: the argument's bits past the screens' are set in both too\n"
+		"\t * (a copy without it misses 102). */\n"
+		"\t_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);\n"
+		"\t_sgl_past_field(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, 0, screens);",
+		"\t_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);",
+		[r"DIFF slColOffsetBUse round 2 ", r"DIFF slColOffsetBUse scroll_col_offset part R "])
+	source_control("slColOffsetOn ORing the argument into CLOFEN", ["slColOffsetOn"],
+		"\tvdp2_regs_field_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);\n",
+		"\tvdp2_regs_bits_set(CLOFEN, screens, screens);\n",
+		[r"DIFF slColOffsetOn scroll_col_offset part O "])
 	# slScrAutoDisp (#531): the broken copies of its rule that scroll.md's "Measured (#522)" names, each with the
 	# number of lines of the two records it says that copy misses.
 	auto = section_text(secs["slScrAutoDisp"][1])

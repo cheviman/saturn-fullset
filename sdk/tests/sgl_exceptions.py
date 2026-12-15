@@ -5,13 +5,15 @@ Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (
               lines are taken out of a copy of scroll.c, and sgl_registers.py replays the function's states of spec/'s
               records against the copy. What it misses is what the exception makes SGL's, and must be the count
               scroll.c's comment gives it.
-Version:      0.5.0
+Version:      0.5.1
 Created:      09-12-2026
 Modified:     09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
               09-12-2026 (0.3.0: the files of several functions counted too, scroll_mixed, scroll_kept and
               scroll_color_mode, #614)
               09-12-2026 (0.4.0: the rotation parameter tables', coefficient table's and perspective table's
               exceptions, #615), 09-12-2026 (0.5.0: slScrAutoDisp's, #616)
+              15-12-2026 (0.5.1: slColOffsetOn's and slColOffsetBUse's counts, 27 and 102, over #540's runs of
+              round 2 and records/scroll_col_offset.txt)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_exceptions.py [--cc gcc] [--jobs 8] [--only slCharNbg0]
@@ -114,7 +116,7 @@ EXCEPTIONS = [
 	 {"slColOffsetB": 26}),
 	("slColOffsetOn, CLOFEN whole",
 	 ["\t_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, SGL_WORD_MASK, screens);\n"],
-	 {"slColOffsetOn": 9}),
+	 {"slColOffsetOn": 27}),
 	("slColOffsetAUse, the argument past the screens",
 	 ["\t_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);\n"
 	  "\t_sgl_past_field(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, screens, 0);\n"],
@@ -122,7 +124,7 @@ EXCEPTIONS = [
 	("slColOffsetBUse, the argument past the screens",
 	 ["\t_sgl_past_field(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0, screens);\n"
 	  "\t_sgl_past_field(CLOFSL, VDP2_FIELDS_CLOF_SCREENS, 0, screens);\n"],
-	 {"slColOffsetBUse": 84}),
+	 {"slColOffsetBUse": 102}),
 	("slRparaMode, RPMD whole", ["\t_sgl_past_field(RPMD, VDP2_FIELDS_RPMD, SGL_WORD_MASK, mode);\n"],
 	 {"slRparaMode": 15}),
 	# #614: maps, pages and bit maps from addresses.
