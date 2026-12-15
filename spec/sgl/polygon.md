@@ -1,7 +1,7 @@
 <!--
 	Name:         polygon.md
 	Description:  The behavior of SGL and SBL functions, module polygon (#22)
-	Version:      0.3.3
+	Version:      0.3.4
 	Created:      28-11-2026
 	Modified:     15-12-2026
 	Author:       Sebastian Toyos
@@ -200,7 +200,7 @@ With UseDepth in the quad's sort byte the polygon is drawn in Gouraud mode: CMDP
 
 Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
 
-**The rule (#386).** slSetDepthLimit(near, depth, step) sets the level a UseDepth face gets in CMDGRDA: its key minus near, shifted right by depth - step, and kept from 0 to 2 to the step, minus 1. The level is added to the table number slSetDepthTbl's second argument gives (0 without it: 8000H gave 8006 above). near is in whole units, not 16.16: with 100 a face at z 134 got 1 and one at 118 got 0, and 640000H gave 0 everywhere. Before any call the levels are those of slSetDepthLimit(0, 10, 5), z / 32 up to 31, and the 0006 above is the quad at z 200. With depth below step, every z from 86 up gave the top level. (A flat quad with UseDepth and CL32KRGB at 127 depths from 86 to 5132, after each of 14 calls: (0, 10, 5), (0, 12, 5), (0, 11, 4), (0, 13, 8), (0, 16, 8), (0, 9, 3), (100, 10, 5), (640000H, 10, 5), and (0, 4, 5), (0, 5, 5), (0, 1, 5), (0, 1, 8), (0, 2, 8) and (0, 4, 10) with depth below step; the rule gives every CMDGRDA, and CMDPMOD is 002C in all.)
+**The rule (#386).** slSetDepthLimit(near, depth, step) sets the level a UseDepth face gets in CMDGRDA: its key minus near, shifted right by depth - step, and kept from 0 to 2 to the step, minus 1. The level is added to the table number slSetDepthTbl's second argument gives (0 without it: 8000H gave 8006 above), and isn't kept to the table's count: see slSetDepthTbl (#544). near is in whole units, not 16.16: with 100 a face at z 134 got 1 and one at 118 got 0, and 640000H gave 0 everywhere. Before any call the levels are those of slSetDepthLimit(0, 10, 5), z / 32 up to 31, and the 0006 above is the quad at z 200. With depth below step, every z from 86 up gave the top level. (A flat quad with UseDepth and CL32KRGB at 127 depths from 86 to 5132, after each of 14 calls: (0, 10, 5), (0, 12, 5), (0, 11, 4), (0, 13, 8), (0, 16, 8), (0, 9, 3), (100, 10, 5), (640000H, 10, 5), and (0, 4, 5), (0, 5, 5), (0, 1, 5), (0, 1, 8), (0, 2, 8) and (0, 4, 10) with depth below step; the rule gives every CMDGRDA, and CMDPMOD is 002C in all.)
 
 //? Not measured: whether the level takes the face's key or another z (the quads were flat, so their corners and key agree); the shift when depth is below step. Four calls stopped the program: slSetDepthLimit(0, 0, 5) didn't return, and after (0, 8, 12) and (1, 8, 20) the next frame never ended (2, 3, 10 too, in a run where it wasn't told which); why isn't known.
 //? The case changed nothing the dump sees and printed no value: the calls `slSetDepthLimit(toFIXED(1.0), 0x0001, 0x0001)`; `slSetDepthLimit(toFIXED(10.0), 0xFFFF, 0x0002)`; `slSetDepthLimit(toFIXED(100.0), 0x00FF, 0x00FF)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
@@ -209,6 +209,12 @@ Measured: round 2, the case in every frame on the round-1 red quad (40 units squ
 
 `void slSetDepthTbl(uint16_t *, uint16_t, uint16_t)`
 
+**The rule (#544).** slSetDepthTbl(table, number, count) writes, before it returns, count entries of 8 bytes into VDP1 VRAM from number * 8 on: entry i is four words, each table[i] as it is (bit 15 isn't set). Nothing else changes from 64 bytes before the first entry to 128 after the last. The table is copied by the call: changed after it, VRAM kept the old words through the next slSynch. count isn't kept to 32: 33 and 64 wrote 33 and 64 entries. A UseDepth face's CMDGRDA is number plus its level from slSetDepthLimit, and the level isn't kept to count: with number A003 and count 5, a face at level 31 got A022. Its CMDPMOD is 00EC with SGL's ATTRIBUTE macro (CL32KRGB and sprPolygon), the plain face's 00E8 with Gouraud on.
+
+Measured (#544): native emulator, slSetDepthLimit(80, 10, 5) once, then 18 cases, each in its own frames: the VRAM about number * 8 filled with A55A, the call, the words read right after it and after the frame's slSynch, and six UseDepth faces at levels 0, 1, 5, count - 1, count and 31. The cases: numbers 8000, E000 (32), E020 (16), E040 (8); 9000 with counts 1, 2, 3, 7, 8, 9, 16, 31, 33 and 64; 6000, 8001 and C000 (32), A003 (5); tables of grey ramps, colours with bit 15 at 0, random words and FFFF followed by 1, 2, 3. Recorded in [records/list_depth_tbl.txt](records/list_depth_tbl.txt). The rule gives every word and every CMDGRDA, in this order and in reverse order; broken copies miss: bit 15 set 9 of 18 cases, one word an entry or two colours an entry 18, count kept to 32 2; the level kept to count - 1, 27 of 108 faces. The control, the calls off, printed none of these lines.
+
+Earlier measurements, before the rule:
+
 Measured: native emulator, dump at frame 1200, the case in every frame: the call, then a flat red quad (40 units square, at x 10, y 5, z 200, color 801F) drawn with slPutPolygon; against the same quad drawn without the call; the calls: `slSetDepthTbl(depth_tbl, 0xe000, 32)`; `slSetDepthTbl(depth_tbl, 0xe020, 16)`; `slSetDepthTbl(depth_tbl, 0xe040, 8)`.
 - VDP1 VRAM beyond the command tables: 224 bytes differ, from 0x25c70000
 
@@ -216,7 +222,9 @@ On the UseDepth quad, slSetDepthTbl(a table of 32 colors from 8000 to FFFF, 0x80
 
 Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
 
-//? Not measured: what the second and third arguments set; how the 252 bytes come from the 32 colors.
+Their byte counts are against a dump without the call, whose VRAM there wasn't recorded, so they aren't checked word by word.
+
+//? Not measured: count 0; a number whose entries run past the end of VDP1 VRAM; the console.
 
 ## `slSetFlatColor`
 
