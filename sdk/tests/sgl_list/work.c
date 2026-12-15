@@ -2,10 +2,11 @@
  *    Name:         work.c
  *    Description:  The work area of libsgl's list test (#18, #271): the 22 variables a program defines
  *                  (spec/sgl/system.md, #260), with the sizes of one of list_limits.txt's programs
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
  *    Modified:     06-12-2026
  *                  07-12-2026 (0.2.0: room below SpriteBuf, and replay_work_clear, #509)
+ *                  14-12-2026 (0.2.1: SortList on the contract's boundary, 32768, so sgl_list_depth fits, #802)
  *    Author:       Sebastian Toyos
  *
  *    The buffers have the sizes of libsgl's own work area (workarea.c), whatever the variables say, as the
@@ -29,7 +30,10 @@
 #define USUAL_SORT_LIST_SIZE	20472
 #define USUAL_SPRITE_BUF_SIZE	122832
 #define USUAL_PBUFFER_SIZE	(16 * USUAL_MAX_VERTICES)
-#define USUAL_SORT_LIST_ALIGN	0x10000
+/* SortList on the boundary libsgl's contract asks (workarea.c): a power of two at least its size, 32768 for 20472
+ * bytes. Not workarea.c's 0x10000: sgl_list_depth's program ends within 48 KB of SGL's system area, and a 64 KB
+ * boundary puts up to 64 KB of fill before the list, as round sdk01-r6's 2 KB of code did (#802). */
+#define USUAL_SORT_LIST_ALIGN	0x8000
 #define BUF_ALIGN		8
 
 /* The entries below SpriteBuf (above): list_limits.txt's frames of 20 sprites go 15 below half 0's first entry. */
