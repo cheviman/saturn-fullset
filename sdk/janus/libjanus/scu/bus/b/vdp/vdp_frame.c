@@ -2,9 +2,10 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
+ *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -14,6 +15,7 @@
 #include <assert.h>
 #include <stddef.h>
 
+#include <cpu/cache.h>
 #include <cpu/intc.h>
 
 #include <scu/dma.h>
@@ -21,6 +23,7 @@
 
 #include <vdp.h>
 #include <vdp_frame.h>
+#include <vdp2/fields.h>
 
 #include "vdp-internal.h"
 
@@ -38,10 +41,24 @@
 /* VDP2's 144 registers, the shadow's words (vdp2_ioregs_t). */
 #define VDP_FRAME_REGS_BYTES    (sizeof(vdp2_ioregs_t))
 #define VDP_FRAME_REGS_WORDS    (VDP_FRAME_REGS_BYTES / sizeof(uint16_t))
+/* The rotation parameter tables, A and B: 60H bytes of each go to VRAM, B 80H after A (vdp2_vram_tables.c; ST-058-R2
+ * 6.3, Figures 6.2 and 6.3). */
+#define VDP_FRAME_ROTATION_TABLES   2
+#define VDP_FRAME_ROTATION_BYTES    (VDP2_FIELDS_RPT_LONGS * sizeof(uint32_t))
+/* The transfer table of steps 1 and 2 by DMA (#804): the registers, table A, table B. Its base on the boundary of its
+ * size's power of two, 36 bytes to 64, or the level locks up (scu/dma.h, scu_dma_level_cfg_t). */
+#define VDP_FRAME_XFERS_MAX         3
+#define VDP_FRAME_XFERS_ALIGN       64
+/* A longword's address: its low two bits 0 (SH7604 Hardware Manual 2.2.2, p. 18). */
+#define VDP_FRAME_LONG_MASK         3UL
 
 static void _frame_vblank_in(void *work);
 static void _frame_vblank_in_after(void *work);
 static void _frame_vblank_out(void *work);
+
+/* The table _frame_dma_send fills at each V-blank-in that sends anything: the SCU reads it from memory, which holds
+ * what the CPU wrote, since the SH-2's cache writes through (SH7604 Hardware Manual 8.4.2, p. 219). */
+static scu_dma_xfer_t _frame_xfers[VDP_FRAME_XFERS_MAX] __aligned(VDP_FRAME_XFERS_ALIGN);
 
 void
 vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
@@ -292,21 +309,95 @@ vdp_frame_regs_send(vdp_frame_regs_t regs, uint8_t level, bool wait)
     }
 }
 
+/* Steps 1 and 2 as one SCU DMA, indirect, on the registers' level (#804): the shadow when the registers are due, then
+ * 60H bytes of table A and of table B, from the tables vdp2_scrn_rotation_tables_set keeps. The 96 word writes of
+ * vdp2_scrn_rotation_tables_sync kept the CPU 814 of the 1814 master cycles from the V-blank-in to libsgl's
+ * slIntFunction function (the native, sgl_system's intf_f1_6400 disc, the mid step's first frame, 07204196): the SCU
+ * writes them beside the steps after it, as it writes the registers. Every entry goes to the B-bus, so one write
+ * address add value serves the table (scu_dma_write_stride_get; DxAD is the level's, SCU User's Manual, Figure 3.5,
+ * p. 42). false, and nothing sent, when there are no tables, or when table A or the tables' memory is not on a
+ * longword: the CPU's copy writes them whole there.
+ * //? The SCU's writes into VDP2 VRAM from an address that is a multiple of 2 but not of 4 aren't measured: those go
+ * by the CPU's copy, as before.
+ * //? A program that changes its tables in slIntFunction's function, or another callback after this step, while the
+ * transfer still reads them, gives VRAM part of each: as with the shadow, which the transfer reads beside the
+ * program's writes since #582. With regs_wait the step waits for the transfer's end. */
+static bool
+_frame_dma_send(const vdp_frame_t *frame, bool regs)
+{
+    vdp2_vram_t vram;
+    const vdp2_scrn_rotation_table_t * const tables = __vdp2_scrn_rotation_tables_get(&vram);
+
+    if ((tables == NULL) || (((uintptr_t)vram & VDP_FRAME_LONG_MASK) != 0) ||
+        (((uintptr_t)tables & VDP_FRAME_LONG_MASK) != 0)) {
+        return false;
+    }
+
+    assert(frame->regs_level <= VDP_FRAME_LEVEL_LAST);
+
+    scu_dma_xfer_t *xfer = _frame_xfers;
+
+    if (regs) {
+        xfer->len = VDP_FRAME_REGS_BYTES;
+        xfer->dst = VDP2(0);
+        xfer->src = (uint32_t)_state_vdp2()->shadow_regs.buffer;
+        xfer++;
+    }
+
+    for (uint32_t t = 0; t < VDP_FRAME_ROTATION_TABLES; t++) {
+        xfer->len = VDP_FRAME_ROTATION_BYTES;
+        xfer->dst = (uint32_t)vram + (t * VDP2_FIELDS_RPT_B_OFFSET);
+        xfer->src = (uint32_t)tables[t];
+        xfer++;
+    }
+
+    /* The last entry's end bit, or the level locks up (scu/dma.h, SCU_DMA_INDIRECT_TABLE_END) */
+    xfer[-1].src |= SCU_DMA_INDIRECT_TABLE_END;
+
+    const scu_dma_level_t level = (scu_dma_level_t)frame->regs_level;
+    const scu_dma_handle_t handle = {
+        .dnr  = 0x00000000,
+        .dnw  = CPU_CACHE_THROUGH | (uintptr_t)_frame_xfers,
+        .dnc  = 0x00000000,
+        .dnad = SCU_DMA_DNAD_RA | scu_dma_write_stride_get(VDP2(0)),
+        .dnmd = SCU_DMA_DNMD_MOD
+    };
+
+    /* As scu_dma_transfer starts its direct one: the level waited for and set, no end callback, then started */
+    scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, &handle, NULL);
+    scu_dma_level_end_set(level, NULL, NULL);
+    scu_dma_level_fast_start(level);
+
+    if (frame->regs_wait) {
+        scu_dma_transfer_wait(level);
+    }
+
+    return true;
+}
+
 static void
 _frame_vblank_in(void *work)
 {
     vdp_frame_t * const frame = work;
     const bool regs = frame->regs_due;
+    const bool rotation = (frame->rotation == VDP_FRAME_ROTATION_EACH) ||
+        ((frame->rotation == VDP_FRAME_ROTATION_WITH_REGS) && regs);
 
-    if (regs) {
-        vdp_frame_regs_send((vdp_frame_regs_t)frame->regs, frame->regs_level, frame->regs_wait);
+    /* By DMA, the rotation tables go in the registers' transfer, or alone where no registers are due (#804) */
+    const bool sent = rotation && (frame->regs == VDP_FRAME_REGS_DMA) && _frame_dma_send(frame, regs);
 
-        frame->regs_due = false;
+    if (!sent) {
+        if (regs) {
+            vdp_frame_regs_send((vdp_frame_regs_t)frame->regs, frame->regs_level, frame->regs_wait);
+        }
+
+        if (rotation) {
+            vdp2_scrn_rotation_tables_sync();
+        }
     }
 
-    if ((frame->rotation == VDP_FRAME_ROTATION_EACH) ||
-        ((frame->rotation == VDP_FRAME_ROTATION_WITH_REGS) && regs)) {
-        vdp2_scrn_rotation_tables_sync();
+    if (regs) {
+        frame->regs_due = false;
     }
 
     _frame_count_step(frame);
