@@ -4,7 +4,7 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.11.0
+Version:      0.12.0
 Created:      28-11-2026
 Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
@@ -12,6 +12,7 @@ Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               09-12-2026 (0.9.2: the cell set is Janus's, first-state-cells.bin, #584)
               14-12-2026 (0.10.0: the first VDP2 write, TVMD with the display off, and its control, #568)
               14-12-2026 (0.11.0: the frame's INTBACK and slCheckIntBackSet, and their control, #486, #561)
+              15-12-2026 (0.12.0: intf_f1_6400's margin from the IST write to the V-blank-out, #804)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -93,6 +94,11 @@ it differs anyway. Its controls must fail this part: --control intf_once links a
 once less (not the first time), --control intf_null one that still calls the last function after
 slIntFunction(NULL), --control intf_ist one that doesn't write 0080 to the SCU's IST after the function. With one
 of them, or with --intf-only, only this part runs.
+Then, with no control, intf_f1_6400's margin (#804): its mid step's function ends some hundreds of cycles before the
+V-blank-out, so what Janus does between the V-blank-in and the function decides whether it fits. Its disc runs again
+with --events, and every frame whose function call lasts the record's mid length gives the cycles from the IST write
+after it to the V-blank-out; the least must be INTF_MARGIN_MIN or more, so that a code move that eats the margin
+fails here and not by chance in the printed lines.
 
     py sdk/tests/sgl_system.py <reference> --intf-only
     py sdk/tests/sgl_system.py <reference> --control intf_once
@@ -137,6 +143,27 @@ INTF_STEPS = ("quick", "mid", "long", "NULL")
 # Where intf.c leaves the lines it printed: VDP2 VRAM from 0x25E7FE00 (intf.c's TEST_LINES_*), in the dump.
 INTF_LINES_OFFSET = 0x7FE00
 INTF_LINES_BYTES = 256
+# intf_f1_6400's margin (#804): the run whose mid step's function ends nearest the V-blank-out (the record: +297 to
+# its start, +66612 to the V-blank-out).
+INTF_MARGIN_RUN = "intf_f1_6400"
+# The frames --events covers: the program reaches main near 664 and its mid step started at frame 688 on the native
+# (15-12-2026); the window takes the whole program with room on both sides.
+INTF_MARGIN_FRAMES = (600, 900)
+# The least margin, in master cycles: about three times the most a code move alone took from it, 107 (114 to 7, a
+# variant of callback_set with the same work, sdk01-r6's s06 session on 6a27c936).
+INTF_MARGIN_MIN = 300
+# A frame belongs to the mid step when its function's first call, start mark to end mark, lasts the record's mid
+# length within this share: the quick and long steps' calls are far shorter in this run.
+INTF_MID_SHARE = 0.01
+# chevoz_headless --events lines: an interrupt (l= level, v= vector) or a register access (a= address, v= value),
+# m= the PC, mc= the master's cycle.
+EVENT_LINE = re.compile(r"^ev (\S+) (?:l=(\d+) v=(\w+)|a=(\w+) v=(\w+)) m=(\w+) mc=(\d+)")
+# The V-blank-in's and V-blank-out's vectors (SCU interrupts 0 and 1, vectors 40H and 41H, as Janus's scu/ic.h and
+# vdp_frame.py), the VER mark and the IST register (records/intf.txt's head).
+VECTOR_VBLANK_IN = "40"
+VECTOR_VBLANK_OUT = "41"
+ADDR_VER = "05fe00c8"
+ADDR_IST = "05fe00a4"
 
 # The field's length (#269): the system clocks (SMPC User's Manual ST-169-R1, Table 1.1, NTSC) and the cycles a field
 # takes in each family, measured on the console (sdk/tests/field_length, #197), and --audio's rate (the native's
@@ -1032,6 +1059,57 @@ def check_intf(run, dirs, base, runs):
 	return failed
 
 
+def intf_margins(lines, mid):
+	"""The mid step's frames in --events lines: for each V-blank-in whose function's first call lasts mid cycles (within
+	INTF_MID_SHARE), the cycles from the IST write after the call to the V-blank-out (#804)."""
+	margins = []
+	vbi, marks, ist = None, [], None
+	for line in lines:
+		m = EVENT_LINE.match(line)
+		if not m:
+			continue
+		kind, _level, vector, addr, _value, _pc, mc = m.groups()
+		mc = int(mc)
+		if kind == "irq" and vector == VECTOR_VBLANK_IN:
+			vbi, marks, ist = mc, [], None
+		elif kind == "irq" and vector == VECTOR_VBLANK_OUT:
+			if vbi is not None and len(marks) >= 2 and ist is not None and \
+					abs((marks[1] - marks[0]) - mid) <= mid * INTF_MID_SHARE:
+				margins.append(mc - ist)
+			vbi = None
+		elif vbi is not None and addr == ADDR_VER and kind.startswith("r"):
+			marks.append(mc)
+		elif vbi is not None and addr == ADDR_IST and kind.startswith("w") and len(marks) >= 2 and ist is None:
+			ist = mc
+	return margins
+
+
+def check_intf_margin(run, dirs, runs):
+	"""intf_f1_6400's least margin against INTF_MARGIN_MIN (#804): 1 when it fails, 0 when it holds."""
+	matches = [k for k, r in enumerate(runs) if r["name"] == INTF_MARGIN_RUN]
+	if not matches:
+		print(f"FAIL: records/intf.txt has no {INTF_MARGIN_RUN}")
+		return 1
+	k = matches[0]
+	cue = dirs / f"sgl_system_intf_{k}.cue"
+	first, last = INTF_MARGIN_FRAMES
+	p = subprocess.run([str(run.path), str(cue), str(last), run.bios, f"--events={first}-{last}"],
+		capture_output=True, text=True)
+	if p.returncode:
+		print(f"FAIL {INTF_MARGIN_RUN} margin: the emulator ended with code {p.returncode}\n{p.stderr[-1000:]}")
+		return 1
+	margins = intf_margins(p.stdout.splitlines() + p.stderr.splitlines(), runs[k]["mid"])
+	if not margins:
+		print(f"FAIL {INTF_MARGIN_RUN} margin: no frame of frames {first}-{last} called a function of the mid "
+			f"step's {runs[k]['mid']} cycles")
+		return 1
+	least = min(margins)
+	verdict = "ok  " if least >= INTF_MARGIN_MIN else "FAIL"
+	print(f"{verdict} {INTF_MARGIN_RUN} margin: {least} cycles from the IST write to the V-blank-out at the least "
+		f"(at least {INTF_MARGIN_MIN}; the mid step's frames: {', '.join(str(x) for x in margins)})")
+	return 0 if least >= INTF_MARGIN_MIN else 1
+
+
 def main():
 	parser = argparse.ArgumentParser(description="libsgl's base state test on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
@@ -1163,6 +1241,8 @@ def main():
 		# slIntFunction (#547): what each run of records/intf.txt printed.
 		print("== slIntFunction (records/intf.txt)")
 		failed += check_intf(run, dirs, base, intf_runs)
+		if not args.control:
+			failed += check_intf_margin(run, dirs, intf_runs)
 		if intf_only:
 			print(f"FAIL {failed} runs" if failed else "ok")
 			return 1 if failed else 0

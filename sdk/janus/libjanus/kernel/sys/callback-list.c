@@ -15,6 +15,8 @@
 #include <cpu/cache.h>
 #include <cpu/intc.h>
 
+#include <cpu-internal.h>
+
 #include "callback-list-internal.h"
 
 /* SR's interrupt mask that holds off every interrupt but the NMI (SH7604 hardware manual, the status register's
@@ -290,12 +292,23 @@ _default_handler(void *work __unused)
 {
 }
 
+/* Called by the master once the slave is stopped (cpu-internal.h's __cpu_dual_slave_stopped, #793): the lock, if taken,
+ * is the slave's, as the master runs no stop path inside a hold (a hold is a few instructions with its CPU's
+ * interrupts masked, and calls nothing). The byte is written through its cache-through address, as _lock_give does.
+ *? A slave stopped inside callback_shared_set or callback_list_shared_callback_add may leave its slot half written:
+ *? the handler of the new pair with the work of the old one. Nothing tells; the program that stops a slave while it
+ *? sets a slot can't count on that slot */
+void
+__callback_lock_abandon(void)
+{
+    *CALLBACK_LOCK = 0;
+}
+
 /* The lock, taken with this CPU's interrupts masked: its holder gives it back after a few instructions, and no
  * interrupt of its own CPU can come in between and wait for it (so an NMI handler, level 16, must not call a slot:
- * it could find its own CPU holding the lock). The other CPU waits those few instructions.
- *? A CPU stopped while it holds the lock (the master's SSHOFF or clock change while the slave sets a slot, a crash
- *? of the slave there) leaves it taken, and the next shared slot read waits for good: nothing gives it back yet
- *? (#793). The same holds for atomic.c's lock */
+ * it could find its own CPU holding the lock). The other CPU waits those few instructions. A slave stopped while it
+ * holds the lock (the master's SSHOFF or clock change, the master's crash screen after a crash of the slave there)
+ * would leave it taken for good: the master gives it back once the slave is stopped (__callback_lock_abandon, #793) */
 static inline uint8_t __always_inline
 _lock_take(void)
 {

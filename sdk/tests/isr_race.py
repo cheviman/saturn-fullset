@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 Name:         isr_race.py
-Description:  The test of the interrupt races (#761, #762, #781): builds sdk/tests/isr_race's discs against a
-              reference build of the SDK, runs them on the native emulator and reads their debug log.
-Version:      0.2.0
+Description:  The test of the interrupt races (#761, #762, #781, #805): builds sdk/tests/isr_race's discs against
+              a reference build of the SDK, runs them on the native emulator and reads their debug log.
+Version:      0.3.0
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     15-12-2026 (0.3.0: the callback disc's call cases, #805)
 Author:       Sebastian Toyos
 
 The discs:
@@ -20,7 +20,10 @@ The discs:
     The callback disc (#762): an FRT interrupt every few hundred cycles calls a callback_t slot while the program sets
     it in a loop, two pairs of handler and work in turn; each handler counts a "mixed" call when its work is not its
     own. The control (two plain stores) must catch mixed pairs; the library's callback_set, which stores the pair with
-    the interrupts masked, must not.
+    the interrupts masked, must not. Then the call cases (#805), the other way round: the program calls the slot in a
+    loop with SR's mask at 4, as a handler of a level-4 interrupt runs, while the FRT, at 8, sets the other pair at
+    each fire. The control (callback_call before #805, two plain loads) must catch mixed pairs; the library's
+    callback_call, which reads the pair with the interrupts masked, must not.
     The dual disc (#781): the slave sets a callback_t in a loop, two pairs in turn, each set with a work of its own
     whose index tells the set's generation, while the master's FRT interrupt calls it; a call is "mixed" when its
     handler and work are of two pairs, and "stale" when its pair is older than the slave's last finished set before
@@ -77,7 +80,7 @@ def parse_fields(words):
 
 
 def parse_lines(lines, kind):
-	"""The lines that start with kind ("case" or "race"): name -> their key=value fields."""
+	"""The lines that start with kind ("case", "race", "call", "dual" or "list"): name -> their key=value fields."""
 	found = {}
 	for line in lines:
 		parts = line.split()
@@ -126,6 +129,24 @@ def judge_callback(races):
 			problems.append(f"callback_set: mixed {r['mixed']}, the library's setter must not race")
 		if r["calls"] < MIN_CALLS:
 			problems.append(f"callback_set: calls {r['calls']} < {MIN_CALLS}, not enough for a race")
+	return problems
+
+
+def judge_call(calls):
+	"""Problems with the callback disc's call cases (#805), empty when right."""
+	problems = []
+	for name in ("call_before", "call"):
+		if name not in calls:
+			problems.append(f"{name}: missing")
+			continue
+		r = calls[name]
+		if r.get("sets", 0) < MIN_CALLS:
+			problems.append(f"{name}: sets {r.get('sets')} < {MIN_CALLS}, not enough for a race")
+		if name == "call_before" and r.get("mixed", 0) == 0:
+			problems.append("call_before: the control caught no mixed pair, so the disc can't see one")
+		elif name == "call" and r.get("mixed") != 0:
+			problems.append(f"call: mixed {r.get('mixed')} in {r.get('calls')} calls: a set from a higher interrupt "
+				"must not come between callback_call's loads")
 	return problems
 
 
@@ -241,6 +262,10 @@ def main():
 				for name, r in races.items():
 					print(f"{name}: " + " ".join(f"{k}={v}" for k, v in r.items()))
 				failures.extend(f"callback: {p}" for p in judge_callback(races))
+				calls = parse_lines(lines, "call")
+				for name, r in calls.items():
+					print(f"{name}: " + " ".join(f"{k}={v}" for k, v in r.items()))
+				failures.extend(f"callback: {p}" for p in judge_call(calls))
 			elif disc == "dual":
 				duals = parse_lines(lines, "dual")
 				lists = parse_lines(lines, "list")

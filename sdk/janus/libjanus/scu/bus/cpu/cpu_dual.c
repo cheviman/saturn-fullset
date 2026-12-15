@@ -103,6 +103,8 @@ _slave_start(void)
     /* The master's ICI is set by cpu_dual_master_set when it gets an entry (__cpu_intc_master_claim, #504) */
     smpc_smc_sshoff_call();
 
+    __cpu_dual_slave_stopped();
+
     cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_BASE + CPU_INTC_INTERRUPT_FRT_ICI,
       _slave_ici_handler);
 

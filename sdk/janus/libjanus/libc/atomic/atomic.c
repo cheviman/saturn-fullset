@@ -3,9 +3,9 @@
  *    Description:  The __atomic and __sync functions GCC calls for C11's and C++'s atomics on the SH-2 (#497): each
  *                  read-modify-write with the interrupts of its CPU masked and a TAS.B lock that keeps the other
  *                  CPU out; atomic_flag's test and set is TAS.B itself
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     15-12-2026 (0.2.0: __atomic_lock_abandon, the lock given back when Janus stops the slave, #793)
  *    Author:       Sebastian Toyos
  *
  *    Why functions and not an atomic model of GCC's. The SH-2 has one read-modify-write that the bus keeps whole,
@@ -81,6 +81,16 @@ _atomic_enter(void)
 	    : "t", "memory");
 
 	return sr;
+}
+
+// Called by the master once the slave is stopped (cpu-internal.h's __cpu_dual_slave_stopped, #793): a slave stopped
+// inside an atomic would leave the lock taken, and the master's next atomic would wait for good. The lock, if taken,
+// is the slave's: the master runs no stop path inside an atomic (a few instructions with its interrupts masked).
+//? The object the slave was writing may be left half written: nothing tells.
+void
+__atomic_lock_abandon(void)
+{
+	*ATOMIC_LOCK = 0;
 }
 
 static inline void __always_inline

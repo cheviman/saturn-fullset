@@ -3,9 +3,10 @@
  *    Description:  The tables the VDP2 reads from its VRAM, written by the CPU from the caller's values: the two
  *                  rotation parameter tables kept in the caller's memory, a coefficient table, and the back
  *                  screen's single colour at an address with BKTA pointing at it (#581)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
+ *                  15-12-2026 (0.2.0: __vdp2_scrn_rotation_tables_get, for vdp_frame's transfer, #804)
  *    Author:       Sebastian Toyos
  *
  *    Each value of these tables is a longword the VDP2 reads (ST-058-R2 6.3, Figures 6.2 and 6.3; 6.4, Figure 6.7),
@@ -17,7 +18,8 @@
  *    The rotation parameter tables are kept in the caller's memory, and copied to VRAM when the caller asks
  *    (vdp2_scrn_rotation_tables_sync), as Janus's back screen buffer is (vdp2_scrn_back_sync): a caller that
  *    changes its tables every frame asks at each V-blank-in. Their place is kept in this file, not in Janus's VDP2
- *    state (vdp-internal.h), so the PC builds it beside the shadow alone (sdk/tests/sgl_registers.py).
+ *    state (vdp-internal.h), so the PC builds it beside the shadow alone (sdk/tests/sgl_registers.py). vdp_frame's
+ *    V-blank-in reads them here and has the SCU copy them in the registers' transfer instead (#804).
  */
 
 #include <assert.h>
@@ -56,6 +58,15 @@ vdp2_scrn_rotation_tables_set(vdp2_vram_t vram, const vdp2_scrn_rotation_table_t
 {
     _rotation_vram = vram;
     _rotation_tables = tables;
+}
+
+/* The tables and their place, for vdp_frame.c's transfer at the V-blank-in (#804): NULL when there are none. */
+const vdp2_scrn_rotation_table_t *
+__vdp2_scrn_rotation_tables_get(vdp2_vram_t *vram)
+{
+    *vram = _rotation_vram;
+
+    return _rotation_tables;
 }
 
 void

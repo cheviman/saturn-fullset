@@ -2850,12 +2850,27 @@ FRT interrupt calls the slot with `callback_shared_call`, and no call may see a 
 replaced (the SH-2's cache doesn't see the other CPU's stores). Then the slave adds 20000 callbacks to a list of 4
 slots with `callback_list_shared_callback_add` while the interrupt calls and clears them with
 `callback_list_shared_process_clear`, and every add must be called once. `callback_set` and `callback_call` are for a
-slot one CPU sets and reads, as every slot of Janus's is, and cost no more than before #781 (#794). Each disc carries the code as it
-was before its fix as a control, and the control must fail.
+slot one CPU sets and reads, as every slot of Janus's is, and cost no more than before #781 (#794). The callback disc
+also runs the other way round (#805): the program calls the slot 200000 times with SR's mask at 4, as a handler of a
+level-4 interrupt does, while the FRT, at 8, sets the other pair at each fire; `callback_call` reads its pair with the
+interrupts masked, and no call may mix two pairs. Each disc carries the code as it was before its fix as a control, and
+the control must fail.
 
 ```
 python3 sdk/tests/isr_setters.py build/sdk
 python3 sdk/tests/isr_race.py build/sdk
+```
+
+A slave stopped while it holds one of the locks both CPUs take, callback-list.c's or atomic.c's, would leave it taken,
+and the master's next take would wait for good (#793). Every path of Janus's that stops the slave gives both back once
+it is off: SSHOFF in `cpu_dual_comm_mode_set` and `__cpu_dual_restart`, the clock change of
+`vdp2_tvmd_display_res_set`, and the crash screen's reset. [`tests/slave_stop_locks`](tests/slave_stop_locks) stops the
+slave inside each lock, `callback_list_shared_callback_add` scanning 32768 slots and the generic `__atomic_store`
+copying 64 KB, through SSHOFF and through a clock change, and the master's take must return; its control is SSHOFF
+alone, as every stop was before, and its take must wait for good. What the slave was writing may be left half written.
+
+```
+python3 sdk/tests/slave_stop_locks.py build/sdk
 ```
 
 picolibc's clocks have a source (#498, [`libc/sys/time.c`](janus/libjanus/libc/sys/time.c)): `time()`,

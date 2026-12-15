@@ -3,9 +3,10 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
+ *                  15-12-2026 (0.3.0: with the registers by DMA, the rotation tables in the same transfer, #804)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -24,7 +25,9 @@
  *    At the V-blank-in, from Janus's handler (vdp_sync_vblank_in_set's place, before Janus's own VDP2 commit):
  *    1. the VDP2 registers' shadow to VDP2 (regs), once after each frame's end: first, so that every register lands
  *       inside the V blank, before the display that reads it;
- *    2. the rotation parameter tables to VRAM (rotation, vdp2_scrn_rotation_tables_sync), in the same V blank;
+ *    2. the rotation parameter tables to VRAM (rotation), in the same V blank: with the registers by DMA, in the same
+ *       transfer, after them, or in one of their own where no registers are due; otherwise by the CPU,
+ *       vdp2_scrn_rotation_tables_sync;
  *    3. the count's step;
  *    4. vblank_ins counted.
  *    At the end of Janus's V-blank-in handler (vdp_sync_vblank_in_after_set's place), after its own work:
@@ -105,6 +108,11 @@ typedef enum vdp_frame_regs {
 
 /// @brief When the rotation parameter tables that vdp2_scrn_rotation_tables_set keeps go to VRAM (@ref
 /// vdp_frame_t's rotation): VDP2 reads them in the display (ST-058-R2 6.3, p. 158-159), so they go in the V blank.
+/// @details With VDP_FRAME_REGS_DMA the SCU copies them, 60H bytes of each, in the registers' transfer on regs_level
+/// (one indirect transfer, the registers first when they are due), and the CPU goes on beside it as for the
+/// registers: the CPU's copy, 96 word writes, took 814 master cycles of the V-blank-in handler on the native (#804).
+/// Where table A or the tables' memory isn't on a longword, and with the other ways of sending the registers, the CPU
+/// copies them (vdp2_scrn_rotation_tables_sync).
 typedef enum vdp_frame_rotation {
     /// Never: the program writes them itself.
     VDP_FRAME_ROTATION_NONE      = 0,

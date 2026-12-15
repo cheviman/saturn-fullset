@@ -88,6 +88,10 @@ __vdp2_bus_write16(uint32_t address, uint16_t value)
     *(volatile uint16_t *)address = value;
 }
 
+/* The rotation tables vdp2_scrn_rotation_tables_set keeps, and in *vram where table A goes: vdp_frame.c's transfer
+ * at the V-blank-in copies them (vdp2_vram_tables.c, #804). NULL when there are none. */
+extern const vdp2_scrn_rotation_table_t *__vdp2_scrn_rotation_tables_get(vdp2_vram_t *vram);
+
 extern void __vdp_init(void);
 
 extern void __vdp2_commit(scu_dma_level_t level);

@@ -19,7 +19,13 @@
 
 #include <stdbool.h>
 
+#include <cpu/intc.h>
+
 __BEGIN_DECLS
+
+/// @brief SR's interrupt mask that holds off every interrupt but the NMI, which callback_call() reads its pair at.
+/// @details I3-I0 at 15 (SH7604 hardware manual, 2.1.2, p. 16): the NMI's level 16 is above any mask.
+#define CALLBACK_CALL_MASK_ALL (15)
 
 /// @brief Index into a callback list identifying a registered callback.
 typedef int32_t callback_id_t;
@@ -45,13 +51,12 @@ typedef struct callback_list {
 
 /// @brief Invokes the callback's handler with its work pointer.
 /// @details For a slot one CPU sets and reads, its code and its interrupts: every slot of Janus's own (the SCU's
-/// interrupts reach the master alone, and their setters check it; each CPU's DMAC and SCI tables are its own). The pair is read with two
-/// plain loads; callback_set() stores it with this CPU's interrupts masked, so a call in an interrupt never sees half
-/// of a set (#762). A slot the other CPU sets too takes callback_shared_set() and callback_shared_call(): this CPU's
-/// cache doesn't see the other CPU's stores (#781).
-//? A call preempted between its two loads by a higher interrupt that sets the same slot gets one pair's handler with
-//? the other's work: the loads aren't masked, as they weren't before #781, since a mask costs every call (#794).
-//? No slot of Janus's is set from an interrupt that can preempt its reader, as far as is known.
+/// interrupts reach the master alone, and their setters check it; each CPU's DMAC and SCI tables are its own). The pair
+/// is read with this CPU's interrupts masked, as callback_set() stores it: a call gets the pair from before a set or the
+/// one after, whether the set comes in an interrupt between the call's two loads (#805) or the call in an interrupt
+/// between the set's two stores (#762). The handler is called with the mask the call came with. A slot the other CPU
+/// sets too takes callback_shared_set() and callback_shared_call(): this CPU's cache doesn't see the other CPU's
+/// stores (#781).
 /// @param callback Pointer to the callback to invoke.
 /// @par Example
 /// @code{.c}
@@ -64,9 +69,20 @@ static inline void __always_inline
 callback_call(const callback_t *callback)
 {
     assert(callback != NULL);
-    assert(callback->handler != NULL);
 
-    callback->handler(callback->work);
+    const uint8_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(CALLBACK_CALL_MASK_ALL);
+
+    /* Both loads stay inside the mask: each mask write has a "memory" clobber (cpu_reg_sr_set) */
+    const callback_handler_t handler = callback->handler;
+    void * const work = callback->work;
+
+    cpu_intc_mask_set(sr_mask);
+
+    assert(handler != NULL);
+
+    handler(work);
 }
 
 /// @brief Invokes the handler of a slot both CPUs set, with its work pointer.
