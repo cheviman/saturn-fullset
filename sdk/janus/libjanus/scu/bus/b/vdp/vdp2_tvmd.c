@@ -24,6 +24,12 @@ volatile uint16_t __vdp2_exten = 0;
 #define VDP2_TVMD_VRESO_224_LINES   224
 #define VDP2_TVMD_VRESO_LINES_STEP  16
 
+// A field's lines, the V blank's included, and a line's time in tenths of us (ST-058-R2, TVMD's screen modes).
+#define VDP2_TVMD_NTSC_FIELD_LINES  263
+#define VDP2_TVMD_NTSC_LINE_US10    635
+#define VDP2_TVMD_PAL_FIELD_LINES   313
+#define VDP2_TVMD_PAL_LINE_US10     640
+
 // TVMD's LSMD (bits 7-6, vdp2/tvmd.h's VDP2_TVMD_LSMD_SHIFT and _MASK) by vdp2_tvmd_interlace_t: 00 non-interlace,
 // 10 single-density interlace, 11 double-density interlace (ST-058-R2, TVMD, p.17).
 static const uint8_t _lsmd_codes[] = { 0x0, 0x2, 0x3 };
@@ -172,6 +178,29 @@ __vdp2_tvmd_vcount_blank(void)
     vdp2_tvmd_extern_latch();
 
     return ((uint32_t)(vdp2_tvmd_vcount_get() >> shift) >= lines);
+}
+
+// The V blank's time, VBLANK-IN to VBLANK-OUT, in us: the field's lines (263 of 63.5 us on NTSC, 313 of 64 us on PAL)
+// less VRESO's display lines. 0 for the exclusive monitor modes (HRESO 1xx), whose fields are others.
+uint32_t
+__vdp2_tvmd_vblank_us(void)
+{
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    const uint16_t tvmd = vdp2_ioregs->tvmd;
+
+    if ((tvmd & VDP2_TVMD_HRESO_EXCLUSIVE) != 0) {
+        return 0;
+    }
+
+    const uint32_t vreso = (tvmd >> VDP2_TVMD_VRESO_SHIFT) & VDP2_TVMD_VRESO_MASK;
+    const uint32_t lines = VDP2_TVMD_VRESO_224_LINES + (vreso * VDP2_TVMD_VRESO_LINES_STEP);
+
+    if (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) {
+        return ((VDP2_TVMD_PAL_FIELD_LINES - lines) * VDP2_TVMD_PAL_LINE_US10) / 10;
+    }
+
+    return ((VDP2_TVMD_NTSC_FIELD_LINES - lines) * VDP2_TVMD_NTSC_LINE_US10) / 10;
 }
 
 void

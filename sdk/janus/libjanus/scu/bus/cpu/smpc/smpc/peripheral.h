@@ -799,9 +799,20 @@ typedef struct smpc_peripheral_intback {
         /// byte is not returned.
         bool ports_15byte;
         /// @brief The VBLANK-IN's handler doesn't issue it: the program does, once a frame, with
-        /// smpc_peripheral_intback_issue(), from its own work (libsgl at the VBLANK-OUT, #486), so that a long
-        /// VBLANK-IN callback isn't kept past the VBLANK-OUT.
+        /// smpc_peripheral_intback_issue(), from its own work.
         bool deferred;
+        /// @brief Issued at the end of the VBLANK-IN's handler instead of at its start, after both VBLANK-IN
+        /// callbacks (vdp_sync_vblank_in_set's, then vdp_sync_vblank_in_after_set's, where a vdp_frame_t runs its
+        /// after callback): for a program whose V-blank-in work goes before the peripheral read (#835). It stays in
+        /// ST-169-R1's window (p.17; p.56): with optimized, not before 300 us from VBLANK-IN, waited for in the
+        /// handler (by the FRT, on an internal clock, as Janus leaves it); and none goes out that field when the
+        /// callbacks end past VBLANK-OUT or in the last 50 us before it, the time the send takes. A VBLANK-IN that comes inside the callbacks sends its own. Ignored with
+        /// deferred.
+        bool after_callbacks;
+        /// @brief With after_callbacks, called from the VBLANK-IN's handler where the callbacks ended too late
+        /// (past VBLANK-OUT, or in the last 50 us before it) and none goes out; NULL for none. It may send one with smpc_peripheral_intback_issue(),
+        /// outside the window, as the program decides.
+        void (*missed)(void);
 } smpc_peripheral_intback_t;
 
 /// @brief The parameters of the INTBACK the next VBLANK-INs issue.
@@ -819,8 +830,8 @@ extern void smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback
 extern void smpc_peripheral_intback_enable(bool on);
 
 /// @brief Issues the INTBACK now, as the VBLANK-IN's handler does when it isn't deferred: for a program whose
-/// smpc_peripheral_intback_t has deferred, once a frame from its own interrupt work. Nothing while the INTBACK is off,
-/// isn't deferred, or smpc_peripheral_init() hasn't run.
+/// smpc_peripheral_intback_t has deferred, once a frame from its own interrupt work, or has after_callbacks, from
+/// its missed handler. Nothing while the INTBACK is off, is neither, or smpc_peripheral_init() hasn't run.
 extern void smpc_peripheral_intback_issue(void);
 
 /// @brief Whether the VBLANK-INs issue the INTBACK (smpc_peripheral_intback_enable()).

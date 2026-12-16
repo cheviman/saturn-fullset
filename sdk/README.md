@@ -3113,6 +3113,20 @@ python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios 
 python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+A program whose V-blank-in work goes before the peripheral read asks for the INTBACK after its VBLANK-IN callbacks
+(`smpc_peripheral_intback_t`'s `after_callbacks`, #835): it goes at the end of Janus's handler, in ST-169-R1's window
+(p. 17; p. 56), with acquisition time optimized not before 300 us from VBLANK-IN, and none goes out where the
+callbacks end past VBLANK-OUT, or in the last 50 us before it, which the send itself takes (`missed` is called,
+and may send one itself). The check,
+[`tests/intback_after`](tests/intback_after), runs a callback of 0, 1500 and 3500 us and reads the native's
+`--events`: every field whose callback ended before VBLANK-OUT has one INTBACK after it, in the window, and the ones
+that ran past it none. Its controls must fail: `intback_after_sends` sends past the window from `missed`, `intback_after_off` doesn't
+ask for the option.
+
+```
+python3 sdk/tests/intback_after.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+```
+
 A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
 and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF busy and skips that field's INTBACK.
 The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept

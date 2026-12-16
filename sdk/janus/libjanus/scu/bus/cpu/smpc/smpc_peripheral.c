@@ -13,6 +13,7 @@
 #include <bios.h>
 
 #include <cpu/cache.h>
+#include <cpu/frt.h>
 #include <cpu/intc.h>
 
 #include <scu/ic.h>
@@ -24,6 +25,7 @@
 #include <mm/memb.h>
 
 #include <vdp2/tvmd.h>
+#include <vdp-internal.h>
 
 #include "smpc-internal.h"
 
@@ -63,6 +65,17 @@
  * after the issue. The drop also waits for SF ready (section 2.2): an INTBACK the SMPC still runs is never dropped,
  * whatever the count says. */
 #define INTBACK_TIME_OVER_FIELDS 1
+
+//ok, 16-12-2026
+/* The window of the INTBACK sent after the VBLANK-IN callbacks (smpc_peripheral_intback_t's after_callbacks, #835):
+ * with the acquisition time optimized, after 300 us from V-BLANK-IN, ending before V-BLANK-OUT (ST-169-R1
+ * p.56; p.17 holds every command for those 300 us). */
+#define INTBACK_VBLANK_IN_HOLD_US 300UL
+/* The send itself, from the window's check to COMREG's write, with room. On the native the handler reads FRC some
+ * 200 master cycles after V-BLANK-IN, and the write comes some 1000 cycles (37 us) after the callbacks' end (#835):
+ * callbacks that end nearer V-BLANK-OUT than this send none. */
+#define INTBACK_SEND_US 50UL
+#define US_PER_MS 1000UL
 
 #define OREG_SET(x, y) do {                                                    \
         _oreg_buf[_oreg_fill][(x)] = (y);                                      \
@@ -166,6 +179,11 @@ static uint8_t _ireg1_base = IREG1_PEN | IREG1_OPE_OFF;
 static bool _ports_15byte = false;
 static volatile bool _intback_deferred = false;
 static volatile bool _intback_on = true;
+static volatile bool _intback_after = false;
+static void (*_intback_missed)(void) = NULL;
+/* The VBLANK-INs seen, and FRC at the last one that left its INTBACK to the callbacks' end (#835) */
+static volatile uint32_t _vblank_ins = 0;
+static uint16_t _vblank_in_frc = 0;
 /* Whether each buffer's collection holds the SMPC's status (IREG0's bit 0 when it was issued): without it the
  * peripheral data's first batch is written from SMPC_OREGS on, where it goes after the status, and the status's
  * place keeps nothing to read. */
@@ -234,6 +252,8 @@ smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback)
         _ireg1_base = IREG1_PEN | (intback->optimized ? 0x00 : IREG1_OPE_OFF);
         _ports_15byte = intback->ports_15byte;
         _intback_deferred = intback->deferred;
+        _intback_after = intback->after_callbacks;
+        _intback_missed = intback->missed;
 
         cpu_intc_mask_set(level);
 }
@@ -250,13 +270,26 @@ smpc_peripheral_intback_enabled(void)
         return _intback_on;
 }
 
-void
+/* The INTBACK of this VBLANK-IN, or, where it goes after the callbacks (smpc_peripheral_intback_t's after_callbacks),
+ * the number to give __smpc_peripheral_vblank_in_after() once they end; 0 for none to give. */
+uint32_t
 __smpc_peripheral_vblank_in(void)
 {
         // Without acquisition time optimization the INTBACK must go out between 300 us before
         // VBLANK-IN and VBLANK-OUT (ST-169); the VBLANK-IN handler is inside that window.
         if (!_initialized) {
-                return;
+                return 0;
+        }
+
+        /* First: the window after the callbacks is counted from here (#835). Read only then, as a read of FRC shares
+         * the FRT's TEMP with one the program was in the middle of (SH7604 hardware manual, 11.3, p. 304) */
+        if (_intback_after) {
+                _vblank_in_frc = cpu_frt_count_get();
+        }
+
+        /* 0 is "none to give": skipped when the count wraps */
+        if (++_vblank_ins == 0) {
+                _vblank_ins = 1;
         }
 
         /* The guns first: their latch and buttons belong to the frame that just ended */
@@ -266,17 +299,66 @@ __smpc_peripheral_vblank_in(void)
          * _intback_vblank's drop once the INTBACK is on again. Deferred: the program issues it
          * (smpc_peripheral_intback_issue). */
         if (!_intback_on || _intback_deferred) {
-                return;
+                return 0;
+        }
+
+        if (_intback_after) {
+                return _vblank_ins;
         }
 
         _intback_vblank();
+        return 0;
+}
+
+/* The INTBACK of the VBLANK-IN numbered field, at the end of its callbacks: sent in the window, or missed. */
+void
+__smpc_peripheral_vblank_in_after(uint32_t field)
+{
+        /* A VBLANK-IN that came inside the callbacks had its own handler for its field */
+        if ((field != _vblank_ins) || !_intback_on) {
+                return;
+        }
+
+        /* 0 with the FRT on an external clock: then TVSTAT alone says where the V blank ends, and no 300 us are
+         * waited. */
+        const uint32_t count_1ms = cpu_frt_count_1ms_get();
+        const uint16_t elapsed = (uint16_t)(cpu_frt_count_get() - _vblank_in_frc);
+        /* With DISP 0 TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21): the V counter says it */
+        const bool blank = vdp2_tvmd_display() ? vdp2_tvmd_vblank_in() : __vdp2_tvmd_vcount_blank();
+
+        /* 0 in the exclusive monitor modes: then TVSTAT alone too. The FRT wraps every 19.5 ms: callbacks that long
+         * are past their field, and TVSTAT still keeps a send inside a V blank. */
+        const uint32_t vblank_us = __vdp2_tvmd_vblank_us();
+
+        if (!blank || ((count_1ms != 0) && (vblank_us != 0) &&
+                       (elapsed >= (((vblank_us - INTBACK_SEND_US) * count_1ms) / US_PER_MS)))) {
+                if (_intback_missed != NULL) {
+                        _intback_missed();
+                }
+                return;
+        }
+
+        if ((_ireg1_base & IREG1_OPE_OFF) == 0) {
+                /* Rounded up: the hold is a minimum */
+                const uint32_t hold = ((INTBACK_VBLANK_IN_HOLD_US * count_1ms) + US_PER_MS - 1) / US_PER_MS;
+
+                while ((uint16_t)(cpu_frt_count_get() - _vblank_in_frc) < hold) {
+                }
+        }
+
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+        _intback_vblank();
+        cpu_intc_mask_set(level);
 }
 
 void
 smpc_peripheral_intback_issue(void)
 {
-        /* Not deferred: the VBLANK-IN's handler issues it, and a second one would find the first pending. */
-        if (!_initialized || !_intback_on || !_intback_deferred) {
+        /* Neither deferred nor after the callbacks: the VBLANK-IN's handler issues it, and a second one would find
+         * the first pending. */
+        if (!_initialized || !_intback_on || (!_intback_deferred && !_intback_after)) {
                 return;
         }
 
@@ -290,7 +372,7 @@ smpc_peripheral_intback_issue(void)
 }
 
 /* The INTBACK of a frame: a pending one counted and dropped once its time is over, then the new one issued. From
- * the VBLANK-IN's handler, or from smpc_peripheral_intback_issue at its level. */
+ * the VBLANK-IN's handler, at its start or its end, or from smpc_peripheral_intback_issue at its level. */
 static void
 _intback_vblank(void)
 {
