@@ -12476,6 +12476,40 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - bkeep goes against #284's rule as written, that the acknowledge clears the bit. The rule that gives these three
     rows and scu_ist's together is not known (#822 lists the disc that would separate the readings).
 
+### smpc_smc_claim is the library's own (#806, 15-12-2026)
+
+- **The gap:** `smpc_smc_claim` was public and gives this CPU's interrupts back before its caller writes COMREG,
+  #779's window for a caller whose interrupts aren't masked through that write. Only Janus's VBLANK-IN handler (masked
+  at level 15) and `smpc_race`'s controls took SF through it.
+- **Decided:** it is declared in the library's `smpc-internal.h`, not in `smpc/smc.h` (the issue's first option):
+  programs send with `smpc_smc_send`, `smpc_smc_hold` or a `smpc_smc_*_call`. `smpc_race`'s controls no longer use
+  it. The nested one (#779), which needs SF taken and the interrupts back before COMREG, keeps `raw.h`'s `raw_take`
+  under a TAS.B lock of its own (only the master sends there). The tail ones (#757) send with `smpc_smc_send`, SF
+  taken under Janus's lock and given back at once, as before. A lock of their own doesn't serve them: it keeps out no
+  handler of the other CPU, their SNDON goes out right at VBLANK-IN, and with `raw_take` the slave's tail control had
+  19 commands written over each other, which is #745's race and not the one it shows.
+- **Measured** (`smpc_race`, native emu-join's `chevoz_headless`, Windows, 49 of 49): `smpc_race_tail_control` 188
+  wrong answers and 0 dual issues, `smpc_race_slave_tail_control` 46 and 0; the controls on the claim, the same
+  library, 184 and 0, 47 and 0.
+
+### vdp_dma_enqueue says whether it queued the copy (#809, 15-12-2026)
+
+- **The gap:** `vdp_dma_enqueue` returned nothing: a copy the frame's list had no room for was dropped, and a
+  split copy (over 100000H) could be left half queued. liblayer2d's `sprite_vram_load` asked for the room itself.
+- **Decided:** `vdp_dma_enqueue` returns whether the copy was queued, and queues every transfer of it or none: the room
+  for all of them is asked first, with interrupts masked until the last is in. A refused copy leaves the list as it
+  was. A length of 0 takes no transfer and returns true. `VDP_DMA_XFER_COUNT` no longer wraps for a length near
+  SIZE_MAX. `sprite_vram_load` returns the answer and asks for nothing itself. The library's other callers
+  (`vdp2_scrn_back.c`, `vdp2_scrn_lncl.c`, `vdp2-async.inc`, liblayer2d's `window.c`) still ignore it, as before.
+- **The check:** `sdk/tests/dma_list.py`'s `dma_direct` fills the list (room for 4) and asks for a copy, a split copy
+  with room for one of its two transfers, and one of SIZE_MAX bytes. Its control, `dma_direct_enqueue_old`, calls
+  `vdp_dma_enqueue` as it was before. `sprite_vram`'s host test passes the refusal on. All pass on the native
+  (Windows); the control fails its 4 checks, the refusals of a full list, of the split copy and of SIZE_MAX bytes,
+  and the split copy queued after its first half was already in.
+- **The programs** (the 30 SH-2 samples, hashed before and after): all move, where #806 alone moves none. The asserts
+  below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
+  linked (hello's debug text flush grows 52 bytes).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -12483,6 +12517,23 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **One DSTA read for both of `scu_dma_config_set`'s waits, and `scu_dma_level_end_set` skipping an unchanged
+  callback** (15-12-2026, #812). Stepped on intf_f1_6400's frame 688 over 8 code layouts: one read for both waits (382
+  path instructions against 393), the end callback's slot read first (390) and a cached "slot holds NULL" per level
+  (378) were each slower at frame 688 in every layout (+5..+53, +17..+61, +16..+64 cycles), with a lower least margin;
+  on their own path in frame 689, 266-274, 270-316 and 232-260 cycles against 220-244. A function of nops that only
+  moves code moved frame 688 by 53 to 94 cycles: the path pays for the cache lines it fetches again every field, not
+  for its instructions. The frame's step already reads DSTA once (an idle level 1 reads only its flag). Not kept;
+  `scu_dma.c` says why at both places.
+
+- **The SMPC peripheral step after the program's callbacks in the V-blank-in handler** (15-12-2026, #813). ST-169-R1
+  ends INTBACK's window at V-BLANK-OUT (p. 17, figure 2.5 on p. 18, p. 56). Moved after the after callback, with
+  libsgl issuing its INTBACK from the V-blank-in instead of deferring it: on intf_f1_6800 the INTBACK went out 2906 to
+  3585 cycles after V-BLANK-OUT in 211 of 299 fields (intf_f2_6800: 2813 to 3473 in 205), and intf_f1_6400 had 447
+  cycles to spare at the latest; the same libsgl without the move put every INTBACK inside the window. The gain would
+  have been 543 cycles to slIntFunction's function (148 with libsgl deferring as it does). The callbacks are the
+  program's, of its own length: the step stays first, and `vdp_sync.c` says why at the call.
 
 - **The rotation tables' SCU DMA entries built once and refilled only when the tables move** (15-12-2026, #804). With
   33f222f6's two entries in the registers' indirect transfer, the "prebuilt" version (two aligned tables) took 1273
@@ -13916,37 +13967,49 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     DSTA's level bits and D0BK (#810), the 2-byte step outside the one configuration measured (#811), the SCU DMA
     start's 300 cycles (#812) and the SMPC step (#813) at the V-blank-in, #804's remainder, the frame DMA by DxFT
     (#814), the stage's stale ldscripts and specs (#815), the install-before-build message (#816).
-
-### smpc_smc_claim is the library's own (#806, 15-12-2026)
-
-- **The gap:** `smpc_smc_claim` was public and gives this CPU's interrupts back before its caller writes COMREG,
-  #779's window for a caller whose interrupts aren't masked through that write. Only Janus's VBLANK-IN handler (masked
-  at level 15) and `smpc_race`'s controls took SF through it.
-- **Decided:** it is declared in the library's `smpc-internal.h`, not in `smpc/smc.h` (the issue's first option):
-  programs send with `smpc_smc_send`, `smpc_smc_hold` or a `smpc_smc_*_call`. `smpc_race`'s controls no longer use
-  it. The nested one (#779), which needs SF taken and the interrupts back before COMREG, keeps `raw.h`'s `raw_take`
-  under a TAS.B lock of its own (only the master sends there). The tail ones (#757) send with `smpc_smc_send`, SF
-  taken under Janus's lock and given back at once, as before. A lock of their own doesn't serve them: it keeps out no
-  handler of the other CPU, their SNDON goes out right at VBLANK-IN, and with `raw_take` the slave's tail control had
-  19 commands written over each other, which is #745's race and not the one it shows.
-- **Measured** (`smpc_race`, native emu-join's `chevoz_headless`, Windows, 49 of 49): `smpc_race_tail_control` 188
-  wrong answers and 0 dual issues, `smpc_race_slave_tail_control` 46 and 0; the controls on the claim, the same
-  library, 184 and 0, 47 and 0.
-
-### vdp_dma_enqueue says whether it queued the copy (#809, 15-12-2026)
-
-- **The gap:** `vdp_dma_enqueue` returned nothing: a copy the frame's list had no room for was dropped, and a
-  split copy (over 100000H) could be left half queued. liblayer2d's `sprite_vram_load` asked for the room itself.
-- **Decided:** `vdp_dma_enqueue` returns whether the copy was queued, and queues every transfer of it or none: the room
-  for all of them is asked first, with interrupts masked until the last is in. A refused copy leaves the list as it
-  was. A length of 0 takes no transfer and returns true. `VDP_DMA_XFER_COUNT` no longer wraps for a length near
-  SIZE_MAX. `sprite_vram_load` returns the answer and asks for nothing itself. The library's other callers
-  (`vdp2_scrn_back.c`, `vdp2_scrn_lncl.c`, `vdp2-async.inc`, liblayer2d's `window.c`) still ignore it, as before.
-- **The check:** `sdk/tests/dma_list.py`'s `dma_direct` fills the list (room for 4) and asks for a copy, a split copy
-  with room for one of its two transfers, and one of SIZE_MAX bytes. Its control, `dma_direct_enqueue_old`, calls
-  `vdp_dma_enqueue` as it was before. `sprite_vram`'s host test passes the refusal on. All pass on the native
-  (Windows); the control fails its 4 checks, the refusals of a full list, of the split copy and of SIZE_MAX bytes,
-  and the split copy queued after its first half was already in.
-- **The programs** (the 30 SH-2 samples, hashed before and after): all move, where #806 alone moves none. The asserts
-  below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
-  linked (hello's debug text flush grows 52 bytes).
+- **Round sdk01-r8, 15-12-2026** (#806, #809, #812, #813, #815, #816: 6 issues closed). Three branches cut from main
+  a05dbc98, merged into `emu-join` in s484c's join worktree over origin/main 5c347aed (a fast-forward), in this order,
+  each by its tip: s08-vbl 36d59f09 (#812, #813), s08-api 4b60d103 (#806, #809), s08-build 72c84a21 (#815, #816). No
+  merge had a conflict. The coordinator's commit: the decisions entries of #806 and #809 moved into "Decisions in
+  force", #812's and #813's variants as dead hypotheses, and this entry.
+  - **Decided in the round:**
+    - #806 and #809: their entries above (smpc_smc_claim is the library's own, declared in smpc-internal.h;
+      vdp_dma_enqueue says whether it queued the copy, all of it or none).
+    - #812 and #813: both changes stay out, each reason written beside the code (scu_dma.c's two waits and end_set's
+      store; vdp_sync.c's SMPC step first in the V-blank-in handler, with ST-169-R1's pages); the variants measured
+      are the two dead hypotheses below.
+    - #815: the stage holds what the build-files.mk list, as of the last configure: headers, linker scripts and specs
+      files that configure didn't stage are taken out (stage_headers.py; its control on a05dbc98's tree
+      fails 5 checks).
+    - #816: an install before the build says what to build (it printed 244 files installed, then "file INSTALL cannot
+      find .../sdk/janus.vsix: File exists").
+    - #785 (not closed by this round, its last condition): the spec side's probe on the native with #785's change
+      gives cases 29 to 32 B4BF 30B2 97F3 F048, as the console; the control without the change gives D5A7 9657 6978
+      BA8C; cases 0 to 28 agree everywhere. Its last row (a 2-byte copy to work RAM-H, 2 past a long word) reads 226
+      on the console, 0 on the native with the change and 224 without it: #830.
+  - **Measured,** on 2271a1ff:
+    - Windows: build, 677 programs hashed, 677 of 677 moved since e001bce4 (every SH-2 program: vdp_dma_enqueue's
+      inline adds 52 bytes to __async_flush).
+    - Windows, four lanes, 57 min: the nine host tests on MSVC (mm, smpc, dram_cart, vdp2, gamemath, arp, cdfs,
+      sprite_vram, plane_banks); 76 emulator commands in three lanes, 65 ok and 11 controls failing as they must
+      (sgl_handover's clear, quiet and lost; sgl_system's empty, whole, word, twice and the intf-only intf_ist,
+      intf_null and intf_once; pong's control). Then, one at a time, 23 as expected: cdres, stage_headers' control
+      (a05dbc98's stage) failing and naming the build step, sgl_slave, sgl_sys and sgl_window with their controls,
+      sgl_system's tvmd and intback controls, the input sample's 14 cases.
+    - Linux (WSL, 3324 s): the same 677 hashes as Windows. The SDK build, the smpc and sprite_vram host tests with
+      gcc and clang, the docs check (PASS, 0 warnings) and its control, and 19 checks exit 0: smpc_race,
+      smpc_settime, smpc_intback_p2md, cart_intback, smem_intback, cdres, isr_setters, vdp_frame, vdp_sync,
+      sgl_handover, sgl_events, sgl_system (and --intf-only), sgl_slave, sgl_sys, sgl_window, dma_list,
+      stage_headers, crash_symbols_default. A first run was void: another round's Linux run had copied its own tree
+      into the same WSL copy (~/s484cjoin/src), so the build and checks were of that tree; the second run proves
+      the copy is the join's by an rsync dry run listing nothing before the build and again at the end.
+    - intf_f1_6400's margin, both platforms: 665 cycles (first mid frame; the later ones 980-997), as at
+      e001bce4.
+  - **Not run:** macOS, the console (#826 is the console run #813's notes ask for), the whole list's other emulator
+    checks (every SH-2 program's hash moved; those checks aren't the round's), the ext lane, emu's ctest (emu/
+    unchanged since 2be46715, whose ctest ran 85 of 85).
+  - **Filed:** #823 and #824 by s08-api (callers that drop a copy vdp_dma_enqueue refused; text_vdp1_load freeing VRAM
+    with a copy queued), then the sessions' proposals: #826 (libsgl's optimized INTBACK at the V-blank-in has no
+    console run), #827 (spec side: does SGL defer slIntFunction's INTBACK past the V-BLANK-OUT as libsgl does), #828
+    (scu_dma_level_unused_get returns a busy level), #829 (an install of a config never built succeeds without its
+    archives), #830 (the native's SCU DMA rounds the first long word down for a destination off a long word).
