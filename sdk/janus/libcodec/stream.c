@@ -2,9 +2,10 @@
  *    Name:         stream.c
  *    Description:  Streamed sound (#17): see stream.h. The drive's reads, the window in work RAM, the decoding and
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.1: read_again counted by its reason, and the last failed transfer, #821);
+ *    Modified:     15-12-2026 (0.2.2: a transfer the block answers WAIT is asked again; 0.2.1: read_again counted by
+ *                  its reason, and the last failed transfer, #821);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -53,6 +54,15 @@
 #define HALT_TRIES		200
 // The times a frame that isn't the expected one is read again from the disc.
 #define FRAME_TRIES		3
+// The times in a row one sector's Get Then Delete Sector Data is asked again when the block answers it with the WAIT
+// flag, before the sector is read again from the disc. A bound of ours, not a figure of the block's: the console's
+// CD-R run (#821) answered 0x63 with 0x83 (WAIT and PLAY) on most of the stream's sectors while the drive played, and
+// how long the block keeps answering WAIT isn't known; xfer_waits_most records the most it took.
+#define TRANSFER_TRIES		16
+// The status byte cd_block_transfer_data() returns when the block answered a command with the WAIT flag; Janus's
+// CD_STATUS_TIMEOUT (0xAA, cd-block_init.c, DRDY never came) has that bit too, so it's told apart by its value.
+//? A real status 0xAA (WAIT, PERI and FATAL at once) would read as the timeout; none has been seen.
+#define STATUS_TIMEOUT		0xAA
 // The CD block's registers read after a failed transfer (xfer_hirq, xfer_cr), offsets from CD_BLOCK() (scu/map.h), as
 // cd-block-internal.h has them, which isn't a public header.
 #define CD_REG16(off)		(*(volatile uint16_t *)CD_BLOCK(off))
@@ -404,6 +414,40 @@ _drive_release(void)
 	}
 }
 
+// Is ret, cd_block_transfer_data()'s return, a status byte with the WAIT flag? On the console (#821) the block
+// answered the stream's 0x63 with 0x83 and left HIRQ without DRDY or EHST: the command wasn't carried out and the
+// sector is still in the partition, so the same command is asked again.
+//? That WAIT means "not carried out, ask again" is read from that HIRQ and the CR2-CR4 status report, not from a
+// manual.
+static bool
+_transfer_waited(int ret)
+{
+	return (ret > 0) && (ret != CD_STATUS_REJECT) && (ret != STATUS_TIMEOUT) && ((ret & CD_STATUS_WAIT) != 0);
+}
+
+// One sector from the partition into the window, asked again while the block answers WAIT, up to TRANSFER_TRIES times
+// in a row: cd_block_transfer_data()'s last return.
+static int
+_sector_take(void)
+{
+	uint32_t waits = 0;
+	int ret;
+
+	for (;;) {
+		ret = cd_block_transfer_data(0, CODEC_STREAM_PARTITION, &_window[_decoder.put & (WINDOW_SIZE - 1)],
+		    SECTOR_SIZE);
+		if (!_transfer_waited(ret) || waits == TRANSFER_TRIES) {
+			break;
+		}
+		waits++;
+		_stats.xfer_waits++;
+	}
+	if (waits > _stats.xfer_waits_most) {
+		_stats.xfer_waits_most = waits;
+	}
+	return ret;
+}
+
 // Takes up to sectors sectors from the CD block into the window, one for each Get Then Delete Sector Data: what a
 // SAROO needs (docs/research.md).
 static void
@@ -414,8 +458,7 @@ _sectors_take(uint32_t sectors)
 		if (_decoder.put - (_decoder.get & ~(uint32_t)SECTOR_MASK) > WINDOW_SIZE - SECTOR_SIZE) {
 			return;
 		}
-		const int ret = cd_block_transfer_data(0, CODEC_STREAM_PARTITION,
-		    &_window[_decoder.put & (WINDOW_SIZE - 1)], SECTOR_SIZE);
+		const int ret = _sector_take();
 
 		if (ret != 0) {
 			_stats.again_transfer++;

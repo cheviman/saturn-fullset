@@ -2,9 +2,10 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.2: read_again counted by its reason, and the last failed transfer, #821);
+ *    Modified:     15-12-2026 (0.2.3: the transfers the block answered WAIT; 0.2.2: read_again counted by its reason,
+ *                  and the last failed transfer, #821);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
@@ -231,6 +232,11 @@ typedef struct codec_stream_stats {
 	uint32_t xfer_hirq;
 	/// CR1-CR4 read right after the last transfer that failed.
 	uint32_t xfer_cr[4];
+	/// The times the block answered a transfer with CD_STATUS_WAIT and it was asked again (#821): a WAIT left the sector
+	/// in the partition, so it's asked for again up to 16 times in a row before it counts in again_transfer.
+	uint32_t xfer_waits;
+	/// The most times in a row one sector's transfer was answered WAIT; 16, the bound, if one ran out.
+	uint32_t xfer_waits_most;
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
@@ -285,9 +291,9 @@ void codec_stream_update(void);
  */
 codec_stream_state_t codec_stream_state_get(void);
 
-/// @brief The play's figures so far; of the last one when none plays. A copy of 92 bytes.
+/// @brief The play's figures so far; of the last one when none plays. A copy of 100 bytes.
 ///
-/// @param stats Where the 92 bytes of play's figures are written.
+/// @param stats Where the 100 bytes of play's figures are written.
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.

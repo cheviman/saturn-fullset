@@ -5584,6 +5584,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     from Get Then Delete Sector Data to DRDY where the native takes 3, and HIRQ before the first transfer was 0DC1
     where the native's is 0DC5 (CSCT). So the block's commands and the read again's order aren't what stops it;
     which of the stream's own reasons to read again fires on the console is what its counts by reason measure.
+    They did: on the console every read again was a transfer that failed (music 82 and 93, the reads disc 11, the late
+    one 164; none fewer, more or frame), and the music sample 0.1.3's last one returned 0x83 with HIRQ 0D45 and CR1-CR4
+    8380 4101 0100 0159: Get Then Delete Sector Data answered with the WAIT flag while the drive played (status PLAY,
+    track 1, index 1, FAD 345), and left no DRDY or EHST, so it wasn't carried out and the sector stayed in the
+    partition. cd_reads' Janus pass transferred once the play had ended, with no sector coming in, and got no WAIT. The
+    stream now asks the same command again, up to 16 times in a row, before it reads again (stream.c 0.2.2), and counts
+    the waits and the most in a row. //? What makes the block answer WAIT (a sector coming into the buffer at that
+    moment, or something else) and how long it lasts aren't known; the native never answers WAIT, so it has no case.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.
