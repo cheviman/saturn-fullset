@@ -357,7 +357,9 @@ CMake uses.
 macOS can't do left out, and sh2eb-elf's gdb configured `--without-lzma` (below). macOS has no static C library,
 so a program can't be linked statically there: `CT_WANTS_STATIC_LINK` and `CT_WANTS_STATIC_LINK_CXX` are not set
 (and crosstool-ng's own `CT_CONFIGURE_has_static_link`, which its configure writes about the machine). The `-m1` multilib and the local
-patches are the same as on the other two.
+patches are the same as on the other two. m68k-elf's macOS configuration takes GCC's local patches too
+(`CT_PATCH_USE_LOCAL`, `CT_GCC_PATCH_ORDER="bundled,local"`), which its Linux and Windows ones don't: without `0003`
+its LTO plugin fails to link on a Mac as sh2eb-elf's did (15-12-2026). The other three patch only SH files.
 
 The SDK's macOS package is one universal folder (decided 09-12-2026 on #19): the toolchain is built on an arm64 Mac
 and on an x86_64 one, and [`tools/package/lipo_merge.py`](../../tools/package/lipo_merge.py) makes one folder of the
@@ -395,10 +397,10 @@ python3.14 sdk/toolchain/build.py --target sh2eb-elf --host macos
 (`CT_GDB_CROSS_EXTRA_CONFIG_ARRAY` in `native-macos.config`: Apple's clang searches `/usr/local`, and an old Homebrew's
 xz there gave `sh2eb-elf-gdb` a `liblzma.5.dylib` other Macs don't have; gdb uses LZMA only for a Linux binary's
 compressed debug section). `build.py` now ends by checking that every Mach-O of the toolchain links macOS's own
-libraries alone. `sh1/check.py` passes. The SDK built with that toolchain gives the same bytes as the Windows
-toolchain's build of the same commit in all 576 discs' `A.BIN` both have; the other 101 (tests/game2d, samples/music,
-stream, pong, primitives) need m68k-elf, not built on the Mac yet. `//?` Not run yet: m68k-elf on macOS, the arm64 half
-(CI's runner, after #661) and the universal folder of both. What is solved for macOS goes to libyaul-build-scripts as a
+libraries alone. `sh1/check.py` passes. m68k-elf built in 2449 s once its configuration took GCC's local patches
+(above), its Mach-O check clean too. The SDK built with both Mac toolchains (cf747939) gives the same bytes as the
+Windows toolchains' build of the same commit in all 677 discs' `A.BIN`. `//?` Not run yet: the arm64 half (CI's
+runner, after #661) and the universal folder of both. What is solved for macOS goes to libyaul-build-scripts as a
 PR (#19).
 
 ## build.py: the same steps on every machine
