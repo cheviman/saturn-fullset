@@ -4,11 +4,12 @@
  *                  slot it hands the A-bus back to the console's block as cd_auth does; on every path it turns the
  *                  block off and on, so the first Play is the one after a spin-up cd_auth measured (the control). Then
  *                  the cases: a read that leaves the drive paused at a FAD, and a Play some distance from there,
- *                  forward and back, near the disc's start, middle and end, and across the whole disc; and a Play
- *                  while the drive plays. Each Play is timed on the FRT from its write to the first CSCT and to PEND.
+ *                  forward and back, near the disc's start, middle and end, and across the whole disc; a Play
+ *                  while the drive plays; and Virtua Cop's own seek. 0.1.2 polls Get CD Status while each Play waits
+ *                  and keeps the statuses it gave, and keeps a game's disc to its data track. Each Play is timed on the FRT from its write to the first CSCT and to PEND.
  *                  Last, the second control: Auth Device and the Play after it. It writes what it measured to VDP2
  *                  VRAM, which sdk/tests/cd_play.py reads.
- *    Version:      0.1.0
+ *    Version:      0.1.2
  *    Created:      16-12-2026
  *    Modified:     16-12-2026
  *    Author:       Sebastian Toyos
@@ -25,7 +26,7 @@
 
 #include "cd_play_test.h"
 
-#define VERSION			"cd_play 0.1.0 (#833)"
+#define VERSION			"cd_play 0.1.2 (#833)"
 
 #define REG16(off)		(*(volatile uint16_t *)CD_BLOCK(off))
 #define SAROO_ID		(*(volatile uint16_t *)CP_SAROO_ID_ADDR)
@@ -37,6 +38,7 @@
 #define SMPC_SF_BUSY		0x01
 
 #define WORD_BITS		16
+#define BITS_PER_BYTE		8
 #define WORD_MASK		0xFFFFUL
 #define BYTE_MASK		0xFFUL
 #define STATUS_WORD_SHIFT	24	// a status word: the status byte above the FAD's 24 bits
@@ -86,7 +88,8 @@ static const play_case_t _cases[] = {
 	{ CP_KIND_PAUSE, CP_BASE_LAST, CP_BASE_FIRST, 0 },
 	{ CP_KIND_PLAYING, CP_BASE_MID, CP_BASE_MID, D_AHEAD },
 	{ CP_KIND_PLAYING, CP_BASE_MID, CP_BASE_MID, -D_SECOND },
-	{ CP_KIND_PLAYING, CP_BASE_MID, CP_BASE_MID, D_HUNDRED }
+	{ CP_KIND_PLAYING, CP_BASE_MID, CP_BASE_MID, D_HUNDRED },
+	{ CP_KIND_PAUSE, CP_BASE_FIXED, CP_BASE_FIXED, CP_FIXED_OFFSET }
 };
 
 _Static_assert(sizeof(_cases) / sizeof(_cases[0]) == CP_CASES, "CP_CASES is the table's length");
@@ -261,12 +264,14 @@ _drive_wait(uint32_t *word)
 	}
 }
 
-// Get TOC's words through DTR once DRDY comes, End Data Transfer; the lead-out's FAD, or 0.
+// Get TOC's words through DTR once DRDY comes, End Data Transfer; the lead-out's FAD, or 0. *data_end gets the first
+// audio track's FAD after track 1, or the lead-out's when there is none.
 static uint32_t
-_leadout(void)
+_leadout(uint32_t *data_end)
 {
 	uint32_t cr[4];
 	uint32_t leadout = 0;
+	uint32_t audio = 0;
 
 	_hirq_clear(CP_HIRQ_DRDY);
 
@@ -283,12 +288,21 @@ _leadout(void)
 
 			if ((w & 1) == 0) {
 				high = word;
-			} else if (w / 2 == CP_TOC_LEADOUT) {
-				leadout = ((high << WORD_BITS) | word) & CP_FAD_MASK;
+			} else {
+				const uint32_t entry = (high << WORD_BITS) | word;
+				const uint32_t track = w / 2;
+
+				if (track == CP_TOC_LEADOUT) {
+					leadout = entry & CP_FAD_MASK;
+				} else if ((track > 0) && (track < CP_TOC_TRACKS) && (entry != CP_TOC_NO_TRACK) && (audio == 0)
+				    && (((entry >> CP_TOC_CTRL_SHIFT) & CP_TOC_CTRL_DATA) == 0)) {
+					audio = entry & CP_FAD_MASK;
+				}
 			}
 		}
 	}
 	(void)_plain(CP_CMD_END_TRANSFER, cr);
+	*data_end = ((audio != 0) && (audio < leadout)) ? audio : leadout;
 	return leadout;
 }
 
@@ -341,6 +355,8 @@ _csct_wait(uint32_t count)
 
 // The timed Play of CP_PLAY_SECTORS from to, into slot: Get CD Status before it, the FRT from the write of CR1 to
 // the first CSCT and to PEND (its 16-bit steps added up, so no wrap is lost), the fields to PEND, Get CD Status after.
+// While it runs, Get CD Status goes out each time the block's last answer came (CMOK), and each status that differs
+// from the one before is kept with its tick, up to CP_SEQ_MAX.
 static void
 _timed(uint32_t *slot, uint32_t to)
 {
@@ -358,6 +374,11 @@ _timed(uint32_t *slot, uint32_t to)
 	uint32_t first = CP_TIMEOUT;
 	uint32_t pend = CP_TIMEOUT;
 	uint32_t csct = 0;
+	uint32_t seq = 0;
+	uint32_t seq_ticks[CP_SEQ_MAX];
+	uint32_t seq_count = 0;
+	uint32_t seq_last = CP_SEQ_NONE;
+	bool asked = false;
 
 	slot[CP_T_PLAY_CR1] = CP_TIMEOUT;
 	slot[CP_T_PEND_FIELDS] = CP_TIMEOUT;
@@ -377,6 +398,21 @@ _timed(uint32_t *slot, uint32_t to)
 			cr[2] = REG16(CP_CR3);
 			cr[3] = REG16(CP_CR4);
 			slot[CP_T_PLAY_CR1] = cr[0];
+		} else if ((slot[CP_T_PLAY_CR1] != CP_TIMEOUT) && ((hirq & CP_HIRQ_CMOK) != 0)) {
+			if (asked) {
+				const uint32_t st = (REG16(CP_CR1) >> CP_STATUS_SHIFT) & BYTE_MASK;
+
+				// CR4 read last: the block's reports go on once it is read (as _command).
+				(void)REG16(CP_CR4);
+				if ((st != seq_last) && (seq_count < CP_SEQ_MAX)) {
+					seq |= st << ((CP_SEQ_MAX - 1 - seq_count) * BITS_PER_BYTE);
+					seq_ticks[seq_count++] = ticks;
+				}
+				seq_last = st;
+			}
+			_hirq_clear(CP_HIRQ_CMOK);
+			_cr_write(CP_CMD_GET_STATUS, 0, 0, 0);
+			asked = true;
 		}
 		if ((hirq & CP_HIRQ_CSCT) != 0) {
 			if (first == CP_TIMEOUT) {
@@ -400,6 +436,14 @@ _timed(uint32_t *slot, uint32_t to)
 	slot[CP_T_PEND_US] = (pend == CP_TIMEOUT) ? CP_TIMEOUT
 	    : cpu_perf_ticks_us(pend, CPU_FRT_CLOCK_DIV_128, cpu_clock);
 	slot[CP_T_CSCT] = csct;
+	for (uint32_t i = seq_count; i < CP_SEQ_MAX; i++) {
+		seq |= CP_SEQ_NONE << ((CP_SEQ_MAX - 1 - i) * BITS_PER_BYTE);
+	}
+	slot[CP_T_SEQ] = seq;
+	for (uint32_t i = 0; i < CP_SEQ_MAX; i++) {
+		slot[CP_T_SEQ_US + i] = (i < seq_count) ? cpu_perf_ticks_us(seq_ticks[i], CPU_FRT_CLOCK_DIV_128, cpu_clock)
+		    : CP_TIMEOUT;
+	}
 	slot[CP_T_AFTER] = _status_word();
 }
 
@@ -487,7 +531,7 @@ _step_spinup(void)
 
 	_step("C: Reset Selector, TOC, Init");
 	(void)_plain(CP_CMD_RESET_SELECTOR | CP_RESET_ALL, cr);
-	_record[CP_W_LEADOUT] = _leadout();
+	_record[CP_W_LEADOUT] = _leadout(&_record[CP_W_DATA_END]);
 	(void)_command(CP_CMD_INIT, 0, 0, CP_INIT_CR4, cr);
 	_selector_reset();
 	_step("C: the Play after the spin-up");
@@ -505,6 +549,8 @@ _base(uint8_t base, uint32_t end)
 		return CP_DISC_FIRST_FAD + CP_INNER_OFFSET;
 	case CP_BASE_MID:
 		return (CP_DISC_FIRST_FAD + end) / 2;
+	case CP_BASE_FIXED:
+		return CP_FIXED_FAD;
 	case CP_BASE_OUTER:
 		return (end > CP_OUTER_MARGIN) ? (end - CP_OUTER_MARGIN) : 0;
 	default:
@@ -554,7 +600,7 @@ _case(uint32_t c, uint32_t rep, uint32_t end)
 static void
 _step_cases(void)
 {
-	const uint32_t end = _record[CP_W_LEADOUT];
+	const uint32_t end = _record[CP_W_DATA_END];
 
 	for (uint32_t c = 0; c < CP_CASES; c++) {
 		_record[CP_W_KIND + c] = _cases[c].kind;
@@ -609,8 +655,10 @@ _step_auth(void)
 // The lines: the path, the drive and the TOC, the two controls, the times' head, a line per case, the FADs' head, a
 // line per case.
 #define LINE_TIMES		5
-#define LINE_FADS		(LINE_TIMES + CP_CASES + 1)
-#define LINES			(LINE_FADS + CP_CASES)
+#define LINE_FADS		(LINE_TIMES + CP_CASES)	// 0.1.0 had one line more: a 24th case of garbage, and the last FAD line cut
+#define LINE_SEQS		(LINE_FADS + 1 + CP_CASES)
+#define LINES			(LINE_SEQS + 1 + CP_CASES)
+#define SEQ_SHOWN		3	// of CP_SEQ_MAX: what fits in 40 columns
 #define PAGES			((LINES + LINES_PER_PAGE - 1) / LINES_PER_PAGE)
 
 // Right-aligned digits of value into text[0..width), the rest spaces.
@@ -677,12 +725,12 @@ _st(uint32_t word)
 	return (word == CP_TIMEOUT) ? BYTE_MASK : (word >> STATUS_WORD_SHIFT);
 }
 
-// A case's label: where it starts (F first, I inner, M middle, O outer, L last; P while playing) and how far the
+// A case's label: where it starts (F first, I inner, M middle, O outer, L last, V Virtua Cop's FAD; P while playing) and how far the
 // Play goes from the FAD asked for, signed.
 static const char *
 _label(uint32_t c, char text[1 + OFFSET_WIDTH + 1])
 {
-	static const char bases[] = "FIMOL";
+	static const char bases[] = "FIMOLV";
 	const uint32_t *s = _slot(CP_SLOT_CASES + c);
 	const int32_t d = (int32_t)(s[CP_T_TO] - s[CP_T_FROM_REQ]);
 	const uint32_t magnitude = (uint32_t)((d < 0) ? -d : d);
@@ -732,7 +780,7 @@ _line(uint32_t n)
 	} else if (n == 1) {
 		dbgio_printf("sig %s up %s st %02lX %06lX end %06lX", _fields(_record[CP_W_SIG_FIELDS], f1),
 		    _fields(_record[CP_W_DRIVE_FIELDS], f2), _st(_record[CP_W_DRIVE]), _fad(_record[CP_W_DRIVE]),
-		    _record[CP_W_LEADOUT]);
+		    _record[CP_W_DATA_END]);
 	} else if (n == 2) {
 		_control_line("spinup", CP_SLOT_SPINUP);
 	} else if (n == 3) {
@@ -752,12 +800,27 @@ _line(uint32_t n)
 		    _ms(s2[CP_T_FIRST_US], t3), _ms(read, t4));
 	} else if (n == LINE_FADS) {
 		dbgio_printf("case    st from>Play   st after");
-	} else {
+	} else if (n < LINE_SEQS) {
 		const uint32_t c = n - LINE_FADS - 1;
 		const uint32_t *s0 = _slot(CP_SLOT_CASES + c);
 
 		dbgio_printf("%s %02lX %06lX>%06lX %02lX %06lX", _label(c, l), _st(s0[CP_T_FROM]), _fad(s0[CP_T_FROM]),
 		    s0[CP_T_TO], _st(s0[CP_T_AFTER]), _fad(s0[CP_T_AFTER]));
+	} else if (n == LINE_SEQS) {
+		dbgio_printf("case    status while waiting, ms");
+	} else {
+		const uint32_t c = n - LINE_SEQS - 1;
+		const uint32_t *s0 = _slot(CP_SLOT_CASES + c);
+
+		dbgio_printf("%s", _label(c, l));
+		for (uint32_t i = 0; i < SEQ_SHOWN; i++) {
+			const uint32_t st = (s0[CP_T_SEQ] >> ((CP_SEQ_MAX - 1 - i) * BITS_PER_BYTE)) & BYTE_MASK;
+
+			if (st == CP_SEQ_NONE) {
+				break;
+			}
+			dbgio_printf(" %02lX %s", st, _ms(s0[CP_T_SEQ_US + i], t1));
+		}
 	}
 }
 

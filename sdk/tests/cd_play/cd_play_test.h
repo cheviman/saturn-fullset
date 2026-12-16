@@ -3,7 +3,7 @@
  *    Description:  How long a Play takes before its first sector, by where the pickup is (#833): the registers, the
  *                  commands, the cases, the waits and where the disc leaves what it measured. The one source for
  *                  main.c and sdk/tests/cd_play.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.2
  *    Created:      16-12-2026
  *    Modified:     16-12-2026
  *    Author:       Sebastian Toyos
@@ -48,6 +48,12 @@
 #define CP_TOC_WORDS_MAX		204	// 102 entries of 32 bits: tracks 1-99, first, last, lead-out
 #define CP_TOC_LEADOUT			101	// the lead-out's entry, in 32-bit words
 #define CP_FAD_MASK			0xFFFFFFUL
+// A TOC entry's control/ADR byte is its top byte; control's bit 2 (0x40 in the byte) marks a data track. A game's
+// disc has its data in track 1 and its music after: the cases stay in the data, before the first audio track.
+#define CP_TOC_TRACKS			99
+#define CP_TOC_CTRL_SHIFT		24
+#define CP_TOC_CTRL_DATA		0x40UL
+#define CP_TOC_NO_TRACK			0xFFFFFFFFUL
 #define CP_STATUS_SHIFT			8
 #define CP_STATUS_MASK			0x0FUL	// CR1's upper byte, low nibble: the drive's status
 #define CP_STATUS_BUSY			0x00UL
@@ -102,9 +108,15 @@
 #define CP_BASE_MID			2
 #define CP_BASE_OUTER			3
 #define CP_BASE_LAST			4
+// Virtua Cop's read that the native's seek of cd_play 0.1.0's figures hung (#833's trace on the native, 16-12-2026):
+// a pause at FAD 0C88 after a Play that ended there, then Play from 0B7F (43 sectors there; the case times 16). With
+// Virtua Cop's disc in the drive this is the game's own seek.
+#define CP_BASE_FIXED			5
+#define CP_FIXED_FAD			0x0C88
+#define CP_FIXED_OFFSET			(0x0B7F - 0x0C88)
 
 // The cases run CP_REPS times, every case once before any runs again (each case takes each position in the run).
-#define CP_CASES			23
+#define CP_CASES			24
 #define CP_REPS				3
 
 // Waits, in fields (60 Hz NTSC), as cd_auth's.
@@ -133,6 +145,11 @@
 //	CP_T_PEND_FIELDS the fields to PEND (cd_auth's measure), or CP_TIMEOUT
 //	CP_T_CSCT	the CSCTs seen until PEND (two between two looks count once)
 //	CP_T_AFTER	Get CD Status after PEND: status << 24 | FAD
+//	CP_T_SEQ	the statuses Get CD Status gave while the Play ran, each one that differs from the one before it,
+//			up to CP_SEQ_MAX: the first in the top byte, CP_SEQ_NONE where there are fewer
+//	CP_T_SEQ_US	CP_SEQ_MAX words: microseconds from the Play's write to the Get CD Status answer that first
+//			gave each of them
+// Get CD Status goes out again and again while the Play runs (0.1.2), as a game polls while it waits.
 // While playing, the first CSCT may be a sector of the Play before: its PEND is what counts.
 #define CP_RECORD_OFFSET		0x5E000
 #define CP_PATH_NATIVE			0
@@ -147,7 +164,11 @@
 #define CP_T_PEND_FIELDS		6
 #define CP_T_CSCT			7
 #define CP_T_AFTER			8
-#define CP_T_WORDS			9
+#define CP_T_SEQ			9
+#define CP_T_SEQ_US			10
+#define CP_SEQ_MAX			4
+#define CP_SEQ_NONE			0xFFUL
+#define CP_T_WORDS			(CP_T_SEQ_US + CP_SEQ_MAX)
 
 // The slots: the control after the spin-up (Play of 16 from FAD 150 from the pause the drive came to after CDON: 14
 // and 16 fields to PEND on the console, cd_auth 0.1.0 and 0.1.1), the control after Auth Device (the same Play: 66
@@ -167,7 +188,8 @@
 #define CP_W_TOC_FIELDS			7
 #define CP_W_LEADOUT			8	// the lead-out's FAD
 #define CP_W_EFLS_FIELDS		9
-#define CP_W_KIND			10	// the cases' kind, base from, base to and offset: CP_CASES words each
+#define CP_W_DATA_END			10	// where the cases' disc ends: the first audio track's FAD, or the lead-out's
+#define CP_W_KIND			11	// the cases' kind, base from, base to and offset: CP_CASES words each
 #define CP_W_FROM_BASE			(CP_W_KIND + CP_CASES)
 #define CP_W_TO_BASE			(CP_W_FROM_BASE + CP_CASES)
 #define CP_W_OFFSET			(CP_W_TO_BASE + CP_CASES)
