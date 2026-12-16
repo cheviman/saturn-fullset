@@ -5082,6 +5082,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
     which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
     writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
+  - **The SAROO booting a CD-R from the console's own drive keeps its own library in** (#789, 16-12-2026, US Model 2,
+    SAROO in the slot, disc `2-789 save 0.1.1` from f75714af burned to CD-R and picked in the SAROO's menu from the
+    drive; one photo of the screen, no button held). The run was run 2 on both devices (`INT VERIFY SAVE_B: ok`,
+    `INT READ SAVE_B: 0 DIFFER`, the same on `CART`, `SAVE TEST DONE: ALL AS EXPECTED`), and the program's own read
+    of the console's internal backup memory said `SAVE_B NOT IN IT`. The cartridge answers settle it without that
+    read: the only cartridge in the slot was the SAROO, whose cartridge files are in its SD card's `SaroMems` format,
+    not the BIOS's, and only the SAROO's library has ever written there (30-11-2026's runs). So the SAROO
+    in the slot means the SAROO's library whichever way the disc boots, and #789's run needs the SAROO out of the
+    slot and the disc on the console's drive by other means (the swap trick or a modchip).
+    The line `BUP TABLE 00204C78 LIB 00200C78` read the same as the BIOS's library gives on the native, so where the
+    function table lands doesn't tell the two libraries apart: the SAROO's init leaves its table at the same place in
+    the program's work area. //? The internal memory's content before the run was not looked at in the BIOS's memory
+    manager (#789's step 0 was not done), so the `NOT IN IT` read has no console control yet that gives `IN IT`.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
