@@ -2042,12 +2042,15 @@ Sector Data and End Data Transfer at chosen moments (nothing in the partition, a
 itself), and at `codec/stream.c`'s pace (two back to back with the partition 32 deep, its ranges played again with
 32 still held), sends each again while it is answered WAIT and shows the WAITs, the longest run and the first WAIT's
 registers; END and BE, after the play ended, are the controls, where the console answered none. Its 0.1.0 got no WAIT
-anywhere on the console (16-12-2026), so 0.2.0 adds stream.c's pace; END and PEND also show the FRT ticks from the
-last sector to PEND. `tests/cd_replay.py` and
+anywhere on the console (16-12-2026), so 0.2.0 adds stream.c's pace, where the console answered none either; END and
+PEND also show the FRT ticks from the last sector to PEND (12,457 and 12,465 on the console). cd_wait.py judges every
+case by those answers. `tests/cd_replay.py` and
 `tests/cd_wait.py` build and run them on the console's drive. cd_replay judges every case by what the console's block
 did on 16-12-2026: a play again from the same start seeks back to it, keeps the sectors already in the buffer and
 delivers its count from the start again, answering BUSY with the FAD the pickup had reached; how many sectors land
-before the second Play and how long the seek takes are printed beside the console's, not judged (#833).
+before the second Play and how long the seek takes are printed beside the console's, not judged (#833). FAR is judged
+by the console too: its far seek held all 16 polls (BUSY, BUSY, then SEEK) with no sector, so the second Play never
+went out; the native passes it once #833's seek takes that long.
 
 ```
 python3 sdk/tests/cd_replay.py build/sdk

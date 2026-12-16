@@ -16,6 +16,9 @@ first sector for the second Play's count (NEXT's from the sector after the held 
 (status byte 00) with the FAD of the sector the pickup reads next, the file's sector m. The console's rows are printed
 beside each case. How many sectors land between the poll and the second Play, the FRT ticks to the next sector, CR1's
 low byte and Get CD Status's byte are the drive's timing, printed and not judged: a seek's length is #833's.
+FAR is judged by what 0.2.0 showed on the console: the far seek holds every poll (16, one a field) with no sector, so
+the loader's second Play never goes out and the 19 sectors come once; its polls are printed beside the console's
+(BUSY, BUSY, then SEEK). The native passes it once #833's seek takes that long.
 
     py sdk/tests/cd_replay.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--drive console|ode] [--keep <folder>] [--build-only]
@@ -36,16 +39,22 @@ FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
 
 CASES = ("CTL", "D8", "D4", "D1", "D0", "NEXT", "FAR")
 
-# The console's own block's rows, by case, from this disc's photo (16-12-2026): the sectors in the order taken, the
-# second Play's CR1-CR4, the FRT ticks from its answer to the next sector and Get CD Status's byte (None: not sent).
+# The console's own block's rows, by case, from 0.2.0's photo (16-12-2026, SAROO 5253 CTRL 3000): the sectors in the
+# order taken, the second Play's CR1-CR4, the FRT ticks from its answer to the next sector and Get CD Status's byte
+# (None: not sent). 0.1.0's photo of the same day had the same rule with other counts before the second Play: CTL
+# 00-07 00-17 (F4, 126164), D8 00-09 00-0A (113335), D4 00-03 00-0E (89923), D1 00 00-11 (ED, 109362), D0 00-12
+# (87762), NEXT 00-12 (115504).
 CONSOLE = {
-	"CTL": ("00-07 00-17", "0080 4101 0100 00F4", 126164, None),
-	"D8": ("00-09 00-0A", "0080 4101 0100 00F6", 113335, 0x03),
-	"D4": ("00-03 00-0E", "0080 4101 0100 00F0", 89923, 0x03),
-	"D1": ("00 00-11", "0080 4101 0100 00ED", 109362, 0x04),
-	"D0": ("00-12", "0000 4101 0100 00EC", 87762, 0x00),
-	"NEXT": ("00-12", "0080 4101 0100 00F0", 115504, 0x03),
+	"CTL": ("00-09 00-17", "0080 4101 0100 00F6", 113610, None),
+	"D8": ("00-09 00-0A", "0080 4101 0100 00F6", 114633, 0x03),
+	"D4": ("00-03 00-0E", "0080 4101 0100 00F0", 91280, 0x03),
+	"D1": ("00-02 00-11", "0080 4101 0100 00EF", 96573, 0x04),
+	"D0": ("00-12", "0000 4101 0100 00EC", 116237, 0x00),
+	"NEXT": ("00-12", "0080 4101 0100 00F0", 115782, 0x03),
 }
+
+# FAR's polls on the console (0.2.0): (status byte, count) for each of the 16; no sector came within them.
+CONSOLE_FAR_POLLS = [(0x00, 0), (0x00, 0)] + [(0x04, 0)] * 14
 
 # Status byte BUSY in CR1's high byte, as the console answered every second Play.
 STATUS_BUSY = 0x00
@@ -122,10 +131,17 @@ def main():
 			print("   polls (status, count): " + " ".join("timeout" if t == cp["CP_TIMEOUT"]
 				else f"{t >> h['RP_TIMELINE_SHIFT']:02X}:{t & 0xFFFF}" for t in polls)
 				+ f"; second Play after poll {cd_probe.ft(cp, at)}")
-			if at == cp["CP_NOT_WAITED"]:
-				print("   FAIL: no poll held a sector")
+			print("   console: " + " ".join(f"{st:02X}:{n}" for st, n in CONSOLE_FAR_POLLS)
+				+ "; no second Play; order 00-12")
+			if at != cp["CP_NOT_WAITED"]:
+				print(f"   FAIL: the console's FAR: no sector within the {h['RP_TIMELINE_POLLS']} polls (the far seek, #833)")
 				failed = True
-				continue
+			elif order != list(range(h["RP_D_COUNT"])):
+				print(f"   FAIL: the first Play's {h['RP_D_COUNT']} sectors in order")
+				failed = True
+			else:
+				print("   ok: the console's FAR")
+			continue
 		if name in CONSOLE:
 			rows, answer, gap, cstatus = CONSOLE[name]
 			print(f"   console: {rows}; second Play {answer}; {gap} ticks"
