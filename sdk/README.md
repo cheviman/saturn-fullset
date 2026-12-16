@@ -3121,7 +3121,8 @@ and may send one itself). The check,
 [`tests/intback_after`](tests/intback_after), runs a callback of 0, 1500 and 3500 us and reads the native's
 `--events`: every field whose callback ended before VBLANK-OUT has one INTBACK after it, in the window, and the ones
 that ran past it none. Its controls must fail: `intback_after_sends` sends past the window from `missed`, `intback_after_off` doesn't
-ask for the option.
+ask for the option. libsgl asks for it with slIntFunction's function set, and sends past VBLANK-OUT too, as SGL does
+(`sgl_system.py`'s intf_f1_6400 and intf_f1_6800).
 
 ```
 python3 sdk/tests/intback_after.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>

@@ -4,7 +4,7 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.12.0
+Version:      0.13.0
 Created:      28-11-2026
 Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
@@ -13,6 +13,7 @@ Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               14-12-2026 (0.10.0: the first VDP2 write, TVMD with the display off, and its control, #568)
               14-12-2026 (0.11.0: the frame's INTBACK and slCheckIntBackSet, and their control, #486, #561)
               15-12-2026 (0.12.0: intf_f1_6400's margin from the IST write to the V-blank-out, #804)
+              16-12-2026 (0.13.0: the frame's INTBACK with slIntFunction's function set, #835)
 Author:       Sebastian Toyos
 
 The expected values are read from spec/sgl/system.md at run time, never copied into this script, because the
@@ -99,6 +100,13 @@ V-blank-out, so what Janus does between the V-blank-in and the function decides 
 with --events, and every frame whose function call lasts the record's mid length gives the cycles from the IST write
 after it to the V-blank-out; the least must be INTF_MARGIN_MIN or more, so that a code move that eats the margin
 fails here and not by chance in the printed lines.
+Then the frame's INTBACK with the function set (#835), on intf_f1_6400 and intf_f1_6800's events over the same
+frames: every field whose function was called has one INTBACK, after the function's end and after 300 us from the
+V-blank-in (ST-169-R1 p.56, acquisition time optimized): before the V-blank-out where the function ended before it,
+and after it where the function ran past it, as SGL sends it there (libsgl's SGL exception). Where the function ends
+in the last 50 us before the V-blank-out, Janus sends none (its send would go past it) and the exception sends it:
+either side of it. intf_f1_6400's late fields end there, and their INTBACK goes past it, as SGL's does (#835: 12
+fields before the V-blank-out, 6 after it).
 
     py sdk/tests/sgl_system.py <reference> --intf-only
     py sdk/tests/sgl_system.py <reference> --control intf_once
@@ -250,6 +258,14 @@ FRAME_SMPC_SAID = re.compile(r"^- at \d+: SMPC: (SMPC SF 01, SMPC IREG2 ([0-9A-F
 IREG_ADDRESSES = {SMPC_BASE + 0x01 + 2 * k: k for k in range(3)}
 SMC_INTBACK = 0x10
 SYSTEM_MANAGER_VECTOR = 0x47
+# The frame's INTBACK with slIntFunction's function set (#835): the runs, and the classes of the function's end each
+# must have. In master cycles from the V-blank-in: INTF_HOLD is 300 us (ST-169-R1 p.56) at CLOCK_320_HZ,
+# INTF_VBLANK_OUT the V-blank-out in TV_320x224 (spec/sgl/system.md, slIntFunction), INTF_SEND Janus's time for the
+# send itself (INTBACK_SEND_US, smpc_peripheral.c): a function that ends that near the V-blank-out is "edge".
+INTF_INTBACK_RUNS = {"intf_f1_6400": ("short", "late"), "intf_f1_6800": ("short", "past")}
+INTF_HOLD = 300 * CLOCK_320_HZ // 1000000
+INTF_VBLANK_OUT = 66612
+INTF_SEND = 50 * CLOCK_320_HZ // 1000000
 FRAME_INTBACKS = 8
 FRAME_RUN = "224"
 
@@ -1084,6 +1100,87 @@ def intf_margins(lines, mid):
 	return margins
 
 
+def intf_intbacks(lines):
+	"""The fields in which slIntFunction's function was called, in --events lines: for each V-blank-in whose function
+	made its start and end marks, (end, [intbacks]), both in cycles from that V-blank-in: end the end mark's, intbacks
+	every INTBACK (COMREG 10H) written before the next V-blank-in (#835)."""
+	fields = []
+	vbi, marks, intbacks = None, [], []
+	for line in lines:
+		m = EVENT_LINE.match(line)
+		if not m:
+			continue
+		kind, _level, vector, addr, value, _pc, mc = m.groups()
+		mc = int(mc)
+		if kind == "irq":
+			if vector == VECTOR_VBLANK_IN:
+				if vbi is not None and len(marks) >= 2:
+					fields.append((marks[1] - vbi, intbacks))
+				vbi, marks, intbacks = mc, [], []
+		elif vbi is None:
+			continue
+		elif addr == ADDR_VER and kind.startswith("r"):
+			marks.append(mc)
+		elif kind.startswith("w") and int(addr, 16) == COMREG_ADDRESS and int(value, 16) & 0xFF == SMC_INTBACK:
+			intbacks.append(mc - vbi)
+	return fields
+
+
+def intf_intback_class(end):
+	"""Where a function ended, from the V-blank-in: short (within the 300 us), late (before the V-blank-out), edge
+	(in its last INTF_SEND) or past it."""
+	if end < INTF_HOLD:
+		return "short"
+	if end < INTF_VBLANK_OUT - INTF_SEND:
+		return "late"
+	return "edge" if end < INTF_VBLANK_OUT else "past"
+
+
+def check_intf_intback(run, dirs, runs):
+	"""The frame's INTBACK with slIntFunction's function set (#835), on INTF_INTBACK_RUNS: one in every field whose
+	function was called, in ST-169-R1's window where the function ended before the V-blank-out, after the V-blank-out
+	where it ran past it. Returns the failed runs."""
+	failed = 0
+	for name, needed in INTF_INTBACK_RUNS.items():
+		matches = [k for k, r in enumerate(runs) if r["name"] == name]
+		if not matches:
+			print(f"FAIL: records/intf.txt has no {name}")
+			failed += 1
+			continue
+		first, last = INTF_MARGIN_FRAMES
+		p = subprocess.run([str(run.path), str(dirs / f"sgl_system_intf_{matches[0]}.cue"), str(last), run.bios,
+			f"--events={first}-{last}"], capture_output=True, text=True)
+		if p.returncode:
+			print(f"FAIL {name} INTBACK: the emulator ended with code {p.returncode}\n{p.stderr[-1000:]}")
+			failed += 1
+			continue
+		fields = intf_intbacks(p.stdout.splitlines() + p.stderr.splitlines())
+		ends = {kind: 0 for kind in ("short", "late", "edge", "past")}
+		before = after = 0
+		bad = []
+		for end, intbacks in fields:
+			kind = intf_intback_class(end)
+			ends[kind] += 1
+			shown = f"function ended at {end}, INTBACK at {', '.join(str(x) for x in intbacks) or 'none'}"
+			if len(intbacks) != 1:
+				bad.append(shown)
+				continue
+			at = intbacks[0]
+			before += at < INTF_VBLANK_OUT
+			after += at >= INTF_VBLANK_OUT
+			if at < end or at < INTF_HOLD or (kind != "edge" and (at < INTF_VBLANK_OUT) != (kind != "past")):
+				bad.append(shown)
+		# intf_f1_6400's late fields may all end in the last INTF_SEND
+		missing = [kind for kind in needed if not (ends[kind] or (kind == "late" and ends["edge"]))]
+		verdict = "FAIL" if bad or missing else "ok  "
+		print(f"{verdict} {name} INTBACK: {len(fields)} fields with the function (ended short {ends['short']}, before "
+			f"the V-blank-out {ends['late']}, in its last 50 us {ends['edge']}, past it {ends['past']}); INTBACK before "
+			f"the V-blank-out {before}, after it {after}" + (f"; no field ended {', '.join(missing)}" if missing else "") +
+			(f"; {len(bad)} wrong, the first: {bad[0]}" if bad else ""))
+		failed += bool(bad or missing)
+	return failed
+
+
 def check_intf_margin(run, dirs, runs):
 	"""intf_f1_6400's least margin against INTF_MARGIN_MIN (#804): 1 when it fails, 0 when it holds."""
 	matches = [k for k, r in enumerate(runs) if r["name"] == INTF_MARGIN_RUN]
@@ -1243,6 +1340,7 @@ def main():
 		failed += check_intf(run, dirs, base, intf_runs)
 		if not args.control:
 			failed += check_intf_margin(run, dirs, intf_runs)
+			failed += check_intf_intback(run, dirs, intf_runs)
 		if intf_only:
 			print(f"FAIL {failed} runs" if failed else "ok")
 			return 1 if failed else 0

@@ -245,7 +245,7 @@ extern void vdp_frame_after_set(vdp_frame_t *frame, callback_handler_t handler, 
 
 /// @brief The program's work at every V-blank-out (step 8), after FBCR and the list, from the interrupt: work that
 /// would keep a long V-blank-in callback running past the V-blank-out, which then comes inside it and makes a
-/// frame's wait miss it (an SMPC command issued after slIntFunction's function, #486). Set with interrupts masked.
+/// frame's wait miss it (#486). Set with interrupts masked.
 /// NULL for none.
 /// @param frame The frame whose V-blank-out work is set.
 /// @param handler The work called at each V-blank-out, or NULL.

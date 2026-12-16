@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.13.1
+ *    Version:      0.14.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -20,6 +20,7 @@
  *                  14-12-2026 (0.12.0: the TV mode with the display off, the call's first VDP2 write, #568)
  *                  14-12-2026 (0.13.0: the transfer list's room, transfer.c's slTransferEntry, #788)
  *                  15-12-2026 (0.13.1: DMA_ScuMemCopy's write step is Janus's, the destination's, #795)
+ *                  16-12-2026 (0.14.0: with slIntFunction's function, the INTBACK after it, as SGL does, #835)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -151,20 +152,20 @@ static const smpc_peripheral_intback_t _sgl_intback = {
 	.deferred = false
 };
 
-/* With slIntFunction's function the INTBACK goes at the V-blank-out (vdp_frame_out_set): in records/intf.txt's mid
- * steps SGL's function runs from +297 to +64908 master cycles after the V-blank-in, the V-blank-out comes at +66612
- * and the INTBACK's writes at +68496, after it (#486). In intf_f1_6400's mid frames (measured on the native) ours runs
- * from about +1410 to +66030, and from +1792 to +66407 in the step's first. Issued from Janus's VBLANK-IN handler
- * the INTBACK made the function start later; between the function and the IST write, it pushed the write to +66910,
- * past the V-blank-out, which the write dropped; right after the IST write, it kept the handler running past
- * +66612, so the V-blank-out came inside it and slSynch, which waits for the V-blank-out after its V-blank-in, waited
- * for the next one. Each counted 7 calls in the step's 6 slSynch. //? In SGL's frames with a short function the
- * INTBACK's writes come at +11493, before the V-blank-out: what decides SGL's moment isn't measured. */
+/* With slIntFunction's function, SGL's INTBACK goes after it, from its V-blank-in work (#835): Janus's
+ * after_callbacks, which keeps it in ST-169-R1's window (p.17; p.56) and sends none where the function runs past
+ * V-BLANK-OUT, or ends in its last 50 us.
+ * SGL exception: there SGL sends it anyway, past V-BLANK-OUT: in 193 of 193 fields on intf_f1_6800, 5001 to 5410
+ * master cycles after it (#835); missed sends ours there too.
+ * Where it ends in the last 50 us before V-BLANK-OUT (intf_f1_6400, 6 fields) ours goes past it too, as SGL's
+ * does there. */
 static const smpc_peripheral_intback_t _sgl_intback_after_function = {
 	.status = false,
 	.optimized = true,
 	.ports_15byte = true,
-	.deferred = true
+	.deferred = false,
+	.after_callbacks = true,
+	.missed = smpc_peripheral_intback_issue
 };
 
 static const first_state_bytes_t _sgl_cells[] = {
@@ -248,13 +249,6 @@ _sgl_int_function_call(void *work __unused)
 	_sgl_int_function();
 }
 
-/* The frame's INTBACK at the V-blank-out when slIntFunction's function is set (_sgl_intback_after_function). */
-static void
-_sgl_intback_out(void *work __unused)
-{
-	smpc_peripheral_intback_issue();
-}
-
 /* slSynch's work at the frame's end, before the registers are asked for: the list closed in this frame's half, so
  * that the registers and the list are one frame's; and MsScreenDist written by the program does not last, slSynch
  * puts back slPerspective's (#257). */
@@ -320,7 +314,6 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 
 	vdp_frame_close_set(&_sgl_frame, _sgl_frame_close, NULL);
 	vdp_frame_after_set(&_sgl_frame, (_sgl_int_function != NULL) ? _sgl_int_function_call : NULL, NULL);
-	vdp_frame_out_set(&_sgl_frame, _sgl_intback_out, NULL);
 	vdp_frame_list_set(&_sgl_frame, _sgl_frame_list, NULL);
 }
 
