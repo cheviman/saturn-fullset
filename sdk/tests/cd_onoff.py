@@ -4,9 +4,10 @@ Name:         cd_onoff.py
 Description:  Builds sdk/tests/cd_onoff and runs its disc on the emulator (#280): the SMPC's CDOFF and CDON, as the disc
               asks them of the console's own CD block through SAROO's switch. Prints each step's values and judges
               only the disc's controls.
-Version:      0.1.1
+Version:      0.1.2
 Created:      04-12-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it judges only the controls (#280): the reference is the console's CD block, and what it answers is what the disc
@@ -48,9 +49,10 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664; the steps wait at most ~25 s when every wait runs out
-# (cd_onoff_test.h's CO_*_WAIT_FIELDS), so 2400 frames leave room for the ordinary run.
-FRAMES = 2400
+# SDK discs start their program near frame 664 with an ODE, about 855 with the console's drive this test runs (#634);
+# the steps wait at most ~25 s when every wait runs out (cd_onoff_test.h's CO_*_WAIT_FIELDS), so 2400 frames leave room
+# for the ordinary run.
+FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
 
 BYTE_MASK = 0xFF
 
@@ -163,6 +165,9 @@ def main():
 	if not args.build_only:
 		try:
 			run = framecheck.resolve_run(args)
+			# The drive is what this test measures: the console's own (#634), unless --drive asks for another.
+			if run.kind == "native" and not args.drive:
+				framecheck.use_drive(run, "console")
 		except ValueError as e:
 			print(f"cd_onoff: {e}")
 			return 2

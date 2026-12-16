@@ -6,9 +6,10 @@
 #               check is janus framecheck's (tools/frame/framecheck.c, #658), the one janus check runs in a project
 #               outside this repository, so htmlsaturn's frame.mjs, the native chevoz_headless and an SDK user's
 #               disc are judged alike. Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.2.1
+# Version:      0.3.0
 # Created:      22-11-2026
-# Modified:     13-12-2026 (0.2.1: a warning when the native wasn't built from this tree's emu/, #748),
+# Modified:     16-12-2026 (0.3.0: the native's drive, --drive or [emulator] drive, ode for the tests until #832, #634),
+#               13-12-2026 (0.2.1: a warning when the native wasn't built from this tree's emu/, #748),
 #               12-12-2026 (0.2.0: expected.json read and the frame checked by janus framecheck, #658),
 #               10-12-2026 (0.1.4: the PNG reader loaded once under a lock, whole before any thread sees it, #612)
 # Author:       Sebastian Toyos
@@ -29,6 +30,18 @@ from pathlib import Path
 
 import chipcheck
 import sources_stamp
+
+# The native's drives (its --drive, #634): the console's own with its measured times, the native's default since
+# 16-12-2026, and an ODE in its place, the native's drive before. The tests count their frames from power on with the
+# ODE's boot, and an SDK disc's program starts 169-177 frames later with the console's (#832): until they are
+# converted they run with TESTS_DRIVE, given to every headless this process starts, theirs too, through CHEVOZ_DRIVE.
+DRIVES = ("console", "ode")
+TESTS_DRIVE = "ode"
+# The frames the console's drive adds to an SDK disc's boot over the ODE: 169-177 on six samples (hello, files, tiles,
+# pong, palette, primitives; their program's first frame 682-688 with the ODE, 851-861 with the console's), 177
+# rounded up to ten. The tests that run the console's drive add it to their counts from power on.
+DRIVE_BOOT_FRAMES = 180
+DRIVE_ENV = "CHEVOZ_DRIVE"
 
 # The PNG reader is the asset sample's (sdk/samples/asset/make_expected.py), as emu/tests/compare/frame_png.py's:
 # one reader of the format, so the frames, the reference PNGs and the sample's picture are read alike.
@@ -184,13 +197,28 @@ class Run:
 	"""What a test runs on: kind is "native" (path the chevoz_headless executable) or "htmlsaturn" (path the
 	checkout), bios the BIOS file, cdblock_firmware the CD block's SH-1 firmware the native runs its board with
 	(#465), None for its high-level CD block."""
-	def __init__(self, kind, path, bios, cdblock_firmware=None, janus=None):
+	def __init__(self, kind, path, bios, cdblock_firmware=None, janus=None, drive=None):
 		self.kind, self.path, self.bios, self.cdblock_firmware = kind, path, bios, cdblock_firmware
 		self.janus = janus
+		self.drive = None
+		if drive:
+			use_drive(self, drive)
 
 	def __repr__(self):
 		board = ", CD block firmware %s" % self.cdblock_firmware if self.cdblock_firmware else ""
 		return "%s %s, BIOS %s%s" % (self.kind, self.path, self.bios, board)
+
+
+def use_drive(run, drive):
+	"""The native's drive for run (#634), "console" or "ode": run_emulator passes it as --drive, and CHEVOZ_DRIVE in
+	this process's environment gives it to every headless a test starts itself (#832). The tests that measure the
+	drive (cd_auth, cd_onoff, cd_reads) set the console's."""
+	if drive not in DRIVES:
+		raise ValueError("drive %s: console or ode" % drive)
+	if run.kind != "native":
+		raise ValueError("--drive: the drive is the native's (#634), not %s's" % run.kind)
+	run.drive = drive
+	os.environ[DRIVE_ENV] = drive
 
 
 def add_emulator_args(parser):
@@ -204,6 +232,9 @@ def add_emulator_args(parser):
 		"for htmlsaturn, its bios folder)")
 	parser.add_argument("--cdblock-firmware", metavar="FILE", help="the native's CD block on its SH-1 board with this "
 		"firmware (#465); 'none' for the high-level CD block (default: the config's [cdblock] firmware, else none)")
+	parser.add_argument("--drive", choices=DRIVES, help="the native's CD drive (#634): the console's own, with its "
+		"measured times, or an ODE in its place (default: the config's [emulator] drive, else ode until the tests take "
+		"the console's boot, #832)")
 
 
 def _config_path(value):
@@ -258,7 +289,10 @@ def resolve_run(args):
 		if kind != "native":
 			raise ValueError("--cdblock-firmware: the CD block's SH-1 board is the native's (#465), not %s's" % kind)
 		firmware = str(_config_path(firmware))
-	run = Run(kind, path, bios, firmware)
+	drive = getattr(args, "drive", None) or get("emulator", "drive")
+	if drive is None and kind == "native":
+		drive = TESTS_DRIVE
+	run = Run(kind, path, bios, firmware, drive=drive)
 	run.config = config   # where check_disc looks for [tools] janus (#658)
 	return run
 
@@ -318,6 +352,8 @@ def run_emulator(run, cue, frames, out_png, input_path=None, dump_dir=None, extr
 		cmd += ["--dump", str(dump_dir)]
 	if getattr(run, "cdblock_firmware", None):
 		cmd += ["--cdblock-firmware", run.cdblock_firmware]
+	if getattr(run, "drive", None):
+		cmd += ["--drive", run.drive]
 	if extra_args:
 		cmd += [str(a) for a in extra_args]
 	outputs_clear(out_png, dump_dir)

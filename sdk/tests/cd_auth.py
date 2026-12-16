@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/cd_auth and runs its disc on the emulator (#651):
               the boot ROM 1.003 makes it, asked of the console's own CD block after CDOFF and CDON (through SAROO's
               switch on a console), then the same read after Auth Device, the control. Prints each step and judges
               only the controls.
-Version:      0.1.1
+Version:      0.1.2
 Created:      10-12-2026
-Modified:     10-12-2026 (0.1.1: the second read with no Auth Device, HIRQ before each transfer)
+Modified:     16-12-2026 (0.1.2: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
+              10-12-2026 (0.1.1: the second read with no Auth Device, HIRQ before each transfer)
 Author:       Sebastian Toyos
 
 Why it judges only the controls (#651): the reference is the console's CD block, whose answer to a read with no Auth
@@ -42,9 +43,10 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664; the ordinary run (a CDOFF held a second, the block's ~27 fields to its
-# signature, the drive's spin-up, two reads and an Auth Device) takes a few hundred fields more.
-FRAMES = 3000
+# SDK discs start their program near frame 664 with an ODE, about 855 with the console's drive this test runs (#634);
+# the ordinary run (a CDOFF held a second, the block's ~27 fields to its signature, the drive's spin-up, two reads and
+# an Auth Device) takes a few hundred fields more.
+FRAMES = 3000 + framecheck.DRIVE_BOOT_FRAMES
 
 BYTE_MASK = 0xFF
 
@@ -210,6 +212,9 @@ def main():
 	if not args.build_only:
 		try:
 			run = framecheck.resolve_run(args)
+			# The drive is what this test measures: the console's own (#634), unless --drive asks for another.
+			if run.kind == "native" and not args.drive:
+				framecheck.use_drive(run, "console")
 		except ValueError as e:
 			print(f"cd_auth: {e}")
 			return 2
