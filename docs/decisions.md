@@ -5632,6 +5632,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the frame and loops, the position, the sector, WAITs and after-the-data WAITs (DRDY up: End Data Transfer's) of
     its window slot and of the one before, and the slot's first 8 bytes; the broken disc's control gives frame 7 at
     0x7120, sectors 14 and 13, and sector 14's first bytes, as the file has them.
+    Music 0.1.5 on the console (video, 16-12-2026): 2 loops, 3 frames read again (the first loop's jump once, the
+    second's twice), 130 waits, at most 7 in a row, none after the data, no transfer failed. The first bad header,
+    `3855C9B5 9D422756`, was the loop's frame 18 in loop 1, at 0x392D8 (728 into its slot); the slot had MUSIC.QOA's
+    sector 36, the one before it sector 113 (the file's last), neither with a WAIT; the slot's first 8 bytes were
+    zero, where sector 36 has `30113C07 056A8080`. Those 8 bytes of the header are sector 36's at 632 (the disc's only
+    copy, LBA 165), 96 bytes before the frame. So the slot held sector 36 from its 97th byte on, after 96 bytes that
+    are sector 113's last ones, the zeros after the file's end; 0.1.4's are the same with 48: sector 104's last 48
+    bytes, then sector 105. **The transfer's first words were the previous sector's last ones again, and its own came
+    that many words late**, which is the SH-2 reading DTR before the sector was there; End Data Transfer drops the
+    rest, so the next slot is right. Janus's transfer waited for DRDY or EHST after the 0x63, which clears EHST but
+    not DRDY, and the console's block takes 46-125 FRT ticks to DRDY (cd_reads above): an EHST of the last End Data
+    Transfer that comes after the 0x63 has cleared it, or a DRDY of it that comes after Janus cleared it, ends the
+    wait early. Since 16-12-2026 the 0x63 clears DRDY too and the transfer waits for DRDY alone (the DMAC variant
+    already did). //? Which flag it was isn't measured: stream.c 0.2.4 counts the sectors whose first 0x63 found EHST
+    down or DRDY up (xfer_ehst_down, xfer_drdy_up), and music 0.1.6 shows them.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.

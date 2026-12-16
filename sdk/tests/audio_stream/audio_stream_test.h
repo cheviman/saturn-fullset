@@ -2,9 +2,10 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.1.3: where the first bad header was; 0.1.2: the transfers answered WAIT;
+ *    Modified:     16-12-2026 (0.1.4: the flags found before each sector's transfer, #821);
+ *                  15-12-2026 (0.1.3: where the first bad header was; 0.1.2: the transfers answered WAIT;
  *                  0.1.1: read_again by its reason, #821);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
@@ -75,7 +76,7 @@
 #define AST_W_STATE		4
 // codec_stream_stats_t, in its order.
 #define AST_W_STATS		5
-#define AST_STATS_WORDS		32
+#define AST_STATS_WORDS		34
 // The feed, at the last look: its address, and its block, its offset and the block the slot is in (ENTERED).
 #define AST_W_FEED		(AST_W_STATS + AST_STATS_WORDS)
 #define AST_W_BLOCK		(AST_W_FEED + 1)

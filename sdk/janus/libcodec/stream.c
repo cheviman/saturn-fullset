@@ -2,9 +2,10 @@
  *    Name:         stream.c
  *    Description:  Streamed sound (#17): see stream.h. The drive's reads, the window in work RAM, the decoding and
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.3: the WAITs that came after the data, and where the first bad header was; 0.2.2: a
+ *    Modified:     16-12-2026 (0.2.4: the flags HIRQ has before each sector's transfer, #821);
+ *                  15-12-2026 (0.2.3: the WAITs that came after the data, and where the first bad header was; 0.2.2: a
  *                  transfer the block answers WAIT is asked again; 0.2.1: read_again counted by its reason, and the
  *                  last failed transfer, #821);
  *                  01-12-2026
@@ -75,6 +76,9 @@
 // HIRQ's DRDY (cd-block-internal.h): up while a transfer's data waits in DTR. A WAIT with it up answered End Data
 // Transfer, after the sector's words were read; one with it down answered Get Then Delete Sector Data, before them.
 #define HIRQ_DRDY		0x0002U
+// HIRQ's EHST (cd-block-internal.h): End Data Transfer sets it once the sector is out of the partition. Down before a
+// sector's Get Then Delete Sector Data, the last one's is still to come (xfer_ehst_down, #821).
+#define HIRQ_EHST		0x0080U
 // A window slot's record (_slot_info, codec_stream_stats_t's bad_slot): the file's sector in its low 16 bits, the
 // WAITs its transfer had before it went through, and how many of those came after the data.
 #define SLOT_WAITS_SHIFT	16
@@ -448,6 +452,16 @@ _sector_take(void)
 	uint32_t ends = 0;
 	int ret;
 
+	// What a transfer's wait could take for its own before the command: music 0.1.5 on the console had a sector 96
+	// bytes late at each loop, read before its data was in DTR (#821).
+	const uint16_t hirq = CD_REG16(CD_HIRQ);
+
+	if ((hirq & HIRQ_EHST) == 0) {
+		_stats.xfer_ehst_down++;
+	}
+	if ((hirq & HIRQ_DRDY) != 0) {
+		_stats.xfer_drdy_up++;
+	}
 	for (;;) {
 		ret = cd_block_transfer_data(0, CODEC_STREAM_PARTITION, &_window[_decoder.put & (WINDOW_SIZE - 1)],
 		    SECTOR_SIZE);
