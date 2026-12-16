@@ -6,13 +6,14 @@
  *
  * Modified:     13-12-2026 (Sebastian Toyos: SF taken with interrupts masked, so a command can't meet the INTBACK
  *               sent at VBLANK-IN, #556)
- *               13-12-2026 (Sebastian Toyos: SF taken through smpc_smc_claim, which keeps the other CPU out too, #745)
+ *               13-12-2026 (Sebastian Toyos: SF taken through a claim that keeps the other CPU out too, #745)
  *               14-12-2026 (Sebastian Toyos: smpc_smc_call holds the lock until OREG31 is read, smpc_smc_hold, #757)
  *               14-12-2026 (Sebastian Toyos: the parameters and COMREG written under the take's mask, smpc_smc_send and
  *               smpc_smc_hold, #779)
  *               14-12-2026 (Sebastian Toyos: smpc_smc_abandon, a failed CPU's lock given back, #778)
  *               15-12-2026 (Sebastian Toyos: INTBACK's IREG1 mask keeps bit 7, P2MD1, #791; smpc_smc_wait only waits,
  *               without the SF take it had with enter, #792)
+ *               15-12-2026 (Sebastian Toyos: the claim alone, without a command, is the library's own, #806)
  */
 
 #ifndef _JANUS_SMPC_SMC_H_
@@ -97,23 +98,9 @@ typedef enum cpu_smpc_cmd {
 /// INTBACK's IREG2, always F0H (ST-169-R1, INTBACK's parameters, p. 38).
 #define SMPC_SMC_INTBACK_IREG2 0xF0
 
-/// @brief One try at taking the SMPC for a command: reads SF and, when it reads 0, sets it to 1 for the caller, with
-/// this CPU's interrupts masked and the other CPU kept out by a lock (smpc_smc.c, #745).
-/// @chip SMPC (SF), SH-2 (SR's interrupt mask, TAS.B)
-///
-/// @param spin true to wait while the other CPU holds the lock (for its claim, or for a whole command it holds,
-/// smpc_smc_hold()), with this CPU's interrupts as they are; false to give up then, or while a hold of this CPU's
-/// own is waiting for its result (the VBLANK-IN handler's one try).
-/// @return true when SF read 0 and is now the caller's, who writes the parameters and COMREG next.
-///
-/// @warning The claim gives this CPU's interrupts back as they were before it returns. A handler of this CPU's that
-/// comes before the caller's COMREG write and sends a command waits for good for an SF no command will clear (#779):
-/// a caller whose interrupts aren't masked through that write (Janus's VBLANK-IN handler's are, at its level 15)
-/// sends with smpc_smc_send() or smpc_smc_hold(), which write the command under the claim's own mask.
-extern bool smpc_smc_claim(bool spin);
-
-/// @brief Sends a command: waits for SF to read 0, takes it as smpc_smc_claim(true) does, and writes the parameters
-/// and COMREG before this CPU's interrupts are as they were again (#779), then gives the lock back.
+/// @brief Sends a command: waits for SF to read 0, takes it with this CPU's interrupts masked and the other CPU kept
+/// out by a lock (smpc_smc.c, #745), and writes the parameters and COMREG before this CPU's interrupts are as they
+/// were again (#779), then gives the lock back.
 /// @chip SMPC (SF, IREG, COMREG), SH-2 (SR's interrupt mask, TAS.B)
 ///
 /// A handler of this CPU's that sends a command comes before SF's take, and its command goes out first, or after

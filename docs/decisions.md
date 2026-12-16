@@ -12214,8 +12214,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   read the result and `smpc_smc_release`, as `smpc_smc_call` does. The controls of smpc_race keep a raw path of their
   own, `sdk/tests/smpc_race/raw.h`'s `raw_take`, the old loop built on `smpc_smc_claim`, which stays public for
   Janus's VBLANK-IN handler (its interrupts are masked through its COMREG write at level 15).
-  //? `smpc_smc_claim` is still public and has the same window for a caller whose interrupts aren't masked through
-  its COMREG write (smc.h's @warning says so). The tests no longer need it except the controls.
+  `smpc_smc_claim` had the same window for a caller whose interrupts aren't masked through its COMREG write; since
+  #806 (below) it isn't public, and `raw_take` has a lock of its own.
 - **The check for #791** (`sdk/tests/smpc_intback_p2md.py`, native emu-join's `chevoz_headless` of 07204196's emu/,
   BIOS 1.01a U, Windows): a 6P multitap of six pads on each port makes the result 38 bytes (port status 16H, then
   each tap's ID 02H and two bytes, 19 a port: figure 3.10, tables 3.21 and 3.10) against a batch's 32 OREGs. Both
@@ -13916,3 +13916,37 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     DSTA's level bits and D0BK (#810), the 2-byte step outside the one configuration measured (#811), the SCU DMA
     start's 300 cycles (#812) and the SMPC step (#813) at the V-blank-in, #804's remainder, the frame DMA by DxFT
     (#814), the stage's stale ldscripts and specs (#815), the install-before-build message (#816).
+
+### smpc_smc_claim is the library's own (#806, 15-12-2026)
+
+- **The gap:** `smpc_smc_claim` was public and gives this CPU's interrupts back before its caller writes COMREG,
+  #779's window for a caller whose interrupts aren't masked through that write. Only Janus's VBLANK-IN handler (masked
+  at level 15) and `smpc_race`'s controls took SF through it.
+- **Decided:** it is declared in the library's `smpc-internal.h`, not in `smpc/smc.h` (the issue's first option):
+  programs send with `smpc_smc_send`, `smpc_smc_hold` or a `smpc_smc_*_call`. `smpc_race`'s controls no longer use
+  it. The nested one (#779), which needs SF taken and the interrupts back before COMREG, keeps `raw.h`'s `raw_take`
+  under a TAS.B lock of its own (only the master sends there). The tail ones (#757) send with `smpc_smc_send`, SF
+  taken under Janus's lock and given back at once, as before. A lock of their own doesn't serve them: it keeps out no
+  handler of the other CPU, their SNDON goes out right at VBLANK-IN, and with `raw_take` the slave's tail control had
+  19 commands written over each other, which is #745's race and not the one it shows.
+- **Measured** (`smpc_race`, native emu-join's `chevoz_headless`, Windows, 49 of 49): `smpc_race_tail_control` 188
+  wrong answers and 0 dual issues, `smpc_race_slave_tail_control` 46 and 0; the controls on the claim, the same
+  library, 184 and 0, 47 and 0.
+
+### vdp_dma_enqueue says whether it queued the copy (#809, 15-12-2026)
+
+- **The gap:** `vdp_dma_enqueue` returned nothing: a copy the frame's list had no room for was dropped, and a
+  split copy (over 100000H) could be left half queued. liblayer2d's `sprite_vram_load` asked for the room itself.
+- **Decided:** `vdp_dma_enqueue` returns whether the copy was queued, and queues every transfer of it or none: the room
+  for all of them is asked first, with interrupts masked until the last is in. A refused copy leaves the list as it
+  was. A length of 0 takes no transfer and returns true. `VDP_DMA_XFER_COUNT` no longer wraps for a length near
+  SIZE_MAX. `sprite_vram_load` returns the answer and asks for nothing itself. The library's other callers
+  (`vdp2_scrn_back.c`, `vdp2_scrn_lncl.c`, `vdp2-async.inc`, liblayer2d's `window.c`) still ignore it, as before.
+- **The check:** `sdk/tests/dma_list.py`'s `dma_direct` fills the list (room for 4) and asks for a copy, a split copy
+  with room for one of its two transfers, and one of SIZE_MAX bytes. Its control, `dma_direct_enqueue_old`, calls
+  `vdp_dma_enqueue` as it was before. `sprite_vram`'s host test passes the refusal on. All pass on the native
+  (Windows); the control fails its 4 checks, the refusals of a full list, of the split copy and of SIZE_MAX bytes,
+  and the split copy queued after its first half was already in.
+- **The programs** (the 30 SH-2 samples, hashed before and after): all move, where #806 alone moves none. The asserts
+  below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
+  linked (hello's debug text flush grows 52 bytes).

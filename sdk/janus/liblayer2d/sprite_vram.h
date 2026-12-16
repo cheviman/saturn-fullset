@@ -103,13 +103,13 @@ int sprite_vram_free(sprite_vram_kind_t kind, void *addr);
 bool sprite_vram_free_get(uint32_t *free);
 
 /// Queues the copy of size bytes from src to dst (in VDP1 VRAM) for the next VBLANK-IN. src is read then,
-/// not now, so it must stay as it is until that VBLANK-IN has passed. false when Janus's queue is full
+/// not now, so it must stay as it is until that VBLANK-IN has passed. false when Janus's queue hasn't room for it
 /// this frame, and nothing is queued.
 ///
 /// @param dst The VDP1 VRAM address to copy to.
 /// @param src The source address to copy from; must remain valid until the next VBLANK-IN.
 /// @param size The number of bytes to copy.
-/// @return true when the transfer was queued, false when the DMA queue is full.
+/// @return true when the whole load was queued, false when the DMA queue hasn't room for it.
 bool sprite_vram_load(void *dst, const void *src, uint32_t size);
 
 __END_DECLS

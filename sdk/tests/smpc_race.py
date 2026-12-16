@@ -4,12 +4,13 @@ Name:         smpc_race.py
 Description:  A program's SMPC commands against the INTBACK Janus sends at VBLANK-IN (#556), on the native emulator:
               builds sdk/tests/smpc_race, runs its discs with --sci-out and --events, and counts in the events the
               commands written to COMREG while the one before them hadn't been seen ending
-Version:      0.4.0
+Version:      0.4.1
 Created:      13-12-2026
 Modified:     13-12-2026
               13-12-2026 (0.2.0: the slave's discs, #745)
               14-12-2026 (0.3.0: the tail discs, #757)
               14-12-2026 (0.4.0: the nested discs, #779)
+              15-12-2026 (0.4.1: the tail's controls send with smpc_smc_send; raw.h is nested.c's, #806)
 Author:       Sebastian Toyos
 
 Why it is built this way (#556): the reference is ST-169-R1, not the emulator's output.
@@ -33,8 +34,8 @@ Why it is built this way (#556): the reference is ST-169-R1, not the emulator's 
   at the COMREG write), so an INTBACK that Janus's VBLANK-IN handler sends after SF reads 0 and before the caller
   reads OREG31 gives the caller INTBACK's code.
   smpc_race_tail and smpc_race_slave_tail send the commands as Janus does (smpc_smc_call keeps the lock until OREG31
-  is read); smpc_race_tail_control and smpc_race_slave_tail_control as smpc_smc_call did before #757 (SF taken under
-  the lock, OREG31 read after the lock is given back): they must show wrong answers, or the sweep met no INTBACK in
+  is read); smpc_race_tail_control and smpc_race_slave_tail_control as smpc_smc_call did before #757 (smpc_smc_send, SF
+  taken under the lock, then OREG31 read with nothing held): they must show wrong answers, or the sweep met no INTBACK in
   that window and proves nothing.
 - The nested discs (#779, nested.c): once SF is taken, only a command clears it (ST-169-R1, 2.2, p. 13), so a handler
   that comes between SF's take and the COMREG write and sends a command waits for good. The master's FRT compare is

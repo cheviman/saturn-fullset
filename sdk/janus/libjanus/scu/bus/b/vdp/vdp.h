@@ -80,25 +80,28 @@ extern void vdp_sync_vblank_in_after_set(callback_handler_t callback_handler,
  * of 7104 bytes, of which 3008 arrived, was measured there. On the native since, one level-1 indirect entry of 7104
  * bytes moves all of them, and a direct level-1 transfer of the same count 3008 (sdk/tests/dma_list.py, dma_direct;
  * #796). vdp_dma_enqueue queues a copy past 100000H as transfers of at most VDP_DMA_XFER_MAX bytes, each a request of
- * the queue. */
+ * the queue: all of them or none (#809). */
 /// @brief The most bytes one transfer of the queue moves (100000H): an indirect entry's byte count has 20 bits.
 #define VDP_DMA_XFER_MAX (SCU_DMA_INDIRECT_LEN_MAX)
 
 /* The queue's requests a copy of len bytes takes. */
 /// @brief The number of the queue's requests a copy of len bytes takes.
 /// @param len The total number of bytes to copy.
-#define VDP_DMA_XFER_COUNT(len) (((len) + VDP_DMA_XFER_MAX - 1) / VDP_DMA_XFER_MAX)
+#define VDP_DMA_XFER_COUNT(len) (((len) / VDP_DMA_XFER_MAX) + (((len) % VDP_DMA_XFER_MAX) != 0))
 
-/// @brief Enqueues a DMA copy, splitting it into transfers of at most VDP_DMA_XFER_MAX.
+/// @brief Queues a DMA copy for the next V-blank-in, splitting it into transfers of at most VDP_DMA_XFER_MAX: all of
+/// them, or none.
 /// @param dst The destination address.
 /// @param src The source address.
 /// @param len The number of bytes to copy.
+/// @return true when every transfer of the copy is queued, and when len is 0 (nothing to copy, nothing queued); false
+/// when the list hasn't room for all of them: the list is then left as it was, with nothing of the copy in it.
 /// @par Example
 /// @code{.c}
 /// static uint8_t cells[0x2000];
-/// vdp_dma_enqueue((void *)VDP2_VRAM_ADDR(0, 0), cells, sizeof(cells));
+/// bool queued = vdp_dma_enqueue((void *)VDP2_VRAM_ADDR(0, 0), cells, sizeof(cells));
 /// @endcode
-extern void vdp_dma_enqueue(void *dst, const void *src, size_t len);
+extern bool vdp_dma_enqueue(void *dst, const void *src, size_t len);
 
 /* The queue is the frame's transfer list: what a program queues during a frame the SCU copies at the next
  * V-blank-in, right after the VDP2 registers' commit (vdp_sync.c's V-blank-in handler; vdp_frame.h's hand-over puts

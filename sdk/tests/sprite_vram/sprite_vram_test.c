@@ -7,6 +7,7 @@
  *    Version:      0.1.1
  *    Created:      21-11-2026
  *    Modified:     14-12-2026 (0.1.1: vdp_dma_capacity_get, the queue's capacity, #788)
+ *                  15-12-2026 (0.1.2: vdp_dma_enqueue says whether it queued, sprite_vram_load passes it on, #809)
  *    Author:       Sebastian Toyos
  */
 
@@ -92,8 +93,7 @@ static void partitions_default(void) {
 }
 
 // Janus's DMA queue as vdp_sync.c keeps it: DMA_QUEUE_REQUESTS_MAX_COUNT requests, run at VBLANK-IN.
-// A request past them is dropped by dma_queue_enqueue, and vdp_dma_enqueue doesn't say so: g_dma_dropped
-// counts them, and the layer must never cause one.
+// A copy the queue has no room for is refused, with nothing of it queued (#809): every load here is one request.
 typedef struct dma_request {
 	void *dst;
 	const void *src;
@@ -102,26 +102,16 @@ typedef struct dma_request {
 
 static dma_request_t g_dma_queue[DMA_QUEUE_REQUESTS_MAX_COUNT];
 static uint32_t g_dma_count;
-static uint32_t g_dma_dropped;
 
-void vdp_dma_enqueue(void *dst, const void *src, size_t len) {
+bool vdp_dma_enqueue(void *dst, const void *src, size_t len) {
 	if (g_dma_count == DMA_QUEUE_REQUESTS_MAX_COUNT) {
-		g_dma_dropped++;
-		return;
+		return false;
 	}
 	g_dma_queue[g_dma_count].dst = dst;
 	g_dma_queue[g_dma_count].src = src;
 	g_dma_queue[g_dma_count].len = len;
 	g_dma_count++;
-}
-
-uint32_t vdp_dma_count_get(void) {
-	return g_dma_count;
-}
-
-// The queue's capacity: this queue's, Janus's first one (#788).
-uint32_t vdp_dma_capacity_get(void) {
-	return DMA_QUEUE_REQUESTS_MAX_COUNT;
+	return true;
 }
 
 // VBLANK-IN: the queue's copies are made, in order, and the queue is emptied.
@@ -134,7 +124,6 @@ static void vblank_in(void) {
 
 static void dma_reset(void) {
 	g_dma_count = 0;
-	g_dma_dropped = 0;
 }
 
 // Global failure flag: main returns 1 if any check set it.
@@ -715,8 +704,8 @@ static int check_load(void) {
 	if (g_dma_count != 0) {
 		return failf(name, "after VBLANK-IN the queue holds %u requests, not 0", (unsigned)g_dma_count);
 	}
-	// The queue's room: DMA_QUEUE_REQUESTS_MAX_COUNT requests a frame, and dma_queue_enqueue drops
-	// silently past them, so the layer must refuse there itself and never drop one.
+	// The queue's room: DMA_QUEUE_REQUESTS_MAX_COUNT requests a frame. Past them the load is refused and the
+	// layer passes it on (#809).
 	void *gouraud[DMA_QUEUE_REQUESTS_MAX_COUNT + 1];
 	for (uint32_t i = 0; i < DMA_QUEUE_REQUESTS_MAX_COUNT + 1; i++) {
 		failed_before = g_failed;
@@ -743,9 +732,6 @@ static int check_load(void) {
 	if (g_dma_count != DMA_QUEUE_REQUESTS_MAX_COUNT) {
 		return failf(name, "the full queue holds %u requests, not %u",
 		    (unsigned)g_dma_count, (unsigned)DMA_QUEUE_REQUESTS_MAX_COUNT);
-	}
-	if (g_dma_dropped != 0) {
-		return failf(name, "the refused load dropped %u requests, not 0", (unsigned)g_dma_dropped);
 	}
 	// VBLANK-IN runs the queued copies and empties the queue, so the same load fits again.
 	vblank_in();

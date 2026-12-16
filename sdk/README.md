@@ -3106,7 +3106,7 @@ across VBLANK-IN (388 shots) while the pads are read every field; in the native'
 COMREG without a read of SF at 0 since the one before (ST-169-R1 p. 19), and every answer's OREG31 must be its
 command. The control, `smpc_race_control`, sends them as before #556 and must show such dual issues. The other CPU
 doesn't meet them either (#745): the read of SF and its write are taken under a TAS.B lock in work RAM that both
-CPUs and the VBLANK-IN handler take (`smpc_smc_claim`, `smpc_smc.c`); the handler tries once and skips its INTBACK
+CPUs and the VBLANK-IN handler take (`smpc_smc.c`); the handler tries once and skips its INTBACK
 when the slave holds it. `smpc_race_slave` sweeps the same commands from the slave, and `smpc_race_slave_control`
 sends them as after #556 (the slave's own interrupts masked, nothing against the master) and must show dual issues.
 Nothing takes SF between a command's end and the read of its result either (#757): the SMPC writes a command's code

@@ -2,10 +2,11 @@
  *    Name:         sprite_vram.c
  *    Description:  VDP1 VRAM for sprites (#121): one vram_pool for each region vdp1_vram_partitions_set
  *                  cuts for them, and the loads queued on Janus's VBLANK-IN DMA queue.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      21-11-2026
  *    Modified:     14-12-2026 (0.2.1: the queue's room is its capacity, which a program sets, #788)
  *                  15-12-2026 (0.2.2: a transfer of the queue is up to 100000H, #796)
+ *                  15-12-2026 (0.2.3: vdp_dma_enqueue says whether it queued the load, #809)
  *    Author:       Sebastian Toyos
  */
 
@@ -99,15 +100,6 @@ sprite_vram_free_get(uint32_t *free)
 bool
 sprite_vram_load(void *dst, const void *src, uint32_t size)
 {
-	// vdp_dma_enqueue drops a request the queue has no room for without saying so (dma_queue_enqueue's -1
-	// is not returned), so the room is asked first, for every transfer of at most VDP_DMA_XFER_MAX bytes
-	// the copy becomes (vdp.h: 100000H since #796, 4 KB with #198). The VBLANK-IN handler only empties the queue,
-	// so the room can't shrink between the two calls. The room is the queue's capacity, which a program may set
-	// (vdp_dma_capacity_set, #788), not Janus's first one (DMA_QUEUE_REQUESTS_MAX_COUNT).
-	if (vdp_dma_count_get() + VDP_DMA_XFER_COUNT(size) > vdp_dma_capacity_get()) {
-		return false;
-	}
-
 	// Janus runs the queue at every VBLANK-IN, after the command list's own transfer (vdp_sync.c,
 	// _vblank_in_handler).
 	//? When the CPU or a DMA may write VDP1 VRAM while the VDP1 draws is the VDP1 manual's (ST-013-R3),
@@ -117,7 +109,6 @@ sprite_vram_load(void *dst, const void *src, uint32_t size)
 	//? a character the list being drawn still uses is not freed and placed over in the same frame.
 	//? What the SCU DMA reads from (which memories) and how src, dst and size must be aligned is the SCU
 	//? manual's; vdp_dma_enqueue passes them on as given.
-	vdp_dma_enqueue(dst, src, size);
-
-	return true;
+	// Queued whole or not at all (#809): false when Janus's queue hasn't room for every transfer of the load.
+	return vdp_dma_enqueue(dst, src, size);
 }

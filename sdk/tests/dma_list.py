@@ -5,10 +5,11 @@ Description:  The test of Janus's frame transfer list and libsgl's slTransferEnt
               the list's longest transfer, the queue's refusals and allocators (#795-#797, #800): builds
               sdk/tests/dma_list's discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.2.1
+Version:      0.3.0
 Created:      14-12-2026
 Modified:     15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
               console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
+              15-12-2026 (0.3.0: vdp_dma_enqueue's answer for a list without room, dma_direct_enqueue_old, #809)
 Author:       Sebastian Toyos
 
 The discs (dma_list/CMakeLists.txt):
@@ -28,11 +29,15 @@ The discs (dma_list/CMakeLists.txt):
     each copy's step from its destination: "call 21" and "step" must fail, and only they.
     dma_direct: Janus's direct copy, scu_dma_transfer, into VDP2 VRAM and into work RAM-H, counts 1 to 8, 12 and 16
     (#795); one transfer of 7104 bytes through the frame's list, and the same count direct on level 1, which moves
-    3008 (#796); a queue's refusals past 100000H (#797) and its allocators (#800) (direct.c). Every check must pass.
+    3008 (#796); a queue's refusals past 100000H (#797) and its allocators (#800); and vdp_dma_enqueue's answer for
+    the frame's list full or without room for a split copy's every transfer (#809) (direct.c). Every check must pass.
     dma_direct_stride2, a control: scu_dma_transfer before #795, the 2-byte step for every destination. On the
     console the copies of more than 4 bytes into work RAM-H don't arrive whole, nor on the native since #785.
     dma_direct_stride4, a control: the 4-byte step for every destination: the copies of more than 2 bytes into VDP2
     VRAM must fail, and only those.
+    dma_direct_enqueue_old, a control: vdp_dma_enqueue as it was before #809, a refused part dropped and nothing
+    returned: the refusals of a full list, of a split copy without room for both of its transfers and of a huge one
+    must fail, as must the split copy queued after its own first half is already in the list, and only those.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -60,7 +65,7 @@ PROJECT = HERE / "dma_list"
 FRAMES = 1200
 # The disc names, in the order the discs are run
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
-	"dma_direct", "dma_direct_stride4", "dma_direct_stride2")
+	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old")
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
@@ -89,6 +94,9 @@ EXPECTED_BAD = {
 	"dma_direct_stride4": frozenset(f"v2 {c}" for c in DIRECT_COUNTS if c > 2),
 	# The 2-byte step into work RAM-H, on the console: the bytes past the fourth land over the first four
 	"dma_direct_stride2": frozenset(f"wh {c}" for c in DIRECT_COUNTS if c > 4),
+	# vdp_dma_enqueue before #809: it drops what it can't queue and returns nothing. The split copy refused in part
+	# leaves its first transfer in the list, so the "queued" one after it adds one request, not two
+	"dma_direct_enqueue_old": frozenset({"full: refused", "split: refused", "split: queued", "huge: refused"}),
 }
 
 
