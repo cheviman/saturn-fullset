@@ -2025,6 +2025,27 @@ to 23 again. With `--keep <folder>` the disc stays in `<folder>/build`, for a CD
 python3 sdk/tests/cd_reads.py build/sdk
 ```
 
+### A Play again from the same start, and when the block answers WAIT
+
+Two probes of the console's own CD block share [`tests/cd_probe`](tests/cd_probe): its pattern file (cd_reads'), the
+commands with their answers, the field and FRT clocks and the record. [`tests/cd_replay`](tests/cd_replay) (#652)
+plays N sectors and plays again from the same start while the first play still reads, as Daytona USA's loader does
+(#365): CTL is cd_reads' pass R, whose answer the console gave on 15-12-2026 (0 to 8, then 0 to 23 again) and is the
+control; D8, D4, D1 and D0 are the loader's own sequence (Get CD Status, Set CD Device Connection 0, the second Play
+with the sectors held not deleted, then each sector by Get Sector Data, End Data Transfer and Delete Sector Data);
+NEXT plays again from the sector after the held ones. The screen shows each case's sectors as runs, the second Play's
+answer and the FRT ticks to the sector after it. [`tests/cd_wait`](tests/cd_wait) (#834) sends Get Then Delete
+Sector Data and End Data Transfer at chosen moments (nothing in the partition, after the play ended, as it ends, as
+`codec/stream.c` takes a sector, and at eight phases of the sector period after CSCT, the period measured by the disc
+itself), sends each again while it is answered WAIT and shows the WAITs, the longest run and the first WAIT's
+registers; END, after the play ended, is the control, where the console answered none. `tests/cd_replay.py` and
+`tests/cd_wait.py` build and run them on the console's drive and judge the control.
+
+```
+python3 sdk/tests/cd_replay.py build/sdk
+python3 sdk/tests/cd_wait.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
