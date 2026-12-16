@@ -1353,6 +1353,9 @@ come on top of this (the SDK milestone's issues).
 After the build, Janus installs into a folder, and projects outside this repository build against it.
 The toolchain's own folder is the one to use: libyaul installs itself there too, and Janus's toolchain
 file then finds the GCC beside it with nothing to set (elsewhere, `SATURN_TOOLCHAIN` says where it is).
+An install takes what the build made, so it fails, saying what to build, when the configuration asked of it
+wasn't built whole (#816, #829): with a generator of several configurations, build the one you install
+(`--config`).
 
 ```
 cmake --install build/sdk --prefix <folder>
@@ -3691,9 +3694,13 @@ one two folders down, one in a folder other headers share; a linker script and a
 and a linker script of libsgl's), configures the same folder again, takes them out and configures once more: the stage
 must be the first one's (the same files, the same dates, so no program is built again for them), with the archives and
 objects of `lib/` untouched, and an install of it must hold none of them. Before anything is built it installs once
-(#816): that install must fail naming the build step to run, and install nothing. Nothing is compiled; it needs a Ninja
-reference build. Its control is `--sdk` on a05dbc98's `sdk/` (`git archive`), which must fail with the linker scripts
-and specs files still in the stage and the install, and with CMake's own message for the install before the build:
+(#816): that install must fail naming the build step to run, and install nothing. The same must happen to an install
+of a configuration that wasn't built (#829): after `janus_vsix` alone, and under Ninja Multi-Config, with only
+Release built, for `--config Debug` and for a mistyped name. Nothing is compiled (the test writes a stand-in for the
+start object the install looks for); it needs a Ninja reference build. Its controls are `--sdk` on a05dbc98's `sdk/`
+(`git archive`), which must fail with the linker scripts and specs files still in the stage and the install, and with
+CMake's own message for the install before the build; and on d7994c19's, which must fail because what wasn't built
+installs without its libraries:
 
 ```
 python3 sdk/tests/stage_headers.py build/sdk
