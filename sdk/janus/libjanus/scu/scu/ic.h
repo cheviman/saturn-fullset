@@ -243,9 +243,9 @@ typedef void (*scu_ic_ihr_t)(void);
 /// Manual, 3.6, p.61).
 //? Not seen on a console: that AIACK holds the next A-Bus interrupt back, which the native doesn't model (#288).
 ///
-/// It's possible to use @ref cpu_intc_ihr_set to set an SCU related interrupt.
-/// However, the @ref IST, as well as the @ref IMS I/O registers need to be
-/// updated.
+/// It's possible to use @ref cpu_intc_ihr_set to set an SCU related interrupt. Such a handler writes @ref IMS
+/// for the SCU to pass that source again: on the console a source taken is held until IMS is written, and the
+/// BIOS's trampoline below writes it as it enters and leaves (sdk/tests/scu_mask_chg 0.2.0, 16-12-2026, #822).
 ///
 /// Below is the disassembly of the BIOS function.
 ///
@@ -405,8 +405,8 @@ scu_ic_mask_set(scu_ic_mask_t mask)
 /// while and unmasks it here takes a fire that came in between. The bit
 /// stayed 1 when the call kept timer 0 masked and when it unmasked another
 /// source (4 of 4 each).
-//? The native emulator with BIOS 1.01a differs (14-12-2026): there the call loses that fire (no entry), and IMS
-//? written directly keeps the bit at 1 until the interrupt is taken (#822). The console's BIOS version wasn't recorded.
+/// The native emulator gives these rows too since #822 (16-12-2026); before it, the call lost that fire there.
+//? The console's BIOS version wasn't recorded.
 ///
 /// This is a BIOS call.
 ///

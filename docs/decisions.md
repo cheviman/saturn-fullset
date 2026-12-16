@@ -5082,6 +5082,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
     which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
     writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
+  - **The SAROO booting a CD-R from the console's own drive keeps its own library in** (#789, 16-12-2026, US Model 2,
+    SAROO in the slot, disc `2-789 save 0.1.1` from f75714af burned to CD-R and picked in the SAROO's menu from the
+    drive; one photo of the screen, no button held). The run was run 2 on both devices (`INT VERIFY SAVE_B: ok`,
+    `INT READ SAVE_B: 0 DIFFER`, the same on `CART`, `SAVE TEST DONE: ALL AS EXPECTED`), and the program's own read
+    of the console's internal backup memory said `SAVE_B NOT IN IT`. The cartridge answers settle it without that
+    read: the only cartridge in the slot was the SAROO, whose cartridge files are in its SD card's `SaroMems` format,
+    not the BIOS's, and only the SAROO's library has ever written there (30-11-2026's runs). So the SAROO
+    in the slot means the SAROO's library whichever way the disc boots, and #789's run needs the SAROO out of the
+    slot and the disc on the console's drive by other means (the swap trick or a modchip).
+    The line `BUP TABLE 00204C78 LIB 00200C78` read the same as the BIOS's library gives on the native, so where the
+    function table lands doesn't tell the two libraries apart: the SAROO's init leaves its table at the same place in
+    the program's work area. //? The internal memory's content before the run was not looked at in the BIOS's memory
+    manager (#789's step 0 was not done), so the `NOT IN IT` read has no console control yet that gives `IN IT`.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
@@ -5619,6 +5632,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the frame and loops, the position, the sector, WAITs and after-the-data WAITs (DRDY up: End Data Transfer's) of
     its window slot and of the one before, and the slot's first 8 bytes; the broken disc's control gives frame 7 at
     0x7120, sectors 14 and 13, and sector 14's first bytes, as the file has them.
+    Music 0.1.5 on the console (video, 16-12-2026): 2 loops, 3 frames read again (the first loop's jump once, the
+    second's twice), 130 waits, at most 7 in a row, none after the data, no transfer failed. The first bad header,
+    `3855C9B5 9D422756`, was the loop's frame 18 in loop 1, at 0x392D8 (728 into its slot); the slot had MUSIC.QOA's
+    sector 36, the one before it sector 113 (the file's last), neither with a WAIT; the slot's first 8 bytes were
+    zero, where sector 36 has `30113C07 056A8080`. Those 8 bytes of the header are sector 36's at 632 (the disc's only
+    copy, LBA 165), 96 bytes before the frame. So the slot held sector 36 from its 97th byte on, after 96 bytes that
+    are sector 113's last ones, the zeros after the file's end; 0.1.4's are the same with 48: sector 104's last 48
+    bytes, then sector 105. **The transfer's first words were the previous sector's last ones again, and its own came
+    that many words late**, which is the SH-2 reading DTR before the sector was there; End Data Transfer drops the
+    rest, so the next slot is right. Janus's transfer waited for DRDY or EHST after the 0x63, which clears EHST but
+    not DRDY, and the console's block takes 46-125 FRT ticks to DRDY (cd_reads above): an EHST of the last End Data
+    Transfer that comes after the 0x63 has cleared it, or a DRDY of it that comes after Janus cleared it, ends the
+    wait early. Since 16-12-2026 the 0x63 clears DRDY too and the transfer waits for DRDY alone (the DMAC variant
+    already did). //? Which flag it was isn't measured: stream.c 0.2.4 counts the sectors whose first 0x63 found EHST
+    down or DRDY up (xfer_ehst_down, xfer_drdy_up), and music 0.1.6 shows them.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.
