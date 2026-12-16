@@ -2,10 +2,11 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.3: the transfers the block answered WAIT; 0.2.2: read_again counted by its reason,
- *                  and the last failed transfer, #821);
+ *    Modified:     15-12-2026 (0.2.4: the WAITs after the data, and where the first bad header was; 0.2.3: the
+ *                  transfers the block answered WAIT; 0.2.2: read_again counted by its reason, and the last failed
+ *                  transfer, #821);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
@@ -237,6 +238,19 @@ typedef struct codec_stream_stats {
 	uint32_t xfer_waits;
 	/// The most times in a row one sector's transfer was answered WAIT; 16, the bound, if one ran out.
 	uint32_t xfer_waits_most;
+	/// The WAITs of xfer_waits that came with DRDY still up: End Data Transfer's, after the sector's words were read.
+	uint32_t xfer_waits_end;
+	/// Where the first bad header (bad_header) was: the loops so far in the upper 16 bits, the frame in the lower.
+	uint32_t bad_where;
+	/// The decoding's position in the sequence, in bytes, at the first bad header.
+	uint32_t bad_get;
+	/// The window slot with that position: the file's sector its transfer took (low 16 bits), the WAITs it had (bits
+	/// 16-23) and how many of those came after the data (bits 24-31); 0 before one.
+	uint32_t bad_slot;
+	/// The same for the slot before it in the window.
+	uint32_t bad_slot_before;
+	/// The first 8 bytes of the slot with that position, as two words.
+	uint32_t bad_slot_head[2];
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
@@ -291,9 +305,9 @@ void codec_stream_update(void);
  */
 codec_stream_state_t codec_stream_state_get(void);
 
-/// @brief The play's figures so far; of the last one when none plays. A copy of 100 bytes.
+/// @brief The play's figures so far; of the last one when none plays. A copy of 128 bytes.
 ///
-/// @param stats Where the 100 bytes of play's figures are written.
+/// @param stats Where the 128 bytes of play's figures are written.
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.

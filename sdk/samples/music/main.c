@@ -4,10 +4,10 @@
  *                  (codec/stream.h) while the program's screen moves. It has an introduction and loops to the sample
  *                  after it. B reads a file meanwhile, as a game that loads does, and A stops the music and starts it
  *                  again. The screen has the stream's figures, and the time its update takes each frame.
- *    Version:      0.1.4
+ *    Version:      0.1.5
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.1.4: the transfers answered WAIT; 0.1.3: the last failed transfer;
- *                  0.1.2: read_again by its reason, #821);
+ *    Modified:     15-12-2026 (0.1.5: where the first bad header was; 0.1.4: the transfers answered WAIT;
+ *                  0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
  *                  03-12-2026 (#424 the MAC control)
  *    Author:       Sebastian Toyos
  */
@@ -86,7 +86,7 @@ _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 	codec_stream_stats_t stats;
 
 	codec_stream_stats_get(&stats);
-	dbgio_printf("\x1b[2J\x1b[1;1Hmusic from the disc 0.1.4 (#17)\n\n");
+	dbgio_printf("\x1b[2J\x1b[1;1Hmusic from the disc 0.1.5 (#17)\n\n");
 	dbgio_printf("%s, %lu loops\n\n", _state_names[codec_stream_state_get()], (unsigned long)stats.loops);
 	dbgio_printf("underruns      %lu\n", (unsigned long)stats.underruns);
 	// The least is UINT32_MAX until there is one, which %ld shows as -1.
@@ -103,9 +103,14 @@ _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 	dbgio_printf(" xfer %08lX hirq %04lX\n cr %04lX %04lX %04lX %04lX\n", (unsigned long)stats.xfer_error,
 	    (unsigned long)stats.xfer_hirq, (unsigned long)stats.xfer_cr[0], (unsigned long)stats.xfer_cr[1],
 	    (unsigned long)stats.xfer_cr[2], (unsigned long)stats.xfer_cr[3]);
-	// The transfers the block answered WAIT and were asked again, and the most in a row (#821).
-	dbgio_printf(" waits %lu, most %lu in a row\n\n", (unsigned long)stats.xfer_waits,
-	    (unsigned long)stats.xfer_waits_most);
+	// The transfers the block answered WAIT and were asked again, those after the data, and the most in a row; where
+	// the first bad header was, its window slot's transfer and the one before, and the slot's first bytes (#821).
+	dbgio_printf(" waits %lu end %lu, most %lu in a row\n", (unsigned long)stats.xfer_waits,
+	    (unsigned long)stats.xfer_waits_end, (unsigned long)stats.xfer_waits_most);
+	dbgio_printf(" bad at %08lX get %08lX\n slot %08lX before %08lX\n head %08lX %08lX\n\n",
+	    (unsigned long)stats.bad_where, (unsigned long)stats.bad_get, (unsigned long)stats.bad_slot,
+	    (unsigned long)stats.bad_slot_before, (unsigned long)stats.bad_slot_head[0],
+	    (unsigned long)stats.bad_slot_head[1]);
 	dbgio_printf("update: %lu us a frame\n", (unsigned long)(time / SHOW_FRAMES));
 	dbgio_printf("        %lu us the longest\n\n", (unsigned long)longest);
 	dbgio_printf("A: stop, or play from the start\n");

@@ -4,10 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.4
+ *    Version:      0.1.5
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.1.4: the transfers answered WAIT; 0.1.3: the last failed transfer;
- *                  0.1.2: read_again by its reason, #821);
+ *    Modified:     15-12-2026 (0.1.5: where the first bad header was; 0.1.4: the transfers answered WAIT;
+ *                  0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
  *                  05-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -146,7 +146,7 @@ _record(void)
 static void
 _show(void)
 {
-	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.4 (#17), disc %d\n\n", AST_DISC);
+	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.5 (#17), disc %d\n\n", AST_DISC);
 	dbgio_printf("state %lu  frame %lu  failed %lu\n", (unsigned long)RECORD[AST_W_STATE],
 	    (unsigned long)_frames, (unsigned long)RECORD[AST_W_FAILED]);
 	dbgio_printf("underruns %lu, silent blocks %lu\n", (unsigned long)RECORD[AST_W_STATS],
@@ -168,8 +168,12 @@ _show(void)
 	    (unsigned long)RECORD[AST_W_STATS + 18], (unsigned long)RECORD[AST_W_STATS + 19],
 	    (unsigned long)RECORD[AST_W_STATS + 20], (unsigned long)RECORD[AST_W_STATS + 21],
 	    (unsigned long)RECORD[AST_W_STATS + 22]);
-	dbgio_printf("waits %lu, most %lu in a row\n", (unsigned long)RECORD[AST_W_STATS + 23],
-	    (unsigned long)RECORD[AST_W_STATS + 24]);
+	dbgio_printf("waits %lu end %lu, most %lu in a row\n", (unsigned long)RECORD[AST_W_STATS + 23],
+	    (unsigned long)RECORD[AST_W_STATS + 25], (unsigned long)RECORD[AST_W_STATS + 24]);
+	dbgio_printf("bad at %08lX get %08lX\n slot %08lX before %08lX\n head %08lX %08lX\n",
+	    (unsigned long)RECORD[AST_W_STATS + 26], (unsigned long)RECORD[AST_W_STATS + 27],
+	    (unsigned long)RECORD[AST_W_STATS + 28], (unsigned long)RECORD[AST_W_STATS + 29],
+	    (unsigned long)RECORD[AST_W_STATS + 30], (unsigned long)RECORD[AST_W_STATS + 31]);
 	dbgio_printf("blocks seen %lu, missed %lu\n\nresults\n", (unsigned long)RECORD[AST_W_SEEN],
 	    (unsigned long)RECORD[AST_W_MISSED]);
 	for (uint32_t i = 0; i < AST_RESULTS; i++) {

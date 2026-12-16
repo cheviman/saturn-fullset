@@ -5592,6 +5592,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     stream now asks the same command again, up to 16 times in a row, before it reads again (stream.c 0.2.2), and counts
     the waits and the most in a row. //? What makes the block answer WAIT (a sector coming into the buffer at that
     moment, or something else) and how long it lasts aren't known; the native never answers WAIT, so it has no case.
+    On the console music 0.1.4 then had 103 waits, at most 4 in a row, no transfer failed, and the first pass and loop
+    1 played with no read again; between loops 1 and 2 one frame header was bad, `66102930 500415E9`, MUSIC.QOA's
+    bytes at 215032 (sector 104, 2040 in it), where no frame starts: no sector lost, repeated or out of order keeps
+    that offset in its sector, and frame 52's header is 48 bytes on. stream.c 0.2.3 records, for the first bad header,
+    the frame and loops, the position, the sector, WAITs and after-the-data WAITs (DRDY up: End Data Transfer's) of
+    its window slot and of the one before, and the slot's first 8 bytes; the broken disc's control gives frame 7 at
+    0x7120, sectors 14 and 13, and sector 14's first bytes, as the file has them.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.
