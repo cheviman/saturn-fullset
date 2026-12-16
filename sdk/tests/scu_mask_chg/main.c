@@ -5,20 +5,25 @@
  *                  timer 0 unmasked by it, kept masked by it, left masked while it unmasks another source, and
  *                  already unmasked while it unmasks another, each with SR's mask at 15 so that nothing takes the
  *                  interrupt before the bit is read. On the native emulator with BIOS 1.01a only the bit of what the
- *                  call unmasks is reset and that fire is lost (the rows under "native"). The control is the direct
- *                  IMS write. The console (SAROO, 15-12-2026) answered: the call loses nothing, as the direct write
+ *                  call unmasks is reset and that fire is lost (0.1.0's rows under "native"). The control is the
+ *                  direct IMS write. The console (SAROO, 15-12-2026) answered: the call loses nothing, as the direct write
  *                  (both read the bit 0 after the unmask and take the interrupt once at the open), and the bit stays 1
  *                  after the interrupt in "bkeep"; the native differs in dir, bios and bkeep (#822).
+ *                  0.2.0 (#822): two cases separate the readings of those rows. "dirnw" and "bkpnw" are dir and
+ *                  bkeep without the write of 1s to IST after the rise (Table 3.8's keep), which 0.1.0 made in every
+ *                  case; and a second table shows the handler's first IST read for each case, with "ack" (scu_ist's
+ *                  case, timer 0 taken as it rises) as that column's control. 0.1.0's five cases run as they did, so
+ *                  their rows are compared with #780's, printed under them.
  *                  Shown on the screen for a console photo.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      14-12-2026
- *    Modified:     15-12-2026
+ *    Modified:     16-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 
-#define VERSION			"scu_mask_chg 0.1.0 (#780)"
+#define VERSION			"scu_mask_chg 0.2.0 (#822)"
 
 // ---------- The screen (intback_display's escapes, #426) ----------
 #define STRINGIFY_(x)		#x
@@ -29,10 +34,11 @@
 #define ROW_AT			"\x1b[%lu;1H"
 #define FIELD_ROW		2
 #define CONTROL_ROW		3
-#define CHG_HEADER_ROW		5
+#define CHG_HEADER_ROW		4
 #define CHG_FIRST_ROW		(CHG_HEADER_ROW + 1)
-#define LEGEND_ROW		(CHG_FIRST_ROW + CHG_CASE_COUNT + 1)
-#define EXPECT_ROW		(LEGEND_ROW + 3)
+#define ENTRY_HEADER_ROW	(CHG_FIRST_ROW + CHG_CASE_COUNT)
+#define ENTRY_FIRST_ROW		(ENTRY_HEADER_ROW + 1)
+#define EXPECT_ROW		(ENTRY_FIRST_ROW + CHG_CASE_COUNT)
 #define STATUS_ROW		28
 
 // ---------- The SCU (SCU User's Manual, third version) ----------
@@ -81,7 +87,7 @@
 // ---------- The cases ----------
 // Timer 0's IST bit is reset with a 0 in V-BLANK and left to rise; then the case changes IMS, and the run watches
 // whether the bit is still 1 when SR's mask opens. SR's mask is at 15 from before the 0 write until then, so nothing
-// takes timer 0 in between, masked in IMS or not.
+// takes timer 0 in between, masked in IMS or not (all but "ack").
 #define CHG_DIRECT		0	// "dir":    IMS written directly, timer 0 unmasked: the control
 #define CHG_BIOS		1	// "bios":   scu_ic_mask_chg(~IMS_TIMER_0, SCU_IC_MASK_NONE): timer 0 unmasked by the BIOS
 #define CHG_BIOS_MASK		2	// "bmask":  scu_ic_mask_chg(SCU_IC_MASK_ALL, IMS_TIMER_0): timer 0 stays masked
@@ -89,20 +95,31 @@
 // "bkeep": timer 0 already unmasked in IMS and in the BIOS's copy while it rises (SR holds it), then the BIOS's call
 // unmasks the DSP end: whether the call resets the bits of what it unmasks now or of everything unmasked after it
 #define CHG_BIOS_KEEP		4
+// 0.2.0 (#822): "dirnw" and "bkpnw" are "dir" and "bkeep" without the write of 1s to IST after the rise. On the
+// console (0.1.0, #780) dir's bit read 0 right after the unmask and bkeep's stayed 1 after its interrupt; whether the
+// 1s write (Table 3.8, p.59: 1 "maintains") is part of either is what these two tell.
+// "ack": no change, timer 0 unmasked and SR's mask open from before the 0 write, no 1s write: scu_ist's "ack" (#284),
+// whose handler read bit 3 at 0 on the console with one entry and the bit 0 after. It is the control of the handler's
+// IST read, the column 0.2.0 adds.
+#define CHG_NONE		5
 
 typedef struct chg_case {
 	const char *name;
 	uint8_t how;
 	bool unmasks;		// timer 0 is unmasked after the change: an entry is due at the open if its bit is 1
 	bool open_before;	// timer 0 unmasked before the 0 write, in IMS and in the BIOS's copy
+	bool keep_write;	// 1s written to IST once the bit rose, as 0.1.0 did in every case
 } chg_case_t;
 
 static const chg_case_t _chg_cases[] = {
-	{ "dir",    CHG_DIRECT,      true,  false },
-	{ "bios",   CHG_BIOS,        true,  false },
-	{ "bmask",  CHG_BIOS_MASK,   false, false },
-	{ "bother", CHG_BIOS_OTHER,  false, false },
-	{ "bkeep",  CHG_BIOS_KEEP,   true,  true },
+	{ "dir",    CHG_DIRECT,      true,  false, true  },
+	{ "bios",   CHG_BIOS,        true,  false, true  },
+	{ "bmask",  CHG_BIOS_MASK,   false, false, true  },
+	{ "bother", CHG_BIOS_OTHER,  false, false, true  },
+	{ "bkeep",  CHG_BIOS_KEEP,   true,  true,  true  },
+	{ "dirnw",  CHG_DIRECT,      true,  false, false },
+	{ "bkpnw",  CHG_BIOS_KEEP,   true,  true,  false },
+	{ "ack",    CHG_NONE,        true,  true,  false },
 };
 
 #define CHG_CASE_COUNT		(sizeof(_chg_cases) / sizeof(_chg_cases[0]))
@@ -110,9 +127,10 @@ static const chg_case_t _chg_cases[] = {
 typedef struct chg_run {
 	uint32_t pre;		// IST after the 0 write: the control, 0
 	uint32_t risen;		// IST once the masked bit rose
-	uint32_t kept;		// IST after a write of 1s: the control, still 1
+	uint32_t kept;		// IST after a write of 1s: the control, still 1 (read without the write in dirnw, bkpnw)
 	uint32_t call;		// IST right after the change, SR still at 15
 	uint32_t after;		// IST once the mask is open and the wait is over
+	uint32_t entry;		// the handler's first IST read, on its first entry; 0 when it never ran
 	uint16_t count_call;	// handler entries before the mask opened: 0 unless the call opened SR
 	uint16_t count;		// handler entries in all
 	uint8_t sr;		// SR's mask read right after the change: 15 unless the call changed it
@@ -282,9 +300,13 @@ _chg_run(const chg_case_t *c, chg_run_t *run)
 	run->kept = 0;
 	run->call = 0;
 	run->after = 0;
+	run->entry = 0;
 
-	// From here to the open nothing takes an interrupt: a bit that is 1 at the open is the SCU's, not an entry's left
-	cpu_intc_mask_set(SR_MASKED);
+	// From here to the open nothing takes an interrupt: a bit that is 1 at the open is the SCU's, not an entry's left.
+	// "ack" keeps SR's mask open throughout: the SH-2 takes timer 0 as it rises.
+	const uint8_t sr_hold = (c->how == CHG_NONE) ? MASK_OPEN : SR_MASKED;
+
+	cpu_intc_mask_set(sr_hold);
 
 	// The BIOS's copy of IMS as the case starts from, so its mask change works from it; done before the 0 write, so
 	// whatever it does to IST is reset by it
@@ -300,12 +322,17 @@ _chg_run(const chg_case_t *c, chg_run_t *run)
 
 	_ist_write(~(uint32_t)IST_TIMER_0);
 	run->pre = _ist();
+	// "ack": counted from the 0 write, so an entry of the field before isn't its own
+	if (c->how == CHG_NONE) {
+		_handler_arm();
+	}
 
 	cpu_frt_count_set(0);
 	for (;;) {
 		const uint32_t ist = _ist();
 
-		if ((ist & IST_TIMER_0) != 0) {
+		// "ack": its handler may take the bit before this read sees it
+		if (((ist & IST_TIMER_0) != 0) || ((c->how == CHG_NONE) && (_h_count != 0))) {
 			run->risen = ist;
 			break;
 		}
@@ -315,7 +342,9 @@ _chg_run(const chg_case_t *c, chg_run_t *run)
 		}
 	}
 
-	_ist_write(IST_KEEP_ALL);
+	if (c->keep_write) {
+		_ist_write(IST_KEEP_ALL);
+	}
 	run->kept = _ist();
 
 	_chg_apply(c->how);
@@ -330,12 +359,13 @@ _chg_run(const chg_case_t *c, chg_run_t *run)
 	_ims_write(IMS_ALL);
 	scu_ic_mask_set(IMS_ALL);
 	run->count = _h_count;
+	run->entry = _h_entry;
 
-	if (run->sr != SR_MASKED) {
+	if (run->sr != sr_hold) {
 		run->flags |= FLAG_SR;
 	}
 	// 'I' on "bios" is the native's answer (BIOS 1.01a, 14-12-2026), not a fault of the run: the bit read 0 after the
-	// call, so nothing was left to take
+	// call, so nothing was left to take (the console took it once: #822)
 	if (c->unmasks && run->count == 0) {
 		run->flags |= FLAG_IRQ;
 	}
@@ -418,14 +448,22 @@ _page(void)
 			ctl_bad += ((run->pre & IST_TIMER_0) != 0) ? 1 : 0;
 			ctl_n++;
 
-			if ((run->flags & FLAG_RISE) == 0) {
+			if (_chg_cases[k].keep_write && ((run->flags & FLAG_RISE) == 0)) {
 				ctl_bad += ((run->kept & IST_TIMER_0) == 0) ? 1 : 0;
 				ctl_n++;
 			}
 
-			if (_chg_cases[k].how == CHG_DIRECT) {
+			if ((_chg_cases[k].how == CHG_DIRECT) && _chg_cases[k].keep_write) {
 				ctl_bad += (run->count_call != 0) ? 1 : 0;
 				ctl_bad += (run->count != 1) ? 1 : 0;
+				ctl_bad += ((run->after & IST_TIMER_0) != 0) ? 1 : 0;
+				ctl_n += 3;
+			}
+
+			// "ack", scu_ist's console answer (#284): one entry, bit 3 at 0 at the handler's first read and after
+			if (_chg_cases[k].how == CHG_NONE) {
+				ctl_bad += (run->count != 1) ? 1 : 0;
+				ctl_bad += ((run->entry & IST_TIMER_0) != 0) ? 1 : 0;
 				ctl_bad += ((run->after & IST_TIMER_0) != 0) ? 1 : 0;
 				ctl_n += 3;
 			}
@@ -468,24 +506,52 @@ _page(void)
 		    (unsigned long)runs[0].call, text);
 	}
 
+	// 0.2.0 (#822): the handler's first IST read, on each run's first entry. hen: how many of the runs that entered
+	// read bit 3 set there, of how many entered; ist@entry: the first run that entered, all of IST; "-" when none did
+	dbgio_printf(ROW_AT "case   hen ist@entry", (unsigned long)ENTRY_HEADER_ROW);
+
+	for (uint32_t k = 0; k < CHG_CASE_COUNT; k++) {
+		const chg_run_t *runs = _chg_runs[k];
+		uint32_t entered = 0;
+		uint32_t set = 0;
+		uint32_t first = 0;
+
+		for (uint32_t r = 0; r < REPEATS; r++) {
+			if (runs[r].count == 0) {
+				continue;
+			}
+			if (entered == 0) {
+				first = runs[r].entry;
+			}
+			entered++;
+			set += ((runs[r].entry & IST_TIMER_0) != 0) ? 1 : 0;
+		}
+
+		if (entered == 0) {
+			dbgio_printf(ROW_AT "%-6s -", (unsigned long)(ENTRY_FIRST_ROW + k), _chg_cases[k].name);
+		} else {
+			dbgio_printf(ROW_AT "%-6s %lu/%lu %08lx", (unsigned long)(ENTRY_FIRST_ROW + k), _chg_cases[k].name,
+			    (unsigned long)set, (unsigned long)entered, (unsigned long)first);
+		}
+	}
+
 	// The columns, in 40 characters: cal and aft how many runs read bit 3 set, ec the entries before the mask opened,
-	// sr the lowest SR mask after the call, ent the entries least-most
-	dbgio_printf(ROW_AT "cal/aft bit 3 set; ec entries in call", (unsigned long)LEGEND_ROW);
-	dbgio_printf(ROW_AT "E edge R rise I no irq S sr M storm", (unsigned long)(LEGEND_ROW + 1));
-	// The native emulator's rows with BIOS 1.01a (14-12-2026), to read the photo against, column by column (ist@call
-	// left out: its other bits depend on when the case ran)
-	static const char * const native_rows[] = {
-		"dir    4/4  0 15 1-1 0/4",
-		"bios   0/4  0 15 0-0 0/4 I",
+	// sr the lowest SR mask after the call, ent the entries least-most; the flags E edge, R rise, I no interrupt, S SR
+	// changed, M storm (no room on the page for their legend)
+	// The console's rows of 0.1.0's five cases (#780, SAROO, 15-12-2026, the console's own BIOS), to read the photo's
+	// first five against, column by column (ist@call left out: its other bits depend on when the case ran)
+	static const char * const console_rows[] = {
+		"dir    0/4  0 15 1-1 0/4",
+		"bios   0/4  0 15 1-1 0/4",
 		"bmask  4/4  0 15 0-0 4/4",
 		"bother 4/4  0 15 0-0 4/4",
-		"bkeep  4/4  0 15 1-1 0/4",
+		"bkeep  4/4  0 15 1-1 4/4",
 	};
 
-	dbgio_printf(ROW_AT "native, BIOS 1.01a, 14-12-2026:", (unsigned long)EXPECT_ROW);
+	dbgio_printf(ROW_AT "console 0.1.0, #780, 15-12-2026:", (unsigned long)EXPECT_ROW);
 
-	for (uint32_t k = 0; k < (sizeof(native_rows) / sizeof(native_rows[0])); k++) {
-		dbgio_printf(ROW_AT "%s", (unsigned long)(EXPECT_ROW + 1 + k), native_rows[k]);
+	for (uint32_t k = 0; k < (sizeof(console_rows) / sizeof(console_rows[0])); k++) {
+		dbgio_printf(ROW_AT "%s", (unsigned long)(EXPECT_ROW + 1 + k), console_rows[k]);
 	}
 	dbgio_printf(ROW_AT CLEAR_LINE "complete!", (unsigned long)STATUS_ROW);
 }
