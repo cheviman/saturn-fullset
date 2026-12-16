@@ -1,9 +1,11 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      28-11-2026
- *    Modified:     15-12-2026 (0.12.0: slScrMatSet's KAst, dKAst and dKAx in 32 bits, the division unit's saturation
+ *    Modified:     15-12-2026 (0.13.0: slScrMatSet's kept center is Janus's option, the translation from a center
+ *                  kept apart from the table, not an SGL exception, #825),
+ *                  15-12-2026 (0.12.0: slScrMatSet's KAst, dKAst and dKAx in 32 bits, the division unit's saturation
  *                  and its result by 0, and Mx and My from a center kept beside the tables, #541; slColOffsetOn's
  *                  rule and slColOffsetBUse's round 2, #540),
  *                  09-12-2026 (0.11.0: the matrix's words through gamemath's fix16_mat43_words_load and _store, as
@@ -1053,28 +1055,17 @@ _sgl_ramp_q(uint32_t *r, FIXED x, FIXED y, FIXED tz, uint32_t w, uint32_t h)
 	r[VDP2_FIELDS_RPT_DKAX] = _sgl_ramp_div((int64_t)x * SGL_FIXED_ONE_UNIT, q);
 }
 
-/* SGL exception, the center kept (#541): Janus's vdp2_scrn_rotation_matrix_set takes Mx and My from the table's own
- * Cx and Cy, the center the VDP2 adds back (ST-058-R2 6.1, p. 147), and SGL from the center it keeps beside the
- * tables (_sgl_rotation_center). The two differ only when a program writes Cx or Cy in the table itself: with
- * 0123H and 0045H written there, slScrMatSet after slTranslate(10.0, -20.0, 0) gave Mx -150.0 and My -132.0, where
- * the table's would give -281.0 and -89.0 (scroll.md, slScrMatSet; records/slScrMatSet_wrap.txt's "moved") (a copy
- * without it misses 1). */
-static inline void
-_sgl_center_kept(uint32_t *r, FIXED x, FIXED y)
-{
-	const uint32_t cx = (uint32_t)(int32_t)(int16_t)(_sgl_rotation_center >> VDP2_FIELDS_RPT_HIGH_SHIFT);
-	const uint32_t cy = (uint32_t)(int32_t)(int16_t)(_sgl_rotation_center & VDP2_FIELDS_RPT_WORD_MASK);
-
-	r[VDP2_FIELDS_RPT_MX] = (uint32_t)x - (cx << VDP2_FIELDS_RPT_HIGH_SHIFT);
-	r[VDP2_FIELDS_RPT_MY] = (uint32_t)y - (cy << VDP2_FIELDS_RPT_HIGH_SHIFT);
-}
 
 /* The current matrix, M, in the table slCurRpara chose (scroll.md, #250, #380; records/slScrMatSet.txt): A to F, Mx
  * and My are Janus's vdp2_scrn_rotation_matrix_set from M's first two rows and translation (Mx and My the
  * translation less the table's Cx and Cy), and KAst, dKAst and dKAx gamemath's exact ramp of the coefficient's
  * address from 0 to 511 over the screen, along M02 and M12, the other way when tz is above 0
- * (fix16_screen_plane.h, #615); the rest of the table stays. SGL's exceptions on top: the ramp's q first, in 32 bits
- * (_sgl_ramp_q), and the center kept beside the tables (_sgl_center_kept).
+ * (fix16_screen_plane.h, #615); the rest of the table stays. SGL's choice of Janus's two centers the translation
+ * counts from is the one kept apart from the table, _sgl_rotation_center (vdp2_scrn_rotation_matrix_center_set,
+ * #825): the two differ only when a program writes Cx or Cy in the table itself, and with 0123H and 0045H written
+ * there slScrMatSet after slTranslate(10.0, -20.0, 0) gave Mx -150.0 and My -132.0, where the table's would give
+ * -281.0 and -89.0 (scroll.md, slScrMatSet; records/slScrMatSet_wrap.txt's "moved"). SGL's exception on top: the
+ * ramp's q first, in 32 bits (_sgl_ramp_q).
  * SGL exception, half the screen at 640 and 704 dots (Sebas's ruling of 09-12-2026, #615): there SGL's ramp spans
  * half the width and half the height, so it reaches 511 at the screen's middle, where gamemath's spans the screen it
  * is given (scroll.md, #380's 22 resolutions: the width and height less 1 everywhere misses 55 of the 198 tables;
@@ -1099,8 +1090,7 @@ slScrMatSet(void)
 		{ plane.rotation.row[1].x, plane.rotation.row[1].y, plane.rotation.row[1].z }
 	};
 
-	vdp2_scrn_rotation_matrix_set(r, rows, plane.translation.x, plane.translation.y);
-	_sgl_center_kept(r, plane.translation.x, plane.translation.y);
+	vdp2_scrn_rotation_matrix_center_set(r, rows, plane.translation.x, plane.translation.y, _sgl_rotation_center);
 	if ((width == SGL_HIRES_640) || (width == SGL_HIRES_704)) {
 		width /= SGL_HIRES_HALF;
 		height /= SGL_HIRES_HALF;

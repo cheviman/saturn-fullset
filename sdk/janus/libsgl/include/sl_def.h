@@ -2302,8 +2302,9 @@ extern void slScrMatConv(void);
 /**
  * Writes the current matrix into the rotation table chosen by slCurRpara. Sets the rotation matrix rows and translation
  * from the current matrix, then computes the KAst, dKAst and dKAx ramp coefficients along M02 and M12, the matrix's
- * third column, over the screen width and height. Goes to Janus's vdp2_scrn_rotation_matrix_set() and gamemath's
- * fix16_screen_plane_ramp_calc().
+ * third column, over the screen width and height. Goes to Janus's vdp2_scrn_rotation_matrix_center_set(), with the
+ * translation counted from the center SGL keeps beside the tables (set by slInitSystem and slRparaInitSet) rather than
+ * the table's own Cx and Cy, and gamemath's fix16_screen_plane_ramp_calc().
  *
  * SGL exception: at 640 and 704 dots width, SGL's ramp spans half the width and half the height, reaching 511 at the
  * screen's middle, where gamemath's spans the full screen; libsgl halves width and height in those modes to match,
@@ -2312,9 +2313,6 @@ extern void slScrMatConv(void);
  * SGL exception: SGL divides the span first, in 32 bits: q is (|W x| + |H y|) / 511 with each product and the sum kept
  * to 32 bits and read as signed, and KAst, dKAst and dKAx are 64-bit dividends over q, 7FFFFFFF or 80000000 past 32
  * bits and by 0 as the SH-2's division unit gives them (scroll.md, #541).
- *
- * SGL exception: Mx and My are the translation less the center SGL keeps beside the tables (set by slInitSystem and
- * slRparaInitSet), not the table's own Cx and Cy; the two differ only when a program writes Cx or Cy in the table.
  *
  * @par Example
  * @code{.c}

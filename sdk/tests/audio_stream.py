@@ -4,9 +4,9 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.3.3
+Version:      0.3.4
 Created:      30-11-2026
-Modified:     15-12-2026 (0.3.3: the transfers answered WAIT;
+Modified:     15-12-2026 (0.3.4: where the first bad header was; 0.3.3: the transfers answered WAIT;
               0.3.2: read_again by its reason, #821)
               09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
@@ -113,7 +113,8 @@ STATES = ("stopped", "starting", "playing", "failed")
 STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "sectors_ahead", "sectors_ahead_min",
 	"sectors", "loops", "resumed", "read_again", "again_fewer", "again_more", "again_transfer", "again_frame",
 	"again_count", "bad_header_0", "bad_header_1", "xfer_error", "xfer_hirq", "xfer_cr1", "xfer_cr2", "xfer_cr3",
-	"xfer_cr4", "xfer_waits", "xfer_waits_most")
+	"xfer_cr4", "xfer_waits", "xfer_waits_most", "xfer_waits_end", "bad_where", "bad_get", "bad_slot",
+	"bad_slot_before", "bad_slot_head_0", "bad_slot_head_1")
 
 def again_text(stats):
 	"""read_again by its reason (#821), as the disc's screen shows it."""
@@ -122,7 +123,10 @@ def again_text(stats):
 		f"{stats['again_frame']} frame; last count {count >> 16} against {count & 0xFFFF}, first bad header "
 		f"{stats['bad_header_0']:08X} {stats['bad_header_1']:08X}; last failed transfer {stats['xfer_error']:08X}, HIRQ "
 		f"{stats['xfer_hirq']:04X}, CR1-CR4 " + " ".join(f"{stats[f'xfer_cr{n}']:04X}" for n in range(1, 5))
-		+ f"; {stats['xfer_waits']} waits, most {stats['xfer_waits_most']} in a row")
+		+ f"; {stats['xfer_waits']} waits ({stats['xfer_waits_end']} after the data), most "
+		f"{stats['xfer_waits_most']} in a row; first bad header at {stats['bad_where']:08X}, get "
+		f"{stats['bad_get']:08X}, slot {stats['bad_slot']:08X} before {stats['bad_slot_before']:08X}, head "
+		f"{stats['bad_slot_head_0']:08X} {stats['bad_slot_head_1']:08X}")
 
 
 # A sound's first outputs, while the key on's attack lasts (sound_stream_analysis.py's ATTACK).

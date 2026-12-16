@@ -2,10 +2,11 @@
  *    Name:         stream.c
  *    Description:  Streamed sound (#17): see stream.h. The drive's reads, the window in work RAM, the decoding and
  *                  the feed, from one call a turn of the program's loop; and the other reads while it plays.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.2: a transfer the block answers WAIT is asked again; 0.2.1: read_again counted by
- *                  its reason, and the last failed transfer, #821);
+ *    Modified:     15-12-2026 (0.2.3: the WAITs that came after the data, and where the first bad header was; 0.2.2: a
+ *                  transfer the block answers WAIT is asked again; 0.2.1: read_again counted by its reason, and the
+ *                  last failed transfer, #821);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -71,6 +72,16 @@
 #define CD_CR2			0x001CUL
 #define CD_CR3			0x0020UL
 #define CD_CR4			0x0024UL
+// HIRQ's DRDY (cd-block-internal.h): up while a transfer's data waits in DTR. A WAIT with it up answered End Data
+// Transfer, after the sector's words were read; one with it down answered Get Then Delete Sector Data, before them.
+#define HIRQ_DRDY		0x0002U
+// A window slot's record (_slot_info, codec_stream_stats_t's bad_slot): the file's sector in its low 16 bits, the
+// WAITs its transfer had before it went through, and how many of those came after the data.
+#define SLOT_WAITS_SHIFT	16
+#define SLOT_ENDS_SHIFT		24
+#define SLOT_FIELD_MASK		0xFFUL
+// bad_where's two halves: the loops so far in the upper 16 bits, the frame in the lower.
+#define WHERE_LOOPS_SHIFT	16
 // again_count's two counts (codec_stream_stats_t): Get Sector Number's count is CR4's, 16 bits.
 #define COUNT_SHIFT		16
 #define COUNT_MASK		0xFFFFUL
@@ -113,6 +124,8 @@ typedef struct piece {
 static piece_t _piece;
 // The window, and room after it for what a frame that reaches its end goes on with at its start.
 static uint8_t _window[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(CACHE_LINE);
+// Each window slot's record of the transfer that filled it (SLOT_*_SHIFT), for the first bad header (#821).
+static uint32_t _slot_info[CODEC_STREAM_WINDOW_SECTORS];
 
 _Static_assert((WINDOW_SIZE & (WINDOW_SIZE - 1)) == 0, "a position in the window is its low bits");
 _Static_assert(CODEC_STREAM_SECTORS_AHEAD > CODEC_STREAM_SECTORS_LOW, "a range has at least a sector");
@@ -426,11 +439,13 @@ _transfer_waited(int ret)
 }
 
 // One sector from the partition into the window, asked again while the block answers WAIT, up to TRANSFER_TRIES times
-// in a row: cd_block_transfer_data()'s last return.
+// in a row: cd_block_transfer_data()'s last return. The slot's record is written when it went through.
 static int
 _sector_take(void)
 {
+	const uint32_t slot = (_decoder.put / SECTOR_SIZE) % CODEC_STREAM_WINDOW_SECTORS;
 	uint32_t waits = 0;
+	uint32_t ends = 0;
 	int ret;
 
 	for (;;) {
@@ -441,9 +456,17 @@ _sector_take(void)
 		}
 		waits++;
 		_stats.xfer_waits++;
+		if ((CD_REG16(CD_HIRQ) & HIRQ_DRDY) != 0) {
+			ends++;
+			_stats.xfer_waits_end++;
+		}
 	}
 	if (waits > _stats.xfer_waits_most) {
 		_stats.xfer_waits_most = waits;
+	}
+	if (ret == 0) {
+		_slot_info[slot] = (_drive.take & COUNT_MASK) | (waits << SLOT_WAITS_SHIFT) |
+		    ((ends & SLOT_FIELD_MASK) << SLOT_ENDS_SHIFT);
 	}
 	return ret;
 }
@@ -536,8 +559,17 @@ _frame_open(void)
 
 	_stats.again_frame++;
 	if (_stats.bad_header[0] == 0 && _stats.bad_header[1] == 0) {
+		const uint32_t slot = (_decoder.get / SECTOR_SIZE) % CODEC_STREAM_WINDOW_SECTORS;
+		const uint32_t * const head = (const uint32_t *)(const void *)&_window[slot * SECTOR_SIZE];
+
 		_stats.bad_header[0] = header[0];
 		_stats.bad_header[1] = header[1];
+		_stats.bad_where = (_stats.loops << WHERE_LOOPS_SHIFT) | (_decoder.frame & COUNT_MASK);
+		_stats.bad_get = _decoder.get;
+		_stats.bad_slot = _slot_info[slot];
+		_stats.bad_slot_before = _slot_info[(slot + CODEC_STREAM_WINDOW_SECTORS - 1) % CODEC_STREAM_WINDOW_SECTORS];
+		_stats.bad_slot_head[0] = head[0];
+		_stats.bad_slot_head[1] = head[1];
 	}
 	_decoder.tries++;
 	if (_decoder.tries > FRAME_TRIES) {
@@ -903,6 +935,7 @@ codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *pl
 	}
 
 	(void)memset(&_stats, 0, sizeof(_stats));
+	(void)memset(_slot_info, 0, sizeof(_slot_info));
 	_stats.samples_ahead_min = UINT32_MAX;
 	_stats.sectors_ahead_min = UINT32_MAX;
 	(void)memset(&_decoder, 0, sizeof(_decoder));
