@@ -594,6 +594,15 @@ extern void scu_dma_level_wait(scu_dma_level_t level);
 
 /// @brief Obtain the first unused SCU-DMA level.
 ///
+/// @details Unused is idle for the library, which holds a level from its start until its end interrupt or a wait for
+/// it (a level armed to wait for a start factor among them), and idle in DSTA, neither operating, standing by nor
+/// interrupted (#828). Level 2 can be given while level 1 is busy: scu_dma_config_set waits for level 1 before it
+/// starts level 2.
+///
+/// A level given here as 1 or 2 isn't the caller's alone: the V-blank-in runs the frame's list on level 1 and the VDP2
+/// registers' commit on level 2, and replaces the level's registers if it comes between their write and the start. A
+/// caller there masks interrupts from this call to the transfer's start, as gst_put does on level 1.
+///
 /// @returns SCU-DMA level 0, then 1, then 2. Otherwise, `0xFFFFFFFF` is returned.
 extern scu_dma_level_t scu_dma_level_unused_get(void);
 

@@ -47,6 +47,12 @@ The discs (dma_list/CMakeLists.txt):
     dma_text: text_vdp1_load on a list with room for one of its two loads queues neither and keeps nothing; with room
     for both, both (#824) (text_load.c).
     dma_text_old, a control: text.c as before: "text: refused, nothing queued" must fail, and only that.
+    dma_level: scu_dma_level_unused_get gives the first level idle in its flag and in DSTA, -1 when none is, and
+    libmic3d's gst_put takes the free level while level 0 runs, a long put waiting for level 0 (#828) (level.c).
+    dma_level_old, a control: the function as before, a busy level or -1: its checks of an idle or a running level
+    and the put that leaves level 0 copying must fail.
+    dma_level_held: gst_put's start held over a V-blank-in, which runs the frame's list on level 1: the put arrives.
+    dma_level_unmasked, a control: the same without gst_put's interrupt mask: "gst: held put arrives" must fail.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -75,7 +81,8 @@ FRAMES = 1200
 # The disc names, in the order the discs are run
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
 	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old", "dma_callers",
-	"dma_callers_old", "dma_text", "dma_text_old")
+	"dma_callers_old", "dma_text", "dma_text_old", "dma_level", "dma_level_old", "dma_level_held",
+	"dma_level_unmasked")
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
@@ -113,6 +120,13 @@ EXPECTED_BAD = {
 	"dma_text": frozenset(),
 	# No room asked for two loads: the glyphs' copy stays queued when the palette's is refused
 	"dma_text_old": frozenset({"text: refused, nothing queued"}),
+	"dma_level": frozenset(),
+	# scu_dma_level_unused_get as before: -1 for idle levels, a busy level for one DSTA alone knows
+	"dma_level_old": frozenset({"level: all idle", "level: 0 running, takes 1", "level: 0 ended, takes 0",
+		"level: 0 past the library, takes 1", "level: all stopped, takes 0", "gst: put leaves level 0 copying"}),
+	"dma_level_held": frozenset(),
+	# The V-blank-in's frame list replaces the registers of a put started unmasked, which then doesn't arrive
+	"dma_level_unmasked": frozenset({"gst: held put arrives"}),
 }
 
 

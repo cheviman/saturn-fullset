@@ -117,9 +117,36 @@ saturn_add_disc(dma_text_old
 )
 target_compile_definitions(dma_text_old PRIVATE DMA_TEXT_OLD)
 
-# The old_*.c files include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
+# dma_level (level.c): scu_dma_level_unused_get and libmic3d's gst_put over it (#828). dma_level_old, the control: the
+# function as it was before (old_scu_dma.c). dma_level_held: gst.c with its transfer's start held over a V-blank-in
+# (gst_held.c), the put arriving behind its interrupt mask; dma_level_unmasked, its control, the mask compiled out.
+saturn_add_disc(dma_level
+	SOURCES level.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_level_old
+	SOURCES level.c old_scu_dma.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_level_old PRIVATE DMA_LEVEL_OLD)
+saturn_add_disc(dma_level_held
+	SOURCES level.c gst_held.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_level_held PRIVATE DMA_LEVEL_HELD)
+saturn_add_disc(dma_level_unmasked
+	SOURCES level.c gst_held.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_level_unmasked PRIVATE DMA_LEVEL_UNMASKED)
+
+# The old_*.c files and gst_held.c include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
 set(_janus "${SATURN_SDK}/janus")
-foreach(_target dma_callers_old dma_text_old)
+foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked)
 	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
 		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp")
 endforeach()
