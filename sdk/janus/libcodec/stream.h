@@ -2,9 +2,10 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.4
+ *    Version:      0.2.5
  *    Created:      30-11-2026
- *    Modified:     15-12-2026 (0.2.4: the WAITs after the data, and where the first bad header was; 0.2.3: the
+ *    Modified:     16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
+ *                  15-12-2026 (0.2.4: the WAITs after the data, and where the first bad header was; 0.2.3: the
  *                  transfers the block answered WAIT; 0.2.2: read_again counted by its reason, and the last failed
  *                  transfer, #821);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
@@ -251,6 +252,12 @@ typedef struct codec_stream_stats {
 	uint32_t bad_slot_before;
 	/// The first 8 bytes of the slot with that position, as two words.
 	uint32_t bad_slot_head[2];
+	/// The sectors whose first Get Then Delete Sector Data was asked with HIRQ's EHST down (#821): the End Data
+	/// Transfer before it hadn't set it yet. One that set it after the command had cleared it ended a wait for DRDY or
+	/// EHST before the data, as cd_block_transfer_data() waited until 16-12-2026.
+	uint32_t xfer_ehst_down;
+	/// The sectors whose first Get Then Delete Sector Data was asked with HIRQ's DRDY up: left from a transfer before.
+	uint32_t xfer_drdy_up;
 } codec_stream_stats_t;
 
 /// @brief Takes the feed's sound RAM and sets how sounds play: what plays is stopped. Call it after each
@@ -305,9 +312,9 @@ void codec_stream_update(void);
  */
 codec_stream_state_t codec_stream_state_get(void);
 
-/// @brief The play's figures so far; of the last one when none plays. A copy of 128 bytes.
+/// @brief The play's figures so far; of the last one when none plays. A copy of 136 bytes.
 ///
-/// @param stats Where the 128 bytes of play's figures are written.
+/// @param stats Where the 136 bytes of play's figures are written.
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.

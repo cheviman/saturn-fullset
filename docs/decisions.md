@@ -4017,7 +4017,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     CDON) with an empty drive; with a disc, and what a disc being read does through CDOFF, were not measured (SAROO
     leaves the console's drive empty). Writes while the block comes up: dropped, not asked.
   - Get Hardware Info answered `0002 0000 FF00` in CR2-CR4 before and after, where the native gives `0201 0000 0400`
-    (Yabause's, which the BIOS needs to boot): #456.
+    (Yabause's, which the BIOS needs to boot): #456. Since 16-12-2026 the native gives the console's own block's
+    answer (the drive's entry, #634).
   - The test, `emu/tests/smpc/commands.cpp` 0.2.3, section 17: held FFFF, 0 for 24 fields after CDON, the signature
     with HIRQ 0BE1 by 28. The control, the same test against the core of d3d71f50, fails those three.
 - **Janus's start file is `janus-crt0.o`, not `crt0.o`** (27-11-2026, #191). The toolchain's picolibc (since
@@ -5081,6 +5082,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
     which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
     writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
+  - **The SAROO booting a CD-R from the console's own drive keeps its own library in** (#789, 16-12-2026, US Model 2,
+    SAROO in the slot, disc `2-789 save 0.1.1` from f75714af burned to CD-R and picked in the SAROO's menu from the
+    drive; one photo of the screen, no button held). The run was run 2 on both devices (`INT VERIFY SAVE_B: ok`,
+    `INT READ SAVE_B: 0 DIFFER`, the same on `CART`, `SAVE TEST DONE: ALL AS EXPECTED`), and the program's own read
+    of the console's internal backup memory said `SAVE_B NOT IN IT`. The cartridge answers settle it without that
+    read: the only cartridge in the slot was the SAROO, whose cartridge files are in its SD card's `SaroMems` format,
+    not the BIOS's, and only the SAROO's library has ever written there (30-11-2026's runs). So the SAROO
+    in the slot means the SAROO's library whichever way the disc boots, and #789's run needs the SAROO out of the
+    slot and the disc on the console's drive by other means (the swap trick or a modchip).
+    The line `BUP TABLE 00204C78 LIB 00200C78` read the same as the BIOS's library gives on the native, so where the
+    function table lands doesn't tell the two libraries apart: the SAROO's init leaves its table at the same place in
+    the program's work area. //? The internal memory's content before the run was not looked at in the BIOS's memory
+    manager (#789's step 0 was not done), so the `NOT IN IT` read has no console control yet that gives `IN IT`.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
@@ -5618,6 +5632,21 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the frame and loops, the position, the sector, WAITs and after-the-data WAITs (DRDY up: End Data Transfer's) of
     its window slot and of the one before, and the slot's first 8 bytes; the broken disc's control gives frame 7 at
     0x7120, sectors 14 and 13, and sector 14's first bytes, as the file has them.
+    Music 0.1.5 on the console (video, 16-12-2026): 2 loops, 3 frames read again (the first loop's jump once, the
+    second's twice), 130 waits, at most 7 in a row, none after the data, no transfer failed. The first bad header,
+    `3855C9B5 9D422756`, was the loop's frame 18 in loop 1, at 0x392D8 (728 into its slot); the slot had MUSIC.QOA's
+    sector 36, the one before it sector 113 (the file's last), neither with a WAIT; the slot's first 8 bytes were
+    zero, where sector 36 has `30113C07 056A8080`. Those 8 bytes of the header are sector 36's at 632 (the disc's only
+    copy, LBA 165), 96 bytes before the frame. So the slot held sector 36 from its 97th byte on, after 96 bytes that
+    are sector 113's last ones, the zeros after the file's end; 0.1.4's are the same with 48: sector 104's last 48
+    bytes, then sector 105. **The transfer's first words were the previous sector's last ones again, and its own came
+    that many words late**, which is the SH-2 reading DTR before the sector was there; End Data Transfer drops the
+    rest, so the next slot is right. Janus's transfer waited for DRDY or EHST after the 0x63, which clears EHST but
+    not DRDY, and the console's block takes 46-125 FRT ticks to DRDY (cd_reads above): an EHST of the last End Data
+    Transfer that comes after the 0x63 has cleared it, or a DRDY of it that comes after Janus cleared it, ends the
+    wait early. Since 16-12-2026 the 0x63 clears DRDY too and the transfer waits for DRDY alone (the DMAC variant
+    already did). //? Which flag it was isn't measured: stream.c 0.2.4 counts the sectors whose first 0x63 found EHST
+    down or DRDY up (xfer_ehst_down, xfer_drdy_up), and music 0.1.6 shows them.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.
@@ -7345,11 +7374,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     The native gets this as #518 says. //? What clears AIACK when the request arrives with IMS masked, and whether
     a second request waits for a write of 1, are not separated by this disc: the handler takes the request away.
 
-  - **Measured on the native** (Windows, this tree): `emu/tests/scu/interrupts.cpp`'s `aiack_reads_the_request`
-    passes with the console's steps (11 of 11 cases); scu_aiack 0.2.0 reads AIACK as the console does in every step
-    but `cpu`, where the native delivers the interrupt and its handler takes the request away (the console: no
-    entry). The ten test games, before and after at 900/1800/2700/3600 (Daytona's race at 9000): 45 frames the same,
-    none differ. Not measured: Linux, macOS.
+  - **Measured on the native** (06-12-2026, against the SAROO's readings; Windows, this tree):
+    `emu/tests/scu/interrupts.cpp`'s `aiack_reads_the_request` passes with the console's steps (11 of 11 cases);
+    scu_aiack 0.2.0 reads AIACK as the console does in every step but `cpu`, where the native delivers the interrupt and
+    its handler takes the request away (the console: no entry). The ten test games, before and after at
+    900/1800/2700/3600 (Daytona's race at 9000): 45 frames the same, none differ. Not measured: Linux, macOS.
+  - **Chosen for the console's own CD block** (16-12-2026, #518): AIACK is a stored bit again, the manual's (Table
+    3.9), and the A-Bus's request clears it when IST's bit for it is set (`_scuIrq`), with IMS masked or not. The
+    delivery is as before. `aiack_reads_the_request` 0.1.6 takes the console's rows (a write of 1, 0, 1 reads 1, 0,
+    1; 0 once the request is up); its power-on check is gone, `//?` until a cold boot's AIACK is measured with no
+    BIOS before it. scu_aiack 0.2.0 on the native (this tree, US BIOS 1.01a) gives the console's photo row for row
+    in both repeats: AIACK 00000001 and IST 00000004 at the start, off 1/0/1, `onims` and `on` 0 with IST 0001, `cpu`
+    one entry with the request taken away, off 1. `//?` What clears AIACK when the request comes and goes without
+    an entry, and whether a second request waits for a write of 1, are not separated (#518's disc doesn't).
 
 - **libmic3d's `MIC3D_PERF` counters are removed (03-12-2026, #430).** `perf.c` and `perf.h` kept two master counters
   in `render.c`, `_transform_pc` and `_sort_pc`, built only with `MIC3D_PERF=1`, which nothing in the build set but
@@ -7727,7 +7764,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Found on the way, not fixed: a state saved past about 2^31 master instructions (Daytona by frame 7800) is refused
     on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
     runs that load a state were built without that check.
-  - Not run on Linux or macOS (their PGO flags either); nothing on the console.
+  - **macOS** (16-12-2026, the Intel Mac: i5-4308U, 2 cores, Apple clang 14; tree 1ba6500a). Trained on Sonic 3D
+    Blast 1,800 frames, Virtua Cop 1,800, Touring Car 2,400 and Sonic R 1,800 with the 1.01a (U) BIOS, composing
+    every frame, never on Daytona. Daytona's 3,300 frames composing, interleaved A B B A: 66.62 and 63.73 s without,
+    59.30 and 58.73 s with PGO (1.10 times, faster in every rep), the 3,300 hashes the same in all four. The window
+    (`--rate-log`, one run each, not interleaved), the 3D attract from frame 1800 to 3300: 33.8 fps without, 36.3
+    with. So on this machine Daytona's 3D stays near half the console's rate with or without it. Only 24 standard
+    library templates warn of a profile hash mismatch (compiled in more than one file); every other function took
+    its profile.
+  - Not run on Linux (its PGO flags either); nothing on the console.
 - **The emulator's fifth round and round 6 of 02/03-12-2026, joined and verified once for each platform** (#146,
   #228, #247, #272, #278, #279, #287, #311, #316, #318, #322, #325, #333, #347, #365, #366, #387, #404, #413-#416,
   #418, #423, #424, #431, #432). emu-r5's five branches over 24864852 (the SH-2, the SMPC, the SCU's trace, the native
@@ -11600,6 +11645,54 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     says it doesn't respect the auth type fully. Its SMPC CDOFF and CDON are a TODO too, so on Mednafen 1.32.1 the
     disc's block never shows its signature after CDON and the read with no Auth Device gets 16 sectors with type 4:
     the BIOS's Auth Device is still in force.
+
+### The native's drive is the console's own, with the ODE as an option (#634, #653, #456, 16-12-2026)
+
+Until now the native's high-level CD block had an ODE in the drive's place (Sebas's decision of 25-07-2026: no pickup,
+one step of seek, about a second to come up). The console's own drive, measured by `sdk/tests/cd_auth` on a US Model 2
+(0.1.0 and 0.1.1, 10-12-2026; the entry on #651 above), was slower in every row, and Sebas chose it as the default on
+16-12-2026 ("console por defecto, con la ODE como opción").
+
+- **Chosen: `--drive console|ode` on the headless, console by default** (`SystemBus::cdDriveOde`, `machine.h`'s
+  `cdDriveOde`). The console's times, in `system_bus.h`, turned into drive sectors at 150 a second:
+  - spin-up from the block's signature to Get Status's pause, `CD_SPINUP_CONSOLE_MS` 3120 (190 and 184 fields, their
+    middle; a CD-R took 154 on 15-12-2026); the ODE's `CD_SPINUP_ODE_MS` 1000;
+  - the first Play after the spin-up, `CD_PLAY_LOCK_CONSOLE_MS` 143 before the first sector (PEND for 16 sectors in
+    14-16 fields, 107 ms of them the sectors at 2x), the one measured; every other Play the ODE's one step,
+    `CD_SEEK_ODE_STEPS` (#833);
+  - Auth Device, `CD_AUTH_WAIT_CONSOLE_MS` 4590 before the auth's reads (EFLS in 268-283 fields; 4470 gave 268, the
+    range's low end, and 117 ms more the middle); the ODE's none.
+- **Get Hardware Info answers the console's own block** (#456): CR2 0002, CR3 0000, CR4 0700 with a disc in and FF00
+  with none (cd_auth's `0100 0002 0000 0700`; #280's cd_onoff `0002 0000 FF00` with the drive empty), where the native
+  gave `0201 0000 0400`, Yabause's. The BIOS boots every disc below with it.
+  - `//?` CR2's low byte and CR3 are the two consoles' figures, not a decoded field; what CR4 gives with the tray open
+    or a disc not read yet is not measured (FF00 is the empty drive's).
+- **Measured on the native** (Windows, this tree, US BIOS 1.01a): cd_auth with the console's drive gives the console's
+  rows: its signature after 25 fields, the drive ready in 186 fields (184-190), PEND in 15 (14-16), EFLS in 275
+  (268-283), Get Hardware Info `0100 0002 0000 0700`, type 4 and 16 sectors after Auth Device. cd_onoff, cd_reads and
+  cdres COMPLETE; `emu/tests` 86 of 86. An SDK disc's program starts 169-177 frames later than with the ODE (hello,
+  files, tiles, pong, palette, primitives: 682-688 then, 851-861 now). The ten test games and Sonic R, ode and console
+  at 1800 and 3600 frames: all reach their attract, title or demo by 3600 on both, the console's frames further on or
+  behind as the boot and the reads move them. Not measured: Linux, macOS.
+- **The repository's tests run with the ODE until #832.** They count their frames from power on with the ODE's boot, in
+  some 300 places (constants, `expected.json`, input steps, C headers, comments), and each must be read as counted from
+  power on or inside the program. `sdk/tests/framecheck.py` gives them `TESTS_DRIVE` (ode) through `--drive` and
+  `CHEVOZ_DRIVE`, which the headless reads when no `--drive` is given (the MCP's machines too); `--drive` or `[emulator]
+  drive` in emulator.ini choose another. cd_auth, cd_onoff and cd_reads, which measure the drive, run the console's and
+  add `DRIVE_BOOT_FRAMES` (180) to their frames. `janus check` and `janus run` give no drive, so a user's disc runs on
+  the console's; the template's check runs 1200 frames, past the later boot.
+- **The 143 ms only on the first Play after the spin-up**, the one measured. Given to every Play from a pause they hung
+  Virtua Cop (a Play of 43 sectors at FAD 0B7F from a pause at 0C88: the game waited 430 ms, disconnected the drive and
+  polled forever) and Virtua Fighter 2, and Daytona USA stopped on an illegal instruction (PC 376C7FF8); all three run
+  on the console. The photos of cd_auth 0.1.0 and 0.1.1 give another point: the Play after Auth Device, from the same
+  pause at FAD 96, took 66 and 65 fields for 16 sectors. A Play's wait depends on where the pickup is, and the probe
+  that measures it is #833. `//?` N2's PEND (the second read with no Auth Device) is not legible on the photo.
+- **Not chosen:** raising every test's frames in this change (a batch replace moved counts made inside the program and
+  left the samples' generators writing the old ones: #832 does it by reading each); the ODE as the default (the hardware
+  is the reference, and a program timed on the ODE meets the console's waits only on the console).
+- **cd_load did not build since #821's figures** (a05dbc98, 15-12-2026, onward): its record asserted it held every
+  figure of `codec_stream_stats_t`. It takes the first ten, underruns to read_again, as `cd_load.py` names them, and
+  asserts where read_again is.
 
 ### OutRunners on the Saturn: the port's targets (#24, 10-12-2026)
 

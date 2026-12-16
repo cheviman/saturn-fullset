@@ -5,9 +5,10 @@
  *                  cartridge (the SAROO's default ID 5CH) and a 1 MB mirrored cartridge (ID 5AH) are detected with
  *                  the right size and base address, that no cartridge restores the SCU registers, and that the A-bus
  *                  settings dram-cart.c writes have CS0's and CS1's external wait bits on (A0EWT, #29).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     16-12-2026 (0.1.1: the file ends with a newline: clang stopped on -Wnewline-eof under -pedantic
+ *                  -Werror, #606), 08-12-2026
  *    Author:       Sebastian Toyos
  */
 

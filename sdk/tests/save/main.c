@@ -3,9 +3,9 @@
  *    Description:  The save test disc (#35): writes, reads and deletes files in the console's backup memory
  *                  and a backup cartridge through the save API, and leaves the record in VDP2 VRAM for
  *                  sdk/tests/save.py to read from the emulator's dump.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     16-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Which run it is comes from the devices, as after a power cycle: a device that already holds SAVE_B is run 2
@@ -133,6 +133,28 @@ _list(save_device_t d)
 		}
 	}
 	return found_b;
+}
+
+// Whether B's name is in the console's own internal backup memory, read byte by byte (save_test.h says where and
+// why): what tells, on the console, the BIOS's library from the SAROO's (#789).
+static bool
+_backup_ram_has_b(void)
+{
+	const volatile uint8_t *ram = (const volatile uint8_t *)SAVE_TEST_BACKUP_RAM;
+	const char *name = SAVE_TEST_B_NAME;
+	const uint32_t length = strlen(name);
+	uint32_t matched = 0;
+	for (uint32_t a = 1; a < SAVE_TEST_BACKUP_RAM_BYTES; a += 2) {
+		const char c = (char)ram[a];
+		if (c == name[matched]) {
+			if (++matched == length) {
+				return true;
+			}
+		} else {
+			matched = (c == name[0]) ? 1 : 0;
+		}
+	}
+	return false;
 }
 
 // ---- The screen, for the console --------------------------------------------------------------------------------
@@ -469,6 +491,11 @@ main(void)
 	memset(&probe, SAVE_TEST_RAW_FILL, sizeof(probe));
 	bup_init(work, &probe);
 	_rec_bytes(SAVE_TEST_RAW_DEVICES, &probe, sizeof(probe));
+	// Where the library's function table is (#789): the BIOS's init leaves it where its library is; another library
+	// that takes the BIOS's place (the SAROO's) leaves its own. Shown with the program's library area beside it.
+	extern bup_stub_t *__bup_stub;
+	_log("BUP TABLE %08lX LIB %08lX", (unsigned long)(uintptr_t)__bup_stub,
+	    (unsigned long)(uintptr_t)work->lib);
 	save_status_t init_status = save_init(work);
 	_rec(SAVE_TEST_TAG_INIT, NO_DEVICE, (uint8_t)init_status, 0, 0, 0);
 	_expect(SAVE_DEVICE_INTERNAL, "INIT", "", init_status, SAVE_OK);
@@ -662,6 +689,9 @@ main(void)
 			_list(d);
 		}
 		_log("%s: DONE", _dev_name(d));
+		if (d == SAVE_DEVICE_INTERNAL) {
+			_log("CONSOLE'S INT RAM: SAVE_B %s", _backup_ram_has_b() ? "IN IT" : "NOT IN IT");
+		}
 	}
 
 	_rec(SAVE_TEST_TAG_END, NO_DEVICE, NO_STATUS, _entries, _unexpected, 0);
