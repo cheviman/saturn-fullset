@@ -4,9 +4,10 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.6.0
+Version:      0.6.1
 Created:      20-11-2026
-Modified:     03-12-2026
+Modified:     16-12-2026 (0.6.1: smpc_smc_wait(0) becomes smpc_smc_wait(), #792)
+              03-12-2026
 Author:       Sebastian Toyos
 
 The examples are 47 Saturn programs written for libyaul; Janus is libyaul renamed in this repository
@@ -38,6 +39,8 @@ difference in its Janus API column:
                         not before): libyaul computed held as diff & pressed, Janus's held is a level
                         since #36 (pressed now and before), so a menu that moves once a press moved
                         every frame the button stayed down
+    #792                smpc_smc_wait(0) becomes smpc_smc_wait(): Janus's only waits for SF to clear, and
+                        the take of SF libyaul's argument asked for is no longer in the public API
 
 #438's lines are listed after the table, each example's file and upstream line, and so is any read of held
 the entries don't match (`held` after `.` or `->`): such a read builds and keeps Janus's level, so the check
@@ -86,6 +89,9 @@ JANUS_API = [
 		"smpc_peripheral_intback_issue() dropped: Janus sends the INTBACK itself in VBLANK-IN"),
 	("#171", re.compile(rb"^[ \t]*render_start\(\);[ \t]*\r?\n", re.M), b"",
 		"render_start() dropped: libmic3d has none since #113, render_end() resets the frame"),
+	# #792: only the call with 0 (wait, take nothing) is the same call; any other argument still fails to compile.
+	("#792", re.compile(rb"\bsmpc_smc_wait\(0\);"), b"smpc_smc_wait();",
+		"smpc_smc_wait() takes no argument: Janus's only waits, SF's take is not in the public API"),
 	("#48", re.compile(rb"^(#include <stdlib\.h>[ \t]*(\r?\n))(?=[\s\S]*\bmemalign\b)", re.M), rb"#include <malloc.h>\2\1",
 		"<malloc.h> included for memalign: picolibc declares it there, libyaul's <stdlib.h> did"),
 	# #188: a program's own specs and linker script, as sdk/README.md says a port gives them. The specs link
