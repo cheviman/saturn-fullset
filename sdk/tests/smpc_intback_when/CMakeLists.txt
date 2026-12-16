@@ -1,10 +1,12 @@
 # Name:         CMakeLists.txt
-# Description:  When INTBACK may go out (#744): INTBACK at 300 us before V-BLANK-IN, at it and 600 us after it,
-#               the last the control; status, RTC and pad answers counted per case.
-#               For a console run through SAROO; its SCI lines let the native run it too.
-# Version:      0.1.0
+# Description:  When INTBACK may go out: INTBACK at 300 us before V-BLANK-IN, at it and 600 us after it.
+#               smpc_intback_when (#744) sends Janus's (status and pads, not optimized) and counts the status,
+#               the RTC and the pads; smpc_intback_when_ope0 (#826) sends libsgl's (pads alone, optimized) and
+#               counts the pads and whether they came after V-BLANK-IN, with -300 us as the control.
+#               For a console run through SAROO; their SCI lines let the native run them too.
+# Version:      0.2.0
 # Created:      13-12-2026
-# Modified:     13-12-2026
+# Modified:     16-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -21,3 +23,5 @@ add_subdirectory("${SATURN_SDK}" sdk)
 
 saturn_add_disc(smpc_intback_when SOURCES main.c IP_TITLE "SATURN-FULLSET INTBACK WHEN")
 target_compile_options(smpc_intback_when PRIVATE -Werror)
+saturn_add_disc(smpc_intback_when_ope0 SOURCES ope0.c IP_TITLE "SATURN-FULLSET INTBACK OPE0")
+target_compile_options(smpc_intback_when_ope0 PRIVATE -Werror)

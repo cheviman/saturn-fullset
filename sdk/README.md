@@ -3177,6 +3177,13 @@ holds, and Janus keeps sending INTBACK at VBLANK-IN. The second is [`tests/smpc_
 ID and data bytes as Janus collects them, and every distinct frame it saw. A 3D pad goes in port 1 with its mode
 switch flipped both ways, and a standard pad goes in port 2 (the control).
 
+The same folder builds `smpc_intback_when_ope0` (#826), libsgl's INTBACK (the pads alone, acquisition time
+optimized; p. 56 issues it from 300 us after VBLANK-IN) at the same three points, a standard pad in port 1, 30
+rounds each in rotation and then 30 shots in a row at each point, one a field as libsgl sends it (every other
+field at -300 us, whose answer comes after the next VBLANK-IN). It counts the pad answers, and as late the ones that came at or after the next VBLANK-IN (p. 50's time over). The control is
+-300 us, outside the window: it must count 30 late, as the console's #426 run predicts (an INTBACK sent later than
+the collection's point answers 453 us after the command).
+
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
