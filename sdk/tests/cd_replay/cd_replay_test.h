@@ -3,9 +3,9 @@
  *    Description:  #652's probe: a Play with the same start while that play still reads it (Daytona USA's loader,
  *                  #365), its cases, the counts and the record. The one source for main.c and sdk/tests/cd_replay.py,
  *                  which reads it; what the CD block probes share is in ../cd_probe/cd_probe.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     16-12-2026 (0.2.0: FAR, Daytona's race load after a far pause)
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +29,16 @@
 //	D0	the same with the second Play sent right after the first's answer: k is what one Get Sector Number held.
 //	NEXT	the same as D4 with the second Play from the sector after the k (S+k, count N-k): a play that is not the
 //		same start, to set its pause beside the others'.
+//	FAR	Daytona's race load as the native ran it (16-12-2026, #652): the drive paused RP_FAR_BACK sectors past S
+//		(the race's CDDA at FAD 347CH, its file at 2A2H), Play S count N, Get Sector Number once a field
+//		(RP_TIMELINE_POLLS of them, each kept: its status byte and count), and at the first that holds k > 0 the
+//		loader's Get CD Status, Set CD Device Connection 0 and Play S count N-k; then each sector as it comes. On
+//		the native the polls read BUSY 0, BUSY 0, PLAY 2, the loader played again with k = 2, and under the
+//		console's rule (cd_replay 0.1.0) the race's textures came out shifted; the console draws them, so what it
+//		answers before that Play is the question. The drive goes there by a Play of RP_FAR_COUNT sectors in
+//		ZFILL.BIN, RP_FILL_SECTORS of zeros the disc holds after PAT.BIN, and a pause.
+// cd_replay 0.1.0 on the console (16-12-2026): CTL 00-07 00-17, D8 00-09 00-0A, D4 00-03 00-0E, D1 00 00-11, D0 00-12,
+// NEXT 00-12; every second Play answered BUSY with the FAD the pickup had reached.
 #define RP_CTL_COUNT			32
 #define RP_CTL_FIRST			8
 #define RP_D_COUNT			19
@@ -38,7 +48,13 @@
 #define RP_CASE_D1			3
 #define RP_CASE_D0			4
 #define RP_CASE_NEXT			5
-#define RP_CASES			6
+#define RP_CASE_FAR			6
+#define RP_CASES			7
+#define RP_FAR_BACK			12762	// 347CH - 2A2H
+#define RP_FAR_COUNT			4
+#define RP_FILL_SECTORS			12800
+#define RP_TIMELINE_POLLS		16
+#define RP_TIMELINE_FIELDS		1	// the loader's polls came about a field apart
 #define RP_K_D8				8
 #define RP_K_D4				4
 #define RP_K_D1				1
@@ -77,7 +93,12 @@
 
 // The record (cd_probe.h's): its first CP_W_PROBE words are the start's, the cases after them.
 #define RP_W_CASE			5
-#define RP_W_DONE			(RP_W_CASE + RP_CASES * RP_CASE_WORDS)
+// Then FAR's polls (RP_TIMELINE_POLLS words: the status byte << RP_TIMELINE_SHIFT | the count, CP_TIMEOUT where Get
+// Sector Number didn't come back) and which poll its second Play followed (CP_NOT_WAITED when none held a sector).
+#define RP_TIMELINE_SHIFT		16
+#define RP_W_TIMELINE			(RP_W_CASE + RP_CASES * RP_CASE_WORDS)
+#define RP_W_REPLAY_AT			(RP_W_TIMELINE + RP_TIMELINE_POLLS)
+#define RP_W_DONE			(RP_W_REPLAY_AT + 1)
 #define RP_RECORD_WORDS			(RP_W_DONE + 1)
 
 #endif /* !CD_REPLAY_TEST_H */

@@ -5,14 +5,16 @@ Description:  Builds sdk/tests/cd_wait and runs its disc on the emulator (#834):
               End Data Transfer (0x06) at controlled moments against the drive. Prints, for each case, the sectors
               taken, the WAITs to each command, the most in a row and how long the longest lasted, and the first WAIT's
               registers.
-Version:      0.1.0
+Version:      0.2.0
 Created:      16-12-2026
-Modified:     16-12-2026
+Modified:     16-12-2026 (0.2.0: B2, R1, R2 and BE, stream.c's pace and ranges; END's and PEND's ticks from the
+              last CSCT to PEND; 0.1.0's console answers)
 Author:       Sebastian Toyos
 
-What it judges: the control and the sectors. END takes its sectors after the play ended, which the console's own block
-answered with no WAIT (cd_reads 0.1.0's Janus pass on a CD-R, 15-12-2026): it must get none, and every case must take
-its sectors whole and in order. Each case's WAITs are printed beside the console's where CONSOLE holds them.
+What it judges: the controls and the sectors. END and BE take their sectors after the play ended, which the console's
+own block answered with no WAIT (cd_reads 0.1.0's Janus pass on a CD-R, 15-12-2026; END on cd_wait 0.1.0, 16-12-2026):
+they must get none, and every case must take its sectors whole and in order. Each case's WAITs are printed beside the
+console's where CONSOLE holds them, and END's and PEND's FRT ticks from the last CSCT to PEND.
 
     py sdk/tests/cd_wait.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--drive console|ode] [--keep <folder>] [--build-only]
@@ -31,15 +33,19 @@ import framecheck
 # 150 a second with the drive paused between them.
 FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
 
-# The console's own block's answers, by case: (0x63 WAITs, the most in a row, 0x06 WAITs). Filled from this disc's
-# photos; a case not there is printed as open.
-CONSOLE = {}
+# The console's own block's answers, by case: (0x63 WAITs, the most in a row, 0x06 WAITs). cd_wait 0.1.0's photo
+# (16-12-2026, SAROO 5253 CTRL 3000, the period 5595, 5593-5599; EMPTY 8180, HIRQ 0DC5): no WAIT in any of its cases.
+# A case not there is printed as open.
+CONSOLE = dict({"END": (0, 0, 0), "PEND": (0, 0, 0), "POLL": (0, 0, 0)}, **{f"P{i}": (0, 0, 0) for i in range(8)})
+
+# The controls: no WAIT once the play had ended.
+CONTROLS = ("END", "BE")
 
 
 def case_names(h):
 	names = ["END", "PEND", "POLL"]
 	names += [f"P{i}" for i in range(h["CW_PHASES"])]
-	return names
+	return names + ["B2", "R1", "R2", "BE"]
 
 
 def answer(cp, words):
@@ -68,24 +74,26 @@ def main():
 		c = record[base:base + h["CW_CASE_WORDS"]]
 		r = lambda key: c[h[key]]
 		delay = r("CW_C_DELAY")
-		print(f"{name}" + ("" if delay == cp["CP_NOT_WAITED"] else f" (0x63 {delay} ticks after CSCT)")
+		pend = name in ("END", "PEND")
+		print(f"{name}" + ("" if delay == cp["CP_NOT_WAITED"] else f" (PEND {cd_probe.ft(cp, delay)} ticks after the last CSCT)"
+			if pend else f" (0x63 {delay} ticks after CSCT)")
 			+ f": took {r('CW_C_GOT')}, {r('CW_C_BAD')} not whole, {r('CW_C_SEQ')} out of order, "
 			f"{r('CW_C_TIMEOUTS')} waits ran out, {r('CW_C_GAVE_UP')} given up")
 		print(f"   0x63: {r('CW_C_W63')} WAITs over {r('CW_C_N63')} sectors, at most {r('CW_C_M63')} in a row, the "
 			f"longest {cd_probe.ft(cp, r('CW_C_T63'))} ticks; 0x06: {r('CW_C_W06')} WAITs, at most {r('CW_C_M06')} in a row"
-			+ ("" if delay == cp["CP_NOT_WAITED"] else f"; 0x62 emptying the partition: {r('CW_C_W62')} WAITs"))
+			+ ("" if delay == cp["CP_NOT_WAITED"] or pend else f"; 0x62 emptying the partition: {r('CW_C_W62')} WAITs"))
 		print(f"   first WAIT to 0x63: {answer(cp, c[h['CW_C_FIRST63']:h['CW_C_FIRST63'] + n])}; "
 			f"to 0x06: {answer(cp, c[h['CW_C_FIRST06']:h['CW_C_FIRST06'] + n])}")
 		if r("CW_C_GOT") == 0 or r("CW_C_BAD") or r("CW_C_SEQ") or r("CW_C_TIMEOUTS") or r("CW_C_GAVE_UP"):
 			print("   FAIL: every case takes its sectors whole and in order")
 			failed = True
-		if name == "END":
+		if name in CONTROLS:
 			if r("CW_C_W63") or r("CW_C_W06"):
 				print("   control: FAIL: the console's own block answered no WAIT once the play had ended")
 				failed = True
 			else:
 				print("   control: ok (no WAIT once the play had ended, as the console's own block)")
-		elif name in CONSOLE:
+		if name in CONSOLE:
 			print(f"   console: 0x63 {CONSOLE[name][0]} WAITs, at most {CONSOLE[name][1]} in a row; 0x06 {CONSOLE[name][2]}")
 		else:
 			print("   console: open (this case hasn't run on the console)")

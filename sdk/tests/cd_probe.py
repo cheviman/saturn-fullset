@@ -4,9 +4,9 @@ Name:         cd_probe.py
 Description:  What the CD block probes' scripts share (#652, #834): the pattern file, building a probe's disc against
               the repository's build of the sdk, running it on the emulator with the console's own drive, and reading
               its record from VDP2 VRAM. cd_replay.py and cd_wait.py use it.
-Version:      0.1.0
+Version:      0.2.0
 Created:      16-12-2026
-Modified:     16-12-2026
+Modified:     16-12-2026 (0.2.0: run_probe's fill_key, a ZFILL.BIN of zeros after PAT.BIN)
 Author:       Sebastian Toyos
 
 Taken from cd_reads.py 0.1.1 (#821), which builds and runs its disc the same way.
@@ -59,10 +59,14 @@ def add_args(parser):
 	framecheck.add_emulator_args(parser)
 
 
-def run_probe(name, args, sectors_key, frames, prefix):
-	"""Builds tests/<name> against the build given, with a PAT.BIN of h[sectors_key] sectors, runs it for frames and
-	reads its record: (code, the test header's defines, cd_probe.h's, the record or None). Code 0 with no record is a
-	--build-only."""
+# The filler a probe can put after PAT.BIN (fill_key): zeros, its sectors only room for the pickup to go far.
+FILL_FILE = "ZFILL.BIN"
+
+
+def run_probe(name, args, sectors_key, frames, prefix, fill_key=None):
+	"""Builds tests/<name> against the build given, with a PAT.BIN of h[sectors_key] sectors (and a ZFILL.BIN of
+	h[fill_key] sectors of zeros after it, when fill_key is given), runs it for frames and reads its record: (code, the
+	test header's defines, cd_probe.h's, the record or None). Code 0 with no record is a --build-only."""
 	keep = Path(args.keep).resolve() if args.keep else None
 	if args.build_only and not keep:
 		print(f"{name}: --build-only needs --keep")
@@ -109,6 +113,8 @@ def run_probe(name, args, sectors_key, frames, prefix):
 		data.mkdir(parents=True, exist_ok=True)
 		expected = pattern(cp, h[sectors_key])
 		(data / "PAT.BIN").write_bytes(expected)
+		if fill_key:
+			(data / FILL_FILE).write_bytes(bytes(h[fill_key] * cp["CP_SECTOR_BYTES"]))
 		configure = [cmake, "-S", str(project), "-B", str(base / "build"),
 			"-G", entries["CMAKE_GENERATOR"],
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"],

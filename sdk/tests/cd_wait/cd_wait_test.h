@@ -3,9 +3,10 @@
  *    Description:  #834's probe: when the CD block answers WAIT to Get Then Delete Sector Data (0x63) and End Data
  *                  Transfer (0x06), its cases, the counts and the record. The one source for main.c and
  *                  sdk/tests/cd_wait.py, which reads it; what the CD block probes share is in ../cd_probe/cd_probe.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     16-12-2026 (0.2.0: B2, R1, R2 and BE, stream.c's pace and ranges; END's and PEND's ticks from
+ *                  the last CSCT to PEND)
  *    Author:       Sebastian Toyos
  */
 
@@ -34,8 +35,25 @@
 //		otherwise leave one more sector behind each time until the buffer filled (the native's run, 16-12-2026).
 //		A take that runs past the next CSCT spends two sectors, a third is room: CW_PHASE_COUNT is three per take.
 //		One play of all the phases ran out of sectors that way on the native at P5.
+//	B2	Play CW_POLL_COUNT, the partition let fill to CW_DEEP_HELD, then at most CW_PAIR sectors back to back each
+//		field until all are taken: stream.c's two an update with its partition deep, the drive still playing for
+//		the first ~64 fields.
+//	R1, R2	stream.c's ranges (_drive_service): Play CW_RANGE_FIRST; when a range has all come and the partition holds
+//		CW_DEEP_HELD or fewer, Set CD Device Connection and Play the sectors after it, as many as bring the
+//		partition to CW_RANGE_FIRST, with those still held; one sector a field (R1) or at most CW_PAIR back to back
+//		(R2), Get Sector Number each field, until CW_POLL_COUNT are taken.
+//	BE	Play CW_POLL_COUNT, PEND waited for, then every sector back to back: a control, cd_reads' Janus pass, which
+//		took its sectors so after the play had ended and got no WAIT on the console.
+// END and PEND also keep, in CW_C_DELAY, the FRT ticks from the play's last CSCT to PEND: at cd_wait 0.1.0's EMPTY the
+// console had no PEND up (HIRQ 0DC5) where the native had (0DD5), its PEND one sector after cp_start's last CSCT and
+// 0.3 ms before cp_between's pause.
+// What 0.1.0 found on the console (16-12-2026): no WAIT in any case, EMPTY 8180 like the native, the period 5595
+// (5593-5599). Its takes were one a field, each after a frame's wait (cp_step), and the partition was empty or filling
+// from empty; stream.c, which met 103 (music 0.1.4) and 117 (0.1.5) WAITs, takes two back to back and plays its next
+// range with 32 sectors still held. Those are what 0.2.0 adds.
 // //? What makes the block answer WAIT isn't known: the sector being written to the buffer at that moment (the phase
-// //? after CSCT), the command coming right after another (POLL against P0-P7), the play still running (END, PEND).
+// //? after CSCT), a 0x63 right after the last one's 0x06 (B2, R2, BE), a Play with sectors still held (R1, R2), the
+// //? play still running (BE against B2).
 #define CW_END_COUNT			16
 #define CW_POLL_COUNT			160
 #define CW_PHASES			8
@@ -47,8 +65,16 @@
 #define CW_CASE_END			0
 #define CW_CASE_PEND			1
 #define CW_CASE_POLL			2
+#define CW_DEEP_HELD			32	// stream.h's CODEC_STREAM_SECTORS_LOW
+#define CW_RANGE_FIRST			64	// stream.h's CODEC_STREAM_SECTORS_AHEAD
+#define CW_PAIR				2	// stream.c's UPDATE_SECTORS
+#define CW_SINGLE			1	// R1: one sector a field, as POLL
 #define CW_CASE_PHASE			3
-#define CW_CASES			(CW_CASE_PHASE + CW_PHASES)
+#define CW_CASE_B2			(CW_CASE_PHASE + CW_PHASES)
+#define CW_CASE_R1			(CW_CASE_B2 + 1)
+#define CW_CASE_R2			(CW_CASE_B2 + 2)
+#define CW_CASE_BE			(CW_CASE_B2 + 3)
+#define CW_CASES			(CW_CASE_BE + 1)
 
 // A command's answer as kept (CW_ANSWER_WORDS): CR1-CR4, and HIRQ read right after them.
 #define CW_ANSWER_WORDS			5
@@ -58,8 +84,9 @@
 // A case (CW_CASE_WORDS): the sectors taken, those not whole, those not the one after the last taken, the waits that
 // ran out, the sectors given up after CW_RETRY_MAX WAITs or a refusal; for 0x63 the WAIT answers, the sectors that
 // got one, the most in a row and the most FRT ticks from the first 0x63 to the one carried out; for 0x06 the WAIT
-// answers and the most in a row; the WAITs to the 0x62 that empties the partition (P0-P7); the delay after CSCT (CP_NOT_WAITED outside P0-P7); the last sector taken; the first
-// WAIT to 0x63 and to 0x06 (CW_ANSWER_WORDS each; CR1 CP_NOT_WAITED when none came).
+// answers and the most in a row; the WAITs to the 0x62 that empties the partition (P0-P7); the delay after CSCT
+// (P0-P7) or the FRT ticks from the last CSCT to PEND (END, PEND; CP_NOT_WAITED elsewhere); the last sector taken; the
+// first WAIT to 0x63 and to 0x06 (CW_ANSWER_WORDS each; CR1 CP_NOT_WAITED when none came).
 #define CW_C_GOT			0
 #define CW_C_BAD			1
 #define CW_C_SEQ			2

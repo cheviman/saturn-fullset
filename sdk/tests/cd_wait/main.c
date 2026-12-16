@@ -2,12 +2,13 @@
  *    Name:         main.c
  *    Description:  #834's probe: Get Then Delete Sector Data (0x63) and End Data Transfer (0x06) at controlled
  *                  moments against the drive: with nothing to take, after the play ended, as it ends, as stream.c
- *                  takes a sector, and at eight phases of the sector period after CSCT. Each WAIT is counted, with
+ *                  takes a sector, at eight phases of the sector period after CSCT, and at stream.c's pace: two back
+ *                  to back with the partition deep, its ranges played with sectors still held. Each WAIT is counted, with
  *                  the times it was asked again and the registers of the first. Every wait has a limit. It writes what
  *                  it read to VDP2 VRAM, which sdk/tests/cd_wait.py reads.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     16-12-2026 (0.2.0: B2, R1, R2, BE; the ticks from the last CSCT to PEND; P0-P7 on two rows)
  *    Author:       Sebastian Toyos
  *
  *    The cases and the record are in cd_wait_test.h, what the probes share in ../cd_probe. The disc judges nothing:
@@ -23,7 +24,7 @@
 #include "../cd_probe/cd_probe.h"
 #include "cd_wait_test.h"
 
-#define VERSION			"cd_wait 0.1.0 (#834)"
+#define VERSION			"cd_wait 0.2.0 (#834)"
 
 #define REG16(off)		CD_PROBE_REG16(off)
 
@@ -36,7 +37,10 @@
 _Static_assert(CW_W_PERIOD == CP_W_PROBE, "the probe's words start where cd_probe.h leaves them");
 _Static_assert(CW_RECORD_WORDS <= CP_RECORD_WORDS_MAX, "the record is longer than its room");
 _Static_assert(CW_ANSWER_WORDS == CP_CMD_WORDS, "an answer is a command slot's size");
-_Static_assert(CASE_FIRST_ROW + CW_CASES * CASE_ROWS <= FIRST63_ROW, "the cases fit above the first WAITs");
+// The rows the page shows: END, PEND and POLL, P0-P7 together, then B2, R1, R2 and BE.
+#define PAGE_CASES		(CW_CASES - CW_PHASES + 1)
+
+_Static_assert(CASE_FIRST_ROW + PAGE_CASES * CASE_ROWS <= FIRST63_ROW, "the cases fit above the first WAITs");
 
 static uint32_t _record[CW_RECORD_WORDS];
 
@@ -195,6 +199,35 @@ _empty(void)
 	cp_command(slot, CP_CMD_END_TRANSFER, 0, 0, 0);
 }
 
+// PEND after a Play (cp_play cleared it and CSCT): the FRT ticks from the last CSCT to it, CP_NOT_WAITED when no CSCT
+// came before it, CP_TIMEOUT after CP_DRIVE_WAIT_FIELDS. A CSCT read with PEND counts as the last: 0.
+static uint32_t
+_pend_wait(void)
+{
+	cp_ticks_t ticks;
+	cp_field_clock_t clock;
+	uint32_t last = CP_NOT_WAITED;
+
+	cp_ticks_start(&ticks);
+	cp_field_clock_start(&clock);
+	for (;;) {
+		const uint16_t hirq = REG16(CP_HIRQ);
+		const uint32_t now = cp_ticks_poll(&ticks);
+
+		if ((hirq & CP_HIRQ_CSCT) != 0) {
+			last = now;
+			cp_hirq_clear(CP_HIRQ_CSCT);
+		}
+		if ((hirq & CP_HIRQ_PEND) != 0) {
+			return (last == CP_NOT_WAITED) ? CP_NOT_WAITED : now - last;
+		}
+		cp_field_clock_poll(&clock);
+		if (clock.fields >= CP_DRIVE_WAIT_FIELDS) {
+			return CP_TIMEOUT;
+		}
+	}
+}
+
 // END and PEND: a play of CW_END_COUNT, then its sectors, after the drive's pause too for END.
 static void
 _after_play(uint32_t *c, uint32_t k, uint32_t fad, bool pause)
@@ -204,7 +237,8 @@ _after_play(uint32_t *c, uint32_t k, uint32_t fad, bool pause)
 	cp_step(pause ? "END play" : "PEND play", 0);
 	cp_connect();
 	cp_play(slot, fad, CW_END_COUNT);
-	if (cp_hirq_wait(CP_HIRQ_PEND, CP_DRIVE_WAIT_FIELDS) == CP_TIMEOUT) {
+	c[CW_C_DELAY] = _pend_wait();
+	if (c[CW_C_DELAY] == CP_TIMEOUT) {
 		c[CW_C_TIMEOUTS]++;
 	}
 	if (pause && !cp_drive_wait()) {
@@ -371,6 +405,113 @@ _phases(uint32_t fad)
 	}
 }
 
+// n sectors back to back, no field waited between them; false when one couldn't be taken.
+static bool
+_takes(uint32_t *c, uint32_t k, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		if (!_take(c, k)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Get Sector Number until the partition holds want, at most CP_SECTOR_WAIT_FIELDS; false when it ran out.
+static bool
+_held_wait(uint32_t *c, uint32_t want)
+{
+	cp_field_clock_t clock;
+	uint32_t held;
+
+	cp_field_clock_start(&clock);
+	while (((held = cp_sectors_held()) == CP_TIMEOUT) || (held < want)) {
+		cp_field_clock_poll(&clock);
+		if (clock.fields >= CP_SECTOR_WAIT_FIELDS) {
+			c[CW_C_TIMEOUTS]++;
+			return false;
+		}
+	}
+	return true;
+}
+
+// B2, R1 and R2's fields: one a field, Get Sector Number, at most per sectors taken back to back. ranges: R1 and R2,
+// whose next range is played once the last has all come and the partition holds CW_DEEP_HELD or fewer.
+static void
+_paced(uint32_t *c, uint32_t k, uint32_t fad, uint32_t per, bool ranges)
+{
+	uint32_t slot[CP_CMD_WORDS];
+	uint32_t requested = ranges ? CW_RANGE_FIRST : CW_POLL_COUNT;
+	uint32_t idle = 0;
+
+	cp_step("paced play", k);
+	cp_connect();
+	cp_play(slot, fad, requested);
+	if (!ranges && !_held_wait(c, CW_DEEP_HELD)) {
+		return;
+	}
+	while (c[CW_C_GOT] < CW_POLL_COUNT) {
+		cp_step("paced take", c[CW_C_GOT]);
+
+		const uint32_t held = cp_sectors_held();
+
+		if (held == CP_TIMEOUT) {
+			c[CW_C_TIMEOUTS]++;
+			return;
+		}
+		if (ranges && (c[CW_C_GOT] + held == requested) && (held <= CW_DEEP_HELD) && (requested < CW_POLL_COUNT)) {
+			uint32_t more = CW_RANGE_FIRST - held;
+
+			if (requested + more > CW_POLL_COUNT) {
+				more = CW_POLL_COUNT - requested;
+			}
+			cp_connect();
+			cp_play(slot, fad + requested, more);
+			requested += more;
+		}
+
+		uint32_t n = (held < per) ? held : per;
+
+		if (n > CW_POLL_COUNT - c[CW_C_GOT]) {
+			n = CW_POLL_COUNT - c[CW_C_GOT];
+		}
+		if (n == 0) {
+			if (++idle >= CP_SECTOR_WAIT_FIELDS) {
+				c[CW_C_TIMEOUTS]++;
+				return;
+			}
+			continue;
+		}
+		idle = 0;
+		if (!_takes(c, k, n)) {
+			return;
+		}
+	}
+}
+
+// BE: a play of CW_POLL_COUNT, PEND waited for, then every sector back to back.
+static void
+_burst_after_end(uint32_t *c, uint32_t k, uint32_t fad)
+{
+	uint32_t slot[CP_CMD_WORDS];
+
+	cp_step("BE play", 0);
+	cp_connect();
+	cp_play(slot, fad, CW_POLL_COUNT);
+	if (cp_hirq_wait(CP_HIRQ_PEND, CP_DRIVE_WAIT_FIELDS) == CP_TIMEOUT) {
+		c[CW_C_TIMEOUTS]++;
+	}
+
+	const uint32_t held = cp_sectors_held();
+
+	if (held == CP_TIMEOUT) {
+		c[CW_C_TIMEOUTS]++;
+		return;
+	}
+	cp_step("BE take", held);
+	(void)_takes(c, k, (held > CW_POLL_COUNT) ? CW_POLL_COUNT : held);
+}
+
 // ------------------------------------------------------------------ the page
 
 static void
@@ -382,6 +523,14 @@ _case_name(uint32_t k, char *text)
 		(void)strcpy(text, "PEND");
 	} else if (k == CW_CASE_POLL) {
 		(void)strcpy(text, "POLL");
+	} else if (k == CW_CASE_B2) {
+		(void)strcpy(text, "B2");
+	} else if (k == CW_CASE_R1) {
+		(void)strcpy(text, "R1");
+	} else if (k == CW_CASE_R2) {
+		(void)strcpy(text, "R2");
+	} else if (k == CW_CASE_BE) {
+		(void)strcpy(text, "BE");
 	} else if (k < CW_CASES) {
 		(void)snprintf(text, NAME_TEXT, "P%lu", (unsigned long)(k - CW_CASE_PHASE));
 	} else {
@@ -406,7 +555,30 @@ _first_row(uint32_t row, const char *what, uint32_t k, uint32_t first)
 	    a[CW_A_CR], a[CW_A_CR + 1], a[CW_A_CR + 2], a[CW_A_CR + 3], a[CW_A_HIRQ]);
 }
 
-// The period and EMPTY's answer; each case on two rows: its delay, the sectors taken and what went wrong (b not
+// P0-P7 as one: the counts added, the most in a row and the most ticks the largest.
+static void
+_phases_sum(uint32_t *sum)
+{
+	_case_init(sum);
+	sum[CW_C_T63] = CP_NOT_WAITED;
+	for (uint32_t i = 0; i < CW_PHASES; i++) {
+		const uint32_t * const c = &_record[CW_W_CASE + (CW_CASE_PHASE + i) * CW_CASE_WORDS];
+		static const uint32_t added[] = {
+			CW_C_GOT, CW_C_BAD, CW_C_SEQ, CW_C_TIMEOUTS, CW_C_GAVE_UP, CW_C_W63, CW_C_N63, CW_C_W06, CW_C_W62
+		};
+
+		for (uint32_t w = 0; w < sizeof(added) / sizeof(added[0]); w++) {
+			sum[added[w]] += c[added[w]];
+		}
+		sum[CW_C_M63] = (c[CW_C_M63] > sum[CW_C_M63]) ? c[CW_C_M63] : sum[CW_C_M63];
+		sum[CW_C_M06] = (c[CW_C_M06] > sum[CW_C_M06]) ? c[CW_C_M06] : sum[CW_C_M06];
+		if ((c[CW_C_T63] != CP_NOT_WAITED) && ((sum[CW_C_T63] == CP_NOT_WAITED) || (c[CW_C_T63] > sum[CW_C_T63]))) {
+			sum[CW_C_T63] = c[CW_C_T63];
+		}
+	}
+}
+
+// The period and EMPTY's answer; each case on two rows (P0-P7 added up on two, d * for their eight delays): its delay, the sectors taken and what went wrong (b not
 // whole, q not in order, t a wait ran out, g given up), then 0x63's WAITs (w answers, s sectors, m most in a row, t
 // most ticks), 0x06's (w, m) and the emptying 0x62's (w); the first WAIT to each, with its case.
 static void
@@ -425,15 +597,28 @@ _page(void)
 	    cp_nt(_record[CW_W_PERIOD_MIN], t2), cp_nt(_record[CW_W_PERIOD_MAX], t3),
 	    _record[CW_W_EMPTY + CW_A_CR], _record[CW_W_EMPTY + CW_A_HIRQ]);
 
-	for (uint32_t k = 0; k < CW_CASES; k++) {
-		const uint32_t * const c = &_record[CW_W_CASE + k * CW_CASE_WORDS];
-		const uint32_t row = CASE_FIRST_ROW + k * CASE_ROWS;
+	uint32_t row = CASE_FIRST_ROW;
 
-		_case_name(k, name);
+	for (uint32_t k = 0; k < CW_CASES; k++) {
+		const uint32_t *c = &_record[CW_W_CASE + k * CW_CASE_WORDS];
+		uint32_t phases[CW_CASE_WORDS];
+
+		if ((k > CW_CASE_PHASE) && (k < CW_CASE_PHASE + CW_PHASES)) {
+			continue;
+		}
+		if (k == CW_CASE_PHASE) {
+			_phases_sum(phases);
+			c = phases;
+			(void)strcpy(name, "P0-7");
+		} else {
+			_case_name(k, name);
+		}
 		dbgio_printf("\x1b[%lu;1H%-4s d %s n %lu b%lu q%lu t%lu g%lu", (unsigned long)row, name,
-		    cp_nt(c[CW_C_DELAY], t1), c[CW_C_GOT], c[CW_C_BAD], c[CW_C_SEQ], c[CW_C_TIMEOUTS], c[CW_C_GAVE_UP]);
+		    (k == CW_CASE_PHASE) ? "*" : cp_nt(c[CW_C_DELAY], t1), c[CW_C_GOT], c[CW_C_BAD], c[CW_C_SEQ],
+		    c[CW_C_TIMEOUTS], c[CW_C_GAVE_UP]);
 		dbgio_printf("\x1b[%lu;1H 63 w%lu s%lu m%lu t%s 06 w%lu m%lu 62 w%lu", (unsigned long)(row + 1),
 		    c[CW_C_W63], c[CW_C_N63], c[CW_C_M63], cp_nt(c[CW_C_T63], t2), c[CW_C_W06], c[CW_C_M06], c[CW_C_W62]);
+		row += CASE_ROWS;
 	}
 	_first_row(FIRST63_ROW, "63", _first63_case, CW_C_FIRST63);
 	_first_row(FIRST06_ROW, "06", _first06_case, CW_C_FIRST06);
@@ -468,6 +653,14 @@ main(void)
 		cp_between();
 		_period(fad);
 		_phases(fad);
+		cp_between();
+		_paced(&_record[CW_W_CASE + CW_CASE_B2 * CW_CASE_WORDS], CW_CASE_B2, fad, CW_PAIR, false);
+		cp_between();
+		_paced(&_record[CW_W_CASE + CW_CASE_R1 * CW_CASE_WORDS], CW_CASE_R1, fad, CW_SINGLE, true);
+		cp_between();
+		_paced(&_record[CW_W_CASE + CW_CASE_R2 * CW_CASE_WORDS], CW_CASE_R2, fad, CW_PAIR, true);
+		cp_between();
+		_burst_after_end(&_record[CW_W_CASE + CW_CASE_BE * CW_CASE_WORDS], CW_CASE_BE, fad);
 		cp_between();
 	}
 	_record[CW_W_DONE] = CP_DONE;

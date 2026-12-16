@@ -4,9 +4,9 @@
  *                  USA's loader does (#365). Each sector is told by its own words, so the record says which of the
  *                  file's sectors came after the second Play, in what order, and with what the block answered. Every
  *                  wait has a limit. It writes what it read to VDP2 VRAM, which sdk/tests/cd_replay.py reads.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     16-12-2026 (0.2.0: FAR, Daytona's race load after a far pause, its polls kept one a field)
  *    Author:       Sebastian Toyos
  *
  *    The cases and the record are in cd_replay_test.h, what the probes share in ../cd_probe. The disc judges nothing:
@@ -22,7 +22,7 @@
 #include "../cd_probe/cd_probe.h"
 #include "cd_replay_test.h"
 
-#define VERSION			"cd_replay 0.1.0 (#652)"
+#define VERSION			"cd_replay 0.2.0 (#652)"
 
 #define REG16(off)		CD_PROBE_REG16(off)
 
@@ -31,6 +31,9 @@
 #define INDEX_PER_WORD		4
 #define CASE_FIRST_ROW		5
 #define CASE_ROWS		3
+#define TIMELINE_PER_ROW	8
+#define STATUS_BYTE_MASK	0xFFUL
+#define COUNT_MASK		0xFFFFUL
 #define RUNS_TEXT		40
 // RP_INDEX_NONE in each of a word's four bytes.
 #define INDEX_NONE_WORD		(RP_INDEX_NONE * 0x01010101UL)
@@ -40,6 +43,10 @@ _Static_assert(RP_C_INDEX - RP_C_PLAY2 == CP_CMD_WORDS, "the second Play's slot 
 _Static_assert(RP_RECORD_WORDS <= CP_RECORD_WORDS_MAX, "the record is longer than its room");
 _Static_assert(RP_INDEX_SLOTS % INDEX_PER_WORD == 0, "the index slots fill whole words");
 _Static_assert(RP_SECTORS < RP_INDEX_NONE, "a sector's index fits a byte below the marks");
+_Static_assert(CASE_FIRST_ROW + RP_CASES * CASE_ROWS + RP_TIMELINE_POLLS / TIMELINE_PER_ROW <= CD_PROBE_STEP_ROW,
+    "FAR's polls fit above the step row");
+_Static_assert((RP_FAR_BACK >= RP_SECTORS) && (RP_FAR_BACK + RP_FAR_COUNT <= RP_SECTORS + RP_FILL_SECTORS),
+    "FAR's play lands in ZFILL.BIN");
 
 static uint32_t _record[RP_RECORD_WORDS];
 
@@ -47,11 +54,11 @@ static uint32_t _record[RP_RECORD_WORDS];
 static _Alignas(4) uint8_t _sector[CP_SECTOR_BYTES];
 
 static const char * const _case_names[RP_CASES] = {
-	"CTL", "D8", "D4", "D1", "D0", "NEXT"
+	"CTL", "D8", "D4", "D1", "D0", "NEXT", "FAR"
 };
 
 static const uint32_t _case_k[RP_CASES] = {
-	RP_CTL_FIRST, RP_K_D8, RP_K_D4, RP_K_D1, RP_K_D0, RP_K_D4
+	RP_CTL_FIRST, RP_K_D8, RP_K_D4, RP_K_D1, RP_K_D0, RP_K_D4, RP_K_D0
 };
 
 // ------------------------------------------------------------------ the record
@@ -210,6 +217,8 @@ _gap(void)
 
 // ------------------------------------------------------------------ the cases
 
+static void _takes_settled(uint32_t *c);
+
 // CTL: cd_reads' pass R, the same commands in the same order.
 static void
 _case_control(uint32_t *c, uint32_t fad)
@@ -271,8 +280,60 @@ _case_daytona(uint32_t *c, uint32_t fad, uint32_t k, bool next)
 	cp_step("D play again", got);
 	cp_play(&c[RP_C_PLAY2], next ? fad + got : fad, RP_D_COUNT - got);
 	c[RP_C_GAP] = _gap();
+	_takes_settled(c);
+}
 
-	// Each sector as it comes, until none has come for RP_SETTLE_FIELDS or the slots are full.
+// FAR: Daytona's race load after a pause far past S, its polls one a field, the second Play after the first that
+// holds a sector.
+static void
+_case_far(uint32_t *c, uint32_t fad)
+{
+	uint32_t slot[CP_CMD_WORDS];
+
+	cp_step("FAR away", 0);
+	cp_connect();
+	cp_play(slot, fad + RP_FAR_BACK, RP_FAR_COUNT);
+	if (cp_hirq_wait(CP_HIRQ_PEND, CP_DRIVE_WAIT_FIELDS) == CP_TIMEOUT) {
+		c[RP_C_TIMEOUTS]++;
+	}
+	// Paused there, its sectors dropped (Reset Selector).
+	cp_between();
+
+	cp_step("FAR play", 0);
+	cp_connect();
+	cp_play(slot, fad, RP_D_COUNT);
+	_record[RP_W_REPLAY_AT] = CP_NOT_WAITED;
+	for (uint32_t n = 0; n < RP_TIMELINE_POLLS; n++) {
+		if (n > 0) {
+			cp_fields_wait(RP_TIMELINE_FIELDS);
+		}
+		cp_command(slot, CP_CMD_GET_SECTOR_NUMBER, 0, CP_PARTITION << CP_OPERAND_SHIFT, 0);
+		if (!cp_answered(slot)) {
+			_record[RP_W_TIMELINE + n] = CP_TIMEOUT;
+			continue;
+		}
+
+		const uint32_t held = slot[CP_C_CR + 3];
+
+		_record[RP_W_TIMELINE + n] = (cp_status(slot) << RP_TIMELINE_SHIFT) | (held & COUNT_MASK);
+		if ((_record[RP_W_REPLAY_AT] == CP_NOT_WAITED) && (held > 0)) {
+			const uint32_t got = (held > RP_D_COUNT - 1) ? RP_D_COUNT - 1 : held;
+
+			c[RP_C_HELD] = held;
+			cp_command(slot, CP_CMD_GET_STATUS, 0, 0, 0);
+			c[RP_C_STATUS] = slot[CP_C_CR];
+			cp_connect();
+			cp_play(&c[RP_C_PLAY2], fad, RP_D_COUNT - got);
+			_record[RP_W_REPLAY_AT] = n;
+		}
+	}
+	_takes_settled(c);
+}
+
+// Each sector as it comes, until none has come for RP_SETTLE_FIELDS or the slots are full.
+static void
+_takes_settled(uint32_t *c)
+{
 	cp_field_clock_t clock;
 
 	cp_field_clock_start(&clock);
@@ -347,10 +408,24 @@ _page(void)
 		dbgio_printf("\x1b[%lu;1H%-4s got %lu bad %lu to %lu w %lu held %s st %s", (unsigned long)row,
 		    _case_names[k], c[RP_C_GOT], c[RP_C_BAD], c[RP_C_TIMEOUTS], c[RP_C_WAITS], cp_nt(c[RP_C_HELD], t1),
 		    (c[RP_C_STATUS] == CP_NOT_WAITED) ? "-" : cp_ht(c[RP_C_STATUS] >> CP_STATUS_SHIFT, t2) + 2);
-		dbgio_printf("\x1b[%lu;1H p2 %04lX %04lX %04lX %04lX gap %s", (unsigned long)(row + 1),
-		    p[CP_C_CR], p[CP_C_CR + 1], p[CP_C_CR + 2], p[CP_C_CR + 3], cp_nt(c[RP_C_GAP], t1));
+		dbgio_printf("\x1b[%lu;1H p2 %04lX %04lX %04lX %04lX %s %s", (unsigned long)(row + 1),
+		    p[CP_C_CR], p[CP_C_CR + 1], p[CP_C_CR + 2], p[CP_C_CR + 3], (k == RP_CASE_FAR) ? "at" : "gap",
+		    cp_nt((k == RP_CASE_FAR) ? _record[RP_W_REPLAY_AT] : c[RP_C_GAP], t1));
 		_runs(c, runs);
 		dbgio_printf("\x1b[%lu;1H %s", (unsigned long)(row + 2), runs);
+	}
+	// FAR's polls, eight a row: status byte and count in hex ("0002" status 00 BUSY, 2 sectors), TO one that didn't
+	// come back.
+	for (uint32_t n = 0; n < RP_TIMELINE_POLLS; n++) {
+		const uint32_t t = _record[RP_W_TIMELINE + n];
+		const uint32_t row = CASE_FIRST_ROW + RP_CASES * CASE_ROWS + n / TIMELINE_PER_ROW;
+
+		if (t == CP_TIMEOUT) {
+			dbgio_printf("\x1b[%lu;%luH  TO ", (unsigned long)row, (unsigned long)(1 + (n % TIMELINE_PER_ROW) * 5));
+		} else {
+			dbgio_printf("\x1b[%lu;%luH%02lX%02lX ", (unsigned long)row, (unsigned long)(1 + (n % TIMELINE_PER_ROW) * 5),
+			    (t >> RP_TIMELINE_SHIFT) & STATUS_BYTE_MASK, t & STATUS_BYTE_MASK);
+		}
 	}
 }
 
@@ -369,6 +444,8 @@ main(void)
 			cp_between();
 			if (k == RP_CASE_CTL) {
 				_case_control(c, fad);
+			} else if (k == RP_CASE_FAR) {
+				_case_far(c, fad);
 			} else {
 				_case_daytona(c, fad, _case_k[k], k == RP_CASE_NEXT);
 			}

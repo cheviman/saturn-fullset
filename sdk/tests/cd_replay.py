@@ -4,15 +4,18 @@ Name:         cd_replay.py
 Description:  Builds sdk/tests/cd_replay and runs its disc on the emulator (#652): Play FAD S count N, then Play FAD S
               again while the first still reads, as Daytona USA's loader does (#365). Prints, for each case, which of
               the file's sectors came, in what order, and what the block answered to the second Play.
-Version:      0.1.0
+Version:      0.2.0
 Created:      16-12-2026
-Modified:     16-12-2026
+Modified:     16-12-2026 (0.2.0: every case judged by the console's rule; FAR, Daytona's race load after a far pause)
 Author:       Sebastian Toyos
 
-What it judges: the control. CTL is cd_reads' pass R, whose answer the console's own block gave on 15-12-2026 (cd_reads
-0.1.0 on a CD-R, SAROO CTRL 3000): the sectors held before the second Play, then the file again from its first sector
-for the second Play's count. Every case's rows are printed beside the console's, where CONSOLE holds them: a case
-the console answered is judged against it, one it hasn't is printed as open.
+What it judges: every case by the rule the console's own block showed (this disc on a CD-R, SAROO CTRL 3000,
+16-12-2026; CTL also by cd_reads 0.1.0's pass R, 15-12-2026). A Play with the same start seeks back to it: the m
+sectors that came before it (at least the ones the poll held) stay in the buffer, then the file comes again from its
+first sector for the second Play's count (NEXT's from the sector after the held ones). The second Play answers BUSY
+(status byte 00) with the FAD of the sector the pickup reads next, the file's sector m. The console's rows are printed
+beside each case. How many sectors land between the poll and the second Play, the FRT ticks to the next sector, CR1's
+low byte and Get CD Status's byte are the drive's timing, printed and not judged: a seek's length is #833's.
 
     py sdk/tests/cd_replay.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--drive console|ode] [--keep <folder>] [--build-only]
@@ -31,13 +34,21 @@ import framecheck
 # the drive paused between them, take a few hundred fields more.
 FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
 
-CASES = ("CTL", "D8", "D4", "D1", "D0", "NEXT")
+CASES = ("CTL", "D8", "D4", "D1", "D0", "NEXT", "FAR")
 
-# The console's own block's answers, by case: the sectors in the order taken. None where the console hasn't run the
-# case. CTL's is cd_reads 0.1.0's pass R (15-12-2026); the rest come from this disc's photos.
+# The console's own block's rows, by case, from this disc's photo (16-12-2026): the sectors in the order taken, the
+# second Play's CR1-CR4, the FRT ticks from its answer to the next sector and Get CD Status's byte (None: not sent).
 CONSOLE = {
-	"CTL": list(range(0, 9)) + list(range(0, 24)),
+	"CTL": ("00-07 00-17", "0080 4101 0100 00F4", 126164, None),
+	"D8": ("00-09 00-0A", "0080 4101 0100 00F6", 113335, 0x03),
+	"D4": ("00-03 00-0E", "0080 4101 0100 00F0", 89923, 0x03),
+	"D1": ("00 00-11", "0080 4101 0100 00ED", 109362, 0x04),
+	"D0": ("00-12", "0000 4101 0100 00EC", 87762, 0x00),
+	"NEXT": ("00-12", "0080 4101 0100 00F0", 115504, 0x03),
 }
+
+# Status byte BUSY in CR1's high byte, as the console answered every second Play.
+STATUS_BUSY = 0x00
 
 
 def indices(h, c):
@@ -62,23 +73,33 @@ def runs(h, order):
 	return " ".join(out) or "(none)"
 
 
-def control_ok(h, c, order):
-	"""CTL as the console gave it: the m sectors from the first held before the second Play (m is what the poll held,
-	or one more when a sector landed between the poll and the Play), then the file again from its first sector for the
-	second Play's count."""
+def case_ok(h, c, order, name, fad):
+	"""The console's rule: the m sectors that came before the second Play (m at least what the poll held; how many more
+	land before it is the drive's timing: CTL took 9 on 15-12 and 8 on 16-12), then the file from the second Play's
+	start for its count: the file's first sector again, NEXT's sector held. The second Play answers BUSY with the FAD
+	of the file's sector m. Returns the problems, empty when it holds."""
 	held = c[h["RP_C_HELD"]]
-	again = h["RP_CTL_COUNT"] - held
-	for m in (held, held + 1):
-		if order == list(range(m)) + list(range(again)):
-			return True
-	return False
+	count = h["RP_CTL_COUNT"] if name == "CTL" else h["RP_D_COUNT"]
+	start = held if name == "NEXT" else 0
+	again = count - held
+	m = len(order) - again
+	problems = []
+	if m < held or order != list(range(m)) + list(range(start, start + again)):
+		problems.append(f"the sectors before the second Play, then {start:02X}-{start + again - 1:02X}")
+	play2 = c[h["RP_C_PLAY2"]:h["RP_C_PLAY2"] + 5]
+	if (play2[1] >> 8) != STATUS_BUSY:
+		problems.append(f"status {STATUS_BUSY:02X} (BUSY) in the second Play's answer")
+	reached = ((play2[3] & 0xFF) << 16) | play2[4]
+	if reached != fad + m:
+		problems.append(f"FAD {fad + m:06X} (the file's sector {m}) in the second Play's answer")
+	return problems
 
 
 def main():
 	parser = argparse.ArgumentParser(description="A Play with the same start while that play still reads it (#652).")
 	cd_probe.add_args(parser)
 	args = parser.parse_args()
-	code, h, cp, record = cd_probe.run_probe("cd_replay", args, "RP_SECTORS", FRAMES, "RP_")
+	code, h, cp, record = cd_probe.run_probe("cd_replay", args, "RP_SECTORS", FRAMES, "RP_", fill_key="RP_FILL_SECTORS")
 	if code or record is None:
 		return code
 
@@ -95,21 +116,28 @@ def main():
 		print(f"   second Play: {cd_probe.ft(cp, play2[0])} fields, CR1-CR4 "
 			+ " ".join(f"{v:04X}" for v in play2[1:]) + f"; FRT ticks to the next sector {cd_probe.ft(cp, c[h['RP_C_GAP']])}")
 		print(f"   order: {runs(h, order)}")
-		console = CONSOLE.get(name)
-		if name == "CTL":
-			if control_ok(h, c, order):
-				print("   control: ok (the console's answer, cd_reads 0.1.0's pass R)")
-			else:
-				print("   control: FAIL: the console's own block gave the held sectors, then the file again from its "
-					"first sector (0-8 then 0-23 with 8 held)")
+		if name == "FAR":
+			polls = record[h["RP_W_TIMELINE"]:h["RP_W_TIMELINE"] + h["RP_TIMELINE_POLLS"]]
+			at = record[h["RP_W_REPLAY_AT"]]
+			print("   polls (status, count): " + " ".join("timeout" if t == cp["CP_TIMEOUT"]
+				else f"{t >> h['RP_TIMELINE_SHIFT']:02X}:{t & 0xFFFF}" for t in polls)
+				+ f"; second Play after poll {cd_probe.ft(cp, at)}")
+			if at == cp["CP_NOT_WAITED"]:
+				print("   FAIL: no poll held a sector")
 				failed = True
-		elif console is None:
-			print("   console: open (this case hasn't run on the console)")
-		elif order == console:
-			print("   console: same")
+				continue
+		if name in CONSOLE:
+			rows, answer, gap, cstatus = CONSOLE[name]
+			print(f"   console: {rows}; second Play {answer}; {gap} ticks"
+				+ ("" if cstatus is None else f"; Get CD Status {cstatus:02X}"))
 		else:
-			print(f"   console: FAIL, the console's {runs(h, console)}")
+			print("   console: open (this case hasn't run on the console)")
+		problems = case_ok(h, c, order, name, record[cp["CP_W_FAD"]])
+		if problems:
+			print("   FAIL: the console's own block gives " + "; ".join(problems))
 			failed = True
+		else:
+			print("   ok: the console's rule")
 	if failed:
 		print("FAIL")
 		return 1
