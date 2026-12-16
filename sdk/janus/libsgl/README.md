@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.27.0
+	Version:      0.27.1
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -32,6 +32,8 @@
 	              Janus's, #584)
 	              15-12-2026 (0.27.0: slSetDepthTbl over libmic3d's model_depth_cue_table, #544; the interface's
 	              counts as interface.json has them now, DEGtoANG and CL16Look among them, #546)
+	              15-12-2026 (0.27.1: slScrMatSet's ramp in 32 bits, #541, and its center by Janus's
+	              vdp2_scrn_rotation_matrix_center_set, #825)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -163,7 +165,7 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slColorCalc, slColorCalcOn | `vdp2_regs_field_set` (#613) | CCCTL's bits 11 to 0 replaced, or its low byte replaced whole, the other bits kept (#380); `vdp2_scrn_cc_set` sets one screen's bit, and asserts on the back screen, which CCCTL's low byte has a bit for in SGL's argument. Ours writes the enables and modes, the rest an exception |
 | slBack1ColSet | SGL's | the color written at the address as given and BKTAU and BKTAL the whole address in words, BKTAU's bit 15 cleared (#380: 0x25E3FFFE gives 12F1 FFFF); `vdp2_scrn_back_color_set` writes the bank's bits and clears the rest, and keeps its color in a buffer of its own |
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`, `vdp2_scrn_rotation_bank_set` (new, #615, #614) | KTCTL's and KTAOF's bytes as #380's rule gives them; `vdp2_scrn_rotation_coeff_params_set` writes KTCTL from a whole parameter set. Ours writes the parameter's fields and offset from the place in VRAM and gives KAst, the rest an exception (the #615 rows below) |
-| slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | `vdp2_scrn_rotation_table_read`, `vdp2_scrn_rotation_table_init`, `vdp2_scrn_rotation_table_address_set`, `vdp2_scrn_rotation_matrix_set` (new, #615), gamemath's `fix16_screen_plane.h` | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM. Ours fills the tables, RPTA and the matrix, and gamemath gives the exact ramp; SGL's rounding, whole address and half screen are exceptions |
+| slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | `vdp2_scrn_rotation_table_read`, `vdp2_scrn_rotation_table_init`, `vdp2_scrn_rotation_table_address_set`, `vdp2_scrn_rotation_matrix_center_set` (the translation from the center SGL keeps beside the tables, #825; `vdp2_scrn_rotation_matrix_set` counts from the table's Cx and Cy, #615), gamemath's `fix16_screen_plane.h` | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM. Ours fills the tables, RPTA and the matrix, and gamemath gives the exact ramp; SGL's rounding, whole address and half screen are exceptions |
 | slMakeKtable | `vdp2_fields_coeff_perspective` (new, #615) | the coefficient table written to VDP2 VRAM during the call (#380). Ours gives 128 / n to the nearest; SGL's rounded down is an exception |
 | slScrAutoDisp | `vdp2_access_setup_get`, `vdp2_access_row_place`, `vdp2_access_vram_rows`, `vdp2_access_cycp_write` (new, #616), `vdp2_regs_field_set` | SGL's choice of cycle patterns (scroll.md, #522, #531) within the VDP2's access limits (`vdp2/access.h`) is Janus's placement, `vdp2_access_place` its whole call; SGL's two other choices are its options, SGL's errors the exceptions below |
 
@@ -227,7 +229,7 @@ functions' own runs, then, from #614, in the runs of the files of several functi
 | slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | `vdp2_scrn_bitmap_map_offset_set`: the place over 20000H (Bit Map Pattern, p. 95) | the map offset from the whole address's bits 20 to 17, all four bits; RBG0's MPOFR the whole address from bit 17 on | 8, 8, 145; mixed 29, 53, 159 and kept 2, 2, 4 |
 | slScrScaleNbg0, slScrScaleNbg1 | `vdp2_fields_reduction_step`: 2^32 / scale cut toward zero, the nearest that fits past 32 bits (5.2, p. 120-121) | none: SGL's step is the same in every state | 0 |
 | slRparaInitSet | `vdp2_scrn_rotation_table_init` (the plane as it is, centered, KAst to dKAx kept) and `vdp2_scrn_rotation_table_address_set` (RPTA from the place in words, p. 159) | RPTAU and RPTAL the CPU's whole address in words, all 32 bits | 4 |
-| slScrMatSet | `vdp2_scrn_rotation_matrix_set` (A to F, Mx and My the translation less the center, p. 147); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, and 7FFFFFFF with q at 0 | 450 |
+| slScrMatSet | `vdp2_scrn_rotation_matrix_center_set` (A to F, Mx and My the translation less the kept center, p. 147, #825); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, in 32 bits, its quotients saturated and by 0 by the dividend's sign (#541) | 1078 |
 | slScrMatSet | as above | half the width and height at 640 and 704 dots (Sebas's ruling of 09-12-2026; //? whether the VDP2 reads RBG0's dots at half rate there, a console probe proposed) | 55 of 198 in scroll.md's #380 run, no record in spec/ |
 | slScrMatConv | slInversMatrix, then gamemath's `fix16_screen_plane_mirror_z` | none | 0 |
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`: KTCTL's bits 4 to 0 and RxKTAOS for the parameter, KAst (6.4, p. 165-169); `vdp2_scrn_rotation_bank_set` with `VDP2_SCRN_BANK_MOVE` for the mode's bit 5, SGL's choice | KTCTL's byte cleared and the mode ORed over it, bits 7 to 5 and for A all 16 bits | 1885, 1813 |

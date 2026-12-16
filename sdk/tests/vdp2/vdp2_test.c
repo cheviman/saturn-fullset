@@ -21,7 +21,7 @@
  *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729), and that
  *                  the cycle pattern calls take a bank number's two low bits alike (#731), and that
  *                  vdp2_cram_mode_set takes only the colour RAM modes the manual gives and writes CRMD alone (#760).
- *    Version:      0.16.1
+ *    Version:      0.17.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
@@ -33,6 +33,7 @@
  *                  13-12-2026 (0.15.0: the cycle pattern words by bank number, #731)
  *                  14-12-2026 (0.16.0: vdp2_cram.c built in place of its getter's copy; its mode setter, #760)
  *                  14-12-2026 (0.16.1: the kept start writes RAMCTL's shadow alone since #568, merged with #760)
+ *                  15-12-2026 (0.17.0: vdp2_scrn_rotation_matrix_center_set, the translation from a kept center, #825)
  *    Author:       Sebastian Toyos
  */
 
@@ -1743,6 +1744,34 @@ static bool matrix_set(void) {
 	return centered && (got[VDP2_FIELDS_RPT_MX] == 0x00510000) && (got[VDP2_FIELDS_RPT_MY] == 0x00010000);
 }
 
+// The same rows and translation from a center kept apart, 0100:0080, its x and y apart so that one can't stand for the
+// other (#825): Mx = 50H - 100H = FF50.0000 and My = 1H - 80H = FF81.0000, whatever the table's Cx and Cy (00A0:0070,
+// then FFFF:0000) hold; a kept center at -1, 2 (FFFF:0002) gives 51.0000 and FFFF.0000. The rest of the table stays.
+static bool matrix_center_set(void) {
+	const fix16_t rows[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+	vdp2_scrn_rotation_table_t got;
+	uint32_t want[VDP2_FIELDS_RPT_LONGS];
+	for (uint32_t k = 0; k < VDP2_FIELDS_RPT_LONGS; k++) {
+		got[k] = want[k] = TABLE_FILL;
+	}
+	got[VDP2_FIELDS_RPT_CX_CY] = want[VDP2_FIELDS_RPT_CX_CY] = 0x00A00070;
+	want[VDP2_FIELDS_RPT_A] = 1;
+	want[VDP2_FIELDS_RPT_B] = 2;
+	want[VDP2_FIELDS_RPT_C] = 3;
+	want[VDP2_FIELDS_RPT_D] = 4;
+	want[VDP2_FIELDS_RPT_E] = 5;
+	want[VDP2_FIELDS_RPT_F] = 6;
+	want[VDP2_FIELDS_RPT_MX] = 0xFF500000;
+	want[VDP2_FIELDS_RPT_MY] = 0xFF810000;
+	vdp2_scrn_rotation_matrix_center_set(got, rows, 0x00500000, 0x00010000, 0x01000080);
+	const bool kept = table_equal(got, want);
+	got[VDP2_FIELDS_RPT_CX_CY] = 0xFFFF0000;
+	vdp2_scrn_rotation_matrix_center_set(got, rows, 0x00500000, 0x00010000, 0x01000080);
+	const bool table_unread = (got[VDP2_FIELDS_RPT_MX] == 0xFF500000) && (got[VDP2_FIELDS_RPT_MY] == 0xFF810000);
+	vdp2_scrn_rotation_matrix_center_set(got, rows, 0x00500000, 0x00010000, 0xFFFF0002);
+	return kept && table_unread && (got[VDP2_FIELDS_RPT_MX] == 0x00510000) && (got[VDP2_FIELDS_RPT_MY] == 0xFFFF0000);
+}
+
 // Rotation parameter A, two-word coefficients (control 01H) at 25E40000H: number 10000H, KTAOF's bits 2 to 0 1, KTCTL's
 // bits 4 to 0 01H, KAst 0. B, control 3FH (one word, bit 5 no one's) at 25E7FFFEH: number 3FFFFH, KTAOF's bits 10 to
 // 8 3, KTCTL's bits 12 to 8 1FH, KAst FFFF0000H (p. 168-169).
@@ -1812,6 +1841,8 @@ static void rotation_checks(void) {
 	check("FIELDS", "vdp2_scrn_rotation_rp_table_set: RPTA from the word address, tables at 7FF00H, 10000H and 260H",
 	    rp_table_places());
 	check("FIELDS", "vdp2_scrn_rotation_matrix_set: A to F, Mx and My the translation less the center", matrix_set());
+	check("FIELDS", "vdp2_scrn_rotation_matrix_center_set: A to F, Mx and My the translation less the kept center",
+	    matrix_center_set());
 	check("FIELDS", "vdp2_scrn_rotation_coeff_set: KTCTL's and KTAOF's fields for A and B, KAst", coeff_set());
 	check("FIELDS", "vdp2_fields_coeff_perspective: transparent below 2, 128 / n, the line color", perspective_values());
 	check("FIELDS", "vdp2_fields_coeff_perspective: within half a unit of the exact 128 / n", perspective_error());

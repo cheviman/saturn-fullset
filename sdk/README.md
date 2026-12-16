@@ -2551,6 +2551,20 @@ after it, what that build's `__perf_init` did before #415, and must come out sho
 python3 sdk/tests/mic3d_perf.py build/sdk
 ```
 
+A rotation table's translation counts from one of two centers (#825): `vdp2_scrn_rotation_matrix_set` takes the
+table's own Cx and Cy (Mx = x - Cx, so the translation counts from the pivot), and
+`vdp2_scrn_rotation_matrix_center_set` takes a center kept apart (Mx = x - the kept center, so Cx and Cy only move the
+pivot and the unturned picture stays where x puts it: libsgl's `slScrMatSet` passes the one it keeps). The check,
+[`tests/rotation_center_perf`](tests/rotation_center_perf), times both on the master over 2048 calls an interval at
+interrupt mask 15, the two in each order in turn, with the same call in both slots as the floor and eight NOPs as a
+difference it must see. On the native (15-12-2026) the kept center took 58.99 cycles a call and the table's 60.08, the
+kept one shorter in all 16 reps in both orders; the floor read -0.01 and the NOPs 12.04 (from 12.01 to 12.06); the
+arithmetic is the same, the cycle is the loops' scheduling. `slScrMatSet` around them takes 2009:
+
+```
+python3 sdk/tests/rotation_center_perf.py build/sdk
+```
+
 ### The performance meter
 
 libmeter shows where each frame's time goes and how much memory is used (#29), over a running program. A program

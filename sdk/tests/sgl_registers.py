@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.8.0
+Version:      0.8.1
 Created:      28-11-2026
-Modified:     15-12-2026 (0.8.0: records/slScrMatSet.txt's 480 tables whole, line 385's KAst, dKAst and dKAx among
+Modified:     15-12-2026 (0.8.1: the controls on slScrMatSet's center by Janus's two calls, #825),
+              15-12-2026 (0.8.0: records/slScrMatSet.txt's 480 tables whole, line 385's KAst, dKAst and dKAx among
               them, and records/slScrMatSet_wrap.txt's 639 and its center, written into SGL's copy; the controls on
               slScrMatSet's 32 bits with the cases scroll.md says each broken copy misses, #541),
               15-12-2026 (0.7.0: slColOffsetBUse's round 2 replayed with the call its section says each line made
@@ -1888,8 +1889,8 @@ def controls(args):
 	source_control("slScrMatSet without tz's sign", ["slScrMatSet"],
 		"if (tz > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
 	source_control("slScrMatSet taking the translation's y for Mx", ["slScrMatSet"],
-		"_sgl_center_kept(r, plane.translation.x, plane.translation.y);",
-		"_sgl_center_kept(r, plane.translation.y, plane.translation.y);",
+		"plane.translation.x, plane.translation.y, _sgl_rotation_center);",
+		"plane.translation.y, plane.translation.y, _sgl_rotation_center);",
 		[r"DIFF slScrMatSet .*longword 17,"])
 	# #541: the broken copies scroll.md names, each with the lines of records/slScrMatSet_wrap.txt's 639 it says the
 	# copy misses (S divided as unsigned 178, N from the signs of x and y 349, the three 7FFFFFFF whenever q is 0 3);
@@ -1908,8 +1909,9 @@ def controls(args):
 	source_control("slScrMatSet without the saturation past 32 bits", ["slScrMatSet"],
 		"\tif (quotient > SGL_KTABLE_HIGH) {\n\t\treturn (uint32_t)SGL_KTABLE_HIGH;\n\t}\n", "",
 		[wrap + r" .*longword 2[123],"])
-	source_control("slScrMatSet with Mx and My from the table's Cx and Cy", ["slScrMatSet"],
-		"\t_sgl_center_kept(r, plane.translation.x, plane.translation.y);\n", "",
+	source_control("slScrMatSet with Mx and My from the table's Cx and Cy (Janus's other center, #825)", ["slScrMatSet"],
+		"vdp2_scrn_rotation_matrix_center_set(r, rows, plane.translation.x, plane.translation.y, _sgl_rotation_center);",
+		"vdp2_scrn_rotation_matrix_set(r, rows, plane.translation.x, plane.translation.y);",
 		[r"DIFF slScrMatSet records/slScrMatSet_wrap\.txt records/slScrMatSet_wrap\.txt:\d+: moved: .*longword 17,"])
 	source_control("past 11FH written into the memory after the copy",
 		["slBMPalette", "slColRate", "slPriority", "slZoomMode"],

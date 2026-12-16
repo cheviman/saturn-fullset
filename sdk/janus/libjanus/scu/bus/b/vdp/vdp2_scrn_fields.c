@@ -3,10 +3,12 @@
  *    Description:  A scroll screen's fields written alone in the shadow from values as the manual codes them
  *                  (vdp2/scrn_fields.h, #613); its maps, pattern name control and bit map from addresses, and a
  *                  bank's use (#614); the rotation parameter tables, their address and a coefficient table (#615)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614),
  *                  09-12-2026 (0.3.0: the rotation parameter tables, RPTA and the coefficient table, #615)
+ *                  15-12-2026 (0.4.0: vdp2_scrn_rotation_matrix_center_set, the translation from a center kept
+ *                  apart from the table, #825)
  *    Author:       Sebastian Toyos
  *
  *    Each call reads the field's place from vdp2/fields.h and writes it through the register-level calls of
@@ -287,8 +289,15 @@ vdp2_scrn_rotation_table_address_set(vdp2_vram_t address)
 void
 vdp2_scrn_rotation_matrix_set(vdp2_scrn_rotation_table_t table, const fix16_t rows[2][3], fix16_t x, fix16_t y)
 {
-    const int32_t cx = (int16_t)(table[VDP2_FIELDS_RPT_CX_CY] >> VDP2_FIELDS_RPT_HIGH_SHIFT);
-    const int32_t cy = (int16_t)(table[VDP2_FIELDS_RPT_CX_CY] & VDP2_FIELDS_RPT_WORD_MASK);
+    vdp2_scrn_rotation_matrix_center_set(table, rows, x, y, table[VDP2_FIELDS_RPT_CX_CY]);
+}
+
+void
+vdp2_scrn_rotation_matrix_center_set(vdp2_scrn_rotation_table_t table, const fix16_t rows[2][3], fix16_t x,
+    fix16_t y, uint32_t center)
+{
+    const int32_t cx = (int16_t)(center >> VDP2_FIELDS_RPT_HIGH_SHIFT);
+    const int32_t cy = (int16_t)(center & VDP2_FIELDS_RPT_WORD_MASK);
 
     table[VDP2_FIELDS_RPT_A] = (uint32_t)rows[0][0];
     table[VDP2_FIELDS_RPT_B] = (uint32_t)rows[0][1];

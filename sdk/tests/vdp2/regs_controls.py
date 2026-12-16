@@ -5,7 +5,7 @@ Description:  The controls of vdp2_test's register-level and VRAM table checks (
               (#613, #614) and its colour RAM mode checks (#760): each one is a copy of Janus's VDP2 folder with one
               rule of vdp2_regs.c, vdp2_vram_tables.c, vdp2_scrn_fields.c, vdp2/fields.h or vdp2_cram.c broken, built
               as vdp2_test's VDP_DIR, which must fail the checks that rule answers for, and only those.
-Version:      0.9.0
+Version:      0.10.0
 Created:      08-12-2026
 Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               09-12-2026 (0.3.0: the controls of the maps, pattern name control, bit maps and banks, #614)
@@ -17,6 +17,7 @@ Modified:     09-12-2026 (0.2.0: the field checks' controls, #613)
               13-12-2026 (0.7.0: vdp2_scrn_rotation_coeff_params_set's KTCTL, #729)
               13-12-2026 (0.8.0: vdp2_vram_cycp_bank_clear's bank, #731)
               14-12-2026 (0.9.0: vdp2_cram_mode_set's assert and its mask, #760)
+              15-12-2026 (0.10.0: the controls of the two centers a rotation table's translation counts from, #825)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2/regs_controls.py [--cmake cmake] [--generator Ninja] [--cc gcc] [--only TEXT ...]
@@ -218,10 +219,19 @@ CONTROLS = [
 	 ["vdp2_scrn_rotation_rp_table_set"]),
 	("Mx less the center's y", "vdp2_scrn_fields.c",
 	 "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cx", "table[VDP2_FIELDS_RPT_MX] = (uint32_t)x - ((uint32_t)cy",
-	 ["vdp2_scrn_rotation_matrix_set"]),
+	 ["vdp2_scrn_rotation_matrix_set", "vdp2_scrn_rotation_matrix_center_set"]),
 	("the matrix's columns for its rows", "vdp2_scrn_fields.c",
 	 "table[VDP2_FIELDS_RPT_B] = (uint32_t)rows[0][1];", "table[VDP2_FIELDS_RPT_B] = (uint32_t)rows[1][0];",
+	 ["vdp2_scrn_rotation_matrix_set", "vdp2_scrn_rotation_matrix_center_set"]),
+	# #825: the table's center not the table's, and the kept center read from the table.
+	("vdp2_scrn_rotation_matrix_set from a center not the table's", "vdp2_scrn_fields.c",
+	 "vdp2_scrn_rotation_matrix_center_set(table, rows, x, y, table[VDP2_FIELDS_RPT_CX_CY]);",
+	 "vdp2_scrn_rotation_matrix_center_set(table, rows, x, y, 0);",
 	 ["vdp2_scrn_rotation_matrix_set"]),
+	("the kept center read from the table", "vdp2_scrn_fields.c",
+	 "const int32_t cx = (int16_t)(center >> VDP2_FIELDS_RPT_HIGH_SHIFT);",
+	 "const int32_t cx = (int16_t)(table[VDP2_FIELDS_RPT_CX_CY] >> VDP2_FIELDS_RPT_HIGH_SHIFT);",
+	 ["vdp2_scrn_rotation_matrix_center_set"]),
 	("KTCTL's bits 7 to 5 written", "vdp2/fields.h",
 	 "#define VDP2_FIELDS_KTCTL_FIELDS	0x001F", "#define VDP2_FIELDS_KTCTL_FIELDS	0x00FF",
 	 # #729: vdp2_scrn_rotation_coeff_params_set clears a parameter's fields by the same mask, so 5A5AH's bit 6 (A) or

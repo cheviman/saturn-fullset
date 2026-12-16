@@ -4,11 +4,13 @@
  *                  no check of what the caller gives: a value's bits past a field aren't written (#613); a screen's
  *                  maps, pattern name control and bit map from addresses, and a bank's use (#614); the rotation
  *                  parameter tables, their address and the coefficient table's fields (#615)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026 (0.2.0: maps, pages, bit maps and the rotation banks, #614),
  *                  09-12-2026 (0.3.0: the rotation parameter tables from bytes, for a screen and from a matrix,
  *                  RPTA and a coefficient table's KTCTL, KTAOF and KAst, #615)
+ *                  15-12-2026 (0.4.0: the center a table's translation counts from, the table's or one kept apart,
+ *                  vdp2_scrn_rotation_matrix_center_set, #825)
  *    Author:       Sebastian Toyos
  *
  *    Janus's setters of vdp2/scrn_funcs.h take a whole format and assert on a value outside its field. These take a
@@ -150,17 +152,34 @@ extern void vdp2_scrn_rotation_table_init(vdp2_scrn_rotation_table_t table, uint
 /// @param address Table A's address, the CPU's or its place in VRAM (table B is 80H after it).
 extern void vdp2_scrn_rotation_table_address_set(vdp2_vram_t address);
 
-/// @brief A rotation parameter table's matrix and parallel move from a matrix's first two rows and translation
-/// (#615).
+/// @brief A rotation parameter table's matrix and parallel move from a matrix's first two rows and translation,
+/// the translation counted from the table's own center (#615, #825).
 /// @details A, B, C and D, E, F are the rows (ST-058-R2 6.1, p. 147). The VDP2 adds the center back after the
 /// rotation, Xp = A (Px - Cx) + B (Py - Cy) + C (Pz - Cz) + Cx + Mx, so Mx and My are the translation less the
-/// table's Cx and Cy, and the translation is where the screen's center goes; the rest of the table is kept.
+/// table's Cx and Cy: the translation counts from the pivot, and is where the pivot goes. The rest of the table is
+/// kept. vdp2_scrn_rotation_matrix_center_set(table, rows, x, y, table[VDP2_FIELDS_RPT_CX_CY]).
 /// @param table The table, whose Cx and Cy are read.
 /// @param rows The matrix's first row and its second, 16.16.
 /// @param x The translation's x, 16.16.
 /// @param y The translation's y, 16.16.
 extern void vdp2_scrn_rotation_matrix_set(vdp2_scrn_rotation_table_t table, const fix16_t rows[2][3], fix16_t x,
     fix16_t y);
+
+/// @brief A rotation parameter table's matrix and parallel move, the translation counted from a center kept apart
+/// from the table (#825).
+/// @details As vdp2_scrn_rotation_matrix_set, with Mx and My the translation less center's whole x and y instead of
+/// the table's Cx and Cy: Mx = x - cx 2^16, My = y - cy 2^16. Xp = A (Px - Cx) + B (Py - Cy) + C (Pz - Cz) + Cx + x
+/// - cx (ST-058-R2 6.1, p. 147): with the unit matrix Xp = Px + x - cx whatever Cx is, so the table's Cx and Cy
+/// only move the turn's pivot and the unturned picture stays where the translation puts it. With center the
+/// table's own Cx and Cy this is vdp2_scrn_rotation_matrix_set.
+/// @param table The table, whose Cx and Cy aren't read.
+/// @param rows The matrix's first row and its second, 16.16.
+/// @param x The translation's x, 16.16.
+/// @param y The translation's y, 16.16.
+/// @param center The center the translation counts from, a pair as the table's Cx and Cy longword: cx, a signed
+/// 	whole number, in bits 31 to 16 and cy in bits 15 to 0 (vdp2_fields_rpt_pair).
+extern void vdp2_scrn_rotation_matrix_center_set(vdp2_scrn_rotation_table_t table, const fix16_t rows[2][3],
+    fix16_t x, fix16_t y, uint32_t center);
 
 /// @brief A rotation parameter's coefficient table at an address: KTCTL's fields and KTAOF's offset for the
 /// parameter in the shadow, and the KAst its table needs (#615).
