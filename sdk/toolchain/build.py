@@ -8,7 +8,7 @@ Description:  One toolchain built from janus-build-scripts (#19): crosstool-ng w
               SDK's checks (.github/workflows/sdk.yml) and the packages (.github/workflows/package.yml, #657).
 Version:      0.3.0
 Created:      12-12-2026
-Modified:     15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, #19);
+Modified:     15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, ~/src made for the tarballs, #19);
               13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
               053fc38e: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
 Author:       Sebastian Toyos
@@ -374,6 +374,10 @@ def main(argv):
 			src.unlink()
 		src.symlink_to(args.tarballs.expanduser().resolve(), target_is_directory=True)
 		env["HOME"] = str(home)
+	else:
+		# crosstool-ng saves the tarballs only into a folder that exists: on the Intel Mac, with no ~/src, they stayed
+		# in the work folder's .build and package.py found none (15-12-2026).
+		(Path(env.get("HOME", str(Path.home()))) / "src").mkdir(exist_ok=True)
 
 	shutil.copy2(config, work / ".config")
 	if (work / "patches").exists():
