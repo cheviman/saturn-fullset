@@ -4,9 +4,10 @@
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
  *                  strings format) or are built at run time; both go through the same decoding.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      25-11-2026
- *    Modified:     13-12-2026 (0.3.1: a doc comment for every public name, #44);
+ *    Modified:     16-12-2026 (0.3.2: what text_vdp1_load leaves when it can't queue, #824);
+ *                  13-12-2026 (0.3.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs wider than 8 dots)
  *    Author:       Sebastian Toyos
  *
@@ -148,7 +149,8 @@ typedef struct text_vdp1 {
 } text_vdp1_t;
 
 /// Places the font's glyphs and its 16-word palette in VDP1 VRAM (sprite_vram_alloc) and queues their load for
-/// the next VBLANK-IN (sprite_vram_load). False, with nothing kept, when VRAM or the queue has no room.
+/// the next VBLANK-IN (sprite_vram_load). False, with nothing kept and nothing queued, when VRAM has no room or the
+/// queue has not room for both loads (#824).
 ///
 /// @param text Where the font's VDP1 placement is stored.
 /// @param font The font whose glyphs and palette to place.

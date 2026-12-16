@@ -2,9 +2,10 @@
  *    Name:         window.c
  *    Description:  Windows (#127): W0 and W1 as rectangles or line tables, the sprite window, and each screen's
  *                  transparent process window byte, written to Janus's VDP2 register shadow (vdp2_regs_get).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-11-2026
  *    Modified:     24-11-2026
+ *                  16-12-2026 (0.1.1: a line table the frame's list has no room for stays pending, #823)
  *    Author:       Sebastian Toyos
  */
 
@@ -157,8 +158,10 @@ window_lines_sync(void)
 			continue;
 		}
 
-		vdp_dma_enqueue((void *)_lines[w].vram, _lines[w].table, _lines[w].bytes);
-		_lines[w].bytes = 0;
+		// Refused, the list without room (#809): the table stays pending, and a later call queues it (#823)
+		if (vdp_dma_enqueue((void *)_lines[w].vram, _lines[w].table, _lines[w].bytes)) {
+			_lines[w].bytes = 0;
+		}
 	}
 }
 

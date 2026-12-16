@@ -2,14 +2,16 @@
 """
 Name:         dma_list.py
 Description:  The test of Janus's frame transfer list and libsgl's slTransferEntry (#788), and of Janus's direct copy,
-              the list's longest transfer, the queue's refusals and allocators (#795-#797, #800): builds
+              the list's longest transfer, the queue's refusals and allocators (#795-#797, #800), and of the
+              library's callers of a full list and the level scu_dma_level_unused_get gives (#823, #824, #828): builds
               sdk/tests/dma_list's discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.3.0
+Version:      0.4.0
 Created:      14-12-2026
 Modified:     15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
               console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
               15-12-2026 (0.3.0: vdp_dma_enqueue's answer for a list without room, dma_direct_enqueue_old, #809)
+              16-12-2026 (0.4.0: the dma_callers, dma_text and dma_level discs, #823, #824, #828)
 Author:       Sebastian Toyos
 
 The discs (dma_list/CMakeLists.txt):
@@ -38,6 +40,19 @@ The discs (dma_list/CMakeLists.txt):
     dma_direct_enqueue_old, a control: vdp_dma_enqueue as it was before #809, a refused part dropped and nothing
     returned: the refusals of a full list, of a split copy without room for both of its transfers and of a huge one
     must fail, as must the split copy queued after its own first half is already in the list, and only those.
+    dma_callers: a window's line table, the back screen's and line colour's tables and dbgio's text refused by a full
+    list are sent by a later call (#823) (callers.c).
+    dma_callers_old, a control: window.c and dbgio's vdp2.c as before: "window: sent later" and "dbgio: sent later"
+    must fail, and only those.
+    dma_text: text_vdp1_load on a list with room for one of its two loads queues neither and keeps nothing; with room
+    for both, both (#824) (text_load.c).
+    dma_text_old, a control: text.c as before: "text: refused, nothing queued" must fail, and only that.
+    dma_level: scu_dma_level_unused_get gives the first level idle in its flag and in DSTA, -1 when none is, and
+    libmic3d's gst_put takes the free level while level 0 runs, a long put waiting for level 0 (#828) (level.c).
+    dma_level_old, a control: the function as before, a busy level or -1: its checks of an idle or a running level
+    and the put that leaves level 0 copying must fail.
+    dma_level_held: gst_put's start held over a V-blank-in, which runs the frame's list on level 1: the put arrives.
+    dma_level_unmasked, a control: the same without gst_put's interrupt mask: "gst: held put arrives" must fail.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -65,7 +80,9 @@ PROJECT = HERE / "dma_list"
 FRAMES = 1200
 # The disc names, in the order the discs are run
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
-	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old")
+	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old", "dma_callers",
+	"dma_callers_old", "dma_text", "dma_text_old", "dma_level", "dma_level_old", "dma_level_held",
+	"dma_level_unmasked")
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
@@ -97,6 +114,19 @@ EXPECTED_BAD = {
 	# vdp_dma_enqueue before #809: it drops what it can't queue and returns nothing. The split copy refused in part
 	# leaves its first transfer in the list, so the "queued" one after it adds one request, not two
 	"dma_direct_enqueue_old": frozenset({"full: refused", "split: refused", "split: queued", "huge: refused"}),
+	"dma_callers": frozenset(),
+	# The answer of the queue taken as yes: the window's table and dbgio's text are forgotten
+	"dma_callers_old": frozenset({"window: sent later", "dbgio: sent later"}),
+	"dma_text": frozenset(),
+	# No room asked for two loads: the glyphs' copy stays queued when the palette's is refused
+	"dma_text_old": frozenset({"text: refused, nothing queued"}),
+	"dma_level": frozenset(),
+	# scu_dma_level_unused_get as before: -1 for idle levels, a busy level for one DSTA alone knows
+	"dma_level_old": frozenset({"level: all idle", "level: 0 running, takes 1", "level: 0 ended, takes 0",
+		"level: 0 past the library, takes 1", "level: all stopped, takes 0", "gst: put leaves level 0 copying"}),
+	"dma_level_held": frozenset(),
+	# The V-blank-in's frame list replaces the registers of a put started unmasked, which then doesn't arrive
+	"dma_level_unmasked": frozenset({"gst: held put arrives"}),
 }
 
 

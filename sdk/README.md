@@ -3305,6 +3305,12 @@ arrive whole on the console; //? the native writes them whole until #785). `sgl_
 its control, Janus's settings given back after `slInitSystem`, must fail its "call 21" and "step" checks and only
 those.
 
+The same project checks the library's own callers of a full list (#823, #824) and the level
+`scu_dma_level_unused_get` gives (#828): `dma_callers`, a window's line table, the back screen's and line colour's
+tables and dbgio's text sent by a later call; `dma_text`, `text_vdp1_load` queueing both of its loads or neither; and
+`dma_level`, which also checks that `gst_put` takes a free level, with `dma_level_held`, a put held over a V-blank-in.
+The `_old` and `_unmasked` discs link the code as it was, or without `gst_put`'s interrupt mask, and must fail.
+
 ```
 python3 sdk/tests/dma_list.py build/sdk
 ```

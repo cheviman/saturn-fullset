@@ -1,11 +1,13 @@
 # Name:         CMakeLists.txt
 # Description:  The test project of #788: Janus's frame transfer list (vdp.h's vdp_dma_*) and libsgl's slTransferEntry
-#               over it; and of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
-#               refusals and allocators. sdk/tests/dma_list.py configures it and reads its discs' debug port.
-# Version:      0.3.0
+#               over it; of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
+#               refusals and allocators; and of #823, #824 and #828: the library's callers of a full list, and the
+#               level scu_dma_level_unused_get gives. sdk/tests/dma_list.py configures it and reads its discs' debug port.
+# Version:      0.4.0
 # Created:      14-12-2026
 # Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
 #               15-12-2026 (0.3.0: dma_direct_enqueue_old, #809's control)
+#               16-12-2026 (0.4.0: the dma_callers, dma_text and dma_level discs, #823, #824, #828)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -84,3 +86,67 @@ saturn_add_disc(dma_direct_enqueue_old
 	IP_TITLE "SATURN-FULLSET DMA LIST"
 )
 target_compile_definitions(dma_direct_enqueue_old PRIVATE DMA_DIRECT_ENQUEUE_OLD)
+
+# dma_callers (callers.c): the libraries' own callers of vdp_dma_enqueue against a full list: a window's line table,
+# the back screen's and line colour's tables and dbgio's text, sent by a later call (#823). dma_callers_old, the
+# control: window.c and dbgio's vdp2.c with the answer of the queue taken as yes, as before. old_*.c are linked
+# instead of the archives' files.
+saturn_add_disc(dma_callers
+	SOURCES callers.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_callers_old
+	SOURCES callers.c old_window.c old_dbgio.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_callers_old PRIVATE DMA_CALLERS_OLD)
+
+# dma_text (text_load.c): text_vdp1_load on a list with room for one of its two loads (#824). dma_text_old, the control:
+# text.c asking for no room, as before (old_text.c).
+saturn_add_disc(dma_text
+	SOURCES text_load.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_text_old
+	SOURCES text_load.c old_text.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_text_old PRIVATE DMA_TEXT_OLD)
+
+# dma_level (level.c): scu_dma_level_unused_get and libmic3d's gst_put over it (#828). dma_level_old, the control: the
+# function as it was before (old_scu_dma.c). dma_level_held: gst.c with its transfer's start held over a V-blank-in
+# (gst_held.c), the put arriving behind its interrupt mask; dma_level_unmasked, its control, the mask compiled out.
+saturn_add_disc(dma_level
+	SOURCES level.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_level_old
+	SOURCES level.c old_scu_dma.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_level_old PRIVATE DMA_LEVEL_OLD)
+saturn_add_disc(dma_level_held
+	SOURCES level.c gst_held.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_level_held PRIVATE DMA_LEVEL_HELD)
+saturn_add_disc(dma_level_unmasked
+	SOURCES level.c gst_held.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_level_unmasked PRIVATE DMA_LEVEL_UNMASKED)
+
+# The old_*.c files and gst_held.c include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
+set(_janus "${SATURN_SDK}/janus")
+foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked)
+	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
+		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp")
+endforeach()

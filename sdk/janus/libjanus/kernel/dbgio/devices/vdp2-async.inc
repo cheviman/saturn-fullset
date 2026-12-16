@@ -69,7 +69,14 @@ _async_flush(void)
     uint16_t * const plane = (uint16_t *)normal_map->plane_a;
     uint16_t * const page = plane;
 
-    vdp_dma_enqueue(page, _dev_state->page_ptr, _dev_state->page_size);
+    /* The frame's list has no room (#809): the text stays dirty, and the next flush queues it. The callback, added
+     * anyway, ran after the list's transfer and cleared the dirty state of text that hadn't gone (#823) */
+    if (!vdp_dma_enqueue(page, _dev_state->page_ptr, _dev_state->page_size)) {
+        _dev_state->state &= ~STATE_BUFFER_FLUSHING;
+
+        return;
+    }
+
     vdp_dma_callback_add(_dma_handler_flush, NULL);
 }
 

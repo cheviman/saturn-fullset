@@ -239,19 +239,13 @@ scu_dma_level_end_set(scu_dma_level_t level, scu_dma_callback_t callback,
 scu_dma_level_t
 scu_dma_level_unused_get(void)
 {
-    if ((_level_state.flags[0] == LEVEL_STATE_IDLING) &&
-        ((scu_dma_level_busy(0)) != 0x00)) {
-        return 0;
-    }
-
-    if ((_level_state.flags[1] == LEVEL_STATE_IDLING) &&
-        ((scu_dma_level_busy(1)) != 0x00)) {
-        return 1;
-    }
-
-    if ((_level_state.flags[2] == LEVEL_STATE_IDLING) &&
-        ((scu_dma_level_busy(2)) != 0x00)) {
-        return 2;
+    /* Unused: its flag idle, so nothing this library started on it has yet to end or to be waited for, and DSTA gives
+     * it neither operating, standing by nor interrupted, so a transfer written to its registers past this library
+     * isn't taken either (#828) */
+    for (scu_dma_level_t level = 0; level < SCU_DMA_LEVEL_COUNT; level++) {
+        if ((_level_state.flags[level] == LEVEL_STATE_IDLING) && (scu_dma_level_busy(level) == 0x00)) {
+            return level;
+        }
     }
 
     return -1;
