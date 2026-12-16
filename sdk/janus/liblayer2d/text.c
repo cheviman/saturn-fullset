@@ -3,17 +3,25 @@
  *    Description:  Text in a game's own font (#38): a UTF-8 string drawn with the glyphs satasset's font format
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122).
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      25-11-2026
  *    Modified:     12-12-2026 (#695: glyphs wider than a cell go to the VDP1 only)
+ *                  16-12-2026 (0.3.1: text_vdp1_load queues both its loads or neither, #824)
  *    Author:       Sebastian Toyos
  */
 
 #include <assert.h>
 #include <string.h>
 
+#include <cpu/intc.h>
+#include <vdp.h>
+
 #include "text.h"
 #include "sprite_vram.h"
+
+// The copies text_vdp1_load queues: the glyphs' and the palette's, one of the frame's list each, both under
+// VDP_DMA_XFER_MAX (VDP1 VRAM is 512 KB)
+#define TEXT_VDP1_LOADS 2
 
 // The Unicode Standard 3.9, Table 3-7: UTF-8 Format of Unicode Code Points.
 #define _UTF8_1BYTE_MAX        0x7F
@@ -213,8 +221,17 @@ text_vdp1_load(text_vdp1_t *text, const text_font_t *font, const uint16_t *palet
 		return false;
 	}
 
-	if (!sprite_vram_load(glyphs, font->glyphs, glyph_size) ||
-	    !sprite_vram_load(lut, palette, SPRITE_VRAM_LUT_SIZE)) {
+	// Both loads or neither (#824): a queued copy can't be taken back, and the glyphs' one, left behind a refused
+	// palette, ran into a block already freed. The room for both is asked with interrupts masked until both are in, so
+	// no handler takes it meanwhile
+	const uint32_t sr_mask = cpu_intc_mask_get();
+	cpu_intc_mask_set(15);
+	const bool queued = ((vdp_dma_capacity_get() - vdp_dma_count_get()) >= TEXT_VDP1_LOADS) &&
+	    sprite_vram_load(glyphs, font->glyphs, glyph_size) &&
+	    sprite_vram_load(lut, palette, SPRITE_VRAM_LUT_SIZE);
+	cpu_intc_mask_set(sr_mask);
+
+	if (!queued) {
 		sprite_vram_free(SPRITE_VRAM_CHAR, glyphs);
 		sprite_vram_free(SPRITE_VRAM_LUT, lut);
 		return false;

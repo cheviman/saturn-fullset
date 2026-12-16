@@ -103,9 +103,23 @@ saturn_add_disc(dma_callers_old
 )
 target_compile_definitions(dma_callers_old PRIVATE DMA_CALLERS_OLD)
 
+# dma_text (text_load.c): text_vdp1_load on a list with room for one of its two loads (#824). dma_text_old, the control:
+# text.c asking for no room, as before (old_text.c).
+saturn_add_disc(dma_text
+	SOURCES text_load.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_text_old
+	SOURCES text_load.c old_text.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_text_old PRIVATE DMA_TEXT_OLD)
+
 # The old_*.c files include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
 set(_janus "${SATURN_SDK}/janus")
-foreach(_target dma_callers_old)
+foreach(_target dma_callers_old dma_text_old)
 	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
 		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp")
 endforeach()

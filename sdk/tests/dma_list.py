@@ -44,6 +44,9 @@ The discs (dma_list/CMakeLists.txt):
     list are sent by a later call (#823) (callers.c).
     dma_callers_old, a control: window.c and dbgio's vdp2.c as before: "window: sent later" and "dbgio: sent later"
     must fail, and only those.
+    dma_text: text_vdp1_load on a list with room for one of its two loads queues neither and keeps nothing; with room
+    for both, both (#824) (text_load.c).
+    dma_text_old, a control: text.c as before: "text: refused, nothing queued" must fail, and only that.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -72,7 +75,7 @@ FRAMES = 1200
 # The disc names, in the order the discs are run
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
 	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old", "dma_callers",
-	"dma_callers_old")
+	"dma_callers_old", "dma_text", "dma_text_old")
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
@@ -107,6 +110,9 @@ EXPECTED_BAD = {
 	"dma_callers": frozenset(),
 	# The answer of the queue taken as yes: the window's table and dbgio's text are forgotten
 	"dma_callers_old": frozenset({"window: sent later", "dbgio: sent later"}),
+	"dma_text": frozenset(),
+	# No room asked for two loads: the glyphs' copy stays queued when the palette's is refused
+	"dma_text_old": frozenset({"text: refused, nothing queued"}),
 }
 
 
