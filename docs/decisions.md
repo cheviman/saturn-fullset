@@ -5205,7 +5205,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   3D Blast started from the gallery gives the same 1,200 frame hashes as from the command line (332 different
   frames), and Linux's are Windows's. The mouse alone, in the real window, selects a card, changes tab, opens the
   search and the settings and starts a game with Play; on Windows and on Linux. The headless's `--png` after the
-  PNG writer's move is byte for byte #261's (Sonic 3D Blast, frame 900). macOS is not measured (not built).
+  PNG writer's move is byte for byte #261's (Sonic 3D Blast, frame 900). macOS: see "Measured on macOS" (#817).
+- **Measured on macOS** (#817, #790; the Intel Mac on the bench: Macmini7,1, i5-4308U, Intel Iris, Monterey 12.7.6,
+  Apple clang 14, BIOS 1.01a (U), 15-12-2026). The native with the window and the SH-1 board builds there with CMake
+  and Ninja alone (326 s), and its ctest passes 93 of 93: `sh2_oracle`'s 6,770 cases, `cdblock_board`,
+  `cdblock_sh1_only`, `cdblock_sh1_isa`, `cd_host_board` and every `app_` test. The case files exported from
+  htmlsaturn were copied from the Windows build (`vdp1-hss.txt` made there is byte for byte Windows's). Two fixes
+  the window needed: SDL's Metal backend refuses `MTLGPUFamilyMac1` GPUs unless asked (this Mac's Iris is one, and
+  Monterey runs on them): chevoz asks, and writes no sRGB texture, SDL's condition; and Dear ImGui's SDL_GPU backend
+  takes its metallib shaders (macOS 14 and later) whenever SDL says METALLIB, which SDL's Metal backend always does:
+  on Monterey its pipeline wasn't made and the first draw crashed, so on macOS the backend's file sees MSL alone
+  (`src/app/imgui_shader_formats.cpp`). Then, in the window on Metal: Daytona USA run 600 frames, Sonic 3D Blast
+  opened over it from the open dialog's path (`--pad-script`'s `open`), and Sonic's 1,200 hashes are the headless's.
+  The gallery with ten SDK sample discs and the five games of two library folders shows the fifteen with their
+  IP.BIN titles and the virtual pad walks the grid; the second start opens no disc file and takes the fifteen from
+  the cache (`expect opened 0`, `expect cached 15`; control: a fresh data folder opens 30 files, a cue and its first
+  track each, and its `expect opened 0` fails); Sonic 3D Blast started from the gallery gives the headless's 1,200
+  hashes. `power_on_first.py` (Daytona 600 frames, then Sonic 1,200, one process) and `power_on_again.py` (Daytona,
+  Sonic, Virtua Cop, Daytona again on one CoreThread, 1,200 frames each) pass with their controls. A library folder
+  that is a symbolic link to a folder is not scanned (the five games as links showed ten discs); two `--library`
+  folders were used instead.
 - **A cue's FILE stays in its folder** (#263): the loader and the scan follow a FILE path only when it has no root
   (no drive, no UNC `\\host\share`, no leading separator) and no `..`; otherwise only its base name is looked for in
   the cue's folder. The gallery reads every cue of a library by itself, and a FILE naming a UNC path would have
