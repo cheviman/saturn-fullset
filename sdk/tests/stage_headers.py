@@ -14,19 +14,23 @@ Description:  The stage holds the headers, linker scripts and specs files the bu
               first (the same files, the same dates: the files that stay aren't copied again, which would build every
               program that reads them), with the archives and objects in lib/ untouched, and an install of it must
               hold none of the entries.
-Version:      0.2.0
+              An install of a configuration that wasn't built must fail too (#829): after janus_vsix alone, and with
+              several configurations for one that wasn't built or a mistyped name.
+Version:      0.3.0
 Created:      15-12-2026
-Modified:     15-12-2026 (0.2.0: the stage's linker scripts and specs files, #815; the install before the build, #816)
+Modified:     16-12-2026 (0.3.0: an install of a configuration that wasn't built fails, #829),
+              15-12-2026 (0.2.0: the stage's linker scripts and specs files, #815; the install before the build, #816)
 Author:       Sebastian Toyos
 
     py sdk/tests/stage_headers.py reference [--sdk FOLDER] [--keep FOLDER]
 
 The reference is a build of the sdk (its CMakeCache.txt: the toolchain, the host tools and the generator, which must be
 Ninja). Nothing is compiled: the files are staged by the configure, and the install needs only the VS Code
-extension's package (janus_vsix) built. The expected stage is not a list of this check's own: it is the stage the same
-folder had before the entries were added.
-Control: --sdk a05dbc98's sdk/ (from git archive): the linker scripts and specs files stay in the stage and in the
-install, and the install before the build stops at CMake's own message; it must fail.
+extension's package (janus_vsix) built and a stand-in for the start object it looks for. The expected stage is not a
+list of this check's own: it is the stage the same folder had before the entries were added.
+Controls, each of which must fail: --sdk a05dbc98's sdk/ (from git archive), where the linker scripts and specs files
+stay in the stage and in the install, and the install before the build stops at CMake's own message; --sdk
+d7994c19's sdk/, where the installs of what wasn't built exit 0 without the libraries.
 """
 
 import argparse
@@ -66,6 +70,9 @@ LIB_ENTRIES = {
 }
 # Stand-ins for what the build makes in the stage's lib/: the last configure must not touch them.
 BUILT = {"stage_probe_built.a": b"built archive\n", "stage_probe_built.o": b"built object\n"}
+# What the install looks for in the stage's library folder to tell a configuration was built (#829). The check writes
+# a stand-in, as it compiles nothing.
+START_OBJECT = "janus-crt0.o"
 
 
 class Check:
@@ -169,6 +176,17 @@ def main():
 		check("cmake --build" in r.stdout + r.stderr, "  and its output names the build step", r.stdout + r.stderr)
 		check(not (prefix / "sh2eb-elf").exists(), "  and it installs nothing")
 
+		# #829: the same with janus.vsix built and no library: it exited 0 and installed everything but the libraries.
+		cmd = [cmake, "--build", build, "--target", "janus_vsix"]
+		r = run(cmd, env)
+		check(r.returncode == 0, "  janus_vsix builds", buildlog.command_failure(cmd, r))
+		prefix_vsix = base / "install-vsix"
+		cmd = [cmake, "--install", build, "--prefix", prefix_vsix]
+		r = run(cmd, env)
+		check(r.returncode != 0, "  cmake --install after janus_vsix alone fails (#829)", buildlog.command_failure(cmd, r))
+		check("cmake --build" in r.stdout + r.stderr, "  and its output names the build step", r.stdout + r.stderr)
+		check(not (prefix_vsix / "sh2eb-elf").exists(), "  and it installs nothing")
+
 		# The three header entries and the four lib entries, and the same folder configured again: the files are staged
 		# and an install has them.
 		added = text.replace(ANCHOR, ANCHOR + "".join(ENTRY.format(destination=d) for d in PROBES.values()))
@@ -187,8 +205,13 @@ def main():
 			if r.returncode:
 				check(False, f"{name}: janus_vsix builds", buildlog.command_failure([cmake, "--build", build], r))
 				return None
+			# The install asks for the libraries (#829).
+			start_obj = stage / "lib" / START_OBJECT
+			start_obj.parent.mkdir(parents=True, exist_ok=True)
+			start_obj.write_bytes(b"stand-in start object\n")
 			cmd = [cmake, "--install", build, "--prefix", prefix]
 			r = run(cmd, env)
+			start_obj.unlink(missing_ok=True)
 			if not check(r.returncode == 0, f"{name}: cmake --install", buildlog.command_failure(cmd, r)):
 				return None
 			return snapshot(prefix / "sh2eb-elf")[0]
@@ -237,6 +260,39 @@ def main():
 			check(not stray, "  the install holds none of the three", "  installed: " + ", ".join(stray))
 			stray = sorted(p for p in LIB_PROBES if p in after_install)
 			check(not stray, "  and none of the four linker scripts and specs files", "  installed: " + ", ".join(stray))
+
+		# #829: several configurations. Release is the one "built" (janus.vsix and the stand-in); Debug is not, and
+		# Realease is a mistyped name, which matches no per-configuration rule of the install.
+		build_multi = base / "build-multi"
+		multi_cmd = [cmake, "-S", sdk, "-B", build_multi, "-G", "Ninja Multi-Config", "--toolchain",
+			entries["CMAKE_TOOLCHAIN_FILE"]] + [o for o in options if not o.startswith("-DCMAKE_BUILD_TYPE=")]
+		if not configure("configures with Ninja Multi-Config", multi_cmd):
+			return 1
+		cmd = [cmake, "--build", build_multi, "--target", "janus_vsix", "--config", "Release"]
+		r = run(cmd, env)
+		check(r.returncode == 0, "  janus_vsix builds for Release", buildlog.command_failure(cmd, r))
+		multi_start = build_multi / "janus" / "lib" / "Release" / START_OBJECT
+		multi_start.parent.mkdir(parents=True, exist_ok=True)
+		multi_start.write_bytes(b"stand-in start object\n")
+		# a. --config Release succeeds.
+		prefix_release = base / "install-multi-release"
+		cmd = [cmake, "--install", build_multi, "--prefix", prefix_release, "--config", "Release"]
+		r = run(cmd, env)
+		check(r.returncode == 0, "  cmake --install --config Release succeeds (#829)", buildlog.command_failure(cmd, r))
+		# b. --config Debug, which wasn't built, fails, names the build step and installs nothing.
+		prefix_debug = base / "install-multi-debug"
+		cmd = [cmake, "--install", build_multi, "--prefix", prefix_debug, "--config", "Debug"]
+		r = run(cmd, env)
+		check(r.returncode != 0, "  cmake --install --config Debug fails (#829)", buildlog.command_failure(cmd, r))
+		check("cmake --build" in r.stdout + r.stderr, "  and its output names the build step for Debug", r.stdout + r.stderr)
+		check(not (prefix_debug / "sh2eb-elf").exists(), "  and it installs nothing for Debug")
+		# c. --config Realease, a mistyped name, fails and installs nothing.
+		prefix_realease = base / "install-multi-realease"
+		cmd = [cmake, "--install", build_multi, "--prefix", prefix_realease, "--config", "Realease"]
+		r = run(cmd, env)
+		check(r.returncode != 0, "  cmake --install --config Realease fails (#829)", buildlog.command_failure(cmd, r))
+		check("cmake --build" in r.stdout + r.stderr, "  and its output names the build step for Realease", r.stdout + r.stderr)
+		check(not (prefix_realease / "sh2eb-elf").exists(), "  and it installs nothing for Realease")
 	finally:
 		if not keep:
 			shutil.rmtree(base, ignore_errors=True)

@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.2
+# Version:      0.2.3
 # Created:      17-11-2026
-# Modified:     15-12-2026 (0.2.2: an install before the build says what to build, #816),
+# Modified:     16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
+#               15-12-2026 (0.2.2: an install before the build says what to build, #816),
 #               13-12-2026 (0.2.1: the fiber and menu samples, #738; the host tools checked against this tree,
 #               #736), 09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
 # Author:       Sebastian Toyos
@@ -214,6 +215,18 @@ include(CMakePackageConfigHelpers)
 # cannot find ... File exists.", which names no step: the first rule says which (#816).
 install(CODE "if(NOT EXISTS \"${CMAKE_CURRENT_BINARY_DIR}/janus.vsix\")
 	message(FATAL_ERROR \"Janus isn't built (no janus.vsix). Build it first, then install:\n\"
+		\"  cmake --build \\\"${CMAKE_BINARY_DIR}\\\" --config \${CMAKE_INSTALL_CONFIG_NAME}\")
+endif()")
+# Nor does it take a configuration that wasn't built (#829): install(DIRECTORY) copies what the stage holds, so it
+# exited 0 with no libjanus.a after --config Debug where only Release was built, and after janus_vsix alone. The file
+# looked for is a start object: janus_stage copies it only after every library is archived (libjanus.cmake), so a build
+# of some targets doesn't pass either. The folder is set on its own because SATURN_JANUS_STAGE_BUILT holds $<CONFIG>
+# under several configurations, and CMake runs such code only for the names it knows: a mistyped --config leaves no
+# folder, and fails too.
+install(CODE "set(_janus_built \"${SATURN_JANUS_STAGE_BUILT}\")")
+install(CODE "if(NOT EXISTS \"\${_janus_built}/janus-crt0.o\")
+	message(FATAL_ERROR \"Janus isn't built for the configuration \${CMAKE_INSTALL_CONFIG_NAME} (no libraries for it in \"
+		\"${SATURN_JANUS_STAGE}/lib). Build it first, then install:\n\"
 		\"  cmake --build \\\"${CMAKE_BINARY_DIR}\\\" --config \${CMAKE_INSTALL_CONFIG_NAME}\")
 endif()")
 # Under a generator with several configurations the stage holds each one's archives and start objects in
