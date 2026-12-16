@@ -2,10 +2,11 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
+ *                  16-12-2026 (0.4.0: the frame's V-blank-out counted from its V-blank-in, not from the wait, #835)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -101,6 +102,7 @@ vdp_frame_start(vdp_frame_t *frame)
 
     frame->vblank_ins = 0;
     frame->vblank_outs = 0;
+    frame->vblank_in_outs = 0;
     frame->regs_due = false;
     frame->list_due = false;
 
@@ -202,14 +204,21 @@ vdp_frame_wait(vdp_frame_t *frame)
 
     frame->list_due = true;
 
+    uint32_t out;
+
     if (!((count == 0) && _frame_count_stays(frame) && vdp2_tvmd_vblank_in())) {
         const uint32_t target = frame->vblank_ins + (uint32_t)count + 1;
 
         while ((int32_t)(frame->vblank_ins - target) < 0) {
         }
-    }
 
-    const uint32_t out = frame->vblank_outs;
+        /* The V-blank-out after that V-blank-in. A V-blank-in's handler that lasts past it, its interrupt held until
+         * the handler ends, has that V-blank-out run before the program goes on: counted from the V-blank-in, not
+         * from here, it isn't waited for again (#835) */
+        out = frame->vblank_in_outs;
+    } else {
+        out = frame->vblank_outs;
+    }
 
     while (frame->vblank_outs == out) {
     }
@@ -402,6 +411,7 @@ _frame_vblank_in(void *work)
 
     _frame_count_step(frame);
 
+    frame->vblank_in_outs = frame->vblank_outs;
     frame->vblank_ins++;
 }
 

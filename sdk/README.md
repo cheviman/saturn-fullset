@@ -3116,6 +3116,21 @@ python3 sdk/tests/intback_drop.py build/sdk --emulator <chevoz_headless> --bios 
 python3 sdk/tests/intback_drop.py <build of the SDK before #443> --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+A program whose V-blank-in work goes before the peripheral read asks for the INTBACK after its VBLANK-IN callbacks
+(`smpc_peripheral_intback_t`'s `after_callbacks`, #835): it goes at the end of Janus's handler, in ST-169-R1's window
+(p. 17; p. 56), with acquisition time optimized not before 300 us from VBLANK-IN, and none goes out where the
+callbacks end past VBLANK-OUT, or in the last 50 us before it, which the send itself takes (`missed` is called,
+and may send one itself). The check,
+[`tests/intback_after`](tests/intback_after), runs a callback of 0, 1500 and 3500 us and reads the native's
+`--events`: every field whose callback ended before VBLANK-OUT has one INTBACK after it, in the window, and the ones
+that ran past it none. Its controls must fail: `intback_after_sends` sends past the window from `missed`, `intback_after_off` doesn't
+ask for the option. libsgl asks for it with slIntFunction's function set, and sends past VBLANK-OUT too, as SGL does
+(`sgl_system.py`'s intf_f1_6400 and intf_f1_6800).
+
+```
+python3 sdk/tests/intback_after.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+```
+
 A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
 and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF busy and skips that field's INTBACK.
 The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept
@@ -3179,6 +3194,13 @@ case gets back. On the console (13-12-2026) all three got 30 statuses, RTC times
 holds, and Janus keeps sending INTBACK at VBLANK-IN. The second is [`tests/smpc_pad_dump`](tests/smpc_pad_dump) (#747): it shows both ports' status,
 ID and data bytes as Janus collects them, and every distinct frame it saw. A 3D pad goes in port 1 with its mode
 switch flipped both ways, and a standard pad goes in port 2 (the control).
+
+The same folder builds `smpc_intback_when_ope0` (#826), libsgl's INTBACK (the pads alone, acquisition time
+optimized; p. 56 issues it from 300 us after VBLANK-IN) at the same three points, a standard pad in port 1, 30
+rounds each in rotation and then 30 shots in a row at each point, one a field as libsgl sends it (every other
+field at -300 us, whose answer comes after the next VBLANK-IN). It counts the pad answers, and as late the ones that came at or after the next VBLANK-IN (p. 50's time over). The control is
+-300 us, outside the window: it must count 30 late, as the console's #426 run predicts (an INTBACK sent later than
+the collection's point answers 453 us after the command).
 
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the

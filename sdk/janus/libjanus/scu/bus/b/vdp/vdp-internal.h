@@ -98,6 +98,7 @@ extern void __vdp2_commit(scu_dma_level_t level);
 extern void __vdp2_commit_wait(scu_dma_level_t level);
 
 extern bool __vdp2_tvmd_vcount_blank(void);
+extern uint32_t __vdp2_tvmd_vblank_us(void);
 
 /* TVMD's mode in the shadow and the display's size, and the clock a horizontal
  * resolution runs on: vdp2_tvmd_display_res_set's and first_state_set's (#676). */

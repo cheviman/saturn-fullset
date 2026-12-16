@@ -1447,8 +1447,10 @@ _vdp1_dma_level_end_handler(void *work __unused)
 // VBLANK-IN and VBLANK-OUT (ST-169-R1 p. 56, without acquisition time optimization; #744 on the console),
 // and this handler is the one place a frame always passes through at VBLANK-IN without taking the
 // program's own callback (#36). The reference is weak, so a program that never calls
-// smpc_peripheral_init() links none of it.
-extern void __smpc_peripheral_vblank_in(void) __weak;
+// smpc_peripheral_init() links none of it. A program that asks for its INTBACK after the two callbacks
+// (smpc_peripheral_intback_t's after_callbacks, #835) gets it from the second one, at the handler's end.
+extern uint32_t __smpc_peripheral_vblank_in(void) __weak;
+extern void __smpc_peripheral_vblank_in_after(uint32_t field) __weak;
 
 static void
 _vblank_in_handler(void)
@@ -1457,13 +1459,12 @@ _vblank_in_handler(void)
 
     // First, before the two callbacks (#813): the program sets both, so their length is its own, and
     // INTBACK's window ends at VBLANK-OUT (ST-169-R1 p. 17 and figure 2.5, p. 18; p. 56 for both
-    // collections), as the guns' ID check and EXLE need the V blank. Tried after the after callback, with
-    // libsgl issuing its INTBACK here instead of deferring it past slIntFunction()'s function:
-    // intf_f1_6800's went out 2906-3585 master cycles after VBLANK-OUT in 211 of 299 fields (frames
-    // 600-900) and intf_f1_6400's 447 cycles before it at the latest, for a function started 543 cycles
-    // sooner (1664 to 1121 after VBLANK-IN, frame 688).
+    // collections), as the guns' ID check and EXLE need the V blank. A program that wants its callbacks'
+    // work before the peripheral read asks for after_callbacks (#835): the guns still go first, and the
+    // INTBACK goes at the handler's end, in the window or not at all.
+    uint32_t smpc_field = 0;
     if (__smpc_peripheral_vblank_in != NULL) {
-        __smpc_peripheral_vblank_in();
+        smpc_field = __smpc_peripheral_vblank_in();
     }
 
     DEBUG_PRINTF("_state.vdp1.flags: 0x%02X\n", _state.vdp1.flags);
@@ -1499,6 +1500,10 @@ _vblank_in_handler(void)
     /* Last, after the VDP2 registers' commit (#547): the callback may lower
      * the interrupt mask, and by then this handler's own work is done. */
     callback_call(&_vblank_in_after_callback);
+
+    if (smpc_field != 0) {
+        __smpc_peripheral_vblank_in_after(smpc_field);
+    }
 
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
 }
