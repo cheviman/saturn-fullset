@@ -364,8 +364,8 @@ _chg_run(const chg_case_t *c, chg_run_t *run)
 	if (run->sr != sr_hold) {
 		run->flags |= FLAG_SR;
 	}
-	// 'I' on "bios" is the native's answer (BIOS 1.01a, 14-12-2026), not a fault of the run: the bit read 0 after the
-	// call, so nothing was left to take (the console took it once: #822)
+	// 'I' on "ack" is the console's answer (16-12-2026), not a fault of the run: timer 0, taken in the V-BLANK wait,
+	// is held until IMS is written, and nothing writes it before the rise; scu_ist's "ack" writes it there (#822)
 	if (c->unmasks && run->count == 0) {
 		run->flags |= FLAG_IRQ;
 	}

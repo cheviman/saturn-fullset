@@ -49,7 +49,7 @@ _timer_set(scu_ic_interrupt_t vector, scu_ic_mask_t mask, scu_timer_ihr_t ihr)
      * in this order. The BIOS's call in the unmask keeps the store before it, as #741 asks */
     /* A fire while the timer is masked here is not lost: on the console the BIOS's unmask lets it be taken once
      * (sdk/tests/scu_mask_chg, 15-12-2026: scu_ic_mask_chg's doc, #780), so the unmask stays the BIOS's call. The
-     * native emulator loses that fire, its SCU differing from the console's (#822). */
+     * native emulator takes it too since #822 (16-12-2026). */
     scu_ic_ihr_set(vector, ihr);
 
     if (ihr != NULL) {
