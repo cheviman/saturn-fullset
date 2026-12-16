@@ -12593,6 +12593,31 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
   linked (hello's debug text flush grows 52 bytes).
 
+### The console's block answers no WAIT at a stream's pace, and raises PEND late (#834, 16-12-2026)
+
+- **The question:** #821's music met WAIT (0x83) to 0x63 Get Then Delete Sector Data on the console's own CD block
+  while the drive played (103 and 117 in two runs); the native never answers WAIT. `sdk/tests/cd_wait` asks for 0x63
+  and 0x06 End Data Transfer at controlled moments: after the play ended (END, PEND), polled (POLL), at eight phases
+  of the sector period after CSCT (P0-P7), and at `libcodec/stream.c`'s pace (0.2.0: B2, two back to back with 32
+  held; R1 and R2, its ranges played again with 32 still held; BE, back to back after the end, a control).
+- **The console** (CD-Rs, SAROO 5253 with CTRL 3000, the console's own block; 0.1.0 and 0.2.0, 16-12-2026): no WAIT
+  to 0x63, 0x06 or 0x62 in any case, 1,280 sectors taken at stream.c's pace among them; the sector period 5,595 FRT
+  ticks (phi/32). So what made #821's WAITs is not the pace, the partition's depth or a Play over a reading drive: the
+  probe doesn't make it, and the native, which never answers WAIT, gives the console's rows. What the music does
+  besides stays #821's (its 0.1.6, with the DRDY fix, waits to be burned).
+- **PEND comes late:** END and PEND read 12,457 and 12,465 ticks from a play's last CSCT to PEND, where the native
+  gave 5,598 (the step after the last sector). cd_wait 0.1.0's EMPTY, the drive paused 0.3 ms after the native's
+  PEND, read HIRQ 0DC5 on the console against the native's 0DD5: the pause came first there and no PEND followed.
+- **Decided:** the native raises a Play's PEND `CD_PEND_LATE_SECTORS` (1.23 sector periods, from 12,461, their middle,
+  and the period) after the step that ends the range; a pause, a new Play or Seek, Initialize CD System or an open
+  tray before it cancels it (`pendLateRest`, state version 39). The status still turns PAUSE at the end step.
+  - `//?` the status during that wait, and whether EFLS at a file read's end is late too: not measured.
+- **Measured on the native** (Windows, MSVC, `--drive console`): cd_wait 0.3.0 COMPLETE, PEND 12,473 and 12,475 ticks,
+  EMPTY's HIRQ 0DC5; the native from before fails it (5,598, 0DD5), the control. cd_auth (PEND in 14-16 fields) and
+  cd_reads COMPLETE. The ten test games, Sonic R and Daytona's race (input script, 9000) against the native
+  before, 1,800-3,600 frames: 27 frames the same, 18 moved by the later PEND, all on the same attract, title or race,
+  a few frames on or behind (xvsf at 3600 in the fade to its logo); the race's cars drawn whole on both.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

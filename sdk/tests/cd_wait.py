@@ -5,16 +5,17 @@ Description:  Builds sdk/tests/cd_wait and runs its disc on the emulator (#834):
               End Data Transfer (0x06) at controlled moments against the drive. Prints, for each case, the sectors
               taken, the WAITs to each command, the most in a row and how long the longest lasted, and the first WAIT's
               registers.
-Version:      0.2.0
+Version:      0.3.0
 Created:      16-12-2026
 Modified:     16-12-2026 (0.2.0: B2, R1, R2 and BE, stream.c's pace and ranges; END's and PEND's ticks from the
-              last CSCT to PEND; 0.1.0's console answers)
+              last CSCT to PEND; 0.1.0's console answers; 0.3.0: 0.2.0's console answers, every case's WAITs and
+              END's and PEND's ticks judged by them)
 Author:       Sebastian Toyos
 
-What it judges: the controls and the sectors. END and BE take their sectors after the play ended, which the console's
-own block answered with no WAIT (cd_reads 0.1.0's Janus pass on a CD-R, 15-12-2026; END on cd_wait 0.1.0, 16-12-2026):
-they must get none, and every case must take its sectors whole and in order. Each case's WAITs are printed beside the
-console's where CONSOLE holds them, and END's and PEND's FRT ticks from the last CSCT to PEND.
+What it judges: every case must take its sectors whole and in order, and give the console's own block's answers
+(CONSOLE): its WAITs to 0x63 and 0x06, and for END and PEND the FRT ticks from the play's last CSCT to PEND, within
+PEND_TOLERANCE_TICKS. END and BE, which take their sectors after the play ended, are the controls: no WAIT (also
+cd_reads 0.1.0's Janus pass on a CD-R, 15-12-2026).
 
     py sdk/tests/cd_wait.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--drive console|ode] [--keep <folder>] [--build-only]
@@ -34,9 +35,18 @@ import framecheck
 FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
 
 # The console's own block's answers, by case: (0x63 WAITs, the most in a row, 0x06 WAITs). cd_wait 0.1.0's photo
-# (16-12-2026, SAROO 5253 CTRL 3000, the period 5595, 5593-5599; EMPTY 8180, HIRQ 0DC5): no WAIT in any of its cases.
-# A case not there is printed as open.
-CONSOLE = dict({"END": (0, 0, 0), "PEND": (0, 0, 0), "POLL": (0, 0, 0)}, **{f"P{i}": (0, 0, 0) for i in range(8)})
+# (16-12-2026, SAROO 5253 CTRL 3000, the period 5595, 5593-5599; EMPTY 8180, HIRQ 0DC5) and 0.2.0's (16-12-2026, the
+# same console, the period 5595, 3079-8110; EMPTY 8180, HIRQ 0DC5): no WAIT in any case, stream.c's pace included,
+# where #821's music got 103 and 117 on that console. A case not there is printed as open.
+CONSOLE = dict({name: (0, 0, 0) for name in ("END", "PEND", "POLL", "B2", "R1", "R2", "BE")},
+	**{f"P{i}": (0, 0, 0) for i in range(8)})
+
+# FRT ticks from the play's last CSCT to PEND on the console (cd_wait 0.2.0, 16-12-2026).
+CONSOLE_PEND = {"END": 12457, "PEND": 12465}
+
+# How far the native's PEND may stand from the console's: the native steps the CD at the frame loop's cuts, at most a
+# line apart (about 53 FRT ticks), and the console's two readings were 8 apart.
+PEND_TOLERANCE_TICKS = 64
 
 # The controls: no WAIT once the play had ended.
 CONTROLS = ("END", "BE")
@@ -94,7 +104,16 @@ def main():
 			else:
 				print("   control: ok (no WAIT once the play had ended, as the console's own block)")
 		if name in CONSOLE:
-			print(f"   console: 0x63 {CONSOLE[name][0]} WAITs, at most {CONSOLE[name][1]} in a row; 0x06 {CONSOLE[name][2]}")
+			w63, m63, w06 = CONSOLE[name]
+			print(f"   console: 0x63 {w63} WAITs, at most {m63} in a row; 0x06 {w06}"
+				+ (f"; PEND {CONSOLE_PEND[name]} ticks after the last CSCT" if name in CONSOLE_PEND else ""))
+			if (r("CW_C_W63"), r("CW_C_M63"), r("CW_C_W06")) != (w63, m63, w06):
+				print("   FAIL: the console's WAITs")
+				failed = True
+			if name in CONSOLE_PEND and (delay in (cp["CP_NOT_WAITED"], cp["CP_TIMEOUT"])
+					or abs(delay - CONSOLE_PEND[name]) > PEND_TOLERANCE_TICKS):
+				print(f"   FAIL: PEND within {PEND_TOLERANCE_TICKS} ticks of the console's")
+				failed = True
 		else:
 			print("   console: open (this case hasn't run on the console)")
 	if failed:
