@@ -744,7 +744,10 @@ cd_block_cmd_sector_data_get_delete(uint16_t offset, uint8_t buffer_number,
     cd_block_regs_t regs;
     cd_block_regs_t status;
 
-    regs.hirq_mask = EHST;
+    /* DRDY is cleared with EHST so that the DRDY the caller waits for is this command's (#821, Sebastian Toyos,
+     * 16-12-2026): the console's block leaves DRDY set after End Data Transfer (sdk/tests/cd_auth on a US Model 2,
+     * docs/decisions.md's #651 entry). */
+    regs.hirq_mask = EHST | DRDY;
     regs.cr1 = 0x6300;
     regs.cr2 = offset;
     regs.cr3 = (buffer_number << 8);

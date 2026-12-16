@@ -32,6 +32,13 @@ macOS, with [Homebrew](https://brew.sh) (its installer asks to install Apple's c
 brew install cmake ninja
 ```
 
+On macOS 12, where Homebrew's installer no longer installs, [MacPorts](https://www.macports.org) has both (its
+installer for 12 needs Apple's command line tools first, `xcode-select --install`):
+
+```
+sudo port install cmake ninja
+```
+
 Open a new terminal afterwards, so it finds them.
 
 ## 2. Janus
@@ -135,12 +142,17 @@ system's folders, CMake and Ninja on the PATH:
 | --- | --- | --- |
 | Windows 11 Pro (PowerShell 5.1, CMake 4.2.3, Ninja 1.11.1) | windows-x64, built from a26bbd49 | unpack 66 s, configure 4 s, build 6 s, `janus check` PASS 19 s, `janus run` 17 s |
 | Ubuntu 24.04 in WSL (CMake 3.28.3, Ninja 1.11.1) | linux-x64, built on Ubuntu 22.04 from 164feb51 | unpack 14 s, configure 1 s, build 5 s, `janus check` PASS 26 s, `janus run` 22 s |
+| macOS 12.7.6 on an Intel Mac mini, i5-4308U (zsh, CMake 3.31.12 and Ninja 1.13.2 from MacPorts) | macos-universal, built on that Mac from 48862c7f | unpack 10 s, configure 10 s, build 8 s, `janus check` PASS 12 s, `janus run` 12 s |
 
 `janus run --window` came after those runs (#739): on Windows, from a package built the same day from a work tree,
 it opened chevoz's window on Direct3D 12 with the project's frame, and chevoz gave the headless's frame hashes for
 1200 frames. On Ubuntu 22.04 in WSL, built as the linux-x64 package builds it, chevoz asks for nothing above
 GLIBC_2.34 and gave the same hashes; its window was not opened there by a person.
 
-Not run for this page: macOS (no Mac at hand: its steps above follow the package's layout and macOS's rules, and
-have not been followed on a Mac yet), step 1's installs (CMake and Ninja were already installed), and step 5
-(no console at hand): the SAROO step and its photo are #474's to do.
+On macOS (16-12-2026, #740) the steps were followed as written, with a home folder of their own (the package in
+its `Downloads`), the `xattr` line included. `janus run --window` opened chevoz's window on Metal with "Hello, world!".
+That package's compilers are x86_64 only, built on that Mac: the arm64 half of the universal folder is #19's, so an
+Apple silicon Mac has not run this page.
+
+Not run for this page: step 1's installs (CMake and Ninja were already installed on every machine), and step 5 (no
+console at hand): the SAROO step and its photo are #474's to do.

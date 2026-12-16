@@ -5,9 +5,10 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.4.0
+Version:      0.4.1
 Created:      05-12-2026
-Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.4.1: MacPorts' clang 20 with its own libc++ for the host control, #96),
+              09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
@@ -19,12 +20,14 @@ control_mulsf3.c: nm must show its __mulsf3 is not libgcc's, and the disc must f
 suite after the same cases as the check's disc. libgimbal.py's report reader and disc runner are reused.
 
 The host control is C++23 and includes <print>, so it needs a host compiler whose library has it; the script tries
-CMake's default, then g++-14, g++-15 and clang++ with libc++, and fails in one line when none has it:
+CMake's default, then g++-14, g++-15, clang++ with libc++ and MacPorts' clang 20, and fails in one line when none has it:
 - Windows: MSVC, Visual Studio 2022 17.7 or later (MSVC STL 19.37); measured with the round's MSVC.
 - Linux: GCC 14 or later (libstdc++ 14), e.g. `apt install g++-14` on Ubuntu 24.04, whose g++ 13 lacks it; or clang
   with libc++ 18 or later.
-- macOS: //? Xcode 16's clang: cppreference lists Apple Clang 15.0.0 and 16.0.0 for <print> with notes that were not
-  read, and Xcode's release notes didn't say which libc++ it ships; not measured.
+- macOS: Apple clang 14 (the Command Line Tools of macOS 12) has no <print>. MacPorts' clang 20
+  (`sudo port install clang-20`) has it in its own libc++, which the script links in. Measured on macOS 12.7.6,
+  16-12-2026. //? Xcode 16's clang: cppreference lists Apple Clang 15.0.0 and 16.0.0 for <print> with notes that were
+  not read; not measured.
 
     py sdk/tests/sh4zam.py <reference> --sh4zam DIR --libgimbal DIR --cglm DIR [--host-exe PATH] [--keep FOLDER]
         [--jobs N] [--emulator native|htmlsaturn|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -70,11 +73,16 @@ CONTROL_CASE = "sqrtf"
 # 17.7). Each candidate is tried in this order with a one-line test compile, through CMake with the generator the host
 # build uses, so the probe compiles as the build does: CMake's default first (Windows: MSVC; Linux: $CXX, else c++;
 # macOS: Xcode's clang), then the newer GCCs, then clang with libc++. The first that compiles builds the host.
-# Each entry: (name, C++ compiler, C compiler of the same toolchain, extra C++ flags).
+# Each entry: (name, C++ compiler, C compiler of the same toolchain, extra C++ flags, links its own libc++).
+# MacPorts' clang 20 comes last. On macOS 12 its libc++ headers mark <print>'s float formatting (to_chars) as
+# introduced in macOS 13.3, because they check against the system's libc++. The program links MacPorts' own libc++
+# instead (own_libcxx_link), which has to_chars, so that check is turned off (_LIBCPP_DISABLE_AVAILABILITY).
 HOST_CXX_CANDIDATES = [
-	("g++-14", "g++-14", "gcc-14", ""),
-	("g++-15", "g++-15", "gcc-15", ""),
-	("clang++ with libc++", "clang++", "clang", "-stdlib=libc++"),
+	("g++-14", "g++-14", "gcc-14", "", False),
+	("g++-15", "g++-15", "gcc-15", "", False),
+	("clang++ with libc++", "clang++", "clang", "-stdlib=libc++", False),
+	("MacPorts clang 20 with its own libc++", "clang++-mp-20", "clang-mp-20",
+		"-stdlib=libc++ -D_LIBCPP_DISABLE_AVAILABILITY", True),
 ]
 HOST_CXX_NEED = "C++23 <print> (GCC 14+, clang with libc++ 18+, or MSVC 19.37+)"
 
@@ -87,17 +95,37 @@ add_executable(print_probe probe.cpp)
 PROBE_SOURCE = "#include <print>\nint main() { std::print(\"{}\\n\", 23); }\n"
 
 
+def own_libcxx_link(cxx):
+	"""The linker flags that make a program use the libc++ and libunwind of the compiler's own install, or None.
+
+	MacPorts installs clang 20 in /opt/local/libexec/llvm-20 (lib/clang/20, lib/libc++, lib/libunwind), and
+	/opt/local/bin/clang++-mp-20 is a script that runs it. So the folder comes from the compiler: its resource folder
+	(-print-resource-dir) is lib/clang/<version>. The rpaths let the program run from the build folder."""
+	r = subprocess.run([cxx, "-print-resource-dir"], capture_output=True, text=True)
+	if r.returncode != 0 or not r.stdout.strip():
+		return None
+	lib = Path(r.stdout.strip()).parent.parent
+	if not (lib / "libc++").is_dir() or not (lib / "libunwind").is_dir():
+		return None
+	return f"-L{lib / 'libc++'} -Wl,-rpath,{lib / 'libc++'} -Wl,-rpath,{lib / 'libunwind'}"
+
+
 def host_cxx(cmake, base):
 	"""The CMake defines of the first host C++ compiler that has <print> ([] for CMake's default), or None."""
 	candidates = [("default", [])]
-	for name, cxx, cc, flags in HOST_CXX_CANDIDATES:
+	for name, cxx, cc, flags, own_libcxx in HOST_CXX_CANDIDATES:
 		if shutil.which(cxx) is None:
+			continue
+		link = own_libcxx_link(cxx) if own_libcxx else None
+		if own_libcxx and link is None:
 			continue
 		defines = [f"-DCMAKE_CXX_COMPILER={cxx}"]
 		if shutil.which(cc):
 			defines.append(f"-DCMAKE_C_COMPILER={cc}")
 		if flags:
 			defines.append(f"-DCMAKE_CXX_FLAGS={flags}")
+		if link:
+			defines.append(f"-DCMAKE_EXE_LINKER_FLAGS={link}")
 		candidates.append((name, defines))
 	source = base / "print-probe"
 	source.mkdir(parents=True, exist_ok=True)
