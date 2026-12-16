@@ -1,0 +1,23 @@
+libgcc, SH: unwind-dw2-Os-4-200.o waits for libgcc_tm.h
+
+libgcc's Makefile.in makes every object it lists ($(libgcc-objects), $(EXTRA_PARTS), ...) depend on
+libgcc_tm.h, the header it generates and unwind-dw2.c includes. config/sh/t-sh compiles
+unwind-dw2.c a second time into unwind-dw2-Os-4-200.o, for libgcc-Os-4-200.a, with a rule of its
+own that names $(LIBGCC_LINKS) but not libgcc_tm.h: under make -j that object can be compiled before
+the header exists. It did on the Intel Mac (4 cores, GCC 14.3.0 core pass, 15-12-2026):
+"unwind-dw2.c:29:10: fatal error: libgcc_tm.h: No such file or directory". The rule now names the
+header too. The object's bytes don't change: only when it is built.
+
+saturn-fullset #19. The code patched is GCC's, under GCC's license (GPL 3 with the runtime exception).
+
+--- a/libgcc/config/sh/t-sh
++++ b/libgcc/config/sh/t-sh
+@@ -45,7 +45,7 @@
+ 	$(gcc_compile) -c -DL_sdivsi3_i4i $<
+ udivsi3_i4i-Os-4-200.o: $(srcdir)/config/sh/lib1funcs-Os-4-200.S
+ 	$(gcc_compile) -c -DL_udivsi3_i4i $<
+-unwind-dw2-Os-4-200.o: $(srcdir)/unwind-dw2.c $(LIBGCC_LINKS)
++unwind-dw2-Os-4-200.o: $(srcdir)/unwind-dw2.c $(LIBGCC_LINKS) libgcc_tm.h
+ 	$(gcc_compile) $(LIBGCC2_CFLAGS) $(vis_hide) -fexceptions -Os -c $<
+ 
+ OBJS_Os_4_200=sdivsi3_i4i-Os-4-200.o udivsi3_i4i-Os-4-200.o unwind-dw2-Os-4-200.o

@@ -6,9 +6,10 @@ Description:  One toolchain built from janus-build-scripts (#19): crosstool-ng w
               the steps after crosstool-ng that sdk/toolchain/README.md lists by hand (the LTO plugin with a 64-bit
               off_t, libwinpthread-1.dll beside the programs, the links copied as files). CI builds with it: the
               SDK's checks (.github/workflows/sdk.yml) and the packages (.github/workflows/package.yml, #657).
-Version:      0.2.0
+Version:      0.3.0
 Created:      12-12-2026
-Modified:     13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
+Modified:     15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, #19);
+              13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
               053fc38e: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
 Author:       Sebastian Toyos
 
@@ -94,6 +95,9 @@ LTO_PLUGIN_CFLAGS = "-O2 -g -pipe -I{complibs}/include -D_FILE_OFFSET_BITS=64"
 # The disk image's size is a ceiling, not what it takes: a sparse image grows as it is written. The sh2eb-elf
 # build with both multilibs left about 6 GB in .build on Linux (05-12-2026), and the install is 0.3 GB.
 IMAGE_SIZE = "20g"
+# Mach-O's magic numbers as a file's first four bytes: thin 64-bit and 32-bit (either byte order) and universal.
+MACHO_MAGIC = (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xce",
+	b"\xca\xfe\xba\xbe")
 # Homebrew's packages whose GNU tools crosstool-ng's configure and scripts call by their plain names (sed, make,
 # grep, tar, libtool, awk, sha512sum, install), from their gnubin folders.
 GNUBIN = ("coreutils", "findutils", "gnu-sed", "gnu-tar", "grep", "make", "libtool", "gawk")
@@ -104,6 +108,16 @@ KEG_BIN = ("bison", "flex", "m4", "texinfo", "ncurses")
 BREW = ("autoconf", "automake", "bash", "binutils", "bison", "coreutils", "findutils", "flex", "gawk", "gnu-sed",
 	"gnu-tar", "grep", "help2man", "libtool", "lzip", "m4", "make", "meson", "ncurses", "ninja", "texinfo", "wget",
 	"xz", "zstd", "gettext")
+# MacPorts, where Homebrew no longer installs: macOS 12 and older (the Intel Mac, on Monterey, #19). Every GNU package
+# puts its plain names in one gnubin folder, the tools Homebrew keeps keg-only are plain in its bin, and binutils'
+# plain names are in a folder named by the host's triplet (/opt/local/x86_64-apple-darwin21.6.0/bin on that Mac).
+MACPORTS = Path("/opt/local")
+PORTS = ("autoconf", "automake", "bash", "binutils", "bison", "coreutils", "findutils", "flex", "gawk", "gettext",
+	"gmake", "gnutar", "grep", "gsed", "help2man", "libtool", "lzip", "m4", "meson", "ncurses", "ninja", "texinfo",
+	"wget", "xz", "zstd")
+# The names crosstool-ng calls that macOS has older or BSD versions of: from MacPorts' gnubin, or its bin.
+PORT_GNUBIN = ("sed", "make", "grep", "tar", "libtool", "awk", "sha512sum", "install", "find", "xargs", "m4")
+PORT_BIN = ("bison", "flex", "makeinfo", "help2man", "autoconf", "automake", "bash", "lzip", "xz", "zstd")
 
 
 def log(msg):
@@ -134,13 +148,26 @@ def brew_prefix(package=None):
 
 
 def environment():
-	"""The environment crosstool-ng is built and run in: on macOS, the GNU tools first and binutils last."""
+	"""The environment crosstool-ng is built and run in, and the flags its own build alone takes: on macOS, the GNU
+	tools first and binutils last, from Homebrew or else from MacPorts."""
 	env = dict(os.environ)
 	if not MACOS:
-		return env
-	first = [brew_prefix(p) / "libexec/gnubin" for p in GNUBIN]
-	first += [brew_prefix(p) / "bin" for p in KEG_BIN]
-	missing = [str(p) for p in first if not p.is_dir()]
+		return env, {}
+	# Homebrew when it has the packages; else MacPorts, if it is there: the Intel Mac keeps an old Homebrew in
+	# /usr/local without them beside the MacPorts that has them (15-12-2026).
+	first = missing = None
+	if shutil.which("brew"):
+		try:
+			first = [brew_prefix(p) / "libexec/gnubin" for p in GNUBIN]
+			first += [brew_prefix(p) / "bin" for p in KEG_BIN]
+			missing = [str(p) for p in first if not p.is_dir()]
+		except subprocess.CalledProcessError as e:
+			# An older Homebrew's "brew --prefix <package>" fails for a package it hasn't installed.
+			first, missing = [], [" ".join(e.cmd)]
+	if (first is None or missing) and (MACPORTS / "bin/port").is_file():
+		return macports_environment(env)
+	if first is None:
+		raise SystemExit("build: macOS needs Homebrew's or MacPorts' GNU tools (README, macOS)")
 	if missing:
 		raise SystemExit("build: missing Homebrew packages' folders (brew install " + " ".join(BREW) + "):\n  " +
 			"\n  ".join(missing))
@@ -152,7 +179,28 @@ def environment():
 	lib = " ".join(f"-L{brew_prefix(p)}/lib" for p in ("ncurses", "gettext"))
 	env["CPPFLAGS"] = (env.get("CPPFLAGS", "") + " " + inc).strip()
 	env["LDFLAGS"] = (env.get("LDFLAGS", "") + " " + lib).strip()
-	return env
+	return env, {}
+
+
+def macports_environment(env):
+	"""MacPorts' gnubin and bin first, binutils' triplet folder last (as Homebrew's, so Apple's ar and ranlib build the
+	host's programs). The include and library flags go to crosstool-ng's own build only: MacPorts' include folder
+	holds every port, not one package as a Homebrew keg does, and a GCC configured with it could link a dylib of
+	/opt/local (gettext's libintl, zstd) that a machine without MacPorts doesn't have."""
+	gnubin, bin_ = MACPORTS / "libexec/gnubin", MACPORTS / "bin"
+	binutils = sorted(MACPORTS.glob("*-apple-darwin*/bin"))
+	missing = [str(gnubin / t) for t in PORT_GNUBIN if not (gnubin / t).exists()]
+	missing += [str(bin_ / t) for t in PORT_BIN if not (bin_ / t).exists()]
+	if not binutils or not (binutils[-1] / "objcopy").exists():
+		missing.append(str(MACPORTS / "<triplet>/bin/objcopy"))
+	if missing:
+		raise SystemExit("build: missing MacPorts' tools (sudo port install " + " ".join(PORTS) + "):\n  " +
+			"\n  ".join(missing))
+	env["PATH"] = os.pathsep.join([str(gnubin), str(bin_), env["PATH"], str(binutils[-1])])
+	# kconfig, in crosstool-ng's own build, links ncurses and gettext's libintl.
+	own = {"CPPFLAGS": (env.get("CPPFLAGS", "") + f" -I{MACPORTS}/include").strip(),
+		"LDFLAGS": (env.get("LDFLAGS", "") + f" -L{MACPORTS}/lib").strip()}
+	return env, own
 
 
 def case_sensitive(folder):
@@ -180,6 +228,24 @@ def attach_image(folder):
 	return image
 
 
+def foreign_dylibs(tree):
+	"""The libraries a Mach-O program or library of the tree links from outside macOS's own (/usr/lib, /System): a
+	Mac without them couldn't run it. Apple's clang searches /usr/local by default, so a Homebrew there leaks into
+	what configure finds: sh2eb-elf-gdb linked /usr/local/opt/xz/lib/liblzma.5.dylib on the Intel Mac (15-12-2026)."""
+	found = []
+	for path in sorted(p for p in tree.rglob("*") if p.is_file() and not p.is_symlink()):
+		with open(path, "rb") as f:
+			magic = f.read(4)
+		if magic not in MACHO_MAGIC:
+			continue
+		out = subprocess.run(["otool", "-L", path], capture_output=True, text=True, check=True).stdout
+		for line in out.splitlines()[1:]:
+			lib = line.strip().split(" (")[0]
+			if lib and not lib.startswith(("/usr/lib/", "/System/", "@rpath/", "@loader_path/", "@executable_path/")):
+				found.append(f"{path.relative_to(tree)}: {lib}")
+	return found
+
+
 def collisions(tree):
 	"""Names in one folder that differ only in case: copied to a case-insensitive file system they would overwrite
 	each other."""
@@ -193,8 +259,8 @@ def collisions(tree):
 	return found
 
 
-def crosstool_ng(env, src):
-	"""ct-ng built in its own folder (--enable-local), once."""
+def crosstool_ng(env, src, own):
+	"""ct-ng built in its own folder (--enable-local), once; own is what that build alone takes (environment())."""
 	ct_ng = src / "ct-ng"
 	if ct_ng.is_file():
 		return ct_ng
@@ -204,6 +270,7 @@ def crosstool_ng(env, src):
 		if b"\r\n" in f.readline():
 			raise SystemExit(f"build: {src} has CRLF line ends (a Windows checkout): give --crosstool-ng a clone with LF")
 	start = time.monotonic()
+	env = {**env, **own}
 	run(["./bootstrap"], env=env, cwd=src)
 	run(["./configure", "--enable-local"], env=env, cwd=src)
 	run(["make"], env=env, cwd=src)
@@ -281,8 +348,8 @@ def main(argv):
 	prefix = args.prefix.expanduser().resolve()
 	work_root = args.work.expanduser().resolve()
 	work = work_root / args.host / args.target
-	env = environment()
-	ct_ng = crosstool_ng(env, args.crosstool_ng.resolve())
+	env, own = environment()
+	ct_ng = crosstool_ng(env, args.crosstool_ng.resolve(), own)
 
 	# On macOS a case-insensitive work folder moves into a case-sensitive image, the install with it; anywhere else
 	# it is an error.
@@ -358,6 +425,12 @@ def main(argv):
 		run(["ditto", stage_prefix / args.target, toolchain], cwd=ROOT)
 		stage("the copy out of the case-sensitive image", t)
 		run(["hdiutil", "detach", volume], cwd=ROOT)
+	if MACOS:
+		foreign = foreign_dylibs(toolchain)
+		if foreign:
+			raise SystemExit("build: programs that link libraries a Mac without this machine's packages doesn't "
+				"have:\n  " + "\n  ".join(foreign))
+		log("build: every Mach-O of the toolchain links macOS's own libraries alone")
 
 	if args.host == "windows":
 		windows_after(args.target, work, toolchain, env, config_value(config, "CT_GCC_VERSION"))

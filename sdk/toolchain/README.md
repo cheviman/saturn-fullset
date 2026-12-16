@@ -54,12 +54,12 @@ for it too (#463): `sh2eb-elf-gcc -m1` generates SH-1 code and links the librari
   builds for the target's own CPU only, `m2`. `m2` is named too: GCC's `config/sh/t-sh`
   (`MULTILIB_MATCHES`) gives each CPU that has no library of its own the one of a CPU listed before it,
   so with `m1` alone `-m2` would take the SH-1's.
-- Two patches of ours to GCC, in
+- Four patches of ours to GCC, in
   [`janus-build-scripts/patches/gcc/14.3.0`](janus-build-scripts/patches/gcc/14.3.0), applied after
   crosstool-ng's own (`CT_GCC_PATCH_ORDER="bundled,local"`, `CT_LOCAL_PATCH_DIR="${CT_TOP_DIR}/patches"`:
-  the `patches` folder is copied beside `.config`). Without them the build stops in the `m1` libgcc with
-  `Error: opcode not valid for this cpu variant`, on SH-2 instructions that GCC's sources write by hand.
-  Both change something only where `__sh1__` is defined, which is `-m1` alone:
+  the `patches` folder is copied beside `.config`). Without the first two the build stops in the `m1`
+  libgcc with `Error: opcode not valid for this cpu variant`, on SH-2 instructions that GCC's sources write
+  by hand. Both change something only where `__sh1__` is defined, which is `-m1` alone:
   - `0001`: libgcc assembles the SH-4's block move (`_movmem_i4`, with `dt` and delayed branches) for every
     multilib. GCC calls those routines for the SH-4 alone; the patch leaves them out of the SH-1's.
     `-m2`'s object of that file is the same bytes with the patch and without it. GCC's master has no such
@@ -68,6 +68,15 @@ for it too (#463): `sh2eb-elf-gcc -m1` generates SH-1 code and links the librari
     `config/sh/sh.h` (`CRT_CALL_STATIC_FUNCTION`) that uses `braf`. For the SH-1 the patch adds the
     offset to the literal's own address and leaves with `jmp`. Checked by linking those objects and
     computing where each of the three calls lands and where it returns.
+  - `0003`, for macOS alone (#19): crosstool-ng adds `-framework CoreFoundation` to the build's `LDFLAGS`
+    on a Mac, and GCC's `libtool-ldflags` gave `-framework` an `-Xcompiler` but not the name after it, so
+    libtool dropped the name and the LTO plugin's link stopped on `ld: framework not found
+    ../libiberty/pic/libiberty.a`. The name now takes its own `-Xcompiler`. Where `LDFLAGS` has no
+    `-framework`, Linux and the Windows build, the script's output is the same.
+  - `0004` (#19): `config/sh/t-sh` compiles `unwind-dw2.c` a second time, into `unwind-dw2-Os-4-200.o`, with a
+    rule that doesn't wait for `libgcc_tm.h`, the header libgcc generates (every object libgcc's own
+    `Makefile.in` lists does). Under `make -j` it can be compiled first: on the Intel Mac it was, `fatal
+    error: libgcc_tm.h: No such file or directory`. The rule now names the header; the object is the same.
 
 The check, on any of the platforms:
 
@@ -345,9 +354,9 @@ CMake uses.
 ## macOS
 
 `janus-build-scripts/configs/<target>/native-macos.config` (#19): the `native-linux.config` of each target with what
-macOS can't do left out, nothing else. macOS has no static C library, so a program can't be linked statically there:
-`CT_WANTS_STATIC_LINK` and `CT_WANTS_STATIC_LINK_CXX` are not set (and crosstool-ng's own
-`CT_CONFIGURE_has_static_link`, which its configure writes about the machine). The `-m1` multilib and the local
+macOS can't do left out, and sh2eb-elf's gdb configured `--without-lzma` (below). macOS has no static C library,
+so a program can't be linked statically there: `CT_WANTS_STATIC_LINK` and `CT_WANTS_STATIC_LINK_CXX` are not set
+(and crosstool-ng's own `CT_CONFIGURE_has_static_link`, which its configure writes about the machine). The `-m1` multilib and the local
 patches are the same as on the other two.
 
 The SDK's macOS package is one universal folder (decided 09-12-2026 on #19): the toolchain is built on an arm64 Mac
@@ -360,7 +369,11 @@ volume, which a disk image gives without touching the system's. `build.py` makes
 case-sensitive it creates a sparse image beside it (`<work>/macos-<target>-cs.sparseimage`), builds and installs
 there, copies the toolchain out to the prefix with `ditto` (refusing names that differ only in case) and detaches it.
 It also puts Homebrew's GNU tools first on the PATH, from their `gnubin` folders, and binutils last, as
-crosstool-ng's own CI does, so that Apple's `ar` and `ranlib` still build the host's programs:
+crosstool-ng's own CI does, so that Apple's `ar` and `ranlib` still build the host's programs. Where Homebrew
+is not installed and MacPorts is (macOS 12 and older, which Homebrew no longer supports: the Intel Mac on
+Monterey), it does the same with MacPorts' `/opt/local/libexec/gnubin`, `/opt/local/bin` and binutils'
+`/opt/local/<triplet>/bin`; MacPorts' include and library folders go only to crosstool-ng's own build, so that
+no program of the toolchain links a library of `/opt/local`. With Homebrew:
 
 ```
 brew install autoconf automake bash binutils bison coreutils findutils flex gawk gettext gnu-sed gnu-tar grep \
@@ -368,10 +381,25 @@ brew install autoconf automake bash binutils bison coreutils findutils flex gawk
 python3 sdk/toolchain/build.py --target sh2eb-elf --host macos
 ```
 
-`//?` Not run yet (12-12-2026): no Mac here. CI's two macOS runners (`.github/workflows/package.yml`) are the first
-build, with GNU's tools from Homebrew first on PATH; what they need beyond that list is still to be found, and what is
-solved for macOS goes to libyaul-build-scripts as a PR (#19). [`sh1/check.py`](sh1/check.py) uses Python's standard
-library alone; it has not run on macOS either.
+With MacPorts, after Apple's Command Line Tools (`xcode-select --install`, and `xcode-select -p` naming
+`/Library/Developer/CommandLineTools`: a full Xcode selected but broken stops `clang` itself):
+
+```
+sudo port install autoconf automake bash binutils bison coreutils findutils flex gawk gettext gmake gnutar \
+  grep gsed help2man libtool lzip m4 meson ncurses ninja texinfo wget xz zstd cmake python314
+python3.14 sdk/toolchain/build.py --target sh2eb-elf --host macos
+```
+
+**Run on the Intel Mac** (15-12-2026: macOS 12.7.6, x86_64, 4 cores, 8 GB, Apple clang 14.0.0, MacPorts):
+`build.py` built sh2eb-elf in 4428 s, after GCC's patches `0003` and `0004` and gdb's `--without-lzma`
+(`CT_GDB_CROSS_EXTRA_CONFIG_ARRAY` in `native-macos.config`: Apple's clang searches `/usr/local`, and an old Homebrew's
+xz there gave `sh2eb-elf-gdb` a `liblzma.5.dylib` other Macs don't have; gdb uses LZMA only for a Linux binary's
+compressed debug section). `build.py` now ends by checking that every Mach-O of the toolchain links macOS's own
+libraries alone. `sh1/check.py` passes. The SDK built with that toolchain gives the same bytes as the Windows
+toolchain's build of the same commit in all 576 discs' `A.BIN` both have; the other 101 (tests/game2d, samples/music,
+stream, pong, primitives) need m68k-elf, not built on the Mac yet. `//?` Not run yet: m68k-elf on macOS, the arm64 half
+(CI's runner, after #661) and the universal folder of both. What is solved for macOS goes to libyaul-build-scripts as a
+PR (#19).
 
 ## build.py: the same steps on every machine
 
