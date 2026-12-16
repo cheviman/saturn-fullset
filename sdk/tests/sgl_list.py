@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.21.0
+Version:      0.22.0
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -52,6 +52,9 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               15-12-2026 (0.21.0: list_light_turned.txt (polygon.md 0.3.5, #820) replayed, at the end of FILES; the
               three runs of list_light_start.txt with slLight((0, 0, z)) that LIGHT_VECTORS left out replayed with
               their differing faces; the control with #386's light, which must miss polygon.md's 197 quads)
+              15-12-2026 (0.22.0: list_turned_limits.txt (sprite.md 0.5.3, #539) replayed, its frames forward and
+              reversed, every return and the commands' count; its lines' edges and fractions checked against sprite.md's
+              corners; the controls on the turned corner's whole part and on each limit's end, #819)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -75,7 +78,9 @@ at the record's z, so their commands are in call order: the record compares CMDC
 list_corners_turned.txt's lines are slDispSpriteHV calls with an angle, 32 a frame the same way: the command's words
 are computed here from sprite.md's sine and corners, in the order the line's CMDCTRL gives. list_corners_quads.txt's
 lines are the corners the projection gave: each quad is its own model at z 160 with the unit matrix, where a unit is
-a dot, so the command gets the line's corners (#526). list_limits.txt's parts are programs with their work
+a dot, so the command gets the line's corners (#526). list_turned_limits.txt's lines are slDispSpriteHV calls with an
+angle whose outermost corner is on a limit plus a fraction, in the record's frames forward and then reversed, as its two
+programs made them: what each call returned, and END after as many commands as returned 1 (#819). list_limits.txt's parts are programs with their work
 area's sizes: on the PC one program runs every file and changes the sizes, on the native each file and each part
 is a disc.
 
@@ -186,14 +191,13 @@ SWEEP_FRAME = 500	# replay.c's
 # of its own.
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
 	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
-	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned")
+	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
 NOT_REPLAYED = {
 	"list_near_state": "an earlier frame changes which faces nearer than the near plane are drawn, and why isn't known"
 		" (polygon.md, slNearClipFlag's //?, #818)",
-	"list_turned_limits": "slDispSpriteHV's turned corners at the limits (#539's record): its replay is #819",
 }
 
 # The calls whose value the records print.
@@ -1262,6 +1266,98 @@ def write_corners_turned(writer, name):
 	writer.count.words += drawn * bin(TURNED_MASK).count("1")
 
 
+# list_turned_limits.txt (#819): its lines' edges, and the window slInitSystem's is when a frame sets none.
+TURNED_LIMITS_EDGES = ("left", "right", "top", "bottom")
+SGL_WINDOW = (0, 0, 319, 223, 160, 112)	# slInitSystem's: left, top, right, bottom and the center (sprite.md)
+SGL_LIMIT_X = 320	# past the window's edges across and down (sprite.md, "The sprite functions also return 0")
+SGL_LIMIT_Y = 512
+
+
+def turned_limits(window):
+	"""(first x, last x, first y, last y) in dots, both ends in, of a window (left, top, right, bottom, cx, cy)."""
+	left, top, right, bottom, cx, cy = window
+	return (left - cx - SGL_LIMIT_X, right + 1 - cx + SGL_LIMIT_X, top - cy - SGL_LIMIT_Y, bottom + 1 - cy + SGL_LIMIT_Y)
+
+
+def write_turned_limits(writer, name):
+	"""list_turned_limits.txt (#539, #819): slDispSpriteHV with an angle, its outermost turned corner on a limit plus a
+	fraction -> what it returned; the frames forward, then reversed with slInitSystem's window set again at the head of
+	window 0's, as the record's two programs; END after the commands of the calls that returned 1. Each line's edge and
+	fraction are checked against sprite.md's corners, so the record is read as it was written."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	per_frame = int(need(re.search(r"\b(\d+) calls a frame", head), where, "the calls a frame").group(1))
+	z, atrb = need(re.search(r"z (\d+\.\d+), atrb ([0-9A-F]{4}), gstb 0,", head), where, "the call").groups()
+	slwindow = need(re.search(r"window 1 is (slWindow\((\d+), (\d+), (\d+), (\d+), 0x7FFF, (\d+), (\d+)\))", head), where,
+		"window 1")
+	windows = {0: SGL_WINDOW, 1: tuple(int(slwindow.group(k)) for k in range(2, 8))}
+	table = texture_table(writer.spec, name)
+	entries, groups = [], []
+	for number, line in enumerate(lines, 1):
+		if not line or line.startswith("#"):
+			continue
+		at = f"records/{name}.txt:{number}"
+		m = need(re.fullmatch(r"window ([01]) (left|right|top|bottom) (-?\d+): ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8})"
+			r" ([0-9A-F]{8}) ([0-9A-F]{4}) ([0-9A-F]{4}) (\d+) -> returned ([01])", line), at, line)
+		window, edge, fraction = int(m.group(1)), m.group(2), int(m.group(3))
+		x, y, sx, sy = (int(v, 16) - (1 << 32) * (int(v, 16) >> 31) for v in m.groups()[3:7])
+		angle, dir_, texno, returned = int(m.group(8), 16), int(m.group(9), 16), int(m.group(10)), int(m.group(11))
+		if texno >= len(table) or angle == 0:
+			raise SpecError(f"{at}: texture {texno} isn't in the head's table, or the angle is 0")
+		code = (dir_ >> 8) & 0xF
+		code = code if (code & 3) and (code >> 2) else HV_ZOOM_CENTER
+		# The outermost corner on the line's edge: sprite.md's corners in 16.16, before they are rounded down to dots.
+		corners = hv_corners(x, y, sx, sy, angle, code, table[texno][0], table[texno][1])
+		limits = turned_limits(windows[window])
+		k = TURNED_LIMITS_EDGES.index(edge)
+		values = [c[k >> 1] for c in corners]
+		outermost = min(values) if k % 2 == 0 else max(values)
+		if outermost != (limits[k] << 16) + fraction:
+			raise SpecError(f"{at}: the outermost corner is {outermost / 65536:.5f}, not the {edge} limit {limits[k]}"
+				f" plus {fraction}/65536")
+		if not groups or len(groups[-1]["calls"]) == per_frame or groups[-1]["window"] != window:
+			groups.append({"name": f"line {number}", "window": window, "calls": []})
+		groups[-1]["calls"].append(len(entries))
+		entries.append((x, y, sx, sy, angle, dir_, texno, returned))
+	if {g["window"] for g in groups} != {0, 1}:
+		raise SpecError(f"records/{name}.txt: not both windows")
+	frames = [(g, "forward") for g in groups] + [(g, "reversed") for g in reversed(groups)]
+	out = ["typedef struct {", "\tFIXED x, y, sx, sy;", "\tuint16_t angle, dir;", "\tuint8_t texno;",
+		"} turned_limits_t;", "", "static const turned_limits_t turned_limits[] = {"]
+	for x, y, sx, sy, angle, dir_, texno, _returned in entries:
+		out.append(f"\t{{ {x}, {y}, {sx}, {sy}, 0x{angle:04X}, 0x{dir_:04X}, {texno} }},")
+	out += ["};", "", "typedef struct {", "\tconst char *name;", "\tconst char *returns;", "\tuint16_t first;",
+		"\tuint16_t count;", "\tuint16_t drawn;", "\tuint8_t window;", "} turned_limits_group_t;", "",
+		"static const turned_limits_group_t turned_limits_groups[] = {"]
+	for g, order in frames:
+		first, count = g["calls"][0], len(g["calls"])
+		returns = [entries[i][7] for i in g["calls"]]
+		# "[line N forward]": a case's name as the --wrong check reads it, in brackets since it has spaces.
+		case = f"[{g['name']} {order}]"
+		returns = [writer.maybe_wrong(r, case) if i == 0 else r for i, r in enumerate(returns)]
+		out.append(f'\t{{ "{case}", "{" ".join(str(r) for r in returns)}", {first}, {count},'
+			f' {sum(entries[i][7] for i in g["calls"])}, {g["window"]} }},')
+	out += ["};", "", "static void", "turned_limits_window(uint32_t window)", "{", "\tif (window == 0) {",
+		"\t\treplay_reset();\t/* slInitSystem's window */", "\t} else {", f"\t\t{slwindow.group(1)};", "\t}", "}", "",
+		"static void", "turned_limits_run(void)", "{",
+		"\tfor (uint32_t g = 0; g < sizeof(turned_limits_groups) / sizeof(turned_limits_groups[0]); g++) {",
+		"\t\tconst turned_limits_group_t * const group = &turned_limits_groups[g];", "",
+		"\t\treplay_case(group->name);", "\t\tturned_limits_window(group->window);",
+		"\t\tfor (uint32_t k = 0; k < group->count; k++) {",
+		"\t\t\tconst turned_limits_t * const call = &turned_limits[group->first + k];",
+		f"\t\t\tFIXED pos[5] = {{ call->x, call->y, toFIXED({z}), call->sx, call->sy }};", "",
+		f"\t\t\treplay_returned(slDispSpriteHV(pos, &(SPR_ATTR){{ call->texno, 0x{atrb}, (uint16_t)(group->first + k),"
+		" 0, call->dir }, (ANGLE)call->angle));",
+		"\t\t}", "\t\treplay_frame();", "\t\treplay_returns(group->returns, true);",
+		f"\t\treplay_end({TABLE_FIRST} + group->drawn);", "\t}", "}", ""]
+	writer.top += out
+	writer.body.append("\tturned_limits_run();")
+	writer.count.cases += len(frames)
+	writer.count.ends += len(frames)
+	writer.count.values += 2 * len(entries)
+
+
 def write_corners_quads(writer, name):
 	"""list_corners_quads.txt (#513): slPutPolygon quads with all four corners outside -> the command's CMDCTRL.
 	The line gives the corners the projection gave, not the points, so each quad is put where a unit is a dot (z at
@@ -2061,6 +2157,8 @@ def write_run(writer, name, only_part=None):
 		write_corners_out(writer, name)
 	elif name == "list_corners_turned":
 		write_corners_turned(writer, name)
+	elif name == "list_turned_limits":
+		write_turned_limits(writer, name)
 	elif name == "list_corners_quads":
 		write_corners_quads(writer, name)
 	elif name in ("list_turns", "list_sines"):
@@ -2656,6 +2754,20 @@ BROKEN = (
 		"\t    SPRITE_COMMAND_START_A);\n\t_sgl_list_corners_turn(command, window, false);\n"
 		"\tsprite_command_zoom_start(command, code);\n",
 		"list_corners_turned"),
+	# #539's record (sprite.md 0.5.3, #819): a turned corner is compared with its fraction, at all four limits and both
+	# ends in; broken as sprite.md's copies were.
+	("a turned corner by its whole part", "layer2d/sprite_command.c",
+		"if (!sprite_command_inside(limits, corners[k].x, corners[k].y)) {",
+		"if (!sprite_command_inside(limits, corners[k].x >> SPRITE_TURN_FINE_SHIFT << SPRITE_TURN_FINE_SHIFT,"
+		" corners[k].y >> SPRITE_TURN_FINE_SHIFT << SPRITE_TURN_FINE_SHIFT)) {", "list_turned_limits"),
+	("the left limit's end in", "layer2d/sprite_command.h", "return (x >= first_x *", "return (x > first_x *",
+		"list_turned_limits"),
+	("the right limit's end in", "layer2d/sprite_command.h", "&& (x <= last_x *", "&& (x < last_x *",
+		"list_turned_limits"),
+	("the top limit's end in", "layer2d/sprite_command.h", "&& (y >= first_y *", "&& (y > first_y *",
+		"list_turned_limits"),
+	("the bottom limit's end in", "layer2d/sprite_command.h", "&& (y <= last_y *", "&& (y < last_y *",
+		"list_turned_limits"),
 	("the quads' four outside: -v - 1 below 0", "list.c", "return (v >= 0) ? v : (-v - 1);", "return (v >= 0) ? v : -v;",
 		"list_corners_quads"),
 	("the quads' four outside: the earliest on a tie", "list.c", "if (weight < smallest) {", "if (weight <= smallest) {",
@@ -2815,8 +2927,20 @@ BROKEN = (
 
 
 # The broken copies whose misses spec/ counts: (a pattern, one match a miss, and how many). #386's light misses 197 of
-# list_light_turned.txt's 960 quads (polygon.md 0.3.5, "Where the rule rounds", #820).
-BROKEN_MISSES = {"#386's light": (r"^DIFF list_light_turned ", 197)}
+# list_light_turned.txt's 960 quads (polygon.md 0.3.5, "Where the rule rounds", #820). Of list_turned_limits.txt's
+# 640 calls (sprite.md 0.5.3, #539) the whole part misses 154, and a low end or a high end left out 4, which is 2 at
+# each of its two limits; each call is replayed twice, its frames forward and reversed, so twice that (#819). A miss
+# is a call's return: the frame's END that moves with it is a DIFF of its own, not counted.
+TURNED_LIMITS_PASSES = 2
+TURNED_LIMITS_MISSES = r"^DIFF list_turned_limits \[[^\]]+\], frame \d+: call \d+ returned "
+BROKEN_MISSES = {
+	"#386's light": (r"^DIFF list_light_turned ", 197),
+	"a turned corner by its whole part": (TURNED_LIMITS_MISSES, 154 * TURNED_LIMITS_PASSES),
+	"the left limit's end in": (TURNED_LIMITS_MISSES, 2 * TURNED_LIMITS_PASSES),
+	"the right limit's end in": (TURNED_LIMITS_MISSES, 2 * TURNED_LIMITS_PASSES),
+	"the top limit's end in": (TURNED_LIMITS_MISSES, 2 * TURNED_LIMITS_PASSES),
+	"the bottom limit's end in": (TURNED_LIMITS_MISSES, 2 * TURNED_LIMITS_PASSES),
+}
 
 
 def controls(args):
