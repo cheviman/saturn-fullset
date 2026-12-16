@@ -8,13 +8,14 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.4.3
+ *    Version:      0.4.4
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
  *                  13-12-2026 (0.4.1: smpc_smc_claim's stand-in, #745)
  *                  13-12-2026 (0.4.2: the 3D pad's frames as the console's dump gives them, #747)
  *                  14-12-2026 (0.4.3: the standard pad's byte 2 at rest is FFH, as the console gives it, #756)
+ *                  16-12-2026 (0.4.4: the FRT and VDP2 reads of the INTBACK after the callbacks stood in for, #835)
  *    Author:       Sebastian Toyos
  */
 
@@ -27,8 +28,10 @@
 
 #include <sys/queue.h>
 
+#include <cpu/frt.h>
 #include <scu/ic.h>
 #include <vdp2/tvmd.h>
+#include <vdp-internal.h>
 #include <smpc/map.h>
 #include <smpc/peripheral.h>
 
@@ -165,6 +168,33 @@ bool vdp2_tvmd_external_latch_get(uint16_t *hcnt, uint16_t *vcnt) {
 	(void)hcnt;
 	(void)vcnt;
 	return false;
+}
+
+// The INTBACK after the VBLANK-IN callbacks (#835) reads the FRT and the VDP2; the test never runs that VBLANK-IN
+// path either (sdk/tests/intback_after.py checks it on the emulator). If it ran: no counts in a millisecond, Janus's
+// "FRT on an external clock", so no hold is waited, and the display on inside the V blank, so the INTBACK goes out.
+uint16_t cpu_frt_count_get(void) {
+	return 0;
+}
+
+uint16_t cpu_frt_count_1ms_get(void) {
+	return 0;
+}
+
+bool vdp2_tvmd_display(void) {
+	return true;
+}
+
+bool vdp2_tvmd_vblank_in(void) {
+	return true;
+}
+
+bool __vdp2_tvmd_vcount_blank(void) {
+	return true;
+}
+
+uint32_t __vdp2_tvmd_vblank_us(void) {
+	return 0;
 }
 
 static void reg_set(unsigned long address, uint8_t value) {
