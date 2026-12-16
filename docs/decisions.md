@@ -7048,7 +7048,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     it falls in, up to a line (53 ticks) late, as every SMPC command's end does (#454). A line after the switch
     overwrote the batch's time with `SMPC_LATENCY_CMD` once the only batch had closed the phase; it now asks IREG1's
     PEN. The save state is version 19 (the time from V-BLANK-OUT to the first batch).
-  - `//?`: the manual's optimization measures a first collection unoptimized and places the next ones (p.56); every
+  - `//?` (#826's console run did see one, after an unanswered INTBACK: its entry below, and #839):
+    the manual's optimization measures a first collection unoptimized and places the next ones (p.56); every
     INTBACK of the disc, its first included, answered at the optimized point, so the native has no first
     unoptimized one. Issued 16 lines into V-BLANK with OPE 0, the latest run answered at the optimized point but
     the earliest about 90 lines before it, which isn't explained. Only one pad measured: a port's collection time by
@@ -12535,6 +12536,34 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **The programs** (the 30 SH-2 samples, hashed before and after): all move, where #806 alone moves none. The asserts
   below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
   linked (hello's debug text flush grows 52 bytes).
+
+### libsgl's optimized INTBACK stays at V-BLANK-IN (#826, 16-12-2026)
+
+- **The gap:** libsgl sends an optimized INTBACK (the pads alone: IREG0 00H, IREG1 08H) at V-BLANK-IN, and ST-169-R1
+  p.56 issues one from 300 us after it. #744 had measured Janus's not-optimized one only.
+- **The console** (SAROO, `smpc_intback_when_ope0` 0.1.0 of `tests/smpc_intback_when` at 342cf273, 16-12-2026,
+  photo): 30 shots at 300 us before V-BLANK-IN, at V-BLANK-IN and 600 us after it, rotating and then 30 in a row at
+  each point, a standard pad on port 1. A field is 56,147 FRT ticks at 3359 a millisecond. Both runs gave the same
+  counts; the times are from the V-BLANK-IN that follows the command:
+
+  | sent | pad answers | late | no answer | SF busy, stuck | us, rotating | us, in a row |
+  |---|---|---|---|---|---|---|
+  | 300 us before | 0 | 0 | 30 | 0, 0 | none | none |
+  | at V-BLANK-IN | 30 | 0 | 0 | 0, 0 | -13701..-988 | -13679..-986 |
+  | 600 us after | 30 | 0 | 0 | 0, 0 | -13701..-1017 | -1142..-1005 |
+
+  SR C0H and OREG0-3 F1 02 FF FF on every answered row.
+- **Decided:** the V-BLANK-IN point answers as the one inside p.56's window does: `_sgl_intback` stays where it is,
+  and no code changes.
+- **The control's prediction failed.** The shots at -300 us were expected late (#426's line 222 was answered past
+  V-BLANK-IN) and got no answer at all. So the `late` column never counted on the console: that reading rests on the
+  answers' times, all at least 986 us before the next V-BLANK-IN, and the -300 us point shows that the disc tells a
+  missing answer apart.
+- **Measured on the way:** some answers came about 13.7 ms before the next V-BLANK-IN, some 0.5 ms after
+  V-BLANK-OUT: p.55-56's collection without optimization, the first one and the one after a time-over. The native
+  has neither that nor the silence at -300 us: #839.
+- `//?`: which shots were the early ones (each row keeps its least and most only); libsgl's handler itself (the disc
+  sends the same bytes from a polling loop with the CPU's interrupts masked); two pads and other peripherals; PAL.
 
 ## Hardware on the bench
 

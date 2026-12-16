@@ -3195,9 +3195,11 @@ switch flipped both ways, and a standard pad goes in port 2 (the control).
 The same folder builds `smpc_intback_when_ope0` (#826), libsgl's INTBACK (the pads alone, acquisition time
 optimized; p. 56 issues it from 300 us after VBLANK-IN) at the same three points, a standard pad in port 1, 30
 rounds each in rotation and then 30 shots in a row at each point, one a field as libsgl sends it (every other
-field at -300 us, whose answer comes after the next VBLANK-IN). It counts the pad answers, and as late the ones that came at or after the next VBLANK-IN (p. 50's time over). The control is
--300 us, outside the window: it must count 30 late, as the console's #426 run predicts (an INTBACK sent later than
-the collection's point answers 453 us after the command).
+field at -300 us, where a shot waits two fields for its answer). It counts the pad answers, and as late the ones
+that came at or after the next VBLANK-IN (p. 50's time over). The control was -300 us, outside the window, expected
+30 late from the console's #426 run; the console (16-12-2026) gave no answer there at all, and 30 pad answers, none
+late, at the other two points: libsgl's INTBACK stays at VBLANK-IN ([`decisions.md`](../docs/decisions.md), #826;
+the native's difference is #839).
 
 The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_frame.h` paces a program's frames
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
