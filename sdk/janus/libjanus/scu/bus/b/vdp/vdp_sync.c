@@ -1431,9 +1431,10 @@ _vdp1_dma_level_end_handler(void *work __unused)
 }
 
 // The SMPC's peripheral collection starts here: its INTBACK has to go out between 300 us before
-// VBLANK-IN and VBLANK-OUT (ST-169, without acquisition time optimization), and this handler is the one
-// place a frame always passes through at VBLANK-IN without taking the program's own callback (#36). The
-// reference is weak, so a program that never calls smpc_peripheral_init() links none of it.
+// VBLANK-IN and VBLANK-OUT (ST-169-R1 p. 56, without acquisition time optimization; #744 on the console),
+// and this handler is the one place a frame always passes through at VBLANK-IN without taking the
+// program's own callback (#36). The reference is weak, so a program that never calls
+// smpc_peripheral_init() links none of it.
 extern void __smpc_peripheral_vblank_in(void) __weak;
 
 static void
@@ -1441,6 +1442,13 @@ _vblank_in_handler(void)
 {
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
+    // First, before the two callbacks (#813): the program sets both, so their length is its own, and
+    // INTBACK's window ends at VBLANK-OUT (ST-169-R1 p. 17 and figure 2.5, p. 18; p. 56 for both
+    // collections), as the guns' ID check and EXLE need the V blank. Tried after the after callback, with
+    // libsgl issuing its INTBACK here instead of deferring it past slIntFunction()'s function:
+    // intf_f1_6800's went out 2906-3585 master cycles after VBLANK-OUT in 211 of 299 fields (frames
+    // 600-900) and intf_f1_6400's 447 cycles before it at the latest, for a function started 543 cycles
+    // sooner (1664 to 1121 after VBLANK-IN, frame 688).
     if (__smpc_peripheral_vblank_in != NULL) {
         __smpc_peripheral_vblank_in();
     }
