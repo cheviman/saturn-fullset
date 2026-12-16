@@ -3,9 +3,10 @@
  *    Description:  The CD block and loading test's discs (#392, #393, #394, #409): each does what CDL_DISC says
  *                  (cd_load_test.h) and leaves its results in the record, which sdk/tests/cd_load.py checks; a console
  *                  has the screen.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      01-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     16-12-2026 (0.2.1: the record takes codec_stream_stats_t's first ten figures, which #821's added
+ *                  after, #821), 03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Built against today's SDK and against the one before #392-#409 (the controls): CDL_NEW is 1 when the SDK has the
@@ -21,6 +22,7 @@
 #include <mm/lwram.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,7 +45,10 @@
 #define SLOT		4
 #define BLOCKS		8
 
-_Static_assert(CDL_STATS_WORDS * sizeof(uint32_t) == sizeof(codec_stream_stats_t), "the record has every figure");
+// The record takes codec_stream_stats_t's first CDL_STATS_WORDS figures, underruns to read_again (cd_load.py's
+// STATS); the ones #821 added after them are the console's diagnosis, not this test's.
+_Static_assert(offsetof(codec_stream_stats_t, read_again) == (CDL_STATS_WORDS - 1) * sizeof(uint32_t),
+	"the record's figures are the record's first");
 _Static_assert(CDL_RECORD_OFFSET + CDL_RECORD_WORDS * sizeof(uint32_t) <= 0x60000, "the record ends in its bank");
 _Static_assert(CDL_B_CALLS < CDL_RESULTS, "BENCH's results fit");
 _Static_assert(CDL_FILTERS * CDL_FILTER_WORDS <= CDL_RESULTS, "FILTER's results fit");
