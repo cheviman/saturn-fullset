@@ -164,6 +164,11 @@ scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
 
     /* To avoid malfunctions, refrain from enabling DMA level 2 while
      * DMA level 1 is active */
+    /* Two waits, each reading DSTA only for a level its flag gives as working (#812): in the frame's step (level 2,
+     * level 1 idle) DSTA is read once already, and one read for both levels saves one only when both work. Tried
+     * with one mask and one loop: 103 instructions on the frame's DMA path against 114, and more cycles in each of
+     * 8 code layouts of intf_f1_6400's frame 689 (266-274 against 220-244): the path fetches its cache lines again
+     * every field, 8 to 13 cycles each, and pays for those, not for its instructions. */
     if (level == 2) {
         scu_dma_level_wait(1);
     }
@@ -223,6 +228,11 @@ scu_dma_level_end_set(scu_dma_level_t level, scu_dma_callback_t callback,
      * slot is read there without callback_shared_call's lock (#781, #794, vdp_sync.c's slots) */
     assert(cpu_dual_executor_get() == CPU_MASTER);
 
+    /* Stored every time, an unchanged pair too (#812): the test that would skip it costs what the masked store
+     * costs. Over 8 code layouts of intf_f1_6400 (frame 688 cold, 689 warm), the test reading the slot, past the
+     * cache, took 111-115 cycles cold and 83-112 warm against the store's 90-92 and 53-67; with a cached copy of
+     * whether the slot holds NULL, 76-79 and 55-75, a gain smaller than what an unused function added to this file
+     * moved the V-blank-in (53-94 cycles later to slIntFunction()'s function, frame 688, 3 layouts). */
     callback_set(&_level_state.callbacks[level], callback, work);
 }
 
