@@ -3,10 +3,10 @@
  *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
  *                  building them on the PC (mm_test, and smpc_test for the SMPC parser): Janus's own
  *                  cdefs.h is written for GCC on the SH-2, and MSVC knows none of its attributes.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      19-11-2026
- *    Modified:     16-12-2026 (0.2.2: a system header for GCC and clang, so MinGW's -pedantic passes its
- *                  #include_next, #606), 30-11-2026
+ *    Modified:     16-12-2026 (0.2.3: macOS measured, as glibc; 0.2.2: a system header for GCC and clang,
+ *                  so MinGW's -pedantic passes its #include_next, #606), 30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,7 +24,8 @@
 // doesn't include sys/cdefs.h, so there the first include is the test's and gcc stopped. The pragma makes this file
 // a system header for GCC and clang, as the host's own sys/cdefs.h is, so the directive passes however it is
 // reached; the tests' own sources keep -pedantic -Werror.
-//? macOS's runs pass too; that its stdio.h brings sys/cdefs.h in first as glibc's does wasn't measured.
+// macOS does as glibc (#606, measured 16-12-2026, Apple clang 14): mm_test and smpc_test built before the pragma
+// too, so its stdio.h brings sys/cdefs.h in first; dram_cart_test stopped there only on its missing newline.
 #if defined(__GNUC__)
 #pragma GCC system_header
 #endif
