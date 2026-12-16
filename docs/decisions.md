@@ -7736,7 +7736,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Found on the way, not fixed: a state saved past about 2^31 master instructions (Daytona by frame 7800) is refused
     on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
     runs that load a state were built without that check.
-  - Not run on Linux or macOS (their PGO flags either); nothing on the console.
+  - **macOS** (16-12-2026, the Intel Mac: i5-4308U, 2 cores, Apple clang 14; tree 1ba6500a). Trained on Sonic 3D
+    Blast 1,800 frames, Virtua Cop 1,800, Touring Car 2,400 and Sonic R 1,800 with the 1.01a (U) BIOS, composing
+    every frame, never on Daytona. Daytona's 3,300 frames composing, interleaved A B B A: 66.62 and 63.73 s without,
+    59.30 and 58.73 s with PGO (1.10 times, faster in every rep), the 3,300 hashes the same in all four. The window
+    (`--rate-log`, one run each, not interleaved), the 3D attract from frame 1800 to 3300: 33.8 fps without, 36.3
+    with. So on this machine Daytona's 3D stays near half the console's rate with or without it. Only 24 standard
+    library templates warn of a profile hash mismatch (compiled in more than one file); every other function took
+    its profile.
+  - Not run on Linux (its PGO flags either); nothing on the console.
 - **The emulator's fifth round and round 6 of 02/03-12-2026, joined and verified once for each platform** (#146,
   #228, #247, #272, #278, #279, #287, #311, #316, #318, #322, #325, #333, #347, #365, #366, #387, #404, #413-#416,
   #418, #423, #424, #431, #432). emu-r5's five branches over 24864852 (the SH-2, the SMPC, the SCU's trace, the native
