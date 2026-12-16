@@ -5,9 +5,10 @@
  *                  guards around it checked; one transfer of 7104 bytes through the frame's list; a queue's refusals
  *                  past 100000H; the queue's allocators; and vdp_dma_enqueue's answer for a list without room (#809).
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      15-12-2026
  *    Modified:     15-12-2026 (0.2.0: the list full, #809)
+ *                  16-12-2026 (0.2.1: the log lines' functions in check.h)
  *    Author:       Sebastian Toyos
  *
  *    The direct copies (#795) take the write address add value of their destination: 2 bytes on the B-bus, 4 in work
@@ -32,14 +33,11 @@
 
 #include <janus.h>
 
-#include <malloc.h>
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
+#include "check.h"
 
-/* The byte port the native emulator's --mednafen-debug writes to a file (sdk/tests/isr_setters/main.c's) */
-#define MEDNAFEN_DEBUG_PORT (0x22100001UL)
+#include <malloc.h>
+#include <stddef.h>
+#include <stdlib.h>
 
 #if defined(DMA_DIRECT_STRIDE_2)
 #define DISC_NAME "dma_direct_stride2"
@@ -110,69 +108,6 @@ static uint8_t _big_src[BIG_BYTES] __aligned(16);
 /* Every CPU write and read of work RAM-H that a DMA reads or writes goes through it, so neither side sees the cache.
  * The SH-2's cache writes through, so a local array the CPU just wrote reads the same through it */
 #define WH_THROUGH(p) ((volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)(p)))
-
-static uint32_t _bad;
-
-static void
-_print(const char *text)
-{
-	while (*text != '\0') {
-		*(volatile uint8_t *)MEDNAFEN_DEBUG_PORT = (uint8_t)*text++;
-	}
-}
-
-static void
-_print_hex(uint32_t value, uint32_t digits)
-{
-	char text[9];
-
-	for (uint32_t i = 0; i < digits; i++) {
-		const uint32_t nibble = (value >> ((digits - 1 - i) * 4)) & 0xF;
-
-		text[i] = (char)((nibble < 10) ? ('0' + nibble) : ('A' + nibble - 10));
-	}
-
-	text[digits] = '\0';
-	_print(text);
-}
-
-static void
-_print_dec(uint32_t value)
-{
-	char text[11];
-	uint32_t i;
-	i = sizeof(text) - 1;
-	text[i] = '\0';
-
-	do {
-		text[--i] = (char)('0' + (value % 10));
-		value /= 10;
-	} while (value != 0);
-
-	_print(&text[i]);
-}
-
-static void
-_check(bool ok, const char *name, const char *field, uint32_t value)
-{
-	if (ok) {
-		_print("ok ");
-		_print(name);
-		_print("\n");
-
-		return;
-	}
-
-	_bad++;
-
-	_print("bad ");
-	_print(name);
-	_print(" ");
-	_print(field);
-	_print("=");
-	_print_dec(value);
-	_print("\n");
-}
 
 #if defined(DMA_DIRECT_ENQUEUE_OLD)
 /* vdp_dma_enqueue as it was before #809 (a05dbc98's vdp_sync.c): each part asked for on its own, a refused one

@@ -264,7 +264,9 @@ extern void vdp2_scrn_lncl_buffer_set(vdp2_vram_t vram,
   const uint16_t *buffer, uint32_t count);
 /// @brief Enqueues a DMA transfer of the line colour table to VDP2 VRAM.
 /// @chip VDP2, the queue's DMA of the table vdp2_scrn_lncl_buffer_set gave
-/// @details Does nothing when the line colour table length is zero.
+/// @details Does nothing when the line colour table length is zero. A call the queue has no room for copies nothing
+/// (vdp_dma_enqueue returns false); the table stays set, so the next call queues it again (#823). A program that
+/// calls this once must call it again when the queue was full.
 /// @par Example
 /// @code{.c}
 /// vdp2_scrn_lncl_sync();

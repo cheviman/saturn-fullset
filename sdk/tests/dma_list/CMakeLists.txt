@@ -1,11 +1,13 @@
 # Name:         CMakeLists.txt
 # Description:  The test project of #788: Janus's frame transfer list (vdp.h's vdp_dma_*) and libsgl's slTransferEntry
-#               over it; and of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
-#               refusals and allocators. sdk/tests/dma_list.py configures it and reads its discs' debug port.
-# Version:      0.3.0
+#               over it; of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
+#               refusals and allocators; and of #823, #824 and #828: the library's callers of a full list, and the
+#               level scu_dma_level_unused_get gives. sdk/tests/dma_list.py configures it and reads its discs' debug port.
+# Version:      0.4.0
 # Created:      14-12-2026
 # Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
 #               15-12-2026 (0.3.0: dma_direct_enqueue_old, #809's control)
+#               16-12-2026 (0.4.0: the dma_callers, dma_text and dma_level discs, #823, #824, #828)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -84,3 +86,26 @@ saturn_add_disc(dma_direct_enqueue_old
 	IP_TITLE "SATURN-FULLSET DMA LIST"
 )
 target_compile_definitions(dma_direct_enqueue_old PRIVATE DMA_DIRECT_ENQUEUE_OLD)
+
+# dma_callers (callers.c): the libraries' own callers of vdp_dma_enqueue against a full list: a window's line table,
+# the back screen's and line colour's tables and dbgio's text, sent by a later call (#823). dma_callers_old, the
+# control: window.c and dbgio's vdp2.c with the answer of the queue taken as yes, as before. old_*.c are linked
+# instead of the archives' files.
+saturn_add_disc(dma_callers
+	SOURCES callers.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_callers_old
+	SOURCES callers.c old_window.c old_dbgio.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_callers_old PRIVATE DMA_CALLERS_OLD)
+
+# The old_*.c files include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
+set(_janus "${SATURN_SDK}/janus")
+foreach(_target dma_callers_old)
+	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
+		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp")
+endforeach()

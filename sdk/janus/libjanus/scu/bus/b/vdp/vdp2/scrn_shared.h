@@ -117,7 +117,9 @@ extern void vdp2_scrn_back_color_set(vdp2_vram_t vram, rgb1555_t color);
 extern void vdp2_scrn_back_buffer_set(vdp2_vram_t vram, const rgb1555_t *buffer, uint32_t count);
 /// @brief Enqueues a DMA transfer of the pending back screen buffer to VRAM.
 /// @chip VDP2, issues a DMA via vdp_dma_enqueue using the stored back buffer and VRAM address
-/// @details Does nothing if no back buffer has been set (length is zero).
+/// @details Does nothing if no back buffer has been set (length is zero). A call the queue has no room for copies
+/// nothing (vdp_dma_enqueue returns false); the buffer stays set, so the next call queues it again (#823). A program
+/// that calls this once must call it again when the queue was full.
 /// @par Example
 /// @code{.c}
 /// vdp2_scrn_back_sync();

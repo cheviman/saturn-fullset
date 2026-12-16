@@ -4,9 +4,10 @@
  *                  (the line window), the sprite window (the sprites whose MSB is set, drawn as a mask), and
  *                  which of them each scroll screen and the sprite layer is hidden by: inside or outside each
  *                  one, the areas joined by OR or AND. Janus had only the registers (vdp2/map.h).
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      23-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     16-12-2026 (0.1.2: a refused line table stays pending, #823);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  24-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -144,7 +145,8 @@ void window_rect_set(window_t window, int16_t x0, int16_t y0, int16_t x1, int16_
 void window_lines_set(window_t window, vdp2_vram_t vram, uint16_t *table, const window_span_t *spans, int16_t y0,
     uint16_t count);
 
-/// Queues the line tables set since the last call on Janus's VBLANK-IN DMA queue.
+/// Queues the line tables set since the last call on Janus's VBLANK-IN DMA queue. A table the queue has no room
+/// for stays pending, and the next call queues it (#823).
 void window_lines_sync(void);
 
 /// Which windows hide screen; NULL, or a use with no window, shows it whole (the screen's byte at 0).
