@@ -1,0 +1,153 @@
+<!--
+	Name:         mic3d.md
+	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
+	              local worker and read against them
+	Version:      0.1.0
+	Created:      17-12-2026
+	Modified:     17-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# libmic3d: the calls
+
+From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+using it (its limits, its cost, which chip it touches, and what it asserts on).
+
+## Initialization & Camera
+
+- `mic3d_init(workarea_mic3d_t *workarea)` — Initializes the work area; buffers must be non-NULL and correctly aligned.
+- `camera_type_set(camera_type_t type)` — Sets the camera to `CAMERA_TYPE_ORTHOGRAPHIC` or `CAMERA_TYPE_PERSPECTIVE`.
+- `camera_lookat(const camera_t *camera)` — Builds the full camera matrix from position, target, and up vector. Uses DIVU; not from an interrupt handler.
+- `camera_moveto(const camera_t *camera)` — Moves the camera position, keeping its current rotation.
+- `camera_matrix_get()` — Returns the renderer's current `fix16_mat43_t` camera matrix.
+
+## CPU Split & Performance
+
+- `render_cpus_set(render_cpus_t cpus)` — Sets `RENDER_CPUS_MASTER` (master only) or `RENDER_CPUS_SPLIT` (master + slave). If split is used, the job system must be initialized.
+- `render_slave_perf_get()` — Returns a `cpu_perf_t *` with the slave's timing for the last frame, on the slave's own FRT.
+
+## Render Flags & Projection
+
+- `render_enable(render_flags_t flags)` — Turns on flags without clearing others.
+- `render_disable(render_flags_t flags)` — Turns off flags without setting others.
+- `render_flags_set(render_flags_t flags)` — Replaces all flags with the given value.
+- `render_perspective_set(angle_t fov_angle)` — Sets the FOV for perspective projection. Uses DIVU; not from an interrupt handler.
+- `render_orthographic_set(fix16_t scale)` — Sets the scale factor for orthographic projection. Uses DIVU; not from an interrupt handler.
+- `render_near_level_set(uint32_t level)` — Sets the sort list level for the near plane. Recalculates projection on display mode change.
+- `render_far_level_set(uint32_t level)` — Sets the sort list level for the far plane. Recalculates projection on display mode change.
+- `render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)` — Sets the sort list buffer and count (must be power of two). Uses DIVU; not from an interrupt handler.
+
+## Frame & Command List
+
+- `render_end()` — Finishes the frame: sorts accumulated commands, sets up VDP1 subroutine call, and sends the command list. Uses DIVU; not from an interrupt handler.
+- `render_cmdt_count_get()` — Returns the number of commands the last `render_end` gave the VDP1 (0 before the first).
+- `render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)` — Inserts a command into the sort with screen bounds checking. Commands with four vertices are turned if vertex A is off-screen. Uses DIVU; not from an interrupt handler.
+- `render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)` — Inserts a command without screen bounds checking. Uses DIVU; not from an interrupt handler.
+
+## Mesh Rendering
+
+- `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
+- `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.
+- `render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *points, xform_t *xforms, uint32_t count)` — Projects an array of world-space points. Uses DIVU; not from an interrupt handler.
+
+## Texture Subdivision
+
+- `render_subdivide_set(fix16_t distance)` — Sets the distance threshold for subdividing textured faces. `RENDER_SUBDIVIDE_NEVER` (0) disables; `RENDER_SUBDIVIDE_ALWAYS` subdivides all.
+- `tlist_set(const texture_t *textures, uint16_t count)` — Sets the texture list; NULL clears the count.
+- `tlist_get()` — Returns the current texture list pointer.
+- `tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count)` — Sets texture pieces by slot; NULL clears.
+- `tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns, uint32_t rows, vdp1_vram_t vram_base)` — Cuts a character into pieces. Asserts if columns/rows don't divide into whole dots. Returns bytes used.
+
+## Lighting
+
+- `light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count, vdp1_vram_t vram_base)` — Sets the Gouraud shading table pool for lighting.
+- `light_dir_set(light_id_t id, const fix16_vec3_t *dir)` — Sets a light's direction vector (not normalized). `id` must be < `LIGHT_COUNT` (3).
+- `light_color_set(light_id_t id, rgb1555_t color)` — Sets a light's RGB color (channels 0–31). `id` must be < `LIGHT_COUNT`.
+- `light_toggle(light_id_t id, bool enabled)` — Turns a light on or off; keeps direction and color.
+- `light_flat_rule_set(light_flat_rule_t rule, light_id_t id)` — Sets the flat lighting rule: `LIGHT_FLAT_RULE_SUM` (default, all lights) or `LIGHT_FLAT_RULE_ONE_LEVEL` (one light only).
+
+## Depth Cueing
+
+- `render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count, fix16_t near, fix16_t far)` — Sets up depth cueing with evenly spread Gouraud tables. `gst_base` must be 8-byte aligned; `count` must not be zero.
+- `render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near, uint32_t range_log2, uint32_t levels_log2)` — Sets depth cueing by a shift. `levels_log2` at most 16.
+
+## Gouraud Shading Tables (Manual)
+
+- `gst_set(vdp1_vram_t vram_base)` — Sets the VRAM base address for Gouraud tables.
+- `gst_unset()` — Clears the Gouraud table base address.
+- `gst_put(const vdp1_gouraud_table_t *gouraud_tables, uint32_t put_count)` — Copies Gouraud tables to the VRAM address set by `gst_set`.
+- `gst_put_wait()` — Waits for transfers started by `gst_put`. Returns immediately if no pending transfers.
+
+## Model Draw Types & Constants
+
+- `MODEL_CORNERS` — 4; a face is a quad.
+- `MODEL_FIX16_SHIFT` — 16; fixed-point shift.
+- `MODEL_FIX16_FRACTION` — `0x0000FFFF`; fraction mask.
+- `MODEL_WORD_CTRL`, `MODEL_WORD_PMOD`, `MODEL_WORD_COLR`, `MODEL_WORD_SRCA`, `MODEL_WORD_SIZE`, `MODEL_WORD_XA`, `MODEL_WORD_GRDA` — Word indices in a VDP1 command table.
+- `MODEL_CORNER_WORDS` — 2; words per corner (x, y).
+- `MODEL_PMOD_GOURAUD` — `0x0004`; CMDPMOD bit for Gouraud shading.
+- `MODEL_DEPTH_CUE_TABLE_WORDS` — 4; words in a depth cue Gouraud table.
+- `MODEL_DEPTH_CUE_TABLE_BYTES` — 8; bytes in a depth cue Gouraud table.
+- `TEXTURE_SIZE(w, h)` — Packs width (8-dot units, high byte) and height (low byte) into a `uint16_t`.
+- `TEXTURE_VRAM_INDEX(addr)` — Gives a VDP1 VRAM address's index in 8-byte units.
+- `TEXTURE_PIECES_COLUMNS_MAX` — 8; max columns for texture pieces.
+
+## Model Draw Types
+
+- `model_point_t` — A point after the matrix: `view` (fix16_vec3_t), `x`, `y` (int16_t).
+- `model_face_t` — A face: `normal` (fix16_vec3_t), `corners[4]` (uint16_t).
+- `model_projection_t` — `MODEL_PROJECTION_PERSPECTIVE` or `MODEL_PROJECTION_SHIFT`.
+- `model_cull_t` — `MODEL_CULL_NORMAL_POINT` or `MODEL_CULL_NORMAL_Z`.
+- `model_depth_t` — `MODEL_DEPTH_PREVIOUS`, `MODEL_DEPTH_LEAST`, `MODEL_DEPTH_GREATEST`, `MODEL_DEPTH_MEAN`.
+- `model_attribute_layout_t` — Describes where attribute fields are in bytes and which bits control what.
+- `model_t` — A model: `points`, `points_count`, `faces`, `faces_count`, `face_bytes`, `attributes`, `attribute_bytes`, `layout`, `textures`, `texture_bytes`, `texture_words_at`.
+- `model_depth_cue_t` — Depth cue config: `near`, `range_log2`, `levels_log2`, `table`.
+- `model_window_t` — A rectangle: `left`, `top`, `right`, `bottom` (int16_t).
+- `model_view_t` — How a model is drawn: `matrix`, `projection`, `distance`, `distance_whole`, `cull`, `near`, `near_clip_shift`, `near_whole`, `near_clip_fraction`, `far`, `near_clip_window`, `light`, `depth_cue`, `placed`.
+- `model_take_t` — Callback: `uint16_t *(*)(void *list, uint16_t key)`.
+- `model_put_t` — Callback: `void (*)(void *list, uint16_t *command)`.
+- `model_list_t` — Command list: `take`, `put`, `list`.
+
+## Model Draw Inline Functions
+
+- `model_depth_cue_table(uint16_t color, uint16_t words[4])` — Fills a Gouraud table with one color at all four corners.
+- `model_face_depth(model_depth_t rule, const fix16_t depths[4])` — Returns the face's depth by the rule (least, greatest, or mean).
+- `model_face_key(fix16_t depth)` — Returns the depth's whole part (key), rounded down.
+- `model_near_limit(const model_view_t *view, bool near_clip)` — Returns the near limit, shifted if `near_clip` is set.
+- `model_depth_drawn(fix16_t depth, bool near_clip, const model_view_t *view)` — Returns true if the face's depth falls between near and far limits.
+- `model_corners_outside(const model_point_t *const corners[4], const model_window_t *window)` — Returns true if all four corners are outside the window.
+- `model_face_back(model_cull_t cull, const fix16_vec3_t *normal, const fix16_vec3_t *corner_a)` — Returns true if the face's back is seen.
+- `model_shift_coord(fix16_t v)` — Shifts a coordinate right by 16, truncated to `int16_t`.
+
+## Model Draw Functions
+
+- `model_points_place(const model_t *model, const model_view_t *view)` — Places the model's points through the matrix and projection into `view->placed`. Uses DIVU with perspective; not from an interrupt handler.
+- `model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)` — Draws the model: places points, culls faces by depth and side, writes commands via `list->take`/`put`. Uses DIVU with perspective; not from an interrupt handler.
+
+## Core Types (mic3d/types.h)
+
+- `camera_type_t` — `CAMERA_TYPE_ORTHOGRAPHIC`, `CAMERA_TYPE_PERSPECTIVE`.
+- `render_cpus_t` — `RENDER_CPUS_MASTER`, `RENDER_CPUS_SPLIT`.
+- `render_flags_t` — Bitmask: `RENDER_FLAGS_NONE`, `RENDER_FLAGS_LIGHTING`, `RENDER_FLAGS_NO_CLEAR`, `RENDER_FLAGS_FLAT_LIGHTING`, `RENDER_FLAGS_DEPTH_CUE`, `RENDER_FLAGS_ALL`.
+- `texture_slot_t` — `uint16_t`; texture slot index.
+- `gst_slot_t` — `uint16_t`; Gouraud table slot index.
+- `LIGHT_COUNT` — 3; number of lights.
+- `light_id_t` — `uint8_t`; light index.
+- `light_flat_rule_t` — `LIGHT_FLAT_RULE_SUM`, `LIGHT_FLAT_RULE_ONE_LEVEL`.
+- `sort_list_t` — Linked list head: `uint16_t head`.
+- `sort_type_t` — `SORT_TYPE_BFR`, `SORT_TYPE_MIN`, `SORT_TYPE_MAX`, `SORT_TYPE_CENTER`.
+- `read_dir_t` — `READ_DIR_NORMAL`, `READ_DIR_H`, `READ_DIR_V`, `READ_DIR_HV`.
+- `plane_type_t` — `PLANE_TYPE_SINGLE`, `PLANE_TYPE_DOUBLE`.
+- `command_type_t` — `COMMAND_TYPE_SPRITE`, `COMMAND_TYPE_SCALED_SPRITE`, `COMMAND_TYPE_DISTORTED_SPRITE`, `COMMAND_TYPE_POLYGON`, `COMMAND_TYPE_POLYLINE`, `COMMAND_TYPE_LINE`.
+- `link_type_t` — `LINK_TYPE_JUMP_NEXT`, `LINK_TYPE_JUMP_ASSIGN`, `LINK_TYPE_JUMP_CALL`, `LINK_TYPE_JUMP_RETURN`, `LINK_TYPE_SKIP_NEXT`, `LINK_TYPE_SKIP_ASSIGN`, `LINK_TYPE_SKIP_CALL`, `LINK_TYPE_SKIP_RETURN`.
+- `indices_t` — Union of four `uint16_t` vertex indices (`p0`–`p3` or `p[4]`).
+- `flags_t` — Packed: `sort_type` (3 bits), `plane_type` (1 bit), `use_texture` (1 bit).
+- `polygon_t` — `flags` (flags_t), `indices` (indices_t).
+- `attribute_t` — `control` (packed uint16_t), `draw_mode`, `palette_data` (union), `texture_slot`, `shading_slot`.
+- `camera_t` — `target`, `up`, `position` (fix16_vec3_t each).
+- `mesh_t` — `points`, `points_count`, `normals`, `polygons`, `attributes`, `polygons_count`, `polygon_normals`.
+- `object_t` — `meshes`, `mesh_count`.
+- `picture_t` — `data`, `data_size`, `width`, `height`, `palette_index`.
+- `texture_t` — `vram_index`, `size`.
+- `texture_pieces_t` — `vram_index`, `size`, `stride`, `columns`, `rows`.
+- `palette_t` — `data`, `data_size`.

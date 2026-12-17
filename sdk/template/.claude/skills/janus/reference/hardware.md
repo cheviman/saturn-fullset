@@ -1,0 +1,125 @@
+<!--
+	Name:         hardware.md
+	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
+	              program trips on, each with its manual and page as Janus's headers cite them (#52)
+	Version:      0.1.0
+	Created:      17-12-2026
+	Modified:     17-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# The hardware, and how Janus drives it
+
+Each chip has a hardware manual, and Janus's headers name the manual, section and page for every value they set.
+That is where a fact comes from: **read the header's comment, and when a fact isn't there, don't make it up** —
+write `//?` with what is known, or ask the user, who may have the manual. The manuals' codes: SH7604 Hardware
+Manual (the SH-2s), SCU User's Manual, VDP1 User's Manual ST-013-R3, VDP2 User's Manual ST-058-R2, SMPC User's
+Manual ST-169-R1, SCSP User's Manual ST-077-R2.
+
+Headers are `<Janus>/sh2eb-elf/include/janus/...`; `#include <janus.h>` takes them all.
+
+## The two SH-2s (`cpu.h`, `cpu/*.h`)
+
+Master and slave, the same CPU, sharing the bus. The program runs on the master; the slave takes work through
+`cpu/job.h` (`cpu_jobs_post`, `cpu_jobs_wait`), which also lets the SCU DSP take a job. `cpu/dual.h` is the raw
+master/slave entry pair, which the job system takes for itself.
+
+- **Neither cache sees the other CPU's writes** (SH7604 Hardware Manual p. 219). A CPU reading what the other
+  wrote reads it through the cache-through partition (`CPU_CACHE_THROUGH`, p. 216) or purges first
+  (`cpu_cache_line_purge`, `cpu_cache_area_purge`, `cpu_cache_purge`, `cpu/cache.h`). The job system purges at
+  its hand-off; anything else a job reads that the other CPU wrote, the job purges itself.
+- **The divider** (`cpu/divu.h`): one per CPU, 64/32 and 32/32 (`cpu_divu_64_32_set`, `cpu_divu_32_32_set`), a
+  division 39 cycles (SH7604 10.3.1, p. 292); a read of the result waits until the division ends (10.4.1, p. 293).
+  gamemath's `fix16_div`, normalizations and projections use it, and libmic3d's transforms. **An interrupt handler
+  must not use it** (nor those functions): a write to its registers starts a division, so a handler's division
+  takes the program's half-done one. A handler divides with C's `/` (libgcc, not the DIVU).
+- **Time**: `cpu/perf.h` counts on each CPU's own free-running timer (`cpu/frt.h`): `cpu_perf_init`,
+  `cpu_perf_start`, `cpu_perf_stop`, `cpu_perf_us_get`.
+- **Interrupts**: `cpu/intc.h` (the SH-2's own, levels by IPRA/IPRB, SH7604 5.3, pp. 88-94); the SCU's are
+  `scu/ic.h`. A handler set with `scu_ic_ihr_set` is called with MACH and MACL kept.
+- The stacks: the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`
+  (`saturn_add_disc`'s defaults; `IP_MASTER_STACK_SIZE` and the others change them). Past its end a stack trips the
+  guard onto the crash screen.
+
+## The SCU (`scu.h`, `scu/*.h`)
+
+The bus controller between the SH-2s and the A and B buses: DMA (`scu/dma.h`), the DSP (`scu/dsp.h`;
+its programs are assembled by `satdsp`, `saturn_add_dsp_program`), its interrupt controller (`scu/ic.h`) and
+timers (`scu/timer.h`). DMA has three levels (`SCU_DMA_LEVEL_COUNT`), each with its own registers (SCU
+User's Manual: DxEN, p. 45; DSTA, the status, p. 49).
+
+## The VDP1: sprites and polygons (`vdp1.h`, `vdp1/*.h`)
+
+Draws into a frame buffer from a list of command tables in its VRAM, 32 bytes a table (ST-013-R3 5.4, p. 66). Its
+commands draw normal, scaled and distorted sprites, polygons, polylines and lines (7.x, pp. 124-128), plus the
+system clipping, user clipping and local coordinate commands (7.10, p. 132). A distorted sprite or a polygon has four
+corners, A to D (7.6, p. 124). liblayer2d's `draw_list.h` builds the list; libmic3d's models become those commands.
+
+- Its frame buffer's 8-bit mode replaces only (no colour calculation, ST-013-R3 p. 93); the blend of sprites with
+  planes is the VDP2's colour calculation.
+- EWLR and EWRR, the erase window, are write-only (ST-013-R3 p. 47): Janus keeps a copy (`vdp1_env_regs_get`).
+
+## The VDP2: planes, colours and the picture (`vdp2.h`, `vdp2/*.h`)
+
+Composes the picture: four normal scroll screens NBG0-NBG3, two rotation screens RBG0-RBG1, the VDP1's sprites, the
+back screen and line screen, with priorities, colour calculation, windows and colour offsets. VRAM is 512 KB in four
+banks (A0, A1, B0, B1), colour RAM 4 KB.
+
+- **The display mode** is TVMD (ST-058-R2 p. 17): 320/352/640/704 dots, 224/240/256 lines, interlace;
+  `vdp2_tvmd_display_res_set`, then `vdp2_tvmd_display_set` to turn it on.
+- **Cycle patterns** (CYCA0-CYCB1, ST-058-R2 3.3, p. 39): each bank serves a fixed number of reads a dot, and each
+  plane's pattern name and character reads must be placed in them. liblayer2d's `plane_banks.h` works them out;
+  setting planes by hand without them shows garbage, not an error.
+- **Colour RAM modes** (RAMCTL's CRMD, ST-058-R2 3.4, pp. 43-45): the mode decides how many colours colour RAM
+  holds and their width; liblayer2d's sprite formats and planes follow the mode in force.
+- **The shadow**: Janus keeps a copy of the VDP2's registers and writes it at V-blank (`vdp2_sync`,
+  `vdp2_sync_wait`); a register set now shows at the next sync, not at once.
+- `dbgio`, the debug text, lives in VDP2: the top 16 KB of bank B1 and the last 16 colours.
+
+## The frame
+
+`vdp_frame.h` paces the program: a frame is the VDP1's drawing and the VDP2's sync at V-blank. libgame2d's
+`endFrame` and liblayer2d's list end do it for a program of theirs. NTSC gives 60 fields a second.
+
+## The SMPC: pads, the clock, resets (`smpc.h`, `smpc/*.h`)
+
+The system manager: the peripherals (`smpc/peripheral.h`; `input.h` reads them a frame at a time), the real-time
+clock (`smpc/rtc.h`), the console's language and settings (`smpc/smem.h`), the slave's and the 68000's on and off,
+the dot clock change (352/320, ST-169-R1 pp. 30-31) and NMIREQ (table 2.5, p. 20).
+
+- **A pad's `held` is a level**: the buttons down in this read and the one before. A program that acts once a
+  press reads the edge, `pad.pressed.button.a && !pad.previous.pressed.button.a` (libgame2d's `isButtonPressed`
+  does it).
+- The console's backup memory is 256 Kbit of battery-backed RAM (ST-169-R1 p. 29): save through `save.h`.
+
+## The SCSP and the 68000: sound (`scsp.h`, `scsp/*.h`)
+
+32 slots (ST-077-R2 p. 25), a DSP, 512 KB of sound RAM, run by the 68000. Janus's own driver is a 68000 program the
+SH-2 loads (`saturn_add_sound_driver(<name>)` in `CMakeLists.txt`, then `scsp_sound_init`) and commands through a
+mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn_add_asset(... FORMAT pcm)`), up to
+65,536 samples a play; longer ones stream through a ring. libgame2d's `loadSound`/`playSound` sit on it.
+
+## The CD block and files (`cd-block.h`, `fs/cd/cdfs.h`, `bcl/`)
+
+Reads the disc. Files go on the disc with `saturn_add_disc(... FILES ...)`; `cdfs` finds them by name, and
+`fs_load` (libbcl) loads one, compressed or not. The CD's audio tracks play through the SCSP.
+
+## Memory (`mm/*.h`, `malloc.h`)
+
+| zone | where | allocator |
+|---|---|---|
+| high work RAM, 1 MB | `0x06000000`; the program from `0x06004000` | `malloc` and its family |
+| low work RAM, 1 MB | `0x00200000` | `lwram_malloc` (`mm/lwram.h`) |
+| VDP1 VRAM, 512 KB | command tables, then sprites | liblayer2d's `sprite_vram`, `vram_pool` |
+| VDP2 VRAM, 512 KB in four banks | planes | liblayer2d's planes with `plane_banks` |
+| colour RAM, 4 KB | colours | the planes and sprite formats |
+| sound RAM, 512 KB | the driver, then samples | `scsp_sound_sample_load` |
+| a RAM cartridge, 1 or 4 MB | after `dram_cart_init` | `dram_cart_malloc` |
+
+A program asks for memory in the zone it needs; it never places things by address.
+
+## Saving (`save.h`)
+
+Over the BIOS's backup library: `save_init` (its 24 KB work area), `save_connected`, `save_space`, `save_write`,
+`save_read`, `save_delete`. It never formats on its own: `SAVE_UNFORMATTED`, and `save_format` after asking the
+player.

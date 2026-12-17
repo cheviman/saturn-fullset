@@ -1439,6 +1439,21 @@ code --install-extension <folder>/share/janus/vscode/janus.vsix
 The extensions are in `.vscode/extensions.json`; where janus, the toolchain and cmake are, and gdb's port, in
 `.vscode/settings.json`, which `janus new` writes and git ignores. `.mcp.json` gives Claude Code, opened in the
 project, the headless's tools through `janus run --mcp` (git ignores it too: it names this machine's Janus).
+Beside it, `.claude/skills/janus/` is the SDK's knowledge for an agent (#52), a Claude Code project skill that any
+agent can read as Markdown: how to build, run and check the disc, how to debug through those tools (addresses from the
+toolchain, breakpoints and watchpoints, a worked session), the layers and when to use each, each chip and the header
+that drives it with its manual's pages, the known traps and the measurement method, porting, and what to do when
+something is missing (an issue draft, `propose_issue` or `proposals/<name>.md`, never a silent workaround). It names
+no machine path, so a project keeps it in git. `reference/api/` holds a digest of each library's header, one line a call,
+drafted from the headers. Its check, which needs nothing built, and its control (each broken case must fail):
+
+```
+py sdk/tests/skill_check.py
+py sdk/tests/skill_check.py --control
+```
+
+`new_project.py` and `janus_check.py` (and so the package's `clean_check.py`, with or without a BIOS) compare the new
+project's `.claude/` with this repository's `template/.claude/`, so an install or a package that leaves it out fails.
 The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
 task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
 server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):
@@ -3772,7 +3787,8 @@ and its scroll menu, libtga, `crc.h` and `prng.h` have one everywhere. With `Com
 whose comment names two parameters in one `@param` (`cpu_divu_64_32_set`, `cpu_divu_fix16_split`) lose those two
 from the hover.
 
-The check that an install builds what the repository builds:
+The check that an install builds what the repository builds, and that the project holds the template's agent skill
+byte for byte (#52, below):
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello

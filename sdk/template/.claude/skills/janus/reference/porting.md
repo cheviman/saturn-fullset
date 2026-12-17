@@ -1,0 +1,82 @@
+<!--
+	Name:         porting.md
+	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
+	              assets, the files on the disc and how a port is checked (#52)
+	Version:      0.1.0
+	Created:      17-12-2026
+	Modified:     17-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# Porting a game
+
+A port starts from source the user has the right to use. A commercial game's code, its disassembly or Sega's
+libraries' code are not material to read or copy.
+
+## The order
+
+1. **Build it unchanged first**, on the face closest to where it came from (below), and get a disc.
+2. **Run it** (`janus run --preset saturn-debug`, then `screenshot`s through the MCP at the frames that matter)
+   and compare with the reference the user has: the original on the console or its own platform, frame by frame
+   where possible.
+3. **Every gap is written down** as it shows up — a function, a library, a tool, an emulator feature — as an
+   issue draft ([issues.md](issues.md)), and the port goes on with a `//?` workaround naming it, or waits.
+4. **Then move it to Janus's own layers**, one part at a time, checking the frames stay the same (their hashes)
+   after each move.
+
+## From SGL (Sega's library)
+
+`LIBRARIES sgl` puts libsgl's `include/sgl/` on the include path: `sgl.h`, `sl_def.h` and the others, with SGL's
+names, types and constants. Each call goes to Janus's own libraries (libgame2d/liblayer2d, libmic3d, gamemath,
+libtask); libsgl computes nothing of its own. Where SGL's result was an error of SGL's, libsgl keeps SGL's result
+for compatibility and says so in its source (`SGL exception:`); Janus's own call gives the right one.
+
+- A port uses libsgl to start, then replaces SGL calls with the Janus calls they map to, at its own pace.
+- The VDP2: SGL hands its own copy of the registers over at each V-blank after `slSynch`, so a program sets them
+  through SGL's face or through Janus's, not both.
+- No SGL or SBL file (headers, `.a`, manuals' code) goes into the project: libsgl is the face.
+
+## From libyaul
+
+libjanus is libyaul with every `yaul` renamed `janus` (`#include <yaul.h>` becomes `#include <janus.h>`); the rest
+of the API keeps its names (check each call in `<Janus>/sh2eb-elf/include/janus/`, since Janus has also fixed and
+added to it). One difference by decision: a
+pad's `held` is a level (this read and the one before), where libyaul's was the press's first read; a press is
+`pad.pressed.button.a && !pad.previous.pressed.button.a`. A make-based project moves to `CMakeLists.txt`'s
+`saturn_add_disc` (its `SOURCES`, `LIBRARIES`, `FILES`); the files it puts on the disc keep their names.
+
+## From another platform, or a game of your own design
+
+Map the game's pieces onto the layers ([layers.md](layers.md)): its 2D drawing onto libgame2d (or liblayer2d),
+its 3D onto libmic3d, its fixed-point math onto gamemath, its per-frame update onto a main loop ending in
+`endFrame` (or libtask's list).
+
+**Assets** are converted at build time by `saturn_add_asset(<name> <file> FORMAT <format>)`, which writes a
+`<file>.h` the program includes and converts again when the file changes:
+
+| format | from | gives |
+|---|---|---|
+| `rgb555` | PNG | 15-bit pixels |
+| `pal4`, `pal8` | PNG | 16- or 256-colour indices and the palette for colour RAM, index 0 transparent |
+| `tile4`, `tile8` (`CELL 16`, `NO_FLIP`) | PNG | a tile set and its map as pattern names |
+| `sprite4`, `sprite8`, `sprite16` (`FRAME <w>x<h>`) | a sprite sheet | VDP1 characters, padded as the VDP1 needs |
+| `pcm` | mono WAV, 8 or 16 bits, up to 44.1 kHz | samples as the SCSP reads them, with their pitch |
+| `qoa` | WAV, OGG | QOA sound for libcodec |
+| `font` (`GLYPH 8x16`, `CHARS`, `WIDTHS`) | a glyph sheet and its characters | a font for liblayer2d's `text.h` and libgame2d |
+| `strings` (`LANGUAGES es.po`) | PO files | the strings, checked against the font |
+| `mesh` | OBJ with its MTL and texture | a libmic3d model |
+
+Big data goes on the disc instead: `saturn_add_disc(... FILES <file>...)`, loaded at run time (`fs_load`,
+`cdfs`).
+
+**Sound**: `saturn_add_sound_driver(<name>)` builds Janus's 68000 driver into the program; libgame2d's
+`loadSound`/`playSound` and `loadMusic`/`playMusic` use it.
+
+## Checking a port
+
+- A frame per scene the user can compare: `janus check` with an expected frame **they** confirmed, or the MCP's
+  `run` with `hashes: true` to pin a sequence of frames once it is confirmed right.
+- Frame time: libmeter, or `cpu/perf.h` around the work; the console is the reference for time, the emulator an
+  estimate.
+- The console: the disc (`build/saturn/<name>.cue` and `.iso`) goes in a folder of its own on a SAROO's SD card
+  (`ISO/<folder>/`), its first characters unlike any other folder's there.
