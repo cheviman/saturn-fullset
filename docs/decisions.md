@@ -14246,3 +14246,99 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     console run), #827 (spec side: does SGL defer slIntFunction's INTBACK past the V-BLANK-OUT as libsgl does), #828
     (scu_dma_level_unused_get returns a busy level), #829 (an install of a config never built succeeds without its
     archives), #830 (the native's SCU DMA rounds the first long word down for a destination off a long word).
+- **Round sdk01-r9, 16-12-2026** (#822, #823, #824, #826, #828, #829, #830, #835, #848: 9 issues closed; #827 answered,
+  closed by Sebas). Four branches cut from main d7994c19 and the spec side's #827 branch, merged into `emu-join` in
+  s484c's join worktree over origin/main d038943c, each by its tip: s09-install 1c4b75ea (#829), s09-dma 0711dea6 (#823,
+  #824, #828), s09-intback db5ec46f then f7d61895 (#835, #826), s09-scu c3f00a25 then d469e632 (#830, #822; it had
+  merged origin/main 606c21e5 itself, six emu files in conflict with 1ba6500a's drive: STATE_VERSION 38 kept, #822's
+  39), the spec side's 5e82f033 (#827's answer and #848; reviewed by round sdk01-r10's coordinator at Sebas's request,
+  Sebas: "Sí, que la mergee"), s09-scu's 6b0fb52e (the join's p2md finding, below), then origin/main d3c6d2c1 (#832's
+  console drive in the tests, #833, #834's late PEND, #821, #818, #831, #836, #606, #509). Its conflicts: the headers
+  of machine.h, system_bus.cpp/.h, system_bus_state.cpp, dma_list.py and sgl_system.py (both sides' entries, the next
+  version), STATE_VERSION (#834's 39 on main, #822's 39 and 40 here: 41) and this file (both sections kept). The
+  coordinator's commits: c5f69093 (the smpc host test's stand-ins for #835's FRT and VDP2 reads), 06a73586
+  (intback_after's counts by #832's rule, after the merge) and this entry.
+  - **Decided in the round:**
+    - #823: a refused copy stays pending (window_lines_sync's table, dbgio's VDP2 async flush leaves the text dirty);
+      the headers say vdp2_scrn_back_sync and vdp2_scrn_lncl_sync queue again on every call; test dma_callers, control
+      two FAIL.
+    - #824: text_vdp1_load asks the room for both loads with interrupts masked until both are in, else nothing is
+      queued; test dma_text, control "text: refused, nothing queued" fails (queued=1).
+    - #828: scu_dma_level_unused_get returns the first level idle in its flag and in DSTA, -1 when none is; gst.c's
+      put takes level 1 only when level 0 is busy, with interrupts masked from the level's choice to its start (level
+      2 is not taken: it waits for level 1 before it starts, SCU technical bulletin No. 35, a wait that would be
+      masked); measured on the native with s09-dma-race.c, 600 fields a level, unmasked the V-blank-in lost 101 of
+      189,004 copies on level 1 (600 of 187,803 in another build) and 600 of 217,139 and 600 of 214,742 on level 2,
+      masked 0 of 187,798 and 0 of 186,650, level 0 0 of 189,004 unmasked.
+    - #829: an install takes a configuration built whole, looking for janus-crt0.o in the stage's folder of the
+      configuration asked of it; a mistyped --config fails too; stage_headers.py 0.3.0 passes, its controls fail 9
+      (d7994c19) and 14 (a05dbc98).
+    - #835 (SGL's choice as an option of ours, SGL's send past the window as libsgl's exception): Janus's
+      smpc_peripheral_intback_t takes after_callbacks, the INTBACK at the end of the V-blank-in handler, inside
+      ST-169-R1's window (p. 17, p. 56), none when the callbacks end past V-BLANK-OUT or in its last 50 us (missed is
+      called); libsgl asks for it, its missed sends past V-BLANK-OUT as the `SGL exception:`, and the deferral to the
+      V-blank-out handler goes; vdp_frame.c counts its V-blank-out from the V-blank-in it waited for (else slSynch took
+      two fields); intf_f1_6400 12 fields before V-BLANK-OUT and 6 after, intf_f1_6800 6 and 211, as SGL's record;
+      intf_f1_6400's margin 998 cycles against 665 at d7994c19. The join found sdk/tests/smpc's host build stopped at
+      C1083 'cpu/frt.h': c5f69093 gives host/ the FRT and VDP2 reads #835 added (MSVC /W4 /WX and MinGW gcc -Werror,
+      ctest 1 of 1; Linux's gcc and clang in its run).
+    - #826: the console's 30 shots a point, VBI and +600us 30 of 30 clean (pad 30, late 0, none 0), -300us none 30 on
+      the console where the native answers late 30; libsgl's INTBACK stays, _sgl_intback not moved.
+    - #830: the native's SCU DMA puts a stretch's first long word at the address asked, off a long word too; the
+      console's 13 rows give the rule for more than one long word from 2 past (o26 a5a51213 14151617, o08 a5a51011
+      16171415), the bytes before the asked address left alone and direct mode giving the indirect's bytes;
+      dma_write_add_wramh 0.3.0, 38 of 38, control o26 and o08 fail against b903a105's bus.
+    - #822: the native's IST rules from the 0.2.0 console rows (a 0 written to IST leaves a passed request, a rise
+      while its request waits stays 1, a taken source is held until IMS is written); the ack control failed 8 of 76 on
+      the console and on the native, s09-scu reading it as the disc's sequence (timer 0 rises during the wait, with no
+      IMS write between) and not scu_ist's, so the hold is real; 10 of 51 discs move. The join then found
+      smpc_intback_p2md and its control failing on the native with b903a105 (P2MD 00: no status interrupt), on Windows
+      and Linux, passing on 606c21e5's: b903a105 cleared a rise's bit as it passed the request, where the console keeps
+      it until the SH-2 takes the request (smpc_intback_when's 90 statuses, 30 a case, with IMS unmasked once and SR at
+      15). 6b0fb52e: passed at the IMS write that unmasks it, the bit is 0 at once; passed as it rises, it stays 1 until
+      the taking; STATE_VERSION 40 (41 with #834's); emu/tests/scu/interrupts.cpp 0.2.2's two cases fail on
+      d469e632's bus.
+    - #827 and #848 (spec side): spec/sgl/system.md says where SGL's INTBACK goes with slIntFunction's function set,
+      counted from V-BLANK-OUT, what isn't measured (`//?`), each case's LOOPS_MID, and the measured headless's hash as
+      a prefix; spec/check.py passes on the merged tree (slIntFunction open).
+  - **Measured:**
+    - Windows, first pass, at c5f69093 (the spec's merge, spec/sgl/system.md alone, landed during it): build, 678
+      programs hashed, 678 of 678 moved since d7994c19 (#835's V-blank-in handler). The whole list in lanes, 262 min:
+      two jobs at once while another round's Linux run held WSL (80 min), then every lane (Sebas: "Corré con menos
+      carriles"). pc 57 ok, 1 known, 2 FAIL; emu1 113, 14, 7; emu2 114, 17, 5; emu3 130, 10, 0; ext 14, 0, 0; emu's
+      ctest 85 of 85. The failures: six "the tree's Janus didn't build (#622)" (libjanus.a held while shared_janus's
+      control rebuilt it in another lane), all six ok run one at a time after it; smpc_intback_p2md (#822, above);
+      compress's ctl vdp2 6.21 against the console's 6.15, 1.05% over its 1% (#850: the perf counter's FRT overflow
+      handler counted in a timed window when FRC wraps there; origin/main's native passed at 0.82% only because its
+      half window held the handler); and the known ones: crash.py (#679), bus_timing's dual rows (#347), the
+      sh2_divu edges control, the docs on Windows (devkitPro's Doxygen), fix16_mat33_cxx (#841, whose smc.h narrowing
+      was added to it as a comment).
+    - The test games, 606c21e5's native (wt-s09-before) against the join's: 34 frames the same, 11 differ, every one
+      looked at: the attract loops at another point (xmen 2700 black between scenes, 3600 another scene; xvsf 3600
+      another screen), the blinking "PRESS START" and the race clock of Daytona; no game broken.
+    - Linux, first pass (WSL, 1641 s): the same 678 hashes as Windows; every step exit 0 but smpc_intback_p2md.
+    - Second pass, at c8884754 (6b0fb52e in): emu's ctest 85 of 85; 55 commands of the SMPC, the SCU's interrupts,
+      the V blank and input in three lanes, 27 min, every one ok or known but compress (#850); the games 35 the same,
+      10 differ (xvsf 3600 now black, its fade: 3720 and 3900 run the attract on, before and after); Linux 1308 s, the
+      same 678 hashes as Windows and as the first pass, every step exit 0.
+    - Third pass, at ccc8d41c (origin/main d3c6d2c1 merged: #832's console drive in the tests, #833, #834's PEND):
+      emu's ctest 85 of 85; 30 commands of the SMPC, the SCU, the V blank, DMA and main's CD checks, 23 min, with
+      emu3's nine run alone after (its lane stopped at its start on a held results file, WinError 5). Every one ok or
+      known but two: cd_replay fails CTL, D8, D4, D1, D0 and FAR, as 6f6d1360 says it does on origin/main's native (it
+      judges by the console's answers, #652, #833); intback_after read 0 fields on Windows and Linux, its counts
+      written on the ODE's boot and not moved by #832 (no conflict in the merge): 06a73586 moves them by 180 (940,
+      events 880-940), and both platforms give the second pass's figures (59 fields, INTBACK in 40, the controls 19
+      and 59 wrong). The games against origin/main d3c6d2c1's native (wt-s09-before moved there): 37 the same, 8
+      differ, every one looked at, the second pass's attract shifts (xvsf now the same); against 606c21e5's, 26 and
+      19, #832-#834's drive among them. Linux 1696 s, the same 678 hashes as Windows, every step exit 0 but
+      intback_after (above).
+  - **Not run:** macOS; the console (no disc of the round waits for it: #843's discs aren't written); the whole list
+    on the merged tree (main's own runs of #832-#834 and this round's two passes stand for their sides; the third
+    pass runs where they meet); the ext lane after the first pass.
+  - **Filed:** #837 (cpu_frt_count_get reads FRC's two bytes with interrupts as they are, so a handler that reads FRC
+    between them corrupts the value; the V-blank-in handler now does with after_callbacks), #838 (scu_dma_transfer on
+    level 1 or 2 from main code loses copies when the V-blank-in comes; draw_list_work_bus.c sends on the level its
+    caller gives and libsgl gives 1), #839 (the native answers the -300 us INTBACK shot late where the console gives
+    none, and collects none unoptimized), #843 (the SCU's hold after a source is taken, its reach and end, the rise
+    read under SR 15: scu_mask_chg 0.3.0, with scu_dma_off 0.2.0 in the same console trip), #850 (compress's control
+    counts the perf counter's overflow handler).
