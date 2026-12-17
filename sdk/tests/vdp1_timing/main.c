@@ -5,9 +5,10 @@
  *                  draw end command was fetched, with COPR read on the way for three of them. Shown on the screen
  *                  for a console and left in VDP2 VRAM for sdk/tests/vdp1_timing.py. Built with
  *                  VT_CONTROL_NO_END, the lists have no draw end command and every run must time out.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     17-12-2026 (0.1.1: FRC set and read by the disc's own two byte accesses, the loop the console ran,
+ *                  not cpu_frt_count_get's masked ones since #837)
  *    Author:       Sebastian Toyos
  */
 
@@ -20,7 +21,7 @@
 #define VT_CONTROL_NO_END	0
 #endif
 
-#define VERSION			"vdp1_timing 0.1.0 (#428)"
+#define VERSION			"vdp1_timing 0.1.1 (#428)"
 
 // ---------- The screen (bus_timing's escapes) ----------
 #define STRINGIFY_(x)		#x
@@ -57,6 +58,31 @@
 // The CPU's interrupt mask: nothing comes in during the measurement, the FRT's overflow either (the poll loop counts
 // the wraps itself), so no handler's time lands inside a run.
 #define MASK_ALL		15
+
+// FRC set and read as two bytes, unmasked: the console's figures (vdp1_timing.py's CONSOLE, #428) were taken with
+// this loop, cpu_frt_count_set/get as they were before #837. #837 masks interrupts around those accesses, which
+// lengthens a pass of the poll loop (1300 reads to 1098 in SPR64_M0 on the native) and moves where in it FRC is
+// sampled, so the library's versions would time a program the console never ran. Nothing can tear TEMP here: the
+// runs go with every interrupt masked (MASK_ALL), so no handler reads FRC between the two bytes.
+static inline void __always_inline
+_frc_zero(void)
+{
+	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	cpu_ioregs->frch = 0;
+	cpu_ioregs->frcl = 0;
+}
+
+static inline uint16_t __always_inline
+_frc_get(void)
+{
+	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	const uint16_t high = cpu_ioregs->frch;
+	const uint16_t low = cpu_ioregs->frcl;
+
+	return (high << 8) | low;
+}
 
 // ---------- The lists ----------
 // The preamble: the system clipping area over the 320 x 224 screen user_init sets, and the local coordinates at 0.
@@ -300,11 +326,11 @@ _run(uint32_t k, uint32_t r, int32_t timeline)
 	run->ticks = VT_TIMED_OUT;
 	run->reads = 0;
 
-	cpu_frt_count_set(0);
+	_frc_zero();
 	vdp1_ioregs->ptmr = PTMR_PLOT;
 
 	for (;;) {
-		const uint16_t frc = cpu_frt_count_get();
+		const uint16_t frc = _frc_get();
 
 		// A pass is far shorter than a wrap of the 16-bit counter.
 		if (frc < before) {
