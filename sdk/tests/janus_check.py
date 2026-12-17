@@ -4,9 +4,10 @@ Name:         janus_check.py
 Description:  janus check on a project made by an installed Janus's janus new (#658): the fresh project passes;
               the control, the same project with one line of its text changed, fails, and the frame and the picture
               it writes show the difference; janus check --accept takes that frame, and the project passes again.
-Version:      0.1.1
+              Before the check, the project must hold the template's agent skill, byte for byte (#52).
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     17-12-2026 (0.2.0: the project's agent skill, #52), 16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               12-12-2026
 Author:       Sebastian Toyos
 
@@ -30,6 +31,7 @@ from pathlib import Path
 
 import buildlog
 import framecheck
+import skill_check
 
 # hello's text rows (sdk/samples/hello/expected.json): the first line is the 8 rows from y = 96.
 TEXT_ROW_TOP = 96
@@ -82,6 +84,13 @@ def main():
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
 				return 1
+
+		# The agent skill (#52), as the repository's template holds it: the package's install carried it.
+		errors = skill_check.project_errors(project)
+		if errors:
+			print(f"FAIL: the project's agent skill: {'; '.join(errors[:5])}")
+			return 1
+		print("janus_check: the project holds the template's agent skill, byte for byte")
 
 		# The fresh project passes.
 		r = run(check, project)

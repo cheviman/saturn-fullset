@@ -5,9 +5,9 @@ Description:  The package's own check (#657, #19): unpacks it, checks every file
               sdk/tests/janus_check.py (janus new, the build, janus check with the packaged headless, #658) with
               nothing of this machine's in reach but CMake, Ninja and a BIOS; then runs that disc in the packaged
               chevoz with no window, which must give the headless's frame hashes (#739).
-Version:      0.2.0
+Version:      0.3.0
 Created:      12-12-2026
-Modified:     13-12-2026 (0.2.0: chevoz, the window, run on the same disc, #739), 12-12-2026
+Modified:     17-12-2026 (0.3.0: the new project's agent skill, also with --no-bios, #52), 13-12-2026 (0.2.0: chevoz, the window, run on the same disc, #739), 12-12-2026
 Author:       Sebastian Toyos
 
     py tools/package/clean_check.py <package archive> --bios-dir <folder> [--bios us|eur|jp]
@@ -54,6 +54,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 JANUS_CHECK = REPO / "sdk/tests/janus_check.py"
+sys.path.insert(0, str(REPO / "sdk/tests"))
+import skill_check  # noqa: E402  (the agent skill a new project must hold, #52)
 HEADLESS = "chevoz_headless"
 WINDOW = "chevoz"
 # The frames the window's run lasts: the template's check/expected.json's, by which its program has drawn its frame
@@ -316,6 +318,9 @@ def build_only(root, base, env):
 	cue = project / "build/saturn/newgame.cue"
 	if not cue.is_file():
 		return [f"no {cue} after the build"]
+	errors = skill_check.project_errors(project)
+	if errors:
+		return [f"the project's agent skill (#52): {'; '.join(errors[:5])}"]
 	log(f"clean_check: janus new, configure and build to {cue.name} in {time.monotonic() - start:.1f} s")
 	return []
 

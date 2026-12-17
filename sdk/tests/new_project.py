@@ -3,10 +3,10 @@
 Name:         new_project.py
 Description:  A project made by an installed Janus's janus new, outside the repository, builds with its
               presets alone, and its A.BIN is byte for byte the hello sample's built in the repository;
-              then janus add tga, and it still builds.
-Version:      0.1.0
+              then janus add tga, and it still builds. The project holds the template's agent skill (#52).
+Version:      0.2.0
 Created:      18-11-2026
-Modified:     26-11-2026
+Modified:     17-12-2026 (0.2.0: the project's agent skill, #52), 26-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the template's program is hello's main.c, so the two builds
@@ -28,6 +28,7 @@ import tempfile
 from pathlib import Path
 
 import buildlog
+import skill_check
 
 
 def main():
@@ -80,6 +81,13 @@ def main():
 			print(f"FAIL: A.BIN differs from {reference}: {len(got)} bytes against {len(want)}, first difference at 0x{first:X}")
 			return 1
 		print(f"new_project: A.BIN identical to the repository's hello ({len(got)} bytes)")
+
+		# The agent skill (#52): janus new copies the template's .claude whole, as this repository holds it.
+		errors = skill_check.project_errors(project)
+		if errors:
+			print(f"FAIL: the project's agent skill: {'; '.join(errors[:5])}")
+			return 1
+		print("new_project: the project holds the template's agent skill, byte for byte")
 
 		# An optional library added by janus add (#71): the project still configures, builds and links it.
 		for cmd in ([str(janus), "add", "tga"], [cmake, "--build", "--preset", "saturn"]):
