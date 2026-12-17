@@ -3,15 +3,17 @@
 Name:         dma_list.py
 Description:  The test of Janus's frame transfer list and libsgl's slTransferEntry (#788), and of Janus's direct copy,
               the list's longest transfer, the queue's refusals and allocators (#795-#797, #800), and of the
-              library's callers of a full list and the level scu_dma_level_unused_get gives (#823, #824, #828): builds
-              sdk/tests/dma_list's discs against a reference build of the SDK, runs them on the native emulator and
+              library's callers of a full list and the level scu_dma_level_unused_get gives (#823, #824, #828), and of
+              copies started from main code on the levels the V-blank-in uses (#838): builds sdk/tests/dma_list's
+              discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.4.0
+Version:      0.5.0
 Created:      14-12-2026
 Modified:     15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
               console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
               15-12-2026 (0.3.0: vdp_dma_enqueue's answer for a list without room, dma_direct_enqueue_old, #809)
               16-12-2026 (0.4.0: the dma_callers, dma_text and dma_level discs, #823, #824, #828)
+              16-12-2026 (0.5.0: the dma_race discs, #838; --disc)
 Author:       Sebastian Toyos
 
 The discs (dma_list/CMakeLists.txt):
@@ -53,11 +55,18 @@ The discs (dma_list/CMakeLists.txt):
     and the put that leaves level 0 copying must fail.
     dma_level_held: gst_put's start held over a V-blank-in, which runs the frame's list on level 1: the put arrives.
     dma_level_unmasked, a control: the same without gst_put's interrupt mask: "gst: held put arrives" must fail.
+    dma_race: copies started from main code on levels 0, 1 and 2, and through liblayer2d's send on level 1, each
+    start held over a V-blank-in that sets levels 1 and 2 up for the frame's list and VDP2's registers, 600 fields a
+    level; and a long copy on levels 1 and 2 the V-blank-in finds running and waits for (#838) (race.c). Every copy
+    and every field's frame list copy must arrive.
+    dma_race_old, a control: scu_dma_transfer and liblayer2d's send as they were at c5f69093, started unmasked
+    (old_scu_dma_race.c, old_draw_list_work_bus.c): "race level 1", "race level 2" and "draw_list level 1" must
+    fail, and only those.
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
 
-    py sdk/tests/dma_list.py <reference> [--keep FOLDER] [emulator options]
+    py sdk/tests/dma_list.py <reference> [--keep FOLDER] [--disc DISC]... [emulator options]
 """
 
 import argparse
@@ -82,7 +91,10 @@ FRAMES = 1200
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
 	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old", "dma_callers",
 	"dma_callers_old", "dma_text", "dma_text_old", "dma_level", "dma_level_old", "dma_level_held",
-	"dma_level_unmasked")
+	"dma_level_unmasked", "dma_race", "dma_race_old")
+# The discs that run longer than FRAMES: race.c's two waits of 60 fields and four races of 600 took 3002 fields after
+# its main started, near frame 900 (its "info" lines, sdk01-r10, 16-12-2026)
+FRAMES_OF = {"dma_race": 4400, "dma_race_old": 4400}
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
@@ -127,6 +139,10 @@ EXPECTED_BAD = {
 	"dma_level_held": frozenset(),
 	# The V-blank-in's frame list replaces the registers of a put started unmasked, which then doesn't arrive
 	"dma_level_unmasked": frozenset({"gst: held put arrives"}),
+	"dma_race": frozenset(),
+	# A V-blank-in between the registers and the start sets the level up for its own transfer, which the start
+	# starts again: the copy on level 1 or 2 doesn't arrive. Level 0 isn't the V-blank-in's
+	"dma_race_old": frozenset({"race level 1", "race level 2", "draw_list level 1"}),
 }
 
 
@@ -171,7 +187,7 @@ def check_disc(run, base, disc):
 	folder.mkdir(parents=True, exist_ok=True)
 	log = folder / "debug.log"
 	log.unlink(missing_ok=True)
-	code, lines, _ = framecheck.run_emulator(run, base / "build" / f"{disc}.cue", FRAMES,
+	code, lines, _ = framecheck.run_emulator(run, base / "build" / f"{disc}.cue", FRAMES_OF.get(disc, FRAMES),
 		folder / "frame.png", extra_args=["--mednafen-debug", str(log)])
 	if code != 0:
 		return [f"emulator exit {code}: {lines[-1] if lines else 'no frame'}"]
@@ -201,6 +217,8 @@ def main():
 	parser = argparse.ArgumentParser(description="The test of the frame transfer list and slTransferEntry (#788).")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
+	parser.add_argument("--disc", action="append", choices=DISCS, metavar="DISC",
+		help="run only this disc (repeatable): a join runs the discs its round changed")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -242,7 +260,7 @@ def main():
 				print(f"FAIL: {buildlog.command_failure([str(c) for c in cmd], r)}")
 				return 1
 
-		for disc in DISCS:
+		for disc in (args.disc or DISCS):
 			problems = check_disc(run, base, disc)
 			failures.extend(f"{disc}: {p}" for p in problems)
 			if not problems:

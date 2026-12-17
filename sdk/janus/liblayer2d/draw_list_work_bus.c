@@ -1,9 +1,10 @@
 /**
  *    Name:         draw_list_work_bus.c
  *    Description:  draw_list_work's VDP1 VRAM words and SCU DMA on the Saturn (#579), through Janus's scu/dma.h
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      08-12-2026
  *    Modified:     10-12-2026 (0.1.1: the SCU's level a constant in each case, #624)
+ *                  16-12-2026 (0.1.2: started through scu_dma_config_start, masked, #838)
  *    Author:       Sebastian Toyos
  */
 
@@ -54,9 +55,9 @@ _send_at(draw_list_transfer_t *transfers, scu_dma_level_t level)
 	scu_dma_handle_t handle = { 0 };
 
 	scu_dma_config_buffer(&handle, &cfg);
-	scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, &handle, NULL);
-	scu_dma_level_end_set(level, NULL, NULL);
-	scu_dma_level_fast_start(level);
+	// Started with interrupts masked from the registers to the start (#838): libsgl sends on level 1, where Janus's
+	// V-blank-in sets the frame's list up and, coming between the two, replaces the registers, so the list was lost.
+	scu_dma_config_start(level, &handle, NULL, NULL);
 }
 
 void

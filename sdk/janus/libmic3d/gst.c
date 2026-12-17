@@ -106,8 +106,8 @@ __gst_put(const vdp1_gouraud_table_t *gouraud_tables, vdp1_vram_t vram_base, uin
          * SCU, No. 35). The V-blank-in runs the frame's list on level 1 and replaces the level's registers if it comes
          * between their write and the start, so a put there is chosen and started with interrupts masked (on the
          * native over 600 fields, copies started on level 1 unmasked were lost, one a field at worst, and none masked).
-         * Level 0 may have to be waited for, and is started unmasked, its end interrupt taken */
-        //? scu_dma_transfer on level 1 or 2 from main code, unmasked, loses copies the same way: wider than this put
+         * Level 0 may have to be waited for, and is waited for unmasked, its end interrupt taken */
+        /* Since #838 scu_dma_transfer waits unmasked, then masks from the registers to the start itself */
         const uint32_t sr_mask = cpu_intc_mask_get();
         cpu_intc_mask_set(15);
         const uint32_t unused = (uint32_t)scu_dma_level_unused_get();
