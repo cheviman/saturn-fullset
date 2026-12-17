@@ -1,0 +1,13 @@
+# Name: pyramid.obj
+# made by make_models.py (#666), CC0, pyramid
+mtllib pyramid.mtl
+v -90.00 0.00 -90.00
+v 90.00 0.00 -90.00
+v 90.00 0.00 90.00
+v -90.00 0.00 90.00
+v 0.00 110.00 0.00
+usemtl sandstone
+f 5 2 1
+f 5 3 2
+f 5 4 3
+f 5 1 4

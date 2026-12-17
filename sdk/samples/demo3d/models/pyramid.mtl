@@ -1,0 +1,4 @@
+# Name: pyramid.mtl
+# made by make_models.py (#666), CC0, materials for pyramid.obj
+newmtl sandstone
+Kd 0.6452 0.5161 0.3226

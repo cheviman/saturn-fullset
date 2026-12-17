@@ -13,6 +13,46 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | File | Where it came from | Licence |
 |---|---|---|
 | `sdk/samples/asset/picture.png` | made for this repository (5ba9d7c, #33) | CC0-1.0 |
+| `sdk/samples/demo3d/models/crystal.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/crystal.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground00.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground00.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground01.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground01.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground02.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground02.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground03.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground03.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground10.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground10.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground11.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground11.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground12.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground12.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground13.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground13.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground20.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground20.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground21.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground21.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground22.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground22.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground23.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground23.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground30.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground30.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground31.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground31.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground32.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground32.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground33.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ground33.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/obelisk.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/obelisk.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/pyramid.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/pyramid.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ring.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/demo3d/models/ring.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
 | `sdk/samples/palette/cells256.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
