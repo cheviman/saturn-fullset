@@ -198,8 +198,9 @@ FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
 NOT_REPLAYED = {
-	"list_near_state": "an earlier frame changes which faces nearer than the near plane are drawn, and why isn't known"
-		" (polygon.md, slNearClipFlag's //?, #818)",
+	"list_near_state": "the program's time decides which faces nearer than the near plane an earlier frame changes,"
+		" measured on the console: the same calls give different frames, so there is no list to replay (polygon.md,"
+		" slNearClipFlag; records/near_state_console.txt; #818)",
 }
 
 # The calls whose value the records print.
