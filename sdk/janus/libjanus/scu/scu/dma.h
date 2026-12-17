@@ -523,6 +523,10 @@ extern void scu_dma_config_buffer(scu_dma_handle_t *handle,
 
 /// @brief Commits handle to SCU-DMA level I/O registers.
 ///
+/// @details Waits for the level first, and for level 1 too when @p level is 2. A caller that starts the level itself
+/// afterwards (scu_dma_level_fast_start()) masks interrupts from this call to that start, or calls
+/// scu_dma_config_start(), which does: see there for why levels 1 and 2 need it.
+///
 /// @param     level        The SCU-DMA level.
 /// @param     start_factor The starting factor.
 /// @param[in] handle       The handle.
@@ -541,12 +545,40 @@ extern void scu_dma_config_set(scu_dma_level_t level,
 /// count has 12 bits in direct mode, 0 standing for the largest (Technical
 /// Bulletin #39).
 ///
+/// The level is set up and started as scu_dma_config_start() does, with no end callback: on levels 1 and 2 too, from
+/// main code, while the V-blank-in uses them (#838).
+///
 /// @param     level The SCU-DMA level.
 /// @param[in] dst   The pointer to write to.
 /// @param[in] src   The pointer to read from.
 /// @param     len   The amount to transfer in bytes.
 extern void scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src,
   size_t len);
+
+/// @brief Commits handle to a level and starts it, with interrupts masked from the registers to the start.
+///
+/// @details Waits for the level (and for level 1 when @p level is 2) with interrupts as the caller has them, then
+/// masks them up to the V-blank-in's priority, sets the level's registers from @p handle with
+/// @ref SCU_DMA_START_FACTOR_ENABLE, sets @p callback as its end callback and starts it, and gives the caller's mask
+/// back.
+///
+/// Why the mask: Janus's V-blank-in sets levels 1 and 2 up for its own transfers, the frame's list on level 1 and the
+/// VDP2 registers' commit on level 2 (vdp_sync.c). One that comes between a caller's register writes and its start
+/// finds the level idle, nothing having started there yet, writes its own registers over the caller's and starts
+/// them; the caller's start then starts the V-blank-in's again, and the caller's transfer never happens (on the native,
+/// 600 fields of copies on level 1 or 2 lost up to one a field, #828, #838). A V-blank-in that comes while the
+/// caller's transfer runs waits for its end (scu_dma_config_set()), so from the start on nothing is lost. Level 0 is
+/// the VDP1 command list's, set up from main code (vdp1_sync_cmdt_put()), and the V-blank-in doesn't use it.
+///
+/// Called from an interrupt handler at the V-blank-in's priority, as the V-blank-in's own transfers are, the mask
+/// changes nothing.
+///
+/// @param     level    The SCU-DMA level.
+/// @param[in] handle   The handle (scu_dma_config_buffer()).
+/// @param     callback The level's end callback, or `NULL` for none (scu_dma_level_end_set()).
+/// @param     work     The pointer passed to @p callback.
+extern void scu_dma_config_start(scu_dma_level_t level, const scu_dma_handle_t *handle,
+  scu_dma_callback_t callback, void *work);
 
 /// @brief Wait for a transfer to complete.
 ///
@@ -601,7 +633,9 @@ extern void scu_dma_level_wait(scu_dma_level_t level);
 ///
 /// A level given here as 1 or 2 isn't the caller's alone: the V-blank-in runs the frame's list on level 1 and the VDP2
 /// registers' commit on level 2, and replaces the level's registers if it comes between their write and the start. A
-/// caller there masks interrupts from this call to the transfer's start, as gst_put does on level 1.
+/// caller there masks interrupts from this call to the transfer's start, as gst_put does on level 1, so that the level
+/// it is given is still idle when it starts; scu_dma_transfer() and scu_dma_config_start() mask from the registers to
+/// the start themselves (#838).
 ///
 /// @returns SCU-DMA level 0, then 1, then 2. Otherwise, `0xFFFFFFFF` is returned.
 extern scu_dma_level_t scu_dma_level_unused_get(void);

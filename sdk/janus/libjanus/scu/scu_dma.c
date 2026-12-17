@@ -206,9 +206,41 @@ scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)
 
     assert(level <= 2);
 
-    scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, &dma_handle, NULL);
-    scu_dma_level_end_set(level, NULL, NULL);
+    scu_dma_config_start(level, &dma_handle, NULL, NULL);
+}
+
+void
+scu_dma_config_start(scu_dma_level_t level, const scu_dma_handle_t *handle, scu_dma_callback_t callback, void *work)
+{
+    assert(handle != NULL);
+    assert(level <= 2);
+
+    /* First unmasked: a transfer still running on the level, or on level 1 for level 2, may be long (1000H bytes on
+     * levels 1 and 2, 100000H on level 0), and the interrupts are taken meanwhile, its end's among them */
+    if (level == 2) {
+        scu_dma_level_wait(1);
+    }
+
+    scu_dma_level_wait(level);
+
+    /* Then masked from the registers to the start (#838). The V-blank-in sets levels 1 and 2 up for its own transfers
+     * (the frame's list on level 1, VDP2's registers on level 2: vdp_sync.c), and one that comes between this
+     * caller's register writes and its start finds the level idle in DSTA, since nothing is running there yet: it
+     * writes its own registers over these and starts them, and this start then starts the V-blank-in's again. This
+     * caller's transfer never happens. Measured on the native, 600 fields of 64-byte copies a level, started
+     * unmasked: 101 and 600 lost on level 1, 600 on level 2, none on level 0, which the V-blank-in doesn't use; none
+     * on any level masked (#828). With each start held over a V-blank-in (sdk/tests/dma_list, dma_race), 600 of 600
+     * lost on levels 1 and 2 unmasked, none masked. scu_dma_config_set waits for the level again, masked: only for a
+     * transfer an interrupt started since the wait above, which nothing can start again before this start */
+    const uint32_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+    scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, handle, NULL);
+    scu_dma_level_end_set(level, callback, work);
     scu_dma_level_fast_start(level);
+
+    cpu_intc_mask_set(sr_mask);
 }
 
 void

@@ -2,12 +2,14 @@
 # Description:  The test project of #788: Janus's frame transfer list (vdp.h's vdp_dma_*) and libsgl's slTransferEntry
 #               over it; of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
 #               refusals and allocators; and of #823, #824 and #828: the library's callers of a full list, and the
-#               level scu_dma_level_unused_get gives. sdk/tests/dma_list.py configures it and reads its discs' debug port.
-# Version:      0.4.0
+#               level scu_dma_level_unused_get gives; and of #838: copies started from main code on the levels the
+#               V-blank-in uses. sdk/tests/dma_list.py configures it and reads its discs' debug port.
+# Version:      0.5.0
 # Created:      14-12-2026
 # Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
 #               15-12-2026 (0.3.0: dma_direct_enqueue_old, #809's control)
 #               16-12-2026 (0.4.0: the dma_callers, dma_text and dma_level discs, #823, #824, #828)
+#               16-12-2026 (0.5.0: the dma_race discs, #838)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -144,9 +146,27 @@ saturn_add_disc(dma_level_unmasked
 )
 target_compile_definitions(dma_level_unmasked PRIVATE DMA_LEVEL_UNMASKED)
 
+# dma_race (race.c): copies started from main code on levels 0, 1 and 2, and through liblayer2d's send on level 1,
+# while the V-blank-in sets levels 1 and 2 up for the frame's list and VDP2's registers, each start held over a
+# V-blank-in (race_hold.h, race_scu_dma.c), 600 fields a level, every longword checked; and a long copy on levels 1
+# and 2 that the V-blank-in finds running (#838). dma_race_old, the control: scu_dma_transfer and liblayer2d's send as
+# they were at c5f69093, started unmasked (old_scu_dma_race.c, old_draw_list_work_bus.c).
+saturn_add_disc(dma_race
+	SOURCES race.c race_scu_dma.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_race_old
+	SOURCES race.c old_scu_dma_race.c old_draw_list_work_bus.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_race_old PRIVATE DMA_RACE_OLD)
+
 # The old_*.c files and gst_held.c include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
 set(_janus "${SATURN_SDK}/janus")
-foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked)
+foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked dma_race dma_race_old)
 	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
-		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp")
+		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp"
+		"${_janus}/liblayer2d")
 endforeach()

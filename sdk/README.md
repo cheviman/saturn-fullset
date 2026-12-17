@@ -3378,6 +3378,11 @@ The same project checks the library's own callers of a full list (#823, #824) an
 tables and dbgio's text sent by a later call; `dma_text`, `text_vdp1_load` queueing both of its loads or neither; and
 `dma_level`, which also checks that `gst_put` takes a free level, with `dma_level_held`, a put held over a V-blank-in.
 The `_old` and `_unmasked` discs link the code as it was, or without `gst_put`'s interrupt mask, and must fail.
+`dma_race` (#838) copies from main code on levels 0, 1 and 2, and through liblayer2d's send on level 1, each start
+held over a V-blank-in that sets levels 1 and 2 up for the frame's list and VDP2's registers, 600 fields a level, every
+copy checked, and has the V-blank-in find a long copy running on levels 1 and 2 and wait for it: `scu_dma_transfer` and
+`scu_dma_config_start` mask interrupts from the level's registers to its start. `dma_race_old`, both as they were,
+must lose the copies on levels 1 and 2 and only those. `--disc` runs only the discs named.
 
 ```
 python3 sdk/tests/dma_list.py build/sdk
