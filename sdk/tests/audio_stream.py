@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.3.5
+Version:      0.3.6
 Created:      30-11-2026
-Modified:     16-12-2026 (0.3.5: frames counted from power on with the console drive's boot, #832),
+Modified:     16-12-2026 (0.3.6: frames counted from power on with the console drive's boot, #832;
+              0.3.5: the flags found before each sector's transfer, #821)
               15-12-2026 (0.3.4: where the first bad header was; 0.3.3: the transfers answered WAIT;
               0.3.2: read_again by its reason, #821)
               09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
@@ -115,7 +116,7 @@ STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "se
 	"sectors", "loops", "resumed", "read_again", "again_fewer", "again_more", "again_transfer", "again_frame",
 	"again_count", "bad_header_0", "bad_header_1", "xfer_error", "xfer_hirq", "xfer_cr1", "xfer_cr2", "xfer_cr3",
 	"xfer_cr4", "xfer_waits", "xfer_waits_most", "xfer_waits_end", "bad_where", "bad_get", "bad_slot",
-	"bad_slot_before", "bad_slot_head_0", "bad_slot_head_1")
+	"bad_slot_before", "bad_slot_head_0", "bad_slot_head_1", "xfer_ehst_down", "xfer_drdy_up")
 
 def again_text(stats):
 	"""read_again by its reason (#821), as the disc's screen shows it."""
@@ -127,7 +128,8 @@ def again_text(stats):
 		+ f"; {stats['xfer_waits']} waits ({stats['xfer_waits_end']} after the data), most "
 		f"{stats['xfer_waits_most']} in a row; first bad header at {stats['bad_where']:08X}, get "
 		f"{stats['bad_get']:08X}, slot {stats['bad_slot']:08X} before {stats['bad_slot_before']:08X}, head "
-		f"{stats['bad_slot_head_0']:08X} {stats['bad_slot_head_1']:08X}")
+		f"{stats['bad_slot_head_0']:08X} {stats['bad_slot_head_1']:08X}; asked with EHST down {stats['xfer_ehst_down']}, "
+		f"DRDY up {stats['xfer_drdy_up']}")
 
 
 # A sound's first outputs, while the key on's attack lasts (sound_stream_analysis.py's ATTACK).

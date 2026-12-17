@@ -5082,6 +5082,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     data area, unindexed. Both files date `SAVE_B` 24,678,206 minutes, 02-12-2026 15:26 by the community's count,
     which is what the console's clock showed (Sebas, 30-11-2026: it runs two days ahead): the SAROO's library
     writes the date as the community's count of the SMPC's clock, as the BIOS's does on the emulator.
+  - **The SAROO booting a CD-R from the console's own drive keeps its own library in** (#789, 16-12-2026, US Model 2,
+    SAROO in the slot, disc `2-789 save 0.1.1` from f75714af burned to CD-R and picked in the SAROO's menu from the
+    drive; one photo of the screen, no button held). The run was run 2 on both devices (`INT VERIFY SAVE_B: ok`,
+    `INT READ SAVE_B: 0 DIFFER`, the same on `CART`, `SAVE TEST DONE: ALL AS EXPECTED`), and the program's own read
+    of the console's internal backup memory said `SAVE_B NOT IN IT`. The cartridge answers settle it without that
+    read: the only cartridge in the slot was the SAROO, whose cartridge files are in its SD card's `SaroMems` format,
+    not the BIOS's, and only the SAROO's library has ever written there (30-11-2026's runs). So the SAROO
+    in the slot means the SAROO's library whichever way the disc boots, and #789's run needs the SAROO out of the
+    slot and the disc on the console's drive by other means (the swap trick or a modchip).
+    The line `BUP TABLE 00204C78 LIB 00200C78` read the same as the BIOS's library gives on the native, so where the
+    function table lands doesn't tell the two libraries apart: the SAROO's init leaves its table at the same place in
+    the program's work area. //? The internal memory's content before the run was not looked at in the BIOS's memory
+    manager (#789's step 0 was not done), so the `NOT IN IT` read has no console control yet that gives `IN IT`.
 
 - **`saturn` is one application in layers** (#261; Sebas, 28-11-2026: an end-user front, a development front and a
   recompilation front, "or the same one, scalable"). The user layer (window, video, audio, input, disc and BIOS) is
@@ -5619,6 +5632,24 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the frame and loops, the position, the sector, WAITs and after-the-data WAITs (DRDY up: End Data Transfer's) of
     its window slot and of the one before, and the slot's first 8 bytes; the broken disc's control gives frame 7 at
     0x7120, sectors 14 and 13, and sector 14's first bytes, as the file has them.
+    Music 0.1.5 on the console (video, 16-12-2026): 2 loops, 3 frames read again (the first loop's jump once, the
+    second's twice), 130 waits, at most 7 in a row, none after the data, no transfer failed. The first bad header,
+    `3855C9B5 9D422756`, was the loop's frame 18 in loop 1, at 0x392D8 (728 into its slot); the slot had MUSIC.QOA's
+    sector 36, the one before it sector 113 (the file's last), neither with a WAIT; the slot's first 8 bytes were
+    zero, where sector 36 has `30113C07 056A8080`. Those 8 bytes of the header are sector 36's at 632 (the disc's only
+    copy, LBA 165), 96 bytes before the frame. So the slot held sector 36 from its 97th byte on, after 96 bytes that
+    are sector 113's last ones, the zeros after the file's end; 0.1.4's are the same with 48: sector 104's last 48
+    bytes, then sector 105. **The transfer's first words were the previous sector's last ones again, and its own came
+    that many words late**, which is the SH-2 reading DTR before the sector was there; End Data Transfer drops the
+    rest, so the next slot is right. Janus's transfer waited for DRDY or EHST after the 0x63, which clears EHST but
+    not DRDY, and the console's block takes 46-125 FRT ticks to DRDY (cd_reads above): an EHST of the last End Data
+    Transfer that comes after the 0x63 has cleared it, or a DRDY of it that comes after Janus cleared it, ends the
+    wait early. Since 16-12-2026 the 0x63 clears DRDY too and the transfer waits for DRDY alone (the DMAC variant
+    already did). stream.c 0.2.4 counts the sectors whose first 0x63 found EHST down or DRDY up (xfer_ehst_down,
+    xfer_drdy_up). On the console (music 0.1.6 on a CD-R, same Model 2, 16-12-2026), with the fix, after 460 sectors
+    (four loop jumps): 0 bad frames, nothing read again, no underrun, 42 waits at most 12 in a row; EHST was still
+    down before 224 of those 0x63s and DRDY up before none. So no stale DRDY was left to end the wait, and the flag
+    that ended libyaul's wait early was the last End Data Transfer's EHST, rising after the 0x63 had cleared it.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.
@@ -7736,7 +7767,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Found on the way, not fixed: a state saved past about 2^31 master instructions (Daytona by frame 7800) is refused
     on load ("master PC history count is out of range": `historyPcWritten`, an int32, wraps negative). The timing
     runs that load a state were built without that check.
-  - Not run on Linux or macOS (their PGO flags either); nothing on the console.
+  - **macOS** (16-12-2026, the Intel Mac: i5-4308U, 2 cores, Apple clang 14; tree 1ba6500a). Trained on Sonic 3D
+    Blast 1,800 frames, Virtua Cop 1,800, Touring Car 2,400 and Sonic R 1,800 with the 1.01a (U) BIOS, composing
+    every frame, never on Daytona. Daytona's 3,300 frames composing, interleaved A B B A: 66.62 and 63.73 s without,
+    59.30 and 58.73 s with PGO (1.10 times, faster in every rep), the 3,300 hashes the same in all four. The window
+    (`--rate-log`, one run each, not interleaved), the 3D attract from frame 1800 to 3300: 33.8 fps without, 36.3
+    with. So on this machine Daytona's 3D stays near half the console's rate with or without it. Only 24 standard
+    library templates warn of a profile hash mismatch (compiled in more than one file); every other function took
+    its profile.
+  - Not run on Linux (its PGO flags either); nothing on the console.
 - **The emulator's fifth round and round 6 of 02/03-12-2026, joined and verified once for each platform** (#146,
   #228, #247, #272, #278, #279, #287, #311, #316, #318, #322, #325, #333, #347, #365, #366, #387, #404, #413-#416,
   #418, #423, #424, #431, #432). emu-r5's five branches over 24864852 (the SH-2, the SMPC, the SCU's trace, the native
@@ -12624,6 +12663,31 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **The programs** (the 30 SH-2 samples, hashed before and after): all move, where #806 alone moves none. The asserts
   below it in `vdp_sync.c` carry line numbers 13 higher, and `vdp_dma_enqueue` is inlined where the queue's copy is
   linked (hello's debug text flush grows 52 bytes).
+
+### The console's block answers no WAIT at a stream's pace, and raises PEND late (#834, 16-12-2026)
+
+- **The question:** #821's music met WAIT (0x83) to 0x63 Get Then Delete Sector Data on the console's own CD block
+  while the drive played (103 and 117 in two runs); the native never answers WAIT. `sdk/tests/cd_wait` asks for 0x63
+  and 0x06 End Data Transfer at controlled moments: after the play ended (END, PEND), polled (POLL), at eight phases
+  of the sector period after CSCT (P0-P7), and at `libcodec/stream.c`'s pace (0.2.0: B2, two back to back with 32
+  held; R1 and R2, its ranges played again with 32 still held; BE, back to back after the end, a control).
+- **The console** (CD-Rs, SAROO 5253 with CTRL 3000, the console's own block; 0.1.0 and 0.2.0, 16-12-2026): no WAIT
+  to 0x63, 0x06 or 0x62 in any case, 1,280 sectors taken at stream.c's pace among them; the sector period 5,595 FRT
+  ticks (phi/32). So what made #821's WAITs is not the pace, the partition's depth or a Play over a reading drive: the
+  probe doesn't make it, and the native, which never answers WAIT, gives the console's rows. What the music does
+  besides stays #821's (its 0.1.6, with the DRDY fix, waits to be burned).
+- **PEND comes late:** END and PEND read 12,457 and 12,465 ticks from a play's last CSCT to PEND, where the native
+  gave 5,598 (the step after the last sector). cd_wait 0.1.0's EMPTY, the drive paused 0.3 ms after the native's
+  PEND, read HIRQ 0DC5 on the console against the native's 0DD5: the pause came first there and no PEND followed.
+- **Decided:** the native raises a Play's PEND `CD_PEND_LATE_SECTORS` (1.23 sector periods, from 12,461, their middle,
+  and the period) after the step that ends the range; a pause, a new Play or Seek, Initialize CD System or an open
+  tray before it cancels it (`pendLateRest`, state version 39). The status still turns PAUSE at the end step.
+  - `//?` the status during that wait, and whether EFLS at a file read's end is late too: not measured.
+- **Measured on the native** (Windows, MSVC, `--drive console`): cd_wait 0.3.0 COMPLETE, PEND 12,473 and 12,475 ticks,
+  EMPTY's HIRQ 0DC5; the native from before fails it (5,598, 0DD5), the control. cd_auth (PEND in 14-16 fields) and
+  cd_reads COMPLETE. The ten test games, Sonic R and Daytona's race (input script, 9000) against the native
+  before, 1,800-3,600 frames: 27 frames the same, 18 moved by the later PEND, all on the same attract, title or race,
+  a few frames on or behind (xvsf at 3600 in the fade to its logo); the race's cars drawn whole on both.
 
 ## Hardware on the bench
 

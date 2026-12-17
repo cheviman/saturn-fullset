@@ -3,9 +3,10 @@
  *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
  *                  building them on the PC (mm_test, and smpc_test for the SMPC parser): Janus's own
  *                  cdefs.h is written for GCC on the SH-2, and MSVC knows none of its attributes.
- *    Version:      0.2.1
+ *    Version:      0.2.3
  *    Created:      19-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     16-12-2026 (0.2.3: macOS measured, as glibc; 0.2.2: a system header for GCC and clang,
+ *                  so MinGW's -pedantic passes its #include_next, #606), 30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -16,7 +17,18 @@
 // and string.h need glibc's sys/cdefs.h (__THROW, __nonnull...), and without it they don't parse. Where
 // the host has one (glibc, macOS), it comes first and only Janus's missing macros are added on top.
 // MSVC has none.
-//? #include_next is a GCC extension: MinGW's gcc 16 fails it under -pedantic -Werror (#606).
+// #include_next is a GCC extension, and -pedantic flags it wherever the program's own source is the first to
+// include this file (#606, measured 16-12-2026: gcc 13.3 and clang 18 on Linux, sh2eb-elf gcc 14.3 and MinGW gcc
+// 16.2 all flag a direct #include <sys/cdefs.h>). On glibc the tests' first #include <stdio.h> already brings this
+// file in from glibc's own headers, and there none of them flags it, so the tests passed on Linux; MinGW's stdio.h
+// doesn't include sys/cdefs.h, so there the first include is the test's and gcc stopped. The pragma makes this file
+// a system header for GCC and clang, as the host's own sys/cdefs.h is, so the directive passes however it is
+// reached; the tests' own sources keep -pedantic -Werror.
+// macOS does as glibc (#606, measured 16-12-2026, Apple clang 14): mm_test and smpc_test built before the pragma
+// too, so its stdio.h brings sys/cdefs.h in first; dram_cart_test stopped there only on its missing newline.
+#if defined(__GNUC__)
+#pragma GCC system_header
+#endif
 #if defined(__GNUC__) && defined(__has_include_next)
 #if __has_include_next(<sys/cdefs.h>)
 #include_next <sys/cdefs.h>

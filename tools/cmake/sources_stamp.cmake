@@ -4,9 +4,9 @@
 #               the host tools an SDK build runs (satasset, satdisc, ...) or the native emulator its checks run were
 #               built from the tree they are used with: a fresh worktree's tools from an older tree turned a .bdf font
 #               into "unknown image type" (#736), an emulator from an older tree failed clocks.py 6 of 28 (#748).
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      13-12-2026
-# Modified:     13-12-2026
+# Modified:     16-12-2026 (0.2.0: a single target's own link writes its stamp too, so a build of chevoz_headless alone leaves a current one, #836)
 # Author:       Sebastian Toyos
 #
 # Three uses of this file:
@@ -307,6 +307,21 @@ function(_saturn_stamp_list name root targets values)
 		COMMENT "Writing ${name}: the files the programs were built from"
 		VERBATIM)
 	add_dependencies(${target_name}_stamp ${targets})
+	# A build of the target alone (package.py, the PGO steps and the rounds' scripts build chevoz_headless by name) never
+	# reaches the ALL target, so the stamp stayed the last full build's and every check warned on a current program
+	# (#836). With one target, its own link writes the stamp too. With several, one target's link can't vouch for the
+	# others, which may be older: a stamp written then would pass a stale program, so only the ALL target writes it,
+	# and a target built alone leaves a stamp that warns, never one that lies.
+	#? A file the stamp names that no source of the target includes (a header beside the sources, CMakeLists.txt) can
+	#? change without a relink: a build of the target alone then leaves the old stamp, and the check names that file.
+	list(LENGTH targets count)
+	if(count EQUAL 1)
+		add_custom_command(TARGET ${first} POST_BUILD
+			COMMAND "${CMAKE_COMMAND}" "-DSTAMP_WRITE=$<TARGET_FILE_DIR:${first}>/${name}" "-DINPUTS=${inputs}"
+				"-DROOT=${root}" -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
+			COMMENT "Writing ${name}: the files ${first} was built from"
+			VERBATIM)
+	endif()
 endfunction()
 
 macro(saturn_sources_stamp name)

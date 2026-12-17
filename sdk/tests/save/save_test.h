@@ -3,10 +3,10 @@
  *    Description:  The save test's files and its record (#35): the one source for main.c, for sdk/tests/save.py,
  *                  which runs the disc, and for sdk/tests/save_image.py, which reads the backup images on its
  *                  own and compares them with what is defined here.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      29-11-2026
- *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
- *                  29-11-2026
+ *    Modified:     16-12-2026 (0.1.1: the internal backup memory read for B's name, #789; 0.1.2: frames counted
+ *                  from power on with the console drive's boot, #832), 29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The Python side reads the #defines below by name: each one is a plain number or a string, one per line.
@@ -63,6 +63,17 @@
 // ignores the size asked for, only those of up to this many bytes, since deleting a file that is too large for the
 // SAROO's list can free blocks that are another file's (docs/decisions.md).
 #define SAVE_TEST_CLEAN_MAX	0x10000
+
+// Whose backup library answered (#789): after the run on the internal memory the program looks for B's name in
+// the console's own internal backup memory, read directly, not through any library. That memory is 256 Kbit of
+// battery backup RAM (SMPC User's Manual ST-169-R1, p. 29) in the 64 Kbyte region at 0x00180000 (SCU User's
+// Manual, third version, Figure 1.3, p. 4): one byte of the memory at each odd address, read here through the
+// SH-2's cache-through area (0x20000000 up), so the read is the memory and not a cached copy. The BIOS's library
+// writes there; the SAROO's writes to its SD card and leaves it alone (docs/decisions.md, 29-11-2026).
+//? The odd addresses are what the native emulator lays out (system_bus.cpp's formatBackup); the run on the
+//? native, where the BIOS's library writes B there, is the control that the read finds it.
+#define SAVE_TEST_BACKUP_RAM		0x20180000UL
+#define SAVE_TEST_BACKUP_RAM_BYTES	0x10000
 
 // Y held writes this many lines on the screen before the run, more than it shows: the control that the result is
 // still seen (on 29-11-2026 a console run's last lines fell past the 28th row and it looked hung).

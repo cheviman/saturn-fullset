@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  mm_test: Janus's arena and memb allocators built for the PC and checked against their
 #               contract (#75): every block inside its buffer, aligned, and never one over another.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      19-11-2026
-# Modified:     19-11-2026
+# Modified:     16-12-2026 (0.1.1: host/malloc.h, for macOS, #29)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -28,7 +28,7 @@ add_executable(mm_test
 	mm_test.c
 	"${LIBJANUS}/kernel/mm/arena.c"
 	"${LIBJANUS}/kernel/mm/memb.c")
-# host/ first: its sys/cdefs.h and internal.h stand in for Janus's (host/sys/cdefs.h says why). Janus's
+# host/ first: its sys/cdefs.h, internal.h and malloc.h stand in for Janus's and the host's (each says why). Janus's
 # libc folder is never on the path, so assert.h, stdlib.h and string.h are the host's.
 target_include_directories(mm_test PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/host"

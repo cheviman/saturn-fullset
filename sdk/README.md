@@ -2025,6 +2025,38 @@ to 23 again. With `--keep <folder>` the disc stays in `<folder>/build`, for a CD
 python3 sdk/tests/cd_reads.py build/sdk
 ```
 
+### A Play again from the same start, and when the block answers WAIT
+
+Two probes of the console's own CD block share [`tests/cd_probe`](tests/cd_probe): its pattern file (cd_reads'), the
+commands with their answers, the field and FRT clocks and the record. [`tests/cd_replay`](tests/cd_replay) (#652)
+plays N sectors and plays again from the same start while the first play still reads, as Daytona USA's loader does
+(#365): CTL is cd_reads' pass R, whose answer the console gave on 15-12-2026 (0 to 8, then 0 to 23 again) and is the
+control; D8, D4, D1 and D0 are the loader's own sequence (Get CD Status, Set CD Device Connection 0, the second Play
+with the sectors held not deleted, then each sector by Get Sector Data, End Data Transfer and Delete Sector Data);
+NEXT plays again from the sector after the held ones; FAR is Daytona's race load, the drive paused 12,762 sectors past
+the file (in `ZFILL.BIN`, zeros the disc holds after `PAT.BIN`), with Get Sector Number once a field and the second
+Play after the first poll that holds a sector. The screen shows each case's sectors as runs, the second Play's answer
+and the FRT ticks to the sector after it, and FAR's polls. [`tests/cd_wait`](tests/cd_wait) (#834) sends Get Then Delete
+Sector Data and End Data Transfer at chosen moments (nothing in the partition, after the play ended, as it ends, as
+`codec/stream.c` takes a sector, and at eight phases of the sector period after CSCT, the period measured by the disc
+itself), and at `codec/stream.c`'s pace (two back to back with the partition 32 deep, its ranges played again with
+32 still held), sends each again while it is answered WAIT and shows the WAITs, the longest run and the first WAIT's
+registers; END and BE, after the play ended, are the controls, where the console answered none. Its 0.1.0 got no WAIT
+anywhere on the console (16-12-2026), so 0.2.0 adds stream.c's pace, where the console answered none either; END and
+PEND also show the FRT ticks from the last sector to PEND (12,457 and 12,465 on the console). cd_wait.py judges every
+case by those answers. `tests/cd_replay.py` and
+`tests/cd_wait.py` build and run them on the console's drive. cd_replay judges every case by what the console's block
+did on 16-12-2026: a play again from the same start seeks back to it, keeps the sectors already in the buffer and
+delivers its count from the start again, answering BUSY with the FAD the pickup had reached; how many sectors land
+before the second Play and how long the seek takes are printed beside the console's, not judged (#833). FAR is judged
+by the console too: its far seek held all 16 polls (BUSY, BUSY, then SEEK) with no sector, so the second Play never
+went out; the native passes it once #833's seek takes that long.
+
+```
+python3 sdk/tests/cd_replay.py build/sdk
+python3 sdk/tests/cd_wait.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
