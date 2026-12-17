@@ -1,0 +1,6 @@
+# Name: obelisk.mtl
+# made by make_models.py (#666), CC0, materials for obelisk.obj
+newmtl stone
+Kd 0.4516 0.4516 0.4839
+newmtl cap
+Kd 0.7742 0.6129 0.1935

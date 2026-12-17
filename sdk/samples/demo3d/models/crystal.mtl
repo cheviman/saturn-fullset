@@ -1,0 +1,6 @@
+# Name: crystal.mtl
+# made by make_models.py (#666), CC0, materials for crystal.obj
+newmtl crystal_a
+Kd 0.3226 0.6452 0.7742
+newmtl crystal_b
+Kd 0.5806 0.2581 0.7097

@@ -1,0 +1,14 @@
+# Name: ground32.mtl
+# made by make_models.py (#666), CC0, materials for ground32.obj
+newmtl valley
+Kd 0.2258 0.3226 0.2903
+newmtl grass_a
+Kd 0.2581 0.4516 0.2258
+newmtl rock_b
+Kd 0.3871 0.3548 0.3548
+newmtl rock_a
+Kd 0.4194 0.3871 0.3548
+newmtl grass_b
+Kd 0.2903 0.4839 0.2581
+newmtl peak
+Kd 0.6452 0.6774 0.7742

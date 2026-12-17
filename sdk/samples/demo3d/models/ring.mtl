@@ -1,0 +1,6 @@
+# Name: ring.mtl
+# made by make_models.py (#666), CC0, materials for ring.obj
+newmtl gold_a
+Kd 0.7742 0.5806 0.1613
+newmtl gold_b
+Kd 0.7097 0.4516 0.1290

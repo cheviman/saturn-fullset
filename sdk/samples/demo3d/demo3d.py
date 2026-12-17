@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""
+Name:         demo3d.py
+Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, reads the record main.c keeps in VDP2
+              VRAM from the dump, and prints the frame rate and the polygons a frame from the end of the hold to the
+              last frame, with both SH-2s (the demo's start) or, with --alone, with the master alone (A pressed in
+              the hold, so the whole flight is the master's). It checks that the record is there
+              and adds up, and that the frames were drawn; the numbers are what it reports, not what it judges: the
+              console's are measured on the console (the coordinator's trip, README.md).
+              With --cull it runs the cull's control instead: demo3d_frames and demo3d_frames_nocull, the demo
+              with its clock in frames drawn, with main.c's cull and without it. Both draw the same
+              DEMO_CONTROL_FRAMES frames, so the cull is right when their polygons and their last pictures are the
+              same; it prints both frame rates, the cull's gain.
+Version:      0.2.0
+Created:      17-12-2026
+Modified:     17-12-2026
+Author:       Sebastian Toyos
+
+    py sdk/samples/demo3d/demo3d.py <build folder with demo3d.cue> [--frames N] [--alone] [--out FOLDER]
+        [emulator options]
+    py sdk/samples/demo3d/demo3d.py <build folder> --cull [--frames N] [--out FOLDER] [emulator options]
+"""
+
+import argparse
+import json
+import re
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+# framecheck is in sdk/tests: up from sdk/samples/demo3d to sdk, then into tests.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tests"))
+
+import framecheck
+
+# The frames run by default: the program starts near frame 855 (#832), holds DEMO_HOLD_FIELDS (480), so the flight
+# starts near 1335; 4800 leaves about 3460 frames of flight, a turn and a half of the path (2341 fields a turn).
+DEFAULT_FRAMES = 4800
+# VDP2 VRAM's size in the dump, and a bank's (ST-058-R2: four banks of 128 KiB).
+VDP2_VRAM_SIZE = 0x80000
+VDP2_BANK_SIZE = 0x20000
+# The pad: Janus's input.h bits (the viewer's viewer.py says how the SMPC's two bytes map to them).
+INPUT_A = 0x0400
+PAD_BYTE = 0xFF
+PAD_BYTE_SHIFT = 8
+# The press of A for --alone: at ALONE_FRAME, in the hold (the program reads the pad from about frame 855, #832,
+# and flies from about 1335), held PRESS_FRAMES, with the pad plugged in PAD_LEAD_FRAMES before it.
+ALONE_FRAME = 1100
+PRESS_FRAMES = 6
+PAD_LEAD_FRAMES = 60
+# The frames --cull runs by default: the flight starts near 1335 and its DEMO_CONTROL_FRAMES (120) frames take 480
+# fields without the cull (4 fields a frame), so both discs are done by about 1815.
+CULL_FRAMES = 2100
+# The microseconds a millisecond.
+US_PER_MS = 1000
+
+
+def read_header(path):
+	"""The DEMO_ defines of demo3d.h that are one integer (decimal or 0x hex, maybe in parentheses or with UL)."""
+	values = {}
+	for line in path.read_text(encoding="utf-8").splitlines():
+		line = re.sub(r"//.*|/\*.*?\*/", "", line)
+		m = re.match(r"#define\s+(DEMO_\w+)\s+\(?\s*(-?(?:0[xX][0-9A-Fa-f]+|\d+))[uUlL]*\s*\)?\s*$", line)
+		if m:
+			values[m.group(1)] = int(m.group(2), 0)
+	return values
+
+
+def read_record(dump_dir, H):
+	"""The record's words by name, from vdp2-vram.bin. Raises ValueError when it is missing or not written."""
+	path = Path(dump_dir) / "vdp2-vram.bin"
+	if not path.is_file():
+		raise ValueError(f"no vdp2-vram.bin in {dump_dir}")
+	data = path.read_bytes()
+	if len(data) != VDP2_VRAM_SIZE:
+		raise ValueError(f"vdp2-vram.bin is {len(data)} bytes, not {VDP2_VRAM_SIZE}")
+	base = H["DEMO_RECORD_BANK"] * VDP2_BANK_SIZE + H["DEMO_RECORD_OFFSET"]
+	words = struct.unpack_from(">%dI" % H["DEMO_RECORD_WORDS"], data, base)
+	names = {k[len("DEMO_W_"):].lower(): v for k, v in H.items() if k.startswith("DEMO_W_")}
+	record = {name: words[i] for name, i in names.items()}
+	if record["magic"] != H["DEMO_RECORD_MAGIC"]:
+		raise ValueError(f"the record's magic is {record['magic']:08X}, not {H['DEMO_RECORD_MAGIC']:08X}: no frame drawn")
+	return record
+
+
+def pad(buttons):
+	return {"peripheral1": "pad", "pad1a": PAD_BYTE & ~(buttons >> PAD_BYTE_SHIFT), "pad1b": PAD_BYTE & ~buttons}
+
+
+def run_disc(run, cue, frames, out, input_path, H):
+	"""Runs one disc; its record and its last picture's path, or raises ValueError."""
+	out.mkdir(parents=True, exist_ok=True)
+	png = out / "frame.png"
+	dump = out / "dump"
+	code, lines, stderr = framecheck.run_emulator(run, cue, frames, png, input_path, dump)
+	if code != 0:
+		raise ValueError(f"{cue.name}, {frames} frames (exit {code})\n" + "\n".join(lines) + f"\n{stderr[-2000:]}")
+	return read_record(dump, H), png
+
+
+def cull(run, folder, frames, out, H):
+	"""The cull's control: the same frames with the cull and without; 0 when they agree."""
+	results = {}
+	for name in ("demo3d_frames", "demo3d_frames_nocull"):
+		cue = folder / f"{name}.cue"
+		if not cue.is_file():
+			print(f"FAIL: no {cue}")
+			return 1
+		try:
+			r, png = run_disc(run, cue, frames, out / name, None, H)
+		except ValueError as e:
+			print(f"FAIL: {e}")
+			return 1
+		if r["frames"] != H["DEMO_CONTROL_FRAMES"]:
+			print(f"FAIL: {name} drew {r['frames']} frames of flight in {frames}, not {H['DEMO_CONTROL_FRAMES']}")
+			return 1
+		fps = r["frames"] * r["rate"] / r["fields"]
+		n = r["split_frames"]
+		print(f"{name}: {r['frames']} frames in {r['fields']} fields, {fps:.2f} frames a second; polygons "
+			f"{r['polys_sum']} (least {r['polys_min']}, most {r['polys_max']}); master "
+			f"{r['split_master_us'] / n / US_PER_MS:.2f} ms, slave {r['split_slave_us'] / n / US_PER_MS:.2f} ms a frame")
+		results[name] = (r, png)
+	(a, a_png), (b, b_png) = results["demo3d_frames"], results["demo3d_frames_nocull"]
+	same = [k for k in ("hold_polys", "polys_sum", "polys_min", "polys_max") if a[k] == b[k]]
+	differ = [k for k in ("hold_polys", "polys_sum", "polys_min", "polys_max") if a[k] != b[k]]
+	pictures = a_png.read_bytes() == b_png.read_bytes()
+	print(f"same: {', '.join(same) or 'nothing'}; last pictures {'the same' if pictures else 'differ'}")
+	if differ or not pictures:
+		print(f"FAIL: the cull changed {', '.join(differ + ([] if pictures else ['the picture']))}")
+		return 1
+	gain = (a["frames"] / a["fields"]) / (b["frames"] / b["fields"])
+	print(f"PASS: the cull draws the same; frame rate x{gain:.2f}")
+	return 0
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The 3D tech demo's frame rate and polygons on an emulator.")
+	parser.add_argument("folder", help="the build folder of the demo, with demo3d.cue")
+	parser.add_argument("--frames", type=int, help="frames to run (default %d)" % DEFAULT_FRAMES)
+	parser.add_argument("--alone", action="store_true",
+		help="press A in the hold: the flight is drawn by the master alone")
+	parser.add_argument("--cull", action="store_true",
+		help="the cull's control: demo3d_frames against demo3d_frames_nocull (default %d frames)" % CULL_FRAMES)
+	parser.add_argument("--out", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"demo3d: {e}")
+		return 2
+	print(f"emulator: {run}")
+
+	H = read_header(Path(__file__).resolve().parent / "demo3d.h")
+	out = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix="janus-demo3d-"))
+	out.mkdir(parents=True, exist_ok=True)
+	if args.cull:
+		if args.alone:
+			print("demo3d: --cull runs both discs split; not with --alone")
+			return 2
+		return cull(run, Path(args.folder).resolve(), args.frames or CULL_FRAMES, out, H)
+	args.frames = args.frames or DEFAULT_FRAMES
+	cue = Path(args.folder).resolve() / "demo3d.cue"
+	if not cue.is_file():
+		print(f"FAIL: no {cue}")
+		return 1
+
+	input_path = None
+	if args.alone:
+		if args.frames <= ALONE_FRAME + PRESS_FRAMES:
+			print(f"demo3d: --alone needs more than {ALONE_FRAME + PRESS_FRAMES} frames")
+			return 2
+		steps = [
+			{"frame": ALONE_FRAME - PAD_LEAD_FRAMES, "set": pad(0)},
+			{"frame": ALONE_FRAME, "set": pad(INPUT_A)},
+			{"frame": ALONE_FRAME + PRESS_FRAMES, "set": pad(0)},
+		]
+		input_path = out / "input.json"
+		input_path.write_text(json.dumps(steps, indent=1))
+
+	try:
+		r, png = run_disc(run, cue, args.frames, out, input_path, H)
+	except ValueError as e:
+		print(f"FAIL: {e}")
+		return 1
+
+	print(f"frame: {png}")
+	print(f"hold: {r['hold_polys']} polygons a frame (the still picture under the title)")
+	if r["hold_polys"] == 0:
+		print("FAIL: the hold drew no polygon")
+		return 1
+	if r["frames"] == 0 or r["fields"] == 0:
+		# A run that ends in the hold (janus check's 1200 frames) has nothing more to measure.
+		print(f"flight: not started in {args.frames} frames (still in the hold)")
+		return 0
+	if r["split_frames"] + r["alone_frames"] != r["frames"]:
+		print(f"FAIL: split {r['split_frames']} + alone {r['alone_frames']} frames is not {r['frames']}")
+		return 1
+	# The A press must have landed in the hold: the whole flight one way or the other.
+	if (r["alone_frames"] != 0) != args.alone or (r["split_frames"] != 0) == args.alone:
+		print(f"FAIL: split {r['split_frames']} and alone {r['alone_frames']} frames, not all "
+			f"{'alone' if args.alone else 'split'}")
+		return 1
+	rate = r["rate"]
+	fps = r["frames"] * rate / r["fields"]
+	print(f"flight: {r['frames']} frames in {r['fields']} fields at {rate} Hz, {fps:.2f} frames a second, "
+		f"{r['fields'] / r['frames']:.3f} fields a frame")
+	print(f"polygons a frame: mean {r['polys_sum'] / r['frames']:.1f}, least {r['polys_min']}, most {r['polys_max']}")
+	if r["split_frames"]:
+		n = r["split_frames"]
+		print(f"both SH-2s, {n} frames: master {r['split_master_us'] / n / US_PER_MS:.2f} ms, "
+			f"slave {r['split_slave_us'] / n / US_PER_MS:.2f} ms a frame")
+	if r["alone_frames"]:
+		n = r["alone_frames"]
+		print(f"master alone, {n} frames: master {r['alone_master_us'] / n / US_PER_MS:.2f} ms a frame")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())
