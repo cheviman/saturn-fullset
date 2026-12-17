@@ -5,9 +5,9 @@
  *                  rows give, through Janus's job system (cpu/job.h), and writes each way's time, each worker's
  *                  jobs and time, and the hash of what was left to VDP2 VRAM, which jobs.py reads; the pages show
  *                  the same for a console.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -213,6 +213,13 @@ _probes_run(void)
 		a->results = _results;
 		for (uint32_t w = 0; w < JOBS_BLOCK_OUT_WORDS; w++) {
 			_results[w] = (int32_t)JOBS_POISON;
+		}
+		// The results' lines into the master's cache, holding the poison: the cache doesn't take a line on a
+		// write that misses (write-through, SH7604 hardware manual 8.4.2, p.219), and the lines the rep before read
+		// may all be replaced by then, as the code's place decides (jobs.h). Every word and not one a line: the
+		// results don't start on a line.
+		for (uint32_t w = 0; w < JOBS_BLOCK_OUT_WORDS; w++) {
+			(void)((volatile const int32_t *)_results)[w];
 		}
 		_dsp_params[0][DSP_PARAM_POINTS] = _dsp_address(a->points);
 		_dsp_params[0][DSP_PARAM_RESULTS] = _dsp_address(a->results);

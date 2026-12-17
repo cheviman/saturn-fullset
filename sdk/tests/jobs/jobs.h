@@ -2,9 +2,9 @@
  *    Name:         jobs.h
  *    Description:  The job system's test disc (#49): its workload, its steps and where it leaves what it measured.
  *                  The one source for main.c and jobs.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -65,7 +65,10 @@
 //    are still in its cache. A cell of one line was replaced before the master read it (29-11-2026, the native).
 //  - The DSP's: a job only the DSP may run does the workload's first block with step rep's matrix, into results
 //    the master holds JOBS_POISON in, and the master counts the results that are what its own SH-2 code gives:
-//    all JOBS_BLOCK_OUT_WORDS only if the master purged them.
+//    all JOBS_BLOCK_OUT_WORDS only if the master purged them. The master reads the results after the poison,
+//    before posting the job, so that its cache holds their lines: which of the lines the rep before read are
+//    still in its cache depends on where the code and the data sit, and code moved by 0x44 bytes and .bss by 0x40
+//    left none (the control passed, 17-12-2026, the native; #851's join).
 #define JOBS_PROBE_REPS		8
 #define JOBS_PROBE_BASE		0x50524F00UL	/* "PRO", the rep in the low byte */
 #define JOBS_PROBE_CELL_WORDS	256
