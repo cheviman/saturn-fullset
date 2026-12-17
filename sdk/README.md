@@ -866,6 +866,10 @@ come on top of this (the SDK milestone's issues).
    checks that no value comes out wrong and that the control disc, the same byte accesses with no mask, gets some in
    each of the five (13, 139, 174, 181 and 158 on the native emulator). The library before the fix got 9, 119, 173,
    163 and 232. An NMI can't be masked: a handler of it that reads FRC can still break an access.
+   The same project's `frt_ocrs` (#854): OCRA and OCRB share one address and TOCR's OCRS picks the one it reaches
+   (11.2.7, p. 303), so `cpu_frt_oca_set` and `cpu_frt_ocb_set` mask from the select to the write. The watchdog's
+   handler calls `cpu_frt_ocb_set` while the program calls `cpu_frt_oca_set` 32768 times, and no count may land in
+   the other register; `frt_ocrs_old`, the two functions as they were, put 1398 there on the native emulator.
 
    ```
    py sdk/tests/frt_temp.py build/sdk
@@ -3382,7 +3386,10 @@ The `_old` and `_unmasked` discs link the code as it was, or without `gst_put`'s
 held over a V-blank-in that sets levels 1 and 2 up for the frame's list and VDP2's registers, 600 fields a level, every
 copy checked, and has the V-blank-in find a long copy running on levels 1 and 2 and wait for it: `scu_dma_transfer` and
 `scu_dma_config_start` mask interrupts from the level's registers to its start. `dma_race_old`, both as they were,
-must lose the copies on levels 1 and 2 and only those. `--disc` runs only the discs named.
+must lose the copies on levels 1 and 2 and only those. `dma_stale` (#851) lets a short copy's end request in after
+a long copy has started on the same level, 200 times a level: the wait for the level must return at the long copy's
+end and its callback run once, after it, since a level's end handler ignores an end while DSTA shows the level busy.
+`dma_stale_old`, the handlers as they were, must fail on all three levels. `--disc` runs only the discs named.
 
 ```
 python3 sdk/tests/dma_list.py build/sdk

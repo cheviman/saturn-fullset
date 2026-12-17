@@ -283,26 +283,48 @@ scu_dma_level_unused_get(void)
     return -1;
 }
 
+// A level's end, unless DSTA still shows the level busy (#851). The end request of a transfer that ends while the
+// master can't take it (SR's mask over the level's priority, or the V-blank-in) waits in the SH-2, which can't be made
+// to drop it (#822), and is taken once the mask comes down: after the caller has waited for the level by DSTA
+// (scu_dma_level_wait) and started the next transfer there, when it can be that one's. Taken as its end, it set the
+// level idle and called the new transfer's callback while it still ran, and scu_dma_level_wait returned before its
+// end. DSTA tells which: a level that reads interrupted, on standby or in operation (the flags scu_dma_level_wait
+// reads, SCU User's Manual, DSTA, pp. 48-49) has a transfer still to end, whose own end request comes after this one
+// is taken. Measured on the native (sdk/tests/dma_list, dma_stale: 200 passes a level, the stale request standing in
+// IST in all 600): 0 wrong with the check; with 6365bf5c's handlers (dma_stale_old) all 600 wrong, the wait back
+// before the copy's end and the callback run with the level busy and then again at its end.
+//? That a level reads stopped in DSTA by the time its own end is taken is the native's (a transfer is stopped once
+//? its last write is made, system_bus.cpp's _scuDsta); the console isn't measured. If it read busy there, its end
+//? would be ignored here: scu_dma_level_wait still returns by DSTA, but the callback would be lost.
+//? A level set up with a start factor other than "enable" may read standby between its transfers; if it does, its
+//? ends are ignored here too, and its flag and callback no longer follow them. Not measured: no library caller does
+//? that, and scu_dma_level_wait already waits on standby.
+static inline void __always_inline
+_scu_dma_level_end(scu_dma_level_t level, uint32_t busy)
+{
+    if (busy != 0x00000000) {
+        return;
+    }
+
+    _level_state.flags[level] = LEVEL_STATE_IDLING;
+
+    callback_call(&_level_state.callbacks[level]);
+}
+
 static void
 _scu_dma_level0_handler(void)
 {
-    _level_state.flags[0] = LEVEL_STATE_IDLING;
-
-    callback_call(&_level_state.callbacks[0]);
+    _scu_dma_level_end(0, scu_dma_level0_busy());
 }
 
 static void
 _scu_dma_level1_handler(void)
 {
-    _level_state.flags[1] = LEVEL_STATE_IDLING;
-
-    callback_call(&_level_state.callbacks[1]);
+    _scu_dma_level_end(1, scu_dma_level1_busy());
 }
 
 static void
 _scu_dma_level2_handler(void)
 {
-    _level_state.flags[2] = LEVEL_STATE_IDLING;
-
-    callback_call(&_level_state.callbacks[2]);
+    _scu_dma_level_end(2, scu_dma_level2_busy());
 }

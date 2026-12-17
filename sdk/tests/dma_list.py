@@ -4,10 +4,11 @@ Name:         dma_list.py
 Description:  The test of Janus's frame transfer list and libsgl's slTransferEntry (#788), and of Janus's direct copy,
               the list's longest transfer, the queue's refusals and allocators (#795-#797, #800), and of the
               library's callers of a full list and the level scu_dma_level_unused_get gives (#823, #824, #828), and of
-              copies started from main code on the levels the V-blank-in uses (#838): builds sdk/tests/dma_list's
+              copies started from main code on the levels the V-blank-in uses (#838), and of a level's end request
+              taken after its next transfer started (#851): builds sdk/tests/dma_list's
               discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.5.1
+Version:      0.6.0
 Created:      14-12-2026
 Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
@@ -18,6 +19,7 @@ Modified:     16-12-2026 (0.3.1: frames counted from power on with the console d
               16-12-2026 (0.5.0: the dma_race discs, #838; --disc)
               17-12-2026 (0.5.1: 0.4.1 and 0.5.0 joined in round sdk01-r10; dma_race's frames checked against
               #832's boot)
+              17-12-2026 (0.6.0: the dma_stale discs, #851)
 Author:       Sebastian Toyos
 
 The discs (dma_list/CMakeLists.txt):
@@ -66,6 +68,12 @@ The discs (dma_list/CMakeLists.txt):
     dma_race_old, a control: scu_dma_transfer and liblayer2d's send as they were at c5f69093, started unmasked
     (old_scu_dma_race.c, old_draw_list_work_bus.c): "race level 1", "race level 2" and "draw_list level 1" must
     fail, and only those.
+    dma_stale: on each level, 200 passes of a short copy whose end request stands behind SR's mask while a 2 KB copy
+    starts on the same level; let in, the wait for the level must return at the long copy's end and its callback
+    run once, after it (#851) (stale.c). Every check must pass.
+    dma_stale_old, a control: the level handlers as they were at 6365bf5c (old_scu_dma_stale.c), which take the
+    short copy's end as the long one's: "stale level 0", "stale level 1" and "stale level 2" must fail, and only
+    those (the "pending" ones, the race set up, pass on both).
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -95,11 +103,12 @@ FRAMES = 1380
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
 	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old", "dma_callers",
 	"dma_callers_old", "dma_text", "dma_text_old", "dma_level", "dma_level_old", "dma_level_held",
-	"dma_level_unmasked", "dma_race", "dma_race_old")
+	"dma_level_unmasked", "dma_race", "dma_race_old", "dma_stale", "dma_stale_old")
 # The discs that run longer than FRAMES: race.c's two waits of 60 fields and four races of 600 took 3002 fields after
 # its main started, near frame 900 on the ODE's boot (its "info" lines, sdk01-r10, 16-12-2026); #832's console drive
 # starts the discs 180 frames later, so they end near frame 4080
-FRAMES_OF = {"dma_race": 4400, "dma_race_old": 4400}
+# stale.c's 600 passes take one field each: its main starts near frame 1035 with #832's boot, so it ends near 1640
+FRAMES_OF = {"dma_race": 4400, "dma_race_old": 4400, "dma_stale": 2000, "dma_stale_old": 2000}
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
@@ -148,6 +157,10 @@ EXPECTED_BAD = {
 	# A V-blank-in between the registers and the start sets the level up for its own transfer, which the start
 	# starts again: the copy on level 1 or 2 doesn't arrive. Level 0 isn't the V-blank-in's
 	"dma_race_old": frozenset({"race level 1", "race level 2", "draw_list level 1"}),
+	"dma_stale": frozenset(),
+	# The short copy's end request, let in while the long copy runs, sets the level idle and calls the long copy's
+	# callback: the wait returns before its end
+	"dma_stale_old": frozenset({"stale level 0", "stale level 1", "stale level 2"}),
 }
 
 

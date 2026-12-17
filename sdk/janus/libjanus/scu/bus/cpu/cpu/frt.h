@@ -258,6 +258,9 @@ extern uint16_t cpu_frt_count_1ms_get(void);
 ///
 /// @details There is no need to explicitly return via `rte` for @p ihr.
 ///
+/// Masks interrupts from TOCR's OCRS select to the compare register's write, which share one address with the other
+/// compare's (#854), so that a handler may call cpu_frt_ocb_set() meanwhile.
+///
 /// @param count The tick count to trigger OCA on.
 /// @param ihr   The interrupt handler.
 ///
@@ -268,6 +271,9 @@ extern void cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr);
 /// @brief Set the interrupt handler for the CPU-FRT OCB interrupt.
 ///
 /// @details There is no need to explicitly return via `rte` for @p ihr.
+///
+/// Masks interrupts from TOCR's OCRS select to the compare register's write, which share one address with the other
+/// compare's (#854), so that a handler may call cpu_frt_oca_set() meanwhile.
 ///
 /// @param count The tick count to trigger OCB on.
 /// @param ihr   The interrupt handler.

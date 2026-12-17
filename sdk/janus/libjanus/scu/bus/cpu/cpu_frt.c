@@ -40,6 +40,17 @@ static void _slave_ovi_handler(void);
 
 // TIER's OVIE: the OVI interrupt's enable (SH7604 hardware manual 11.2.4, p. 300).
 #define TIER_OVIE      0x02
+// TIER's OCIAE and OCIBE: the OCIA and OCIB interrupts' enables (the same, p. 300).
+#define TIER_OCIAE     0x08
+#define TIER_OCIBE     0x04
+// FTCSR's OCFA and OCFB: compare match A's and B's flags, cleared by writing 0 (11.2.5, p. 301).
+#define FTCSR_OCFA     0x08
+#define FTCSR_OCFB     0x04
+// TOCR's OCRS, which of OCRA and OCRB the shared address reaches (0 OCRA, 1 OCRB), and OLVLA and OLVLB, the level each
+// compare match puts on its output pin (11.2.7, p. 303).
+#define TOCR_OCRS      0x10
+#define TOCR_OLVLA     0x02
+#define TOCR_OLVLB     0x01
 
 static cpu_frt_ihr_t _master_ihr_table[] = {
     __BIOS_DEFAULT_HANDLER,
@@ -129,18 +140,28 @@ cpu_frt_count_1ms_get(void)
     return counts_1ms[pal][clock_28mhz][clock_div];
 }
 
+// OCRA and OCRB share one address, and TOCR's OCRS picks the one it reaches (SH7604 hardware manual 11.2.7, p. 303;
+// 11.2, p. 297, note 2). So the select and the write it is for, with the read-modify-writes of TIER, FTCSR and TOCR
+// around them, run under one mask (#854): a handler that calls the other compare's function between them leaves
+// OCRS at its own register, and the write goes there; and a handler's change to TIER or TOCR made between one of
+// these reads and its write is written over. sdk/tests/frt_temp's frt_ocrs disc measures it. The claim stays outside:
+// the interrupt is not turned on until the second block's TIER write.
 void
 cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    /* Disable interrupt */
-    cpu_ioregs->tier &= ~0x08;
-    cpu_ioregs->ftcsr &= ~0x08;
+    uint32_t i_bits = __cpu_frt_temp_lock();
 
-    /* Select OCRA register and select output compare A match */
-    cpu_ioregs->tocr &= ~0x12;
+    /* Disable interrupt */
+    cpu_ioregs->tier &= ~TIER_OCIAE;
+    cpu_ioregs->ftcsr &= ~FTCSR_OCFA;
+
+    /* Select OCRA, and 0 output on compare match A */
+    cpu_ioregs->tocr &= ~(TOCR_OCRS | TOCR_OLVLA);
     _ocr_write(0);
+
+    __cpu_frt_temp_unlock(i_bits);
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
@@ -151,32 +172,41 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
     __compiler_membar();
 
     if ((count > 0) && (ihr != NULL)) {
-        cpu_ioregs->tocr &= ~0x10;
-        _ocr_write(count);
-
         __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
 
-        /* Compare on match A */
-        cpu_ioregs->tocr |= 0x02;
-        cpu_ioregs->tier |= 0x08;
+        i_bits = __cpu_frt_temp_lock();
+
+        cpu_ioregs->tocr &= ~TOCR_OCRS;
+        _ocr_write(count);
+
+        /* 1 output on compare match A */
+        cpu_ioregs->tocr |= TOCR_OLVLA;
+        cpu_ioregs->tier |= TIER_OCIAE;
+
+        __cpu_frt_temp_unlock(i_bits);
     }
 }
 
+// The same as cpu_frt_oca_set's, for OCRB (#854).
 void
 cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
+    uint32_t i_bits = __cpu_frt_temp_lock();
+
     /* Disable interrupt */
-    cpu_ioregs->tier &= ~0x04;
-    cpu_ioregs->ftcsr &= ~0x04;
+    cpu_ioregs->tier &= ~TIER_OCIBE;
+    cpu_ioregs->ftcsr &= ~FTCSR_OCFB;
 
-    /* Select output compare B match */
-    cpu_ioregs->tocr &= ~0x01;
+    /* 0 output on compare match B */
+    cpu_ioregs->tocr &= ~TOCR_OLVLB;
 
-    /* Select OCRB register */
-    cpu_ioregs->tocr |= 0x10;
+    /* Select OCRB */
+    cpu_ioregs->tocr |= TOCR_OCRS;
     _ocr_write(0);
+
+    __cpu_frt_temp_unlock(i_bits);
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
@@ -187,12 +217,18 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
     __compiler_membar();
 
     if ((count > 0) && (ihr != NULL)) {
-        _ocr_write(count);
-
         __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
 
-        cpu_ioregs->tocr |= 0x01;
-        cpu_ioregs->tier |= 0x04;
+        i_bits = __cpu_frt_temp_lock();
+
+        cpu_ioregs->tocr |= TOCR_OCRS;
+        _ocr_write(count);
+
+        /* 1 output on compare match B */
+        cpu_ioregs->tocr |= TOCR_OLVLB;
+        cpu_ioregs->tier |= TIER_OCIBE;
+
+        __cpu_frt_temp_unlock(i_bits);
     }
 }
 
@@ -293,18 +329,14 @@ _frt_ovi_handler(cpu_frt_ihr_t *ihr_table)
 }
 
 // OCRA or OCRB, whichever TOCR's OCRS picks: they share the two addresses. Their writes go through TEMP as FRC's
-// (#837, cpu/frt.h).
+// (#837, cpu/frt.h). The caller masks interrupts, from OCRS's select to here (#854).
 static void
 _ocr_write(uint16_t count)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    const uint32_t i_bits = __cpu_frt_temp_lock();
-
     cpu_ioregs->ocrah = (uint8_t)(count >> 8);
     cpu_ioregs->ocral = (uint8_t)(count & 0xFF);
-
-    __cpu_frt_temp_unlock(i_bits);
 }
 
 static cpu_frt_ihr_t *

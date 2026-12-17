@@ -3,13 +3,15 @@
 #               over it; of #795-#797 and #800: Janus's direct copy, the list's longest transfer, the queue's
 #               refusals and allocators; and of #823, #824 and #828: the library's callers of a full list, and the
 #               level scu_dma_level_unused_get gives; and of #838: copies started from main code on the levels the
-#               V-blank-in uses. sdk/tests/dma_list.py configures it and reads its discs' debug port.
-# Version:      0.5.0
+#               V-blank-in uses; and of #851: a level's end request taken after its next transfer started.
+#               sdk/tests/dma_list.py configures it and reads its discs' debug port.
+# Version:      0.6.0
 # Created:      14-12-2026
 # Modified:     15-12-2026 (0.2.0: the dma_direct discs, #795-#797, #800)
 #               15-12-2026 (0.3.0: dma_direct_enqueue_old, #809's control)
 #               16-12-2026 (0.4.0: the dma_callers, dma_text and dma_level discs, #823, #824, #828)
 #               16-12-2026 (0.5.0: the dma_race discs, #838)
+#               17-12-2026 (0.6.0: the dma_stale discs, #851)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -163,9 +165,24 @@ saturn_add_disc(dma_race_old
 )
 target_compile_definitions(dma_race_old PRIVATE DMA_RACE_OLD)
 
+# dma_stale (stale.c): on each level, a short copy's end request left standing behind SR's mask while a 2 KB copy
+# starts on the same level, then let in: the wait for the level returns at the long copy's end and its callback runs
+# once, after it (#851). dma_stale_old, the control: the level handlers as they were at 6365bf5c
+# (old_scu_dma_stale.c), which take the short copy's end as the long one's.
+saturn_add_disc(dma_stale
+	SOURCES stale.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+saturn_add_disc(dma_stale_old
+	SOURCES stale.c old_scu_dma_stale.c
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_stale_old PRIVATE DMA_STALE_OLD)
+
 # The old_*.c files and gst_held.c include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
 set(_janus "${SATURN_SDK}/janus")
-foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked dma_race dma_race_old)
+foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked dma_race dma_race_old
+		dma_stale_old)
 	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
 		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp"
 		"${_janus}/liblayer2d")
