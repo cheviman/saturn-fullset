@@ -14342,3 +14342,40 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     none, and collects none unoptimized), #843 (the SCU's hold after a source is taken, its reach and end, the rise
     read under SR 15: scu_mask_chg 0.3.0, with scu_dma_off 0.2.0 in the same console trip), #850 (compress's control
     counts the perf counter's overflow handler).
+- **Round sdk01-r10, 17-12-2026** (#837, #838: 2 issues closed).
+  - **Branches and merges:**
+    - Two branches cut from emu-join c5f69093: s10-frt 6fa589e1 (#837) and s10-dma 9d96b03f (#838).
+    - Both were merged into `emu-join`, in s484c's join worktree, over round sdk01-r9's push 114c5e85.
+    - The one conflict was dma_list.py's header (main's 0.4.1 against the branch's 0.5.0), joined as 0.5.1. dma_race's 4400 frames were checked against #832's later boot (the race ends near frame 4080).
+    - The coordinator's commits: 2b52becd (vdp1_timing 0.1.1, below) and this entry.
+  - **Decided in the round:**
+    - #837: `cpu_frt_count_get`/`_set`, `cpu_frt_input_capture_get` and the OCRA/OCRB writes raise SR's I bits to 15 around their two byte accesses through TEMP (SH7604 hardware manual 11.3, p. 304), then restore them. OCRA/B reads don't go through TEMP and are untouched. The NMI can't be masked: a handler of it that reads FRC can still tear an access, and that is documented.
+    - #837, measured on the native, which models TEMP (#313), so no console disc was built. Test frt_temp: a WDT handler reads FRC while main code makes 32768 passes per case. The cases are FRC read, FRC write, ICR read, OCRA write and OCRB write:
+      - with the fix, 0 wrong values in every case;
+      - on c5f69093's library, 9, 119, 173, 163 and 232 wrong.
+    - #838: `scu_dma_transfer` (through the new `scu_dma_config_start`) and liblayer2d's send wait for the level with interrupts unmasked, then mask them from the level's registers to its start. Levels 1 and 2 stay usable from main code.
+    - #838, measured with test dma_race, whose hold forces the V-blank-in into the window (600 fields a level):
+      - with the fix, 0 lost on levels 0, 1 and 2 and through draw_list;
+      - the control (dma_race_old) loses 600 of 600 on 1, 2 and draw_list.
+    - #838's cost: libsgl's "send 32 sprites and a cube" goes from 1222 to 1390 cycles (+168), one run each, not interleaved. It is not optimized: correctness first, and 168 cycles is under 0.04% of a field.
+    - vdp1_timing compares its runs with console figures taken by vdp1_timing 0.1.0, whose poll loop read FRC through the unmasked `cpu_frt_count_get`. #837's masked read lengthens a pass (SPR64_M0: 1300 reads to 1098) and moves where in it FRC is sampled. SPR64_M1, already at 144 of 165 at 114c5e85, came out at 192 of 178 and failed.
+    - 0.1.1 sets and reads FRC with its own two byte accesses, the loop the console ran. TEMP can't be torn there, because the runs go with every interrupt masked (MASK_ALL). On the native, every case gives 114c5e85's figures again (SPR64_M1 92216-92224, 1304 reads, 144 of 165). The control is caught (123 runs, no draw end). Only vdp1_timing.cd and vdp1_timing_no_end.cd move. On Linux too: 88 s, the same 678 hashes as Windows.
+  - **Measured:**
+    - Windows, at a28d6596: build, 678 programs hashed, 678 of 678 moved since 114c5e85 (`cpu_frt_init` and `scu_dma_transfer` are in every program).
+    - Every emulator check and the external projects ran in three lanes plus ext, 107 min. There was no pc lane and no ctest: the round changes no host code and not emu/. Counts: emu1 118 ok, 14 known, 3 FAIL; emu2 116, 17, 4; emu3 131, 10, 0; ext 14, 0, 0.
+    - The failures:
+      - compress's ctl vdp2, 1.37% over its 1% (#850, as round sdk01-r9);
+      - cd_replay's CTL, D8, D4, D1, D0 and FAR (#652, #833, as on origin/main);
+      - vdp1_timing (above);
+      - the known crash.py (#679), bus_timing (#347), the sh2_divu edges control and fix16_mat33_cxx (#841).
+    - Linux (WSL, 1567 s): the same 678 hashes as Windows. docs check, frt_temp, dma_list, isr_setters, isr_race, field_length, vdp_frame, vdp_sync, smpc_intback_p2md, sgl_system, sgl_list, sgl_system --intf-only, intback_after and field_wait all exit 0.
+  - **Not run:**
+    - macOS.
+    - The console: #837 needed no disc; the free race of #838 is #852.
+    - The test games: emu/ didn't change.
+    - The pc lane and the emulator's ctest.
+  - **Filed:**
+    - #851: a stale SCU DMA end interrupt marks a level idle while its next transfer runs.
+    - #852: the free config-to-start race's rate on the console, and the native against it.
+    - #853: dispoff and perf_meter still work around a missing TEMP.
+    - #854: `cpu_frt_oca_set`/`ocb_set` select OCRA or OCRB through TOCR's OCRS outside the mask.
