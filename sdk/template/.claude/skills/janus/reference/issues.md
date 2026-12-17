@@ -56,7 +56,7 @@ What the project does until then, or "none: the work waits".
 
 - **With the emulator's MCP** (preferred when the emulator has evidence to add): the `propose_issue` tool, with
   `title` (the draft's first line), `milestone`, `needed` ("What was needed", with the workaround's line at its
-  end), `where` ("Where it came up") and `done_when` ("Done when"); `dump` adds memory ranges (`[{"address": "06018be8",
+  end), `where` ("Where it came up") and `done_when` ("Done when"); `dump` adds memory ranges (`[{"address": "060a1230",
   "length": 48}]`). It writes a folder under `proposals/` in the project with `body.md`, both SH-2s' registers and
   last PCs and a screenshot. Never pass `file: true` unless the user asks: filing is theirs.
 - **Without it** (nothing loaded, or a build-time gap): write the draft as `proposals/<short-name>.md` in the
