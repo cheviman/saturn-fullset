@@ -5645,8 +5645,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     not DRDY, and the console's block takes 46-125 FRT ticks to DRDY (cd_reads above): an EHST of the last End Data
     Transfer that comes after the 0x63 has cleared it, or a DRDY of it that comes after Janus cleared it, ends the
     wait early. Since 16-12-2026 the 0x63 clears DRDY too and the transfer waits for DRDY alone (the DMAC variant
-    already did). //? Which flag it was isn't measured: stream.c 0.2.4 counts the sectors whose first 0x63 found EHST
-    down or DRDY up (xfer_ehst_down, xfer_drdy_up), and music 0.1.6 shows them.
+    already did). stream.c 0.2.4 counts the sectors whose first 0x63 found EHST down or DRDY up (xfer_ehst_down,
+    xfer_drdy_up). On the console (music 0.1.6 on a CD-R, same Model 2, 16-12-2026), with the fix, after 460 sectors
+    (four loop jumps): 0 bad frames, nothing read again, no underrun, 42 waits at most 12 in a row; EHST was still
+    down before 224 of those 0x63s and DRDY up before none. So no stale DRDY was left to end the wait, and the flag
+    that ended libyaul's wait early was the last End Data Transfer's EHST, rising after the 0x63 had cleared it.
   - **The loop goes to the sample**: the frame with `loop_start` is read and decoded from its first sample, and the ones
     before it aren't heard, in the same share of time an update has for any other. So a loop has a frame (5,120
     samples) or more. //? A short loop also makes the drive seek at each turn.
