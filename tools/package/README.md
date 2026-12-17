@@ -31,6 +31,14 @@ py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> 
 
 (`python3` outside Windows).
 
+- checks the licence files of the third-party code the emulator's programs link (#873), before anything else: it
+  configures `emu/` (or, for a `--headless` or `--window` given, configures again the build folder the program is in)
+  with CMake's file API query in place, and [`emu_licenses.py`](emu_licenses.py) reads which source files
+  `chevoz_headless` and `chevoz` compile, theirs and their dependencies'. For a source under a `third_party/<name>/`
+  folder, the licence files (package.py's `LICENSE_NAMES`, as git tracks them, submodules included) of that folder
+  and of every folder down to the source apply to it. One of them missing from this tree stops the package, naming
+  it; so does linked code with no licence file at all, a submodule under `emu/` not checked out, and, after the
+  licences are gathered, one of those files missing from `share/janus/licenses`;
 - copies the two toolchains (leaving out crosstool-ng's build.log.bz2);
 - builds `tools/` with the platform's compiler and installs it (on Windows MSVC's runtime linked statically, /MT,
   since a clean Windows has no Visual C++ Redistributable; on macOS both architectures from macOS 12, the Intel Mac's
@@ -123,7 +131,13 @@ The release that attaches them is #668.
 ```
 py tools/package/tests/lipo_merge_test.py
 py tools/package/tests/sources_test.py
+py tools/package/tests/emu_licenses_test.py <emu build>
 ```
 
 lipo_merge_test checks what lipo_merge.py decides for each file with a fake lipo, so it runs where there is no Mac.
 sources_test runs sources.py on the tree as checked out, with a made-up manifest, and its two controls.
+emu_licenses_test takes a build of `emu/` with `CHEVOZ_WINDOW=ON` and its two programs built: the build's list holds
+SDL3's, Dear ImGui's and libchdr's own licence files (emu/CMakeLists.txt builds the three in) and not those of code in
+the same submodules no target compiles (ImGui's examples, SDL's tests); package.py over the two programs gets past the
+licences and stops at the missing toolchain; its control takes `emu/third_party/SDL/LICENSE.txt` away for one run
+(renamed with `.away-873`, put back after) and package.py must refuse, naming it.

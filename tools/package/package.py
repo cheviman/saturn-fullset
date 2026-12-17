@@ -5,9 +5,10 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
               with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.0
+Version:      0.2.1
 Created:      12-12-2026
-Modified:     13-12-2026 (0.2.0: chevoz, the window, beside the headless, #739; Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
+Modified:     17-12-2026 (0.2.1: refuses when a licence file of third-party code the emulator links is missing, #873),
+              13-12-2026 (0.2.0: chevoz, the window, beside the headless, #739; Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
               one)
 Author:       Sebastian Toyos
 
@@ -36,6 +37,10 @@ A Linux package runs on the glibc of the machine its programs were built on or a
 on Ubuntu 22.04 (glibc 2.35, #723), and tools/package/glibc_ceiling.py's ceiling is checked on every 64-bit program
 of the stage. --allow-newer-glibc packages one over it anyway (built on a newer machine, for a try there); its
 manifest then says "glibc": {"within": false}, and a release refuses it (check_sources.py).
+
+The emulator's two programs carry third-party code (SDL3, Dear ImGui, libchdr and its codecs), and the package is not
+made when a licence file of code they link is missing from this tree (#873): emu_licenses.py asks their build which
+sources they compile, through CMake's file API. A --headless or --window given is asked of the build folder it is in.
 """
 
 import argparse
@@ -56,6 +61,7 @@ import time
 import zipfile
 from pathlib import Path
 
+import emu_licenses
 import glibc_ceiling
 
 REPO = Path(__file__).resolve().parents[2]
@@ -292,6 +298,40 @@ def read_install_manifest(build, prefix):
 	return files
 
 
+def build_of(program):
+	"""The CMake build folder a built program is in: the first folder above it with a CMakeCache.txt."""
+	for folder in Path(program).resolve().parents:
+		if (folder / "CMakeCache.txt").is_file():
+			return folder
+	raise SystemExit(f"package: {program} is not inside a CMake build folder, so its build can't say which third-party "
+		"code it links (#873): give the program from the folder it was built in")
+
+
+def emu_submodules_missing():
+	"""The submodules under emu/ that are not checked out ('-' in git submodule status)."""
+	out = git("submodule", "status", "--", "emu")
+	return [line.split()[1] for line in out.splitlines() if line.startswith("-")]
+
+
+def check_emu_licenses(builds, cmake):
+	"""The licence files of the third-party code the emulator's programs link, from each build's file API (#873);
+	refuses, naming each one, when this tree lacks one. builds: [(build folder, its targets, configured just now)]."""
+	need, unlicensed = set(), set()
+	for build, targets, fresh in builds:
+		if not fresh:
+			emu_licenses.refresh(build, cmake)
+		n, u, how = emu_licenses.required(build, LICENSE_NAMES, targets)
+		log(f"package: {', '.join(targets)} in {build} link code under {len(n)} licence files (known by {how})")
+		need.update(n)
+		unlicensed.update(u)
+	bad = [f"{rel} is missing: a licence file of third-party code the emulator links" for rel in
+		emu_licenses.missing(sorted(need), REPO)]
+	bad += [f"{rel}: the emulator links code from it and it has no licence file" for rel in sorted(unlicensed)]
+	if bad:
+		raise SystemExit("package: the emulator's third-party licences are not all there (#873):\n  " + "\n  ".join(bad))
+	return sorted(need)
+
+
 def find_built(build, name):
 	hits = sorted(p for p in Path(build).rglob(name) if p.is_file())
 	if not hits:
@@ -456,6 +496,28 @@ def main(argv):
 	started = time.monotonic()
 	log(f"package: {name} from {commit}{' (dirty tree)' if dirty else ''}")
 
+	# The emulator's licences first (#873): what its programs link is known from their build's configure, and a
+	# package without one of those licence files is not made, so it is said before the long steps.
+	host = cmake_host_args(plat)
+	headless_name = HEADLESS_NAME + spec["exe"]
+	window_name = WINDOW_NAME + spec["exe"]
+	targets = [t for t, given in ((HEADLESS_NAME, args.headless), (WINDOW_NAME, args.window)) if not given]
+	emu_build = work / "emu"
+	with Stage("emulator's licences"):
+		builds = []
+		if targets:
+			absent = emu_submodules_missing()
+			if absent:
+				raise SystemExit("package: the emulator's build needs these submodules, with their code and licence files "
+					"(#873): " + ", ".join(absent) + " (git submodule update --init " + " ".join(absent) + ")")
+			emu_licenses.ask(emu_build)
+			run([cmake, "-S", REPO / "emu", "-B", emu_build, "-DCHEVOZ_WINDOW=ON", *host])
+			builds.append((emu_build, targets, True))
+		for target, given in ((HEADLESS_NAME, args.headless), (WINDOW_NAME, args.window)):
+			if given:
+				builds.append((build_of(given), [target], False))
+		emu_licences = check_emu_licenses(builds, cmake)
+
 	# The toolchains: built from this commit's recipe, and every package's tarball at hand.
 	recipe_matches = True
 	toolchains = {}
@@ -485,7 +547,6 @@ def main(argv):
 		copy_toolchain(toolchains["m68k-elf"]["root"], stage / "m68k-elf", keep_links)
 	toolchain_files = set(walk_files(stage))
 
-	host = cmake_host_args(plat)
 	tools_build = work / "tools"
 	with Stage("host tools"):
 		run([cmake, "-S", REPO / "tools", "-B", tools_build, *host])
@@ -519,15 +580,11 @@ def main(argv):
 		if extra:
 			raise SystemExit(f"package: nosys/install.cmake wrote more than its two files: {sorted(extra)[:8]}")
 
-	headless_name = HEADLESS_NAME + spec["exe"]
-	window_name = WINDOW_NAME + spec["exe"]
 	with Stage("emulator"):
-		# The two programs from one build of emu/: the window's SDL3 and Dear ImGui are its pinned submodules, built
-		# statically into chevoz (CHEVOZ_WINDOW), so it needs nothing installed but the system's graphics drivers.
-		targets = [t for t, given in ((HEADLESS_NAME, args.headless), (WINDOW_NAME, args.window)) if not given]
-		emu_build = work / "emu"
+		# The two programs from one build of emu/ (configured with the licences' check above): the window's SDL3 and
+		# Dear ImGui are its pinned submodules, built statically into chevoz (CHEVOZ_WINDOW), so it needs nothing
+		# installed but the system's graphics drivers.
 		if targets:
-			run([cmake, "-S", REPO / "emu", "-B", emu_build, "-DCHEVOZ_WINDOW=ON", *host])
 			run([cmake, "--build", emu_build, "--config", "Release", "--target", *targets, "--parallel"])
 		headless = args.headless.resolve() if args.headless else find_built(emu_build, headless_name)
 		window = args.window.resolve() if args.window else find_built(emu_build, window_name)
@@ -553,6 +610,12 @@ def main(argv):
 
 	with Stage("licenses and manifest"):
 		gather_licenses(stage)
+		# Every licence file the check above asked for, in the package: one under a folder LICENSE_ROOTS doesn't walk
+		# would be left out by gather_licenses.
+		left_out = [rel for rel in emu_licences if not (stage / "share/janus/licenses" / rel).is_file()]
+		if left_out:
+			raise SystemExit("package: these licence files of the emulator's third-party code were not gathered (a folder "
+				"LICENSE_ROOTS lacks, #873):\n  " + "\n  ".join(left_out))
 		repo_archive = f"saturn-fullset-{commit[:12]}.tar.xz"   # tools/package/sources.py's name for it
 		ours = {"commit": commit, "sources": [{"file": repo_archive}]}
 		components = []
