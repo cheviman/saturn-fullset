@@ -303,8 +303,12 @@ come on top of this (the SDK milestone's issues).
    must fail with the text `features.py` names for it, so one that asserts or doesn't start fails the script. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
    one at it, which must run; `sheet_align`'s past disc is a sheet padded to 8 bytes, as satasset padded one before
    #352, whose frame 1 the draw list refuses. `cost.py` prints the cycles of `game2d.h`, with a loop of known cycles as its
-   control. In the controls below, one value changes and the check must fail on what it moves. The music, the
-   Pong and the sounds are checked on the native only:
+   control. `ember_tide.py` plays EMBER TIDE, the SDK's small game (#664, `samples/ember_tide`), with two scripts of
+   buttons: the stage to its game over, and the practice that starts at the lighthouse-machine. Every field the
+   native shows during play must be a new frame (`--frame-hashes`: 60 frames a second), the title's music and the
+   bolts must key on, and the stage must end on GAME OVER; its control waits a field more each frame. In the
+   controls below, one value changes and the check must fail on what it moves. The music, the Pong, EMBER TIDE and
+   the sounds are checked on the native only:
 
    ```
    py sdk/tests/game2d/primitives.py build/sdk/samples/primitives/primitives.cue
@@ -316,6 +320,8 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
    py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
    py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 147 of the match differs"
+   py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide.cue
+   py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide_control.cue --expect-fail pace
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
