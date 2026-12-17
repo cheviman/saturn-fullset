@@ -327,6 +327,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
    ```
 
+   `tile_map_example.py` compiles `game2d.h`'s `loadTileMap` example as written, at file scope, beside a tile map
+   satasset converted with the same symbol, and checks that `TileMapAsset`'s comment lists every name satasset's
+   header for it declares and that no tile map example passes one of them (#855). Its control is `game2d.h` before
+   #855, whose example named its `TileMap` `level_map`, satasset's array of the map's pattern names:
+
+   ```
+   py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc>
+   git show 0621717e:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
+   py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc> --header <folder>/game2d.h --expect-fail "conflicting type"
+   ```
+
    The fades and windows test (#127) draws one scene of `tests/fx/scenes.h` a disc, `fx_0` to `fx_28`: a
    striped cell plane with a sprite over it, and in each scene a step of a fade to black or to white
    (`fade.h`), W0, W1, the sprite window or the line window hiding the plane or the sprite, inside or
