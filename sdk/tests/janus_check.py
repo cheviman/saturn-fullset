@@ -4,10 +4,12 @@ Name:         janus_check.py
 Description:  janus check on a project made by an installed Janus's janus new (#658): the fresh project passes;
               the control, the same project with one line of its text changed, fails, and the frame and the picture
               it writes show the difference; janus check --accept takes that frame, and the project passes again.
-              Before the check, the project must hold the template's agent skill, byte for byte (#52).
-Version:      0.2.0
+              Before the check, the project must hold the template's agent skill, byte for byte (#52). With its
+              check/expected.png taken away, the check must still run, write the frame and fail with "no expected
+              frame yet", and --accept must take that frame, the template's dot for dot (#860).
+Version:      0.3.0
 Created:      12-12-2026
-Modified:     17-12-2026 (0.2.0: the project's agent skill, #52), 16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     17-12-2026 (0.3.0: a project with no expected frame yet, #860; 0.2.0: the project's agent skill, #52), 16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               12-12-2026
 Author:       Sebastian Toyos
 
@@ -100,6 +102,36 @@ def main():
 			return 1
 		print("janus_check: the fresh project passes")
 
+		# A project's first check, with no expected frame yet (#860): it runs, writes the frame and fails naming it;
+		# --accept takes that frame, which must be the template's, hello's frame (the reference), dot for dot.
+		expected_png = project / "check" / "expected.png"
+		frame = project / "build" / "check" / "frame.png"
+		w, h, template_frame = framecheck.read_rgba(expected_png)
+		expected_png.unlink()
+		frame.unlink(missing_ok=True)
+		r = run(check, project)
+		if r.returncode != 1 or not re.search(r"^FAIL: no expected frame yet: look at .+ and --accept", r.stdout, re.M) \
+				or not frame.is_file():
+			print("FAIL: with no check/expected.png, janus check does not run, write build/check/frame.png and fail "
+				"with \"no expected frame yet: look at ... and --accept\"")
+			print(buildlog.command_failure(check, r))
+			return 1
+		print("janus_check: with no expected.png the check runs, writes the frame and says there is no expected one yet")
+		cmd = check + ["--accept"]
+		r = run(cmd, project)
+		if r.returncode != 0 or not expected_png.is_file() or expected_png.read_bytes() != frame.read_bytes():
+			print("FAIL: --accept did not write the first frame as check/expected.png")
+			print(buildlog.command_failure(cmd, r))
+			return 1
+		fw, fh, accepted = framecheck.read_rgba(expected_png)
+		differ = (fw, fh) != (w, h) or any(
+			template_frame[i + 3] and any((accepted[i + c] >> 3) != (template_frame[i + c] >> 3) for c in range(3))
+			for i in range(0, w * h * 4, 4))
+		if differ:
+			print("FAIL: the frame --accept took is not the template's expected frame")
+			return 1
+		print("janus_check: --accept takes the first frame, the template's dot for dot")
+
 		# The control: one line of its text changed fails, and what it writes shows where.
 		main_c = project / "main.c"
 		text = main_c.read_text(encoding="utf-8")
@@ -119,7 +151,6 @@ def main():
 			print(buildlog.command_failure(check, r))
 			return 1
 		count = int(m.group(1))
-		frame = project / "build" / "check" / "frame.png"
 		diff = project / "build" / "check" / "diff.png"
 		w, h, got = framecheck.read_rgba(frame)
 		dw, dh, marks = framecheck.read_rgba(diff)

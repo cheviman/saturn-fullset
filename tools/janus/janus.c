@@ -5,9 +5,10 @@
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739).
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      18-11-2026
- *    Modified:     14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
+ *    Modified:     17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
+ *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
  *                  (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and framecheck, #658),
  *                  26-11-2026
@@ -52,7 +53,7 @@ extern char **environ;
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.4.1"
+#define JANUS_TOOL_VERSION "0.4.2"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
@@ -1571,7 +1572,14 @@ static int cmd_check(const char *root, int argc, char **argv)
 	fc_lines lines = { 0 };
 	if (!expected || !frame || !diff || !out_dir || !build_dir) goto out;
 
-	if (fc_load_expected(expected, &e, err, sizeof(err)) != 0) {
+	/* expected.json first, its png apart: a project's first check has no expected frame yet, and must still run to
+	   write the frame --accept takes (#860). A png that is there but can't be read stops the check, as before. */
+	if (fc_load_expected_json(expected, &e, err, sizeof(err)) != 0) {
+		fprintf(stderr, "janus: %s\n", err);
+		goto out;
+	}
+	int no_png_yet = e.png_path && !path_exists(e.png_path);
+	if (!no_png_yet && !accept && fc_load_png(&e, err, sizeof(err)) != 0) {
 		fprintf(stderr, "janus: %s\n", err);
 		goto out;
 	}
@@ -1667,7 +1675,12 @@ static int cmd_check(const char *root, int argc, char **argv)
 	int ok = fc_check(&e, w, h, rgba, &lines, marks);
 	if (ok < 0) goto out;
 	print_lines(&lines);
-	if (ok) {
+	if (no_png_yet) {
+		/* The regions, if any, were checked above; the frame has nothing to be checked against until it is
+		   looked at and accepted. */
+		printf("FAIL: no expected frame yet: look at %s and --accept it, which writes %s\n", frame, e.png_path);
+		rc = 1;
+	} else if (ok) {
 		printf("PASS: %s, %ld frames, against %s\n", cue, e.frames, expected);
 		rc = 0;
 	} else {

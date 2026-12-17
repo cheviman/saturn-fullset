@@ -1409,7 +1409,9 @@ frames (the program leaves the BIOS near frame 855). `janus check` runs the buil
 the last frame with it, with the same code `tests/framecheck.py` judges with (`janus framecheck`,
 [`../tools/frame/framecheck.c`](../tools/frame/framecheck.c)): PASS, or FAIL with `build/check/frame.png`, the
 frame it got, and `build/check/diff.png`, where it differs (in magenta), and the count of differing pixels. When the
-program changes, look at `build/check/frame.png` and `janus check --accept` makes it the expected frame. Where the
+program changes, look at `build/check/frame.png` and `janus check --accept` makes it the expected frame. A project
+whose `expected.json` names a png that isn't there yet (its first check) still runs: it writes `build/check/frame.png`
+and fails with "no expected frame yet: look at ... and --accept", and `--accept` takes that frame (#860). Where the
 headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
 `tests/emulator.example.ini`'s sections, paths relative to the file; `--config` or `JANUS_EMULATOR_INI` name another,
 and the install's `share/janus/emulator.ini` is the last one looked for. With no `[emulator] native` the headless is
@@ -3807,7 +3809,9 @@ python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
 
 That a `janus new` project passes `janus check`, and that the same project with its first line of text changed
 fails it, with every differing pixel in the text's row marked in `diff.png` and counted, and passes again after
-`janus check --accept` (#658). The emulator.ini is `janus check`'s, its paths absolute or from its own folder:
+`janus check --accept` (#658). Before the changed line, the project's `check/expected.png` is taken away: the check
+must still run, write the frame and fail with "no expected frame yet", and `--accept` must write that frame back
+equal to the template's, dot for dot (#860). The emulator.ini is `janus check`'s, its paths absolute or from its own folder:
 
 ```
 python3 sdk/tests/janus_check.py <folder> <emulator.ini>
