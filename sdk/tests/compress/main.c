@@ -8,9 +8,11 @@
  *                  sdk/tests/compress.py, and shows it on the screen for a console with no link. While it
  *                  measures, the back screen's bars say the phase and the file (compress_test.h); built with
  *                  COMPRESS_TRACE the display never goes off and a line of text names each step before it runs.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      29-11-2026
- *    Modified:     30-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
+ *    Modified:     17-12-2026 (0.2.3: the memcpy control's windows at SR mask 15, so the FRT's overflow handler never runs
+ *                  inside one, and the wrap control that proves it, #850),
+ *                  30-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
  *                  black for long, with the display off from the start and nothing drawn before the end; 0.2.1: the
  *                  memcpy control against the console's figures, and a file page's rows within 40 columns; 0.2.2:
  *                  memalign from Janus's <malloc.h>, #334)
@@ -44,7 +46,9 @@ _Static_assert(COMPRESS_BACK_SLOT0 + CORPUS_FILES * COMPRESS_BACK_SLOT_LINES <= 
 #define PATH_MAX_LENGTH	32
 
 // The FRT's interrupt only, as frt_perf's FRT_ONLY case: the CPU at 14 lets the OVI (15) count the wraps, and
-// the SCU masked keeps its V-BLANK-IN (also 15 on the master) out of the time.
+// the SCU masked keeps its V-BLANK-IN (also 15 on the master) out of the time. The unpacking's windows last many
+// wraps, so they need it: the handler's ticks, about one in 4000 of a wrap, stay in them. The memcpy control's windows
+// don't (compress_test.h's COMPRESS_CTL_MASK).
 #define MASK_FRT_ONLY	14
 
 static cpu_perf_t _perf;
@@ -56,12 +60,12 @@ static uint8_t _saved_cpu_mask;
 static uint32_t _saved_scu_mask;
 
 static void
-_quiet_begin(void)
+_quiet_begin(uint8_t cpu_mask)
 {
 	_saved_scu_mask = scu_ic_mask_get();
 	scu_ic_mask_set(SCU_IC_MASK_ALL);
 	_saved_cpu_mask = cpu_intc_mask_get();
-	cpu_intc_mask_set(MASK_FRT_ONLY);
+	cpu_intc_mask_set(cpu_mask);
 	cpu_perf_clear(&_perf);
 	cpu_perf_start(&_perf);
 }
@@ -237,23 +241,73 @@ _control_memcpy(void)
 		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 
-		_quiet_begin();
+		_quiet_begin(COMPRESS_CTL_MASK);
 		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
 			(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 		}
 		const uint32_t full = _quiet_end();
 
-		_quiet_begin();
+		_quiet_begin(COMPRESS_CTL_MASK);
 		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
 			(void)memcpy(dst, src, COMPRESS_CTL_SIZE / 2);
 		}
 		const uint32_t half = _quiet_end();
+
+		// At mask 15 a window counts one wrap at most (compress_test.h): a longer one reads wrong, not slow.
+		if (full >= COMPRESS_FRC_TICKS) {
+			_failures++;
+		}
 
 		RECORD[COMPRESS_W_CTL + 2 * d] = full;
 		RECORD[COMPRESS_W_CTL + 2 * d + 1] = half;
 	}
 
 	free(hwram);
+	free(src);
+}
+
+// The wrap control (#850): the memcpy control's whole-copies window to high work RAM twice, once with FRC set to 0, so
+// the wrap is past the window, and once with FRC set so that the wrap falls in the window's middle, as the VDP2's
+// window fell on it in the join that found the handler's ticks in a figure. FRC is set to a value before the window
+// starts, and cpu_perf_start reads it after: the interval is what it counts from there. The two must be within
+// COMPRESS_WRAP_TOLERANCE_TICKS (compress.py); at COMPRESS_CTL_MASK 14 the second holds the overflow handler.
+static void
+_control_wrap(void)
+{
+	uint8_t * const src = memalign(16, COMPRESS_CTL_SIZE);
+	uint8_t * const dst = memalign(16, COMPRESS_CTL_SIZE);
+
+	assert(src != NULL && dst != NULL);
+	for (uint32_t i = 0; i < COMPRESS_CTL_SIZE; i++) {
+		src[i] = (uint8_t)(i * 7 + 1);
+	}
+
+	TRACE("wrap", NONE, NONE, NONE, NONE);
+	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+
+	uint32_t ticks[2] = { 0, 0 };
+
+	for (uint32_t w = 0; w < 2; w++) {
+		// The first pass starts FRC at 0; the second starts it half of what the first took short of the wrap, so
+		// the wrap falls in the middle of the window.
+		cpu_frt_count_set((uint16_t)((w == 0) ? 0 : (COMPRESS_FRC_TICKS - ticks[0] / 2)));
+
+		_quiet_begin(COMPRESS_CTL_MASK);
+		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
+			(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+		}
+		ticks[w] = _quiet_end();
+	}
+
+	// The first window must be one the half can be taken of, and well under a wrap.
+	if (ticks[0] == 0 || ticks[0] >= COMPRESS_FRC_TICKS / 2) {
+		_failures++;
+	}
+	RECORD[COMPRESS_W_WRAP] = ticks[0];
+	RECORD[COMPRESS_W_WRAP + 1] = ticks[1];
+
+	free(dst);
 	free(src);
 }
 
@@ -356,7 +410,7 @@ _unpack_timed(uint32_t f, uint32_t c, uint32_t d, uint32_t rep)
 	_guard_fill(out, size);
 	cpu_cache_purge();
 
-	_quiet_begin();
+	_quiet_begin(MASK_FRT_ONLY);
 	const int32_t r = _unpack(c, _buf, _size[c], out, size);
 	rec[COMPRESS_C_UNPACK + d * COMPRESS_REPS + rep] = _quiet_end();
 
@@ -531,6 +585,14 @@ _page_controls(void)
 		    (unsigned long)(e % X100), (unsigned long)(err / X100), (unsigned long)(err % X100),
 		    (err <= COMPRESS_CTL_TOLERANCE_X100) ? "ok" : "OFF");
 	}
+	{
+		const uint32_t off = RECORD[COMPRESS_W_WRAP];
+		const uint32_t on = RECORD[COMPRESS_W_WRAP + 1];
+		const uint32_t diff = (on > off) ? (on - off) : (off - on);
+
+		dbgio_printf(AT(9, 1) "wrap off %lu on %lu %s", (unsigned long)off, (unsigned long)on,
+		    (diff <= COMPRESS_WRAP_TOLERANCE_TICKS) ? "ok" : "OFF");
+	}
 	dbgio_printf(AT(10, 1) "flipped byte: 1 crc 2 refused 3 MISSED");
 	for (uint32_t c = 0; c < COMPRESS_CANDS; c++) {
 		dbgio_printf("\x1b[%lu;1H%-6s %lu", (unsigned long)(11 + c), _cand_names[c],
@@ -654,6 +716,7 @@ main(void)
 
 	_progress(PH_MEMCPY, 0);
 	_control_memcpy();
+	_control_wrap();
 
 	for (uint32_t f = 0; f < CORPUS_FILES; f++) {
 		RECORD[COMPRESS_W_FILE0 + f * COMPRESS_FILE_WORDS + COMPRESS_F_SIZE] = corpus[f].size;

@@ -2,9 +2,11 @@
  *    Name:         compress_test.h
  *    Description:  What the compression disc (#34) and sdk/tests/compress.py share: the candidates, the
  *                  destinations, the reps, the memcpy control's figures and the record's layout in VDP2 VRAM.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      29-11-2026
- *    Modified:     08-12-2026 (0.1.1: the memcpy control's reference is the console's run of 08-12-2026)
+ *    Modified:     17-12-2026 (0.1.2: the memcpy control's windows run at SR mask 15 and a wrap control proves the FRT's
+ *                  overflow handler is out of them, #850),
+ *                  08-12-2026 (0.1.1: the memcpy control's reference is the console's run of 08-12-2026)
  *    Author:       Sebastian Toyos
  *
  *    compress.py reads every COMPRESS_ define here with its own reader, so each is one integer, an expression of
@@ -92,6 +94,10 @@
 // three programs (060043A0H, 060045C0H, 060045C0H); what else in the program moves it isn't known (//?), and a
 // change to this program that moves the control past 1% on the native wants a console run before its reference
 // is touched.
+// //? With the overflow handler out of the windows (#850) the native gives 6.09, 12.20 and 6.22 for this program, the
+// VDP2 line 1.10% over the console's 6.15 of 0.2.1: whether that is the native's VDP2 write cost or what the program
+// around the copy has moved since 83546f08 is not known, and the console's run of this disc says. The references stay
+// the console's until it has.
 // The source is COMPRESS_CTL_SIZE bytes, copied once before so all of it is in the cache (2 KB of the 4 KB
 // cache: 128 lines, two of the four ways of each set), and the time is that of COMPRESS_CTL_COPIES copies of the
 // whole less as many of its first half: the call's and the loop's ends cancel, and what is left is
@@ -108,6 +114,31 @@
 // A tick is 8 cycles: the FRT at CKS 0 (TCR's CKS1-0, SH7604 manual 11.2.6, p.302), the divisor cpu_frt_init
 // is given.
 #define COMPRESS_TICK_CYCLES		8
+
+// ---------- The wrap control (#850) ----------
+
+// FRC is 16 bits and its wrap, H'FFFF to H'0000, sets FTCSR's OVF and raises the FRT's overflow interrupt (SH7604
+// manual 11.2.1 p.298 and 11.2.5 p.301); cpu_perf counts the wraps in that interrupt's handler, which is the FRT's
+// own level 15. The SR's mask at 14 lets it in, and its ticks (the exception, the BIOS's dispatch, the handler, RTE)
+// went into whichever window the wrap fell in: the VDP2 windows sat on the wrap, and the figure moved with where it
+// fell, 0.82% to 1.39% over the console's on the same code with the windows a few ticks apart (#850, round sdk01-r9's
+// join).
+// The memcpy control's windows now run at mask 15: the handler can't run inside, and cpu_perf_count_get counts a wrap
+// that is pending through OVF (cpu_perf.c's _count_read), at most one, which holds while a window is under
+// COMPRESS_FRC_TICKS. The disc proves it with the same window twice, one with FRC set to 0 (the wrap is past the
+// window) and one with FRC set so that the wrap falls in the window's middle: the two are within
+// COMPRESS_WRAP_TOLERANCE_TICKS of each other. With the windows at mask 14 (COMPRESS_CTL_MASK 14, compress.py
+// --old-mask) the second is a handler's ticks longer and the control must fail: a control that passes both ways
+// proves nothing.
+// Measured on the native (emu-join's chevoz_headless of 17-12-2026, 12,658 ticks a window, the same in two runs): at
+// mask 15 the wrapped window is 2 ticks longer, the extra FRC read cpu_perf's _count_read makes once it sees OVF
+// (the stop lands that much later); at mask 14 it is 24 longer, the 2 and the handler's 22. The tolerance sits at 4,
+// between the two: 0.06% of the memcpy control's difference of windows (about 6,370 ticks, whose 1% is 64).
+#define COMPRESS_FRC_TICKS		65536
+#ifndef COMPRESS_CTL_MASK
+#define COMPRESS_CTL_MASK		15
+#endif
+#define COMPRESS_WRAP_TOLERANCE_TICKS	4
 
 // ---------- The flipped byte (#34's Done when) ----------
 
@@ -133,7 +164,10 @@
 #define COMPRESS_W_CLOCK		3	// cpu_perf_clock_get(): the clock the ticks are counted at
 // Per destination: the ticks of COMPRESS_CTL_COPIES whole copies, then of as many half copies.
 #define COMPRESS_W_CTL			4
-#define COMPRESS_W_FLIP			(COMPRESS_W_CTL + 2 * COMPRESS_DESTS)	// per candidate, a COMPRESS_FLIP_ code
+// The wrap control: the ticks of one whole-copies window to high work RAM with the wrap past it, then with the wrap in
+// its middle.
+#define COMPRESS_W_WRAP			(COMPRESS_W_CTL + 2 * COMPRESS_DESTS)
+#define COMPRESS_W_FLIP			(COMPRESS_W_WRAP + 2)	// per candidate, a COMPRESS_FLIP_ code
 #define COMPRESS_W_FILE0		(COMPRESS_W_FLIP + COMPRESS_CANDS)
 
 // Per candidate of a file: its stream's size on the disc, the failed checks' bits, the ticks of each rep's read
