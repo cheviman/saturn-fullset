@@ -22,6 +22,7 @@
 #include "cpu-internal.h"
 
 static cpu_frt_ihr_t *_ihr_table_get(void);
+static void _ocr_write(uint16_t count);
 
 static void _frt_oci_handler(cpu_frt_ihr_t *ihr_table);
 static void _frt_ovi_handler(cpu_frt_ihr_t *ihr_table);
@@ -139,8 +140,7 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
 
     /* Select OCRA register and select output compare A match */
     cpu_ioregs->tocr &= ~0x12;
-    cpu_ioregs->ocrah = 0x00;
-    cpu_ioregs->ocral = 0x00;
+    _ocr_write(0);
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
@@ -152,8 +152,7 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
 
     if ((count > 0) && (ihr != NULL)) {
         cpu_ioregs->tocr &= ~0x10;
-        cpu_ioregs->ocrah = (uint8_t)(count >> 8);
-        cpu_ioregs->ocral = (uint8_t)(count & 0xFF);
+        _ocr_write(count);
 
         __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
 
@@ -177,8 +176,7 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
 
     /* Select OCRB register */
     cpu_ioregs->tocr |= 0x10;
-    cpu_ioregs->ocrbh = 0x00;
-    cpu_ioregs->ocrbl = 0x00;
+    _ocr_write(0);
 
     cpu_frt_ihr_t * const ihr_table = _ihr_table_get();
 
@@ -189,8 +187,7 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
     __compiler_membar();
 
     if ((count > 0) && (ihr != NULL)) {
-        cpu_ioregs->ocrbh = (uint8_t)(count >> 8);
-        cpu_ioregs->ocrbl = (uint8_t)(count & 0xFF);
+        _ocr_write(count);
 
         __cpu_intc_master_claim(CPU_INTC_INTERRUPT_FRT_OCI, _master_oci_handler);
 
@@ -293,6 +290,21 @@ _frt_ovi_handler(cpu_frt_ihr_t *ihr_table)
     ihr_table[IHR_INDEX_OVI]();
 
     cpu_ioregs->tier |= 0x02;
+}
+
+// OCRA or OCRB, whichever TOCR's OCRS picks: they share the two addresses. Their writes go through TEMP as FRC's
+// (#837, cpu/frt.h).
+static void
+_ocr_write(uint16_t count)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    const uint32_t i_bits = __cpu_frt_temp_lock();
+
+    cpu_ioregs->ocrah = (uint8_t)(count >> 8);
+    cpu_ioregs->ocral = (uint8_t)(count & 0xFF);
+
+    __cpu_frt_temp_unlock(i_bits);
 }
 
 static cpu_frt_ihr_t *

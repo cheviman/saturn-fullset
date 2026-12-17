@@ -281,8 +281,8 @@ __smpc_peripheral_vblank_in(void)
                 return 0;
         }
 
-        /* First: the window after the callbacks is counted from here (#835). Read only then, as a read of FRC shares
-         * the FRT's TEMP with one the program was in the middle of (SH7604 hardware manual, 11.3, p. 304) */
+        /* First: the window after the callbacks is counted from here (#835). Read only then: nothing else wants it,
+         * and cpu_frt_count_get's mask keeps this read off one the program was in the middle of (#837) */
         if (_intback_after) {
                 _vblank_in_frc = cpu_frt_count_get();
         }
