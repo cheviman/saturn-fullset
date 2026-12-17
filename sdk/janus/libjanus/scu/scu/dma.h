@@ -590,6 +590,11 @@ extern void scu_dma_transfer_wait(scu_dma_level_t level);
 ///
 /// @details There is no need to explicitly return via `rte` for @p ihr.
 ///
+/// An end request taken while DSTA still gives the level interrupted, on standby or in operation is not taken as
+/// the level's end: neither is the level set idle nor @p callback called (#851). That is a transfer's end request
+/// that waited behind SR's mask while the caller waited for the level by DSTA and started the next transfer there;
+/// the next transfer's own end comes after it.
+///
 /// @param level    The SCU-DMA level.
 /// @param callback The interrupt handler.
 /// @param work     The pointer to the work passed to @p callback.

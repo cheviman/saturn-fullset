@@ -1,0 +1,213 @@
+/**
+ *    Name:         stale.c
+ *    Description:  A level's end request taken after the level's next transfer has started (#851). On each level,
+ *                  200 passes, one a field just after the V-blank-out, so that no V-blank-in comes in a pass: with
+ *                  SR's mask at 15, main code copies 16 bytes with scu_dma_config_start, waits for the level
+ *                  (scu_dma_level_wait, by DSTA), sees the copy's end request standing in IST, and starts a 2 KB
+ *                  copy on the same level with an end callback; then it puts its mask back, which lets the first
+ *                  copy's end request in, and waits for the level again. Each pass is wrong if that wait returns
+ *                  with DSTA giving the level busy or the copy's last longword not arrived, if the callback runs
+ *                  with the level busy, or if it hasn't run exactly once once the level has stopped and its own end
+ *                  has had time to be taken.
+ *                  The control, dma_stale_old, links old_scu_dma_stale.c: the level handlers as they were at
+ *                  6365bf5c, which take every end as the level's.
+ *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
+ *    Version:      0.1.0
+ *    Created:      17-12-2026
+ *    Modified:     17-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+
+#include "check.h"
+
+#if defined(DMA_STALE_OLD)
+#define DISC_NAME "dma_stale_old"
+#else
+#define DISC_NAME "dma_stale"
+#endif
+
+/* The passes of each level */
+#define STALE_PASSES (200)
+/* The first copy: short, so that it ends well inside the pass */
+#define FIRST_BYTES (16)
+#define FIRST_DST VDP2_VRAM_ADDR(2, 0x01000)
+/* The second copy: 2 KB, under the 4 KB levels 1 and 2 copy at most (scu_dma_config_buffer's note), long enough to
+ * still run when the first copy's end request is taken (16 KB took 5 lines on the native, s10-dma's notes) */
+#define LONG_BYTES (0x800)
+#define LONG_LONGS (LONG_BYTES / 4)
+#define LONG_DST VDP2_VRAM_ADDR(2, 0x00000)
+#define LONG_LAST (*(volatile uint32_t *)(LONG_DST + LONG_BYTES - 4))
+/* Reads of IST while the first copy's end request rises, at most: a few instructions take it on the native */
+#define PENDING_TRIES (0x1000)
+/* Passes of an empty loop after the level has stopped, for its end request to be taken: the handler is a few dozen
+ * instructions */
+#define SETTLE_TRIES (0x400)
+
+static uint32_t _src[LONG_LONGS] __aligned(16);
+static uint32_t _first_src[FIRST_BYTES / 4] __aligned(16);
+
+/* The level of the pass, and what the second copy's end callback saw */
+static volatile scu_dma_level_t _level;
+static volatile uint32_t _calls;
+static volatile uint32_t _calls_busy;
+
+/* IST's end bit of each level */
+static const uint32_t _ist_end[SCU_DMA_LEVEL_COUNT] = {
+	SCU_IC_IST_LEVEL_0_DMA_END,
+	SCU_IC_IST_LEVEL_1_DMA_END,
+	SCU_IC_IST_LEVEL_2_DMA_END
+};
+
+static void
+_end(void *work __unused)
+{
+	_calls++;
+
+	if (scu_dma_level_busy(_level) != 0) {
+		_calls_busy++;
+	}
+}
+
+/* A copy's handle, as scu_dma_transfer makes it */
+static void
+_handle_make(scu_dma_handle_t *handle, void *dst, const void *src, size_t len)
+{
+	handle->dnr = CPU_CACHE_THROUGH | (uintptr_t)src;
+	handle->dnw = (uintptr_t)dst;
+	handle->dnc = len;
+	handle->dnad = SCU_DMA_DNAD_RA | scu_dma_write_stride_get((uintptr_t)dst);
+	handle->dnmd = SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP;
+}
+
+static void
+_stale(scu_dma_level_t level, const char *name, const char *pending_name)
+{
+	scu_dma_handle_t first;
+	scu_dma_handle_t second;
+
+	_handle_make(&first, (void *)FIRST_DST, _first_src, FIRST_BYTES);
+	_handle_make(&second, (void *)LONG_DST, _src, LONG_BYTES);
+
+	uint32_t pending = 0;
+	uint32_t wrong = 0;
+	uint32_t early = 0;
+	uint32_t short_copies = 0;
+	uint32_t callback_busy = 0;
+	uint32_t callback_count = 0;
+
+	for (uint32_t pass = 0; pass < STALE_PASSES; pass++) {
+		/* Every pass's copy different from the one before, so one that didn't arrive shows */
+		for (uint32_t i = 0; i < LONG_LONGS; i++) {
+			_src[i] = (pass << 16) | (level << 12) | i;
+		}
+
+		vdp2_tvmd_vblank_out_wait();
+
+		_level = level;
+		_calls = 0;
+		_calls_busy = 0;
+
+		const uint8_t mask = cpu_intc_mask_get();
+
+		cpu_intc_mask_set(15);
+
+		scu_dma_config_start(level, &first, NULL, NULL);
+		scu_dma_level_wait(level);
+
+		bool seen = false;
+
+		for (uint32_t i = 0; i < PENDING_TRIES; i++) {
+			if ((scu_ic_status_get() & _ist_end[level]) != 0) {
+				seen = true;
+
+				break;
+			}
+		}
+
+		scu_dma_config_start(level, &second, _end, NULL);
+
+		cpu_intc_mask_set(mask);
+
+		scu_dma_level_wait(level);
+
+		const bool busy = (scu_dma_level_busy(level) != 0);
+		const bool arrived = (LONG_LAST == _src[LONG_LONGS - 1]);
+
+		while (scu_dma_level_busy(level) != 0) {
+		}
+
+		for (uint32_t i = 0; i < SETTLE_TRIES; i++) {
+			cpu_instr_nop();
+		}
+
+		const uint32_t calls = _calls;
+		const uint32_t calls_busy = _calls_busy;
+
+		pending += seen ? 1 : 0;
+		early += busy ? 1 : 0;
+		short_copies += arrived ? 0 : 1;
+		callback_busy += (calls_busy != 0) ? 1 : 0;
+		callback_count += (calls != 1) ? 1 : 0;
+
+		if (busy || !arrived || (calls_busy != 0) || (calls != 1)) {
+			wrong++;
+		}
+	}
+
+	_print("info ");
+	_print(name);
+	_print(" passes ");
+	_print_dec(STALE_PASSES);
+	_print(" pending ");
+	_print_dec(pending);
+	_print(" early ");
+	_print_dec(early);
+	_print(" short ");
+	_print_dec(short_copies);
+	_print(" callback_busy ");
+	_print_dec(callback_busy);
+	_print(" callback_not_once ");
+	_print_dec(callback_count);
+	_print("\n");
+
+	/* Both discs: the race is set up in every pass, the first copy's end standing when the second starts */
+	_check(pending == STALE_PASSES, pending_name, "pending", pending);
+	_check(wrong == 0, name, "wrong", wrong);
+}
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_240);
+	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
+	vdp2_tvmd_display_set();
+}
+
+int
+main(void)
+{
+	/* Whatever Janus's start queued goes out first */
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	for (uint32_t i = 0; i < (FIRST_BYTES / 4); i++) {
+		_first_src[i] = 0xF1F1F100UL | i;
+	}
+
+	_print("start " DISC_NAME "\n");
+
+	_stale(0, "stale level 0", "stale level 0 pending");
+	_stale(1, "stale level 1", "stale level 1 pending");
+	_stale(2, "stale level 2", "stale level 2 pending");
+
+	_print("end ");
+	_print_dec(_bad);
+	_print("\n");
+
+	while (true) {
+	}
+
+	return 0;
+}
