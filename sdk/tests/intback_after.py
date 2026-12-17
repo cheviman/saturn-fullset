@@ -5,9 +5,10 @@ Description:  The test of smpc_peripheral_intback_t's after_callbacks (#835): bu
               against a reference build of the SDK, runs them on the native emulator and reads each field's INTBACK
               from --events: one after a callback that ended before the V-blank-out, in ST-169-R1's window, and none
               after one that ran past it.
-Version:      0.1.0
+Version:      0.1.1
 Created:      16-12-2026
-Modified:     16-12-2026
+Modified:     17-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              16-12-2026
 Author:       Sebastian Toyos
 
 Three discs: intback_after (the option), and two controls that must fail: intback_after_sends, which sends past the
@@ -32,11 +33,12 @@ import framecheck
 from sci_out import read_cache
 
 
-# The frames the emulator runs
-FRAMES = 760
-# The event range passed to --events
-EVENT_START = 700
-EVENT_END = 760
+# The frames the emulator runs, from power on: the SDK's discs start near frame 855 on the console's drive (#832;
+# near 682 on the ODE, where 760 was written)
+FRAMES = 940
+# The event range passed to --events, the last 60 frames
+EVENT_START = 880
+EVENT_END = 940
 # The V-blank-out after the V-blank-in, TV_320x224 NTSC, spec/sgl/system.md
 VBLANK_OUT = 66612
 # 300 us from the V-blank-in (ST-169-R1 p.56, acquisition time optimized) at 26.8741 MHz
