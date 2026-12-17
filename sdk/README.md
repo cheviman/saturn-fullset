@@ -859,6 +859,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fiber_sr.py build/sdk
    ```
 
+   The FRT's shared TEMP register (#837), [`tests/frt_temp`](tests/frt_temp): FRC, OCRA, OCRB and ICR are reached as
+   two bytes through one TEMP register (SH7604 hardware manual, 11.3, p. 304), so Janus masks interrupts around each
+   pair, and a handler may read FRC whatever the program is doing with them. The watchdog's handler reads FRC every
+   384 to 512 cycles while the program reads FRC and ICR and writes FRC, OCRA and OCRB 32768 times each; `frt_temp.py`
+   checks that no value comes out wrong and that the control disc, the same byte accesses with no mask, gets some in
+   each of the five (13, 139, 174, 181 and 158 on the native emulator). The library before the fix got 9, 119, 173,
+   163 and 232. An NMI can't be masked: a handler of it that reads FRC can still break an access.
+
+   ```
+   py sdk/tests/frt_temp.py build/sdk
+   ```
+
    Who may divide with the DIVU in an interrupt (#765), [`tests/divu_handler`](tests/divu_handler): the program
    divides with `fix16_div` and `fix16_atan2` over 1024 pairs, four rounds, while the FRT's compare match handler
    divides every 1600 cycles, in four modes: no handler, a handler that divides with C's `/` (libgcc's DIV1

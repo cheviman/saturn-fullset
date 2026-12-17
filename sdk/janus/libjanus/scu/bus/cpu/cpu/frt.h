@@ -16,6 +16,7 @@
 #include <sys/cdefs.h>
 
 #include <cpu/map.h>
+#include <cpu/registers.h>
 
 __BEGIN_DECLS
 
@@ -98,7 +99,32 @@ __BEGIN_DECLS
 /// @see cpu_frt_ovi_set
 typedef void (*cpu_frt_ihr_t)(void);
 
+/// @cond
+// FRC, OCRA, OCRB and ICR are 16-bit registers on an 8-bit bus: FRC and ICR are read, and FRC, OCRA and OCRB
+// written, as two bytes through the one TEMP register they share (SH7604 hardware manual, 11.3, p. 304). A handler
+// that reads FRC between the two bytes leaves its own byte in TEMP, so every such access of Janus's is made with the
+// interrupts masked (#837). The NMI can't be masked: a handler of it that reads FRC can still break one.
+static inline uint32_t __always_inline
+__cpu_frt_temp_lock(void)
+{
+    const uint32_t reg_sr = cpu_reg_sr_get();
+
+    cpu_reg_sr_set(reg_sr | CPU_SR_I_BITS_MASK);
+
+    return reg_sr & CPU_SR_I_BITS_MASK;
+}
+
+// SR as it is now, so that T and the rest are kept, with the mask the lock found.
+static inline void __always_inline
+__cpu_frt_temp_unlock(uint32_t i_bits)
+{
+    cpu_reg_sr_set((cpu_reg_sr_get() & ~CPU_SR_I_BITS_MASK) | i_bits);
+}
+/// @endcond
+
 /// @brief Set the 2-byte FRT tick count.
+///
+/// @details Masks interrupts around the two byte writes, which go through TEMP.
 ///
 /// @param count The 2-byte tick value to set.
 static inline void __always_inline
@@ -106,19 +132,31 @@ cpu_frt_count_set(uint16_t count)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
+    const uint32_t i_bits = __cpu_frt_temp_lock();
+
     cpu_ioregs->frch = (uint8_t)(count >> 8);
     cpu_ioregs->frcl = (uint8_t)(count & 0xFF);
+
+    __cpu_frt_temp_unlock(i_bits);
 }
 
 /// @brief Obtain the current 2-byte FRT tick count.
+///
+/// @details Masks interrupts around the two byte reads, which go through TEMP, so that a handler may read the count
+/// too.
+///
 /// @returns Return the 2-byte FRT tick count.
 static inline uint16_t __always_inline
 cpu_frt_count_get(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
+    const uint32_t i_bits = __cpu_frt_temp_lock();
+
     const uint16_t reg_frth = cpu_ioregs->frch;
     const uint16_t reg_frtl = cpu_ioregs->frcl;
+
+    __cpu_frt_temp_unlock(i_bits);
 
     return (reg_frth << 8) | reg_frtl;
 }
@@ -134,8 +172,12 @@ cpu_frt_input_capture_get(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
+    const uint32_t i_bits = __cpu_frt_temp_lock();
+
     const uint8_t reg_ficrh = cpu_ioregs->ficrh;
     const uint8_t reg_ficrl = cpu_ioregs->ficrl;
+
+    __cpu_frt_temp_unlock(i_bits);
 
     return (reg_ficrh << 8) | reg_ficrl;
 }
