@@ -42,7 +42,8 @@ says it used them.
 ## Addresses come from the toolchain
 
 The tools of `<Janus>/bin` read the ELF of the build that made the disc (`build/saturn-debug/<name>.elf` for the
-`saturn-debug` preset). The disc and the ELF must come from the same build: rebuild, then `load` again.
+`saturn-debug` preset). The disc and the ELF must come from the same build: rebuild, then `load` again. Run them
+from the project's folder, where `main.c:42` and `build/...` resolve.
 
 ```
 sh2eb-elf-gdb -batch -ex "info line main.c:42" build/saturn-debug/<name>.elf        # a line's first address
@@ -67,8 +68,8 @@ The symptom: a variable (here `lives`) takes a value no code you read should giv
 1. Build `saturn-debug`; `sh2eb-elf-nm` gives `_lives`' address, say `06018C10`, and `ptype` its size (4).
 2. `load` the `.cue`. `run` 850 frames: the program leaves the BIOS near frame 855, and a watchpoint set now
    doesn't catch the BIOS clearing RAM.
-3. `add_watchpoint` `{"address": "06018c10", "length": 4, "access": "write"}`, then `run` a few hundred frames.
-   Each stop is one write: `stop` has the PC, the access's address, size and the value written.
+3. `add_watchpoint` `{"address": "06018c10", "length": 4, "access": "write"}`, then `run` 600 frames: it
+   stops at the first write, however early. Each stop is one write: `stop` has the PC, the access's address, size and the value written.
 4. The store is the instruction **before** the stop's PC (a watchpoint stops after the access; SH-2 instructions are
    2 bytes): `sh2eb-elf-addr2line -f -e <elf> <PC - 2>` gives its function and line. `objdump -d -l` around the PC
    shows the store and which registers held the address and the value.

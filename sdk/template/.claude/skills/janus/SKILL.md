@@ -46,7 +46,7 @@ fact here comes from Janus's headers and guides, and **what you don't know you d
 | `.mcp.json` | the emulator's MCP server, `janus run --mcp`: the `saturn` tools |
 
 Janus itself is the folder `.mcp.json`'s command is in (`<Janus>/bin/janus`); its headers are in
-`<Janus>/sh2eb-elf/include/` (`janus/`, `layer2d/`, `game2d/`, `mic3d/`, `codec/`, `meter/`, `task/`, `tga/`, `sgl/`).
+`<Janus>/sh2eb-elf/include/` (`janus/` with `janus/gamemath/`, `layer2d/`, `game2d/`, `mic3d/`, `codec/`, `meter/`, `task/`, `tga/`, `sgl/`).
 The header is the reference for a function: it says what it does, which chip it touches, what it costs and
 what happens past its limits. Read it before calling.
 
