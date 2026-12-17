@@ -4,7 +4,7 @@
  *                  the block raises, until the play's sectors are in; its cases, the counts and the record. The one
  *                  source for main.c and sdk/tests/cd_seek.py, which reads it; what the CD block probes share is in
  *                  ../cd_probe/cd_probe.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
  *    Modified:     16-12-2026
  *    Author:       Sebastian Toyos
@@ -14,7 +14,9 @@
 #define CD_SEEK_TEST_H
 
 // PAT.BIN's sectors (cd_probe.h's pattern), then SK_FILL_SECTORS of zeros (ZFILL.BIN) for the pickup to go far. S is
-// PAT.BIN's first sector.
+// PAT.BIN's first sector. Only CTL needs them: B265 and F2813 read Virtua Cop's own FADs, which lie in this disc's data
+// track and in Daytona USA's (0096H-1109H, cd_play 0.1.2 on the console, 16-12-2026), so the disc runs from SAROO's SD
+// with either in the drive. A disc with no PAT.BIN in its root (a game's) runs B265 and F2813 only.
 #define SK_SECTORS			48
 #define SK_FILL_SECTORS			12800
 
@@ -26,14 +28,14 @@
 //		0, BUSY 0, then SEEK 0 for the other 14. That answer is the control. Here each poll also keeps whether SCDQ
 //		came since the one before.
 //	B265	a loader's Play 265 sectors back from where its last play ended (the bus traffic of Virtua Cop's boot on
-//		the native, #833: a Play of SK_B265_AWAY_COUNT sectors read to its end and PEND, then Set CD Device
-//		Connection to none, Reset Selector twice, SK_B265_PAUSE_FIELDS after PEND the loader's filter commands, Set
-//		CD Device Connection 0, SK_LOADER_GAP_FIELDS, Play back to the start of that play less SK_B265_BACK, count
-//		SK_B265_COUNT). Here the first play starts at S+SK_B265_BACK, so the measured Play is from S.
-//	F2813	a loader's Play SK_F2813_AHEAD sectors ahead after a one-sector read paused by Seek FFFFFFH (Virtua Cop's
-//		boot again: Play of one sector at S, the sector, Reset Selector, Seek FFFFFFH, Reset Selector,
-//		SK_F2813_PAUSE_FIELDS, the filter commands, Set CD Device Connection 0, SK_LOADER_GAP_FIELDS, Play
-//		S+SK_F2813_AHEAD count SK_F2813_COUNT).
+//		the native, #833: Play SK_B265_AWAY_FAD count SK_B265_AWAY_COUNT read to its end, 0C88H, and PEND, then
+//		Set CD Device Connection to none, Reset Selector twice, SK_B265_PAUSE_FIELDS after PEND the loader's
+//		filter commands, Set CD Device Connection 0, SK_LOADER_GAP_FIELDS, Play SK_B265_FAD count SK_B265_COUNT).
+//		0.1.0 started the first play at the measured Play's FAD + 265 and so measured a seek of 481 sectors.
+//	F2813	a loader's Play 2813 sectors ahead after a one-sector read paused by Seek FFFFFFH (Virtua Cop's boot
+//		again: Play of one sector at SK_F2813_READ_FAD, the sector, Reset Selector, Seek FFFFFFH, Reset
+//		Selector, SK_F2813_PAUSE_FIELDS, the filter commands, Set CD Device Connection 0, SK_LOADER_GAP_FIELDS,
+//		Play SK_F2813_FAD count SK_F2813_COUNT).
 // B265 and F2813 poll as that loader did: three Get Sector Number at once (SK_QUICK_POLLS), then one each time SCDQ
 // comes, SCDQ cleared before each; with no SCDQ for SK_SCDQ_WAIT_FIELDS fields the poll goes anyway, marked. Between
 // them, as the loader did, Get CD Status over and over: each answer whose status byte or FAD differs from the one kept
@@ -49,11 +51,13 @@
 #define SK_CTL_AWAY_COUNT		4
 #define SK_CTL_COUNT			19
 #define SK_CTL_POLLS			16
-#define SK_B265_BACK			265	// 0C88H - 0B7FH
-#define SK_B265_AWAY_COUNT		216	// 0BB0H to 0C88H
+#define SK_B265_AWAY_FAD		0x0BB0UL
+#define SK_B265_AWAY_COUNT		216	// D8H: 0BB0H to 0C88H
+#define SK_B265_FAD			0x0B7FUL	// 0C88H - 265
 #define SK_B265_COUNT			43	// 2BH
 #define SK_B265_PAUSE_FIELDS		13	// PEND to the Play, about 13 fields on the native
-#define SK_F2813_AHEAD			2813	// 0BAAH - 00ADH
+#define SK_F2813_READ_FAD		0x00ACUL	// its last one-sector read: the pickup stops at 00ADH
+#define SK_F2813_FAD			0x0BAAUL	// 00ADH + 2813
 #define SK_F2813_COUNT			6
 #define SK_F2813_PAUSE_FIELDS		30	// Seek FFFFFFH to the Play, about 30 fields on the native
 #define SK_LOADER_GAP_FIELDS		1	// Set CD Device Connection 0 to the Play

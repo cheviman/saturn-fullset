@@ -6,7 +6,7 @@
  *                  status byte, the count and whether SCDQ came before it; each change of Get CD Status's status or
  *                  FAD is kept with when it came.
  *                  Every wait has a limit. It writes what it read to VDP2 VRAM, which sdk/tests/cd_seek.py reads.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
  *    Modified:     16-12-2026
  *    Author:       Sebastian Toyos
@@ -24,7 +24,7 @@
 #include "../cd_probe/cd_probe.h"
 #include "cd_seek_test.h"
 
-#define VERSION			"cd_seek 0.1.0 (#833)"
+#define VERSION			"cd_seek 0.2.0 (#833)"
 
 #define REG16(off)		CD_PROBE_REG16(off)
 
@@ -289,7 +289,7 @@ _loader_polls(uint32_t *c, cp_ticks_t *ticks, uint32_t count)
 // B265: a loader's Play 265 sectors back from where its last play ended, its sectors taken as they come until the
 // play's end, then the loader's pause and its Play back to the start of that play.
 static void
-_case_b265(uint32_t *c, uint32_t fad)
+_case_b265(uint32_t *c)
 {
 	uint32_t slot[CP_CMD_WORDS];
 	cp_field_clock_t clock;
@@ -297,7 +297,7 @@ _case_b265(uint32_t *c, uint32_t fad)
 
 	cp_step("B265 away", 0);
 	cp_connect();
-	cp_play(slot, fad + SK_B265_BACK, SK_B265_AWAY_COUNT);
+	cp_play(slot, SK_B265_AWAY_FAD, SK_B265_AWAY_COUNT);
 	cp_field_clock_start(&clock);
 	for (;;) {
 		const uint32_t held = cp_sectors_held();
@@ -328,17 +328,17 @@ _case_b265(uint32_t *c, uint32_t fad)
 	(void)_command_done(c, slot, CP_CMD_RESET_SELECTOR, 0, CP_PARTITION << CP_OPERAND_SHIFT, 0);
 	_pause(c, &clock, SK_B265_PAUSE_FIELDS);
 	cp_step("B265 play", 0);
-	_filters(c, fad, SK_B265_COUNT);
+	_filters(c, SK_B265_FAD, SK_B265_COUNT);
 	cp_fields_wait(SK_LOADER_GAP_FIELDS);
 	cp_hirq_clear(HIRQ_SCDQ | CP_HIRQ_CSCT);
-	cp_play(&c[SK_C_PLAY], fad, SK_B265_COUNT);
+	cp_play(&c[SK_C_PLAY], SK_B265_FAD, SK_B265_COUNT);
 	cp_ticks_start(&ticks);
 	_loader_polls(c, &ticks, SK_B265_COUNT);
 }
 
 // F2813: a loader's Play 2813 sectors ahead after a one-sector read paused by Seek FFFFFFH.
 static void
-_case_f2813(uint32_t *c, uint32_t fad)
+_case_f2813(uint32_t *c)
 {
 	uint32_t slot[CP_CMD_WORDS];
 	cp_field_clock_t clock;
@@ -346,7 +346,7 @@ _case_f2813(uint32_t *c, uint32_t fad)
 
 	cp_step("F2813 read", 0);
 	cp_connect();
-	cp_play(slot, fad, 1);
+	cp_play(slot, SK_F2813_READ_FAD, 1);
 	cp_field_clock_start(&clock);
 	for (;;) {
 		const uint32_t held = cp_sectors_held();
@@ -371,10 +371,10 @@ _case_f2813(uint32_t *c, uint32_t fad)
 	cp_field_clock_start(&clock);
 	_pause(c, &clock, SK_F2813_PAUSE_FIELDS);
 	cp_step("F2813 play", 0);
-	_filters(c, fad + SK_F2813_AHEAD, SK_F2813_COUNT);
+	_filters(c, SK_F2813_FAD, SK_F2813_COUNT);
 	cp_fields_wait(SK_LOADER_GAP_FIELDS);
 	cp_hirq_clear(HIRQ_SCDQ | CP_HIRQ_CSCT);
-	cp_play(&c[SK_C_PLAY], fad + SK_F2813_AHEAD, SK_F2813_COUNT);
+	cp_play(&c[SK_C_PLAY], SK_F2813_FAD, SK_F2813_COUNT);
 	cp_ticks_start(&ticks);
 	_loader_polls(c, &ticks, SK_F2813_COUNT);
 }
@@ -460,21 +460,21 @@ main(void)
 {
 	cp_start(_record, VERSION);
 
-	if (_record[CP_W_FAD] != 0) {
-		const uint32_t fad = _record[CP_W_FAD];
+	// CTL needs this disc's PAT.BIN and fill; B265 and F2813 run on any disc whose data track holds Virtua Cop's FADs.
+	for (uint32_t k = 0; k < SK_CASES; k++) {
+		uint32_t * const c = &_record[SK_W_CASE + k * SK_CASE_WORDS];
 
-		for (uint32_t k = 0; k < SK_CASES; k++) {
-			uint32_t * const c = &_record[SK_W_CASE + k * SK_CASE_WORDS];
-
-			_case_init(c);
-			cp_between();
-			if (k == SK_CASE_CTL) {
-				_case_ctl(c, fad);
-			} else if (k == SK_CASE_B265) {
-				_case_b265(c, fad);
-			} else {
-				_case_f2813(c, fad);
-			}
+		_case_init(c);
+		if ((k == SK_CASE_CTL) && (_record[CP_W_FAD] == 0)) {
+			continue;
+		}
+		cp_between();
+		if (k == SK_CASE_CTL) {
+			_case_ctl(c, _record[CP_W_FAD]);
+		} else if (k == SK_CASE_B265) {
+			_case_b265(c);
+		} else {
+			_case_f2813(c);
 		}
 	}
 	_record[SK_W_DONE] = CP_DONE;

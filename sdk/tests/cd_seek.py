@@ -5,7 +5,7 @@ Description:  Builds sdk/tests/cd_seek and runs its disc on the emulator (#833):
               loader polls it, Get Sector Number at each SCDQ the block raises and Get CD Status between them. Prints
               every case's polls (when, the status byte, the sectors held, whether SCDQ and CSCT came before it) and
               each change of Get CD Status's status and FAD, beside the console's.
-Version:      0.1.0
+Version:      0.2.0
 Created:      16-12-2026
 Modified:     16-12-2026
 Author:       Sebastian Toyos
@@ -97,7 +97,9 @@ def main():
 		if name != "CTL":
 			print("   Get CD Status (ms:status:FAD): " + " ".join(f"{ms:.1f}:{st:02X}:{fad:06X}"
 				for ms, st, fad in changes(h, c)))
-		if name == "CTL":
+		if name == "CTL" and record[cp["CP_W_FAD"]] == 0:
+			print("   not run: the disc in the drive has no PAT.BIN (a game's)")
+		elif name == "CTL":
 			got = [(e[2], e[3]) if e else None for e in ev]
 			print("   console: " + " ".join(f"{st:02X}:{n}" for st, n in CONSOLE_CTL_POLLS))
 			if got != CONSOLE_CTL_POLLS:
