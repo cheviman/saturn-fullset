@@ -7,9 +7,10 @@ Description:  The VDP1 order list test (#726, #727, #759) on the native emulator
               address, read address), the table starts on the boundary of the power of two its size rounds up
               to (32 bytes at the least), and bit 31 of the last entry's read address ends it. The lists go
               through vdp1_sync_cmdt_orderlist_put, and no assert may stop the program (#759).
-Version:      0.2.0
+Version:      0.2.1
 Created:      13-12-2026
-Modified:     14-12-2026 (0.2.0: the lists through vdp1_sync_cmdt_orderlist_put; no assert; --control assert, #759)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026 (0.2.0: the lists through vdp1_sync_cmdt_orderlist_put; no assert; --control assert, #759)
 Author:       Sebastian Toyos
 
 The controls, --control alloc, patch and assert, are the same program with one function as it was before
@@ -42,7 +43,7 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
-FRAMES = 1800
+FRAMES = 1980
 
 # Sega's list of SCU specification changes, item 25: an indirect table entry's bytes (byte number, write address,
 # read address, a long word each), and the least boundary a table starts on (32 bytes for a table of 24 or less)

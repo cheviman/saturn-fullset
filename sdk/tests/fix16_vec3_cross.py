@@ -4,9 +4,10 @@ Description:  gamemath's fix16 cross product test (#338) on the native emulator:
               from a reference build of the sdk, runs the disc with --sci-out, checks each component
               fix16_vec3_cross gave against the exact one worked out in integer math, checks that the control
               (libyaul's code, on the same disc) fails, and reports the cycles a call of each takes.
-Version:      0.2.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC: the function is the SH-2's own code (dmuls.l, subc, xtrct), and a PC build
@@ -37,9 +38,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 3.6 KB at the SCI's
+# SDK discs reach their program near frame 855 with the US BIOS; the cases' lines, about 3.6 KB at the SCI's
 # 9600 bit/s, take about four seconds more.
-FRAMES = 1800
+FRAMES = 1980
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

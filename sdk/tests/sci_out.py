@@ -4,9 +4,10 @@ Name:         sci_out.py
 Description:  The SCI test (#149) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the characters the SCI sent: the master sends TEXT at 9600 and then
               at 600 bit/s, the slave sends SLAVE_TEXT at 9600, and the control sends nothing.
-Version:      0.1.2
+Version:      0.1.3
 Created:      22-11-2026
-Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #149): the SH-2's SCI is the hardware, and the emulator's --sci-out file is
@@ -37,9 +38,9 @@ import buildtree
 import framecheck
 
 
-# The program starts around frame 600 with the US BIOS and the 600 bit/s burst ends about 15 frames later
-# (measured 22-11-2026: its last character at frame 678).
-FRAMES = 1000
+# The program starts near frame 855 and the 600 bit/s burst ends about 15 frames later (measured 22-11-2026 with
+# the ODE, whose program started near 664: its last character at frame 678).
+FRAMES = 1180
 
 # The expected values, from the SH7604 hardware manual, never from the emulator.
 # Asynchronous mode: cycles per bit is f/B, from the BRR formula N = f / (256 x 2^(2n-1) x B) x 10^6 - 1,

@@ -1,17 +1,18 @@
 # Name:         make_expected.py
 # Description:  Writes the input sample's frame checks: for each case, the input the emulator injects
 #               (input-<case>.json) and the cells the sample must draw (expected-<case>.json).
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      18-11-2026
-# Modified:     25-11-2026
+# Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+#               25-11-2026
 # Author:       Sebastian Toyos
 
 import json
 import os
 
 # The input goes in after the BIOS has booted the program, so it boots with nothing pressed.
-FRAMES = 900
-INPUT_FRAME = 600
+FRAMES = 1080
+INPUT_FRAME = 780
 
 # Layout constants, the same as main.c.
 CELL_SIZE = 4

@@ -5,9 +5,10 @@ Description:  The fs_load test (#34) on the native emulator: writes the corpus (
               samples' CC0 assets and hello's A.BIN) and the controls, builds the disc, runs it and checks
               every file's status, size, CRC and the controls' expected failures, and prints the results.
               --build-only leaves the disc for a console.
-Version:      0.1.2
+Version:      0.1.3
 Created:      29-11-2026
-Modified:     09-12-2026 (0.1.2: hello's build in the reference tree under its lock, buildtree.py, #612; the project links the
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.2: hello's build in the reference tree under its lock, buildtree.py, #612; the project links the
               tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -32,11 +33,11 @@ from sci_out import read_cache
 from compress import CORPUS, corpus_raw, crc8, read_header
 
 
-# The frames the emulator runs: the SDK's discs leave the BIOS near frame 664; the rest is the loads.
-FRAMES = 3000
+# The frames the emulator runs: the SDK's discs leave the BIOS near frame 855; the rest is the loads.
+FRAMES = 3180
 
 # The frames to run when the disc did not finish at FRAMES: twice, up to this, then fail.
-FRAMES_MAX = 24000
+FRAMES_MAX = 24180
 
 # The pack header's size (fs_pack.h's FS_PACK_HEADER_SIZE).
 HEADER_SIZE = 16

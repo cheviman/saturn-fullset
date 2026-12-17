@@ -4,9 +4,10 @@
  *                  #define lines: one place for both. The scene (a floor of tiled quads to the horizon, two walls,
  *                  arches overhead and small pyramids), its camera, its textures' colours, the boxes over it and
  *                  the record the program leaves for the load measurement, and the text it shows on the console.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+ *                  03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -187,9 +188,9 @@
 // The colour behind the text (dbgio_vdp2_background_set, #445), RGB555.
 #define HIRES_TEXT_BACKGROUND 0, 0, 0
 
-// The frames hires.py runs: an SDK disc's program starts near frame 664 (US BIOS), and the scene doesn't move, so
-// any frame after it is the same; the load is the frames drawn between the two.
-#define HIRES_FRAMES 1200
-#define HIRES_FRAMES_LATER 2400
+// The frames hires.py runs: an SDK disc's program starts near frame 855, and the scene doesn't move, so any frame
+// after it is the same; the load is the frames drawn between the two.
+#define HIRES_FRAMES 1380
+#define HIRES_FRAMES_LATER 2580
 
 #endif /* !HIRES_H */

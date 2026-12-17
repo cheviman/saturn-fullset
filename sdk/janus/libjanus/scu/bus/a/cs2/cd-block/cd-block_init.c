@@ -252,9 +252,9 @@ _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer
      * which the 0x63 clears but which the last End Data Transfer sets: on the console (music 0.1.4 and 0.1.5 on a
      * CD-R, a US Model 2's own CD block) a transfer's first 24 or 48 words were the previous sector's last ones and
      * its own came that many words late, which is the SH-2 reading DTR before the sector was there
-     * (docs/decisions.md, #821). //? Whether a late EHST or a late DRDY ended the wait is read from those bytes, not
-     * measured: codec/stream counts the flags it finds before each 0x63 (codec_stream_stats_t's xfer_ehst_down and
-     * xfer_drdy_up). */
+     * (docs/decisions.md, #821). The console's music 0.1.6 found EHST still down before 224 of 460 sectors' 0x63 and
+     * DRDY up before none (codec_stream_stats_t's xfer_ehst_down and xfer_drdy_up): the flag that ended the wait
+     * early was the last End Data Transfer's EHST. */
     if ((_hirq_flag_wait(DRDY)) != 0) {
         return CD_STATUS_TIMEOUT;
     }

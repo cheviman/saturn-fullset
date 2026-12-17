@@ -6,9 +6,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               the VDP1 VRAM each step's two frames leave (equal, or not on --stale), the last step's hash
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
               photo is compared with (against the console's own with --console).
-Version:      0.3.0
+Version:      0.3.1
 Created:      27-11-2026
-Modified:     08-12-2026
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: the disc draws DUAL_GRIDS grids of DUAL_GRID x DUAL_GRID points, lit by one light,
@@ -50,9 +51,9 @@ from frt_perf import CLOCK_HZ
 # 3CFD5AAC and 32D4AE93 324F82F0, before #136, #137, #142 and #381 changed the lists.
 CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}
 
-# A Janus disc reaches its program around frame 664 with the US BIOS; on the native the steps with their hashes
+# A Janus disc reaches its program near frame 855 with the US BIOS; on the native the steps with their hashes
 # are done well before this.
-FRAMES = 2400
+FRAMES = 2580
 
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000

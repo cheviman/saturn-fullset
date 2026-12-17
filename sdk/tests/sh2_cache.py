@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237
               reads X through its cache, the master changes X, and the slave reads it again after the case's step;
               then the slave reads its cache's four ways with cpu_cache_data_way_read. This script checks each case's
               two reads, and each way's entry 0, against what the console must give.
-Version:      0.4.3
+Version:      0.4.4
 Created:      27-11-2026
-Modified:     09-12-2026 (0.4.3: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.4.4: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.3: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#237): the reference is the SH7604 hardware manual, not what an emulator gives: the cache
@@ -67,8 +68,8 @@ from frt_perf import read_cache
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# The program has run by then: SDK discs start their program near frame 664, after the BIOS.
-FRAMES = 1200
+# The program has run by then: SDK discs start their program near frame 855, after the BIOS.
+FRAMES = 1380
 
 # The cases, in sh2_cache_test.h's order, by the names of its SH2_CACHE_<case> defines.
 CASES = ["NONE", "LINE", "THROUGH", "OFF_NEXT", "OFF_NOPS", "OFF_READ", "OFF", "ON_NEXT", "AREA_OLD",

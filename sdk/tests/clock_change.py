@@ -8,9 +8,10 @@ Description:  The clock change disc's script (#421): runs sdk/tests/clock_change
               kept, MODR as it was set, NMIREQ must give its NMI, and the 1-cycle mode's erase must write EWDR
               inside the erase area only. That is what proves the disc's readout; the clock change's own figures
               are compared with CONSOLE, the console's, from the disc's pages on the SAROO.
-Version:      0.1.1
+Version:      0.1.2
 Created:      04-12-2026
-Modified:     04-12-2026
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              04-12-2026
 Author:       Sebastian Toyos
 """
 
@@ -21,9 +22,9 @@ import sys
 
 import framecheck
 
-# The disc boots in about 700 frames (an SDK disc's BIOS, measured at 664 on the native); the measurement takes
-# about 40 fields, and MSHON is issued after two cycles of two pages of 480 fields: 3,000 frames see its result.
-FRAMES = 3000
+# The disc boots near frame 855 (an SDK disc's BIOS, measured at 664 on the native with the ODE); the measurement takes
+# about 40 fields, and MSHON is issued after two cycles of two pages of 480 fields: 3,180 frames see its result.
+FRAMES = 3180
 VDP2_VRAM_SIZE = 0x80000
 
 MEMS = ["VDP1 VRAM", "VDP1 FB", "VDP2 VRAM", "CRAM as is", "CRAM CRMD 1"]

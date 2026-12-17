@@ -5,9 +5,10 @@
 #               frame buffer and the list on the exclusive monitor, Janus's for 256 lines on an NTSC console; its
 #               screen must leave dbgio's reads only in the cycle patterns (#344). The scenes run in threads, each
 #               in its own folder, and print in their order (#612).
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      26-11-2026
-# Modified:     09-12-2026 (0.2.0: the scenes in threads, --jobs, #612)
+# Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+#               09-12-2026 (0.2.0: the scenes in threads, --jobs, #612)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -23,8 +24,8 @@ import chipcheck
 import modes_rules as rules
 import pieces
 
-# SDK discs leave the BIOS at about frame 664; the scene is set at once and held.
-FRAMES = 1200
+# SDK discs leave the BIOS near frame 855; the scene is set at once and held.
+FRAMES = 1380
 ASSERTION = "Assertion"
 CONTROLS = {"rgb": ("CONTROL_RGB", "RGB colour mode in an 8-bit frame buffer"),
 	"exclusive": ("CONTROL_EXCLUSIVE", "no VDP1 TV mode for the exclusive monitor"),

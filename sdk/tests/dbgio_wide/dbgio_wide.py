@@ -5,9 +5,10 @@
 #               bytes of VRAM-B1 under dbgio's 4000H: the program's at 352 dots, a blank page at 640 and 704. All of
 #               it is worked out from scene.h, the manual (ST-058-R2) and dbgio's font. The control, with the four
 #               planes on the text's page, must fail on the frame.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      03-12-2026
-# Modified:     03-12-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               03-12-2026
 # Author:       Sebastian Toyos
 #
 #     py sdk/tests/dbgio_wide/dbgio_wide.py <build>/tests/dbgio_wide [--disc NAME | --control]
@@ -25,8 +26,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "layer2d"))
 import chipcheck
 import dbgio_planes
 
-# SDK discs leave the BIOS at about frame 664, and the text is printed at once and held.
-FRAMES = 1200
+# SDK discs leave the BIOS near frame 855, and the text is printed at once and held.
+FRAMES = 1380
 CELL = 8
 LINES = 224
 # A disc's dots (TVMD HRESO, ST-058-R2 p. 16).

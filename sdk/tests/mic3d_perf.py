@@ -4,9 +4,10 @@ Description:  libmic3d not resetting the master's FRC wrap count in mic3d_init()
               sdk/tests/mic3d_perf from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that an interval spanning the call keeps
               its ticks, and that the control (old code) loses wraps.
-Version:      0.3.0
+Version:      0.3.1
 Created:      03-12-2026
-Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The disc's interval A has no call in it; interval B has mic3d_init() in its middle. Since #415, that call does not reset
@@ -32,9 +33,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the two intervals take well under
+# SDK discs reach their program near frame 855 with the US BIOS; the two intervals take well under
 # a second, and the waits are short.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

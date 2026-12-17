@@ -8,9 +8,10 @@ Description:  Checks libgame2d's rotation map (#720) on rotmap.c's discs: each d
               game2d_rotmap_reads (VRAM-B1 marked RBG0's) must be reported by --vdp2-reads, game2d_rotmap_turn (2
               degrees more) must fail the frame. game2d_rotmap_hide and _hide_field stop drawing the map: their frame
               must have the band and the back colour, no RBG0.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
     py -3.14t sdk/tests/game2d/rotmap.py <build of the sdk>/tests/game2d [--out DIR] [the emulator's options]
@@ -28,7 +29,7 @@ import framecheck
 import make_rotmap_assets as assets
 import rotation_rules as rules
 
-FRAMES = 1400  # frames to run before the frame is written
+FRAMES = 1580  # frames to run before the frame is written
 CHANNEL_SHIFT = 3  # 8-bit channel to the VDP2's 5-bit
 READS_FRAMES = 60  # the last frames whose --vdp2-reads lines are judged
 

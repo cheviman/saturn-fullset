@@ -3,9 +3,10 @@
 Name:         primitives.py
 Description:  Checks the primitives sample (#46): every dot of its frame against the ones its drawScene's calls must
               draw, with the A button up and then down, and the sound the button plays.
-Version:      0.2.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              30-11-2026
 Author:       Sebastian Toyos
 
 The calls are read from the sample's main.c and drawn by reference.py, which is written from game2d.h, the VDP1
@@ -42,10 +43,10 @@ FRAME_WIDTH, FRAME_HEIGHT = 12, 10
 FONT = pathlib.Path(reference.TESTS) / "text"
 GLYPH_WIDTH, GLYPH_HEIGHT, SPACING = 8, 16, 1
 
-# The program starts about frame 690 on the native (BIOS 1.01a (U)) and draws the same frame from then on.
-FRAMES = 1000
+# The program starts near frame 855 on the native (BIOS 1.01a (U)) and draws the same frame from then on.
+FRAMES = 1180
 # The frame the button goes down at, with the program running, and never up again.
-PRESS = 900
+PRESS = 1080
 # A pad in port 1 with A down: the SMPC's data byte 1 is Right, Left, Down, Up, Start, A, C, B from bit 7, 0 pressed
 # (ST-169, Table 3.10).
 PAD_A = 0xFF & ~0x04

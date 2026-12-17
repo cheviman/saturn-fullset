@@ -1,9 +1,10 @@
 # Name:         make_expected.py
 # Description:  Writes the asset sample's frame check (expected.json) from picture.png itself, read
 #               with a PNG reader of its own: the reference is the PNG, not satasset's output (#33).
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      18-11-2026
-# Modified:     22-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               22-11-2026
 # Author:       Sebastian Toyos
 
 import json
@@ -148,7 +149,7 @@ def read_png(path):
 # Constants, the same as main.c (change one, change the other)
 PICTURE_X = 128
 PICTURE_Y = 64
-FRAMES = 900
+FRAMES = 1080
 # BACK_COLOR (8, 8, 8) as 5-bit RGB (main.c's RGB1555(1, 8, 8, 8)); the back screen colour
 # that shows through where satasset writes 0x0000 (the transparent code)
 BACK_COLOR = [8, 8, 8]

@@ -7,9 +7,10 @@ Description:  Checks the dbgio colours test (#355): dbgio's text must read its c
               the offset, and each text dot's colour against the font's palette. It compares the three frames
               and checks the text's colours in the mode 1 frame. The assert discs put a plane's palette over
               dbgio's colours and must stop on the assert that says why.
-Version:      0.1.0
+Version:      0.1.1
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              01-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: before #355, dbgio never set NBG3's colour RAM address offset, so a plane that had
@@ -38,8 +39,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import chipcheck
 import framecheck
 
-# Janus discs reach main() around frame 664 with the US BIOS; 1200 leaves room for the flush.
-FRAMES = 1200
+# Janus discs reach main() near frame 855; 1380 leaves room for the flush.
+FRAMES = 1380
 
 # VDP2 register offsets (ST-058-R2).
 VDP2_RAMCTL = 0x0E

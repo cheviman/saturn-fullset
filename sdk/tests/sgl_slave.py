@@ -3,9 +3,10 @@
 Name:         sgl_slave.py
 Description:  slSlaveFunc's test on the native emulator (#561): builds sdk/tests/sgl_slave against a reference build
               of the sdk, runs its disc with --sci-out and checks its lines against spec/sgl/system.md's slSlaveFunc
-Version:      0.1.0
+Version:      0.1.1
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026
 Author:       Sebastian Toyos
 
 What is checked, each from system.md's slSlaveFunc (its sentences are checked there word for word, never copied into
@@ -31,8 +32,8 @@ from pathlib import Path
 import framecheck
 import sci_project
 
-# The program prints its four lines in about a second at 9600 bit/s once the BIOS hands over, near frame 664.
-FRAMES = 1500
+# The program prints its four lines in about a second at 9600 bit/s once the BIOS hands over, near frame 855.
+FRAMES = 1680
 SYSTEM_MD = Path(__file__).resolve().parent.parent.parent / "spec" / "sgl" / "system.md"
 SAID = (
 	"Runs the function on the slave SH-2, with the second argument as its argument, and returns without waiting for it.",

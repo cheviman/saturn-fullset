@@ -4,9 +4,10 @@ Name:         music_sample.py
 Description:  Checks the music sample (issue #17) on the native emulator: the sound that comes out is its QOA file from
               the disc, once and then from the loop's sample on, with nothing lost or heard twice, and its screen says
               so.
-Version:      0.1.1
+Version:      0.1.2
 Created:      30-11-2026
-Modified:     03-12-2026 (#424 the MAC control)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              03-12-2026 (#424 the MAC control)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #17): the reference is the disc's own MUSIC.QOA, decoded here by the decoder written
@@ -42,8 +43,9 @@ import qoa_ref
 
 REPO = Path(__file__).resolve().parents[2]
 
-# The music is 13.1 s long, and starts around frame 690: it goes back to the loop around frame 1480.
-FRAMES = 1800
+# The music is 13.1 s long, and starts around frame 690: it goes back to the loop around frame 1480 (both with the
+# ODE; some 175 frames later with the console's drive).
+FRAMES = 1980
 RATE = 22050
 CHANNELS = 2
 # The outputs a sample takes.

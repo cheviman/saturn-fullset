@@ -12,9 +12,10 @@
 #               instead.
 #
 #                   py sdk/tests/mic3d/face_shade.py <build> [--control] [emulator options]
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      08-12-2026
-# Modified:     08-12-2026 (0.2.0: one light's level and the depth cue by a shift, two controls more, #580)
+# Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+#               08-12-2026 (0.2.0: one light's level and the depth cue by a shift, two controls more, #580)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -29,8 +30,8 @@ import projection
 
 HERE = pathlib.Path(__file__).resolve().parent
 
-# SDK discs are still in the BIOS at 600 frames; the program is drawing long before 1200.
-FRAMES = 1200
+# SDK discs are still in the BIOS at 600 frames; the program is drawing long before 1380.
+FRAMES = 1380
 DISC = "mic3d_face_shade"
 # Each control's disc and the rule it changes (CMakeLists.txt).
 CONTROLS = {"unturned": "mic3d_face_shade_unturned", "unclamped": "mic3d_face_shade_unclamped",

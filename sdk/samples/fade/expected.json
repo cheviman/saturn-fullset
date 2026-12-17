@@ -1,5 +1,5 @@
 {
-	"frames": 1200,
+	"frames": 1380,
 	"regions": [
 		{"name": "nbg-above", "x": 0, "y": 0, "w": 320, "h": 64, "rgb555": [0, 0, 24]},
 		{"name": "nbg-below", "x": 0, "y": 160, "w": 320, "h": 64, "rgb555": [0, 0, 24]},

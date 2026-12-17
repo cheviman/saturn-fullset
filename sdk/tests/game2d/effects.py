@@ -7,9 +7,10 @@ Description:  Checks #718's calls on effects.c's discs. Each dot of the frame is
               share), the gradient's line y being top + (bottom - top) * y / 223 a channel, truncated toward 0. The
               blend may be a level off either way (the manual's table doesn't say how it rounds). The controls must
               each fail the part they change.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
     py -3.14t sdk/tests/game2d/effects.py <build of the sdk>/tests/game2d [--out DIR] [the emulator's options]
@@ -25,7 +26,7 @@ import framecheck
 import make_effects_maps
 
 # the disc's frames, enough for the effects to settle
-FRAMES = 1400
+FRAMES = 1580
 # 8-bit channels to 5-bit
 CHANNEL_SHIFT = 3
 # the display's lines; the gradient's count

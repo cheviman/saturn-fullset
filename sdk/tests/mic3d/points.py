@@ -8,9 +8,10 @@
 #               mark's y negated, which must fail.
 #
 #                   py sdk/tests/mic3d/points.py <build>/tests/mic3d [--case N] [emulator options]
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      02-12-2026
-# Modified:     02-12-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               02-12-2026
 # Author:       Sebastian Toyos
 #
 # The first draft was the local worker's (cranker-llm), from a spec of this session's; reviewed.
@@ -28,7 +29,7 @@ import projection
 HERE = pathlib.Path(__file__).resolve().parent
 
 # As mic3d.py's FRAMES.
-FRAMES = 900
+FRAMES = 1080
 # mic3d.py's VERTEX_TOLERANCE (#109): one dot.
 VERTEX_TOLERANCE = 1
 # The ends of int16_t (#142).

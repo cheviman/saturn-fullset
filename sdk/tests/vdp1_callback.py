@@ -5,9 +5,10 @@ Description:  The test of the VDP1 render callback's count (#79, #437): builds s
               a reference build of the SDK, runs them on the native emulator and checks that every interval mode calls
               the callback once for each synced list, finishes every sync and, with a callback longer than the V
               blank, reads the pad, its release included.
-Version:      0.3.1
+Version:      0.3.2
 Created:      03-12-2026
-Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.3.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Three sets of discs (--set, all by default, base with --control):
@@ -61,13 +62,13 @@ SETS = {
 FAULTY = (-2, -3, 1, 2)
 # The lists each disc syncs (main.c's PASSES)
 PASSES = 20
-# The frames each disc runs: the SDK's discs start ~664, the slowest mode needs ~70 more, ~100 with a long callback
-FRAMES = 1200
+# The frames each disc runs: SDK discs start near frame 855, the slowest mode needs ~70 more, ~100 with a long callback
+FRAMES = 1380
 # The long set's input: Down held from this frame, before the discs wait for it (main.c's PAD_WAIT_FIELDS), to
 # DOWN_UNTIL, after the counted lists end in every mode (the slowest takes ~100 frames, FRAMES says, from a start
 # near DOWN_FROM), with the release lists (main.c's RELEASE_LISTS, at least a field each) still to come before FRAMES
-DOWN_FROM = 700
-DOWN_UNTIL = 900
+DOWN_FROM = 880
+DOWN_UNTIL = 1080
 # The pad's first byte with Down pressed, its bit 5 at 0 (the SMPC reports a pressed button as 0, ST-169 section
 # 3.3, as smpc_peripherals.c reads it; blend_sample.py's value)
 PAD1A_DOWN = 223

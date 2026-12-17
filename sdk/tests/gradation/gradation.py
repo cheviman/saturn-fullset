@@ -4,9 +4,10 @@
 #               checks the frame each scene's disc leaves on the emulator, dot by dot, 8 bits a channel. The dots
 #               whose result the manual leaves open (the shaded dot where one of its two dots to the left is off the
 #               line or transparent, p. 239) are not compared, and are counted in the output.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      29-11-2026
-# Modified:     29-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 import framecheck
 
-FRAMES = 1200  # frames run: an SDK disc leaves the BIOS around frame 664
+FRAMES = 1380  # frames run: an SDK disc leaves the BIOS near frame 855
 CHANNEL_MAX = 0xFF  # the add saturates at FFH (p. 235)
 RGB5_SHIFT = 3  # mode 0 adds three 0 bits below the 5 (p. 43)
 TV_W = 320  # the display's dots (scenes.h SCENE_TV_WIDTH)

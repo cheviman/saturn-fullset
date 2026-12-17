@@ -2,9 +2,10 @@
 # Description:  Writes the palette sample's frame check (expected.json) from its two pictures, read
 #               with the asset sample's PNG reader of its own: the reference is the PNGs, not
 #               satasset's output (#83).
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               22-11-2026
 # Author:       Sebastian Toyos
 
 import importlib.util
@@ -27,7 +28,7 @@ CELLS16_X = 128
 CELLS16_Y = 48
 CELLS256_X = 192
 CELLS256_Y = 48
-FRAMES = 900
+FRAMES = 1080
 # BACK_COLOR (8, 8, 8) as 5-bit RGB (main.c's RGB1555(1, 8, 8, 8)); the back screen colour
 BACK_COLOR = [8, 8, 8]
 ALPHA_OPAQUE = 128

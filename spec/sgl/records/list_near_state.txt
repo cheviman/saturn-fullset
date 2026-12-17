@@ -1,4 +1,4 @@
-# slPutPolygon nearer than the near plane: runs where an earlier frame changes what is drawn (#545, //? in polygon.md)
+# slPutPolygon nearer than the near plane: runs where an earlier frame changes what is drawn (#545, #818: the program's time decides it, near_state_console.txt)
 # Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL, TV_320x224
 # (#545). Each face is its own model: four points in 16.16 (x, y, z), one face (normal (0, 0, -1), vertices 0 1 2 3),
 # ATTRIBUTE(Dual_Plane, sort, No_Texture, tag, No_Gouraud, CL32KRGB, sprPolygon, option), with option UseNearClip or

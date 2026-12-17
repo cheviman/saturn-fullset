@@ -5,9 +5,10 @@ Description:  The C++ runtime test (#48, step 4) on the native emulator: runs th
               --sci-out and compares what each CPU wrote with what main.cxx must write; and the same program
               linked with a script of its own that takes Janus's fragments, and that script without
               janus-exit.x, whose exit runs no atexit function (#206).
-Version:      0.2.2
+Version:      0.2.3
 Created:      24-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 4): the expected text comes from the standard and GCC's manual as
@@ -38,9 +39,9 @@ import framecheck
 from sci_out import parse_sci_out, read_cache
 
 
-# SDK discs reach the program around frame 664 with the US BIOS, so 1000 leaves little room; the output ends a few
+# SDK discs reach the program near frame 855 with the US BIOS, so 1000 leaves little room; the output ends a few
 # frames after.
-FRAMES = 1200
+FRAMES = 1380
 
 # These must match main.cxx.
 MASTER = (

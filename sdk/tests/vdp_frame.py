@@ -5,9 +5,10 @@ Description:  Janus's vdp_frame on the native emulator (#582): builds sdk/tests/
               wait, each V-blank step's order and cycle window, and each option, against the rules vdp_frame.h states
               and the manuals they cite; then each control, a copy of vdp_frame.c with one option broken, which must
               fail.
-Version:      0.1.0
+Version:      0.1.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026
 Author:       Sebastian Toyos
 
 The reference is not what the disc did: the count and the wait are vdp_frame.h's rules, written again here as a model
@@ -47,12 +48,12 @@ import buildlog
 import framecheck
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS (sdk-discs-boot); the phases and the printing
+# SDK discs reach their program near frame 855 (sdk-discs-boot); the phases and the printing
 # after them end well before this.
-FRAMES = 2400
+FRAMES = 2580
 # The hand-over phases come first, right after main starts: the events cover them.
-EVENTS_FROM = 600
-EVENTS_TO = 1000
+EVENTS_FROM = 780
+EVENTS_TO = 1180
 
 DISC = "vdp_frame"
 CONTROLS = ("kept", "made_up", "reload", "interlaced", "wait", "blank", "regs", "regs_cpu", "regs_wait", "rotation",

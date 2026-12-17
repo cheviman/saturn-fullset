@@ -6,9 +6,10 @@ Description:  Builds sdk/tests/jobs and runs its disc on the native emulator (is
               and the SCU DSP, whose program satdsp assembles, and this script checks what each way left against
               its own model of the workload, each worker's part, the times, and the SCU DSP as the emulator's
               debugging face shows it: its program, its trace and its state at a breakpoint.
-Version:      0.1.1
+Version:      0.1.2
 Created:      29-11-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #49): the reference is external. The results each way must leave are worked out
@@ -54,9 +55,9 @@ from frt_perf import CLOCK_HZ, read_cache
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# The program has run by then: a Janus disc reaches main() around frame 664 with the US BIOS, and the probes and
+# The program has run by then: a Janus disc reaches main() near frame 855 with the US BIOS, and the probes and
 # the 26 steps take under a hundred frames more.
-FRAMES = 1500
+FRAMES = 1680
 
 # The SCU DSP's program RAM and data RAM, in words (SCU User's Manual 4.1, p. 76).
 DSP_PROGRAM_WORDS = 256

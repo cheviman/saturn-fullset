@@ -5,9 +5,10 @@ Description:  Measures the audio codecs a Saturn could play (issue #50): encodes
               lowered setting, decodes it on this machine and on the native emulator with the same decoders, checks
               that both give the same samples, and prints the table: bit rate, CPU for each second of sound, RAM, and
               the quality against the original. --build-only leaves the discs for a console.
-Version:      0.1.2
+Version:      0.1.3
 Created:      30-11-2026
-Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #50): each disc's samples are checked by a hash of them all against the host's
@@ -97,9 +98,9 @@ DISCS = {
 LINKED = "LINK"
 LINKED_AS = "Q22M"
 
-# A disc reaches main() around frame 664; decoding runs from there. Twice as many each time it isn't done, up to this.
-FRAMES = 3000
-FRAMES_MAX = 24000
+# A disc reaches main() near frame 855; decoding runs from there. Twice as many each time it isn't done, up to this.
+FRAMES = 3180
+FRAMES_MAX = 24180
 
 VDP2_VRAM_SIZE = 0x80000
 SECONDS = 3

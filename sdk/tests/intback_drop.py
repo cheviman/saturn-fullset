@@ -6,9 +6,10 @@ Description:  The test of a lost INTBACK answer (#443): builds sdk/tests/intback
               (the SMPC's interrupt masked across a VBLANK-IN) the pads are read again: collections complete in
               the fields after it and Down's release is read. Before #443 _intback_pending stayed set for ever and
               no INTBACK went out again.
-Version:      0.1.1
+Version:      0.1.2
 Created:      03-12-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Two discs: drop masks the SMPC's interrupt across one VBLANK-IN, none doesn't and must pass on any SDK, so that drop
@@ -32,16 +33,16 @@ import framecheck
 from sci_out import read_cache
 
 
-# The frames each disc runs: the SDK's discs start ~664, then Down, the drop, COUNT_FIELDS and the release
-FRAMES = 1100
+# The frames each disc runs: the SDK's discs start near frame 855, then Down, the drop, COUNT_FIELDS and the release
+FRAMES = 1280
 # The fields each disc counts collections in after the drop (main.c's COUNT_FIELDS)
 COUNT_FIELDS = 60
-# Down held from this frame, after the SDK's discs start (~664) and before they wait for it (main.c's
+# Down held from this frame, after the SDK's discs start (near frame 855) and before they wait for it (main.c's
 # PAD_WAIT_FIELDS), to DOWN_UNTIL: the disc reads Down, drops one answer in the next two fields and counts
 # COUNT_FIELDS fields' collections with Down still held, then waits for the release (main.c's RELEASE_FIELDS) inside
 # FRAMES
-DOWN_FROM = 700
-DOWN_UNTIL = 800
+DOWN_FROM = 880
+DOWN_UNTIL = 980
 # The pad's first byte with Down pressed, its bit 5 at 0 (the SMPC reports a pressed button as 0, ST-169 section
 # 3.3, as smpc_peripherals.c reads it; blend_sample.py's value)
 PAD1A_DOWN = 223

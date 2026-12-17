@@ -4,12 +4,13 @@ Name:         janus_check.py
 Description:  janus check on a project made by an installed Janus's janus new (#658): the fresh project passes;
               the control, the same project with one line of its text changed, fails, and the frame and the picture
               it writes show the difference; janus check --accept takes that frame, and the project passes again.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
-The reference is the template's check/expected.png, hello's frame after 1200 frames (docs/decisions.md, #658). The
+The reference is the template's check/expected.png, hello's frame after 1380 frames (docs/decisions.md, #658). The
 control changes hello's first line, "Hello, world!", to "Hello, Saturn!": the pixels that differ are those of the
 text's row, and the written diff.png has them in magenta and nothing else.
 

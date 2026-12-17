@@ -3,9 +3,10 @@
 #               font.txt, en.po, es.po and scene.h), never from satasset's output. The expected picture is always
 #               drawn from font.png beside the script, so the control disc built from font_moved.png fails, and so
 #               does a disc checked in the other language.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      25-11-2026
-# Modified:     25-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               25-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -22,7 +23,7 @@ import chipcheck
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # The samples' count; the BIOS boot takes most of it.
-FRAMES = 900
+FRAMES = 1080
 
 # The line main.c builds at run time (RUNTIME_FORMAT and RUNTIME_NUMBER there): change one, change the other.
 RUNTIME_TEXT = "Ação: 1200"

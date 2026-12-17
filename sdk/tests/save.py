@@ -9,9 +9,10 @@ Description:  The save test (#35): builds sdk/tests/save and runs its disc on th
               memories nobody formatted, an empty cartridge slot, and the name one character too long with
               libjanus's asserts and without them. Every run must also end with the program's own count of
               unexpected steps at 0 and "SAVE TEST DONE: ALL AS EXPECTED" on its screen, what a console shows.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-11-2026
-Modified:     29-11-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #35): what the program reports comes from the BIOS's own backup library, so it is
@@ -57,10 +58,10 @@ from cart_intback import build_disc
 from chipcheck import dbgio_text
 from smem_intback import read_cache
 
-# Frames per run. SDK discs reach main() around frame 664 with the US BIOS; run 1 on the 32 Mbit cartridge writes
+# Frames per run. SDK discs reach main() near frame 855 with the US BIOS; run 1 on the 32 Mbit cartridge writes
 # about 4 MB through the BIOS's library, the longest of the runs.
-FRAMES = 3000
-FRAMES_32M = 7000
+FRAMES = 3180
+FRAMES_32M = 7180
 
 # save.h's save_status_t (save_test.h does not hold it): the library's statuses, then the API's own.
 STATUS = {

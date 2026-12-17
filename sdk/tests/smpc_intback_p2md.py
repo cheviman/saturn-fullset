@@ -5,9 +5,10 @@ Description:  The test of INTBACK's port 2 in 0-byte mode through smpc_smc_intba
               sdk/tests/smpc_intback_p2md's two discs against a reference build of the SDK, runs them on the native
               emulator with a 6P multitap of six pads on each port and checks that with P2MD 11 port 2's data is left
               out of the result. The control disc sends as the call did before #791 and must show it there.
-Version:      0.1.0
+Version:      0.1.1
 Created:      15-12-2026
-Modified:     15-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              15-12-2026
 Author:       Sebastian Toyos
 
 Before #791 the call masked IREG1 with 7FH and dropped bit 7, P2MD1: P2MD 11 (ST-169-R1 p. 37, "the port is not
@@ -36,13 +37,13 @@ from pathlib import Path
 import framecheck
 import sci_project
 
-# The boot, and then the two shots: the discs of the SDK start about frame 664 and the run stops on the last line.
-FRAMES = 1500
+# The boot, and then the two shots: the discs of the SDK start near frame 855 and the run stops on the last line.
+FRAMES = 1680
 LAST_LINE = "p2md: done"
-# The pads are set at this frame, after the BIOS has booted the disc (the SDK's discs start about frame 664) and before
+# The pads are set at this frame, after the BIOS has booted the disc (the SDK's discs start near frame 855) and before
 # the program's shots, which wait START_FIELDS fields (main.c) from its start. Set from the first frame, pads with
 # START pressed in their data (a button's bit at 0, table 3.10) stop the BIOS booting the disc: it shows its CD player.
-INPUT_FRAME = 800
+INPUT_FRAME = 980
 
 # The discs: name, and whether it is the control (it sends as the call did before #791).
 DISCS = (("smpc_intback_p2md", False), ("smpc_intback_p2md_control", True))

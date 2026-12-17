@@ -1,0 +1,68 @@
+# The near state on the console (#818, polygon.md; not a list_ record: frame counts, which no list replays): what an earlier frame changes in what slPutPolygon draws nearer than the near plane
+# Measured on a Sega Saturn (SAROO, 16-12-2026) with Sega's SGL, TV_320x224, and the same discs on the native emulator (commit
+# 2d355704's chevoz_headless.exe). The faces are list_near_state.txt's: each its own model, a square of half side 1.0 at z
+# (k + 1) * 0.25, normal (0, 0, -1), ATTRIBUTE(Dual_Plane, SORT_CEN, No_Texture, tag, No_Gouraud, CL32KRGB, sprPolygon, option),
+# drawn with slPushMatrix(); slLoadMatrix(unit); slPutPolygon(&m); slPopMatrix(). MsScreenDist 00A00000 (slInitSystem's).
+# A run, after slInitSystem, a line of text and 8 frames with nothing drawn: if "p P/N" has P or N above 0, slZdspLevel(1);
+# slSynch(); then a frame of P No_Option faces nearer than the near plane (z 0.25 to P * 0.25); then a frame of N UseNearClip
+# faces nearer than UseNearClip's limit (the same z values); then slZdspLevel(3); slSynch(); then frames 0 and 1 of level 3's
+# group, 256 faces each (z 0.25 to 64.0, then the same z values with UseNearClip). After each level-3 frame's slSynch, the
+# program reads VDP1 VRAM from table 3 to END; then 8 frames with nothing drawn before the next run. A disc runs its lines in
+# order. "n" is the frame's commands; the rule (list_near_levels.txt) gives 177 in frame 0 (79 of its faces nearer than the
+# near plane, none drawn) and 216 in frame 1, and the faces it doesn't give are drawn at the projection of the same quad at z
+# MsScreenDist >> 3 (seen in the native's tables). After each frame's read the program does more work of its own before the
+# next frame: discs A and B none, C and D read again every 7 ms until two reads agree (each time 2 reads), E waits ~50 ms and
+# reads again (always the same). "a" and "s" (disc E): the master's FRT ticks (TCR 02 as SGL leaves it: clock / 128,
+# 4.47 us a tick) over the frame's 256 calls and over its slSynch.
+# disc A (S08-818A id ED82): console, native
+p1/8 0: n 244, 210
+p1/8 1: n 251, 233
+p2/8 0: n 252, 208
+p2/8 1: n 250, 236
+p1/8 0: n 247, 209
+p1/8 1: n 250, 235
+# disc B (S08-818B id D6F4): console, native
+p0/0 0: n 0, 177
+p0/0 1: n 96, 216
+p1/8 0: n 251, 177
+p1/8 1: n 250, 216
+p2/8 0: n 252, 177
+p2/8 1: n 251, 216
+p16/256 0: n 247, 177
+p16/256 1: n 251, 216
+p0/0 0: n 246, 177
+p0/0 1: n 252, 216
+# disc C (S08-818C id 323E): console, native
+p1/8 0: n 247, 208
+p1/8 1: n 216, 216
+p2/8 0: n 177, 177
+p2/8 1: n 216, 216
+p1/8 0: n 177, 177
+p1/8 1: n 216, 216
+# disc D (S08-818D id E9B5): console, native
+p0/0 0: n 0, 177
+p0/0 1: n 96, 216
+p1/8 0: n 247, 177
+p1/8 1: n 216, 216
+p2/8 0: n 177, 177
+p2/8 1: n 216, 216
+p16/256 0: n 177, 177
+p16/256 1: n 216, 216
+p0/0 0: n 177, 177
+p0/0 1: n 216, 216
+# disc E (S08-818E id 8CAC): console n a s, native n a s
+p0/0 0: n 0 a 0964 s 0453, n 177 a 04F0 s 08C5
+p0/0 1: n 96 a 09C9 s 0975, n 216 a 04F2 s 0711
+p1/8 0: n 243 a 0911 s 04CB, n 209 a 04E9 s 08CD
+p1/8 1: n 216 a 099F s 0DF1, n 216 a 0572 s 0C81
+p2/8 0: n 243 a 0910 s 04CC, n 212 a 04FD s 08B9
+p2/8 1: n 216 a 09B5 s 0DE8, n 216 a 0582 s 0BAC
+p16/256 0: n 245 a 08F6 s 04E8, n 210 a 04F4 s 08C2
+p16/256 1: n 216 a 09B5 s 0D4E, n 216 a 056F s 0C40
+p0/0 0: n 177 a 092E s 04AE, n 177 a 04F4 s 08C1
+p0/0 1: n 216 a 0943 s 0537, n 216 a 04F7 s 070B
+# Broken copies, against the console's 38 frames: the rule in every frame misses 25 (A 6, B 10, C 1, D 3, E 5); "the frame after
+# the two near frames draws more, the rest is the rule's" misses 18 (A 3, B 7, C 2, D 4, E 2: the program's first frames, the
+# second frames A and B draw without a pause, and C's and D's p2/8 and later); and the same calls don't give the same frame:
+# p2/8 0 is 177 in C and D, 243 in E. Only the program's time separates them: the native, whose master spends half the
+# console's time on the calls (#847), gives other counts.

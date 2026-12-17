@@ -3,9 +3,10 @@
 Name:         slave_stop_locks.py
 Description:  The test of #793: builds sdk/tests/slave_stop_locks's discs against a reference build of the SDK, runs
               them on the native emulator and reads their debug log.
-Version:      0.1.0
+Version:      0.1.1
 Created:      15-12-2026
-Modified:     15-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              15-12-2026
 Author:       Sebastian Toyos
 
 The discs:
@@ -36,9 +37,9 @@ from sci_out import read_cache
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "slave_stop_locks"
 
-# The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py); the cases take a few frames more, and
-# the control's take, which waits for good, holds the disc until the last frame
-FRAMES = 1200
+# The frames each disc runs: the SDK's discs reach main near frame 855 (sgl_system.py); the cases take a few frames
+# more, and the control's take, which waits for good, holds the disc until the last frame
+FRAMES = 1380
 # The discs to run
 DISCS = ("callback", "atomic")
 # The stops, in the order the discs make them; the last is the control

@@ -4,9 +4,11 @@ Name:         jo_engine.py
 Description:  A witness of the toolchain and of the native emulator: Jo Engine's samples, its sources unchanged,
               compiled and linked with our sh2eb-elf GCC, each made a disc, and its frames on the native held
               against Jo Engine's own Mednafen references.
-Version:      0.1.0
+Version:      0.1.1
 Created:      05-12-2026
-Modified:     05-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot; the window and the sound's
+              shifts after it, #832),
+              05-12-2026
 Author:       Sebastian Toyos
 
 Jo Engine (https://github.com/johannes-fetz/joengine, MIT) runs no Sega library: its own startup, linker script,
@@ -78,10 +80,12 @@ IP_FIRST_READ_SIZE = "0"
 # Jo Engine's tolerance (tests/config.json, image_max_pixels_percent).
 SAME_PERCENT = 0.05
 # The window of the native's frames searched around a reference's number. Jo's harness allows 30 frames of shift
-# between two of its own runs (tests/config.json, max_shift_frames); before is wider, for the boot: the native
-# reaches an SDK disc's program at about frame 664 (docs/decisions.md), Jo's README puts Mednafen's at about 700.
-WINDOW_BEFORE = 90
-WINDOW_AFTER = 30
+# between two of its own runs (tests/config.json, max_shift_frames); after is wider, for the boot: the native reaches
+# an SDK disc's program near frame 855 with the console's drive (docs/decisions.md), Jo's README puts Mednafen's at
+# about 700. Measured 16-12-2026 (#832): demo - 3D's and demo - 3D water's nearest frames, -19 and +0 with the ODE
+# (near 664), were the same pictures at +148 and +167 with the console's drive.
+WINDOW_BEFORE = 30
+WINDOW_AFTER = 210
 CHANNEL_SHIFT = 3
 # The sound, as Jo Engine measures and judges it (tests/harness/media.py; tests/config.json, audio_db and
 # audio_max_blocks_percent; audio.json's block_ms).
@@ -91,8 +95,8 @@ AUDIO_SILENCE_DB = -90.0
 AUDIO_FLOOR_DB = -50.0
 AUDIO_DB = 3.0
 AUDIO_MAX_BLOCKS_PERCENT = 5.0
-# The shifts tried, in blocks either way: the boot's difference (WINDOW_BEFORE, 1.5 s) and Jo's max_shift_frames.
-AUDIO_SHIFT_BLOCKS = 20
+# The shifts tried, in blocks either way: the boot's difference and Jo's max_shift_frames (WINDOW_AFTER, 3.5 s).
+AUDIO_SHIFT_BLOCKS = 35
 FRAMES_PER_SECOND = 60
 # A CD audio sector's samples (the Red Book's: sdk/README.md, #177): PCM (a WAV's format 1), 2 channels,
 # 44,100 Hz, 16 bits. The format Jo Engine's makefile asks of its WAVs too.

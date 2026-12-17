@@ -4,9 +4,10 @@ Description:  gamemath's fix16_atan2 over the circle (#735) on the native emulat
               a reference build of the sdk, runs the disc with --sci-out, checks the angle the SH-2 gave for each of
               its points against Python's math.atan2 within the function's stated bound, and reports the cycles a
               call takes.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
 The reference is external: math.atan2(y, x) of the point's two fix16 words (their scale cancels), in angle_t units
@@ -43,9 +44,9 @@ import sci_project
 DISC = "fix16_atan2"
 # fix16_atan2's table and its generator, under the sdk folder.
 GEN_ATAN = Path("janus/libjanus/gamemath/fix16/gen_atan.py")
-# SDK discs reach their program around frame 664 with the US BIOS; the lines, about 21 KB at the SCI's 9600 bit/s
+# SDK discs reach their program near frame 855; the lines, about 21 KB at the SCI's 9600 bit/s
 # (960 bytes a second), take about 22 seconds more.
-FRAMES = 3000
+FRAMES = 3180
 LAST_LINE = "done"
 
 WORD = 1 << 32

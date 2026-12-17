@@ -4,9 +4,10 @@ Name:         cd_onoff.py
 Description:  Builds sdk/tests/cd_onoff and runs its disc on the emulator (#280): the SMPC's CDOFF and CDON, as the disc
               asks them of the console's own CD block through SAROO's switch. Prints each step's values and judges
               only the disc's controls.
-Version:      0.1.2
+Version:      0.1.3
 Created:      04-12-2026
-Modified:     16-12-2026 (0.1.2: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              16-12-2026 (0.1.2: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
               09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -49,10 +50,10 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664 with an ODE, about 855 with the console's drive this test runs (#634);
-# the steps wait at most ~25 s when every wait runs out (cd_onoff_test.h's CO_*_WAIT_FIELDS), so 2400 frames leave room
+# SDK discs start their program near frame 855 with the console's drive, the one this test runs (#634, #832); the
+# steps wait at most ~25 s when every wait runs out (cd_onoff_test.h's CO_*_WAIT_FIELDS), so 2580 frames leave room
 # for the ordinary run.
-FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
+FRAMES = 2580
 
 BYTE_MASK = 0xFF
 

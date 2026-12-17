@@ -4,9 +4,10 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.6.2
+Version:      0.6.3
 Created:      29-11-2026
-Modified:     30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
+Modified:     16-12-2026 (0.6.3: frames counted from power on with the console drive's boot, #832),
+              30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
               02-12-2026 (0.3.0: the open disc and its control, #402)
               05-12-2026 (0.4.0: the master's vector table after the frames, s9's two link writes in sound RAM and
@@ -92,9 +93,9 @@ import buildtree
 import framecheck
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS (sgl_math.py); every scenario has printed its
-# last line well before 1500 (s7's 66 returns and 64 runs are the longest, at 9600 bit/s).
-FRAMES = 1500
+# SDK discs reach their program near frame 855 with the US BIOS (sgl_math.py); every scenario has printed its
+# last line well before 1680 (s7's 66 returns and 64 runs are the longest, at 9600 bit/s).
+FRAMES = 1680
 SCENARIOS = ("s0", "s0_nofill") + tuple(f"s{k}" for k in range(1, 18))
 CONTROL = "s2"
 SWITCH_MARKER = b"SGL-EVENTS-SWITCH\x00"

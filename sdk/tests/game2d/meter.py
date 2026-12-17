@@ -5,9 +5,10 @@ Description:  Checks libmeter beside libgame2d (#406) from meter.c's discs: each
               256-colour palette or a fourth tile map stops on the assert that names it, and the meter shown beside
               three of each runs with neither one's colours changed, read from colour RAM and the frame. On the code
               before #406 the first two run on, with the meter's colours in the fourth palette: they are the control.
-Version:      0.1.0
+Version:      0.1.1
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              01-12-2026
 Author:       Sebastian Toyos
 
 An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read from VDP2 VRAM (chipcheck.py).
@@ -40,8 +41,8 @@ CASES = {
 }
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
-# SDK discs leave the BIOS near frame 700, and the meter's start takes more than a field.
-FRAMES = 1400
+# SDK discs leave the BIOS near frame 855, and the meter's start takes more than a field.
+FRAMES = 1580
 
 # meter.c's sprites: palettes of 256 entries from colour RAM's entry 1024 (game2d.h's loadSprite), three of them
 # beside the meter, square k at (SQUARE_X + k * SQUARE_STEP, SQUARE_Y), every dot SQUARE_CODE.

@@ -11,9 +11,10 @@
 #               each.
 #
 #                   py sdk/tests/mic3d/insert.py <build>/tests/mic3d/mic3d_insert.cue [emulator options]
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -27,7 +28,7 @@ import chipcheck
 import projection
 
 # As mic3d.py, its FRAMES.
-FRAMES = 900
+FRAMES = 1080
 
 # CMDCTRL's Comm bits (Table 8.3, page 145).
 NORMAL_SPRITE, SCALED_SPRITE, DISTORTED_SPRITE, POLYGON, POLYLINE, LINE = 0, 1, 2, 4, 5, 6

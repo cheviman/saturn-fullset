@@ -5,9 +5,10 @@ Description:  Who may divide with the DIVU in an interrupt (#765) on the native 
               checks the rule cpu/divu.h states: a handler that divides with C's division leaves the
               program's DIVU quotients right, and one that divides with the DIVU breaks them unless the
               program masks each division.
-Version:      0.1.0
+Version:      0.1.1
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026
 Author:       Sebastian Toyos
 
 The references: each fix16_div quotient against the exact quotient, worked out by main.c with 64-bit integer
@@ -34,8 +35,8 @@ import framecheck
 import sci_project
 
 DISC = "divu_handler"
-# SDK discs reach their program around frame 664 with the US BIOS; the few lines take a fraction of a second.
-FRAMES = 1200
+# SDK discs reach their program near frame 855 with the US BIOS; the few lines take a fraction of a second.
+FRAMES = 1380
 # The program's last line on the SCI: the runs stop at the end of the frame it went out in (#621).
 LAST_LINE = "done"
 # main.c's modes, in its order.

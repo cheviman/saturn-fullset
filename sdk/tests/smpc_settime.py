@@ -3,9 +3,10 @@
 Name:         smpc_settime.py
 Description:  The disc's SETTIME parameters against ST-169-R1, on the native emulator: builds sdk/tests/smpc_settime,
               runs it with sci_project.run_disc until "done", and checks the lines the disc printed on the master's SCI.
-Version:      0.1.1
+Version:      0.1.2
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
               13-12-2026 (0.1.1: the console's day of the week in the info line, #749)
 Author:       Sebastian Toyos
 
@@ -38,8 +39,8 @@ import sys
 import framecheck
 import sci_project
 
-# The SDK's discs start near frame 664 (BIOS 1.01a); the disc then waits a few collections, about 20 fields.
-FRAMES = 1600
+# The SDK's discs start near frame 855 (BIOS 1.01a); the disc then waits a few collections, about 20 fields.
+FRAMES = 1780
 
 # One time line, the BCD fields as the disc prints them, into a dict keyed by the first word (original, set, fix, ...).
 TIME = re.compile(r"^(\w+)\s+([0-9a-f]{4})-([0-9a-f]{2})-([0-9a-f]{2}) wd (\d) ([0-9a-f]{2}):([0-9a-f]{2}):([0-9a-f]{2})$")

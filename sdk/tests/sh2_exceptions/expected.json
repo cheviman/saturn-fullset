@@ -1,5 +1,5 @@
 {
-	"frames": 1900,
+	"frames": 2080,
 	"regions": [
 		{"name": "back-screen-row-25", "x": 0, "y": 192, "w": 352, "h": 8, "rgb555": [0, 16, 0]},
 		{"name": "back-screen-row-28", "x": 0, "y": 216, "w": 352, "h": 8, "rgb555": [0, 16, 0]}

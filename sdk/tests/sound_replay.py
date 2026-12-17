@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/sound_replay, runs its eight discs in the native 
               that a sound played again on the slot that just played it starts from its first sample, as it does
               on a slot that never played: a stream and a feed, each with four builds of the 68000 driver, one of
               them the control that must lose the replay's start.
-Version:      0.1.2
+Version:      0.1.3
 Created:      02-12-2026
-Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (#515: the stream's window, a pass of the driver's loop between its two commands)
 Author:       Sebastian Toyos
 
@@ -53,9 +54,9 @@ import sound_stream_analysis as ssa
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "emu" / "tests" / "compare"))
 from audio_hash import parse_wav  # noqa: E402
 
-# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, by frame 1100 or so, and the
+# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, by frame 1280 or so, and the
 # stream's replay ends about 160 frames after.
-RUN_FRAMES = 1600
+RUN_FRAMES = 1780
 
 # The results: 32 big-endian longs at VDP2_VRAM_ADDR(2, 0) (main.c's RES_*).
 RESULTS_OFFSET = 0x40000

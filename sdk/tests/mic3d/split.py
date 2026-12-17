@@ -6,9 +6,10 @@ Description:  Runs libmic3d's test discs that have a MIC3D_SPLIT twin, and their
               byte, vdp2-vram.bin but for the frame-time record (frame_time.h's FRAME_TIME_RECORD_OFFSET,
               FRAME_TIME_WORDS longwords). A twin draws the same frame with each mesh's points split between
               the master and the slave; it must leave what its master-only disc leaves.
-Version:      0.2.0
+Version:      0.2.1
 Created:      27-11-2026
-Modified:     09-12-2026 (0.2.0: each pair a piece, in threads, --jobs, #612)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: each pair a piece, in threads, --jobs, #612)
 Author:       Sebastian Toyos
 
 Why it is built this way: CMakeLists.txt builds, for each disc of main.c, each subdivision disc and
@@ -47,7 +48,7 @@ import pieces
 SPLIT_SUFFIX = "_split"
 
 # As mic3d.py, its FRAMES.
-FRAMES = 900
+FRAMES = 1080
 
 # The files to compare, and the offsets to skip in vdp2-vram.bin (the frame-time record).
 COMPARE_FILES = ["vdp1-vram.bin", "cram.bin", "vdp2-regs.bin", "frame.png", "vdp2-vram.bin"]

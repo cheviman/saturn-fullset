@@ -4,9 +4,10 @@ Name:         smpc_race.py
 Description:  A program's SMPC commands against the INTBACK Janus sends at VBLANK-IN (#556), on the native emulator:
               builds sdk/tests/smpc_race, runs its discs with --sci-out and --events, and counts in the events the
               commands written to COMREG while the one before them hadn't been seen ending
-Version:      0.4.1
+Version:      0.4.2
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
               13-12-2026 (0.2.0: the slave's discs, #745)
               14-12-2026 (0.3.0: the tail discs, #757)
               14-12-2026 (0.4.0: the nested discs, #779)
@@ -63,9 +64,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out
 
-# The program starts near frame 664 (SDK discs, BIOS 1.01a) and sweeps 2 * SHOTS fields after two of calibration.
-FRAMES = 2400
-EVENTS_FROM = 600
+# The program starts near frame 855 (SDK discs, BIOS 1.01a) and sweeps 2 * SHOTS fields after two of calibration.
+FRAMES = 2580
+EVENTS_FROM = 780
 
 # The SMPC's registers at 0x20100000 as the native prints them, masked to 27 bits (ST-169-R1's register map).
 COMREG = 0x0010001F
@@ -79,9 +80,9 @@ SHOTS = (2 * 48 + 1) * 4
 # The dual issues listed, at most.
 DUAL_LISTED = 8
 
-# The nested discs (#779): the program starts near frame 664 and its sweep takes a few fields; the slave's report of a
+# The nested discs (#779): the program starts near frame 855 and its sweep takes a few fields; the slave's report of a
 # hang comes 37 to 39 ms after it.
-FRAMES_NESTED = 1200
+FRAMES_NESTED = 1380
 # nested.c's SHOT_COUNT: NESTED_TICKS (64) offsets, SHOT_SUBSTEPS (4) each.
 NESTED_SHOTS = 64 * 4
 # nested.c's PHASE_IN_CALL.

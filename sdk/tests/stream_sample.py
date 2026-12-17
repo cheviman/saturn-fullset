@@ -2,9 +2,10 @@
 """
 Name:         stream_sample.py
 Description:  Checks the stream sample (#175) on the native emulator: its audio is long8.wav's samples, in order, looped, at the WAV's rate, through the sound driver's ring.
-Version:      0.2.0
+Version:      0.2.1
 Created:      24-11-2026
-Modified:     30-11-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              30-11-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/stream_sample.py <build>/samples/stream/stream.cue [--emulator ...]
@@ -40,9 +41,9 @@ import sound_stream_analysis
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "emu" / "tests" / "compare"))
 from audio_hash import parse_wav  # noqa: E402
 
-# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, about frame 600-1100,
+# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, near frame 855,
 # and needs about 140 frames after that for the commands and the PHASE = DONE write.
-FRAMES = 1800
+FRAMES = 1980
 
 # The SCSP's output rate (ST-077-R2 p. 10).
 SCSP_RATE = 44100

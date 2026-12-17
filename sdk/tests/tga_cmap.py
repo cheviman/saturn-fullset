@@ -4,9 +4,10 @@ Description:  libtga's decode on the native emulator: builds sdk/tests/tga_cmap 
               runs the disc with --sci-out and checks every pixel of what libtga decoded against the image file it
               decoded: colour maps (#769, #770), 15- and 16-bit colours (#775), an odd pixel count (#776), a tiled image
               past 1024 cells (#777).
-Version:      0.2.0
+Version:      0.2.1
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026
 Author:       Sebastian Toyos
 
 The reference is the image file itself (make_images.py's, Truevision TGA 2.0), read here: whatever indices the
@@ -32,9 +33,9 @@ import framecheck
 import sci_project
 
 DISC = "tga_cmap"
-# SDK discs reach their program around frame 664 with the US BIOS; the lines, about 16 KB at the SCI's 9600 bit/s
+# SDK discs reach their program near frame 855 with the US BIOS; the lines, about 16 KB at the SCI's 9600 bit/s
 # (960 bytes a second), take about 17 seconds more.
-FRAMES = 3000
+FRAMES = 3180
 LAST_LINE = "done"
 # The lines of the exception screen shown when the program stops half way.
 CRASH_LINES = 20

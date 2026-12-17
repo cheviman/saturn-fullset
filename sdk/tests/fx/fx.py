@@ -3,9 +3,10 @@
 #               rules (ST-058-R2) and checks the frame each scene's disc leaves on the emulator, dot by dot, 8 bits
 #               a channel. The control disc draws scene SCENE_CONTROL_SCENE with W0 one dot wider, and must fail on
 #               that column only.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      23-11-2026
-# Modified:     23-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               23-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -17,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 import framecheck
 
-FRAMES = 900  # frames run: the BIOS boot and the program's setup are over by then (layer2d.py's)
+FRAMES = 1080  # frames run: the BIOS boot and the program's setup are over by then (layer2d.py's)
 CHANNEL_MAX = 0xFF  # an 8-bit channel
 RGB5_SHIFT = 3  # modes 0 and 1 add three 0 bits below the 5 (p. 43)
 TV_W = 320  # the display's dots (scenes.h SCENE_TV_WIDTH)

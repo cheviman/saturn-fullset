@@ -4,9 +4,10 @@ Name:         ramctl.py
 Description:  Runs the RAMCTL disc on the native emulator and checks the register as Janus's start leaves it (#389):
               colour RAM mode 1, both VRAMs divided, the coefficient table in VRAM and every rotation data bank
               select at 0. The control sets mode 0 and must fail on CRMD only.
-Version:      0.1.0
+Version:      0.1.1
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              01-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: RAMCTL (18000EH) is a read/write register (ST-058-R2, RAM Control Register, p. 45), and
@@ -28,8 +29,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import framecheck
 
-# Janus discs reach main() around frame 664 with the US BIOS; 1200 leaves room.
-FRAMES = 1200
+# Janus discs reach main() near frame 855; 1380 leaves room.
+FRAMES = 1380
 
 # RAMCTL in vdp2-regs.bin, and its fields (ST-058-R2 p. 45).
 RAMCTL_OFFSET = 0x0E

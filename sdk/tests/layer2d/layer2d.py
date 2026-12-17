@@ -4,9 +4,10 @@
 #               control discs must fail it. No expectation here comes from a frame that was looked at. The
 #               screen must hold no assert's message (#120: the overflow control must, naming the layer's), and
 #               an assert's screen must leave dbgio's reads only in the cycle patterns (#344).
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      21-11-2026
-# Modified:     29-11-2026
+# Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -21,7 +22,7 @@ import chipcheck
 import rules
 
 # The samples' count; the BIOS boot takes most of it.
-FRAMES = 900
+FRAMES = 1080
 
 
 # What Janus's _assert writes first (libc/exit/assert.c).

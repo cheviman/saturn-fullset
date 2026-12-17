@@ -3,9 +3,10 @@ Name:         fix16_sqrt.py
 Description:  gamemath's fix16_sqrt test (#301) on the native emulator: builds sdk/tests/fix16_sqrt from a reference
               build of the sdk, runs the disc with --sci-out, checks the root the SH-2 gave for each value against
               the exact integer root of the value, and reports the FRT ticks a pass of the roots took.
-Version:      0.2.0
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The reference is external: the root of a fix16 v is sqrt(v / 2^16) * 2^16 = sqrt(v * 2^16), and its floor to the
@@ -39,9 +40,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the lines, about 2.5 KB at the SCI's 9600
+# SDK discs reach their program near frame 855 with the US BIOS; the lines, about 2.5 KB at the SCI's 9600
 # bit/s, take about three seconds more.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

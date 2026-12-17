@@ -5,9 +5,10 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               tests as the control: the Saturn discs, one per range of suites, must give the host's cases in the
               same order and with the same status, the control disc must stop inside GblHashTestSuite, and the ram
               disc says what libGimbal's type registry takes against the baseline.
-Version:      0.3.0
+Version:      0.3.1
 Created:      05-12-2026
-Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #95): the judge is libGimbal's own suite and its own host run, never the emulator.
@@ -47,15 +48,15 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# The programs start about frame 690, and the slowest range's last line leaves at frame 3012 (GimbalTests_0_6,
-# the round's chevoz_headless, 05-12-2026; the report goes out at 9600 bit/s, so the ranges that print most take
-# longest): FRAMES gives some 1200 frames more. GblRandomTestSuite's disc draws until two draws repeat
+# The programs start near frame 855, and the slowest range's last line leaves at frame 3012 with the ODE
+# (GimbalTests_0_6, the round's chevoz_headless, 05-12-2026; the report goes out at 9600 bit/s, so the ranges that
+# print most take longest): FRAMES gives some 1200 frames more. GblRandomTestSuite's disc draws until two draws repeat
 # (lehmerDuplicate: 799,933 generations, some 18,400 frames) and then searches 9999 numbers for duplicates
-# (lehmerBenchmark); its last line leaves at frame 19,291, and FRAMES_LONG gives some 2200 more. Why a generation
-# takes that long is not measured. The ram discs are done by frame 691.
-FRAMES = 4200
-FRAMES_LONG = {"GimbalTests_48_48": 21500}
-FRAMES_RAM = 1500
+# (lehmerBenchmark); its last line leaves at frame 19,291 with the ODE, and FRAMES_LONG gives some 2200 more.
+# Why a generation takes that long is not measured. The ram discs are done by frame 691 with the ODE.
+FRAMES = 4380
+FRAMES_LONG = {"GimbalTests_48_48": 21680}
+FRAMES_RAM = 1680
 # Each disc's last line, the runs stopping at the end of the frame it went out in, the frames above only caps (#621).
 # A range disc and the control end on the scenario's verdict (the fork's gimbal_test_scenario.c, through the logger's
 # "* " for its information lines, colours off with no arguments): the control never prints it, as it stops within

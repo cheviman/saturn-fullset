@@ -3,9 +3,10 @@
  *    Description:  The save test's files and its record (#35): the one source for main.c, for sdk/tests/save.py,
  *                  which runs the disc, and for sdk/tests/save_image.py, which reads the backup images on its
  *                  own and compares them with what is defined here.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      29-11-2026
- *    Modified:     16-12-2026
+ *    Modified:     16-12-2026 (0.1.1: the internal backup memory read for B's name, #789; 0.1.2: frames counted
+ *                  from power on with the console drive's boot, #832), 29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The Python side reads the #defines below by name: each one is a plain number or a string, one per line.
@@ -79,12 +80,12 @@
 #define SAVE_TEST_SCREEN_LINES	40
 
 // The pad is read for this many frames once main() runs, and a button held in any of them counts: a button held
-// from power-on changes the BIOS's own boot (measured 29-11-2026: A held from frame 0 with the memories
+// from power-on changes the BIOS's own boot (measured 29-11-2026 with the ODE: A held from frame 0 with the memories
 // unformatted left the BIOS in a loop at 0x06032CCA with the display off, and the disc never ran), so save.py
-// presses it only from SAVE_TEST_PAD_FROM_FRAME, after the BIOS has handed over (main() runs from about frame
-// 664 on the native emulator).
+// presses it only from SAVE_TEST_PAD_FROM_FRAME, after the BIOS has handed over (main() runs from near frame
+// 855 on the native emulator).
 #define SAVE_TEST_PAD_FRAMES	300
-#define SAVE_TEST_PAD_FROM_FRAME	700
+#define SAVE_TEST_PAD_FROM_FRAME	880
 
 // Run 1 deletes A; run 2 reads B and the fill file. Between the runs save.py flips SAVE_TEST_FLIP_MASK into the
 // data byte SAVE_TEST_FLIP_INDEX of B in the image, so run 2's verify must report B and pass the fill file.

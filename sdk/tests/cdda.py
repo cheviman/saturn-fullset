@@ -8,9 +8,10 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               pause, a stop and a data read, and the controls are silent; and a command whose reply goes through the
               status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236).
               The discs run in threads, each in its own folder, and print in their order (#612).
-Version:      0.3.0
+Version:      0.3.1
 Created:      23-11-2026
-Modified:     09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612; the tree's Janus,
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612; the tree's Janus,
               #622)
 Author:       Sebastian Toyos
 
@@ -56,9 +57,9 @@ from sound_pcm import read_cache
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "emu" / "tests" / "compare"))
 from audio_hash import parse_wav  # noqa: E402
 
-# The frames the emulator runs: a Janus disc's program starts about frame 664 to 1100 with BIOS 1.01a (U), and
+# The frames the emulator runs: a Janus disc's program starts near frame 855 with BIOS 1.01a (U), and
 # test 2 needs 570 frames of its loop.
-RUN_FRAMES = 1800
+RUN_FRAMES = 1980
 
 # The track: 4 seconds, 300 sectors of 588 stereo samples, from a seeded LCG (the C library's constants), each
 # sample a quarter of full scale so no gain the mix applies can clip it. Random samples make any shift, drop or

@@ -5,9 +5,10 @@ Description:  Checks setTileMapLineScroll (#717) on lines.c's discs: in each fra
               the rectangle the program drew on MARK_LINE's lines is where that frame puts the bar there (the table
               changes with the sprites), in both syncs. The control, game2d_lines_control, moves the lines a line
               further than its rectangle and must fail the rectangle.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
 The reference is lines.c's rule, not a frame of ours.
@@ -33,7 +34,7 @@ DARK = 64	# a dot is the rectangle's when R >= LIGHT and G < DARK and B < DARK
 
 MARK_ROW = MARK_LINE + MARK_HEIGHT // 2	# the row the rectangle is read on
 
-FRAMES = (1500, 1501, 1502)	# the frames read (SDK discs leave the BIOS near frame 700)
+FRAMES = (1680, 1681, 1682)	# the frames read (SDK discs leave the BIOS near frame 855)
 
 DISCS = (
 	("game2d_lines", False),

@@ -4,9 +4,10 @@ Name:         compare_builds.py
 Description:  Runs every disc of a list on two SDK builds, build A twice, and says which discs' frame and dump
               differ between the builds (#743): the second run of A is the control, and a disc whose two runs on
               the same build differ is reported as not repeatable instead of judged.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
     py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> [--discs LIST] [--frames N] [--out DIR]
@@ -58,8 +59,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 DEFAULT_DISCS = HERE / "compare_builds.txt"
 DEFAULT_OUT = REPO / "build" / "compare_builds"
-# SDK discs are still in the BIOS at 600 frames: the program starts at about frame 664.
-DEFAULT_FRAMES = 1200
+# SDK discs are still in the BIOS at 780 frames: the program starts near frame 855.
+DEFAULT_FRAMES = 1380
 # Half of the machine's 32 logical cores, the project's rule for threads: each thread waits on one emulator process.
 MAX_THREADS = 16
 # The three runs of a disc: A, A again (the control) and B.

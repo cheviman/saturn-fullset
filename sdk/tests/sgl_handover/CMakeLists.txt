@@ -2,11 +2,12 @@
 # Description:  libsgl's hand-over of the VDP2 registers (#571): one disc for each run main.c makes, system.md's
 #               v_f1, v_f2, v_exten, v_ramctl and v_direct, the scroll run and the tv run (#250's steps, from the
 #               tv_steps.h sgl_handover.py writes); sgl_handover.py builds this project, dumps each disc at frame
-#               1200 and reads the frames' VDP2 writes in the native's --events. SGL_HANDOVER_CONTROL builds them as
+#               1380 and reads the frames' VDP2 writes in the native's --events. SGL_HANDOVER_CONTROL builds them as
 #               one of its controls.
-# Version:      0.1.2
+# Version:      0.1.3
 # Created:      08-12-2026
-# Modified:     08-12-2026 (0.1.1: quiet and clear over slTVOff's Janus calls, #581)
+# Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+#               08-12-2026 (0.1.1: quiet and clear over slTVOff's Janus calls, #581)
 #               09-12-2026 (0.1.2: lost over the frame's register step, Janus's vdp_frame, #582)
 # Author:       Sebastian Toyos
 

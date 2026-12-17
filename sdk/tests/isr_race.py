@@ -3,9 +3,10 @@
 Name:         isr_race.py
 Description:  The test of the interrupt races (#761, #762, #781, #805): builds sdk/tests/isr_race's discs against
               a reference build of the SDK, runs them on the native emulator and reads their debug log.
-Version:      0.3.0
+Version:      0.3.1
 Created:      14-12-2026
-Modified:     15-12-2026 (0.3.0: the callback disc's call cases, #805)
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              15-12-2026 (0.3.0: the callback disc's call cases, #805)
 Author:       Sebastian Toyos
 
 The discs:
@@ -53,10 +54,10 @@ from sci_out import read_cache
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "isr_race"
 
-# The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py); both discs printed "done" by 1200 on
-# the native (14-12-2026): the timer disc's timer 0 attempts wait up to a field each, the callback disc's loops some
-# 40 fields
-FRAMES = 1500
+# The frames each disc runs: the SDK's discs reach main near frame 855 (sgl_system.py); both discs printed "done" by
+# 1200 on the native (14-12-2026) with the ODE: the timer disc's timer 0 attempts wait up to a field each, the
+# callback disc's loops some 40 fields
+FRAMES = 1680
 # The discs to run
 DISCS = ("timer", "callback", "dual")
 # The timer cases, in the order they are judged

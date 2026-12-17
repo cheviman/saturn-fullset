@@ -4,9 +4,10 @@
  *                  floor (drawRotationFloor), under a tile map whose top band covers it, which libgame2d places in
  *                  VRAM-B beside it. rotmap.py works each dot out from rotation_plane.h's formula and reads the
  *                  frame, and the native's --vdp2-reads for a screen left without its reads.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      12-12-2026
- *    Modified:     12-12-2026
+ *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *                  12-12-2026
  *    Author:       Sebastian Toyos
  *
  *    FIELD 1 runs it with setFrameSync(FRAME_SYNC_FIELD); FLOOR 1 draws the floor. The controls: CONTROL 1 marks
@@ -47,7 +48,7 @@
 #define ANGLE		(GAME_TURN / 12)
 #define ANGLE_MORE	((GAME_TURN * 2) / 360)
 #define SCALE		(GAME_SCALE_ONE * 3 / 2)
-// HIDE's frames with the map: the disc's program starts near frame 664 of the emulator's 1400 (an SDK disc's boot),
+// HIDE's frames with the map: the disc's program starts near frame 855 of the emulator's 1580 (an SDK disc's boot),
 // so 120 game frames, two fields each at most, end well before the frame rotmap.py reads.
 #define HIDE_AFTER	120U
 #define FLOOR_X		256

@@ -4,9 +4,10 @@ Name:         smem_intback.py
 Description:  Builds sdk/tests/smem and runs its disc on the native emulator with and without --smem and --smem-file
               (issue #151): the program reads the SMPC's SMEM through INTBACK, writes its own bytes with SETSMEM and
               reads them back, and this script checks the bytes it read against the ones the emulator was given.
-Version:      0.1.2
+Version:      0.1.3
 Created:      22-11-2026
-Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #151): one disc, run with different SMEM at power-on. The program leaves in VDP2 VRAM
@@ -49,9 +50,9 @@ VDP2_VRAM_SIZE = 0x80000
 # 16 bytes: the record the program writes in VDP2 VRAM (smem_test.h).
 RECORD_SIZE = 16
 
-# The program has run by then: Janus discs reach main() around frame 600 with the US BIOS, and its three commands
+# The program has run by then: Janus discs reach main() near frame 855 with the US BIOS, and its three commands
 # take three frames more (each waits for VBLANK-OUT).
-FRAMES = 900
+FRAMES = 1080
 
 ECHO_INTBACK = 0x10   # OREG31 after INTBACK: its command code (ST-169-R1 Table 2.2)
 ECHO_SETSMEM = 0x17   # OREG31 after SETSMEM (ST-169-R1 Table 2.2, p.44)

@@ -1,5 +1,5 @@
 {
-	"frames": 900,
+	"frames": 1050,
 	"regions": [
 		{"name": "verdict-pal-50", "x": 0, "y": 24, "w": 320, "h": 200, "rgb555": [0, 31, 0]}
 	]

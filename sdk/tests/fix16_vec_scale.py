@@ -7,9 +7,10 @@ Description:  gamemath's vector scale without libgcc's shifts by a count (#627) 
               the control (the copy with its down scale rounded instead of cut) differs; that no function of the
               library's scale reaches libgcc's shifts by a count in the ELF while the copy does; and reads the
               cycles of each, before against after, pair by pair.
-Version:      0.1.0
+Version:      0.1.1
 Created:      10-12-2026
-Modified:     10-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              10-12-2026
 Author:       Sebastian Toyos
 
 Why the reference is the copy and not the hardware: #627 changes how the scale is worked out, not what it gives,
@@ -35,9 +36,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the cost line, about 1.6 KB at the SCI's
+# SDK discs reach their program near frame 855 with the US BIOS; the cost line, about 1.6 KB at the SCI's
 # 9600 bit/s, takes about two seconds more.
-FRAMES = 2000
+FRAMES = 2180
 # main.c's last line, before it loops: the run stops at the end of the frame it went out in (#621).
 LAST_LINE = "done"
 

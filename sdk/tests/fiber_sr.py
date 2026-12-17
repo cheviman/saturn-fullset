@@ -3,9 +3,10 @@ Name:         fiber_sr.py
 Description:  libfiber's fiber_fiber_init and the SR a fiber starts with (#767) on the native emulator: builds
               sdk/tests/fiber_sr from a reference build of the sdk, runs the disc with --sci-out and checks that
               a fiber starts at the interrupt level of the code that made it, whatever its fiber_t held.
-Version:      0.1.0
+Version:      0.1.1
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026
 Author:       Sebastian Toyos
 
 The reference is the SH-2's status register (SH7604 Hardware Manual, 2.1.2, figure 2.2, p.16) and libfiber's
@@ -31,8 +32,8 @@ import framecheck
 import sci_project
 
 DISC = "fiber_sr"
-# SDK discs reach their program around frame 664 with the US BIOS; the few lines take a fraction of a second.
-FRAMES = 1200
+# SDK discs reach their program near frame 855 with the US BIOS; the few lines take a fraction of a second.
+FRAMES = 1380
 # The program's last line on the SCI: the runs stop at the end of the frame it went out in (#621).
 LAST_LINE = "done"
 

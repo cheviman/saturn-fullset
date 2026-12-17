@@ -6,9 +6,10 @@ Description:  gamemath's matrix stack and in-place transforms test (#569) on the
               sdk/tests/fix16_mat43_stack from a reference build of the sdk with it, runs the disc with --sci-out,
               and checks what the disc compared: every result of gamemath's exact, and the control (each sum rounded
               to the nearest step instead) missing.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC: the products are the SH-2's own code (mac.l, dmuls.l, xtrct), and a PC build
@@ -48,8 +49,8 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the program's few lines follow at once.
-FRAMES = 1500
+# SDK discs reach their program near frame 855 with the US BIOS; the program's few lines follow at once.
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

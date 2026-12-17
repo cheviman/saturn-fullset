@@ -5,9 +5,10 @@ Description:  Checks liblayer2d's turned sprite (#573) on the native: the corner
               scene.h's grid (every 256th angle, the nine zoom points, four scale pairs, two sizes), the command
               tables sprite_turn_add put in the list, and the frame's dots at the drawn sprites' corners, all
               against what this script works out from scene.h and sprite_turn.h's rounding alone.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: sprite_turn_fine.h's other rule, a disc of its own, #577)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: sprite_turn_fine.h's other rule, a disc of its own, #577)
 Author:       Sebastian Toyos
 
 The judges, none of them the native's output:
@@ -52,8 +53,8 @@ sys.path.insert(0, str(HERE.parent))
 import chipcheck
 import framecheck
 
-# SDK discs are still in the BIOS at 600 frames (the program starts near 664): 1200 is past it.
-FRAMES = 1200
+# SDK discs are still in the BIOS at 600 frames (the program starts near frame 855): 1380 is past it.
+FRAMES = 1380
 
 # gamemath's sine table (fix16_trig.c): 1024 entries a turn, the angle_t's top 10 bits; the cosine is the entry a
 # quarter turn on.

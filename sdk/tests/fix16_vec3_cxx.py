@@ -5,9 +5,10 @@ Description:  gamemath's C++ vec3 normalization pair test (#304) on the native e
               checks what fix16_vec3_t's start_normalization and end_normalization gave for each case's vector
               against the same vector's direction in floating point; the control, the pair as it was before #304,
               must fail that check around 181, 1000 and 30000.
-Version:      0.2.0
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 On the emulator and not the PC for fix16_vec3.py's reason: the pair is the SH-2's own code (dmuls.l, mac.l, the
@@ -32,9 +33,9 @@ import sci_project
 from fix16_vec3 import vec3
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 1.6 KB at the SCI's
+# SDK discs reach their program near frame 855; the cases' lines, about 1.6 KB at the SCI's
 # 9600 bit/s, take under two seconds more.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

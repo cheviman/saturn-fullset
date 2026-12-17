@@ -6,9 +6,10 @@ Description:  Checks drawSpriteRotated (#719) on rotated.c's discs: the four dis
               scale), a turn clockwise on the screen, each corner rounded once to the nearest dot; the off-screen case
               adds no command; the first case's frame shows logo.png dot by dot. The control, game2d_rotated_control,
               turns every case 1024 steps more and must fail the corners.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
     py -3.14t sdk/tests/game2d/rotated.py <build of the sdk>/tests/game2d [--out DIR] [the emulator's options]
@@ -23,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import chipcheck
 import framecheck
 
-FRAMES = 1400  # SDK discs leave the BIOS near frame 700.
+FRAMES = 1580  # SDK discs leave the BIOS near frame 855.
 
 LOGO_WIDTH = 144  # logo.png's width, rotated.c's sprite.
 LOGO_HEIGHT = 96  # logo.png's height, rotated.c's sprite.

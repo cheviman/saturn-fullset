@@ -3,9 +3,10 @@
 Name:         pong.py
 Description:  Plays the Pong sample (#46) with a script of buttons and checks it frame by frame: the paddle, the
               bounces on the paddles and the walls, the score, the end of the match and its sounds.
-Version:      0.2.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              30-11-2026
 Author:       Sebastian Toyos
 
 The match is worked out here by the sample's rules, written apart, with the sample's constants, and each of its frames
@@ -44,13 +45,13 @@ PROGRAM = pathlib.Path(reference.SDK) / "samples" / "pong" / "main.c"
 PAD_NONE = 0xFF
 DOWN, UP, START = 0x20, 0x10, 0x08
 
-# The fields the emulator runs, and the buttons player 1 holds from a field on. The program starts about field 690
+# The fields the emulator runs, and the buttons player 1 holds from a field on. The program starts near frame 855
 # (BIOS 1.01a (U)) and START begins the match. The first serve comes to the left at about y 157, and 14 fields down
 # put the paddle there whether a frame takes one field (42 dots, y 148) or two (21, y 127). Once it has returned the
 # ball, it goes up to the top, as far as it can, then down to the bottom, and stays there: it misses the next serves,
 # which come to it at the same place, and the computer wins.
-FIELDS = 3000
-STEPS = ((860, 0), (900, START), (910, 0), (915, DOWN), (929, 0), (1080, UP), (1210, DOWN), (1350, 0))
+FIELDS = 3180
+STEPS = ((1040, 0), (1080, START), (1090, 0), (1095, DOWN), (1109, 0), (1260, UP), (1390, DOWN), (1530, 0))
 # The most fields between a button and the frame it changes.
 DELAY_MAX = 8
 # Past the second point, one frame of this many is compared.

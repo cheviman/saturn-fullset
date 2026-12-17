@@ -6,9 +6,10 @@
 #               B and D and on the frame; #131's, scene 10 without RAXSTRE and scene 11 without RAKLCE, on their
 #               register and the frame. #309: the frame is also checked at 8 bits a channel (colour RAM mode 2's
 #               colours have 8, Figure 3.9).
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      24-11-2026
-# Modified:     29-11-2026
+# Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -22,8 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 import rotation_rules
 
-# SDK discs leave the BIOS at about frame 664 (#88's measure); the scene is set at once and held.
-FRAMES = 1200
+# SDK discs leave the BIOS near frame 855 (#88's measure); the scene is set at once and held.
+FRAMES = 1380
 # The display (main.c's user_init): 320 x 224.
 HEIGHT = 224
 # What Janus's _assert writes first (libc/exit/assert.c).

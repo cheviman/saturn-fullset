@@ -1371,8 +1371,8 @@ The disc is `mygame/build/saturn/mygame.cue`, and `saturn-debug` is the debug bu
 `CMakePresets.json` that says what the project is, and a `CMakeUserPresets.json` that says where this
 machine's Janus is (git ignores it).
 
-The project carries its check (#658): `check/expected.json` and `check/expected.png`, hello's frame after 1200
-frames (the program leaves the BIOS at frame 680). `janus check` runs the built disc in the headless and compares
+The project carries its check (#658): `check/expected.json` and `check/expected.png`, hello's frame after 1380
+frames (the program leaves the BIOS near frame 855). `janus check` runs the built disc in the headless and compares
 the last frame with it, with the same code `tests/framecheck.py` judges with (`janus framecheck`,
 [`../tools/frame/framecheck.c`](../tools/frame/framecheck.c)): PASS, or FAIL with `build/check/frame.png`, the
 frame it got, and `build/check/diff.png`, where it differs (in magenta), and the count of differing pixels. When the
@@ -2028,6 +2028,38 @@ to 23 again. With `--keep <folder>` the disc stays in `<folder>/build`, for a CD
 python3 sdk/tests/cd_reads.py build/sdk
 ```
 
+### A Play again from the same start, and when the block answers WAIT
+
+Two probes of the console's own CD block share [`tests/cd_probe`](tests/cd_probe): its pattern file (cd_reads'), the
+commands with their answers, the field and FRT clocks and the record. [`tests/cd_replay`](tests/cd_replay) (#652)
+plays N sectors and plays again from the same start while the first play still reads, as Daytona USA's loader does
+(#365): CTL is cd_reads' pass R, whose answer the console gave on 15-12-2026 (0 to 8, then 0 to 23 again) and is the
+control; D8, D4, D1 and D0 are the loader's own sequence (Get CD Status, Set CD Device Connection 0, the second Play
+with the sectors held not deleted, then each sector by Get Sector Data, End Data Transfer and Delete Sector Data);
+NEXT plays again from the sector after the held ones; FAR is Daytona's race load, the drive paused 12,762 sectors past
+the file (in `ZFILL.BIN`, zeros the disc holds after `PAT.BIN`), with Get Sector Number once a field and the second
+Play after the first poll that holds a sector. The screen shows each case's sectors as runs, the second Play's answer
+and the FRT ticks to the sector after it, and FAR's polls. [`tests/cd_wait`](tests/cd_wait) (#834) sends Get Then Delete
+Sector Data and End Data Transfer at chosen moments (nothing in the partition, after the play ended, as it ends, as
+`codec/stream.c` takes a sector, and at eight phases of the sector period after CSCT, the period measured by the disc
+itself), and at `codec/stream.c`'s pace (two back to back with the partition 32 deep, its ranges played again with
+32 still held), sends each again while it is answered WAIT and shows the WAITs, the longest run and the first WAIT's
+registers; END and BE, after the play ended, are the controls, where the console answered none. Its 0.1.0 got no WAIT
+anywhere on the console (16-12-2026), so 0.2.0 adds stream.c's pace, where the console answered none either; END and
+PEND also show the FRT ticks from the last sector to PEND (12,457 and 12,465 on the console). cd_wait.py judges every
+case by those answers. `tests/cd_replay.py` and
+`tests/cd_wait.py` build and run them on the console's drive. cd_replay judges every case by what the console's block
+did on 16-12-2026: a play again from the same start seeks back to it, keeps the sectors already in the buffer and
+delivers its count from the start again, answering BUSY with the FAD the pickup had reached; how many sectors land
+before the second Play and how long the seek takes are printed beside the console's, not judged (#833). FAR is judged
+by the console too: its far seek held all 16 polls (BUSY, BUSY, then SEEK) with no sector, so the second Play never
+went out; the native passes it once #833's seek takes that long.
+
+```
+python3 sdk/tests/cd_replay.py build/sdk
+python3 sdk/tests/cd_wait.py build/sdk
+```
+
 ### The sound on a console
 
 [`tests/sound_console`](tests/sound_console) is one disc that plays everything above, part by part, for a console
@@ -2421,7 +2453,7 @@ from spec/sgl/system.md) and its cell set (`first_state_cells`, `gen_first_state
 from dbgio's font) are data any program can describe with; libsgl's slInitSystem is one such description.
 [`tests/first_state.py`](tests/first_state.py) runs both generators with `--check`, builds
 [`tests/first_state`](tests/first_state) from the SDK's build and runs its disc on the native emulator: VDP2 VRAM,
-VDP2's registers, VDP1's tables and grey tables, color RAM (the dump at frame 1200), VDP1's registers (`--events`
+VDP2's registers, VDP1's tables and grey tables, color RAM (the dump at frame 1380), VDP1's registers (`--events`
 between two marks around the init) and the clock (`--audio`'s samples over 300 fields, the console's field on the
 352 mode's clock, #197) must be the description's, computed from its sources and the manuals' rules. Its control,
 built and run by the same command, changes one thing of each part after the init and asks for the 320 mode's clock:
@@ -2486,7 +2518,7 @@ native. On a console the macros' writes go nowhere and nothing is timed yet (#71
 The check, [`tests/profile_zones`](tests/profile_zones): three zones of loops whose cycles come from the SH7604
 manual's tables (frt_perf's) on the master and the slave, 8 rounds, each zone within 0.05% of the tables from the
 second round on (the first runs with a cold cache), the trace's times matching its cycles, no zone inside another;
-the binary without `PROFILE` must equal one built from the source with the macro lines removed, and the 1200 frames'
+the binary without `PROFILE` must equal one built from the source with the macro lines removed, and the 1380 frames'
 hashes with the zones must equal those without them. `--control length` expects one cycle more an iteration and must
 fail every zone. It needs the native emulator.
 
@@ -3834,7 +3866,8 @@ The control is the same reads of a copy in low work RAM, whose answer is known: 
 planted wrong answer must catch every read before the reps start. The screen gives each rep's wrong reads, and the
 totals by kind (the walk's first read, its second, the far pairs) with those that gave the previous read's data
 (stale), and the first wrong read. Built as a project (its CMakeLists.txt says how); on the native every count is 0,
-as it models no cartridge that holds a read, and it ends by frame 4,820 with the US BIOS. On a SAROO (#29, two runs)
+as it models no cartridge that holds a read, and it ends by frame 4,820 with the US BIOS and the ODE (some 175 later
+with the console's drive). On a SAROO (#29, two runs)
 the wait off gave wrong reads in every rep, about 30 with the CD idle and 1,650 with it reading, and the other two
 settings and the control none; version 0.1.0, the whole cartridge read word after word, found no read wrong.
 

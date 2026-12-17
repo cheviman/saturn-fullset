@@ -5,9 +5,10 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.4.0
+Version:      0.4.1
 Created:      30-11-2026
-Modified:     09-12-2026 (0.4.0: the discs in threads, --jobs, the run's standard per thread, #612; the tree's Janus, #622)
+Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.0: the discs in threads, --jobs, the run's standard per thread, #612; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 THE REFERENCE is the emulator's own cycles, never the FRT, which is what the meter reads:
@@ -87,16 +88,17 @@ from frt_perf import read_cache
 
 PROJECT = "perf_meter"
 
-# times.c reaches main() around frame 664 with the US BIOS, and ends before 900.
-FRAMES = 1100
+# times.c reaches main() near frame 855, and ends before 900.
+FRAMES = 1280
 DUMP_FRAME = FRAMES - 1
 # Where --events starts, by the TV standard (#29): the program's first mark comes at about the same time on both, 11.4
-# and 11.6 s of master cycles on the native, which is frame ~680 at 60 fields and ~582 at 50, so the NTSC window's
-# start, 640, misses PAL's first 23 frames. PAL's starts 50 frames before its first mark, as NTSC's starts 40 before
-# its own. The standard is the BIOS's: the EUR file is PAL, the others NTSC; the run's own region line is checked
-# against it (the native's "detected region").
-EVENTS_FROM = {False: 640, True: 530}
-EVENTS_TO = 1000
+# and 11.6 s of master cycles on the native with the ODE (frame ~680 at 60 fields, ~582 at 50), and the console's drive
+# adds about 2.9 s to both (#832): ~855 and ~727. A window of one start would miss PAL's first frames, so each starts
+# before its own first mark: NTSC's 820, PAL's 680 (the 180 frames the tests moved by are 150 at 50 fields).
+# The standard is the BIOS's: the EUR file is PAL, the others NTSC; the run's own region line is checked against it
+# (the native's "detected region").
+EVENTS_FROM = {False: 820, True: 680}
+EVENTS_TO = 1180
 REGION_RE = re.compile(r"detected region = \w+ \(esPal=(true|false)\)")
 
 # A tick of the FRT at phi/8, in cycles, and the two ends of an interval.
@@ -175,8 +177,8 @@ LOOP_CYCLES = 8
 LOOP_TOLERANCE = 0.01
 
 # screen.c's dumps, by the frames they are taken at, and the presses of A between them.
-SCREEN_BEFORE, SCREEN_SHOWN, SCREEN_AFTER = 1000, 1120, 1240
-SCREEN_PRESSES = (1010, 1130)
+SCREEN_BEFORE, SCREEN_SHOWN, SCREEN_AFTER = 1180, 1300, 1420
+SCREEN_PRESSES = (1190, 1310)
 PRESS_FRAMES = 10
 # The pad's active-low first byte: A is bit 2 (ST-169-R1 table 3.10).
 PAD_RELEASED = 0xFF

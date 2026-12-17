@@ -5,9 +5,10 @@ Description:  gamemath's 16-bit sine, cosine and tangent test (#576) on the nati
               sdk/tests/fix16_trig_trunc from a reference build of the sdk, runs the disc with --sci-out, and compares
               the hashes the disc printed, every one of the 65536 angles through each function, with the hashes of
               the exact values under fix16_trig_trunc.h's rule; each control must miss.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
               08-12-2026 (0.1.1: the fov sweep, math3d_view_distance_fov_calc)
               09-12-2026 (0.1.2: the tan4 sweep, fix16_tan_trunc_step4, whose control is fix16_tan_trunc, #623)
 Author:       Sebastian Toyos
@@ -52,10 +53,10 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the hashes take about two million calls and
-# their 3.5 KB of lines about four seconds at the SCI's 9600 bit/s. With the fov sweep, 1500 frames ended at the
-# fov control's ninth block (08-12-2026): 2400 leave room.
-FRAMES = 2400
+# SDK discs reach their program near frame 855; the hashes take about two million calls and
+# their 3.5 KB of lines about four seconds at the SCI's 9600 bit/s. With the fov sweep, 1500 frames (ODE)
+# ended at the fov control's ninth block (08-12-2026): 2580 leave room.
+FRAMES = 2580
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

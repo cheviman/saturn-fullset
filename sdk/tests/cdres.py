@@ -4,9 +4,10 @@ Name:         cdres.py
 Description:  Builds sdk/tests/cdres and runs its disc on the emulator (#420): the SMPC's INTBACK status as the program
               first reads it, then after CDOFF and after CDON. Prints OREG0, OREG8-11, OREG31 and CDRES (OREG11 b6) of
               each read.
-Version:      0.1.1
+Version:      0.1.2
 Created:      04-12-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The first read is #420's question (what CDRES the console gives a program at power on) and is only printed: the
@@ -41,8 +42,8 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664, after the BIOS; the reads take a few fields.
-FRAMES = 1200
+# SDK discs start their program near frame 855, after the BIOS; the reads take a few fields.
+FRAMES = 1380
 
 # The SMPC command codes the control echoes (ST-169-R1 Table 2.2).
 CMD_CDON = 0x08

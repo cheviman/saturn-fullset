@@ -4,9 +4,10 @@ Name:         vdp_sync.py
 Description:  The test of Janus's V-blank handlers (vdp_sync.c, #617, #553, #667): builds sdk/tests/vdp_sync's discs
               against a reference build of the SDK, runs them on the native emulator and reads their events, their
               VDP2 registers and what they write to the debug port.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
 The discs:
@@ -56,10 +57,10 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "vdp_sync"
 MAP_H = HERE.parent / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp" / "vdp2" / "map.h"
 
-# The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py), the late lists end some 50 later
-FRAMES = 1200
+# The frames each disc runs: the SDK's discs reach main near frame 855 (sgl_system.py), the late lists end some 50 later
+FRAMES = 1380
 # The window of the callback and program discs' events: the last frames before the dump, as sgl_handover.py's
-WINDOW_FROM = 1192
+WINDOW_FROM = 1372
 # The register the requests write (main.c's ASK_REGISTER)
 ASK_REGISTER = "SCXIN0"
 # main.c's PASSES

@@ -37,9 +37,10 @@
 #               (projection.py display_mode): besides what a near disc checks, each line of the frame's regions on
 #               its own in double-density interlace, and the colours through colour RAM where the frame buffer has
 #               8 bits a dot. Every disc that draws has its clear polygon's corners checked (#381).
-# Version:      0.12.0
+# Version:      0.12.1
 # Created:      21-11-2026
-# Modified:     09-12-2026 (0.12.0: the screen set_screen sets is the thread's, so modes.py checks discs in threads,
+# Modified:     16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
+#               09-12-2026 (0.12.0: the screen set_screen sets is the thread's, so modes.py checks discs in threads,
 #               #612)
 # Author:       Sebastian Toyos
 
@@ -58,7 +59,7 @@ import framecheck
 import projection
 
 # The samples' count; the BIOS boot takes most of it, and the program reaches its frame long before.
-FRAMES = 900
+FRAMES = 1080
 # The issue's tolerance: a vertex within one pixel of the float projection (fix16 against float).
 VERTEX_TOLERANCE = 1.0
 # A control's move of one vertex: two pixels, past the tolerance.
@@ -112,7 +113,7 @@ CTRL_JP_SKIP_CALL = 0x6000
 # subdivide.py's, since a corner the guard planes make is far off the screen.
 MODE_VERTEX_TOLERANCE = VERTEX_TOLERANCE + projection.VERTEX_SLACK
 # A mode disc's frames: a PAL console's BIOS takes longer in frames than an NTSC one's (tests/modes/modes.py).
-MODE_FRAMES = 1200
+MODE_FRAMES = 1380
 
 
 def scene_mode(s, mode_case):

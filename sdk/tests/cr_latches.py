@@ -4,9 +4,10 @@ Name:         cr_latches.py
 Description:  Builds sdk/tests/cr_latches and runs its disc on the emulator (#234): the CD block's CR1-CR4 latches and
               address decode, as the disc asks them of the console's own CD block through SAROO's switch. Prints
               each row's values and what they say; it judges nothing.
-Version:      0.1.1
+Version:      0.1.2
 Created:      29-11-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it judges nothing (#234): the reference is the console's CD block, and what it answers is what the disc is for.
@@ -51,9 +52,9 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664, after the BIOS; the rows' waits are at most a few seconds on the native
-# (cr_latches_test.h: CR_HIRQ_WAIT_FIELDS and CR_WRITE_WAIT_FIELDS), so 1500 leaves room for every wait to run out.
-FRAMES = 1500
+# SDK discs start their program near frame 855, after the BIOS; the rows' waits are at most a few seconds on the native
+# (cr_latches_test.h: CR_HIRQ_WAIT_FIELDS and CR_WRITE_WAIT_FIELDS), so 1680 leaves room for every wait to run out.
+FRAMES = 1680
 
 # The accesses of row 3, in cr_latches_test.h's order: (define, text, the register its A5-A2 name, kind).
 ACCESSES = [

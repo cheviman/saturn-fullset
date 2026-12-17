@@ -2,9 +2,10 @@
 # Description:  sh4zam's own unit tests on Janus (#96): the fork's Sh4zamTests, built by the fork's CMake on the
 #               Saturn target (SHZ_SH2) into a disc per suite, with the libGimbal fork (#95) as their framework and
 #               cglm as their reference; each report goes out through printf and --sci-out.
-# Version:      0.4.0
+# Version:      0.4.1
 # Created:      05-12-2026
-# Modified:     08-12-2026
+# Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+#               08-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as tests/libgimbal is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory;
@@ -59,8 +60,8 @@ endif()
 # memcpy_offset_bench, 211,456 bytes. Their .bss patterns put them in low work RAM's zeroed part, in no file (#532),
 # beside the 119,536 bytes of the loaded patterns, below the stack's end. Not the alignment sweeps' 4,608 bytes, which
 # a wider .bss._ZZ*memcpy* also took: memcpy_alignment_sweep_full's 33,792 copies over them ran 1,667 frames from low
-# work RAM, its 16-bit bus, and 1,224 from high work RAM, and the suite ended at frame 4,769 against 4,144 (the
-# native, 08-12-2026).
+# work RAM, its 16-bit bus, and 1,224 from high work RAM, and the suite ended at frame 4,769 against 4,144 with the
+# ODE (the native, 08-12-2026).
 #? Low work RAM's speed against high work RAM's is the native's; the console's is not measured (#117).
 set(SHZ_SATURN_DISC_OPTIONS
 	IP_TITLE "SATURN-FULLSET SH4ZAM"

@@ -7,9 +7,10 @@ Description:  janus.h in a C++ program under C++20 and C++17 (#339) on the nativ
               constructor as it was before #339) fail to build for the reason the issue names, and so do #353's
               and #354's, runs the discs with --sci-out and checks that the constructors, from nine values and
               from three rows (#354), put each of the nine values in its place.
-Version:      0.3.0
+Version:      0.3.1
 Created:      30-11-2026
-Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
               07-12-2026 (#502: the rows control is a disc)
 Author:       Sebastian Toyos
 
@@ -40,8 +41,8 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the lines take a fraction of a second more.
-FRAMES = 1200
+# SDK discs reach their program near frame 855; the lines take a fraction of a second more.
+FRAMES = 1380
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

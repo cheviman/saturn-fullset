@@ -4,7 +4,7 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.22.0
+Version:      0.22.2
 Created:      30-11-2026
 Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -55,6 +55,9 @@ Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_
               15-12-2026 (0.22.0: list_turned_limits.txt (sprite.md 0.5.3, #539) replayed, its frames forward and
               reversed, every return and the commands' count; its lines' edges and fractions checked against sprite.md's
               corners; the controls on the turned corner's whole part and on each limit's end, #819)
+              16-12-2026 (0.22.1: the control on the perspective's 16.16 cut divides only where view.z isn't 0: Apple
+              clang's program took SIGFPE before its first DIFF, #509)
+              16-12-2026 (0.22.2: frames counted from power on with the console drive's boot, #832)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -180,8 +183,8 @@ TABLE_FIRST = 3
 FRAMES = 4
 RETURNS_FRAME = 2
 
-# The emulator's frames: the program starts near frame 690, and each program's cases take what they need.
-SAFETY_FRAMES = 1500
+# The emulator's frames: the program starts near frame 855, and each program's cases take what they need.
+SAFETY_FRAMES = 1680
 SWEEP_FRAME = 500	# replay.c's
 
 # The PC runs them all in one program, in this order: list_light_start comes before list_models, whose polygon.md
@@ -196,8 +199,9 @@ FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
 NOT_REPLAYED = {
-	"list_near_state": "an earlier frame changes which faces nearer than the near plane are drawn, and why isn't known"
-		" (polygon.md, slNearClipFlag's //?, #818)",
+	"list_near_state": "the program's time decides which faces nearer than the near plane an earlier frame changes,"
+		" measured on the console: the same calls give different frames, so there is no list to replay (polygon.md,"
+		" slNearClipFlag; records/near_state_console.txt; #818)",
 }
 
 # The calls whose value the records print.
@@ -2834,8 +2838,12 @@ BROKEN = (
 	("SortListSize", "layer2d/draw_list_work.c",
 		"if (count >= _work.transfer_limit) {", "if (count > _work.transfer_limit) {", "list_limits:sort_list"),
 	# polygon.c's rules are libmic3d's model_draw since #586: each broken in its model_draw.c or mic3d/model_draw.h.
+	# The broken projection divides by view.z, which is 0 at some points: there it keeps the right value, since a
+	# division by 0 is undefined in C and its outcome was the compiler's (MinGW gcc went on to list_models' DIFF, Apple
+	# clang 14's program took SIGFPE before any DIFF, 16-12-2026).
 	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\t\tpoint->x = screen.screen_point.x;\n",
-		"\t\t\tpoint->x = (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n",
+		"\t\t\tpoint->x = (point->view.z == 0) ? screen.screen_point.x :\n"
+		"\t\t\t    (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n",
 		"list_models"),
 	# Near and far by the key alone (#507, #543, polygon.md): the rule before it left out a face with any corner at
 	# the near plane or nearer, or past the far limit; and UseNearClip's half of the near plane. And the levels (#545):

@@ -7,9 +7,10 @@ Description:  Checks the draw_list heap test (#356): the preamble's command tabl
               them against the expected preamble. It also compares the layer discs' tables and frames, and
               checks the polygon's colour in the frame. The control disc sets a jump bit in one table by
               hand, so it must fail on that table's CTRL only.
-Version:      0.1.0
+Version:      0.1.1
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              01-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: draw_list_init takes its command tables from malloc and draw_list_begin writes the
@@ -37,8 +38,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import chipcheck
 import framecheck
 
-# Janus discs reach main() around frame 664 with the US BIOS; 1200 leaves room for the flush.
-FRAMES = 1200
+# Janus discs reach main() near frame 855 with the US BIOS; 1380 leaves room for the flush.
+FRAMES = 1380
 
 # VDP1 command table field names, by word index.
 WORD_NAMES = ("CTRL", "LINK", "PMOD", "COLR", "SRCA", "SIZE",

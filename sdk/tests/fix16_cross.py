@@ -4,9 +4,10 @@ Description:  gamemath's fix16 cross magnitude test (#303) on the native emulato
               from a reference build of the sdk, runs the disc with --sci-out, and checks what
               fix16_vec3_cross_mag gave for each case's pair of vectors against the pair's squared cross product
               worked out in exact integer math.
-Version:      0.2.0
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC, as fix16_vec3.py (#136): the function is the SH-2's own code (dmuls.l and
@@ -32,9 +33,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 2.3 KB at the SCI's
+# SDK discs reach their program near frame 855 with the US BIOS; the cases' lines, about 2.3 KB at the SCI's
 # 9600 bit/s, take about two seconds more.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

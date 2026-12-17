@@ -4,9 +4,10 @@ Description:  vdp2_tvmd_vblank_in_next_wait with the display off (#416): builds
               sdk/tests/field_wait from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that the wait counts the
               fields with the display on and off, and that the control (old code) waits for no field.
-Version:      0.2.0
+Version:      0.2.1
 Created:      03-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The disc's wait is vdp2_tvmd_vblank_in_next_wait. With the display on, TVSTAT's VBLANK alternates; with the
@@ -32,8 +33,8 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the waits are short.
-FRAMES = 1500
+# SDK discs reach their program near frame 855; the waits are short.
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

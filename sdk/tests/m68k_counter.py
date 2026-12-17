@@ -4,9 +4,10 @@ Name:         m68k_counter.py
 Description:  Builds sdk/tests/m68k, runs the two discs it makes (one starts the 68000 with SMPC's SNDON,
               the other is the control) in one of two emulators, and checks the counter the 68000 writes in
               sound RAM: it advances with SNDON and stays still without it.
-Version:      0.2.2
+Version:      0.2.3
 Created:      21-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #104): the same 68000 program is embedded in two SH-2 discs that differ only
@@ -51,11 +52,12 @@ import framecheck
 # sdk/cmake/m68k-sound-ram.ld.
 SOUND_RAM_SIZE = 0x80000
 
-# Frames after the program has started: htmlsaturn's headless runs the program from about frame 600 with the
-# US BIOS, so by 1100 the copy is done and the counter has run for a few hundred frames; five frames in a row
-# show it moving frame after frame (it adds about 3,800 a frame in htmlsaturn, 21-11-2026).
-FIRST_FRAME = 1100
-LAST_FRAME = 1104
+# Frames from power on: an SDK disc's program starts near frame 855 on the native (about 600 in
+# htmlsaturn's headless, where this was measured), so by 1280 the copy is done and the counter has run for a few
+# hundred frames; five frames in a row show it moving frame after frame (it adds about 3,800 a frame in htmlsaturn,
+# 21-11-2026).
+FIRST_FRAME = 1280
+LAST_FRAME = 1284
 
 
 def read_cache(cache):

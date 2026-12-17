@@ -8,9 +8,10 @@
 #               checks a row that fits as one that doesn't, and the other way around, and each must fail naming it.
 #
 #                   py sdk/tests/mic3d/table_limit.py <build>/tests/mic3d [--case N] [--control] [emulator options]
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -24,7 +25,7 @@ import chipcheck
 import projection
 
 # The frames mic3d.py runs.
-FRAMES = 900
+FRAMES = 1080
 # libmic3d's 352x224 (table_limit.c's mode).
 WIDTH, HEIGHT = 352, 224
 # table_limit.h's scene_limit_cases columns.

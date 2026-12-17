@@ -6,9 +6,10 @@ Description:  Checks drawSpriteBlend (#721) on blend.c's discs: each dot of the 
               (31 - n) : (n + 1), pp. 243-244, n = 31 - share), a level either way; a sprite drawn whole is its own
               colour; elsewhere the map on the left half and the back colour on the right. The control,
               game2d_blend_control, blends the first sprite 8 32nds more and must fail it.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
 	py -3.14t sdk/tests/game2d/blend.py <build of the sdk>/tests/game2d [--out DIR] [the emulator's options]
@@ -24,7 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import framecheck
 import make_blend_assets
 
-FRAMES = 1400  # frames to run before the frame is written
+FRAMES = 1580  # frames to run before the frame is written
 CHANNEL_SHIFT = 3  # 8-bit channel to the Saturn's 5-bit 0..31
 
 BACK = (4, 24, 8)  # blend.c's back colour, red, green, blue

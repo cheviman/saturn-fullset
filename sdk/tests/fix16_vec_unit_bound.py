@@ -10,9 +10,10 @@ Description:  The bound gamemath's exact unit vectors meet (#628) on the native 
               cut instead of rounded) must pass that bound. The same arithmetic, modelled here, is swept over many
               more vectors. And the variant rounded to the nearest step exactly (#628's rejected option, kept as
               the test's reference for its cost): within half a step, and its cycles against the library's.
-Version:      0.1.0
+Version:      0.1.1
 Created:      10-12-2026
-Modified:     10-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              10-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/fix16_vec_unit_bound.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]
@@ -37,9 +38,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the vectors and the cost line, about 1.1 KB at
+# SDK discs reach their program near frame 855; the vectors and the cost line, about 1.1 KB at
 # the SCI's 9600 bit/s, take about two seconds more.
-FRAMES = 2000
+FRAMES = 2180
 # main.c's last line, before it loops: the run stops at the end of the frame it went out in (#621).
 LAST_LINE = "done"
 

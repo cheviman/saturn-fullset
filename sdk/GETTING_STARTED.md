@@ -112,7 +112,7 @@ janus check
 the pad, until you close it. It draws with the graphics card: Direct3D 12 or Vulkan on Windows, Vulkan on Linux, Metal
 on macOS.
 
-`janus check` runs the disc in the emulator for 1200 frames (20 seconds of the console's time) and compares the
+`janus check` runs the disc in the emulator for 1380 frames (23 seconds of the console's time) and compares the
 last frame with the one the project expects, `check/expected.png`: it prints `PASS`, or `FAIL` with the frame it got
 in `build/check/frame.png` and the differences in `build/check/diff.png`. When you change what the program draws,
 look at that frame and `janus check --accept` makes it the expected one. `janus run` runs the disc and leaves its
@@ -146,8 +146,8 @@ system's folders, CMake and Ninja on the PATH:
 
 `janus run --window` came after those runs (#739): on Windows, from a package built the same day from a work tree,
 it opened chevoz's window on Direct3D 12 with the project's frame, and chevoz gave the headless's frame hashes for
-1200 frames. On Ubuntu 22.04 in WSL, built as the linux-x64 package builds it, chevoz asks for nothing above
-GLIBC_2.34 and gave the same hashes; its window was not opened there by a person.
+1200 frames with the ODE. On Ubuntu 22.04 in WSL, built as the linux-x64 package builds it, chevoz asks for nothing
+above GLIBC_2.34 and gave the same hashes; its window was not opened there by a person.
 
 On macOS (16-12-2026, #740) the steps were followed as written, with a home folder of their own (the package in
 its `Downloads`), the `xattr` line included. `janus run --window` opened chevoz's window on Metal with "Hello, world!".

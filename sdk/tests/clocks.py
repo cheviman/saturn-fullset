@@ -5,9 +5,10 @@ Description:  The test of the C library's clocks on Janus (#498) on the native e
               its discs with --sci-out and checks time(), gettimeofday, timespec_get, gmtime, clock_getres and the
               monotonic clock against the emulator's RTC and the frame each line left the master's SCI in; clock()
               against the monotonic clock (#564); CLOCK_MONOTONIC from a strict C11 file (#565)
-Version:      0.5.0
+Version:      0.5.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621, after round
+Modified:     16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621, after round
               emu-r12's 0.2.0, --span and the RTC's clock, #563)
               13-12-2026 (0.4.0: c11.c, #565)
               13-12-2026 (0.5.0: clock(), #564)
@@ -48,8 +49,8 @@ import framecheck
 import sci_project
 
 
-# SDK discs leave the BIOS near frame 664 (at 600 they are still in it); the program's span is SPAN seconds after.
-FRAMES = 1800
+# SDK discs leave the BIOS near frame 855 (at 600 they are still in it, ODE); the program's span is SPAN seconds after.
+FRAMES = 1980
 # The frames a second of span past SPAN_SECONDS adds to FRAMES: a margin over the 59.83 of NTSC.
 FRAMES_PER_SPAN_SECOND = 60
 

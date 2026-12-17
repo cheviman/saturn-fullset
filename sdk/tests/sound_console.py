@@ -6,9 +6,10 @@ Description:  Builds sdk/tests/sound_console, runs the disc it makes in the nati
               its kind says (a tone in both, one, or none of the speakers; the tones' level, place and pitch; the
               CD track's channels; the song's sound), and the program's results in VDP2 VRAM must say it ran to the
               end with nothing refused.
-Version:      0.1.1
+Version:      0.1.2
 Created:      27-11-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #13): the test plays a sound disc through the SCSP. The reference is the program's
@@ -44,9 +45,9 @@ import buildtree
 import framecheck
 import sound_console_analysis as sca
 
-# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, about frame 600-1100,
+# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, near frame 855,
 # then a 5 s countdown and the parts' 4080 frames.
-RUN_FRAMES = 6000
+RUN_FRAMES = 6180
 
 # The results' offset in vdp2-vram.bin: VDP2_VRAM_ADDR(2, 0), SH-2 address 0x25E40000.
 RESULTS_OFFSET = 0x40000

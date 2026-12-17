@@ -3,11 +3,12 @@
  *    Description:  libsgl's hand-over of the VDP2 registers against spec/sgl/system.md (#571): system.md's runs
  *                  v_f1, v_f2, v_exten, v_ramctl and v_direct, slInitSystem, 8 frames, the run's write, then slSynch
  *                  in a loop; the scroll run; and the tv run, slTVOff and slTVOn in #250's steps. sgl_handover.py
- *                  reads the registers in the dump at frame 1200 and the frames' VDP2 writes in the native's
+ *                  reads the registers in the dump at frame 1380 and the frames' VDP2 writes in the native's
  *                  --events.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    HANDOVER_RUN is the run (CMakeLists.txt builds one disc for each):

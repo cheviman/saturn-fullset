@@ -1,5 +1,5 @@
 {
-	"frames": 900,
+	"frames": 1080,
 	"regions": [
 		{"name": "verdict-ntsc-60", "x": 0, "y": 24, "w": 320, "h": 200, "rgb555": [0, 0, 31]}
 	]

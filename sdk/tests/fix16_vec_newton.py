@@ -5,9 +5,10 @@ Description:  gamemath's fast unit vector test (#588) on the native emulator: bu
               fix16_vec3_normalized_table_newton2 and fix16_vec2_normalized_table_newton2 gave against the exact
               one worked out with Python's integers, checks that both controls fail, and reports the cycles of one
               unit vector, exact against the option, pass by pass.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The reference is external: the exact unit vector of the vector the disc was given, each component v * 2^16 / |v|
@@ -53,9 +54,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the program's work and the cost line take well
+# SDK discs reach their program near frame 855 with the US BIOS; the program's work and the cost line take well
 # under a second more.
-FRAMES = 1500
+FRAMES = 1680
 # main.c's last line, before it loops: the run stops at the end of the frame it went out in, FRAMES only the cap
 # (#621). The dump is then that frame's: the VDP2 record is whole before it (main.c writes its header last, and
 # nothing else writes VDP2 VRAM), and the frame's picture isn't read.
