@@ -191,12 +191,14 @@ static int16_t _depth_min_calculate(const int16_t *z_values);
 static int16_t _depth_max_calculate(const int16_t *z_values);
 static int16_t _depth_center_calculate(const int16_t *z_values);
 
-static bool _pipeline_backface_cull_test(void);
-static inline bool _pipeline_vertex_range_test(void);
-static int32_t _pipeline_depth_calculate(int16_t min_depth_z,
+static bool _pipeline_backface_cull_test(const pipeline_t *pipeline);
+static inline bool _pipeline_vertex_range_test(const pipeline_t *pipeline);
+static int32_t _pipeline_depth_calculate(const pipeline_t *pipeline,
+    int16_t min_depth_z,
     int16_t max_depth_z);
 
-static const texture_pieces_t *_pipeline_pieces_get(uint32_t polygon_index);
+static const texture_pieces_t *_pipeline_pieces_get(
+    const pipeline_t *pipeline, uint32_t polygon_index);
 static void _pipeline_subdivide(uint32_t polygon_index,
     const texture_pieces_t *pieces);
 static void _subdivide_row_calculate(const clip_corner_t *corners,
@@ -236,10 +238,10 @@ static inline void _clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
 static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
     uint32_t j);
 
-static uint32_t _pipeline_polygon_orient(void);
+static uint32_t _pipeline_polygon_orient(pipeline_t *pipeline);
 static inline bool _face_gouraud(const attribute_t *attribute);
-static void _pipeline_gouraud_turn(const attribute_t *attribute,
-    uint32_t turn);
+static void _pipeline_gouraud_turn(pipeline_t *pipeline,
+    const attribute_t *attribute, uint32_t turn);
 static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
 static uint16_t _gouraud_table_turn(const volatile uint16_t *table,
     uint32_t turn);
@@ -257,7 +259,8 @@ static inline void _cmdts_room_check(void);
 static vdp1_cmdt_t *_cmdts_alloc(void);
 static void _cmdts_reset(void);
 static inline void _cmdt_byte_dots_check(const vdp1_cmdt_t *cmdt);
-static void _cmdt_process(vdp1_cmdt_t *cmdt);
+static void _cmdt_process(const pipeline_t *pipeline,
+    const texture_t *piece_texture, vdp1_cmdt_t *cmdt);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
 
 static void _cpu_divu_ovfi_handler(void);
@@ -593,13 +596,13 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
          * is, before its back face test: a corner held at the end of int16_t
          * (_screen_coord_calculate) is not where the face puts it (#142). The
          * orthographic camera's by its own guard planes (#145) */
-        if (_pipeline_vertex_range_test()) {
+        if (_pipeline_vertex_range_test(pipeline)) {
             _pipeline_near_clip(i);
             continue;
         }
 
         if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
-            if ((_pipeline_backface_cull_test())) {
+            if ((_pipeline_backface_cull_test(pipeline))) {
                 continue;
             }
         }
@@ -609,14 +612,14 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
         if (sided) {
             pipeline->back_seen =
                 (pipeline->polygon.flags.plane_type == PLANE_TYPE_DOUBLE) &&
-                _pipeline_backface_cull_test();
+                _pipeline_backface_cull_test(pipeline);
         }
 
         /* A face drawn as pieces (#147) is culled whole by its back, and by a
          * side of the screen, which culls every piece of it too; the far
          * level culls each on its own */
         const texture_pieces_t * const pieces =
-            subdivide ? _pipeline_pieces_get(i) : NULL;
+            subdivide ? _pipeline_pieces_get(pipeline, i) : NULL;
 
         if (pieces != NULL) {
             _clip_flags_calculate(pipeline->screen_points,
@@ -648,7 +651,7 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
         _cmdts_room_check();
 
         const int32_t depth =
-            _pipeline_depth_calculate(min_depth_z, max_depth_z);
+            _pipeline_depth_calculate(pipeline, min_depth_z, max_depth_z);
 
         __sort_insert(depth);
 
@@ -661,20 +664,20 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
              * should help with performance */
             pipeline->attribute.draw_mode.pre_clipping_disable = true;
         } else {
-            turn = _pipeline_polygon_orient();
+            turn = _pipeline_polygon_orient(pipeline);
         }
 
-        light_polygon_processor();
+        light_polygon_processor(pipeline);
 
-        _pipeline_gouraud_turn(&render->mesh->attributes[i], turn);
+        _pipeline_gouraud_turn(pipeline, &render->mesh->attributes[i], turn);
 
         if (shaded) {
-            __shade_face(i, depth);
+            __shade_face(pipeline, i, depth);
         }
 
         vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
-        _cmdt_process(cmdt);
+        _cmdt_process(pipeline, render->piece_texture, cmdt);
     }
 }
 
@@ -1385,11 +1388,8 @@ _clip_flags_lrtb_calculate(const int16_vec2_t screen_point, int32_t clip_x,
 }
 
 static bool
-_pipeline_backface_cull_test(void)
+_pipeline_backface_cull_test(const pipeline_t *pipeline)
 {
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     const int32_vec2_t a = {
         .x = pipeline->screen_points[2].x - pipeline->screen_points[0].x,
         .y = pipeline->screen_points[2].y - pipeline->screen_points[0].y
@@ -1411,11 +1411,8 @@ _pipeline_backface_cull_test(void)
  * so is the OR of all eight: the mask is all eleven low bits, and an OR is
  * past it exactly when one of its terms is */
 static inline bool
-_pipeline_vertex_range_test(void)
+_pipeline_vertex_range_test(const pipeline_t *pipeline)
 {
-    render_t * const render = __state.render;
-    const pipeline_t * const pipeline = render->pipeline;
-
     uint32_t biased = 0;
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
@@ -1429,11 +1426,9 @@ _pipeline_vertex_range_test(void)
 /* The depth the face in the pipeline is sorted by, by its sort type, from
  * the depths of its corners in pipeline->z_values */
 static int32_t
-_pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
+_pipeline_depth_calculate(const pipeline_t *pipeline, int16_t min_depth_z,
+    int16_t max_depth_z)
 {
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     switch (pipeline->polygon.flags.sort_type) {
     default:
     case SORT_TYPE_CENTER:
@@ -1452,10 +1447,9 @@ _pipeline_depth_calculate(int16_t min_depth_z, int16_t max_depth_z)
  * a distance of a few units, so the corners' own are worked out, for a face
  * whose texture has pieces only */
 static const texture_pieces_t *
-_pipeline_pieces_get(uint32_t polygon_index)
+_pipeline_pieces_get(const pipeline_t *pipeline, uint32_t polygon_index)
 {
     render_t * const render = __state.render;
-    const pipeline_t * const pipeline = render->pipeline;
 
     if (render->subdivide_distance == RENDER_SUBDIVIDE_NEVER) {
         return NULL;
@@ -1651,7 +1645,7 @@ _subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
             pipeline->screen_points[k] = screen_points[k];
         }
 
-        cut = _pipeline_vertex_range_test();
+        cut = _pipeline_vertex_range_test(pipeline);
     }
 
     if (cut) {
@@ -1709,7 +1703,7 @@ _pipeline_near_clip(uint32_t polygon_index)
     }
 
     const texture_pieces_t * const pieces =
-        _pipeline_pieces_get(polygon_index);
+        _pipeline_pieces_get(pipeline, polygon_index);
 
     if (pieces != NULL) {
         _pipeline_subdivide(polygon_index, pieces);
@@ -2017,7 +2011,8 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
 
     _cmdts_room_check();
 
-    const int32_t depth = _pipeline_depth_calculate(min_depth_z, max_depth_z);
+    const int32_t depth =
+        _pipeline_depth_calculate(pipeline, min_depth_z, max_depth_z);
 
     __sort_insert(depth);
 
@@ -2026,7 +2021,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     if (pipeline->or_flags == CLIP_FLAGS_NONE) {
         pipeline->attribute.draw_mode.pre_clipping_disable = true;
     } else {
-        (void)_pipeline_polygon_orient();
+        (void)_pipeline_polygon_orient(pipeline);
     }
 
     /* A quad whose colours are not its face's corners' needs a table of its
@@ -2065,7 +2060,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
     }
 
     if (__shade_enabled()) {
-        __shade_face(polygon_index, depth);
+        __shade_face(pipeline, polygon_index, depth);
     }
 
     /* A textured face's quads each take the whole character, as the VDP1
@@ -2076,7 +2071,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
      * sdk/tests/mic3d/near_texture.py) */
     vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
-    _cmdt_process(cmdt);
+    _cmdt_process(pipeline, render->piece_texture, cmdt);
 }
 
 /* The corners of what a program's command draws (#335): its own four vertices
@@ -2180,11 +2175,8 @@ _clip_flags_calculate(const int16_vec2_t *screen_points,
 }
 
 static void
-_indices_swap(uint32_t i, uint32_t j)
+_indices_swap(pipeline_t *pipeline, uint32_t i, uint32_t j)
 {
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     const uint16_t tmp = pipeline->polygon.indices.p[i];
 
     pipeline->polygon.indices.p[i] = pipeline->polygon.indices.p[j];
@@ -2203,11 +2195,8 @@ _screen_points_swap(int16_vec2_t *screen_points, uint32_t i, uint32_t j)
 /* Returns what it did, ORIENT_TURN_LR and ORIENT_TURN_TB xor'ed: vertex k of
  * the face goes out as corner k ^ turn of it */
 static uint32_t
-_pipeline_polygon_orient(void)
+_pipeline_polygon_orient(pipeline_t *pipeline)
 {
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     uint32_t turn = ORIENT_TURN_NONE;
 
     /* Orient the vertices such that vertex A is always on-screen. Doing this is
@@ -2223,8 +2212,8 @@ _pipeline_polygon_orient(void)
          * Swap A & B
          * Swap D & C */
 
-        _indices_swap(0, 1);
-        _indices_swap(3, 2);
+        _indices_swap(pipeline, 0, 1);
+        _indices_swap(pipeline, 3, 2);
 
         _screen_points_swap(pipeline->screen_points, 0, 1);
         _screen_points_swap(pipeline->screen_points, 2, 3);
@@ -2242,8 +2231,8 @@ _pipeline_polygon_orient(void)
          *   Swap A & D
          *   Swap B & C */
 
-        _indices_swap(0, 3);
-        _indices_swap(1, 2);
+        _indices_swap(pipeline, 0, 3);
+        _indices_swap(pipeline, 1, 2);
 
         _screen_points_swap(pipeline->screen_points, 0, 3);
         _screen_points_swap(pipeline->screen_points, 1, 2);
@@ -2277,7 +2266,8 @@ _face_gouraud(const attribute_t *attribute)
 }
 
 static void
-_pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
+_pipeline_gouraud_turn(pipeline_t *pipeline, const attribute_t *attribute,
+    uint32_t turn)
 {
     if (turn == ORIENT_TURN_NONE) {
         return;
@@ -2286,9 +2276,6 @@ _pipeline_gouraud_turn(const attribute_t *attribute, uint32_t turn)
     if (__light_enabled() || !_face_gouraud(attribute)) {
         return;
     }
-
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
 
     pipeline->attribute.shading_slot = _gouraud_table_turn(
         _gouraud_table_read(attribute->shading_slot), turn);
@@ -2505,19 +2492,19 @@ _cmdt_byte_dots_check(const vdp1_cmdt_t *cmdt __unused)
 #endif /* DEBUG */
 }
 
+/* The face in pipeline as command table cmdt; piece_texture is the character
+ * of the piece being drawn (#147), NULL for a whole face */
 static void
-_cmdt_process(vdp1_cmdt_t *cmdt)
+_cmdt_process(const pipeline_t *pipeline, const texture_t *piece_texture,
+    vdp1_cmdt_t *cmdt)
 {
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     cmdt->cmd_ctrl = pipeline->attribute.control.raw;
     cmdt->cmd_pmod = pipeline->attribute.draw_mode.raw;
 
     if (pipeline->polygon.flags.use_texture) {
         const texture_t * const textures = tlist_get();
-        const texture_t * const texture = (render->piece_texture != NULL)
-            ? render->piece_texture
+        const texture_t * const texture = (piece_texture != NULL)
+            ? piece_texture
             : &textures[pipeline->attribute.texture_slot];
 
         cmdt->cmd_srca = texture->vram_index;

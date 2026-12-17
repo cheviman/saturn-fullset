@@ -62,7 +62,7 @@ typedef enum clip_flags {
     CLIP_FLAGS_TB     = CLIP_FLAGS_TOP  | CLIP_FLAGS_BOTTOM
 } clip_flags_t;
 
-typedef struct {
+typedef struct pipeline {
     attribute_t attribute;
     polygon_t polygon;
     int16_vec2_t screen_points[4];

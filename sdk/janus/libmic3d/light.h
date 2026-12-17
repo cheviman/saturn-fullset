@@ -12,7 +12,10 @@
 
 #include "state.h"
 
-typedef void (*light_polygon_processor_t)(void);
+struct pipeline;
+
+/* What a face's Gouraud table is, given the face in the pipeline */
+typedef void (*light_polygon_processor_t)(struct pipeline *pipeline);
 
 typedef struct light {
     /* Pools */
