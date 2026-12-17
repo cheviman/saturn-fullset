@@ -1,0 +1,155 @@
+<!--
+	Name:         task_meter_codec.md
+	Description:  libtask, libmeter and libcodec's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
+	              local worker and read against them
+	Version:      0.1.0
+	Created:      17-12-2026
+	Modified:     17-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# libtask, libmeter and libcodec: the calls
+
+From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/stream.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+using it (its limits, its cost, which chip it touches, and what it asserts on).
+
+## Task List — Storage & Setup
+
+- `TASK_LIST_ALIGN` — alignment for task memory and blocks; the compiler's largest (`__BIGGEST_ALIGNMENT__`).
+- `TASK_LIST_ROUND(n)` — rounds byte count up to the next multiple of `TASK_LIST_ALIGN`.
+- `TASK_LIST_TASK_SIZE(memory_size)` — bytes one task entry takes: `task_t` + memory, both rounded.
+- `TASK_LIST_BLOCK_SIZE(block_size)` — bytes one block takes: block size + a pointer-sized chain link, both rounded.
+- `TASK_LIST_STORAGE(name, task_count, memory_size, block_count, block_size)` — declares static pools and a `task_list_storage_t` named `name`.
+- `task_list_storage_t` — describes the pools and sizes a list draws from.
+- `task_list_init(list, storage)` — empties the list, frees every entry and block, zeroes the storage's pools; not while running.
+
+## Task List — Tasks
+
+- `task_t` — a task: its links, function, list, and blocks held.
+- `task_func_t` — `void (*)(task_t *)`: called once a run with its own task.
+- `task_list_add(list, func)` — adds a task at the end; returns `NULL` when no entry is free.
+- `task_list_add_after(list, after, func)` — inserts a task right after `after`; returns `NULL` when no entry is free.
+- `task_close(task)` — removes the task, gives back its blocks (last taken first), then its entry.
+- `task_list_run(list)` — calls every task's function in list order; a task added at the end during the run runs in that run; asserts if called from a task function.
+- `task_list_count(list)` — number of tasks currently in the list.
+- `task_list_free_count(list)` — number of entries not taken (0 to `task_count`).
+- `task_list_first(list)` — first task, or `NULL` when empty.
+- `task_list_running(list)` — the task whose function is running, or `NULL` outside a run.
+- `task_next(task)` — the task after this one, or `NULL` after the last.
+- `task_memory(task)` — the task's own memory, `memory_size` bytes at `TASK_LIST_ALIGN`.
+- `task_block_count(task)` — number of blocks the task holds.
+
+## Task List — Work Blocks
+
+- `task_block_take(task)` — takes a block from the pool; returns `NULL` when none is free.
+- `task_block_give(task, block)` — gives a block back; returns `false` and changes nothing when it isn't the task's.
+- `task_list_block_free_count(list)` — number of blocks not taken (0 to `block_count`).
+
+## Task List — Caller's Memory
+
+- `task_stack_t` — a free stack: `slots[]`, `count`, `capacity`, all in the caller's memory.
+- `task_list_layout_t` — byte offsets from an entry's start to `next`, `prev`, `func`, `blocks`, and from a block's start to its chain link.
+- `TASK_LIST_FUNC_NO_ARGUMENT` — option: function is called with no argument.
+- `TASK_LIST_LINK_WRITES_ALONE` — option: a neighbour's link write is one instruction, never in a delay slot, followed by `TASK_LIST_LINK_GUARD` nops.
+- `TASK_LIST_LINK_GUARD` — number of nop instructions after a guarded link write (4).
+- `task_entry_func_t` — `void (*)(void)`: the function type stored at `func_at`.
+- `task_list_memory_t` — describes entries, blocks, heads, free stacks, layout and options for a list over the caller's memory.
+- `task_stack_take(stack)` — takes from the free stack; returns `NULL` when count is 0 or above capacity.
+- `task_stack_give(stack, item)` — gives to the free stack; returns `false` when count is at or above capacity.
+- `task_stack_fill(stack, items, item_size, count)` — fills the stack with `count` items, capped at capacity.
+- `task_list_memory_start(memory, entry_count, block_count)` — empties the list (first/last `NULL`), fills each free stack; writes nothing else.
+- `task_list_memory_entry_take(memory)` — takes an unlinked entry from the free stack; `NULL` when none is free.
+- `task_list_memory_entry_give(memory, entry)` — gives an entry back; `false` when the stack is full.
+- `task_list_memory_link(memory, entry, func)` — links a caller-held entry at the end with `func`.
+- `task_list_memory_add(memory, func)` — takes an entry and links it at the end; `NULL` when none is free.
+- `task_list_memory_link_after(memory, after, entry, func)` — links a caller-held entry right after `after`.
+- `task_list_memory_add_after(memory, after, func)` — takes an entry and links it right after `after`; `NULL` when none is free.
+- `task_list_memory_unlink(memory, entry)` — removes entry through its own links; entry's links are kept, not given back.
+- `task_list_memory_next(memory, entry)` — reads the entry's next link.
+- `task_list_memory_run(memory)` — calls every entry's function in order; an entry added at the end or after the running one runs in this run.
+- `task_list_memory_block_take(memory)` — takes a block with chain link `NULL`; `NULL` when none is free.
+- `task_list_memory_block_give(memory, block)` — gives one block back; `false` when the stack is full.
+- `task_list_memory_block_chain_give(memory, block)` — gives back a chain of blocks; returns the first one the stack refused, or `NULL`.
+
+## Performance Meter — Configuration & Lifecycle
+
+- `perf_meter_config_t` — buttons, `shown`, `output` and `row` for `perf_meter_init`.
+- `PERF_METER_OUTPUT_DBGIO` — library draws text with dbgio on VDP2, NBG3 at priority 7.
+- `PERF_METER_OUTPUT_PROGRAM` — library writes nothing; program draws rows itself.
+- `perf_meter_init(config)` — starts measuring; `NULL` means hidden, no button, on dbgio. ~490,000 cycles with dbgio.
+- `perf_meter_update()` — ends the frame and starts the next; hidden 900–1,200 cycles, shown 1,200–16,000.
+- `perf_meter_shown_set(shown)` — shows or hides the text from the next VBLANK-IN; 100 cycles.
+- `perf_meter_shown()` — whether the text is shown.
+
+## Performance Meter — Timing
+
+- `perf_meter_wait_begin()` / `perf_meter_wait_end()` — marks a section as wait; 230 cycles the two.
+- `perf_meter_slave_begin()` / `perf_meter_slave_end()` — marks the slave's timed section; 940 cycles the two; no-ops on the master.
+- `perf_meter_frame_get(frame)` — copies the last frame's figures; 75 cycles.
+- `perf_meter_us_get(time)` — converts ticks to microseconds at the clock in force; 390 cycles; 0 when there is none.
+- `perf_meter_memory_get(zone, memory)` — queries a memory zone; 250 cycles for VDP1 VRAM, 1,260 for work RAM.
+- `perf_meter_row_get(row)` — returns a text row for `PERF_METER_OUTPUT_PROGRAM`; `PERF_METER_COLUMNS` characters.
+
+## Performance Meter — Types & Constants
+
+- `perf_meter_mark_t` — how a time is known: `PERF_METER_UNKNOWN`, `PERF_METER_NONE`, `PERF_METER_EXACT`, `PERF_METER_AT_MOST`, `PERF_METER_AT_LEAST`.
+- `perf_meter_time_t` — ticks, clock divisor, and mark.
+- `perf_meter_frame_t` — total, work, sync, wait, meter, slave, VDP1 times and field count.
+- `perf_meter_zone_t` — memory zone: `PERF_METER_ZONE_HWRAM`, `PERF_METER_ZONE_LWRAM`, `PERF_METER_ZONE_VDP1_VRAM`, `PERF_METER_ZONE_VDP2_VRAM`, `PERF_METER_ZONE_CRAM`, `PERF_METER_ZONE_SOUND_RAM`, `PERF_METER_ZONE_CART`, `PERF_METER_ZONE_COUNT`.
+- `perf_meter_memory_t` — zone size, used, free, present, known.
+- `PERF_METER_ROW_FRAME` (0), `PERF_METER_ROW_WORK` (1), `PERF_METER_ROW_WAIT` (2), `PERF_METER_ROW_SLAVE` (3), `PERF_METER_ROW_VDP1` (4), `PERF_METER_ROW_HEADING` (5), `PERF_METER_ROW_ZONES` (6) — text row indices.
+- `PERF_METER_ROWS` — total text rows.
+- `PERF_METER_COLUMNS` — 34 characters per row.
+- `PERF_METER_PERIOD` — 20 updates between figure sets.
+
+## QOA Decoder — Constants
+
+- `CODEC_QOA_SLICE_SAMPLES` — 20 samples per slice.
+- `CODEC_QOA_FRAME_SLICES` — 256 slices per channel per frame.
+- `CODEC_QOA_FRAME_SAMPLES` — samples per frame per channel (5,120).
+- `CODEC_QOA_FILE_HEADER_SIZE` — 8 bytes.
+- `CODEC_QOA_FRAME_HEADER_SIZE` — 8 bytes.
+- `CODEC_QOA_PREDICTOR_SIZE` — 16 bytes per channel.
+- `CODEC_QOA_SLICE_SIZE` — 8 bytes.
+- `CODEC_QOA_ALIGN` — 4; frame address alignment.
+- `CODEC_QOA_FRAME_SIZE(channels)` — total bytes of one frame.
+- `CODEC_QOA_PREDICTOR_LENGTH` — 4 (history and weights).
+- `CODEC_QOA_ERROR` — `(-1)`, returned on invalid input.
+
+## QOA Decoder — Types & Functions
+
+- `codec_qoa_info_t` — samples, rate, channels from the file header.
+- `codec_qoa_channel_t` — a channel's decoder state: history, weights, slice pointer, stride, remaining samples.
+- `codec_qoa_info_get(file, size, info)` — reads file header and first frame; returns offset to first frame or `CODEC_QOA_ERROR`.
+- `codec_qoa_frame_begin(qoa, frame, size, channel)` — starts decoding a channel of a frame; returns frame bytes or `CODEC_QOA_ERROR`.
+- `codec_qoa_slices_decode(qoa, out, slices)` — decodes up to `slices` slices of 20 samples each; returns samples written (0 when frame is done).
+
+## Streamed Sound — Constants
+
+- `CODEC_STREAM_PARTITION` — CD block filter/partition 23.
+- `CODEC_STREAM_SECTORS_AHEAD` — 64 sectors read ahead.
+- `CODEC_STREAM_SECTORS_LOW` — 32 sectors left before reading again (~1.8 s).
+- `CODEC_STREAM_WINDOW_SECTORS` — 8 sectors in the decode window.
+- `CODEC_STREAM_READ_SECTORS` — 32 sectors another read takes.
+- `CODEC_STREAM_UPDATES_MIN` / `CODEC_STREAM_UPDATES_MAX` — 20 to 60 updates per second.
+- `CODEC_STREAM_CONFIG_DEFAULT` — brace initializer: slot 30, 2 channels, 8 blocks, 50 updates, master.
+- `CODEC_STREAM_OK` (0), `CODEC_STREAM_ERROR_ARGUMENT` (-1), `CODEC_STREAM_ERROR_NOT_FOUND` (-2), `CODEC_STREAM_ERROR_READ` (-3), `CODEC_STREAM_ERROR_FORMAT` (-4), `CODEC_STREAM_ERROR_SOUND` (-5).
+
+## Streamed Sound — Types
+
+- `codec_stream_config_t` — slot, channels, blocks, updates, workers.
+- `codec_stream_file_t` — FAD and QOA info of an opened sound.
+- `codec_stream_play_t` — level, pan, loop, loop_start.
+- `codec_stream_state_t` — `CODEC_STREAM_STOPPED`, `CODEC_STREAM_STARTING`, `CODEC_STREAM_PLAYING`, `CODEC_STREAM_FAILED`.
+- `codec_stream_stats_t` — underruns, silent blocks, samples/sectors ahead (and min), loops, read-again counts, error diagnostics.
+
+## Streamed Sound — Functions
+
+- `codec_stream_init(config)` — takes the feed's sound RAM and sets how sounds play; stops what plays. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_ARGUMENT` or `CODEC_STREAM_ERROR_SOUND`.
+- `codec_stream_file_open(path, file)` — finds a sound on the disc and reads its first sector; waits for the drive. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_NOT_FOUND`, `CODEC_STREAM_ERROR_READ` or `CODEC_STREAM_ERROR_FORMAT`.
+- `codec_stream_play(file, play)` — starts a sound after stopping the current one; doesn't wait for the drive. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_ARGUMENT` or `CODEC_STREAM_ERROR_SOUND`.
+- `codec_stream_stop()` — stops the sound; waits for the decode job and the drive.
+- `codec_stream_update()` — keeps the sound going; call once per game loop turn. 5.0 ms typical, 8.2 ms max on master; 1.7 / 5.2 ms on slave.
+- `codec_stream_state_get()` — returns the current state.
+- `codec_stream_stats_get(stats)` — copies the play's figures (136 bytes).
+- `codec_stream_feed_get()` — returns the feed for read-only access to samples in sound RAM.

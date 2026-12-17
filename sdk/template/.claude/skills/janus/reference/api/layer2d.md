@@ -1,0 +1,222 @@
+<!--
+	Name:         layer2d.md
+	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
+	              local worker and read against them
+	Version:      0.1.0
+	Created:      17-12-2026
+	Modified:     17-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# liblayer2d: the calls
+
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+using it (its limits, its cost, which chip it touches, and what it asserts on).
+
+## Draw List (VDP1 command tables)
+
+- `DRAW_LIST_PREAMBLE_COUNT` — 3: system clip, user clip, local coords; not the program's.
+- `DRAW_LIST_END_COUNT` — 1: the end command closing every list.
+- `DRAW_LIST_WINDOW_COUNT` — 2: user clip + local coords per window.
+- `DRAW_LIST_FAR_NONE` — `UINT16_MAX`: no far limit on a window.
+- `draw_list_mode_t` — `DRAW_LIST_MODE_STOP` (assert) or `DRAW_LIST_MODE_REFUSE` (return false).
+- `draw_list_window_t` — user clip (`clip_ul`, `clip_lr`), local coords, far limit; X 0..1023, Y 0..511.
+- `draw_list_form_t` — `DRAW_LIST_FORM_NORMAL`, `DRAW_LIST_FORM_SCALED_ZOOM`, `DRAW_LIST_FORM_SCALED_CORNERS`, `DRAW_LIST_FORM_DISTORTED`.
+- `draw_list_sprite_t` — form, zoom point, 4 vertices, character VRAM/size, flip, draw mode, colour bank, LUT/Gouraud bases.
+- `draw_list_shape_kind_t` — `DRAW_LIST_SHAPE_POLYGON`, `DRAW_LIST_SHAPE_POLYLINE`, `DRAW_LIST_SHAPE_LINE`.
+- `draw_list_shape_t` — kind, 4 vertices, colour, draw mode, Gouraud base.
+- `draw_list_init()` — cuts command table region in work RAM; call again after `vdp1_vram_partitions_set`.
+- `draw_list_capacity_get()` — max tables including preamble and end.
+- `draw_list_mode_set(mode)` / `draw_list_mode_get()` — set/read the full-list or out-of-range behaviour.
+- `draw_list_begin(coords)` — opens a frame's list; waits for previous transfer; NULL takes display mode.
+- `draw_list_window_open(window)` — opens a window; false when full or coords out of range in REFUSE mode.
+- `draw_list_sprite_add(sprite, depth)` — adds one sprite table; false for depth past far limit or (REFUSE) full/out-of-range.
+- `draw_list_shape_add(shape, depth)` — adds one shape table; same rules as sprite_add.
+- `draw_list_count_get()` — tables in the list now, preamble included.
+- `draw_list_refused_get()` — refused calls since `draw_list_begin`; far-limit refusals not counted.
+- `draw_list_submit()` — sorts last window, closes with end, puts at table 0 via `vdp1_sync_cmdt_put`.
+
+## Sprite Command Words (VDP1 command table)
+
+- `SPRITE_COMMAND_LINK_WORD`..`SPRITE_COMMAND_GRDA_WORD` — word indices 1..14 in a 15-word table.
+- `SPRITE_COMMAND_READ_WORDS` — 15: the words the VDP1 reads.
+- `SPRITE_COMMAND_COMM_MASK` / `SPRITE_COMMAND_COMM_SCALED` / `SPRITE_COMMAND_LOW_BYTE` / `SPRITE_COMMAND_ZP_SHIFT` / `SPRITE_COMMAND_ZP_MASK` — CMDCTRL field masks/shifts.
+- `SPRITE_COMMAND_ZOOM_CODE_MASK` / `SPRITE_COMMAND_ZOOM_PLACE_MASK` / `SPRITE_COMMAND_ZOOM_ROW_SHIFT` / `SPRITE_COMMAND_ZOOM_FAR` / `SPRITE_COMMAND_ZOOM_CENTER` — zoom point code constants.
+- `sprite_command_texture_t` — width, height, address (÷8), size word.
+- `sprite_command_look_t` — texture index, draw_mode, color, gouraud, ctrl.
+- `sprite_command_place_t` — zoom-point position (16.16) and scales (16.16).
+- `sprite_command_limits_t` — window left/top/right/bottom, local_x/y, margin_x/y.
+- `sprite_command_start_t` — `SPRITE_COMMAND_START_A` or `SPRITE_COMMAND_START_ZOOM_SIDE`.
+- `sprite_command_dot(position)` — floor of a 16.16 position to its dot, low 16 bits.
+- `sprite_command_zoom_point_valid(code)` — true when code is one of the nine zoom points.
+- `sprite_command_zoom_point(ctrl, otherwise)` — ZP from ctrl, or fallback.
+- `sprite_command_inside(limits, x, y)` — true when a 16.16 point is inside the limits.
+- `sprite_command_corners_inside(limits, corners)` — true when all four corners are inside.
+- `sprite_command_turned_inside(limits, corners)` — same for turned corners.
+- `sprite_command_scaled_size(size, scale)` — display width: `floor(size * |scale| / 2^16) - 1`, min 0.
+- `sprite_command_table_set(command, table)` — copies 15 words verbatim.
+- `sprite_command_character_set(command, look, table)` — writes CMDPMOD, CMDCOLR, CMDGRDA, CMDSRCA, CMDSIZE.
+- `sprite_command_corners_set(command, look, table, corners)` — four-corner sprite: CMDCTRL + character + vertices.
+- `sprite_command_scaled_set(command, look, table, place, zoom_otherwise)` — scaled sprite from zoom point.
+- `sprite_command_turned_set(command, look, table, corners, rule, zoom_point, start)` — turned sprite.
+- `sprite_command_zoom_start(command, zoom_point)` — rotates command start to the zoom-point side.
+
+## Scroll Planes (VDP2 NBG0–NBG3)
+
+- `PLANE_SCREENS` — 4.
+- `PLANE_PAGE_CELLS` (64) / `PLANE_PAGE_TILES_BIG` (32) — tiles per page side.
+- `PLANE_CELL_DOTS` (8) / `PLANE_TILE_DOTS_BIG` (16) — dot sizes.
+- `PLANE_CRAM_BLOCK` — 256: colour RAM offset unit.
+- `plane_cell_t` — uint32_t map entry: tile (15-0), palette (23-16), flags (31-24).
+- `PLANE_FLIP_H` / `PLANE_FLIP_V` / `PLANE_SPECIAL_PRIORITY` / `PLANE_SPECIAL_COLOR` — cell flag bits.
+- `PLANE_CELL(tile, palette, flags)` / `PLANE_CELL_TILE` / `PLANE_CELL_PALETTE` / `PLANE_CELL_FLAGS` — cell field accessors.
+- `plane_t` — screen, colours, bitmap, tiles, map, picture, palettes, priority, opaque, bank choices, reduction, line/column scroll.
+- `plane_layer_config_t` — cram_first/count, reserved bytes per bank, cpu_banks, lines_bank.
+- `PLANE_LAYER_CONFIG_DEFAULT` — colour RAM from 0, mode 1, dbgio's 16 KB kept.
+- `plane_state_t` — per-plane VRAM addresses, pattern name info, map window, scroll, zoom.
+- `plane_layer_t` — four `plane_state_t`, bank plan, display size, cell scroll table.
+- `plane_lines_t` — interval, x/y/zoom arrays for line scroll.
+- `plane_layer_set(layer, planes, count, config)` — places all planes; asserts on what a screen can't take.
+- `plane_scroll_set(layer, screen, x, y)` — scrolls plane; streams map tiles into the page.
+- `plane_zoom_set(layer, screen, x, y)` — coordinate increments (NBG0/NBG1 only); asserts past 8.
+- `plane_lines_set(layer, screen, lines)` — writes line scroll table; NULL turns it off.
+- `plane_columns_set(layer, screen, values)` — vertical cell scroll values (NBG0/NBG1 only).
+- `plane_mosaic_set(layer, screens, h, v)` — mosaic blocks of h×v dots; 1..16 each way.
+- `plane_vram_get(layer, screen)` — VRAM address of characters or bit map.
+- `plane_layer_usage_add(layer)` — registers VRAM usage; false when no room.
+
+## Plane Banks (VDP2 VRAM bank planning)
+
+- `PLANE_BANKS_SCREENS` (4) / `PLANE_BANKS_BANKS` (4) / `PLANE_BANKS_BANK_SIZE` (0x20000).
+- `PLANE_BANKS_ANY` (0xFF) / `PLANE_BANKS_NONE` (0xFE) — sentinel bank values.
+- `PLANE_BANKS_DBGIO_SCREEN` — 3: NBG3 is dbgio's.
+- `plane_banks_colours_t` — 16, 256, 2048, 32768, 16770000 colours.
+- `plane_banks_screen_t` — on, bitmap, colours, reduction, vcs, sizes, fixed banks.
+- `plane_banks_screens_t` — four screens, hires, vcs_size/bank, cpu_banks, reserved, dbgio flag.
+- `plane_banks_plan_t` — pn_bank/cg_bank per screen, vcs_bank, cycle patterns.
+- `plane_banks_lack_t` — FED, LACK_SETTING, LACK_DISPLAY, LACK_SPACE, LACK_READS, LACK_CPU, LACK_DBGIO.
+- `plane_banks_fail_t` — lack kind + which screen/bank.
+- `plane_banks_work_out(screens, plan)` — plans banks; returns first fault.
+- `plane_banks_check(screens, plan)` — validates any plan against all rules.
+- `plane_banks_set(screens, plan)` — plans and writes cycle patterns; asserts on fault.
+- `plane_banks_kept(bank, reserved)` — bytes kept at bank end (program's or dbgio's).
+
+## Rotation Planes (VDP2 RBG0/RBG1)
+
+- `ROTATION_SCREENS` (2) / `ROTATION_PARAMS` (2) / `ROTATION_TABLE_BYTES` (0x60) / `ROTATION_TABLE_B` (0x80).
+- `ROTATION_TABLES_BYTES` (0x100) / `ROTATION_COEF_BYTES` (0x1000) / `ROTATION_TABLES_END_BYTES`.
+- `ROTATION_PLANES_SIDE` (4) — display area is 4×4 planes.
+- `ROTATION_COEF_MSB` / `ROTATION_COEF_LC_SHIFT` / `ROTATION_COEF_LC_MASK` — coefficient fields.
+- `rotation_screen_t` — `ROTATION_SCREEN_RBG0`, `ROTATION_SCREEN_RBG1`.
+- `rotation_param_t` — `ROTATION_PARAM_A`, `ROTATION_PARAM_B`.
+- `rotation_mode_t` — `ROTATION_MODE_A`, `ROTATION_MODE_B`, `ROTATION_MODE_COEFFICIENT`, `ROTATION_MODE_WINDOW`.
+- `rotation_over_t` — `ROTATION_OVER_REPEAT`, `ROTATION_OVER_PATTERN`, `ROTATION_OVER_CLEAR`, `ROTATION_OVER_CLEAR_512`.
+- `rotation_image_t` — map, dimensions, over process, over_cell.
+- `rotation_plane_t` — screen, colours, bitmap, tiles, images, picture, palettes, priority, mode.
+- `rotation_layer_config_t` — cram, rbg0 banks, table_bank, tables_at_end, reserved.
+- `ROTATION_LAYER_CONFIG_DEFAULT` — standard bank/layout defaults.
+- `rotation_state_t` — per-screen VRAM addresses, pattern name info.
+- `rotation_layer_t` — two states, table/coef VRAM, display area size.
+- `rotation_view_t` — angles, scales, centre, view point, shift.
+- `rotation_floor_t` — yaw, height, horizon, focal, centre_x, plane point, line colours.
+- `rotation_layer_set(layer, planes, count, config)` — places screens; asserts on faults.
+- `rotation_view_set(layer, param, view)` — writes parameter table for a view; turns coef off.
+- `rotation_floor_set(layer, param, floor)` — writes table + coefficient table for a floor; turns coef on.
+- `rotation_reread_set(param, xst, yst, kast)` — per-line re-read flags for Xst/Yst/KAst.
+- `rotation_start_set(layer, param, xst, yst)` — writes screen start mid-frame from interrupt.
+- `rotation_vram_get(layer, screen)` — VRAM address of characters or bit map.
+- `rotation_layer_usage_add(layer)` — registers VRAM usage; false when no room.
+
+## Text Rendering
+
+- `text_font_t` — glyphs, chars, char_glyphs, widths, count, glyph_width/height/size.
+- `TEXT_FONT(sym, SYM, widths_)` — builds a `text_font_t` from satasset symbols.
+- `TEXT_NO_GLYPH` (-1) / `TEXT_REPLACEMENT_CHARACTER` (0xFFFD) / `TEXT_MISSING_CHARACTER` ('?').
+- `text_utf8_next(s, point)` — decodes one UTF-8 sequence; returns pointer past it.
+- `text_glyph_find(font, point)` — binary search; returns glyph index or `TEXT_NO_GLYPH`.
+- `text_glyph_get(font, point)` — glyph or fallback '?'; `TEXT_NO_GLYPH` if font has neither.
+- `text_glyph_advance(font, glyph, spacing)` — pen advance in dots.
+- `text_vdp1_t` — font pointer, glyph/LUT VRAM bases, spacing.
+- `text_vdp1_load(text, font, palette, spacing)` — places glyphs + LUT in VDP1 VRAM; false when no room.
+- `text_vdp1_draw(text, utf8, x, y, depth)` — draws string as VDP1 sprites; returns sprite count.
+- `text_box_t` — left/top/right/bottom clipping box.
+- `TEXT_BOX_MIN` (-770) / `TEXT_BOX_MAX` (1023) — box limits within VDP1 vertex range.
+- `text_vdp1_draw_cut(text, utf8, x, y, box, depth)` — draws only glyphs touching box; returns sprite count.
+- `text_vdp2_write(font, map, map_width, map_height, column, row, palette, utf8)` — writes glyphs into a plane map; returns glyph count.
+
+## Fades (VDP2 colour offset)
+
+- `FADE_OFFSET_MIN` (-256) / `FADE_OFFSET_MAX` (255) — 9-bit two's complement range.
+- `FADE_TO_BLACK` (-255) / `FADE_TO_WHITE` (255) — convenience offsets.
+- `fade_t` — screens, offset select, from/to offsets, steps, current step.
+- `FADE_RGB_NONE` / `FADE_RGB_BLACK` / `FADE_RGB_WHITE` — preset colour offsets.
+- `fade_start(fade, screens, select, from, to, steps)` — turns offset on; registers reach VDP2 at next sync.
+- `fade_step(fade)` — advances one step; false at end.
+- `fade_offset_get(fade, step)` — computes offset at any step.
+- `fade_stop(fade)` — turns offset off for the fade's screens.
+
+## Windows (VDP2 masking)
+
+- `window_t` — `WINDOW_W0`, `WINDOW_W1`.
+- `window_screen_t` — NBG0–NBG3, RBG0, SPRITE, ROTATION.
+- `window_area_t` — `WINDOW_AREA_INSIDE` or `WINDOW_AREA_OUTSIDE`.
+- `window_logic_t` — `WINDOW_LOGIC_OR` or `WINDOW_LOGIC_AND`.
+- `window_use_t` — w0/w1/sprite flags, areas, logic.
+- `window_span_t` — x0, x1: one line's horizontal span.
+- `window_rect_set(window, x0, y0, x1, y1)` — sets a rectangular window; turns line table off.
+- `window_lines_set(window, vram, table, spans, y0, count)` — sets a line window; writes table to VRAM.
+- `window_lines_sync()` — queues pending line tables on DMA; stays pending if queue full.
+- `window_screen_set(screen, use)` — assigns windows to a screen; NULL shows it whole.
+- `window_sprite_mask_set(on)` — enables/disables sprite window (SPCTL SPWINEN).
+
+## Sprite VRAM Allocation (VDP1)
+
+- `SPRITE_VRAM_ALIGN` (8) — minimum alignment for all VRAM addresses.
+- `SPRITE_VRAM_LUT_SIZE` (32) / `SPRITE_VRAM_GOURAUD_SIZE` (8) — block sizes.
+- `SPRITE_VRAM_CHAR_BLOCK_DEFAULT` (32) — default character block size.
+- `sprite_vram_kind_t` — `SPRITE_VRAM_CHAR`, `SPRITE_VRAM_LUT`, `SPRITE_VRAM_GOURAUD`.
+- `sprite_vram_init(char_block_size)` — cuts regions from `vdp1_vram_partitions_get`; -1 on bad size.
+- `sprite_vram_deinit()` — releases pools.
+- `sprite_vram_alloc(kind, size, fail)` — places bytes; NULL when no room.
+- `sprite_vram_free(kind, addr)` — frees; -1 for unknown address.
+- `sprite_vram_free_get(free)` — total free bytes across all regions.
+- `sprite_vram_load(dst, src, size)` — queues DMA copy for next VBLANK-IN; false when queue full.
+
+## VRAM Pool
+
+- `vram_pool_t` — wraps `memb_t`; blocks of one size in a VRAM region.
+- `vram_pool_fail_t` — asked, free, largest: why an allocation failed.
+- `vram_pool_init(pool, base, size, block_size, align)` — cuts region; -1 on bad alignment or empty.
+- `vram_pool_deinit(pool)` — frees references; region contents stay.
+- `vram_pool_alloc(pool, size, fail)` — places rounded-up bytes; NULL when no free run.
+- `vram_pool_free(pool, addr)` — frees; -1 for invalid address.
+- `vram_pool_free_get(pool)` — total free bytes.
+- `vram_pool_largest_get(pool)` — longest contiguous free run.
+
+## Sprite Format (VDP2 sprite type and colour)
+
+- `SPRITE_FORMAT_LEVELS` — 8 priority and 8 ratio registers.
+- `sprite_format_request_t` — priorities, colours, ratios, shadow, byte_dots, rgb.
+- `sprite_format_t` — type, bit positions for priority/cc/sd/dc, rgb flag, cram_region.
+- `sprite_format_set(format, request, numbers, palettes, palette_words, cram_region)` — picks type, writes registers and palettes; asserts when no type fits.
+- `sprite_format_force(format, request, type, numbers, palettes, palette_words, cram_region)` — same with a given type.
+- `sprite_format_colour(format, priority, ratio, dot_colour, shadow)` — builds CMDCOLR word; asserts past field limits.
+- `sprite_format_normal_shadow(format)` — normal shadow dot colour code.
+- `sprite_format_transparent_shadow(format)` — 0x8000 transparent shadow word.
+- `sprite_format_shadow_set(screens, transparent)` — writes SDCTL: which screens shadows darken.
+
+## Gradation (VDP2 blend)
+
+- `gradation_set(screen)` — turns gradation on for one screen; asserts on unsupported modes.
+- `gradation_clear()` — turns gradation off (BOKEN 0).
+
+## Back Screen Gradient
+
+- `back_gradient_fill(table, count, top, bottom)` — fills RGB1555 gradient table; entry 0 is top, last is bottom.
+
+## Sprite Turn (VDP1 distorted sprite)
+
+- `sprite_turn_t` — position, zoom point, scale_x/y, angle, rule.
+- `sprite_turn_corners(turn, width, height, corners)` — computes four turned corners; no VDP1 write.
+- `sprite_turn_corners_sincos(turn, width, height, sine, cosine, corners)` — same with pre-computed sin/cos.
+- `sprite_turn_add(sprite, turn, depth)` — adds turned sprite as distorted sprite via draw list; asserts on out-of-range corners.

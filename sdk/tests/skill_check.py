@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""
+Name:         skill_check.py
+Description:  The template's agent skill (#52), sdk/template/.claude/skills/janus: its files are well formed (SKILL.md's
+              front matter as Claude Code reads it, every relative link to a file of the skill, every file with its
+              header, no template token left in a file janus new copies as it is), and a project janus new made holds
+              the template's .claude folder byte for byte. --control checks the check.
+Version:      0.1.0
+Created:      17-12-2026
+Modified:     17-12-2026
+Author:       Sebastian Toyos
+
+    py sdk/tests/skill_check.py                       the template's skill, as the repository holds it
+    py sdk/tests/skill_check.py --project <folder>    and a project janus new made: its .claude is the template's
+    py sdk/tests/skill_check.py --control             each broken case must fail
+
+new_project.py and janus_check.py call project_errors() on the project they make from an installed Janus, and the
+package's clean check (tools/package/clean_check.py) on the one it builds with no BIOS: the reference is this
+repository's sdk/template/.claude, not the installed template's, so an install or a package that left the skill out
+fails too, instead of comparing nothing with nothing.
+
+Why each rule: Claude Code reads a project skill from .claude/skills/<name>/SKILL.md, whose YAML front matter must be
+the file's first line and give its name and its description, which is what decides when the skill is loaded
+(its description at most 1024 characters, the limit Claude Code's skill loader states). janus new renders @JANUS_...@
+tokens only in .in files and copies the rest as they are (tools/janus/janus.c, collect_cb), so a token in a skill
+file would reach the project unrendered.
+"""
+
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+TEMPLATE = Path(__file__).resolve().parents[1] / "template"
+CLAUDE = ".claude"
+SKILL_NAME = "janus"
+SKILL_DIR = Path(CLAUDE) / "skills" / SKILL_NAME
+DESCRIPTION_MAX = 1024
+# A file header's fields (STYLE): name, description, version, the dates and the author.
+HEADER_FIELDS = ("Name:", "Description:", "Version:", "Created:", "Modified:", "Author:")
+# How far into a file its header must have started: after SKILL.md's front matter, or at the top.
+HEADER_WITHIN_LINES = 12
+LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+TOKEN = re.compile(r"@JANUS_[A-Z0-9_]+@")
+
+
+def front_matter(text):
+	"""SKILL.md's front matter as a dict of its top-level keys, or None when the file doesn't start with one."""
+	lines = text.split("\n")
+	if not lines or lines[0].rstrip("\r") != "---":
+		return None
+	fields = {}
+	for line in lines[1:]:
+		line = line.rstrip("\r")
+		if line == "---":
+			return fields
+		m = re.match(r"^([a-z_-]+):\s*(.*)$", line)
+		if m:
+			fields[m.group(1)] = m.group(2).strip()
+	return None
+
+
+def skill_errors(skill):
+	"""What is wrong with the skill folder `skill`; empty when nothing is."""
+	errors = []
+	main = skill / "SKILL.md"
+	if not main.is_file():
+		return [f"no {main}"]
+	fm = front_matter(main.read_text(encoding="utf-8"))
+	if fm is None:
+		errors.append("SKILL.md doesn't start with a front matter block (--- ... ---)")
+	else:
+		if fm.get("name") != SKILL_NAME:
+			errors.append(f"SKILL.md's name is {fm.get('name')!r}, not {SKILL_NAME!r}, its folder's")
+		desc = fm.get("description", "")
+		if not desc:
+			errors.append("SKILL.md has no description")
+		elif len(desc) > DESCRIPTION_MAX:
+			errors.append(f"SKILL.md's description is {len(desc)} characters, over {DESCRIPTION_MAX}")
+	files = sorted(p for p in skill.rglob("*") if p.is_file())
+	for path in files:
+		rel = path.relative_to(skill).as_posix()
+		if path.suffix == ".in":
+			errors.append(f"{rel}: a .in file would be rendered and renamed by janus new; the skill's files are copied")
+		text = path.read_text(encoding="utf-8")
+		for tok in sorted(set(TOKEN.findall(text))):
+			errors.append(f"{rel}: {tok} would reach the project as it is (janus new renders only .in files)")
+		body = text
+		if path.name == "SKILL.md" and body.startswith("---"):
+			end = body.find("\n---", 3)
+			body = body[end + 4:] if end >= 0 else body
+		head = "\n".join(body.lstrip().split("\n")[:HEADER_WITHIN_LINES])
+		missing = [f for f in HEADER_FIELDS if f not in head]
+		if missing:
+			errors.append(f"{rel}: its header lacks {', '.join(missing)}")
+		for target in LINK.findall(text):
+			if re.match(r"^[a-z]+:", target):
+				continue
+			dest = (path.parent / target).resolve()
+			try:
+				dest.relative_to(skill.resolve())
+			except ValueError:
+				errors.append(f"{rel}: the link {target} leaves the skill's folder")
+				continue
+			if not dest.is_file():
+				errors.append(f"{rel}: the link {target} names no file of the skill")
+	return errors
+
+
+def tree(folder):
+	"""Every file under `folder`, relative path to bytes."""
+	return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def project_errors(project, template=TEMPLATE):
+	"""What a project janus new made lacks of the template's .claude folder: every file, byte for byte."""
+	want = tree(template / CLAUDE)
+	if not want:
+		return [f"{template / CLAUDE} holds no file: the reference is empty"]
+	if not (project / SKILL_DIR / "SKILL.md").is_file():
+		return [f"{project} has no {SKILL_DIR.as_posix()}/SKILL.md"]
+	got = tree(project / CLAUDE)
+	errors = [f"{CLAUDE}/{rel} is missing" for rel in want if rel not in got]
+	errors += [f"{CLAUDE}/{rel} differs from the template's" for rel in want if rel in got and got[rel] != want[rel]]
+	return errors
+
+
+def control():
+	"""Each broken case must fail; returns the cases that passed."""
+	passed = []
+	base = Path(tempfile.mkdtemp(prefix="skill-check-"))
+	try:
+		def broken(name, change):
+			copy = base / name
+			shutil.copytree(TEMPLATE / SKILL_DIR, copy)
+			change(copy)
+			errors = skill_errors(copy)
+			print(f"control {name}: {'fails as it must: ' + errors[0] if errors else 'PASSED'}")
+			if not errors:
+				passed.append(name)
+
+		def no_front_matter(d):
+			p = d / "SKILL.md"
+			p.write_text(p.read_text(encoding="utf-8").split("---", 2)[2].lstrip(), encoding="utf-8", newline="\n")
+
+		def broken_link(d):
+			p = d / "SKILL.md"
+			p.write_text(p.read_text(encoding="utf-8") + "\n[gone](reference/gone.md)\n", encoding="utf-8", newline="\n")
+
+		def token(d):
+			p = d / "reference" / "debugging.md"
+			p.write_text(p.read_text(encoding="utf-8") + "\n@JANUS_ROOT@/bin/janus\n", encoding="utf-8", newline="\n")
+
+		def no_header(d):
+			p = d / "reference" / "traps.md"
+			text = p.read_text(encoding="utf-8")
+			p.write_text(text[text.index("-->") + 3:], encoding="utf-8", newline="\n")
+
+		def other_name(d):
+			p = d / "SKILL.md"
+			p.write_text(p.read_text(encoding="utf-8").replace("name: janus", "name: saturn", 1), encoding="utf-8",
+				newline="\n")
+
+		broken("no_front_matter", no_front_matter)
+		broken("broken_link", broken_link)
+		broken("token", token)
+		broken("no_header", no_header)
+		broken("other_name", other_name)
+
+		# A project: the template's folder copied is right; one file gone, one byte changed, and none at all fail.
+		def project_case(name, change):
+			project = base / f"project_{name}"
+			shutil.copytree(TEMPLATE / CLAUDE, project / CLAUDE)
+			change(project)
+			errors = project_errors(project)
+			if name == "whole":
+				print(f"control project_whole: {'passes' if not errors else 'FAILED: ' + errors[0]}")
+				if errors:
+					passed.append("project_whole failed")
+				return
+			print(f"control project_{name}: {'fails as it must: ' + errors[0] if errors else 'PASSED'}")
+			if not errors:
+				passed.append(f"project_{name}")
+
+		def one_gone(p):
+			(p / SKILL_DIR / "reference" / "issues.md").unlink()
+
+		def one_byte(p):
+			f = p / SKILL_DIR / "reference" / "layers.md"
+			data = f.read_bytes()
+			f.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+
+		def none(p):
+			shutil.rmtree(p / CLAUDE)
+
+		project_case("whole", lambda p: None)
+		project_case("one_gone", one_gone)
+		project_case("one_byte", one_byte)
+		project_case("none", none)
+	finally:
+		shutil.rmtree(base, ignore_errors=True)
+	return passed
+
+
+def main(argv):
+	if argv[:1] == ["--control"]:
+		passed = control()
+		print(f"skill_check: control {'FAIL: ' + ', '.join(passed) if passed else 'PASS'}")
+		return 1 if passed else 0
+	errors = skill_errors(TEMPLATE / SKILL_DIR)
+	if argv[:1] == ["--project"] and len(argv) == 2:
+		errors += project_errors(Path(argv[1]).resolve())
+	elif argv:
+		print(__doc__)
+		return 2
+	for e in errors:
+		print(f"FAIL: {e}")
+	files = len(tree(TEMPLATE / CLAUDE))
+	print(f"skill_check: {'FAIL' if errors else 'PASS'} ({files} files in {TEMPLATE.name}/{CLAUDE})")
+	return 1 if errors else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main(sys.argv[1:]))

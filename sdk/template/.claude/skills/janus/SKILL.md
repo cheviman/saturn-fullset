@@ -1,0 +1,99 @@
+---
+name: janus
+description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, finding a bug with breakpoints and watchpoints, porting a game, or when a function, library or tool the work needs seems missing.
+---
+
+<!--
+	Name:         SKILL.md
+	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
+	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
+	Version:      0.1.0
+	Created:      17-12-2026
+	Modified:     17-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# Janus: a Saturn program, its disc and the emulator
+
+This project was made by `janus new`. Janus is a complete SDK for the Sega Saturn's two SH-2s: libraries, a
+compiler, the disc build and an LLE emulator. Read the reference file a task needs before writing code; every
+fact here comes from Janus's headers and guides, and **what you don't know you don't make up**.
+
+## The rules
+
+1. **The hardware is the source of truth.** Not another emulator, not what makes the program run, not a guess.
+   A hardware value in code names its manual and page (the headers do: `ST-058-R2 p. 17`). A fact nobody
+   wrote down is marked `//?` at that spot, with what is known.
+2. **When something is missing, stop and write an issue.** A function, a library, a tool or an emulator feature
+   the work needs and Janus lacks is not worked around in silence: write the issue draft first
+   ([reference/issues.md](reference/issues.md)), then, if the work must go on, a workaround whose `//?` comment
+   names that draft. Never hand-roll a private copy of what the SDK should give.
+3. **When something fails, debug it with the emulator** until the cause is known
+   ([reference/debugging.md](reference/debugging.md)). A cause is what a breakpoint, a watchpoint or a read of
+   memory showed, not what the source suggests.
+4. **A frame is right only beside a reference** (the console, or an expected frame someone checked), never
+   because it "looks fine". [reference/traps.md](reference/traps.md) has the measurement method.
+
+## The project
+
+| file | what |
+|---|---|
+| `main.c` | the program; more sources go in `SOURCES` of `saturn_add_disc` in `CMakeLists.txt` |
+| `CMakeLists.txt` | `find_package(Janus)` and `saturn_add_disc(<name> SOURCES ... LIBRARIES ...)` |
+| `CMakePresets.json`, `CMakeUserPresets.json` | presets `saturn` (Release, -O2) and `saturn-debug` (Debug, -Og, crash symbols) |
+| `emulator.ini` | where the BIOS is: `[bios]` `default = <file>` (the user's dump of their own console; Janus has none, and none is ever downloaded) |
+| `check/expected.png` | the frame `janus check` compares with |
+| `.mcp.json` | the emulator's MCP server, `janus run --mcp`: the `saturn` tools |
+
+Janus itself is the folder `.mcp.json`'s command is in (`<Janus>/bin/janus`); its headers are in
+`<Janus>/sh2eb-elf/include/` (`janus/`, `layer2d/`, `game2d/`, `mic3d/`, `codec/`, `meter/`, `task/`, `tga/`, `sgl/`).
+The header is the reference for a function: it says what it does, which chip it touches, what it costs and
+what happens past its limits. Read it before calling.
+
+## Build, run, check
+
+```
+cmake --preset saturn-debug                 # once; then after CMakeLists.txt changes
+cmake --build --preset saturn-debug         # the disc: build/saturn-debug/<name>.cue, the program <name>.elf
+janus run --preset saturn-debug             # 1200 frames headless, last frame in build/run/frame.png
+cmake --preset saturn && cmake --build --preset saturn
+janus check                                 # build/saturn's disc against check/expected.png: PASS or FAIL
+janus add <library>                         # writes LIBRARIES <library> into saturn_add_disc
+```
+
+`janus` and the `sh2eb-elf-*` tools are in `<Janus>/bin`. A program leaves the BIOS near **frame 855**: a run or
+a breakpoint expected in the program needs at least ~900 frames. Look at the frame (`build/run/frame.png` or the
+MCP's `screenshot`) after a change; `janus check --accept` only after you have looked at
+`build/check/frame.png` and it is what the program must draw.
+
+## Debugging through the MCP (the `saturn` tools)
+
+The short version; [reference/debugging.md](reference/debugging.md) has every tool and a worked session.
+
+1. Build `saturn-debug`. Find addresses with the toolchain, never by guessing:
+   `sh2eb-elf-gdb -batch -ex "info line main.c:42" build/saturn-debug/<name>.elf` gives a line's address,
+   `sh2eb-elf-nm build/saturn-debug/<name>.elf` a function's or a variable's (C names carry a leading `_`:
+   `_main`, `_game`).
+2. `load` with `disc` = the absolute path of `build/saturn-debug/<name>.cue` (paused at frame 0).
+3. `add_breakpoint` (cpu `master`, address hex) or `add_watchpoint` (address, length, access `write`) — a
+   watchpoint is how to find who writes a variable that goes wrong.
+4. `run` with frames 1500: it stops at the first hit and says where (`stop`).
+5. `registers`, `read_memory` (the variable's address), `step` (`what: master` for one instruction),
+   `screenshot`. A watchpoint stops **after** the store: the store is the instruction before the PC
+   (`sh2eb-elf-addr2line -f -e <elf> <PC - 2>` names its line).
+
+## The layers (which library for what)
+
+- **High: libgame2d** (`LIBRARIES game2d`, `#include <game2d.h>`): one call draws a thing (`drawRectangle`,
+  `drawSprite`, `drawText`), input by button or action, sounds, music, tile maps, cameras, scenes. Start here.
+- **Middle: liblayer2d** (2D: VDP1 lists, sprites, scroll and rotation planes, fades, windows, text),
+  **libmic3d** (3D: models, camera, lights, both SH-2s), **gamemath** (fixed point, vectors, matrices, trig, in
+  libjanus), **libtask** (a frame's task list), **libcodec** (QOA sound, streams), **libmeter** (frame time).
+- **Low: libjanus** (`#include <janus.h>`): each chip's registers and the system — VDP1, VDP2, SCU and its DMA
+  and DSP, SMPC and the pads, SCSP and the sound driver, the CD block and files, both SH-2s and their jobs,
+  memory zones, saving, the log, the crash screen.
+- **libsgl** only to port a program written for SGL: it is a transition face over the libraries above, not a
+  base for new code.
+
+When to go down a layer, and every library's headers: [reference/layers.md](reference/layers.md). How each
+chip is driven: [reference/hardware.md](reference/hardware.md). Porting: [reference/porting.md](reference/porting.md).
