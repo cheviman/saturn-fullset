@@ -235,7 +235,7 @@ extern int cd_block_cdda_track_cue(uint8_t track);
  * (00H), Initialize CD System (04H) with its parameters at 0, Abort File (75H), and the boot ROM's CD player
  * (bios_cd_player_execute()). The writes before the jump are what SGL's SYS_Exit makes (spec/sgl/system.md).
  */
-extern void cd_block_cd_player_exit(void) __noreturn;
+__noreturn extern void cd_block_cd_player_exit(void);
 
 /**
  * Plays tracks first to last (both included) from the first's start to the last's end, then again repeat

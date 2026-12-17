@@ -39,3 +39,9 @@ option(COMPRESS_TRACE "the display on and each step named on the screen before i
 if(COMPRESS_TRACE)
 	target_compile_definitions(compress PRIVATE COMPRESS_TRACE)
 endif()
+# The SR mask of the memcpy control's windows (compress_test.h: 15, the default). compress.py --old-mask gives 14, the
+# control of the wrap control (#850): the overflow handler runs inside a window the wrap falls in.
+set(COMPRESS_CTL_MASK "" CACHE STRING "the SR mask of the memcpy control's windows, 15 when empty")
+if(COMPRESS_CTL_MASK)
+	target_compile_definitions(compress PRIVATE COMPRESS_CTL_MASK=${COMPRESS_CTL_MASK})
+endif()

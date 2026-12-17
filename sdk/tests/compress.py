@@ -7,9 +7,10 @@ Description:  The compression test (#34) on the native emulator: writes the corp
               (against the console's run of the disc), and prints the table. --build-only leaves the disc for a
               console; --trace builds the disc that keeps the display on and names each step on the screen, and
               checks its writes into VDP2 VRAM against the console's run of it (#228).
-Version:      0.2.5
+Version:      0.2.6
 Created:      29-11-2026
-Modified:     16-12-2026 (0.2.5: frames counted from power on with the console drive's boot, #832),
+Modified:     17-12-2026 (0.2.6: the memcpy control's windows at SR mask 15 and the wrap control, --old-mask, #850),
+              16-12-2026 (0.2.5: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.4: hello's build in the reference tree under its lock, buildtree.py, #612;
               the projects link the tree's Janus, #622;
               0.2.3: --trace's console checks, #228; 0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
@@ -47,6 +48,10 @@ FRAMES = 6180
 
 # The frames to run when the disc did not finish at FRAMES: twice, up to this, then fail.
 FRAMES_MAX = 48180
+
+# The SR mask the memcpy control's windows had until #850, 14: --old-mask builds the disc with it, to show that the wrap
+# control catches the FRT's overflow handler (compress_test.h's COMPRESS_CTL_MASK is 15).
+OLD_CTL_MASK = 14
 
 # The candidates, in compress_test.h's COMPRESS_CAND_ order: the format name for satpack and the extension.
 CANDIDATES = [
@@ -344,6 +349,9 @@ def parse_record(dump: bytes, h: dict, corpus: list) -> dict:
 		half = words[h["COMPRESS_W_CTL"] + d * 2 + 1]
 		ctl.append((full, half))
 
+	# The wrap control's two windows (#850)
+	wrap = (words[h["COMPRESS_W_WRAP"]], words[h["COMPRESS_W_WRAP"] + 1])
+
 	# Flip codes
 	flip = []
 	for c in range(h["COMPRESS_CANDS"]):
@@ -371,7 +379,16 @@ def parse_record(dump: bytes, h: dict, corpus: list) -> dict:
 			cand_list.append({"size": c_size, "status": c_status, "read": read_ticks, "unpack": unpack_ticks})
 		file_list.append({"size": f_size, "cand": cand_list})
 
-	return {"files": files, "failures": failures, "clock": clock, "ctl": ctl, "flip": flip, "file": file_list}
+	return {"files": files, "failures": failures, "clock": clock, "ctl": ctl, "wrap": wrap, "flip": flip, "file": file_list}
+
+
+def wrap_check(rec, h):
+	"""The wrap control (#850): the memcpy control's window to high work RAM with FRC's wrap past it and with the wrap in
+	its middle, in ticks. Returns (off, on, difference, ok): the overflow handler's ticks in the second show as a
+	difference, and the control is meant to fail on a disc whose windows let the handler in (--old-mask)."""
+	off, on = rec["wrap"]
+	diff = abs(on - off)
+	return off, on, diff, diff <= h["COMPRESS_WRAP_TOLERANCE_TICKS"]
 
 
 def ctl_check(rec, h):
@@ -495,6 +512,9 @@ def main():
 	parser.add_argument("--build-only", action="store_true", help="build the disc and stop")
 	parser.add_argument("--trace", action="store_true",
 		help="the trace build: the display on throughout, each step named on the screen (its times aren't the measure's)")
+	parser.add_argument("--old-mask", action="store_true",
+		help="the wrap control's own control (#850): the memcpy control's windows at SR mask 14, as they were, where the "
+			"overflow handler can run inside one; passes only if the wrap control fails")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 
@@ -550,6 +570,8 @@ def main():
 			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF",
 			f"-DCOMPRESS_CORPUS={(base / 'corpus').as_posix()}",
 			f"-DCOMPRESS_TRACE={'ON' if args.trace else 'OFF'}"]
+		if args.old_mask:
+			configure.append(f"-DCOMPRESS_CTL_MASK={OLD_CTL_MASK}")
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 			if entries.get(name):
 				configure.append(f"-D{name}={entries[name]}")
@@ -608,6 +630,18 @@ def main():
 				print(f"FAIL: {e}")
 				return 1
 
+		# The wrap control's control (#850): at mask 14 the wrapped window holds the overflow handler's ticks, so the
+		# control must fail; one that passes both ways proves nothing.
+		if args.old_mask:
+			off, on, diff, ok = wrap_check(rec, h)
+			if ok or on < off:
+				print(f"FAIL: wrap control at mask {OLD_CTL_MASK}: {on} ticks in the wrapped window against {off} off the wrap "
+					f"(within {h['COMPRESS_WRAP_TOLERANCE_TICKS']}): it did not catch the overflow handler")
+				return 1
+			print(f"ok: wrap control at mask {OLD_CTL_MASK}: the wrapped window is {diff} ticks longer ({on} against {off}), "
+				"the overflow handler's: the control catches it")
+			return 0
+
 		# g. Checks
 		failed = False
 		if rec["files"] != len(corpus):
@@ -651,6 +685,16 @@ def main():
 		if flip_ok:
 			print("ok: flipped byte")
 		else:
+			failed = True
+
+		# The wrap control: no window holds the overflow handler (#850)
+		off, on, diff, wrap_ok = wrap_check(rec, h)
+		if wrap_ok:
+			print(f"ok: wrap control {on} ticks in the window the wrap falls in, {off} off it ({diff} apart, within "
+				f"{h['COMPRESS_WRAP_TOLERANCE_TICKS']})")
+		else:
+			print(f"FAIL: wrap control {on} ticks in the window the wrap falls in, {off} off it ({diff} apart, over "
+				f"{h['COMPRESS_WRAP_TOLERANCE_TICKS']}): the overflow handler is in a window")
 			failed = True
 
 		# memcpy control

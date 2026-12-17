@@ -235,8 +235,8 @@ smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
 {
         /* Fetch peripheral data "SMPC" status */
         const uint8_t iregs[] = {
-                ireg0 & SMPC_SMC_INTBACK_IREG0_MASK,
-                ireg1 & SMPC_SMC_INTBACK_IREG1_MASK,
+                (uint8_t)(ireg0 & SMPC_SMC_INTBACK_IREG0_MASK),
+                (uint8_t)(ireg1 & SMPC_SMC_INTBACK_IREG1_MASK),
                 SMPC_SMC_INTBACK_IREG2
         };
 
