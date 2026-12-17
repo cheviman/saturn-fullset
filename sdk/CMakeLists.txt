@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.3
+# Version:      0.2.4
 # Created:      17-11-2026
-# Modified:     16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
+# Modified:     17-12-2026 (0.2.4: the 3D tech demo, #666),
+#               16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
 #               15-12-2026 (0.2.2: an install before the build says what to build, #816),
 #               13-12-2026 (0.2.1: the fiber and menu samples, #738; the host tools checked against this tree,
 #               #736), 09-12-2026 (0.2.0: SATURN_JANUS_TREE, a Janus another tree built, #622; #520's PCM end DMA disc)
@@ -122,6 +123,8 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/hires)
 	add_subdirectory(samples/files)
 	add_subdirectory(samples/blend)
+	# The 3D tech demo (#666): libmic3d's models lit flat and depth-cued, on both SH-2s.
+	add_subdirectory(samples/demo3d)
 	# The stream sample (#175) plays through Janus's 68000 sound driver, which needs the 68k toolchain: built when
 	# it is there, as the SDK's build needs that toolchain for nothing else (saturn_m68k.cmake).
 	saturn_m68k_found(_saturn_m68k_found)

@@ -13,6 +13,7 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | File | Where it came from | Licence |
 |---|---|---|
 | `sdk/samples/asset/picture.png` | made for this repository (5ba9d7c, #33) | CC0-1.0 |
+| `sdk/samples/demo3d/check/expected.png` | made for this repository: the demo's frame 1200 on the native, `janus check --accept` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/crystal.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/crystal.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/ground00.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
