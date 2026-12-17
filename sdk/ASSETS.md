@@ -13,6 +13,34 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | File | Where it came from | Licence |
 |---|---|---|
 | `sdk/samples/asset/picture.png` | made for this repository (5ba9d7c, #33) | CC0-1.0 |
+| `sdk/samples/ember_tide/boom.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/boss.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/boss_arm.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/bullet.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/charge.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/charge.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/check/expected.png` | made for this repository: the game's title on the native after 1380 frames, taken by `janus check --accept` (#664, #658) | CC0-1.0 |
+| `sdk/samples/ember_tide/cliffs.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/ember.sf2` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/explosion.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/fog.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/gull.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/hit.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/item.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/item.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/logo.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/mine.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/over.mid` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/player.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/ray.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/sea.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/shot.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/shot.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/sky_far.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/tide.mid` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/title.mid` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/title.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/ember_tide/water.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
 | `sdk/samples/palette/cells256.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
