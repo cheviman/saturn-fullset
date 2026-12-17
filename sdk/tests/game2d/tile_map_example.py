@@ -173,9 +173,13 @@ def run(satasset, cc, header):
 		if not example:
 			failures.append("loadTileMap's comment has no indented example")
 			return failures
+		# The header under its own name in a folder of its own, whatever --header's file is called.
+		include = work / "include"
+		include.mkdir()
+		shutil.copyfile(header, include / "game2d.h")
 		source = work / "example.c"
 		source.write_text("#include <game2d.h>\n" + "\n".join(example) + "\n", encoding="utf-8", newline="\n")
-		cmd = [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-I", str(header.parent), "-I",
+		cmd = [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-I", str(include), "-I",
 			str(LIBC), "-I", str(work), str(source)]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
