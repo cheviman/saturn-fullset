@@ -52,5 +52,5 @@ with libstdc++. The libraries compute in gamemath's fixed point, not in `float`.
 ## Per-library digests
 
 A digest of each library's header, one line a call: [libgame2d](api/game2d.md), [liblayer2d](api/layer2d.md),
-[libmic3d](api/mic3d.md), [libtask, libmeter and libcodec](api/task_meter_codec.md). The header itself is the
+[libmic3d](api/mic3d.md), [gamemath](api/gamemath.md), [libtask, libmeter and libcodec](api/task_meter_codec.md). The header itself is the
 reference: the digest is for finding the call, the header for using it.
