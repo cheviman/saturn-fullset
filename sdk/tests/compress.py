@@ -7,9 +7,10 @@ Description:  The compression test (#34) on the native emulator: writes the corp
               (against the console's run of the disc), and prints the table. --build-only leaves the disc for a
               console; --trace builds the disc that keeps the display on and names each step on the screen, and
               checks its writes into VDP2 VRAM against the console's run of it (#228).
-Version:      0.2.4
+Version:      0.2.5
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.4: hello's build in the reference tree under its lock, buildtree.py, #612;
+Modified:     16-12-2026 (0.2.5: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.4: hello's build in the reference tree under its lock, buildtree.py, #612;
               the projects link the tree's Janus, #622;
               0.2.3: --trace's console checks, #228; 0.2.0: --trace; 0.2.1: the memcpy control's reference is the console's figures;
               0.2.2: SATURN_BUILD_TESTS=OFF, #343)
@@ -40,12 +41,12 @@ from sci_out import read_cache
 from frt_perf import CLOCK_HZ
 
 
-# The frames the emulator runs: the SDK's discs leave the BIOS near frame 664; the rest is the measurement, to
+# The frames the emulator runs: the SDK's discs leave the BIOS near frame 855; the rest is the measurement, to
 # be measured.
-FRAMES = 6000
+FRAMES = 6180
 
 # The frames to run when the disc did not finish at FRAMES: twice, up to this, then fail.
-FRAMES_MAX = 48000
+FRAMES_MAX = 48180
 
 # The candidates, in compress_test.h's COMPRESS_CAND_ order: the format name for satpack and the extension.
 CANDIDATES = [

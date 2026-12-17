@@ -3,9 +3,10 @@ Name:         fix16_upstream_fixes.py
 Description:  The four gamemath fixes Janus took from libyaul (#496) on the native emulator: builds
               sdk/tests/fix16_upstream_fixes from a reference build of the sdk, runs the disc with --sci-out and
               checks what fix16_overflow_add/_sub, fix16_lerp8, fix16_high_mul and fix16_atan2 gave on each case.
-Version:      0.2.1
+Version:      0.2.2
 Created:      08-12-2026
-Modified:     13-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622;
+Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+              13-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622;
               0.2.1: the atan2 bound is #496's, the tight one is fix16_atan2.py's, #735)
 Author:       Sebastian Toyos
 
@@ -51,9 +52,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the lines, about 4 KB at the SCI's 9600 bit/s,
+# SDK discs reach their program near frame 855 with the US BIOS; the lines, about 4 KB at the SCI's 9600 bit/s,
 # take about four seconds more.
-FRAMES = 1800
+FRAMES = 1980
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

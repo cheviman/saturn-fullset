@@ -6,9 +6,10 @@ Description:  gamemath's fix16_mat43_affine.h, the stack's start at a level, uin
               and under each control's, writes them into a header, builds sdk/tests/fix16_mat43_affine from a
               reference build of the sdk with it, runs the disc with --sci-out, and checks what the disc compared:
               gamemath's words those of the rule, and each control missing exactly the cases it was predicted to.
-Version:      0.1.1
+Version:      0.1.2
 Created:      09-12-2026
-Modified:     10-12-2026 (0.1.1: the quotient's overflow is the division unit's as the console runs it, #519's
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              10-12-2026 (0.1.1: the quotient's overflow is the division unit's as the console runs it, #519's
               ones'-complement test: two negatives whose quotient is exactly 2^31 don't overflow and wrap; the join of
               round s484c, on the native with #519)
 Author:       Sebastian Toyos
@@ -50,8 +51,8 @@ import buildlog
 import framecheck
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the program's lines follow within a few frames.
-FRAMES = 1800
+# SDK discs reach their program near frame 855 with the US BIOS; the program's lines follow within a few frames.
+FRAMES = 1980
 
 SEED = 585
 

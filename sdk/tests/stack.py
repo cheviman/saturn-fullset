@@ -9,9 +9,10 @@ Description:  The stack guard's test (#194) on the native emulator: runs the ele
               TransList and MasterStack, and as controls without that end and with the guard at TransList, #746)
               with --sci-out and checks the bytes each CPU wrote. The guard's report comes from cpu_ubc.c's __exception_user_break; the stacks'
               bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
-Version:      0.5.0
+Version:      0.5.1
 Created:      27-11-2026
-Modified:     09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
               13-12-2026 (0.4.0: stack_given and stack_given_ip, #663)
               14-12-2026 (0.5.0: the SGL face's four, #746)
 Author:       Sebastian Toyos
@@ -51,10 +52,10 @@ stack_sgl's passing it says the guard is not on the list.
 The control was a recursion without end (#377), and it didn't end on the emulator. The stack went down over the
 vectors at 0x06000000, and each exception taken through a written-over vector stacked 8 bytes more. On its way down
 it left the SCU's three DMA levels enabled, indirect and started by the sound request, with their table in the A-bus,
-where the native reads 0: 1 Mbyte an entry and no last one. When the request came, in frame 691, the native copied
-the whole of it in one instant, up to 65,536 entries a level, over 5 minutes each (#382). It began with #275, which
-starts a level when its factor occurs, as the manual says. The emulator just before it ended the disc in 62 s, after
-it had written over all of the backup memory. The control now has an end, so it can't do that to a console either.
+where the native reads 0: 1 Mbyte an entry and no last one. When the request came, in frame 691 (ODE), the native
+copied the whole of it in one instant, up to 65,536 entries a level, over 5 minutes each (#382). It began with #275,
+which starts a level when its factor occurs, as the manual says. The emulator just before it ended the disc in 62 s,
+after it had written over all of the backup memory. The control now has an end, so it can't do that to a console either.
 
 Each disc has a limit of its own (LIMITS) and is stopped when it takes longer. --control limit is the limit's own
 control: with CONTROL_LIMIT_S, too short for the BIOS, every disc must fail by the limit and leave no emulator running.
@@ -85,9 +86,9 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
-# The program starts around frame 667 with the US BIOS; the longest text is about 120 characters, 16 characters
+# The program starts around frame 855 with the console's drive; the longest text is about 120 characters, 16 characters
 # a frame at 9600 bit/s, and the exception screen is drawn after it (measured 27-11-2026).
-FRAMES = 1500
+FRAMES = 1680
 
 # What main.c writes first, in every case (keep it in step with main.c).
 START = b"stack test start\n"

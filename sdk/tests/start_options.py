@@ -5,9 +5,10 @@ Description:  The test of Janus's start's description (#583) on the native emula
               runs each disc with --sci-out and checks, against the description the disc was built with, R15, SR,
               GBR and VBR at main, main's arguments, the master's exception vectors and user break channel A, its
               on-chip vector numbers and levels, the thread-local block, the heap's end and the chips' memory
-Version:      0.2.0
+Version:      0.2.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026
               13-12-2026 (0.2.0: the control of main's arguments on the sgl disc, #567)
 Author:       Sebastian Toyos
 
@@ -40,8 +41,8 @@ import framecheck
 import sci_project
 
 
-# The program prints its lines in about two seconds at 9600 bit/s once the BIOS hands over, near frame 664.
-FRAMES = 1800
+# The program prints its lines in about two seconds at 9600 bit/s once the BIOS hands over, near frame 855.
+FRAMES = 1980
 
 MASK32 = 0xFFFFFFFF
 

@@ -4,9 +4,10 @@ Name:         sgl_list_cost.py
 Description:  Prints what libsgl's list costs the master SH-2 (#579), from sgl_list_cost/cost.c's disc: the calls that
               put a command in the list, and slSynch's close and send of it. Its control, a loop whose cycles the
               SH7604's manual gives, must come out right.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Each row is the least of 8 passes, less the empty call's, with the code in the cache after the first pass (game2d's
@@ -32,7 +33,7 @@ PROJECT = HERE / "sgl_list_cost"
 # The timer counts the SH-2's clock over 8 (CPU_FRT_CLOCK_DIV_8).
 CLOCK_DIV = 8
 # The boot, slInitSystem's warm-up, and 9 rows of 8 passes of a frame or two each.
-FRAMES = 1800
+FRAMES = 1980
 # cost.c's last line, before it loops: the run stops at the end of the frame it went out in, FRAMES only the cap
 # (#621).
 LAST_LINE = "done"

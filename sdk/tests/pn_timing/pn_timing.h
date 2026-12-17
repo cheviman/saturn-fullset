@@ -39,9 +39,10 @@
  *                  their own pages (648a); one screen alone does; and 648b's page 1 again, (B1, 3). The other
  *                  nine are this disc's photos of 10-12-2026 (docs/decisions.md): the OR's slot on every pair,
  *                  in B1 for A1/B1 and in B0 for A0/B0, and both pages at the adjacent timings of case 13.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      10-12-2026
- *    Modified:     10-12-2026
+ *    Modified:     16-12-2026 (0.3.2: frames counted from power on with the console drive's boot, #832),
+ *                  10-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -60,8 +61,8 @@
 #define PN_TIMING_PAGE_FRAMES 480
 
 // The frames pn_timing.py reads on the native, one in the middle of each page: an SDK disc's program starts near
-// frame 664 (BIOS 1.00a), and its first page then lasts PN_TIMING_PAGE_FRAMES.
-#define PN_TIMING_FRAMES_FIRST 900
+// frame 855 (BIOS 1.00a), and its first page then lasts PN_TIMING_PAGE_FRAMES.
+#define PN_TIMING_FRAMES_FIRST 1080
 #define PN_TIMING_FRAMES_STEP 480
 
 // The slots: 16 KB each (a page), the tag pages in FIRST to LAST of every bank, the characters in CHARS.

@@ -4,9 +4,10 @@ Name:         tls.py
 Description:  Builds sdk/tests/tls and runs its disc on the native emulator (#48): each SH-2 reads and writes its
               thread-local variables and errno, and this script checks that each CPU has a block of its own, filled
               from the template.
-Version:      0.2.1
+Version:      0.2.2
 Created:      24-11-2026
-Modified:     09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#48): picolibc keeps errno and its other state thread-local, at GBR on the SH (janus.x),
@@ -44,8 +45,8 @@ import framecheck
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# The program has run by then: a disc's program starts near frame 664, after the BIOS.
-FRAMES = 1200
+# The program has run by then: a disc's program starts near frame 855, after the BIOS.
+FRAMES = 1380
 
 
 def read_cache(cache):

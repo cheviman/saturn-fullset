@@ -4,9 +4,11 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.2.4
+Version:      0.2.5
 Created:      27-11-2026
-Modified:     09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.5: frames counted from power on with the console drive's boot; the flat control
+              asks the check's own slack of the cases it must catch, #832),
+              09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #117): the reference is the console. The figures are the photos of the disc's pages
@@ -16,7 +18,8 @@ the two cancels the call and the counter's own cycles; the overhead is the frame
 the cycles an access is the difference's ticks times 8 (the FRT's cycles a tick at phi/8) over the iterations, minus
 the overhead, over the accesses. The control the issue asks for is the flat: --control flat expects every access to
 cost 1.00, which is what the native charged before #117, and against the native with the console's waits every case
-whose console figure is not 1.00 must then fail; the run exits 0 when they all did.
+the check tells from 1.00 at its console figure (in hundredths, half of one either way) must then fail; the run exits 0
+when they all did.
 
 VDP2 VRAM with the display on (#228) waits for the beam: its figures get BEAM_LINES_EACH_WAY besides the 1%, and the
 two cases with a cycle pattern giving the CPU every timing, which the console hasn't run yet, are checked against the
@@ -51,8 +54,8 @@ import frt_perf
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# The program has run by then: SDK discs reach main() around frame 664, and the disc measures for about a second.
-FRAMES = 1500
+# The program has run by then: SDK discs reach main() around frame 855, and the disc measures for about a second.
+FRAMES = 1680
 
 # The tolerance for the figures: 1% (issue #117), and for both SH-2 at once 5%, the one #117 asks to be written
 # beside the test: the native's model of the shared bus spreads the other CPU's bus time over a segment where the
@@ -81,6 +84,9 @@ EXPECTED_AS = {"VDP2_VRAM_CPU_RL": "VDP2_VRAM_RL", "VDP2_VRAM_CPU_WL": "VDP2_VRA
 
 # The flat control's expectation: 1.00 cycles an access, times 100.
 FLAT_X100 = 100
+FLAT = Fraction(FLAT_X100, 100)
+# The console's figures are given in hundredths (CONSOLE), so each stands for half a hundredth either way.
+CONSOLE_ROUNDING = Fraction(1, 200)
 
 # The console's cycles an access times 100 by case name, and "dual " + pair name for the pairs: sdk/tests/bus_timing
 # 0.1.0's pages on a US Model 2 with SAROO 0.9, 27-11-2026 (docs/decisions.md). The longword column of page 1, under
@@ -245,6 +251,12 @@ def per_access(h, kernel, n, n2):
 	return Fraction(diff, h["BT_ITERATIONS"] * accesses)
 
 
+def toward_flat(e):
+	"""The value a console figure in hundredths stands for that is nearest the flat control's: half a hundredth
+	toward it."""
+	return e + CONSOLE_ROUNDING if e < FLAT else e - CONSOLE_ROUNDING if e > FLAT else e
+
+
 def compare(h, kernel, v, e, tolerance, beam=False):
 	"""(error, within): the error against the expectation e, and whether it is within the tolerance plus a tick each
 	way of the kernel's resolution, and for a beam-bound case (#228) a line each way."""
@@ -262,7 +274,8 @@ def main():
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	parser.add_argument("--control", choices=["flat"],
-		help="flat: the control of #117, every access costs 1.00; every case whose console figure is not 1.00 must FAIL")
+		help="flat: the control of #117, every access costs 1.00; every case the check tells from 1.00 at its console "
+		"figure must FAIL")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 	keep = Path(args.keep).resolve() if args.keep else None
@@ -438,7 +451,7 @@ def main():
 					failed = True
 
 		if args.control == "flat":
-			# The control was caught when every case and pair whose console figure differs from 1.00 failed.
+			# The control was caught when every case and pair the check tells from 1.00 at its console figure failed.
 			caught = True
 			passed = []
 			any_differs = False
@@ -447,7 +460,11 @@ def main():
 				if console_val is None or name in KNOWN:
 					continue
 				e = Fraction(console_val, 100)
-				if abs(e - 1) > TOLERANCE:
+				# A case the control must catch is one the check itself fails at every value the console's figure
+				# stands for (its hundredths, half of one each way): the check's tolerance and ticks, not the bare
+				# 1%. NOPS's 0.98 may be 0.985, within the check's slack of 1.00, and a right measurement of it
+				# (0.9844 with the console's drive, #832) passes the flat check too.
+				if not compare(h, h[kernel], toward_flat(e), FLAT, TOLERANCE, name in BEAM_CASES)[1]:
 					any_differs = True
 					if not case_failed[k]:
 						caught = False
@@ -458,7 +475,7 @@ def main():
 				if console_val is None or key in KNOWN:
 					continue
 				e = Fraction(console_val, 100)
-				if abs(e - 1) > TOLERANCE:
+				if not compare(h, h[vkernel], toward_flat(e), FLAT, DUAL_TOLERANCE)[1]:
 					any_differs = True
 					if not dual_failed[d]:
 						caught = False
@@ -467,7 +484,7 @@ def main():
 				print("FAILED: control has nothing to catch: no console figure differs from 1.00")
 				return 1
 			if caught:
-				print("PASS: control caught: every case whose console figure is not 1.00 failed, as expected against a right emulator")
+				print("PASS: control caught: every case the check tells from 1.00 failed, as expected against a right emulator")
 				return 0
 			else:
 				print(f"FAILED: control not caught: {', '.join(passed)} passed, as expected against a broken emulator")

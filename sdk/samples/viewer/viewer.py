@@ -8,9 +8,10 @@
 #               its picture, one texel a pixel), every pixel of it in the frame must be the picture's, read
 #               from model.png by the asset sample's own reader. --control puts one fault in the dump, the
 #               expected view or the expected picture, and the check must fail naming it.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      21-11-2026
-# Modified:     22-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               22-11-2026
 # Author:       Sebastian Toyos
 #
 #               The reference is this script's own: the source files and the pad presses, never satasset's
@@ -52,13 +53,13 @@ PAD_BYTE = 0xFF
 PAD_BYTE_SHIFT = 8
 
 # The presses go in once the program reads the pad, each held PRESS_FRAMES and released GAP_FRAMES; the frame
-# and the dump are taken at FRAMES, after the last one of the longest case (behind: 25 presses, frame 1026).
-# Not the input sample's 600: measured in htmlsaturn (21-11-2026), Right presses from frame 600 or 606 lost
-# the first ones (the first two at 12 frames each, five at 6), with the pad plugged in from frame 1 too,
+# and the dump are taken at FRAMES, after the last one of the longest case (behind: 25 presses, frame 1206).
+# Not the input sample's 600: measured in htmlsaturn (21-11-2026) with the ODE, Right presses from frame 600 or 606
+# lost the first ones (the first two at 12 frames each, five at 6), with the pad plugged in from frame 1 too,
 # and from 660, 700 or 800 every press counted: the viewer's A.BIN (199 KB, the characters and libmic3d) is
-# still coming off the disc at 600. 720 leaves a margin past 660.
-FRAMES = 1300
-INPUT_FRAME = 720
+# still coming off the disc at 600 (ODE). 900 leaves a margin past 840, 660 then and 180 later now (#832).
+FRAMES = 1480
+INPUT_FRAME = 900
 PRESS_FRAMES = 6
 GAP_FRAMES = 6
 

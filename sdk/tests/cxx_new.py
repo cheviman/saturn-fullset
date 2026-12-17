@@ -7,9 +7,10 @@ Description:  The C++ runtime without exceptions (#193) on the native emulator: 
               own operator new replacing Janus's, a throw caught in a program built with -fexceptions, std::string
               and std::wstring), each with its control; and reads cxx_new's and cxx_new_string's maps, which
               must hold none of libsupc++'s exception runtime nor libgcc's unwinder, where their controls' must.
-Version:      0.4.0
+Version:      0.4.1
 Created:      27-11-2026
-Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #193): the expected text comes from the standard, as new.cxx's and own.cxx's
@@ -50,8 +51,8 @@ from cxx_runtime import check_cpu
 from sci_out import parse_sci_out, read_cache
 
 
-# SDK discs reach the program around frame 664 with the US BIOS; the output ends a few frames after.
-FRAMES = 1200
+# SDK discs reach the program near frame 855; the output ends a few frames after.
+FRAMES = 1380
 
 # These must match new.cxx.
 NEW_CHECKS = (

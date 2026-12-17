@@ -1,6 +1,6 @@
 [
-	{"frame": 900, "set": {"peripheral1": "pad", "pad1a": 223, "pad1b": 255}},
-	{"frame": 930, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}},
-	{"frame": 960, "set": {"peripheral1": "pad", "pad1a": 251, "pad1b": 255}},
-	{"frame": 990, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}}
+	{"frame": 1080, "set": {"peripheral1": "pad", "pad1a": 223, "pad1b": 255}},
+	{"frame": 1110, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}},
+	{"frame": 1140, "set": {"peripheral1": "pad", "pad1a": 251, "pad1b": 255}},
+	{"frame": 1170, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}}
 ]

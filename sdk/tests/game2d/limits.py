@@ -5,9 +5,10 @@ Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must sto
               went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
               other's control: the same program, one step apart. The discs run in threads through pieces.py,
               half the cores by default (#612).
-Version:      0.4.0
+Version:      0.4.1
 Created:      30-11-2026
-Modified:     09-12-2026 (0.4.0: --jobs is pieces.py's, its default half the cores, not 1, #612)
+Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.0: --jobs is pieces.py's, its default half the cores, not 1, #612)
 Author:       Sebastian Toyos
 
 An assert leaves its message on dbgio's page (libc/exit/assert.c), which is read from VDP2 VRAM (chipcheck.py).
@@ -52,8 +53,8 @@ LIMITS = {
 }
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
-# The program starts about frame 690 on the native and is in its loop long before this.
-FRAMES = 1000
+# The program starts near frame 855 on the native and is in its loop long before this.
+FRAMES = 1180
 GREEN = (0, 31, 0)
 CHANNEL_SHIFT = 3
 

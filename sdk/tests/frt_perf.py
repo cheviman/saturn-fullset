@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/frt_perf and runs its disc on the native emulator
               calibrated loops on each SH-2 with the FRT counters and writes the ticks, the cache's copy, the
               microseconds and the conversions to VDP2 VRAM, and this script checks the ticks against the cycles
               the loops take and the conversions against the clock's frequency.
-Version:      0.2.2
+Version:      0.2.3
 Created:      23-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #114): the reference is external. The loops' cycles per iteration are the SH7604
@@ -55,9 +56,9 @@ import framecheck
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# The program has run by then: Janus discs reach main() around frame 600 with the US BIOS, and its cases take
+# The program has run by then: Janus discs reach main() near frame 855, and its cases take
 # more frames (each waits for VBLANK-OUT).
-FRAMES = 1000
+FRAMES = 1180
 
 # The tolerance for the ticks and the conversions: 1% (issue #114's Done when).
 TOLERANCE = 0.01

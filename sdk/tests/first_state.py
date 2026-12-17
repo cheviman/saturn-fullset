@@ -7,9 +7,10 @@ Description:  Janus's first state (#584): the base state's and the cell set's ge
               VDP1's registers and the system clock must be what the disc's description says. The control disc
               changes one thing of each part after the init and asks for the 320 family's clock: every part of it
               must fail.
-Version:      0.1.0
+Version:      0.1.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026
 Author:       Sebastian Toyos
 
 The expected state is computed here from the description's sources, not from a run: the base state's arrays as
@@ -20,13 +21,13 @@ follow, from the manuals: TVMD's LSMD, VRESO and HRESO fields (ST-058-R2 TVMD, p
 table's words written only where its mask has a bit, the others left as the disc filled them.
 
 Where each part is read:
-- VDP2 VRAM, VDP2's registers, VDP1 VRAM and color RAM: the native's --dump at frame 1200, all of VDP2 VRAM, the 144
+- VDP2 VRAM, VDP2's registers, VDP1 VRAM and color RAM: the native's --dump at frame 1380, all of VDP2 VRAM, the 144
   register words but TVSTAT, HCNT and VCNT (read-only, ST-058-R2 16.1), VDP1's four command tables and its 32 grey
   tables, and the color RAM words the base state writes.
-- VDP1's registers, which can't be read back: the native's --events over frames 600 to 760, the VDP1 register writes
+- VDP1's registers, which can't be read back: the native's --events over frames 780 to 940, the VDP1 register writes
   between the disc's two marks (reads of the SCU's VER around the init, interrupts masked between them), which must
   be the base state's six in order.
-- The clock: the samples of the native's --audio from frame 1200 to frame 1500, 300 fields of 352 by 240 after the
+- The clock: the samples of the native's --audio from frame 1380 to frame 1680, 300 fields of 352 by 240 after the
   init, against the console's field in the 352 family on its own clock (478,660 cycles at 28.6364 MHz: ST-169-R1
   Table 1.1, sdk/tests/field_length, #197), within a tenth of a field. On the 320 mode's clock, the control's, each
   field is 6.6% longer, some 14,500 samples over the 300 (sgl_system.py's constants, #269).
@@ -64,12 +65,12 @@ VDP1_MAP_H = SDK / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp" / "vdp1" /
 VDP2_MAP_H = SDK / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp" / "vdp2" / "map.h"
 DISCS = ("first_state", "first_state_control")
 
-# The runs: the dump's frame, after the program's start (near frame 664 for an SDK disc, sdk-discs-boot-frames) and
+# The runs: the dump's frame, after the program's start (near frame 855 for an SDK disc, sdk-discs-boot-frames) and
 # the init; the audio's second frame, 300 fields later; the --events window, which holds main's start.
-FRAMES = 1200
-AUDIO_LATE_FRAMES = 1500
-EVENTS_FROM = 600
-EVENTS_TO = 760
+FRAMES = 1380
+AUDIO_LATE_FRAMES = 1680
+EVENTS_FROM = 780
+EVENTS_TO = 940
 
 # The 352 family's field on its own clock, in --audio's samples (737.1).
 FIELD_SAMPLES_352 = AUDIO_HZ * FIELD_CYCLES_352 / CLOCK_352_HZ

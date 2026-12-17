@@ -4,9 +4,10 @@ Name:         stdio.py
 Description:  The stdout test (#48, step 3) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
-Version:      0.2.0
+Version:      0.2.1
 Created:      24-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #48, step 3): libjanus's stdout and stderr go out through the SCI of the CPU
@@ -41,9 +42,9 @@ import sci_project
 from sci_out import BITS_8N1, cycles_per_char, parse_sci_out, read_cache
 
 
-# The program starts around frame 667 with the US BIOS, its last character at frame 671
+# The program starts near frame 855 with the US BIOS, its last character at frame 671 with the ODE
 # (measured 24-11-2026).
-FRAMES = 1000
+FRAMES = 1180
 
 # These must match main.c and cpu_sci.c.
 MASTER_TEXT = b"stdout -42 janus -12.375000\n" b"3.14     7|ab   |z\n" b"stderr 4000000000 beef\n" b"puts\n"

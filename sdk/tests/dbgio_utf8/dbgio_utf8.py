@@ -5,9 +5,10 @@ Description:  Runs the dbgio UTF-8 disc on the native emulator and checks the gl
               each case in cases.h against the ones worked out here from the case's bytes, decoded as
               UTF-8 and mapped to CP437. The VDP2 must make dbgio's reads and no other (#344), in the
               control too.
-Version:      0.1.1
+Version:      0.1.2
 Created:      24-11-2026
-Modified:     29-11-2026
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              29-11-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: dbgio prints to the VDP2's NBG3 page (64x32 cells at 0x7E000, font at 0x7C000);
@@ -35,8 +36,8 @@ from chipcheck import DBGIO_PAGE, DBGIO_COLUMNS, DBGIO_CHAR_MASK, DBGIO_CHAR_BAS
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# Janus discs reach main() around frame 664 with the US BIOS; 1200 leaves room for the flush.
-FRAMES = 1200
+# Janus discs reach main() near frame 855 with the US BIOS; 1380 leaves room for the flush.
+FRAMES = 1380
 
 
 def parse_c_string_inner(s, case_name=None):

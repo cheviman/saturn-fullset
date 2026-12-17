@@ -4,9 +4,10 @@ Name:         gst_wait.py
 Description:  Checks gst_put_wait (#113) on the emulator: the back screen colour says whether
               gst_put_wait returned (gst_wait.c sets it to RETURNED only after the call returns), and, in the
               "after" case, VDP1 VRAM holds the Gouraud tables gst_put moved from low work RAM.
-Version:      0.1.0
+Version:      0.1.1
 Created:      21-11-2026
-Modified:     22-11-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              22-11-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d/gst_wait.py <build>/tests/mic3d/mic3d_gst_wait0.cue --case 0
@@ -34,8 +35,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 
-# The disc's frames: the BIOS boot takes most of them (as pcm_sample.py's 900).
-FRAMES = 900
+# The disc's frames: the BIOS boot takes most of them (as pcm_sample.py's 1080).
+FRAMES = 1080
 # gst_wait.c sets VDP2_TVMD_HORZ_NORMAL_A and VDP2_TVMD_VERT_224.
 SCREEN_W, SCREEN_H = 320, 224
 

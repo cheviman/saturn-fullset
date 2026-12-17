@@ -5,9 +5,10 @@ Description:  The test of Janus's frame transfer list and libsgl's slTransferEnt
               the list's longest transfer, the queue's refusals and allocators (#795-#797, #800): builds
               sdk/tests/dma_list's discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.3.0
+Version:      0.3.1
 Created:      14-12-2026
-Modified:     15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
               console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
               15-12-2026 (0.3.0: vdp_dma_enqueue's answer for a list without room, dma_direct_enqueue_old, #809)
 Author:       Sebastian Toyos
@@ -61,8 +62,8 @@ from sci_out import read_cache
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "dma_list"
 
-# The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py)
-FRAMES = 1200
+# The frames each disc runs: the SDK's discs reach main near frame 855 (sgl_system.py)
+FRAMES = 1380
 # The disc names, in the order the discs are run
 DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sgl_transfer_control",
 	"dma_direct", "dma_direct_stride4", "dma_direct_stride2", "dma_direct_enqueue_old")

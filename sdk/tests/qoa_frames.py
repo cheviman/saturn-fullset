@@ -4,9 +4,10 @@ Name:         qoa_frames.py
 Description:  libcodec's QOA decoder on files whose frames say a size it can't follow (issue #369): walks good files
               and malformed ones on the SH-2 (sdk/tests/qoa_frames, on the native emulator) and on this machine, and
               checks each against the specification's decoder and against the other.
-Version:      0.1.1
+Version:      0.1.2
 Created:      30-11-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #369): a frame says where the next one is, so a size that isn't a multiple of 4 sent
@@ -46,8 +47,8 @@ from frt_perf import read_cache
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "tests"))
 import qoa_ref  # noqa: E402
 
-# A disc reaches main() around frame 664 with the US BIOS, and the cases take some tens of frames more.
-FRAMES = 1200
+# A disc reaches main() near frame 855 with the US BIOS, and the cases take some tens of frames more.
+FRAMES = 1380
 VDP2_VRAM_SIZE = 0x80000
 
 # The check the control takes out of qoa.c: these lines, as they are there.

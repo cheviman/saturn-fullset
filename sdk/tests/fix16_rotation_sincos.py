@@ -6,9 +6,10 @@ Description:  gamemath's entries that take the sine and cosine from the caller (
               compares the hashes the disc printed, each entry over its 4096 cases and each angle function over the
               65536 angles, with the hashes of the arithmetic fix16_mat33.h, fix16_mat43.h and fix16_quat.h state;
               each control must miss.
-Version:      0.3.0
+Version:      0.3.1
 Created:      10-12-2026
-Modified:     12-12-2026 (0.2.0: the rotations of a 3x3 matrix write all nine words, #685;
+Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026 (0.2.0: the rotations of a 3x3 matrix write all nine words, #685;
               0.3.0: a 4x3 matrix turned keeps its translation, #686)
 Author:       Sebastian Toyos
 
@@ -61,10 +62,10 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the whole disc's last line went out in frame
-# 4173 and --angles-only's in 1659-1662 (10-12-2026). FRAMES is only the cap: the runs stop on the program's last
-# line (#621).
-FRAMES = 6000
+# SDK discs reach their program near frame 855; the whole disc's last line went out in frame 4173 and
+# --angles-only's in 1659-1662 (10-12-2026) (ODE). FRAMES is only the cap: the runs stop on the program's
+# last line (#621).
+FRAMES = 6180
 LAST_LINE = "done"
 
 WORD = 0xFFFFFFFF

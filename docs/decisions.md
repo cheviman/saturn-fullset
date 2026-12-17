@@ -11638,13 +11638,8 @@ one step of seek, about a second to come up). The console's own drive, measured 
   files, tiles, pong, palette, primitives: 682-688 then, 851-861 now). The ten test games and Sonic R, ode and console
   at 1800 and 3600 frames: all reach their attract, title or demo by 3600 on both, the console's frames further on or
   behind as the boot and the reads move them. Not measured: Linux, macOS.
-- **The repository's tests run with the ODE until #832.** They count their frames from power on with the ODE's boot, in
-  some 300 places (constants, `expected.json`, input steps, C headers, comments), and each must be read as counted from
-  power on or inside the program. `sdk/tests/framecheck.py` gives them `TESTS_DRIVE` (ode) through `--drive` and
-  `CHEVOZ_DRIVE`, which the headless reads when no `--drive` is given (the MCP's machines too); `--drive` or `[emulator]
-  drive` in emulator.ini choose another. cd_auth, cd_onoff and cd_reads, which measure the drive, run the console's and
-  add `DRIVE_BOOT_FRAMES` (180) to their frames. `janus check` and `janus run` give no drive, so a user's disc runs on
-  the console's; the template's check runs 1200 frames, past the later boot.
+- **The repository's tests ran with the ODE until #832**: framecheck gave them `TESTS_DRIVE` (ode) through `--drive`
+  and `CHEVOZ_DRIVE` while their counts were read one by one. Since #832 they run the console's (the entry below).
 - **The 143 ms only on the first Play after the spin-up**, the one measured. Given to every Play from a pause they hung
   Virtua Cop (a Play of 43 sectors at FAD 0B7F from a pause at 0C88: the game waited 430 ms, disconnected the drive and
   polled forever) and Virtua Fighter 2, and Daytona USA stopped on an illegal instruction (PC 376C7FF8); all three run
@@ -11657,6 +11652,43 @@ one step of seek, about a second to come up). The console's own drive, measured 
 - **cd_load did not build since #821's figures** (a05dbc98, 15-12-2026, onward): its record asserted it held every
   figure of `codec_stream_stats_t`. It takes the first ten, underruns to read_again, as `cd_load.py` names them, and
   asserts where read_again is.
+
+### The tests run the console's drive, and count from its boot (#832, 16-12-2026)
+
+With #634 the native's default drive became the console's, and an SDK disc's program starts some 175 frames later
+than with the ODE (682-688 then, 851-861 now, six samples). The tests counted their frames from power on with the
+ODE's boot; they now run the native's own default and count with the console's.
+
+- **Chosen: every count read as from power on or inside the program, one by one.** The 1,011 numbers next to a frame
+  word (constants, `expected.json`, input steps, per-disc dicts, C headers, comments) were sorted into counts from
+  power on, counts inside the program, numbers that are not frames (dots, sizes, lines) and records. 358 in code and
+  data counted from power on and moved by 180 (2.9 s at 60 fields; 150 at 50, for the PAL runs with the EUR BIOS:
+  `timing/expected-pal.json`'s 900 is 1050, perf_meter's PAL window from 530 is from 680); the rest stayed, and some
+  170 comments that gave the ODE's boot (frame 664) now give the console's. The five `make_expected.py` write their
+  `expected.json` again byte for byte.
+- **Measurements made with the ODE stay as measured**, marked "(ODE)" or "with the ODE" where a comment gives them, and
+  a comment that needs the console's figure says what it adds (~2.9 s, some 175 frames); none was invented.
+- `sdk/tests/framecheck.py` 0.4.0 gives no drive unless `--drive` or `[emulator] drive` asks for one, so the headless's
+  default runs; `CHEVOZ_DRIVE` stays in the headless for the MCP's machines and a user's choice. cd_auth, cd_onoff and
+  cd_reads keep asking for the console's drive by name, since it is what they measure.
+- **Not chosen:** a framecheck offset that adds 180 to every power-on count at run time (each test would then say a
+  frame it does not run, and the counts inside the program would need marking anyway); keeping the ODE for the tests
+  (they would judge the SDK on a drive no console has).
+- **Two counts did not move by a constant, and were measured again:** jo_engine's window around Mednafen's frame was
+  (90, 30) and is (30, 210), with the audio shift 35 blocks: demo - 3D's and demo - 3D water's nearest frames, -19 and
+  +0 with the ODE, were the same pictures at +148 and +167 with the console's drive, and 6 samples gave the ODE's
+  findings (3 of 5 frames found, the sound the same in 5 of 5). bus_timing's flat control picked its cases by the
+  figure alone; on this drive NOPS measures 0.9844 against the console's 0.98, inside the check's own slack, so the
+  control now asks the check's slack and the figures' hundredths of the cases it must catch.
+- **Measured 16-12-2026, the three platforms, from the same tree:** the SDK's 677 programs, every hash the same as
+  before #832 (only the tests' expectations moved) and the same on Windows, Linux and macOS. Windows: the whole list
+  in lanes, 243 minutes. Linux: the whole list, 362 steps, 335 ok, 21 known. macOS (Intel, 2 cores): tools, the
+  emulator's ctest (79 of 79), the SDK, and the 38 framecheck runs with cd_auth and cd_reads, every one with
+  Windows's result; the rest of the list was not run there (some 30 hours on that machine). What failed failed the
+  same with the ODE or comes from elsewhere: bus_timing's dual pairs (#230), crash.py's line (#679), fix16_mat33_cxx's
+  C++ warning in `cd-block.h` (#841), examples.py's scsp-ponesound-pcm8 since `smpc_smc_wait` lost its argument
+  (#840), vdp2's host build under GCC's strict aliasing (#842, Linux), and sh2_divu's control, which fails as it must
+  and has no known rule in run.py.
 
 ### OutRunners on the Saturn: the port's targets (#24, 10-12-2026)
 

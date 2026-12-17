@@ -4,9 +4,10 @@ Name:         sgl_sys.py
 Description:  SYS_CheckTrack's and SYS_Exit's test on the native emulator (#561): builds sdk/tests/sgl_sys against a
               reference build of the sdk, runs its three discs with --sci-out and --events and checks the CD block's
               commands and whether the call returned
-Version:      0.1.0
+Version:      0.1.1
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026
 Author:       Sebastian Toyos
 
 What is checked, each from system.md's SYS_CheckTrack and SYS_Exit (its sentences are checked there word for word,
@@ -37,11 +38,11 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out
 
-# The program reaches main near frame 664 and slInitSystem lasts some 6 fields.
-FRAMES = 900
-# The program's two marks come well after the BIOS hands over and well before frame 900.
-EVENTS_FROM = 600
-EVENTS_TO = 900
+# The program reaches main near frame 855 and slInitSystem lasts some 6 fields.
+FRAMES = 1080
+# The program's two marks come well after the BIOS hands over near frame 855 and well before frame 1080.
+EVENTS_FROM = 780
+EVENTS_TO = 1080
 SYSTEM_MD = Path(__file__).resolve().parent.parent.parent / "spec" / "sgl" / "system.md"
 SAID = (
 	"It ends the file transfer that may be going on (commands 75H and 06H), and then reads the disc's table of contents (02H, and 06H to end it).",

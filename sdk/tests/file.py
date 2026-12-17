@@ -4,9 +4,10 @@ Name:         file.py
 Description:  The disc's files test (#195) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the lines the program prints: 19 checks of fopen, fread, fseek, ftell,
               and the errors for missing files, folders, writes, and too many files, plus a summary.
-Version:      0.2.0
+Version:      0.2.1
 Created:      26-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #195): the judge is main.c's own checks, the long file's reference is the
@@ -30,9 +31,9 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
-# The program prints its 20 lines a few hundred frames after the BIOS hands over at about frame 664; 1800
-# leaves room, measured 26-11-2026.
-FRAMES = 1800
+# The program prints its 20 lines a few hundred frames after the BIOS hands over near frame 855; 1980
+# leaves room, measured 26-11-2026 with the ODE.
+FRAMES = 1980
 
 CHECKS = ["hello", "long size", "long bytes", "across a sector", "past the end", "an 8.3 name", "a leading slash",
 	"case", "missing file", "missing folder", "a file as a folder", "a folder", "write", "read and write", "append",

@@ -3,9 +3,10 @@ Name:         color_hsv.py
 Description:  gamemath's rgb888_hsv_conv (#734) on the native emulator: builds sdk/tests/color_hsv from a reference
               build of the sdk, runs the disc with --sci-out, checks the hsv_t the SH-2 gave for each of its colors
               against Python's colorsys.rgb_to_hsv, each component within half a step.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
 The reference is external: colorsys.rgb_to_hsv(r / 255, g / 255, b / 255) -> (h, s, v), each in [0, 1], the hexcone
@@ -36,9 +37,9 @@ import framecheck
 import sci_project
 
 DISC = "color_hsv"
-# SDK discs reach their program around frame 664 with the US BIOS; the lines, about 18 KB at the SCI's 9600 bit/s
+# SDK discs reach their program around frame 855 with the US BIOS; the lines, about 18 KB at the SCI's 9600 bit/s
 # (960 bytes a second), take about 19 seconds more.
-FRAMES = 2400
+FRAMES = 2580
 LAST_LINE = "done"
 
 WORD = 1 << 32

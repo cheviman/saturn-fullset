@@ -5,9 +5,10 @@ Description:  Checks setFrameSync's one field a frame (#716) on sync.c's discs: 
               the bar moved SPEED dots a field (one frame a field). Its controls must fail: game2d_sync_ahead draws the
               rectangle a frame ahead (the column check fails), game2d_sync_slow takes two fields a frame (the pace
               check fails).
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
 The reference is sync.c's rule, not a frame of ours: the bar is wherever the map put it, and the rectangle must be
@@ -33,7 +34,7 @@ MARK_ROW = 200  # the row read for the rectangle (sync.c's MARK_Y 192, MARK_HEIG
 LIGHT = 200  # a dot is lit when its channels are at least this
 DARK = 64  # the rectangle's green and blue are below this
 
-STARTS = (1500, 1756, 2012)  # the first frames tried (the bar is on the screen 320 of every 512 frames, so one of two starts 256 apart has it at both reads)
+STARTS = (1680, 1936, 2192)  # the first frames tried (the bar is on the screen 320 of every 512 frames, so one of two starts 256 apart has it at both reads)
 DELTA = 60  # fields between the two reads
 
 DISCS = ("game2d_sync", "game2d_sync_ahead", "game2d_sync_slow")

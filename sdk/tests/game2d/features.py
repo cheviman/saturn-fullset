@@ -4,9 +4,10 @@ Name:         features.py
 Description:  Checks what libgame2d has besides its primitives (#46): the tile maps, cameras and animations
               (world.c), the scenes, actions and collisions (logic.c), the layers under it beside it (mixed.c), and
               the music beside the sounds (music.c), and the text at the screen's edges (text_edges.c, #373).
-Version:      0.2.0
+Version:      0.2.1
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              30-11-2026
 Author:       Sebastian Toyos
 
 Nothing expected here comes from a run:
@@ -51,11 +52,11 @@ TILES = SAMPLES / "tiles"
 # The sheet's frames (CMakeLists.txt).
 FRAME_WIDTH, FRAME_HEIGHT = 12, 10
 
-# The programs start about frame 690 on the native (BIOS 1.01a (U)); by these frames they have settled.
-WORLD_FRAMES = 1300
-LOGIC_FRAMES = 1000
-MIXED_FRAMES = 900
-MUSIC_FRAMES = 1300
+# The programs start near frame 855 on the native (BIOS 1.01a (U)); by these frames they have settled.
+WORLD_FRAMES = 1480
+LOGIC_FRAMES = 1180
+MIXED_FRAMES = 1080
+MUSIC_FRAMES = 1480
 
 # A pad's data bytes, 0 pressed (ST-169, Table 3.10): the first has Right, Left, Down, Up, Start, A, C and B from bit
 # 7 down.
@@ -67,10 +68,10 @@ SLOTS = 32
 # text_edges.c: the font with widths of the text test (the primitives sample's), and the frame A goes down at.
 LETTERS = pathlib.Path(reference.TESTS) / "text"
 LETTERS_WIDTH, LETTERS_HEIGHT = 8, 16
-TEXT_FRAMES = 1000
-TEXT_PRESS = 880
+TEXT_FRAMES = 1180
+TEXT_PRESS = 1060
 # map_load.c's discs stop on the frame of the load, long before this one.
-LOAD_FRAMES = 1000
+LOAD_FRAMES = 1180
 # What its control's far map, a dot to the right, moves.
 LOAD_CONTROL = "FAIL frame: 12234 dots differ, from (0, 0) to (319, 223)"
 # What Janus's _assert writes first (libc/exit/assert.c).
@@ -162,8 +163,8 @@ def circle_dots(x, y, radius):
 # logic.c's input: the buttons each pad has down from a frame on. Player 1's action is A or B, which overlap, so the
 # first three changes are one press; player 2's is C. Each one lasts a few fields, more than a frame of the game, and
 # at the end player 1's is down.
-LOGIC_STEPS = ((880, 0, 0), (900, A, 0), (910, A | B, C), (915, A | B, 0), (920, B, 0), (930, 0, C), (940, A | C, C),
-	(945, C, 0), (960, B, 0))
+LOGIC_STEPS = ((1060, 0, 0), (1080, A, 0), (1090, A | B, C), (1095, A | B, 0), (1100, B, 0), (1110, 0, C),
+	(1120, A | C, C), (1125, C, 0), (1140, B, 0))
 
 
 def logic_counts():
@@ -288,9 +289,9 @@ def music(run, folder, disc):
 	if run.kind != "native":
 		print("the music isn't checked: --scsp-keys is the native's")
 		return []
-	sound_at, stop_at, stopped = 1000, 1100, 1105
+	sound_at, stop_at, stopped = 1180, 1280, 1285
 	steps = [{"frame": frame, "set": {"peripheral1": "pad", "pad1a": PAD_NONE & ~buttons, "pad1b": PAD_NONE}}
-		for frame, buttons in ((880, 0), (sound_at, A), (stop_at, START))]
+		for frame, buttons in ((1060, 0), (sound_at, A), (stop_at, START))]
 	out = run_disc(run, folder, disc, MUSIC_FRAMES, steps,
 		("--scsp-keys", "out.keys", "--frame-hashes", "out.hashes"))
 
@@ -303,7 +304,7 @@ def music(run, folder, disc):
 
 	# The BIOS's own sounds come before the program's driver starts: the first key on of the song's slots.
 	keys = [line.split() for line in (out / "out.keys").read_text().splitlines()]
-	on = [(int(k[0]), int(k[3])) for k in keys if k[2] == "on" and int(k[0]) >= 690]
+	on = [(int(k[0]), int(k[3])) for k in keys if k[2] == "on" and int(k[0]) >= 870]
 	fails = []
 	songs = [(frame, slot) for frame, slot in on if slot >= first]
 	others = [(frame, slot) for frame, slot in on if slot < first]

@@ -6,9 +6,10 @@
 #               layer's assert. The MSB shadow's controls (#307, scenes 20 and 21) are scenes of their own, each
 #               checked against its own frame, and that frame must differ from its base scene's (18), or the control
 #               would prove nothing. #344: an assert's screen must leave dbgio's reads only in the cycle patterns.
-# Version:      0.1.2
+# Version:      0.1.3
 # Created:      26-11-2026
-# Modified:     29-11-2026
+# Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -23,8 +24,8 @@ import chipcheck
 import framecheck
 import sprite_types_rules as rules
 
-# SDK discs leave the BIOS at about frame 664; the scene is set at once and held.
-FRAMES = 1200
+# SDK discs leave the BIOS near frame 855; the scene is set at once and held.
+FRAMES = 1380
 ASSERTION = "Assertion"
 
 

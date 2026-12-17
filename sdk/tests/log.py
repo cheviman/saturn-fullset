@@ -6,9 +6,10 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
               dbgio, the slave, the lines still in the FIFO when the program ends, an assert's text on the
               SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
-Version:      0.4.1
+Version:      0.4.2
 Created:      30-11-2026
-Modified:     09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
+Modified:     16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
               the tree's Janus where a build's options leave it the tree's, #622)
               13-12-2026 (0.4.1: log_buffer's fields compared within the handler's phase, #758)
 Author:       Sebastian Toyos
@@ -54,9 +55,9 @@ PROJECT = HERE / "log"
 JANUS = HERE.parent / "janus"
 DBGIO_C = JANUS / "libjanus" / "kernel" / "dbgio" / "dbgio.c"
 
-# The program starts about frame 664 with the US BIOS. log_buffer waits 3 x 80 and 32 fields and its stdout and its
+# The program starts near frame 855 with the US BIOS. log_buffer waits 3 x 80 and 32 fields and its stdout and its
 # crash take some 100 more; log_order waits 5 x 80, and stdout's lines and the interrupt's some 80 more.
-FRAMES = 1800
+FRAMES = 1980
 
 CHAR_CYCLES = cycles_per_char(0, 22, BITS_8N1)	# libjanus's rate (cpu_sci.c): table 13.3's 28.7 MHz column, p. 348
 assert CHAR_CYCLES == 29440

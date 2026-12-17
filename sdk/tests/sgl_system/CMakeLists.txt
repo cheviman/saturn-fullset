@@ -2,13 +2,14 @@
 # Description:  libsgl's base state test (#18, #255): one disc for each mode spec/sgl/system.md measured whole
 #               (TV_320x224, 320x240, 320x256 and 704x480, slInitSystem's first argument by system.md's bits),
 #               two that stop before it, for what the BIOS left, and one that reads the start's registers (#269);
-#               sgl_system.py builds this project, dumps each disc at frame 1200 and compares it with system.md
+#               sgl_system.py builds this project, dumps each disc at frame 1380 and compares it with system.md
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
 #               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
 #               the clock change's order (#514).
-# Version:      0.9.0
+# Version:      0.9.1
 # Created:      28-11-2026
-# Modified:     07-12-2026 (0.7.0: the order control, #514)
+# Modified:     16-12-2026 (0.9.1: frames counted from power on with the console drive's boot, #832),
+#               07-12-2026 (0.7.0: the order control, #514)
 #               08-12-2026 (0.8.0: slIntFunction's discs from records/intf.txt and their two controls, #547)
 #               14-12-2026 (0.9.0: the tvmd control, #568; the intback control, #486, #561)
 #               09-12-2026 (0.8.1: the intf controls over the frame's options and slIntFunction's adapter, #582)

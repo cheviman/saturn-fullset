@@ -11,9 +11,10 @@
  *                  there; on the console the same transfer's end comes some 45 instructions on, inside the wait.
  *                  The back screen goes green 30 frames after the last piece; it stays blue if the program stops.
  *                  Janus code only: no Sega library. No slot is keyed: the stop is the DMA's, not the sound's.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *                  07-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -26,7 +27,7 @@
 #define PIECE_BYTES		1536		// a frame's copy at 44100 Hz, 16 bits
 #define RING_BYTES		0x4000		// sound RAM 7C000H-7FFFFH
 #define RING_SOUND_RAM		0x7C000
-#define RING_FIRST		0x0C00		// frame 746 of #399's run: data + 0H at 7CC00H
+#define RING_FIRST		0x0C00		// frame 746 of #399's run with the ODE: data + 0H at 7CC00H
 #define SAMPLE_BYTES		2		// after a turn the copy goes on one 16-bit sample back
 #define SOUND_RAM_BASE		0x25A00000UL	// sound RAM, cache-through (SCU User's Manual, Figure 1.3, p. 4)
 #define DMA_LEVEL		2

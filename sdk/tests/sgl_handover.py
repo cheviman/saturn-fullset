@@ -1,12 +1,13 @@
 """
 Name:         sgl_handover.py
 Description:  libsgl's hand-over of the VDP2 registers on the native emulator (#571): builds sdk/tests/sgl_handover
-              from a reference build of the sdk, runs each disc to frame 1200 with --dump and --events over its last
+              from a reference build of the sdk, runs each disc to frame 1380 with --dump and --events over its last
               frames, and compares the VDP2 writes of each frame and the registers in the dump with
               spec/sgl/system.md; the tv run's slTVOff and slTVOn calls against #250's steps.
-Version:      0.1.2
+Version:      0.1.3
 Created:      08-12-2026
-Modified:     09-12-2026 (0.1.1: lost is the frame without its register step, #582; 0.1.2: the tree's Janus,
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: lost is the frame without its register step, #582; 0.1.2: the tree's Janus,
               buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -57,14 +58,14 @@ PROJECT = HERE / "sgl_handover"
 CONTROLS = ("lost", "quiet", "clear")
 
 # The dump's frame and the events' window: the last frames before it (system.md reads the last 6).
-FRAMES = 1200
-WINDOW_FROM = 1192
+FRAMES = 1380
+WINDOW_FROM = 1372
 WINDOW_FRAMES = 6
-# The tv run's window: main is reached near frame 664 and system.md's program near 690 (sgl_system.py); slInitSystem,
-# the 8 frames and #250's 9 steps of 3 frames end some 50 frames later. //? The start frame moves with the BIOS's boot
-# of the disc: a step whose marks aren't in the window fails, it isn't missed.
-TV_FROM = 600
-TV_TO = 900
+# The tv run's window: main is reached near frame 855 and system.md's program near frame 855 (sgl_system.py);
+# slInitSystem, the 8 frames and #250's 9 steps of 3 frames end some 50 frames later. //? The start frame moves with
+# the BIOS's boot of the disc: a step whose marks aren't in the window fails, it isn't missed.
+TV_FROM = 780
+TV_TO = 1080
 
 # The native's --events lines: an interrupt (level, vector) and a bus access (kind, size, address, value).
 EVENT = re.compile(r"ev (\w+)(?: l=\d+)?(?: v=([0-9a-f]+))?(?: a=([0-9a-f]+) v=([0-9a-f]+))? m=([0-9a-f]+) mc=(\d+)")

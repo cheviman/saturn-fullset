@@ -4,9 +4,10 @@ Name:         memalign.py
 Description:  The memalign and aligned_alloc test (#334) on the native emulator: builds sdk/tests/memalign, a program
               that calls both with no declaration of its own under -Werror, runs its disc with --sci-out and checks
               each block the program printed: where it is, its alignment, that it overlaps no other and reads back.
-Version:      0.2.0
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#334): the build itself is the first check, since an implicit declaration stops a
@@ -39,8 +40,8 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
-# The program prints its 15 lines in well under a second at 9600 bit/s once the BIOS hands over, near frame 664.
-FRAMES = 1800
+# The program prints its 15 lines in well under a second at 9600 bit/s once the BIOS hands over, near frame 855.
+FRAMES = 1980
 
 # High work RAM, where malloc's heap is, from the program's end to the RAM's (sdk/README.md's memory zones; map.h's
 # HWRAM and HWRAM_SIZE). The cases ask for about 100 KB with their alignments' gaps, which the heap holds.

@@ -4,9 +4,10 @@ Name:         sound_ca.py
 Description:  Builds sdk/tests/sound_ca, the CA probe (#403), runs its two discs in the native emulator and reads
               what the 68000 read: how many reads of CA, right after a slot that played is keyed on again, still give
               the last play's value, beside a slot that never played. --build-only leaves the disc for the console.
-Version:      0.2.1
+Version:      0.2.2
 Created:      05-12-2026
-Modified:     09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622), 08-12-2026 (0.2.0)
+Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622), 08-12-2026 (0.2.0)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #403): the sound driver finds where a slot reads by its CA (ST-077-R2 p. 88-89), and
@@ -59,8 +60,8 @@ import framecheck
 from audio_codecs import read_header
 from frt_perf import read_cache
 
-# The program reaches main() around frame 664 with the US BIOS; the probe takes about a second after that.
-RUN_FRAMES = 1300
+# The program reaches main() near frame 855; the probe takes about a second after that.
+RUN_FRAMES = 1480
 
 DISCS = ("sound_ca", "sound_ca_model")
 # The control's stale reads: CMakeLists.txt's SCA_MODEL_STALE.

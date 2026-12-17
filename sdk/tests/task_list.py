@@ -10,9 +10,10 @@ Description:  libtask's task list and work blocks (#570) on the native emulator:
               must differ from the copy's, or it changed nothing. task_list_over and task_list_over_control do
               the same for a list over the caller's memory (over.c, EXPECTED_OVER, #578): the control, over a copy
               of task_list.h whose free stack is taken as a queue, must fail, and its program differ.
-Version:      0.2.2
+Version:      0.2.3
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
               08-12-2026 (0.2.0: the list over the caller's memory, #578)
               09-12-2026 (0.2.1: task_list_over's refusals at the capacity, 46 lines, #578)
 Author:       Sebastian Toyos
@@ -35,8 +36,8 @@ import buildtree
 import framecheck
 from sci_out import read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the program's lines all come in its first frame.
-FRAMES = 1200
+# SDK discs reach their program near frame 855; the program's lines all come in its first frame.
+FRAMES = 1380
 DISCS = ("task_list", "task_list_copy", "task_list_control")
 CONTROL = "task_list_control"
 DONE = "task_list done"

@@ -8,9 +8,10 @@ Description:  The VDP1 timing disc's script (#428): runs sdk/tests/vdp1_timing's
               tolerance of the console's figures (CONSOLE, from the disc's pages on a SAROO console, #428).
               --control runs vdp1_timing_no_end, whose lists have no draw end command: every run must time out,
               and the script must say so.
-Version:      0.2.0
+Version:      0.2.1
 Created:      03-12-2026
-Modified:     06-12-2026
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              06-12-2026
 Author:       Sebastian Toyos
 """
 
@@ -21,9 +22,9 @@ import sys
 
 import framecheck
 
-# The disc boots in about 700 frames (an SDK disc's BIOS, measured at 664 on the native); the measurement takes a
-# few fields, and the control's 123 runs time out at about nine fields each: 2,400 frames cover both.
-FRAMES = 2400
+# The disc boots near frame 855 (an SDK disc's BIOS, measured at 664 (ODE) on the native); the measurement takes a
+# few fields, and the control's 123 runs time out at about nine fields each: 2,580 frames cover both.
+FRAMES = 2580
 VDP2_VRAM_SIZE = 0x80000
 
 # The console's cycles from the PTMR write to the draw end, by case: (least, most) over the disc's three runs, and the

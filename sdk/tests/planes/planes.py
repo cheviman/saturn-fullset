@@ -7,9 +7,10 @@
 #               checked at 8 bits too, beside framecheck's 5: colour RAM mode 2's colours have 8 (Figure 3.9), and a
 #               5-bit colour reaches the output with three 0 bits under it (3.4, p. 43). #344: an assert's screen must
 #               leave dbgio's reads only in the cycle patterns.
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      23-11-2026
-# Modified:     29-11-2026
+# Modified:     16-12-2026 (0.1.4: frames counted from power on with the console drive's boot, #832),
+#               29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -26,8 +27,8 @@ import chipcheck
 import framecheck
 import planes_rules
 
-# SDK discs leave the BIOS at about frame 664, and the scroll path takes 2 * SCENE_PATH_STEPS frames after it.
-FRAMES = 1200
+# SDK discs leave the BIOS at about frame 855, and the scroll path takes 2 * SCENE_PATH_STEPS frames after it.
+FRAMES = 1380
 # What Janus's _assert writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
 # The scene the #125 assert controls draw (main.c's PLANES_CONTROL_REDUCTION_SCENE).

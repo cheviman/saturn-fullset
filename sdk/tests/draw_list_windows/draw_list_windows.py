@@ -4,9 +4,10 @@ Name:         draw_list_windows.py
 Description:  Checks the draw_list windows test (#572): it runs draw_list_windows, reads the command tables the
               list wrote and the calls' results from VDP1 VRAM and the frame from the png, and checks all three
               against what scene.h and the VDP1 User's Manual (ST-013-R3) say the disc must leave.
-Version:      0.1.0
+Version:      0.1.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: draw_list_window_open writes the window's clip and its local coordinates as two command
@@ -32,8 +33,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import chipcheck
 import framecheck
 
-# Janus discs reach main() around frame 664 with the US BIOS; 1200 leaves room for the flush.
-FRAMES = 1200
+# Janus discs reach main() around frame 855 with the US BIOS; 1380 leaves room for the flush.
+FRAMES = 1380
 
 # VDP1 command table field names, by word index.
 WORD_NAMES = ("CTRL", "LINK", "PMOD", "COLR", "SRCA", "SIZE",

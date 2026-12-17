@@ -29,9 +29,10 @@
  *                      NATIVE 0      7      116    124    233    241
  *                  The two readings sit one ratio step (about 8 levels) apart on every patch, in opposite
  *                  directions in rows A and B. The strips show MANUAL rounded to the nearest level.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *                  29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -114,9 +115,9 @@
 #define CC_RATIO_MARK_SIDE 8
 #define CC_RATIO_MARK_PITCH 16
 
-// The frames cc_ratio.py reads on the native: an SDK disc's program starts near frame 664 (BIOS 1.00a), so
+// The frames cc_ratio.py reads on the native: an SDK disc's program starts near frame 855 (BIOS 1.00a), so
 // the first is past that, and the second a page later.
-#define CC_RATIO_FRAMES_FIRST 1300
-#define CC_RATIO_FRAMES_SECOND 1900
+#define CC_RATIO_FRAMES_FIRST 1480
+#define CC_RATIO_FRAMES_SECOND 2080
 
 #endif /* !CC_RATIO_H */

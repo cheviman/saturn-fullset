@@ -4,9 +4,10 @@ Description:  Checks setTileMapMosaic (#717) on mosaic.c's discs: with the map a
               frame is the map's dot at the top-left of its SIZE x SIZE block (ST-058-R2 p. 117), the map's colours
               worked out by make_lines_maps.py's rule, not read from a frame. The control, game2d_mosaic_control,
               draws blocks of 3 and must fail the blocks of 4.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
     py -3.14t sdk/tests/game2d/mosaic.py <build of the sdk>/tests/game2d [--out DIR] [the emulator's options]
@@ -22,7 +23,7 @@ import framecheck
 import make_lines_maps
 
 SIZE = 4  # mosaic.c's blocks.
-FRAMES = 1400  # SDK discs leave the BIOS near frame 700.
+FRAMES = 1580  # SDK discs leave the BIOS near frame 855.
 CHANNEL_SHIFT = 3  # channels compared on their top 5 bits (the VDP2 keeps 5).
 DISCS = (("game2d_mosaic", False), ("game2d_mosaic_control", True))
 

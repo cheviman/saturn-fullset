@@ -5,9 +5,10 @@ Description:  Runs the VDP1 default environment discs on the native emulator and
               must leave, worked out here from cases.h's modes and the VDP1 manual (ST-013-R3). On the
               exclusive monitor the VDP1 must be in HDTV with the erase area of its own 320x240 or 352x240
               screen (#384); in the other modes the registers must be the ones the code had before.
-Version:      0.1.0
+Version:      0.1.1
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              01-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: Janus's vdp1_env_default_set and vdp1_env_default_init fill a vdp1_env_t and set it;
@@ -30,8 +31,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import framecheck
 
-# Janus discs reach main() around frame 664 with the US BIOS; 1200 leaves room for the flush.
-FRAMES = 1200
+# Janus discs reach main() around frame 855 with the US BIOS; 1380 leaves room for the flush.
+FRAMES = 1380
 
 
 def parse_cases_h(path):

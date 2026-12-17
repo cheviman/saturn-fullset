@@ -4,9 +4,10 @@ Description:  gamemath's fix16 vec3 test (#136) on the native emulator: builds s
               build of the sdk, runs the disc with --sci-out, and checks what fix16_vec3_normalize,
               fix16_vec3_normalized and fix16_vec3_length gave for each case's vector against the same vector's
               direction and length in floating point.
-Version:      0.2.0
+Version:      0.2.1
 Created:      28-11-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC, as #136 first asked: the three functions are the SH-2's own code (mac.l,
@@ -32,9 +33,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the cases' lines, about 2 KB at the SCI's
+# SDK discs reach their program near frame 855; the cases' lines, about 2 KB at the SCI's
 # 9600 bit/s, take about two seconds more.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

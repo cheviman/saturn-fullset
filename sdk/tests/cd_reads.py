@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/cd_reads and runs its disc on the emulator (#821)
               block four ways (Janus's own read, the same play with the transfer done by the disc, #652's play again
               from the same start, codec/stream.c's read again), each sector told by its own words. Prints what each
               pass took, in what order, and where a wait ran out.
-Version:      0.1.1
+Version:      0.1.2
 Created:      15-12-2026
-Modified:     16-12-2026 (0.1.1: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              16-12-2026 (0.1.1: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
               15-12-2026
 Author:       Sebastian Toyos
 
@@ -42,9 +43,9 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664 with an ODE, about 855 with the console's drive this test runs (#634);
+# SDK discs start their program near frame 855 with the console's drive, the one this test runs (#634, #832);
 # four passes of 32 sectors at 2x, the drive paused and waited for between them, take a few hundred fields more.
-FRAMES = 2400 + framecheck.DRIVE_BOOT_FRAMES
+FRAMES = 2580
 
 PASS_NAMES = ("J: Janus's cd_block_sectors_read() sequence", "C: the same play, the transfer by the disc",
 	"R: #652, play again from the same start", "S: codec/stream.c's read again")

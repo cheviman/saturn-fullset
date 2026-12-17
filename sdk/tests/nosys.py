@@ -4,9 +4,10 @@ Description:  A program outside Janus that calls abort(), linked with -specs=nos
               links with the toolchain and runs in the emulator to a known stop (nosys.specs' _exit: interrupt
               mask 15 and a loop); the control, the same link without the specs file, fails to link on __exit.
               No cmake project is built: the toolchain is called directly.
-Version:      0.1.1
+Version:      0.1.2
 Created:      03-12-2026
-Modified:     09-12-2026 (0.1.1: hello's build in the reference tree under its lock, buildtree.py, #612)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: hello's build in the reference tree under its lock, buildtree.py, #612)
 Author:       Sebastian Toyos
 
     py sdk/tests/nosys.py <reference build of the sdk> [--emulator ...]
@@ -26,7 +27,7 @@ import buildtree
 import framecheck
 from sci_out import read_cache
 
-FRAMES = 1500
+FRAMES = 1680
 
 
 def main():

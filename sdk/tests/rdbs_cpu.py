@@ -4,9 +4,10 @@ Name:         rdbs_cpu.py
 Description:  Runs the RDBS disc (#34) on the native emulator and reads its record: compress's memcpy control into
               high work RAM and VDP2 VRAM banks A0, A1 and B0, display off, under four RAMCTL values (rdbs_cpu_test.h).
               It checks that each arm's RAMCTL reads back as written and prints the figures.
-Version:      0.1.0
+Version:      0.1.1
 Created:      08-12-2026
-Modified:     08-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              08-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way: compress 0.2.1's memcpy into VDP2 VRAM A0 gave the console 6.22 cycles a longword with
@@ -35,8 +36,8 @@ sys.path.insert(0, str(HERE))
 import compress
 import framecheck
 
-# Janus discs reach main() around frame 664 with the US BIOS; the run itself is under a second.
-FRAMES = 1200
+# Janus discs reach main() near frame 855 with the US BIOS; the run itself is under a second.
+FRAMES = 1380
 
 
 def median_spread(values):

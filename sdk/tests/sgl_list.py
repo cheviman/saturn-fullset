@@ -4,9 +4,10 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.22.0
+Version:      0.22.1
 Created:      30-11-2026
-Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
+Modified:     16-12-2026 (0.22.1: frames counted from power on with the console drive's boot, #832),
+              02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
@@ -180,8 +181,8 @@ TABLE_FIRST = 3
 FRAMES = 4
 RETURNS_FRAME = 2
 
-# The emulator's frames: the program starts near frame 690, and each program's cases take what they need.
-SAFETY_FRAMES = 1500
+# The emulator's frames: the program starts near frame 855, and each program's cases take what they need.
+SAFETY_FRAMES = 1680
 SWEEP_FRAME = 500	# replay.c's
 
 # The PC runs them all in one program, in this order: list_light_start comes before list_models, whose polygon.md

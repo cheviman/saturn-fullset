@@ -4,9 +4,10 @@ Name:         region.py
 Description:  Builds sdk/tests/region and runs its four discs (IP_AREAS J, U, E, JUE) and its control on the native
               emulator with the JP, US and European BIOSes: each disc must boot on exactly the consoles its field
               names, and the control, the IP.BIN the build gave before #39, must boot on none.
-Version:      0.1.2
+Version:      0.1.3
 Created:      25-11-2026
-Modified:     09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args; the control's IP.BIN from the stage the
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args; the control's IP.BIN from the stage the
               project links, #622)
 Author:       Sebastian Toyos
 
@@ -43,8 +44,8 @@ import framecheck
 VDP2_VRAM_SIZE = 0x80000
 
 # The program has run by then: the stdio disc's program started at frame 656 with the JP BIOS, 667 with the US one
-# and 568 with the European one, measured 25-11-2026.
-FRAMES = 1000
+# and 568 with the European one, measured 25-11-2026 with the ODE.
+FRAMES = 1180
 
 DISCS = {"region_j": "J", "region_u": "U", "region_e": "E", "region_jue": "JUE"}
 # The area symbol of the console each BIOS runs as on the native emulator: the area code comes from the BIOS

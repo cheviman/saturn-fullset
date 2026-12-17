@@ -2,9 +2,10 @@
  *    Name:         fade.h
  *    Description:  The fade sample's numbers (#69), read by main.c and by make_expected.py, which parses these
  *                  #define lines: one place for both.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *                  27-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,7 +46,7 @@
 #define FADE_SPRITE_PRIORITY 6
 #define FADE_NBG_PRIORITY 1
 
-// The frame checked: an SDK disc's program starts near frame 664, so later than that, with room.
-#define FADE_FRAMES 1200
+// The frame checked: an SDK disc's program starts near frame 855, so later than that, with room.
+#define FADE_FRAMES 1380
 
 #endif /* !FADE_H */

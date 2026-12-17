@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/cd_auth and runs its disc on the emulator (#651):
               the boot ROM 1.003 makes it, asked of the console's own CD block after CDOFF and CDON (through SAROO's
               switch on a console), then the same read after Auth Device, the control. Prints each step and judges
               only the controls.
-Version:      0.1.2
+Version:      0.1.3
 Created:      10-12-2026
-Modified:     16-12-2026 (0.1.2: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
+Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+              16-12-2026 (0.1.2: run with the console's drive, the one it measures, and its later boot in FRAMES, #634),
               10-12-2026 (0.1.1: the second read with no Auth Device, HIRQ before each transfer)
 Author:       Sebastian Toyos
 
@@ -43,10 +44,10 @@ from sh2_cache import read_header
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# SDK discs start their program near frame 664 with an ODE, about 855 with the console's drive this test runs (#634);
+# SDK discs start their program near frame 855 with the console's drive, the one this test runs (#634, #832);
 # the ordinary run (a CDOFF held a second, the block's ~27 fields to its signature, the drive's spin-up, two reads and
 # an Auth Device) takes a few hundred fields more.
-FRAMES = 3000 + framecheck.DRIVE_BOOT_FRAMES
+FRAMES = 3180
 
 BYTE_MASK = 0xFF
 

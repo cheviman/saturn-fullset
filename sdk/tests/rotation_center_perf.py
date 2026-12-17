@@ -6,9 +6,10 @@ Description:  The two centers a rotation table's translation counts from (#825):
               cycles a call of Janus's vdp2_scrn_rotation_matrix_set (the table's Cx and Cy) and
               vdp2_scrn_rotation_matrix_center_set (a kept center, libsgl's), interleaved and counterbalanced, rep by
               rep, with two controls, and libsgl's slScrMatSet for scale.
-Version:      0.1.0
+Version:      0.1.1
 Created:      15-12-2026
-Modified:     15-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              15-12-2026
 Author:       Sebastian Toyos
 
 Each interval is many calls over the same eight matrices, so an FRT tick (8 cycles at phi/8) is a small fraction of a
@@ -38,7 +39,7 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 # The disc's intervals take a few seconds of the console's time at most; FRAMES is only the cap (#621).
-FRAMES = 3000
+FRAMES = 3180
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of the
 # frame it went out in (#621).
 LAST_LINE = "done"

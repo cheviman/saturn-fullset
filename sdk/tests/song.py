@@ -8,9 +8,10 @@ Description:  Builds sdk/tests/song, runs the four discs it makes in the native 
               and what changes a sounding note (#203): track 5's pitch bends, sustain pedal, fade and pan reach the
               slots of the notes they change, in their releases too (#208: the bell bent and faded in its 2 s
               release), and nothing else does.
-Version:      0.3.1
+Version:      0.3.2
 Created:      25-11-2026
-Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.3.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #107): the test plays a song through the SCSP's slots. The reference is external:
@@ -51,9 +52,9 @@ import framecheck
 import song_analysis
 import song_reference
 
-# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, about frame 600-1100,
+# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, near frame 855,
 # and the song lasts 9.6 s (576 frames) as written.
-RUN_FRAMES = 2000
+RUN_FRAMES = 2180
 
 # The results' offset in vdp2-vram.bin: VDP2_VRAM_ADDR(2, 0), SH-2 address 0x25E40000.
 RESULTS_OFFSET = 0x40000

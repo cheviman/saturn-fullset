@@ -3,9 +3,10 @@
 Name:         isr_setters.py
 Description:  The test of the interrupt setters (#741): builds sdk/tests/isr_setters's discs against a reference
               build of the SDK, runs them on the native emulator and reads their debug log.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
 The discs:
@@ -39,9 +40,9 @@ from sci_out import read_cache
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "isr_setters"
 
-# The frames each disc runs: the SDK's discs reach main near 664 (sgl_system.py), the handlers are called within a
-# few frames of the setter
-FRAMES = 1200
+# The frames each disc runs: the SDK's discs reach main near frame 855 (sgl_system.py), the handlers are called within
+# a few frames of the setter
+FRAMES = 1380
 # The setter tags, in the order the discs are run
 SETTERS = ("vblank_in", "vblank_out", "vblank_in_after", "vdp1_render", "vdp_dma", "scu_dma_end", "cpu_dmac",
 	"frt_ovi", "frt_oca", "frt_ocb", "wdt", "divu")

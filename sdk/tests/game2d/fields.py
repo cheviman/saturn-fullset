@@ -6,9 +6,10 @@ Description:  The fields probe's record (#46, #554): runs the disc, reads its re
               that enough fields were measured, that the VBLANK-OUTs cover the frames, that every VBLANK-OUT after
               a change request is counted as late or on time, and that the control's frames took two fields or more
               and read BEF 1 at the VBLANK-OUT after each change asked.
-Version:      0.4.0
+Version:      0.4.1
 Created:      08-12-2026
-Modified:     12-12-2026 (#554: the probe's frames judged, one field each as on the console)
+Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026 (#554: the probe's frames judged, one field each as on the console)
 Author:       Sebastian Toyos
 
 The probe's frames must take one field each, with CEF 0 at the VBLANK-OUT after every change asked: the console's
@@ -39,9 +40,9 @@ import framecheck
 # native up to 93728b1f, which changed one line after VBLANK-IN, couldn't tell, and this check did. Since #554 the
 # native changes where the console does, and that read shows two fields a frame on it too.
 CHANGE_DONE_LINE = 2
-# An SDK disc boots at about frame 700 on the native (664 measured); the warm-up's 60 frames and the 600 fields
-# measured end before 1,500, and the rest shows the results.
-FRAMES = 2400
+# An SDK disc boots near frame 855 on the native (664 measured with the ODE); the warm-up's 60 frames and the 600
+# fields measured end before 1,680, and the rest shows the results.
+FRAMES = 2580
 VDP2_VRAM_SIZE = 0x80000
 VDP2_BANK_SIZE = 0x20000
 

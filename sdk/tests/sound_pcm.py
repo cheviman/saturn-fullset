@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/sound, runs the five discs it makes (two sample f
               controls) in the native emulator, and checks the audio it writes and the results the program
               leaves in VDP2 VRAM: the samples come out as they were loaded, the level and pan changes
               take effect, and the controls are silent.
-Version:      0.1.1
+Version:      0.1.2
 Created:      23-11-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #106): the same SH-2 program is built five times with different SOUND_TEST
@@ -53,9 +54,9 @@ import sound_analysis
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "emu" / "tests" / "compare"))
 from audio_hash import parse_wav  # noqa: E402
 
-# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, about frame 600-1100,
+# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, near frame 855,
 # and needs about 140 frames after that for the commands and the PHASE = DONE write.
-RUN_FRAMES = 1400
+RUN_FRAMES = 1580
 
 # The results' offset in vdp2-vram.bin: VDP2_VRAM_ADDR(2, 0), SH-2 address 0x25E40000.
 RESULTS_OFFSET = 0x40000

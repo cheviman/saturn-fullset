@@ -4,9 +4,10 @@ Description:  gamemath's 5-bit to 8-bit colour widening test (#44) on the native
               sdk/tests/rgb1555_rgb888 from a reference build of the sdk, runs the disc with --sci-out, and checks
               that RGB1555_RGB888 and rgb1555_rgb888_conv widened every 5-bit value of each channel to
               x << 3 | x >> 2 (0 to 0, 1 to 8, 16 to 132, 31 to 255), with the cc bit 0.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
 The rule is the one Sebas chose (13-12-2026): the channel's top 3 bits go under it, so 0 stays 0, 31 gives 255
@@ -35,9 +36,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the 32 lines, about 1 KB at the SCI's 9600
+# SDK discs reach their program near frame 855; the 32 lines, about 1 KB at the SCI's 9600
 # bit/s, take about a second more.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI: the runs stop at the end of the frame it went out in (#621).
 LAST_LINE = "done"
 

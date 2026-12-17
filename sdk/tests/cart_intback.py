@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/cartcode and runs its disc on the native emulator
               --cart backup cartridge, and with the slot the disc's own product ID leaves (issue #156, #167): the
               program reads OREG8 through INTBACK and the cartridge's ID register on the A-bus, and this script
               checks OREG8 is the two-bit cartridge code and the ID is the cartridge's own byte.
-Version:      0.2.2
+Version:      0.2.3
 Created:      23-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #156): OREG8 gives only CTG1 and CTG0, in bits 1-0, with bits 7-2 at 0 (ST-169-R1,
@@ -50,9 +51,9 @@ VDP2_VRAM_SIZE = 0x80000
 # 8 bytes: the record the program writes in VDP2 VRAM (cartcode_test.h).
 RECORD_SIZE = 8
 
-# The program has run by then: Janus discs reach main() around frame 600 with the US BIOS, and its one command takes
+# The program has run by then: Janus discs reach main() near frame 855 with the US BIOS, and its one command takes
 # a frame more (it waits for VBLANK-OUT). The SMEM test's count, for the same reason.
-FRAMES = 900
+FRAMES = 1080
 
 ECHO_INTBACK = 0x10   # OREG31 after INTBACK: its command code (ST-169-R1 Table 2.2)
 CTG_BITS = 0x03       # OREG8: CTG1 and CTG0 in bits 1-0, bits 7-2 at 0 (ST-169-R1 p. 39)

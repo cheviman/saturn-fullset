@@ -7,9 +7,10 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.2.5
+Version:      0.2.6
 Created:      30-11-2026
-Modified:     14-12-2026 (0.2.5: crash_slave_hold, #778)
+Modified:     16-12-2026 (0.2.6: frames counted from power on with the console drive's boot, #832),
+              14-12-2026 (0.2.5: crash_slave_hold, #778)
               09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
               05-12-2026 (#25: crash_slave_own_entry, the make build's discs)
 Author:       Sebastian Toyos
@@ -79,10 +80,10 @@ CPU_JOB_C = LIBJANUS / "scu" / "bus" / "cpu" / "cpu_job.c"
 CRASH_C = LIBJANUS / "kernel" / "crash" / "crash.c"
 FONT_C = LIBJANUS / "kernel" / "dbgio" / "font" / "default_font.c"
 
-# The program starts about frame 664 with the US BIOS. A crash's text takes a second on the SCI before the screen,
+# The program starts near frame 855. A crash's text takes a second on the SCI before the screen,
 # and the stack overflow's, twice that. The slow job takes 300 frames.
-FRAMES = 860
-FRAMES_LONG = 1150
+FRAMES = 1040
+FRAMES_LONG = 1330
 
 # The screen: 320x224 in 8x8 characters (crash_screen.c).
 COLUMNS = 40

@@ -4,9 +4,10 @@
 #               which must be the planes' dots with the text's over them. All of it is worked out from scene.h,
 #               the manual (ST-058-R2) and dbgio's font. The controls must stop on the assert that says why, with
 #               dbgio's reads alone on its screen (#344).
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               30-11-2026
 # Author:       Sebastian Toyos
 
 #     py sdk/tests/dbgio_planes/dbgio_planes.py <build>/tests/dbgio_planes [--disc NAME] [--control NAME]
@@ -25,8 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chipcheck
 import plane_banks
 
-# SDK discs leave the BIOS at about frame 664, and the scene is set at once and held.
-FRAMES = 1200
+# SDK discs leave the BIOS near frame 855, and the scene is set at once and held.
+FRAMES = 1380
 # What Janus's __assert_func writes first (libc/exit/assert.c).
 ASSERTION = "Assertion"
 

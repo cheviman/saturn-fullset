@@ -5,9 +5,10 @@ Description:  The CD block and loading test (#392, #393, #394, #409) on the nati
               sdk/tests/cd_load's discs against a reference build of the SDK, runs them and checks their records.
               Against a reference of the SDK before those issues, --control checks that each disc's check fails as
               it must there.
-Version:      0.2.1
+Version:      0.2.2
 Created:      01-12-2026
-Modified:     09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The controls are the same discs built on the SDK before the fix; the reference for the filters and the 0x63 commands
@@ -34,15 +35,15 @@ from audio_codecs import read_header
 from audio_stream import Lcg, sounds_make, fnv
 from frt_perf import CLOCK_HZ
 
-# The discs, and the frames each runs: SDK discs leave the BIOS near frame 664.
+# The discs, and the frames each runs: SDK discs leave the BIOS near frame 855.
 DISCS = {
-	"filter": 900,
-	"sectors": 1500,
-	"load": 2000,
-	"noinit": 1200,
-	"reinit": 1600,
-	"inits": 1200,
-	"bench": 2400,
+	"filter": 1080,
+	"sectors": 1680,
+	"load": 2180,
+	"noinit": 1380,
+	"reinit": 1780,
+	"inits": 1380,
+	"bench": 2580,
 }
 # The discs' runs at a time: each is an emulator.
 JOBS = 2
@@ -61,7 +62,7 @@ CODEC_STREAM_OK = 0
 CODEC_STREAM_ERROR_SOUND = -5
 
 # The first frame of the --events window for "sectors".
-EVENTS_FROM = 600
+EVENTS_FROM = 780
 
 # The master's clock in NTSC 320 mode, the discs' (frt_perf.py's CLOCK_HZ, from cpu/perf.h's table).
 CPU_HZ = CLOCK_HZ[0]

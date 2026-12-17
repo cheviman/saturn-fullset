@@ -4,9 +4,10 @@ Description:  libfiber's deinit and header (#732, #733) on the native emulator: 
               reference build of the sdk (header_only.c includes fiber.h alone, so the build is #733's check), runs
               the disc with --sci-out and checks that fiber_fiber_deinit hands the stack allocator's free callback
               the block fiber_fiber_init got from it, once, and nothing on a second deinit.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              13-12-2026
 Author:       Sebastian Toyos
 
 The reference is libfiber's own contract (fiber.h): fiber_fiber_init takes the fiber's stack from the allocator set
@@ -31,8 +32,8 @@ import framecheck
 import sci_project
 
 DISC = "fiber_deinit"
-# SDK discs reach their program around frame 664 with the US BIOS; the few lines take a fraction of a second.
-FRAMES = 1200
+# SDK discs reach their program near frame 855 with the US BIOS; the few lines take a fraction of a second.
+FRAMES = 1380
 # The program's last line on the SCI: the runs stop at the end of the frame it went out in (#621).
 LAST_LINE = "done"
 

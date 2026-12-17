@@ -3,9 +3,10 @@
 Name:         main_args.py
 Description:  The test of main's arguments (#499) on the native emulator: builds sdk/tests/main_args, runs the disc
               whose main is main(int, char *[]) with --sci-out and checks argc and argv against C17 5.1.2.2.1
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621)
 Author:       Sebastian Toyos
 
 Why it is built this way (#499): the reference is C17 5.1.2.2.1, a host with no command line, as the Saturn is:
@@ -29,8 +30,8 @@ import framecheck
 import sci_project
 
 
-# The program prints its lines in well under a second at 9600 bit/s once the BIOS hands over, near frame 664.
-FRAMES = 1800
+# The program prints its lines in well under a second at 9600 bit/s once the BIOS hands over, near frame 855.
+FRAMES = 1980
 
 # Work RAM, where argv's array can be (map.h's HWRAM, LWRAM and their sizes).
 WORK_RAM = ((0x06000000, 0x00100000), (0x00200000, 0x00100000))

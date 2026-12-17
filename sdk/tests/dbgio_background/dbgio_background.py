@@ -5,9 +5,10 @@
 #               asked; off, the picture shows between the glyphs' dots; every other cell, an erased one too, is the
 #               picture. All of it is worked out from scene.h and dbgio's font. The control judges the disc with the
 #               background off as the one with it on, and must fail on the frame.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      03-12-2026
-# Modified:     03-12-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               03-12-2026
 # Author:       Sebastian Toyos
 #
 #     py sdk/tests/dbgio_background/dbgio_background.py <build>/tests/dbgio_background [--disc NAME | --control]
@@ -26,8 +27,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "layer2d"))
 import chipcheck
 import dbgio_planes
 
-# SDK discs leave the BIOS at about frame 664, and the text is printed at once and held.
-FRAMES = 1200
+# SDK discs leave the BIOS near frame 855, and the text is printed at once and held.
+FRAMES = 1380
 CELL = 8
 WIDTH, LINES = 320, 224
 # A disc: whether its background is on, and whether its picture is NBG0's stripes or the light back screen.

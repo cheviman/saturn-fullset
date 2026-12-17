@@ -1,11 +1,12 @@
 # Name:         CMakeLists.txt
 # Description:  The test of dbgio on a wide screen (#444): dbgio's text at 352, 640 and 704 dots, and on a screen
-#               that goes from 320 to 640, or from 352 to 704, with dbgio started. dbgio_wide.py checks every dot of the frame,
-#               NBG3's planes and the 2000H bytes under dbgio's. The control puts the planes back on the text's
-#               page and must fail.
-# Version:      0.1.0
+#               that goes from 320 to 640, or from 352 to 704, with dbgio started. dbgio_wide.py checks every dot of
+#               the frame, NBG3's planes and the 2000H bytes under dbgio's. The control puts the planes back on the
+#               text's page and must fail.
+# Version:      0.1.1
 # Created:      03-12-2026
-# Modified:     03-12-2026
+# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+#               03-12-2026
 # Author:       Sebastian Toyos
 
 # A disc a line: its name, then main.c's DBGIO_WIDE_MODE and DBGIO_WIDE_CASE.

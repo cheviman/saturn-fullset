@@ -4,9 +4,10 @@ Name:         files_sample.py
 Description:  The test of sdk/samples/files (#80): builds the sample's discs against a reference build of the SDK,
               runs them on the native emulator and checks the root folder listing on screen against the ISO 9660
               root directory, and the sample's bounds check against a filled entry pool.
-Version:      0.1.1
+Version:      0.1.2
 Created:      03-12-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The reference for the listing is the disc's own ISO 9660 root directory (its record order and names); the reference
@@ -31,9 +32,9 @@ import framecheck
 from sci_out import read_cache
 
 DISCS = {
-	"files_few": 1200,
-	"files_unchecked": 1200,
-	"files_many": 1200,
+	"files_few": 1380,
+	"files_unchecked": 1380,
+	"files_many": 1380,
 }
 
 VIEW_ROWS = 16
@@ -177,11 +178,11 @@ def shot(run, cue, frames, folder, steps=None):
 
 
 def check_few(run, base, names_few):
-	"""Check 1: files_few at 1200 frames, listing from the top."""
+	"""Check 1: files_few at 1380 frames, listing from the top."""
 	cue = base / "build" / "files_few.cue"
 	folder = base / "run-files_few"
 	try:
-		rows = shot(run, cue, 1200, folder)
+		rows = shot(run, cue, 1380, folder)
 	except RuntimeError as e:
 		return [f"files_few: {e}"]
 
@@ -204,9 +205,9 @@ def check_few_input(run, base, names_few):
 	"""Check 2: files_few with input steps, A reads the file under the cursor."""
 	cue = base / "build" / "files_few.cue"
 	folder = base / "run-files_few-input"
-	steps = [(900, 223), (902, 255), (920, 251), (922, 255)]
+	steps = [(1080, 223), (1082, 255), (1100, 251), (1102, 255)]
 	try:
-		rows = shot(run, cue, 1200, folder, steps)
+		rows = shot(run, cue, 1380, folder, steps)
 	except RuntimeError as e:
 		return [f"files_few-input: {e}"]
 
@@ -227,7 +228,7 @@ def check_unchecked(run, base, names_uc):
 	cue = base / "build" / "files_unchecked.cue"
 	folder = base / "run-files_unchecked"
 	try:
-		rows = shot(run, cue, 1200, folder)
+		rows = shot(run, cue, 1380, folder)
 	except RuntimeError as e:
 		return [f"files_unchecked: {e}"]
 
@@ -243,11 +244,11 @@ def check_unchecked(run, base, names_uc):
 
 
 def check_many(run, base, names_many):
-	"""Check 4: files_many at 1200 frames, listing from the top."""
+	"""Check 4: files_many at 1380 frames, listing from the top."""
 	cue = base / "build" / "files_many.cue"
 	folder = base / "run-files_many"
 	try:
-		rows = shot(run, cue, 1200, folder)
+		rows = shot(run, cue, 1380, folder)
 	except RuntimeError as e:
 		return [f"files_many: {e}"]
 
@@ -259,12 +260,12 @@ def check_many(run, base, names_many):
 
 
 def check_many_input(run, base, names_many, control):
-	"""Check 5: files_many, Down held from 900, release at 1600, at 1700 frames."""
+	"""Check 5: files_many, Down held from 1080, release at 1780, at 1880 frames."""
 	cue = base / "build" / "files_many.cue"
 	folder = base / "run-files_many-input"
-	steps = [(900, 223), (1600, 255)]
+	steps = [(1080, 223), (1780, 255)]
 	try:
-		rows = shot(run, cue, 1700, folder, steps)
+		rows = shot(run, cue, 1880, folder, steps)
 	except RuntimeError as e:
 		return [f"files_many-input: {e}"]
 

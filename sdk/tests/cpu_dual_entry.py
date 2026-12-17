@@ -4,9 +4,10 @@ Description:  The slave's entry set just before each notification (#391), on the
               sdk/tests/cpu_dual_entry from a reference build of the sdk (Release, LTO, as the SDK builds a
               program), runs its disc and its control with --sci-out, and checks that the disc's four rounds each
               ran their own entry ("rounds ABAB") and that the control's did not.
-Version:      0.2.0
+Version:      0.2.1
 Created:      01-12-2026
-Modified:     09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 The reference is external: the entries main.c sets, A, B, A, B, which the slave must run in that order. The
@@ -31,9 +32,9 @@ import framecheck
 import sci_project
 from sci_out import parse_sci_out, read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS; the four rounds take well under a second, and a
+# SDK discs reach their program around frame 855; the four rounds take well under a second, and a
 # round of the control that waits in vain gives up after TEST_WAIT_POLLS (main.c), over a second each.
-FRAMES = 1500
+FRAMES = 1680
 # The program's last line on the SCI, its main's printf("done\n") before it loops: the runs stop at the end of
 # the frame it went out in, FRAMES only the cap (#621).
 LAST_LINE = "done"

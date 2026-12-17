@@ -4,9 +4,10 @@ Name:         pcm_sample.py
 Description:  Checks the pcm sample (#84) on the emulator: sound RAM holds each WAV's samples as the
               SCSP reads them, worked out here from the WAV as Python's wave module reads it (not satasset), and
               the slot that plays it points at them, steps them at the WAV's rate and is sounding.
-Version:      0.1.0
+Version:      0.1.1
 Created:      21-11-2026
-Modified:     22-11-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              22-11-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/pcm_sample.py <build>/samples/pcm/pcm.cue [--emulator native|htmlsaturn|<path>]
@@ -37,8 +38,8 @@ import wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chipcheck
 
-# The disc's frames: the BIOS boot takes most of them (as the palette sample's 900).
-FRAMES = 900
+# The disc's frames: the BIOS boot takes most of them (as the palette sample's 1080).
+FRAMES = 1080
 # ST-077-R2 p. 10: the SCSP's output rate.
 SCSP_RATE = 44100
 # htmlsaturn scsp.js: SCSP_FREQ_LB, the fraction bits of the slot's addresses, phase counter and step.

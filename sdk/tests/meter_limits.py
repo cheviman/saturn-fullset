@@ -7,9 +7,10 @@ Description:  The performance meter's limits (#29) on the native emulator: build
               without it (#415 kept it so in libmic3d built with MIC3D_PERF=1, a build gone since #430). Its
               control, which calls cpu_perf_init() after mic3d_init(), must not.
               Control of the fields: --sdk a tree whose libmeter writes the count as it is; it must fail.
-Version:      0.2.2
+Version:      0.2.3
 Created:      03-12-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
               05-12-2026 (#29: the make build's discs)
 Author:       Sebastian Toyos
 
@@ -36,9 +37,9 @@ import buildtree
 import framecheck
 from sci_out import read_cache
 
-# SDK discs reach their program around frame 664 with the US BIOS. The fields disc waits 2004 fields and some; the
+# SDK discs reach their program near frame 855 with the US BIOS. The fields disc waits 2004 fields and some; the
 # mic3d ones some 30.
-FRAMES = {"meter_limits_fields": 2900, "meter_limits_mic3d": 1200, "meter_limits_mic3d_control": 1200}
+FRAMES = {"meter_limits_fields": 3080, "meter_limits_mic3d": 1380, "meter_limits_mic3d_control": 1380}
 
 # #29: the make build's discs (meter_limits/make/Makefile), and what a disc folder holds beside IP.BIN and the
 # program, as build.post.iso-cue.mk writes them: the native boots none without them.

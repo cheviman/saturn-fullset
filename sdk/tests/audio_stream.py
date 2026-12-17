@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.3.4
+Version:      0.3.5
 Created:      30-11-2026
-Modified:     15-12-2026 (0.3.4: where the first bad header was; 0.3.3: the transfers answered WAIT;
+Modified:     16-12-2026 (0.3.5: frames counted from power on with the console drive's boot, #832),
+              15-12-2026 (0.3.4: where the first bad header was; 0.3.3: the transfers answered WAIT;
               0.3.2: read_again by its reason, #821)
               09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
@@ -82,20 +83,20 @@ sys.path.insert(0, str(REPO / "emu" / "tests" / "compare"))
 import qoa_ref  # noqa: E402
 from audio_hash import parse_wav  # noqa: E402
 
-# The discs, and the frames each runs: a disc reaches main() around frame 664 with the US BIOS, and then come the
+# The discs, and the frames each runs: a disc reaches main() near frame 855 with the US BIOS, and then come the
 # frames of its test (audio_stream_test.h) and the sound's start.
 DISCS = {
-	"loop": 1500,
-	"slave": 1500,
-	"voice": 1500,
-	"reads": 2900,
-	"late": 2950,
-	"broken": 1200,
-	"cost_master": 1600,
-	"cost_slave": 1600,
+	"loop": 1680,
+	"slave": 1680,
+	"voice": 1680,
+	"reads": 3080,
+	"late": 3130,
+	"broken": 1380,
+	"cost_master": 1780,
+	"cost_slave": 1780,
 }
 # The control's disc, built and run only for it.
-WRONG_LOOP = ("wrong_loop", 1500)
+WRONG_LOOP = ("wrong_loop", 1680)
 # The discs' runs at a time: each is an emulator.
 JOBS = 2
 
@@ -157,9 +158,9 @@ SILENCE_RUN = 8
 # The most outputs a key off's release takes to silence, at the driver's rate, the fastest.
 TAIL = 2048
 # Where a disc's own sound is looked for: after the BIOS's, whose last slot ends at output 407,272, and before
-# main(), at frame 664 or so (735 outputs a frame). The BIOS's DSP program still gives a steady -1 of 32768 there, until
+# main(), near frame 855 (735 outputs a frame). The BIOS's DSP program still gives a steady -1 of 32768 there, until
 # scsp_sound_init() clears it, so the first silence after this place is the disc's.
-BIOS_END = 600 * 735
+BIOS_END = 780 * 735
 
 # What --control noclear takes out of the driver: the store that clears, so the blocks are still counted.
 CLEAR = "\tfor (uint16_t i = count / 2; i != 0; i--)\n\t\t*d++ = 0;\n\tf->clear_done += count;\n"

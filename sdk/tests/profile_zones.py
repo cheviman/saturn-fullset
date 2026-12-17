@@ -6,9 +6,10 @@ Description:  Builds sdk/tests/profile_zones and runs its discs on the native em
               Perfetto trace, and this script checks the zones' cycles against the loops' cycles the SH7604
               hardware manual gives, the frames with the zones against those without, and the binary without
               PROFILE against the one built from main.c without the zones' lines.
-Version:      0.1.0
+Version:      0.1.1
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #693): the reference is external. The loops' cycles per iteration are the SH7604
@@ -48,9 +49,9 @@ import buildtree
 import framecheck
 
 
-# The program has run by then: SDK discs reach main() around frame 600-664 with the US BIOS, and the zones run
+# The program has run by then: SDK discs reach main() near frame 855 with the US BIOS, and the zones run
 # PROFILE_ZONES_FRAMES rounds from the first V-blank after main starts.
-FRAMES = 1200
+FRAMES = 1380
 
 # The tolerance for the zone cycles: 0.05% (the native's stated accuracy against the SH7604 tables, #114).
 TOLERANCE = Fraction(5, 10000)

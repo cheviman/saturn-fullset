@@ -4,9 +4,10 @@ Name:         blend_sample.py
 Description:  The test of sdk/samples/blend (#79): builds the sample's disc against a reference build of the SDK,
               runs it on the native emulator and checks the blended screen against the expected frame computed
               from the VDP1 and CPU blend rules.
-Version:      0.1.1
+Version:      0.1.2
 Created:      03-12-2026
-Modified:     09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 The reference for the screen is frame()'s model: the texture drawn by the VDP1 as a normal sprite, the CPU box of
@@ -174,35 +175,35 @@ def shot(run, cue, frames, folder, steps=None):
 
 
 def check_start(run, base):
-	"""Check 1: 1000 frames, no input: compare(png, 0, 0)."""
+	"""Check 1: 1180 frames, no input: compare(png, 0, 0)."""
 	cue = base / "build" / "blend.cue"
 	folder = base / "run-start"
 	try:
-		png = shot(run, cue, 1000, folder)
+		png = shot(run, cue, 1180, folder)
 	except RuntimeError as e:
 		return [f"start: {e}"]
 	return compare(png, 0, 0)
 
 
 def check_down(run, base):
-	"""Check 2: Down held from frame 1000 to 1500, shot at 1600: compare(png, 0, 240 - 64)."""
+	"""Check 2: Down held from frame 1180 to 1680, shot at 1780: compare(png, 0, 240 - 64)."""
 	cue = base / "build" / "blend.cue"
 	folder = base / "run-down"
-	steps = [(1000, 223), (1500, 255)]
+	steps = [(1180, 223), (1680, 255)]
 	try:
-		png = shot(run, cue, 1600, folder, steps)
+		png = shot(run, cue, 1780, folder, steps)
 	except RuntimeError as e:
 		return [f"down: {e}"]
 	return compare(png, 0, 240 - 64)
 
 
 def check_down_right(run, base):
-	"""Check 3: Down and Right held from 1000 to 1500, shot at 1600: compare(png, 320 - 64, 240 - 64)."""
+	"""Check 3: Down and Right held from frame 1180 to 1680, shot at 1780: compare(png, 320 - 64, 240 - 64)."""
 	cue = base / "build" / "blend.cue"
 	folder = base / "run-down-right"
-	steps = [(1000, 95), (1500, 255)]
+	steps = [(1180, 95), (1680, 255)]
 	try:
-		png = shot(run, cue, 1600, folder, steps)
+		png = shot(run, cue, 1780, folder, steps)
 	except RuntimeError as e:
 		return [f"down-right: {e}"]
 	return compare(png, 320 - 64, 240 - 64)

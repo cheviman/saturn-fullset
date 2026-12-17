@@ -4,9 +4,10 @@ Name:         sgl_window.py
 Description:  libsgl's windows in VDP1 VRAM (#509) on the native emulator: builds sdk/tests/sgl_window against a
               reference build of the sdk, runs its three discs with --sci-out and checks their lines against
               spec/sgl/sprite.md's slWindow
-Version:      0.1.0
+Version:      0.1.1
 Created:      14-12-2026
-Modified:     14-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              14-12-2026
 Author:       Sebastian Toyos
 
 What is checked, each from sprite.md's slWindow (its sentences are checked there word for word, never copied into the
@@ -37,8 +38,8 @@ from pathlib import Path
 import framecheck
 import sci_project
 
-# The program prints its 17 lines in about two seconds once the BIOS hands over, near frame 664.
-FRAMES = 1500
+# The program prints its 17 lines in about two seconds once the BIOS hands over, near frame 855.
+FRAMES = 1680
 SPRITE_MD = Path(__file__).resolve().parent.parent.parent / "spec" / "sgl" / "sprite.md"
 SAID = (
 	"The first slWindow of a frame replaces the window of tables 1 and 2 when no command came before it",

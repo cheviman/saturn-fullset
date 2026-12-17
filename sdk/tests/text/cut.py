@@ -4,9 +4,10 @@ Name:         cut.py
 Description:  Checks liblayer2d's text_vdp1_draw_cut (#379) from the text_cut disc: in every case the cut list must
               be the whole list's tables with a dot in the box, the same commands in the same order. Its control is
               text_cut_control, the cut string a dot right, where every case must fail (--control).
-Version:      0.1.0
+Version:      0.1.1
 Created:      01-12-2026
-Modified:     01-12-2026
+Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+              01-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/text/cut.py <build of the sdk>/tests/text/text_cut.cue [the emulator's options, framecheck.py's]
@@ -28,8 +29,8 @@ MAGIC = 0x43555454
 CASES = 7
 A_CASE = 12
 NO_DIFFERENCE = 0xFFFFFFFF
-# SDK discs leave the BIOS near frame 700; the cases take two frames each.
-FRAMES = 1500
+# SDK discs leave the BIOS near frame 855; the cases take two frames each.
+FRAMES = 1680
 
 
 def main(argv):

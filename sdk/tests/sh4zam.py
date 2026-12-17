@@ -5,9 +5,10 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.4.0
+Version:      0.4.1
 Created:      05-12-2026
-Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #96): the judge is sh4zam's own suite, with cglm on float as its reference, and its
@@ -45,10 +46,10 @@ import framecheck
 from libgimbal import PASS_LINE, VERDICT_LINE, build, parse_report, run_disc
 from sci_out import read_cache
 
-# The discs start about frame 691 and the slowest's last line leaves at frame 4144 (the memory suite, whose
+# The discs start near frame 855 and the slowest's last line leaves at frame 4144 with the ODE (the memory suite, whose
 # memcpy_alignment_sweep_full alone takes 1,224 frames; r11-base's chevoz_headless, 08-12-2026): FRAMES gives some
-# 1300 frames more, as it did over the complex suite's 2861 before the memory suite ran (#532).
-FRAMES = 5500
+# 1300 frames more, as it did over the complex suite's 2861 with the ODE before the memory suite ran (#532).
+FRAMES = 5680
 # The runs stop at the end of the frame of the scenario's verdict, FRAMES only the cap (#621): PASS for the suites,
 # FAIL for the control, which must fail.
 FAIL_LINE = VERDICT_LINE.format("FAIL")

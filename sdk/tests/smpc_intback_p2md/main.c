@@ -3,9 +3,10 @@
  *    Description:  INTBACK sent through smpc_smc_intback_call with port 2 in 0-byte mode (#791): the
  *                  byte's bit 7, P2MD1, reaches the SMPC and port 2's data is left out of the result
  *                  (ST-169-R1 p. 37, figure 3.11 p. 63).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      15-12-2026
- *    Modified:     15-12-2026
+ *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *                  15-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Why: before #791 the call masked IREG1 with 7FH, so P2MD 11 went out as 01 (255-byte mode) and port 2's
@@ -71,8 +72,8 @@
 #define BATCHES_MAX		3
 // The shots: port 2 in 15-byte mode, then in 0-byte mode.
 #define VARIANTS		2
-// The fields waited before the first shot, for the pads smpc_intback_p2md.py sets at frame 800 (the SDK's discs start
-// about frame 664): 300 fields leave 100 frames over, and the run stops on the last line.
+// The fields waited before the first shot, for the pads smpc_intback_p2md.py sets at frame 980 (the SDK's discs start
+// near frame 855): 300 fields leave 100 frames over, and the run stops on the last line.
 #define START_FIELDS		300
 // The OREGs of a peripheral batch shown: all of OREG0-31.
 #define OREGS_SHOWN		32

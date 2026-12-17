@@ -5,9 +5,10 @@ Description:  Builds sdk/tests/sound_stream, runs the five discs it makes in the
               checks the audio it writes and the results the program leaves in VDP2 VRAM: the samples
               come out as they were generated, interpolated, the ring wraps, and the controls play only
               the first part, and without interpolation.
-Version:      0.2.2
+Version:      0.2.3
 Created:      23-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #175): the test plays a sample longer than a slot's capacity through a
@@ -61,9 +62,9 @@ import sound_stream_analysis
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "emu" / "tests" / "compare"))
 from audio_hash import parse_wav  # noqa: E402
 
-# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, about frame 600-1100,
+# The frames the emulator runs: the program starts after the BIOS boots a Janus disc, near frame 855,
 # and the longest test (the loop) needs about 700 frames after that.
-RUN_FRAMES = 1800
+RUN_FRAMES = 1980
 
 # The results' offset in vdp2-vram.bin: VDP2_VRAM_ADDR(2, 0), SH-2 address 0x25E40000.
 RESULTS_OFFSET = 0x40000

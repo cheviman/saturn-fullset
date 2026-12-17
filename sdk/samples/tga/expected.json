@@ -1,5 +1,5 @@
 {
-	"frames": 900,
+	"frames": 1080,
 	"regions": [
 		{"name": "background-left", "x": 0, "y": 0, "w": 144, "h": 224, "rgb555": [8, 8, 8]},
 		{"name": "background-right", "x": 176, "y": 0, "w": 144, "h": 224, "rgb555": [8, 8, 8]},

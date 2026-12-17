@@ -4,9 +4,10 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.12.0
+Version:      0.12.1
 Created:      28-11-2026
-Modified:     09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
               09-12-2026 (0.9.2: the cell set is Janus's, first-state-cells.bin, #584)
@@ -74,7 +75,7 @@ returns to the SCU's version register, which is read-only (SCU User's Manual: VE
 it: 1, as slInitSystem leaves it. Its control, --control intback, calls slIntBackCancel before the mark: no
 frame has an INTBACK and slCheckIntBackSet gives 0, and this part must fail.
 
-The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1200 and to frame 1500, and
+The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1380 and to frame 1680, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
 field's. NTSC's field is the same time in both families when each runs on its own clock (the 320 mode's 26.8741 MHz
 and the 352 mode's 28.6364 MHz, ST-169-R1 Table 1.1; 449,204 and 478,660 cycles a field, measured on the console,
@@ -85,7 +86,7 @@ fields are the 320 family's on the 352 clock until slInitSystem writes TVMD. Its
 before #269's, given with --discs: its m704 must fail this part.
 
 slIntFunction (#547): records/intf.txt's runs are made again, one disc each (sgl_system/intf.c), and what each
-printed (into VDP2 VRAM, read in its dump at frame 1200) must be the record's line by line: the calls each step's
+printed (into VDP2 VRAM, read in its dump at frame 1380) must be the record's line by line: the calls each step's
 function counted, and where the program stopped.
 The record's functions loop a number of turns; intf.c's last what the record measured from the function's start
 mark to its end mark (its first call in the step), read here and written into intf_runs.h in the build folder,
@@ -125,7 +126,7 @@ import buildtree
 import framecheck
 from sci_out import read_cache
 
-FRAMES = 1200
+FRAMES = 1380
 
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libjanus" / "kernel" / "sys" / "first-state-cells.bin"
@@ -146,9 +147,9 @@ INTF_LINES_BYTES = 256
 # intf_f1_6400's margin (#804): the run whose mid step's function ends nearest the V-blank-out (the record: +297 to
 # its start, +66612 to the V-blank-out).
 INTF_MARGIN_RUN = "intf_f1_6400"
-# The frames --events covers: the program reaches main near 664 and its mid step started at frame 688 on the native
-# (15-12-2026); the window takes the whole program with room on both sides.
-INTF_MARGIN_FRAMES = (600, 900)
+# The frames --events covers: the program reaches main near frame 855 and its mid step started at frame 688
+# on the native (15-12-2026, with the ODE); the window takes the whole program with room on both sides.
+INTF_MARGIN_FRAMES = (780, 1080)
 # The least margin, in master cycles: about three times the most a code move alone took from it, 107 (114 to 7, a
 # variant of callback_set with the same work, sdk01-r6's s06 session on 6a27c936).
 INTF_MARGIN_MIN = 300
@@ -178,7 +179,7 @@ AUDIO_FRAME_BYTES = 8
 FIELD_SAMPLES = AUDIO_HZ * FIELD_CYCLES_320 / CLOCK_320_HZ
 FIELD_SAMPLES_352 = AUDIO_HZ * FIELD_CYCLES_352 / CLOCK_352_HZ
 # The second run's frame: the fields from FRAMES to it are compared, all of them well after slInitSystem.
-AUDIO_LATE_FRAMES = 1500
+AUDIO_LATE_FRAMES = 1680
 # A tenth of a field over the 300: the two families' fields differ by half a sample there, the field's boundaries
 # fall on a sample either way, and the 352 family on the 320 mode's clock gains 48 samples in every field.
 FIELD_TOLERANCE = FIELD_SAMPLES / 10
@@ -222,12 +223,12 @@ HWRAM_END = 0x06100000
 # The registers: COMREG, 01FH from the SMPC's base (Janus's smpc/map.h), and the mark, the SCU's VER (scu/map.h).
 COMREG_ADDRESS = SMPC_BASE + 0x01F
 MARK_ADDRESS = 0x05FE00C8
-# The frames the --events window covers in m704: the program reaches main near frame 664 (sgl_math.py, SDK discs)
+# The frames the --events window covers in m704: the program reaches main near frame 855 (sgl_math.py, SDK discs)
 # and slInitSystem lasts some 14 fields with TV_704x480 (system.md: 6,213,083 master cycles, 8 V-blank-ins); the
 # window's lines are read as they come. //? The start frame moves with the BIOS's boot of the disc: a mark that isn't
 # in the window fails the part, it isn't missed.
-ORDER_EVENTS_FROM = 600
-ORDER_EVENTS_TO = 760
+ORDER_EVENTS_FROM = 780
+ORDER_EVENTS_TO = 940
 ORDER_RUN = "704"
 # The first VDP2 write (#568): system.md's sentence, which gives TVMD's value in m704 and in m224. VDP2's registers
 # are at 05F80000H in the 27 bits --events prints (Janus's scu/map.h: VDP2() at 25F80000H), TVMD the first of them

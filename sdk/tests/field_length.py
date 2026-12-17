@@ -4,9 +4,10 @@ Name:         field_length.py
 Description:  Builds sdk/tests/field_length and runs its two discs (320 and 352 mode) on the native emulator (issue
               #197): each sums the FRT at phi/32 over 600 VBLANK-INs and prints the cycles a field takes, and this
               script checks the ticks against the console's.
-Version:      0.2.2
+Version:      0.2.3
 Created:      27-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #197): the reference is external. The ticks are the console's field, measured on a US
@@ -52,9 +53,9 @@ import framecheck
 from sci_out import parse_sci_out, read_cache
 
 
-# Frames the emulator runs: an SDK disc reaches its program at about frame 664, then twice 10 settle fields and 600
+# Frames the emulator runs: an SDK disc reaches its program near frame 855, then twice 10 settle fields and 600
 # measured ones (polled, then in the interrupt).
-FRAMES = 2100
+FRAMES = 2280
 
 # The window for the ticks: the sum is a count of whole ticks between two reads, so where the first read falls in
 # its tick can make it one more or one less than the field's cycles give. The console's own interrupt sum moved by

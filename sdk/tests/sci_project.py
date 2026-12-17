@@ -3,9 +3,10 @@ Name:         sci_project.py
 Description:  Builds a test project of sdk/tests as the repository's build of the sdk was built, runs its discs on the
               native emulator with --sci-out and gives back the lines each disc's master printed; until_args()
               stops a run on its program's last line (#621); the project links the reference tree's Janus (#622)
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     09-12-2026 (0.2.0: until_args() and run_disc's until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.0: until_args() and run_disc's until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 memalign.py's steps (#334), taken out for the start and C library tests of #497, #498 and #499, which build one
@@ -15,7 +16,7 @@ and the cmake that configured it builds the project (CMAKE in the environment ov
 A check that reads nothing but the SCI output stops its runs on its program's last line (#621): until_args(run, line)
 gives the native headless's --sci-until, and the run ends with the frame in which that line went out whole, the
 frame count only a cap. Most of a run's frames came after the program had finished (cxx_new.py: about 500 of its
-1200). The emulated machine runs the same frames up to there, so the output the check reads is the same. With
+1380). The emulated machine runs the same frames up to there, so the output the check reads is the same. With
 SATURN_SCI_UNTIL=off in the environment every run goes to its frame count, as before #621: the side of the
 comparison that shows a check's output is the same both ways.
 """

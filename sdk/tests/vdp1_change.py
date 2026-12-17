@@ -12,9 +12,10 @@ Description:  The VDP1 change disc's script (#554, #604, #593): runs sdk/tests/v
               changed one line after VBLANK-IN, fails every point (#554).
               --control runs vdp1_change_no_write, whose trials write nothing: no change may come, and the script
               must say so.
-Version:      0.2.0
+Version:      0.2.1
 Created:      10-12-2026
-Modified:     12-12-2026 (#554: every point judged against the console's answer)
+Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+              12-12-2026 (#554: every point judged against the console's answer)
 Author:       Sebastian Toyos
 """
 
@@ -25,9 +26,9 @@ import sys
 
 import framecheck
 
-# The disc boots in about 700 frames (an SDK disc's BIOS, measured at 664 on the native); its 136 trials take about
-# three fields each, about 410 fields: 1,800 frames cover them with room.
-FRAMES = 1800
+# The disc boots near frame 855 (an SDK disc's BIOS, measured at 664 on the native with the ODE); its 136 trials take
+# about three fields each, about 410 fields: 1,980 frames cover them with room.
+FRAMES = 1980
 VDP2_VRAM_SIZE = 0x80000
 # A line's worth: CEF and the mark are read in the same pass of the poll loop, so the two see the change at most a
 # pass apart, which can fall across an H-blank-in.

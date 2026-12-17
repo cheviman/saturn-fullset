@@ -8,9 +8,10 @@ Description:  Full ISO 9660 names on a disc (#248) on the native emulator: build
               fopen of every file by its name in the build's folder. Built here, each disc runs twice: its image,
               and its disc folder (<name>.cd, #70), which the emulator masters in memory, with --full-names for
               long_names; control: long_names's folder without it is refused, as satdisc refuses it in Level 1.
-Version:      0.4.0
+Version:      0.4.1
 Created:      29-11-2026
-Modified:     09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
+Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#248): the names the primary volume must hold are written here from docs/decisions.md's
@@ -35,8 +36,8 @@ import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
-# The program prints its lines a few hundred frames after the BIOS hands over at about frame 664 (file.py's 1800).
-FRAMES = 1800
+# The program prints its lines a few hundred frames after the BIOS hands over near frame 855 (file.py's 1980).
+FRAMES = 1980
 # main.c's last line, before it loops: the SCI runs stop at the end of the frame it went out in, FRAMES only the cap
 # (#621). The refusal run has no --sci-out, and so no --sci-until.
 LAST_LINE = "long_names: done"

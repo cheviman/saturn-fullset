@@ -4,9 +4,10 @@ Name:         lwram.py
 Description:  Builds sdk/tests/lwram and runs its discs on the native emulator (#39): the low work RAM allocator
               gives out blocks, and this script checks that the blocks are in the pool, that the patterns hold, and
               that the control on malloc fails exactly the checks that need low work RAM.
-Version:      0.2.2
+Version:      0.2.3
 Created:      25-11-2026
-Modified:     09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
+Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+              09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
 Why it is built this way (#39): the reference is external: TLSF's own layout read from tlsf.c and the block sizes
@@ -42,8 +43,8 @@ import framecheck
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
 
-# The program has run by then: a disc's program starts near frame 664 and waits LWRAM_WAIT_FRAMES frames.
-FRAMES = 1500
+# The program has run by then: a disc's program starts near frame 855 and waits LWRAM_WAIT_FRAMES frames.
+FRAMES = 1680
 
 # Low work RAM's base and size (map.h's LWRAM and LWRAM_SIZE).
 LWRAM_BASE = 0x00200000
