@@ -26,7 +26,7 @@ extern "C" {
 /// @addtogroup BCL
 /// @{
 
-/// @brief Decompress a block of data using RLE.
+/// @brief Decompress a block of Huffman-coded data.
 ///
 /// @param[in]  in       The input buffer.
 /// @param[out] out      The output buffer.

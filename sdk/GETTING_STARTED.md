@@ -23,8 +23,16 @@ winget install Kitware.CMake Ninja-build.Ninja
 Ubuntu or Debian:
 
 ```
+sudo apt update
 sudo apt install cmake ninja-build xz-utils
+sudo apt install libasound2t64
 ```
+
+`apt update` first: on a system just installed, apt's package lists can be missing ones (on a new WSL Ubuntu 24.04,
+`ninja-build` had no installation candidate before it). `libasound2t64` is ALSA's library, which `chevoz`, the
+emulator's window (step 4), needs to start; a desktop already has it, a server or a WSL distribution doesn't. On
+Ubuntu 22.04 and Debian 12 its name is `libasound2`. In WSL, `sudo apt install libpulse0` as well for sound: without
+it the window runs with no sound.
 
 macOS, with [Homebrew](https://brew.sh) (its installer asks to install Apple's command line tools as well):
 
@@ -154,5 +162,21 @@ its `Downloads`), the `xattr` line included. `janus run --window` opened chevoz'
 That package's compilers are x86_64 only, built on that Mac: the arm64 half of the universal folder is #19's, so an
 Apple silicon Mac has not run this page.
 
-Not run for this page: step 1's installs (CMake and Ninja were already installed on every machine), and step 5 (no
-console at hand): the SAROO step and its photo are #474's to do.
+### From a clean machine (#740)
+
+From step 1, on a system with nothing installed but what the page says, the package copied in as its download and a
+BIOS beside it, each step timed by the shell's clock:
+
+| date, machine | system | package | step 1 | steps 2 to 4 |
+| --- | --- | --- | --- | --- |
+| 17-12-2026, Ryzen 9 5900XT, 64 GB, Windows 11 Pro 26300 | Ubuntu 24.04.5 just installed in WSL (`wsl --install Ubuntu-24.04 --name janus-clean`), a user of its own, the distribution's PATH alone (CMake 3.28.3, Ninja 1.11.1 from step 1) | linux-x64, built on Ubuntu 22.04 from 6365bf5c (101,833,452 bytes, sha256 `e142e5130e042f210aeb7017c1c313745aea2060120d3091032490786ca0b90e`) | `apt update` 62 s; the install 522 s (43 packages, 78 MB); `libasound2t64` 99 s | unpack 25 s, `janus --version` answers, configure 4 s, build 6 s, `janus check` PASS 40 s, `janus run` 55 s; `janus run --window`: chevoz's window on Vulkan with "Hello, world!" |
+
+What the page lacked there and says now: `apt update` before the install (without it `ninja-build` had no
+installation candidate), and ALSA's library for the window (without it chevoz stopped at once, `SDL_Init: Failed
+loading libasound.so.2`; with it, the window ran and said it had no audio device, and with `libpulse0` too it no
+longer said so; the sound itself was not listened to).
+
+Not run for this page: Windows and macOS from a clean machine, step 1 included (CMake and Ninja were already
+installed on those machines; the Windows rows above ran in a session with its own user folders and a short PATH, on a
+Windows with other software installed), and step 5 (no console at hand): the SAROO step and its photo are #474's to
+do.

@@ -3748,6 +3748,24 @@ before opening the project, so the compile database exists. The check, on a conf
 python3 sdk/tests/clangd_test.py <clangd> <folder> <project>
 ```
 
+What an editor shows on hover over every public function (#44): clangd's hover, asked as VS Code's clangd extension
+asks for it, over each function a package's headers declare (the list is clangd's own, from a file that includes them
+all), read for a description, every parameter named in the comment and an example. Its control is a header of its
+own with a function with no comment and one with no parameter named and no example, which must be found short of
+exactly those. It reads clangd's default comment format and the one `CommentFormat: Doxygen` in `.clangd` gives:
+
+```
+python3 sdk/tests/clangd_hover.py <clangd> <package folder> <configured project> [--report <file>]
+```
+
+On the 0.1 package built from 6365bf5c with clangd 23.1 (17-12-2026): 1562 functions in 180 headers, every one with
+its description and its parameters, 792 with no example, so it exits 1 until they have one. Those with no example,
+by library: libjanus 517 of 1029, liblayer2d 105 of 111, libsgl 80 of 198, libtask 28 of 31, mic3d 27 of 53,
+libbcl 11 of 11, libcodec 10 of 11, libmeter 10 of 12, libgame2d 3 of 68, `sys/init.h` 1 of 1; libfiber, libmenu
+and its scroll menu, libtga, `crc.h` and `prng.h` have one everywhere. With `CommentFormat: Doxygen` the two functions
+whose comment names two parameters in one `@param` (`cpu_divu_64_32_set`, `cpu_divu_fix16_split`) lose those two
+from the hover.
+
 The check that an install builds what the repository builds:
 
 ```
