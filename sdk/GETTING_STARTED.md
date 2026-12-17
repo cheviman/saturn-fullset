@@ -176,5 +176,7 @@ installation candidate), and ALSA's library for the window (without it chevoz st
 loading libasound.so.2`; with it, the window ran and said it had no audio device, and with `libpulse0` too it no
 longer said so; the sound itself was not listened to).
 
-Not run for this page: step 1 on Windows and macOS (CMake and Ninja were already installed on those machines), and
-step 5 (no console at hand): the SAROO step and its photo are #474's to do.
+Not run for this page: Windows and macOS from a clean machine, step 1 included (CMake and Ninja were already
+installed on those machines; the Windows rows above ran in a session with its own user folders and a short PATH, on a
+Windows with other software installed), and step 5 (no console at hand): the SAROO step and its photo are #474's to
+do.
