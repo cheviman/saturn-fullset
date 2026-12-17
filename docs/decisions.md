@@ -12593,7 +12593,32 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - bkeep: timer 0 was already unmasked when it rose. The console leaves the bit at 1 after the interrupt was
       taken (4/4); the native's acknowledge clears it (0/4).
   - bkeep goes against #284's rule as written, that the acknowledge clears the bit. The rule that gives these three
-    rows and scu_ist's together is not known (#822 lists the disc that would separate the readings).
+    rows and scu_ist's together is #822's, below.
+
+### The SCU passes a request as it rises or at the IMS write that unmasks it; the taking clears a rise's bit (#822, 16-12-2026, 17-12-2026)
+
+- **The console** (SAROO, 4 runs a case; timer 0 on the SH-2's own vector unless said): `sdk/tests/scu_mask_chg` 0.1.0
+  (#780) and 0.2.0 (16-12-2026), `sdk/tests/scu_ist` (#284) and `sdk/tests/smpc_intback_when` (#744, the SMPC's
+  request polled in IST):
+  - passed at the IMS write that unmasks it, the bit reads 0 right after the write, with SR's mask at 15 (dir, dirnw),
+    and the request is taken when the mask opens, also when the BIOS's mask change resets the bit after it unmasks
+    (bios): a 0 written to IST leaves a request already passed;
+  - passed as it rises, the bit stays 1 until the SH-2 takes the request, and the taking clears it: scu_ist's handler
+    read 0, and smpc_intback_when, with IMS unmasked once before its first shot and SR's mask at 15, read every one of
+    its 90 statuses in IST;
+  - a rise while the request waits in the SH-2 is not passed again and stays 1; after a 0 reset the bit that rises
+    again is left by the taking (bkeep and bkpnw: their handler read 1);
+  - a source taken is not passed again until IMS is written (ack).
+  The native does all of it (`system_bus.cpp`, "THE SCU'S REQUEST TO THE CPU"). Open, with the console trip that
+  would tell, in #843: the hold's reach and end, and the masking IMS write's withdraw.
+- ✖ **Dead (17-12-2026): a rise passed with SR's mask above its level reads 0 at once.** It was b903a105's, the
+  unmask's rule applied to the rise, unmeasured. On the native it lost the first shot's status of
+  smpc_intback_when (29 of 30, the console 30 of 30) and of smpc_intback_p2md (P2MD 00: no status, in round r9's
+  join on Windows and Linux).
+- **Measured** (Windows, BIOS 1.01a, 17-12-2026): smpc_intback_when 30/30/30 and smpc_intback_p2md PASS with the
+  rule; scu_mask_chg 0.2.0's and scu_dma_off's console discs give the same page as before it, with either drive;
+  51 SDK discs, every frame's hash for 2400 frames, none moved; emu's ctest 86 of 86, with
+  `rise_kept_until_taken` and `rise_while_waiting_stays` failing on the rule before.
 
 ### smpc_smc_claim is the library's own (#806, 15-12-2026)
 
