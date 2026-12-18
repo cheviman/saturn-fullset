@@ -171,13 +171,22 @@ BIOS beside it, each step timed by the shell's clock:
 | date, machine | system | package | step 1 | steps 2 to 4 |
 | --- | --- | --- | --- | --- |
 | 17-12-2026, Ryzen 9 5900XT, 64 GB, Windows 11 Pro 26300 | Ubuntu 24.04.5 just installed in WSL (`wsl --install Ubuntu-24.04 --name janus-clean`), a user of its own, the distribution's PATH alone (CMake 3.28.3, Ninja 1.11.1 from step 1) | linux-x64, built on Ubuntu 22.04 from 6365bf5c (101,833,452 bytes, sha256 `e142e5130e042f210aeb7017c1c313745aea2060120d3091032490786ca0b90e`) | `apt update` 62 s; the install 522 s (43 packages, 78 MB); `libasound2t64` 99 s | unpack 25 s, `janus --version` answers, configure 4 s, build 6 s, `janus check` PASS 40 s, `janus run` 55 s; `janus run --window`: chevoz's window on Vulkan with "Hello, world!" |
+| 18-12-2026, the same PC | Windows Sandbox: Windows 11 Enterprise 26100, 4 GB, a fresh user, PowerShell 5.1, the package and the BIOS in a mapped folder | windows-x64: e8c6cb64's package with the zip dates of 26a6cee5 (#886) (193,121,683 bytes, sha256 `93026f3d695cf56973e63838a7e307c2cb6ab5ab73ea64a03e4b3cb194ffb065`) | no winget in the Sandbox: CMake 4.2.3's `.msi` downloaded 405 s and installed 160 s, Ninja 1.13.2's zip 5 s | unpack 92 s, `janus --version` answers, configure 2 s, build 4 s, `janus check` PASS 10 s, `janus run` 9 s; `janus run --window`: see below |
 
 What the page lacked there and says now: `apt update` before the install (without it `ninja-build` had no
 installation candidate), and ALSA's library for the window (without it chevoz stopped at once, `SDL_Init: Failed
 loading libasound.so.2`; with it, the window ran and said it had no audio device, and with `libpulse0` too it no
 longer said so; the sound itself was not listened to).
 
-Not run for this page: Windows and macOS from a clean machine, step 1 included (CMake and Ninja were already
-installed on those machines; the Windows rows above ran in a session with its own user folders and a short PATH, on a
-Windows with other software installed), and step 5 (no console at hand): the SAROO step and its photo are #474's to
-do.
+On Windows the Sandbox found two things the earlier rows had missed:
+- The first package's build failed. The zip held the commit's UTC time as local time, so west of UTC its files came
+  out in the future and CMake re-ran until ninja gave up. The row is from the package that fixed it (#886).
+- chevoz's window opened black and closed. The Sandbox's GPU is the host's RTX 3090, paravirtualized, and it lost
+  the Direct3D 12 device before the first frame (DXGI_ERROR_DEVICE_HUNG). chevoz then crashed inside SDL instead of
+  saying so (#887), and janus called the crash "did not start" (#888).
+- The same chevoz on Direct3D 12's software adapter (WARP) booted the disc in the Sandbox. On the host it ran on
+  both the RTX 3090 and WARP.
+- Why the Sandbox's adapter loses the device is not known.
+
+Not run for this page: macOS from a clean machine, step 1 included (CMake and Ninja were already installed on that
+Mac), and step 5 (no console at hand): the SAROO step and its photo are #474's to do.
