@@ -8,9 +8,13 @@ Description:  The VDP1 timing disc's script (#428): runs sdk/tests/vdp1_timing's
               tolerance of the console's figures (CONSOLE, from the disc's pages on a SAROO console, #428).
               --control runs vdp1_timing_no_end, whose lists have no draw end command: every run must time out,
               and the script must say so.
-Version:      0.2.1
+              --parts runs the second disc, vdp1_timing_parts (#524): what the first didn't draw. Its cases wait for
+              the console's figures, so they are printed; the four the first disc has too must give the figures
+              already known, and every case must leave the dots its shape covers (PARTS_DOTS).
+Version:      0.3.0
 Created:      03-12-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     18-12-2026 (0.3.0: --parts, #524),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               06-12-2026
 Author:       Sebastian Toyos
 """
@@ -83,15 +87,49 @@ NOT_COMPARED = {
 }
 
 
+# ---------- The second disc (#524) ----------
+# Its frames: the disc's 72 cases, with the frame buffer cleared before each and counted after it; the control adds its
+# 216 runs' time outs, about nine fields each (3,600 frames were short for it).
+PARTS_FRAMES = 3600
+PARTS_CONTROL_FRAMES = 5400
+# Its cases that #428's disc has too: the control that the second disc gives the figures already known.
+PARTS_CONTROLS = ("END", "SKIP_16", "POLY_64", "SPR64_M0")
+# The dots a case's parts cover in the frame buffer (they are all drawn at the same place), worked out from the shapes of
+# vdp1_timing_parts.h and not from an emulator's run: a case that draws something else times something else.
+# DST_SHY, DST_DIAM, POLY_SHY and POLY_DIAM have slanted lines, whose dots depend on the VDP1's line walk: printed, not
+# compared. SPR64_SHAD's shadow only changes dots with their MSB set (ST-013-R3 6.4), and the frame buffer is cleared.
+PARTS_DOTS = {
+	"END": 0, "SKIP_16": 0, "POLY_64": 64 * 64, "SPR64_M0": 64 * 64,
+	"SCL_64": 64 * 64, "SCL_32": 32 * 32, "SCL_W32": 32 * 64, "SCL_H32": 64 * 32, "SCL_W16": 16 * 64,
+	"SCL_W8": 8 * 64, "SCL_W128": 128 * 64, "SCL_H128": 64 * 128, "SCL_128": 128 * 128, "SCL_ZP32": 32 * 32,
+	"SCL_W32_HS": 32 * 64, "SCL_W16_HS": 16 * 64, "SCL_W8_HS": 8 * 64, "SCL_W16_M1": 16 * 64, "SCL_W16_M4": 16 * 64,
+	"SCL_W16_M5": 16 * 64, "SCL_W8_M5": 8 * 64, "SCL_W8_M5HS": 8 * 64, "SCL_96_48": 96 * 48, "SCL_S16": 16 * 16,
+	"SCL_STRAD": 32 * 64, "SCL_ENTER0": 72 * 64, "SCL_ENTER1": 72 * 64, "SCL_GAP64": 32 * 64,
+	"SPR64_SHAD": 0, "SPR_STRAD": 32 * 64, "SPR64_TRANS": 0, "SPR64_ECD0": 64 * 64, "SPR64_END": 14 * 64,
+	"DST_64": 64 * 64, "DST_16": 16 * 16, "DST_W32": 32 * 64, "DST_SHX": 64 * 64, "POLY_SHX": 64 * 64,
+	"LINE_H16": 16, "LINE_H64": 64, "LINE_H256": 256, "LINE_V64": 64, "LINE_D64": 64, "LINE_GOUR": 64, "LINE_OUT": 0,
+	"PLINE_64": 4 * 63,
+	"UC_ALL": 64 * 64, "UC_LEFT": 32 * 64, "UC_RIGHT": 32 * 64, "UC_FAR": 0, "UC_LEFT_OUT": 32 * 64,
+	"UC_LEFT_PC1": 32 * 64, "UC_SPR": 64 * 64, "UC_DST": 64 * 64, "POLY64_MON": 64 * 64, "SPR64_MON": 64 * 64,
+	"POLY64_8B": 64 * 64, "POLY128_8B": 128 * 128, "SPR64_8B": 64 * 64, "SCL_W32_8B": 32 * 64, "DST_64_8B": 64 * 64,
+	"POLY64_R16": 64 * 64, "SPR64_R16": 64 * 64, "POLY64_R8": 64 * 64,
+	"POLY64_DI0": 64 * 32, "SPR64_DI0": 64 * 32, "DST_64_DI0": 64 * 32, "POLY64_DI1": 64 * 32,
+}
+PARTS_DOTS_NOT_COMPARED = ("DST_SHY", "DST_DIAM", "POLY_SHY", "POLY_DIAM")
+
+
 def tolerance(least, reads):
 	"""One pass of a run's poll loop, its cycles over its reads: a draw end is seen at the read after it, so a
 	figure is the end to within one pass, the console's and the emulator's each."""
 	return least // max(reads, 1)
 
 
-def parse_header(path):
-	"""The defines and the cases of vdp1_timing_test.h."""
+def parse_header(path, parts=None):
+	"""The defines and the cases of vdp1_timing_test.h; with parts, its cases from vdp1_timing_parts.h."""
 	text = pathlib.Path(path).read_text(encoding="utf-8")
+	if parts:
+		# The second disc's header stands in place of the first's cases, and its defines come last.
+		text = re.sub(r"^\s*CASE\(.*$", "", text, flags=re.M) + pathlib.Path(parts).read_text(encoding="utf-8")
 	defines = {}
 	for m in re.finditer(r"^#define\s+(VT_\w+)\s+(0x[0-9A-Fa-f]+|\d+)UL?\b", text, re.M):
 		defines[m.group(1)] = int(m.group(2), 0)
@@ -103,7 +141,8 @@ def parse_header(path):
 	defines["VT_W_TIMELINE"] = defines["VT_W_RUNS"] + defines["VT_RUN_WORDS"] * runs
 	defines["VT_W_TIMELINE_COUNT"] = defines["VT_W_TIMELINE"] + 2 * defines["VT_TIMELINES"] * defines["VT_TIMELINE_ENTRIES"]
 	defines["VT_W_DONE"] = defines["VT_W_TIMELINE_COUNT"] + defines["VT_TIMELINES"]
-	defines["VT_RECORD_WORDS"] = defines["VT_W_DONE"] + 1
+	defines["VT_W_DOTS"] = defines["VT_W_DONE"] + 1
+	defines["VT_RECORD_WORDS"] = defines["VT_W_DOTS"] + (defines["VT_CASE_COUNT"] if parts else 0)
 	timelines = [defines["VT_TIMELINE_CASE_%d" % t] for t in range(defines["VT_TIMELINES"])]
 	return defines, cases, timelines
 
@@ -121,12 +160,17 @@ def main(argv=None):
 	parser.add_argument("build", help="the folder with vdp1_timing.cue (build/sdk/tests/vdp1_timing)")
 	parser.add_argument("--control", action="store_true",
 		help="run vdp1_timing_no_end: every run must time out")
+	parser.add_argument("--parts", action="store_true",
+		help="the second disc, vdp1_timing_parts (#524); with --control, vdp1_timing_parts_no_end")
 	parser.add_argument("--out", default=None, help="output folder (default: <build>/vdp1_timing_out)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
 
 	here = pathlib.Path(__file__).resolve().parent
-	d, cases, timelines = parse_header(here / "vdp1_timing" / "vdp1_timing_test.h")
+	headers = here / "vdp1_timing"
+	d, cases, timelines = parse_header(headers / "vdp1_timing_test.h",
+		headers / "vdp1_timing_parts.h" if args.parts else None)
+	known = {name: CONSOLE[name] for name in PARTS_CONTROLS} if args.parts else CONSOLE
 	if len(cases) != d["VT_CASE_COUNT"]:
 		print("vdp1_timing: FAIL: the header has %d cases, VT_CASE_COUNT says %d" % (len(cases), d["VT_CASE_COUNT"]))
 		return 1
@@ -140,9 +184,13 @@ def main(argv=None):
 		print(str(e), file=sys.stderr)
 		return 2
 
-	disc = "vdp1_timing_no_end" if args.control else "vdp1_timing"
+	frames = FRAMES
+	if args.parts:
+		frames = PARTS_CONTROL_FRAMES if args.control else PARTS_FRAMES
+	disc = ("vdp1_timing_parts" if args.parts else "vdp1_timing") + ("_no_end" if args.control else "")
 	dump = out / ("dump_" + disc)
-	code, _lines, stderr = framecheck.run_emulator(run, str(build / (disc + ".cue")), FRAMES,
+	code, _lines, stderr = framecheck.run_emulator(run, str(build / (disc + ".cue")),
+		frames,
 		str(out / (disc + ".png")), dump_dir=str(dump))
 	if code != 0:
 		print(stderr, file=sys.stderr)
@@ -173,7 +221,7 @@ def main(argv=None):
 				fails.append("%s: %d of %d runs saw no draw end" % (name, len(outs), len(ticks)))
 				continue
 			cycles = [t[0] * per_tick for t in ticks]
-			console = CONSOLE.get(name)
+			console = known.get(name)
 			within = tolerance(min(cycles), ticks[0][1]) + tolerance(console[0], console[2]) if console else 0
 			note = ""
 			if console and name in NOT_COMPARED:
@@ -184,6 +232,12 @@ def main(argv=None):
 				if off > within:
 					fails.append("%s: %d-%d cycles, the console's %d-%d (within %d)" % (name, min(cycles), max(cycles),
 						console[0], console[1], within))
+			if args.parts:
+				dots = words[d["VT_W_DOTS"] + k]
+				note += "  %d dots" % dots
+				if name not in PARTS_DOTS_NOT_COMPARED and dots != PARTS_DOTS.get(name):
+					fails.append("%s: %d dots in the frame buffer, its shape covers %s" % (name, dots,
+						PARTS_DOTS.get(name)))
 			print("%-14s %9d %9d %6d  %s%s" % (name, min(cycles), max(cycles), ticks[0][1],
 				"%d-%d" % console[:2] if console else "-", note))
 		for t, k in enumerate(timelines):
@@ -208,7 +262,7 @@ def main(argv=None):
 	if fails:
 		return 1
 	print("vdp1_timing: passed (%d cases, every run saw its draw end, %d within the console's figures)" % (len(cases),
-		len([c for c in cases if c in CONSOLE and c not in NOT_COMPARED])))
+		len([c for c in cases if c in known and c not in NOT_COMPARED])))
 	return 0
 
 

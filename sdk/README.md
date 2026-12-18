@@ -2468,6 +2468,19 @@ python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing
 python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --control
 ```
 
+A second disc, `vdp1_timing_parts` (#524), times what the first one didn't draw, 72 cases on the same timed run: scaled
+sprites (shrunk and enlarged on each axis, in four colour modes, with high speed shrink, across the area's edges),
+transparent dots and end codes, distorted sprites and polygons with slanted sides or lines, lines and polylines, user
+clipping, MSB on, 8-bit and rotation frame buffers and double interlace. Four of its cases are the first disc's, the
+control that it gives the figures already known. It also counts the dots each case left in the frame buffer, on the
+console too, against the ones its shape covers: a case that draws something else times something else. Until the
+console's figures are in, the other cases are printed and not compared:
+
+```
+python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --parts
+python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --parts --control
+```
+
 When the VDP1 changes its frame buffers, for the console (#554, #604, #593): [`tests/vdp1_change`](tests/vdp1_change)
 writes FBCR's FCM and FCT at points in the display (lines 0 to 223) and through the V blank (0 to 38 lines after
 VBLANK-IN), eight trials a point, each after a list that ends at once, with interrupts off. It times the change two
