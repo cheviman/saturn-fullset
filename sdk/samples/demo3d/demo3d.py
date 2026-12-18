@@ -11,14 +11,22 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               with its clock in frames drawn, with main.c's cull and without it. Both draw the same
               DEMO_CONTROL_FRAMES frames, so the cull is right when their polygons and their last pictures are the
               same; it prints both frame rates, the cull's gain.
-Version:      0.2.0
+              With --lists it runs #871's check of the command lists: demo3d_lists, split, and demo3d_lists_master,
+              the master alone, hash each frame's command list in VDP1 VRAM; the 120 hashes, the polygons, VDP1 VRAM
+              and the last pictures must be the same, and the control, demo3d_lists_control (libmic3d's join taking
+              the slave's faces last to first), must differ. With --ab it runs #871's A/B: demo3d and demo3d_pad1 to
+              5 (the same demo, its code at other places in the cache), each split and alone, the order turned every
+              other rep, and prints the sign of split against alone rep by rep.
+Version:      0.3.0
 Created:      17-12-2026
-Modified:     17-12-2026
+Modified:     17-12-2026 (0.3.0: --lists and --ab, #871)
 Author:       Sebastian Toyos
 
     py sdk/samples/demo3d/demo3d.py <build folder with demo3d.cue> [--frames N] [--alone] [--out FOLDER]
         [emulator options]
     py sdk/samples/demo3d/demo3d.py <build folder> --cull [--frames N] [--out FOLDER] [emulator options]
+    py sdk/samples/demo3d/demo3d.py <build folder> --lists [--frames N] [--out FOLDER] [emulator options]
+    py sdk/samples/demo3d/demo3d.py <build folder> --ab [--frames N] [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -54,6 +62,8 @@ PAD_LEAD_FRAMES = 60
 CULL_FRAMES = 2100
 # The microseconds a millisecond.
 US_PER_MS = 1000
+# The A/B's placement discs besides demo3d (CMakeLists.txt's demo3d_pad1 to demo3d_pad5).
+AB_PADS = 5
 
 
 def read_header(path):
@@ -134,6 +144,122 @@ def cull(run, folder, frames, out, H):
 	return 0
 
 
+def read_list_hashes(dump_dir, H):
+	"""The per-frame FNV-1a hashes from vdp2-vram.bin, after the record; raises ValueError when missing or wrong size."""
+	path = Path(dump_dir) / "vdp2-vram.bin"
+	if not path.is_file():
+		raise ValueError(f"no vdp2-vram.bin in {dump_dir}")
+	data = path.read_bytes()
+	if len(data) != VDP2_VRAM_SIZE:
+		raise ValueError(f"vdp2-vram.bin is {len(data)} bytes, not {VDP2_VRAM_SIZE}")
+	n = H["DEMO_CONTROL_FRAMES"]
+	base = H["DEMO_RECORD_BANK"] * VDP2_BANK_SIZE + H["DEMO_RECORD_OFFSET"] + 4 * H["DEMO_LIST_HASHES_WORD"]
+	return list(struct.unpack_from(">%dI" % n, data, base))
+
+
+def lists(run, folder, frames, out, H):
+	"""#871: the VDP1 command lists are the same whether the mesh is drawn split or by the master alone."""
+	names = ("demo3d_lists", "demo3d_lists_master", "demo3d_lists_control")
+	results = {}
+	for name in names:
+		cue = folder / f"{name}.cue"
+		if not cue.is_file():
+			print(f"FAIL: no {cue}")
+			return 1
+		try:
+			r, png = run_disc(run, cue, frames, out / name, None, H)
+		except ValueError as e:
+			print(f"FAIL: {e}")
+			return 1
+		if r["frames"] != H["DEMO_CONTROL_FRAMES"]:
+			print(f"FAIL: {name} drew {r['frames']} frames of flight in {frames}, not {H['DEMO_CONTROL_FRAMES']}")
+			return 1
+		try:
+			hashes = read_list_hashes(out / name / "dump", H)
+		except ValueError as e:
+			print(f"FAIL: {e}")
+			return 1
+		results[name] = (r, png, hashes, out / name / "dump" / "vdp1-vram.bin")
+		print(f"{name}: {r['frames']} frames, polygons {r['polys_sum']} (least {r['polys_min']}, most "
+			f"{r['polys_max']}); split {r['split_frames']}, alone {r['alone_frames']} frames; "
+			f"first hash {hashes[0]:08X}")
+	split = results["demo3d_lists"]
+	master = results["demo3d_lists_master"]
+	control = results["demo3d_lists_control"]
+	if split[0]["alone_frames"] != 0 or master[0]["split_frames"] != 0:
+		print("FAIL: the discs did not draw one way each")
+		return 1
+	n = H["DEMO_CONTROL_FRAMES"]
+	differ = [i for i in range(n) if split[2][i] != master[2][i]]
+	print(f"lists: {n - len(differ)} of {n} frames the same")
+	if differ:
+		print(f"FAIL: the lists differ at frames {differ[:10]}")
+		return 1
+	polys = [k for k in ("polys_sum", "polys_min", "polys_max") if split[0][k] != master[0][k]]
+	if polys:
+		print(f"FAIL: the polygons differ: {', '.join(polys)}")
+		return 1
+	vram_same = split[3].read_bytes() == master[3].read_bytes()
+	pictures = split[1].read_bytes() == master[1].read_bytes()
+	print(f"VDP1 VRAM {'the same' if vram_same else 'differs'}; last pictures {'the same' if pictures else 'differ'}")
+	if not vram_same or not pictures:
+		print(f"FAIL: {'VDP1 VRAM' if not vram_same else ''}{' and ' if not vram_same and not pictures else ''}"
+			f"{'last pictures' if not pictures else ''} differ")
+		return 1
+	control_differ = [i for i in range(n) if control[2][i] != master[2][i]]
+	print(f"control: {len(control_differ)} of {n} frames differ")
+	if not control_differ:
+		print("FAIL: the control's lists are the master's: the comparison can't see a join out of order")
+		return 1
+	print("PASS: the same command lists split and alone")
+	return 0
+
+
+def ab(run, folder, frames, out, H):
+	"""#871's A/B: the demo split against the master alone, on every placement disc (demo3d and demo3d_pad1 to 5,
+	CMakeLists.txt), each both ways, the order turned every other rep; the sign is read rep by rep."""
+	reps = ["demo3d"] + [f"demo3d_pad{k}" for k in range(1, AB_PADS + 1)]
+	steps = [
+		{"frame": ALONE_FRAME - PAD_LEAD_FRAMES, "set": pad(0)},
+		{"frame": ALONE_FRAME, "set": pad(INPUT_A)},
+		{"frame": ALONE_FRAME + PRESS_FRAMES, "set": pad(0)},
+	]
+	input_path = out / "input.json"
+	input_path.write_text(json.dumps(steps, indent=1))
+	faster = 0
+	rows = []
+	for k, name in enumerate(reps):
+		cue = folder / f"{name}.cue"
+		if not cue.is_file():
+			print(f"FAIL: no {cue}")
+			return 1
+		order = ("split", "alone") if k % 2 == 0 else ("alone", "split")
+		got = {}
+		for way in order:
+			try:
+				r, _ = run_disc(run, cue, frames, out / name / way, input_path if way == "alone" else None, H)
+			except ValueError as e:
+				print(f"FAIL: {e}")
+				return 1
+			n = r["split_frames"] if way == "split" else r["alone_frames"]
+			if n != r["frames"] or n == 0:
+				print(f"FAIL: {name} {way}: {n} of {r['frames']} frames drawn {way}")
+				return 1
+			fps = r["frames"] * r["rate"] / r["fields"]
+			master = (r["split_master_us"] if way == "split" else r["alone_master_us"]) / n / US_PER_MS
+			slave = r["split_slave_us"] / n / US_PER_MS if way == "split" else 0.0
+			got[way] = (fps, master, slave, r["polys_sum"] / r["frames"])
+		(sf, sm, ss, sp), (af, am, _, ap) = got["split"], got["alone"]
+		sign = "+" if sf > af else "-"
+		faster += sf > af
+		rows.append((name, order[0], sf, af, sm, ss, am, sp, ap, sign))
+		print(f"{name} ({order[0]} first): split {sf:.2f} fps, alone {af:.2f} fps ({(sf / af - 1) * 100:+.1f} %); "
+			f"master {sm:.2f} ms + slave {ss:.2f} ms split, {am:.2f} ms alone; polygons {sp:.1f} / {ap:.1f}  {sign}")
+	print(f"split faster in {faster} of {len(reps)} reps; mean split {sum(r[2] for r in rows) / len(rows):.2f} fps, "
+		f"alone {sum(r[3] for r in rows) / len(rows):.2f} fps")
+	return 0
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The 3D tech demo's frame rate and polygons on an emulator.")
 	parser.add_argument("folder", help="the build folder of the demo, with demo3d.cue")
@@ -142,6 +268,11 @@ def main():
 		help="press A in the hold: the flight is drawn by the master alone")
 	parser.add_argument("--cull", action="store_true",
 		help="the cull's control: demo3d_frames against demo3d_frames_nocull (default %d frames)" % CULL_FRAMES)
+	parser.add_argument("--lists", action="store_true",
+		help="the command lists' check: demo3d_lists against demo3d_lists_master, and its control (default %d frames)"
+		% CULL_FRAMES)
+	parser.add_argument("--ab", action="store_true",
+		help="split against alone on the placement discs, each both ways (default %d frames)" % DEFAULT_FRAMES)
 	parser.add_argument("--out", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -155,6 +286,13 @@ def main():
 	H = read_header(Path(__file__).resolve().parent / "demo3d.h")
 	out = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix="janus-demo3d-"))
 	out.mkdir(parents=True, exist_ok=True)
+	if sum((args.cull, args.lists, args.ab, args.alone)) > 1:
+		print("demo3d: --cull, --lists, --ab and --alone go one at a time")
+		return 2
+	if args.lists:
+		return lists(run, Path(args.folder).resolve(), args.frames or CULL_FRAMES, out, H)
+	if args.ab:
+		return ab(run, Path(args.folder).resolve(), args.frames or DEFAULT_FRAMES, out, H)
 	if args.cull:
 		if args.alone:
 			print("demo3d: --cull runs both discs split; not with --alone")

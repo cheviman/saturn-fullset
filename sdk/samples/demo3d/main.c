@@ -4,15 +4,15 @@
  *                  valley of hills, obelisks, pyramids, rings and floating crystals, every face lit flat by its
  *                  normal under a moon and a fill light and faded with its depth toward the sky (#574), and a
  *                  camera that flies round the valley through the rings. A model wholly outside the view is left
- *                  out by its bounding sphere; the big meshes' points are transformed by both SH-2s
- *                  (render_cpus_set's RENDER_CPUS_SPLIT, mesh by mesh); A turns the split off and on, to see what
- *                  the slave gives. The top of the screen reads the frame rate, the polygons the last frame drew
+ *                  out by its bounding sphere; the big meshes are worked out by both SH-2s, their points and their
+ *                  faces (render_cpus_set's RENDER_CPUS_SPLIT, mesh by mesh, #871); A turns the split off and on, to
+ *                  see what the slave gives. The top of the screen reads the frame rate, the polygons the last frame drew
  *                  and which CPUs; Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      17-12-2026
- *    Modified:     17-12-2026
+ *    Modified:     17-12-2026 (0.2.0: the faces split too, the command lists' check discs, #871)
  *    Author:       Sebastian Toyos
  */
 
@@ -68,6 +68,11 @@
 
 // The frame rate's tenths.
 #define TENTHS 10
+
+// A longword's bytes, most significant first, as the SH-2 holds it in memory (big endian), for the lists' hash.
+#define BYTE_BITS 8
+#define BYTE_MASK 0xFF
+#define LONG_TOP_BYTE_SHIFT 24
 
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it. Static,
 // because libmic3d holds them for the whole run.
@@ -135,6 +140,9 @@ static rgb1555_t _sky[DEMO_SCREEN_LINES];
 static volatile uint32_t _fields;
 
 static void _field_count(void *work);
+#ifdef DEMO_LIST_HASHES
+static uint32_t _list_hash(uint32_t commands);
+#endif
 static void _title_print(void);
 static void _model_make(demo_model_t *model, const mesh_t *source, fix16_vec3_t *normals, uint32_t capacity);
 static bool _model_seen(const demo_model_t *model, const fix16_mat43_t *world);
@@ -144,6 +152,21 @@ static void _sky_set(void);
 static void _scene_place(uint32_t clock);
 static void _camera_place(uint32_t clock);
 static fix16_t _fix16_whole(int32_t units);
+
+#ifdef DEMO_TEXT_PAD
+// The A/B's placement reps (#871, demo3d.py --ab): DEMO_TEXT_PAD instructions that never run, which move the code
+// linked after them, libmic3d's among it, in the SH-2's cache: its 64 entries are picked by address bits 9 to 4
+// (SH7604 hardware manual 8.1, p.213), and the native charges the cache's misses.
+__attribute__((noinline)) void
+demo_text_pad(void)
+{
+	__asm__ volatile (".rept " STRINGIFY(DEMO_TEXT_PAD) "\n\tnop\n\t.endr");
+}
+
+// Never true, and the compiler can't know it: the call keeps the pad in the program (the linker drops what nothing
+// reaches).
+static volatile bool _pad_run = false;
+#endif
 
 void
 user_init(void)
@@ -201,8 +224,13 @@ main(void)
 	_model_make(&_ring, &ring, _ring_normals, RING_POLYGONS);
 	_model_make(&_crystal, &crystal, _crystal_normals, CRYSTAL_POLYGONS);
 
-	// Both SH-2s from the first frame: libmic3d starts the job system on the slave (render_cpus_set).
+	// Both SH-2s from the first frame: libmic3d starts the job system on the slave (render_cpus_set). The command
+	// lists' check starts one of its discs on the master alone (CMakeLists.txt's demo3d_lists_master).
+#ifdef DEMO_START_MASTER
+	render_cpus_t cpus = RENDER_CPUS_MASTER;
+#else
 	render_cpus_t cpus = RENDER_CPUS_SPLIT;
+#endif
 	render_cpus_set(cpus);
 
 	input_init();
@@ -222,6 +250,11 @@ main(void)
 	for (uint32_t i = 0; i < DEMO_RECORD_WORDS; i++) {
 		RECORD[i] = 0;
 	}
+#ifdef DEMO_LIST_HASHES
+	for (uint32_t i = 0; i < DEMO_CONTROL_FRAMES; i++) {
+		RECORD[DEMO_LIST_HASHES_WORD + i] = 0;
+	}
+#endif
 	RECORD[DEMO_W_POLYS_MIN] = UINT32_MAX;
 
 	const uint8_t rate = vdp2_tvmd_refresh_rate_get();
@@ -239,6 +272,12 @@ main(void)
 	bool readout_due = true;
 
 	_title_print();
+
+#ifdef DEMO_TEXT_PAD
+	if (_pad_run) {
+		demo_text_pad();
+	}
+#endif
 
 	while (true) {
 		input_update();
@@ -289,8 +328,8 @@ main(void)
 			if (!_model_seen(_draw_models[i], &_worlds[i])) {
 				continue;
 			}
-			//? Split, only meshes of DEMO_SPLIT_POINTS or more (decisions.md, #115): libmic3d gives the slave only the
-			//? points (#666's notes propose the faces too), and lit flat even those are slower split on the native.
+			// Split, only meshes of DEMO_SPLIT_POINTS or more (decisions.md, #115): the hand-off costs more than a small
+			// mesh's work.
 			if (cpus == RENDER_CPUS_SPLIT) {
 				render_cpus_set((mesh->points_count >= DEMO_SPLIT_POINTS) ? RENDER_CPUS_SPLIT : RENDER_CPUS_MASTER);
 			}
@@ -315,6 +354,10 @@ main(void)
 		if (holding) {
 			RECORD[DEMO_W_HOLD_POLYS] = polygons;
 		} else if (counting) {
+#ifdef DEMO_LIST_HASHES
+			// The list the VDP1 was given this frame, in its VRAM after vdp1_sync_wait (#871)
+			RECORD[DEMO_LIST_HASHES_WORD + RECORD[DEMO_W_FRAMES]] = _list_hash(polygons);
+#endif
 			RECORD[DEMO_W_FRAMES]++;
 			RECORD[DEMO_W_FIELDS] = _fields - clock_start;
 			RECORD[DEMO_W_POLYS_SUM] += polygons;
@@ -401,6 +444,30 @@ _field_count(void *work __unused)
 }
 
 // The title the hold shows, centred.
+#ifdef DEMO_LIST_HASHES
+// FNV-1a over the frame's command tables in VDP1 VRAM, libmic3d's fixed ones and its commands, a longword at a time
+// in memory order (demo3d.h, as mic3d's dual.c hashes them).
+static uint32_t
+_list_hash(uint32_t commands)
+{
+	const volatile uint32_t * const src = (const volatile uint32_t *)VDP1_VRAM(0);
+	const uint32_t words = ((DEMO_LIST_FIXED_TABLES + commands) * DEMO_CMDT_BYTES) / sizeof(uint32_t);
+
+	uint32_t h = DEMO_FNV_OFFSET;
+
+	for (uint32_t w = 0; w < words; w++) {
+		const uint32_t word = src[w];
+
+		for (int32_t shift = LONG_TOP_BYTE_SHIFT; shift >= 0; shift -= BYTE_BITS) {
+			h ^= (word >> shift) & BYTE_MASK;
+			h *= DEMO_FNV_PRIME;
+		}
+	}
+
+	return h;
+}
+#endif
+
 static void
 _title_print(void)
 {
