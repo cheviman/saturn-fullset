@@ -11,9 +11,9 @@
  *                  whole turn of the path (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.5
+ *    Version:      0.2.6
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
+ *    Modified:     18-12-2026 (0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
  *                  #891; 0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
  *                  means' row averages a whole turn of the path, #871; 0.2.1: the means' row, a second's mean of each
  *                  SH-2's render time, #871; 0.2.1 on #889's branch: the VDP1's variable interval, a list drawn once
@@ -836,7 +836,7 @@ _scene_place(uint32_t clock)
 		const angle_t a = (angle_t)(2 * r * slot);
 		fix16_vec3_t at;
 
-		_path_point(a, DEMO_PATH_HEIGHT, &at);
+		_path_point(a, DEMO_RING_HEIGHT, &at);
 		_draw_models[m] = &_ring;
 		_world_yaw(&_worlds[m], (angle_t)-a, at.x, at.y, at.z);
 		fix16_mat33_z_rotate(&_worlds[m].rotation, (angle_t)(clock * DEMO_RING_SPIN + r * DEMO_RING_PHASE),

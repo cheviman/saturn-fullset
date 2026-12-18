@@ -99,17 +99,17 @@ the even reps, alone first on the odd), and each rep's sign and the means. About
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
 FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by
-frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 13273 polygons, first hash 4807DF3F (FD8B2B57 before
-#893's sort, 12587 and C570A725 before #889's back face test). Its controls must differ: `demo3d_lists_control`, the
+frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 13193 polygons, first hash 606C8B97 (4807DF3F before
+the rings' height, FD8B2B57 before #893's sort, 12587 and C570A725 before #889's back face test). Its controls must differ: `demo3d_lists_control`, the
 slave's faces joined last to first (a copy of `render.c` made at configure time), differs in 120 of 120 frames (first
-hash 2D8D5F63);
+hash A96947C3);
 `demo3d_lists_stale`, the slave without its cache purge before its faces (a copy of `slave.c`), differs in 120 of 120
-(first hash CC5FDACD, 13309 polygons; what the stale cache reads depends on the timing). About 5 minutes.
+(first hash 4AA77111, 13228 polygons; what the stale cache reads depends on the timing). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
 frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (13273
 in all, 98 to 124 a frame) and their last pictures are the same, and the cull's frame rate is 1.79 times the other's
-(35.12 against 19.62 frames a second, both split; master 14.54 ms against 50.10 ms). Before #891's loop the VDP1's
+(35.47 against 19.62 frames a second, both split; master 14.54 ms against 50.12 ms). Before #891's loop the VDP1's
 drawing and the CPUs' work added up and the ratio was larger: 2.13 times (29.27 against 13.74) with #889's interval,
 2.32 (34.78 against 15.00) in #871's run before it, 2.12 (31.86 against 15.00) before #871 split the faces, all with
 the old back face test's 12587 polygons. Its control: a cull too narrow (the sides at tan 24.6 degrees instead of 30)
@@ -197,7 +197,16 @@ behind a far ring and the ring showed through the hill (`demo3d_frames`' first f
 the obelisks' feet (the valley is flat to 80 units from the path, the obelisks stand at 75, and the cells round them
 rise at a corner). The pyramids stand on the hills, which must still cover what is behind them. With the obelisks and
 rings by their nearest corner, besides the flicker, the ground no longer cuts their feet or the rings' lowest segments
-in frames where it did every frame. What is left: two hill faces swapping (fields 2027-2030, the same with every sort
-tried) and a 9-block one at an obelisk's foot (field 1839). Frames a second, one run of 4800 frames: 38.32 split and
-36.18 master alone, 112.5 and 112.3 polygons a frame (37.98 and 35.85 before). The console's run is read on the
-console.
+in frames where it did every frame. Frames a second, one run of 4800 frames: 38.32 split and 36.18 master alone,
+112.5 and 112.3 polygons a frame (37.98 and 35.85 before).
+
+The rings went 9 units into the valley (their centres at the path's height, 70; a ring reaches 79 from its centre), and
+a face that crosses another can't be sorted right by one depth: the ring's lowest segment and the valley face under it
+took turns in front, whichever sort (the console's J-889, "one ring flickers"; on the native, fields 1652, 2141, 2181
+and 2225 with the sort above). The rings now stand at `DEMO_RING_HEIGHT`, 90, their lowest point 11 over the ground:
+those four are gone, fields 1340-2400 have 10 frames left against 13, and none at a ring's foot. The frames disc counts
+13 against 6, all the near ring's edges moving across the screen, which the test reads as flicker too: with the rings
+higher the camera sees their lowest segments pass (frames 20-24 and 90-93, looked at one by one). What is left: two
+hill faces swapping (fields 2026-2030, the same with every sort tried), 9 and 6 blocks at an obelisk's foot (fields
+1836-1838) and a hill face behind a passing ring (field 2042). Frames a second: 38.31 split and 35.94 alone, 111.8 and
+111.6 polygons a frame. The console's run is read on the console.
