@@ -55,10 +55,13 @@ in the repository.
 ## Its check
 
 `janus check` runs the disc 1200 frames, in the hold, and compares the frame with `check/expected.png`: the title,
-the readout (`FPS --.-  POLYS 117  SPLIT`) and the valley under it. On the native (`chevoz_headless`, US BIOS 1.01a)
-frame 1200's FNV-1a hash (`--frame-hashes`) is `89e2b51d`. The control: the same check on `demo3d_frames.cue`, whose
-hold prints no readout, fails (7104 pixels differ). The frame was judged off our own emulator only, not beside the
-console or Mednafen.
+the readout (`FPS --.-  POLYS 114  SPLIT`) and the valley under it. On the native (`chevoz_headless`, US BIOS 1.01a,
+the console's drive) frame 1200's FNV-1a hash (`--frame-hashes`) is `96f9a825`. The control: the same check on
+`demo3d_frames.cue`, whose hold prints no readout, fails (7104 pixels differ). The frame was judged off our own emulator
+only, not beside the console or Mednafen. It was taken again for #893 (the frame before, `89e2b51d`, #666): #889's back
+face test fills the faces the old one dropped at the right of the valley (1994 pixels, and `POLYS 118`), and the rings
+at `DEMO_RING_HEIGHT` put the near ring 20 units higher, its top past the top of the screen, and 4 faces fewer drawn
+(`POLYS 114`; whether off the screen or turned away at the new angle wasn't told apart); the disc of #889's back face test alone fails the new frame (8514 pixels differ).
 
 ## What it does on the native
 
@@ -99,16 +102,17 @@ the even reps, alone first on the odd), and each rep's sign and the means. About
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
 FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by
-frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 13273 polygons, first hash FD8B2B57 (12587 and C570A725
-before #889's back face test). Its controls must differ: `demo3d_lists_control`, the slave's faces joined last to
-first (a copy of `render.c` made at configure time), differs in 120 of 120 frames (first hash 87F9AF9F);
+frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 13193 polygons, first hash 606C8B97 (4807DF3F before
+the rings' height, FD8B2B57 before #893's sort, 12587 and C570A725 before #889's back face test). Its controls must differ: `demo3d_lists_control`, the
+slave's faces joined last to first (a copy of `render.c` made at configure time), differs in 120 of 120 frames (first
+hash A96947C3);
 `demo3d_lists_stale`, the slave without its cache purge before its faces (a copy of `slave.c`), differs in 120 of 120
-(first hash 5DAC1EC6, 13475 polygons; what the stale cache reads depends on the timing). About 5 minutes.
+(first hash 4AA77111, 13228 polygons; what the stale cache reads depends on the timing). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
 frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (13273
 in all, 98 to 124 a frame) and their last pictures are the same, and the cull's frame rate is 1.79 times the other's
-(34.95 against 19.57 frames a second, both split; master 14.65 ms against 50.23 ms). Before #891's loop the VDP1's
+(35.47 against 19.62 frames a second, both split; master 14.54 ms against 50.12 ms). Before #891's loop the VDP1's
 drawing and the CPUs' work added up and the ratio was larger: 2.13 times (29.27 against 13.74) with #889's interval,
 2.32 (34.78 against 15.00) in #871's run before it, 2.12 (31.86 against 15.00) before #871 split the faces, all with
 the old back face test's 12587 polygons. Its control: a cull too narrow (the sides at tan 24.6 degrees instead of 30)
@@ -169,7 +173,43 @@ before and after (8x8 blocks that differ from both by over 40): before, 17 frame
 the camera, motion the test reads as ghosts too). Fields 1340 to 2400 of the flight: 34 frames before (the worst 101
 and 59 blocks, ground faces gone for one frame), 22 after.
 
-What is left is the sort (#893): an obelisk's side and the flat valley face in front of it are both sorted by their
-centres, and frame to frame they swap, so the ground covers the obelisk's foot in some frames and not in others. On the
-native with #891's loop, fields 1340 to 2400, it is the worst frame left (field 2391, 33 blocks); the console's phone
-video shows something like it at the obelisks' feet.
+## The obelisks' and rings' sort (#893)
+
+What the back face test left was the sort: libmic3d draws a frame's faces far to near by one depth each, and satasset
+gives every face its centre's. An obelisk's side (220 units high) and the flat valley face in front of its foot (100
+wide) cross in depth, and frame to frame either came first, so the ground covered the foot in one frame and not the
+next: the console's T-889 and J-889 runs, the obelisk on the right as the flight reaches it. A ring dips 9 units into
+the valley and its lowest segment swapped with it the same way. The obelisks and the rings are now sorted by their
+nearest corner (`DEMO_STANDING_SORT`, `main.c`'s `_model_sort_set`, copies of their faces since satasset writes every
+face with the centre's sort, #894), so the ground they stand on never sorts in front of them; the pyramids, the crystals
+and the ground keep the centre.
+
+Measured on the native, the same check as above (8x8 blocks that differ from the frames before and after by over 40),
+against the disc before it:
+
+| Sort | `demo3d_frames`, frames with 3 blocks or more | demo3d, fields 1340-2400, frames | field 2391 (the right obelisk) |
+|---|---|---|---|
+| every face by its centre (before) | 12 | 22 | 33 blocks |
+| the ground by its farthest corner | 6 | 4 | gone |
+| the obelisks and pyramids by their nearest corner | 11 | 20 | gone |
+| the ground's flat faces alone by their farthest corner | 13 | 20 | 33 |
+| the obelisks and rings by their nearest corner (taken) | 6 | 13 | gone |
+
+The ground by its farthest corner flickers least, but it is wrong where the others are right: a hill's big face went
+behind a far ring and the ring showed through the hill (`demo3d_frames`' first frame). The flat faces alone don't reach
+the obelisks' feet (the valley is flat to 80 units from the path, the obelisks stand at 75, and the cells round them
+rise at a corner). The pyramids stand on the hills, which must still cover what is behind them. With the obelisks and
+rings by their nearest corner, besides the flicker, the ground no longer cuts their feet or the rings' lowest segments
+in frames where it did every frame. Frames a second, one run of 4800 frames: 38.32 split and 36.18 master alone,
+112.5 and 112.3 polygons a frame (37.98 and 35.85 before).
+
+The rings went 9 units into the valley (their centres at the path's height, 70; a ring reaches 79 from its centre), and
+a face that crosses another can't be sorted right by one depth: the ring's lowest segment and the valley face under it
+took turns in front, whichever sort (the console's J-889, "one ring flickers"; on the native, fields 1652, 2141, 2181
+and 2225 with the sort above). The rings now stand at `DEMO_RING_HEIGHT`, 90, their lowest point 11 over the ground:
+those four are gone, fields 1340-2400 have 10 frames left against 13, and none at a ring's foot. The frames disc counts
+13 against 6, all the near ring's edges moving across the screen, which the test reads as flicker too: with the rings
+higher the camera sees their lowest segments pass (frames 20-24 and 90-93, looked at one by one). What is left: two
+hill faces swapping (fields 2026-2030, the same with every sort tried), 9 and 6 blocks at an obelisk's foot (fields
+1836-1838) and a hill face behind a passing ring (field 2042). Frames a second: 38.31 split and 35.94 alone, 111.8 and
+111.6 polygons a frame. The console's run is read on the console.
