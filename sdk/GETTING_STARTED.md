@@ -136,6 +136,14 @@ the SAROO's SD card, for instance `ISO/mygame/`. Give the folder a name whose fi
 shares: we have seen SAROO start the first of several folders with the same beginning, whichever one was chosen. Put
 the card back, turn the console on and choose the folder in SAROO's menu.
 
+![The project's folder chosen in SAROO's menu](docs/img/saroo-menu.jpg)
+
+![The template's disc on a Model 2 Saturn: "Hello, world!" on blue](docs/img/saroo-hello.jpg)
+
+The template's disc on a Model 2 Saturn through a SAROO, 18-12-2026. The frame is the one `janus check` compares;
+the photo was taken through the console's composite output and an RCA-to-HDMI converter, which washes the yellow text
+towards white and lightens the dark blue (#658).
+
 ## Where to go next
 
 - [A project of your own](README.md#installing-and-a-project-of-your-own): debugging with gdb, VS Code, more

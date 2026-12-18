@@ -5,9 +5,10 @@ Description:  The SDK's documentation site (#662) and the check that every publi
               one command on Windows, Linux and macOS: the public headers as a program includes them, the pages
               (getting started first, the guides cut out of sdk/README.md per library, each library's reference and
               libsgl's SGL exceptions), and Doxygen over them with sdk/docs/Doxyfile.
-Version:      0.1.0
+Version:      0.1.1
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     18-12-2026 (0.1.1: a page's pictures, from sdk/docs/img, reach the site, #740),
+              13-12-2026
 Author:       Sebastian Toyos
 
     python3 sdk/docs/build.py [--doxygen PATH] [--out DIR] [--check] [--control] [--quiet]
@@ -39,6 +40,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "sdk" / "docs"
+# The pages' pictures: Doxygen finds one by its name in IMAGE_PATH and copies it next to the page.
+IMAGES = DOCS / "img"
 # The libraries whose headers are documented: this checkout's, or another's with --headers-from.
 JANUS = ROOT / "sdk" / "janus"
 
@@ -294,6 +297,14 @@ class Site:
 		if not resolved.exists():
 			self.problems.add("link", f"pages/{page}.md:{number} (from {source})", f"a link to a file that doesn't exist: {target}")
 			return words
+		if bang:
+			# A picture shows on GitHub from its path and on the site from its name in IMAGES (Doxygen's IMAGE_PATH):
+			# one kept anywhere else would show on one of them only.
+			if resolved.parent != IMAGES.resolve():
+				self.problems.add("link", f"pages/{page}.md:{number} (from {source})",
+					f"a picture outside {IMAGES.relative_to(ROOT).as_posix()}: {target}")
+				return words
+			return f"![{words}]({resolved.name})"
 		if anchor and (rel, anchor) in self.anchors:
 			return f"{bang}[{words}](@ref {self.anchors[(rel, anchor)]})"
 		if rel in self.file_pages:
@@ -508,6 +519,7 @@ def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
 		"HTML_EXTRA_STYLESHEET": " ".join(f'"{(awesome / n).as_posix()}"' for n in
 			("doxygen-awesome.css", "doxygen-awesome-sidebar-only.css")),
 		"LAYOUT_FILE": f'"{(DOCS / "DoxygenLayout.xml").as_posix()}"',
+		"IMAGE_PATH": f'"{IMAGES.as_posix()}"',
 	}
 	config = f'@INCLUDE = "{(DOCS / "Doxyfile").as_posix()}"\n' + "".join(f"{k} = {v}\n" for k, v in settings.items())
 	(out / "Doxyfile.build").write_text(config, encoding="utf-8")
