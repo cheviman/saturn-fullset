@@ -57,7 +57,7 @@ extern Music over_music;
 
 // The stage's four tile maps, back to front: loaded by useStageMaps. Named _layer, not _map as game2d.h's example
 // names its TileMap: satasset writes <symbol>_map for the map's entries, and sky_map would be both.
-//? game2d.h's loadTileMap example (level_map) collides so at file scope (s11-ember's proposal 1).
+// game2d.h's TileMapAsset lists the names satasset writes, and its examples keep clear of them (#855).
 extern TileMap sky_layer;
 extern TileMap sea_layer;
 extern TileMap cliffs_layer;

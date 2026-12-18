@@ -111,7 +111,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `drawAnimation(Sprite sprite, const Animation *animation, int x, int y, Flip flip)` — draws current frame of animation. Cost like `drawSpriteFrame` + `getAnimationFrame`.
 
 ## Tile Maps
-- `TileMapAsset` — struct describing a satasset tile map (tiles, map, palettes, dimensions, bpp).
+- `TileMapAsset` — struct describing a satasset tile map (tiles, map, palettes, dimensions, bpp). satasset's header for symbol `level` declares `level`, `level_map`, `level_palette` and `LEVEL_*` macros: name the `TileMap` otherwise (`level_layer`), or it is "conflicting types" (#855).
 - `TILE_MAP_ASSET(symbol, SYMBOL)` — macro to build a `TileMapAsset`.
 - `TileMap` — struct from `loadTileMap`; holds plane index, width, height, unloads counter.
 - `GAME_NO_TILE` — −1; returned by `getTile` outside the map.

@@ -4,9 +4,11 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.8.2
+ *    Version:      0.8.3
  *    Created:      30-11-2026
- *    Modified:     14-12-2026 (0.8.2: #604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back);
+ *    Modified:     17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
+ *                  TileMapAsset lists);
+ *                  14-12-2026 (0.8.2: #604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back);
  *                  13-12-2026 (0.8.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#720: the rotation map; #716 setFrameSync, #719 drawSpriteRotated, #717 line scroll and mosaic, #718 blend, windows and the back gradient, #721 drawSpriteBlend); 08-12-2026 (#46 the console runs the Pong at 30, the clear by polygon;
  *                  02-12: #379, #385, #406, #423 60 on the native)
@@ -320,7 +322,7 @@ typedef struct Camera {
  *
  * Cost: two subtractions a draw call.
  *
- * Example: beginCamera(camera); drawTileMap(level, 0, 0); drawSprite(hero, x, y); endCamera();
+ * Example: beginCamera(camera); drawTileMap(level_layer, 0, 0); drawSprite(hero, x, y); endCamera();
  *
  * @param camera Where the camera is: the world point at the screen's top left.
  */
@@ -1182,6 +1184,14 @@ extern void drawAnimation(Sprite sprite, const Animation *animation, int x, int 
 
 /// A tile set and its map satasset converted (saturn_add_asset's FORMAT tile4 or tile8, with CELL 16 for 16x16
 /// tiles): TILE_MAP_ASSET(level, LEVEL).
+///
+/// The names satasset writes for a tile map, with its symbol (level) and the symbol in capitals (LEVEL), so a game's
+/// own names keep clear of them (#855): the arrays \<symbol\> (the tiles), \<symbol\>_map (the map's pattern names,
+/// const uint32_t) and \<symbol\>_palette (the colours), in \<symbol\>.c; the macros \<SYMBOL\>_WIDTH,
+/// \<SYMBOL\>_HEIGHT, \<SYMBOL\>_BPP, \<SYMBOL\>_COLORS, \<SYMBOL\>_TILE_SIDE, \<SYMBOL\>_TILE_SIZE, \<SYMBOL\>_TILES,
+/// \<SYMBOL\>_PALETTES, \<SYMBOL\>_MAP_WIDTH and \<SYMBOL\>_MAP_HEIGHT, and the include guard SATASSET_\<SYMBOL\>_H,
+/// in \<symbol\>.h. A TileMap named level or level_map beside level.h is "conflicting types": the examples here
+/// name it level_layer.
 typedef struct TileMapAsset {
 	/** The tile set's pixel data, from satasset's FORMAT tile4 or tile8. */
 	const void *tiles;
@@ -1254,7 +1264,8 @@ typedef struct TileMap {
  *
  *     #include "level.h"
  *     static const TileMapAsset level_asset = TILE_MAP_ASSET(level, LEVEL);
- *     const TileMap level_map = loadTileMap(&level_asset);
+ *     static TileMap level_layer;
+ *     void startLevel(void) { level_layer = loadTileMap(&level_asset); }
  *
  * @param asset The tile map to load; its tiles, palettes and map stay where they are while it is loaded.
  * @return The loaded tile map, which shows once drawTileMap draws it.
@@ -1270,7 +1281,7 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
  *
  * Cost: up to a field.
  *
- * Example: unloadTileMaps(); level_map = loadTileMap(&level2_asset);
+ * Example: unloadTileMaps(); level_layer = loadTileMap(&level2_asset);
  */
 extern void unloadTileMaps(void);
 
@@ -1330,7 +1341,7 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  *
  * Cost: about 200 cycles. No command and no dots.
  *
- * Example: setTileMapMosaic(level, 1 + fade_step / 4);
+ * Example: setTileMapMosaic(level_layer, 1 + fade_step / 4);
  *
  * @param map Any map loaded.
  * @param size The block size in dots, 1 (none) to 16; the VDP2 has one mosaic size for all its screens.
@@ -1547,7 +1558,7 @@ extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int he
  * off the screen while a map of 8x8 tiles moves less than 88 dots across and 136 down a frame (80 and 136 with
  * 16x16 ones): a longer jump can show its old tiles for a field.
  *
- * Example: beginCamera(camera); drawTileMap(level_map, 0, 0); endCamera();
+ * Example: beginCamera(camera); drawTileMap(level_layer, 0, 0); endCamera();
  *
  * @param map A map from loadTileMap, drawn once a frame.
  * @param x The x of where the map's top-left dot goes, or where it is in the world with a camera.
@@ -1564,7 +1575,7 @@ extern void drawTileMap(TileMap map, int x, int y);
  *
  * Cost: about 300 cycles, two divisions among them.
  *
- * Example: if (getTile(level_map, x, y + 16) == TILE_FLOOR) { falling = false; }
+ * Example: if (getTile(level_layer, x, y + 16) == TILE_FLOOR) { falling = false; }
  *
  * @param map A map from loadTileMap.
  * @param x The dot's column from the map's top left.

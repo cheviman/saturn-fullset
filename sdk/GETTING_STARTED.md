@@ -123,7 +123,8 @@ on macOS.
 `janus check` runs the disc in the emulator for 1380 frames (23 seconds of the console's time) and compares the
 last frame with the one the project expects, `check/expected.png`: it prints `PASS`, or `FAIL` with the frame it got
 in `build/check/frame.png` and the differences in `build/check/diff.png`. When you change what the program draws,
-look at that frame and `janus check --accept` makes it the expected one. `janus run` runs the disc and leaves its
+look at that frame and `janus check --accept` makes it the expected one. A project of your own with no expected frame
+yet runs too, writes the frame and says "no expected frame yet": look at it and `--accept`. `janus run` runs the disc and leaves its
 last frame in `build/run/frame.png`, with no window, where a script or a machine with no screen can look at it;
 `janus run --gdb 2345` waits for a debugger
 ([the guide](README.md#installing-and-a-project-of-your-own)).

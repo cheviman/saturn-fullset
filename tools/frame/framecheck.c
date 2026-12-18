@@ -2,9 +2,10 @@
  *    Name:         framecheck.c
  *    Description:  The SDK's frame check, once (#658): sdk/tests/framecheck.py's load_expected and check_frame in C,
  *                  so janus check runs it with no Python and framecheck.py calls it through janus framecheck.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      12-12-2026
- *    Modified:     12-12-2026
+ *    Modified:     17-12-2026 (0.1.1: expected.json read apart from its png, so janus check runs with none yet, #860),
+ *                  12-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -362,7 +363,8 @@ static int fc_rgb_field(const cJSON *r, const char *key, int out[3])
 	return 1;
 }
 
-int fc_load_expected(const char *path, fc_expected *out, char *err, size_t errlen)
+/* read_png 0 leaves the reference frame unread: png_path set, ref_rgba NULL (fc_load_expected_json). */
+static int fc_load(const char *path, fc_expected *out, int read_png, char *err, size_t errlen)
 {
 	char *text;
 	cJSON *root;
@@ -543,7 +545,7 @@ int fc_load_expected(const char *path, fc_expected *out, char *err, size_t errle
 			return -1;
 		}
 		out->png_path = norm;
-		if (fc_read_png(norm, &out->rw, &out->rh, &out->ref_rgba, err, errlen) != 0) {
+		if (read_png && fc_read_png(norm, &out->rw, &out->rh, &out->ref_rgba, err, errlen) != 0) {
 			cJSON_Delete(root);
 			fc_free_expected(out);
 			return -1;
@@ -551,6 +553,23 @@ int fc_load_expected(const char *path, fc_expected *out, char *err, size_t errle
 	}
 	cJSON_Delete(root);
 	return 0;
+}
+
+int fc_load_expected(const char *path, fc_expected *out, char *err, size_t errlen)
+{
+	return fc_load(path, out, 1, err, errlen);
+}
+
+int fc_load_expected_json(const char *path, fc_expected *out, char *err, size_t errlen)
+{
+	return fc_load(path, out, 0, err, errlen);
+}
+
+int fc_load_png(fc_expected *e, char *err, size_t errlen)
+{
+	if (e->png_path == NULL || e->ref_rgba != NULL)
+		return 0;
+	return fc_read_png(e->png_path, &e->rw, &e->rh, &e->ref_rgba, err, errlen);
 }
 
 void fc_free_expected(fc_expected *e)
