@@ -2,9 +2,11 @@
  *    Name:         compress_test.h
  *    Description:  What the compression disc (#34) and sdk/tests/compress.py share: the candidates, the
  *                  destinations, the reps, the memcpy control's figures and the record's layout in VDP2 VRAM.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.1.3: the memcpy control's reference is the console's run of this disc, #850),
+ *    Modified:     18-12-2026 (0.1.4: the wrap tolerance placed between both machines' pairs, from the console's
+ *                  --old-mask run, #850),
+ *                  18-12-2026 (0.1.3: the memcpy control's reference is the console's run of this disc, #850),
  *                  17-12-2026 (0.1.2: the memcpy control's windows run at SR mask 15 and a wrap control proves the FRT's
  *                  overflow handler is out of them, #850),
  *                  08-12-2026 (0.1.1: the memcpy control's reference is the console's run of 08-12-2026)
@@ -131,19 +133,21 @@
 // COMPRESS_WRAP_TOLERANCE_TICKS of each other. With the windows at mask 14 (COMPRESS_CTL_MASK 14, compress.py
 // --old-mask) the second is a handler's ticks longer and the control must fail: a control that passes both ways
 // proves nothing.
-// Measured on the native (emu-join's chevoz_headless of 17-12-2026, 12,658 ticks a window, the same in two runs): at
-// mask 15 the wrapped window is 2 ticks longer, the extra FRC read cpu_perf's _count_read makes once it sees OVF
-// (the stop lands that much later); at mask 14 it is 24 longer, the 2 and the handler's 22. The tolerance sits at 4,
-// between the two: 0.06% of the memcpy control's difference of windows (about 6,370 ticks, whose 1% is 64).
-// //? On the console (18-12-2026, the disc built from 06398a62) the window is 12,710 ticks and the wrapped one 8 longer:
-// over this tolerance, under the native's handler. The console's handler at mask 14 isn't measured, so the console's
-// own tolerance can't be placed yet: the --old-mask disc's console run says (#850). The native's 2 against the
-// console's 8 is the native's to answer once that figure is in.
+// Measured on the native (emu-join's chevoz_headless): on 17-12-2026, 12,658 ticks a window, the wrapped one 2 longer
+// at mask 15 (the extra FRC read cpu_perf's _count_read makes once it sees OVF: the stop lands that much later) and 24
+// at mask 14 (the 2 and the handler's 22); on 18-12-2026, with main.c 0.2.4, 12,657 and 12,660 at mask 15 (3) and
+// 12,660 and 12,676 at mask 14 (16).
+// Measured on the console (18-12-2026, a Model 2 through the SAROO): the disc built from 06398a62 gives 12,710 and
+// 12,718 ticks, 8 longer at mask 15; the --old-mask disc (cue sha256 0e711669...) gives 12,713 and 12,739, 26 longer
+// at mask 14. So a pass is at most 8 (the console) and a fail at least 16 (the native's last run): the tolerance sits
+// at 12, 4 ticks from each, 0.19% of a 6,370-tick difference of windows.
+// //? The console's 8 at mask 15 against the native's 2 or 3, and the native's mask-14 figure moving from 24 to 16
+// between two builds: neither is explained; the native's to answer, not this tolerance's.
 #define COMPRESS_FRC_TICKS		65536
 #ifndef COMPRESS_CTL_MASK
 #define COMPRESS_CTL_MASK		15
 #endif
-#define COMPRESS_WRAP_TOLERANCE_TICKS	4
+#define COMPRESS_WRAP_TOLERANCE_TICKS	12
 
 // ---------- The flipped byte (#34's Done when) ----------
 
