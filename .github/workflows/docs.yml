@@ -1,48 +1,80 @@
 # Name:         docs.yml
-# Description:  The SDK's documentation site on GitHub Pages (#662): sdk/docs/build.py with Doxygen 1.18.0 (the
-#               release's Linux archive, checked by its SHA-256), then the site published as the Pages artifact.
-# Version:      0.1.0
+# Description:  The SDK's documentation site (#662): sdk/docs/build.py --check with Doxygen 1.18.0 (the release's
+#               Linux archive, checked by its SHA-256) on every push and pull request that changes what the site is
+#               made from, the site kept as the run's artifact, and published on GitHub Pages from main once the
+#               repository has Pages.
+# Version:      0.2.0
 # Created:      13-12-2026
-# Modified:     13-12-2026
+# Modified:     18-12-2026 (0.2.0: runs on pushes and pull requests, fails on any warning (#44's check), publishes
+#               only where Pages is set to GitHub Actions; actions pinned by commit)
 # Author:       Sebastian Toyos
 #
-# When it runs: by hand (Actions > Documentation site > Run workflow, or gh workflow run docs.yml --ref main). Not on
-# push yet: the repository is private until #661, and Pages on a private repository needs a paid plan. Once it is
-# public, the push trigger below is uncommented, and the repository's Settings > Pages > Source is set to "GitHub
-# Actions" once.
+# When it runs: on a push to any branch and on a pull request that changes the headers or the pages (the paths below:
+# sdk/janus holds every public header, guides.json's own READMEs and libsgl's SGL exceptions; sdk/docs the Doxyfile,
+# build.py, the stylesheet and the pictures), and by hand (gh workflow run docs.yml --ref <branch>). A link from a page
+# to a file outside these paths that stops existing is caught by the next run that does start. On a private
+# repository each run is the account's minutes (the job took 24 s on 18-12-2026, run 50342022285, billed as one), so
+# it doesn't run on pushes that can't change the site.
 #
-# The check that every public symbol is documented (#44) fails in the SDK's checks (sdk.yml, ci_checks.py), not here:
-# the site is published with whatever warnings the headers have, and their count is in the run's summary.
+# Publishing: the deploy job runs only for main, and only when the repository's Pages exists with its source set to
+# "GitHub Actions" (GET /repos/{owner}/{repo}/pages answers build_type "workflow"). On 18-12-2026 it answers 404: the
+# repository is private until #661, and Pages on a private repository needs a paid plan. What turns it on: the
+# repository made public (#661), then Settings > Pages > Source set to "GitHub Actions" once. Nothing here changes;
+# until then the deploy job is skipped, not failed, and the site is the run's artifact "docs-site".
+#
+# The check: any warning (an undocumented public symbol, a header with no @file, a broken link; sdk/docs/README.md)
+# fails the run. The site is still built, kept and, on main, published with the warnings: the failure says the
+# headers aren't done, not that the site can't go up (sdk/docs/README.md, "Publishing"). sdk.yml's ci_checks.py runs
+# the same check with the rest of the SDK's checks.
 
 name: Documentation site
 
 on:
+  push:
+    paths:
+      - sdk/janus/**
+      - sdk/docs/**
+      - sdk/GETTING_STARTED.md
+      - sdk/README.md
+      - .github/workflows/docs.yml
+  # The same paths (written twice: no YAML anchors, which older parsers of workflows refuse).
+  pull_request:
+    paths:
+      - sdk/janus/**
+      - sdk/docs/**
+      - sdk/GETTING_STARTED.md
+      - sdk/README.md
+      - .github/workflows/docs.yml
   workflow_dispatch:
-  # After #661:
-  # push:
-  #   branches: [main]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# One deployment at a time; a newer push waits rather than cancelling one half published.
+# One run per branch; a pull request's newer push cancels its older run, a branch's push waits (main's may be
+# deploying).
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOXYGEN_VERSION: 1.18.0
   # GitHub's digest of doxygen-1.18.0.linux.bin.tar.gz (the release's asset, 13-08-2026), checked on this PC on
-  # 13-12-2026 against the downloaded file.
+  # 13-12-2026 against the downloaded file, and again in WSL on 18-12-2026.
   DOXYGEN_SHA256: 14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90
 
 jobs:
-  build:
+  site:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # To ask whether the repository has Pages; publishing is the deploy job's.
+      pages: read
+    outputs:
+      deploy: ${{ steps.pages.outputs.deploy }}
     steps:
-      - uses: actions/checkout@v6
+      # Pinned by commit, not tag: a tag can be moved, and the deploy job holds a token that writes the site.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 1
 
@@ -57,21 +89,76 @@ jobs:
           tar -xzf "$RUNNER_TEMP/doxygen.tar.gz" -C "$RUNNER_TEMP"
           echo "JANUS_DOXYGEN=$RUNNER_TEMP/doxygen-${DOXYGEN_VERSION}/bin/doxygen" >> "$GITHUB_ENV"
 
-      - name: Site
+      # build.py's exit is kept for the last step, so the site and its warnings are uploaded when the check fails.
+      - name: Site and check
+        id: site
         run: |
-          python3 -u sdk/docs/build.py --out build/docs | tee build-docs.log
-          tail -n 1 build-docs.log >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          python3 -u sdk/docs/build.py --check --out build/docs 2>&1 | tee build-docs.log
+          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          if [ -f build/docs/html/index.html ]; then echo "built=true" >> "$GITHUB_OUTPUT"; fi
+          grep '^site: ' build-docs.log >> "$GITHUB_STEP_SUMMARY"
+          if [ -s build/docs/warnings.txt ]; then
+            { echo; echo "The first warnings (kind, where, text):"; echo '```'; head -n 40 build/docs/warnings.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - uses: actions/upload-pages-artifact@v5
+      # The site of every run, warnings.txt beside it. 7 MB zipped (18-12-2026); kept 3 days, since a private
+      # repository's artifacts share 500 MB with its packages.
+      - name: Keep the site
+        if: steps.site.outputs.built == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: |
+            build/docs/html
+            build/docs/warnings.txt
+          retention-days: 3
+
+      # main only, and only when Pages takes a workflow's site. A 404 (no Pages) or a branch source ("legacy") is
+      # "don't deploy": deploy-pages would fail on either.
+      - name: Pages
+        id: pages
+        if: steps.site.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! build_type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null); then build_type=none; fi
+          deploy=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" = refs/heads/main ] && [ "$build_type" = workflow ]; then
+            deploy=true
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "Pages: source '$build_type', ref $GITHUB_REF: deploy=$deploy" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pages artifact
+        if: steps.pages.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: build/docs/html
 
+      - name: Check
+        run: |
+          status='${{ steps.site.outputs.status }}'
+          if [ "$status" != 0 ]; then
+            echo "::error::sdk/docs/build.py --check exited ${status:-without running}: the warnings are in the summary and in docs-site's warnings.txt"
+            exit 1
+          fi
+
   deploy:
-    needs: build
+    needs: site
+    # After a failed check too (the site is built; see the header), never after a cancel.
+    if: ${{ !cancelled() && needs.site.outputs.deploy == 'true' }}
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time; a newer one waits rather than cancelling one half published.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
