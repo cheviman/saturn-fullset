@@ -10,9 +10,10 @@
  *                  and which CPUs; Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      17-12-2026
- *    Modified:     17-12-2026 (0.2.0: the faces split too, the command lists' check discs, #871)
+ *    Modified:     18-12-2026 (0.2.0: the faces split too, the command lists' check discs, #871; 0.2.1: the VDP1's
+ *                  variable interval, a list drawn once and the next sent after the change, #889)
  *    Author:       Sebastian Toyos
  */
 
@@ -186,6 +187,7 @@ main(void)
 	vdp1_env_default_init(&env);
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
 	vdp1_env_set(&env);
+	vdp1_sync_interval_set(DEMO_VDP1_INTERVAL);
 	vdp2_sprite_priority_set(0, DEMO_SPRITE_PRIORITY);
 
 	dbgio_init();

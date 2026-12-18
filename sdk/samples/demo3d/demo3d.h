@@ -5,9 +5,9 @@
  *                  the readout and the record demo3d.py reads from VDP2 VRAM. Lengths are whole units of libmic3d's
  *                  world (fix16 1.0), the units make_models.py writes the models in; angles are angle_t steps,
  *                  65536 a turn; times are fields (V-blanks).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      17-12-2026
- *    Modified:     17-12-2026
+ *    Modified:     18-12-2026 (0.1.1: DEMO_VDP1_INTERVAL, #889)
  *    Author:       Sebastian Toyos
  */
 
@@ -25,6 +25,16 @@
 // The sort lists, a power of two (render_sort_depth_set): 512 over 2438 units is under 5 units a list, finer than
 // the smallest model (the crystal, 44 units tall), so two faces of one model rarely share a list.
 #define DEMO_SORT_LIST_COUNT	512
+
+// The VDP1's interval (vdp1_sync_interval_set): the variable one with no cap, -1, libgame2d's. Janus's default, 0, is
+// the VDP1's 1-cycle mode, where the drawing starts again at every change of frame buffers, every field (PTMR 10B,
+// ST-013-R3 4.3, p. 44), the VDP1 fetching the command tables from VRAM as it draws (4.6, p. 53), and libmic3d's
+// render_end sends the next frame's list as soon as it is made: a list sent while the VDP1 draws the last one is drawn
+// half one and half the other, faces gone, drawn twice or out of place for a field (#889; on the native, 225 blocks
+// of 8x8 dots in one field of the flight). With -1 the drawing starts once a list, when vdp1_sync_render writes PTMR
+// 01B, the change comes at the first VBLANK-IN after it ended, and vdp1_sync_wait returns after the change, so the
+// next list goes to a VDP1 that draws nothing.
+#define DEMO_VDP1_INTERVAL	(-1)
 
 // VDP1 VRAM: Janus's default Gouraud partition (vdp1/vram.h), which libmic3d writes CMDGRDA from even for a face
 // with no Gouraud shading (the viewer sample sets it and leaves it empty), and the depth cue's tables at the start of

@@ -94,14 +94,32 @@ FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each
 frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 12587 polygons, first hash C570A725. Its controls must
 differ: `demo3d_lists_control`, the slave's faces joined last to first (a copy of `render.c` made at configure time),
 differs in 120 of 120 frames (first hash 882B0315); `demo3d_lists_stale`, the slave without its cache purge before
-its faces (a copy of `slave.c`), differs in 120 of 120 (first hash D897F3BE, 12786 polygons). About 5 minutes.
+its faces (a copy of `slave.c`), differs in 120 of 120 (first hash 27F19050, 12654 polygons; D897F3BE and 12786 in
+#871's run, before #889's interval: what the stale cache reads depends on the timing). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
 frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (12587
-in all, 90 to 119 a frame) and their last pictures are the same, and the cull's frame rate is 2.32 times the other's
-(34.78 against 15.00 frames a second, both split; master 14.31 ms against 49.72 ms; 2.12 times, 31.86 against 15.00,
-before #871 split the faces). Its control: a cull too narrow (the sides
-at tan 24.6 degrees instead of 30) fails it, 12455 polygons against 12587. That run's last pictures were the same,
-so the polygons are what catch it.
+in all, 90 to 119 a frame) and their last pictures are the same, and the cull's frame rate is 2.13 times the other's
+(29.27 against 13.74 frames a second, both split; master 14.33 ms against 49.69 ms; 2.32 times, 34.78 against 15.00,
+in #871's run before #889's interval, and 2.12 times, 31.86 against 15.00, before #871 split the faces). Its control:
+a cull too narrow (the sides at tan 24.6 degrees instead of 30) fails it, 12455 polygons against 12587. That run's
+last pictures were the same, so the polygons are what catch it.
 
 The console's numbers are measured on the console: #871's disc.
+
+## The VDP1's interval (#889)
+
+The demo takes the variable interval (`vdp1_sync_interval_set(-1)`, `DEMO_VDP1_INTERVAL`): the VDP1 draws each list
+once, the frame buffers change at the first V-blank after it ends, and the next list is sent after that change.
+Janus's default, the 1-cycle mode, draws the list in VRAM again every field and fetches it as it draws, and
+libmic3d's `render_end` sent the next list as soon as it was made: the console showed faces near the camera gone for
+a field and back (#889, the phone videos of #871's discs). The native showed it too, the same disc, every field of
+the flight from field 1340 to 2400 as a picture (save states every 25 fields): 41 fields had faces gone, doubled or
+out of place, and 39 of them came from a drawing during which the list's DMA started (the native's `--events`:
+V-blank out, the sprite end at 4DH, the SCU's level 0 started for VDP1 VRAM 80H), against 2 of the 792 drawings with
+no DMA in them (the camera's motion, which the test reads as ghosts too). With the variable interval: 0 in 1061.
+
+It costs the overlap the 1-cycle mode gave by accident, the CPUs working out a frame while the VDP1 drew the last one
+again: on the native, one run of 4800 frames each, split 34.46 frames a second before and 26.32 after, the master
+alone 30.71 and 23.76 (#891 brings the overlap back without the mix). The table above was measured before it. The
+console's frame rate with it is read from its readout on the disc of #889.
