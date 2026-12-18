@@ -94,7 +94,10 @@ __BEGIN_DECLS
  * the other in the field it was sent in, faces gone, twice or out of place
  * (#889). A program whose list changes takes a variable interval
  * (vdp1_sync_interval_set(-1), demo3d's and libgame2d's), where the drawing
- * starts once a list and vdp1_sync_wait returns after the change */
+ * starts once a list and vdp1_sync_wait returns after the change. Its meshes
+ * (render_mesh_xform) can go while the VDP1 draws the last list: they write
+ * only work RAM, and render_end is what writes VDP1 VRAM, so vdp1_sync_wait
+ * goes between the last mesh and render_end (#891, demo3d's loop) */
 /*? The other programs on libmic3d still take the automatic interval, and so
  *? does double-density interlace, where the mix is between the fields' lines:
  *? #890 */

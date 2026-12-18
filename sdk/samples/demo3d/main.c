@@ -11,9 +11,10 @@
  *                  whole turn of the path (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
+ *    Modified:     18-12-2026 (0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
+ *                  #891; 0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
  *                  means' row averages a whole turn of the path, #871; 0.2.1: the means' row, a second's mean of each
  *                  SH-2's render time, #871; 0.2.1 on #889's branch: the VDP1's variable interval, a list drawn once
  *                  and the next sent after the change, #889);
@@ -368,13 +369,22 @@ main(void)
 			}
 			render_mesh_xform(mesh, &_worlds[i]);
 		}
+		cpu_perf_stop(&master_time);
+
+		// The meshes above went while the VDP1 drew the last frame's list (#891): they write only work RAM, the
+		// command tables and the light's Gouraud tables in libmic3d's pools, and every VDP1 VRAM write waits for
+		// render_end. Here the last list's change (DEMO_VDP1_INTERVAL: at the first VBLANK-IN after its drawing ended,
+		// vdp1_sync_wait returning after it), so render_end's DMA and its subroutine link reach a VDP1 that draws nothing
+		// (#889). The master's time is the meshes and render_end, without this wait.
+		vdp1_sync_wait();
+		perf_meter_update();
+
+		cpu_perf_start(&master_time);
 		render_end();
 		cpu_perf_stop(&master_time);
 
 		vdp1_sync_render();
 		vdp1_sync();
-		vdp1_sync_wait();
-		perf_meter_update();
 
 		const uint32_t polygons = render_cmdt_count_get();
 		const uint32_t master_ticks = cpu_perf_ticks_get(&master_time);
@@ -427,7 +437,7 @@ main(void)
 			RECORD[DEMO_W_HOLD_POLYS] = polygons;
 		} else if (counting) {
 #ifdef DEMO_LIST_HASHES
-			// The list the VDP1 was given this frame, in its VRAM after vdp1_sync_wait (#871)
+			// The list the VDP1 was given this frame, in its VRAM once vdp1_sync_render saw its DMA end (#871, #891)
 			RECORD[DEMO_LIST_HASHES_WORD + RECORD[DEMO_W_FRAMES]] = _list_hash(polygons);
 #endif
 			RECORD[DEMO_W_FRAMES]++;
