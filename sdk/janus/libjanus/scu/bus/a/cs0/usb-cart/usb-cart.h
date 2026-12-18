@@ -34,6 +34,14 @@ __BEGIN_DECLS
 /// data in the internal receive buffer remaining to be read by the downstream
 /// FPGA or micro.
 /// @return true when bit 0 of FLAGS (RXF#) reads 1.
+///
+/// ### Example
+/// @code{.c}
+/// if (!usb_cart_rxf_full()) {
+/// 	// RXF# low: a byte from the host is waiting
+/// 	uint8_t value = usb_cart_byte_read();
+/// }
+/// @endcode
 static inline bool __always_inline
 usb_cart_rxf_full(void)
 {
@@ -45,6 +53,14 @@ usb_cart_rxf_full(void)
 /// @details When the @c TXE# flag is low, this indicates there is enough
 /// internal transmit buffer space available for writing data back to the host.
 /// @return true when bit 1 of FLAGS (TXE#) reads 1.
+///
+/// ### Example
+/// @code{.c}
+/// if (!usb_cart_txe_full()) {
+/// 	// TXE# low: room for a byte to the host
+/// 	usb_cart_byte_send(0x55);
+/// }
+/// @endcode
 static inline bool __always_inline
 usb_cart_txe_full(void)
 {
@@ -56,6 +72,11 @@ usb_cart_txe_full(void)
 /// @details When the @c RXF# flag is low, this indicates there is still unread
 /// data in the internal receive buffer remaining to be read by the downstream
 /// FPGA or micro.
+///
+/// ### Example
+/// @code{.c}
+/// usb_cart_rxf_wait();
+/// @endcode
 static inline void __always_inline
 usb_cart_rxf_wait(void)
 {
@@ -68,6 +89,11 @@ usb_cart_rxf_wait(void)
 ///
 /// @details When the TXE# flag is low, this indicates there is enough internal
 /// transmit buffer space available for writing data back to the host.
+///
+/// ### Example
+/// @code{.c}
+/// usb_cart_txe_wait();
+/// @endcode
 static inline void __always_inline
 usb_cart_txe_wait(void)
 {
@@ -80,6 +106,11 @@ usb_cart_txe_wait(void)
 /// @details Waits until the receive buffer has is non-empty.
 ///
 /// @returns A 8-bit value value read.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t value = usb_cart_byte_read();
+/// @endcode
 static inline uint8_t __always_inline
 usb_cart_byte_read(void)
 {
@@ -93,6 +124,11 @@ usb_cart_byte_read(void)
 /// @details Waits until the transfer buffer is not full.
 ///
 /// @param c The 8-bit value to write.
+///
+/// ### Example
+/// @code{.c}
+/// usb_cart_byte_send(0x55);
+/// @endcode
 static inline void __always_inline
 usb_cart_byte_send(uint8_t c)
 {
@@ -101,6 +137,11 @@ usb_cart_byte_send(uint8_t c)
 }
 
 /// @brief Initialize USB cart.
+///
+/// ### Example
+/// @code{.c}
+/// usb_cart_init();
+/// @endcode
 extern void usb_cart_init(void);
 
 /// @brief Reads an 8-bit value and writes an 8-bit value.
@@ -114,6 +155,11 @@ extern void usb_cart_init(void);
 /// @param c The 8-bit value to exchange.
 ///
 /// @returns The first 8-bit read value.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t received = usb_cart_byte_xchg(0xAA);
+/// @endcode
 extern uint8_t usb_cart_byte_xchg(uint8_t c);
 
 /// @brief Read a 32-bit value.
@@ -121,6 +167,11 @@ extern uint8_t usb_cart_byte_xchg(uint8_t c);
 /// @details Waits for the receive buffer to be non-empty on every byte.
 ///
 /// @returns The 32-bit read value.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t value = usb_cart_long_read();
+/// @endcode
 extern uint32_t usb_cart_long_read(void);
 
 /// @brief Write a 32-bit value.
@@ -128,6 +179,12 @@ extern uint32_t usb_cart_long_read(void);
 /// @note Waits for transfer buffer to be non-full on every byte.
 ///
 /// @param w The 32-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint32_t value; // the program's word for the host
+/// usb_cart_long_send(value); // its upper byte first
+/// @endcode
 extern void usb_cart_long_send(uint32_t w);
 
 /// @brief Use DMA to read.
@@ -139,6 +196,12 @@ extern void usb_cart_long_send(uint32_t w);
 ///
 /// @param buffer The buffer to write to.
 /// @param len    The size of @p buffer in bytes.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t buffer[USB_CART_OUT_EP_SIZE];
+/// usb_cart_dma_read(buffer, sizeof buffer);
+/// @endcode
 extern void usb_cart_dma_read(void *buffer, uint32_t len);
 
 /// @brief Use DMA to write.
@@ -150,6 +213,12 @@ extern void usb_cart_dma_read(void *buffer, uint32_t len);
 ///
 /// @param buffer The buffer to transfer.
 /// @param len    The size of @p buffer in bytes.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t payload[USB_CART_OUT_EP_SIZE]; // the program's bytes for the host
+/// usb_cart_dma_send(payload, sizeof payload);
+/// @endcode
 extern void usb_cart_dma_send(const void *buffer, uint32_t len);
 
 /// @}

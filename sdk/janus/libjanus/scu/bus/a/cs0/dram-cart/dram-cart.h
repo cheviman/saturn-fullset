@@ -57,18 +57,48 @@ typedef enum dram_cart_id {
 } dram_cart_id_t;
 
 /// @brief Initialize DRAM cart.
+///
+/// ### Example
+/// @code{.c}
+/// dram_cart_init();
+/// if (dram_cart_id_get() != DRAM_CART_ID_INVALID) {
+/// 	void *area = dram_cart_area_get();
+/// }
+/// @endcode
 extern void dram_cart_init(void);
 
 /// @brief Return base pointer for DRAM cart.
 /// @returns The base DRAM cart pointer.
+///
+/// ### Example
+/// @code{.c}
+/// dram_cart_init();
+/// if (dram_cart_id_get() != DRAM_CART_ID_INVALID) {
+/// 	uint8_t *dram = dram_cart_area_get();
+/// }
+/// @endcode
 extern void *dram_cart_area_get(void);
 
 /// @brief Obtain detected DRAM cart ID.
 /// @return The detected DRAM cart ID.
+///
+/// ### Example
+/// @code{.c}
+/// dram_cart_init();
+/// if (dram_cart_id_get() == DRAM_CART_ID_4MIB) {
+/// 	// the 32-Mbit cartridge
+/// }
+/// @endcode
 extern dram_cart_id_t dram_cart_id_get(void);
 
 /// @brief Obtain detected DRAM cart size.
 /// @return The detected DRAM cart size.
+///
+/// ### Example
+/// @code{.c}
+/// dram_cart_init();
+/// size_t size = dram_cart_size_get();
+/// @endcode
 extern size_t dram_cart_size_get(void);
 
 /// @}

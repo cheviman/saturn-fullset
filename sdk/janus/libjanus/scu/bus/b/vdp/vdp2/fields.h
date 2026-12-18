@@ -6,7 +6,8 @@
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
  *    Version:      0.6.2
  *    Created:      07-12-2026
- *    Modified:     18-12-2026 (0.6.2: examples under ### Example, which clangd's hover shows as a title, #867);
+ *    Modified:     18-12-2026 (0.6.2: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
  *                  08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531), 09-12-2026 (0.3.0:
  *                  the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's color RAM mode, RPMD
  *                  and the color offset registers; the byte groups of the priority, color calculation ratio, reduction
@@ -81,6 +82,12 @@ vdp2_fields_vram_bank(uint32_t address)
 /// @param ramctl The RAMCTL register value.
 /// @param bank The bank number 0 to 3.
 /// @return The two-bit RDBS field for that bank.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t ramctl = 0x0000;
+/// uint32_t use = vdp2_fields_rdbs_get(ramctl, 0);
+/// @endcode
 static inline uint32_t
 vdp2_fields_rdbs_get(uint16_t ramctl, uint32_t bank)
 {
@@ -92,6 +99,12 @@ vdp2_fields_rdbs_get(uint16_t ramctl, uint32_t bank)
 /// @param bank The bank number 0 to 3.
 /// @param use The RDBS value (VDP2_FIELDS_RDBS_*) to set for that bank.
 /// @return The updated RAMCTL value with that bank's field set.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t ramctl = 0x0000;
+/// ramctl = vdp2_fields_rdbs_set(ramctl, 0, VDP2_FIELDS_RDBS_CHARACTER);
+/// @endcode
 static inline uint16_t
 vdp2_fields_rdbs_set(uint16_t ramctl, uint32_t bank, uint32_t use)
 {
@@ -202,6 +215,13 @@ vdp2_fields_page_shift(bool two_words, bool two_by_two)
 /// @param address The byte address in VRAM.
 /// @param page_shift The page size as a shift (11 to 14, from vdp2_fields_page_shift).
 /// @return The address divided by the page size, the page number in all its bits.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t page_shift = vdp2_fields_page_shift(false, false);
+/// uint32_t place = vdp2_fields_map_unit_place(64); // 20000H
+/// uint32_t page = vdp2_fields_page_number(place, page_shift);
+/// @endcode
 static inline uint32_t
 vdp2_fields_page_number(uint32_t address, uint32_t page_shift)
 {
@@ -279,6 +299,11 @@ vdp2_fields_map_unit_place(uint32_t unit)
 /// @param first_page The page number of the first plane, in the low byte of the result.
 /// @param second_page The page number of the second plane, in the high byte of the result.
 /// @return The two planes' low 6 bits each, first in bits 5 to 0, second in bits 13 to 8.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t map = vdp2_fields_plane_pair(0x1A, 0x2B);
+/// @endcode
 static inline uint16_t
 vdp2_fields_plane_pair(uint32_t first_page, uint32_t second_page)
 {
@@ -484,6 +509,12 @@ vdp2_fields_pnc_supplement(uint32_t character, uint32_t palette, bool two_by_two
 /// @param control The control byte laid out as NBG0's: color count, bit map size, enable and size.
 /// @param field Receives the screen's bits in its register (CHCTLA or CHCTLB).
 /// @return The control byte's fields placed at the screen's position in the register.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t field;
+/// uint16_t bits = vdp2_fields_char_control(0, 0x13, &field);
+/// @endcode
 static inline uint16_t
 vdp2_fields_char_control(uint32_t screen, uint32_t control, uint16_t *field)
 {
@@ -512,6 +543,13 @@ vdp2_fields_char_control(uint32_t screen, uint32_t control, uint16_t *field)
 /// Whether a screen's character control is in CHCTLB (NBG2, NBG3 and RBG0) rather than CHCTLA.
 /// @param screen The screen number to test.
 /// @return true for NBG2, NBG3 and RBG0 (screen >= 2), false for NBG0 and NBG1.
+///
+/// ### Example
+/// @code{.c}
+/// if (vdp2_fields_char_control_in_b(VDP2_FIELDS_SCREEN_RBG0)) {
+/// 	// write CHCTLB
+/// }
+/// @endcode
 static inline bool
 vdp2_fields_char_control_in_b(uint32_t screen)
 {
@@ -523,6 +561,12 @@ vdp2_fields_char_control_in_b(uint32_t screen)
 /// @param screen The screen number: 0 to 3 for NBG0 to NBG3, 4 for RBG0.
 /// @param chctl The 16-bit CHCTLA or CHCTLB register value.
 /// @return The screen's character control as a byte laid out as NBG0's, other bits zero.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t chctlb = 0x0031;
+/// uint32_t control = vdp2_fields_char_control_get(3, chctlb);
+/// @endcode
 static inline uint32_t
 vdp2_fields_char_control_get(uint32_t screen, uint16_t chctl)
 {
@@ -570,6 +614,12 @@ vdp2_fields_char_control_get(uint32_t screen, uint16_t chctl)
 /// @param bgon The current BGON register value, kept where the field is not.
 /// @param screens Bits 4 to 0: the transparent display enables for NBG0 to RBG0.
 /// @return BGON with bits 12 to 8 set from screens, every other bit as bgon has it.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t bgon = 0x003F;
+/// bgon = vdp2_fields_bgon_tpon(bgon, 0x1F);
+/// @endcode
 static inline uint16_t
 vdp2_fields_bgon_tpon(uint16_t bgon, uint32_t screens)
 {
@@ -607,6 +657,12 @@ vdp2_fields_bgon_tpon(uint16_t bgon, uint32_t screens)
 /// manual gives; its CRMD1 is mode 2's, so it is taken as mode 2.
 /// @param ramctl The RAMCTL register value.
 /// @return true when CRMD's high bit is set (modes 2 and 3), false otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t ramctl = VDP2_FIELDS_RAMCTL_CRMD1 << VDP2_FIELDS_RAMCTL_CRMD_SHIFT;
+/// bool wide = vdp2_fields_crmd_four_bytes(ramctl);
+/// @endcode
 static inline bool
 vdp2_fields_crmd_four_bytes(uint16_t ramctl)
 {
@@ -659,6 +715,13 @@ vdp2_fields_crmd_four_bytes(uint16_t ramctl)
 /// The VDP2 takes the bits it has; the others are the caller's to keep or clear.
 /// @param address The VRAM byte address to convert.
 /// @return The address shifted right by one, as the table address registers hold it.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t word = vdp2_fields_word_address(VDP2_VRAM_ADDR(3, 0)); // bank 3's start, in words
+/// uint16_t high = (uint16_t)((word >> 16) & VDP2_FIELDS_RPTAU_MASK);
+/// uint16_t low = (uint16_t)(word & VDP2_FIELDS_RPTAL_MASK);
+/// @endcode
 static inline uint32_t
 vdp2_fields_word_address(uint32_t address)
 {
@@ -771,6 +834,12 @@ vdp2_fields_coefficient_number(uint32_t address, bool one_word)
 /// RxKTAOS for a coefficient's number.
 /// @param number A coefficient's table number.
 /// @return KTAOS: bits 18 to 16 of the number, a value 0 to 7.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t number = vdp2_fields_coefficient_number(0x2000, false);
+/// uint32_t ktaos = vdp2_fields_ktaos(number);
+/// @endcode
 static inline uint32_t
 vdp2_fields_ktaos(uint32_t number)
 {
@@ -781,6 +850,12 @@ vdp2_fields_ktaos(uint32_t number)
 /// @param number A coefficient's table number.
 /// @return KAst in the rotation parameter table: the low 16 bits of the number
 /// shifted left 16, so the integer part holds the value and the fraction is 0.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t number = vdp2_fields_coefficient_number(0x2000, false);
+/// uint32_t kast = vdp2_fields_kast(number);
+/// @endcode
 static inline uint32_t
 vdp2_fields_kast(uint32_t number)
 {

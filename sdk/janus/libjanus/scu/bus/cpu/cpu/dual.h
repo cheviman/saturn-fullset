@@ -56,6 +56,12 @@ typedef void (*cpu_dual_slave_entry_t)(void);
 ///
 /// @see cpu_dual_master_set
 /// @see cpu_dual_master_clear
+///
+/// ### Example
+/// @code{.c}
+/// // on the slave, when its part is done: the master runs what cpu_dual_master_set gave it
+/// cpu_dual_master_notify();
+/// @endcode
 static inline void __always_inline
 cpu_dual_master_notify(void)
 {
@@ -75,6 +81,12 @@ cpu_dual_master_notify(void)
 ///
 /// @see cpu_dual_slave_set
 /// @see cpu_dual_slave_clear
+///
+/// ### Example
+/// @code{.c}
+/// // on the master: the slave runs what cpu_dual_slave_set gave it
+/// cpu_dual_slave_notify();
+/// @endcode
 static inline void __always_inline
 cpu_dual_slave_notify(void)
 {
@@ -85,6 +97,12 @@ cpu_dual_slave_notify(void)
 ///
 /// @details This function blocks until a notification from the other CPU is
 /// received.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dual_slave_notify();
+/// cpu_dual_notification_wait(); // until the slave notifies the master back
+/// @endcode
 static inline void __always_inline
 cpu_dual_notification_wait(void)
 {
@@ -105,6 +123,13 @@ cpu_dual_notification_wait(void)
 /// address on a 4-byte boundary.
 ///
 /// @returns A pointer.
+///
+/// ### Example
+/// @code{.c}
+/// const uintptr_t top = (uintptr_t)cpu_dual_master_stack_get();
+/// const uintptr_t end = (uintptr_t)cpu_dual_master_stack_end_get();
+/// uint32_t bytes = top - end; // the master's stack, its guard's bytes at the end
+/// @endcode
 static inline void * __always_inline
 cpu_dual_master_stack_get(void)
 {
@@ -119,6 +144,13 @@ cpu_dual_master_stack_get(void)
 /// @details The stack's lowest bytes are the stack guard's (cpu/ubc.h): a write there stops the program.
 ///
 /// @returns A pointer.
+///
+/// ### Example
+/// @code{.c}
+/// const uintptr_t top = (uintptr_t)cpu_dual_master_stack_get();
+/// const uintptr_t end = (uintptr_t)cpu_dual_master_stack_end_get();
+/// uint32_t bytes = top - end; // the master's stack, its guard's bytes at the end
+/// @endcode
 static inline void * __always_inline
 cpu_dual_master_stack_end_get(void)
 {
@@ -136,6 +168,13 @@ cpu_dual_master_stack_end_get(void)
 /// address on a 4-byte boundary.
 ///
 /// @returns A pointer.
+///
+/// ### Example
+/// @code{.c}
+/// const uintptr_t top = (uintptr_t)cpu_dual_slave_stack_get();
+/// const uintptr_t end = (uintptr_t)cpu_dual_slave_stack_end_get();
+/// uint32_t bytes = top - end; // the slave's stack
+/// @endcode
 static inline void * __always_inline
 cpu_dual_slave_stack_get(void)
 {
@@ -148,6 +187,13 @@ cpu_dual_slave_stack_get(void)
 /// (`IP_SLAVE_STACK_SIZE` in the disc's `saturn_add_disc`, #194).
 ///
 /// @returns A pointer.
+///
+/// ### Example
+/// @code{.c}
+/// const uintptr_t top = (uintptr_t)cpu_dual_slave_stack_get();
+/// const uintptr_t end = (uintptr_t)cpu_dual_slave_stack_end_get();
+/// uint32_t bytes = top - end; // the slave's stack
+/// @endcode
 static inline void * __always_inline
 cpu_dual_slave_stack_end_get(void)
 {
@@ -174,6 +220,11 @@ cpu_dual_slave_stack_end_get(void)
 /// completely re-initialized.
 ///
 /// @param mode The communication mode.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_ICI);
+/// @endcode
 extern void cpu_dual_comm_mode_set(cpu_dual_comm_mode_t mode);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -186,6 +237,19 @@ extern void cpu_dual_comm_mode_set(cpu_dual_comm_mode_t mode);
 ///
 /// @see cpu_dual_master_notify
 /// @see cpu_dual_master_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void slave_done(void)
+/// {
+/// 	// on the master, when the slave calls cpu_dual_master_notify()
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_dual_master_set(slave_done);
+/// }
+/// @endcode
 extern void cpu_dual_master_set(cpu_dual_master_entry_t entry);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -198,11 +262,29 @@ extern void cpu_dual_master_set(cpu_dual_master_entry_t entry);
 ///
 /// @see cpu_dual_slave_notify
 /// @see cpu_dual_slave_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void slave_work(void)
+/// {
+/// 	// on the slave, when the master calls cpu_dual_slave_notify()
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_dual_slave_set(slave_work);
+/// }
+/// @endcode
 extern void cpu_dual_slave_set(cpu_dual_slave_entry_t entry);
 
 /// @brief Obtain which of the two CPUs this function was called on.
 ///
 /// @returns Which CPU.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_which_t which = cpu_dual_executor_get();
+/// @endcode
 static inline cpu_which_t __always_inline
 cpu_dual_executor_get(void)
 {

@@ -830,15 +830,37 @@ extern void smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback
 /// @brief Whether the VBLANK-INs from the next one on issue the INTBACK (true, as smpc_peripheral_init() leaves
 /// it) or none (false). An INTBACK already issued still ends as it would.
 /// @param on true to issue it at each VBLANK-IN.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_peripheral_intback_enable(false); // no INTBACK from the next V-blank-in on
+/// // the program's own SMPC commands
+/// smpc_peripheral_intback_enable(true);
+/// @endcode
 extern void smpc_peripheral_intback_enable(bool on);
 
 /// @brief Issues the INTBACK now, as the VBLANK-IN's handler does when it isn't deferred: for a program whose
 /// smpc_peripheral_intback_t has deferred, once a frame from its own interrupt work, or has after_callbacks, from
 /// its missed handler. Nothing while the INTBACK is off, is neither, or smpc_peripheral_init() hasn't run.
+///
+/// ### Example
+/// @code{.c}
+/// const smpc_peripheral_intback_t intback = { .status = false, .deferred = true };
+/// smpc_peripheral_intback_set(&intback);
+/// // from the program's interrupt work, once a frame
+/// smpc_peripheral_intback_issue();
+/// @endcode
 extern void smpc_peripheral_intback_issue(void);
 
 /// @brief Whether the VBLANK-INs issue the INTBACK (smpc_peripheral_intback_enable()).
 /// @return true while they do.
+///
+/// ### Example
+/// @code{.c}
+/// if (smpc_peripheral_intback_enabled()) {
+/// 	// the V-blank-ins issue the INTBACK
+/// }
+/// @endcode
 extern bool smpc_peripheral_intback_enabled(void);
 
 // Each *_get fills its structure from a peripheral of the matching ID, with buttons at 1 when

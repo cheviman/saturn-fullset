@@ -212,6 +212,17 @@ typedef struct {
 /// @param partition The partition index.
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// static bup_t bup_state;
+/// static bup_devices_t devices;
+/// bup_init(&bup_state, &devices);
+/// bup_status_t rc = bup_partition_select(BUP_DEVICE_INTERNAL, 0);
+/// if (rc != BUP_OK) {
+/// 	// handle failure
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_partition_select(bup_device_t device, uint16_t partition)
 {
@@ -230,6 +241,17 @@ bup_partition_select(bup_device_t device, uint16_t partition)
 /// @param device The device.
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// static bup_t bup_state;
+/// static bup_devices_t devices;
+/// bup_init(&bup_state, &devices);
+/// bup_status_t rc = bup_format(BUP_DEVICE_INTERNAL);
+/// if (rc != BUP_OK) {
+/// 	// handle failure
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_format(bup_device_t device)
 {
@@ -249,6 +271,14 @@ bup_format(bup_device_t device)
 /// @param[out] tb        The status structure to write to.
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// static bup_stat_t stat;
+/// if (bup_status(BUP_DEVICE_INTERNAL, 4096, &stat) == BUP_OK) {
+/// 	uint32_t free_bytes = stat.free_size;
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_status(bup_device_t device, size_t data_size, bup_stat_t *tb)
 {
@@ -271,6 +301,18 @@ bup_status(bup_device_t device, size_t data_size, bup_stat_t *tb)
 /// @param write_mode The write mode.
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// static bup_directory_t dir = { .filename = "SAVE", .language = BUP_LANG_ENGLISH };
+/// dir.data_size = 4096;
+/// static uint8_t save_data[4096];
+/// bup_status_t rc = bup_write(BUP_DEVICE_INTERNAL, &dir, save_data,
+/// 	BUP_WRITE_MODE_OVERWRITE);
+/// if (rc != BUP_OK) {
+/// 	// Handle the failed write
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_write(bup_device_t device, bup_directory_t *tb, const void *data,
     bup_write_mode_t write_mode)
@@ -292,6 +334,18 @@ bup_write(bup_device_t device, bup_directory_t *tb, const void *data,
 /// @param[out] data     The data to write to.
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// static bup_t bup_state;
+/// static bup_devices_t configs;
+/// static uint8_t save_data[4096];
+/// bup_init(&bup_state, &configs);
+/// bup_status_t rc = bup_read(BUP_DEVICE_INTERNAL, "SAVE.BIN", save_data);
+/// if (rc != BUP_OK) {
+/// 	// handle failure
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_read(bup_device_t device, const char *filename, void *data)
 {
@@ -310,6 +364,14 @@ bup_read(bup_device_t device, const char *filename, void *data)
 /// @param filename The filename
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// bup_status_t rc = bup_delete(BUP_DEVICE_INTERNAL, "SAVE.BIN");
+/// if (rc != BUP_OK) {
+/// 	// handle failure
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_delete(bup_device_t device, const char *filename)
 {
@@ -333,6 +395,15 @@ bup_delete(bup_device_t device, const char *filename)
 /// negative value is returned if @p tb_size is smaller than the number of
 /// matches found. Negating the return value yields the number of directories
 /// matched. For example, if `-5` is returned, then there are `5` directories.
+///
+/// ### Example
+/// @code{.c}
+/// bup_directory_t dirs[4];
+/// int32_t count = bup_dir(BUP_DEVICE_INTERNAL, "SAVE", 4, dirs);
+/// if (count > 0) {
+/// 	// count directories matched
+/// }
+/// @endcode
 static inline int32_t __always_inline
 bup_dir(bup_device_t device, const char *filename, uint16_t tb_size,
     bup_directory_t *tb)
@@ -353,6 +424,15 @@ bup_dir(bup_device_t device, const char *filename, uint16_t tb_size,
 /// @param[in] data     The data to verify.
 ///
 /// @returns The status.
+///
+/// ### Example
+/// @code{.c}
+/// static const uint8_t save_data[] = {0x01, 0x02, 0x03};
+/// bup_status_t status = bup_verify(BUP_DEVICE_INTERNAL, "SAVE", save_data);
+/// if (status != BUP_OK) {
+/// 	// verification failed
+/// }
+/// @endcode
 static inline bup_status_t __always_inline
 bup_verify(bup_device_t device, const char *filename, const void *data)
 {
@@ -372,6 +452,14 @@ bup_verify(bup_device_t device, const char *filename, const void *data)
 /// @param[out] tb   The date.
 ///
 /// @see bup_directory_t
+///
+/// ### Example
+/// @code{.c}
+/// extern const bup_dir_date_t written; // a directory entry's date
+/// bup_date_t date;
+/// bup_date_get(written, &date);
+/// uint32_t year = 1980 + date.year;
+/// @endcode
 static inline void __always_inline
 bup_date_get(bup_dir_date_t date, bup_date_t *tb)
 {
@@ -385,6 +473,15 @@ bup_date_get(bup_dir_date_t date, bup_date_t *tb)
 /// @param[in] tb The date and time table.
 ///
 /// @returns The data in date and data form.
+///
+/// ### Example
+/// @code{.c}
+/// bup_date_t dt = {
+/// 	.year = 44, .month = 7, .day = 15,
+/// 	.hour = 10, .minute = 30, .week = 2
+/// };
+/// bup_dir_date_t packed = bup_date_set(&dt);
+/// @endcode
 static inline bup_dir_date_t __always_inline
 bup_date_set(const bup_date_t *tb)
 {
@@ -400,6 +497,16 @@ bup_date_set(const bup_date_t *tb)
 ///
 /// @param      bup     The BUP state.
 /// @param[out] devices The device configurations.
+///
+/// ### Example
+/// @code{.c}
+/// static bup_t bup;
+/// static bup_devices_t devices;
+/// bup_init(&bup, &devices);
+/// if (devices.internal.device == BUP_DEVICE_INTERNAL) {
+/// 	// the console's own backup memory is there
+/// }
+/// @endcode
 void bup_init(bup_t *bup, bup_devices_t *devices);
 
 /// @}

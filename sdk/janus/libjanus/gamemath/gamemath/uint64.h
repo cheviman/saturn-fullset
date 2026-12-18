@@ -1,9 +1,10 @@
 /**
  *    Name:         uint64.h
  *    Description:  Unsigned 64-bit integers: the integer square root of a 64-bit value (#585)
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      09-12-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -36,6 +37,13 @@ __BEGIN_DECLS
 /// @param value Any 64-bit value.
 ///
 /// @returns The root, 0 to 2^32 - 1.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t side = 1000; // the count of units in a side
+/// uint64_t sum = (uint64_t)side * (uint64_t)side; // the squared length, a 64-bit product
+/// uint32_t length = uint64_sqrt(sum); // 1000, the root of the sum
+/// @endcode
 extern uint32_t uint64_sqrt(uint64_t value);
 
 __END_DECLS

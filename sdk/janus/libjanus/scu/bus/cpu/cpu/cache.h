@@ -173,6 +173,12 @@ static_assert(sizeof(cpu_cache_data_way_t) == (CPU_CACHE_WAY_SIZE / CPU_CACHE_LI
 /// NOPs, the load after clearing CE no longer uses the cache. The read-back is a
 /// volatile load, and the memory clobber keeps the compiler from moving the
 /// caller's next access above it.
+///
+/// ### Example
+/// @code{.c}
+/// // after the program's own write of CCR
+/// cpu_cache_ccr_sync(); // the next access runs with it
+/// @endcode
 static inline void __always_inline
 cpu_cache_ccr_sync(void)
 {
@@ -194,6 +200,11 @@ cpu_cache_ccr_sync(void)
 /// @details The access after it already uses the cache: CCR is read back
 /// (@ref cpu_cache_ccr_sync). Without it the load right after the write still
 /// goes to memory and loads no line (the console, sh2_cache's on next, #242).
+///
+/// ### Example
+/// @code{.c}
+/// cpu_cache_enable(); // the next access already uses the cache
+/// @endcode
 static inline void __always_inline
 cpu_cache_enable(void)
 {
@@ -211,6 +222,12 @@ cpu_cache_enable(void)
 /// hits the cache (the console, sh2_cache's off next, #242). The lines the cache
 /// holds stay valid, and they don't see what is written while it is off, so a
 /// program that turns it on again purges what was written meanwhile.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_cache_disable();
+/// // the next load goes to memory, not to the cache
+/// @endcode
 static inline void __always_inline
 cpu_cache_disable(void)
 {
@@ -235,6 +252,12 @@ cpu_cache_disable(void)
 ///
 /// @param clear The bits of CCR to clear.
 /// @param set   The bits of CCR to set.
+///
+/// ### Example
+/// @code{.c}
+/// // two ways of cache and two of RAM: TW set, OD and ID cleared
+/// cpu_cache_ccr_change(CPU_CACHE_CCR_MODE_BITS, CPU_CACHE_MODE_2_WAY);
+/// @endcode
 static inline void __always_inline
 cpu_cache_ccr_change(uint8_t clear, uint8_t set)
 {
@@ -262,6 +285,12 @@ cpu_cache_ccr_change(uint8_t clear, uint8_t set)
 /// on when it returns (@ref cpu_cache_ccr_change).
 ///
 /// @param type The cache type(s) to enable.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_cache_repl_enable(CPU_CACHE_TYPE_I);
+/// cpu_cache_repl_enable(CPU_CACHE_TYPE_D);
+/// @endcode
 static inline void __always_inline
 cpu_cache_repl_enable(cpu_cache_type_t type)
 {
@@ -276,6 +305,11 @@ cpu_cache_repl_enable(cpu_cache_type_t type)
 /// cpu_cache_ccr_change).
 ///
 /// @param type The cache type(s) to disable.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_cache_repl_disable(CPU_CACHE_TYPE_I | CPU_CACHE_TYPE_D);
+/// @endcode
 static inline void __always_inline
 cpu_cache_repl_disable(cpu_cache_type_t type)
 {
@@ -293,6 +327,12 @@ cpu_cache_repl_disable(cpu_cache_type_t type)
 /// cpu_cache_ccr_change). OD and ID are cleared, as libyaul's did.
 ///
 /// @param mode Mode.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_cache_way_mode_set(CPU_CACHE_MODE_4_WAY);
+/// cpu_cache_way_mode_set(CPU_CACHE_MODE_2_WAY);
+/// @endcode
 static inline void __always_inline
 cpu_cache_way_mode_set(cpu_cache_mode_t mode)
 {
@@ -305,6 +345,12 @@ cpu_cache_way_mode_set(cpu_cache_mode_t mode)
 /// Calling this function will not pollute the cache.
 ///
 /// @param address The address associated with cache line.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint8_t sprite_table[256]; // program's data in work RAM
+/// cpu_cache_line_purge(&sprite_table[100]); // unaligned: the line holding it is purged
+/// @endcode
 extern void cpu_cache_line_purge(void *address) __uncached_function;
 
 /// @brief Cache lines of the specified address are purged.
@@ -317,12 +363,23 @@ extern void cpu_cache_line_purge(void *address) __uncached_function;
 ///
 /// @param address The starting address.
 /// @param len     The area in bytes.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t buffer[1024]; // written behind the cache, by a DMA
+/// cpu_cache_area_purge(buffer, sizeof buffer);
+/// @endcode
 extern void cpu_cache_area_purge(void *address, uint32_t len) __uncached_function;
 
 /// @brief Purge the entire cache.
 ///
 /// @details Every cache entry along with each way's valid bits and LRU bits
 /// are initialized to `0`. Calling this function will not pollute the cache.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_cache_purge();
+/// @endcode
 extern void cpu_cache_purge(void) __no_reorder __uncached_function;
 
 /// @brief Walk one of the 4 ways the CPU cache and dump cache state bits.
@@ -333,6 +390,17 @@ extern void cpu_cache_purge(void) __no_reorder __uncached_function;
 ///
 /// @param     way      The cache way to read from.
 /// @param[in] data_way The cache way buffer to write to.
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_cache_data_way_t data_way __uncached __aligned(4);
+///
+/// __uncached_function
+/// static void dump_way0(void)
+/// {
+/// 	cpu_cache_data_way_read(0, &data_way);
+/// }
+/// @endcode
 extern void cpu_cache_data_way_read(uint8_t way, cpu_cache_data_way_t *data_way) __uncached_function;
 
 /// @}

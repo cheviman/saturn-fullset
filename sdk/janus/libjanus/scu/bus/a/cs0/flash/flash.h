@@ -71,6 +71,11 @@ flash_unlock(void)
 }
 
 /// @param command The command word to write to FLASH(ADDR_55) after the unlock sequence.
+///
+/// ### Example
+/// @code{.c}
+/// flash_command_write(FLASH_CMD_PAGEWRITE);
+/// @endcode
 static inline void __always_inline
 flash_command_write(const uint16_t command)
 {
@@ -80,6 +85,11 @@ flash_command_write(const uint16_t command)
 }
 
 /// @return The 16-bit vendor ID read from FLASH(VENDOR_ID) in ID-entry mode.
+///
+/// ### Example
+/// @code{.c}
+/// const uint16_t vendor_id = flash_vendor_get();
+/// @endcode
 static inline uint16_t __always_inline
 flash_vendor_get(void)
 {
@@ -91,6 +101,11 @@ flash_vendor_get(void)
 }
 
 /// @return The 16-bit device ID read from FLASH(VENDOR_ID) in ID-entry mode.
+///
+/// ### Example
+/// @code{.c}
+/// const uint16_t device = flash_device_get();
+/// @endcode
 static inline uint16_t __always_inline
 flash_device_get(void)
 {

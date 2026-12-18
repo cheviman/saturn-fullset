@@ -136,6 +136,11 @@ extern const sys_start_t sys_start;
 
 /// Janus's exception screen on the master's CPU exceptions from now on, and its stack guard, whatever the start's
 /// description said (SYS_START_EXCEPTIONS_BIOS). Before the chips start, they get it when they do.
+///
+/// ### Example
+/// @code{.c}
+/// sys_crash_screen_set();
+/// @endcode
 extern void sys_crash_screen_set(void);
 
 __END_DECLS

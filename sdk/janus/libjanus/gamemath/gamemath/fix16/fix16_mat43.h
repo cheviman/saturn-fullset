@@ -242,6 +242,13 @@ extern void fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat43_x_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_mat43_identity(&m);
+/// fix16_mat43_x_rotate(&m, DEG2ANGLE(45.0), &result);
+/// @endcode
 extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
@@ -258,6 +265,15 @@ extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
 ///                       another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat43_identity(&m);
+/// fix16_sincos(DEG2ANGLE(45.0), &sin_value, &cos_value);
+/// fix16_mat43_x_sincos_rotate(&m, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -268,6 +284,13 @@ extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat43_y_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_mat43_identity(&m);
+/// fix16_mat43_y_rotate(&m, DEG2ANGLE(90.0), &result);
+/// @endcode
 extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
@@ -284,6 +307,15 @@ extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
 ///                       another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat43_identity(&m);
+/// fix16_sincos(DEG2ANGLE(45.0), &sin_value, &cos_value);
+/// fix16_mat43_y_sincos_rotate(&m, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -294,6 +326,13 @@ extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat43_z_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_mat43_identity(&m);
+/// fix16_mat43_z_rotate(&m, DEG2ANGLE(30.0), &result);
+/// @endcode
 extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
@@ -310,6 +349,15 @@ extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
 ///                       another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, turned;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat43_identity(&m);
+/// fix16_sincos(DEG2ANGLE(30), &sin_value, &cos_value); // one sine and cosine for many turns
+/// fix16_mat43_z_sincos_rotate(&m, sin_value, cos_value, &turned);
+/// @endcode
 extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 

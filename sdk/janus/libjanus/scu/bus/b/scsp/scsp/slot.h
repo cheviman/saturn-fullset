@@ -9,9 +9,10 @@
  *    Name:         slot.h
  *    Description:  A slot's registers from the SH-2, a word at a time: its twelve words by index, its start, loop
  *                  start and loop end addresses, KYONB, and KYONEX, which keys every slot on or off.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    libyaul's public SCSP API (7895ade4, "Improve support for SCSP", Hywel Andrews, MIT), taken into Janus as its
@@ -129,6 +130,11 @@ __BEGIN_DECLS
 /// @param slot The slot, 0 to 31.
 /// @param word The word, 0 to 11 (SCSP_SLOT_WORD_*).
 /// @return The 16-bit value of the requested word.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t word = scsp_slot_word_get(0, SCSP_SLOT_WORD_KYONEX);
+/// @endcode
 static inline __always_inline uint16_t
 scsp_slot_word_get(uint8_t slot, uint8_t word)
 {
@@ -143,6 +149,11 @@ scsp_slot_word_get(uint8_t slot, uint8_t word)
 /// @param word  The word, 0 to 11 (SCSP_SLOT_WORD_*).
 /// @param value What to write. In word 0 its bits 15-12 are written as 0: KYONEX keys every slot, and only
 /// scsp_slot_kyonex_execute() writes it.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_slot_word_set(0, SCSP_SLOT_WORD_LSA, 0x0080);
+/// @endcode
 static inline __always_inline void
 scsp_slot_word_set(uint8_t slot, uint8_t word, uint16_t value)
 {
@@ -159,6 +170,11 @@ scsp_slot_word_set(uint8_t slot, uint8_t word, uint16_t value)
 /// @brief Slot @p slot's start address, SA[19:0]: word 0's low four bits and word 1 (p. 37).
 /// @param slot The slot, 0 to 31.
 /// @return The 20-bit start address SA[19:0].
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t sa = scsp_slot_sa_get(0);
+/// @endcode
 static inline __always_inline uint32_t
 scsp_slot_sa_get(uint8_t slot)
 {
@@ -174,6 +190,12 @@ scsp_slot_sa_get(uint8_t slot)
 /// LPCTL, PCM8B) and gets bits 15-12 as 0.
 /// @param slot The slot, 0 to 31.
 /// @param sa The 20-bit start address SA[19:0] to write.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint32_t voice; // the sample's place in sound RAM, from 0, 20 bits
+/// scsp_slot_sa_set(0, voice);
+/// @endcode
 static inline __always_inline void
 scsp_slot_sa_set(uint8_t slot, uint32_t sa)
 {
@@ -191,6 +213,11 @@ scsp_slot_sa_set(uint8_t slot, uint32_t sa)
 /// @brief Slot @p slot's loop start, LSA, in samples from SA (p. 37-38).
 /// @param slot The slot, 0 to 31.
 /// @return The loop start LSA in samples from SA.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t lsa = scsp_slot_lsa_get(0);
+/// @endcode
 static inline __always_inline uint16_t
 scsp_slot_lsa_get(uint8_t slot)
 {
@@ -202,6 +229,11 @@ scsp_slot_lsa_get(uint8_t slot)
 /// @brief Sets slot @p slot's loop start, LSA, in samples from SA (p. 37-38).
 /// @param slot The slot, 0 to 31.
 /// @param lsa The loop start in samples from SA to write.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_slot_lsa_set(0, 0x0080);
+/// @endcode
 static inline __always_inline void
 scsp_slot_lsa_set(uint8_t slot, uint16_t lsa)
 {
@@ -213,6 +245,11 @@ scsp_slot_lsa_set(uint8_t slot, uint16_t lsa)
 /// @brief Slot @p slot's loop end, LEA, in samples from SA (p. 37-38).
 /// @param slot The slot, 0 to 31.
 /// @return The loop end LEA in samples from SA.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t lea = scsp_slot_lea_get(0);
+/// @endcode
 static inline __always_inline uint16_t
 scsp_slot_lea_get(uint8_t slot)
 {
@@ -224,6 +261,11 @@ scsp_slot_lea_get(uint8_t slot)
 /// @brief Sets slot @p slot's loop end, LEA, in samples from SA (p. 37-38).
 /// @param slot The slot, 0 to 31.
 /// @param lea The loop end in samples from SA to write.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_slot_lea_set(0, 0x4000);
+/// @endcode
 static inline __always_inline void
 scsp_slot_lea_set(uint8_t slot, uint16_t lea)
 {
@@ -235,6 +277,11 @@ scsp_slot_lea_set(uint8_t slot, uint16_t lea)
 /// @brief Keys every slot on or off, each by its own KYONB (p. 35): KYONEX is one bit for all the slots, written
 /// in slot 0's word 0, and needs no 0 written after it. Slot 0's word 0 is read and written back with KYONEX set,
 /// so its own fields and KYONB stay as they were.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_slot_kyonex_execute();
+/// @endcode
 static inline __always_inline void
 scsp_slot_kyonex_execute(void)
 {
@@ -246,6 +293,11 @@ scsp_slot_kyonex_execute(void)
 /// @brief Slot @p slot's KYONB: whether the next KYONEX keys it on (p. 35, Table 4.10).
 /// @param slot The slot, 0 to 31.
 /// @return true if KYONB is set, false otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// bool on = scsp_slot_kyonb_get(0);
+/// @endcode
 static inline __always_inline bool
 scsp_slot_kyonb_get(uint8_t slot)
 {
@@ -258,6 +310,12 @@ scsp_slot_kyonb_get(uint8_t slot)
 /// keeps bits 10-0 and gets bits 15-12 as 0, so nothing is keyed here.
 /// @param slot The slot, 0 to 31.
 /// @param kyonb true to key on at the next KYONEX, false to key off.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_slot_kyonb_set(0, true);
+/// scsp_slot_kyonex_execute();
+/// @endcode
 static inline __always_inline void
 scsp_slot_kyonb_set(uint8_t slot, bool kyonb)
 {

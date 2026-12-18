@@ -310,6 +310,12 @@ __BEGIN_DECLS
 ///
 /// @returns The length; fix16's largest value when the length is past it (a vector whose components are near
 /// +-32768 is up to 32768 * sqrt(3) long).
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t pos = FIX16_VEC3(3.0, 4.0, 0.0);
+/// fix16_t len = fix16_vec3_length(&pos);
+/// @endcode
 extern fix16_t fix16_vec3_length(const fix16_vec3_t *v0);
 
 /// @brief The squared length of a vector, in fix16.
@@ -320,6 +326,12 @@ extern fix16_t fix16_vec3_length(const fix16_vec3_t *v0);
 /// @param v0 The vector.
 ///
 /// @returns The squared length.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t pos = FIX16_VEC3(3.0, 4.0, 0.0);
+/// fix16_t sq = fix16_vec3_sqr_length(&pos);
+/// @endcode
 extern fix16_t fix16_vec3_sqr_length(const fix16_vec3_t *v0);
 
 /// @brief Turns a vector into its unit vector, for any vector fix16 holds (#136).
@@ -344,6 +356,12 @@ extern fix16_t fix16_vec3_sqr_length(const fix16_vec3_t *v0);
 /// (cpu/divu.h says who may, #765).
 ///
 /// @param v0 The vector, made unit in place.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t dir = FIX16_VEC3(3.0, 4.0, 0.0);
+/// fix16_vec3_normalize(&dir);
+/// @endcode
 extern void fix16_vec3_normalize(fix16_vec3_t *v0);
 
 /// @brief The unit vector of a vector, for any vector fix16 holds (#136), as @ref fix16_vec3_normalize.
@@ -353,6 +371,13 @@ extern void fix16_vec3_normalize(fix16_vec3_t *v0);
 ///
 /// @param      v0     The vector.
 /// @param[out] result Its unit vector; the zero vector for the zero vector.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t dir = FIX16_VEC3(3.0, 4.0, 0.0);
+/// fix16_vec3_t unit;
+/// fix16_vec3_normalized(&dir, &unit);
+/// @endcode
 extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result);
 
@@ -368,12 +393,31 @@ extern void fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
 /// says who may, #765).
 ///
 /// @param v0 The vector, scaled in place.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t dir = FIX16_VEC3(3.0, 4.0, 0.0);
+/// fix16_vec3_normalize_start(&dir);
+/// fix16_vec3_t other = FIX16_VEC3(1.0, 2.0, 3.0);
+/// fix16_vec3_scaled(FIX16(2.0), &other, &other);
+/// // No DIVU use between start and end; the vector is scaled until then.
+/// fix16_vec3_normalize_end(&dir);
+/// @endcode
 extern void fix16_vec3_normalize_start(fix16_vec3_t *v0);
 
 /// @brief The second half of fix16_vec3_normalize(): turns the vector @ref fix16_vec3_normalize_start left
 /// into the unit vector, within 0.63 steps at any length, as @ref fix16_vec3_normalize (#304, #628).
 ///
 /// @param v0 The vector @ref fix16_vec3_normalize_start was given, unchanged since; made unit in place.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t dir = FIX16_VEC3(3.0, 4.0, 0.0);
+/// fix16_vec3_normalize_start(&dir);
+/// fix16_vec3_t other = FIX16_VEC3(1.0, 2.0, 3.0);
+/// fix16_vec3_scaled(FIX16(2.0), &other, &other);
+/// fix16_vec3_normalize_end(&dir);
+/// @endcode
 extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 
 /// @brief Turns a vector into its unit vector with a table's guess and two Newton steps: an option beside
@@ -399,6 +443,12 @@ extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 /// by powers of two since #627 (290 and 555, 350 and 615 before it, when the scale called libgcc's shifts).
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t v = FIX16_VEC3(100.0, 200.0, 150.0);
+/// fix16_vec3_normalize_table_newton2(&v);
+/// @endcode
 extern void fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0);
 
 /// @brief The unit vector of a vector with a table's guess and two Newton steps, as
@@ -406,6 +456,13 @@ extern void fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0);
 ///
 /// @param      v0     The vector.
 /// @param[out] result Its unit vector; the zero vector for the zero vector.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t v = FIX16_VEC3(100.0, 200.0, 150.0);
+/// fix16_vec3_t unit;
+/// fix16_vec3_normalized_table_newton2(&v, &unit);
+/// @endcode
 extern void fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result);
 
@@ -441,6 +498,14 @@ extern fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
 /// @param      v0     The first vector.
 /// @param      v1     The second vector.
 /// @param[out] result v0 x v1. It must not be v0 or v1: they are read while it is written.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t a = FIX16_VEC3(1.5, 0.0, 0.0);
+/// fix16_vec3_t b = FIX16_VEC3(0.0, 2.25, 0.0);
+/// fix16_vec3_t result;
+/// fix16_vec3_cross(&a, &b, &result);
+/// @endcode
 extern void fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
   const fix16_vec3_t * const __restrict v1, fix16_vec3_t * __restrict result);
 
@@ -455,6 +520,13 @@ extern void fix16_vec3_cross(const fix16_vec3_t * const __restrict v0,
 /// @param      v1 The second vector.
 ///
 /// @returns |v0 x v1|^2 rounded to the nearest step; fix16's largest value when it is past it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec3_t a = FIX16_VEC3(1.0, 0.0, 0.0);
+/// fix16_vec3_t b = FIX16_VEC3(0.0, 1.0, 0.0);
+/// fix16_t mag_sq = fix16_vec3_cross_mag(&a, &b);
+/// @endcode
 extern fix16_t fix16_vec3_cross_mag(const fix16_vec3_t * __restrict v0,
   const fix16_vec3_t * __restrict v1);
 

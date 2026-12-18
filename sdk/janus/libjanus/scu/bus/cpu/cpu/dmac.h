@@ -281,6 +281,12 @@ typedef struct cpu_dmac_status {
 ///
 /// @see cpu_dmac_channel_config_set
 /// @see cpu_dmac_channel_start
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_channel_transfer_set(0, 16); // TCR0: 16 more transfers of the channel's unit
+/// cpu_dmac_channel_start(0);
+/// @endcode
 static inline void __always_inline
 cpu_dmac_channel_transfer_set(cpu_dmac_channel_t ch, uint32_t tcr_bits)
 {
@@ -290,6 +296,11 @@ cpu_dmac_channel_transfer_set(cpu_dmac_channel_t ch, uint32_t tcr_bits)
 }
 
 /// @brief Enable CPU-DMAC.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_enable();
+/// @endcode
 static inline void __always_inline
 cpu_dmac_enable(void)
 {
@@ -300,6 +311,11 @@ cpu_dmac_enable(void)
 }
 
 /// @brief Disable CPU-DMAC.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_disable();
+/// @endcode
 static inline void __always_inline
 cpu_dmac_disable(void)
 {
@@ -310,6 +326,11 @@ cpu_dmac_disable(void)
 
 /// @brief Obtain the interrupt priority level for CPU-DMAC.
 /// @returns The interrupt priority level ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t prio = cpu_dmac_interrupt_priority_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_dmac_interrupt_priority_get(void)
 {
@@ -321,6 +342,11 @@ cpu_dmac_interrupt_priority_get(void)
 /// @brief Set the interrupt priority level for CPU-DMAC.
 ///
 /// @param priority The priority ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_interrupt_priority_set(10); // the DMAC's interrupts at level 10
+/// @endcode
 static inline void __always_inline
 cpu_dmac_interrupt_priority_set(uint8_t priority)
 {
@@ -333,6 +359,11 @@ cpu_dmac_interrupt_priority_set(uint8_t priority)
 /// @brief Set the priority mode.
 ///
 /// @param mode The priority mode.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_priority_mode_set(CPU_DMAC_PRIORITY_MODE_ROUND_ROBIN);
+/// @endcode
 static inline void __always_inline
 cpu_dmac_priority_mode_set(cpu_dmac_priority_mode_t mode)
 {
@@ -366,6 +397,11 @@ cpu_dmac_channel_start(cpu_dmac_channel_t ch)
 /// @brief Stop specific CPU-DMAC channel transfer.
 ///
 /// @param ch The channel.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_channel_stop(0);
+/// @endcode
 static inline void __always_inline
 cpu_dmac_channel_stop(cpu_dmac_channel_t ch)
 {
@@ -376,6 +412,11 @@ cpu_dmac_channel_stop(cpu_dmac_channel_t ch)
 }
 
 /// @brief Stop all CPU-DMAC channel transfers (if any).
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_stop();
+/// @endcode
 static inline void __always_inline
 cpu_dmac_stop(void)
 {
@@ -388,6 +429,15 @@ cpu_dmac_stop(void)
 /// @details If @p status is `NULL`, the status will not be updated.
 ///
 /// @param[out] status The pointer to @ref cpu_dmac_status_t
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_status_t status;
+/// cpu_dmac_status_get(&status);
+/// if (status.enabled) {
+/// 	// the DMAC is on
+/// }
+/// @endcode
 extern void cpu_dmac_status_get(cpu_dmac_status_t *status);
 
 /// @brief Configure a CPU-DMAC channel for transfer.
@@ -405,6 +455,19 @@ extern void cpu_dmac_status_get(cpu_dmac_status_t *status);
 /// @see cpu_dmac_channel_stop
 /// @see cpu_dmac_channel_wait
 /// @see cpu_dmac_channel_transfer_set
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t from[256], to[256];
+/// const cpu_dmac_cfg_t cfg = {
+/// 	.channel = 0, .src_mode = CPU_DMAC_SOURCE_INCREMENT, .dst_mode = CPU_DMAC_DESTINATION_INCREMENT,
+/// 	.stride = CPU_DMAC_STRIDE_4_BYTES, .bus_mode = CPU_DMAC_BUS_MODE_CYCLE_STEAL,
+/// 	.src = (uint32_t)from, .dst = CPU_CACHE_THROUGH | (uintptr_t)to, .len = sizeof to
+/// };
+/// cpu_dmac_channel_config_set(&cfg);
+/// cpu_dmac_channel_start(0);
+/// cpu_dmac_enable();
+/// @endcode
 extern void cpu_dmac_channel_config_set(const cpu_dmac_cfg_t *cfg);
 
 /// @brief Busy wait for transfer completion of CPU-DMAC channel.
@@ -413,6 +476,11 @@ extern void cpu_dmac_channel_config_set(const cpu_dmac_cfg_t *cfg);
 /// is disabled.
 ///
 /// @param ch The channel.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_dmac_channel_wait(0); // channel 0's transfer has ended
+/// @endcode
 extern void cpu_dmac_channel_wait(cpu_dmac_channel_t ch);
 
 /// @brief Memory copy using CPU-DMAC using @p ref channel.
@@ -421,12 +489,26 @@ extern void cpu_dmac_channel_wait(cpu_dmac_channel_t ch);
 /// @param[in] dst  The destination address to copy to.
 /// @param[in] src  The source address to copy from.
 /// @param     size The amount of bytes to clear.
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t from[256], to[256];
+/// cpu_dmac_transfer(0, to, from, sizeof to);
+/// cpu_dmac_transfer_wait(0);
+/// @endcode
 extern void cpu_dmac_transfer(cpu_dmac_channel_t ch, void *dst, const void *src,
   size_t size);
 
 /// @brief Wait for memory copy to complete.
 ///
 /// @param ch The channel.
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t from[256], to[256];
+/// cpu_dmac_transfer(0, to, from, sizeof to);
+/// cpu_dmac_transfer_wait(0);
+/// @endcode
 extern void cpu_dmac_transfer_wait(cpu_dmac_channel_t ch);
 
 /// @brief Memory clear using CPU-DMAC using @p ref channel.
@@ -435,6 +517,12 @@ extern void cpu_dmac_transfer_wait(cpu_dmac_channel_t ch);
 /// @param[in] dst   The destination address to clear.
 /// @param     value The value to write.
 /// @param     size  The amount of bytes to clear.
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t buffer[256];
+/// cpu_dmac_memset(0, buffer, 0, sizeof buffer); // returns when the channel has written it all
+/// @endcode
 extern void cpu_dmac_memset(cpu_dmac_channel_t ch, void *dst,
   uint32_t value, size_t size);
 

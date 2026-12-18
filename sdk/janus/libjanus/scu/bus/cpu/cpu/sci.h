@@ -179,6 +179,11 @@ typedef struct cpu_sci_cfg {
 static_assert(sizeof(cpu_sci_cfg_t) == 20);
 
 /// @brief Enable CPU-SCI.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sci_enable();
+/// @endcode
 static inline void __always_inline
 cpu_sci_enable(void)
 {
@@ -188,6 +193,11 @@ cpu_sci_enable(void)
 }
 
 /// @brief Disable CPU-SCI.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sci_disable();
+/// @endcode
 static inline void __always_inline
 cpu_sci_disable(void)
 {
@@ -199,6 +209,12 @@ cpu_sci_disable(void)
 /// @brief Set the interrupt priority level for CPU-SCI.
 ///
 /// @param priority The priority ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t priority = 6;
+/// cpu_sci_interrupt_priority_set(priority);
+/// @endcode
 static inline void __always_inline
 cpu_sci_interrupt_priority_set(uint8_t priority)
 {
@@ -211,6 +227,11 @@ cpu_sci_interrupt_priority_set(uint8_t priority)
 }
 
 /// @brief Reset CPU-SCI status.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sci_status_reset();
+/// @endcode
 static inline void __always_inline
 cpu_sci_status_reset(void)
 {
@@ -233,6 +254,18 @@ cpu_sci_status_reset(void)
 /// @see cpu_sci_with_dmac_enable
 /// @see cpu_sci_write_value_set
 /// @see cpu_sci_read_value_get
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_sci_cfg_t cfg = {
+/// 	.mode = CPU_SCI_MODE_ASYNC, .length = CPU_SCI_LENGTH_8_BITS,
+/// 	.parity = CPU_SCI_PARITY_OFF, .parity_mode = CPU_SCI_PARITY_EVEN,
+/// 	.stop_bit = CPU_SCI_1_STOP_BIT, .mp = CPU_SCI_MP_OFF,
+/// 	.clock_div = CPU_SCI_CLOCK_DIV_64, .sck_config = CPU_SCI_SCK_DONTCARE,
+/// 	.baudrate = 0x1F
+/// };
+/// cpu_sci_config_set(&cfg);
+/// @endcode
 void cpu_sci_config_set(const cpu_sci_cfg_t *cfg);
 
 /// @brief Execute a CPU-SCI transfer in CPI+DMAC mode.
@@ -246,6 +279,20 @@ void cpu_sci_config_set(const cpu_sci_cfg_t *cfg);
 /// @see cpu_sci_config_set
 /// @see cpu_sci_write_value_set
 /// @see cpu_sci_read_value_get
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_sci_cfg_t cfg = {
+/// 	.mode = CPU_SCI_MODE_ASYNC, .length = CPU_SCI_LENGTH_8_BITS,
+/// 	.parity = CPU_SCI_PARITY_OFF, .parity_mode = CPU_SCI_PARITY_EVEN,
+/// 	.stop_bit = CPU_SCI_1_STOP_BIT, .mp = CPU_SCI_MP_OFF,
+/// 	.clock_div = CPU_SCI_CLOCK_DIV_64, .sck_config = CPU_SCI_SCK_DONTCARE,
+/// 	.baudrate = 0x1F
+/// };
+/// cpu_sci_config_set(&cfg);
+/// // Start the matching DMAC channel with cpu_dmac_channel_start (see cpu/dmac.h)
+/// cpu_sci_with_dmac_enable(&cfg);
+/// @endcode
 void cpu_sci_with_dmac_enable(const cpu_sci_cfg_t *cfg);
 
 /// @brief Execute a single byte CPU-SCI transfer in normal mode.
@@ -257,6 +304,12 @@ void cpu_sci_with_dmac_enable(const cpu_sci_cfg_t *cfg);
 ///
 /// @see cpu_sci_config_set
 /// @see cpu_sci_read_value_get
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sci_write_value_set(0x42);
+/// cpu_sci_wait();
+/// @endcode
 static inline void __always_inline
 cpu_sci_write_value_set(uint8_t value)
 {
@@ -273,6 +326,12 @@ cpu_sci_write_value_set(uint8_t value)
 /// @see cpu_sci_config_set
 /// @see cpu_sci_write_value_set
 /// @return The byte in RDR; RDRF in SSR is cleared when it was set.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sci_wait();
+/// uint8_t received = cpu_sci_read_value_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_sci_read_value_get(void)
 {
@@ -292,6 +351,12 @@ cpu_sci_read_value_get(void)
 ///
 /// @see cpu_sci_config_set
 /// @see cpu_sci_value_write_set
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sci_write_value_set(0xAA);
+/// cpu_sci_wait();
+/// @endcode
 static inline void __always_inline
 cpu_sci_wait(void)
 {

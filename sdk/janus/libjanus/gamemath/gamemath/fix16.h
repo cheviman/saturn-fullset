@@ -367,6 +367,14 @@ __BEGIN_DECLS
 /// @param[out] sum The sum; left as it was when the sum overflows.
 ///
 /// @returns true when the sum overflowed.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t sum;
+/// if (fix16_overflow_add(FIX16(30000.0), FIX16(5000.0), &sum)) {
+/// 	// past fix16's range: sum is left as it was
+/// }
+/// @endcode
 extern bool fix16_overflow_add(fix16_t a, fix16_t b, fix16_t *sum);
 
 /// @brief Subtracts @p b from @p a, telling whether the difference overflowed.
@@ -376,6 +384,14 @@ extern bool fix16_overflow_add(fix16_t a, fix16_t b, fix16_t *sum);
 /// @param[out] diff The difference; left as it was when it overflows.
 ///
 /// @returns true when the difference overflowed.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t difference;
+/// if (fix16_overflow_sub(FIX16(-30000.0), FIX16(5000.0), &difference)) {
+/// 	// past fix16's range: difference is left as it was
+/// }
+/// @endcode
 extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 
 /// @brief The fixed-point ratio @p dividend / @p divisor: (dividend << 16) / divisor by the division unit, 64 by
@@ -394,6 +410,11 @@ extern bool fix16_overflow_sub(fix16_t a, fix16_t b, fix16_t *diff);
 /// @param divisor  Operand.
 ///
 /// @returns The quotient.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t result = fix16_div(FIX16(10.0), FIX16(3.0));
+/// @endcode
 extern fix16_t fix16_div(fix16_t dividend, fix16_t divisor);
 
 /// @brief Linearly interpolates between two fix16 values by a fraction t.
@@ -433,6 +454,11 @@ extern fix16_t fix16_lerp8(fix16_t a, fix16_t b, const uint8_t t);
 /// @param value Operand, 0 or more.
 ///
 /// @returns The root.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t root = fix16_sqrt(FIX16(144.0));
+/// @endcode
 extern fix16_t fix16_sqrt(fix16_t value);
 
 /// @brief Formats a fix16 value as a decimal string with a chosen number of decimal places.

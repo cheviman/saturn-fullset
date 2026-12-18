@@ -64,6 +64,12 @@ typedef struct cpu_registers {
 /// @warning Janus may use this register at some point in the future.
 ///
 /// @param reg_gbr The 32-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint8_t globals[]; // the program's table that GBR-relative accesses read
+/// cpu_reg_gbr_set((uint32_t)(uintptr_t)globals);
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_gbr_set(uint32_t reg_gbr)
@@ -80,6 +86,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `gbr` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t base = cpu_reg_gbr_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_gbr_get(void)
@@ -109,6 +120,12 @@ __END_ASM
 /// the vector number times 4 (SH7604 hardware manual 4.1.3, table 4.3, p. 69), so a table the program has just
 /// written has to be in memory by then. Without the "memory" clobber GCC may move the table's stores past the
 /// `ldc` (#414). The SH-2 itself needs nothing more: it executes in order.
+///
+/// ### Example
+/// @code{.c}
+/// extern void *vector_table[256]; // the program's own vectors, every handler in it
+/// cpu_reg_vbr_set((uint32_t)(uintptr_t)vector_table);
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_vbr_set(uint32_t reg_vbr)
@@ -126,6 +143,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `vbr` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t vbr = cpu_reg_vbr_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_vbr_get(void)
@@ -147,6 +169,12 @@ __END_ASM
 /// executing this inlined function on.
 ///
 /// @param reg_mach The 32-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// const uint32_t high = cpu_reg_mach_get(); // kept across the program's own multiply
+/// cpu_reg_mach_set(high);
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_mach_set(uint32_t reg_mach)
@@ -163,6 +191,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `mach` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t high = cpu_reg_mach_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_mach_get(void)
@@ -184,6 +217,12 @@ __END_ASM
 /// executing this inlined function on.
 ///
 /// @param reg_macl The 32-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_reg_mach_set(0);
+/// cpu_reg_macl_set(0); // MAC cleared, as cpu_instr_clrmac does
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_macl_set(uint32_t reg_macl)
@@ -200,6 +239,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `macl` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t macl = cpu_reg_macl_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_macl_get(void)
@@ -221,6 +265,13 @@ __END_ASM
 /// executing this inlined function on.
 ///
 /// @param reg_pr The 32-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// // only where nothing returns with the PR the compiler kept: the next rts goes to resume
+/// extern void resume(void);
+/// cpu_reg_pr_set((uint32_t)(uintptr_t)resume);
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_pr_set(uint32_t reg_pr)
@@ -237,6 +288,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `pr` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t pr = cpu_reg_pr_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_pr_get(void)
@@ -264,6 +320,12 @@ __END_ASM
 /// load or store across the `ldc`, out of the section, or keep a value from before it (#358). With LTO it sees
 /// across files too. The SH-2 itself needs nothing more: it executes in order, and LDC only delays the
 /// acceptance of an interrupt by one instruction (SH7604 hardware manual, 4.6.2 and table 4.10, p. 75).
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t sr = cpu_reg_sr_get();
+/// cpu_reg_sr_set(sr & ~CPU_SR_I_BITS_MASK);
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_reg_sr_set(uint32_t reg_sr)
@@ -281,6 +343,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `sr` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t mask = cpu_reg_sr_get() & CPU_SR_I_BITS_MASK; // the interrupt mask, I3-I0
+/// @endcode
 static inline uint32_t __always_inline
 __BEGIN_ASM
 cpu_reg_sr_get(void)
@@ -305,6 +372,11 @@ __END_ASM
 /// not being tracked.
 ///
 /// @returns The 32-bit value of the `fp` (or `r14`) register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t fp = cpu_reg_fp_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_fp_get(void)
@@ -326,6 +398,11 @@ __END_ASM
 /// you're executing this inlined function on.
 ///
 /// @returns The 32-bit value of the `sp` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t sp = cpu_reg_sp_get();
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_reg_sp_get(void)

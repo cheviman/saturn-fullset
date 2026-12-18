@@ -2,9 +2,10 @@
  *    Name:         smem.h
  *    Description:  The SMPC's battery-backed memory (SMEM) as the last INTBACK read it, and the console's
  *                  language the BIOS keeps there (#38).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  25-11-2026
  *    Author:       Sebastian Toyos
  *
  *    SMEM is 4 bytes, SMEM1 to SMEM4: INTBACK's status returns them in OREG12-15 (ST-169-R1 p.41) and SETSMEM
@@ -57,12 +58,27 @@ typedef enum smpc_smem_language {
 
 /// SMEM as Janus's last INTBACK read it, or NULL before the first one (no input_init(), or no VBLANK-IN yet).
 /// @return SMEM (SMEM1 to SMEM4) as Janus's last INTBACK read it, or NULL before the first one.
+///
+/// ### Example
+/// @code{.c}
+/// const uint8_t *smem = smpc_smem_get(); // NULL before Janus's first INTBACK
+/// if (smem != NULL) {
+/// 	uint8_t last = smem[SMPC_SMEM_SIZE - 1];
+/// }
+/// @endcode
 extern const uint8_t *smpc_smem_get(void);
 
 /// The console's language from SMEM's last read: SMEM4's low nibble, a value past Japanese being English as the
 /// BIOS shows it. Before the first read, English: what the BIOS shows with SMEM at 0, a console with no battery.
 /// @return The console language from SMEM4's low nibble; English before the first read or for an
 /// unknown value.
+///
+/// ### Example
+/// @code{.c}
+/// if (smpc_smem_language_get() == SMPC_SMEM_LANGUAGE_JAPANESE) {
+/// 	// the console is set to Japanese
+/// }
+/// @endcode
 extern smpc_smem_language_t smpc_smem_language_get(void);
 
 __END_DECLS

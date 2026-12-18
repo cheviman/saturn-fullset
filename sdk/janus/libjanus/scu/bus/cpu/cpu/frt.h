@@ -127,6 +127,11 @@ __cpu_frt_temp_unlock(uint32_t i_bits)
 /// @details Masks interrupts around the two byte writes, which go through TEMP.
 ///
 /// @param count The 2-byte tick value to set.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_frt_count_set(0); // the count from 0, as a measure starts
+/// @endcode
 static inline void __always_inline
 cpu_frt_count_set(uint16_t count)
 {
@@ -146,6 +151,11 @@ cpu_frt_count_set(uint16_t count)
 /// too.
 ///
 /// @returns Return the 2-byte FRT tick count.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t ticks = cpu_frt_count_get();
+/// @endcode
 static inline uint16_t __always_inline
 cpu_frt_count_get(void)
 {
@@ -167,6 +177,11 @@ cpu_frt_count_get(void)
 /// signal, the FRT tick count at that instant is loaded into the ICR.
 ///
 /// @returns The ICR value.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t captured = cpu_frt_input_capture_get();
+/// @endcode
 static inline uint16_t __always_inline
 cpu_frt_input_capture_get(void)
 {
@@ -184,6 +199,11 @@ cpu_frt_input_capture_get(void)
 
 /// @brief Obtain the interrupt priority level for CPU-FRT.
 /// @returns The interrupt priority level ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t priority = cpu_frt_interrupt_priority_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_frt_interrupt_priority_get(void)
 {
@@ -195,6 +215,11 @@ cpu_frt_interrupt_priority_get(void)
 /// @brief Set the interrupt priority level for CPU-FRT.
 ///
 /// @param priority The priority ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_frt_interrupt_priority_set(1);
+/// @endcode
 static inline void __always_inline
 cpu_frt_interrupt_priority_set(uint8_t priority)
 {
@@ -240,6 +265,11 @@ cpu_frt_interrupt_priority_set(uint8_t priority)
 /// slave CPU.
 ///
 /// @param clock_div The clock divisor.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+/// @endcode
 extern void cpu_frt_init(uint8_t clock_div);
 
 /// @brief Obtain the FRT tick count that makes 1ms now.
@@ -251,6 +281,11 @@ extern void cpu_frt_init(uint8_t clock_div);
 ///
 /// @returns The tick count of 1ms, or `0` when the FRT counts an external
 /// clock (`CPU_FRT_CLOCK_DIV_RISING_EDGE`), which has no millisecond.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t ms = cpu_frt_count_1ms_get(); // the counts in 1 ms, by cpu_frt_init's divisor
+/// @endcode
 extern uint16_t cpu_frt_count_1ms_get(void);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -265,6 +300,20 @@ extern uint16_t cpu_frt_count_1ms_get(void);
 /// @param ihr   The interrupt handler.
 ///
 /// @see cpu_frt_oca_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void tick(void)
+/// {
+/// 	// every time the FRT reaches compare A
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_frt_init(CPU_FRT_CLOCK_DIV_32);
+/// 	cpu_frt_oca_set(cpu_frt_count_1ms_get(), tick);
+/// }
+/// @endcode
 extern void cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -279,6 +328,20 @@ extern void cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr);
 /// @param ihr   The interrupt handler.
 ///
 /// @see cpu_frt_ocb_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void on_compare_b(void)
+/// {
+/// 	// Handle the OCB match.
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_frt_init(CPU_FRT_CLOCK_DIV_32);
+/// 	cpu_frt_ocb_set(2000, on_compare_b);
+/// }
+/// @endcode
 extern void cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -289,6 +352,20 @@ extern void cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr);
 /// @param ihr The interrupt handler.
 ///
 /// @see cpu_frt_ovi_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void on_overflow(void)
+/// {
+/// 	// Handle the FRT overflow.
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_frt_init(CPU_FRT_CLOCK_DIV_32);
+/// 	cpu_frt_ovi_set(on_overflow);
+/// }
+/// @endcode
 extern void cpu_frt_ovi_set(cpu_frt_ihr_t ihr);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -296,6 +373,14 @@ extern void cpu_frt_ovi_set(cpu_frt_ihr_t ihr);
 /// off (TIER's OVIE at 0, SH7604 hardware manual 11.2.4, p. 300), as cpu_frt_init leaves it (#390).
 /// @return The handler cpu_frt_ovi_set set, or NULL when the interrupt is off or the handler is the
 /// BIOS default.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_frt_ihr_t handler = cpu_frt_ovi_get();
+/// if (handler == NULL) {
+/// 	// No OVI handler is installed, the interrupt is off, or it is the BIOS default.
+/// }
+/// @endcode
 extern cpu_frt_ihr_t cpu_frt_ovi_get(void);
 
 /// @}

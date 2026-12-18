@@ -3,9 +3,10 @@
  *    Description:  The SH7604's user break controller as Janus uses it (#194): channel A guards the end of the
  *                  running CPU's stack, so a stack that runs past its size stops the program with a message
  *                  instead of writing over what lies below it. libyaul's file was an empty group.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  26-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -59,9 +60,21 @@ __BEGIN_DECLS
 /// IP_MASTER_STACK_SIZE) when the description gives no stack; the slave's at the end the disc was built with. A
 /// program that moves its stack by hand calls it again.
 /// @param stack_end Lowest address of the stack, a multiple of CPU_UBC_STACK_GUARD_SIZE.
+///
+/// ### Example
+/// @code{.c}
+/// // a program that moves to a stack of its own guards it on this CPU
+/// static uint8_t stack[1024] __aligned(CPU_UBC_STACK_GUARD_SIZE);
+/// cpu_ubc_stack_guard_set(stack); // its lowest bytes, the end
+/// @endcode
 extern void cpu_ubc_stack_guard_set(const void *stack_end);
 
 /// @brief Takes the calling CPU's stack guard away: channel A breaks on nothing.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_ubc_stack_guard_clear(); // this CPU's guard off
+/// @endcode
 extern void cpu_ubc_stack_guard_clear(void);
 
 /// @}

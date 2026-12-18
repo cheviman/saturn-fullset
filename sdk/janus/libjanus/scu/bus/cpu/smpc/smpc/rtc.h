@@ -111,18 +111,46 @@ typedef struct smpc_time_dec {
 
 /// @param time Pointer to the BCD-encoded time to set on the SMPC.
 /// @return Result of smpc_smc_call(SMPC_RTC_SETTIME).
+///
+/// ### Example
+/// @code{.c}
+/// const smpc_time_t now = *smpc_rtc_time_get();
+/// uint8_t result = smpc_rtc_settime_call(&now);
+/// @endcode
 extern uint8_t smpc_rtc_settime_call(const smpc_time_t *time);
 
 /// @return Pointer to the current SMPC time in BCD format.
+///
+/// ### Example
+/// @code{.c}
+/// const smpc_time_t *now = smpc_rtc_time_get(); // BCD, as the SMPC gives it
+/// smpc_time_dec_t decimal;
+/// smpc_rtc_time_bcd_from(now, &decimal);
+/// @endcode
 extern const smpc_time_t *smpc_rtc_time_get(void);
 
 /// @param time Pointer to the BCD-encoded time to convert.
 /// @param time_dec Pointer to where the decimal time is written.
+///
+/// ### Example
+/// @code{.c}
+/// const smpc_time_t *bcd = smpc_rtc_time_get();
+/// smpc_time_dec_t dec;
+/// smpc_rtc_time_bcd_from(bcd, &dec);
+/// @endcode
 extern void smpc_rtc_time_bcd_from(const smpc_time_t *time,
     smpc_time_dec_t *time_dec);
 
 /// @param time_dec Pointer to the decimal time to convert.
 /// @param time Pointer to where the BCD-encoded time is written.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_time_dec_t dec = {1997, SMPC_TIME_WEDNESDAY, SMPC_TIME_JANUARY,
+/// 	1, 12, 30, 0};
+/// smpc_time_t bcd;
+/// smpc_rtc_time_bcd_to(&dec, &bcd);
+/// @endcode
 extern void smpc_rtc_time_bcd_to(const smpc_time_dec_t *time_dec,
     smpc_time_t *time);
 

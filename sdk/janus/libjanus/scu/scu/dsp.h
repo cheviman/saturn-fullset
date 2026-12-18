@@ -85,6 +85,13 @@ static_assert(sizeof(scu_dsp_status_t) == 4);
 /// @brief Pause SCU-DSP execution.
 ///
 /// @param pause Pause or unpause.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_program_start();
+/// scu_dsp_program_pause(true);
+/// scu_dsp_program_pause(false);
+/// @endcode
 static inline void __always_inline
 scu_dsp_program_pause(bool pause)
 {
@@ -110,6 +117,19 @@ scu_dsp_program_pause(bool pause)
 /// @param ihr The interrupt handler.
 ///
 /// @see scu_dsp_end_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void on_dsp_end(void)
+/// {
+/// 	// DSP program finished
+/// }
+///
+/// static void start(void)
+/// {
+/// 	scu_dsp_end_set(on_dsp_end);
+/// }
+/// @endcode
 extern void scu_dsp_end_set(scu_dsp_ihr_t ihr);
 
 /// @brief Load program onto SCU-DSP.
@@ -122,23 +142,56 @@ extern void scu_dsp_end_set(scu_dsp_ihr_t ihr);
 ///
 /// @param program Pointer to buffer containing the SCU-DSP program.
 /// @param count   Number of instructions.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint32_t dsp_program[DSP_PROGRAM_WORD_COUNT];
+///
+/// scu_dsp_program_load(dsp_program, DSP_PROGRAM_WORD_COUNT);
+/// scu_dsp_program_start();
+/// @endcode
 extern void scu_dsp_program_load(const void *program, uint32_t count);
 
 /// @brief Completely clear program memory.
 ///
 /// @details This function is heavy handed. The following is performed: Program
 /// memory is cleared, the Z, S, and C flags are cleared, and the PC is reset.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_program_stop();
+/// scu_dsp_program_clear();
+/// @endcode
 extern void scu_dsp_program_clear(void);
 
 /// @brief Set the SCU-DSP program counter.
 ///
 /// @param pc The program counter.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_program_stop();
+/// scu_dsp_program_pc_set(0x00);
+/// @endcode
 extern void scu_dsp_program_pc_set(scu_dsp_pc_t pc);
 
 /// @brief Start SCU-DSP execution.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint32_t dsp_program[DSP_PROGRAM_WORD_COUNT];
+///
+/// scu_dsp_program_load(dsp_program, DSP_PROGRAM_WORD_COUNT);
+/// scu_dsp_program_start();
+/// @endcode
 extern void scu_dsp_program_start(void);
 
 /// @brief Stop SCU-DSP execution.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_program_stop();
+/// @endcode
 extern void scu_dsp_program_stop(void);
 
 /// @brief Step one instruction excecution.
@@ -152,20 +205,45 @@ extern void scu_dsp_program_stop(void);
 ///
 /// This function should be used to debug on real hardware.
 /// @return The program counter value captured before stepping.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_pc_t pc = scu_dsp_program_step();
+/// @endcode
 extern scu_dsp_pc_t scu_dsp_program_step(void);
 
 /// @brief Determine if the SCU-DSP DMA transfer is occurring.
 /// @returns `true` if SCU-DSP DMA transfer is occurring. Otherwise, `false`.
+///
+/// ### Example
+/// @code{.c}
+/// bool busy = scu_dsp_dma_busy();
+/// @endcode
 extern bool scu_dsp_dma_busy(void);
 
 /// @brief Wait until a SCU-DSP DMA transfer is complet.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_dma_wait();
+/// @endcode
 extern void scu_dsp_dma_wait(void);
 
 /// @brief Determine if SCU-DSP program has ended.
 /// @returns `true` if the SCU-DSP has ended. Otherwise, `false`.
+///
+/// ### Example
+/// @code{.c}
+/// bool ended = scu_dsp_program_end();
+/// @endcode
 extern bool scu_dsp_program_end(void);
 
 /// @brief Wait until the SCU-DSP program has ended.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_program_end_wait();
+/// @endcode
 extern void scu_dsp_program_end_wait(void);
 
 /// @brief Read from one of the SCU-DSP RAM page.
@@ -177,6 +255,12 @@ extern void scu_dsp_program_end_wait(void);
 /// @param      offset   The offset in the RAM page.
 /// @param[out] data     The pointer to the buffer to write to.
 /// @param      count    The number of words.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t buf[DSP_RAM_PAGE_WORD_COUNT];
+/// scu_dsp_data_read(DSP_RAM_PAGE_0, 0, buf, DSP_RAM_PAGE_WORD_COUNT);
+/// @endcode
 extern void scu_dsp_data_read(scu_dsp_ram_t ram_page, uint8_t offset,
   void *data, uint32_t count);
 
@@ -189,6 +273,12 @@ extern void scu_dsp_data_read(scu_dsp_ram_t ram_page, uint8_t offset,
 /// @param      offset   The offset in the RAM page.
 /// @param[in]  data     The pointer to the buffer to write to.
 /// @param      count    The number of words.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t buf[DSP_RAM_PAGE_WORD_COUNT] = {0};
+/// scu_dsp_data_write(DSP_RAM_PAGE_0, 0, buf, DSP_RAM_PAGE_WORD_COUNT);
+/// @endcode
 extern void scu_dsp_data_write(scu_dsp_ram_t ram_page, uint8_t offset,
   void *data, uint32_t count);
 
@@ -197,6 +287,15 @@ extern void scu_dsp_data_write(scu_dsp_ram_t ram_page, uint8_t offset,
 /// @details If @p status is `NULL`, the status will not be updated.
 ///
 /// @param[out] status The pointer to @ref scu_dsp_status_t.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dsp_status_t status;
+/// scu_dsp_status_get(&status);
+/// if (status.ex) {
+/// 	// execution in progress
+/// }
+/// @endcode
 extern void scu_dsp_status_get(scu_dsp_status_t *status);
 
 /// @}

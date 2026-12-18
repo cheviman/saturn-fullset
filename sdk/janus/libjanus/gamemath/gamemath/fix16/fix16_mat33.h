@@ -197,6 +197,13 @@ extern void fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat33_x_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t m0, result;
+/// fix16_mat33_identity(&m0);
+/// fix16_mat33_x_rotate(&m0, DEG2ANGLE(90.0), &result);
+/// @endcode
 extern void fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
   fix16_mat33_t *result);
 
@@ -217,6 +224,15 @@ extern void fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
 ///                       written, and the kept column is copied from m0 only when result is another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t m0, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat33_identity(&m0);
+/// fix16_sincos(DEG2ANGLE(30.0), &sin_value, &cos_value); // or the program's own table
+/// fix16_mat33_x_sincos_rotate(&m0, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
@@ -227,6 +243,13 @@ extern void fix16_mat33_x_sincos_rotate(const fix16_mat33_t *m0,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat33_y_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t m0, result;
+/// fix16_mat33_identity(&m0);
+/// fix16_mat33_y_rotate(&m0, DEG2ANGLE(90.0), &result);
+/// @endcode
 extern void fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
   fix16_mat33_t *result);
 
@@ -247,6 +270,15 @@ extern void fix16_mat33_y_rotate(const fix16_mat33_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
 ///                       written, and the kept column is copied from m0 only when result is another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t m0, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat33_identity(&m0);
+/// fix16_sincos(DEG2ANGLE(45.0), &sin_value, &cos_value);
+/// fix16_mat33_y_sincos_rotate(&m0, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
@@ -257,6 +289,13 @@ extern void fix16_mat33_y_sincos_rotate(const fix16_mat33_t *m0,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat33_z_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t m0, result;
+/// fix16_mat33_identity(&m0);
+/// fix16_mat33_z_rotate(&m0, DEG2ANGLE(90.0), &result);
+/// @endcode
 extern void fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
   fix16_mat33_t *result);
 
@@ -277,6 +316,15 @@ extern void fix16_mat33_z_rotate(const fix16_mat33_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the six words the turn changes are read before any is
 ///                       written, and the kept column is copied from m0 only when result is another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t m0, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat33_identity(&m0);
+/// fix16_sincos(DEG2ANGLE(45.0), &sin_value, &cos_value);
+/// fix16_mat33_z_sincos_rotate(&m0, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat33_t *result);
 
@@ -286,6 +334,12 @@ extern void fix16_mat33_z_sincos_rotate(const fix16_mat33_t *m0,
 ///
 /// @param      rx     The angle, 65536 a turn.
 /// @param[out] result The matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t rotation;
+/// fix16_mat33_x_rotation_create(DEG2ANGLE(90.0), &rotation);
+/// @endcode
 extern void fix16_mat33_x_rotation_create(angle_t rx, fix16_mat33_t *result);
 
 /// @brief The matrix of a turn about X by the caller's sine and cosine (#590): its rows are
@@ -294,6 +348,14 @@ extern void fix16_mat33_x_rotation_create(angle_t rx, fix16_mat33_t *result);
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix, all nine words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t sin_value, cos_value;
+/// fix16_sincos(DEG2ANGLE(45), &sin_value, &cos_value); // one sine and cosine for many matrices
+/// fix16_mat33_t turn;
+/// fix16_mat33_x_rotation_sincos_create(sin_value, cos_value, &turn);
+/// @endcode
 extern void fix16_mat33_x_rotation_sincos_create(fix16_t sin_value,
   fix16_t cos_value, fix16_mat33_t *result);
 
@@ -303,6 +365,12 @@ extern void fix16_mat33_x_rotation_sincos_create(fix16_t sin_value,
 ///
 /// @param      ry     The angle, 65536 a turn.
 /// @param[out] result The matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t rotation;
+/// fix16_mat33_y_rotation_create(DEG2ANGLE(90.0), &rotation);
+/// @endcode
 extern void fix16_mat33_y_rotation_create(angle_t ry, fix16_mat33_t *result);
 
 /// @brief The matrix of a turn about Y by the caller's sine and cosine (#590): its rows are
@@ -311,6 +379,14 @@ extern void fix16_mat33_y_rotation_create(angle_t ry, fix16_mat33_t *result);
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix, all nine words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t sin_value, cos_value;
+/// fix16_sincos(DEG2ANGLE(90.0), &sin_value, &cos_value);
+/// fix16_mat33_t rotation;
+/// fix16_mat33_y_rotation_sincos_create(sin_value, cos_value, &rotation);
+/// @endcode
 extern void fix16_mat33_y_rotation_sincos_create(fix16_t sin_value,
   fix16_t cos_value, fix16_mat33_t *result);
 
@@ -320,6 +396,12 @@ extern void fix16_mat33_y_rotation_sincos_create(fix16_t sin_value,
 ///
 /// @param      rz     The angle, 65536 a turn.
 /// @param[out] result The matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t rotation;
+/// fix16_mat33_z_rotation_create(DEG2ANGLE(180.0), &rotation);
+/// @endcode
 extern void fix16_mat33_z_rotation_create(angle_t rz, fix16_mat33_t *result);
 
 /// @brief The matrix of a turn about Z by the caller's sine and cosine (#590): its rows are
@@ -328,6 +410,14 @@ extern void fix16_mat33_z_rotation_create(angle_t rz, fix16_mat33_t *result);
 /// @param      sin_value The sine, 16.16.
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix, all nine words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t sin_value, cos_value;
+/// fix16_sincos(DEG2ANGLE(45), &sin_value, &cos_value); // one sine and cosine for many matrices
+/// fix16_mat33_t turn;
+/// fix16_mat33_z_rotation_sincos_create(sin_value, cos_value, &turn);
+/// @endcode
 extern void fix16_mat33_z_rotation_sincos_create(fix16_t sin_value,
   fix16_t cos_value, fix16_mat33_t *result);
 
@@ -340,6 +430,12 @@ extern void fix16_mat33_z_rotation_sincos_create(fix16_t sin_value,
 /// @param      ry     The angle about Y.
 /// @param      rz     The angle about Z.
 /// @param[out] result The matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t rotation;
+/// fix16_mat33_rotation_create(DEG2ANGLE(90.0), DEG2ANGLE(180.0), DEG2ANGLE(270.0), &rotation);
+/// @endcode
 extern void fix16_mat33_rotation_create(angle_t rx, angle_t ry, angle_t rz,
   fix16_mat33_t *result);
 
@@ -357,6 +453,16 @@ extern void fix16_mat33_rotation_create(angle_t rx, angle_t ry, angle_t rz,
 /// @param      sin_z  The sine about Z.
 /// @param      cos_z  The cosine about Z.
 /// @param[out] result The matrix, all nine words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t sx, cx, sy, cy, sz, cz;
+/// fix16_sincos(DEG2ANGLE(30.0), &sx, &cx);
+/// fix16_sincos(DEG2ANGLE(45.0), &sy, &cy);
+/// fix16_sincos(DEG2ANGLE(60.0), &sz, &cz);
+/// fix16_mat33_t rotation;
+/// fix16_mat33_rotation_sincos_create(sx, cx, sy, cy, sz, cz, &rotation);
+/// @endcode
 extern void fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x,
   fix16_t sin_y, fix16_t cos_y, fix16_t sin_z, fix16_t cos_z,
   fix16_mat33_t *result);

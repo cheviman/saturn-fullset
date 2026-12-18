@@ -201,6 +201,11 @@ typedef enum scu_dma_stride {
 /// slTransferEntry, #772). The hardware wins: 010B (#788).
 /// @param dst The destination, any partition of the address (cache or cache-through).
 /// @returns @ref SCU_DMA_STRIDE_2_BYTES for the B-bus, @ref SCU_DMA_STRIDE_4_BYTES elsewhere.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dma_stride_t stride = scu_dma_write_stride_get(VDP1_VRAM(0)); // SCU_DMA_STRIDE_2_BYTES: the B-bus
+/// @endcode
 static inline scu_dma_stride_t __always_inline
 scu_dma_write_stride_get(uintptr_t dst)
 {
@@ -382,10 +387,22 @@ typedef void (*scu_dma_callback_t)(void *work);
 /// @brief Stop a specific SCU-DMA level.
 ///
 /// @param level The SCU-DMA level.
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t tiles[256]; // the program's tiles in work RAM-H
+/// scu_dma_transfer(1, (void *)VDP2_VRAM_ADDR(0, 0), tiles, sizeof tiles);
+/// scu_dma_level_stop(1); // the copy stops wherever it has got to
+/// @endcode
 extern void scu_dma_level_stop(scu_dma_level_t level);
 
 /// @brief Obtain the 32-bit SCU @ref DSTA value.
 /// @returns The 32-bit SCU @ref DSTA value.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t status = scu_dma_status_get();
+/// @endcode
 static inline uint32_t __always_inline
 scu_dma_status_get(void)
 {
@@ -397,6 +414,11 @@ scu_dma_status_get(void)
 /// @brief Obtain the status of SCU-DSP DMA.
 /// @returns Whether SCU-DSP DMA is in operation, on standby, or interrupted to
 /// background.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t busy = scu_dma_dsp_busy();
+/// @endcode
 static inline uint32_t __always_inline
 scu_dma_dsp_busy(void)
 {
@@ -406,6 +428,11 @@ scu_dma_dsp_busy(void)
 }
 
 /// @brief Wait until SCU-DSP DMA is no longer in operation/standby.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dma_dsp_wait();
+/// @endcode
 static inline void __always_inline
 scu_dma_dsp_wait(void)
 {
@@ -414,6 +441,11 @@ scu_dma_dsp_wait(void)
 
 /// @brief Obtain which bus(es) are being accessed during DMA.
 /// @returns The mask of bus(es) that are being accessed during DMA.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dma_bus_t bus = scu_dma_bus_access_busy();
+/// @endcode
 static inline scu_dma_bus_t __always_inline
 scu_dma_bus_access_busy(void)
 {
@@ -426,6 +458,11 @@ scu_dma_bus_access_busy(void)
 /// DMA.
 ///
 /// @param mask The mask of bus(es).
+///
+/// ### Example
+/// @code{.c}
+/// scu_dma_bus_access_wait(SCU_DMA_BUS_A | SCU_DMA_BUS_B);
+/// @endcode
 static inline void __always_inline
 scu_dma_bus_access_wait(scu_dma_bus_t mask)
 {
@@ -435,6 +472,13 @@ scu_dma_bus_access_wait(scu_dma_bus_t mask)
 /// @brief Obtain the status of SCU-DMA level 0.
 /// @returns Whether SCU-DMA level 0 is in operation, on standby, or
 /// interrupted.
+///
+/// ### Example
+/// @code{.c}
+/// if (scu_dma_level0_busy() == 0) {
+/// 	// level 0 neither operates, stands by nor is interrupted
+/// }
+/// @endcode
 static inline uint32_t __always_inline
 scu_dma_level0_busy(void)
 {
@@ -446,6 +490,13 @@ scu_dma_level0_busy(void)
 /// @brief Obtain the status of SCU-DMA level 1.
 /// @returns Whether SCU-DMA level 1 is in operation, on standby, or
 /// interrupted.
+///
+/// ### Example
+/// @code{.c}
+/// if (scu_dma_level1_busy() == 0) {
+/// 	// level 1 neither operates, stands by nor is interrupted
+/// }
+/// @endcode
 static inline uint32_t __always_inline
 scu_dma_level1_busy(void)
 {
@@ -457,6 +508,13 @@ scu_dma_level1_busy(void)
 /// @brief Obtain the status of SCU-DMA level 2.
 /// @returns Whether SCU-DMA level 2 is in operation, on standby, or
 /// interrupted.
+///
+/// ### Example
+/// @code{.c}
+/// if (scu_dma_level2_busy() == 0) {
+/// 	// level 2 neither operates, stands by nor is interrupted
+/// }
+/// @endcode
 static inline uint32_t __always_inline
 scu_dma_level2_busy(void)
 {
@@ -470,6 +528,13 @@ scu_dma_level2_busy(void)
 /// @param level The SCU-DMA level.
 ///
 /// @returns Whether SCU-DMA level is in operation, on standby, or interrupted.
+///
+/// ### Example
+/// @code{.c}
+/// if (scu_dma_level_busy(1) == 0) {
+/// 	// level 1 neither operates, stands by nor is interrupted
+/// }
+/// @endcode
 static inline uint32_t __always_inline
 scu_dma_level_busy(scu_dma_level_t level)
 {
@@ -485,6 +550,11 @@ scu_dma_level_busy(scu_dma_level_t level)
 }
 
 /// @brief Stop all SCU-DMA levels unconditionally.
+///
+/// ### Example
+/// @code{.c}
+/// scu_dma_stop();
+/// @endcode
 static inline void __always_inline
 scu_dma_stop(void)
 {
@@ -499,6 +569,19 @@ scu_dma_stop(void)
 /// @details There is no need to explicitly return via `rte` for @p ihr.
 ///
 /// @param ihr The interrupt handler.
+///
+/// ### Example
+/// @code{.c}
+/// static void dma_illegal(void)
+/// {
+/// 	// a transfer reached an address the SCU's DMA can't
+/// }
+///
+/// static void start(void)
+/// {
+/// 	scu_dma_illegal_set(dma_illegal);
+/// }
+/// @endcode
 static inline void __always_inline
 scu_dma_illegal_set(scu_dma_ihr_t ihr)
 {
@@ -508,6 +591,11 @@ scu_dma_illegal_set(scu_dma_ihr_t ihr)
 /// @ingroup CPU_INTC_HELPERS
 /// @brief Clear the interrupt handler for the SCU-DMA illegal interrupt.
 /// @see scu_dma_illegal_set
+///
+/// ### Example
+/// @code{.c}
+/// scu_dma_illegal_clear();
+/// @endcode
 static inline void __always_inline
 scu_dma_illegal_clear(void)
 {
@@ -518,6 +606,19 @@ scu_dma_illegal_clear(void)
 ///
 /// @param[out] handle The handle.
 /// @param[in]  cfg    The configuration.
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t tiles[256]; // the program's tiles in work RAM-H
+/// const uintptr_t vram = VDP2_VRAM_ADDR(0, 0);
+/// const scu_dma_level_cfg_t cfg = {
+/// 	.space = SCU_DMA_SPACE_BUS_B, .mode = SCU_DMA_MODE_DIRECT,
+/// 	.stride = scu_dma_write_stride_get(vram), .update = SCU_DMA_UPDATE_NONE,
+/// 	.xfer.direct = SCU_DMA_MODE_XFER_INITIALIZER(sizeof tiles, vram, tiles)
+/// };
+/// static scu_dma_handle_t to_vram;
+/// scu_dma_config_buffer(&to_vram, &cfg);
+/// @endcode
 extern void scu_dma_config_buffer(scu_dma_handle_t *handle,
   const scu_dma_level_cfg_t *cfg);
 
@@ -531,6 +632,16 @@ extern void scu_dma_config_buffer(scu_dma_handle_t *handle,
 /// @param     start_factor The starting factor.
 /// @param[in] handle       The handle.
 /// @param     callback     The callback when transfer is complete.
+///
+/// ### Example
+/// @code{.c}
+/// extern const scu_dma_handle_t to_vram; // made by scu_dma_config_buffer
+/// const uint8_t mask = cpu_intc_mask_get();
+/// cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN); // no V-blank-in between the registers and the start
+/// scu_dma_config_set(1, SCU_DMA_START_FACTOR_ENABLE, &to_vram, NULL);
+/// scu_dma_level_fast_start(1);
+/// cpu_intc_mask_set(mask);
+/// @endcode
 extern void scu_dma_config_set(scu_dma_level_t level,
   scu_dma_start_factor_t start_factor, const scu_dma_handle_t *handle,
   scu_dma_callback_t callback);
@@ -552,6 +663,13 @@ extern void scu_dma_config_set(scu_dma_level_t level,
 /// @param[in] dst   The pointer to write to.
 /// @param[in] src   The pointer to read from.
 /// @param     len   The amount to transfer in bytes.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t palette[256]; // the program's colours in work RAM-H
+/// scu_dma_transfer(1, (void *)VDP2_CRAM_ADDR(0), palette, sizeof palette);
+/// scu_dma_transfer_wait(1);
+/// @endcode
 extern void scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src,
   size_t len);
 
@@ -577,12 +695,26 @@ extern void scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src,
 /// @param[in] handle   The handle (scu_dma_config_buffer()).
 /// @param     callback The level's end callback, or `NULL` for none (scu_dma_level_end_set()).
 /// @param     work     The pointer passed to @p callback.
+///
+/// ### Example
+/// @code{.c}
+/// extern const scu_dma_handle_t to_vram; // made by scu_dma_config_buffer
+/// scu_dma_config_start(1, &to_vram, NULL, NULL);
+/// scu_dma_level_wait(1);
+/// @endcode
 extern void scu_dma_config_start(scu_dma_level_t level, const scu_dma_handle_t *handle,
   scu_dma_callback_t callback, void *work);
 
 /// @brief Wait for a transfer to complete.
 ///
 /// @param level The SCU-DMA level.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t palette[256]; // the program's colours in work RAM-H
+/// scu_dma_transfer(1, (void *)VDP2_CRAM_ADDR(0), palette, sizeof palette);
+/// scu_dma_transfer_wait(1);
+/// @endcode
 extern void scu_dma_transfer_wait(scu_dma_level_t level);
 
 /// @ingroup SCU_IC_HELPERS
@@ -598,6 +730,19 @@ extern void scu_dma_transfer_wait(scu_dma_level_t level);
 /// @param level    The SCU-DMA level.
 /// @param callback The interrupt handler.
 /// @param work     The pointer to the work passed to @p callback.
+///
+/// ### Example
+/// @code{.c}
+/// static void copied(void *work)
+/// {
+/// 	// the level's transfer has ended
+/// }
+///
+/// static void start(void)
+/// {
+/// 	scu_dma_level_end_set(1, copied, NULL);
+/// }
+/// @endcode
 extern void scu_dma_level_end_set(scu_dma_level_t level,
   scu_dma_callback_t callback, void *work);
 
@@ -609,6 +754,16 @@ extern void scu_dma_level_end_set(scu_dma_level_t level,
 /// There is no check if the SCU-DMA level @p level has been configured.
 /// @param level The SCU-DMA level to start.
 /// @chip SCU (DxEN: enable and start bits set)
+///
+/// ### Example
+/// @code{.c}
+/// extern const scu_dma_handle_t to_vram; // made by scu_dma_config_buffer
+/// const uint8_t mask = cpu_intc_mask_get();
+/// cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN); // no V-blank-in between the registers and the start
+/// scu_dma_config_set(1, SCU_DMA_START_FACTOR_ENABLE, &to_vram, NULL);
+/// scu_dma_level_fast_start(1);
+/// cpu_intc_mask_set(mask);
+/// @endcode
 extern void scu_dma_level_fast_start(scu_dma_level_t level);
 
 /// @brief Start a SCU-DMA transfer.
@@ -619,6 +774,16 @@ extern void scu_dma_level_fast_start(scu_dma_level_t level);
 ///
 /// There is no check if the SCU-DMA level @p level has been configured.
 /// @param level The SCU-DMA level to start.
+///
+/// ### Example
+/// @code{.c}
+/// extern const scu_dma_handle_t to_vram; // made by scu_dma_config_buffer
+/// const uint8_t mask = cpu_intc_mask_get();
+/// cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN); // no V-blank-in between the registers and the start
+/// scu_dma_config_set(1, SCU_DMA_START_FACTOR_ENABLE, &to_vram, NULL);
+/// scu_dma_level_start(1);
+/// cpu_intc_mask_set(mask);
+/// @endcode
 extern void scu_dma_level_start(scu_dma_level_t level);
 
 /// @brief Wait until the SCU-DMA level is not in operation or standby.
@@ -627,6 +792,13 @@ extern void scu_dma_level_start(scu_dma_level_t level);
 /// operation or standby.
 ///
 /// @param level The SCU-DMA level.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t palette[256]; // the program's colours in work RAM-H
+/// scu_dma_transfer(1, (void *)VDP2_CRAM_ADDR(0), palette, sizeof palette);
+/// scu_dma_level_wait(1);
+/// @endcode
 extern void scu_dma_level_wait(scu_dma_level_t level);
 
 /// @brief Obtain the first unused SCU-DMA level.
@@ -643,6 +815,15 @@ extern void scu_dma_level_wait(scu_dma_level_t level);
 /// the start themselves (#838).
 ///
 /// @returns SCU-DMA level 0, then 1, then 2. Otherwise, `0xFFFFFFFF` is returned.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t palette[256]; // the program's colours in work RAM-H
+/// const scu_dma_level_t level = scu_dma_level_unused_get();
+/// if (level < SCU_DMA_LEVEL_COUNT) {
+/// 	scu_dma_transfer(level, (void *)VDP2_CRAM_ADDR(0), palette, sizeof palette);
+/// }
+/// @endcode
 extern scu_dma_level_t scu_dma_level_unused_get(void);
 
 /// @}

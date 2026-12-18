@@ -2,9 +2,10 @@
  *    Name:         log.h
  *    Description:  Log lines with a level, sent through the SCI (#26): the ones below the build's threshold are
  *                  not in the program
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    log_warn("%d enemies left out", count);   sends   "warn: 3 enemies left out\n"
@@ -106,10 +107,24 @@ __BEGIN_DECLS
 ///
 /// @param level The least important level sent, or @ref LOG_LEVEL_NONE for no
 /// line. At the start it is @ref LOG_LEVEL_TRACE, every line in the program.
+///
+/// ### Example
+/// @code{.c}
+/// int count = 3;
+/// log_level_set(LOG_LEVEL_WARN);
+/// log_info("enemies left: %d", count);
+/// @endcode
 extern void log_level_set(int level);
 
 /// @brief What @ref log_level_set set last.
 /// @return The level last set by @ref log_level_set, or `LOG_LEVEL_TRACE` at the start.
+///
+/// ### Example
+/// @code{.c}
+/// int level = log_level_get();
+/// if (level > LOG_LEVEL_DEBUG)
+/// 	log_level_set(LOG_LEVEL_DEBUG);
+/// @endcode
 extern int log_level_get(void);
 
 /// @brief What each line is also given to, after the SCI: it is never sent
@@ -123,6 +138,13 @@ extern int log_level_get(void);
 /// the function all the same.
 ///
 /// @param output Takes the line with its level and newline, or `NULL` for none.
+///
+/// ### Example
+/// @code{.c}
+/// log_output_set(dbgio_puts); // the log's lines to dbgio's screen
+/// log_info("level %d", 1);
+/// dbgio_flush(); // once a frame
+/// @endcode
 extern void log_output_set(void (*output)(const char *line));
 
 extern void __log_printf(int level, const char *format, ...) __printflike(2, 3);

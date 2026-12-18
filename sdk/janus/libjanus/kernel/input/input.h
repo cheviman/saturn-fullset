@@ -1,9 +1,10 @@
 /**
  *    Name:         input.h
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      18-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     18-12-2026 (0.2.1: an example for every function, #44);
+ *                  25-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -197,6 +198,11 @@ typedef struct input_device {
  * Initializes the input layer.
  *
  * Calls smpc_peripheral_init() and clears the internal device list.
+ *
+ * ### Example
+ * @code{.c}
+ * input_init();
+ * @endcode
  */
 void input_init(void);
 
@@ -207,6 +213,14 @@ void input_init(void);
  *
  * @return true if a new collection arrived and the device list was rebuilt.
  * @return false if no new collection arrived (pressed/released edges are cleared).
+ *
+ * ### Example
+ * @code{.c}
+ * // once a frame
+ * if (input_update()) {
+ * 	uint8_t count = input_count();
+ * }
+ * @endcode
  */
 bool input_update(void);
 
@@ -214,6 +228,13 @@ bool input_update(void);
  * Returns the number of currently connected input devices.
  *
  * @return Number of connected devices.
+ *
+ * ### Example
+ * @code{.c}
+ * for (uint8_t i = 0; i < input_count(); i++) {
+ * 	const input_device_t *device = input_get(i);
+ * }
+ * @endcode
  */
 uint8_t input_count(void);
 
@@ -222,6 +243,14 @@ uint8_t input_count(void);
  *
  * @param index Index of the device (0 to input_count()-1).
  * @return Pointer to the device, or NULL if index is out of range.
+ *
+ * ### Example
+ * @code{.c}
+ * const input_device_t *pad = (input_count() > 0) ? input_get(0) : NULL;
+ * if ((pad != NULL) && (pad->kind == INPUT_KIND_PAD) && ((pad->held & INPUT_A) != 0)) {
+ * 	// A is held
+ * }
+ * @endcode
  */
 const input_device_t *input_get(uint8_t index);
 
@@ -231,6 +260,14 @@ const input_device_t *input_get(uint8_t index);
  * @param port Port number (1 or 2).
  * @param connector Connector index (0 for direct, 1-6 for multitap).
  * @return Pointer to the device, or NULL if not found.
+ *
+ * ### Example
+ * @code{.c}
+ * const input_device_t *pad = input_find(1, 0);
+ * if ((pad != NULL) && ((pad->pressed & INPUT_START) != 0)) {
+ * 	// START was pressed this frame
+ * }
+ * @endcode
  */
 const input_device_t *input_find(uint8_t port, uint8_t connector);
 

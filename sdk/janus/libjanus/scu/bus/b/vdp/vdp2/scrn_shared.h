@@ -138,6 +138,12 @@ extern void vdp2_scrn_back_sync(void);
 ///
 /// @param address Where the colour goes, as the CPU writes it: a multiple of 2.
 /// @param color The colour.
+///
+/// ### Example
+/// @code{.c}
+/// // one colour for the whole back screen, its table in bank 3's last word
+/// vdp2_scrn_back_color_address_set(VDP2_VRAM_ADDR(3, VDP2_VRAM_BSIZE_4 - 2), RGB1555(1, 0, 0, 8));
+/// @endcode
 extern void vdp2_scrn_back_color_address_set(uint32_t address, rgb1555_t color);
 
 /// @brief Returns the current BGON shadow register value.
