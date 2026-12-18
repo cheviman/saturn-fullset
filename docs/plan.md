@@ -20,7 +20,7 @@ core needs it; anything else found on the way becomes an issue that waits.
    API), #13 (the 68k sound driver), #15 (2D middle layer), #34 (file system), #35 (save API).
 4. **The manuals** (milestone Manuals), growing with each of the above.
 5. **OutRunners on the Saturn** (milestone OutRunners), measured first, then ported.
-6. **Recompilation** (milestone Recompilation, [`recomp.md`](recomp.md)), static and both ways,
+6. **Recompilation** (saturn-recomp's milestone Recompilation, [`recomp.md`](https://github.com/cheviman/saturn-recomp/blob/main/docs/recomp.md)), static and both ways,
    closing the circle:
    - **into the Saturn, any2saturn** (#61, #62): a generic tool, so porting a game doesn't require decompiling
      it first; OutRunners is the special case, decompiled and ported by hand;

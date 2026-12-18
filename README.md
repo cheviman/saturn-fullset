@@ -57,9 +57,12 @@ Windows, Linux and macOS, so nobody compiles GCC ([#19](https://github.com/chevi
 one getting started page from a clean machine to a `janus new` project whose disc passes its check in the emulator
 and boots on a console through a SAROO ([#474](https://github.com/cheviman/saturn-fullset/issues/474)); and our
 libraries in place of SGL's, with libsgl only SGL's names over them
-([#484](https://github.com/cheviman/saturn-fullset/issues/484)). The emulator, the BIOS, the SAROO work and the
-recompilation will move to projects of their own, and the SDK 0.1 doesn't depend on any of them being released.
-The emulator will stay linked here for development only: the SDK's checks run on it.
+([#484](https://github.com/cheviman/saturn-fullset/issues/484)). The emulator, the BIOS, the SAROO work, the
+recompilation and the serial link are projects of their own ([saturn-chevoz](https://github.com/cheviman/saturn-chevoz),
+[saturn-bios](https://github.com/cheviman/saturn-bios), [saroo-clone](https://github.com/cheviman/saroo-clone),
+[saturn-recomp](https://github.com/cheviman/saturn-recomp), [saturn-link](https://github.com/cheviman/saturn-link)),
+and the SDK 0.1 doesn't depend on any of them being released. The emulator stays linked here, as the submodule `emu`,
+for development only: the SDK's checks run on it.
 
 ---
 
@@ -118,7 +121,6 @@ Folders appear when their work starts; the rest of the map is in [`docs/plan.md`
 | `tools/` | the programs the SDK's build runs on the PC: `janus` (new projects, libraries added), the disc (`satdisc`), the assets (`satasset`), the SCU DSP's assembler (`satdsp`), compression (`satpack`) and the crash screen's symbols (`satsym`) |
 | `emu/` | the native LLE debugging emulator, with its MCP server: the SDK's checks run on it. A submodule: the emulator is its own project, [saturn-chevoz](https://github.com/cheviman/saturn-chevoz), pinned here at one commit (`git submodule update --init --recursive emu`) |
 | `spec/` | the clean-room specification of SGL and SBL (spec side only) |
-| `recomp/` | static recompilation of Saturn code, for now sh2c, the SH-2 to C++ translator ([`docs/recomp.md`](docs/recomp.md)). It moves to a project of its own |
 | `docs/` | the decisions in force, the research, the plan by stages and the clean room's rules (the debugging contract went with the emulator) |
 
 ## Platforms

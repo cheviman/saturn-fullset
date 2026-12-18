@@ -12,7 +12,7 @@ against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
   `diag/`. Runs the real BIOS. The CD block is emulated at the command level (64 commands), not as
   the SH-1 running its firmware.
 - **htmlsaturn/saturn-recomp**: the idea of recompiling Saturn games to native, notes only; moved to
-  [`recomp.md`](recomp.md) on 17-11-2026.
+  [`recomp.md`](https://github.com/cheviman/saturn-recomp/blob/main/docs/recomp.md) (saturn-recomp since #656) on 17-11-2026.
 - **The decompilation kit** from SegaSonic, TMNT and OutRunners, and the experience of the ports.
 - **Hardware:** a US Saturn Model 2 (MK-80000A) and a SAROO with firmware 0.9 (bought, not arrived
   yet).
