@@ -156,10 +156,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # macos-14 is retired: run 50388104653 (18-12-2026) cancelled its job at once, "The configuration
+          # 'macos-14-arm64-us-xl' is not supported". macos-15 is the arm64 image sdk.yml already runs on.
           - arch: arm64
-            runner: macos-14
-          #? the Intel runner's label: macos-13 is retired; macos-15-intel is GitHub's Intel image named in its 2025
-          # notice. Not run yet (12-12-2026): the first run says whether the label exists.
+            runner: macos-15
+          # The Intel runner's label: macos-13 is retired; macos-15-intel runs (run 50388104653, 18-12-2026).
           - arch: x86_64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
@@ -229,7 +230,7 @@ jobs:
 
   toolchain-macos-universal:
     needs: toolchain-macos
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -325,7 +326,7 @@ jobs:
 
   package-macos:
     needs: toolchain-macos-universal
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Submodules the package's build reads
