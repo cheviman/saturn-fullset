@@ -18,9 +18,13 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               before its faces). With --ab it runs #871's A/B: demo3d and demo3d_pad1 to
               5 (the same demo, its code at other places in the cache), each split and alone, the order turned every
               other rep, and prints the sign of split against alone rep by rep.
-Version:      0.3.1
+              The plain run checks the means' row too (#871, demo3d.h's DEMO_MEAN_ROW): the text on dbgio's page
+              against the sums the record says it shows, and the whole turns it has shown against the run's sums
+              on the same frames.
+Version:      0.4.1
 Created:      17-12-2026
-Modified:     17-12-2026 (0.3.0: --lists and --ab, #871; 0.3.1: --lists's cache control)
+Modified:     18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
+              17-12-2026 (0.3.0: --lists and --ab, #871; 0.3.1: --lists's cache control)
 Author:       Sebastian Toyos
 
     py sdk/samples/demo3d/demo3d.py <build folder with demo3d.cue> [--frames N] [--alone] [--out FOLDER]
@@ -41,6 +45,7 @@ from pathlib import Path
 # framecheck is in sdk/tests: up from sdk/samples/demo3d to sdk, then into tests.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tests"))
 
+import chipcheck
 import framecheck
 
 # The frames run by default: the program starts near frame 855 (#832), holds DEMO_HOLD_FIELDS (480), so the flight
@@ -65,6 +70,9 @@ CULL_FRAMES = 2100
 US_PER_MS = 1000
 # The A/B's placement discs besides demo3d (CMakeLists.txt's demo3d_pad1 to demo3d_pad5).
 AB_PADS = 5
+# The means' row as main.c's _mean_print writes it: the turn, the master's and the slave's mean microseconds and the
+# frames, dashes for none.
+MEAN_ROW = re.compile(r"LOOP +(\d+|-+) US  M +(\d+|-+)  S +(\d+|-+)  FR +(\d+|-+)")
 
 
 def read_header(path):
@@ -93,6 +101,51 @@ def read_record(dump_dir, H):
 	if record["magic"] != H["DEMO_RECORD_MAGIC"]:
 		raise ValueError(f"the record's magic is {record['magic']:08X}, not {H['DEMO_RECORD_MAGIC']:08X}: no frame drawn")
 	return record
+
+
+def read_mean_row(dump_dir):
+	"""The means' row on dbgio's page (main.c's _mean_print): (turn, master, slave, frames), each an int or None for
+	dashes; None when the page has no such row."""
+	for line in chipcheck.dbgio_text((Path(dump_dir) / "vdp2-vram.bin").read_bytes()):
+		m = MEAN_ROW.search(line)
+		if m:
+			return tuple(None if g.startswith("-") else int(g) for g in m.groups())
+	return None
+
+
+def check_means(r, dump_dir, H, way):
+	"""#871's means' row against the record, for a run drawn one way (way: "split" or "alone"). The row must show the
+	record's last whole turn: its number, its sums over its frames rounded down (the C's division, done here again)
+	and its frames. The turns shown, added up, must be the run's own sums when the last one was shown: the same frames
+	and the same microseconds, as each turn starts where the one before ended and the first at the flight's start.
+	Prints the turns and the run; returns the FAIL lines."""
+	fails = []
+	row = read_mean_row(dump_dir)
+	n = r["mean_frames"]
+	if n == 0:
+		return [f"no whole turn shown in {r['fields']} fields of flight ({H['DEMO_PATH_TURN'] // H['DEMO_PATH_STEP']} "
+			"fields a turn)"]
+	expect = (r["mean_loop"], r["mean_master_us"] // n, r["mean_slave_us"] // n if way == "split" else None, n)
+	print(f"means' row: {row} on the page, {expect} from the record's last turn "
+		f"({n} frames, {r['mean_master_us']} us master, {r['mean_slave_us']} us slave)")
+	if row != expect:
+		fails.append(f"the means' row shows {row}, the record's last turn is {expect}")
+	shown = (r["shown_frames"], r["shown_master_us"], r["shown_slave_us"])
+	run = (r["run_frames"], r["run_master_us"], r["run_slave_us"])
+	if shown != run:
+		fails.append(f"the {r['mean_loop']} turns shown add up to {shown} (frames, master us, slave us), the run's "
+			f"sums on the same frames are {run}")
+	if r["run_frames"] > r["frames"]:
+		fails.append(f"the run's sums at the last turn have {r['run_frames']} frames, more than the run's {r['frames']}")
+	sf = r["shown_frames"]
+	run_master = r["split_master_us"] + r["alone_master_us"]
+	print(f"turns: {r['mean_loop']} whole, {sf} of {r['frames']} frames, master {r['shown_master_us'] / sf / US_PER_MS:.3f}"
+		f" ms, slave {r['shown_slave_us'] / sf / US_PER_MS:.3f} ms a frame; the run's on the same frames: master "
+		f"{r['run_master_us'] / r['run_frames'] / US_PER_MS:.3f} ms, slave "
+		f"{r['run_slave_us'] / r['run_frames'] / US_PER_MS:.3f} ms; the whole run's: master "
+		f"{run_master / r['frames'] / US_PER_MS:.3f} ms; the last turn's: master "
+		f"{r['mean_master_us'] / n / US_PER_MS:.3f} ms, slave {r['mean_slave_us'] / n / US_PER_MS:.3f} ms")
+	return fails
 
 
 def pad(buttons):
@@ -359,6 +412,12 @@ def main():
 	if r["alone_frames"]:
 		n = r["alone_frames"]
 		print(f"master alone, {n} frames: master {r['alone_master_us'] / n / US_PER_MS:.2f} ms a frame")
+	fails = check_means(r, out / "dump", H, "alone" if args.alone else "split")
+	for f in fails:
+		print(f"FAIL: {f}")
+	if fails:
+		return 1
+	print("PASS: the means' row shows its turn, and its turns are the run's sums on the same frames")
 	return 0
 
 
