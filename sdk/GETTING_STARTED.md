@@ -47,7 +47,14 @@ installer for 12 needs Apple's command line tools first, `xcode-select --install
 sudo port install cmake ninja
 ```
 
-Open a new terminal afterwards, so it finds them.
+Open a new terminal afterwards, so it finds them. MacPorts's installer puts its folder on the PATH of the account that
+ran it, and only that one: on another account of the same Mac, `cmake --version` answers `command not found`. There,
+add it once, and read it into the terminal that is open (a window left open doesn't read it by itself):
+
+```
+echo 'export PATH="/opt/local/bin:/opt/local/sbin:$PATH"' >> ~/.zprofile
+source ~/.zprofile
+```
 
 ## 2. Janus
 
