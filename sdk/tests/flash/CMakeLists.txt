@@ -1,10 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  flash_test: Janus's flash ID getters (flash.h) built for the PC, to check that flash_vendor_get and
 #               flash_device_get read the manufacturer's and the device's words from the Action Replay's two
-#               AT29C010A, two different words (#892).
-# Version:      0.1.0
+#               AT29C010A, two different words (#892), no sooner than 10 ms after the ID entry, and return no
+#               sooner than 10 ms after the exit (#897).
+# Version:      0.2.0
 # Created:      18-12-2026
-# Modified:     18-12-2026
+# Modified:     18-12-2026 (0.2.0: the pauses, #897)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -26,8 +27,8 @@ set(FLASH_DIR "${LIBJANUS}/scu/bus/a/cs0/flash" CACHE PATH "folder with the flas
 
 add_executable(flash_test flash_test.c)
 # host/ first: its scu/map.h stands in for the SH-2's, sending MEMORY_READ and MEMORY_WRITE to the test's model
-# of the two chips. ../mm/host gives the sys/cdefs.h every Janus header needs. Janus's own scu/ folder is never on
-# the path.
+# of the two chips, and its cpu/frt.h gives the test's clock as the FRT. ../mm/host gives the sys/cdefs.h every
+# Janus header needs. Janus's own scu/ and cpu/ folders are never on the path.
 target_include_directories(flash_test PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/host"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../mm/host"

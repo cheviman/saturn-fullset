@@ -4064,9 +4064,12 @@ reads (#892; [`tests/flash/flash_test.c`](tests/flash/flash_test.c)). The bus `f
 cartridge's two Atmel AT29C010A, one per byte lane, written from the chip's datasheet (Atmel 0394F: the ID entry
 and exit sequences, the manufacturer code at the chip's address 0 and the device code at 1) and Charles
 MacDonald's notes (the two chips, 256 Kbyte at 0x22000000), not from `flash.h`'s macros; its own control drives it
-by hand where the answer is known. libyaul's `flash_device_get` read the vendor's word, and fails there: built
-against it with `FLASH_DIR` (a folder holding its `flash.h` and `flash/map.h`), the device case reads 0x1F1F at
-0x22000000. chevoz has no Action Replay yet (#896), so the getters are not run on the emulator:
+by hand where the answer is known. The model also has the datasheet's 10 ms pauses after the ID entry and the exit
+(#897): the FRT `flash.h` reads is the test's clock, a 16-bit FRC that starts near its wrap and moves 1 or 7 ticks
+a read, and a read sooner than 10 ms after a command fails, at each of the SH-2's four clocks and the FRT's three
+divisors; the model's control fails a read one tick early. libyaul's `flash_device_get` read the vendor's word, and
+neither getter waited until #897: built against those with `FLASH_DIR` (a folder holding a `flash.h` and its
+`flash/map.h`), the cases fail. chevoz has no Action Replay yet (#896), so the getters are not run on the emulator:
 
 ```
 cmake -S sdk/tests/flash -B build/flash
