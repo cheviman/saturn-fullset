@@ -182,11 +182,20 @@ jobs:
           key: toolchain-macos-${{ matrix.arch }}-${{ steps.key.outputs.ctng }}-${{ hashFiles('sdk/toolchain/janus-build-scripts/configs/**/native-macos.config', 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
       #? The GNU tools crosstool-ng's configure asks for on macOS, from Homebrew, first on PATH. Taken from crosstool-ng's
       # docs and libyaul-build-scripts#8, not run yet (12-12-2026).
+      # meson (picolibc's build) brings Homebrew's python@3.15, and on the macos-15-intel image (18-12-2026, run
+      # 50378652977) its `brew link` stopped on a /usr/local/bin/idle3.15 the image already has, so brew install exited
+      # 1 with every formula built. Then the links are made over the image's and the same install must answer 0: one
+      # that still fails stops the job as before.
       - name: What crosstool-ng needs (Homebrew)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          brew install autoconf automake bash binutils bison coreutils flex gawk gnu-sed grep help2man libtool lzip make \
-            meson ncurses ninja texinfo wget xz
+          set -e
+          FORMULAE="autoconf automake bash binutils bison coreutils flex gawk gnu-sed grep help2man libtool lzip make
+            meson ncurses ninja texinfo wget xz"
+          if ! brew install $FORMULAE; then
+            brew link --overwrite python@3.15
+            brew install $FORMULAE
+          fi
           for f in coreutils gnu-sed grep make; do echo "$(brew --prefix)/opt/$f/libexec/gnubin" >> "$GITHUB_PATH"; done
           for f in bison flex texinfo libtool ncurses binutils; do echo "$(brew --prefix)/opt/$f/bin" >> "$GITHUB_PATH"; done
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
