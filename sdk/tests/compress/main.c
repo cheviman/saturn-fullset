@@ -8,9 +8,10 @@
  *                  sdk/tests/compress.py, and shows it on the screen for a console with no link. While it
  *                  measures, the back screen's bars say the phase and the file (compress_test.h); built with
  *                  COMPRESS_TRACE the display never goes off and a line of text names each step before it runs.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      29-11-2026
- *    Modified:     17-12-2026 (0.2.3: the memcpy control's windows at SR mask 15, so the FRT's overflow handler never runs
+ *    Modified:     18-12-2026 (0.2.4: the screen's title says the disc's version, #850),
+ *                  17-12-2026 (0.2.3: the memcpy control's windows at SR mask 15, so the FRT's overflow handler never runs
  *                  inside one, and the wrap control that proves it, #850),
  *                  30-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
  *                  black for long, with the display off from the start and nothing drawn before the end; 0.2.1: the
@@ -491,9 +492,9 @@ _control_flip(void)
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #ifdef COMPRESS_TRACE
-#define VERSION			"compress 0.2.1 trace (#34)"
+#define VERSION			"compress 0.2.4 trace (#34)"
 #else
-#define VERSION			"compress 0.2.1 (#34)"
+#define VERSION			"compress 0.2.4 (#34)"
 #endif
 #define PAGE_FIELDS		480	// 8 s at 60 Hz a page, then the next, round and round, for a photo of each
 #define X10			10

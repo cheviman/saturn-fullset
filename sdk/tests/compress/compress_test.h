@@ -2,9 +2,10 @@
  *    Name:         compress_test.h
  *    Description:  What the compression disc (#34) and sdk/tests/compress.py share: the candidates, the
  *                  destinations, the reps, the memcpy control's figures and the record's layout in VDP2 VRAM.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      29-11-2026
- *    Modified:     17-12-2026 (0.1.2: the memcpy control's windows run at SR mask 15 and a wrap control proves the FRT's
+ *    Modified:     18-12-2026 (0.1.3: the memcpy control's reference is the console's run of this disc, #850),
+ *                  17-12-2026 (0.1.2: the memcpy control's windows run at SR mask 15 and a wrap control proves the FRT's
  *                  overflow handler is out of them, #850),
  *                  08-12-2026 (0.1.1: the memcpy control's reference is the console's run of 08-12-2026)
  *    Author:       Sebastian Toyos
@@ -86,7 +87,8 @@
 // the native within 0.7% of the console: the sum of figures measured apart was what was wrong, and the console's
 // figures became the reference. Why each differs isn't known (//?); #325 asks about stores closer than these.
 // The figures move with the program around the copy, so the reference is the console's run of the program as it
-// is: since 08-12-2026 compress 0.2.1 built from 83546f08 (`I-392 compress 83546f0`, SAROO), 6.15, 12.15 and 6.15.
+// is: since 18-12-2026 the disc built from 06398a62 (`K-850 compress 06398a6`, SAROO), 6.12, 12.15 and 6.19.
+// Before it, compress 0.2.1 built from 83546f08 (`I-392 compress 83546f0`, 08-12-2026) gave 6.15, 12.15 and 6.15.
 // The same disc built before #389 gave 6.16, 12.16/12.17 and 6.22 (29-11 and 30-11-2026). #389's RAMCTL change
 // isn't the cause: sdk/tests/rdbs_cpu on the console (`E-34 rdbs 2aea864`, 08-12-2026) gives one figure under
 // all four combinations of its two fields (A0 6.18-6.19, high work RAM 6.12), and its own program puts VDP2 VRAM
@@ -94,10 +96,9 @@
 // three programs (060043A0H, 060045C0H, 060045C0H); what else in the program moves it isn't known (//?), and a
 // change to this program that moves the control past 1% on the native wants a console run before its reference
 // is touched.
-// //? With the overflow handler out of the windows (#850) the native gives 6.09, 12.20 and 6.22 for this program, the
-// VDP2 line 1.10% over the console's 6.15 of 0.2.1: whether that is the native's VDP2 write cost or what the program
-// around the copy has moved since 83546f08 is not known, and the console's run of this disc says. The references stay
-// the console's until it has.
+// With the overflow handler out of the windows (#850) the native gave 6.09, 12.20 and 6.22 for this program, the VDP2
+// line 1.10% over 0.2.1's 6.15. The console's run of this disc settled it: the program around the copy had moved
+// (VDP2 6.15 to 6.19 on the console too), and the native is within 0.5% of the console on all three.
 // The source is COMPRESS_CTL_SIZE bytes, copied once before so all of it is in the cache (2 KB of the 4 KB
 // cache: 128 lines, two of the four ways of each set), and the time is that of COMPRESS_CTL_COPIES copies of the
 // whole less as many of its first half: the call's and the loop's ends cancel, and what is left is
@@ -105,9 +106,9 @@
 #define COMPRESS_CTL_SIZE		2048
 #define COMPRESS_CTL_COPIES		32
 #define COMPRESS_CTL_ITERATIONS		(COMPRESS_CTL_COPIES * COMPRESS_CTL_SIZE / 8)
-#define COMPRESS_CTL_CYCLES_X100_HWRAM	615
+#define COMPRESS_CTL_CYCLES_X100_HWRAM	612
 #define COMPRESS_CTL_CYCLES_X100_VDP1	1215
-#define COMPRESS_CTL_CYCLES_X100_VDP2	615
+#define COMPRESS_CTL_CYCLES_X100_VDP2	619
 // Within 1% (#34), in hundredths of a percent.
 #define COMPRESS_CTL_TOLERANCE_X100	100
 
@@ -134,6 +135,10 @@
 // mask 15 the wrapped window is 2 ticks longer, the extra FRC read cpu_perf's _count_read makes once it sees OVF
 // (the stop lands that much later); at mask 14 it is 24 longer, the 2 and the handler's 22. The tolerance sits at 4,
 // between the two: 0.06% of the memcpy control's difference of windows (about 6,370 ticks, whose 1% is 64).
+// //? On the console (18-12-2026, the disc built from 06398a62) the window is 12,710 ticks and the wrapped one 8 longer:
+// over this tolerance, under the native's handler. The console's handler at mask 14 isn't measured, so the console's
+// own tolerance can't be placed yet: the --old-mask disc's console run says (#850). The native's 2 against the
+// console's 8 is the native's to answer once that figure is in.
 #define COMPRESS_FRC_TICKS		65536
 #ifndef COMPRESS_CTL_MASK
 #define COMPRESS_CTL_MASK		15
