@@ -85,7 +85,22 @@ __BEGIN_DECLS
  * mode or, with no character, with an RGB colour. Double-density interlace
  * takes Janus's automatic interval (vdp1_sync_interval_set(0), the default),
  * where every field draws its own lines of the same list: the program puts it
- * once, as in any other mode */
+ * once, as in any other mode
+ *
+ * In that automatic interval the VDP1 draws the list in its VRAM again at
+ * every change of frame buffers (PTMR 10B, ST-013-R3 4.3, p. 44), fetching it
+ * as it draws (4.6, p. 53), and render_end sends the next list as soon as it
+ * is made: a list that changes from frame to frame comes out half one and half
+ * the other in the field it was sent in, faces gone, twice or out of place
+ * (#889). A program whose list changes takes a variable interval
+ * (vdp1_sync_interval_set(-1), demo3d's and libgame2d's), where the drawing
+ * starts once a list and vdp1_sync_wait returns after the change. Its meshes
+ * (render_mesh_xform) can go while the VDP1 draws the last list: they write
+ * only work RAM, and render_end is what writes VDP1 VRAM, so vdp1_sync_wait
+ * goes between the last mesh and render_end (#891, demo3d's loop) */
+/*? The other programs on libmic3d still take the automatic interval, and so
+ *? does double-density interlace, where the mix is between the fields' lines:
+ *? #890 */
 
 /** A frame holds as many commands (one for each face drawn, each quad of a cut
  * one, each piece and each command inserted) as the smaller of two limits

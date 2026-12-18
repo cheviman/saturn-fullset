@@ -12,9 +12,10 @@
 #               instead.
 #
 #                   py sdk/tests/mic3d/face_shade.py <build> [--control] [emulator options]
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      08-12-2026
-# Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+# Modified:     18-12-2026 (0.2.2: back_seen's word on the quad's area, #889);
+#               16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
 #               08-12-2026 (0.2.0: one light's level and the depth cue by a shift, two controls more, #580)
 # Author:       Sebastian Toyos
 
@@ -159,8 +160,9 @@ def one_level_color(colr, rotation, lights, light_id, normal, back, sided=True):
 
 
 def back_seen(name, rotation, centre, half, screen_distance):
-	"""Whether the eye sees the face's back: its corners A, B, C on the screen, as render.c's
-	_pipeline_backface_cull_test takes them, (C - A) x (B - A) at most 0. The corners are the square's about its
+	"""Whether the eye sees the face's back: its corners A, B, C on the screen, (C - A) x (B - A) at most 0. render.c's
+	_pipeline_backface_cull_test takes the whole quad's area since #889, whose sign on a flat square seen whole is
+	that triangle's: one of its two halves can't face the other way. The corners are the square's about its
 	centre in its own x-y plane, turned by its rotation, projected (x, y) = (d x / z, -d y / z)."""
 	square = [(-half, -half), (half, -half), (half, half)]
 	screen = []

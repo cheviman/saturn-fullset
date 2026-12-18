@@ -1615,6 +1615,19 @@ _clip_flags_lrtb_calculate(const int16_vec2_t screen_point, int32_t clip_x,
     *clip_flag |= (screen_point.y >  clip_y) << CLIP_BIT_BOTTOM;
 }
 
+/* The side the whole quad shows, by twice its signed area on the screen: the
+ * sum of x_i y_(i+1) - x_(i+1) y_i over its four corners, which is the cross
+ * product of its diagonals, (p2 - p0) x (p3 - p1), culled when it is >= 0 as
+ * _clip_backface_cull_test culls a cut face. The test used to take the
+ * triangle p0 p1 p2 alone, z = (p2 - p0) x (p1 - p0) culled when <= 0: a quad
+ * whose corners are not in one plane (demo3d's ground, a height at each
+ * corner) seen near edge-on had that half turn away while the quad the VDP1
+ * draws from all four corners still faced the camera, so the face went
+ * missing for a frame (#889: on the native, ground faces of demo3d's flight
+ * gone for one frame, the face behind showing). A triangle, p3 on p2 or on
+ * p0, gives -z, the same test as before. The diagonals are at most 2 x 1023
+ * dots long here (a corner past +-1023 goes to _pipeline_near_clip), so the
+ * products fit in 32 bits */
 static bool
 _pipeline_backface_cull_test(const pipeline_t *pipeline)
 {
@@ -1624,13 +1637,13 @@ _pipeline_backface_cull_test(const pipeline_t *pipeline)
     };
 
     const int32_vec2_t b = {
-        .x = pipeline->screen_points[1].x - pipeline->screen_points[0].x,
-        .y = pipeline->screen_points[1].y - pipeline->screen_points[0].y
+        .x = pipeline->screen_points[3].x - pipeline->screen_points[1].x,
+        .y = pipeline->screen_points[3].y - pipeline->screen_points[1].y
     };
 
-    const int32_t z = (a.x * b.y) - (a.y * b.x);
+    const int32_t area = (a.x * b.y) - (a.y * b.x);
 
-    return (z <= 0);
+    return (area >= 0);
 }
 
 /* True when a corner of the face in the pipeline is past the coordinates the

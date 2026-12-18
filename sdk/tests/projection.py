@@ -14,9 +14,9 @@
 #               doesn't reach and the screen's dots a frame's dot covers, all from the two manuals' tables.
 #               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.9.0
+# Version:      0.9.1
 # Created:      21-11-2026
-# Modified:     30-11-2026
+# Modified:     18-12-2026 (0.9.1: the back face test of a whole quad by its area, #889)
 # Author:       Sebastian Toyos
 #
 # libmic3d computes in fix16 and floors to whole pixels and whole sort lists; this computes in floating
@@ -316,17 +316,12 @@ def _clip_flags(name, corner, x, y, mode=DEFAULT_MODE):
 
 
 def _back_facing(name, pts):
-	"""libmic3d's back face test (render.c _pipeline_backface_cull_test): with a = C - A and b = B - A on
-	the screen, the face is culled when a.x * b.y - a.y * b.x <= 0. Each coordinate may be a pixel off
-	(the floor) plus the slack, so the sign is taken only when the product is past that error."""
-	ax, ay = pts[2][0] - pts[0][0], pts[2][1] - pts[0][1]
-	bx, by = pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]
-	z = ax * by - ay * bx
-	e = 2.0 * (1.0 + VERTEX_SLACK)  # a difference of two floored coordinates
-	bound = e * (abs(ax) + abs(ay) + abs(bx) + abs(by)) + 2.0 * e * e
-	if abs(z) <= bound:
-		raise Undecidable("%s: back face test could go either way (%.1f within %.1f)" % (name, z, bound))
-	return z < 0
+	"""libmic3d's back face test (render.c _pipeline_backface_cull_test, #889): the whole quad's side on the
+	screen, culled when twice its signed area, (C - A) x (D - B), is >= 0. That is the sum of
+	x_i y_(i+1) - x_(i+1) y_i over its four corners, the test of a cut face, so _back_facing_cut takes it,
+	with its error bound. (Up to #889 it was the triangle A B C's alone, which dropped a quad whose corners are
+	not in one plane while the quad drawn from all four faced the eye.)"""
+	return _back_facing_cut(name, pts)
 
 
 def _past_vertex_range(name, pts):

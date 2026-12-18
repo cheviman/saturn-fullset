@@ -99,17 +99,77 @@ the even reps, alone first on the odd), and each rep's sign and the means. About
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
 FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by
-frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 12587 polygons, first hash C570A725. Its controls must
-differ: `demo3d_lists_control`, the slave's faces joined last to first (a copy of `render.c` made at configure time),
-differs in 120 of 120 frames (first hash 882B0315); `demo3d_lists_stale`, the slave without its cache purge before
-its faces (a copy of `slave.c`), differs in 120 of 120 (first hash D897F3BE, 12786 polygons). About 5 minutes.
+frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 13273 polygons, first hash FD8B2B57 (12587 and C570A725
+before #889's back face test). Its controls must differ: `demo3d_lists_control`, the slave's faces joined last to
+first (a copy of `render.c` made at configure time), differs in 120 of 120 frames (first hash 87F9AF9F);
+`demo3d_lists_stale`, the slave without its cache purge before its faces (a copy of `slave.c`), differs in 120 of 120
+(first hash 5DAC1EC6, 13475 polygons; what the stale cache reads depends on the timing). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
-frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (12587
-in all, 90 to 119 a frame) and their last pictures are the same, and the cull's frame rate is 2.32 times the other's
-(34.78 against 15.00 frames a second, both split; master 14.31 ms against 49.72 ms; 2.12 times, 31.86 against 15.00,
-before #871 split the faces). Its control: a cull too narrow (the sides
-at tan 24.6 degrees instead of 30) fails it, 12455 polygons against 12587. That run's last pictures were the same,
-so the polygons are what catch it.
+frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (13273
+in all, 98 to 124 a frame) and their last pictures are the same, and the cull's frame rate is 1.79 times the other's
+(34.95 against 19.57 frames a second, both split; master 14.65 ms against 50.23 ms). Before #891's loop the VDP1's
+drawing and the CPUs' work added up and the ratio was larger: 2.13 times (29.27 against 13.74) with #889's interval,
+2.32 (34.78 against 15.00) in #871's run before it, 2.12 (31.86 against 15.00) before #871 split the faces, all with
+the old back face test's 12587 polygons. Its control: a cull too narrow (the sides at tan 24.6 degrees instead of 30)
+fails it, 12455 polygons against 12587 (the old test's). That run's last pictures were the same, so the polygons are
+what catch it.
 
 The console's numbers are measured on the console: #871's disc.
+
+## The VDP1's interval (#889)
+
+The demo takes the variable interval (`vdp1_sync_interval_set(-1)`, `DEMO_VDP1_INTERVAL`): the VDP1 draws each list
+once, the frame buffers change at the first V-blank after it ends, and the next list is sent after that change.
+Janus's default, the 1-cycle mode, draws the list in VRAM again every field and fetches it as it draws, and
+libmic3d's `render_end` sent the next list as soon as it was made: the console showed faces near the camera gone for
+a field and back (#889, the phone videos of #871's discs). The native showed it too, the same disc, every field of
+the flight from field 1340 to 2400 as a picture (save states every 25 fields): 41 fields had faces gone, doubled or
+out of place, and 39 of them came from a drawing during which the list's DMA started (the native's `--events`:
+V-blank out, the sprite end at 4DH, the SCU's level 0 started for VDP1 VRAM 80H), against 2 of the 792 drawings with
+no DMA in them (the camera's motion, which the test reads as ghosts too). With the variable interval: 0 in 1061.
+
+It cost the overlap the 1-cycle mode gave by accident, the CPUs working out a frame while the VDP1 drew the last one
+again: on the native, split 34.46 frames a second before and 26.32 after, the master alone 30.71 and 23.76; the console
+read 20.0 split on the disc of #889. #891 brings it back without the mix: the loop works out the meshes
+(`render_mesh_xform`, which writes only work RAM) while the VDP1 draws the last list, then waits for that list's change
+(`vdp1_sync_wait`), and only then calls `render_end`, which sends the list and writes VDP1 VRAM. The master's time is
+the meshes and `render_end`, without the wait. On the native, fields 1340 to 2400 with `--events`, a list's DMA that
+started with no sprite draw end since the last one (so into a drawing VDP1): 0 of 772 with #891's loop, 0 of 482
+before it; its control, the same loop with `render_end` before the wait, 438 of 934, and the disc before #889 (the
+1-cycle mode) 55 of 617.
+
+| Disc (native, one run of 4800 frames, 3460 fields of flight) | Split | Master alone | Polygons a frame (split) |
+|---|---|---|---|
+| before #889 (the 1-cycle mode, lists mixed) | 34.46 | 30.71 | 109.5 |
+| #889's interval (the console's T-889 disc) | 26.32 | 23.76 | 110.0 |
+| #891's loop, the old back face test | 41.10 | 38.15 | 109.7 |
+| #891's loop and the quad's back face test (below) | 37.98 | 35.85 | 112.5 |
+
+The back face test's faces cost the VDP1 the 3 frames a second: they are big ground faces, and the faster the CPUs the
+more the VDP1's drawing is the frame. The table at the top was measured before both; the console's rates are read on
+the console.
+
+## The back face test (#889)
+
+Part of what the console still showed with the interval (the phone video of T-889), the dark holes in the ground and
+faces that came and went, was libmic3d's back face test. It took the triangle of a quad's first three corners, and the ground's
+quads have a height at each corner, so they are not flat: seen low, that triangle turned away while the quad the VDP1
+draws from all four corners faced the camera, and the face was left out, the dark blue behind showing, or drawn for one
+frame when the triangle turned back. libmic3d now takes the whole quad's signed area, the cross product of its
+diagonals, the test it already took for a cut face (`render.c`'s `_pipeline_backface_cull_test`, `projection.py`'s
+`_back_facing`); a triangle gives the same as before.
+
+Measured on the native. A face log (an experiment's `render.c`, each face's way through `_face_run` a frame, written to
+the native's debug port), 617 frames of the flight: 83 faces drawn in the frames before and after and culled by the
+back face test in between, 53 of them quads whose whole area faced the camera, and 12149 times, about 20 a frame, a quad
+facing the camera was culled. `demo3d_frames` (the same 120 pictures whatever the speed), each frame against the ones
+before and after (8x8 blocks that differ from both by over 40): before, 17 frames with 3 blocks or more, the worst 102
+(a ground face gone for one frame); after, 12, the worst 13, each of them the same in both builds (the ring passing by
+the camera, motion the test reads as ghosts too). Fields 1340 to 2400 of the flight: 34 frames before (the worst 101
+and 59 blocks, ground faces gone for one frame), 22 after.
+
+What is left is the sort (#893): an obelisk's side and the flat valley face in front of it are both sorted by their
+centres, and frame to frame they swap, so the ground covers the obelisk's foot in some frames and not in others. On the
+native with #891's loop, fields 1340 to 2400, it is the worst frame left (field 2391, 33 blocks); the console's phone
+video shows something like it at the obelisks' feet.
