@@ -1,9 +1,11 @@
 /**
  *    Name:         lcg.h
  *    Description:  A linear congruential generator modulo 2^32 and the rounded upper half of its state (#509, #484)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      14-12-2026
- *    Modified:     14-12-2026
+ *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
+ *                  14-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The state is the caller's: it says where it lives, how many steps a frame or a call takes, and what it starts
@@ -55,7 +57,7 @@ typedef struct lcg {
 ///
 /// @param lcg The generator.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// lcg_t lcg = { .state = 0, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
 /// lcg_step(&lcg);
@@ -70,6 +72,12 @@ lcg_step(lcg_t *lcg)
 ///
 /// @param lcg   The generator.
 /// @param count How many steps.
+///
+/// ### Example
+/// @code{.c}
+/// lcg_t lcg = { .state = 1, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
+/// lcg_steps(&lcg, 60); // where 60 calls of lcg_next would leave it
+/// @endcode
 static inline void
 lcg_steps(lcg_t *lcg, uint32_t count)
 {
@@ -84,6 +92,13 @@ lcg_steps(lcg_t *lcg, uint32_t count)
 /// @param state The state.
 ///
 /// @return The rounded upper half, 0 to FFFFH.
+///
+/// ### Example
+/// @code{.c}
+/// lcg_t lcg = { .state = 0, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
+/// lcg_steps(&lcg, 100);
+/// uint16_t value = lcg_high_round(lcg.state);
+/// @endcode
 static inline uint16_t
 lcg_high_round(uint32_t state)
 {
@@ -95,6 +110,12 @@ lcg_high_round(uint32_t state)
 /// @param lcg The generator.
 ///
 /// @return The rounded upper half of the state before the step.
+///
+/// ### Example
+/// @code{.c}
+/// lcg_t lcg = { .state = 1, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
+/// uint16_t value = lcg_next(&lcg);
+/// @endcode
 static inline uint16_t
 lcg_next(lcg_t *lcg)
 {

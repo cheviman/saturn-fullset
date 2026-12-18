@@ -5,9 +5,10 @@
  *                  up by FADE_TO_WHITE. The offset is added after the colour calculation, to the top image only
  *                  (CLOFEN's note, VDP2 User's Manual ST-058-R2 p. 251), and each channel of the result is kept in
  *                  0..FFH.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      23-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  23-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -105,6 +106,13 @@ extern const vdp2_scrn_coff_rgb_t FADE_RGB_WHITE;
 /// @param from The offset at step 0, each channel in FADE_OFFSET_MIN..FADE_OFFSET_MAX.
 /// @param to The offset at the last step, each channel in FADE_OFFSET_MIN..FADE_OFFSET_MAX.
 /// @param steps The number of steps, at least 1.
+///
+/// ### Example
+/// @code{.c}
+/// fade_t fade;
+/// fade_start(&fade, VDP2_SCRN_NBG0 | VDP2_SCRN_SPRITE | VDP2_SCRN_BACK,
+/// 	VDP2_SCRN_COFF_A, &FADE_RGB_NONE, &FADE_RGB_BLACK, 16);
+/// @endcode
 void fade_start(fade_t *fade, uint16_t screens, vdp2_scrn_coff_t select,
     const vdp2_scrn_coff_rgb_t *from, const vdp2_scrn_coff_rgb_t *to, uint16_t steps);
 
@@ -115,6 +123,16 @@ void fade_start(fade_t *fade, uint16_t screens, vdp2_scrn_coff_t select,
 ///
 /// @param fade The fade to advance.
 /// @return true when it went a step on; false at the end, when it changes nothing.
+///
+/// ### Example
+/// @code{.c}
+/// fade_t fade;
+/// fade_start(&fade, VDP2_SCRN_NBG0 | VDP2_SCRN_SPRITE | VDP2_SCRN_BACK,
+/// 	VDP2_SCRN_COFF_A, &FADE_RGB_NONE, &FADE_RGB_BLACK, 16);
+/// while (fade_step(&fade)) {
+/// 	// the program sends the shadow to the VDP2 here, with its own sync calls
+/// }
+/// @endcode
 bool fade_step(fade_t *fade);
 
 /// The offset of step step, by the rule fade_step uses.
@@ -122,11 +140,27 @@ bool fade_step(fade_t *fade);
 /// @param fade The fade whose offset is wanted.
 /// @param step The step, 0 to steps.
 /// @return The offset of that step: each channel is from + (to - from) * step / steps, truncated toward 0.
+///
+/// ### Example
+/// @code{.c}
+/// fade_t fade;
+/// fade_start(&fade, VDP2_SCRN_NBG0 | VDP2_SCRN_SPRITE | VDP2_SCRN_BACK,
+/// 	VDP2_SCRN_COFF_A, &FADE_RGB_NONE, &FADE_RGB_BLACK, 16);
+/// vdp2_scrn_coff_rgb_t mid = fade_offset_get(&fade, fade.steps / 2);
+/// @endcode
 vdp2_scrn_coff_rgb_t fade_offset_get(const fade_t *fade, uint16_t step);
 
 /// Turns the offset off for the fade's screens (the offset registers are left as they are).
 ///
 /// @param fade The fade whose screens are to have the offset turned off.
+///
+/// ### Example
+/// @code{.c}
+/// fade_t fade;
+/// fade_start(&fade, VDP2_SCRN_NBG0 | VDP2_SCRN_SPRITE | VDP2_SCRN_BACK,
+/// 	VDP2_SCRN_COFF_A, &FADE_RGB_NONE, &FADE_RGB_BLACK, 16);
+/// fade_stop(&fade);
+/// @endcode
 void fade_stop(const fade_t *fade);
 
 __END_DECLS

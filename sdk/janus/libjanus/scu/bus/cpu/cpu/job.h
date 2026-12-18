@@ -3,9 +3,10 @@
  *    Description:  The job system (#49): work posted by the master and run by whichever worker is free, the master
  *                  itself, the slave SH-2 and the SCU DSP, with the caches' coherence between the two SH-2 taken
  *                  care of at the hand-off.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     18-12-2026 (0.2.1: an example for every function, #44);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -135,36 +136,107 @@ typedef int32_t cpu_job_id_t;
 /// @details It takes cpu_dual's two entries (cpu_dual_slave_set and cpu_dual_master_clear): a program that uses
 /// the job system gives its slave work through it, and sets no master entry. Call it again after anything else
 /// has set them. The slave must be in polling mode (CPU_DUAL_ENTRY_POLLING), as Janus starts it.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_jobs_init();
+/// @endcode
 void cpu_jobs_init(void);
 
 /// @brief Whether cpu_jobs_init has been called: a library that posts jobs starts the system only if the program
 /// has not (libmic3d's split, render_cpus_set).
 /// @return true when cpu_jobs_init has been called, false otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// if (!cpu_jobs_started())
+/// 	cpu_jobs_init();
+/// @endcode
 bool cpu_jobs_started(void);
 
 /// @brief The workers the system hands jobs to (CPU_JOB_*). The master always runs jobs in cpu_jobs_wait; without
 /// CPU_JOB_MASTER it runs none. Changes nothing of the jobs already handed out.
 /// @param workers Bitmask of CPU_JOB_* values; masked to CPU_JOB_ANY.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_jobs_workers_set(CPU_JOB_MASTER | CPU_JOB_SLAVE);
+/// @endcode
 void cpu_jobs_workers_set(uint8_t workers);
 
 /// @brief Posts a job, and hands out what can be handed out.
 ///
 /// @returns The job's number, or CPU_JOB_NONE when CPU_JOBS_MAX jobs wait: cpu_jobs_wait first.
 /// @param job The job to post; copied, so it need not outlive the call.
+///
+/// ### Example
+/// @code{.c}
+/// static void scale(void *arg)
+/// {
+/// 	// the job's work, on the CPU the system gives it
+/// }
+///
+/// static void start(void)
+/// {
+/// 	static uint32_t params[4];
+/// 	const cpu_job_t job = {
+/// 		.run = scale, .arg = params, .arg_size = sizeof params, .where = CPU_JOB_CPUS
+/// 	};
+/// 	if (cpu_jobs_post(&job) == CPU_JOB_NONE) {
+/// 		cpu_jobs_wait(); // the table is full: the jobs posted so far first
+/// 	}
+/// }
+/// @endcode
 cpu_job_id_t cpu_jobs_post(const cpu_job_t *job);
 
 /// @brief Whether the job is done. Hands out what can be handed out, so calling it keeps the workers fed.
 /// @param id A job's number from cpu_jobs_post.
 /// @return true when the job is done, false while it is still pending.
+///
+/// ### Example
+/// @code{.c}
+/// static void scale(void *arg)
+/// {
+/// }
+///
+/// static void start(void)
+/// {
+/// 	const cpu_job_t job = { .run = scale, .where = CPU_JOB_SLAVE };
+/// 	const cpu_job_id_t id = cpu_jobs_post(&job);
+/// 	while ((id != CPU_JOB_NONE) && !cpu_jobs_done(id)) {
+/// 	}
+/// }
+/// @endcode
 bool cpu_jobs_done(cpu_job_id_t id);
 
 /// @brief Waits until the job is done, handing jobs out meanwhile; the master runs none here.
 /// @param id A job's number from cpu_jobs_post.
+///
+/// ### Example
+/// @code{.c}
+/// static void scale(void *arg)
+/// {
+/// }
+///
+/// static void start(void)
+/// {
+/// 	const cpu_job_t job = { .run = scale, .where = CPU_JOB_SLAVE };
+/// 	const cpu_job_id_t id = cpu_jobs_post(&job);
+/// 	if (id != CPU_JOB_NONE) {
+/// 		cpu_jobs_job_wait(id);
+/// 	}
+/// }
+/// @endcode
 void cpu_jobs_job_wait(cpu_job_id_t id);
 
 /// @brief Runs jobs on the master and hands them out until every posted job is done.
 ///
 /// @details A job that no worker in use may run stops the program (an assert): nothing would ever take it.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_jobs_wait();
+/// @endcode
 void cpu_jobs_wait(void);
 
 /// @brief Turns each worker's time counter on or off. On, every job is timed: the SH-2 that runs it on its own
@@ -174,23 +246,48 @@ void cpu_jobs_wait(void);
 /// slave at its next job), which takes that CPU's FRT overflow interrupt. A CPU whose wraps are counted keeps its
 /// count, and an interval cpu_perf_start began on it stays right (#390). cpu_jobs_init turns them off.
 /// @param enabled true to turn the counters on, false to turn them off.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_jobs_perf_set(true);
+/// @endcode
 void cpu_jobs_perf_set(bool enabled);
 
 /// @brief Whether the workers' time counters are on: cpu_jobs_perf_set's last value since cpu_jobs_init (#390).
 /// @return true when the counters are on, false when off.
+///
+/// ### Example
+/// @code{.c}
+/// bool on = cpu_jobs_perf_enabled();
+/// @endcode
 bool cpu_jobs_perf_enabled(void);
 
 /// @brief Sets every worker's time and count of jobs to 0. With no job running.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_jobs_perf_clear();
+/// @endcode
 void cpu_jobs_perf_clear(void);
 
 /// @brief A worker's time running jobs since cpu_jobs_perf_clear, for cpu_perf_ticks_get and cpu_perf_us_get.
 /// @param worker Which worker's time to read.
 /// @return Pointer to the worker's cpu_perf_t, valid until the next clear.
+///
+/// ### Example
+/// @code{.c}
+/// const cpu_perf_t *slave = cpu_jobs_perf_get(CPU_JOBS_WORKER_SLAVE);
+/// @endcode
 const cpu_perf_t *cpu_jobs_perf_get(cpu_jobs_worker_t worker);
 
 /// @brief The jobs a worker has done since cpu_jobs_perf_clear.
 /// @param worker Which worker's job count to read.
 /// @return The number of jobs the worker has done since the last clear.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t done = cpu_jobs_count_get(CPU_JOBS_WORKER_DSP);
+/// @endcode
 uint32_t cpu_jobs_count_get(cpu_jobs_worker_t worker);
 
 /// @brief What the hand-off itself costs, as cpu_jobs_cost_get names it (#328): the time around the jobs, not in them.
@@ -210,6 +307,12 @@ typedef enum cpu_jobs_cost {
 /// for cpu_perf_ticks_get and cpu_perf_us_get.
 /// @param cost Which hand-off cost to read.
 /// @return Pointer to the cost's cpu_perf_t, valid until the next clear.
+///
+/// ### Example
+/// @code{.c}
+/// const cpu_perf_t *cost = cpu_jobs_cost_get(CPU_JOBS_COST_MASTER_WAIT);
+/// uint32_t ticks = cpu_perf_ticks_get(cost);
+/// @endcode
 const cpu_perf_t *cpu_jobs_cost_get(cpu_jobs_cost_t cost);
 
 /// @brief The slave's start: from the master's notification to the slave starting the first job it finds, in the
@@ -221,6 +324,12 @@ const cpu_perf_t *cpu_jobs_cost_get(cpu_jobs_cost_t cost);
 ///
 /// @param[out] starts The starts counted, or NULL.
 /// @returns The ticks.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t starts;
+/// uint32_t ticks = cpu_jobs_slave_start_get(&starts);
+/// @endcode
 uint32_t cpu_jobs_slave_start_get(uint32_t *starts);
 
 /// @}

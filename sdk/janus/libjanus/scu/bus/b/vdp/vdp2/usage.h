@@ -2,9 +2,10 @@
  *    Name:         usage.h
  *    Description:  What is used of VDP2 VRAM and colour RAM (#388): the ranges a program and liblayer2d's layers
  *                  add, dbgio's own and the colour RAM the libraries' palettes told dbgio, and what is left.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      02-12-2026
- *    Modified:     02-12-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -78,15 +79,37 @@ typedef struct vdp2_usage {
 /// @param offset Start byte of the range from the memory's beginning.
 /// @param size Length in bytes of the range to add.
 /// @return true when added or when size is 0, false when no room remains.
+///
+/// ### Example
+/// @code{.c}
+/// extern const void *const layer; // who places the range: the program's layer
+/// extern const uint32_t offset; // the range's first byte in VRAM
+/// if (!vdp2_usage_add(layer, VDP2_USAGE_VRAM, offset, 4096)) {
+/// 	// no room left for the range
+/// }
+/// @endcode
 extern bool vdp2_usage_add(const void *owner, vdp2_usage_memory_t memory, uint32_t offset, uint32_t size);
 
 /// @brief Takes away every range @p owner added, in both memories.
 /// @param owner Address of the ranges to remove, as passed to vdp2_usage_add.
+///
+/// ### Example
+/// @code{.c}
+/// extern const void *const layer; // the owner given to vdp2_usage_add
+/// vdp2_usage_clear(layer); // its ranges in VRAM and colour RAM free again
+/// @endcode
 extern void vdp2_usage_clear(const void *owner);
 
 /// @brief What is used and free of @p memory now. Its time grows with the ranges kept. //? Not measured.
 /// @param memory Which VDP2 memory to query.
 /// @param usage On return, holds the memory's total, used and free byte counts.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_usage_t usage;
+/// vdp2_usage_get(VDP2_USAGE_VRAM, &usage);
+/// uint32_t used = usage.used; // of usage.size
+/// @endcode
 extern void vdp2_usage_get(vdp2_usage_memory_t memory, vdp2_usage_t *usage);
 
 /// @}

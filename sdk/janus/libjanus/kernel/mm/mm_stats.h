@@ -56,7 +56,8 @@ typedef void (*mm_stats_walker_t)(const mm_stats_walk_entry_t *walk_entry);
 /// cartridge's.
 /// @param walker Callback invoked for every allocation block found.
 /// @param work Opaque pointer stored in each entry's work field.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// extern void my_walker(const mm_stats_walk_entry_t *);
 /// mm_stats_walk(my_walker, NULL);

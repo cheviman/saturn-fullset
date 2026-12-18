@@ -3,9 +3,10 @@
  *    Description:  A fix16_mat43_t's words by rows or by columns, a turn about any axis by a sine and cosine, the
  *                  inverse of any matrix by its cofactors, and a look-at from a point to a point turned about the
  *                  view (#585)
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      09-12-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -79,6 +80,18 @@ typedef enum fix16_mat43_sum_rule {
 /// @param result The matrix to load; its words are set from @p words, none changed.
 /// @param words The words to copy from, in @p layout.
 /// @param layout The layout of @p words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t model;
+/// fix16_t words[FIX16_MAT43_LAYOUT_WORDS] = {
+/// 	FIX16(1.0), FIX16(0.0), FIX16(0.0),
+/// 	FIX16(0.0), FIX16(1.0), FIX16(0.0),
+/// 	FIX16(0.0), FIX16(0.0), FIX16(1.0),
+/// 	FIX16(0.0), FIX16(2.0), FIX16(0.0)
+/// };
+/// fix16_mat43_words_load(&model, words, FIX16_MAT43_LAYOUT_ROWS);
+/// @endcode
 extern void fix16_mat43_words_load(fix16_mat43_t *result, const fix16_t *words, fix16_mat43_layout_t layout);
 
 /// @brief @p words becomes @p m0's @ref FIX16_MAT43_LAYOUT_WORDS words in @p layout, copied.
@@ -86,6 +99,14 @@ extern void fix16_mat43_words_load(fix16_mat43_t *result, const fix16_t *words, 
 /// @param m0 The matrix to store.
 /// @param words The words to copy into, in @p layout.
 /// @param layout The layout of @p words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t model;
+/// fix16_mat43_identity(&model);
+/// fix16_t words[FIX16_MAT43_LAYOUT_WORDS];
+/// fix16_mat43_words_store(&model, words, FIX16_MAT43_LAYOUT_COLUMNS);
+/// @endcode
 extern void fix16_mat43_words_store(const fix16_mat43_t *m0, fix16_t *words, fix16_mat43_layout_t layout);
 
 /// @brief @p m0 becomes @p m0 x T, T the turn about @p axis whose sine and cosine are @p sin_value and
@@ -109,6 +130,16 @@ extern void fix16_mat43_words_store(const fix16_mat43_t *m0, fix16_t *words, fix
 /// @param sin_value The turn's sine.
 /// @param cos_value The turn's cosine.
 /// @param rule      How the off-diagonal sums are rounded.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t axis = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0); // +y, a unit vector
+/// fix16_t sin_value, cos_value;
+/// fix16_sincos(DEG2ANGLE(90), &sin_value, &cos_value);
+/// fix16_mat43_t model;
+/// fix16_mat43_identity(&model);
+/// fix16_mat43_inplace_axis_sincos_rotate(&model, &axis, sin_value, cos_value, FIX16_MAT43_SUM_EXACT);
+/// @endcode
 extern void fix16_mat43_inplace_axis_sincos_rotate(fix16_mat43_t *m0, const fix16_vec3_t *axis, fix16_t sin_value,
     fix16_t cos_value, fix16_mat43_sum_rule_t rule);
 
@@ -135,6 +166,15 @@ extern void fix16_mat43_inplace_axis_sincos_rotate(fix16_mat43_t *m0, const fix1
 /// @param rule   How the sums are rounded.
 ///
 /// @returns false, and @p result unchanged, when the determinant is 0.
+///
+/// ### Example
+/// @code{.c}
+/// extern const fix16_mat43_t model; // the program's matrix
+/// fix16_mat43_t inverse;
+/// if (fix16_mat43_cofactor_invert(&model, &inverse, FIX16_MAT43_SUM_EXACT)) {
+/// 	// inverse is model's inverse
+/// }
+/// @endcode
 extern bool fix16_mat43_cofactor_invert(const fix16_mat43_t *m0, fix16_mat43_t *result,
     fix16_mat43_sum_rule_t rule);
 
@@ -163,6 +203,18 @@ extern bool fix16_mat43_cofactor_invert(const fix16_mat43_t *m0, fix16_mat43_t *
 /// @returns false, and @p m0 unchanged, when the direction has no x or z part (H = 0: straight up or down, or @p to
 /// at @p from, where a view has no yaw), or when L is 32768.0 or more (2^31 and up), which the division unit can't
 /// take as a signed divisor.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t from = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0);
+/// const fix16_vec3_t to = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0);
+/// fix16_mat43_t view;
+/// fix16_t sin_value, cos_value;
+/// fix16_sincos(DEG2ANGLE(30), &sin_value, &cos_value); // the camera's roll
+/// if (!fix16_mat43_inplace_lookat_sincos(&view, &from, &to, sin_value, cos_value)) {
+/// 	// from and to are the same point: view is as it was
+/// }
+/// @endcode
 extern bool fix16_mat43_inplace_lookat_sincos(fix16_mat43_t *m0, const fix16_vec3_t *from, const fix16_vec3_t *to,
     fix16_t sin_value, fix16_t cos_value);
 

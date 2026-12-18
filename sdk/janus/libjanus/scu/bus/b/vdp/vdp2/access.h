@@ -4,12 +4,13 @@
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
  *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
  *                  placement of the normal scroll screens' reads within them, as an option (#616).
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      08-12-2026
- *    Modified:     08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
- *                  placement's types and calls, vdp2_access.c, #616), 09-12-2026 (0.2.1: the F fill a choice,
- *                  Sebas's ruling, #616), 13-12-2026 (0.2.2: the cycle pattern register cited from its section,
- *                  3.3 p. 39; 3.2 was its figure's number)
+ *    Modified:     18-12-2026 (0.2.3: an example for every function, #44);
+ *                  08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
+ *                  placement's types and calls, vdp2_access.c, #616), 09-12-2026 (0.2.1: the F fill a choice, Sebas's
+ *                  ruling, #616), 13-12-2026 (0.2.2: the cycle pattern register cited from its section, 3.3 p. 39; 3.2
+ *                  was its figure's number)
  *    Author:       Sebastian Toyos
  *
  *    The hardware's rules, and one way of choosing a pattern within them: which pattern a program uses is the
@@ -108,6 +109,17 @@
 /// @param codes The array of access codes, indexed by timing.
 /// @param first The index of the first timing to pack into the register.
 /// @return A 16-bit register with four 4-bit access codes, first timing in bits 15 to 12.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t codes[VDP2_ACCESS_TIMINGS] = {
+/// 	VDP2_VRAM_CYCP_PNDR_NBG0, VDP2_VRAM_CYCP_PNDR_NBG1,
+/// 	VDP2_VRAM_CYCP_CHPNDR_NBG0, VDP2_VRAM_CYCP_CHPNDR_NBG1,
+/// 	VDP2_VRAM_CYCP_CPU_RW, VDP2_VRAM_CYCP_NO_ACCESS,
+/// 	VDP2_VRAM_CYCP_NO_ACCESS, VDP2_VRAM_CYCP_NO_ACCESS
+/// };
+/// uint16_t reg = vdp2_access_pack(codes, 0);
+/// @endcode
 static inline uint16_t
 vdp2_access_pack(const uint8_t *codes, uint32_t first)
 {
@@ -147,6 +159,11 @@ vdp2_access_pack(const uint8_t *codes, uint32_t first)
 /// Pattern name reads in a cycle (Table 3.2, p.33).
 /// @param reduction The reduction shift: 0 for x1, 1 for x1/2, 2 for x1/4.
 /// @return The number of pattern name reads in a cycle: 1, 2 or 4.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t reads = vdp2_access_pnd_reads(VDP2_ACCESS_REDUCTION_NONE);
+/// @endcode
 static inline uint32_t
 vdp2_access_pnd_reads(uint32_t reduction)
 {
@@ -160,6 +177,11 @@ vdp2_access_pnd_reads(uint32_t reduction)
 /// @param chcn The character color count as VDP2_ACCESS_CHCN_*.
 /// @param reduction The reduction shift: 0 for x1, 1 for x1/2, 2 for x1/4.
 /// @return The number of character pattern reads in a cycle at x1, shifted by @p reduction.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t reads = vdp2_access_cpd_reads(VDP2_ACCESS_CHCN_256, VDP2_ACCESS_REDUCTION_HALF);
+/// @endcode
 static inline uint32_t
 vdp2_access_cpd_reads(uint32_t chcn, uint32_t reduction)
 {
@@ -176,6 +198,11 @@ vdp2_access_cpd_reads(uint32_t chcn, uint32_t reduction)
 /// @param hires True for four timings (hi-res or exclusive monitor), false for eight.
 /// @return A bitmask of the timings a character pattern read may take, bit n for Tn, or 0 when pnd is
 /// out of range.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t mask = vdp2_access_cpd_timings(0, false);
+/// @endcode
 static inline uint32_t
 vdp2_access_cpd_timings(uint32_t pnd, bool hires)
 {
@@ -193,6 +220,11 @@ vdp2_access_cpd_timings(uint32_t pnd, bool hires)
 /// eight otherwise (Figure 3.3, p.33).
 /// @param tvmd The TVMD register value.
 /// @return VDP2_ACCESS_TIMINGS_HIRES (4) when HRESO is 2 to 7, VDP2_ACCESS_TIMINGS (8) otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t timings = vdp2_access_timings(0x0000);
+/// @endcode
 static inline uint32_t
 vdp2_access_timings(uint16_t tvmd)
 {
@@ -204,6 +236,12 @@ vdp2_access_timings(uint16_t tvmd)
 /// a character read may take after it, as vdp2_access_cpd_timings gives them (Table 3.4, p.34).
 /// @param timings VDP2_ACCESS_TIMINGS (8) or VDP2_ACCESS_TIMINGS_HIRES (4).
 /// @param after A caller-allocated array of at least VDP2_ACCESS_TIMINGS bytes, filled on return.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t after[VDP2_ACCESS_TIMINGS];
+/// vdp2_access_after_get(VDP2_ACCESS_TIMINGS, after);
+/// @endcode
 static inline void
 vdp2_access_after_get(uint32_t timings, uint8_t *after)
 {
@@ -301,6 +339,15 @@ typedef enum vdp2_access_fill {
 /// @p screens (bit n for NBGn) on.
 /// @param screens Bit n set for each NBGn whose reads are placed.
 /// @param setup A caller-allocated struct, filled on return from Janus's register copy.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_access_setup_t setup;
+/// vdp2_access_setup_get(0x03, &setup); // what a placement of NBG0 and NBG1 reads
+/// if (setup.split[0]) {
+/// 	// VRAM-A is two banks
+/// }
+/// @endcode
 extern void vdp2_access_setup_get(uint32_t screens, vdp2_access_setup_t *setup);
 
 /// @brief A VRAM's row: the reads of @p count screens in order, placed in @p timings timings (4 or 8).
@@ -314,6 +361,19 @@ extern void vdp2_access_setup_get(uint32_t screens, vdp2_access_setup_t *setup);
 /// @param screens The screens whose reads are placed, @p count of them in order.
 /// @param count The number of entries in @p screens.
 /// @param timings VDP2_ACCESS_TIMINGS (8) or VDP2_ACCESS_TIMINGS_HIRES (4).
+///
+/// ### Example
+/// @code{.c}
+/// static vdp2_access_screen_t screens[VDP2_ACCESS_NBG_PER_VRAM] = {
+/// 	{ 0, true, false, VDP2_ACCESS_CHCN_256, VDP2_ACCESS_REDUCTION_NONE },
+/// 	{ 1, true, false, VDP2_ACCESS_CHCN_16, VDP2_ACCESS_REDUCTION_NONE }
+/// };
+/// uint8_t row[VDP2_ACCESS_TIMINGS], tried[VDP2_ACCESS_TIMINGS];
+/// vdp2_access_pattern_t pattern;
+/// if (vdp2_access_row_place(screens, VDP2_ACCESS_NBG_PER_VRAM, VDP2_ACCESS_TIMINGS, NULL, row, tried))
+/// 	vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_B, row, false,
+/// 	    VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_CPU);
+/// @endcode
 extern bool vdp2_access_row_place(const vdp2_access_screen_t *screens, uint32_t count, uint32_t timings,
     const uint8_t *after, uint8_t *row, uint8_t *tried);
 
@@ -325,18 +385,52 @@ extern bool vdp2_access_row_place(const vdp2_access_screen_t *screens, uint32_t 
 /// @param split True when the VRAM is split (RAMCTL's VRAMD or VRBMD).
 /// @param row_in Which half the row goes in when split; the first half when not split.
 /// @param fill VDP2_ACCESS_FILL_CPU or VDP2_ACCESS_FILL_NO_ACCESS for the other half's free timings.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t row[VDP2_ACCESS_TIMINGS] = {
+/// 	VDP2_VRAM_CYCP_PNDR_NBG0, VDP2_VRAM_CYCP_NO_ACCESS, VDP2_VRAM_CYCP_CHPNDR_NBG0,
+/// 	VDP2_VRAM_CYCP_NO_ACCESS, VDP2_VRAM_CYCP_PNDR_NBG1, VDP2_VRAM_CYCP_NO_ACCESS,
+/// 	VDP2_VRAM_CYCP_CHPNDR_NBG1, VDP2_VRAM_CYCP_NO_ACCESS
+/// };
+/// vdp2_access_pattern_t pattern;
+/// vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_B, row, true,
+///     VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_NO_ACCESS);
+/// row[0] = VDP2_VRAM_CYCP_PNDR_NBG2;
+/// vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_A, row, false,
+///     VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_CPU);
+/// vdp2_access_cycp_write(&pattern);
+/// @endcode
 extern void vdp2_access_vram_rows(vdp2_access_pattern_t *pattern, uint32_t vram, const uint8_t *row, bool split,
     vdp2_access_row_in_t row_in, vdp2_access_fill_t fill);
 
 /// @brief The eight cycle pattern registers in Janus's copy, CYCA0L to CYCB1U, from @p pattern.
 /// @param pattern The codes to write, eight timings per half, four halves in order.
 /// @chip VDP2 (CYCA0L, CYCA0U, CYCA1L, CYCA1U, CYCB0L, CYCB0U, CYCB1L, CYCB1U)
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_access_pattern_t pattern;
+/// for (uint32_t h = 0; h < VDP2_ACCESS_HALVES; h++) {
+/// 	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
+/// 		pattern.half[h][t] = VDP2_VRAM_CYCP_CPU_RW; // every timing the CPU's
+/// 	}
+/// }
+/// vdp2_access_cycp_write(&pattern);
+/// @endcode
 extern void vdp2_access_cycp_write(const vdp2_access_pattern_t *pattern);
 
 /// @brief The cycle patterns for the NBGs of @p screens (bit n for NBGn), placed by the steps above with the
 /// manual's table, each row in its VRAM's first half and the free timings the CPU's, and written in Janus's copy.
 /// @returns false when a VRAM has no pattern, and nothing is written then.
 /// @param screens Bit n set for each NBGn whose reads are placed.
+///
+/// ### Example
+/// @code{.c}
+/// if (!vdp2_access_place(0x0F)) { // NBG0 to NBG3
+/// 	// a VRAM had no pattern: nothing was written
+/// }
+/// @endcode
 extern bool vdp2_access_place(uint32_t screens);
 
 /// @}

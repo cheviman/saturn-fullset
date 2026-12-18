@@ -109,6 +109,11 @@ typedef enum cpu_smpc_cmd {
 /// @param command The command.
 /// @param iregs Its parameters, IREG0 first, or NULL with @p ireg_count 0.
 /// @param ireg_count How many, at most @ref SMPC_SMC_IREG_COUNT.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_smc_send(SMPC_SMC_RESENAB, NULL, 0); // the reset button's NMI on, no parameters
+/// @endcode
 extern void smpc_smc_send(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
 
 /// @brief Sends a command whose result the caller reads, as smpc_smc_send() does, and keeps the lock until
@@ -127,18 +132,39 @@ extern void smpc_smc_send(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t
 /// @param ireg_count How many, at most @ref SMPC_SMC_IREG_COUNT.
 /// @return true when this call took the lock, false when this CPU held it already (the call was made from a
 /// handler that interrupted a hold); either way it goes to smpc_smc_release().
+///
+/// ### Example
+/// @code{.c}
+/// bool held = smpc_smc_hold(SMPC_SMC_RESENAB, NULL, 0);
+/// smpc_smc_wait();
+/// uint8_t code = MEMORY_READ(8, OREG(31)); // the command's code, read before anything else can send one
+/// smpc_smc_release(held);
+/// @endcode
 extern bool smpc_smc_hold(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
 
 /// @brief Gives back the lock smpc_smc_hold() took, once the command's result is read.
 /// @chip SH-2 (SR's interrupt mask)
 ///
 /// @param held what smpc_smc_hold() returned: false leaves the lock to the hold it was taken under.
+///
+/// ### Example
+/// @code{.c}
+/// bool held = smpc_smc_hold(SMPC_SMC_RESENAB, NULL, 0);
+/// smpc_smc_wait();
+/// uint8_t code = MEMORY_READ(8, OREG(31));
+/// smpc_smc_release(held);
+/// @endcode
 extern void smpc_smc_release(bool held);
 
 /// @brief Gives back the lock if this CPU holds it, whatever hold took it, for a CPU that won't send a command again:
 /// a slave's crash, so that the master's crash screen can send its commands (#778). The command the lock was held
 /// for may still run; whoever takes SF next waits for it.
 /// @chip SH-2 (SR's interrupt mask)
+///
+/// ### Example
+/// @code{.c}
+/// smpc_smc_abandon(); // the slave's crash handler, so the master's crash screen can send commands
+/// @endcode
 extern void smpc_smc_abandon(void);
 
 /// @brief Waits while SF's bit 0 reads 1: the SMPC is busy with a command, or an INTBACK holds SF at 1 between its
@@ -151,6 +177,12 @@ extern void smpc_smc_abandon(void);
 /// It only waits, and takes nothing: a command is sent with smpc_smc_send() or smpc_smc_hold(), which take SF and
 /// write the parameters and COMREG under one mask (#779). Until #792 this function also took SF, for a caller that
 /// wrote its command after it; a handler of that caller's CPU that sent a command in between waited for good.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_smc_send(SMPC_SMC_RESENAB, NULL, 0);
+/// smpc_smc_wait(); // the SMPC has ended the command
+/// @endcode
 static inline void __always_inline
 smpc_smc_wait(void)
 {
@@ -166,6 +198,11 @@ smpc_smc_wait(void)
 ///
 /// @param cmd The SMPC command
 /// @return The value read from OREG(31) after the command completes, before anything else can take SF (#757).
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t code = smpc_smc_call(SMPC_SMC_RESENAB);
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_call(cpu_smpc_cmd_t cmd)
 {
@@ -184,6 +221,12 @@ smpc_smc_call(cpu_smpc_cmd_t cmd)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_CDOFF with smpc_smc_send()
+/// uint8_t code = smpc_smc_cdoff_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_cdoff_call(void)
 {
@@ -194,6 +237,12 @@ smpc_smc_cdoff_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_CDON with smpc_smc_send()
+/// uint8_t code = smpc_smc_cdon_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_cdon_call(void)
 {
@@ -204,6 +253,12 @@ smpc_smc_cdon_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_CKCHG320 with smpc_smc_send()
+/// uint8_t code = smpc_smc_ckchg320_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_ckchg320_call(void)
 {
@@ -214,6 +269,12 @@ smpc_smc_ckchg320_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_CKCHG352 with smpc_smc_send()
+/// uint8_t code = smpc_smc_ckchg352_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_ckchg352_call(void)
 {
@@ -230,6 +291,12 @@ smpc_smc_ckchg352_call(void)
 /// @param ireg0 Value written to IREG(0), masked to bit 0.
 /// @param ireg1 Value written to IREG(1), masked to bits 7-4, 3 and 1 (@ref SMPC_SMC_INTBACK_IREG1_MASK).
 /// @return Always 0; the function does not wait for the command to finish.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own: its V-blank-in sends INTBACK; a program reads the pads through Janus's input
+/// uint8_t code = smpc_smc_intback_call(SMPC_SMC_INTBACK_IREG0_MASK, 0); // the status alone, PEN off
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
 {
@@ -249,6 +316,12 @@ smpc_smc_intback_call(uint8_t ireg0, uint8_t ireg1)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_MSHON with smpc_smc_send()
+/// uint8_t code = smpc_smc_mshon_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_mshon_call(void)
 {
@@ -257,6 +330,11 @@ smpc_smc_mshon_call(void)
 
 /// @brief Call SMPC command to send an NMI request to the master CPU.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t code = smpc_smc_nmireq_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_nmireq_call(void)
 {
@@ -265,6 +343,11 @@ smpc_smc_nmireq_call(void)
 
 /// @brief SMPC command to acquire SMPC status and peripheral data.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t code = smpc_smc_resdisa_call(); // the reset button no longer raises the NMI
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_resdisa_call(void)
 {
@@ -273,6 +356,11 @@ smpc_smc_resdisa_call(void)
 
 /// @brief Call SMPC command to enable NMI generation.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t code = smpc_smc_resenab_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_resenab_call(void)
 {
@@ -281,6 +369,11 @@ smpc_smc_resenab_call(void)
 
 /// @brief Call SMPC command to set data to SMEM.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t code = smpc_smc_setsmem_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_setsmem_call(void)
 {
@@ -291,6 +384,12 @@ smpc_smc_setsmem_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_SNDOFF with smpc_smc_send()
+/// uint8_t code = smpc_smc_sndoff_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_sndoff_call(void)
 {
@@ -301,6 +400,12 @@ smpc_smc_sndoff_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_SNDON with smpc_smc_send()
+/// uint8_t code = smpc_smc_sndon_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_sndon_call(void)
 {
@@ -311,6 +416,12 @@ smpc_smc_sndon_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_SSHOFF with smpc_smc_send()
+/// uint8_t code = smpc_smc_sshoff_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_sshoff_call(void)
 {
@@ -321,6 +432,12 @@ smpc_smc_sshoff_call(void)
 ///
 /// @warning Do not use this function.
 /// @return The value read from OREG(31) after the command completes.
+///
+/// ### Example
+/// @code{.c}
+/// // Janus's own (the header says not to use it): a program sends SMPC_SMC_SSHON with smpc_smc_send()
+/// uint8_t code = smpc_smc_sshon_call();
+/// @endcode
 static inline uint8_t __always_inline
 smpc_smc_sshon_call(void)
 {
@@ -330,6 +447,11 @@ smpc_smc_sshon_call(void)
 /// @brief Call SMPC command to reset the system.
 ///
 /// @note Predictably, never returns.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_smc_sysres_call(); // doesn't return
+/// @endcode
 __noreturn static inline void __always_inline
 smpc_smc_sysres_call(void)
 {

@@ -2,9 +2,10 @@
  *    Name:         malloc.h
  *    Description:  Janus's <malloc.h>: memalign, and the C library's allocator through <stdlib.h>; only what
  *                  Janus's libc defines (#334)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Where memalign is declared (#334). It is neither ISO C's nor POSIX's: newlib, picolibc and glibc declare it in
@@ -56,7 +57,8 @@ __BEGIN_DECLS
 /// @param __alignment Alignment in bytes; must be a power of two.
 /// @param __size Number of bytes to allocate.
 /// @return Pointer to the allocated block, or NULL if no block of that size and alignment is free.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// void *p = memalign(16, 256);
 /// if (p != NULL) {

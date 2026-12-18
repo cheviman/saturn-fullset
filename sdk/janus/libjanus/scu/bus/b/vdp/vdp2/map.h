@@ -1671,7 +1671,8 @@ __BEGIN_DECLS
 /// @details The pointer is to the shadow the library keeps, not to the VDP2 hardware;
 /// callers read fields through it (e.g. tvmd for the horizontal resolution).
 /// @return Pointer to the vdp2_ioregs_t shadow.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const vdp2_ioregs_t * const regs = vdp2_regs_get();
 /// @endcode
@@ -1687,7 +1688,8 @@ extern vdp2_ioregs_t vdp2_regs_shadow;
 /// @brief Returns a copy of the VDP2 register shadow.
 /// @details The copy is a snapshot; later changes to the shadow do not affect it.
 /// @return A vdp2_ioregs_t value copied from the shadow.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_ioregs_t snap = vdp2_regs_copy_get();
 /// @endcode
@@ -1709,11 +1711,21 @@ extern vdp2_ioregs_t vdp2_regs_copy_get(void);
 /// @brief A register's word in the shadow.
 /// @param offset The register's offset, even.
 /// @return The 16-bit word the shadow holds at that offset.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t word = vdp2_regs_word_get(TVMD);
+/// @endcode
 extern uint16_t vdp2_regs_word_get(uint32_t offset);
 
 /// @brief A register's word in the shadow written whole.
 /// @param offset The register's offset, even.
 /// @param value The word.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_regs_word_set(BGON, VDP2_FIELDS_BGON_ON); // the six screens on, in the shadow
+/// @endcode
 extern void vdp2_regs_word_set(uint32_t offset, uint16_t value);
 
 /// @brief The bits of a register's word under a mask written in the shadow: (word AND NOT mask) OR (value AND
@@ -1721,6 +1733,11 @@ extern void vdp2_regs_word_set(uint32_t offset, uint16_t value);
 /// @param offset The register's offset, even.
 /// @param mask The bits written.
 /// @param value Their values; its bits outside the mask aren't written.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_regs_bits_set(BGON, VDP2_FIELDS_BGON_ON, 0x0001); // NBG0 on alone, the transparency bits kept
+/// @endcode
 extern void vdp2_regs_bits_set(uint32_t offset, uint16_t mask, uint16_t value);
 
 /// @brief One byte of the register block in the shadow, by its own offset, written whole: an even offset is its
@@ -1728,6 +1745,11 @@ extern void vdp2_regs_bits_set(uint32_t offset, uint16_t mask, uint16_t value);
 /// Manual 2.2.2, Data Format in Memory, p. 18: a word's high byte at its even address). The other byte of the word is kept.
 /// @param offset The byte's offset, 0x000 to 0x11F.
 /// @param value The byte.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_regs_byte_set(BGON + 1, 0x01); // BGON's low byte: NBG0 on alone
+/// @endcode
 extern void vdp2_regs_byte_set(uint32_t offset, uint8_t value);
 
 /// @brief The bits of one byte of the register block under a mask written in the shadow, as @ref
@@ -1735,6 +1757,11 @@ extern void vdp2_regs_byte_set(uint32_t offset, uint8_t value);
 /// @param offset The byte's offset, 0x000 to 0x11F.
 /// @param mask The byte's bits written.
 /// @param value Their values; its bits outside the mask aren't written.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_regs_byte_bits_set(CLOFEN + 1, 0x01, 0x01); // NBG0's colour offset on, the others kept
+/// @endcode
 extern void vdp2_regs_byte_bits_set(uint32_t offset, uint8_t mask, uint8_t value);
 
 /// @brief A field of a register's word in the shadow, from its value as the manual codes it (#613): the value's bits
@@ -1745,6 +1772,12 @@ extern void vdp2_regs_byte_bits_set(uint32_t offset, uint8_t mask, uint8_t value
 /// need not be one run (VDP2_FIELDS_CCCTL_ENABLES_MODES).
 /// @param shift The field's place in the register: its bit 0 goes to this bit.
 /// @param value The field's value.
+///
+/// ### Example
+/// @code{.c}
+/// // NBG0's plane: 2 by 1 pages
+/// vdp2_regs_field_set(PLSZ, VDP2_FIELDS_PLSZ_FIELD, VDP2_FIELDS_PLSZ_NBG_SHIFT(0), 1);
+/// @endcode
 extern void vdp2_regs_field_set(uint32_t offset, uint16_t field, uint32_t shift, uint32_t value);
 
 /// @brief Some of a field's bits written in the shadow (#613): the bits both field and bits name get value's, the
@@ -1754,6 +1787,12 @@ extern void vdp2_regs_field_set(uint32_t offset, uint16_t field, uint32_t shift,
 /// @param field The field, at its place in the register.
 /// @param bits The bits written, of those of the field.
 /// @param value Their values.
+///
+/// ### Example
+/// @code{.c}
+/// // NBG0, NBG1 and NBG3's colour offsets on, NBG2's off, the others kept
+/// vdp2_regs_field_bits_set(CLOFEN, VDP2_FIELDS_CLOF_SCREENS, 0x000F, 0x000B);
+/// @endcode
 extern void vdp2_regs_field_bits_set(uint32_t offset, uint16_t field, uint16_t bits, uint16_t value);
 
 /// @brief One byte of a group of registers by its number, written under a mask as @ref vdp2_regs_byte_bits_set does
@@ -1766,6 +1805,13 @@ extern void vdp2_regs_field_bits_set(uint32_t offset, uint16_t field, uint16_t b
 /// @param mask The byte's bits written.
 /// @param value Their values.
 /// @returns Whether number is in the group, and the byte written.
+///
+/// ### Example
+/// @code{.c}
+/// // byte 1 of the group is PRINA's low byte, NBG0's priority
+/// bool written = vdp2_regs_number_byte_bits_set(PRINA, VDP2_FIELDS_PRI_FIRST, VDP2_FIELDS_PRI_LAST,
+/// 	1, 0x07, 6);
+/// @endcode
 extern bool vdp2_regs_number_byte_bits_set(uint32_t base, int32_t first, int32_t last, int32_t number, uint8_t mask,
   uint8_t value);
 
@@ -1776,6 +1822,12 @@ extern bool vdp2_regs_number_byte_bits_set(uint32_t base, int32_t first, int32_t
 /// //? When in the frame a register written outside the V-blank takes effect isn't stated for most registers in
 /// ST-058-R2, and isn't measured here.
 /// @param offset The register's offset, even.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_regs_bits_set(TVMD, 0x8000, 0x8000); // DISP: the picture on
+/// vdp2_regs_write_now(TVMD); // now, not at the next commit
+/// @endcode
 extern void vdp2_regs_write_now(uint32_t offset);
 
 /// @}

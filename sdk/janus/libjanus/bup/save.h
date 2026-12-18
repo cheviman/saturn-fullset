@@ -3,9 +3,10 @@
  *    Description:  The save API (#35): a program's saved games by name in the console's backup memory and in a
  *                  backup cartridge, through the BIOS's own backup library (bup.h), so what it writes is what the
  *                  BIOS's memory manager lists, copies and deletes.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    What it adds over bup.h, whose calls stay as they are under it:
@@ -129,16 +130,40 @@ typedef bup_directory_t save_file_t;
 /// connected. A second call does nothing and returns SAVE_OK.
 /// @param work Pointer to the work memory the BIOS library uses; stays the library's from this call on.
 /// @return SAVE_OK, on every call; a second call does nothing.
+///
+/// ### Example
+/// @code{.c}
+/// static save_work_t save_work; // the library's, from here on
+/// save_init(&save_work);
+/// @endcode
 save_status_t save_init(save_work_t *work);
 
 /// @brief Is the device there? false before save_init.
 /// @param device The device to check.
 /// @return true if the device is connected, false otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// static save_work_t save_work;
+///
+/// save_init(&save_work);
+/// if (save_connected(SAVE_DEVICE_INTERNAL)) {
+/// 	// the console's backup memory is there
+/// }
+/// @endcode
 bool save_connected(save_device_t device);
 
 /// @brief The device's partitions, as the library counted them at save_init; 0 when it is not connected.
 /// @param device The device to query.
 /// @return The partition count, or 0 if not connected.
+///
+/// ### Example
+/// @code{.c}
+/// static save_work_t save_work;
+/// save_init(&save_work);
+/// uint16_t partitions = save_partitions(SAVE_DEVICE_CARTRIDGE);
+/// // 0 when the cartridge is not connected
+/// @endcode
 uint16_t save_partitions(save_device_t device);
 
 /// @brief The device's space. SAVE_UNFORMATTED and SAVE_NOT_CONNECTED are the device's state, and nothing is
@@ -146,6 +171,14 @@ uint16_t save_partitions(save_device_t device);
 /// @param device The device to query.
 /// @param space Filled with the device's space information.
 /// @return SAVE_OK on success, or the device's state (e.g. SAVE_NOT_CONNECTED).
+///
+/// ### Example
+/// @code{.c}
+/// save_space_t space;
+/// if (save_space(SAVE_DEVICE_INTERNAL, &space) == SAVE_OK) {
+/// 	uint32_t free_bytes = space.free_bytes;
+/// }
+/// @endcode
 save_status_t save_space(save_device_t device, save_space_t *space);
 
 /// @brief How many files of `bytes` bytes fit in what is left, as the library in use counts it (its status call
@@ -157,6 +190,14 @@ save_status_t save_space(save_device_t device, save_space_t *space);
 /// @param bytes The file size in bytes to check.
 /// @param count On success, set to how many files of that size fit.
 /// @return SAVE_OK on success, or the device's state.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t count;
+/// if ((save_fits(SAVE_DEVICE_INTERNAL, 4096, &count) == SAVE_OK) && (count > 0)) {
+/// 	// a file of 4096 bytes fits, as the library counts it
+/// }
+/// @endcode
 save_status_t save_fits(save_device_t device, size_t bytes, uint32_t *count);
 
 /// @brief Lists the device's files into `files`, up to `capacity`; `count` is how many the device has, which
@@ -166,6 +207,15 @@ save_status_t save_fits(save_device_t device, size_t bytes, uint32_t *count);
 /// @param capacity Maximum entries to write into files.
 /// @param count Set to the total number of files on the device.
 /// @return SAVE_OK on success, or the device's state.
+///
+/// ### Example
+/// @code{.c}
+/// static save_file_t files[16];
+/// uint16_t count;
+/// if (save_list(SAVE_DEVICE_INTERNAL, files, 16, &count) == SAVE_OK) {
+/// 	// files holds the first of them, up to 16; count is how many the device has
+/// }
+/// @endcode
 save_status_t save_list(save_device_t device, save_file_t *files, uint16_t capacity, uint16_t *count);
 
 /// @brief The file's directory entry, by its whole name. SAVE_NOT_FOUND when there is none.
@@ -173,6 +223,15 @@ save_status_t save_list(save_device_t device, save_file_t *files, uint16_t capac
 /// @param name The exact file name to find.
 /// @param file On success, set to the file's directory entry.
 /// @return SAVE_OK if found, SAVE_NOT_FOUND otherwise, or the device's state.
+///
+/// ### Example
+/// @code{.c}
+/// save_file_t file;
+/// save_status_t st = save_find(SAVE_DEVICE_INTERNAL, "SAVE01", &file);
+/// if (st == SAVE_OK) {
+/// 	// file is set to the directory entry
+/// }
+/// @endcode
 save_status_t save_find(save_device_t device, const char *name, save_file_t *file);
 
 /// @brief Writes a file, dated with the SMPC's clock. With `overwrite` false a file of the same name is
@@ -185,6 +244,13 @@ save_status_t save_find(save_device_t device, const char *name, save_file_t *fil
 /// @param bytes The number of bytes to write.
 /// @param overwrite true to replace an existing file, false to refuse.
 /// @return SAVE_OK on success, or an error status.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t progress[1024]; // the game's own data
+/// save_status_t status = save_write(SAVE_DEVICE_INTERNAL, "SAVE01", "STAGE 3", BUP_LANG_ENGLISH, progress,
+/// 	sizeof progress, false);
+/// @endcode
 save_status_t save_write(save_device_t device, const char *name, const char *comment, save_language_t language,
     const void *data, size_t bytes, bool overwrite);
 
@@ -196,6 +262,16 @@ save_status_t save_write(save_device_t device, const char *name, const char *com
 /// @param capacity The size of the data buffer in bytes.
 /// @param bytes On success, set to the file's size; may be NULL.
 /// @return SAVE_OK on success, SAVE_TOO_SMALL if capacity is too small.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t buffer[4096];
+/// size_t bytes;
+/// save_status_t st = save_read(SAVE_DEVICE_INTERNAL, "SAVE01", buffer, sizeof(buffer), &bytes);
+/// if (st == SAVE_OK) {
+/// 	// bytes is the file's size
+/// }
+/// @endcode
 save_status_t save_read(save_device_t device, const char *name, void *data, size_t capacity, size_t *bytes);
 
 /// @brief Compares a file with `data`: SAVE_OK when every byte is the same, SAVE_NO_MATCH when not.
@@ -204,38 +280,92 @@ save_status_t save_read(save_device_t device, const char *name, void *data, size
 /// @param data The expected data to compare against.
 /// @return SAVE_OK when every byte matches, SAVE_NO_MATCH when one differs, or the name's or the
 /// device's status.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t expected[1024]; // program's own data
+/// save_status_t st = save_verify(SAVE_DEVICE_INTERNAL, "SAVE01", expected);
+/// if (st == SAVE_NO_MATCH) {
+/// 	// data differs
+/// }
+/// @endcode
 save_status_t save_verify(save_device_t device, const char *name, const void *data);
 
 /// @brief Deletes a file.
 /// @param device The device to delete from.
 /// @param name The exact file name to delete.
 /// @return SAVE_OK on success, or an error status.
+///
+/// ### Example
+/// @code{.c}
+/// save_status_t st = save_delete(SAVE_DEVICE_INTERNAL, "SAVE01");
+/// if (st != SAVE_OK) {
+/// 	// handle error
+/// }
+/// @endcode
 save_status_t save_delete(save_device_t device, const char *name);
 
 /// @brief Formats the device: every file on it is lost. Only after the player says so.
 /// @param device The device to format.
 /// @return SAVE_OK on success, or an error status.
+///
+/// ### Example
+/// @code{.c}
+/// // only after the player says so
+/// save_status_t st = save_format(SAVE_DEVICE_CARTRIDGE);
+/// if (st != SAVE_OK) {
+/// 	// handle error
+/// }
+/// @endcode
 save_status_t save_format(save_device_t device);
 
 /// @brief A directory entry's date, expanded.
 /// @param file The directory entry whose date to expand.
 /// @param date On return, set to the expanded date.
+///
+/// ### Example
+/// @code{.c}
+/// extern const save_file_t entry; // from save_find or save_list
+/// save_date_t date;
+/// save_file_date(&entry, &date);
+/// uint32_t year = 1980 + date.year;
+/// @endcode
 void save_file_date(const save_file_t *file, save_date_t *date);
 
 /// @brief SAVE_OK when the name can be written: 1 to SAVE_NAME_MAX bytes before its 0, any of 0x01 to 0xFF (the
 /// BIOS takes them all: save.c has the measurement).
 /// @param name The name to check, or NULL.
 /// @return SAVE_OK if valid, SAVE_BAD_NAME otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// if (save_name_check("SAVE01") != SAVE_OK) {
+/// 	// SAVE_BAD_NAME: empty, or longer than SAVE_NAME_MAX
+/// }
+/// @endcode
 save_status_t save_name_check(const char *name);
 
 /// @brief SAVE_OK when the comment can be written: 0 to SAVE_COMMENT_MAX bytes before its 0, any of 0x01 to 0xFF.
 /// @param comment The comment to check, or NULL for no comment.
 /// @return SAVE_OK if valid, SAVE_BAD_COMMENT otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// const char *why = save_status_string(save_comment_check("STAGE 3"));
+/// @endcode
 save_status_t save_comment_check(const char *comment);
 
 /// @brief The status in words.
 /// @param status The status to convert.
 /// @return A human-readable string for the status.
+///
+/// ### Example
+/// @code{.c}
+/// save_status_t status = save_delete(SAVE_DEVICE_INTERNAL, "SAVE01");
+/// if (status != SAVE_OK) {
+/// 	const char *why = save_status_string(status);
+/// }
+/// @endcode
 const char *save_status_string(save_status_t status);
 
 /// @}

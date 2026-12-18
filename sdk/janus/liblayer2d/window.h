@@ -4,9 +4,10 @@
  *                  (the line window), the sprite window (the sprites whose MSB is set, drawn as a mask), and
  *                  which of them each scroll screen and the sprite layer is hidden by: inside or outside each
  *                  one, the areas joined by OR or AND. Janus had only the registers (vdp2/map.h).
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      23-11-2026
- *    Modified:     16-12-2026 (0.1.2: a refused line table stays pending, #823);
+ *    Modified:     18-12-2026 (0.1.3: an example for every function, #44);
+ *                  16-12-2026 (0.1.2: a refused line table stays pending, #823);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  24-11-2026
  *    Author:       Sebastian Toyos
@@ -129,6 +130,11 @@ typedef struct window_span {
 /// @param y0 The upper left corner's y, in display dots.
 /// @param x1 The lower right corner's x, in display dots.
 /// @param y1 The lower right corner's y, in display dots.
+///
+/// ### Example
+/// @code{.c}
+/// window_rect_set(WINDOW_W0, 40, 30, 119, 89);
+/// @endcode
 void window_rect_set(window_t window, int16_t x0, int16_t y0, int16_t x1, int16_t y1);
 
 /// A line window over lines y0 to y0 + count - 1: spans[i] is line y0 + i's. The table is written in the VDP2's
@@ -142,17 +148,40 @@ void window_rect_set(window_t window, int16_t x0, int16_t y0, int16_t x1, int16_
 /// @param spans Each line's horizontal span, spans[i] for line y0 + i.
 /// @param y0 The first line of the window, on the display.
 /// @param count How many lines the table holds.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t table[2 * 2]; // two words a line, kept until it is sent
+/// static const window_span_t spans[2] = { { 0, 15 }, { 16, 31 } };
+/// extern const vdp2_vram_t place; // the table's place in VRAM, a multiple of 4
+/// window_lines_set(WINDOW_W0, place, table, spans, 0, 2);
+/// window_lines_sync();
+/// @endcode
 void window_lines_set(window_t window, vdp2_vram_t vram, uint16_t *table, const window_span_t *spans, int16_t y0,
     uint16_t count);
 
 /// Queues the line tables set since the last call on Janus's VBLANK-IN DMA queue. A table the queue has no room
 /// for stays pending, and the next call queues it (#823).
+///
+/// ### Example
+/// @code{.c}
+/// window_lines_sync();
+/// @endcode
 void window_lines_sync(void);
 
 /// Which windows hide screen; NULL, or a use with no window, shows it whole (the screen's byte at 0).
 ///
 /// @param screen Which screen to mask: NBG0-NBG3, RBG0, the sprite or the rotation parameter window.
 /// @param use Which windows apply and how they combine, or NULL to show the screen whole.
+///
+/// ### Example
+/// @code{.c}
+/// const window_use_t use = {
+/// 	.w0 = true, .w0_area = WINDOW_AREA_INSIDE,
+/// 	.logic = WINDOW_LOGIC_OR
+/// };
+/// window_screen_set(WINDOW_SCREEN_NBG0, &use);
+/// @endcode
 void window_screen_set(window_screen_t screen, const window_use_t *use);
 
 /// The sprite window on or off (SPCTL SPWINEN, p. 188). It is obtained only when the sprite data is all palette
@@ -162,6 +191,12 @@ void window_screen_set(window_screen_t screen, const window_use_t *use);
 /// transparent (p. 224).
 ///
 /// @param on true to enable the sprite window, false to disable it.
+///
+/// ### Example
+/// @code{.c}
+/// // vdp1_env_set must already have set SPCLMD 0 and a sprite type 2 to 7
+/// window_sprite_mask_set(true);
+/// @endcode
 void window_sprite_mask_set(bool on);
 
 __END_DECLS

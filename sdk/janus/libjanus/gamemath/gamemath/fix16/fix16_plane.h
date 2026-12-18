@@ -60,7 +60,7 @@ typedef struct fix16_plane {
 ///
 /// @return The string length, not counting the NUL character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_plane_str(&p, buf, 4);
 /// @endcode

@@ -114,7 +114,7 @@ struct euler_t {
 ///
 /// @return The angle in degrees as a fix16_t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = angle_deg_to(a);
 /// @endcode
@@ -130,7 +130,7 @@ angle_deg_to(angle_t angle)
 ///
 /// @return The angle in radians as a fix16_t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t r = angle_rad_to(a);
 /// @endcode
@@ -146,7 +146,7 @@ angle_rad_to(angle_t angle)
  * @param angle The angle to convert.
  * @return The angle as an int32_t; values at or below SHRT_MIN are cast through uint16_t before being returned.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * int32_t deg = angle_int32_to(a);
  * @endcode

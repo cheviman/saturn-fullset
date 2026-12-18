@@ -59,7 +59,8 @@ typedef void *tlsf_pool_t;
 /// @brief Initializes a TLSF control structure in the given memory without adding any pool.
 /// @param mem Pointer to memory aligned to tlsf_align_size(), at least tlsf_size() bytes.
 /// @return The new TLSF handle, or NULL if memory is not properly aligned.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_create(buf);
@@ -70,7 +71,8 @@ extern tlsf_t tlsf_create(void *mem);
 /// @param mem Start of the memory region to manage.
 /// @param bytes Total size of the region including the control structure overhead.
 /// @return The new TLSF handle, or NULL on failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -79,7 +81,8 @@ extern tlsf_t tlsf_create(void *mem);
 extern tlsf_t tlsf_pool_create(void *mem, size_t bytes);
 /// @brief Destroys a TLSF allocator; does nothing, as nothing was allocated for it.
 /// @param tlsf The TLSF handle to destroy.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -89,7 +92,8 @@ extern void tlsf_destroy(tlsf_t tlsf);
 /// @brief Returns the first pool associated with a TLSF allocator.
 /// @param tlsf The TLSF handle.
 /// @return The pool, which starts right after the control structure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -104,7 +108,8 @@ extern tlsf_pool_t tlsf_pool_get(tlsf_t tlsf);
 /// @param mem Start of the memory region, aligned to tlsf_align_size().
 /// @param bytes Total size of the region.
 /// @return The new pool handle, or NULL if alignment or size constraints are not met.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// char area[2048];
@@ -116,7 +121,8 @@ extern tlsf_pool_t tlsf_pool_add(tlsf_t tlsf, void *mem, size_t bytes);
 /// @brief Takes a pool's free block out of a TLSF allocator; the pool must hold no allocation.
 /// @param tlsf The TLSF handle.
 /// @param pool The pool handle to remove.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -130,7 +136,8 @@ extern void tlsf_pool_remove(tlsf_t tlsf, tlsf_pool_t pool);
 /// @param tlsf The TLSF handle.
 /// @param bytes Minimum number of bytes to allocate.
 /// @return Pointer to the allocated block, or NULL if allocation fails.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -143,7 +150,8 @@ extern void *tlsf_malloc(tlsf_t tlsf, size_t bytes);
 /// @param align Desired memory alignment in bytes.
 /// @param bytes Minimum number of bytes to allocate.
 /// @return Pointer to the aligned allocation, or NULL on failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -156,7 +164,8 @@ extern void *tlsf_memalign(tlsf_t tlsf, size_t align, size_t bytes);
 /// @param ptr Pointer to the existing allocation, or NULL to allocate fresh.
 /// @param size New size in bytes; zero frees the block.
 /// @return Pointer to the resized block, or NULL on failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -168,7 +177,8 @@ extern void *tlsf_realloc(tlsf_t tlsf, void *ptr, size_t size);
 /// @brief Frees a previously allocated block back to the TLSF heap.
 /// @param tlsf The TLSF handle.
 /// @param ptr Pointer to the block to free; NULL is ignored.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -181,7 +191,8 @@ extern void tlsf_free(tlsf_t tlsf, void *ptr);
 /// @brief Returns the internal block size of an allocated pointer, not the original request size.
 /// @param ptr Pointer to an allocated block.
 /// @return The block size in bytes, or 0 if ptr is NULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -194,7 +205,8 @@ extern size_t tlsf_block_size(void *ptr);
 /* Overheads/limits of internal structures */
 /// @brief Returns the size of the TLSF control structure in bytes.
 /// @return sizeof(control_t) in bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// size_t hdr = tlsf_size();
 /// (void)hdr;
@@ -202,7 +214,8 @@ extern size_t tlsf_block_size(void *ptr);
 extern size_t tlsf_size(void);
 /// @brief Returns the required alignment for TLSF-managed memory.
 /// @return The alignment value ALIGN_SIZE in bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// size_t a = tlsf_align_size();
 /// (void)a;
@@ -210,7 +223,8 @@ extern size_t tlsf_size(void);
 extern size_t tlsf_align_size(void);
 /// @brief Returns the minimum allocatable block size in bytes.
 /// @return The smallest block size TLSF can allocate.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// size_t min = tlsf_block_size_min();
 /// (void)min;
@@ -218,7 +232,8 @@ extern size_t tlsf_align_size(void);
 extern size_t tlsf_block_size_min(void);
 /// @brief Returns the maximum allocatable block size in bytes.
 /// @return The largest single block TLSF can manage.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// size_t max = tlsf_block_size_max();
 /// (void)max;
@@ -226,7 +241,8 @@ extern size_t tlsf_block_size_min(void);
 extern size_t tlsf_block_size_max(void);
 /// @brief Returns the overhead of the TLSF structures in a pool passed to tlsf_pool_add.
 /// @return Two block header overheads (free block plus sentinel block).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// size_t ov = tlsf_pool_overhead();
 /// (void)ov;
@@ -234,7 +250,8 @@ extern size_t tlsf_block_size_max(void);
 extern size_t tlsf_pool_overhead(void);
 /// @brief Returns the per-allocation overhead added to each block header.
 /// @return The block header overhead in bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// size_t ov = tlsf_alloc_overhead();
 /// (void)ov;
@@ -253,7 +270,8 @@ typedef void (*tlsf_walker_t)(void *ptr, size_t size, int used, void *user);
 /// @param pool The pool to walk.
 /// @param walker Callback for each block; NULL uses a default that does nothing.
 /// @param user Context pointer forwarded to the walker.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -265,7 +283,8 @@ extern void tlsf_pool_walk(tlsf_pool_t pool, tlsf_walker_t walker, void *user);
 /// @brief Checks the internal consistency of a TLSF allocator's free lists and bitmaps.
 /// @param tlsf The TLSF handle to check.
 /// @return Zero if consistent, nonzero if any integrity check fails.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));
@@ -276,7 +295,8 @@ extern int tlsf_check(tlsf_t tlsf);
 /// @brief Checks the physical integrity of blocks within a single TLSF pool.
 /// @param pool The pool to check.
 /// @return Zero if consistent, nonzero if any integrity check fails.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[4096];
 /// tlsf_t tlsf = tlsf_pool_create(buf, sizeof(buf));

@@ -132,7 +132,7 @@ __BEGIN_DECLS
 ///
 /// @param m0 The matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_zero(&m);
 /// @endcode
@@ -142,7 +142,7 @@ extern void fix16_mat43_zero(fix16_mat43_t *m0);
 ///
 /// @param m0 The matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_identity(&m);
 /// @endcode
@@ -153,7 +153,7 @@ extern void fix16_mat43_identity(fix16_mat43_t *m0);
 /// @param m0 The source matrix.
 /// @param[out] result The destination matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_dup(&src, &dst);
 /// @endcode
@@ -165,7 +165,7 @@ extern void fix16_mat43_dup(const fix16_mat43_t *m0, fix16_mat43_t *result);
 /// @param m0 The source matrix.
 /// @param[out] result The inverted matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_invert(&m, &inv);
 /// @endcode
@@ -176,7 +176,7 @@ extern void fix16_mat43_invert(const fix16_mat43_t *m0, fix16_mat43_t *result);
 ///
 /// @param m0 The matrix, overwritten with its inverse.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_inplace_invert(&m);
 /// @endcode
@@ -189,7 +189,7 @@ extern void fix16_mat43_inplace_invert(fix16_mat43_t *m0);
 /// @param up The up direction.
 /// @param[out] result The view matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_lookat(&eye, &target, &up, &view);
 /// @endcode
@@ -202,7 +202,7 @@ extern void fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 /// @param m1 The right matrix.
 /// @param[out] result The product matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_mul(&a, &b, &c);
 /// @endcode
@@ -215,7 +215,7 @@ extern void fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1,
 /// @param v The position vector.
 /// @param[out] result The transformed position.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_pos3_mul(&m, &pos, &out);
 /// @endcode
@@ -228,7 +228,7 @@ extern void fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 /// @param v The vector.
 /// @param[out] result The rotated vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_vec3_mul(&m, &v, &out);
 /// @endcode
@@ -242,6 +242,13 @@ extern void fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat43_x_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_mat43_identity(&m);
+/// fix16_mat43_x_rotate(&m, DEG2ANGLE(45.0), &result);
+/// @endcode
 extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
@@ -258,6 +265,15 @@ extern void fix16_mat43_x_rotate(const fix16_mat43_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
 ///                       another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat43_identity(&m);
+/// fix16_sincos(DEG2ANGLE(45.0), &sin_value, &cos_value);
+/// fix16_mat43_x_sincos_rotate(&m, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -268,6 +284,13 @@ extern void fix16_mat43_x_sincos_rotate(const fix16_mat43_t *m0,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat43_y_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_mat43_identity(&m);
+/// fix16_mat43_y_rotate(&m, DEG2ANGLE(90.0), &result);
+/// @endcode
 extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
@@ -284,6 +307,15 @@ extern void fix16_mat43_y_rotate(const fix16_mat43_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
 ///                       another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat43_identity(&m);
+/// fix16_sincos(DEG2ANGLE(45.0), &sin_value, &cos_value);
+/// fix16_mat43_y_sincos_rotate(&m, sin_value, cos_value, &result);
+/// @endcode
 extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -294,6 +326,13 @@ extern void fix16_mat43_y_sincos_rotate(const fix16_mat43_t *m0,
 /// @param      m0     The matrix.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result As fix16_mat43_z_sincos_rotate writes it.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, result;
+/// fix16_mat43_identity(&m);
+/// fix16_mat43_z_rotate(&m, DEG2ANGLE(30.0), &result);
+/// @endcode
 extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
   fix16_mat43_t *result);
 
@@ -310,6 +349,15 @@ extern void fix16_mat43_z_rotate(const fix16_mat43_t *m0, angle_t angle,
 /// @param      cos_value The cosine, 16.16.
 /// @param[out] result    The matrix turned. It may be m0: the translation is copied from m0 only when result is
 ///                       another matrix.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat43_t m, turned;
+/// fix16_t sin_value, cos_value;
+/// fix16_mat43_identity(&m);
+/// fix16_sincos(DEG2ANGLE(30), &sin_value, &cos_value); // one sine and cosine for many turns
+/// fix16_mat43_z_sincos_rotate(&m, sin_value, cos_value, &turned);
+/// @endcode
 extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
   fix16_t sin_value, fix16_t cos_value, fix16_mat43_t *result);
 
@@ -318,7 +366,7 @@ extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
 /// @param rx The angle, 65536 a turn.
 /// @param[out] result The rotation matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_x_rotation_set(DEG2ANGLE(90.0), &rot);
 /// @endcode
@@ -329,7 +377,7 @@ extern void fix16_mat43_x_rotation_set(angle_t rx, fix16_mat43_t *result);
 /// @param ry The angle, 65536 a turn.
 /// @param[out] result The rotation matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_y_rotation_set(DEG2ANGLE(90.0), &rot);
 /// @endcode
@@ -340,7 +388,7 @@ extern void fix16_mat43_y_rotation_set(angle_t ry, fix16_mat43_t *result);
 /// @param rz The angle, 65536 a turn.
 /// @param[out] result The rotation matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_z_rotation_set(DEG2ANGLE(90.0), &rot);
 /// @endcode
@@ -353,7 +401,7 @@ extern void fix16_mat43_z_rotation_set(angle_t rz, fix16_mat43_t *result);
 /// @param rz The angle about Z, 65536 a turn.
 /// @param[out] result The rotation matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat43_rotation_set(DEG2ANGLE(45.0), DEG2ANGLE(90.0), DEG2ANGLE(0.0), &rot);
 /// @endcode
@@ -368,7 +416,7 @@ extern void fix16_mat43_rotation_set(angle_t rx, angle_t ry, angle_t rz,
 ///
 /// @return The string length, not counting the NUL character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// len = fix16_mat43_str(&m, buf, 4);
 /// @endcode

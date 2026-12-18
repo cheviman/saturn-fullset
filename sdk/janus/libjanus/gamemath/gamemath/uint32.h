@@ -48,7 +48,7 @@ __BEGIN_DECLS
 ///
 /// @return The integer base-2 logarithm of value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// uint32_log2(256);
 /// @endcode
@@ -60,7 +60,7 @@ extern uint32_t uint32_log2(uint32_t value);
 ///
 /// @return The integer base-2 logarithm of value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// uint32_loop_log2(256);
 /// @endcode
@@ -72,7 +72,7 @@ extern uint32_t uint32_loop_log2(uint32_t value);
 ///
 /// @return The smallest power of two that is greater than or equal to value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// uint32_pow2_round_next(100);
 /// @endcode
@@ -85,7 +85,7 @@ extern uint32_t uint32_pow2_round_next(uint32_t value);
 ///
 /// @return The smallest multiple of 2^pow that is value or more.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// uint32_pow2_round(100, 4);
 /// @endcode

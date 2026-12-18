@@ -119,7 +119,8 @@ typedef struct cd_block_status {
 /// @chip CD block, command 0x00 written to CR1-CR4, read back from the status registers
 /// @param cd_status Pointer to receive the status; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_status_t status;
 /// int ret = cd_block_cmd_status_get(&status);
@@ -129,7 +130,8 @@ extern int cd_block_cmd_status_get(cd_block_status_t *cd_status);
 /// @chip CD block, command 0x01 written to CR1-CR4, read back from the status registers
 /// @param info Pointer to receive the hardware info; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_hardware_info_t info;
 /// int ret = cd_block_cmd_hw_info_get(&info);
@@ -140,7 +142,8 @@ extern int cd_block_cmd_hw_info_get(cd_block_hardware_info_t *info);
 /// @param cd_status Pointer to receive the status byte; may be NULL.
 /// @param toc_size Pointer to receive the TOC size in words; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t status;
 /// uint16_t size;
@@ -158,7 +161,8 @@ extern int cd_block_cmd_toc_get(uint8_t *cd_status, uint16_t *toc_size);
 /// @param num_sessions Pointer to receive the number of sessions; may be NULL.
 /// @param session_lba Pointer to receive the session LBA; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t status, count;
 /// uint32_t lba;
@@ -169,7 +173,8 @@ extern int cd_block_cmd_session_info_get(uint8_t session_num, uint8_t *cd_status
 /// @chip CD block, command 0x04 written to CR1-CR4
 /// @param standby Value written to CR2; 0x0002 puts the drive on standby.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_cd_system_init(0x0002);
 /// @endcode
@@ -178,7 +183,8 @@ extern int cd_block_cmd_cd_system_init(int16_t standby);
 /// @chip CD block, command 0x05 written to CR1-CR4
 /// @param standby Unused.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_tray_open(0);
 /// @endcode
@@ -186,7 +192,8 @@ extern int cd_block_cmd_tray_open(int16_t standby);
 /// @brief Ends the current data transfer and clears the DRDY interrupt flag.
 /// @chip CD block, command 0x06 written to CR1-CR4; clears DRDY and sets CMOK in HIRQ
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_data_transfer_end();
 /// @endcode
@@ -197,7 +204,8 @@ extern int cd_block_cmd_data_transfer_end(void);
 /// @param start_fad Frame address where playback starts.
 /// @param num_sectors Number of sectors to play.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_disk_play(0, 0, 1);
 /// @endcode
@@ -208,7 +216,8 @@ extern int cd_block_cmd_disk_play(int32_t mode, fad_t start_fad, int32_t num_sec
 /// @chip CD block, command 0x11 written to CR1-CR4
 /// @param start_play_pos Frame address, CD_BLOCK_SEEK_STOP, or CD_BLOCK_SEEK_PAUSE.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_disk_seek(CD_BLOCK_SEEK_STOP);
 /// @endcode
@@ -218,7 +227,8 @@ extern int cd_block_cmd_disk_seek(uint32_t start_play_pos);
 /// @param scan_direction Scan direction, placed in CR1 low byte.
 /// @param cd_status Pointer to receive the status byte; may be NULL.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t status;
 /// int ret = cd_block_cmd_disk_scan(0, &status);
@@ -231,7 +241,8 @@ extern int cd_block_cmd_disk_scan(uint8_t scan_direction, uint8_t *cd_status);
 /// @param size_in_words Pointer to receive the data size in words; may be NULL.
 /// @param flags Pointer to receive the flags from CR4; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t status;
 /// uint16_t size, flags;
@@ -242,7 +253,8 @@ extern int cd_block_cmd_subcode_get(uint8_t type, uint8_t *cd_status, uint16_t *
 /// @chip CD block, command 0x30 written to CR1-CR4; filter placed in CR3 high byte
 /// @param filter Filter number to connect.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_cd_dev_connection_set(0);
 /// @endcode
@@ -252,7 +264,8 @@ extern int cd_block_cmd_cd_dev_connection_set(uint8_t filter);
 /// @param cd_status Pointer to receive the status byte; may be NULL.
 /// @param filter_num Pointer to receive the filter number; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t status, filter;
 /// int ret = cd_block_cmd_cd_dev_connection_get(&status, &filter);
@@ -263,7 +276,8 @@ extern int cd_block_cmd_cd_dev_connection_get(uint8_t *cd_status, uint8_t *filte
 /// @param cd_status Pointer to receive the status byte; may be NULL.
 /// @param buff_num Pointer to receive the buffer number; may be NULL.
 /// @return 0 on success, or the error from cd_block_cmd_execute.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t status, buf;
 /// int ret = cd_block_cmd_last_buffer_destination_get(&status, &buf);
@@ -275,7 +289,8 @@ extern int cd_block_cmd_last_buffer_destination_get(uint8_t *cd_status, uint8_t 
 /// @param fad Frame address of the range start.
 /// @param range Number of sectors in the range.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_filter_range_set(0, 0, 100);
 /// @endcode
@@ -291,7 +306,8 @@ extern int cd_block_cmd_filter_range_set(uint8_t filter, fad_t fad, uint32_t ran
 /// @param sub_mode_val Submode value, placed in CR4 high byte.
 /// @param code_info_val Code info value, placed in CR4 low byte.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_filter_subheader_conditions_set(0, 0, 0, 0, 0, 0, 0);
 /// @endcode
@@ -305,7 +321,8 @@ extern int cd_block_cmd_filter_subheader_conditions_set(uint8_t channel, uint8_t
 /// @param mode Filter mode to set.
 /// @param filter_num Filter number (0 to 23), placed in CR3 high byte.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_filter_mode_set(0, 0);
 /// @endcode
@@ -315,7 +332,8 @@ extern int cd_block_cmd_filter_mode_set(uint8_t mode, uint8_t filter_num);
 /// @param filter_num Filter number (0 to 23), placed in CR3 high byte.
 /// @param mode Pointer to receive the mode; may be NULL.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t mode;
 /// int ret = cd_block_cmd_filter_mode_get(0, &mode);
@@ -328,7 +346,8 @@ extern int cd_block_cmd_filter_mode_get(uint8_t filter_num, uint8_t *mode);
 /// @param false_conn Partition for sectors that fail the filter, in CR2 low byte.
 /// @param filter_num Filter number (0 to 23), placed in CR3 high byte.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_filter_connection_set(1, 0, 1, 0);
 /// @endcode
@@ -339,7 +358,8 @@ extern int cd_block_cmd_filter_connection_set(uint8_t conn_num, uint8_t true_con
 /// @param true_conn Pointer to receive the true partition; may be NULL.
 /// @param false_conn Pointer to receive the false partition; may be NULL.
 /// @return 0 on success, or a nonzero error status.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t true_conn, false_conn;
 /// int ret = cd_block_cmd_filter_connection_get(0, &true_conn, &false_conn);
@@ -351,7 +371,8 @@ extern int cd_block_cmd_filter_connection_get(uint8_t filter_num, uint8_t *true_
 /// @param flags Bits OR-ed into the low byte of CR1.
 /// @param sel_num The selector number to reset, placed in the high byte of CR3.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_selector_reset(0, 0);
 /// @endcode
@@ -363,7 +384,8 @@ extern int cd_block_cmd_selector_reset(uint8_t flags, uint8_t sel_num);
 /// @param max_selectors Output: maximum selectors from CR3 high byte. May be NULL.
 /// @param max_blocks Output: maximum blocks from CR4. May be NULL.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t cd_st; uint16_t free_blk; uint8_t max_sel; uint16_t max_blk;
 /// int ret = cd_block_cmd_buffer_size_get(&cd_st, &free_blk, &max_sel, &max_blk);
@@ -373,7 +395,8 @@ extern int cd_block_cmd_buffer_size_get(uint8_t *cd_status, uint16_t *block_free
 /// @chip CD block, CR1=0x5100, CR3=buffer_number<<8; result in CR4
 /// @param buff_num The buffer number to query, placed in the high byte of CR3.
 /// @return Sector count from CR4, or 0 on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int count = cd_block_cmd_sector_number_get(0);
 /// @endcode
@@ -383,7 +406,8 @@ extern int cd_block_cmd_sector_number_get(uint8_t buff_num);
 /// @chip CD block, CR1=0x6000|size, CR2=size<<8, hirq_mask=ESEL
 /// @param size Sector length: 0=2048, 1=2336, 2=2340, 3=2352 bytes.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_length_set(SECTOR_LENGTH_2048);
 /// @endcode
@@ -394,7 +418,8 @@ extern int cd_block_cmd_sector_length_set(uint8_t size);
 /// @param buf_num Buffer number placed in the high byte of CR3.
 /// @param sec_num Sector number placed in CR4.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_data_get(0, 0, 150);
 /// @endcode
@@ -405,7 +430,8 @@ extern int cd_block_cmd_sector_data_get(uint16_t sec_offset, uint8_t buf_num, ui
 /// @param buf_num Buffer number placed in the high byte of CR3.
 /// @param sec_num Sector number placed in CR4.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_data_delete(0, 0, 1);
 /// @endcode
@@ -416,7 +442,8 @@ extern int cd_block_cmd_sector_data_delete(uint16_t sec_position, uint8_t buf_nu
 /// @param buff_num Buffer number placed in the high byte of CR3.
 /// @param sec_num Sector number placed in CR4.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_data_get_delete(0, 0, 1);
 /// @endcode
@@ -426,7 +453,8 @@ extern int cd_block_cmd_sector_data_get_delete(uint16_t offset, uint8_t buff_num
 /// @param buff_num Buffer number placed in the high byte of CR3.
 /// @param sec_num Sector number placed in CR4.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_data_put(0, 150);
 /// @endcode
@@ -438,7 +466,8 @@ extern int cd_block_cmd_sector_data_put(uint8_t buff_num, uint16_t sec_num);
 /// @param buff_num Buffer number placed in the high byte of CR3.
 /// @param sec_num Sector number placed in CR4.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_data_copy(0, 0, 0, 1);
 /// @endcode
@@ -450,7 +479,8 @@ extern int cd_block_cmd_sector_data_copy(uint8_t dst_filter, uint16_t sec_offset
 /// @param buff_num Buffer number placed in the high byte of CR3.
 /// @param sec_num Sector number placed in CR4.
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_sector_data_move(0, 0, 0, 1);
 /// @endcode
@@ -459,7 +489,8 @@ extern int cd_block_cmd_sector_data_move(uint8_t dst_filter, uint16_t sec_offset
 /// @brief Aborts the current file operation.
 /// @chip CD block, CR1=0x7500, hirq_mask=EFLS
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_file_abort();
 /// @endcode
@@ -467,7 +498,8 @@ extern int cd_block_cmd_file_abort(void);
 /// @brief Starts the disc authentication process.
 /// @chip CD block, CR1=0xE000, hirq_mask=EFLS
 /// @return 0 on success, nonzero on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int ret = cd_block_cmd_disk_auth();
 /// @endcode
@@ -478,7 +510,8 @@ extern int cd_block_cmd_disk_auth(void);
 /// 3 a copied Saturn disc, 4 an original Saturn disc.
 /// @param disk_type_auth Output: disc type value from status CR2. May be NULL.
 /// @return 1 when the disc type is neither 0 nor 3, 0 when it is, or the command's error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t disc_type;
 /// int ret = cd_block_cmd_auth_check(&disc_type);

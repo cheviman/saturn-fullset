@@ -119,7 +119,8 @@ typedef struct {
 
 /// @brief Copies the default VDP1 environment into a caller-provided structure.
 /// @param env Pointer to a vdp1_env_t to fill with the default settings.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_env_t env;
 /// vdp1_env_default_init(&env);
@@ -127,25 +128,48 @@ typedef struct {
 extern void vdp1_env_default_init(vdp1_env_t *env);
 
 /// @return Pointer to the current environment, the one last passed to vdp1_env_set.
+///
+/// ### Example
+/// @code{.c}
+/// const vdp1_env_t *env = vdp1_env_get();
+/// uint8_t bpp = (env->bpp == VDP1_ENV_BPP_8) ? 8 : 16;
+/// @endcode
 const vdp1_env_t *vdp1_env_get(void);
 /// @brief The VDP1's registers as Janus last wrote them: TVMR, EWDR, EWLR and EWRR from vdp1_env_set. They are
 /// write-only (ST-013-R3, EWLR and EWRR, p. 47), so this copy is where a program reads them back; MODR, which
 /// the CPU can read, shows TVMR's TVM bits from the chip itself (4.9, Mode Status Register).
 /// @return Pointer to the shadowed VDP1 IO registers written by the last vdp1_env_set call.
+///
+/// ### Example
+/// @code{.c}
+/// const vdp1_ioregs_t *regs = vdp1_env_regs_get();
+/// uint16_t tvmr = regs->tvmr;
+/// @endcode
 extern const vdp1_ioregs_t *vdp1_env_regs_get(void);
 /// @brief Applies the default VDP1 environment to the hardware.
 /// @chip VDP1 (TVMR, EWDR, EWLR, EWRR, through vdp1_env_set), VDP2 (SPCTL in the register shadow)
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_env_default_set();
 /// @endcode
 extern void vdp1_env_default_set(void);
 /// @param env Pointer to the environment to apply; must not be NULL.
+///
+/// ### Example
+/// @code{.c}
+/// vdp1_env_t env;
+/// vdp1_env_default_init(&env);
+/// env.bpp = VDP1_ENV_BPP_8;
+/// env.rotation = VDP1_ENV_ROTATION_90;
+/// vdp1_env_set(&env);
+/// @endcode
 extern void vdp1_env_set(const vdp1_env_t *env);
 
 /// @brief Stops VDP1: zeroes Janus's copy of its registers and writes 0 to TVMR, PTMR and FBCR.
 /// @chip VDP1 (TVMR, PTMR, FBCR)
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_env_stop();
 /// @endcode
@@ -153,6 +177,16 @@ extern void vdp1_env_stop(void);
 
 /// @param cmdts Pointer to an array of at least VDP1_ENV_CMDT_PREAMBLE_COUNT CMDTs; zeroed then filled.
 /// @param env_coords Pointer to the coordinate set used to build the clip and local preamble entries.
+///
+/// ### Example
+/// @code{.c}
+/// vdp1_cmdt_t cmdts[VDP1_ENV_CMDT_PREAMBLE_COUNT];
+/// const vdp1_env_coords_t coords = {
+/// 	.system_clip = INT16_VEC2_INITIALIZER(319, 223), .user_clip_ul = INT16_VEC2_INITIALIZER(0, 0),
+/// 	.user_clip_lr = INT16_VEC2_INITIALIZER(319, 223), .local = INT16_VEC2_INITIALIZER(160, 112)
+/// };
+/// vdp1_env_preamble_populate(cmdts, &coords); // a 320 by 224 screen, its origin in the middle
+/// @endcode
 extern void vdp1_env_preamble_populate(vdp1_cmdt_t *cmdts,
   const vdp1_env_coords_t *env_coords);
 

@@ -83,7 +83,8 @@ typedef enum vdp_sync_mode {
 /// @brief Reads the VDP1 mode status register.
 /// @chip VDP1 (MODr at VDP1_IOREG_BASE)
 /// @return The mode status as a vdp1_mode_status_t.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_mode_status_t status = vdp1_mode_status_get();
 /// uint16_t raw = status.raw;
@@ -105,7 +106,8 @@ vdp1_mode_status_get(void)
 /// @brief Reads the VDP1 transfer status register.
 /// @chip VDP1 (EDsr at VDP1_IOREG_BASE)
 /// @return The transfer status as a vdp1_transfer_status_t.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_transfer_status_t status = vdp1_transfer_status_get();
 /// bool done = status.cef;
@@ -127,7 +129,8 @@ vdp1_transfer_status_get(void)
 /// @brief Asks for a VDP1 sync, when a transfer list was requested and no sync is running.
 /// @details Otherwise it returns at once. The request is made with every interrupt level masked, and
 /// the VBLANK-IN and VBLANK-OUT handlers carry it out.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync();
 /// vdp1_sync_wait();
@@ -136,14 +139,16 @@ extern void vdp1_sync(void);
 /// @brief Says whether a VDP1 sync is still running.
 /// @details Unmasks every interrupt level while it reads the flag, then puts the mask back.
 /// @return true while the sync runs.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool busy = vdp1_sync_busy();
 /// @endcode
 extern bool vdp1_sync_busy(void);
 /// @brief Waits until the VDP1 sync asked for by vdp1_sync() has finished.
 /// @details Unmasks every interrupt level while it waits, then puts the mask back.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync();
 /// vdp1_sync_wait();
@@ -160,21 +165,24 @@ extern void vdp1_sync_wait(void);
 /// waits for line 0.
 /// Positive: fixed mode with this interval; FBCR gets FCM and FCT.
 /// @param interval 0 for automatic, negative for a variable cap, positive for a fixed interval.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_interval_set(-2);
 /// @endcode
 extern void vdp1_sync_interval_set(int8_t interval);
 /// @brief Sets whether a sync erases the frame buffer before changing it.
 /// @param mode VDP1_SYNC_MODE_ERASE_CHANGE or VDP1_SYNC_MODE_CHANGE_ONLY.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_mode_set(VDP1_SYNC_MODE_CHANGE_ONLY);
 /// @endcode
 extern void vdp1_sync_mode_set(vdp_sync_mode_t mode);
 /// @brief Returns the mode last set by vdp1_sync_mode_set().
 /// @return The current vdp_sync_mode_t.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp_sync_mode_t mode = vdp1_sync_mode_get();
 /// @endcode
@@ -183,7 +191,8 @@ extern vdp_sync_mode_t vdp1_sync_mode_get(void);
 /// @brief Requests a transfer list with no command tables copied, as a put would, and runs the
 /// current interval mode's DMA step.
 /// @details Waits first for a list still being transferred or committed.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_force_put();
 /// @endcode
@@ -198,7 +207,8 @@ extern void vdp1_sync_force_put(void);
 /// @param cmdts The command tables to copy; must not be NULL.
 /// @param count How many to copy; 0 returns without doing anything.
 /// @param index The command table index in VDP1 VRAM where the copy starts.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdts[2] = {0};
 /// vdp1_sync_cmdt_put(cmdts, 2, 0);
@@ -209,7 +219,8 @@ extern void vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count,
 /// @details Asserts the list and its cmdts are not NULL, then calls vdp1_sync_cmdt_put().
 /// @param cmdt_list The list whose cmdts and count are copied.
 /// @param index The CMDT index in VDP1 VRAM where the copy starts.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdts[1] = {0};
 /// vdp1_cmdt_list_t list = {0};
@@ -224,7 +235,8 @@ extern void vdp1_sync_cmdt_list_put(const vdp1_cmdt_list_t *cmdt_list,
 /// @param cmdt_orderlist Pointer to the order list to transfer.
 /// @details Asserts cmdt_orderlist is not NULL. Triggers the internal sync-put and starts a DMA
 /// transfer.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_orderlist_t orderlist;
 /// vdp1_sync_cmdt_orderlist_put(&orderlist);
@@ -237,7 +249,8 @@ extern void vdp1_sync_cmdt_orderlist_put(const vdp1_cmdt_orderlist_t *cmdt_order
 /// @param cmdt_index The word of the table the copy starts at, 0 to 15.
 /// @param index The command table the copy starts in: its VRAM byte address is index times 32.
 /// @details Asserts buffer is not NULL. Triggers the internal sync-put and starts the transfer.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static const uint16_t colour = 0x8000;
 /// vdp1_sync_cmdt_stride_put(&colour, 1, 3, 2);
@@ -248,7 +261,8 @@ extern void vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
 /// @brief Blocks until the pending CMDT list transfer to VDP1 has completed.
 /// @details Returns immediately if no transfer was requested. Unmasks every interrupt level while it
 /// waits, so the transfer's end comes in, then puts the mask back.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_put_wait();
 /// @endcode
@@ -256,7 +270,8 @@ extern void vdp1_sync_put_wait(void);
 /// @brief Commits the transferred CMDT list to VDP1 for rendering.
 /// @details Returns if already committed or if no transfer was requested. Waits for the
 /// transfer, invokes the render callback, then sets the commit flag with interrupts masked.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_render();
 /// @endcode
@@ -265,7 +280,8 @@ extern void vdp1_sync_render(void);
 /// @brief Sets the callback invoked when a CMDT list transfer is put.
 /// @param callback_handler The callback function, or NULL to clear.
 /// @param work Opaque pointer passed to the callback.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_put_set(NULL, NULL);
 /// @endcode
@@ -291,7 +307,8 @@ extern void vdp1_sync_put_set(callback_handler_t callback_handler,
 /// automatic mode the VDP1 changes buffers at every field: a callback that writes the frame buffer
 /// across a field
 /// change writes the other buffer past it.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_render_set(NULL, NULL);
 /// @endcode
@@ -300,7 +317,8 @@ extern void vdp1_sync_render_set(callback_handler_t callback_handler,
 /// @brief Sets the callback invoked when a transfer is completed.
 /// @param callback_handler The callback function, or NULL to clear.
 /// @param work Opaque pointer passed to the callback.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_sync_transfer_over_set(NULL, NULL);
 /// @endcode

@@ -2,9 +2,10 @@
  *    Name:         dram_cart_heap.h
  *    Description:  The RAM cartridge's allocator (#388): malloc's four calls for the cartridge dram_cart_init found,
  *                  a heap of its own as low work RAM's is (mm/lwram.h).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      02-12-2026
- *    Modified:     02-12-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -39,12 +40,30 @@ __BEGIN_DECLS
 /// block that big is free or there is no heap.
 /// @param n Number of bytes to allocate from the cartridge.
 /// @return A 4-aligned block of @p n bytes, or NULL when none is free or no heap exists.
+///
+/// ### Example
+/// @code{.c}
+/// void *buf = dram_cart_malloc(1024);
+/// if (buf != NULL) {
+/// 	// use buf
+/// 	dram_cart_free(buf);
+/// }
+/// @endcode
 extern void *dram_cart_malloc(size_t n);
 
 /// @brief A block of @p n bytes from the cartridge whose address is a multiple of @p align (a power of 2), or NULL.
 /// @param align Alignment in bytes, a power of 2.
 /// @param n Number of bytes to allocate from the cartridge.
 /// @return A block of @p n bytes aligned to @p align, or NULL on failure.
+///
+/// ### Example
+/// @code{.c}
+/// void *aligned = dram_cart_memalign(16, 256);
+/// if (aligned != NULL) {
+/// 	// use aligned
+/// 	dram_cart_free(aligned);
+/// }
+/// @endcode
 extern void *dram_cart_memalign(size_t align, size_t n);
 
 /// @brief @p old resized to @p n bytes, its bytes kept up to the smaller size, maybe moved; NULL leaves @p old as
@@ -52,14 +71,43 @@ extern void *dram_cart_memalign(size_t align, size_t n);
 /// @param old Pointer to a block from dram_cart_malloc, dram_cart_memalign or dram_cart_realloc.
 /// @param n New size in bytes.
 /// @return The resized block, or NULL leaving @p old unchanged.
+///
+/// ### Example
+/// @code{.c}
+/// void *block = dram_cart_malloc(128);
+/// void *grown = dram_cart_realloc(block, 512);
+/// if (grown != NULL) {
+/// 	block = grown; // the old block is the new one's now
+/// }
+/// @endcode
 extern void *dram_cart_realloc(void *old, size_t n);
 
 /// @brief Gives back a block from dram_cart_malloc, dram_cart_memalign or dram_cart_realloc. NULL does nothing.
 /// @param addr Pointer to a block to give back, or NULL to do nothing.
+///
+/// ### Example
+/// @code{.c}
+/// void *buf = dram_cart_malloc(64);
+/// if (buf != NULL) {
+/// 	// use buf
+/// 	dram_cart_free(buf);
+/// }
+/// @endcode
 extern void dram_cart_free(void *addr);
 
 /// @brief Whether the cartridge has a heap: false until dram_cart_init found one. Makes the heap when it can.
 /// @return true when the cartridge has a heap, false until dram_cart_init found one.
+///
+/// ### Example
+/// @code{.c}
+/// if (dram_cart_heap_present()) {
+/// 	void *data = dram_cart_malloc(4096);
+/// 	if (data != NULL) {
+/// 		// use data
+/// 		dram_cart_free(data);
+/// 	}
+/// }
+/// @endcode
 extern bool dram_cart_heap_present(void);
 
 /// @}

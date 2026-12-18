@@ -7,9 +7,10 @@
  *                  colour word (CMDCOLR) with its priority, ratio and shadow bits where the type puts them, and the
  *                  shadows of chapter 14 (#307): the normal shadow, the MSB's sprite shadow and transparent shadow,
  *                  and the screens SDCTL lets them darken. What no type can carry stops with an assert that names it.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      26-11-2026
- *    Modified:     13-12-2026 (0.1.3: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.4: an example for every function, #44);
+ *                  13-12-2026 (0.1.3: a doc comment for every public name, #44);
  *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -117,6 +118,15 @@ typedef struct sprite_format {
 /// @param palettes The palette words to write into colour RAM, NULL when the program writes its own.
 /// @param palette_words How many palette words from palettes to write.
 /// @param cram_region The colour RAM region's first entry, a multiple of 256.
+///
+/// ### Example
+/// @code{.c}
+/// sprite_format_request_t want = { .priorities = 3, .colours = 16 };
+/// uint8_t numbers[] = { 2, 4, 6 };
+/// uint16_t palettes[] = { 0x000F, 0x03E0, 0x001F };
+/// sprite_format_t format;
+/// sprite_format_set(&format, &want, numbers, palettes, 3, 512);
+/// @endcode
 extern void sprite_format_set(sprite_format_t *format, const sprite_format_request_t *request,
     const uint8_t *numbers, const uint16_t *palettes, uint16_t palette_words, uint16_t cram_region);
 
@@ -130,6 +140,14 @@ extern void sprite_format_set(sprite_format_t *format, const sprite_format_reque
 /// @param palettes The palette words to write into colour RAM, NULL when the program writes its own.
 /// @param palette_words How many palette words from palettes to write.
 /// @param cram_region The colour RAM region's first entry, a multiple of 256.
+///
+/// ### Example
+/// @code{.c}
+/// sprite_format_request_t want = { .priorities = 3, .colours = 16 };
+/// uint8_t numbers[] = { 2, 4, 6 };
+/// sprite_format_t format;
+/// sprite_format_force(&format, &want, 2, numbers, NULL, 0, 512);
+/// @endcode
 extern void sprite_format_force(sprite_format_t *format, const sprite_format_request_t *request, uint8_t type,
     const uint8_t *numbers, const uint16_t *palettes, uint16_t palette_words, uint16_t cram_region);
 
@@ -146,6 +164,12 @@ extern void sprite_format_force(sprite_format_t *format, const sprite_format_req
 /// @param dot_colour The dot colour data, below 2^dc_own (the type's own bits, shared bits excluded on types C to F).
 /// @param shadow true to set the shadow bit.
 /// @return The sprite's colour word with priority, ratio, shadow and dot colour in their places.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_format_t format; // from sprite_format_set
+/// uint16_t colour = sprite_format_colour(&format, 1, 0, 3 << 4, false);
+/// @endcode
 extern uint16_t sprite_format_colour(const sprite_format_t *format, uint8_t priority, uint8_t ratio,
     uint16_t dot_colour, bool shadow);
 
@@ -155,6 +179,12 @@ extern uint16_t sprite_format_colour(const sprite_format_t *format, uint8_t prio
 ///
 /// @param format The sprite format whose dot colour data width is used.
 /// @return The normal shadow's dot colour code: every bit of dc_bits but the lowest set to 1.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_format_t format; // from sprite_format_set
+/// uint16_t shadow = sprite_format_normal_shadow(&format);
+/// @endcode
 extern uint16_t sprite_format_normal_shadow(const sprite_format_t *format);
 
 /// The transparent shadow's word (Figure 14.5, p. 259): the MSB 1 and the other 15 bits 0, 8000H, on types 2 to 7 with
@@ -167,6 +197,12 @@ extern uint16_t sprite_format_normal_shadow(const sprite_format_t *format);
 ///
 /// @param format The sprite format, which must have the shadow bit at the word's MSB (types 2 to 7, no RGB).
 /// @return 0x8000, the transparent shadow's colour word.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_format_t format; // from sprite_format_set with shadow, no RGB
+/// uint16_t word = sprite_format_transparent_shadow(&format);
+/// @endcode
 extern uint16_t sprite_format_transparent_shadow(const sprite_format_t *format);
 
 /// SDCTL (1800E2H, p. 259): the screens the normal shadow and the transparent shadow darken, any of VDP2_SCRN_NBG0 to
@@ -177,6 +213,12 @@ extern uint16_t sprite_format_transparent_shadow(const sprite_format_t *format);
 /// @param screens The screens the shadows darken: any of VDP2_SCRN_NBG0 to VDP2_SCRN_NBG3, VDP2_SCRN_RBG0 and
 /// 	        VDP2_SCRN_BACK OR'd.
 /// @param transparent true to enable the transparent shadow (TPSDSL).
+///
+/// ### Example
+/// @code{.c}
+/// // NBG0 and NBG1 under the shadows, the transparent shadow on
+/// sprite_format_shadow_set(VDP2_SCRN_NBG0 | VDP2_SCRN_NBG1, true);
+/// @endcode
 extern void sprite_format_shadow_set(uint16_t screens, bool transparent);
 
 __END_DECLS

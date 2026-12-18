@@ -2,9 +2,10 @@
  *    Name:         lwram.h
  *    Description:  Low work RAM's allocator (#39): malloc's four calls for the 1 MB at 0x00200000, a heap of its
  *                  own beside malloc's in high work RAM.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      25-11-2026
- *    Modified:     07-12-2026
+ *    Modified:     18-12-2026 (0.3.1: an example for every function, #44);
+ *                  07-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -48,12 +49,28 @@ __BEGIN_DECLS
 /// no block that big is free or there is no heap.
 /// @param n Size in bytes of the block to allocate.
 /// @return Pointer to the allocated block, or NULL if no block that big is free or there is no heap.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t *table = lwram_malloc(1024);
+/// if (table != NULL) {
+/// 	table[0] = 42;
+/// }
+/// @endcode
 extern void *lwram_malloc(size_t n);
 
 /// @brief A block of @p n bytes from low work RAM whose address is a multiple of @p align (a power of 2), or NULL.
 /// @param align Alignment in bytes, a power of 2.
 /// @param n Size in bytes of the block to allocate.
 /// @return Pointer to the allocated block, or NULL on failure or when there is no heap.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t *table = lwram_memalign(32, 2048);
+/// if (table != NULL) {
+/// 	table[0] = 42;
+/// }
+/// @endcode
 extern void *lwram_memalign(size_t align, size_t n);
 
 /// @brief @p old resized to @p n bytes, its bytes kept up to the smaller size, maybe moved; NULL leaves @p old as
@@ -61,15 +78,39 @@ extern void *lwram_memalign(size_t align, size_t n);
 /// @param old Pointer to a previously allocated block, or NULL to allocate a new one.
 /// @param n New size in bytes.
 /// @return Pointer to the resized block, or NULL on failure or when there is no heap.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t *table = lwram_malloc(512);
+/// uint32_t *bigger = lwram_realloc(table, 2048);
+/// if (bigger != NULL) {
+/// 	table = bigger; // the old block is the new one's now
+/// }
+/// @endcode
 extern void *lwram_realloc(void *old, size_t n);
 
 /// @brief Gives back a block from lwram_malloc, lwram_memalign or lwram_realloc. NULL does nothing.
 /// @param addr Pointer to a block returned by lwram_malloc, lwram_memalign or lwram_realloc.
+///
+/// ### Example
+/// @code{.c}
+/// void *block = lwram_malloc(256);
+/// if (block == NULL)
+/// 	return;
+/// lwram_free(block);
+/// @endcode
 extern void lwram_free(void *addr);
 
 /// @brief Whether low work RAM has a heap: false when a stack there leaves too little below its end. Makes the
 /// heap when it can.
 /// @return true if low work RAM has a heap, false if a stack there leaves too little below its end.
+///
+/// ### Example
+/// @code{.c}
+/// if (lwram_heap_present()) {
+/// 	void *block = lwram_malloc(128);
+/// }
+/// @endcode
 extern bool lwram_heap_present(void);
 
 /// @}

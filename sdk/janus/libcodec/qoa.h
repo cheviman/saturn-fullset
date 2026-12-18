@@ -2,9 +2,10 @@
  *    Name:         qoa.h
  *    Description:  QOA's decoder (#50): the sound satasset's qoa format encodes, into the 16-bit samples an SCSP
  *                  slot plays, a channel at a time.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     13-12-2026 (0.1.2: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.3: an example for every function, #44);
+ *                  13-12-2026 (0.1.2: a doc comment for every public name, #44);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -98,6 +99,17 @@ typedef struct codec_qoa_channel {
 ///
 /// @param size The bytes of memory at file, at least CODEC_QOA_FILE_HEADER_SIZE + CODEC_QOA_FRAME_HEADER_SIZE.
 /// @param info Where the samples, rate and channels go.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint32_t sound_data[];	// the QOA file loaded from the disc (4-byte aligned)
+/// extern const uint32_t sound_size;
+/// codec_qoa_info_t info;
+/// int32_t frame = codec_qoa_info_get(sound_data, sound_size, &info);
+/// if (frame != CODEC_QOA_ERROR) {
+/// 	uint32_t channels = info.channels;
+/// }
+/// @endcode
 int32_t codec_qoa_info_get(const void *file, uint32_t size, codec_qoa_info_t *info);
 
 /// @brief Starts decoding a channel of a frame.
@@ -111,6 +123,19 @@ int32_t codec_qoa_info_get(const void *file, uint32_t size, codec_qoa_info_t *in
 /// channel.
 ///
 /// @param qoa Where the channel's predictor, slice pointer, stride and remaining samples go.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint32_t sound_data[];	// the QOA file loaded from the disc (4-byte aligned)
+/// extern const uint32_t sound_size;
+/// codec_qoa_info_t info;
+/// codec_qoa_channel_t left;
+/// int32_t frame = codec_qoa_info_get(sound_data, sound_size, &info);
+/// if (frame != CODEC_QOA_ERROR) {
+/// 	const uint8_t *first = (const uint8_t *)sound_data + frame;
+/// 	int32_t next = codec_qoa_frame_begin(&left, first, sound_size - frame, 0);
+/// }
+/// @endcode
 int32_t codec_qoa_frame_begin(codec_qoa_channel_t *qoa, const void *frame, uint32_t size, uint32_t channel);
 
 /// @brief Decodes the channel's next slices, or the ones left in the frame when they are fewer.
@@ -121,6 +146,16 @@ int32_t codec_qoa_frame_begin(codec_qoa_channel_t *qoa, const void *frame, uint3
 ///
 /// @param qoa The channel, with its position in the frame.
 /// @param slices The slices to decode, each CODEC_QOA_SLICE_SAMPLES samples.
+///
+/// ### Example
+/// @code{.c}
+/// static int16_t samples[4 * CODEC_QOA_SLICE_SAMPLES];
+/// codec_qoa_channel_t left;	// begun with codec_qoa_frame_begin()
+/// uint32_t written;
+/// while ((written = codec_qoa_slices_decode(&left, samples, 4)) != 0) {
+/// 	// written samples of the channel are in samples
+/// }
+/// @endcode
 uint32_t codec_qoa_slices_decode(codec_qoa_channel_t *qoa, int16_t *out, uint32_t slices);
 
 #ifdef __cplusplus

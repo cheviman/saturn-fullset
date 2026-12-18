@@ -55,6 +55,14 @@ struct arp_callback {
 
 /// @brief Determine if the ARP is busy.
 /// @returns `true` if ARP is busy. Otherwise, `false`.
+///
+/// ### Example
+/// @code{.c}
+/// bool busy = arp_busy_status();
+/// if (busy) {
+/// 	// wait until the ARP port is free
+/// }
+/// @endcode
 extern bool arp_busy_status(void);
 
 /// @brief Perform the ARP handshake.
@@ -62,6 +70,14 @@ extern bool arp_busy_status(void);
 /// @details This function blocks until the handshake is successful.
 ///
 /// @returns `true` if the handshake is successful. Otherwise, `false`.
+///
+/// ### Example
+/// @code{.c}
+/// bool ok = arp_sync_nonblock();
+/// if (!ok) {
+/// 	// handshake failed
+/// }
+/// @endcode
 extern bool arp_sync_nonblock(void);
 
 /// @brief Detect if the ARP cartridge in inserted.
@@ -70,6 +86,13 @@ extern bool arp_sync_nonblock(void);
 /// value.
 ///
 /// @returns `true` if the ARP cartridge is detected.
+///
+/// ### Example
+/// @code{.c}
+/// if (arp_detect()) {
+/// 	// ARP cartridge is present
+/// }
+/// @endcode
 extern bool arp_detect(void);
 
 /// @brief Obtain a copy of the ARP cartridge version string.
@@ -78,6 +101,13 @@ extern bool arp_detect(void);
 /// is responsible for freeing the allocated string.
 ///
 /// @returns A copy of the ARP cartridge version string.
+///
+/// ### Example
+/// @code{.c}
+/// char *version = arp_version_string_get(); // 256 bytes from malloc()
+/// // the program shows it, then gives it back
+/// free(version);
+/// @endcode
 extern char *arp_version_string_get(void);
 
 /// @brief Read a 32-bit value via the parallel port.
@@ -85,6 +115,13 @@ extern char *arp_version_string_get(void);
 /// @note Does not wait for ARP.
 ///
 /// @returns The 32-bit read value.
+///
+/// ### Example
+/// @code{.c}
+/// while (arp_busy_status()) {
+/// }
+/// uint32_t word = arp_long_read();
+/// @endcode
 extern uint32_t arp_long_read(void);
 
 /// @brief Read a 8-bit value via the parallel port.
@@ -92,6 +129,13 @@ extern uint32_t arp_long_read(void);
 /// @note Does not wait for ARP.
 ///
 /// @returns The 8-bit read value.
+///
+/// ### Example
+/// @code{.c}
+/// while (arp_busy_status()) {
+/// }
+/// uint8_t byte = arp_byte_read();
+/// @endcode
 extern uint8_t arp_byte_read(void);
 
 /// @brief Reads an 8-bit value and writes an 8-bit value via the parallel port.
@@ -105,6 +149,11 @@ extern uint8_t arp_byte_read(void);
 /// @param c The 8-bit value to exchange.
 ///
 /// @returns The 8-bit read value.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t received = arp_byte_xchg(0x42);
+/// @endcode
 extern uint8_t arp_byte_xchg(uint8_t c);
 
 /// @brief Set the ARP function callback handler.
@@ -113,6 +162,19 @@ extern uint8_t arp_byte_xchg(uint8_t c);
 /// @ref arp_function_nonblock.
 ///
 /// @param handler The handler.
+///
+/// ### Example
+/// @code{.c}
+/// static void arp_called(const arp_callback_t *callback)
+/// {
+/// 	// the ARP asked for function callback->function_type
+/// }
+///
+/// static void start(void)
+/// {
+/// 	arp_function_callback_set(arp_called);
+/// }
+/// @endcode
 extern void arp_function_callback_set(arp_callback_handler_t handler);
 
 /// @brief Perform ARP functions.
@@ -122,11 +184,21 @@ extern void arp_function_callback_set(arp_callback_handler_t handler);
 ///  - Upload binary to Saturn from host and jump (if requested).
 ///
 /// @warning The function still currently blocks.
+///
+/// ### Example
+/// @code{.c}
+/// arp_function_nonblock();
+/// @endcode
 extern void arp_function_nonblock(void);
 
 /// @brief Return to the ARP menu.
 ///
 /// @warning This forcefully jumps to the ARP entry point.
+///
+/// ### Example
+/// @code{.c}
+/// arp_return();
+/// @endcode
 __noreturn extern void arp_return(void);
 
 /// @brief Write a 32-bit value via the parallel port.
@@ -134,11 +206,24 @@ __noreturn extern void arp_return(void);
 /// @note Does not wait for ARP.
 ///
 /// @param w The 32-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// while (arp_busy_status()) {
+/// }
+/// extern uint32_t checksum; // the program's own word
+/// arp_long_send(checksum); // doesn't wait for the ARP itself
+/// @endcode
 extern void arp_long_send(uint32_t w);
 
 /// @brief Perform the ARP handshake.
 ///
 /// @details This function blocks until the handshake is successful.
+///
+/// ### Example
+/// @code{.c}
+/// arp_sync();
+/// @endcode
 extern void arp_sync(void);
 
 /// @}

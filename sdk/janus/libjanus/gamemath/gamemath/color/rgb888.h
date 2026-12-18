@@ -95,7 +95,7 @@ union rgb888 {
 /// @param[in] color_1555 The source 1555 color.
 /// @param[out] result The converted 888 color.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// rgb1555_rgb888_conv(&c1555, &c888);
 /// @endcode

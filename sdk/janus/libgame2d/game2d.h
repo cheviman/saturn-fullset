@@ -6,8 +6,9 @@
  *                  libjanus, and a game can call those too (below).
  *    Version:      0.8.4
  *    Created:      30-11-2026
- *    Modified:     18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as
- *                  the tile map's);
+ *    Modified:     18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
+ *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867; an example for
+ *                  every function, #44);
  *                  17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
  *                  TileMapAsset lists);
  *                  14-12-2026 (0.8.2: #604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back);
@@ -187,6 +188,18 @@ typedef unsigned short Color;
  * Cost: up to three fields; once.
  *
  * See the example at this file's start.
+ *
+ * ### Example
+ * @code{.c}
+ * int main(void)
+ * {
+ * 	initGame();
+ * 	for (;;) {
+ * 		// update and draw
+ * 		endFrame();
+ * 	}
+ * }
+ * @endcode
  */
 extern void initGame(void);
 
@@ -212,6 +225,13 @@ extern void initGame(void);
  * Cost: the wait; a command and 15,360 dots for the polygon; a read of work RAM a command.
  *
  * See the example at this file's start.
+ *
+ * ### Example
+ * @code{.c}
+ * clearBackground(COLOR_BLACK);
+ * drawCircle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 10, COLOR_WHITE);
+ * endFrame();
+ * @endcode
  */
 extern void endFrame(void);
 
@@ -248,7 +268,10 @@ typedef enum FrameSync {
  *
  * Cost: up to two fields, once.
  *
- * Example: initGame(); setFrameSync(FRAME_SYNC_FIELD);
+ * ### Example
+ * @code{.c}
+ * initGame(); setFrameSync(FRAME_SYNC_FIELD);
+ * @endcode
  *
  * @param sync FRAME_SYNC_LIST or FRAME_SYNC_FIELD; the mode from the next endFrame on.
  */
@@ -261,7 +284,10 @@ extern void setFrameSync(FrameSync sync);
  *
  * Cost: a read of work RAM.
  *
- * Example: if ((getFrameCount() / 30) % 2 == 0) { drawText("PRESS START", 116, 160, COLOR_WHITE); }
+ * ### Example
+ * @code{.c}
+ * if ((getFrameCount() / 30) % 2 == 0) { drawText("PRESS START", 116, 160, COLOR_WHITE); }
+ * @endcode
  *
  * @return The frames ended since initGame: 0 in the first one.
  */
@@ -277,7 +303,10 @@ extern unsigned int getFrameCount(void);
  *
  * Cost: no command and no dots; a write to VDP2 VRAM when the colour changes.
  *
- * Example: clearBackground(COLOR_RGB(4, 8, 16));
+ * ### Example
+ * @code{.c}
+ * clearBackground(COLOR_RGB(4, 8, 16));
+ * @endcode
  *
  * @param color The colour behind everything, from this frame on.
  */
@@ -295,7 +324,10 @@ extern void clearBackground(Color color);
  * Cost: GAME_HEIGHT colours worked out and written into VRAM in the blank each frame, about 3,000 cycles.
  * //? An estimate; cost.py hasn't measured it.
  *
- * Example: clearBackgroundGradient(COLOR_RGB(0, 0, 8), COLOR_RGB(24, 16, 0));
+ * ### Example
+ * @code{.c}
+ * clearBackgroundGradient(COLOR_RGB(0, 0, 8), COLOR_RGB(24, 16, 0));
+ * @endcode
  *
  * @param top The colour of the first line.
  * @param bottom The colour of the last line.
@@ -324,7 +356,10 @@ typedef struct Camera {
  *
  * Cost: two subtractions a draw call.
  *
- * Example: beginCamera(camera); drawTileMap(level_layer, 0, 0); drawSprite(hero, x, y); endCamera();
+ * ### Example
+ * @code{.c}
+ * beginCamera(camera); drawTileMap(level_layer, 0, 0); drawSprite(hero, x, y); endCamera();
+ * @endcode
  *
  * @param camera Where the camera is: the world point at the screen's top left.
  */
@@ -336,6 +371,15 @@ extern void beginCamera(Camera camera);
  * Cost: a write to work RAM. No chip.
  *
  * See beginCamera's example.
+ *
+ * ### Example
+ * @code{.c}
+ * Camera camera = { .x = 100, .y = 50 };
+ * beginCamera(camera);
+ * drawRectangle(120, 80, 16, 16, COLOR_RED);	// a world place: on the screen at (20, 30)
+ * endCamera();
+ * drawText("SCORE", 8, 8, COLOR_WHITE);	// a screen place again
+ * @endcode
  */
 extern void endCamera(void);
 
@@ -352,7 +396,10 @@ extern void endCamera(void);
  *
  * Cost: 1 command, width x height dots on the screen and about 500 cycles.
  *
- * Example: drawRectangle(10, 10, 100, 50, COLOR_RED);
+ * ### Example
+ * @code{.c}
+ * drawRectangle(10, 10, 100, 50, COLOR_RED);
+ * @endcode
  *
  * @param x The x of the rectangle's top-left dot.
  * @param y The y of the rectangle's top-left dot.
@@ -374,7 +421,10 @@ extern void drawRectangle(int x, int y, int width, int height, Color color);
  *
  * Cost: 1 command, a dot for each step of its longer side (those past the screen too) and about 500 cycles.
  *
- * Example: drawLine(0, 0, GAME_WIDTH - 1, GAME_HEIGHT - 1, COLOR_WHITE);
+ * ### Example
+ * @code{.c}
+ * drawLine(0, 0, GAME_WIDTH - 1, GAME_HEIGHT - 1, COLOR_WHITE);
+ * @endcode
  *
  * @param x0 The x of the first end.
  * @param y0 The y of the first end.
@@ -404,7 +454,10 @@ extern void drawLine(int x0, int y0, int x1, int y1, Color color);
  *
  * A radius r takes about 1.17 x r commands; the boxes off the screen take none.
  *
- * Example: drawCircle(160, 112, 30, COLOR_BLUE);
+ * ### Example
+ * @code{.c}
+ * drawCircle(160, 112, 30, COLOR_BLUE);
+ * @endcode
  *
  * @param x The x of the centre's dot.
  * @param y The y of the centre's dot.
@@ -450,7 +503,10 @@ typedef struct Font {
  * the screen is skipped as one right of it is (not measured). The first time in a frame a new colour is used, 16
  * writes to VDP1 VRAM.
  *
- * Example: drawText("PRESS START", 100, 200, COLOR_WHITE);
+ * ### Example
+ * @code{.c}
+ * drawText("PRESS START", 100, 200, COLOR_WHITE);
+ * @endcode
  *
  * @param text The string to draw; '\n' goes to the next line, back to x.
  * @param x The x of the first character's top-left dot.
@@ -466,7 +522,10 @@ extern void drawText(const char *text, int x, int y, Color color);
  *
  * Cost: about 300 cycles a character.
  *
- * Example: drawText(text, (GAME_WIDTH - measureText(text)) / 2, 100, COLOR_WHITE);
+ * ### Example
+ * @code{.c}
+ * drawText(text, (GAME_WIDTH - measureText(text)) / 2, 100, COLOR_WHITE);
+ * @endcode
  *
  * @param text The string to measure.
  * @return The width of its longest line in dots, 8 dots a character.
@@ -483,13 +542,14 @@ extern int measureText(const char *text);
  *
  * Cost: a write of 32 bits to VDP1 VRAM for each 4 bytes, at load. VDP1 VRAM: its glyphs and 32 bytes.
  *
- * Example:
- *
- *     #include <text.h>
- *     #include "letters.h"
- *     static const text_font_t letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
- *     static Font font;
- *     void startTitle(void) { font = loadFont(&letters_font, letters_palette, 1); }
+ * ### Example
+ * @code{.c}
+ * #include <text.h>
+ * #include "letters.h"
+ * static const text_font_t letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
+ * static Font font;
+ * void startTitle(void) { font = loadFont(&letters_font, letters_palette, 1); }
+ * @endcode
  *
  * @param font The font data, as TEXT_FONT makes it; it stays where it is while the font is used.
  * @param palette The font's 16 colours.
@@ -506,7 +566,10 @@ extern Font loadFont(const struct text_font *font, const uint16_t *palette, int 
  *
  * Cost: none worth counting.
  *
- * Example: unloadFont(font);
+ * ### Example
+ * @code{.c}
+ * unloadFont(font);
+ * @endcode
  *
  * @param font The font from loadFont, not used again nor in a frame that already drew with it.
  */
@@ -523,7 +586,10 @@ extern void unloadFont(Font font);
  * font with widths searches each glyph left of the screen too, for its width.
  * //? cost.py measures drawText only.
  *
- * Example: drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
+ * ### Example
+ * @code{.c}
+ * drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
+ * @endcode
  *
  * @param font The font from loadFont.
  * @param text The UTF-8 string; a character the font lacks draws its '?', or nothing when it has none.
@@ -613,12 +679,13 @@ typedef enum Flip {
  *
  * Cost: a write of 32 bits to VDP1 VRAM for each 4 bytes, at load.
  *
- * Example:
- *
- *     #include "car.h"
- *     static const SpriteAsset car_asset = SPRITE_ASSET(car, CAR);
- *     static Sprite car_sprite;
- *     void startRace(void) { car_sprite = loadSprite(&car_asset); }
+ * ### Example
+ * @code{.c}
+ * #include "car.h"
+ * static const SpriteAsset car_asset = SPRITE_ASSET(car, CAR);
+ * static Sprite car_sprite;
+ * void startRace(void) { car_sprite = loadSprite(&car_asset); }
+ * @endcode
  *
  * @param asset The sheet; its data isn't read after this call.
  * @return The loaded sprite, with its VDP1 VRAM offset and its colours.
@@ -633,7 +700,10 @@ extern Sprite loadSprite(const SpriteAsset *asset);
  *
  * Cost: none worth counting.
  *
- * Example: unloadSprite(boss);
+ * ### Example
+ * @code{.c}
+ * unloadSprite(boss);
+ * @endcode
  *
  * @param sprite The sprite from loadSprite, not used again nor in a frame that already drew it.
  */
@@ -647,7 +717,10 @@ extern void unloadSprite(Sprite sprite);
  *
  * Cost: 1 command, width x height dots (the transparent ones too) and about 700 cycles.
  *
- * Example: drawSprite(car, 160, 120);
+ * ### Example
+ * @code{.c}
+ * drawSprite(car, 160, 120);
+ * @endcode
  *
  * @param sprite The sprite from loadSprite.
  * @param x The x of its top-left dot.
@@ -663,7 +736,10 @@ extern void drawSprite(Sprite sprite, int x, int y);
  *
  * Cost: drawSprite's.
  *
- * Example: drawSpriteFrame(hero, 2, x, y, FLIP_HORIZONTAL);
+ * ### Example
+ * @code{.c}
+ * drawSpriteFrame(hero, 2, x, y, FLIP_HORIZONTAL);
+ * @endcode
  *
  * @param sprite The sprite from loadSprite.
  * @param frame The frame to draw, 0 to sprite.frames - 1.
@@ -683,7 +759,10 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  *
  * Cost: 1 command, the larger of both sizes' dots, and about 700 cycles.
  *
- * Example: drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
+ * ### Example
+ * @code{.c}
+ * drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
+ * @endcode
  *
  * @param sprite The sprite from loadSprite.
  * @param frame The frame to draw, 0 to sprite.frames - 1.
@@ -715,7 +794,10 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  * Cost: 1 command, the dots of the turned box, and about 1,500 cycles.
  * //? The cycles are an estimate from sprite_turn's eight products; cost.py hasn't measured this call.
  *
- * Example: drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
+ * ### Example
+ * @code{.c}
+ * drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
+ * @endcode
  *
  * @param sprite The sprite from loadSprite.
  * @param frame The frame to draw, 0 to sprite.frames - 1.
@@ -745,7 +827,10 @@ extern void drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle,
  *
  * Cost: drawSprite's, and about 300 cycles.
  *
- * Example: drawSpriteBlend(explosion, f, x, y, 16, FLIP_NONE);
+ * ### Example
+ * @code{.c}
+ * drawSpriteBlend(explosion, f, x, y, 16, FLIP_NONE);
+ * @endcode
  *
  * @param sprite The sprite from loadSprite; a sheet of 256 colours (sprite8) only.
  * @param frame The frame to draw, 0 to sprite.frames - 1.
@@ -805,7 +890,10 @@ extern void drawSpriteBlend(Sprite sprite, int frame, int x, int y, int share, F
  *
  * Cost: about 100 cycles.
  *
- * Example: if (isButtonDown(BUTTON_A)) { x++; }
+ * ### Example
+ * @code{.c}
+ * if (isButtonDown(BUTTON_A)) { x++; }
+ * @endcode
  *
  * @param buttons A BUTTON_* or several, any of them will do.
  * @return true when one of the buttons is down as endFrame last read them, false with no pad.
@@ -819,7 +907,10 @@ extern bool isButtonDown(unsigned int buttons);
  *
  * Cost: about 100 cycles.
  *
- * Example: if (isButtonPressed(BUTTON_START)) { paused = !paused; }
+ * ### Example
+ * @code{.c}
+ * if (isButtonPressed(BUTTON_START)) { paused = !paused; }
+ * @endcode
  *
  * @param buttons A BUTTON_* or several, any of them will do.
  * @return true when one of the buttons went down this frame.
@@ -833,7 +924,10 @@ extern bool isButtonPressed(unsigned int buttons);
  *
  * Cost: about 100 cycles.
  *
- * Example: if (isButtonReleased(BUTTON_A)) { shoot(charge); }
+ * ### Example
+ * @code{.c}
+ * if (isButtonReleased(BUTTON_A)) { shoot(charge); }
+ * @endcode
  *
  * @param buttons A BUTTON_* or several, any of them will do.
  * @return true when one of the buttons went up this frame.
@@ -848,7 +942,10 @@ extern bool isButtonReleased(unsigned int buttons);
  *
  * Cost: about 100 cycles, and more for a later player.
  *
- * Example: if (isPlayerButtonDown(2, BUTTON_UP)) { paddle2--; }
+ * ### Example
+ * @code{.c}
+ * if (isPlayerButtonDown(2, BUTTON_UP)) { paddle2--; }
+ * @endcode
  *
  * @param player 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first.
  * @param buttons A BUTTON_* or several, any of them will do.
@@ -861,7 +958,10 @@ extern bool isPlayerButtonDown(int player, unsigned int buttons);
  *
  * Cost: about 100 cycles. No chip.
  *
- * Example: if (isPlayerButtonPressed(2, BUTTON_START)) { players = 2; }
+ * ### Example
+ * @code{.c}
+ * if (isPlayerButtonPressed(2, BUTTON_START)) { players = 2; }
+ * @endcode
  *
  * @param player 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first.
  * @param buttons A BUTTON_* or several, any of them will do.
@@ -874,7 +974,10 @@ extern bool isPlayerButtonPressed(int player, unsigned int buttons);
  *
  * Cost: about 100 cycles. No chip.
  *
- * Example: const int players = isPlayerConnected(2) ? 2 : 1;
+ * ### Example
+ * @code{.c}
+ * const int players = isPlayerConnected(2) ? 2 : 1;
+ * @endcode
  *
  * @param player 1 to GAME_PLAYERS_MAX, counting the devices with buttons, port 1's first.
  * @return true when the player has a device with buttons.
@@ -932,12 +1035,13 @@ typedef struct Sound {
  *
  * Cost: a write of 16 bits to the sound RAM for each 2 bytes, at load.
  *
- * Example:
- *
- *     #include "jump.h"
- *     static const SoundAsset jump_asset = SOUND_ASSET(jump, JUMP);
- *     static Sound jump_sound;
- *     void startSounds(void) { jump_sound = loadSound(&jump_asset); }
+ * ### Example
+ * @code{.c}
+ * #include "jump.h"
+ * static const SoundAsset jump_asset = SOUND_ASSET(jump, JUMP);
+ * static Sound jump_sound;
+ * void startSounds(void) { jump_sound = loadSound(&jump_asset); }
+ * @endcode
  *
  * @param asset The sound to load; its data isn't read after this call.
  * @return The loaded sound, ready to play.
@@ -955,7 +1059,10 @@ extern Sound loadSound(const SoundAsset *asset);
  * Cost: about 1,200 cycles, with 18 accesses to the sound RAM; more when the driver has 15 commands waiting, as it
  * waits for them.
  *
- * Example: playSound(engine);
+ * ### Example
+ * @code{.c}
+ * playSound(engine);
+ * @endcode
  *
  * @param sound The sound from loadSound, played once at full volume in the centre.
  */
@@ -971,7 +1078,10 @@ extern void playSound(Sound sound);
  *
  * Cost: playSound's.
  *
- * Example: playSoundEx(engine, 180, -5, true);
+ * ### Example
+ * @code{.c}
+ * playSoundEx(engine, 180, -5, true);
+ * @endcode
  *
  * @param sound The sound from loadSound.
  * @param volume 0 to GAME_VOLUME_MAX, the loudest.
@@ -987,7 +1097,10 @@ extern void playSoundEx(Sound sound, int volume, int pan, bool loop);
  *
  * Cost: as playSound's when it has played, else about 100 cycles.
  *
- * Example: stopSound(engine);
+ * ### Example
+ * @code{.c}
+ * stopSound(engine);
+ * @endcode
  *
  * @param sound The sound from loadSound to stop.
  */
@@ -1000,7 +1113,10 @@ extern void stopSound(Sound sound);
  *
  * Cost: about 100 cycles.
  *
- * Example: if (!isSoundPlaying(voice)) { playSound(next); }
+ * ### Example
+ * @code{.c}
+ * if (!isSoundPlaying(voice)) { playSound(next); }
+ * @endcode
  *
  * @param sound The sound from loadSound to check.
  * @return true when the sound still plays, up to 5 frames after its end.
@@ -1014,7 +1130,10 @@ extern bool isSoundPlaying(Sound sound);
  *
  * Cost: the driver's copy into sound RAM, as the first loadSound.
  *
- * Example: unloadSounds(); boss_sound = loadSound(&boss_asset);
+ * ### Example
+ * @code{.c}
+ * unloadSounds(); boss_sound = loadSound(&boss_asset);
+ * @endcode
  */
 extern void unloadSounds(void);
 
@@ -1059,12 +1178,13 @@ typedef struct Music {
  *
  * Cost: a write of 16 bits to the sound RAM for each 2 bytes, at load.
  *
- * Example:
- *
- *     #include "stage1.h"
- *     static const MusicAsset stage1_asset = MUSIC_ASSET(stage1, STAGE1);
- *     static Music stage1_music;
- *     void startStage1(void) { stage1_music = loadMusic(&stage1_asset); }
+ * ### Example
+ * @code{.c}
+ * #include "stage1.h"
+ * static const MusicAsset stage1_asset = MUSIC_ASSET(stage1, STAGE1);
+ * static Music stage1_music;
+ * void startStage1(void) { stage1_music = loadMusic(&stage1_asset); }
+ * @endcode
  *
  * @param asset The song to load; its data isn't read after this call.
  * @return The loaded music, ready to play.
@@ -1080,7 +1200,10 @@ extern Music loadMusic(const MusicAsset *asset);
  *
  * Cost: playSound's.
  *
- * Example: playMusic(stage1_music, true);
+ * ### Example
+ * @code{.c}
+ * playMusic(stage1_music, true);
+ * @endcode
  *
  * @param music The song from loadMusic.
  * @param loop true to start over at the end.
@@ -1092,7 +1215,10 @@ extern void playMusic(Music music, bool loop);
  *
  * Cost: playSound's. The SCSP, through the driver.
  *
- * Example: stopMusic();
+ * ### Example
+ * @code{.c}
+ * stopMusic();
+ * @endcode
  */
 extern void stopMusic(void);
 
@@ -1122,7 +1248,10 @@ typedef struct Animation {
  *
  * Cost: about 100 cycles.
  *
- * Example: Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true }; ... updateAnimation(&walk);
+ * ### Example
+ * @code{.c}
+ * Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true }; ... updateAnimation(&walk);
+ * @endcode
  *
  * @param animation The animation to move on by one game frame.
  */
@@ -1133,7 +1262,10 @@ extern void updateAnimation(Animation *animation);
  *
  * Cost: about 100 cycles. No chip.
  *
- * Example: if (isButtonPressed(BUTTON_B)) { resetAnimation(&attack); }
+ * ### Example
+ * @code{.c}
+ * if (isButtonPressed(BUTTON_B)) { resetAnimation(&attack); }
+ * @endcode
  *
  * @param animation The animation to take back to its start.
  */
@@ -1146,7 +1278,10 @@ extern void resetAnimation(Animation *animation);
  *
  * Cost: about 100 cycles, a division among them.
  *
- * Example: drawSpriteFrame(hero, getAnimationFrame(&walk), x, y, FLIP_HORIZONTAL);
+ * ### Example
+ * @code{.c}
+ * drawSpriteFrame(hero, getAnimationFrame(&walk), x, y, FLIP_HORIZONTAL);
+ * @endcode
  *
  * @param animation The animation to read.
  * @return The frame of its sheet the animation shows now, for drawSpriteFrame.
@@ -1160,7 +1295,10 @@ extern int getAnimationFrame(const Animation *animation);
  *
  * Cost: about 100 cycles.
  *
- * Example: if (isAnimationOver(&explosion)) { alive = false; }
+ * ### Example
+ * @code{.c}
+ * if (isAnimationOver(&explosion)) { alive = false; }
+ * @endcode
  *
  * @param animation The animation to check.
  * @return true when an animation that doesn't loop has shown its last frame for all its ticks.
@@ -1174,7 +1312,10 @@ extern bool isAnimationOver(const Animation *animation);
  *
  * Cost: drawSprite's, and getAnimationFrame's.
  *
- * Example: drawAnimation(hero, &walk, x, y, left ? FLIP_HORIZONTAL : FLIP_NONE);
+ * ### Example
+ * @code{.c}
+ * drawAnimation(hero, &walk, x, y, left ? FLIP_HORIZONTAL : FLIP_NONE);
+ * @endcode
  *
  * @param sprite The sprite to draw.
  * @param animation The animation whose current frame to draw.
@@ -1266,12 +1407,13 @@ typedef struct TileMap {
  * Cost: at load, and not before: the screen is off for two fields and as long as it takes to write every loaded
  * map again, and the maps the frame drew before it once more, at their places.
  *
- * Example:
- *
- *     #include "level.h"
- *     static const TileMapAsset level_asset = TILE_MAP_ASSET(level, LEVEL);
- *     static TileMap level_layer;
- *     void startLevel(void) { level_layer = loadTileMap(&level_asset); }
+ * ### Example
+ * @code{.c}
+ * #include "level.h"
+ * static const TileMapAsset level_asset = TILE_MAP_ASSET(level, LEVEL);
+ * static TileMap level_layer;
+ * void startLevel(void) { level_layer = loadTileMap(&level_asset); }
+ * @endcode
  *
  * @param asset The tile map to load; its tiles, palettes and map stay where they are while it is loaded.
  * @return The loaded tile map, which shows once drawTileMap draws it.
@@ -1287,7 +1429,10 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
  *
  * Cost: up to a field.
  *
- * Example: unloadTileMaps(); level_layer = loadTileMap(&level2_asset);
+ * ### Example
+ * @code{.c}
+ * unloadTileMaps(); level_layer = loadTileMap(&level2_asset);
+ * @endcode
  */
 extern void unloadTileMaps(void);
 
@@ -1299,7 +1444,10 @@ extern void unloadTileMaps(void);
  *
  * Cost: about 200 cycles. No command and no dots.
  *
- * Example: setTileMapFront(trees, true);
+ * ### Example
+ * @code{.c}
+ * setTileMapFront(trees, true);
+ * @endcode
  *
  * @param map The tile map from loadTileMap to put over or under the sprites.
  * @param front true to put it over the sprites, shapes and text.
@@ -1328,8 +1476,11 @@ extern void setTileMapFront(TileMap map, bool front);
  * Cost: GAME_LINE_SCROLL_LINES words copied, about 2,000 cycles, and as many written into VRAM in the blank.
  * //? The cycles are an estimate (a word a few cycles); cost.py hasn't measured it.
  *
- * Example: for (int i = 0; i < GAME_LINE_SCROLL_LINES; i++) waves[i] = sine_table[(i + t) & 63] >> 4;
- *          setTileMapLineScroll(sea, waves);
+ * ### Example
+ * @code{.c}
+ * for (int i = 0; i < GAME_LINE_SCROLL_LINES; i++) waves[i] = sine_table[(i + t) & 63] >> 4;
+ * setTileMapLineScroll(sea, waves);
+ * @endcode
  *
  * @param map The first or the second map loaded (NBG0 or NBG1); an assert stops another.
  * @param offsets GAME_LINE_SCROLL_LINES ints, offsets[i] the dots line i shows the map further right, -1024 to 1023;
@@ -1347,7 +1498,10 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  *
  * Cost: about 200 cycles. No command and no dots.
  *
- * Example: setTileMapMosaic(level_layer, 1 + fade_step / 4);
+ * ### Example
+ * @code{.c}
+ * setTileMapMosaic(level_layer, 1 + fade_step / 4);
+ * @endcode
  *
  * @param map Any map loaded.
  * @param size The block size in dots, 1 (none) to 16; the VDP2 has one mosaic size for all its screens.
@@ -1369,7 +1523,10 @@ extern void setTileMapMosaic(TileMap map, int size);
  *
  * Cost: about 300 cycles. No command and no dots.
  *
- * Example: setTileMapBlend(fog, 12);
+ * ### Example
+ * @code{.c}
+ * setTileMapBlend(fog, 12);
+ * @endcode
  *
  * @param map Any map loaded.
  * @param share The map's part of each dot's colour in 32nds, 0 to 31; GAME_BLEND_NONE (32) turns it off.
@@ -1413,7 +1570,10 @@ typedef struct WindowSpan {
  *
  * Cost: about 200 cycles. No command and no dots.
  *
- * Example: setWindow(SCREEN_WINDOW_0, 200, 20, 80, 80);
+ * ### Example
+ * @code{.c}
+ * setWindow(SCREEN_WINDOW_0, 200, 20, 80, 80);
+ * @endcode
  *
  * @param window SCREEN_WINDOW_0 or SCREEN_WINDOW_1.
  * @param x The rectangle's left dot on the screen.
@@ -1435,7 +1595,10 @@ extern void setWindow(ScreenWindow window, int x, int y, int width, int height);
  *
  * Cost: count * 2 words worked out, about 10 cycles a line, and written into VRAM in the blank.
  *
- * Example: setWindowLines(SCREEN_WINDOW_1, 120, 80, beam_spans);
+ * ### Example
+ * @code{.c}
+ * setWindowLines(SCREEN_WINDOW_1, 120, 80, beam_spans);
+ * @endcode
  *
  * @param window SCREEN_WINDOW_0 or SCREEN_WINDOW_1.
  * @param y The first screen line the window covers.
@@ -1453,7 +1616,10 @@ extern void setWindowLines(ScreenWindow window, int y, int count, const WindowSp
  *
  * Cost: about 200 cycles. No command and no dots.
  *
- * Example: setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
+ * ### Example
+ * @code{.c}
+ * setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
+ * @endcode
  *
  * @param map Any map loaded.
  * @param window The window to use.
@@ -1489,7 +1655,10 @@ typedef struct RotationMap {
  *
  * Cost: its tiles and map written into VRAM, the display off for two fields, as loadTileMap's.
  *
- * Example: RotationMap emblem = loadRotationMap(&emblem_asset);
+ * ### Example
+ * @code{.c}
+ * RotationMap emblem = loadRotationMap(&emblem_asset);
+ * @endcode
  *
  * @param asset A tile map's asset (tile4 or tile8), its sides one, two or four pages; one at a time.
  * @return The loaded rotation map, its width and height in dots.
@@ -1501,7 +1670,10 @@ extern RotationMap loadRotationMap(const TileMapAsset *asset);
  *
  * Cost: a field, the screen off before its map goes.
  *
- * Example: unloadRotationMap();
+ * ### Example
+ * @code{.c}
+ * unloadRotationMap();
+ * @endcode
  */
 extern void unloadRotationMap(void);
 
@@ -1516,7 +1688,10 @@ extern void unloadRotationMap(void);
  *
  * Cost: the parameter table worked out and written in the blank, about 2,000 cycles. //? An estimate.
  *
- * Example: drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ * ### Example
+ * @code{.c}
+ * drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ * @endcode
  *
  * @param map The loaded rotation map.
  * @param x The map's dot shown at the screen's centre horizontally, the camera taken.
@@ -1539,7 +1714,10 @@ extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
  *
  * Cost: a coefficient a line worked out and written in the blank, about 20,000 cycles. //? An estimate.
  *
- * Example: drawRotationFloor(track, car_x, car_y, car_heading, 24, 80);
+ * ### Example
+ * @code{.c}
+ * drawRotationFloor(track, car_x, car_y, car_heading, 24, 80);
+ * @endcode
  *
  * @param map The loaded rotation map.
  * @param x The map point under the eye horizontally.
@@ -1564,7 +1742,10 @@ extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int he
  * off the screen while a map of 8x8 tiles moves less than 88 dots across and 136 down a frame (80 and 136 with
  * 16x16 ones): a longer jump can show its old tiles for a field.
  *
- * Example: beginCamera(camera); drawTileMap(level_layer, 0, 0); endCamera();
+ * ### Example
+ * @code{.c}
+ * beginCamera(camera); drawTileMap(level_layer, 0, 0); endCamera();
+ * @endcode
  *
  * @param map A map from loadTileMap, drawn once a frame.
  * @param x The x of where the map's top-left dot goes, or where it is in the world with a camera.
@@ -1581,7 +1762,10 @@ extern void drawTileMap(TileMap map, int x, int y);
  *
  * Cost: about 300 cycles, two divisions among them.
  *
- * Example: if (getTile(level_layer, x, y + 16) == TILE_FLOOR) { falling = false; }
+ * ### Example
+ * @code{.c}
+ * if (getTile(level_layer, x, y + 16) == TILE_FLOOR) { falling = false; }
+ * @endcode
  *
  * @param map A map from loadTileMap.
  * @param x The dot's column from the map's top left.
@@ -1613,7 +1797,10 @@ typedef struct Rectangle {
  *
  * Cost: about 100 cycles.
  *
- * Example: if (checkCollisionRectangles(hero_box, coin_box)) { coins++; }
+ * ### Example
+ * @code{.c}
+ * if (checkCollisionRectangles(hero_box, coin_box)) { coins++; }
+ * @endcode
  *
  * @param a The first rectangle; one with no dots collides with nothing.
  * @param b The second rectangle, the same way.
@@ -1630,7 +1817,10 @@ extern bool checkCollisionRectangles(Rectangle a, Rectangle b);
  *
  * Cost: about 100 cycles.
  *
- * Example: if (checkCollisionCircles(x, y, 8, enemy_x, enemy_y, 12)) { hit(); }
+ * ### Example
+ * @code{.c}
+ * if (checkCollisionCircles(x, y, 8, enemy_x, enemy_y, 12)) { hit(); }
+ * @endcode
  *
  * @param x0 The first circle's centre x.
  * @param y0 The first circle's centre y.
@@ -1650,7 +1840,10 @@ extern bool checkCollisionCircles(int x0, int y0, int radius0, int x1, int y1, i
  *
  * Cost: about 100 cycles.
  *
- * Example: if (checkCollisionCircleRectangle(ball_x, ball_y, 4, paddle)) { ball_dx = -ball_dx; }
+ * ### Example
+ * @code{.c}
+ * if (checkCollisionCircleRectangle(ball_x, ball_y, 4, paddle)) { ball_dx = -ball_dx; }
+ * @endcode
  *
  * @param x The circle's centre x.
  * @param y The circle's centre y.
@@ -1667,7 +1860,10 @@ extern bool checkCollisionCircleRectangle(int x, int y, int radius, Rectangle re
  *
  * Cost: about 100 cycles.
  *
- * Example: if (checkCollisionPoint(cursor_x, cursor_y, button)) { press(); }
+ * ### Example
+ * @code{.c}
+ * if (checkCollisionPoint(cursor_x, cursor_y, button)) { press(); }
+ * @endcode
  *
  * @param x The dot's x.
  * @param y The dot's y.
@@ -1692,10 +1888,11 @@ extern bool checkCollisionPoint(int x, int y, Rectangle rectangle);
  *
  * Cost: a write to work RAM.
  *
- * Example:
- *
- *     enum { ACTION_JUMP, ACTION_SHOOT };
- *     bindAction(ACTION_JUMP, 1, BUTTON_B | BUTTON_UP);
+ * ### Example
+ * @code{.c}
+ * enum { ACTION_JUMP, ACTION_SHOOT };
+ * bindAction(ACTION_JUMP, 1, BUTTON_B | BUTTON_UP);
+ * @endcode
  *
  * @param action The game's number for the action, 0 to GAME_ACTIONS_MAX - 1.
  * @param player The player, 1 to GAME_PLAYERS_MAX.
@@ -1710,7 +1907,10 @@ extern void bindAction(int action, int player, unsigned int buttons);
  *
  * Cost: about 200 cycles.
  *
- * Example: if (isActionDown(ACTION_SHOOT)) { charge++; }
+ * ### Example
+ * @code{.c}
+ * if (isActionDown(ACTION_SHOOT)) { charge++; }
+ * @endcode
  *
  * @param action An action bound by bindAction.
  * @return true when any of the action's buttons is down.
@@ -1722,7 +1922,10 @@ extern bool isActionDown(int action);
  *
  * Cost: about 200 cycles. No chip.
  *
- * Example: if (isActionPressed(ACTION_JUMP)) { playSound(jump_sound); }
+ * ### Example
+ * @code{.c}
+ * if (isActionPressed(ACTION_JUMP)) { playSound(jump_sound); }
+ * @endcode
  *
  * @param action An action bound by bindAction.
  * @return true when an action's button went down this frame.
@@ -1734,7 +1937,10 @@ extern bool isActionPressed(int action);
  *
  * Cost: about 200 cycles. No chip.
  *
- * Example: if (isActionReleased(ACTION_SHOOT)) { shoot(charge); }
+ * ### Example
+ * @code{.c}
+ * if (isActionReleased(ACTION_SHOOT)) { shoot(charge); }
+ * @endcode
  *
  * @param action An action bound by bindAction.
  * @return true when an action's button went up this frame.
@@ -1766,11 +1972,12 @@ typedef struct Scene {
  *
  * Cost: two calls by pointer a frame, and endFrame.
  *
- * Example:
- *
- *     static const Scene title = { .update = titleUpdate, .draw = titleDraw };
- *     initGame();
- *     runScenes(&title);
+ * ### Example
+ * @code{.c}
+ * static const Scene title = { .update = titleUpdate, .draw = titleDraw };
+ * initGame();
+ * runScenes(&title);
+ * @endcode
  *
  * @param first The first scene to run.
  */
@@ -1784,7 +1991,10 @@ extern void runScenes(const Scene *first);
  *
  * Cost: a write to work RAM.
  *
- * Example: if (isButtonPressed(BUTTON_START)) { setScene(&level1); }
+ * ### Example
+ * @code{.c}
+ * if (isButtonPressed(BUTTON_START)) { setScene(&level1); }
+ * @endcode
  *
  * @param scene The scene to go to when this frame ends; must have its update and its draw.
  */

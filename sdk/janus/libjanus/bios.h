@@ -25,7 +25,8 @@ __BEGIN_DECLS
 
 /// @brief Returns a pointer to the boot ROM's persistent memory area at 0x06000210.
 /// @return Pointer to the persistent memory area.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t *mem = bios_power_persistent_memory_get();
 /// (void)mem;
@@ -49,7 +50,8 @@ bios_power_persistent_memory_get(void)
 /// @chip SMPC, through the boot ROM
 /// @details Leaves the slave SH-2 off and the VDP1, VDP2, SCU and SCSP at their power-on values.
 /// @param mode CPU_CLOCK_SPEED_26MHZ or CPU_CLOCK_SPEED_28MHZ.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bios_clock_speed_chg(CPU_CLOCK_SPEED_28MHZ);
 /// @endcode
@@ -64,7 +66,8 @@ bios_clock_speed_chg(uint8_t mode)
 
 /// @brief Reads the clock mode the boot ROM keeps at 0x06000324.
 /// @return The mode last set, CPU_CLOCK_SPEED_26MHZ or CPU_CLOCK_SPEED_28MHZ.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint32_t mode = bios_clock_speed_get();
 /// (void)mode;
@@ -79,7 +82,8 @@ bios_clock_speed_get(void)
 }
 
 /// @brief Calls the boot ROM's CD player through the address kept at 0x0600026C; does not return.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bios_cd_player_execute();
 /// @endcode
@@ -95,7 +99,8 @@ bios_cd_player_execute(void)
 }
 
 /// @brief Jumps to the boot ROM's code at 0x00000420; does not return.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bios_execute();
 /// @endcode

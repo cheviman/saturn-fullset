@@ -55,7 +55,8 @@ static_assert(sizeof(vdp2_scrn_bitmap_format_t) == 16);
 /// @brief Sets colour count, base address, and size for a bitmap screen in one call.
 /// @chip VDP2 (chctla, chctlb, bmpna, bmpnb, mpofn, mpofr shadow registers)
 /// @param bitmap_format Pointer to the format descriptor.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_bitmap_format_t fmt = {
 ///     VDP2_SCRN_NBG0, VDP2_SCRN_CCC_PALETTE_256,
@@ -67,7 +68,8 @@ extern void vdp2_scrn_bitmap_format_set(const vdp2_scrn_bitmap_format_t *bitmap_
 /// @brief Sets the colour count and palette number for a bitmap screen.
 /// @chip VDP2 (chctla, chctlb, bmpna, bmpnb shadow registers)
 /// @param bitmap_format Pointer to the format descriptor.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_bitmap_format_t fmt = {
 ///     VDP2_SCRN_NBG0, VDP2_SCRN_CCC_PALETTE_256,
@@ -79,7 +81,8 @@ extern void vdp2_scrn_bitmap_ccc_set(const vdp2_scrn_bitmap_format_t *bitmap_for
 /// @brief Sets the VRAM bank base address for a bitmap screen.
 /// @chip VDP2 (mpofn, mpofr shadow registers)
 /// @param bitmap_format Pointer to the format descriptor.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_bitmap_format_t fmt = {
 ///     VDP2_SCRN_NBG0, VDP2_SCRN_CCC_PALETTE_256,
@@ -91,7 +94,8 @@ extern void vdp2_scrn_bitmap_base_set(const vdp2_scrn_bitmap_format_t *bitmap_fo
 /// @brief Sets the bitmap size for a bitmap screen.
 /// @chip VDP2 (chctla, chctlb shadow registers)
 /// @param bitmap_format Pointer to the format descriptor.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_bitmap_format_t fmt = {
 ///     VDP2_SCRN_NBG0, VDP2_SCRN_CCC_PALETTE_256,

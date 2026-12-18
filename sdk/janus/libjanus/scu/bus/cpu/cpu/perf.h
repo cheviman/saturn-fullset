@@ -2,9 +2,10 @@
  *    Name:         perf.h
  *    Description:  Time counters for either SH-2 on its own FRT: start, stop, ticks and microseconds by
  *                  the clock in force, readable by the other CPU (#114).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *                  02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -71,6 +72,12 @@ typedef struct cpu_perf {
 /// stays at interrupt mask 15 (the FRT's level, as in an FRT interrupt handler, cpu_dual's ICI entries
 /// included) across more than one wrap loses the wraps after the first. One FRC wrap is 65536 ticks:
 /// 19.5 ms at phi/8 in NTSC 320 mode, 18.3 ms in NTSC 352 mode.
+///
+/// ### Example
+/// @code{.c}
+/// // Call after cpu_frt_init on each CPU that measures (slave start-up already calls it).
+/// cpu_perf_init();
+/// @endcode
 void cpu_perf_init(void);
 
 /// @brief Whether this CPU's FRT overflow interrupt counts FRC's wraps: cpu_perf_init has run on this CPU, and no
@@ -79,37 +86,97 @@ void cpu_perf_init(void);
 /// @details What calls cpu_perf_init only when this is false leaves this CPU's count as it runs: an interval
 /// another cpu_perf_start began stays right (#390).
 /// @return True if this CPU's FRT overflow interrupt is counting FRC wraps.
+///
+/// ### Example
+/// @code{.c}
+/// if (!cpu_perf_counting())
+/// 	cpu_perf_init();
+/// @endcode
 bool cpu_perf_counting(void);
 
 /// @brief This CPU's FRC extended to 32 bits by the wraps cpu_perf_init counts.
 /// @return This CPU's FRC extended to 32 bits by the wraps cpu_perf_init counts.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t now = cpu_perf_count_get(); // this CPU's FRT count, since cpu_perf_init
+/// @endcode
 uint32_t cpu_perf_count_get(void);
 
 /// @brief Sets the counter's ticks to 0.
 /// @param perf The counter to clear, setting its ticks to 0.
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_perf_t frame_counter;
+///
+/// cpu_perf_clear(&frame_counter);
+/// @endcode
 void cpu_perf_clear(cpu_perf_t *perf);
 
 /// @brief Starts an interval on this CPU.
 /// @param perf The counter whose interval starts; records the current count and clock divisor.
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_perf_t frame_counter;
+///
+/// cpu_perf_start(&frame_counter);
+/// @endcode
 void cpu_perf_start(cpu_perf_t *perf);
 
 /// @brief Ends the interval cpu_perf_start began on this CPU and adds its ticks to the counter.
 /// @param perf The counter whose interval ends; adds the elapsed ticks to its total.
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_perf_t frame;
+/// cpu_perf_clear(&frame);
+/// cpu_perf_start(&frame);
+/// // the work measured
+/// cpu_perf_stop(&frame);
+/// uint32_t us = cpu_perf_us_get(&frame);
+/// @endcode
 void cpu_perf_stop(cpu_perf_t *perf);
 
 /// @brief The ticks the counter has added up, read from memory (cache-through).
 /// @param perf The counter to read, through the cache-through partition.
 /// @return The accumulated FRT ticks since the last cpu_perf_clear.
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_perf_t frame;
+/// cpu_perf_clear(&frame);
+/// cpu_perf_start(&frame);
+/// // the work measured
+/// cpu_perf_stop(&frame);
+/// uint32_t ticks = cpu_perf_ticks_get(&frame);
+/// @endcode
 uint32_t cpu_perf_ticks_get(const cpu_perf_t *perf);
 
 /// @brief The counter's time in microseconds, rounded, by the clock in force
 /// (cpu_perf_clock_get) and the divisor the counter counted with.
 /// @param perf The counter to convert, through the cache-through partition.
 /// @return The accumulated time in microseconds, or UINT32_MAX if it exceeds 32 bits.
+///
+/// ### Example
+/// @code{.c}
+/// static cpu_perf_t frame;
+/// cpu_perf_clear(&frame);
+/// cpu_perf_start(&frame);
+/// // the work measured
+/// cpu_perf_stop(&frame);
+/// uint32_t us = cpu_perf_us_get(&frame);
+/// @endcode
 uint32_t cpu_perf_us_get(const cpu_perf_t *perf);
 
 /// @brief The clock in force: the TV standard VDP2 reports and the clock the BIOS set.
 /// @return The clock in force: the TV standard VDP2 reports and the clock the BIOS set.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_perf_clock_t clock = cpu_perf_clock_get();
+/// @endcode
 cpu_perf_clock_t cpu_perf_clock_get(void);
 
 /// @brief Ticks of an FRT counting at phi/(8, 32 or 128) (TCR's CKS1-0 0 to 2) to microseconds,
@@ -119,6 +186,12 @@ cpu_perf_clock_t cpu_perf_clock_get(void);
 /// @param clock_div TCR's CKS1-0 at the time of counting; CKS1-0 3 (external clock) gives 0.
 /// @param clock The clock in force when the ticks were counted.
 /// @return Microseconds rounded to the nearest, or UINT32_MAX if the time exceeds 32 bits.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_perf_clock_t clock = cpu_perf_clock_get();
+/// uint32_t us = cpu_perf_ticks_us(1000, 0, clock);
+/// @endcode
 uint32_t cpu_perf_ticks_us(uint32_t ticks, uint8_t clock_div, cpu_perf_clock_t clock);
 
 /// @}

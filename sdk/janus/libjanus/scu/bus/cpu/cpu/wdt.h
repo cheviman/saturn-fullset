@@ -86,6 +86,11 @@ typedef void (*cpu_wdt_ihr_t)(void);
 /// @brief Set the 1-byte WDT tick count.
 ///
 /// @param count The 1-byte tick value to set.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_wdt_count_set(0x40);
+/// @endcode
 static inline void __always_inline
 cpu_wdt_count_set(uint8_t count)
 {
@@ -96,6 +101,11 @@ cpu_wdt_count_set(uint8_t count)
 
 /// @brief Obtain the current 1-byte WDT tick count.
 /// @returns Return the 1-byte WDT tick count.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t count = cpu_wdt_count_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_wdt_count_get(void)
 {
@@ -108,6 +118,11 @@ cpu_wdt_count_get(void)
 extern void __cpu_wdt_claim(void);
 
 /// @brief Enable the CPU-WDT.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_wdt_enable();
+/// @endcode
 static inline void __always_inline
 cpu_wdt_enable(void)
 {
@@ -127,6 +142,11 @@ cpu_wdt_enable(void)
 }
 
 /// @brief Disable the CPU-WDT.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_wdt_disable();
+/// @endcode
 static inline void __always_inline
 cpu_wdt_disable(void)
 {
@@ -142,6 +162,11 @@ cpu_wdt_disable(void)
 
 /// @brief Obtain the interrupt priority level for CPU-WDT.
 /// @returns The interrupt priority level ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t priority = cpu_wdt_interrupt_priority_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_wdt_interrupt_priority_get(void)
 {
@@ -153,6 +178,11 @@ cpu_wdt_interrupt_priority_get(void)
 /// @brief Set the interrupt priority level for CPU-WDT.
 ///
 /// @param priority The priority ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_wdt_interrupt_priority_set(12);
+/// @endcode
 static inline void __always_inline
 cpu_wdt_interrupt_priority_set(uint8_t priority)
 {
@@ -176,6 +206,11 @@ do {                                                                           \
 /// @brief Fully initialize the CPU-WDT depending with a specific clock divisor.
 ///
 /// @param clock_div The clock divisor.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_wdt_init(CPU_WDT_CLOCK_DIV_64);
+/// @endcode
 extern void cpu_wdt_init(cpu_wdt_clock_t clock_div);
 
 /// @ingroup CPU_INTC_HELPERS
@@ -183,6 +218,19 @@ extern void cpu_wdt_init(cpu_wdt_clock_t clock_div);
 ///
 /// @param mode The mode.
 /// @param ihr  The interrupt handler.
+///
+/// ### Example
+/// @code{.c}
+/// static void wdt_interval(void)
+/// {
+/// 	// the WDT's interval
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_wdt_timer_mode_set(CPU_WDT_MODE_INTERVAL, wdt_interval);
+/// }
+/// @endcode
 extern void cpu_wdt_timer_mode_set(cpu_wdt_mode_t mode, cpu_wdt_ihr_t ihr);
 
 /// @}

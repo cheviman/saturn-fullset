@@ -46,6 +46,11 @@ __BEGIN_DECLS
 /// @param x Value to be swapped.
 ///
 /// @returns Swapped value.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t swapped = cpu_bswap16(0x1234); // 3412H
+/// @endcode
 static inline uint16_t __always_inline
 cpu_bswap16(uint16_t x)
 {
@@ -66,6 +71,12 @@ cpu_bswap16(uint16_t x)
 /// @param x Value to be swapped.
 ///
 /// @returns Swapped value.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint32_t words[]; // big-endian words read from the disc
+/// uint32_t swapped = cpu_bswap32(words[0]);
+/// @endcode
 __BEGIN_ASM
 static inline uint32_t __always_inline
 cpu_bswap32(uint32_t x __unused)

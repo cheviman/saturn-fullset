@@ -181,6 +181,16 @@ enum CdcStatus {
  * libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern int32_t arg1;
+ * extern int32_t arg2;
+ * extern int32_t arg3;
+ * extern int32_t arg4;
+ * int32_t result = CDC_CdInit(arg1, arg2, arg3, arg4);
+ * @endcode
  */
 extern int32_t CDC_CdInit(int32_t, int32_t, int32_t, int32_t);
 /**
@@ -188,6 +198,12 @@ extern int32_t CDC_CdInit(int32_t, int32_t, int32_t, int32_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CdcPly arg1[]; // the program's own
+ * int32_t result = CDC_CdPlay(arg1);
+ * @endcode
  */
 extern int32_t CDC_CdPlay(CdcPly *);
 /**
@@ -195,6 +211,12 @@ extern int32_t CDC_CdPlay(CdcPly *);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CdcPos arg1[]; // the program's own
+ * int32_t result = CDC_CdSeek(arg1);
+ * @endcode
  */
 extern int32_t CDC_CdSeek(CdcPos *);
 /**
@@ -202,6 +224,12 @@ extern int32_t CDC_CdSeek(CdcPos *);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CdcStat arg1[]; // the program's own
+ * int32_t result = CDC_GetCurStat(arg1);
+ * @endcode
  */
 extern int32_t CDC_GetCurStat(CdcStat *);
 /**
@@ -209,6 +237,12 @@ extern int32_t CDC_GetCurStat(CdcStat *);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint32_t arg1[]; // the program's own
+ * int32_t result = CDC_TgetToc(arg1);
+ * @endcode
  */
 extern int32_t CDC_TgetToc(uint32_t *);
 

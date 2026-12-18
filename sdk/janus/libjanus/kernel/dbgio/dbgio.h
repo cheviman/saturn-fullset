@@ -162,7 +162,8 @@ typedef struct dbgio_vdp2 {
 
 /// @brief Marks dbgio initialized and starts the null device.
 /// @details Calls dbgio_dev_default_init(DBGIO_DEV_NULL). Does nothing if already called.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_init();
 /// @endcode
@@ -172,7 +173,8 @@ extern void dbgio_init(void);
 /// @details Deinitializes the current device first when it differs. Requires dbgio_init.
 /// @param dev The device to select.
 /// @param params Device parameters, or NULL for the device's own defaults.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_dev_init(DBGIO_DEV_VDP2, NULL);
 /// @endcode
@@ -180,14 +182,16 @@ extern void dbgio_dev_init(dbgio_dev_t dev, const void *params);
 /// @brief Selects a device with its default parameters.
 /// @details Calls dbgio_dev_init with the device's default_params.
 /// @param dev The device to select.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_dev_default_init(DBGIO_DEV_VDP2);
 /// @endcode
 extern void dbgio_dev_default_init(dbgio_dev_t dev);
 /// @brief Calls the current device's deinit and clears the selected device.
 /// @details Does nothing when no device is selected. Requires dbgio_init.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_dev_deinit();
 /// @endcode
@@ -195,7 +199,8 @@ extern void dbgio_dev_deinit(void);
 /// @brief Returns the currently selected device.
 /// @details Requires dbgio_init.
 /// @return The selected device, or DBGIO_DEV_NULL when none is selected.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_dev_t dev = dbgio_dev_selected_get();
 /// @endcode
@@ -207,7 +212,8 @@ extern dbgio_dev_t dbgio_dev_selected_get(void);
 /// @details True when NBG3, its two reads and its bytes in DBGIO_VDP2_DEFAULT_BANK are dbgio's.
 /// liblayer2d plans its planes by this.
 /// @return True when a VDP2 device uses default parameters.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool started = dbgio_vdp2_default_started();
 /// @endcode
@@ -219,7 +225,8 @@ extern bool dbgio_vdp2_default_started(void);
 /// @details Returns DBGIO_VDP2_WIDE_SIZE on a screen of 640 or 704 dots,
 /// DBGIO_VDP2_DEFAULT_SIZE otherwise.
 /// @return The byte count for the TV mode in force.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint32_t sz = dbgio_vdp2_default_size();
 /// @endcode
@@ -234,7 +241,8 @@ extern uint32_t dbgio_vdp2_default_size(void);
 /// @details Every cell dbgio has written is solid in this colour. Takes effect
 /// at the next dbgio_dev_font_load.
 /// @param colour The colour, written into one of dbgio's DBGIO_VDP2_DEFAULT_COLOURS entries.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// rgb1555_t colour = { 0 };
 /// dbgio_vdp2_background_set(colour);
@@ -243,7 +251,8 @@ extern void dbgio_vdp2_background_set(rgb1555_t colour);
 /// @brief Clears the background so the picture shows through again.
 /// @details Goes back to the default state. Takes effect at the next
 /// dbgio_dev_font_load.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_vdp2_background_clear();
 /// @endcode
@@ -258,7 +267,8 @@ extern void dbgio_vdp2_background_clear(void);
 /// @param user The library claiming colour RAM.
 /// @param first First CPU address of the range.
 /// @param end CPU address past the range's end; first == end gives the library's range back.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_vdp2_cram_claim(DBGIO_VDP2_CRAM_PLANES, VDP2_CRAM_ADDR(0), VDP2_CRAM_ADDR(256));
 /// @endcode
@@ -271,7 +281,8 @@ extern void dbgio_vdp2_cram_claim(dbgio_vdp2_cram_user_t user, vdp2_cram_t first
 /// @details With true, dbgio_vdp2_cram_claim stops nothing; an assert's or exception's text sets it
 /// back to false.
 /// @param shared True to allow overlaps, false to assert on them.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_vdp2_cram_shared_set(true);
 /// @endcode
@@ -279,7 +290,8 @@ extern void dbgio_vdp2_cram_shared_set(bool shared);
 
 /// @brief Calls the current device's font_load.
 /// @details Requires dbgio_init and a selected device.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_dev_font_load();
 /// @endcode
@@ -288,7 +300,8 @@ extern void dbgio_dev_font_load(void);
 /// @brief Shows or hides the current device's output.
 /// @details Requires dbgio_init and a selected device.
 /// @param display True to show, false to hide.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_display_set(false);
 /// @endcode
@@ -297,7 +310,8 @@ extern void dbgio_display_set(bool display);
 /// @brief Writes a string to the current device.
 /// @details Does nothing when the device has no puts or the string is empty.
 /// @param buffer The string to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_puts("hello");
 /// @endcode
@@ -305,14 +319,16 @@ extern void dbgio_puts(const char *buffer);
 /// @brief Writes formatted output to the current device.
 /// @details Does nothing when the device has no printf.
 /// @param format Printf-style format string.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_printf("val %d\n", 42);
 /// @endcode
 extern void dbgio_printf(const char *format, ...) __printflike(1, 2);
 /// @brief Flushes the current device's pending output.
 /// @details Requires dbgio_init and a selected device.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dbgio_flush();
 /// @endcode

@@ -3816,9 +3816,13 @@ On the 0.1 package built from 6365bf5c with clangd 23.1 (17-12-2026): 1562 funct
 its description and its parameters, 792 with no example, so it exits 1 until they have one. Those with no example,
 by library: libjanus 517 of 1029, liblayer2d 105 of 111, libsgl 80 of 198, libtask 28 of 31, mic3d 27 of 53,
 libbcl 11 of 11, libcodec 10 of 11, libmeter 10 of 12, libgame2d 3 of 68, `sys/init.h` 1 of 1; libfiber, libmenu
-and its scroll menu, libtga, `crc.h` and `prng.h` have one everywhere. With `CommentFormat: Doxygen` the two functions
-whose comment names two parameters in one `@param` (`cpu_divu_64_32_set`, `cpu_divu_fix16_split`) lose those two
-from the hover.
+and its scroll menu, libtga, `crc.h` and `prng.h` have one everywhere.
+
+The template's `.clangd` sets `CommentFormat: Doxygen` (#867): the hover shows a comment as sections (Brief,
+Parameters with their text, Returns, Details), and an example written `### Example` over its code block as a
+title, where `@par Example` comes out as "**@par** `Example`". That format drops a `@param` that names two parameters
+at once, so each names one (`cpu_divu_64_32_set` and `cpu_divu_fix16_split` were the two). Over the same package with
+this tree's headers (clangd 23.1, 18-12-2026), both formats give the same 770 passing and none short of a parameter.
 
 The check that an install builds what the repository builds, and that the project holds the template's agent skill
 byte for byte (#52, below):

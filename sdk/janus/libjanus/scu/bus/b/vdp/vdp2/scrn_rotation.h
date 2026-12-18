@@ -214,18 +214,34 @@ typedef struct vdp2_scrn_rotation_params {
 /// @param cell_format Cell format providing colour, character size, plane size, and scroll screen.
 /// @param rotation_map Rotation map: when single, both planes A and B get the same plane address;
 /// otherwise each of the 16 planes gets its own address from base_addr.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_scrn_cell_format_t cf = {0};
+/// vdp2_scrn_rotation_map_t rm = {0};
+/// vdp2_scrn_rotation_cell_format_set(&cf, &rm);
+/// @endcode
 extern void vdp2_scrn_rotation_cell_format_set(const vdp2_scrn_cell_format_t *cell_format,
   const vdp2_scrn_rotation_map_t *rotation_map);
 
 /// @param rotation_params Rotation parameters; rp_mode selects the mode, rsop_type is the screen-over
 /// process.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_scrn_rotation_params_t rp = {0};
+/// rp.rp_mode = VDP2_SCRN_RP_MODE_0;
+/// rp.rsop_type = VDP2_SCRN_RSOP_TYPE_REPEAT;
+/// vdp2_scrn_rotation_sop_set(&rp);
+/// @endcode
 extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
 /// @brief Sets the rotation parameter mode in RPMD, clearing bit 0 then writing the mode.
 /// @chip VDP2 (RPMD)
 /// @details Clears only RPMD's bit 0 before ORing the mode in: bit 1, once mode 2 or 3 set it, stays.
 /// @param rotation_params Rotation parameters; rp_mode selects the mode.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_rotation_params_t rp = {0};
 /// rp.rp_mode = VDP2_SCRN_RP_MODE_0;
@@ -233,9 +249,27 @@ extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotati
 /// @endcode
 extern void vdp2_scrn_rotation_rp_mode_set(const vdp2_scrn_rotation_params_t *rotation_params);
 /// @param rotation_params Rotation parameters; rp_table_base is written to RPTAU and RPTAL.
+///
+/// ### Example
+/// @code{.c}
+/// // The program provides the VRAM address where its rotation parameter tables live.
+/// extern const vdp2_vram_t rp_table_vram;
+///
+/// vdp2_scrn_rotation_params_t rp = {0};
+/// rp.rp_table_base = rp_table_vram;
+/// vdp2_scrn_rotation_rp_table_set(&rp);
+/// @endcode
 extern void vdp2_scrn_rotation_rp_table_set(const vdp2_scrn_rotation_params_t *rotation_params);
 /// @param rotation_params Rotation parameters; rp_mode selects the mode, coeff_params supplies read
 /// enables.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_scrn_rotation_params_t rp = {0};
+/// rp.rp_mode = VDP2_SCRN_RP_MODE_0;
+/// rp.coeff_params.xst_read_enable = 1;
+/// vdp2_scrn_rotation_rp_read_set(&rp);
+/// @endcode
 extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
 /// @brief Writes the coefficient table parameters to KTCTL for the active rotation mode.
@@ -243,7 +277,8 @@ extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *ro
 /// @details KTCTL's bits are only ORed in: its AND with 0xFFFF clears none, so a bit an earlier call
 /// set stays. Does nothing when rp_mode is 2 or 3.
 /// @param rotation_params Rotation parameters; rp_mode and coeff_params are used.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_rotation_params_t rp = {0};
 /// rp.rp_mode = VDP2_SCRN_RP_MODE_0;
@@ -253,6 +288,18 @@ extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *ro
 extern void vdp2_scrn_rotation_coeff_params_set(const vdp2_scrn_rotation_params_t *rotation_params);
 /// @param rotation_params Rotation parameters; coeff_params.enable gates the work, rp_table.kast is
 /// read.
+///
+/// ### Example
+/// @code{.c}
+/// extern const vdp2_vram_t coefficients; // where the program wrote the coefficient table
+/// vdp2_scrn_rp_table_t table = { 0 };
+/// table.kast = coefficients;
+/// vdp2_scrn_rotation_params_t rp = { 0 };
+/// rp.rp_mode = VDP2_SCRN_RP_MODE_0;
+/// rp.coeff_params.enable = 1;
+/// rp.rp_table = &table;
+/// vdp2_scrn_rotation_coeff_table_set(&rp);
+/// @endcode
 extern void vdp2_scrn_rotation_coeff_table_set(const vdp2_scrn_rotation_params_t *rotation_params);
 
 /// @brief The screen-over pattern name of one rotation parameter, OVPNRA or OVPNRB, the whole word.
@@ -262,6 +309,11 @@ extern void vdp2_scrn_rotation_coeff_table_set(const vdp2_scrn_rotation_params_t
 ///
 /// @param scroll_screen @ref VDP2_SCRN_RBG0_PA for OVPNRA or @ref VDP2_SCRN_RBG0_PB for OVPNRB; any other asserts.
 /// @param pnd The 1-word pattern name.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_scrn_rotation_over_pattern_set(VDP2_SCRN_RBG0_PA, 0x0001);
+/// @endcode
 extern void vdp2_scrn_rotation_over_pattern_set(vdp2_scrn_t scroll_screen, uint16_t pnd);
 
 /// @brief A rotation parameter table as the VDP2 reads it from VRAM: 24 longwords, 60H bytes, each value as the VDP2
@@ -278,11 +330,24 @@ typedef uint32_t vdp2_scrn_rotation_table_t[VDP2_FIELDS_RPT_LONGS];
 /// B with it at 1 (ST-058-R2 6.3, p. 158-159): with vram's bit 7 set, A isn't where the VDP2 reads it. The address
 /// is written as given, and RPTA is the caller's (@ref vdp2_scrn_rotation_rp_table_set or @ref vdp2_regs_word_set).
 /// @param tables Table A and then table B; NULL leaves none.
+///
+/// ### Example
+/// @code{.c}
+/// extern const vdp2_scrn_rotation_table_t tables[2]; // parameter A's and B's
+/// extern const vdp2_vram_t place; // where they go in VRAM
+/// vdp2_scrn_rotation_tables_set(place, tables);
+/// @endcode
 extern void vdp2_scrn_rotation_tables_set(vdp2_vram_t vram, const vdp2_scrn_rotation_table_t *tables);
 
 /// @brief The tables @ref vdp2_scrn_rotation_tables_set keeps, written to VRAM now: 60H bytes of each, A's and then
 /// B's, each longword as two word writes, the high one first; the 20H after each table isn't written. Nothing when
 /// there are none. A caller whose tables change in the frame calls it at the V-blank-in.
+///
+/// ### Example
+/// @code{.c}
+/// // after vdp2_scrn_rotation_tables_set, in the V-blank
+/// vdp2_scrn_rotation_tables_sync();
+/// @endcode
 extern void vdp2_scrn_rotation_tables_sync(void);
 
 /// @brief Two-word coefficients written to VRAM now, longword k at vram + 4k, each as two word writes, the high one
@@ -291,6 +356,12 @@ extern void vdp2_scrn_rotation_tables_sync(void);
 /// @param vram The first coefficient's address: a multiple of 2.
 /// @param coefficients The longwords.
 /// @param count How many.
+///
+/// ### Example
+/// @code{.c}
+/// static const uint32_t coefficients[] = { FIX16(1.0), FIX16(0.5) };
+/// vdp2_scrn_coeff_table_write(VDP2_VRAM_ADDR(3, 0), coefficients, 2);
+/// @endcode
 extern void vdp2_scrn_coeff_table_write(vdp2_vram_t vram, const uint32_t *coefficients, uint32_t count);
 
 __END_DECLS

@@ -73,7 +73,7 @@ static_assert(sizeof(fix16_vec2_t) == 8);
 ///
 /// @param result The vector to set.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_zero(&v);
 /// @endcode
@@ -89,7 +89,7 @@ fix16_vec2_zero(fix16_vec2_t *result)
 /// @param v0 The vector to copy.
 /// @param[out] result The destination vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_dup(&src, &dst);
 /// @endcode
@@ -107,7 +107,7 @@ fix16_vec2_dup(const fix16_vec2_t * __restrict v0,
 /// @param v1 The second vector.
 /// @param[out] result The sum.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_add(&a, &b, &sum);
 /// @endcode
@@ -125,7 +125,7 @@ fix16_vec2_add(const fix16_vec2_t * __restrict v0,
 /// @param v0 The vector to subtract.
 /// @param[out] result The difference.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_sub(&a, &b, &diff);
 /// @endcode
@@ -142,7 +142,7 @@ fix16_vec2_sub(const fix16_vec2_t * __restrict v1,
 /// @param scalar The factor.
 /// @param result The vector to scale in place.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_scale(FIX16(2.0), &v);
 /// @endcode
@@ -159,7 +159,7 @@ fix16_vec2_scale(fix16_t scalar, fix16_vec2_t *result)
 /// @param v0 The vector to scale.
 /// @param[out] result The scaled vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_scaled(FIX16(2.0), &v, &out);
 /// @endcode
@@ -178,7 +178,7 @@ fix16_vec2_scaled(fix16_t scalar, const fix16_vec2_t * __restrict v0,
 ///
 /// @return The dot product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = fix16_vec2_inline_dot(&a, &b);
 /// @endcode
@@ -219,6 +219,12 @@ __BEGIN_DECLS
 ///
 /// @returns The length; fix16's largest value when the length is past it (a vector whose components are near
 /// +-32768 is up to 32768 * sqrt(2) long).
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(3.0, 4.0);
+/// fix16_t len = fix16_vec2_length(&v);
+/// @endcode
 extern fix16_t fix16_vec2_length(const fix16_vec2_t *v0);
 
 /// @brief The squared length of a vector, in fix16.
@@ -229,6 +235,12 @@ extern fix16_t fix16_vec2_length(const fix16_vec2_t *v0);
 /// @param v0 The vector.
 ///
 /// @returns The squared length.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(3.0, 4.0);
+/// fix16_t sq = fix16_vec2_sqr_length(&v);
+/// @endcode
 extern fix16_t fix16_vec2_sqr_length(const fix16_vec2_t *v0);
 
 /// @brief Turns a vector into its unit vector, for any vector fix16 holds (#302).
@@ -247,6 +259,12 @@ extern fix16_t fix16_vec2_sqr_length(const fix16_vec2_t *v0);
 /// (cpu/divu.h says who may, #765).
 ///
 /// @param v0 The vector, made unit in place.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(3.0, 4.0);
+/// fix16_vec2_normalize(&v);
+/// @endcode
 extern void fix16_vec2_normalize(fix16_vec2_t *v0);
 
 /// @brief The unit vector of a vector, for any vector fix16 holds (#302), as @ref fix16_vec2_normalize.
@@ -256,6 +274,13 @@ extern void fix16_vec2_normalize(fix16_vec2_t *v0);
 ///
 /// @param      v0     The vector.
 /// @param[out] result Its unit vector; the zero vector for the zero vector.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(3.0, 4.0);
+/// fix16_vec2_t unit;
+/// fix16_vec2_normalized(&v, &unit);
+/// @endcode
 extern void fix16_vec2_normalized(const fix16_vec2_t * __restrict v0, fix16_vec2_t * __restrict result);
 
 /// @brief Turns a vector into its unit vector with a table's guess and two Newton steps: an option beside
@@ -275,6 +300,12 @@ extern void fix16_vec2_normalized(const fix16_vec2_t * __restrict v0, fix16_vec2
 /// every scale of fix16, the call taken out (180 and 434, 265 and 517 before #627's scale by products).
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(3.0, 4.0);
+/// fix16_vec2_normalize_table_newton2(&v);
+/// @endcode
 extern void fix16_vec2_normalize_table_newton2(fix16_vec2_t *v0);
 
 /// @brief The unit vector of a vector with a table's guess and two Newton steps, as
@@ -282,6 +313,13 @@ extern void fix16_vec2_normalize_table_newton2(fix16_vec2_t *v0);
 ///
 /// @param      v0     The vector.
 /// @param[out] result Its unit vector; the zero vector for the zero vector.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(3.0, 4.0);
+/// fix16_vec2_t unit;
+/// fix16_vec2_normalized_table_newton2(&v, &unit);
+/// @endcode
 extern void fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict v0,
     fix16_vec2_t * __restrict result);
 
@@ -292,7 +330,7 @@ extern void fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict 
 ///
 /// @return The dot product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = fix16_vec2_dot(&a, &b);
 /// @endcode
@@ -307,7 +345,7 @@ extern fix16_t fix16_vec2_dot(const fix16_vec2_t *v0, const fix16_vec2_t *v1);
 ///
 /// @return The number of characters written to buffer, not counting the NUL terminator.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_str(&v, buf, 3);
 /// @endcode

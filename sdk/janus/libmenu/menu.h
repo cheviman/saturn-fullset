@@ -111,7 +111,7 @@ struct menu {
  *
  * @param menu The menu to initialise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_t m; menu_init(&m);
  * @endcode
@@ -126,7 +126,7 @@ void menu_init(menu_t *menu);
  * @param entries The array of menu entries to display.
  * @param count The number of entries in the array.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_entries_set(&menu, my_entries, 4);
  * @endcode
@@ -138,7 +138,7 @@ void menu_entries_set(menu_t *menu, menu_entry_t *entries, uint32_t count);
  * @param menu The menu to configure.
  * @param input_fn The function to call during update.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_input_set(&menu, my_input_handler);
  * @endcode
@@ -151,7 +151,7 @@ void menu_input_set(menu_t *menu, menu_input_fn_t input_fn);
  *
  * @param menu The menu to update and display.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_update(&menu);
  * @endcode
@@ -165,7 +165,7 @@ void menu_update(menu_t *menu);
  *
  * @return The cursor position as a menu_cursor_t.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_cursor_t pos = menu_cursor(&menu);
  * @endcode
@@ -176,7 +176,7 @@ menu_cursor_t menu_cursor(menu_t *menu);
  *
  * @param menu The menu to move the cursor in.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_cursor_up_move(&menu);
  * @endcode
@@ -187,7 +187,7 @@ void menu_cursor_up_move(menu_t *menu);
  *
  * @param menu The menu to move the cursor in.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_cursor_down_move(&menu);
  * @endcode
@@ -199,7 +199,7 @@ void menu_cursor_down_move(menu_t *menu);
  * @param menu The menu whose current entry is cycled.
  * @param direction The raw direction value; negative becomes -1, otherwise 1.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_cycle_call(&menu, -1);
  * @endcode
@@ -210,7 +210,7 @@ void menu_cycle_call(menu_t *menu, int32_t direction);
  *
  * @param menu The menu whose current entry is activated.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * menu_action_call(&menu);
  * @endcode

@@ -17,7 +17,8 @@ __BEGIN_DECLS
 /// @param buffer Pointer to the input data.
 /// @param len Number of bytes in the buffer.
 /// @return The CRC-8 of the buffer.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t data[] = {0x01, 0x02, 0x03};
 /// crc_t crc = crc_calculate(data, 3);
@@ -29,7 +30,8 @@ extern crc_t crc_calculate(const uint8_t *buffer, size_t len);
 /// @param buffer Pointer to the next segment of data.
 /// @param len Number of bytes in the buffer.
 /// @return The updated CRC-8 value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t data[] = {0x01, 0x02, 0x03};
 /// crc_t crc = crc_update(0x00, data, 3);

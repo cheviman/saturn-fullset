@@ -5,9 +5,10 @@
  *                  wherever that screen is the top or the second image (VDP2 User's Manual ST-058-R2, 12.2,
  *                  pp. 238-239; CCCTL, p. 240). It shows only through the colour calculation of the top image
  *                  over it (vdp2_scrn_cc_set): a screen with its own colour calculation off shows as it is.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      29-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -45,9 +46,22 @@ __BEGIN_DECLS
 ///
 /// @param screen The screen to turn gradation on for: VDP2_SCRN_NBG0 (NBG0, or RBG1 when it takes NBG0's place), NBG1,
 /// 	        NBG2, NBG3, RBG0 or the sprite.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_scrn_cc_set(VDP2_SCRN_NBG2);
+/// vdp2_scrn_cc_mode_set(VDP2_SCRN_CC_ADD);
+/// gradation_set(VDP2_SCRN_NBG2);
+/// vdp2_sync(); // the shadow to the VDP2
+/// @endcode
 void gradation_set(vdp2_scrn_t screen);
 
 /// Turns it off (BOKEN 0); BOKN is left as it is, which the VDP2 does not read then (p. 240).
+///
+/// ### Example
+/// @code{.c}
+/// gradation_clear();
+/// @endcode
 void gradation_clear(void);
 
 __END_DECLS

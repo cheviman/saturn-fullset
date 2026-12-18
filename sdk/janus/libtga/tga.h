@@ -85,7 +85,7 @@ typedef struct {
  * @param file Pointer to the TGA file data in memory.
  * @return TGA_FILE_OK on success, or an error code on failure.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * result = tga_read(&tga, file_data);
  * @endcode
@@ -99,7 +99,7 @@ int32_t tga_read(tga_t *tga, const uint8_t *file);
  * @param dst Pointer to the destination buffer for the decoded image.
  * @return The result of the decoder helper, or an error code on failure.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * result = tga_image_decode_tiled(&tga, dst_buffer);
  * @endcode
@@ -115,7 +115,7 @@ int32_t tga_image_decode_tiled(const tga_t *tga, void *dst);
  * @param dst Pointer to the destination buffer for the decoded image.
  * @return The result of the decoder helper, or an error code on failure.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * result = tga_image_decode(&tga, dst_buffer);
  * @endcode
@@ -129,7 +129,7 @@ int32_t tga_image_decode(const tga_t *tga, void *dst);
  * @param dst Pointer to the destination buffer for the decoded colormap entries.
  * @return The number of colormap entries decoded, or an error code on failure.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * result = tga_cmap_decode(&tga, cmap_buffer);
  * @endcode
@@ -141,7 +141,7 @@ int32_t tga_cmap_decode(const tga_t *tga, uint16_t *dst);
  * @param error The error code to convert.
  * @return A pointer to a static string describing the error.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * const char *msg = tga_error_stringify(result);
  * @endcode

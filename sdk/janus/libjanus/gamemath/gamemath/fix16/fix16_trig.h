@@ -29,7 +29,7 @@ __BEGIN_DECLS
 ///
 /// @return The sine of angle, in fix16_t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_sin(angle);
 /// @endcode
@@ -41,7 +41,7 @@ extern fix16_t fix16_sin(angle_t angle);
 ///
 /// @return The cosine of angle, in fix16_t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_cos(angle);
 /// @endcode
@@ -56,7 +56,7 @@ extern fix16_t fix16_cos(angle_t angle);
 ///
 /// @return The tangent of angle, in fix16_t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_tan(angle);
 /// @endcode
@@ -68,7 +68,7 @@ extern fix16_t fix16_tan(angle_t angle);
 /// @param[out] result_sin Where the sine result is written.
 /// @param[out] result_cos Where the cosine result is written.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_sincos(angle, &s, &c);
 /// @endcode
@@ -88,7 +88,7 @@ extern void fix16_sincos(angle_t angle, fix16_t *result_sin,
 ///
 /// @return The angle from the positive x-axis to the point (x, y), in angle_t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// angle_t a = fix16_atan2(dy, dx);
 /// @endcode

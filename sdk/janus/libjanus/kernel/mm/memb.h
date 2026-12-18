@@ -111,7 +111,8 @@ typedef struct memb {
 /// @brief Resets a block pool: clears all references and zeroes the backing memory.
 /// @details The pool's type, size, count, refs, and pool fields must already be set.
 /// @param memb Pointer to the block pool to initialize.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// memb_init(&my_pool);
@@ -124,7 +125,8 @@ void memb_init(memb_t *memb);
 /// @param block_count Number of unit blocks.
 /// @param block_size Size in bytes of each unit block.
 /// @return 0 on success.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// memb_t pool;
 /// char mem[64];
@@ -138,7 +140,8 @@ int memb_memb_init(memb_t *memb, void *pool, uint32_t block_count,
 /// @param block_size Size in bytes of each unit block.
 /// @param align Byte alignment for the pool memory.
 /// @return 0 on success.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// memb_t pool;
 /// memb_memb_alloc(&pool, 16, 32, 4);
@@ -148,7 +151,8 @@ int memb_memb_alloc(memb_t *memb, uint32_t block_count, uint32_t block_size,
 /// @brief Frees a MEMB's resources according to its type.
 /// @details STATIC does nothing; DYNAMIC frees pool; SET frees refs.
 /// @param memb Pointer to the block pool.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// memb_t pool;
 /// memb_memb_alloc(&pool, 4, 16, 4);
@@ -160,7 +164,8 @@ void memb_memb_free(memb_t *memb);
 /// @details Scans from next_index for a free block; returns NULL when full.
 /// @param memb Pointer to the block pool.
 /// @return Pointer to the block, or NULL if no free block exists.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// memb_init(&my_pool);
@@ -173,7 +178,8 @@ void *memb_alloc(memb_t *memb);
 /// @param memb Pointer to the block pool.
 /// @param count Number of contiguous blocks to allocate.
 /// @return Pointer to the first block, or NULL if no run is available.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// memb_init(&my_pool);
@@ -185,7 +191,8 @@ void *memb_contiguous_alloc(memb_t *memb, uint32_t count);
 /// @param memb Pointer to the block pool.
 /// @param addr Address of the block to free.
 /// @return 0 on success, -1 on error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// memb_init(&my_pool);
@@ -197,7 +204,8 @@ int memb_free(memb_t *memb, void *addr);
 /// @brief Returns the size in bytes of a single unit block.
 /// @param memb Pointer to the block pool.
 /// @return Block size in bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// uint32_t sz = memb_size_get(&my_pool);
@@ -206,7 +214,8 @@ uint32_t memb_size_get(const memb_t *memb);
 /// @brief Returns the total number of unit blocks in the pool.
 /// @param memb Pointer to the block pool.
 /// @return Total block count.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// uint32_t cap = memb_capacity_count_get(&my_pool);
@@ -215,7 +224,8 @@ uint32_t memb_capacity_count_get(const memb_t *memb);
 /// @brief Returns the number of currently allocated unit blocks.
 /// @param memb Pointer to the block pool.
 /// @return Count of allocated blocks.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// memb_init(&my_pool);
@@ -227,7 +237,8 @@ uint32_t memb_allocated_count_get(const memb_t *memb);
 /// @param memb Pointer to the block pool.
 /// @param addr Address to test.
 /// @return true if addr is within bounds, false otherwise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// MEMB(my_pool, char, 16, 4);
 /// bool ok = memb_bounds(&my_pool, my_pool.pool);

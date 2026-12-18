@@ -72,7 +72,7 @@ typedef struct xforms {
  * @param lookat The eye position (from), target position (to), up direction, and the output basis vectors (right, up,
  * forward).
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * math3d_lookat(&lookat);
  * @endcode
@@ -90,7 +90,7 @@ extern void math3d_lookat(const lookat_t *lookat);
 ///
 /// @return The distance, 16.16.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = math3d_view_distance_calc(320, DEG2ANGLE(90.0));
 /// @endcode
@@ -116,6 +116,12 @@ extern fix16_t math3d_view_distance_calc(int16_t screen_width,
 /// @param tan_half     The tangent of half the field of view, 16.16.
 ///
 /// @returns The distance, 16.16.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t tan_half = FIX16(0.6682);
+/// fix16_t dist = math3d_view_distance_tan_calc(320, tan_half);
+/// @endcode
 extern fix16_t math3d_view_distance_tan_calc(int16_t screen_width, fix16_t tan_half);
 
 /// @brief The distance from the eye to the screen for a field of view taken at its nearest step (#576).
@@ -136,6 +142,12 @@ extern fix16_t math3d_view_distance_tan_calc(int16_t screen_width, fix16_t tan_h
 /// @param step_shift   The step, a power of two: 3 to 16 (its half is a multiple of 4).
 ///
 /// @returns The distance, 16.16.
+///
+/// ### Example
+/// @code{.c}
+/// // a 320-dot screen seen across a quarter turn, the angle in steps of 8
+/// fix16_t distance = math3d_view_distance_fov_calc(320, DEG2ANGLE(90), 3);
+/// @endcode
 extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_angle, uint32_t step_shift);
 
 /// @brief Transforms a point through the view matrix and divides by depth for perspective projection, using the CPU's
@@ -148,7 +160,7 @@ extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_a
 /// @param point The point in world space, 16.16.
 /// @param[out] result The screen point and the depth scale.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// math3d_point_perspective_xform(&vm, dist, &pt, &xf);
 /// @endcode
@@ -176,6 +188,14 @@ extern void math3d_point_perspective_xform(const fix16_mat43_t *view_matrix,
 /// @param      view_distance The distance from the eye to the screen, 16.16.
 /// @param      view_point    The point in view space, 16.16.
 /// @param[out] result        The screen point and the scale.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t view_distance = FIX16(160.0);
+/// fix16_vec3_t view_point = { .x = FIX16(20.0), .y = FIX16(-20.0), .z = FIX16(100.0) };
+/// xform_t result;
+/// math3d_view_point_project(view_distance, &view_point, &result);
+/// @endcode
 extern void math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t *view_point, xform_t *result);
 
 /// @brief Transforms a point from view space to an orthographic screen projection, producing screen coordinates and a
@@ -186,7 +206,7 @@ extern void math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t 
 /// @param point The point in view space, 16.16.
 /// @param[out] result The screen point and the depth value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// math3d_point_orthographic_xform(&view, ortho_size, &point, &result);
 /// @endcode

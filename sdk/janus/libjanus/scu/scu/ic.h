@@ -322,6 +322,20 @@ typedef void (*scu_ic_ihr_t)(void);
 ///
 /// @param vector The vector number.
 /// @param ihr    The interrupt handler.
+///
+/// ### Example
+/// @code{.c}
+/// static void vblank_in(void)
+/// {
+/// 	// no rte: the BIOS's trampoline returns
+/// }
+///
+/// static void start(void)
+/// {
+/// 	// over Janus's own handler: only when the program must
+/// 	scu_ic_ihr_set(SCU_IC_INTERRUPT_VBLANK_IN, vblank_in);
+/// }
+/// @endcode
 extern void scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr);
 
 /// @brief Clear the interrupt handler for the specified SCU related interrupt.
@@ -333,6 +347,12 @@ extern void scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr);
 /// for each interrupt, see @ref SCU_IC_HELPERS.
 ///
 /// @param vector The vector number.
+///
+/// ### Example
+/// @code{.c}
+/// // only when no helper of SCU_IC_HELPERS clears this vector
+/// scu_ic_ihr_clear(SCU_IC_INTERRUPT_SPRITE_END);
+/// @endcode
 static inline void __always_inline
 scu_ic_ihr_clear(scu_ic_interrupt_t vector)
 {
@@ -349,6 +369,11 @@ scu_ic_ihr_clear(scu_ic_interrupt_t vector)
 /// the program, as @ref scu_ic_ihr_set does.
 /// @return The handler set for @p vector through scu_ic_ihr_set(), or what the BIOS's table holds when
 /// none was.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_ihr_t handler = scu_ic_ihr_get(SCU_IC_INTERRUPT_VBLANK_IN); // never called from C
+/// @endcode
 extern scu_ic_ihr_t scu_ic_ihr_get(scu_ic_interrupt_t vector);
 
 /// @brief Write a mask value the SCU I/O register @ref IMS.
@@ -356,6 +381,11 @@ extern scu_ic_ihr_t scu_ic_ihr_get(scu_ic_interrupt_t vector);
 /// @details This is a BIOS call.
 ///
 /// @param mask The 32-bit mask.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_mask_set(scu_ic_mask_get() | SCU_IC_MASK_SPRITE_END); // the sprite end masked, the others kept
+/// @endcode
 static inline void __always_inline
 scu_ic_mask_set(scu_ic_mask_t mask)
 {
@@ -412,6 +442,11 @@ scu_ic_mask_set(scu_ic_mask_t mask)
 ///
 /// @param and_mask The bitwise AND mask.
 /// @param or_mask  The bitwise OR mask.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_mask_chg(SCU_IC_MASK_ALL, SCU_IC_MASK_VBLANK_IN);
+/// @endcode
 static inline void __always_inline
 scu_ic_mask_chg(scu_ic_mask_t and_mask, scu_ic_mask_t or_mask)
 {
@@ -425,6 +460,14 @@ scu_ic_mask_chg(scu_ic_mask_t and_mask, scu_ic_mask_t or_mask)
 /// @details This is a BIOS call.
 ///
 /// @returns The 32-bit mask value.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_mask_t mask = scu_ic_mask_get();
+/// if ((mask & SCU_IC_MASK_SPRITE_END) != 0) {
+/// 	// the VDP1's sprite end interrupt is masked
+/// }
+/// @endcode
 static inline scu_ic_mask_t __always_inline
 scu_ic_mask_get(void)
 {
@@ -435,6 +478,14 @@ scu_ic_mask_get(void)
 
 /// @brief Obtain the 32-bit SCU @ref IST value.
 /// @returns The 32-bit SCU @ref IST value.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_status_reg_t ist = scu_ic_status_get();
+/// if (ist & SCU_IC_IST_VBLANK_IN) {
+/// 	// VBLANK-IN fired.
+/// }
+/// @endcode
 static inline scu_ic_status_reg_t __always_inline
 scu_ic_status_get(void)
 {
@@ -444,6 +495,11 @@ scu_ic_status_get(void)
 /// @brief Write to the SCU @ref IST register.
 ///
 /// @param value The 32-bit-value.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_status_set(SCU_IC_IST_VBLANK_IN | SCU_IC_IST_VBLANK_OUT);
+/// @endcode
 static inline void __always_inline
 scu_ic_status_set(scu_ic_status_reg_t value)
 {
@@ -457,6 +513,11 @@ scu_ic_status_set(scu_ic_status_reg_t value)
 ///
 /// @param and_mask The bitwise AND mask.
 /// @param or_mask  The bitwise OR mask.
+///
+/// ### Example
+/// @code{.c}
+/// scu_ic_status_chg(~SCU_IC_IST_TIMER_0, SCU_IC_IST_SOUND_REQUEST);
+/// @endcode
 static inline void __always_inline
 scu_ic_status_chg(scu_ic_status_reg_t and_mask, scu_ic_status_reg_t or_mask)
 {
@@ -478,6 +539,12 @@ scu_ic_status_chg(scu_ic_status_reg_t and_mask, scu_ic_status_reg_t or_mask)
 /// This is a BIOS call.
 ///
 /// @returns A read-only pointer to the priority table.
+///
+/// ### Example
+/// @code{.c}
+/// const scu_ic_priority_t *table = scu_ic_priority_table_get(); // an entry for each vector from 40H
+/// uint16_t sr_mask = table[SCU_IC_INTERRUPT_HBLANK_IN - SCU_IC_INTERRUPT_VBLANK_IN].sr_mask;
+/// @endcode
 static inline const scu_ic_priority_t * __always_inline
 scu_ic_priority_table_get(void)
 {
@@ -495,6 +562,14 @@ scu_ic_priority_table_get(void)
 /// This is a BIOS call.
 ///
 /// @param table Pointer to the priority table.
+///
+/// ### Example
+/// @code{.c}
+/// static scu_ic_priority_t table[32]; // the BIOS reads 128 bytes
+/// memcpy(table, scu_ic_priority_table_get(), sizeof table);
+/// table[SCU_IC_INTERRUPT_HBLANK_IN - SCU_IC_INTERRUPT_VBLANK_IN].sr_mask = 0x00F0; // SR's I3-I0 at 15
+/// scu_ic_priority_table_set(table);
+/// @endcode
 static inline void __always_inline
 scu_ic_priority_table_set(const scu_ic_priority_t *table)
 {

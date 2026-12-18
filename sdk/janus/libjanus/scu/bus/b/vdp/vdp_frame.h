@@ -3,9 +3,10 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      09-12-2026
- *    Modified:     14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
+ *    Modified:     18-12-2026 (0.4.1: an example for every function, #44);
+ *                  14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: with the registers by DMA, the rotation tables in the same transfer, #804)
  *                  16-12-2026 (0.4.0: vblank_in_outs; a V-blank-out that runs before the wait resumes counts, #835)
  *    Author:       Sebastian Toyos
@@ -206,15 +207,33 @@ typedef struct vdp_frame {
 /// FBCR written (Janus's VDP1 sync writes it, vdp_sync.c); no callbacks.
 /// @param frame The frame to initialize.
 /// @param fields V-blank-ins the frame lasts, 1 or more.
+///
+/// ### Example
+/// @code{.c}
+/// static vdp_frame_t frame;
+/// vdp_frame_init(&frame, 2);
+/// @endcode
 extern void vdp_frame_init(vdp_frame_t *frame, uint8_t fields);
 
 /// @brief The V-blank handlers use frame from now on: Janus's three V-blank callbacks (vdp_sync_vblank_in_set,
 /// vdp_sync_vblank_in_after_set, vdp_sync_vblank_out_set) are taken, with interrupts masked while they change.
 /// vblank_ins, vblank_outs and what is due start at 0.
 /// @param frame The frame whose V-blank handlers are taken.
+///
+/// ### Example
+/// @code{.c}
+/// static vdp_frame_t frame;
+/// vdp_frame_init(&frame, 2);
+/// vdp_frame_start(&frame);
+/// @endcode
 extern void vdp_frame_start(vdp_frame_t *frame);
 
 /// @brief Janus's three V-blank callbacks cleared: no step runs any more.
+///
+/// ### Example
+/// @code{.c}
+/// vdp_frame_stop();
+/// @endcode
 extern void vdp_frame_stop(void);
 
 /// @brief Ends the frame and waits for the next one's start, by the count (this file's head): reads the count and
@@ -226,6 +245,18 @@ extern void vdp_frame_stop(void);
 /// for no V-blank-in: the frame's last V-blank-in has come, it returns at this V blank's V-blank-out.
 /// @returns false when the frame was made up and the call returned at once.
 /// @param frame The frame to end and wait for.
+///
+/// ### Example
+/// @code{.c}
+/// static vdp_frame_t frame;
+/// vdp_frame_init(&frame, 2);
+/// frame.late = VDP_FRAME_LATE_MADE_UP;
+/// frame.late_fields = 1;
+/// vdp_frame_start(&frame);
+/// if (!vdp_frame_wait(&frame)) {
+/// 	// Late frame made up, returned at once.
+/// }
+/// @endcode
 extern bool vdp_frame_wait(vdp_frame_t *frame);
 
 /// @brief The program's work at the frame's end, called by @ref vdp_frame_wait right after it reads the count: a
@@ -233,6 +264,21 @@ extern bool vdp_frame_wait(vdp_frame_t *frame);
 /// @param frame The frame whose close callback is set.
 /// @param handler The callback called at the frame's end, or NULL.
 /// @param work The pointer passed to handler, or NULL.
+///
+/// ### Example
+/// @code{.c}
+/// static void frame_closed(void *work)
+/// {
+/// 	// the frame's end: what the program frees for it
+/// }
+///
+/// static void start(void)
+/// {
+/// 	static vdp_frame_t frame;
+/// 	vdp_frame_init(&frame, 2);
+/// 	vdp_frame_close_set(&frame, frame_closed, NULL);
+/// }
+/// @endcode
 extern void vdp_frame_close_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The program's callback at the end of each V-blank-in (step 5), from the interrupt, at after_mask. Set with
@@ -241,6 +287,21 @@ extern void vdp_frame_close_set(vdp_frame_t *frame, callback_handler_t handler, 
 /// @param frame The frame whose after callback is set.
 /// @param handler The callback called at each V-blank-in, or NULL.
 /// @param work The pointer passed to handler, or NULL.
+///
+/// ### Example
+/// @code{.c}
+/// static void after_vblank_in(void *work)
+/// {
+/// 	// at the end of each V-blank-in
+/// }
+///
+/// static void start(void)
+/// {
+/// 	static vdp_frame_t frame;
+/// 	vdp_frame_init(&frame, 2);
+/// 	vdp_frame_after_set(&frame, after_vblank_in, NULL);
+/// }
+/// @endcode
 extern void vdp_frame_after_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The program's work at every V-blank-out (step 8), after FBCR and the list, from the interrupt: work that
@@ -250,6 +311,22 @@ extern void vdp_frame_after_set(vdp_frame_t *frame, callback_handler_t handler, 
 /// @param frame The frame whose V-blank-out work is set.
 /// @param handler The work called at each V-blank-out, or NULL.
 /// @param work The pointer passed to handler, or NULL.
+///
+/// ### Example
+/// @code{.c}
+/// static void vblank_out(void *work)
+/// {
+/// 	// at each V-blank-out
+/// }
+///
+/// static void start(void)
+/// {
+/// 	static vdp_frame_t frame;
+/// 	vdp_frame_init(&frame, 1);
+/// 	vdp_frame_out_set(&frame, vblank_out, NULL);
+/// 	vdp_frame_start(&frame);
+/// }
+/// @endcode
 extern void vdp_frame_out_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The program's list hand-over at the V-blank-out after a frame's end that waited (step 7), after FBCR:
@@ -257,6 +334,22 @@ extern void vdp_frame_out_set(vdp_frame_t *frame, callback_handler_t handler, vo
 /// @param frame The frame whose list callback is set.
 /// @param handler The callback called at the V-blank-out after a wait, or NULL.
 /// @param work The pointer passed to handler, or NULL.
+///
+/// ### Example
+/// @code{.c}
+/// static void list(void *work)
+/// {
+/// 	// the frame's VDP1 list
+/// }
+///
+/// static void start(void)
+/// {
+/// 	static vdp_frame_t frame;
+/// 	vdp_frame_init(&frame, 1);
+/// 	vdp_frame_list_set(&frame, list, NULL);
+/// 	vdp_frame_start(&frame);
+/// }
+/// @endcode
 extern void vdp_frame_list_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
 
 /// @brief The registers' step now, outside the hand-over: the shadow to VDP2 as regs says (@ref vdp_frame_regs_t),
@@ -265,6 +358,11 @@ extern void vdp_frame_list_set(vdp_frame_t *frame, callback_handler_t handler, v
 /// @param level The SCU DMA level (0 to 2) when regs is VDP_FRAME_REGS_DMA.
 /// @param wait true to wait for the DMA transfer to finish.
 /// @chip VDP2 (180000H, the shadow's 144 words via CPU or SCU DMA).
+///
+/// ### Example
+/// @code{.c}
+/// vdp_frame_regs_send(VDP_FRAME_REGS_DMA, 2, true);
+/// @endcode
 extern void vdp_frame_regs_send(vdp_frame_regs_t regs, uint8_t level, bool wait);
 
 __END_DECLS

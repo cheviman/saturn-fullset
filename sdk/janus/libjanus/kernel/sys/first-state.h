@@ -5,9 +5,10 @@
  *                  resolution, the shadow written to the VDP2, the VDP1's command tables and registers, a program's
  *                  own function), run in the order given; and the data any program can take for it: a base state
  *                  and a cell set
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     18-12-2026 (0.2.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  09-12-2026
  *                  14-12-2026 (0.2.0: the TV mode's step may write TVMD at once with the display off, #568)
  *    Author:       Sebastian Toyos
  *
@@ -228,7 +229,8 @@ typedef struct first_state_step {
 /// @chip VDP1, VDP2 (VRAM, registers, command tables), system clock
 /// @param steps Array of steps to run in order.
 /// @param count Number of steps in the array.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// first_state_step_t s;
 /// s.kind = FIRST_STATE_VDP2_VRAM_CLEAR;

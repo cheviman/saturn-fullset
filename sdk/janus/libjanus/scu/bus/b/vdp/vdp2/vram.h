@@ -177,7 +177,8 @@ typedef struct vdp2_vram_cycp {
 /// @details The other RAMCTL bits keep their value; the control given is stored, not its address.
 /// With the coefficient table in colour RAM, colour RAM mode 1 must already be set.
 /// @param vram_ctl The coefficient table storage and the VRAM mode bank partitions to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_ctl_t vram_ctl = {0};
 /// vram_ctl.coeff_table = VDP2_VRAM_CTL_COEFF_TABLE_VRAM;
@@ -189,7 +190,8 @@ extern void vdp2_vram_control_set(const vdp2_vram_ctl_t *vram_ctl);
 /// @brief Sets the four 2-bit bank usage fields of the shadow RAM Control Register.
 /// @details The high byte is left as it is and nothing is written to the VDP2's registers here.
 /// @param vram_usage Each bank's use: a0, a1, b0 and b1, 2 bits each, from bit 0 up.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_usage_t usage = {0};
 /// usage.a1 = VDP2_VRAM_USAGE_TYPE_PND;
@@ -200,7 +202,8 @@ extern void vdp2_vram_usage_set(const vdp2_vram_usage_t *vram_usage);
 
 /// @brief The state's own cycle pattern words, for the caller to change.
 /// @return A pointer to the four shadow cycle pattern words (cyc).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_cycp_t *cycp = vdp2_vram_cycp_get();
 /// cycp->pt[0].raw = 0x00000000;
@@ -209,7 +212,8 @@ extern vdp2_vram_cycp_t *vdp2_vram_cycp_get(void);
 /// @brief Writes the four banks' cycle pattern words into the state's shadow registers.
 /// @details Only the shadow words are changed; the low 2 bits of the bank number pick each one.
 /// @param vram_cycp The four words, in the order A0, A1, B0 and B1.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_cycp_t cycp = {0};
 /// unsigned int i = 0;
@@ -219,7 +223,8 @@ extern vdp2_vram_cycp_t *vdp2_vram_cycp_get(void);
 extern void vdp2_vram_cycp_set(const vdp2_vram_cycp_t *vram_cycp);
 /// @brief Sets the four banks' cycle pattern words in the state's shadow registers to 0xFFFFFFFF.
 /// @details Only the shadow words change. The reset calls it.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_cycp_clear();
 /// @endcode
@@ -228,7 +233,8 @@ extern void vdp2_vram_cycp_clear(void);
 /// @brief The state's cycle pattern word of one bank, for the caller to change.
 /// @param bank Which bank; only its low 2 bits are used.
 /// @return A pointer to that bank's shadow cycle pattern word (cyc).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_cycp_bank_t *cycp_bank = vdp2_vram_cycp_bank_get(VDP2_VRAM_BANK_A0);
 /// cycp_bank->raw = 0x00000000;
@@ -238,7 +244,8 @@ extern vdp2_vram_cycp_bank_t *vdp2_vram_cycp_bank_get(vdp2_vram_bank_t bank);
 /// @details Only the shadow word is changed; the low 2 bits of the bank number pick it.
 /// @param bank Which bank: VDP2_VRAM_BANK_A0, A1, B0 or B1.
 /// @param cycp_bank The word to write; its raw field is copied.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_cycp_bank_t cycp_bank = {0};
 /// cycp_bank.raw = 0x00000000;
@@ -249,7 +256,8 @@ extern void vdp2_vram_cycp_bank_set(vdp2_vram_bank_t bank,
 /// @brief Sets one bank's cycle pattern word in the state's shadow registers to 0xFFFFFFFF.
 /// @param bank Which bank: VDP2_VRAM_BANK_A0, A1, B0 or B1; only its two low bits are read, as in the getter and the
 /// setter.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_vram_cycp_bank_clear(VDP2_VRAM_BANK_A0);
 /// @endcode

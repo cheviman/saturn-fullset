@@ -55,6 +55,14 @@ typedef void (*cpu_divu_ihr_t)(void);
 
 /// @brief Determine if an overflow has occurred.
 /// @returns `true` if an overflow has occurred. Otherwise, `false`.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_divu_32_32_set(1000, 0);
+/// if (cpu_divu_status_get()) {
+/// 	// the division overflowed: its quotient means nothing
+/// }
+/// @endcode
 static inline bool __always_inline
 cpu_divu_status_get(void)
 {
@@ -65,6 +73,13 @@ cpu_divu_status_get(void)
 
 /// @brief Obtain the quotient part at the end of a division operation.
 /// @returns The quotient.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_divu_32_32_set(1000, 7);
+/// // the program's own work while the DIVU divides
+/// uint32_t quotient = cpu_divu_quotient_get(); // 142
+/// @endcode
 static inline uint32_t __always_inline
 cpu_divu_quotient_get(void)
 {
@@ -75,6 +90,13 @@ cpu_divu_quotient_get(void)
 
 /// @brief Obtain the remainder part at the end of a division operation.
 /// @returns The remainder.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_divu_32_32_set(1000, 7);
+/// // the program's own work while the DIVU divides
+/// uint32_t remainder = cpu_divu_remainder_get(); // 6
+/// @endcode
 static inline uint32_t __always_inline
 cpu_divu_remainder_get(void)
 {
@@ -87,8 +109,18 @@ cpu_divu_remainder_get(void)
 ///
 /// @details The results are fetched using @ref cpu_divu_quotient_get.
 ///
-/// @param dividendh, dividendl The dividend.
-/// @param divisor              The divisor.
+/// @param dividendh The dividend's upper 32 bits.
+/// @param dividendl The dividend's lower 32 bits: writing it starts the division.
+/// @param divisor   The divisor.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t dh, dl;
+/// cpu_divu_fix16_split(FIX16(3.5), &dh, &dl);
+/// cpu_divu_64_32_set(dh, dl, FIX16(1.5));
+/// // the program's own work while the DIVU divides
+/// fix16_t quotient = (fix16_t)cpu_divu_quotient_get(); // 3.5 / 1.5 in fix16
+/// @endcode
 static inline void __always_inline
 cpu_divu_64_32_set(uint32_t dividendh, uint32_t dividendl, uint32_t divisor)
 {
@@ -106,6 +138,13 @@ cpu_divu_64_32_set(uint32_t dividendh, uint32_t dividendl, uint32_t divisor)
 ///
 /// @param dividend The dividend.
 /// @param divisor  The divisor.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_divu_32_32_set(100, 7);
+/// // the program's own work while the DIVU divides
+/// uint32_t quotient = cpu_divu_quotient_get(); // 14
+/// @endcode
 static inline void __always_inline
 cpu_divu_32_32_set(uint32_t dividend, uint32_t divisor)
 {
@@ -121,7 +160,14 @@ cpu_divu_32_32_set(uint32_t dividend, uint32_t divisor)
 /// @details Both @p dh and @p dl must not be `NULL`.
 ///
 /// @param[in]  dividend The dividend to be split.
-/// @param[out] dh, dl   The upper and lower 32-bits of the dividend, respectively.
+/// @param[out] dh       The dividend's upper 32 bits.
+/// @param[out] dl       The dividend's lower 32 bits.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t dh, dl;
+/// cpu_divu_fix16_split(FIX16(3.5), &dh, &dl); // the dividend's two words for cpu_divu_64_32_set
+/// @endcode
 static inline void __always_inline
 cpu_divu_fix16_split(fix16_t dividend, uint32_t *dh, uint32_t *dl)
 {
@@ -137,6 +183,13 @@ cpu_divu_fix16_split(fix16_t dividend, uint32_t *dh, uint32_t *dl)
 ///
 /// @param dividend The dividend.
 /// @param divisor  The divisor.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_divu_fix16_set(FIX16(10.0), FIX16(3.0));
+/// // the program's own work while the DIVU divides
+/// fix16_t quotient = (fix16_t)cpu_divu_quotient_get();
+/// @endcode
 static inline void __always_inline
 cpu_divu_fix16_set(fix16_t dividend, fix16_t divisor)
 {
@@ -149,6 +202,11 @@ cpu_divu_fix16_set(fix16_t dividend, fix16_t divisor)
 
 /// @brief Obtain the interrupt priority level for CPU-DIVU.
 /// @returns The interrupt priority level ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t level = cpu_divu_interrupt_priority_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_divu_interrupt_priority_get(void)
 {
@@ -160,6 +218,11 @@ cpu_divu_interrupt_priority_get(void)
 /// @brief Set the interrupt priority level for CPU-DIVU.
 ///
 /// @param priority The priority ranging from `0` to `15`.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_divu_interrupt_priority_set(1);
+/// @endcode
 static inline void __always_inline
 cpu_divu_interrupt_priority_set(uint8_t priority)
 {
@@ -184,6 +247,19 @@ cpu_divu_interrupt_priority_set(uint8_t priority)
 /// @param ihr The interrupt handler.
 ///
 /// @see cpu_divu_ovfi_clear
+///
+/// ### Example
+/// @code{.c}
+/// static void divu_overflow(void)
+/// {
+/// 	// a division overflowed
+/// }
+///
+/// static void start(void)
+/// {
+/// 	cpu_divu_ovfi_set(divu_overflow);
+/// }
+/// @endcode
 extern void cpu_divu_ovfi_set(cpu_divu_ihr_t ihr);
 
 /// @}

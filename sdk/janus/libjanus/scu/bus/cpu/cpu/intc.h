@@ -144,6 +144,20 @@ typedef void (*cpu_intc_ihr_t)(void);
 ///
 /// @param vector The vector number.
 /// @param ihr    The interrupt handler.
+///
+/// ### Example
+/// @code{.c}
+/// static void __interrupt_handler break_handler(void)
+/// {
+/// 	// the UBC's break
+/// }
+///
+/// static void start(void)
+/// {
+/// 	// only when no helper of CPU_INTC_HELPERS sets this vector
+/// 	cpu_intc_ihr_set(CPU_INTC_INTERRUPT_BREAK, break_handler);
+/// }
+/// @endcode
 static inline void __always_inline
 cpu_intc_ihr_set(cpu_intc_interrupt_t vector, cpu_intc_ihr_t ihr)
 {
@@ -164,6 +178,12 @@ cpu_intc_ihr_set(cpu_intc_interrupt_t vector, cpu_intc_ihr_t ihr)
 /// for each interrupt, see @ref CPU_INTC_HELPERS.
 ///
 /// @param vector The vector number.
+///
+/// ### Example
+/// @code{.c}
+/// // the slave's table: the vector plus CPU_INTC_INTERRUPT_SLAVE_BASE
+/// cpu_intc_ihr_clear(CPU_INTC_INTERRUPT_SCI_RXI + CPU_INTC_INTERRUPT_SLAVE_BASE);
+/// @endcode
 static inline void __always_inline
 cpu_intc_ihr_clear(cpu_intc_interrupt_t vector)
 {
@@ -180,6 +200,11 @@ cpu_intc_ihr_clear(cpu_intc_interrupt_t vector)
 /// @param vector The vector number.
 /// @return The handler the BIOS's vector table holds for @p vector, from the BIOS routine whose address
 /// is kept at 0x06000314.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_intc_ihr_t handler = cpu_intc_ihr_get(CPU_INTC_INTERRUPT_BREAK);
+/// @endcode
 static inline cpu_intc_ihr_t __always_inline
 cpu_intc_ihr_get(cpu_intc_interrupt_t vector)
 {
@@ -191,6 +216,11 @@ cpu_intc_ihr_get(cpu_intc_interrupt_t vector)
 /// @brief Obtain the interrupt priority level `I` mask bits from the `sr`
 /// register.
 /// @returns The interrupt priority level `I` mask bits from the `sr` register.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t mask = cpu_intc_mask_get();
+/// @endcode
 static inline uint8_t __always_inline
 cpu_intc_mask_get(void)
 {
@@ -203,6 +233,11 @@ cpu_intc_mask_get(void)
 /// @brief Set the interrupt priority level.
 ///
 /// @param mask The interrupt priority level.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_intc_mask_set(3); // only the interrupts above level 3 come in
+/// @endcode
 static inline void __always_inline
 cpu_intc_mask_set(uint8_t mask)
 {
@@ -217,6 +252,11 @@ cpu_intc_mask_set(uint8_t mask)
 
 /// @brief Obtain the value of the 2-byte value of the @ref IPRA I/O register.
 /// @returns The 2-byte value of the @ref IPRA I/O register.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t ipra = cpu_intc_priority_a_get();
+/// @endcode
 static inline uint16_t __always_inline
 cpu_intc_priority_a_get(void)
 {
@@ -227,6 +267,11 @@ cpu_intc_priority_a_get(void)
 
 /// @brief Obtain the value of the 2-byte value of the @ref IPRB I/O register.
 /// @returns The 2-byte value of the @ref IPRB I/O register.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t iprb = cpu_intc_priority_b_get();
+/// @endcode
 static inline uint16_t __always_inline
 cpu_intc_priority_b_get(void)
 {
@@ -238,6 +283,14 @@ cpu_intc_priority_b_get(void)
 /// @brief Write a 2-byte value to the @ref IPRA I/O register.
 ///
 /// @param ipra The value to write to.
+///
+/// ### Example
+/// @code{.c}
+/// // IPRA's fields are the on-chip modules' levels: each module's own setter writes its field alone
+/// // (cpu_divu_interrupt_priority_set, cpu_dmac_interrupt_priority_set, cpu_wdt_interrupt_priority_set)
+/// const uint16_t ipra = cpu_intc_priority_a_get();
+/// cpu_intc_priority_a_set(ipra);
+/// @endcode
 static inline void __always_inline
 cpu_intc_priority_a_set(uint16_t ipra)
 {
@@ -249,6 +302,14 @@ cpu_intc_priority_a_set(uint16_t ipra)
 /// @brief Write a 2-byte value to the @ref IPRB I/O register.
 ///
 /// @param iprb The value to write to.
+///
+/// ### Example
+/// @code{.c}
+/// // IPRB's fields are the on-chip modules' levels: cpu_sci_interrupt_priority_set and
+/// // cpu_frt_interrupt_priority_set write theirs alone
+/// const uint16_t iprb = cpu_intc_priority_b_get();
+/// cpu_intc_priority_b_set(iprb);
+/// @endcode
 static inline void __always_inline
 cpu_intc_priority_b_set(uint16_t iprb)
 {

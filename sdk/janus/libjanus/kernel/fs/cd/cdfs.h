@@ -114,7 +114,8 @@ typedef void (*cdfs_filelist_walk_t)(cdfs_filelist_t *filelist,
 /// @brief Rounds a byte length up to the next whole number of 2048-byte CD sectors.
 /// @param length Byte length to round up.
 /// @return The number of 2048-byte sectors needed to hold length bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint32_t length = 5000u;
 /// uint32_t sectors = cdfs_sector_count_round(length);
@@ -128,7 +129,8 @@ cdfs_sector_count_round(uint32_t length)
 /// @brief Initializes the CDFS subsystem with the default configuration.
 /// @details Calls cdfs_config_default_set(), which installs the built-in
 /// sector-read function and the default sector buffer pool.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cdfs_init();
 /// @endcode
@@ -139,7 +141,8 @@ extern void cdfs_init(void);
 /// config->sector_count must be greater than zero. The configuration is copied
 /// into module state and the sector buffer pointer is set to config->sectors.
 /// @param config Pointer to the configuration to install.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static sector_buffer_t sectors[4];
 /// cdfs_config_t cfg = { .sector_read = cdfs_sector_read, .sectors = sectors, .sector_count = 4 };
@@ -149,7 +152,8 @@ extern void cdfs_config_set(const cdfs_config_t *config);
 
 /// @brief Restores the default CDFS configuration.
 /// @details Calls cdfs_config_set() with the built-in configuration.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cdfs_config_default_set();
 /// @endcode
@@ -161,7 +165,8 @@ extern void cdfs_config_default_set(void);
 /// @param filelist File list to initialize.
 /// @param entries Entry pool that backs the file list.
 /// @param count Number of entries in the pool, clamped to the maximum.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static cdfs_filelist_entry_t pool[16];
 /// cdfs_filelist_t flist;
@@ -174,7 +179,8 @@ extern void cdfs_filelist_init(cdfs_filelist_t *filelist,
 /// @details count is clamped to the maximum entry count before the allocation.
 /// @param count Number of entries to allocate, clamped to the maximum.
 /// @return Pointer to the allocated entries, or NULL if malloc fails.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cdfs_filelist_entry_t *entries = cdfs_entries_alloc(32);
 /// @endcode
@@ -182,7 +188,8 @@ extern cdfs_filelist_entry_t *cdfs_entries_alloc(int32_t count);
 /// @brief Frees a file-list entry pool returned by cdfs_entries_alloc.
 /// @details entries must be non-NULL.
 /// @param entries Pointer to the entry pool to free.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cdfs_filelist_entry_t *entries = cdfs_entries_alloc(1);
 /// cdfs_entries_free(entries);
@@ -193,7 +200,8 @@ extern void cdfs_entries_free(cdfs_filelist_entry_t *entries);
 /// @details filelist must be non-NULL. Walks the root directory with the
 /// configured sector_read function and fills the list through the read walker.
 /// @param filelist File list to fill with the root directory's entries.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static cdfs_filelist_entry_t pool[16];
 /// cdfs_filelist_t flist;
@@ -206,7 +214,8 @@ extern void cdfs_filelist_root_read(cdfs_filelist_t *filelist);
 /// from FAD to LBA and that directory is walked with the configured sector_read.
 /// @param filelist File list to fill with the directory's entries.
 /// @param root_entry Entry whose directory is read.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static cdfs_filelist_entry_t pool[16];
 /// cdfs_filelist_t flist;
@@ -225,7 +234,8 @@ extern void cdfs_filelist_read(cdfs_filelist_t *filelist,
 /// @param filelist_entry Entry whose directory is walked, or NULL for the root.
 /// @param walker Callback called for each directory entry found.
 /// @param args Opaque pointer passed through to walker.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static cdfs_filelist_entry_t pool[16];
 /// cdfs_filelist_t flist;
@@ -242,7 +252,8 @@ extern void cdfs_filelist_walk(cdfs_filelist_t *filelist,
 /// @chip CD block, through cd_block_sector_read()
 /// @param sector Logical block address (LBA) of the sector to read.
 /// @param sector_buffer Buffer that receives the sector's data.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// sector_buffer_t buf;
 /// cdfs_sector_read(16, &buf);
@@ -275,7 +286,8 @@ typedef struct {
 /// @param entry On success, filled with the found entry's type, starting_fad and size.
 /// @return 0 on success, -ENOENT when not found, -ENOTDIR when a component is not
 /// a directory, -ENAMETOOLONG when a component is too long, or -EIO on a read error.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cdfs_path_entry_t pe;
 /// int rc = cdfs_path_find("/DATA/FILE.BIN", &pe);

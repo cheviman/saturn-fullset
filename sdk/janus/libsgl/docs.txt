@@ -3,9 +3,11 @@
 #	              from libsgl's own code and README: what each is, which of our calls it goes to, its SGL
 #	              exceptions. Nothing here comes from Sega's material (docs/cleanroom.md); a name libsgl has no
 #	              body for says only what its prototype shows.
-#	Version:      0.1.1
+#	Version:      0.1.3
 #	Created:      13-12-2026
-#	Modified:     15-12-2026 (0.1.2: slTransferEntry's @return); 14-12-2026 (0.1.1: slTransferEntry's block, #788)
+#	Modified:     18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867; an
+#	              example for every function, #44);
+#	              15-12-2026 (0.1.2: slTransferEntry's @return); 14-12-2026 (0.1.1: slTransferEntry's block, #788)
 #	Author:       Sebastian Toyos
 #
 #	Each block, "@@ <name>" and its text, becomes the /** */ comment above the declaration (a member is
@@ -208,25 +210,59 @@ Declared under SGL's name in sega_cdc.h (the cd module), taking an int32_t, an i
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern int32_t arg2;
+extern int32_t arg3;
+extern int32_t arg4;
+int32_t result = CDC_CdInit(arg1, arg2, arg3, arg4);
+@endcode
+
 @@ CDC_CdPlay
 Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPly *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern CdcPly arg1[]; // the program's own
+int32_t result = CDC_CdPlay(arg1);
+@endcode
 
 @@ CDC_CdSeek
 Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPos *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CdcPos arg1[]; // the program's own
+int32_t result = CDC_CdSeek(arg1);
+@endcode
+
 @@ CDC_GetCurStat
 Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcStat *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CdcStat arg1[]; // the program's own
+int32_t result = CDC_GetCurStat(arg1);
+@endcode
+
 @@ CDC_TgetToc
 Declared under SGL's name in sega_cdc.h (the cd module), taking an uint32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint32_t arg1[]; // the program's own
+int32_t result = CDC_TgetToc(arg1);
+@endcode
 
 @@ GFS_ERR_ALIGN
 The value -21: a GFS error code; libsgl's code doesn't use it.
@@ -863,69 +899,188 @@ Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn and an i
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1;
+int32_t result = GFS_ByteToSct(file, arg1);
+@endcode
+
 @@ GFS_Close
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern GfsHn file; // the program's own
+GFS_Close(file);
+@endcode
 
 @@ GFS_Fread
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1;
+extern uint8_t arg2[];
+extern int32_t arg3;
+int32_t result = GFS_Fread(file, arg1, arg2, arg3);
+@endcode
+
 @@ GFS_GetDirInfo
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirId *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern GfsDirId arg2[];
+int32_t result = GFS_GetDirInfo(arg1, arg2);
+@endcode
+
 @@ GFS_GetFileInfo
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t *, an int32_t * and an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1[];
+extern int32_t arg2[];
+extern int32_t arg3[];
+extern int32_t arg4[];
+GFS_GetFileInfo(file, arg1, arg2, arg3, arg4);
+@endcode
+
 @@ GFS_GetFileSize
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t * and an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1[];
+extern int32_t arg2[];
+extern int32_t arg3[];
+GFS_GetFileSize(file, arg1, arg2, arg3);
+@endcode
 
 @@ GFS_Init
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, a void * and a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern uint8_t arg2[];
+extern GfsDirTbl arg3[];
+int32_t result = GFS_Init(arg1, arg2, arg3);
+@endcode
+
 @@ GFS_IsEof
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern GfsHn file; // the program's own
+bool result = GFS_IsEof(file);
+@endcode
 
 @@ GFS_Load
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, an int32_t, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern int32_t arg2;
+extern uint8_t arg3[];
+extern int32_t arg4;
+int32_t result = GFS_Load(arg1, arg2, arg3, arg4);
+@endcode
+
 @@ GFS_LoadDir
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern GfsDirTbl arg2[];
+int32_t result = GFS_LoadDir(arg1, arg2);
+@endcode
 
 @@ GFS_NameToId
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern int8_t arg1[]; // the program's own
+int32_t result = GFS_NameToId(arg1);
+@endcode
+
 @@ GFS_Open
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A gfshn; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern int32_t arg1; // the program's own
+GfsHn result = GFS_Open(arg1);
+@endcode
 
 @@ GFS_Seek
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1;
+extern int32_t arg2;
+int32_t result = GFS_Seek(file, arg1, arg2);
+@endcode
+
 @@ GFS_SetDir
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern GfsDirTbl arg1[]; // the program's own
+int32_t result = GFS_SetDir(arg1);
+@endcode
+
 @@ GFS_Tell
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern GfsHn file; // the program's own
+int32_t result = GFS_Tell(file);
+@endcode
 
 @@ INT_MSK_DSP
 The value 32, an integer constant named INT_MSK_DSP in sega_int.h; libsgl's code doesn't use it.
@@ -995,42 +1150,110 @@ Declared under SGL's name in sega_snd.h (the sound module), taking a SndEfctBnkN
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern SndEfctBnkNum arg1; // the program's own
+SndRet result = SND_ChgEfct(arg1);
+@endcode
+
 @@ SND_ChgMap
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndAreaMap. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern SndAreaMap arg1; // the program's own
+SndRet result = SND_ChgMap(arg1);
+@endcode
+
 @@ SND_GetAnlHzVl
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdHzSrVl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern SndCdHzSrVl arg1[]; // the program's own
+SND_GetAnlHzVl(arg1);
+@endcode
 
 @@ SND_GetAnlTlVl
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdVlAnl * and a SndCdVlAnl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern SndCdVlAnl arg1[];
+extern SndCdVlAnl arg2[];
+SND_GetAnlTlVl(arg1, arg2);
+@endcode
+
 @@ SND_Init
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndIniDt *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern SndIniDt arg1[]; // the program's own
+SND_Init(arg1);
+@endcode
+
 @@ SND_MoveData
 Declared under SGL's name in sega_snd.h (the sound module), taking an uint16_t *, an uint32_t, an uint16_t and an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern uint16_t arg1[];
+extern uint32_t arg2;
+extern uint16_t arg3;
+extern uint16_t arg4;
+SND_MoveData(arg1, arg2, arg3, arg4);
+@endcode
 
 @@ SND_SetCdDaLev
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndLev and a SndLev. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern SndLev arg1;
+extern SndLev arg2;
+SndRet result = SND_SetCdDaLev(arg1, arg2);
+@endcode
+
 @@ SND_SetCdDaPan
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndPan and a SndPan. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern SndPan arg1;
+extern SndPan arg2;
+SndRet result = SND_SetCdDaPan(arg1, arg2);
+@endcode
 
 @@ SND_StartVlAnl
 Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+SndRet result = SND_StartVlAnl();
+@endcode
+
 @@ SND_StopVlAnl
 Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+SndRet result = SND_StopVlAnl();
+@endcode
 
 @@ StmHn
 A handle to a stream object, defined as a pointer to StmObj.
@@ -1086,8 +1309,18 @@ A member of struct stmobj of type uint8_t, named svrstat; libsgl's code doesn't 
 @@ SYS_CheckTrack
 Checks that the disc has the CD-DA track given (spec/sgl/system.md, #561). It ends the file transfer that may be going on (commands 75H and 06H) and reads the disc's table of contents (02H, then 06H). When the track is there as audio it moves the pickup to its index 0 (11H, 1100 0200 0000 0000 for track 2) and returns; when it isn't, it leaves for the BIOS's CD player as SYS_Exit does and doesn't return. Janus's cd_block_cdda_track_cue() and cd_block_cd_player_exit(). A data track doesn't count as there, and an argument outside 1 to 99 leaves as an absent track does: neither is measured.
 
+### Example
+@code{.c}
+SYS_CheckTrack(2); // returns only when the disc has CD-DA track 2
+@endcode
+
 @@ SYS_Exit
 Leaves the program for the BIOS's CD player and doesn't come back (spec/sgl/system.md, #561): it writes 0BE1 to HIRQ, sends 00H, 04H with its parameters at 0 and 75H, then runs the BIOS's CD player. Janus's cd_block_cd_player_exit(). The argument isn't passed on: what it means to the BIOS isn't measured, and 0 and 1 end in the same picture.
+
+### Example
+@code{.c}
+SYS_Exit(0); // to the BIOS's CD player; doesn't come back
+@endcode
 
 @@ CPK_15WORK_BSIZE
 The value 0x21CC (8652): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
@@ -1682,75 +1915,203 @@ A member of CpkWork of type uint32_t[4096], named code_book; a code book array; 
 @@ CPK_CompleteDisp
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_CompleteDisp(movie);
+@endcode
+
 @@ CPK_CreateGfsMovie
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkCreatePara * and a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A cpkhn; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkCreatePara arg1[];
+extern GfsHn file;
+CpkHn result = CPK_CreateGfsMovie(arg1, file);
+@endcode
+
 @@ CPK_DestroyGfsMovie
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_DestroyGfsMovie(movie);
+@endcode
 
 @@ CPK_GetHeader
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A cpkheader *; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CpkHeader * result = CPK_GetHeader(movie);
+@endcode
+
 @@ CPK_GetPlayStatus
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A cpkplaystatus; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CpkPlayStatus result = CPK_GetPlayStatus(movie);
+@endcode
 
 @@ CPK_GetTime
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+int32_t result = CPK_GetTime(movie);
+@endcode
+
 @@ CPK_Init
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+bool result = CPK_Init();
+@endcode
 
 @@ CPK_IsDispTime
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+bool result = CPK_IsDispTime(movie);
+@endcode
+
 @@ CPK_Pause
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkPauseCmd. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern CpkPauseCmd arg1;
+bool result = CPK_Pause(movie, arg1);
+@endcode
 
 @@ CPK_PreloadHeader
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+int32_t result = CPK_PreloadHeader(movie);
+@endcode
+
 @@ CPK_SetColor
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkColorType. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern CpkColorType arg1;
+CPK_SetColor(movie, arg1);
+@endcode
 
 @@ CPK_SetDecodeAddr
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern uint8_t arg1[];
+extern int32_t arg2;
+CPK_SetDecodeAddr(movie, arg1, arg2);
+@endcode
+
 @@ CPK_SetPan
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern int32_t arg1;
+CPK_SetPan(movie, arg1);
+@endcode
 
 @@ CPK_SetSpeed
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, an int32_t and a bool. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern int32_t arg1;
+extern bool arg2;
+CPK_SetSpeed(movie, arg1, arg2);
+@endcode
+
 @@ CPK_SetVolume
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern int32_t arg1;
+CPK_SetVolume(movie, arg1);
+@endcode
 
 @@ CPK_Start
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_Start(movie);
+@endcode
+
 @@ CPK_Stop
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_Stop(movie);
+@endcode
 
 @@ CPK_Task
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_Task(movie);
+@endcode
+
 @@ CPK_VblIn
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+CPK_VblIn();
+@endcode
 
 @@ CC_EXT
 The value 0x400 (1024), a constant of sl_def.h; libsgl's code doesn't use it.
@@ -2781,7 +3142,7 @@ A pointer libsgl defines, to the Z buffer SGL's draw list uses for depth. list.c
 @@ DMA_ScuMemCopy
 Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and waits for the transfer to finish. Goes to Janus's scu_dma_transfer() and scu_dma_transfer_wait().
 
-@par Example
+### Example
 @code{.c}
 DMA_ScuMemCopy(dest, source, 256);
 @endcode
@@ -2789,7 +3150,7 @@ DMA_ScuMemCopy(dest, source, 256);
 @@ sl16MapRA
 Maps a 16-bytes-per-unit rotation map for RBG0 plane A. The layout argument points to 16 bytes describing the map. Goes to libsgl's _sgl_map_rotation_16() on VDP2_SCRN_RBG0_PA with MPABRA and VDP2_FIELDS_MPOFR_RA_SHIFT.
 
-@par Example
+### Example
 @code{.c}
 sl16MapRA(map_layout);
 @endcode
@@ -2799,7 +3160,7 @@ Maps a 16-bytes-per-unit rotation map for RBG0 plane B. The layout argument poin
 
 SGL exception: the first byte of layout is taken as a signed number for the map offset, where sl16MapRA takes it as unsigned; measured against scroll.md, the same 16 bytes leave MPOFR different between the two calls.
 
-@par Example
+### Example
 @code{.c}
 sl16MapRB(map_layout);
 @endcode
@@ -2807,7 +3168,7 @@ sl16MapRB(map_layout);
 @@ sl1MapRA
 Maps a 1-bytes-per-unit rotation map for RBG0 plane A. The map argument points to the map data. Goes to libsgl's _sgl_map_rotation_1() on VDP2_SCRN_RBG0_PA with MPABRA and VDP2_FIELDS_MPOFR_RA_SHIFT.
 
-@par Example
+### Example
 @code{.c}
 sl1MapRA(map_data);
 @endcode
@@ -2815,7 +3176,7 @@ sl1MapRA(map_data);
 @@ sl1MapRB
 Maps a 1-bytes-per-unit rotation map for RBG0 plane B. The map argument points to the map data. Goes to libsgl's _sgl_map_rotation_1() on VDP2_SCRN_RBG0_PB with MPABRB and VDP2_FIELDS_MPOFR_RB_SHIFT.
 
-@par Example
+### Example
 @code{.c}
 sl1MapRB(map_data);
 @endcode
@@ -2825,7 +3186,7 @@ Sets the palette number for a bit-map screen's palette byte. The number names th
 
 SGL exception: a field is ORed and never cleared, so bits 5 and 4 take the argument's only where the register already has them; a byte that has them keeps them. For numbers past the register range the write goes past the field with _sgl_byte_past().
 
-@par Example
+### Example
 @code{.c}
 slBMPalette(0, 3);
 @endcode
@@ -2833,7 +3194,7 @@ slBMPalette(0, 3);
 @@ slBack1ColSet
 Sets the background colour at a VRAM address. The address argument gives the word address and the color argument is the RGB555 value written as one longword together with BKTAU and BKTAL. Goes to Janus's vdp2_scrn_back_color_address_set().
 
-@par Example
+### Example
 @code{.c}
 slBack1ColSet((void *)0x00E00000, 0x7BEF);
 @endcode
@@ -2843,7 +3204,7 @@ Sets up NBG0 as a bit-map screen. The type argument gives the colour count, the 
 
 SGL exception: the arguments' bits past the normal field range are ORed into CHCTLA, and the whole address is written to MPOFN, both beyond what Janus's calls alone write.
 
-@par Example
+### Example
 @code{.c}
 slBitMapNbg0(3, 2, bitmap_vram);
 @endcode
@@ -2853,7 +3214,7 @@ Sets up NBG1 as a bit-map screen. The type argument gives the colour count, the 
 
 SGL exception: the arguments shifted to the high byte have their bits past the normal field range ORed into CHCTLA, and the whole address is written to MPOFN, both beyond what Janus's calls alone write.
 
-@par Example
+### Example
 @code{.c}
 slBitMapNbg1(3, 2, bitmap_vram);
 @endcode
@@ -2863,7 +3224,7 @@ Sets up RBG0 as a bit-map screen. The type argument gives the colour count, the 
 
 SGL exception: the arguments shifted to the high byte have their bits past RBG0's fields ORed into CHCTLB and bit 11 cleared, and MPOFR is written with the whole address from bit 17 on, all 16 bits, beyond what Janus's calls alone write.
 
-@par Example
+### Example
 @code{.c}
 slBitMapRbg0(3, 2, bitmap_vram);
 @endcode
@@ -2873,7 +3234,7 @@ Applies the current matrix to the point (x, y, z) and writes the result into out
 
 @return The address of out cast to FIXED.
 
-@par Example
+### Example
 @code{.c}
 slCalcPoint(0x10000, 0x20000, 0x30000, result); // 1.0, 2.0, 3.0
 @endcode
@@ -2883,7 +3244,7 @@ Applies the current matrix's rotation to the vector src (no translation) and wri
 
 @return The address of dst cast to FIXED.
 
-@par Example
+### Example
 @code{.c}
 slCalcVector(src, dst);
 @endcode
@@ -2893,7 +3254,7 @@ Sets the character control for NBG0. The type argument gives the colour count an
 
 SGL exception: CHCTLA's low byte is written whole by SGL, including bit 7, beyond what Janus's call alone writes.
 
-@par Example
+### Example
 @code{.c}
 slCharNbg0(3, 2);
 @endcode
@@ -2903,7 +3264,7 @@ Sets the character control for NBG1. The type argument gives the colour count an
 
 SGL exception: CHCTLA's high byte is written whole by SGL, so the colour count's third bit, which NBG1 does not have, reaches bit 14, and bit 15 takes the byte's bit 7, beyond what Janus's call alone writes.
 
-@par Example
+### Example
 @code{.c}
 slCharNbg1(2, 2);
 @endcode
@@ -2913,7 +3274,7 @@ Sets the character control for NBG2. The type argument gives the colour count an
 
 SGL exception: CHCTLB's bits 3 to 0 are written whole by SGL, the type 3 bits right ORed with the size, so the type's bit 3 lands on N2CHSZ, and nothing of the previous value stays, beyond what Janus's call alone writes.
 
-@par Example
+### Example
 @code{.c}
 slCharNbg2(1, 2);
 @endcode
@@ -2923,7 +3284,7 @@ Sets the character control for NBG3. The type argument gives the colour count an
 
 SGL exception: CHCTLB's bits 7 to 4 are written whole by SGL, the type 1 bit left ORed with the size 4 bits left, so the type's bit 3 and the size's bit 1 land on NBG3's own, and nothing of the previous value stays, beyond what Janus's call alone writes.
 
-@par Example
+### Example
 @code{.c}
 slCharNbg3(1, 2);
 @endcode
@@ -2933,7 +3294,7 @@ Sets the character control for RBG0. The type argument gives the colour count an
 
 SGL exception: CHCTLB's high byte is written whole by SGL, so the bit-map size's high bit, which RBG0 does not have, reaches bit 11, and bit 15 takes the byte's bit 7, beyond what Janus's call alone writes.
 
-@par Example
+### Example
 @code{.c}
 slCharRbg0(1, 1);
 @endcode
@@ -2945,7 +3306,7 @@ Whether the peripherals are read with INTBACK at every frame: true as slInitSyst
 
 Goes to Janus's smpc_peripheral_intback_enabled() (#561).
 
-@par Example
+### Example
 @code{.c}
 if (slCheckIntBackSet()) {
 	slIntBackCancel();
@@ -2957,12 +3318,20 @@ Declared under SGL's name in sl_def.h (the math module), taking a FIXED * and a 
 
 @return A fixed; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern FIXED arg1[];
+extern FIXED arg2;
+FIXED result = slCheckOnScreen(arg1, arg2);
+@endcode
+
 @@ slCloseEvent
 Closes an event and returns it and its works to the free pools. The event argument is the event to close. Goes to libtask's task_list_memory_unlink() and task_list_memory_block_chain_give() on libsgl's event list.
 
 SGL exception: works given back past MaxWorks are stored at RemainWork[WorkCount] with no sign, adding one to WorkCount in 16 bits, each next read after its work is written, where libtask's give would refuse a full stack.
 
-@par Example
+### Example
 @code{.c}
 slCloseEvent(&my_event);
 @endcode
@@ -2972,7 +3341,7 @@ Sets the colour offset for screens using offset A. The red, green and blue argum
 
 SGL exception: each register is written with the argument whole, 16 bits, so -1 gives FFFF, beyond the 9-bit field Janus's call alone writes.
 
-@par Example
+### Example
 @code{.c}
 slColOffsetA(1, 2, 3);
 @endcode
@@ -2982,7 +3351,7 @@ Assigns screens to use colour offset A. The screens argument is a bitmask of whi
 
 SGL exception: the argument's bits past the screens' field are set in CLOFEN and cleared in CLOFSL too, beyond what Janus's calls alone write.
 
-@par Example
+### Example
 @code{.c}
 slColOffsetAUse(0x000F);
 @endcode
@@ -2990,7 +3359,7 @@ slColOffsetAUse(0x000F);
 @@ slColOffsetB
 Sets the colour offset to the red, green and blue values given. Each argument is a signed value written into the corresponding colour-offset register of the VDP2. Goes to vdp2's register field writes on COBR, COBG and COBB.
 
-@par Example
+### Example
 @code{.c}
 slColOffsetB(10, -5, 3);
 @endcode
@@ -3000,7 +3369,7 @@ SGL exception: past the field, the same values are written again with SGL's own 
 @@ slColOffsetBUse
 Selects which screens use colour offset B by setting their bits in both CLOFEN and CLOFSL. The argument is a bitmask of screens. Goes to vdp2's register field bit-set on CLOFEN and CLOFSL.
 
-@par Example
+### Example
 @code{.c}
 slColOffsetBUse(0x0003);
 @endcode
@@ -3010,7 +3379,7 @@ SGL exception: the argument's bits past the screens' field are set in both CLOFE
 @@ slColOffsetOn
 Selects which screens have colour offset enabled by writing the argument into CLOFEN's screen field. The argument is a bitmask of screens. Goes to vdp2's register field set on CLOFEN.
 
-@par Example
+### Example
 @code{.c}
 slColOffsetOn(0x0003);
 @endcode
@@ -3020,7 +3389,7 @@ SGL exception: CLOFEN is set to the argument whole, including bits 0x80 and 0x10
 @@ slColRAMMode
 Sets the colour RAM mode in RAMCTL's shadow, which the frame writes to the VDP2 after V-blank-in. The argument names the mode. Goes to vdp2's register field set on RAMCTL.
 
-@par Example
+### Example
 @code{.c}
 slColRAMMode(0);
 @endcode
@@ -3030,7 +3399,7 @@ SGL exception: the argument's bits 2 and 3 reach RAMCTL's bits 14 and 15, and st
 @@ slColRate
 Sets the colour calculation rate for one of VDP2's colour registers. The first argument is a signed number that names the byte: -8 to -1 selects the sprite registers CCRSA to CCRSD, and 0 to 7 selects CCRNA to CCRLB. The second argument is the rate value written as a full byte. Goes to vdp2's register number byte bits set starting at CCRNA.
 
-@par Example
+### Example
 @code{.c}
 slColRate(0, 0x80);
 @endcode
@@ -3040,7 +3409,7 @@ SGL exception: from 8 on, and before -8, the write reaches the registers around 
 @@ slColorCalc
 Sets the colour calculation enables and mode bits in CCCTL. The argument is the value written to the enables and modes field. Goes to vdp2's register field set on CCCTL.
 
-@par Example
+### Example
 @code{.c}
 slColorCalc(0x0001);
 @endcode
@@ -3050,7 +3419,7 @@ SGL exception: SGL replaces bits 11 to 0 whole, including bits 11 and 7 which be
 @@ slColorCalcOn
 Selects which screens have colour calculation enabled by writing the argument into CCCTL's enables field. The argument is a bitmask of screens. Goes to vdp2's register field set on CCCTL.
 
-@par Example
+### Example
 @code{.c}
 slColorCalcOn(0x0003);
 @endcode
@@ -3062,13 +3431,27 @@ Declared under SGL's name in sl_def.h (the math module), taking a FIXED * and a 
 
 @return A fixed; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern FIXED arg1[];
+extern FIXED arg2[];
+FIXED result = slConvert3Dto2DFX(arg1, arg2);
+@endcode
+
 @@ slCurColor
 Declared under SGL's name in sl_def.h (the print module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slCurColor(arg1);
+@endcode
 
 @@ slCurRpara
 Chooses which rotation parameter table slScrMatSet will use. The value 0 selects table A; every other value selects table B. Table A is the default before any call. Goes to libsgl's internal _sgl_rotation_current state variable.
 
-@par Example
+### Example
 @code{.c}
 slCurRpara(0);
 @endcode
@@ -3076,7 +3459,7 @@ slCurRpara(0);
 @@ slDMACopy
 Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination, and the third the size in bytes. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Sizes 0 and sizes above twice SGL_VDP2_VRAM_BYTES are ignored and return without transferring.
 
-@par Example
+### Example
 @code{.c}
 slDMACopy(src, dst, 256);
 @endcode
@@ -3084,7 +3467,7 @@ slDMACopy(src, dst, 256);
 @@ slDMAWait
 Waits for the DMA transfer to finish. Goes to Janus's cpu_dmac_transfer_wait() on SGL's DMA channel.
 
-@par Example
+### Example
 @code{.c}
 slDMACopy(src, dst, 256); slDMAWait();
 @endcode
@@ -3094,6 +3477,12 @@ Declared under SGL's name in sl_def.h (the print module), taking an uint32_t. li
 
 @return An uint32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint32_t arg1; // the program's own
+uint32_t result = slDec2Hex(arg1);
+@endcode
+
 @@ slDispPolygon
 Adds a polygon model to the display list for rendering. Takes a pointer to the model data and a 16-bit attribute word.
 
@@ -3101,7 +3490,7 @@ Adds a polygon model to the display list for rendering. Takes a pointer to the m
 
 Goes to libsgl's internal _sgl_model_add(), which places the model in the list; the attribute's value against SGL_DISP_FIRST_ATTR chooses whether the model is drawn.
 
-@par Example
+### Example
 @code{.c}
 slDispPolygon(&model, 0);
 @endcode
@@ -3115,7 +3504,7 @@ Goes to libsgl's internal sprite command list: it checks the corners against the
 
 @cost 707 cycles a call, on the native emulator, its cycles and not the console's (sdk/tests/sgl_list_cost.py; docs/decisions.md, "What it costs" of the work area list).
 
-@par Example
+### Example
 @code{.c}
 slDispSprite4P(corners, z, &attr);
 @endcode
@@ -3129,7 +3518,7 @@ Goes to libsgl's internal sprite command list and, for a non-zero angle, to _sgl
 
 @cost 314 cycles a call, on the native emulator, its cycles and not the console's (sdk/tests/sgl_list_cost.py; docs/decisions.md, "What it costs" of the work area list).
 
-@par Example
+### Example
 @code{.c}
 slDispSpriteHV(pos, &attr, 0);
 @endcode
@@ -3143,7 +3532,7 @@ A no-op: every value tested returned 1 (system.md, round 2), and what the argume
 
 Goes to no call in our libraries: its own code writes no register and calls nothing, so the argument changes nothing here.
 
-@par Example
+### Example
 @code{.c}
 slDynamicFrame(1);
 @endcode
@@ -3151,7 +3540,7 @@ slDynamicFrame(1);
 @@ slExecuteEvent
 Runs the events of the event list: the list is walked from the top, calling each event's function in order; an event set or inserted after the running event's function returns will run in the same pass, but one closed after it runs will not. Goes to libtask's task_list_memory_run() on libsgl's event list.
 
-@par Example
+### Example
 @code{.c}
 slExecuteEvent();
 @endcode
@@ -3163,7 +3552,7 @@ Takes the next event from the event list and returns it unlinked.
 
 Goes to libtask's task_list_memory_entry_take() on libsgl's event list.
 
-@par Example
+### Example
 @code{.c}
 EVENT *ev = slGetEvent();
 @endcode
@@ -3173,7 +3562,7 @@ SGL exception: when the event count is non-zero but the take returns NULL, SGL t
 @@ slGetMatrix
 Copies the current transformation matrix into the caller's array. The argument is a pointer to a 3×3 array of FIXED values. Goes to libsgl's internal _sgl_matrix_to() on the current matrix, which starts as the unit rotation after slInitSystem.
 
-@par Example
+### Example
 @code{.c}
 FIXED m[3][3]; slGetMatrix(m);
 @endcode
@@ -3183,10 +3572,20 @@ Declared under SGL's name in sl_def.h (the peripheral module), taking no argumen
 
 @return An uint8_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+uint8_t result = slGetPortData1();
+@endcode
+
 @@ slGetPortData2
 Declared under SGL's name in sl_def.h (the peripheral module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An uint8_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+uint8_t result = slGetPortData2();
+@endcode
 
 @@ slGetWork
 Takes the next work item from the work list and returns it.
@@ -3195,7 +3594,7 @@ Takes the next work item from the work list and returns it.
 
 Goes to libtask's task_list_memory_block_take() on libsgl's event list.
 
-@par Example
+### Example
 @code{.c}
 WORK *w = slGetWork();
 @endcode
@@ -3205,10 +3604,15 @@ SGL exception: when the work count exceeds the capacity, SGL takes RemainWork[Wo
 @@ slGouraudTblCopy
 Declared under SGL's name in sl_def.h (the polygon module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+slGouraudTblCopy();
+@endcode
+
 @@ slInitEvent
 Initializes the event and work lists. Both lists are emptied and both stacks are filled so that entry i is at place i. EventNow is not written, nor any byte of EventBuf or WorkBuf. Goes to libtask's task_list_memory_start() with libsgl's MaxEvents and MaxWorks.
 
-@par Example
+### Example
 @code{.c}
 slInitEvent();
 @endcode
@@ -3216,13 +3620,33 @@ slInitEvent();
 @@ slInitGouraud
 Declared under SGL's name in sl_def.h (the polygon module), taking a GOURAUDTBL (*), an uint32_t, an uint32_t and an uint8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GOURAUDTBL arg1[];
+extern uint32_t arg2;
+extern uint32_t arg3;
+extern uint8_t arg4[];
+slInitGouraud(arg1, arg2, arg3, arg4);
+@endcode
+
 @@ slInitSound
 Declared under SGL's name in sl_def.h (the sound module), taking an uint8_t *, an uint32_t, an uint8_t * and an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern uint8_t arg1[];
+extern uint32_t arg2;
+extern uint8_t arg3[];
+extern uint32_t arg4;
+slInitSound(arg1, arg2, arg3, arg4);
+@endcode
 
 @@ slInitSystem
 Initializes the entire SGL system: sets the clock, stores the TV mode, texture pointer and frame count, initializes the frame, resets the matrix stack to the unit matrix, sends RESENAB to the SCU, starts Janus's chips (CPU, SCU, VDP1, VDP2, slave), computes the screen distance for the given width, initializes the display list, and starts the frame. The first argument is the TV mode, the second a pointer to the texture table, and the third the number of frames. Goes to Janus's __sys_init_kept(), cpu_dual.c for the slave, and libsgl's internal frame, matrix, and list initialization.
 
-@par Example
+### Example
 @code{.c}
 slInitSystem(TV_704x480, textures, 2);
 @endcode
@@ -3234,7 +3658,7 @@ Stops the INTBACK of every frame: from the next frame on the peripherals aren't 
 
 Goes to Janus's smpc_peripheral_intback_enable(false) (#561).
 
-@par Example
+### Example
 @code{.c}
 slIntBackCancel();
 @endcode
@@ -3242,7 +3666,7 @@ slIntBackCancel();
 @@ slIntFunction
 Sets the function to call during the interrupt handler. Passing NULL leaves no function. The call is made under the interrupt mask so no V-blank-in calls the handler without its function. Goes to Janus's cpu_intc_mask_get/set() and vdp_frame_after_set() on libsgl's frame.
 
-@par Example
+### Example
 @code{.c}
 slIntFunction(my_handler);
 @endcode
@@ -3250,7 +3674,7 @@ slIntFunction(my_handler);
 @@ slInversMatrix
 Inverts the current 4×3 matrix in place. Takes no arguments. Goes to gamemath's fix16_mat43_cofactor_invert() with the cofactor model FIX16_MAT43_SUM_PRODUCTS_16_16, then recomputes the translation column by SGL's own rule. When the determinant is zero the function returns without changing the matrix.
 
-@par Example
+### Example
 @code{.c}
 slLoadMatrix(m); slInversMatrix();
 @endcode
@@ -3260,7 +3684,7 @@ SGL exception: the translation is -(trunc(S / 2^24) << 8), where S is the exact 
 @@ slKtableRA
 Sets the k-table address and mode for rotation parameter A. The address argument is the VRAM destination and the mode argument selects the table's operation mode. Goes to the internal helper _sgl_ktable() with the RBG0 PA screen, SGL_RPARA_A, the KTCTL RA field mask and word-granularity addressing.
 
-@par Example
+### Example
 @code{.c}
 slKtableRA((void *)0x05E00000, 0);
 @endcode
@@ -3268,7 +3692,7 @@ slKtableRA((void *)0x05E00000, 0);
 @@ slKtableRB
 Sets the k-table address and mode for rotation parameter B. The address argument is the VRAM destination and the mode argument selects the table's operation mode. Goes to the internal helper _sgl_ktable() with the RBG0 PB screen, SGL_RPARA_B, the KTCTL RB field shifted by VDP2_FIELDS_KTCTL_RB_SHIFT and byte-granularity addressing.
 
-@par Example
+### Example
 @code{.c}
 slKtableRB((void *)0x05E00800, 1);
 @endcode
@@ -3276,7 +3700,7 @@ slKtableRB((void *)0x05E00800, 1);
 @@ slLight
 Sets the light direction vector for UseLight polygon faces. The direction argument is a pointer to three FIXED values giving the light's direction in the program's axes; at draw time each UseLight face's normal, turned by the matrix as the front test turns it, is dotted with the light negated (libmic3d's light_level_turned_color). Goes to no call of our libraries: it copies the three values into libsgl's own light vector, _sgl_light[], as they are given.
 
-@par Example
+### Example
 @code{.c}
 slLight(light_dir);
 @endcode
@@ -3284,7 +3708,7 @@ slLight(light_dir);
 @@ slLoadMatrix
 Copies a 4×3 matrix into the current matrix on the matrix stack. The m argument is a pointer to four rows of three FIXED elements each. Goes to the internal helper _sgl_matrix_from() to read the rows back exactly.
 
-@par Example
+### Example
 @code{.c}
 slLoadMatrix(my_matrix);
 @endcode
@@ -3292,7 +3716,7 @@ slLoadMatrix(my_matrix);
 @@ slLookAt
 Sets the current matrix to a view looking from a camera position toward a target, with an additional roll angle. The cam argument is the camera position (three FIXED), the target argument is the look-at point (three FIXED), and the angle argument is the roll ANGLE. Goes to gamemath's fix16_mat43_inplace_lookat_sincos() on the current matrix, using libsgl's own sine and cosine.
 
-@par Example
+### Example
 @code{.c}
 slLookAt(cam_pos, target_pos, 0);
 @endcode
@@ -3300,7 +3724,7 @@ slLookAt(cam_pos, target_pos, 0);
 @@ slMakeKtable
 Fills VRAM with a perspective k-table for scroll rotation. The address argument is the VRAM destination. Goes to vdp2_scrn_coeff_table_write() to write blocks of SGL_KTABLE_LONGS values computed from vdp2_fields_coeff_perspective() with the middle coefficient SGL_KTABLE_MIDDLE, each floored by the internal helper _sgl_ktable_floor().
 
-@par Example
+### Example
 @code{.c}
 slMakeKtable((void *)0x05E00000);
 @endcode
@@ -3308,7 +3732,7 @@ slMakeKtable((void *)0x05E00000);
 @@ slMapNbg0
 Maps character data for NBG0 across four VRAM regions. Goes to the internal helper _sgl_map_nbg() with NBG0's registers (MPABN0, PNCN0, CHCTLA and its cell-size field), passing it the four pointer arguments as they are given.
 
-@par Example
+### Example
 @code{.c}
 slMapNbg0(cell_map, char_pat, h_scroll, v_scroll);
 @endcode
@@ -3316,7 +3740,7 @@ slMapNbg0(cell_map, char_pat, h_scroll, v_scroll);
 @@ slMapNbg1
 Maps character data for NBG1 across four VRAM regions. Goes to the internal helper _sgl_map_nbg() with NBG1's registers (MPABN1, PNCN1, CHCTLA and its cell-size field), passing it the four pointer arguments as they are given.
 
-@par Example
+### Example
 @code{.c}
 slMapNbg1(cell_map, char_pat, h_scroll, v_scroll);
 @endcode
@@ -3324,7 +3748,7 @@ slMapNbg1(cell_map, char_pat, h_scroll, v_scroll);
 @@ slMapNbg2
 Maps character data for NBG2 across four VRAM regions. Goes to the internal helper _sgl_map_nbg() with NBG2's registers (MPABN2, PNCN2, CHCTLB and its cell-size field), passing it the four pointer arguments as they are given. It never writes PNCN2.
 
-@par Example
+### Example
 @code{.c}
 slMapNbg2(cell_map, char_pat, h_scroll, v_scroll);
 @endcode
@@ -3332,7 +3756,7 @@ slMapNbg2(cell_map, char_pat, h_scroll, v_scroll);
 @@ slMapNbg3
 Maps character data for NBG3 across four VRAM regions. Goes to the internal helper _sgl_map_nbg() with NBG3's registers (MPABN3, PNCN3, CHCTLB and its cell-size field), passing it the four pointer arguments as they are given.
 
-@par Example
+### Example
 @code{.c}
 slMapNbg3(cell_map, char_pat, h_scroll, v_scroll);
 @endcode
@@ -3340,7 +3764,7 @@ slMapNbg3(cell_map, char_pat, h_scroll, v_scroll);
 @@ slMultiMatrix
 Multiplies a 4×3 matrix into the current matrix on the matrix stack. The m argument is a pointer to four rows of three FIXED elements each. Goes to the internal helper _sgl_matrix_apply(). The multiplication order (m × current, not current × m) is not settled by the record (#256).
 
-@par Example
+### Example
 @code{.c}
 slMultiMatrix(extra_matrix);
 @endcode
@@ -3348,10 +3772,16 @@ slMultiMatrix(extra_matrix);
 @@ slNearClipFlag
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint32_t arg1; // the program's own
+slNearClipFlag(arg1);
+@endcode
+
 @@ slOverPatRA
 Sets the screen-over pattern for rotation parameter A. The pattern argument is a uint16_t whose each bit is the register's. Goes to vdp2_scrn_rotation_over_pattern_set() on the RBG0 PA screen.
 
-@par Example
+### Example
 @code{.c}
 slOverPatRA(0x0001);
 @endcode
@@ -3359,7 +3789,7 @@ slOverPatRA(0x0001);
 @@ slOverPatRB
 Sets the screen-over pattern for rotation parameter B. The pattern argument is a uint16_t whose each bit is the register's. Goes to vdp2_scrn_rotation_over_pattern_set() on the RBG0 PB screen.
 
-@par Example
+### Example
 @code{.c}
 slOverPatRB(0x0001);
 @endcode
@@ -3367,7 +3797,7 @@ slOverPatRB(0x0001);
 @@ slOverRA
 Sets the screen-over mode for rotation parameter A. The mode argument is a uint16_t cast to the VDP2 screen-over type. Goes to vdp2_scrn_rotation_sop_set() with rotation parameter A's mode (VDP2_SCRN_RP_MODE_0), clearing the field and ORing the mode shifted to it.
 
-@par Example
+### Example
 @code{.c}
 slOverRA(0);
 @endcode
@@ -3375,7 +3805,7 @@ slOverRA(0);
 @@ slOverRB
 Sets the screen-over mode for rotation parameter B. The mode argument is a uint16_t cast to the VDP2 screen-over type. Goes to vdp2_scrn_rotation_sop_set() with rotation parameter B's mode (VDP2_SCRN_RP_MODE_1), clearing the field and ORing the mode shifted to it.
 
-@par Example
+### Example
 @code{.c}
 slOverRB(1);
 @endcode
@@ -3385,25 +3815,52 @@ Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern PCM arg1[]; // the program's own
+bool result = slPCMOff(arg1);
+@endcode
+
 @@ slPCMOn
 Declared under SGL's name in sl_def.h (the sound module), taking a PCM *, a void * and an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int8_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern PCM arg1[];
+extern uint8_t arg2[];
+extern uint32_t arg3;
+int8_t result = slPCMOn(arg1, arg2, arg3);
+@endcode
 
 @@ slPCMParmChange
 Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern PCM arg1[]; // the program's own
+bool result = slPCMParmChange(arg1);
+@endcode
+
 @@ slPCMStat
 Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern PCM arg1[]; // the program's own
+bool result = slPCMStat(arg1);
+@endcode
+
 @@ slPageNbg0
 Pages character and color data for NBG0. Goes to the internal helper _sgl_page() with NBG0's registers (PNCN0, CHCTLA and its cell-size field), passing it the three arguments as they are given.
 
-@par Example
+### Example
 @code{.c}
 slPageNbg0(cells_addr, colors_addr, 0x0100);
 @endcode
@@ -3411,7 +3868,7 @@ slPageNbg0(cells_addr, colors_addr, 0x0100);
 @@ slPageNbg1
 Pages character and color data for NBG1. Goes to the internal helper _sgl_page() with NBG1's registers (PNCN1, CHCTLA and its cell-size field), passing it the three arguments as they are given.
 
-@par Example
+### Example
 @code{.c}
 slPageNbg1(cells_addr, colors_addr, 0x0100);
 @endcode
@@ -3419,7 +3876,7 @@ slPageNbg1(cells_addr, colors_addr, 0x0100);
 @@ slPageNbg2
 Pages character and color data for NBG2. Goes to the internal helper _sgl_page() with NBG2's registers (PNCN2, CHCTLB and its cell-size field), passing it the three arguments as they are given.
 
-@par Example
+### Example
 @code{.c}
 slPageNbg2(cells_addr, colors_addr, 0x0100);
 @endcode
@@ -3427,7 +3884,7 @@ slPageNbg2(cells_addr, colors_addr, 0x0100);
 @@ slPageNbg3
 Pages character and color data for NBG3. Goes to the internal helper _sgl_page() with NBG3's registers (PNCN3, CHCTLB and its cell-size field), passing it the three arguments as they are given. The cell size comes from CHCTLB's bit 4 as slCharNbg3 left it, and the color RAM mode from RAMCTL's bit 13.
 
-@par Example
+### Example
 @code{.c}
 slPageNbg3(cells_addr, colors_addr, 0x0100);
 @endcode
@@ -3435,7 +3892,7 @@ slPageNbg3(cells_addr, colors_addr, 0x0100);
 @@ slPageRbg0
 Pages character and color data for RBG0. Goes to the internal helper _sgl_page() with RBG0's registers (PNCR, CHCTLB and its cell-size field), passing it the three arguments as they are given, then calls vdp2_scrn_rotation_bank_set() to give the cells' bank the character patterns with VDP2_SCRN_BANK_MOVE.
 
-@par Example
+### Example
 @code{.c}
 slPageRbg0(cells_addr, colors_addr, 0x0100);
 @endcode
@@ -3443,7 +3900,7 @@ slPageRbg0(cells_addr, colors_addr, 0x0100);
 @@ slPerspective
 Sets the screen's distance from the angle of view for perspective projection. The angle argument is the field-of-view ANGLE. Computes the view distance from the screen width (160 for TV_320x224 and TV_320x240, 352 for TV_704x480) using math3d_view_distance_fov_calc(), then stores the result in both the library's internal screen_dist and the global MsScreenDist. The near plane is the distance shifted right by slZdspLevel's level, and the projection's distance has its fraction cleared.
 
-@par Example
+### Example
 @code{.c}
 slPerspective(0x2000);
 @endcode
@@ -3453,7 +3910,7 @@ SGL exception: the tangent step T(j) used by SGL is not the true tangent truncat
 @@ slPlaneNbg0
 Sets the plane size for NBG0. The size argument is a uint16_t. Goes to the internal helper _sgl_plane() with NBG0's plane-size field shift (VDP2_FIELDS_PLSZ_NBG_SHIFT(0)).
 
-@par Example
+### Example
 @code{.c}
 slPlaneNbg0(0x0002);
 @endcode
@@ -3461,7 +3918,7 @@ slPlaneNbg0(0x0002);
 @@ slPlaneNbg1
 Sets the plane size for NBG1. The size argument is a uint16_t. Goes to the internal helper _sgl_plane() with NBG1's plane-size field shift (VDP2_FIELDS_PLSZ_NBG_SHIFT(1)).
 
-@par Example
+### Example
 @code{.c}
 slPlaneNbg1(0x0002);
 @endcode
@@ -3469,7 +3926,7 @@ slPlaneNbg1(0x0002);
 @@ slPlaneNbg2
 Sets the plane size for NBG2. The size argument is a uint16_t. Goes to the internal helper _sgl_plane() with NBG2's plane-size field shift (VDP2_FIELDS_PLSZ_NBG_SHIFT(2)).
 
-@par Example
+### Example
 @code{.c}
 slPlaneNbg2(0x0002);
 @endcode
@@ -3477,7 +3934,7 @@ slPlaneNbg2(0x0002);
 @@ slPlaneNbg3
 Sets the plane size of NBG3 to the given size. Goes to Janus's _sgl_plane() with the VDP2 plane-size shift for NBG3.
 
-@par Example
+### Example
 @code{.c}
 slPlaneNbg3(0x0100);
 @endcode
@@ -3485,7 +3942,7 @@ slPlaneNbg3(0x0100);
 @@ slPlaneRA
 Sets the plane size of the RA rotation background to the given size. Goes to Janus's _sgl_plane() with the VDP2 plane-size shift for RA.
 
-@par Example
+### Example
 @code{.c}
 slPlaneRA(0x0100);
 @endcode
@@ -3493,7 +3950,7 @@ slPlaneRA(0x0100);
 @@ slPlaneRB
 Sets the plane size of the RB rotation background to the given size. Goes to Janus's _sgl_plane() with the VDP2 plane-size shift for RB.
 
-@par Example
+### Example
 @code{.c}
 slPlaneRB(0x0100);
 @endcode
@@ -3502,7 +3959,7 @@ slPlaneRB(0x0100);
 Pops the current matrix off the matrix stack. Returns true when there was one to pop. Goes to gamemath's fix16_mat43_stack_pop() on libsgl's matrix stack, which starts at level 1 after slInitSystem.
 @return true when a matrix was popped, false when the stack was already empty.
 
-@par Example
+### Example
 @code{.c}
 slPushMatrix(); slTranslate(x, y, z); slPopMatrix();
 @endcode
@@ -3512,7 +3969,7 @@ Sets the priority byte of a sprite or background register. The signed number nam
 
 SGL exception: from 6 on, and before -8, the number reaches registers around PRINA, and from 28H on or before -F8H outside the copy; libsgl writes past the field with _sgl_byte_past() to match, which a copy without it misses in 108 cases.
 
-@par Example
+### Example
 @code{.c}
 slPriority(0, 3);
 @endcode
@@ -3521,7 +3978,7 @@ slPriority(0, 3);
 Pushes the current matrix onto the matrix stack. Returns true on success. Goes to gamemath's fix16_mat43_stack_push() on libsgl's matrix stack.
 @return true when the matrix was pushed; what SGL does when the stack is full is not measured.
 
-@par Example
+### Example
 @code{.c}
 slPushMatrix();
 @endcode
@@ -3530,7 +3987,7 @@ slPushMatrix();
 Pushes the unit matrix onto the matrix stack. Returns true on success. Goes to gamemath's fix16_mat43_stack_identity_push() on libsgl's matrix stack.
 @return true when the unit matrix was pushed.
 
-@par Example
+### Example
 @code{.c}
 slPushUnitMatrix();
 @endcode
@@ -3539,7 +3996,7 @@ slPushUnitMatrix();
 Adds a polygon model to the display list. Returns true on success. Goes to libsgl's internal _sgl_model_add() with shading and depth enabled.
 @return true when the model was added, false on failure.
 
-@par Example
+### Example
 @code{.c}
 slPutPolygon(&model);
 @endcode
@@ -3548,7 +4005,7 @@ slPutPolygon(&model);
 Adds a polygon model to the display list with shading. Returns true on success. Goes to libsgl's internal _sgl_model_add() with shading and depth enabled, the same commands as slPutPolygon.
 @return true when the model was added, false on failure.
 
-@par Example
+### Example
 @code{.c}
 slPutPolygonS(&model);
 @endcode
@@ -3556,7 +4013,7 @@ slPutPolygonS(&model);
 @@ slPutPolygonX
 Adds a flat polygon model to the display list. Goes to libsgl's internal _sgl_model_add() with shading and depth enabled. The light argument is unused in the current implementation.
 
-@par Example
+### Example
 @code{.c}
 slPutPolygonX(&xmodel, light);
 @endcode
@@ -3566,10 +4023,18 @@ Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern uint8_t arg1;
+extern uint8_t arg2;
+bool result = slRequestCommand(arg1, arg2);
+@endcode
+
 @@ slReturnEvent
 Returns an event to the event system. Goes to libsgl's internal _sgl_event_give(), which writes the event at the count's place and nothing else; its works are not given back, an entry still in the list stays linked, and one given back twice is written past MaxEvents.
 
-@par Example
+### Example
 @code{.c}
 slReturnEvent(&ev);
 @endcode
@@ -3579,7 +4044,7 @@ Returns a work to the work system. Goes to libtask's task_list_memory_block_give
 
 SGL exception: a work given back past MaxWorks writes past RemainWork and increments WorkCount in 16 bits, where libtask's give refuses a full stack.
 
-@par Example
+### Example
 @code{.c}
 slReturnWork(&wk);
 @endcode
@@ -3587,7 +4052,7 @@ slReturnWork(&wk);
 @@ slRotAX
 Rotates the current matrix around an arbitrary axis by the given angle. The axis is given as x, y, z in FIXED and the angle in ANGLE. Goes to libsgl's _sgl_sincos() and then gamemath's fix16_mat43_inplace_axis_sincos_rotate() with SGL's sine and each product floored on its own (FIX16_MAT43_SUM_PRODUCTS_16_16).
 
-@par Example
+### Example
 @code{.c}
 slRotAX(0x10000, 0, 0, 0x2000); // 45 degrees about x
 @endcode
@@ -3595,7 +4060,7 @@ slRotAX(0x10000, 0, 0, 0x2000); // 45 degrees about x
 @@ slRotX
 Rotates the current matrix around the X axis by the given angle. Goes to libsgl's _sgl_sincos() to get the sine and cosine at SGL's 32768 steps, then to slRotXSC().
 
-@par Example
+### Example
 @code{.c}
 slRotX(0x4000); // 90 degrees
 @endcode
@@ -3603,7 +4068,7 @@ slRotX(0x4000); // 90 degrees
 @@ slRotXSC
 Rotates the current matrix around the X axis using pre-computed sine and cosine. Rows 1 and 2 are mixed, row 0 and row 3 untouched. Goes to gamemath's fix16_mat43_inplace_x_sincos_rotate().
 
-@par Example
+### Example
 @code{.c}
 slRotXSC(s, c);
 @endcode
@@ -3611,7 +4076,7 @@ slRotXSC(s, c);
 @@ slRotY
 Rotates the current matrix around the Y axis by the given angle. Goes to libsgl's _sgl_sincos() to get the sine and cosine at SGL's 32768 steps, then to slRotYSC().
 
-@par Example
+### Example
 @code{.c}
 slRotY(0x4000); // 90 degrees
 @endcode
@@ -3619,7 +4084,7 @@ slRotY(0x4000); // 90 degrees
 @@ slRotYSC
 Rotates the current matrix around the Y axis using pre-computed sine and cosine. Rows 0 and 2 are mixed, row 1 and row 3 untouched. Goes to gamemath's fix16_mat43_inplace_y_sincos_rotate().
 
-@par Example
+### Example
 @code{.c}
 slRotYSC(s, c);
 @endcode
@@ -3627,7 +4092,7 @@ slRotYSC(s, c);
 @@ slRotZ
 Rotates the current matrix around the Z axis by the given angle. Goes to libsgl's _sgl_sincos() to get the sine and cosine at SGL's 32768 steps, then to slRotZSC().
 
-@par Example
+### Example
 @code{.c}
 slRotZ(0x4000); // 90 degrees
 @endcode
@@ -3635,7 +4100,7 @@ slRotZ(0x4000); // 90 degrees
 @@ slRotZSC
 Rotates the current matrix around the Z axis using pre-computed sine and cosine. Rows 0 and 1 are mixed, row 2 and row 3 untouched. Goes to gamemath's fix16_mat43_inplace_z_sincos_rotate().
 
-@par Example
+### Example
 @code{.c}
 slRotZSC(s, c);
 @endcode
@@ -3643,7 +4108,7 @@ slRotZSC(s, c);
 @@ slRparaInitSet
 Initializes a rotation scroll table at the given address. Sets the VDP2 rotation table address, writes the table header, and initializes each of SGL_RPARA_COUNT rotation tables with the system's width, height and screen distance. Goes to Janus's vdp2_scrn_rotation_table_address_set(), vdp2_scrn_rotation_tables_set() and vdp2_scrn_rotation_table_init().
 
-@par Example
+### Example
 @code{.c}
 slRparaInitSet(&rpara);
 @endcode
@@ -3653,7 +4118,7 @@ Sets the rotation plane mode in the VDP2's RPMD register from the argument's bit
 
 SGL exception: RPMD is the argument whole, so a value of 4 gives 0004 rather than being masked to the field's 2 bits; libsgl writes past the field with _sgl_past_field() to match, which a copy without it misses in 15 cases.
 
-@par Example
+### Example
 @code{.c}
 slRparaMode(1);
 @endcode
@@ -3661,7 +4126,7 @@ slRparaMode(1);
 @@ slScale
 Scales the current matrix by the given x, y, z factors. Rows 0 to 2 are scaled, row 3 untouched. Goes to gamemath's fix16_mat43_inplace_scale().
 
-@par Example
+### Example
 @code{.c}
 slScale(0x20000, 0x8000, 0x30000); // 2.0, 0.5, 3.0
 @endcode
@@ -3672,7 +4137,7 @@ Sets the automatic screen display for the given screens bitmask. Arranges VRAM a
 
 SGL exception: BGON's low byte is the argument's whole, so its bits 7 and 6 reach BGON's, which are no screen's; libsgl writes past the field with _sgl_past_field() to match, which a copy without it misses in 408 cases.
 
-@par Example
+### Example
 @code{.c}
 slScrAutoDisp(0x0F);
 @endcode
@@ -3680,7 +4145,7 @@ slScrAutoDisp(0x0F);
 @@ slScrMatConv
 Converts the current matrix to a screen-plane matrix by taking its inverse and then mirroring the z column. Goes to slInversMatrix(), then gamemath's fix16_screen_plane_mirror_z(), and loads the result back as the current matrix.
 
-@par Example
+### Example
 @code{.c}
 slScrMatConv();
 @endcode
@@ -3692,7 +4157,7 @@ SGL exception: at 640 and 704 dots width, SGL's ramp spans half the width and ha
 
 SGL exception: SGL divides the span first, in 32 bits: q is (|W x| + |H y|) / 511 with each product and the sum kept to 32 bits and read as signed, and KAst, dKAst and dKAx are 64-bit dividends over q, 7FFFFFFF or 80000000 past 32 bits and by 0 as the SH-2's division unit gives them (scroll.md, #541).
 
-@par Example
+### Example
 @code{.c}
 slScrMatSet();
 @endcode
@@ -3700,7 +4165,7 @@ slScrMatSet();
 @@ slScrPosNbg0
 Sets the scroll position of NBG0 to the given x and y in FIXED. Goes to Janus's vdp2_scrn_scroll_x_set() and vdp2_scrn_scroll_y_set() for NBG0, writing the full 32-bit value including the fraction's low byte.
 
-@par Example
+### Example
 @code{.c}
 slScrPosNbg0(0xC8000, 0x400000); // 12.5, 64.0
 @endcode
@@ -3708,7 +4173,7 @@ slScrPosNbg0(0xC8000, 0x400000); // 12.5, 64.0
 @@ slScrPosNbg1
 Sets the scroll position of NBG1 to the given x and y in FIXED. Goes to Janus's vdp2_scrn_scroll_x_set() and vdp2_scrn_scroll_y_set() for NBG1.
 
-@par Example
+### Example
 @code{.c}
 slScrPosNbg1(0xC8000, 0x400000); // 12.5, 64.0
 @endcode
@@ -3716,7 +4181,7 @@ slScrPosNbg1(0xC8000, 0x400000); // 12.5, 64.0
 @@ slScrPosNbg2
 Sets the scroll position of NBG2 to the given x and y in FIXED. NBG2 uses whole dots alone: the fraction is discarded by an arithmetic shift. Goes to Janus's vdp2_scrn_scroll_x_set() and vdp2_scrn_scroll_y_set() for NBG2.
 
-@par Example
+### Example
 @code{.c}
 slScrPosNbg2(0xC8000, 0x400000); // 12.5, 64.0
 @endcode
@@ -3724,7 +4189,7 @@ slScrPosNbg2(0xC8000, 0x400000); // 12.5, 64.0
 @@ slScrPosNbg3
 Sets the scroll position of NBG3 to the given x and y in FIXED. Goes to Janus's vdp2_scrn_scroll_x_set() and vdp2_scrn_scroll_y_set() for NBG3.
 
-@par Example
+### Example
 @code{.c}
 slScrPosNbg3(0xC8000, 0x400000); // 12.5, 64.0
 @endcode
@@ -3734,7 +4199,7 @@ Sets the horizontal and vertical scale factors for NBG0, each given as a FIXED v
 vdp2_scrn_reduction_x_set() and vdp2_scrn_reduction_y_set() for VDP2_SCRN_NBG0, with the scale converted by
 vdp2_fields_reduction_step().
 
-@par Example
+### Example
 @code{.c}
 slScrScaleNbg0(0x10000, 0x20000);
 @endcode
@@ -3744,7 +4209,7 @@ Sets the horizontal and vertical scale factors for NBG1, each given as a FIXED v
 vdp2_scrn_reduction_x_set() and vdp2_scrn_reduction_y_set() for VDP2_SCRN_NBG1, with the scale converted by
 vdp2_fields_reduction_step().
 
-@par Example
+### Example
 @code{.c}
 slScrScaleNbg1(0x10000, 0x10000);
 @endcode
@@ -3753,7 +4218,7 @@ slScrScaleNbg1(0x10000, 0x10000);
 Enables or disables transparent display for background layers selected by the low five bits of the argument.
 Goes to Janus's vdp2_scrn_display_get(), vdp2_fields_bgon_tpon() and vdp2_scrn_display_set() on the BGON field.
 
-@par Example
+### Example
 @code{.c}
 slScrTransparent(0x1F);
 @endcode
@@ -3764,11 +4229,17 @@ bits 15 to 13 of the register, which are no screen's; a copy without that step m
 @@ slSetAmbient
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slSetAmbient(arg1);
+@endcode
+
 @@ slSetDepthLimit
 Sets the depth levels that UseDepth faces get, from near, depth and step. Goes to no library call: it stores the
 three values in libsgl's own _sgl_depth_limit state.
 
-@par Example
+### Example
 @code{.c}
 slSetDepthLimit(0, 4, 5);
 @endcode
@@ -3778,6 +4249,13 @@ Writes count Gouraud tables into VDP1 VRAM from number * 8 bytes on before it re
 corners (libmic3d's model_depth_cue_table), and makes number the table number UseDepth faces add their level to; the
 table is copied by the call and count isn't kept to 32.
 
+### Example
+@code{.c}
+// four levels, nearest first, each an RGB code: bit 15, then 5 bits each of blue, green and red
+static uint16_t fade[4] = { 0xFFFF, 0xC210, 0xA108, 0x8000 };
+slSetDepthTbl(fade, 1024, 4); // tables 1024 to 1027, from VDP1 VRAM byte 1024 * 8
+@endcode
+
 @@ slSetEvent
 Appends an event handler function to the end of the event list and returns the new event. Goes to libtask's
 task_list_memory_add() on libsgl's event list; when no entry is free and events already exist, it falls back to
@@ -3785,7 +4263,7 @@ task_list_memory_link() after taking a past event.
 
 @return The newly created event, or NULL when no entry is free and no events exist.
 
-@par Example
+### Example
 @code{.c}
 EVENT *ev = slSetEvent(myHandler);
 @endcode
@@ -3801,7 +4279,7 @@ exist.
 
 @return The newly created event, or NULL when no entry is free and no events exist.
 
-@par Example
+### Example
 @code{.c}
 EVENT *ev = slSetEventNext(afterEvent, myHandler);
 @endcode
@@ -3812,47 +4290,113 @@ of returning NULL; libsgl does the same through _sgl_event_take_past() and task_
 @@ slSetFlatColor
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slSetFlatColor(arg1);
+@endcode
+
 @@ slSetGouraudColor
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slSetGouraudColor(arg1);
+@endcode
 
 @@ slSetGouraudTbl
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint16_t arg1[]; // the program's own
+slSetGouraudTbl(arg1);
+@endcode
+
 @@ slSetPortData1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+slSetPortData1(arg1);
+@endcode
+
 @@ slSetPortData2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+slSetPortData2(arg1);
+@endcode
 
 @@ slSetPortDir1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortDir1(arg1);
+@endcode
+
 @@ slSetPortDir2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortDir2(arg1);
+@endcode
 
 @@ slSetPortExt1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortExt1(arg1);
+@endcode
+
 @@ slSetPortExt2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortExt2(arg1);
+@endcode
 
 @@ slSetPortSelect1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortSelect1(arg1);
+@endcode
+
 @@ slSetPortSelect2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortSelect2(arg1);
+@endcode
 
 @@ slSetSprite
 Sends a sprite's command table to the VDP1 list at the given Z coordinate. Goes to libsgl's internal
@@ -3863,7 +4407,7 @@ it; the 16th word, which the VDP1 doesn't read, is not written.
 
 @cost 232 cycles a call, on the native emulator, its cycles and not the console's (sdk/tests/sgl_list_cost.py; docs/decisions.md, "What it costs" of the work area list).
 
-@par Example
+### Example
 @code{.c}
 slSetSprite(&mySprite, 0x640000);
 @endcode
@@ -3871,11 +4415,19 @@ slSetSprite(&mySprite, 0x640000);
 @@ slSlaveFunc
 Declared under SGL's name in sl_def.h (the system module), taking a void (*) (void *) and a void *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern void handler(void *);
+extern uint8_t arg1[];
+slSlaveFunc(handler, arg1);
+@endcode
+
 @@ slSpriteCCalcCond
 Sets the sprite colour calculation condition from the low two bits of the argument. Goes to Janus's
 vdp2_regs_field_set() on the SPCTL register's SPCCCS field.
 
-@par Example
+### Example
 @code{.c}
 slSpriteCCalcCond(1);
 @endcode
@@ -3888,7 +4440,7 @@ without that step misses 14 cases.
 Sets the sprite colour calculation number from the low three bits of the argument. Goes to Janus's
 vdp2_regs_field_set() on the SPCTL register's SPCCN field.
 
-@par Example
+### Example
 @code{.c}
 slSpriteCCalcNum(1);
 @endcode
@@ -3901,7 +4453,7 @@ Waits for the end of a frame, synchronising the display copy to VDP2. Goes to Ja
 frame state. When the internal SynchCount is zero or more, it waits SynchCount + 1 V-blank-ins and returns after the
 V-blank-out that follows the last; when SynchCount is below zero it returns at once, leaving its list unsent.
 
-@par Example
+### Example
 @code{.c}
 slSynch();
 @endcode
@@ -3910,7 +4462,7 @@ slSynch();
 Turns the display off. Goes to Janus's vdp2_regs_bits_set() to clear the DISP bit of TVMD in the shadow, then
 vdp2_regs_write_now() to write TVMD to the VDP2 during the call.
 
-@par Example
+### Example
 @code{.c}
 slTVOff();
 @endcode
@@ -3919,7 +4471,7 @@ slTVOff();
 Turns the display on. Goes to Janus's vdp2_tvmd_display_set(), which sets the DISP bit of TVMD in the shadow with no
 write to the VDP2 during the call.
 
-@par Example
+### Example
 @code{.c}
 slTVOn();
 @endcode
@@ -3935,7 +4487,7 @@ B-bus: on the console a copy of more than 4 bytes into work RAM-H doesn't arrive
 
 @return true when queued; false from the 21st call in a frame on, and for a size of 0, which writes nothing.
 
-@par Example
+### Example
 @code{.c}
 bool queued = slTransferEntry(src_buffer, dst_buffer, sizeof(src_buffer));
 @endcode
@@ -3944,7 +4496,7 @@ bool queued = slTransferEntry(src_buffer, dst_buffer, sizeof(src_buffer));
 Adds a translation to the current transformation matrix by rotating the given offsets through the current rotation
 and adding them to the current translation. Goes to gamemath's fix16_mat43_inplace_translate().
 
-@par Example
+### Example
 @code{.c}
 slTranslate(0x10000, 0x20000, 0x30000);
 @endcode
@@ -3953,7 +4505,7 @@ slTranslate(0x10000, 0x20000, 0x30000);
 Transposes the rotation part of the current matrix in place and zeroes its translation. Goes to gamemath's
 fix16_mat33_inplace_transpose() and fix16_vec3_zero() on the current matrix.
 
-@par Example
+### Example
 @code{.c}
 slTransposeMatrix();
 @endcode
@@ -3963,7 +4515,7 @@ Resets the rotation part of the given matrix to the identity matrix, leaving its
 argument is NULL, resets the current matrix's rotation instead. Goes to gamemath's fix16_mat33_identity() through
 libsgl's _sgl_matrix_from() and _sgl_matrix_to() helpers.
 
-@par Example
+### Example
 @code{.c}
 slUnitAngle(NULL);
 @endcode
@@ -3972,7 +4524,7 @@ slUnitAngle(NULL);
 Resets a matrix to the identity matrix. When the argument is NULL, resets the current matrix. Goes to gamemath's
 fix16_mat43_identity() through libsgl's _sgl_matrix_to() helper.
 
-@par Example
+### Example
 @code{.c}
 slUnitMatrix(NULL);
 @endcode
@@ -3980,7 +4532,7 @@ slUnitMatrix(NULL);
 @@ slUnitTranslate
 Clears the translation row of a 3×4 matrix while keeping its rotation. When the pointer is NULL it zeroes libsgl's current translation vector instead. Goes to gamemath's fix16_vec3_zero() and fix16_mat43_t helpers through _sgl_matrix_from() and _sgl_matrix_to().
 
-@par Example
+### Example
 @code{.c}
 slUnitTranslate(matrix);
 @endcode
@@ -3990,7 +4542,7 @@ Sets the clipping window for the current frame: left, top, right and bottom, dep
 
 @return true when the window was placed, false when a second window already exists for the frame and nothing changed.
 
-@par Example
+### Example
 @code{.c}
 slWindow(0, 0, 320, 224, 256, 160, 112);
 @endcode
@@ -3998,7 +4550,7 @@ slWindow(0, 0, 320, 224, 256, 160, 112);
 @@ slZdspLevel
 Sets the nearest depth that will be drawn for subsequent calls. A level outside SGL_ZDSP_LEVEL_MIN to SGL_ZDSP_LEVEL_MAX has no effect.
 
-@par Example
+### Example
 @code{.c}
 slZdspLevel(100);
 @endcode
@@ -4006,7 +4558,7 @@ slZdspLevel(100);
 @@ slZoomMode
 Sets the zoom mode for a given number. The number names the byte at ZMCTL's high byte + the number, replaced whole: 0 its high byte (NBG1's), 1 its low one (NBG0's), Janus's group; from 2 on it is in the registers after ZMCTL, and from 88H on past 11FH. Goes to vdp2's vdp2_regs_number_byte_bits_set() for ZMCTL's own bytes, and to _sgl_byte_past() when the number falls past them.
 
-@par Example
+### Example
 @code{.c}
 slZoomMode(0, 1);
 @endcode

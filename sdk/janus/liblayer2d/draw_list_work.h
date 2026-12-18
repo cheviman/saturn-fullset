@@ -4,10 +4,12 @@
  *                  area the program gives, in two halves that alternate each frame, each command with only the words
  *                  the program writes in it; each window sorted by a 16-bit key; the list sent by the SCU's indirect
  *                  DMA from a table in the program's memory, every table with only the words it is given.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      08-12-2026
- *    Modified:     14-12-2026 (0.3.0: a later window's two tables open to the program between the close and the
- *                  send, for the words the VDP1 doesn't read, #509);
+ *    Modified:     18-12-2026 (0.3.1: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
+ *                  14-12-2026 (0.3.0: a later window's two tables open to the program between the close and the send,
+ *                  for the words the VDP1 doesn't read, #509);
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  10-12-2026 (0.2.1: draw_list_work_send's cost, #624; 0.2.0: the sizes as the program has them, the halves, the points, the shift's range,
  *                  the words of a longword, the screen's window and a command over the screen, the records drawn at
@@ -292,6 +294,18 @@ typedef struct draw_list_work {
 /// are read at each frame's first call: a change to them takes effect in the next frame.
 ///
 /// @param work The work area to take: half 0, the first window with no far limit, no frame open, the near limit 0.
+///
+/// ### Example
+/// @code{.c}
+/// static uint16_t entries[64 * DRAW_LIST_WORK_ENTRY_MIN_BYTES * DRAW_LIST_WORK_HALVES_MAX
+/// 	/ sizeof(uint16_t)];
+/// static draw_list_work_t work = {
+/// 	.entries = entries, .entries_bytes = sizeof entries, .halves = DRAW_LIST_WORK_HALVES_MAX,
+/// 	.entry_bytes = DRAW_LIST_WORK_ENTRY_MIN_BYTES, .sent_words = DRAW_LIST_WORK_TABLE_WORDS,
+/// 	.command_limit = 64, .shift_max = DRAW_LIST_WORK_SHIFT_MAX
+/// };
+/// draw_list_work_init(&work);
+/// @endcode
 void draw_list_work_init(const draw_list_work_t *work);
 
 /// The near limit: *distance shifted right by shift, read at each call, so a distance the program changes (a
@@ -300,6 +314,14 @@ void draw_list_work_init(const draw_list_work_t *work);
 /// @param distance The distance to read the near limit from, read at each call.
 /// @param shift The shift to apply to the distance, from shift_min to shift_max.
 /// @return true when the near limit was set, false if the shift was outside the range.
+///
+/// ### Example
+/// @code{.c}
+/// static int32_t distance = 256;
+/// if (draw_list_work_near_set(&distance, 4)) {
+/// 	int32_t near_z = draw_list_work_near_get();
+/// }
+/// @endcode
 bool draw_list_work_near_set(const int32_t *distance, uint32_t shift);
 /**
  * Changes the near limit's shift, keeping the distance draw_list_work_near_set last set.
@@ -307,7 +329,7 @@ bool draw_list_work_near_set(const int32_t *distance, uint32_t shift);
  * @param shift The shift to apply to the distance, from shift_min to shift_max in draw_list_work_t.
  * @return True if the shift was applied, false if it was outside the range.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * draw_list_work_near_shift_set(4);
  * @endcode
@@ -318,7 +340,7 @@ bool draw_list_work_near_shift_set(uint32_t shift);
  *
  * @return The near limit as a 32-bit value.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * int32_t near_z = draw_list_work_near_get();
  * @endcode
@@ -331,12 +353,22 @@ int32_t draw_list_work_near_get(void);
 /// @param slot The window's slot to read its far limit from.
 /// @param near The current near limit in whole units.
 /// @return The largest z kept in the window: near plus its far limit in whole units, or INT32_MAX without one.
+///
+/// ### Example
+/// @code{.c}
+/// int64_t far_z = draw_list_work_far_get(1, draw_list_work_near_get());
+/// @endcode
 int64_t draw_list_work_far_get(uint32_t slot, int32_t near);
 
 /// The window the calls are in now, by its slot. Opens the frame: a frame begins with its first call after a close,
 /// in the first window.
 ///
 /// @return The current window's slot, opening the frame if it has not begun.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t slot = draw_list_work_window_get();
+/// @endcode
 uint32_t draw_list_work_window_get(void);
 
 /// A window for the calls that follow. Over a window with no command, it takes its place (a window without commands
@@ -347,6 +379,16 @@ uint32_t draw_list_work_window_get(void);
 /// @param window The window to open for the calls that follow.
 /// @return true when the window was opened, false with no slot left or after a later window with
 /// 	        DRAW_LIST_WORK_WINDOW_LATER_REFUSES.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_work_window_t window;
+/// draw_list_work_window_screen(&window, 320, 224);
+/// window.far = 64;
+/// if (!draw_list_work_window_open(&window)) {
+/// 	// no slot left or a later window refused
+/// }
+/// @endcode
 bool draw_list_work_window_open(const draw_list_work_window_t *window);
 
 /// A command at z now, in the window open now, from the half's last free entry down: its words, as the entry held
@@ -359,6 +401,15 @@ bool draw_list_work_window_open(const draw_list_work_window_t *window);
 /// @param z The command's z in the same units as the near limit.
 /// @return The entry's words for the program to write, NULL when culled, past the command limit, or after a command
 /// 	        drawn from the half's last end.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t table[DRAW_LIST_WORK_READ_WORDS]; // the program's command table
+/// uint16_t *command = draw_list_work_take(128);
+/// if (command != NULL) {
+/// 	memcpy(command, table, sizeof table); // the words the VDP1 reads
+/// }
+/// @endcode
 uint16_t *draw_list_work_take(int32_t z);
 
 /// Commands drawn at the frame's close, counted now against command_limit in the window open now, and the points
@@ -371,16 +422,38 @@ uint16_t *draw_list_work_take(int32_t z);
 /// @param points How many points the record is made from.
 /// @return The record's draw_list part for the program to write its own part in, NULL past either limit or with no
 /// 	        record left.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_work_record_t *record = draw_list_work_reserve(4, 8);
+/// if (record != NULL) {
+/// 	record->taken = draw_list_work_taken_get();
+/// 	// the program writes its own part after the record
+/// }
+/// @endcode
 void *draw_list_work_reserve(uint32_t commands, uint32_t points);
 
 /// The frame's refusals: commands and records past a limit. Until the next frame's first call.
 ///
 /// @return The frame's refusals: commands and records past a limit.
+///
+/// ### Example
+/// @code{.c}
+/// if (draw_list_work_refused_get() > 0) {
+/// 	// the frame reached its command or record limit
+/// }
+/// @endcode
 uint32_t draw_list_work_refused_get(void);
 
 /// How many commands draw_list_work_take has given in this frame. Until the next frame's first call, the last one's.
 ///
 /// @return How many commands draw_list_work_take has given in this frame.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t taken = draw_list_work_taken_get();
+/// draw_list_work_place(taken);
+/// @endcode
 uint32_t draw_list_work_taken_get(void);
 
 /// The commands draw_list_work_take gave before the taken-th of the frame, into their windows' orders, those not
@@ -388,6 +461,12 @@ uint32_t draw_list_work_taken_get(void);
 /// had when it reserved them, so the order is the calls'.
 ///
 /// @param taken How many commands were taken before the ones to place into their windows' orders.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t taken = draw_list_work_taken_get();
+/// draw_list_work_place(taken);
+/// @endcode
 void draw_list_work_place(uint32_t taken);
 
 /// A command the program reserved, drawn now, at the end of slot's order, with this key: its words, as the entry
@@ -397,6 +476,15 @@ void draw_list_work_place(uint32_t taken);
 /// @param slot The slot to add the command to, at the end of its order.
 /// @param key The command's key in whole units.
 /// @return The entry's words for the program to write.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t table[DRAW_LIST_WORK_READ_WORDS]; // the program's command table
+/// uint16_t *command = draw_list_work_drawn(DRAW_LIST_WORK_FROM_LAST, 0, 100);
+/// if (command != NULL) {
+/// 	memcpy(command, table, sizeof table); // the words the VDP1 reads
+/// }
+/// @endcode
 uint16_t *draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t key);
 
 /// Ends the frame: the records drawn (draw_list_work_reserve), the commands taken and not placed into their orders,
@@ -408,6 +496,12 @@ uint16_t *draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t
 ///
 /// @param head The head's words the list starts with.
 /// @param head_count How many tables the head holds.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_words_t head; // the program's head table and the mask of its words
+/// draw_list_work_close(&head, DRAW_LIST_WORK_HEAD_TABLE);
+/// @endcode
 void draw_list_work_close(const draw_list_words_t *head, uint16_t head_count);
 
 /// Sends the list the last close made: the head's words and the end's, after its last table, then the transfer of its
@@ -416,6 +510,12 @@ void draw_list_work_close(const draw_list_words_t *head, uint16_t head_count);
 /// words, and END's 15): 1142 cycles of the master SH-2 on the native emulator, r13's chevoz_headless built from
 /// 3ff51cfd (py sdk/tests/sgl_list_cost.py \<build\>, its row "send 32 sprites and a cube", #624). //? Not measured on
 /// the console. Where the cycles go and what could still be cut: #680.
+///
+/// ### Example
+/// @code{.c}
+/// // called in the V-blank-out, after draw_list_work_close built the list
+/// draw_list_work_send();
+/// @endcode
 void draw_list_work_send(void);
 
 /// A later window's user clip table, in draw_list_work_window_tables_get().
@@ -432,6 +532,14 @@ void draw_list_work_send(void);
 /// @param table DRAW_LIST_WORK_WINDOW_TABLE_CLIP or DRAW_LIST_WORK_WINDOW_TABLE_LOCAL.
 /// @return The table's DRAW_LIST_WORK_TABLE_WORDS words, or NULL when the last close built none for the slot (a
 ///         window without commands has none, nor a slot past the frame's windows).
+///
+/// ### Example
+/// @code{.c}
+/// // called between draw_list_work_close and draw_list_work_send
+/// uint16_t *clip = draw_list_work_window_tables_get(1, DRAW_LIST_WORK_WINDOW_TABLE_CLIP);
+/// if (clip != NULL)
+/// 	clip[6] = 0x1234; // a word the VDP1 doesn't read, the program's own data
+/// @endcode
 uint16_t *draw_list_work_window_tables_get(uint32_t slot, uint32_t table);
 
 /// A command of four corners, its corners written, in the window at slot, started at the corner draw_list_work_t's
@@ -443,12 +551,33 @@ uint16_t *draw_list_work_window_tables_get(uint32_t slot, uint32_t table);
 /// @param slot The window's slot to read its user clip and local coordinates from.
 /// @return true when the command is started at a corner inside the window, false with
 /// 	        DRAW_LIST_WORK_CORNERS_FIRST_INSIDE and no corner inside.
+///
+/// ### Example
+/// @code{.c}
+/// extern const int32_t z; // in the near limit's units
+/// uint16_t *command = draw_list_work_take(z);
+/// // after the program wrote the command's corners
+/// if ((command != NULL) && !draw_list_work_corners_start(command, 0)) {
+/// 	// no corner inside window 0: the command is as the program wrote it
+/// }
+/// @endcode
 bool draw_list_work_corners_start(uint16_t *command, uint32_t slot);
 
 /// A table's words, only those its mask names, in VDP1 VRAM's table number table.
 ///
 /// @param table The VDP1 VRAM table number to write to.
 /// @param words The words to write, only those its mask names.
+///
+/// ### Example
+/// @code{.c}
+/// static const draw_list_words_t head = {
+/// 	{ 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+/// 	  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000 },
+/// 	DRAW_LIST_WORDS_FIRST(DRAW_LIST_WORK_READ_WORDS)
+/// };
+///
+/// draw_list_work_words_write(0, &head);
+/// @endcode
 void draw_list_work_words_write(uint32_t table, const draw_list_words_t *words);
 
 /// A longword in two of a table's words, from word on: its upper word first, as the VDP1 and the SH-2 read memory
@@ -457,6 +586,13 @@ void draw_list_work_words_write(uint32_t table, const draw_list_words_t *words);
 /// @param words The words to set the longword in.
 /// @param word The first word of the pair.
 /// @param value The longword value, its upper word first.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_words_t words = { 0 };
+/// extern const uint32_t source; // the program's longword: CMDSRCA's and CMDSIZE's place
+/// draw_list_words_long_set(&words, 4, source); // words 4 and 5, named in the mask
+/// @endcode
 void draw_list_words_long_set(draw_list_words_t *words, uint32_t word, uint32_t value);
 
 /// The window of a whole screen of width by height dots: its user clip from dot (0, 0) to the last one, (width - 1,
@@ -465,6 +601,13 @@ void draw_list_words_long_set(draw_list_words_t *words, uint32_t word, uint32_t 
 /// @param window The window to set.
 /// @param width The screen's width in dots.
 /// @param height The screen's height in dots.
+///
+/// ### Example
+/// @code{.c}
+/// static draw_list_work_window_t window;
+///
+/// draw_list_work_window_screen(&window, 320, 224);
+/// @endcode
 void draw_list_work_window_screen(draw_list_work_window_t *window, uint16_t width, uint16_t height);
 
 /// A scaled sprite with its zoom point at the upper left drawn over a whole screen of width by height dots, from a
@@ -478,6 +621,13 @@ void draw_list_work_window_screen(draw_list_work_window_t *window, uint16_t widt
 /// @param local_y The window's local coordinates' origin y.
 /// @param width The screen's width in dots.
 /// @param height The screen's height in dots.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_words_t words = {0};
+/// draw_list_words_screen_cover_set(&words, 160, 120, 320, 240);
+/// // The four cover words are in words.words, named in words.mask.
+/// @endcode
 void draw_list_words_screen_cover_set(draw_list_words_t *words, int16_t local_x, int16_t local_y, uint16_t width,
     uint16_t height);
 

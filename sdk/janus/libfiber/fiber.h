@@ -54,7 +54,7 @@ typedef void (*fiber_stack_free_t)(void *p);
  *
  * @param fiber The fiber whose MAC registers are to be saved.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_context_mac_save(&my_fiber);
  * @endcode
@@ -71,7 +71,7 @@ fiber_context_mac_save(fiber_t *fiber)
  *
  * @param fiber The fiber whose MAC registers are to be restored.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_context_mac_restore(&my_fiber);
  * @endcode
@@ -86,7 +86,7 @@ fiber_context_mac_restore(fiber_t *fiber)
 /**
  * Initializes the parent fiber context with the current dual master stack and VBR.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_init();
  * @endcode
@@ -98,7 +98,7 @@ extern void fiber_init(void);
  * @param stack_alloc The allocation callback, or NULL to use memalign.
  * @param stack_free The deallocation callback, or NULL to use free.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_stack_allocator_set(my_alloc, my_free);
  * @endcode
@@ -118,7 +118,7 @@ extern void fiber_stack_allocator_set(fiber_stack_alloc_t stack_alloc, fiber_sta
  * @param entry The function to call when the fiber first runs.
  * @returns 0 on success, -1 if stack allocation failed.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_fiber_init(&my_fiber, 1024, my_entry);
  * @endcode
@@ -130,7 +130,7 @@ extern int32_t fiber_fiber_init(fiber_t *fiber, ssize_t stack_size, fiber_entry_
  *
  * @param fiber The fiber to deinitialize.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_fiber_deinit(&my_fiber);
  * @endcode
@@ -142,7 +142,7 @@ extern void fiber_fiber_deinit(fiber_t *fiber);
  *
  * @param to The fiber to switch to, or NULL to switch to the parent fiber.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fiber_yield(&other_fiber);
  * @endcode

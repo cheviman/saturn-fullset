@@ -109,6 +109,12 @@ __BEGIN_DECLS
 /// @param      ry     The angle about Y.
 /// @param      rz     The angle about Z.
 /// @param[out] result The quaternion.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_quat_t q;
+/// fix16_quat_euler(DEG2ANGLE(90), DEG2ANGLE(45), 0, &q);
+/// @endcode
 extern void fix16_quat_euler(angle_t rx, angle_t ry, angle_t rz,
   fix16_quat_t *result);
 
@@ -129,6 +135,16 @@ extern void fix16_quat_euler(angle_t rx, angle_t ry, angle_t rz,
 /// @param      sin_z  The sine of half the angle about Z.
 /// @param      cos_z  Its cosine.
 /// @param[out] result The quaternion, all four words.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t sx, cx, sy, cy, sz, cz; // of half of each angle
+/// fix16_sincos(DEG2ANGLE(45 / 2.0), &sx, &cx);
+/// fix16_sincos(DEG2ANGLE(90 / 2.0), &sy, &cy);
+/// fix16_sincos(DEG2ANGLE(0.0), &sz, &cz);
+/// fix16_quat_t q;
+/// fix16_quat_euler_sincos(sx, cx, sy, cy, sz, cz, &q);
+/// @endcode
 extern void fix16_quat_euler_sincos(fix16_t sin_x, fix16_t cos_x, fix16_t sin_y,
   fix16_t cos_y, fix16_t sin_z, fix16_t cos_z, fix16_quat_t *result);
 
@@ -138,6 +154,13 @@ extern void fix16_quat_euler_sincos(fix16_t sin_x, fix16_t cos_x, fix16_t sin_y,
 /// @param      axis   The axis.
 /// @param      angle  The angle, 65536 a turn.
 /// @param[out] result The quaternion.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t axis = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0);
+/// fix16_quat_t q;
+/// fix16_quat_axis_angle(&axis, DEG2ANGLE(90), &q); // a quarter turn about +y
+/// @endcode
 extern void fix16_quat_axis_angle(const fix16_vec3_t *axis, angle_t angle,
   fix16_quat_t *result);
 
@@ -152,6 +175,15 @@ extern void fix16_quat_axis_angle(const fix16_vec3_t *axis, angle_t angle,
 /// @param      sin_value The sine of half the angle, 16.16.
 /// @param      cos_value Its cosine.
 /// @param[out] result    The quaternion, all four words.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t axis = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0);
+/// fix16_t sin_half, cos_half;
+/// fix16_sincos(DEG2ANGLE(90 / 2.0), &sin_half, &cos_half); // of half the turn
+/// fix16_quat_t q;
+/// fix16_quat_axis_sincos(&axis, sin_half, cos_half, &q); // a quarter turn about +y
+/// @endcode
 extern void fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
   fix16_t cos_value, fix16_quat_t *result);
 
@@ -160,7 +192,7 @@ extern void fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
 /// @param q0 The quaternion to conjugate.
 /// @param[out] result The conjugate.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_conjugate(&q, &qc);
 /// @endcode
@@ -172,7 +204,7 @@ extern void fix16_quat_conjugate(const fix16_quat_t *q0, fix16_quat_t *result);
 /// @param q1 The second quaternion.
 /// @param[out] result The product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_mul(&a, &b, &c);
 /// @endcode
@@ -185,7 +217,7 @@ extern void fix16_quat_mul(const fix16_quat_t *q0, const fix16_quat_t *q1,
 /// @param v0 The vector to rotate.
 /// @param[out] result The rotated vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_vec3_mul(&q, &v, &vr);
 /// @endcode
@@ -200,7 +232,7 @@ extern void fix16_quat_vec3_mul(const fix16_quat_t *q0,
 ///
 /// @return The string length, not counting the NUL character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_str(&q, buf, 7);
 /// @endcode

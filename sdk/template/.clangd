@@ -7,3 +7,8 @@ CompileFlags:
   CompilationDatabase: build/saturn
   Remove: [-m2, -mb, -specs=*, -B*, -save-temps*, -flto*, -ffat-lto-objects, -s, -Wduplicated-branches, -Wduplicated-cond]
   Add: [--target=i386-unknown-elf, -mlong-double-64, -ffreestanding, -D__INTELLISENSE__, -include, intellisense.h, -include, janus-clangd.h]
+# The headers' comments are Doxygen: with CommentFormat: Doxygen the hover shows them as sections (Brief, Parameters
+# with their text, Returns, Details) and each "### Example" as a title over its code; the default shows the commands
+# raw (#867, measured with clangd 23.1). What an older clangd without the key does with it is not measured.
+Documentation:
+  CommentFormat: Doxygen

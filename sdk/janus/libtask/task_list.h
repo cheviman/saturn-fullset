@@ -5,9 +5,11 @@
  *                  a pool of work blocks of one size that a task takes and gives back. Both pools are Janus's memb
  *                  (mm/memb.h) over memory the program gives. And a list over the caller's memory (#578): its links
  *                  at the caller's offsets, its pools the caller's free stacks, its run from the running entry's link.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      08-12-2026
- *    Modified:     13-12-2026 (0.2.3: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.4: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
+ *                  13-12-2026 (0.2.3: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: a list over the caller's memory, #578)
  *                  09-12-2026 (0.2.1: each free stack bounded by its capacity, an add's link a call of its own, #578)
  *                  09-12-2026 (0.2.2: the guard's comment, after the console's answer, #364)
@@ -203,6 +205,13 @@ struct task_list {
 ///
 /// @param list The list to initialise.
 /// @param storage The pools and sizes the list draws from.
+///
+/// ### Example
+/// @code{.c}
+/// TASK_LIST_STORAGE(store, 32, 64, 16, 256);	// 32 tasks of 64 bytes, 16 blocks of 256
+/// static task_list_t tasks;
+/// task_list_init(&tasks, &store);
+/// @endcode
 void task_list_init(task_list_t *list, const task_list_storage_t *storage);
 
 /// Adds a task with func at the end of the list and returns it, or NULL when no entry is free.
@@ -210,6 +219,23 @@ void task_list_init(task_list_t *list, const task_list_storage_t *storage);
 /// @param list The list to add to.
 /// @param func The function the new task runs.
 /// @return The new task, or NULL when no entry is free.
+///
+/// ### Example
+/// @code{.c}
+/// static void ball_step(task_t *task)
+/// {
+/// 	int16_t *x = task_memory(task);
+/// 	*x += 2;
+/// }
+///
+/// static void start(task_list_t *tasks)
+/// {
+/// 	task_t *ball = task_list_add(tasks, ball_step);
+/// 	if (ball != NULL) {
+/// 		*(int16_t *)task_memory(ball) = 0;	// its memory, set before its first run
+/// 	}
+/// }
+/// @endcode
 task_t *task_list_add(task_list_t *list, task_func_t func);
 
 /// Adds a task with func right after `after`, a task of this list, and returns it, or NULL when no entry is free.
@@ -219,22 +245,68 @@ task_t *task_list_add(task_list_t *list, task_func_t func);
 /// @param after The task to insert after.
 /// @param func The function the new task runs.
 /// @return The new task, or NULL when no entry is free.
+///
+/// ### Example
+/// @code{.c}
+/// static void draw_shadow(task_t *task) { (void)task; }
+///
+/// static void add_shadow(task_list_t *tasks, task_t *ball)
+/// {
+/// 	// runs right after ball in each task_list_run()
+/// 	task_t *shadow = task_list_add_after(tasks, ball, draw_shadow);
+/// 	if (shadow == NULL) {
+/// 		// no free task
+/// 	}
+/// }
+/// @endcode
 task_t *task_list_add_after(task_list_t *list, task_t *after, task_func_t func);
 
 /// Takes the task out of its list and gives back its blocks, the last one taken first, then its entry.
 ///
 /// @param task The task to close, freeing its blocks and its entry.
+///
+/// ### Example
+/// @code{.c}
+/// static void ball_step(task_t *task)
+/// {
+/// 	int16_t *x = task_memory(task);
+/// 	if (++*x > 320) {
+/// 		task_close(task);	// off the screen: its memory and blocks go back
+/// 	}
+/// }
+/// @endcode
 void task_close(task_t *task);
 
 /// Calls every task's function, as THE RUN above says.
 ///
 /// @param list The list to run.
+///
+/// ### Example
+/// @code{.c}
+/// TASK_LIST_STORAGE(store, 32, 64, 16, 256);
+/// static task_list_t tasks;
+/// task_list_init(&tasks, &store);
+/// for (;;) {
+/// 	task_list_run(&tasks);	// each task's function once, in the list's order
+/// }
+/// @endcode
 void task_list_run(task_list_t *list);
 
 /// A block for the task, or NULL when none is free.
 ///
 /// @param task The task that takes the block.
 /// @return The block, or NULL when none is free.
+///
+/// ### Example
+/// @code{.c}
+/// static void enemy_step(task_t *task)
+/// {
+/// 	void *path = task_block_take(task);	// held by the task until given back or closed
+/// 	if (path == NULL) {
+/// 		task_close(task);	// no free block
+/// 	}
+/// }
+/// @endcode
 void *task_block_take(task_t *task);
 
 /// Gives back a block the task holds. false, and nothing changes, when the block isn't one of the task's.
@@ -242,12 +314,30 @@ void *task_block_take(task_t *task);
 /// @param task The task that gives the block back.
 /// @param block The block to give back.
 /// @return true when the block was the task's and is given back.
+///
+/// ### Example
+/// @code{.c}
+/// static void enemy_step(task_t *task)
+/// {
+/// 	void *path = task_block_take(task);
+/// 	if (path != NULL) {
+/// 		// path's bytes, then back to the free stack
+/// 		task_block_give(task, path);
+/// 	}
+/// }
+/// @endcode
 bool task_block_give(task_t *task, void *block);
 
 /// The tasks in the list; the entries free; the blocks free.
 ///
 /// @param list The list to query.
 /// @return The number of tasks in the list.
+///
+/// ### Example
+/// @code{.c}
+/// extern task_list_t tasks;
+/// uint32_t live = task_list_count(&tasks);
+/// @endcode
 uint32_t task_list_count(const task_list_t *list);
 /**
  * The number of task entries not currently taken.
@@ -256,7 +346,7 @@ uint32_t task_list_count(const task_list_t *list);
  *
  * @return The number of free entries, from 0 to the pool's task_count.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * task_list_free_count(&my_list);
  * @endcode
@@ -269,7 +359,7 @@ uint32_t task_list_free_count(const task_list_t *list);
  *
  * @return The number of free blocks, from 0 to the pool's block_count.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * task_list_block_free_count(&my_list);
  * @endcode
@@ -283,7 +373,7 @@ uint32_t task_list_block_free_count(const task_list_t *list);
  *
  * @return The first task_t in the list, or NULL.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * task_t *t = task_list_first(&my_list);
  * @endcode
@@ -298,6 +388,17 @@ task_list_first(const task_list_t *list)
 ///
 /// @param list The list to query.
 /// @return The task whose function is running, or NULL.
+///
+/// ### Example
+/// @code{.c}
+/// static task_list_t tasks;
+///
+/// static void step(task_t *task)
+/// {
+/// 	// inside task_list_run(), the task that runs is the one called
+/// 	bool self = (task_list_running(&tasks) == task);
+/// }
+/// @endcode
 static inline task_t * __always_inline
 task_list_running(const task_list_t *list)
 {
@@ -308,6 +409,17 @@ task_list_running(const task_list_t *list)
 ///
 /// @param task The task to follow.
 /// @return The next task in the list, or NULL after the last.
+///
+/// ### Example
+/// @code{.c}
+/// static void leader_step(task_t *task)
+/// {
+/// 	task_t *follower = task_next(task);	// the one after it in the list, or NULL
+/// 	if (follower != NULL) {
+/// 		task_close(follower);
+/// 	}
+/// }
+/// @endcode
 static inline task_t * __always_inline
 task_next(const task_t *task)
 {
@@ -318,6 +430,17 @@ task_next(const task_t *task)
 ///
 /// @param task The task whose memory is returned.
 /// @return The task's own memory, storage's memory_size bytes at TASK_LIST_ALIGN.
+///
+/// ### Example
+/// @code{.c}
+/// typedef struct { int16_t x, dx; } ball_t;
+///
+/// static void ball_step(task_t *task)
+/// {
+/// 	ball_t *ball = task_memory(task);
+/// 	ball->x += ball->dx;
+/// }
+/// @endcode
 static inline void * __always_inline
 task_memory(task_t *task)
 {
@@ -328,6 +451,16 @@ task_memory(task_t *task)
 ///
 /// @param task The task to query.
 /// @return The number of blocks the task holds.
+///
+/// ### Example
+/// @code{.c}
+/// static void step(task_t *task)
+/// {
+/// 	if (task_block_count(task) == 0) {
+/// 		void *block = task_block_take(task);
+/// 	}
+/// }
+/// @endcode
 static inline uint32_t __always_inline
 task_block_count(const task_t *task)
 {
@@ -528,6 +661,17 @@ __task_link_neighbour(const task_list_memory_t *memory, void *base, uint32_t at,
 ///
 /// @param stack The free stack to take from.
 /// @return The last given back, or NULL when the count is 0 or above the capacity.
+///
+/// ### Example
+/// @code{.c}
+/// static void *slots[8];
+/// static uint16_t count;
+/// static const uint16_t capacity = 8;
+/// static uint8_t items[8][32];
+/// const task_stack_t stack = { slots, &count, &capacity };
+/// task_stack_fill(&stack, items, sizeof items[0], 8);
+/// void *item = task_stack_take(&stack);	// NULL when the stack is empty
+/// @endcode
 static inline void * __always_inline
 task_stack_take(const task_stack_t *stack)
 {
@@ -549,6 +693,15 @@ task_stack_take(const task_stack_t *stack)
 /// @param stack The free stack to give to.
 /// @param item The item to put back.
 /// @return true when the item was placed and the count incremented.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_stack_t stack;	// filled as task_stack_take's example does
+/// void *item = task_stack_take(&stack);
+/// if (item != NULL && !task_stack_give(&stack, item)) {
+/// 	// full: the stack holds its capacity already
+/// }
+/// @endcode
 static inline bool __always_inline
 task_stack_give(const task_stack_t *stack, void *item)
 {
@@ -570,6 +723,16 @@ task_stack_give(const task_stack_t *stack, void *item)
 /// @param items Base address of the items to fill with.
 /// @param item_size Size in bytes of one item.
 /// @param count Number of items to fill, capped at the capacity.
+///
+/// ### Example
+/// @code{.c}
+/// static void *slots[8];
+/// static uint16_t count;
+/// static const uint16_t capacity = 8;
+/// static uint8_t items[8][32];
+/// const task_stack_t stack = { slots, &count, &capacity };
+/// task_stack_fill(&stack, items, sizeof items[0], 8);	// the 8 items, each 32 bytes
+/// @endcode
 static inline void __always_inline
 task_stack_fill(const task_stack_t *stack, void *items, uint32_t item_size, uint32_t count)
 {
@@ -592,6 +755,22 @@ task_stack_fill(const task_stack_t *stack, void *items, uint32_t item_size, uint
 /// @param memory The list description to start.
 /// @param entry_count Number of entries to put in the free stack.
 /// @param block_count Number of blocks to put in the free stack.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t entry_pool[32 * 64] __aligned(4), block_pool[16 * 256] __aligned(4);
+/// static void *entry_slots[32], *block_slots[16];
+/// static uint16_t entry_count, block_count, entry_cap = 32, block_cap = 16;
+/// static void *first_entry, *last_entry, *running_entry;
+/// static const task_list_memory_t memory = {
+/// 	.entries = entry_pool, .entry_size = 64, .blocks = block_pool, .block_size = 256,
+/// 	.entry_stack = { entry_slots, &entry_count, &entry_cap },
+/// 	.block_stack = { block_slots, &block_count, &block_cap },
+/// 	.first = &first_entry, .last = &last_entry, .running = &running_entry,
+/// 	.layout = { .next_at = 0, .prev_at = 4, .func_at = 8, .blocks_at = 12, .block_next_at = 0 },
+/// };
+/// task_list_memory_start(&memory, 32, 16);
+/// @endcode
 static inline void __always_inline
 task_list_memory_start(const task_list_memory_t *memory, uint32_t entry_count, uint32_t block_count)
 {
@@ -606,6 +785,15 @@ task_list_memory_start(const task_list_memory_t *memory, uint32_t entry_count, u
 ///
 /// @param memory The list to take from.
 /// @return An unlinked entry, or NULL when none is free.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;	// started as task_list_memory_start's example shows
+/// void *entry = task_list_memory_entry_take(&actors);	// unlinked: link it, or give it back
+/// if (entry != NULL) {
+/// 	task_list_memory_entry_give(&actors, entry);
+/// }
+/// @endcode
 static inline void * __always_inline
 task_list_memory_entry_take(const task_list_memory_t *memory)
 {
@@ -618,6 +806,15 @@ task_list_memory_entry_take(const task_list_memory_t *memory)
 /// @param memory The list to give to.
 /// @param entry The entry to give back.
 /// @return true when the stack accepted the entry.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// void *entry = task_list_memory_entry_take(&actors);
+/// if (entry != NULL && !task_list_memory_entry_give(&actors, entry)) {
+/// 	// the stack is full
+/// }
+/// @endcode
 static inline bool __always_inline
 task_list_memory_entry_give(const task_list_memory_t *memory, void *entry)
 {
@@ -637,6 +834,16 @@ __task_list_memory_fields(const task_list_memory_t *memory, void *entry, task_en
 /// @param memory The list to link into.
 /// @param entry The entry the caller holds.
 /// @param func The function to store in the entry.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void actor_step(void);	// the program's function, as func_at holds it
+/// void *entry = task_list_memory_entry_take(&actors);
+/// if (entry != NULL) {
+/// 	task_list_memory_link(&actors, entry, actor_step);	// at the end of the list
+/// }
+/// @endcode
 static inline void __always_inline
 task_list_memory_link(const task_list_memory_t *memory, void *entry, task_entry_func_t func)
 {
@@ -659,6 +866,16 @@ task_list_memory_link(const task_list_memory_t *memory, void *entry, task_entry_
 /// @param memory The list to add to.
 /// @param func The function to store in the entry.
 /// @return The new entry, or NULL when none is free.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void actor_step(void);
+/// void *entry = task_list_memory_add(&actors, actor_step);	// taken and linked at the end
+/// if (entry == NULL) {
+/// 	// no free entry
+/// }
+/// @endcode
 static inline void * __always_inline
 task_list_memory_add(const task_list_memory_t *memory, task_entry_func_t func)
 {
@@ -677,6 +894,17 @@ task_list_memory_add(const task_list_memory_t *memory, task_entry_func_t func)
 /// @param after The entry to insert after.
 /// @param entry The entry to link in after `after`.
 /// @param func The function for the entry.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void shadow_step(void);
+/// extern void *player;	// an entry already in the list
+/// void *entry = task_list_memory_entry_take(&actors);
+/// if (entry != NULL) {
+/// 	task_list_memory_link_after(&actors, player, entry, shadow_step);
+/// }
+/// @endcode
 static inline void __always_inline
 task_list_memory_link_after(const task_list_memory_t *memory, void *after, void *entry, task_entry_func_t func)
 {
@@ -701,6 +929,14 @@ task_list_memory_link_after(const task_list_memory_t *memory, void *after, void 
 /// @param after The entry to insert after.
 /// @param func The function for the new entry.
 /// @return The new entry, or NULL when the take refuses.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void shadow_step(void);
+/// extern void *player;	// an entry already in the list
+/// void *shadow = task_list_memory_add_after(&actors, player, shadow_step);
+/// @endcode
 static inline void * __always_inline
 task_list_memory_add_after(const task_list_memory_t *memory, void *after, task_entry_func_t func)
 {
@@ -717,6 +953,14 @@ task_list_memory_add_after(const task_list_memory_t *memory, void *after, task_e
 ///
 /// @param memory The memory holding the list and its layout.
 /// @param entry The entry to remove from the list.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void *player;
+/// task_list_memory_unlink(&actors, player);	// out of the list; its entry isn't given back
+/// task_list_memory_entry_give(&actors, player);
+/// @endcode
 static inline void __always_inline
 task_list_memory_unlink(const task_list_memory_t *memory, void *entry)
 {
@@ -741,6 +985,15 @@ task_list_memory_unlink(const task_list_memory_t *memory, void *entry)
 /// @param memory The memory holding the list and its layout.
 /// @param entry The entry to read the next link from.
 /// @return The next entry, or NULL when entry is the last.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void *first_entry;	// the variable memory.first points at
+/// for (void *e = first_entry; e != NULL; e = task_list_memory_next(&actors, e)) {
+/// 	// each entry in the list's order
+/// }
+/// @endcode
 static inline void * __always_inline
 task_list_memory_next(const task_list_memory_t *memory, const void *entry)
 {
@@ -750,6 +1003,14 @@ task_list_memory_next(const task_list_memory_t *memory, const void *entry)
 /// Every entry's function, as THE RUN says.
 ///
 /// @param memory The memory holding the list and its layout.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// for (;;) {
+/// 	task_list_memory_run(&actors);	// each entry's function once, in the list's order
+/// }
+/// @endcode
 static inline void __always_inline
 task_list_memory_run(const task_list_memory_t *memory)
 {
@@ -772,6 +1033,15 @@ task_list_memory_run(const task_list_memory_t *memory)
 ///
 /// @param memory The memory holding the block stack and its layout.
 /// @return The block with its chain link NULL, or NULL when none is free.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// void *block = task_list_memory_block_take(&actors);
+/// if (block != NULL) {
+/// 	// block_size bytes for the program
+/// }
+/// @endcode
 static inline void * __always_inline
 task_list_memory_block_take(const task_list_memory_t *memory)
 {
@@ -789,6 +1059,15 @@ task_list_memory_block_take(const task_list_memory_t *memory)
 /// @param memory The memory holding the block stack.
 /// @param block The block to return to the free stack.
 /// @return true when the block went back, false when the stack is full.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// void *block = task_list_memory_block_take(&actors);
+/// if (block != NULL && !task_list_memory_block_give(&actors, block)) {
+/// 	// the stack is full
+/// }
+/// @endcode
 static inline bool __always_inline
 task_list_memory_block_give(const task_list_memory_t *memory, void *block)
 {
@@ -801,6 +1080,16 @@ task_list_memory_block_give(const task_list_memory_t *memory, void *block)
 /// @param memory The memory holding the block stack.
 /// @param block The first block of the chain to return.
 /// @return The first block the stack refused, or NULL when the whole chain went back.
+///
+/// ### Example
+/// @code{.c}
+/// extern const task_list_memory_t actors;
+/// extern void *chain;	// blocks linked through block_next_at
+/// void *refused = task_list_memory_block_chain_give(&actors, chain);
+/// if (refused != NULL) {
+/// 	// the stack filled: refused and the blocks after it are still the program's
+/// }
+/// @endcode
 static inline void * __always_inline
 task_list_memory_block_chain_give(const task_list_memory_t *memory, void *block)
 {

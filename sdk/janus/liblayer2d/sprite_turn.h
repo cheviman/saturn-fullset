@@ -4,9 +4,10 @@
  *                  character turned by an angle with Janus's sine, drawn as a distorted sprite through
  *                  draw_list_sprite_add. The VDP1 scales a sprite from a zoom point but doesn't turn one; four
  *                  corners do.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      08-12-2026
- *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.2: an example for every function, #44);
+ *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: the corners walked by their sides as an option, over sprite_turn_fine.h, #577)
  *    Author:       Sebastian Toyos
  *
@@ -107,6 +108,14 @@ typedef struct sprite_turn {
 /// @param width The character's width in dots.
 /// @param height The character's height in dots.
 /// @param corners The four corners, A, B, C and D, where the character falls.
+///
+/// ### Example
+/// @code{.c}
+/// sprite_turn_t turn = { { 160, 128 }, VDP1_CMDT_ZOOM_POINT_CENTER,
+/// 	FIX16(1.0), FIX16(1.0), DEG2ANGLE(30), 0 };
+/// int16_vec2_t corners[4];
+/// sprite_turn_corners(&turn, 32, 32, corners);
+/// @endcode
 void sprite_turn_corners(const sprite_turn_t *turn, uint16_t width, uint16_t height, int16_vec2_t *corners);
 
 /// The same with the sine and cosine given: what sprite_turn_corners does once fix16_sincos(turn->angle) has
@@ -118,6 +127,15 @@ void sprite_turn_corners(const sprite_turn_t *turn, uint16_t width, uint16_t hei
 /// @param sine The sine of the angle, fix16_sincos's.
 /// @param cosine The cosine of the angle, fix16_sincos's.
 /// @param corners The four corners, A, B, C and D, where the character falls.
+///
+/// ### Example
+/// @code{.c}
+/// const sprite_turn_t turn = { { 160, 128 }, VDP1_CMDT_ZOOM_POINT_CENTER, FIX16(1.0), FIX16(1.0), 0, 0 };
+/// fix16_t sine, cosine;
+/// fix16_sincos(DEG2ANGLE(45), &sine, &cosine);
+/// int16_vec2_t corners[4];
+/// sprite_turn_corners_sincos(&turn, 32, 32, sine, cosine, corners);
+/// @endcode
 void sprite_turn_corners_sincos(const sprite_turn_t *turn, uint16_t width, uint16_t height, fix16_t sine,
     fix16_t cosine, int16_vec2_t *corners);
 
@@ -128,6 +146,15 @@ void sprite_turn_corners_sincos(const sprite_turn_t *turn, uint16_t width, uint1
 /// @param sprite The sprite to add; its form, zoom point and points aren't read.
 /// @param turn The turn to apply.
 /// @param depth The depth to draw at.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_sprite_t sprite; // the program's sprite, its width and height set
+/// const sprite_turn_t turn = {
+/// 	{ 160, 128 }, VDP1_CMDT_ZOOM_POINT_CENTER, FIX16(1.0), FIX16(1.0), DEG2ANGLE(45), 0
+/// };
+/// sprite_turn_add(&sprite, &turn, 0);
+/// @endcode
 void sprite_turn_add(const draw_list_sprite_t *sprite, const sprite_turn_t *turn, uint16_t depth);
 
 __END_DECLS

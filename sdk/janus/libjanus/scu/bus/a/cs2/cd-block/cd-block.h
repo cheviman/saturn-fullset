@@ -30,6 +30,14 @@ __BEGIN_DECLS
  * It resets the CD block: every partition is emptied, and the filters and the drive's connection are as at power on.
  */
 /// @return 0 on success, or a negative CD block status on failure.
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_init();
+/// if (ret != 0) {
+/// 	// handle failure: ret is a negative CD block status
+/// }
+/// @endcode
 extern int cd_block_init(void);
 
 /**
@@ -38,18 +46,43 @@ extern int cd_block_init(void);
  * (#394, Sebastian Toyos, 01-12-2026), and one that never calls cd_block_init() still reads files.
  */
 /// @return true if cd_block_init() has returned 0, false otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// if (!cd_block_initialized()) {
+/// 	int ret = cd_block_init();
+/// 	if (ret != 0) {
+/// 		// handle failure
+/// 	}
+/// }
+/// @endcode
 extern bool cd_block_initialized(void);
 
 /**
  * Return if the cd block is busy for commands (HIRQ & CMOK) == false
  */
 /// @return true when the CD block is busy for commands ((HIRQ & CMOK) == 0), false otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// if (cd_block_busy()) {
+/// 	// wait for the CD block to become ready before sending a command
+/// }
+/// @endcode
 extern bool cd_block_busy(void);
 
 /**
  * Bypass copy protection (by using JHL and CyberWarriorX exploit).
  */
 /// @return 0 on success, or a negative CD block status on failure.
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_security_bypass();
+/// if (ret != 0) {
+/// 	// handle failure: ret is a negative CD block status
+/// }
+/// @endcode
 extern int cd_block_security_bypass(void);
 
 /**
@@ -64,6 +97,15 @@ extern int cd_block_security_bypass(void);
  * @param buffer_length Size of the buffer where data will be recorded.
  */
 /// @return 0 on success, or a negative CD block status on failure.
+///
+/// ### Example
+/// @code{.c}
+/// // after the sector was read into the CD block's buffer 0
+/// static uint8_t sector[CDFS_SECTOR_SIZE];
+/// if (cd_block_transfer_data(0, 0, sector, CDFS_SECTOR_SIZE) != 0) {
+/// 	// the transfer failed
+/// }
+/// @endcode
 extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length);
 
 /**
@@ -79,6 +121,15 @@ extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8
  * @param ch            DMA channel to be used on the transfer.
  */
 /// @return 0 on success, or a negative CD block status on failure.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t sector[CDFS_SECTOR_SIZE];
+/// // the buffer's first sector, cd_block_sector_read's way, over CPU-DMAC channel 1
+/// if (cd_block_transfer_data_dmac(0, 0, sector, sizeof sector, 1) != 0) {
+/// 	// a negative CD block status
+/// }
+/// @endcode
 extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length, cpu_dmac_channel_t ch);
 
 /**
@@ -89,6 +140,14 @@ extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, 
  * @param output_buffer Buffer where data will be recorded.
  */
 /// @return 0 on success, or a negative CD block status on failure.
+///
+/// ### Example
+/// @code{.c}
+/// fad_t fad = 0;
+/// uint8_t sector[CDFS_SECTOR_SIZE];
+/// if (cd_block_sector_read(fad, sector) != 0)
+/// 	return;	// negative: a CD block status
+/// @endcode
 extern int cd_block_sector_read(fad_t fad, void *output_buffer);
 
 /**
@@ -100,6 +159,14 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
  * @param fad           FAD to start reading from.
  */
 /// @return 0 on success, or a negative CD block status on failure.
+///
+/// ### Example
+/// @code{.c}
+/// fad_t fad = 0;
+/// uint8_t buffer[4 * CDFS_SECTOR_SIZE];
+/// if (cd_block_sectors_read(fad, buffer, sizeof(buffer)) != 0)
+/// 	return;
+/// @endcode
 extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length);
 
 /**
@@ -116,7 +183,8 @@ typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t len
 
 /// @brief Sets the hook that replaces cd_block_sector_read() and cd_block_sectors_read().
 /// @param hook The hook function, or NULL to restore normal reads.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_read_hook_set(NULL);
 /// @endcode
@@ -136,20 +204,23 @@ typedef void (*cd_block_service_hook_t)(void);
 
 /// @brief Sets the hook that cd_block_service() calls to give the reader its turn.
 /// @param hook The hook function, or NULL to disable servicing.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_service_hook_set(NULL);
 /// @endcode
 extern void cd_block_service_hook_set(cd_block_service_hook_t hook);
 /// @brief Whether a service hook is set.
 /// @return true when a service hook is set, false otherwise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool wanted = cd_block_service_wanted();
 /// @endcode
 extern bool cd_block_service_wanted(void);
 /// @brief Calls the service hook so a long read gives the disc reader its turn.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_service();
 /// @endcode
@@ -218,6 +289,15 @@ typedef struct cd_block_toc {
  */
 /// @param toc Filled with the TOC.
 /// @return 0, or a negative CD block status.
+///
+/// ### Example
+/// @code{.c}
+/// cd_block_toc_t toc;
+/// if (cd_block_toc_get(&toc) == 0) {
+/// 	uint32_t entry = toc.entries[CD_BLOCK_CDDA_TRACK_FIRST - 1]; // track 2's
+/// 	bool audio = (entry != CD_BLOCK_TOC_ABSENT) && ((entry & CD_BLOCK_TOC_DATA) == 0);
+/// }
+/// @endcode
 extern int cd_block_toc_get(cd_block_toc_t *toc);
 
 /**
@@ -228,12 +308,24 @@ extern int cd_block_toc_get(cd_block_toc_t *toc);
 /// @param track The track, 1 to 99.
 /// @return 0 when the pickup went to the track, CD_BLOCK_CDDA_ERROR_ABSENT when the disc has no audio track of
 ///  that number, CD_BLOCK_CDDA_ERROR_ARGUMENT for a track out of 1-99, or a negative CD block status.
+///
+/// ### Example
+/// @code{.c}
+/// if (cd_block_cdda_track_cue(CD_BLOCK_CDDA_TRACK_FIRST) == 0) {
+/// 	// the head waits at track 2: cd_block_cdda_play starts it at once
+/// }
+/// @endcode
 extern int cd_block_cdda_track_cue(uint8_t track);
 
 /**
  * Leaves the program for the boot ROM's CD player and doesn't return: HIRQ written with 0BE1H, then Get Status
  * (00H), Initialize CD System (04H) with its parameters at 0, Abort File (75H), and the boot ROM's CD player
  * (bios_cd_player_execute()). The writes before the jump are what SGL's SYS_Exit makes (spec/sgl/system.md).
+ *
+ * ### Example
+ * @code{.c}
+ * cd_block_cd_player_exit();
+ * @endcode
  */
 __noreturn extern void cd_block_cd_player_exit(void);
 
@@ -246,6 +338,13 @@ __noreturn extern void cd_block_cd_player_exit(void);
 /// @param repeat 0 plays the range once, 1 to 14 that many times more, 15 until stopped.
 /// @return 0, a negative CD block status, CD_BLOCK_CDDA_ERROR_ARGUMENT when an argument is
 ///  out of range, or CD_BLOCK_CDDA_ERROR_REJECTED.
+///
+/// ### Example
+/// @code{.c}
+/// int status = cd_block_cdda_play(CD_BLOCK_CDDA_TRACK_FIRST, CD_BLOCK_CDDA_TRACK_LAST, 0);
+/// if (status != 0)
+/// 	return;
+/// @endcode
 extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
 
 /**
@@ -254,12 +353,28 @@ extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
  * cd_block_cdda_play() starts from its first track's start.
  */
 /// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
+///
+/// ### Example
+/// @code{.c}
+/// int status = cd_block_cdda_pause();
+/// if (status != 0) {
+/// 	// status: a negative CD block status or CD_BLOCK_CDDA_ERROR_REJECTED
+/// }
+/// @endcode
 extern int cd_block_cdda_pause(void);
 
 /**
  * Stops the drive's motor: the audio stops (status STANDBY). The next play or read spins it up first.
  */
 /// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
+///
+/// ### Example
+/// @code{.c}
+/// int status = cd_block_cdda_stop();
+/// if (status != 0) {
+/// 	// status: a negative CD block status or CD_BLOCK_CDDA_ERROR_REJECTED
+/// }
+/// @endcode
 extern int cd_block_cdda_stop(void);
 
 __END_DECLS

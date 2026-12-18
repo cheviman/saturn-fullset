@@ -4,9 +4,10 @@
  *                  vdp2_scrn_back_buffer_set, which turns the back screen's line mode on (BKCLMD), and
  *                  vdp2_scrn_back_sync, which sends the table. The back screen shows where no other screen does
  *                  (VDP2 User's Manual ST-058-R2, 7.2, p. 175).
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      23-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  23-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -45,6 +46,12 @@ __BEGIN_DECLS
 /// @param count The number of entries to fill; at least 1.
 /// @param top The colour at entry 0.
 /// @param bottom The colour at entry count - 1.
+///
+/// ### Example
+/// @code{.c}
+/// static rgb1555_t sky[224];
+/// back_gradient_fill(sky, 224, RGB1555(1, 4, 8, 31), RGB1555(1, 31, 24, 16));
+/// @endcode
 void back_gradient_fill(rgb1555_t *table, uint16_t count, rgb1555_t top, rgb1555_t bottom);
 
 __END_DECLS

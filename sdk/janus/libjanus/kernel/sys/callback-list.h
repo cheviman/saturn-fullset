@@ -58,7 +58,8 @@ typedef struct callback_list {
 /// sets too takes callback_shared_set() and callback_shared_call(): this CPU's cache doesn't see the other CPU's
 /// stores (#781).
 /// @param callback Pointer to the callback to invoke.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_t cb;
 /// callback_init(&cb);
@@ -92,7 +93,8 @@ callback_call(const callback_t *callback)
 /// the CPU's interrupts masked, which an NMI is not. Dearer than callback_call(): with Janus's four slots of the
 /// V-blank-in on these functions, the native's handler took about 200 master cycles more (#781, #794).
 /// @param callback Pointer to the callback to invoke.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static callback_t cb;
 /// callback_shared_set(&cb, NULL, NULL);
@@ -103,7 +105,8 @@ extern void callback_shared_call(const callback_t *callback);
 /// @brief Allocates a callback list with the given number of slots.
 /// @param count Number of callback slots to allocate.
 /// @return Pointer to the new callback list, or NULL on failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(8);
 /// callback_list_free(list);
@@ -111,7 +114,8 @@ extern void callback_shared_call(const callback_t *callback);
 extern callback_list_t *callback_list_alloc(uint32_t count);
 /// @brief Frees a callback list and its backing storage.
 /// @param callback_list Pointer to the callback list to free.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_list_free(list);
@@ -121,7 +125,8 @@ extern void callback_list_free(callback_list_t *callback_list);
 /// @param callback_list Pointer to the callback list structure to initialize.
 /// @param callbacks Pointer to the array of callback slots.
 /// @param count Number of slots in the array.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_t slots[4];
 /// callback_list_t list;
@@ -132,7 +137,8 @@ extern void callback_list_init(callback_list_t *callback_list,
 
 /// @brief Invokes every callback in the list from index 0 to the last.
 /// @param callback_list Pointer to the callback list to process.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_list_process(list);
@@ -141,7 +147,8 @@ extern void callback_list_init(callback_list_t *callback_list,
 extern void callback_list_process(callback_list_t *callback_list);
 /// @brief Invokes every callback in the list from the last index down to 0.
 /// @param callback_list Pointer to the callback list to process in reverse.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_list_rev_process(list);
@@ -155,7 +162,8 @@ extern void callback_list_rev_process(callback_list_t *callback_list);
 /// callback_list_clear() can be (#781). A list one CPU adds to; one both CPUs add to takes
 /// callback_list_shared_process_clear().
 /// @param callback_list Pointer to the callback list to process and clear.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_list_process_clear(list);
@@ -167,7 +175,8 @@ extern void callback_list_process_clear(callback_list_t *callback_list);
 /// takes, and called after the lock is given back: an add of either CPU is called now or kept for the next time.
 /// The adds take callback_list_shared_callback_add() (#781).
 /// @param callback_list Pointer to the callback list to process and clear.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_list_shared_process_clear(list);
@@ -182,7 +191,8 @@ extern void callback_list_shared_process_clear(callback_list_t *callback_list);
 /// @param handler Function to call when the callback is invoked.
 /// @param work Opaque pointer passed to the handler.
 /// @return The callback_id_t index of the new callback, or -1 if the list is full.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_id_t id = callback_list_callback_add(list, NULL, NULL);
@@ -198,7 +208,8 @@ extern callback_id_t callback_list_callback_add(callback_list_t *callback_list,
 /// @param handler Function to call when the callback is invoked.
 /// @param work Opaque pointer passed to the handler.
 /// @return The callback_id_t index of the new callback, or -1 if the list is full.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_id_t id = callback_list_shared_callback_add(list, NULL, NULL);
@@ -209,7 +220,8 @@ extern callback_id_t callback_list_shared_callback_add(callback_list_t *callback
 /// @brief Resets the slot at the given index back to the default no-op handler.
 /// @param callback_list Pointer to the callback list.
 /// @param id Index of the callback to remove.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_id_t id = callback_list_callback_add(list, NULL, NULL);
@@ -220,7 +232,8 @@ extern void callback_list_callback_remove(callback_list_t *callback_list,
     callback_id_t id);
 /// @brief Resets every slot in the list to the default no-op handler.
 /// @param callback_list Pointer to the callback list to clear.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_list_t *list = callback_list_alloc(4);
 /// callback_list_clear(list);
@@ -230,7 +243,8 @@ extern void callback_list_clear(callback_list_t *callback_list);
 
 /// @brief Initializes a single callback slot to the default no-op handler with NULL work.
 /// @param callback Pointer to the callback to initialize.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_t cb;
 /// callback_init(&cb);
@@ -243,7 +257,8 @@ extern void callback_init(callback_t *callback);
 /// @param callback Pointer to the callback to set.
 /// @param handler Function to call, or NULL to fall back to the default no-op.
 /// @param work Opaque pointer passed to the handler.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// callback_t cb;
 /// callback_init(&cb);
@@ -259,7 +274,8 @@ extern void callback_set(callback_t *callback, callback_handler_t handler,
 /// @param callback Pointer to the callback to set.
 /// @param handler Function to call, or NULL to fall back to the default no-op.
 /// @param work Opaque pointer passed to the handler.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static callback_t cb;
 /// callback_shared_set(&cb, NULL, NULL);

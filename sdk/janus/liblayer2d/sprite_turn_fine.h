@@ -3,9 +3,10 @@
  *    Description:  A turned sprite's corners to 1/65536 of a dot (#577, #484): the arithmetic under sprite_turn.h,
  *                  with its two rules for the corners, before the last rounding to a dot. Only
  *                  <stdint.h> is included, so a program, or a test on any machine, can compile it alone.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      08-12-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -123,6 +124,16 @@ typedef struct sprite_turn_fine_corner {
 /// @param sine The sine of the turn angle (fix16_t).
 /// @param cosine The cosine of the turn angle (fix16_t).
 /// @param corners Receives the four turned corners A, B, C and D in fine units.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_turn_fine_t turn; // the program's turn: position, zoom point, scales
+/// sprite_turn_fine_corner_t corners[4]; // A, B, C and D
+/// fix16_t sine, cosine;
+/// fix16_sincos(DEG2ANGLE(45), &sine, &cosine);
+/// sprite_turn_fine_corners(&turn, 32, 32, sine, cosine, corners);
+/// int64_t ax = corners[0].x; // in 1/65536 of a dot
+/// @endcode
 void sprite_turn_fine_corners(const sprite_turn_fine_t *turn, uint16_t width, uint16_t height, int32_t sine,
     int32_t cosine, sprite_turn_fine_corner_t *corners);
 
@@ -132,6 +143,13 @@ void sprite_turn_fine_corners(const sprite_turn_fine_t *turn, uint16_t width, ui
 /// @param rule Which rounding rule to apply (EXACT rounds half up, SIDES_16_16 floors).
 /// @param fine The coordinate in fine units (1/65536 of a dot).
 /// @return The coordinate in dots, rounded by the rule.
+///
+/// ### Example
+/// @code{.c}
+/// // fine is 1/65536 of a dot; 3 dots = 3 << SPRITE_TURN_FINE_SHIFT fine units
+/// int64_t fine = (int64_t)3 << SPRITE_TURN_FINE_SHIFT;
+/// int64_t dot = sprite_turn_fine_dot(SPRITE_TURN_CORNERS_EXACT, fine);
+/// @endcode
 static inline int64_t
 sprite_turn_fine_dot(sprite_turn_corners_rule_t rule, int64_t fine)
 {

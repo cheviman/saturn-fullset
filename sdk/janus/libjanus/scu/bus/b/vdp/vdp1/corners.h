@@ -3,9 +3,11 @@
  *    Description:  A four-corner VDP1 command's corners (#484, #526): where they are in its table, which are inside
  *                  a rectangle, and how the command can start at another corner and draw the same, from ST-013-R3,
  *                  as pure functions of a table's words.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The hardware's rules alone: which corner a program puts first is the program's (libsgl's list.c has SGL's,
@@ -56,6 +58,12 @@
 /// @param table  The command table's words.
 /// @param k    Corner number (0-3).
 /// @return Corner k's x as a signed 16-bit value.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t table[]; // a command table's words
+/// int32_t x = vdp1_corners_x(table, VDP1_CORNERS_C);
+/// @endcode
 static inline int32_t
 vdp1_corners_x(const uint16_t *table, uint32_t k)
 {
@@ -66,7 +74,8 @@ vdp1_corners_x(const uint16_t *table, uint32_t k)
 /// @param table  The command table's words.
 /// @param k      Corner number (0-3).
 /// @return Corner k's y as a signed 16-bit value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t table[14] = {0};
 /// int32_t y = vdp1_corners_y(table, VDP1_CORNERS_A);
@@ -85,6 +94,11 @@ vdp1_corners_y(const uint16_t *table, uint32_t k)
 /// @param right  Right edge of the rectangle.
 /// @param bottom Bottom edge of the rectangle.
 /// @return true when the point is inside the rectangle, edges included.
+///
+/// ### Example
+/// @code{.c}
+/// bool inside = vdp1_corners_inside(100, 120, 0, 0, 319, 223); // in a 320 by 224 screen
+/// @endcode
 static inline bool
 vdp1_corners_inside(int32_t x, int32_t y, int32_t left, int32_t top, int32_t right, int32_t bottom)
 {
@@ -95,7 +109,8 @@ vdp1_corners_inside(int32_t x, int32_t y, int32_t left, int32_t top, int32_t rig
 /// @param table  The command table's words.
 /// @param a      First corner number to swap.
 /// @param b      Second corner number to swap.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t table[14] = {0};
 /// vdp1_corners_swap(table, VDP1_CORNERS_A, VDP1_CORNERS_B);
@@ -119,6 +134,12 @@ vdp1_corners_swap(uint16_t *table, uint32_t a, uint32_t b)
 /// vertices both invert the character).
 /// @param table  The command table's words, modified in place.
 /// @param first  The corner to start at: VDP1_CORNERS_A, B, C, or D.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint16_t table[]; // a command table's words
+/// vdp1_corners_start_at(table, VDP1_CORNERS_C); // C D A B, Dir turned over both ways
+/// @endcode
 static inline void
 vdp1_corners_start_at(uint16_t *table, uint32_t first)
 {

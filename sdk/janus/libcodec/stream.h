@@ -2,9 +2,11 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.5
+ *    Version:      0.2.6
  *    Created:      30-11-2026
- *    Modified:     16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
+ *    Modified:     18-12-2026 (0.2.6: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
+ *                  16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.2.4: the WAITs after the data, and where the first bad header was; 0.2.3: the
  *                  transfers the block answered WAIT; 0.2.2: read_again counted by its reason, and the last failed
  *                  transfer, #821);
@@ -270,6 +272,15 @@ typedef struct codec_stream_stats {
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND.
 ///
 /// @param config The channels, slot, blocks, updates and workers for the feed to take.
+///
+/// ### Example
+/// @code{.c}
+/// // after scsp_sound_init(), which takes the feed's sound RAM back
+/// codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
+/// if (codec_stream_init(&config) != CODEC_STREAM_OK) {
+/// 	// CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND
+/// }
+/// @endcode
 int32_t codec_stream_init(const codec_stream_config_t *config);
 
 /// @brief Finds a sound on the disc and reads its first sector, for codec_stream_play. A game opens all its sounds
@@ -279,6 +290,15 @@ int32_t codec_stream_init(const codec_stream_config_t *config);
 ///
 /// @param path The path of the sound on the disc.
 /// @param file Where the found file's info and starting FAD are written.
+///
+/// ### Example
+/// @code{.c}
+/// codec_stream_file_t file;
+/// int32_t rc = codec_stream_file_open("SOUND/BGM.QOA", &file);
+/// if (rc != CODEC_STREAM_OK) {
+/// 	// CODEC_STREAM_ERROR_NOT_FOUND, _READ or _FORMAT
+/// }
+/// @endcode
 int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 
 /// @brief Starts a sound, after stopping the one that plays. It doesn't wait for the drive: the sound is heard once
@@ -289,15 +309,37 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 ///
 /// @param file The opened sound to play.
 /// @param play The level, pan, loop and loop_start for the sound.
+///
+/// ### Example
+/// @code{.c}
+/// codec_stream_file_t file;
+/// codec_stream_play_t play = { .level = 0, .loop = true };	// level: TL 0, the loudest
+/// if (codec_stream_file_open("SOUND/BGM.QOA", &file) == CODEC_STREAM_OK) {
+/// 	int32_t rc = codec_stream_play(&file, &play);
+/// }
+/// @endcode
 int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *play);
 
 /// @brief Stops the sound. It waits for the job being decoded, if any (up to 14 ms of the slave, and what the slave
 /// had before it), and for the drive to stop. Other reads are then done without this code.
+///
+/// ### Example
+/// @code{.c}
+/// codec_stream_stop();
+/// @endcode
 void codec_stream_stop(void);
 
 /// @brief Keeps the sound going: call it once in each turn of the game's loop, and never from an interrupt handler.
 /// For 44.1 kHz stereo on the native, at 60 calls a second, 5.0 ms a call and 8.2 ms at most with the master decoding;
 /// with the slave, 1.7 and 5.2. With nothing playing it does nothing.
+///
+/// ### Example
+/// @code{.c}
+/// for (;;) {
+/// 	codec_stream_update();	// once in each turn of the game's loop
+/// 	// the game's frame
+/// }
+/// @endcode
 void codec_stream_update(void);
 
 /**
@@ -305,7 +347,7 @@ void codec_stream_update(void);
  *
  * @return The state: CODEC_STREAM_STOPPED, CODEC_STREAM_STARTING, CODEC_STREAM_PLAYING, or CODEC_STREAM_FAILED.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * if (codec_stream_state_get() == CODEC_STREAM_PLAYING) { ... }
  * @endcode
@@ -315,11 +357,26 @@ codec_stream_state_t codec_stream_state_get(void);
 /// @brief The play's figures so far; of the last one when none plays. A copy of 136 bytes.
 ///
 /// @param stats Where the 136 bytes of play's figures are written.
+///
+/// ### Example
+/// @code{.c}
+/// codec_stream_stats_t stats;
+/// codec_stream_stats_get(&stats);
+/// if (stats.underruns > 0) {
+/// 	// the sound ran out stats.underruns times
+/// }
+/// @endcode
 void codec_stream_stats_get(codec_stream_stats_t *stats);
 
 /// @brief The feed it plays through, to read only: where its samples are in sound RAM, for a test or a level meter.
 ///
 /// @return The feed the sound plays through, where its samples are in sound RAM.
+///
+/// ### Example
+/// @code{.c}
+/// const scsp_sound_feed_t *feed = codec_stream_feed_get();
+/// uint32_t address = feed->address;	// the first channel's samples: a byte address in sound RAM
+/// @endcode
 const scsp_sound_feed_t *codec_stream_feed_get(void);
 
 #ifdef __cplusplus

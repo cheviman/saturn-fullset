@@ -524,6 +524,12 @@ typedef struct {
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CPK_CompleteDisp(movie);
+ * @endcode
  */
 extern void CPK_CompleteDisp(CpkHn);
 /**
@@ -531,11 +537,25 @@ extern void CPK_CompleteDisp(CpkHn);
  * for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A cpkhn; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkCreatePara arg1[];
+ * extern GfsHn file;
+ * CpkHn result = CPK_CreateGfsMovie(arg1, file);
+ * @endcode
  */
 extern CpkHn CPK_CreateGfsMovie(CpkCreatePara *, GfsHn);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CPK_DestroyGfsMovie(movie);
+ * @endcode
  */
 extern void CPK_DestroyGfsMovie(CpkHn);
 /**
@@ -543,6 +563,12 @@ extern void CPK_DestroyGfsMovie(CpkHn);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A cpkheader *; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CpkHeader * result = CPK_GetHeader(movie);
+ * @endcode
  */
 extern CpkHeader * CPK_GetHeader(CpkHn);
 /**
@@ -550,6 +576,12 @@ extern CpkHeader * CPK_GetHeader(CpkHn);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A cpkplaystatus; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CpkPlayStatus result = CPK_GetPlayStatus(movie);
+ * @endcode
  */
 extern CpkPlayStatus CPK_GetPlayStatus(CpkHn);
 /**
@@ -557,6 +589,12 @@ extern CpkPlayStatus CPK_GetPlayStatus(CpkHn);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * int32_t result = CPK_GetTime(movie);
+ * @endcode
  */
 extern int32_t CPK_GetTime(CpkHn);
 /**
@@ -564,6 +602,11 @@ extern int32_t CPK_GetTime(CpkHn);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * bool result = CPK_Init();
+ * @endcode
  */
 extern bool CPK_Init(void);
 /**
@@ -571,6 +614,12 @@ extern bool CPK_Init(void);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * bool result = CPK_IsDispTime(movie);
+ * @endcode
  */
 extern bool CPK_IsDispTime(CpkHn);
 /**
@@ -578,6 +627,14 @@ extern bool CPK_IsDispTime(CpkHn);
  * it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkHn movie;
+ * extern CpkPauseCmd arg1;
+ * bool result = CPK_Pause(movie, arg1);
+ * @endcode
  */
 extern bool CPK_Pause(CpkHn, CpkPauseCmd);
 /**
@@ -585,51 +642,122 @@ extern bool CPK_Pause(CpkHn, CpkPauseCmd);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * int32_t result = CPK_PreloadHeader(movie);
+ * @endcode
  */
 extern int32_t CPK_PreloadHeader(CpkHn);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkColorType. libsgl has no body
  * for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkHn movie;
+ * extern CpkColorType arg1;
+ * CPK_SetColor(movie, arg1);
+ * @endcode
  */
 extern void CPK_SetColor(CpkHn, CpkColorType);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, a void * and an int32_t. libsgl has no
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkHn movie;
+ * extern uint8_t arg1[];
+ * extern int32_t arg2;
+ * CPK_SetDecodeAddr(movie, arg1, arg2);
+ * @endcode
  */
 extern void CPK_SetDecodeAddr(CpkHn, void *, int32_t);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it
  * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkHn movie;
+ * extern int32_t arg1;
+ * CPK_SetPan(movie, arg1);
+ * @endcode
  */
 extern void CPK_SetPan(CpkHn, int32_t);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, an int32_t and a bool. libsgl has no
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkHn movie;
+ * extern int32_t arg1;
+ * extern bool arg2;
+ * CPK_SetSpeed(movie, arg1, arg2);
+ * @endcode
  */
 extern void CPK_SetSpeed(CpkHn, int32_t, bool);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it
  * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern CpkHn movie;
+ * extern int32_t arg1;
+ * CPK_SetVolume(movie, arg1);
+ * @endcode
  */
 extern void CPK_SetVolume(CpkHn, int32_t);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CPK_Start(movie);
+ * @endcode
  */
 extern void CPK_Start(CpkHn);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CPK_Stop(movie);
+ * @endcode
  */
 extern void CPK_Stop(CpkHn);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern CpkHn movie; // the program's own
+ * CPK_Task(movie);
+ * @endcode
  */
 extern void CPK_Task(CpkHn);
 /**
  * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * CPK_VblIn();
+ * @endcode
  */
 extern void CPK_VblIn(void);
 

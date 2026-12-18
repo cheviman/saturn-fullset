@@ -51,7 +51,8 @@ __BEGIN_DECLS
 /// or sound memory, disables every SCSP interrupt of both CPUs and resets their requests.
 /// Call before writing the SCSP's registers directly with scsp/slot.h and scsp/control.h.
 /// Not for use with Janus's sound driver, which scsp_sound_init() starts on the 68000 again.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_init();
 /// @endcode
@@ -122,7 +123,8 @@ typedef struct scsp_sound_play {
 /// @chip SMPC (smpc_smc_sndoff_call, smpc_smc_sndon_call)
 /// @details Every sample loaded before is forgotten: sound RAM after the driver is free again.
 /// First it calls the hook set with scsp_sound_init_hook_set(), while the driver runs, and unsets it.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_init_hook_set(NULL);
 /// scsp_sound_init();
@@ -146,7 +148,8 @@ typedef void (*scsp_sound_init_hook_t)(void);
 /// @details One hook at a time; none at the program's start, and none again once scsp_sound_init()
 /// called it.
 /// The hook may queue commands to the driver, which still runs.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// void (*hook)(void) = NULL;
 /// scsp_sound_init_hook_set(hook);
@@ -156,7 +159,8 @@ void scsp_sound_init_hook_set(scsp_sound_init_hook_t hook);
 /* Bytes of sound RAM left for samples. 0 before scsp_sound_init(), and when sound RAM is full. */
 /// @brief Returns the bytes of sound RAM left for samples.
 /// @return The bytes left: 0 before scsp_sound_init() and when sound RAM is full.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint32_t room = scsp_sound_free_get();
 /// if (room == 0) {
@@ -170,7 +174,8 @@ uint32_t scsp_sound_free_get(void);
 /// @brief Returns whether scsp_sound_init() loaded the driver.
 /// @return True when the driver is loaded, false before scsp_sound_init().
 /// @details Tells a full sound RAM, whose scsp_sound_free_get() is 0 too, from one with no driver.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool loaded = scsp_sound_loaded();
 /// uint32_t room = loaded ? scsp_sound_free_get() : 0;
@@ -192,7 +197,8 @@ bool scsp_sound_loaded(void);
 /// @param pcm8b True for 8-bit samples, false for 16-bit.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_NOT_LOADED, SCSP_SOUND_ERROR_ARGUMENT or
 /// SCSP_SOUND_ERROR_NO_ROOM; on the last two nothing is copied or taken.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_sample_t sample = { 0 };
 /// uint8_t data[2] = { 0x80, 0x00 };
@@ -219,7 +225,8 @@ int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, ui
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
 /// @details A sample longer than SCSP_SOUND_SAMPLES_MAX plays through the ring it was loaded with.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_sample_t sample = { 0 };
 /// scsp_sound_play_t play = { 0 };
@@ -232,7 +239,8 @@ int32_t scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const s
 /// @param slot The slot to stop, 0 to 31.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int32_t err = scsp_sound_stop(0);
 /// if (err == SCSP_SOUND_ERROR_QUEUE_FULL) {
@@ -246,7 +254,8 @@ int32_t scsp_sound_stop(uint8_t slot);
 /// @param pan DIPAN: 0 the centre, 0x01-0x0F the right, 0x11-0x1F the left.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t slot = 0;
 /// int32_t err = scsp_sound_level_set(slot, 0, 0x1F);
@@ -278,7 +287,8 @@ int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 /// @param level EFSDL, 0 (silent) to 7 (0 dB), a step 6 dB.
 /// @param pan EFPAN, as scsp_sound_play_t's pan field.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int32_t r = scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_LEFT, 7, 0);
 /// @endcode
@@ -310,7 +320,8 @@ typedef struct scsp_sound_song {
 /// @param size Size of the image in bytes, 2-aligned.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_NO_ROOM or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_song_t song;
 /// const uint16_t image[4] = { 0 };
@@ -328,7 +339,8 @@ int32_t scsp_sound_song_load(scsp_sound_song_t *song, const void *image, uint32_
 /// @param first_slot First slot; first_slot + voices must not exceed 32.
 /// @param loop true to restart at the end, false to stop there.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_song_t song = { 0 };
 /// int32_t r = scsp_sound_song_play(&song, 0, false);
@@ -339,7 +351,8 @@ int32_t scsp_sound_song_play(const scsp_sound_song_t *song, uint8_t first_slot, 
 /// @brief Queues the song's stop: its sounding notes are keyed off.
 /// @chip SCSP, through the driver's mailbox.
 /// @return SCSP_SOUND_OK or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int32_t r = scsp_sound_song_stop();
 /// @endcode
@@ -351,7 +364,8 @@ int32_t scsp_sound_song_stop(void);
 /// @chip SCSP, through the driver's mailbox.
 /// @param tempo 0x0100 as written, 0x0200 twice as fast, 0x0080 half; must not be 0.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int32_t r = scsp_sound_song_tempo_set(0x0100);
 /// @endcode
@@ -363,7 +377,8 @@ int32_t scsp_sound_song_tempo_set(uint16_t tempo);
 /// @chip SCSP, through the driver's mailbox.
 /// @param off Bitmask of tracks to turn off.
 /// @return SCSP_SOUND_OK or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// int32_t r = scsp_sound_song_tracks_set(0);
 /// @endcode
@@ -439,7 +454,8 @@ typedef struct scsp_sound_feed {
 /// @param blocks Number of ring blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_NO_ROOM, or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// int32_t err = scsp_sound_feed_alloc(&feed, 2, 8);
@@ -454,7 +470,8 @@ int32_t scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t
 /// @param slot First slot for the play.
 /// @param channels Number of channels, 1 to feed->channels_max.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// scsp_sound_feed_alloc(&feed, 2, 8);
@@ -466,7 +483,8 @@ int32_t scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t chan
 /// @brief How many samples a channel can take now.
 /// @param feed An open feed.
 /// @return Samples of room left, or 0 until the driver opens the feed.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// scsp_sound_feed_alloc(&feed, 1, 8);
@@ -483,7 +501,8 @@ uint32_t scsp_sound_feed_room_get(scsp_sound_feed_t *feed);
 /// @param samples Array of per-channel sample pointers, 2-aligned.
 /// @param count Number of samples to write per channel.
 /// @return How many samples were written, less than count when there is no room.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// scsp_sound_feed_alloc(&feed, 1, 8);
@@ -502,7 +521,8 @@ uint32_t scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *s
 /// @param play Pitch, level and pan for the play.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_NOT_READY,
 /// or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// scsp_sound_feed_alloc(&feed, 1, 8);
@@ -516,7 +536,8 @@ int32_t scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *
 /// @brief At least how many samples of a channel are written and not yet played.
 /// @param feed A feed.
 /// @return Minimum samples ahead of the slot.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// uint32_t ahead = scsp_sound_feed_ahead_get(&feed);
@@ -527,7 +548,8 @@ uint32_t scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed);
 /// @brief Whether the slots have played all that was written.
 /// @param feed A feed.
 /// @return true when every written block has been played, false otherwise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// bool done = scsp_sound_feed_played_get(&feed);
@@ -538,7 +560,8 @@ bool scsp_sound_feed_played_get(const scsp_sound_feed_t *feed);
 /// @brief Queues the stop of the feed's slots.
 /// @param feed An open feed.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, or SCSP_SOUND_ERROR_QUEUE_FULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_feed_t feed;
 /// scsp_sound_feed_alloc(&feed, 1, 8);
@@ -550,7 +573,8 @@ int32_t scsp_sound_feed_stop(scsp_sound_feed_t *feed);
 /* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
 /// @brief The commands the driver has executed since scsp_sound_init(), modulo 65536.
 /// @return The mailbox's DONE counter.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t done = scsp_sound_done_get();
 /// @endcode
@@ -558,7 +582,8 @@ uint16_t scsp_sound_done_get(void);
 
 /* Waits until the driver has taken every queued command off the queue. */
 /// @brief Waits until the driver has taken every queued command off the queue.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scsp_sound_sync();
 /// @endcode

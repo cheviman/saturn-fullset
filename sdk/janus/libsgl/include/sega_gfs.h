@@ -643,11 +643,25 @@ enum GfsSeekMode {
  * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern GfsHn file;
+ * extern int32_t arg1;
+ * int32_t result = GFS_ByteToSct(file, arg1);
+ * @endcode
  */
 extern int32_t GFS_ByteToSct(GfsHn, int32_t);
 /**
  * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program
  * that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern GfsHn file; // the program's own
+ * GFS_Close(file);
+ * @endcode
  */
 extern void GFS_Close(GfsHn);
 /**
@@ -655,6 +669,16 @@ extern void GFS_Close(GfsHn);
  * has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern GfsHn file;
+ * extern int32_t arg1;
+ * extern uint8_t arg2[];
+ * extern int32_t arg3;
+ * int32_t result = GFS_Fread(file, arg1, arg2, arg3);
+ * @endcode
  */
 extern int32_t GFS_Fread(GfsHn, int32_t, void *, int32_t);
 /**
@@ -662,17 +686,46 @@ extern int32_t GFS_Fread(GfsHn, int32_t, void *, int32_t);
  * it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern int32_t arg1;
+ * extern GfsDirId arg2[];
+ * int32_t result = GFS_GetDirInfo(arg1, arg2);
+ * @endcode
  */
 extern int32_t GFS_GetDirInfo(int32_t, GfsDirId *);
 /**
  * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t *, an int32_t * and
  * an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
  * stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern GfsHn file;
+ * extern int32_t arg1[];
+ * extern int32_t arg2[];
+ * extern int32_t arg3[];
+ * extern int32_t arg4[];
+ * GFS_GetFileInfo(file, arg1, arg2, arg3, arg4);
+ * @endcode
  */
 extern void GFS_GetFileInfo(GfsHn, int32_t *, int32_t *, int32_t *, int32_t *);
 /**
  * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t * and an int32_t *.
  * libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern GfsHn file;
+ * extern int32_t arg1[];
+ * extern int32_t arg2[];
+ * extern int32_t arg3[];
+ * GFS_GetFileSize(file, arg1, arg2, arg3);
+ * @endcode
  */
 extern void GFS_GetFileSize(GfsHn, int32_t *, int32_t *, int32_t *);
 /**
@@ -680,6 +733,15 @@ extern void GFS_GetFileSize(GfsHn, int32_t *, int32_t *, int32_t *);
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern int32_t arg1;
+ * extern uint8_t arg2[];
+ * extern GfsDirTbl arg3[];
+ * int32_t result = GFS_Init(arg1, arg2, arg3);
+ * @endcode
  */
 extern int32_t GFS_Init(int32_t, void *, GfsDirTbl *);
 /**
@@ -687,6 +749,12 @@ extern int32_t GFS_Init(int32_t, void *, GfsDirTbl *);
  * that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern GfsHn file; // the program's own
+ * bool result = GFS_IsEof(file);
+ * @endcode
  */
 extern bool GFS_IsEof(GfsHn);
 /**
@@ -694,6 +762,16 @@ extern bool GFS_IsEof(GfsHn);
  * libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern int32_t arg1;
+ * extern int32_t arg2;
+ * extern uint8_t arg3[];
+ * extern int32_t arg4;
+ * int32_t result = GFS_Load(arg1, arg2, arg3, arg4);
+ * @endcode
  */
 extern int32_t GFS_Load(int32_t, int32_t, void *, int32_t);
 /**
@@ -701,6 +779,14 @@ extern int32_t GFS_Load(int32_t, int32_t, void *, int32_t);
  * it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern int32_t arg1;
+ * extern GfsDirTbl arg2[];
+ * int32_t result = GFS_LoadDir(arg1, arg2);
+ * @endcode
  */
 extern int32_t GFS_LoadDir(int32_t, GfsDirTbl *);
 /**
@@ -708,6 +794,12 @@ extern int32_t GFS_LoadDir(int32_t, GfsDirTbl *);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern int8_t arg1[]; // the program's own
+ * int32_t result = GFS_NameToId(arg1);
+ * @endcode
  */
 extern int32_t GFS_NameToId(int8_t *);
 /**
@@ -715,6 +807,12 @@ extern int32_t GFS_NameToId(int8_t *);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A gfshn; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern int32_t arg1; // the program's own
+ * GfsHn result = GFS_Open(arg1);
+ * @endcode
  */
 extern GfsHn GFS_Open(int32_t);
 /**
@@ -722,6 +820,15 @@ extern GfsHn GFS_Open(int32_t);
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern GfsHn file;
+ * extern int32_t arg1;
+ * extern int32_t arg2;
+ * int32_t result = GFS_Seek(file, arg1, arg2);
+ * @endcode
  */
 extern int32_t GFS_Seek(GfsHn, int32_t, int32_t);
 /**
@@ -729,6 +836,12 @@ extern int32_t GFS_Seek(GfsHn, int32_t, int32_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern GfsDirTbl arg1[]; // the program's own
+ * int32_t result = GFS_SetDir(arg1);
+ * @endcode
  */
 extern int32_t GFS_SetDir(GfsDirTbl *);
 /**
@@ -736,6 +849,12 @@ extern int32_t GFS_SetDir(GfsDirTbl *);
  * that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern GfsHn file; // the program's own
+ * int32_t result = GFS_Tell(file);
+ * @endcode
  */
 extern int32_t GFS_Tell(GfsHn);
 

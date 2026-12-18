@@ -44,6 +44,14 @@ typedef uint8_t cpu_sync_lock_t;
 /// @param b The lock index in the lock array.
 ///
 /// @returns `true` if locking was previously unlocked, otherwise `false`.
+///
+/// ### Example
+/// @code{.c}
+/// if (cpu_sync_mutex(0)) {
+/// 	// this CPU holds lock 0
+/// 	cpu_sync_mutex_clear(0);
+/// }
+/// @endcode
 __BEGIN_ASM
 static inline bool __always_inline
 cpu_sync_mutex(cpu_sync_lock_t b)
@@ -77,6 +85,14 @@ __END_ASM
 /// @warning The clearing of @p b is not atomic.
 ///
 /// @param b The lock index in the lock array.
+///
+/// ### Example
+/// @code{.c}
+/// if (cpu_sync_mutex(0)) {
+/// 	// this CPU holds lock 0
+/// 	cpu_sync_mutex_clear(0);
+/// }
+/// @endcode
 static inline void __always_inline
 cpu_sync_mutex_clear(cpu_sync_lock_t b)
 {
@@ -89,6 +105,13 @@ cpu_sync_mutex_clear(cpu_sync_lock_t b)
 /// available.
 ///
 /// @param b The lock index in the lock array.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sync_spinlock(1);
+/// // critical section
+/// cpu_sync_spinlock_clear(1);
+/// @endcode
 __BEGIN_ASM
 static inline void __always_inline
 cpu_sync_spinlock(cpu_sync_lock_t b)
@@ -113,6 +136,13 @@ __END_ASM
 /// @warning The clearing of @p b is not atomic.
 ///
 /// @param b The lock index in the lock array.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_sync_spinlock(1);
+/// // the work under lock 1
+/// cpu_sync_spinlock_clear(1);
+/// @endcode
 static inline void __always_inline
 cpu_sync_spinlock_clear(cpu_sync_lock_t b)
 {
