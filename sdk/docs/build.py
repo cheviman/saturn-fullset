@@ -5,18 +5,22 @@ Description:  The SDK's documentation site (#662) and the check that every publi
               one command on Windows, Linux and macOS: the public headers as a program includes them, the pages
               (getting started first, the guides cut out of sdk/README.md per library, each library's reference and
               libsgl's SGL exceptions), and Doxygen over them with sdk/docs/Doxyfile.
-Version:      0.1.0
+Version:      0.2.0
 Created:      13-12-2026
-Modified:     13-12-2026
+Modified:     13-12-2026, 18-12-2026 (0.2.0: a public function with no example under ### Example fails the check,
+              with its control cases, #44)
 Author:       Sebastian Toyos
 
     python3 sdk/docs/build.py [--doxygen PATH] [--out DIR] [--check] [--control] [--quiet]
 
     python3 sdk/docs/build.py                  the site in build/docs/html (open index.html)
     python3 sdk/docs/build.py --check          the same, and exit 1 on any warning: an undocumented public symbol,
-                                               a public header with no @file block, a broken link (#44, #662)
+                                               a public header with no @file block, a broken link, a public
+                                               function with no example under ### Example (#44, #662)
     python3 sdk/docs/build.py --control        #44's control: a header with an undocumented function must fail the
-                                               check, its documented twin must pass, a header with no @file must fail
+                                               check, its documented twin must pass, a header with no @file must fail,
+                                               and so must a function with no example, one under @par Example and one
+                                               whose ### Example is joined to the text above it
 
 The public headers are the ones the SDK installs: each library's INSTALL_HEADER_FILES (sdk/janus/<lib>/build-files.mk,
 the libraries in sdk/janus/Makefile's PROJECTS), copied to <out>/include as the install lays them out, so the reference
@@ -35,6 +39,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -490,6 +495,8 @@ def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
 	html = out / "html"
 	if html.exists():
 		shutil.rmtree(html)
+	if (out / "xml").exists():
+		shutil.rmtree(out / "xml")
 	log = out / "doxygen-warnings.log"
 	if log.exists():
 		log.unlink()
@@ -508,6 +515,10 @@ def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
 		"HTML_EXTRA_STYLESHEET": " ".join(f'"{(awesome / n).as_posix()}"' for n in
 			("doxygen-awesome.css", "doxygen-awesome-sidebar-only.css")),
 		"LAYOUT_FILE": f'"{(DOCS / "DoxygenLayout.xml").as_posix()}"',
+		# The XML is what examples() reads: every function's documentation as Doxygen parsed it.
+		"GENERATE_XML": "YES",
+		"XML_OUTPUT": "xml",
+		"XML_PROGRAMLISTING": "NO",
 	}
 	config = f'@INCLUDE = "{(DOCS / "Doxyfile").as_posix()}"\n' + "".join(f"{k} = {v}\n" for k, v in settings.items())
 	(out / "Doxyfile.build").write_text(config, encoding="utf-8")
@@ -601,6 +612,63 @@ def file_blocks(copies, problems, as_if=False):
 				path.write_text(text.rstrip("\n") + "\n/** @file */\n", encoding="utf-8", newline="")
 
 
+def examples(out, copies, problems):
+	"""#44's example rule: every documented function of a public header shows a use, as a section titled Example
+	that holds a code block. It is written `### Example` and then `@code{.c} ... @endcode`: clangd's hover
+	(CommentFormat: Doxygen, the template's .clangd) shows that heading as a title, where `@par Example` comes out
+	as "**@par** `Example`" (#867, clangd 23.1). Read from Doxygen's XML, so a function counts as Doxygen documents
+	it (an undocumented one is already a warning of its own). Returns how many functions it read."""
+	by_copy = {os.path.normcase(os.path.normpath(copy)): source for copy, source in copies.items()}
+	# clangd joins a heading to the paragraph above it unless a blank comment line comes between: under a @return the
+	# title shows in Returns and the code in Details (clangd 23.1). Doxygen makes the section either way, so this is
+	# read from the text.
+	for copy, source in copies.items():
+		lines = Path(copy).read_text(encoding="utf-8", errors="replace").split("\n")
+		for number, line in enumerate(lines[1:], 2):
+			if re.match(r"^\s*(?:///|//!|\*)?\s*### Example\s*$", line) and not (
+					re.match(r"^\s*(?:///|//!|\*)?\s*$", lines[number - 2]) or re.search(r"/\*[*!]\s*$", lines[number - 2])):
+				problems.add("no example", f"{source}:{number}", "### Example right under a line of text: clangd's hover "
+					"joins the title to that paragraph; a blank comment line goes before it")
+	include = out / "include"
+	seen = set()
+	for compound in sorted((out / "xml").glob("*.xml")):
+		if compound.name in ("index.xml", "Doxyfile.xml"):
+			continue
+		# A struct's or a union's "functions" are macro uses in its body that Doxygen doesn't expand (peripheral.h's
+		# REPR, TAILQ_ENTRY): a C struct has no functions.
+		members = [m for c in ElementTree.parse(compound).iter("compounddef") if c.get("kind") not in ("struct", "union")
+			for m in c.iter("memberdef")]
+		for member in members:
+			if member.get("kind") != "function" or member.get("id") in seen:
+				continue
+			location = member.find("location")
+			if location is None:
+				continue
+			where = Path(location.get("file", ""))
+			if not where.is_absolute():
+				where = include / where
+			source = by_copy.get(os.path.normcase(os.path.normpath(where)))
+			if source is None:
+				continue
+			seen.add(member.get("id"))
+			detail = member.find("detaileddescription")
+			if not "".join(member.find("briefdescription").itertext()).strip() and \
+					(detail is None or not "".join(detail.itertext()).strip()):
+				continue	# undocumented: Doxygen's own warning names it
+
+			sections = [] if detail is None else [s for s in detail.iter() if s.tag.startswith("sect")
+				and (s.findtext("title") or "").strip() == "Example"]
+			if any(s.find(".//programlisting") is not None for s in sections):
+				continue
+			name = member.findtext("name")
+			par = detail is not None and any(s.get("kind") == "par" and (s.findtext("title") or "").strip() == "Example"
+				for s in detail.iter("simplesect"))
+			problems.add("no example", f"{source}:{location.get('line', '1')}",
+				f"{name}: " + ("its example is under @par Example, which clangd's hover shows as '@par': write "
+				"### Example" if par else "no example: ### Example, then the use in @code{.c} ... @endcode"))
+	return len(seen)
+
+
 # -- The command ---------------------------------------------------------------------------------------------------------
 
 def build(doxygen, out, headers, as_if=False):
@@ -620,7 +688,8 @@ def build(doxygen, out, headers, as_if=False):
 	n_sgl = sgl_exceptions_page(site)
 	site.write("index", site.links("sdk/GETTING_STARTED.md", main, "index"))
 	run_doxygen(doxygen, out, [out / "include", site.pages], site.pages / "index.md", problems, copies)
-	return problems, n_sgl
+	n_functions = examples(out, copies, problems)
+	return problems, n_sgl, n_functions
 
 
 def report(problems, limit):
@@ -637,25 +706,41 @@ def report(problems, limit):
 
 
 def control(args, doxygen):
-	"""#44's and #662's control: the same Doxyfile and rules over four headers made here, each alone. The undocumented
-	function, the broken reference and the header with no @file must fail; the documented twin must pass, or the
-	check fails everything."""
+	"""#44's and #662's control: the same Doxyfile and rules over seven headers made here, each alone. The undocumented
+	function, the broken reference, the header with no @file, the function with no example, the one whose example
+	is under @par and the one whose example heading is joined to its @return must fail; the documented twin must
+	pass, or the check fails everything."""
 	base = (args.out.parent / "docs-control").resolve()
 	# Each run from nothing: no page or log of an earlier one.
 	shutil.rmtree(base, ignore_errors=True)
+	example = " *\n * ### Example\n * @code{.c}\n * docs_control_documented(1);\n * @endcode\n"
 	cases = {
 		"undocumented": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
-			"/**\n * @brief A documented function.\n * @param x A number.\n */\nvoid docs_control_documented(int x);\n\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n" + example + " */\nvoid docs_control_documented(int x);\n\n"
 			"void docs_control_undocumented(int x);\n", 1, "docs_control_undocumented"),
 		"documented": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
-			"/**\n * @brief A documented function.\n * @param x A number.\n */\nvoid docs_control_documented(int x);\n\n"
-			"/**\n * @brief The other one, documented too.\n * @param x A number.\n */\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n" + example + " */\nvoid docs_control_documented(int x);\n\n"
+			"/**\n * @brief The other one, documented too.\n * @param x A number.\n" + example + " */\n"
 			"void docs_control_undocumented(int x);\n", 0, None),
 		"broken reference": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
 			"/**\n * @brief A documented function that sends the reader to a name nobody declares: @ref docs_control_missing.\n"
-			" * @param x A number.\n */\nvoid docs_control_documented(int x);\n", 1, "docs_control_missing"),
-		"no @file": ("/**\n * @brief A documented function in a header with no file block.\n * @param x A number.\n */\n"
+			" * @param x A number.\n" + example + " */\nvoid docs_control_documented(int x);\n", 1, "docs_control_missing"),
+		"no @file": ("/**\n * @brief A documented function in a header with no file block.\n * @param x A number.\n" + example
+			+ " */\n"
 			"void docs_control_documented(int x);\n\nvoid docs_control_undocumented(int x);\n", 1, "no @file"),
+		"no example": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n" + example + " */\nvoid docs_control_documented(int x);\n\n"
+			"/**\n * @brief Documented, with its parameter, and no use shown.\n * @param x A number.\n */\n"
+			"void docs_control_unshown(int x);\n", 1, "docs_control_unshown"),
+		"example under @par": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n" + example + " */\nvoid docs_control_documented(int x);\n\n"
+			"/**\n * @brief Documented, its use under a @par.\n * @param x A number.\n * @par Example\n * @code{.c}\n"
+			" * docs_control_par(1);\n * @endcode\n */\nvoid docs_control_par(int x);\n", 1, "docs_control_par"),
+		"example joined to @return": ("/**\n * @file control.h\n * @brief The control's header.\n */\n\n"
+			"/**\n * @brief A documented function.\n * @param x A number.\n" + example + " */\nvoid docs_control_documented(int x);\n\n"
+			"/**\n * @brief Documented, its example right under its @return.\n * @param x A number.\n * @return x.\n"
+			" * ### Example\n * @code{.c}\n * int y = docs_control_joined(1);\n * @endcode\n */\nint docs_control_joined(int x);\n",
+			1, "joins the title"),
 	}
 	ok = True
 	for name, (text, expected, needle) in cases.items():
@@ -678,6 +763,7 @@ def control(args, doxygen):
 		file_blocks(copies, problems)
 		(folder / "pages").mkdir(exist_ok=True)
 		run_doxygen(doxygen, folder, [include, mainpage], mainpage, problems, copies)
+		examples(folder, copies, problems)
 		code = 1 if problems.count() else 0
 		said = " ".join(f"{k} {w}: {t}" for k, w, t in problems.items)
 		behaves = code == expected and (needle is None or needle in said)
@@ -719,7 +805,7 @@ def main():
 		print(f"headers from {JANUS.as_posix()}", flush=True)
 	headers = public_headers()
 	print(f"{len(headers)} public headers in {len(set(h[0] for h in headers))} libraries", flush=True)
-	problems, n_sgl = build(doxygen, args.out, headers, args.as_if_files)
+	problems, n_sgl, n_functions = build(doxygen, args.out, headers, args.as_if_files)
 	# Doxygen's order of warnings differs between runs and platforms: by file, line and text, so two runs compare.
 	problems.items.sort(key=lambda item: (re.sub(r":\d+.*$", "", item[1]),
 		int(m.group(1)) if (m := re.search(r":(\d+)", item[1])) else 0, item[0], item[2]))
@@ -728,6 +814,7 @@ def main():
 	report(problems, args.list)
 	seconds = time.monotonic() - start
 	print(f"site: {(args.out / 'html' / 'index.html').as_posix()}; {n_sgl} SGL exceptions listed; "
+		f"{n_functions} documented functions, {problems.count('no example')} with no example; "
 		f"{problems.count()} warnings (all in {(args.out / 'warnings.txt').as_posix()}); {seconds:.0f} s")
 	if args.check:
 		print(f"check: {'PASS' if not problems.count() else 'FAIL'}")
