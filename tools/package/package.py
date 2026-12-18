@@ -5,9 +5,11 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
               with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.2
+Version:      0.2.3
 Created:      12-12-2026
-Modified:     18-12-2026 (0.2.2: the zip's dates can't be in the future in any zone, #886),
+Modified:     18-12-2026 (0.2.3: the licence files libchdr's vendored zstd and miniz lack, from emu/third_party/licenses,
+              #877),
+              18-12-2026 (0.2.2: the zip's dates can't be in the future in any zone, #886),
               17-12-2026 (0.2.1: refuses when a licence file of third-party code the emulator links is missing, #873),
               13-12-2026 (0.2.0: chevoz, the window, beside the headless, #739; Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
               one)
@@ -128,9 +130,10 @@ TOOLCHAIN_LEFT_OUT = ("build.log.bz2",)
 # package's programs and libraries hold keeps its license file beside it.
 LICENSE_NAMES = ("LICENSE*", "COPYING*", "NOTICE*", "*-NOTICE.txt", "CREDITS.md", "AUTHORS", "CONTRIBUTORS", "OFL.txt")
 # chevoz holds SDL3 (zlib), Dear ImGui (MIT) and its fonts (SIL OFL 1.1: Inter, JetBrains Mono, whose licence is
-# OFL.txt, Font Awesome Free), each with its licence file in its folder (emu/CREDITS.md).
+# OFL.txt, Font Awesome Free), each with its licence file in its folder (emu/CREDITS.md). emu/third_party/licenses
+# holds the licence files of code a submodule vendors without them (libchdr's zstd and miniz, #877).
 LICENSE_ROOTS = ("sdk/janus", "tools/third_party", "emu/third_party/cdblock", "emu/third_party/libchdr",
-	"emu/third_party/SDL", "emu/third_party/imgui", "emu/third_party/fonts")
+	"emu/third_party/SDL", "emu/third_party/imgui", "emu/third_party/fonts", "emu/third_party/licenses")
 
 
 def log(msg):
