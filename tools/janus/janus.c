@@ -5,9 +5,10 @@
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739).
- *    Version:      0.4.2
+ *    Version:      0.4.3
  *    Created:      18-11-2026
- *    Modified:     17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
+ *    Modified:     18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
  *                  (the package's headless in bin/, #657; 0.3.0: run, #45; 0.2.0: check and framecheck, #658),
@@ -1263,7 +1264,40 @@ static char *ini_path(const check_ini *ini, const char *value)
 
 /* ---- running the headless ---- */
 
+/* How a child ended. A crash is not "did not start": on Windows a crashed process's exit code is the NTSTATUS that
+   stopped it (0xC0000005, an access violation), which as an int is negative and used to read as a process never
+   created (#888); on POSIX it is a signal. */
+typedef struct {
+	int started;		/* 0: the process was never created (or exec failed) */
+	int crashed;		/* 1: it was stopped, not exited: code is the NTSTATUS (Windows) or the signal (POSIX) */
+	unsigned long code;	/* its exit code when it exited */
+} child_end;
+
+/* NTSTATUS's severity is its top two bits, and an error's are both set; 0xC in the top nibble with the customer bit
+   (0x2) clear is a system error status, the codes Windows ends a crashed process with (0xC0000005 access
+   violation, 0xC00000FD stack overflow, 0xC0000409 fast fail). exit(-1)'s 0xFFFFFFFF is not one: it is an exit. */
+#define NTSTATUS_ERROR_NIBBLE 0xCul
+#define NTSTATUS_NIBBLE_SHIFT 28
+
+/* "0xC0000005" or "signal 11": what stopped a crashed child. */
+static void crash_text(const child_end *e, char *buf, size_t size)
+{
 #ifdef _WIN32
+	snprintf(buf, size, "0x%08lX", e->code);
+#else
+	snprintf(buf, size, "signal %lu", e->code);
+#endif
+}
+
+#ifdef _WIN32
+/* The end of a process that ran: an exit, or a crash when its code is a system error NTSTATUS. */
+static void windows_end(DWORD code, child_end *end)
+{
+	end->started = 1;
+	end->code = (unsigned long)code;
+	end->crashed = ((unsigned long)code >> NTSTATUS_NIBBLE_SHIFT) == NTSTATUS_ERROR_NIBBLE;
+}
+
 /* One argument quoted for CommandLineToArgvW and the CRT, which is how the headless reads its command line:
    backslashes before a quote doubled, quotes escaped, the whole in quotes. */
 static void append_quoted(wchar_t *out, size_t *pos, const wchar_t *arg)
@@ -1286,11 +1320,13 @@ static void append_quoted(wchar_t *out, size_t *pos, const wchar_t *arg)
 	out[(*pos)++] = L'"';
 }
 
-/* Runs argv[0] with argv, its output on ours; its exit code, or -1 when it cannot start. */
-static int run_process(char *const *argv)
+/* Runs argv[0] with argv, its output on ours; its exit code, or -1 when it did not start or crashed (end says
+   which). */
+static int run_process(char *const *argv, child_end *end)
 {
 	size_t cap = 1, n = 0;
 	wchar_t **w = NULL;
+	memset(end, 0, sizeof(*end));
 	for (n = 0; argv[n]; n++) {}
 	w = (wchar_t **)calloc(n, sizeof(*w));
 	if (!w) return -1;
@@ -1317,7 +1353,8 @@ static int run_process(char *const *argv)
 			GetExitCodeProcess(pi.hProcess, &code);
 			CloseHandle(pi.hThread);
 			CloseHandle(pi.hProcess);
-			rc = (int)code;
+			windows_end(code, end);
+			rc = end->crashed ? -1 : (int)code;
 		}
 		free(cmd);
 	}
@@ -1352,12 +1389,20 @@ static void remove_file(const char *path)
 	remove(path);
 }
 
-static int run_process(char *const *argv)
+static int run_process(char *const *argv, child_end *end)
 {
 	pid_t pid;
+	memset(end, 0, sizeof(*end));
 	if (posix_spawn(&pid, argv[0], NULL, NULL, argv, environ) != 0) return -1;
+	end->started = 1;
 	int status;
 	if (waitpid(pid, &status, 0) < 0) return -1;
+	if (WIFSIGNALED(status)) {
+		end->crashed = 1;
+		end->code = (unsigned long)WTERMSIG(status);
+		return -1;
+	}
+	end->code = WIFEXITED(status) ? (unsigned long)WEXITSTATUS(status) : 0;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
@@ -1657,10 +1702,18 @@ static int cmd_check(const char *root, int argc, char **argv)
 	remove_file(frame);
 	remove_file(diff);
 	fflush(stdout);
-	int code = run_process(args);
+	child_end end;
+	int code = run_process(args, &end);
 	if (code != 0 || !path_exists(frame)) {
-		if (code < 0) printf("FAIL: %s did not start\n", emu.headless);
-		else printf("FAIL: the headless ended with %d%s\n", code, path_exists(frame) ? "" : " and wrote no frame");
+		if (!end.started) {
+			printf("FAIL: %s did not start\n", emu.headless);
+		} else if (end.crashed) {
+			char why[32];
+			crash_text(&end, why, sizeof(why));
+			printf("FAIL: the headless stopped with %s%s\n", why, path_exists(frame) ? "" : " and wrote no frame");
+		} else {
+			printf("FAIL: the headless ended with %d%s\n", code, path_exists(frame) ? "" : " and wrote no frame");
+		}
 		rc = 1;
 		goto out;
 	}
@@ -1722,11 +1775,13 @@ out:
 /* Runs argv[0] with argv attached to janus's own standard input, output and error, so a client that speaks to janus
    over pipes (gdb's debug adapter reading "GDB: listening", an MCP client on stdin and stdout) speaks to the headless.
    The headless is in a job that closes with janus, so a debug adapter that ends janus ends the headless too: on
-   POSIX, exec does the same by being the headless. Its exit code, or -1 when it cannot start. */
-static int run_attached(char *const *argv)
+   POSIX, exec does the same by being the headless. Its exit code, or -1 when it did not start or crashed (end says
+   which). */
+static int run_attached(char *const *argv, child_end *end)
 {
 	size_t cap = 1, n = 0;
 	wchar_t **w = NULL;
+	memset(end, 0, sizeof(*end));
 	for (n = 0; argv[n]; n++) {}
 	w = (wchar_t **)calloc(n, sizeof(*w));
 	if (!w) return -1;
@@ -1767,7 +1822,8 @@ static int run_attached(char *const *argv)
 			GetExitCodeProcess(pi.hProcess, &code);
 			CloseHandle(pi.hThread);
 			CloseHandle(pi.hProcess);
-			rc = (int)code;
+			windows_end(code, end);
+			rc = end->crashed ? -1 : (int)code;
 		}
 	}
 	if (job) CloseHandle(job);
@@ -1777,8 +1833,9 @@ static int run_attached(char *const *argv)
 	return rc;
 }
 #else
-static int run_attached(char *const *argv)
+static int run_attached(char *const *argv, child_end *end)
 {
+	memset(end, 0, sizeof(*end));
 	fflush(stdout);
 	fflush(stderr);
 	execv(argv[0], argv);
@@ -1919,9 +1976,15 @@ static int cmd_run(const char *root, int argc, char **argv)
 	if (window) printf("janus: %s in chevoz's window\n", cue);
 	else if (!mcp && !gdb) printf("janus: %s, %s frames; the last frame: %s\n", cue, frames, frame);
 	fflush(stdout);
-	rc = run_attached(args);
-	if (rc < 0) {
+	child_end end;
+	rc = run_attached(args, &end);
+	if (!end.started) {
 		fprintf(stderr, "janus: %s did not start\n", args[0]);
+		rc = 2;
+	} else if (end.crashed) {
+		char why[32];
+		crash_text(&end, why, sizeof(why));
+		fprintf(stderr, "janus: %s stopped with %s\n", args[0], why);
 		rc = 2;
 	}
 
