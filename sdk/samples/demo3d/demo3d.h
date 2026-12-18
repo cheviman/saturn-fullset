@@ -5,9 +5,10 @@
  *                  the readout and the record demo3d.py reads from VDP2 VRAM. Lengths are whole units of libmic3d's
  *                  world (fix16 1.0), the units make_models.py writes the models in; angles are angle_t steps,
  *                  65536 a turn; times are fields (V-blanks).
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.1.1: the means' row and its record words, #871)
+ *    Modified:     18-12-2026 (0.1.2: the means' row over a whole turn, DEMO_PATH_TURN and the run's words; 0.1.1:
+ *                  the means' row and its record words, #871)
  *    Author:       Sebastian Toyos
  */
 
@@ -75,6 +76,8 @@
 #define DEMO_PATH_BOB		18
 #define DEMO_PATH_WAVES		3
 #define DEMO_PATH_STEP		28
+// A turn of the path in angle_t steps (65536 a turn, above).
+#define DEMO_PATH_TURN		65536
 #define DEMO_PATH_LOOK		0x0C00
 #define DEMO_PATH_LOOK_DROP	22
 // Where the path starts: a slot (below) before the first ring, between the last pair of obelisks, so the title's
@@ -161,10 +164,11 @@
 #define DEMO_WINDOW_FIELDS	60
 #define DEMO_TEXT_ROW		2
 // The means' row, under the readout (#871): the render's time a frame on the master and on the slave, in
-// microseconds, the mean over the frames of the same window the frame rate reads, and how many frames that is. A
-// frame's time swings 15-20 ms on the console, so one frame's figures (libmeter's rows) can't compare the CPUs'
-// two ways; the mean of a second can. A starts the mean again: a window it falls in shows only the frames after it.
-// It is printed from the hold's end on, so the hold's picture (janus check's frame) has the rows it had.
+// microseconds, the mean over the camera's last whole turn of the path (DEMO_PATH_TURN steps, about 2341 fields),
+// from the path's start, and the frames it took. A frame's time swings 15-20 ms on the console, and a second's mean
+// up to 14 % along the path (the console's run of 18-12-2026), so neither one frame (libmeter's rows) nor one second
+// can compare the CPUs' two ways; the same whole path can. A drops the turn under way and starts at the next path's
+// start. It is printed from the hold's end on, so the hold's picture (janus check's frame) has the rows it had.
 #define DEMO_MEAN_ROW		3
 #define DEMO_TEXT_COL		2
 #define DEMO_TEXT_BACK_R	1
@@ -204,9 +208,10 @@
 // the end of the hold: frames drawn and fields passed, the polygons of every frame (their sum, least and most), and
 // the master's and the slave's time for libmic3d's work in microseconds (cpu/perf.h), summed: a frame drawn with
 // both SH-2s counts in the split words, one with the master alone in the alone words. The means' row (DEMO_MEAN_ROW)
-// leaves its sums there too: DEMO_W_MEAN_* those of the window it shows now (its frames, the master's and the slave's
-// microseconds), DEMO_W_SHOWN_* those of every window it has shown, added up, so demo3d.py can check the row against
-// what it shows and the windows against the run's sums.
+// leaves its sums there too: DEMO_W_MEAN_* those of the turn it shows now (the turn, from 1, its frames, the master's
+// and the slave's microseconds), DEMO_W_SHOWN_* those of every turn it has shown, added up, and DEMO_W_RUN_* the
+// run's sums above when it showed the last one (frames, the master's both ways, the slave's), so demo3d.py checks the
+// row against what it shows and the turns against the run's sums on the same frames.
 #define DEMO_RECORD_BANK	2
 #define DEMO_RECORD_OFFSET	0x1E000
 #define DEMO_RECORD_MAGIC	0x44334430UL	/* "D3D0" */
@@ -223,13 +228,17 @@
 #define DEMO_W_SPLIT_SLAVE_US	10
 #define DEMO_W_ALONE_FRAMES	11
 #define DEMO_W_ALONE_MASTER_US	12
-#define DEMO_W_MEAN_FRAMES	13
-#define DEMO_W_MEAN_MASTER_US	14
-#define DEMO_W_MEAN_SLAVE_US	15
-#define DEMO_W_SHOWN_FRAMES	16
-#define DEMO_W_SHOWN_MASTER_US	17
-#define DEMO_W_SHOWN_SLAVE_US	18
-#define DEMO_RECORD_WORDS	19
-#define DEMO_LIST_HASHES_WORD	19	/* DEMO_RECORD_WORDS: demo3d.py reads integers only */
+#define DEMO_W_MEAN_LOOP	13
+#define DEMO_W_MEAN_FRAMES	14
+#define DEMO_W_MEAN_MASTER_US	15
+#define DEMO_W_MEAN_SLAVE_US	16
+#define DEMO_W_SHOWN_FRAMES	17
+#define DEMO_W_SHOWN_MASTER_US	18
+#define DEMO_W_SHOWN_SLAVE_US	19
+#define DEMO_W_RUN_FRAMES	20
+#define DEMO_W_RUN_MASTER_US	21
+#define DEMO_W_RUN_SLAVE_US	22
+#define DEMO_RECORD_WORDS	23
+#define DEMO_LIST_HASHES_WORD	23	/* DEMO_RECORD_WORDS: demo3d.py reads integers only */
 
 #endif /* !DEMO3D_H */
