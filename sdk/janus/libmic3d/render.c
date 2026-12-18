@@ -48,9 +48,9 @@
  * bound is guessed: on the native the hand-off costs about the work of 9 lit
  * points or 16 unlit ones (docs/decisions.md), and a program that splits only
  * its big meshes sets render_cpus_set mesh by mesh */
-/*? Where the hand-off starts to pay is not measured on the console: the
- *? native emulates no data cache (#116), which a point's work and the
- *? hand-off's purges both lean on */
+/*? Where the hand-off starts to pay is not measured on the console. The
+ *? native emulates the data cache since 29-11 (#116), which a point's work
+ *? and the hand-off's purges both lean on */
 #define SPLIT_POINTS_MIN   2
 #define SPLIT_FACES_MIN    2
 
