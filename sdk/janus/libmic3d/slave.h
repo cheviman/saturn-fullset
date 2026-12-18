@@ -21,6 +21,12 @@
 
 // What a mesh's faces share, worked out once by the master (render_mesh_xform) and run by both CPUs.
 typedef struct faces {
+	// The mesh's faces and the points' results they read: each loop (_faces_master, __faces_split_xform) keeps
+	// them in a copy of its own, so a face doesn't load them again through libmic3d's state (#871).
+	const polygon_t *polygons;
+	const attribute_t *attributes;
+	const int16_t *z_values;
+	const int16_vec2_t *screen_points;
 	// A face's Gouraud table: the lights' own (light.c's _polygon_process) or the mesh's (the passthrough).
 	light_polygon_processor_t processor;
 	// The lights give each face a table of light_gst_set's pool (__light_enabled).

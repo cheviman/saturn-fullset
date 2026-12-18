@@ -187,7 +187,7 @@ static uint32_t _points_xform(const faces_t *faces);
 static inline bool _face_run(pipeline_t *pipeline, uint32_t i,
     const faces_t *faces, split_face_t *record);
 static inline bool _face_defer(split_face_t *record, uint32_t i);
-static void _faces_master(pipeline_t *pipeline, const faces_t *faces,
+static inline void _faces_master(pipeline_t *pipeline, const faces_t *faces,
     uint32_t first, uint32_t end);
 static void _faces_join(pipeline_t *pipeline, const faces_t *faces);
 static inline int32_t _job_depth_normalize(const points_job_t *job,
@@ -570,6 +570,11 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     /* The faces' tables are the lights' own, one a face (light.c) */
     faces.lit = __light_enabled();
+
+    faces.polygons = mesh->polygons;
+    faces.attributes = mesh->attributes;
+    faces.z_values = render->z_values_pool;
+    faces.screen_points = render->screen_points_pool;
 
     /* The slave's part of the faces, if any, is the mesh's last faces: the
      * master works out the first ones meanwhile and then joins the slave's
@@ -1124,14 +1129,12 @@ static inline bool __always_inline
 _face_run(pipeline_t *pipeline, uint32_t i, const faces_t *faces,
     split_face_t *record)
 {
-    const render_t * const render = __state.render;
     const bool on_slave = (record != NULL);
 
-    const int16_t * const z_values = render->z_values_pool;
-    const int16_vec2_t * const screen_points = render->screen_points_pool;
-    const polygon_t * const polygons = render->mesh->polygons;
+    const int16_t * const z_values = faces->z_values;
+    const int16_vec2_t * const screen_points = faces->screen_points;
 
-    pipeline->polygon = polygons[i];
+    pipeline->polygon = faces->polygons[i];
 
     pipeline->z_values[0] = z_values[pipeline->polygon.indices.p0];
     pipeline->z_values[1] = z_values[pipeline->polygon.indices.p1];
@@ -1237,7 +1240,7 @@ _face_run(pipeline_t *pipeline, uint32_t i, const faces_t *faces,
         __sort_insert(depth);
     }
 
-    const attribute_t * const attribute = &render->mesh->attributes[i];
+    const attribute_t * const attribute = &faces->attributes[i];
 
     pipeline->attribute = *attribute;
 
@@ -1290,7 +1293,7 @@ _face_run(pipeline_t *pipeline, uint32_t i, const faces_t *faces,
 
     vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
-    _cmdt_process(pipeline, render->piece_texture, cmdt);
+    _cmdt_process(pipeline, __state.render->piece_texture, cmdt);
 
     return false;
 }
@@ -1305,13 +1308,20 @@ _face_defer(split_face_t *record, uint32_t i)
     return true;
 }
 
-/* Faces first to end - 1 of the mesh, on the master */
-static void __noinline
+/* Faces first to end - 1 of the mesh, on the master. Inline, as the loop
+ * was in render_mesh_xform before #871, and reading the mesh's pointers from
+ * a copy of its own, not again through libmic3d's state for every face: a
+ * called loop reading them face by face cost the master alone 3% more a
+ * frame on the native (demo3d's 120 frames: 15.49 ms against 15.06 before
+ * #871; inline with the copy, 15.30 ms) */
+static inline void __always_inline
 _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
     uint32_t end)
 {
+    const faces_t mesh_faces = *faces;
+
     for (uint32_t i = first; i < end; i++) {
-        (void)_face_run(pipeline, i, faces, NULL);
+        (void)_face_run(pipeline, i, &mesh_faces, NULL);
     }
 }
 
@@ -1323,12 +1333,13 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
     split_face_t *records)
 {
     const uint32_t end = job->faces_first + job->faces_count;
+    const faces_t mesh_faces = job->faces;
 
     uint32_t count;
     count = 0;
 
     for (uint32_t i = job->faces_first; i < end; i++) {
-        if (_face_run(pipeline, i, &job->faces, &records[count])) {
+        if (_face_run(pipeline, i, &mesh_faces, &records[count])) {
             count++;
         }
     }
