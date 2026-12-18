@@ -4,7 +4,8 @@
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
  *    Version:      0.1.4
  *    Created:      30-11-2026
- *    Modified:     18-12-2026 (0.1.4: examples under ### Example, which clangd's hover shows as a title, #867);
+ *    Modified:     18-12-2026 (0.1.4: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
  *                  13-12-2026 (0.1.3: a doc comment for every public name, #44);
  *                  03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
@@ -274,14 +275,38 @@ typedef struct perf_meter_config {
 /// cycles with dbgio, a little over a field, most of them its font and its page.
 ///
 /// @param config The configuration to copy; NULL means all 0: hidden, with no button, on dbgio.
+///
+/// ### Example
+/// @code{.c}
+/// static const perf_meter_config_t config = {
+/// 	.buttons = INPUT_L | INPUT_R | INPUT_Z,
+/// 	.shown = false,
+/// 	.output = PERF_METER_OUTPUT_DBGIO,
+/// 	.row = 0
+/// };
+/// perf_meter_init(&config);
+/// @endcode
 void perf_meter_init(const perf_meter_config_t *config);
 
 /// Ends a frame and starts the next one, and reads the button. Once a frame, after the waits. Hidden, 900 to 1,200
 /// cycles. Shown, 1,200 to 16,000 and 9,100 on average: the most is the row of a heap, or a row and the copy of the
 /// text at VBLANK-IN, which takes 4,700 once every PERF_METER_PERIOD.
+///
+/// ### Example
+/// @code{.c}
+/// // once a frame, after vdp1_sync_wait and vdp2_sync_wait
+/// perf_meter_update();
+/// @endcode
 void perf_meter_update(void);
 
 /// What the program does between the two counts as wait. 230 cycles the two.
+///
+/// ### Example
+/// @code{.c}
+/// perf_meter_wait_begin();
+/// // the program's own wait
+/// perf_meter_wait_end();
+/// @endcode
 void perf_meter_wait_begin(void);
 /**
  * Ends the section the program marked as wait, so the time from perf_meter_wait_begin goes to the master's wait instead
@@ -298,6 +323,14 @@ void perf_meter_wait_end(void);
 /// so a job either CPU may run can have them. They need no purge of the slave's cache, as they use the cache-through
 /// partition. 940 cycles the two, measured while the master reads work RAM all the time; about 70 of them are in the
 /// time they give.
+///
+/// ### Example
+/// @code{.c}
+/// // called by the slave, not nested
+/// perf_meter_slave_begin();
+/// // the slave's timed work
+/// perf_meter_slave_end();
+/// @endcode
 void perf_meter_slave_begin(void);
 /**
  * Ends the slave's timed section, stopping its FRT counter and recording the end. Called by the slave; does nothing on
@@ -313,21 +346,48 @@ void perf_meter_slave_end(void);
 /// Shows or hides the text, from the next VBLANK-IN. 100 cycles.
 ///
 /// @param shown Whether to show or hide the text, from the next VBLANK-IN.
+///
+/// ### Example
+/// @code{.c}
+/// // show the text from the next VBLANK-IN
+/// perf_meter_shown_set(true);
+/// @endcode
 void perf_meter_shown_set(bool shown);
 /// Whether it is shown. It reads one variable.
 ///
 /// @return true when the text is shown.
+///
+/// ### Example
+/// @code{.c}
+/// if (perf_meter_shown()) {
+/// 	// the text is on screen
+/// }
+/// @endcode
 bool perf_meter_shown(void);
 
 /// The last frame's figures, shown or not. 75 cycles.
 ///
 /// @param frame Where the last frame's figures are stored.
+///
+/// ### Example
+/// @code{.c}
+/// perf_meter_frame_t frame;
+/// perf_meter_frame_get(&frame);
+/// uint32_t us = perf_meter_us_get(&frame.total);
+/// @endcode
 void perf_meter_frame_get(perf_meter_frame_t *frame);
 
 /// A time in microseconds, rounded, at the clock in force (cpu_perf_clock_get); 0 when there is none. 390 cycles.
 ///
 /// @param time The time to convert.
 /// @return A time in microseconds, rounded, at the clock in force; 0 when there is none.
+///
+/// ### Example
+/// @code{.c}
+/// perf_meter_frame_t frame;
+/// perf_meter_frame_get(&frame);
+/// uint32_t us = perf_meter_us_get(&frame.vdp1);
+/// @endcode
 uint32_t perf_meter_us_get(const perf_meter_time_t *time);
 
 /// A zone's memory now. 250 cycles for VDP1 VRAM, and 1,260 for either work RAM with the test's few blocks: each of
@@ -336,12 +396,30 @@ uint32_t perf_meter_us_get(const perf_meter_time_t *time);
 ///
 /// @param zone The zone to query.
 /// @param memory Where the zone's memory figures are stored.
+///
+/// ### Example
+/// @code{.c}
+/// perf_meter_memory_t memory;
+/// perf_meter_memory_get(PERF_METER_ZONE_VDP1_VRAM, &memory);
+/// if (memory.known && memory.free < 64 * 1024) {
+/// 	// free VDP1 VRAM is running low
+/// }
+/// @endcode
 void perf_meter_memory_get(perf_meter_zone_t zone, perf_meter_memory_t *memory);
 
 /// A row of the text, for PERF_METER_OUTPUT_PROGRAM: PERF_METER_COLUMNS characters and the end. It gives its address.
 ///
 /// @param row The row index, less than PERF_METER_ROWS.
 /// @return The row's text, PERF_METER_COLUMNS characters and the end.
+///
+/// ### Example
+/// @code{.c}
+/// // with .output = PERF_METER_OUTPUT_PROGRAM, each frame after perf_meter_update():
+/// for (uint32_t row = 0; row < PERF_METER_ROWS; row++) {
+/// 	const char *text = perf_meter_row_get(row);
+/// 	// the program draws text, PERF_METER_COLUMNS characters and the end
+/// }
+/// @endcode
 const char *perf_meter_row_get(uint32_t row);
 
 __END_DECLS
