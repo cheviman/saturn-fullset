@@ -6,9 +6,10 @@
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
  *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
  *                  a screen can't take stops with an assert naming it.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      24-11-2026
- *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.2: an example for every function, #44);
+ *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
  *    Author:       Sebastian Toyos
  *
@@ -382,6 +383,21 @@ typedef struct rotation_floor {
 /// @param planes The planes to place, one per screen; NULL when count is 0.
 /// @param count How many planes, at most ROTATION_SCREENS (RBG0 and RBG1).
 /// @param config The layer's configuration: banks, table placement, colour RAM region and reserved bytes.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint8_t tiles[]; // the program's tiles
+/// extern const uint16_t palette[16];
+/// static const plane_cell_t map[8 * 8];
+/// static const rotation_plane_t planes[] = {
+/// 	{ .screen = ROTATION_SCREEN_RBG0, .colours = PLANE_BANKS_COLOURS_16,
+/// 	  .tiles = tiles, .tile_count = 8, .priority = 3, .mode = ROTATION_MODE_A,
+/// 	  .palettes = palette, .palette_count = 1,
+/// 	  .image = { { .map = map, .map_width = 8, .map_height = 8, .over = ROTATION_OVER_REPEAT } } }
+/// };
+/// rotation_layer_t layer;
+/// rotation_layer_set(&layer, planes, 1, &ROTATION_LAYER_CONFIG_DEFAULT);
+/// @endcode
 extern void rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint8_t count,
     const rotation_layer_config_t *config);
 
@@ -391,6 +407,14 @@ extern void rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *
 /// @param layer The layer whose table to write.
 /// @param param Which rotation parameter (A or B) to write the table for.
 /// @param view The view's angles, scales, centre and shift to write into the table.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer; // filled by rotation_layer_set
+/// const rotation_view_t view = { .angle_z = DEG2ANGLE(30), .scale_x = FIX16(1.0), .scale_y = FIX16(1.0),
+/// 	.centre_x = 160, .centre_y = 112, .view_x = 160, .view_y = 112 };
+/// rotation_view_set(&layer, ROTATION_PARAM_A, &view);
+/// @endcode
 extern void rotation_view_set(rotation_layer_t *layer, rotation_param_t param, const rotation_view_t *view);
 
 /// Writes the parameter's table and its coefficient table for a floor (the CPU writes VRAM now) and turns its
@@ -399,6 +423,14 @@ extern void rotation_view_set(rotation_layer_t *layer, rotation_param_t param, c
 /// @param layer The layer whose table and coefficient table to write.
 /// @param param Which rotation parameter (A or B) to write for.
 /// @param floor The floor's position, height, yaw, focal, horizon and optional line colours.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer; // filled by rotation_layer_set
+/// const rotation_floor_t floor = { .yaw = DEG2ANGLE(0), .height = FIX16(4.0), .horizon = 80, .focal = 200,
+/// 	.centre_x = 160, .x = FIX16(0.0), .y = FIX16(0.0) };
+/// rotation_floor_set(&layer, ROTATION_PARAM_A, &floor);
+/// @endcode
 extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotation_floor_t *floor);
 
 /// Which of Xst, Yst and KAst each display line of the parameter reads again (RPRCTL, p. 157: RxXSTRE, RxYSTRE,
@@ -411,6 +443,11 @@ extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, 
 /// @param xst Whether the parameter re-reads Xst each display line.
 /// @param yst Whether the parameter re-reads Yst each display line.
 /// @param kast Whether the parameter re-reads KAst each display line.
+///
+/// ### Example
+/// @code{.c}
+/// rotation_reread_set(ROTATION_PARAM_A, true, true, false);
+/// @endcode
 extern void rotation_reread_set(rotation_param_t param, bool xst, bool yst, bool kast);
 
 /// Writes the parameter's screen start (Xst, Yst: 0 for a view or a floor, rotation_plane.h's formula) into its
@@ -420,6 +457,13 @@ extern void rotation_reread_set(rotation_param_t param, bool xst, bool yst, bool
 /// @param param Which rotation parameter (A or B) to write the start into.
 /// @param xst The screen start X coordinate to write, in plane dots.
 /// @param yst The screen start Y coordinate to write, in plane dots.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer; // filled by rotation_layer_set
+/// // from an interrupt, for the lines that read the start again
+/// rotation_start_set(&layer, ROTATION_PARAM_A, FIX16(0.0), FIX16(1.0));
+/// @endcode
 extern void rotation_start_set(const rotation_layer_t *layer, rotation_param_t param, fix16_t xst, fix16_t yst);
 
 /// The VDP2 address of the screen's characters, or of its bit map's top-left dot (a row is 512 dots).
@@ -427,6 +471,12 @@ extern void rotation_start_set(const rotation_layer_t *layer, rotation_param_t p
 /// @param layer The layer to query.
 /// @param screen Which screen (RBG0 or RBG1) to get the address of.
 /// @return The VDP2 VRAM address of the screen's characters or bit map's top-left dot.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer; // filled by rotation_layer_set
+/// vdp2_vram_t cells = rotation_vram_get(&layer, ROTATION_SCREEN_RBG0);
+/// @endcode
 extern vdp2_vram_t rotation_vram_get(const rotation_layer_t *layer, rotation_screen_t screen);
 
 /// #388: adds the VDP2 VRAM the layer's pieces take to vdp2/usage.h's ranges, with the layer as their owner, in
@@ -436,6 +486,14 @@ extern vdp2_vram_t rotation_vram_get(const rotation_layer_t *layer, rotation_scr
 ///
 /// @param layer The layer whose pieces to add to vdp2/usage.h's ranges.
 /// @return true when all the layer's pieces fit in the ranges vdp2/usage.h kept.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer; // filled by rotation_layer_set
+/// if (!rotation_layer_usage_add(&layer)) {
+/// 	// the layer's pieces don't fit in vdp2/usage.h's ranges
+/// }
+/// @endcode
 extern bool rotation_layer_usage_add(const rotation_layer_t *layer);
 
 __END_DECLS

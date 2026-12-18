@@ -5,9 +5,10 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.1.5
+ *    Version:      0.1.6
  *    Created:      23-11-2026
- *    Modified:     13-12-2026 (0.1.5: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.6: an example for every function, #44);
+ *                  13-12-2026 (0.1.5: a doc comment for every public name, #44);
  *                  02-12-2026 (#388: plane_layer_usage_add)
  *    Author:       Sebastian Toyos
  *
@@ -343,6 +344,19 @@ typedef struct plane_lines {
 /// @param planes The array of planes to place, one per screen among NBG0 to NBG3.
 /// @param count The number of planes in the array; at most PLANE_SCREENS.
 /// @param config The layout: banks, colour RAM offsets, reserved bytes, the line scroll bank.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint8_t tiles[]; // the program's tiles, two of them
+/// extern const uint16_t palette[16];
+/// static const plane_cell_t map[4 * 4];
+/// static const plane_t plane = { .screen = VDP2_SCRN_NBG0, .colours = PLANE_BANKS_COLOURS_16,
+/// 	.tiles = tiles, .tile_count = 2, .map = map, .map_width = 4, .map_height = 4,
+/// 	.palettes = palette, .palette_count = 1, .priority = 3 };
+/// plane_layer_t layer;
+/// vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+/// plane_layer_set(&layer, &plane, 1, &PLANE_LAYER_CONFIG_DEFAULT);
+/// @endcode
 extern void plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count,
     const plane_layer_config_t *config);
 
@@ -355,6 +369,12 @@ extern void plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t
 /// @param screen The screen whose plane to scroll.
 /// @param x The horizontal scroll in dots; fractions on NBG0 and NBG1 only.
 /// @param y The vertical scroll in dots; fractions on NBG0 and NBG1 only.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// plane_scroll_set(&layer, VDP2_SCRN_NBG0, FIX16(48.0), FIX16(32.0));
+/// @endcode
 extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y);
 
 /// #125. The coordinate increments of NBG0 or NBG1 (ZMXIN, ZMXDN, ZMYIN, ZMYDN, p. 127): plane dots a screen dot,
@@ -365,6 +385,12 @@ extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x
 /// @param screen The screen whose plane to zoom; NBG0 or NBG1 only.
 /// @param x The horizontal coordinate increment in plane dots per screen dot, 1/256 to under 8.
 /// @param y The vertical coordinate increment in plane dots per screen dot, 1/256 to under 8.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// plane_zoom_set(&layer, VDP2_SCRN_NBG0, FIX16(0.5), FIX16(0.5)); // twice the size
+/// @endcode
 extern void plane_zoom_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y);
 
 /// #125. Writes the plane's line scroll table (the CPU, now) and turns it on: a program calls it in the vertical
@@ -373,6 +399,14 @@ extern void plane_zoom_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, 
 /// @param layer The layer holding the plane.
 /// @param screen The screen whose plane to configure; NBG0 or NBG1 only.
 /// @param lines The line scroll table, or NULL to turn the line scroll off.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// static fix16_t offsets[112]; // a line of the table every two of 224
+/// const plane_lines_t lines = { .interval = 1, .x = offsets, .y = offsets, .zoom = NULL };
+/// plane_lines_set(&layer, VDP2_SCRN_NBG0, &lines); // in the V-blank
+/// @endcode
 extern void plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plane_lines_t *lines);
 
 /// #125. Writes the plane's vertical cell scroll values (the CPU, now): width / 8 + 1 of them, a column of 8 dots
@@ -383,6 +417,13 @@ extern void plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plan
 /// @param layer The layer holding the plane.
 /// @param screen The screen whose plane to configure; NBG0 or NBG1 only.
 /// @param values The vertical cell scroll values, width / 8 + 1 of them, a column of 8 dots each.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// static fix16_t columns[320 / 8 + 1]; // a 320-dot screen
+/// plane_columns_set(&layer, VDP2_SCRN_NBG0, columns);
+/// @endcode
 extern void plane_columns_set(plane_layer_t *layer, vdp2_scrn_t screen, const fix16_t *values);
 
 /// #125. The mosaic (MZCTL, p. 118): the screens of the mask (NBG0 to NBG3, RBG0; vdp2_scrn_t bits) drawn in
@@ -393,6 +434,12 @@ extern void plane_columns_set(plane_layer_t *layer, vdp2_scrn_t screen, const fi
 /// @param screens The vdp2_scrn_t bits of the screens to mosaic: NBG0 to NBG3 and RBG0.
 /// @param h The horizontal mosaic block size in dots, 1 to 16.
 /// @param v The vertical mosaic block size in dots, 1 to 16.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// plane_mosaic_set(&layer, VDP2_SCRN_NBG0 | VDP2_SCRN_NBG1, 4, 4);
+/// @endcode
 extern void plane_mosaic_set(plane_layer_t *layer, uint8_t screens, uint8_t h, uint8_t v);
 
 /// The VDP2 address of the screen's characters, or of its bit map's top-left dot (a row is the bit map's width).
@@ -400,6 +447,12 @@ extern void plane_mosaic_set(plane_layer_t *layer, uint8_t screens, uint8_t h, u
 /// @param layer The layer holding the plane.
 /// @param screen The screen whose plane's VRAM address to return.
 /// @return The VDP2 address of the screen's characters, or of its bit map's top-left dot.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// vdp2_vram_t picture = plane_vram_get(&layer, VDP2_SCRN_NBG1);
+/// @endcode
 extern vdp2_vram_t plane_vram_get(const plane_layer_t *layer, vdp2_scrn_t screen);
 
 /// #388: adds the VDP2 VRAM the layer's pieces take to vdp2/usage.h's ranges, with the layer as their owner, in
@@ -409,6 +462,14 @@ extern vdp2_vram_t plane_vram_get(const plane_layer_t *layer, vdp2_scrn_t screen
 ///
 /// @param layer The layer whose pieces to register.
 /// @return true when every piece fit in the ranges vdp2/usage.h kept.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set
+/// if (!plane_layer_usage_add(&layer)) {
+/// 	// vdp2/usage.h kept no room for a piece
+/// }
+/// @endcode
 extern bool plane_layer_usage_add(const plane_layer_t *layer);
 
 __END_DECLS

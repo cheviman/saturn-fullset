@@ -10,7 +10,8 @@
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
  *    Version:      0.2.3
  *    Created:      21-11-2026
- *    Modified:     18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867);
+ *    Modified:     18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: windows and the refusing mode, #572; 0.2.1: draw_list_work, #579)
  *    Author:       Sebastian Toyos
@@ -193,17 +194,32 @@ typedef struct draw_list_shape {
 /// Cuts the list's tables in work RAM for the command table region vdp1_vram_partitions_set left (Janus
 /// calls it at start with vdp1/vram.h's defaults): table 0 and the region after it. Again after a new
 /// vdp1_vram_partitions_set; what was added before is dropped.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_init(); // call again after a new vdp1_vram_partitions_set
+/// @endcode
 void draw_list_init(void);
 
 /// How many tables the list can hold, the preamble and the end among them.
 ///
 /// @return How many tables the list can hold, the preamble and the end among them.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t cap = draw_list_capacity_get();
+/// @endcode
 uint16_t draw_list_capacity_get(void);
 
 /// What a full list or a coordinate out of range does from now on (draw_list_mode_t); DRAW_LIST_MODE_STOP until a
 /// program sets another. draw_list_init keeps it.
 ///
 /// @param mode The mode for a full list or an out-of-range coordinate: stop the program or refuse the add.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_mode_set(DRAW_LIST_MODE_REFUSE);
+/// @endcode
 void draw_list_mode_set(draw_list_mode_t mode);
 /**
  * The mode that decides what a full list or an out-of-range coordinate does: stop the program with an assert, or refuse
@@ -224,6 +240,11 @@ draw_list_mode_t draw_list_mode_get(void);
 /// to end (vdp1_sync_put_wait) before writing over it.
 ///
 /// @param coords The frame's environment coordinates, or NULL to take them from the display mode in force.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_begin(NULL); // NULL takes the clip from the display mode in force
+/// @endcode
 void draw_list_begin(const vdp1_env_coords_t *coords);
 
 /// Opens a window: the tables added from now on are drawn with its user clip and local coordinates, sorted
@@ -236,6 +257,17 @@ void draw_list_begin(const vdp1_env_coords_t *coords);
 /// @param window The window to open: its user clip, local coordinates and far limit.
 /// @return true when the window was opened; false when the list is full or the coordinates are outside what the window
 /// 	        says, in DRAW_LIST_MODE_REFUSE.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_begin(NULL);
+/// draw_list_window_t radar = {
+/// 	{ 0, 0 }, { 255, 127 }, // clip_ul, clip_lr
+/// 	{ 0, 0 },               // local
+/// 	DRAW_LIST_FAR_NONE      // far
+/// };
+/// bool opened = draw_list_window_open(&radar);
+/// @endcode
 bool draw_list_window_open(const draw_list_window_t *window);
 
 /// Adds one table to the window open now. The VDP1 draws the list in order, each table over what the ones
@@ -248,6 +280,17 @@ bool draw_list_window_open(const draw_list_window_t *window);
 /// @param depth The depth for sorting; a larger depth is farther and drawn earlier.
 /// @return true when the table was added; false for a depth past the window's far limit, and, in DRAW_LIST_MODE_REFUSE,
 /// 	        for a full list or a vertex outside -1024..1023.
+///
+/// ### Example
+/// @code{.c}
+/// extern const vdp1_vram_t ship_chars; // from sprite_vram_alloc
+/// draw_list_begin(NULL);
+/// draw_list_sprite_t ship = {
+/// 	.form = DRAW_LIST_FORM_NORMAL, .points = { { 100, 80 } },
+/// 	.char_base = ship_chars, .width = 32, .height = 32
+/// };
+/// bool added = draw_list_sprite_add(&ship, 10);
+/// @endcode
 bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
 /**
  * Adds one shape table to the window open now, sorted by depth among the tables of that window.
@@ -268,16 +311,39 @@ bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
 /// Tables in the list now, the preamble and the windows' tables included.
 ///
 /// @return Tables in the list now, the preamble and the windows' tables included.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t used = draw_list_count_get();
+/// uint16_t room = draw_list_capacity_get() - used - DRAW_LIST_END_COUNT;
+/// @endcode
 uint16_t draw_list_count_get(void);
 
 /// The calls refused since draw_list_begin (DRAW_LIST_MODE_REFUSE); the far limit's are not counted.
 ///
 /// @return The calls refused since draw_list_begin (DRAW_LIST_MODE_REFUSE); the far limit's are not counted.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_sprite_t ship; // the program's sprite
+/// draw_list_mode_set(DRAW_LIST_MODE_REFUSE);
+/// draw_list_begin(NULL);
+/// draw_list_sprite_add(&ship, 10);
+/// uint16_t refused = draw_list_refused_get(); // sprites the full list took no room for
+/// @endcode
 uint16_t draw_list_refused_get(void);
 
 /// Sorts the last window, closes the list with the end and puts it at table 0, where the VDP1 starts reading
 /// every frame (§5.4, p. 66), with vdp1_sync_cmdt_put and vdp1_sync_render. The program then calls vdp1_sync
 /// and vdp1_sync_wait as it always does.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_sprite_t ship; // the program's sprite
+/// draw_list_begin(NULL);
+/// draw_list_sprite_add(&ship, 10);
+/// draw_list_submit(); // the list goes to the VDP1 at the program's vdp1_sync()
+/// @endcode
 void draw_list_submit(void);
 
 __END_DECLS

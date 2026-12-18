@@ -6,9 +6,10 @@
  *                  of the words, stated by its arithmetic and ST-013-R3. Only <stdbool.h>, <stdint.h>,
  *                  vdp1/corners.h and sprite_turn_fine.h (plain C, both) are included, so a program, or a test on
  *                  any machine, can compile it alone.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      09-12-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -202,6 +203,11 @@ typedef enum sprite_command_start {
 ///
 /// @param position The 16.16 position to take the dot of.
 /// @return The dot: floor(position / 2^16), its low 16 bits.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t dot = sprite_command_dot(FIX16(100.75)); // 100
+/// @endcode
 static inline uint16_t
 sprite_command_dot(int32_t position)
 {
@@ -212,6 +218,12 @@ sprite_command_dot(int32_t position)
 ///
 /// @param code The zoom point code to test.
 /// @return true when code is one of the nine zoom points: its column and its row each 1, 2 or 3.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t code = SPRITE_COMMAND_ZOOM_CENTER; // AH: column and row 2
+/// bool valid = sprite_command_zoom_point_valid(code);
+/// @endcode
 static inline bool
 sprite_command_zoom_point_valid(uint32_t code)
 {
@@ -226,6 +238,12 @@ sprite_command_zoom_point_valid(uint32_t code)
 /// @param ctrl The ctrl whose ZP names the zoom point.
 /// @param otherwise The value to return when ZP is not one of the nine.
 /// @return The zoom point ZP names, or otherwise.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t ctrl; // a command's CMDCTRL
+/// uint32_t zoom_point = sprite_command_zoom_point(ctrl, SPRITE_COMMAND_ZOOM_CENTER);
+/// @endcode
 static inline uint32_t
 sprite_command_zoom_point(uint16_t ctrl, uint32_t otherwise)
 {
@@ -240,6 +258,14 @@ sprite_command_zoom_point(uint16_t ctrl, uint32_t otherwise)
 /// @param x The point's x, 16.16.
 /// @param y The point's y, 16.16.
 /// @return true when the point is inside the limits, both ends included.
+///
+/// ### Example
+/// @code{.c}
+/// sprite_command_limits_t limits = {0, 0, 319, 223, 0, 0, 16, 16};
+/// int64_t x = 160 * (INT64_C(1) << SPRITE_TURN_FINE_SHIFT);
+/// int64_t y = 112 * (INT64_C(1) << SPRITE_TURN_FINE_SHIFT);
+/// bool ok = sprite_command_inside(&limits, x, y);
+/// @endcode
 static inline bool
 sprite_command_inside(const sprite_command_limits_t *limits, int64_t x, int64_t y)
 {
@@ -259,6 +285,16 @@ sprite_command_inside(const sprite_command_limits_t *limits, int64_t x, int64_t 
 /// @param limits The limits to test against.
 /// @param corners A, B, C and D's x and y in turn, 16.16.
 /// @return true when all four corners are inside the limits.
+///
+/// ### Example
+/// @code{.c}
+/// sprite_command_limits_t limits = {0, 0, 319, 223, 0, 0, 16, 16};
+/// int32_t corners[8] = {
+/// 	0, 0, 63 << SPRITE_TURN_FINE_SHIFT, 0,
+/// 	63 << SPRITE_TURN_FINE_SHIFT, 31 << SPRITE_TURN_FINE_SHIFT, 0, 31 << SPRITE_TURN_FINE_SHIFT
+/// };
+/// bool ok = sprite_command_corners_inside(&limits, corners);
+/// @endcode
 bool sprite_command_corners_inside(const sprite_command_limits_t *limits, const int32_t *corners);
 
 /// The same for four turned corners (sprite_turn_fine_corners's).
@@ -266,6 +302,17 @@ bool sprite_command_corners_inside(const sprite_command_limits_t *limits, const 
 /// @param limits The limits to test against.
 /// @param corners The four turned corners.
 /// @return true when all four turned corners are inside the limits.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_turn_fine_t turn; // the program's turn
+/// sprite_command_limits_t limits = { 0, 0, 319, 223, 0, 0, 16, 16 };
+/// sprite_turn_fine_corner_t corners[VDP1_CORNERS_COUNT];
+/// fix16_t sine, cosine;
+/// fix16_sincos(DEG2ANGLE(30), &sine, &cosine);
+/// sprite_turn_fine_corners(&turn, 32, 32, sine, cosine, corners);
+/// bool inside = sprite_command_turned_inside(&limits, corners);
+/// @endcode
 bool sprite_command_turned_inside(const sprite_command_limits_t *limits, const sprite_turn_fine_corner_t *corners);
 
 /// A scaled size: the display width of size dots at scale (above): floor(size * |scale| / 2^16) - 1, at least 0.
@@ -273,12 +320,24 @@ bool sprite_command_turned_inside(const sprite_command_limits_t *limits, const s
 /// @param size The texture size in dots.
 /// @param scale The scale, 16.16; its sign mirrors, its magnitude scales.
 /// @return floor(size * |scale| / 2^16) - 1, at least 0.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t xb = sprite_command_scaled_size(64, FIX16(1.5)); // 95: 96 dots across
+/// @endcode
 uint16_t sprite_command_scaled_size(uint16_t size, int32_t scale);
 
 /// The 15 words the VDP1 reads of a command table the program gives, as they are; the 16th isn't written.
 ///
 /// @param command The command table to write.
 /// @param table The 15 words to copy from.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t table[SPRITE_COMMAND_READ_WORDS]; // the program's own words
+/// uint16_t command[SPRITE_COMMAND_READ_WORDS + 1];
+/// sprite_command_table_set(command, table); // the 16th word kept
+/// @endcode
 void sprite_command_table_set(uint16_t *command, const uint16_t *table);
 
 /// A sprite's character: CMDPMOD, CMDCOLR and CMDGRDA look's, CMDSRCA and CMDSIZE its texture's, the entry
@@ -287,6 +346,15 @@ void sprite_command_table_set(uint16_t *command, const uint16_t *table);
 /// @param command The command table to write.
 /// @param look The character's look: draw mode, colour, gouraud and texture index.
 /// @param table The entry table; table[look->texture] gives the texture.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_command_texture_t textures[]; // the program's textures
+/// uint16_t command[SPRITE_COMMAND_READ_WORDS + 1];
+/// sprite_command_look_t look = { 0 };
+/// look.texture = 3;
+/// sprite_command_character_set(command, &look, textures);
+/// @endcode
 void sprite_command_character_set(uint16_t *command, const sprite_command_look_t *look,
     const sprite_command_texture_t *table);
 
@@ -297,6 +365,18 @@ void sprite_command_character_set(uint16_t *command, const sprite_command_look_t
 /// @param look The character's look.
 /// @param table The entry table; table[look->texture] gives the texture.
 /// @param corners A to D's x and y in turn, 16.16.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_command_look_t look; // the program's look
+/// extern const sprite_command_texture_t textures[]; // its textures
+/// const int32_t corners[8] = { // A, B, C and D, x and y in turn
+/// 	FIX16(0.0), FIX16(0.0), FIX16(63.0), FIX16(0.0),
+/// 	FIX16(63.0), FIX16(31.0), FIX16(0.0), FIX16(31.0)
+/// };
+/// uint16_t command[SPRITE_COMMAND_READ_WORDS + 1];
+/// sprite_command_corners_set(command, &look, textures, corners);
+/// @endcode
 void sprite_command_corners_set(uint16_t *command, const sprite_command_look_t *look,
     const sprite_command_texture_t *table, const int32_t *corners);
 
@@ -309,6 +389,15 @@ void sprite_command_corners_set(uint16_t *command, const sprite_command_look_t *
 /// @param table The entry table; table[look->texture] gives the texture.
 /// @param place The position and scale.
 /// @param zoom_otherwise The zoom point to use when look's ctrl does not name one.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_command_look_t look; // the program's look
+/// extern const sprite_command_texture_t textures[]; // its textures
+/// const sprite_command_place_t place = { FIX16(100.0), FIX16(200.0), FIX16(1.0), FIX16(1.0) };
+/// uint16_t command[SPRITE_COMMAND_READ_WORDS + 1];
+/// sprite_command_scaled_set(command, &look, textures, &place, SPRITE_COMMAND_ZOOM_CENTER);
+/// @endcode
 void sprite_command_scaled_set(uint16_t *command, const sprite_command_look_t *look,
     const sprite_command_texture_t *table, const sprite_command_place_t *place, uint32_t zoom_otherwise);
 
@@ -323,6 +412,16 @@ void sprite_command_scaled_set(uint16_t *command, const sprite_command_look_t *l
 /// @param rule The rule sprite_turn_fine_dot applies to each corner's x and y.
 /// @param zoom_point The zoom point to put in CMDCTRL's ZP.
 /// @param start The corner the command starts at.
+///
+/// ### Example
+/// @code{.c}
+/// extern const sprite_command_look_t look; // the program's look
+/// extern const sprite_command_texture_t textures[]; // its textures
+/// extern const sprite_turn_fine_corner_t corners[VDP1_CORNERS_COUNT]; // from sprite_turn_fine_corners
+/// uint16_t command[SPRITE_COMMAND_READ_WORDS + 1];
+/// sprite_command_turned_set(command, &look, textures, corners, SPRITE_TURN_CORNERS_EXACT,
+/// 	SPRITE_COMMAND_ZOOM_CENTER, SPRITE_COMMAND_START_ZOOM_SIDE);
+/// @endcode
 void sprite_command_turned_set(uint16_t *command, const sprite_command_look_t *look,
     const sprite_command_texture_t *table, const sprite_turn_fine_corner_t *corners, sprite_turn_corners_rule_t rule,
     uint32_t zoom_point, sprite_command_start_t start);
@@ -332,6 +431,12 @@ void sprite_command_turned_set(uint16_t *command, const sprite_command_look_t *l
 ///
 /// @param command The command table to start.
 /// @param zoom_point The zoom point whose side the command starts at.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t command[SPRITE_COMMAND_READ_WORDS] = {0};
+/// sprite_command_zoom_start(command, SPRITE_COMMAND_ZOOM_CENTER);
+/// @endcode
 void sprite_command_zoom_start(uint16_t *command, uint32_t zoom_point);
 
 #ifdef __cplusplus

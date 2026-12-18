@@ -4,9 +4,10 @@
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
  *                  strings format) or are built at run time; both go through the same decoding.
- *    Version:      0.3.2
+ *    Version:      0.3.3
  *    Created:      25-11-2026
- *    Modified:     16-12-2026 (0.3.2: what text_vdp1_load leaves when it can't queue, #824);
+ *    Modified:     18-12-2026 (0.3.3: an example for every function, #44);
+ *                  16-12-2026 (0.3.2: what text_vdp1_load leaves when it can't queue, #824);
  *                  13-12-2026 (0.3.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs wider than 8 dots)
  *    Author:       Sebastian Toyos
@@ -109,6 +110,13 @@ typedef struct text_font {
 /// @param s The string's current byte, not the end; the sequence starts here.
 /// @param point Where the decoded code point goes.
 /// @return The byte after the sequence, or s + 1 for an ill-formed one.
+///
+/// ### Example
+/// @code{.c}
+/// const char *s = "hola";
+/// uint32_t point;
+/// s = text_utf8_next(s, &point);
+/// @endcode
 const char *text_utf8_next(const char *s, uint32_t *point);
 
 /// The character's glyph (a binary search of font->chars), or TEXT_NO_GLYPH.
@@ -116,6 +124,15 @@ const char *text_utf8_next(const char *s, uint32_t *point);
 /// @param font The font whose glyphs to search.
 /// @param point The character's code point.
 /// @return The glyph index, or TEXT_NO_GLYPH when the font lacks it.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_font_t font; // made with TEXT_FONT
+/// int32_t glyph = text_glyph_find(&font, 'A');
+/// if (glyph != TEXT_NO_GLYPH) {
+/// 	uint16_t pen = text_glyph_advance(&font, glyph, 1);
+/// }
+/// @endcode
 int32_t text_glyph_find(const text_font_t *font, uint32_t point);
 
 /// The glyph a character draws: its own, else the font's TEXT_MISSING_CHARACTER, else TEXT_NO_GLYPH (nothing
@@ -124,6 +141,12 @@ int32_t text_glyph_find(const text_font_t *font, uint32_t point);
 /// @param font The font whose glyphs to search.
 /// @param point The character's code point.
 /// @return The glyph to draw, the font's TEXT_MISSING_CHARACTER when the font lacks point, else TEXT_NO_GLYPH.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_font_t font; // made with TEXT_FONT
+/// int32_t glyph = text_glyph_get(&font, 0x3042); // U+3042
+/// @endcode
 int32_t text_glyph_get(const text_font_t *font, uint32_t point);
 
 /// How far the pen moves past a glyph: its width plus spacing with widths, else the glyph's whole width.
@@ -133,6 +156,13 @@ int32_t text_glyph_get(const text_font_t *font, uint32_t point);
 /// @param glyph The glyph index, or TEXT_NO_GLYPH to advance as a whole-width glyph.
 /// @param spacing Dots between two glyphs, added when the font has widths.
 /// @return How far the pen moves past the glyph.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_font_t font; // made with TEXT_FONT
+/// int32_t glyph = text_glyph_find(&font, 'A');
+/// uint16_t pen = text_glyph_advance(&font, glyph, 1);
+/// @endcode
 uint16_t text_glyph_advance(const text_font_t *font, int32_t glyph, uint8_t spacing);
 
 /// A font placed in VDP1 VRAM.
@@ -157,6 +187,16 @@ typedef struct text_vdp1 {
 /// @param palette The font's 16 colours as a lookup table.
 /// @param spacing Dots between two glyphs of a font with widths.
 /// @return true when VRAM and the queue had room and the load was queued.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t palette[16];
+/// extern const text_font_t font; // made with TEXT_FONT
+/// text_vdp1_t text;
+/// if (!text_vdp1_load(&text, &font, palette, 1)) {
+/// 	// no room in VDP1 VRAM
+/// }
+/// @endcode
 bool text_vdp1_load(text_vdp1_t *text, const text_font_t *font, const uint16_t *palette, uint8_t spacing);
 
 /// Adds the string to the frame's list as one normal sprite a glyph (draw_list_sprite_add), the pen starting
@@ -169,6 +209,14 @@ bool text_vdp1_load(text_vdp1_t *text, const text_font_t *font, const uint16_t *
 /// @param y The pen's starting row.
 /// @param depth The sprite depth every glyph is drawn at.
 /// @return The number of sprites added.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_vdp1_t text; // from text_vdp1_load
+/// draw_list_begin(NULL);
+/// uint16_t sprites = text_vdp1_draw(&text, "SCORE 100", 16, 16, 0);
+/// draw_list_submit();
+/// @endcode
 uint16_t text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, uint16_t depth);
 
 /// A box of the VDP1's coordinates, its four sides' dots included: what text_vdp1_draw_cut keeps of a string. A glyph
@@ -207,6 +255,15 @@ typedef struct text_box {
 /// @param box The region whose dots a glyph must touch to get a sprite.
 /// @param depth The sprite depth every kept glyph is drawn at.
 /// @return The number of sprites added.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_vdp1_t text; // from text_vdp1_load
+/// const text_box_t box = { 0, 0, 319, 223 }; // the screen
+/// draw_list_begin(NULL);
+/// uint16_t sprites = text_vdp1_draw_cut(&text, "SCORE", -8, 16, &box, 0); // a part off the left
+/// draw_list_submit();
+/// @endcode
 uint16_t text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t y, const text_box_t *box,
     uint16_t depth);
 
@@ -225,6 +282,13 @@ uint16_t text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x
 /// @param palette The palette index every cell is written with.
 /// @param utf8 The string to write.
 /// @return The number of glyphs written.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_font_t font; // made with TEXT_FONT, glyphs 8 dots wide
+/// static plane_cell_t map[32 * 32];
+/// uint16_t glyphs = text_vdp2_write(&font, map, 32, 32, 0, 0, 0, "PAUSE");
+/// @endcode
 uint16_t text_vdp2_write(const text_font_t *font, plane_cell_t *map, uint16_t map_width, uint16_t map_height,
     uint16_t column, uint16_t row, uint8_t palette, const char *utf8);
 

@@ -5,7 +5,8 @@
  *                  SCU DMA at VBLANK-IN through Janus's queue (vdp_dma_enqueue).
  *    Version:      0.2.2
  *    Created:      21-11-2026
- *    Modified:     18-12-2026 (0.2.2: examples under ### Example, which clangd's hover shows as a title, #867);
+ *    Modified:     18-12-2026 (0.2.2: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *                  example for every function, #44);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
@@ -68,6 +69,13 @@ typedef enum sprite_vram_kind {
 ///
 /// @param char_block_size The size in bytes of one character block; must be a non-zero multiple of SPRITE_VRAM_ALIGN.
 /// @return 0 on success, -1 when char_block_size is not a valid multiple and the previous cut stays.
+///
+/// ### Example
+/// @code{.c}
+/// if (sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT) != 0) {
+/// 	// the block isn't a multiple of SPRITE_VRAM_ALIGN
+/// }
+/// @endcode
 int sprite_vram_init(uint32_t char_block_size);
 /**
  * Releases the pools cut by sprite_vram_init and clears the cut flags.
@@ -87,6 +95,15 @@ void sprite_vram_deinit(void);
 /// @param fail When not NULL, filled with the requested size and the free and largest contiguous bytes when the
 /// 	        allocation fails.
 /// @return The VDP1 VRAM address of the allocated block, or NULL when it does not fit.
+///
+/// ### Example
+/// @code{.c}
+/// vram_pool_fail_t fail;
+/// void *lut = sprite_vram_alloc(SPRITE_VRAM_LUT, SPRITE_VRAM_LUT_SIZE, &fail); // after sprite_vram_init
+/// if (lut == NULL) {
+/// 	// fail says why
+/// }
+/// @endcode
 void *sprite_vram_alloc(sprite_vram_kind_t kind, uint32_t size, vram_pool_fail_t *fail);
 
 /// Frees what sprite_vram_alloc gave; -1 for an address it didn't give.
@@ -94,6 +111,14 @@ void *sprite_vram_alloc(sprite_vram_kind_t kind, uint32_t size, vram_pool_fail_t
 /// @param kind The region the address belongs to.
 /// @param addr The address sprite_vram_alloc returned.
 /// @return 0 when freed, -1 for an address the region did not give.
+///
+/// ### Example
+/// @code{.c}
+/// void *lut = sprite_vram_alloc(SPRITE_VRAM_LUT, SPRITE_VRAM_LUT_SIZE, NULL); // after sprite_vram_init
+/// if (lut != NULL) {
+/// 	sprite_vram_free(SPRITE_VRAM_LUT, lut);
+/// }
+/// @endcode
 int sprite_vram_free(sprite_vram_kind_t kind, void *addr);
 
 /// The bytes free in the regions sprite_vram_init cut, all together, for what shows the memory in use (#29). False
@@ -101,6 +126,14 @@ int sprite_vram_free(sprite_vram_kind_t kind, void *addr);
 ///
 /// @param free Receives the total bytes free across all cut regions.
 /// @return true when at least one region has been cut, false when none has.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t free_bytes;
+/// if (sprite_vram_free_get(&free_bytes)) {
+/// 	// free_bytes is what the cut regions have free
+/// }
+/// @endcode
 bool sprite_vram_free_get(uint32_t *free);
 
 /// Queues the copy of size bytes from src to dst (in VDP1 VRAM) for the next VBLANK-IN. src is read then,
@@ -111,6 +144,15 @@ bool sprite_vram_free_get(uint32_t *free);
 /// @param src The source address to copy from; must remain valid until the next VBLANK-IN.
 /// @param size The number of bytes to copy.
 /// @return true when the whole load was queued, false when the DMA queue hasn't room for it.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint8_t sheet[SPRITE_VRAM_CHAR_BLOCK_DEFAULT]; // the program's characters
+/// void *chars = sprite_vram_alloc(SPRITE_VRAM_CHAR, sizeof sheet, NULL); // after sprite_vram_init
+/// if ((chars != NULL) && !sprite_vram_load(chars, sheet, sizeof sheet)) {
+/// 	// the queue was full this frame: load again the next one
+/// }
+/// @endcode
 bool sprite_vram_load(void *dst, const void *src, uint32_t size);
 
 __END_DECLS

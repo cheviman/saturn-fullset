@@ -5,9 +5,10 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      23-11-2026
- *    Modified:     13-12-2026 (0.5.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.5.2: an example for every function, #44);
+ *                  13-12-2026 (0.5.1: a doc comment for every public name, #44);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -195,6 +196,20 @@ typedef struct plane_banks_fail {
 /// @param screens The set of screens to work out a plan for.
 /// @param plan Filled with the plan only when nothing lacks.
 /// @return The first fault in screen order, or PLANE_BANKS_FED when the plan is filled.
+///
+/// ### Example
+/// @code{.c}
+/// plane_banks_screens_t screens = { 0 };
+/// screens.nbg[0].on = true;
+/// screens.nbg[0].colours = PLANE_BANKS_COLOURS_256;
+/// screens.nbg[0].reduction = 1;
+/// screens.nbg[0].pn_bank = screens.nbg[0].cg_bank = PLANE_BANKS_ANY;
+/// plane_banks_plan_t plan;
+/// plane_banks_fail_t fail = plane_banks_work_out(&screens, &plan);
+/// if (fail.lack != PLANE_BANKS_FED) {
+/// 	// fail says what is short
+/// }
+/// @endcode
 extern plane_banks_fail_t plane_banks_work_out(const plane_banks_screens_t *screens,
     plane_banks_plan_t *plan);
 
@@ -203,6 +218,15 @@ extern plane_banks_fail_t plane_banks_work_out(const plane_banks_screens_t *scre
 /// @param screens The set of screens to check the plan against.
 /// @param plan The plan to check, made here or not.
 /// @return true when the VDP2 can display the screens with the plan.
+///
+/// ### Example
+/// @code{.c}
+/// extern const plane_banks_screens_t screens; // the program's screens
+/// extern const plane_banks_plan_t plan; // its own plan for them
+/// if (!plane_banks_check(&screens, &plan)) {
+/// 	// the plan doesn't work for those screens
+/// }
+/// @endcode
 extern bool plane_banks_check(const plane_banks_screens_t *screens, const plane_banks_plan_t *plan);
 
 /// Works out the plan and writes its cycle patterns into Janus's VDP2 registers (vdp2_vram_cycp_set; the
@@ -214,6 +238,17 @@ extern bool plane_banks_check(const plane_banks_screens_t *screens, const plane_
 /// @param screens The set of screens to work out and write.
 /// @param plan Filled with the plan; written to the VDP2 registers only when nothing lacks.
 /// @return PLANE_BANKS_FED when the plan is written, otherwise the fault that stopped it.
+///
+/// ### Example
+/// @code{.c}
+/// plane_banks_screens_t screens = { 0 };
+/// screens.nbg[0].on = true;
+/// screens.nbg[0].colours = PLANE_BANKS_COLOURS_256;
+/// screens.nbg[0].reduction = 1;
+/// screens.nbg[0].pn_bank = screens.nbg[0].cg_bank = PLANE_BANKS_ANY;
+/// plane_banks_plan_t plan;
+/// plane_banks_fail_t fail = plane_banks_set(&screens, &plan);
+/// @endcode
 extern plane_banks_fail_t plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan);
 
 /// The bytes kept at the end of a bank: the program's (reserved), or dbgio's in its bank when dbgio is started
@@ -223,6 +258,11 @@ extern plane_banks_fail_t plane_banks_set(const plane_banks_screens_t *screens, 
 /// @param reserved The bytes the program reserves at the end of the bank.
 /// @return The bytes kept at the end of the bank: the program's, or dbgio's in its bank when dbgio is started and they
 /// 	        are more.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t kept = plane_banks_kept(3, 0x4000); // bank 3's end, with dbgio's pages there
+/// @endcode
 extern uint32_t plane_banks_kept(uint8_t bank, uint32_t reserved);
 
 __END_DECLS
