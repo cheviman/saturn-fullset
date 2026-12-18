@@ -4147,6 +4147,45 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     end on the native since #329 (#346; the control the same). VDP1_FB_WLS fails on both, 2.25 against 2.06 (#347,
     from before the round). The ten games, efa86c6 against the round: 38 of 40 the same picture, Daytona's 2700 and
     3600 moved (its attract mode at another scene, as at #323's own run), none broken.
+- **libmic3d's split gives the slave half a mesh's faces too, joined on the master in face order** (17-12-2026, #871).
+  With RENDER_CPUS_SPLIT the slave only transformed half a mesh's points (#115). With flat light the faces are most of a
+  mesh's work, so demo3d ran split slower than the master alone on the native: 31.36 against 32.25 frames a second
+  (round sdk01-r11, #666). The slave takes the mesh's last faces too: half of them, at most
+  CONFIG_MIC3D_SPLIT_FACES_COUNT (128 by default, a record is 64 bytes). Once both halves of the points are in (the
+  slave waits on a flag the master writes through the cache-through area), it runs each face's tests, light, flat
+  light/depth cue and command table on a pipeline of its own and writes a record into its own array: the command table's
+  words, the sort depth, the face's index, the light's colours. The master runs its first half, then joins the records
+  in face order, taking for each the room check, the sort insert, a command table of the pool and, lit, a Gouraud table
+  of the pool. So the sort lists, the command tables and the Gouraud tables come out as the master alone makes them. The
+  sort list, the command tables' pool and the Gouraud tables' pool are taken in face order and that order is the VDP1's
+  command list (#115's reason the faces stayed on the master), so the join is on the master in face order. The join
+  copies only the words _cmdt_process writes (CMDSRCA and CMDSIZE only for a textured face), so every command table of
+  the pool keeps the stale words the master alone would have left in the rest. A face whose way writes what only the
+  master may write is left to the master whole, in its place in the join: one across the near plane or a guard plane
+  (the cut writes pieces), one drawn as pieces (#147), and an unlit Gouraud face that the clip turns (its table comes
+  from light_gst_set's pool). SH-2 caches write through and don't snoop (SH7604 hardware manual 8.4.2 p.219; 8.5.2 and
+  8.5.3 p.227): the master's points are in memory as they are written; the slave purges its whole cache before its faces
+  and the master purges the records' lines before it reads them. Proof of the lists: demo3d.py --lists. demo3d_lists
+  (split) and demo3d_lists_master (master alone) draw the same 120 frames and keep each frame's VDP1 list's FNV-1a hash:
+  120 of 120 the same, 12587 polygons, first hash C570A725, VDP1 VRAM and the last pictures the same. Control:
+  demo3d_lists_control joins the slave's faces in reverse order: 120 of 120 frames differ (first hash 882B0315). Speed,
+  native, demo3d --ab (6 placements: the code after main.c's moved by 104 nops a step, split and alone interleaved and
+  counterbalanced): split faster in 6 of 6, 33.79 against 30.55 frames a second (+9.8 to +12.2 % rep by rep); master
+  14.73 ms + slave 5.24 ms a frame split, 15.88 ms alone. The slave's whole purge has its control: demo3d_lists_stale
+  (slave.c without it) differs in 120 of 120 frames (first hash D897F3BE, 12786 polygons). It also blinded #115's
+  control: mic3d_dual_stale (cpu_job.c without the job's purge) gave lists equal in 32 of 32 steps, and so it did with
+  the faces' purge left out too, since the slave's work on its faces fills its 4 KB cache after every job (main's
+  libmic3d: 0 of 32 equal); that control now links a render.c that gives the slave no faces, and passes with main's
+  hashes (4F578417, C73AA111). The master alone on the native, found while measuring: on the six placements main's
+  libmic3d gave 15.08 to 15.46 ms a frame and the split's 15.74 to 16.02, apart; the pipeline commit alone (b874bf0f)
+  15.29 to 15.57. The first version ran the face loop as a called function reading the mesh's pointers through
+  libmic3d's state for every face; inline again with the pointers in a copy (2cc1b4df) demo3d_frames' 120 frames went
+  from 15.486 to 15.304 ms (main 15.056), but the six placements stayed at 15.72 to 16.21. With the master's cache off
+  (CCR's CE cleared every frame, a scratch build of demo3d_lists_master), where code placement costs nothing, the same
+  120 frames took 71.694 ms a frame on main's libmic3d, 71.052 on b874bf0f, 72.408 on the first version and 71.273 on
+  2cc1b4df: the master alone does the same work as before (-0.6%), and 2cc1b4df took out the first version's 1.6%. The
+  4% left with the cache on is where the code falls in the instruction cache, which the pads can't sample: they move the
+  whole library together. Not measured: the console (#871's disc decides it, the split and the master alone both).
 - **After the boot ROM's clock change the slave is off, and Janus starts it again** (27-11-2026, #238, #239).
   The SMPC manual (ST-169-R1, CKCHG352 p.30, CKCHG320 p.31) says that once the clock-change routine has been called,
   each LSI is left thus: VDP1, VDP2, SCU and SCSP at their power-on defaults; the master SH-2 resuming from the

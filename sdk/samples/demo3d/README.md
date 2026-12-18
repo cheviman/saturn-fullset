@@ -5,7 +5,8 @@ obelisks, pyramids, rings standing across the path and crystals floating over th
 normal under a moon and a blue fill light, and fades with its depth toward the sky (#574's flat lighting and depth
 cueing). The camera flies round the valley through the rings, one turn in 39 seconds. A model wholly outside the
 view is not given to libmic3d at all (`_model_seen`: its bounding sphere against the view's planes), and the big
-meshes' points are transformed by both SH-2s (`render_cpus_set(RENDER_CPUS_SPLIT)`, mesh by mesh).
+meshes are worked out by both SH-2s, half their points and half their faces each (`render_cpus_set(RENDER_CPUS_SPLIT)`,
+mesh by mesh, #871).
 
 | File | What it is |
 |---|---|
@@ -13,7 +14,7 @@ meshes' points are transformed by both SH-2s (`render_cpus_set(RENDER_CPUS_SPLIT
 | `demo3d.h` | every value it uses, with where it comes from |
 | `make_models.py` | writes `models/`: the ground's sixteen tiles, the obelisk, the pyramid, the ring and the crystal, as OBJ and MTL (CC0, `sdk/ASSETS.md`) |
 | `models/` | the models; satasset's mesh format converts them at build time |
-| `demo3d.py` | runs the disc on an emulator and prints the frame rate and the polygons a frame; `--cull` runs the cull's control |
+| `demo3d.py` | runs the disc on an emulator and prints the frame rate and the polygons a frame; `--cull` runs the cull's control, `--lists` the split's command lists check, `--ab` the split's A/B |
 | `check/` | its `janus check`: the frame and how many frames in |
 
 ## On the screen
@@ -22,15 +23,18 @@ meshes' points are transformed by both SH-2s (`render_cpus_set(RENDER_CPUS_SPLIT
 - `FPS` is the frames drawn a second over the last second, `POLYS` the polygons the last frame gave the VDP1
   (`render_cmdt_count_get`: the faces drawn, each cut face's pieces, not the culled ones). In the hold they read
   `--.-`, as the frame rate doesn't belong in the checked frame.
-- `SPLIT` or `MASTER` says which CPUs transform the points: split, the meshes of 36 points or more (the ground's tiles
-  and the rings) are shared with the slave, the rest stay on the master.
+- `SPLIT` or `MASTER` says which CPUs work the meshes out: split, the meshes of 36 points or more (the ground's tiles
+  and the rings) give the slave half their points and half their faces, the rest stay on the master.
 - **A** turns the slave's share off and on, to see what the second SH-2 gives.
 - **Y** shows and hides libmeter's rows (`perf_meter.h`): where each frame's time goes on both SH-2s and the VDP1,
   and the memory.
 
 ## Building it
 
-The build makes two more discs, `demo3d_frames` and `demo3d_frames_nocull`: the cull's control (below).
+The build makes more discs, all described below: `demo3d_frames` and `demo3d_frames_nocull` (the cull's control);
+in the SDK's tree only, since they need libmic3d's sources, `demo3d_lists`, `demo3d_lists_master`,
+`demo3d_lists_control` and `demo3d_lists_stale` (the split's lists check) and `demo3d_pad1` to `demo3d_pad5` (the
+A/B's placements).
 
 In the SDK's tree it is one of the samples: `cmake --build build/sdk --target samples/demo3d/demo3d_disc`, and the
 disc is `build/sdk/samples/demo3d/demo3d.cue`. On its own, against an installed Janus: copy this folder, give it the
@@ -52,25 +56,52 @@ console or Mednafen.
 
 `py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d [--alone] [--config sdk/tests/emulator.ini]` runs the disc
 4800 frames on the emulator and reads the record `main.c` keeps in VDP2 VRAM from the dump: every frame of the flight
-from the hold's end (about 1755 frames, a turn and a half of the path). On the native (17-12-2026):
+from the hold's end (about 1755 frames, a turn and a half of the path).
 
-| CPUs | Frames a second | Polygons a frame (mean, least, most) | Master a frame | Slave a frame |
+libmic3d's split gives the slave a mesh's last faces as well as half its points (#871): the slave runs each face's
+tests, light, shade and command table and keeps a record, and the master joins the records after its own faces, in
+face order (the sort, the command table, the Gouraud table), so the VDP1's list is the master alone's. A face the slave
+can't finish by itself (cut by the near or a guard plane, drawn as pieces, or an unlit Gouraud face the clip turns) is
+worked out by the master in its place. On the native (17-12-2026), the mean of the six placements of `--ab` (below):
+
+| CPUs | Frames a second | Polygons a frame (mean) | Master a frame | Slave a frame |
 |---|---|---|---|---|
-| split, the big meshes | 31.36 (1.91 fields a frame) | 109.9, 90, 130 | 15.50 ms | 1.34 ms |
-| master alone (`--alone`, A in the hold) | 32.25 (1.86 fields a frame) | 109.8, 90, 130 | 15.18 ms | - |
-| split, every mesh (an earlier build, before the big-mesh rule) | 30.42 | 110.1, 90, 129 | 15.90 ms | 1.57 ms |
+| split, the big meshes' points and faces | 33.79 (33.10 to 34.46) | 109.6 | 14.73 ms | 5.24 ms |
+| master alone (`--alone`, A in the hold) | 30.55 (30.14 to 30.86) | 110.1 | 15.88 ms | - |
+| split, the points only (before #871, round sdk01-r11's build, one placement) | 31.36 | 109.9 | 15.50 ms | 1.34 ms |
+| master alone, that build | 32.25 | 109.8 | 15.18 ms | - |
 
-The first two rows are this disc. The native moves these times with where the code falls: the master alone was
-32.63 frames a second (14.99 ms) on a build that differed only in comments. The master's time is `render_mesh_xform` and `render_end` for every model, the cull's test included; the VDP1's
-drawing is not in it. On the native the split is still slower than the master alone: with flat lighting a mesh's
-points are a small part of its work, and libmic3d gives the slave only the points (the faces' tests, projection and
-sorting stay on the master). The demo starts split because it shows both SH-2s; A shows the other way.
+Split is faster in 6 of 6 placements, by 9.8 to 12.2 % rep by rep. The two ways' polygons differ a little because a
+different rate draws the flight at other camera positions; `--lists` draws the same frames. The master's time is
+`render_mesh_xform` and `render_end` for every model, the cull's test included; the VDP1's drawing is not in it. The
+demo starts split; A shows the master alone.
+
+The master alone is slower than before #871 on the native: main's libmic3d gave 15.08 to 15.46 ms a frame on the same
+six placements, this one 15.72 to 16.21. Where the code falls moves these times (a build that differed from main only
+in comments gave 32.63 frames a second against 32.25), and the placements move the whole library together, so they
+don't sample where its functions fall against each other. With the master's cache off, where code placement costs
+nothing, the master alone does the same work as before: 71.27 ms a frame against main's 71.69 on the same 120
+frames (`docs/decisions.md`, #871). The 4 % is where the code falls in the instruction cache; the console says what
+it is there.
+
+The A/B, `demo3d.py <build folder> --ab [--out <folder>]`: `demo3d` and `demo3d_pad1` to `demo3d_pad5` (the code after
+`main.c`'s moved by 104 instructions a step), each split and alone, interleaved and counterbalanced (split first on
+the even reps, alone first on the odd), and each rep's sign and the means. About 50 minutes on the native.
+
+The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
+alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
+FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by
+frame, with VDP1 VRAM and the last pictures: 120 of 120 are, 12587 polygons, first hash C570A725. Its controls must
+differ: `demo3d_lists_control`, the slave's faces joined last to first (a copy of `render.c` made at configure time),
+differs in 120 of 120 frames (first hash 882B0315); `demo3d_lists_stale`, the slave without its cache purge before
+its faces (a copy of `slave.c`), differs in 120 of 120 (first hash D897F3BE, 12786 polygons). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
 frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (12587
-in all, 90 to 119 a frame) and their last pictures are the same, and the cull's frame rate is 2.12 times the other's
-(31.86 against 15.00 frames a second; master 15.25 ms against 49.31 ms). Its control: a cull too narrow (the sides
+in all, 90 to 119 a frame) and their last pictures are the same, and the cull's frame rate is 2.32 times the other's
+(34.78 against 15.00 frames a second, both split; master 14.31 ms against 49.72 ms; 2.12 times, 31.86 against 15.00,
+before #871 split the faces). Its control: a cull too narrow (the sides
 at tan 24.6 degrees instead of 30) fails it, 12455 polygons against 12587. That run's last pictures were the same,
 so the polygons are what catch it.
 
-The console's numbers are measured on the console.
+The console's numbers are measured on the console: #871's disc.
