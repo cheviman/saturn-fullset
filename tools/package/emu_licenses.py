@@ -3,11 +3,13 @@
 Name:         emu_licenses.py
 Description:  The licence files of the third-party code the emulator's two programs link (#873), as their build says
               it: CMake's file API lists every source file each target compiles, and the licence files of a
-              third-party folder and of the folders between it and a source apply to that source. package.py
-              refuses a package whose tree lacks one of them, naming it.
-Version:      0.1.0
+              third-party folder and of the folders between it and a source apply to that source. A dependency a
+              third party vendors under deps/<name> is a third party of its own (#877). package.py refuses a
+              package whose tree lacks one of them, naming it.
+Version:      0.2.0
 Created:      17-12-2026
-Modified:     17-12-2026
+Modified:     18-12-2026 (0.2.0: deps/<name> folders are third parties of their own; licence files a vendored copy
+              lacks, kept in a third_party/licenses folder, #877), 17-12-2026
 Author:       Sebastian Toyos
 
     py tools/package/emu_licenses.py <emu build> [--tree <folder>] [--cmake <cmake>]
@@ -18,6 +20,12 @@ this tree) lacks. The build is configured again first, so its file API reply is 
 Which files are licence files is package.py's LICENSE_NAMES. Which ones exist is what git tracks in the build's own
 tree, submodules included, so a file taken away from the tree is still asked for. A tree that git can't list (an
 unpacked archive) is walked instead, and then a file taken away from it is not noticed: said in the output.
+
+A dependency vendored under a deps folder inside a third party (libchdr's deps/zstd-1.5.7) needs a licence file in
+its own folder: the third party's licence is its own code's, not its dependency's. A submodule's copy that lacks the
+file (zstd and miniz in libchdr) has it kept in the third_party/licenses folder beside it, at the path the code has
+below third_party: emu/third_party/licenses/libchdr/deps/zstd-1.5.7/LICENSE is the licence file of
+emu/third_party/libchdr/deps/zstd-1.5.7.
 
 What a program holds without compiling it from the tree is not seen: chevoz's fonts are embedded by a source the
 build generates, so their licences (emu/third_party/fonts) are not asked for here; package.py's LICENSE_ROOTS gathers
@@ -41,6 +49,12 @@ REPLY = Path(".cmake/api/v1/reply")
 # The folder name every third-party copy in this tree lives under (emu/third_party, tools/third_party): the folder
 # right below it is one third party's root.
 THIRD_PARTY = "third_party"
+# The folder in which a third party vendors its own dependencies, one folder each (libchdr's deps/zstd-1.5.7,
+# deps/miniz-3.1.1, deps/lzma-25.01): each one is a third party with its own licence (#877).
+DEPS = "deps"
+# The folder right below a third_party folder that holds the licence files of vendored code whose copy lacks them,
+# at the path the code has below third_party (#877): a submodule is upstream's tree and isn't edited here.
+OVERLAY = "licenses"
 # The configuration read from a multi-config build (Visual Studio): the one package.py builds.
 CONFIG = "Release"
 
@@ -105,11 +119,25 @@ def linked_sources(build, targets=TARGETS):
 
 
 def third_party_root(path):
-	"""The third party's own folder a source is in (the folder below a third_party folder), or None."""
+	"""The third party's own folder a source is in: the folder below a third_party folder or, for a dependency that
+	third party vendors, the folder below its deps folder (#877); None for a source in no third party. A file right
+	in a deps folder is no dependency's: it stays its third party's."""
 	parts = path.parts
 	for i in range(len(parts) - 2, -1, -1):
 		if parts[i] == THIRD_PARTY:
 			return Path(*parts[:i + 2])
+		if parts[i] == DEPS and i < len(parts) - 2 and THIRD_PARTY in parts[:i]:
+			return Path(*parts[:i + 2])
+	return None
+
+
+def overlaid(folder):
+	"""The folder a folder of the licence overlay speaks for, as posix paths relative to the tree:
+	<x>/third_party/licenses/<p> is <x>/third_party/<p>; None for a folder outside an overlay (#877)."""
+	parts = folder.split("/")
+	for i in range(len(parts) - 2):
+		if parts[i] == THIRD_PARTY and parts[i + 1] == OVERLAY:
+			return "/".join(parts[:i + 1] + parts[i + 2:])
 	return None
 
 
@@ -135,11 +163,21 @@ def required(build, patterns, targets=TARGETS):
 		for folder, dirs, names in os.walk(top):
 			for n in names:
 				known.add((Path(folder) / n).relative_to(top).as_posix())
+	need, unlicensed = licence_files(sources, top, known, patterns)
+	return need, unlicensed, how
+
+
+def licence_files(sources, top, known, patterns):
+	"""The licence files a set of sources needs, relative to the top of their tree, and the third-party roots that
+	hold some of the sources and no licence file. known: every file of the tree, posix paths relative to top."""
 	licences = {}
-	for rel in known:
+	for rel in sorted(known):
 		folder, _, name = rel.rpartition("/")
 		if any(fnmatch.fnmatch(name, p) for p in patterns):
 			licences.setdefault(folder, []).append(rel)
+			speaks_for = overlaid(folder)
+			if speaks_for is not None:
+				licences.setdefault(speaks_for, []).append(rel)
 	need, unlicensed = set(), set()
 	for src in sources:
 		root = third_party_root(src)
@@ -158,7 +196,7 @@ def required(build, patterns, targets=TARGETS):
 		if not found:
 			unlicensed.add(rel_root)
 		need.update(found)
-	return sorted(need), sorted(unlicensed), how
+	return sorted(need), sorted(unlicensed)
 
 
 def missing(need, tree):

@@ -36,8 +36,11 @@ py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> 
   with CMake's file API query in place, and [`emu_licenses.py`](emu_licenses.py) reads which source files
   `chevoz_headless` and `chevoz` compile, theirs and their dependencies'. For a source under a `third_party/<name>/`
   folder, the licence files (package.py's `LICENSE_NAMES`, as git tracks them, submodules included) of that folder
-  and of every folder down to the source apply to it. One of them missing from this tree stops the package, naming
-  it; so does linked code with no licence file at all, a submodule under `emu/` not checked out, and, after the
+  and of every folder down to the source apply to it. A dependency a third party vendors under `deps/<name>/`
+  (libchdr's lzma, miniz and zstd) is a third party of its own and needs a licence file in its folder (#877); one a
+  submodule's copy lacks is kept in `emu/third_party/licenses/` at the path the code has below `third_party/`
+  ([its README](../../emu/third_party/licenses/README.md)). One of them missing from this tree stops the package,
+  naming it; so does linked code with no licence file at all, a submodule under `emu/` not checked out, and, after the
   licences are gathered, one of those files missing from `share/janus/licenses`;
 - copies the two toolchains (leaving out crosstool-ng's build.log.bz2);
 - builds `tools/` with the platform's compiler and installs it (on Windows MSVC's runtime linked statically, /MT,
@@ -137,7 +140,12 @@ py tools/package/tests/emu_licenses_test.py <emu build>
 lipo_merge_test checks what lipo_merge.py decides for each file with a fake lipo, so it runs where there is no Mac.
 sources_test runs sources.py on the tree as checked out, with a made-up manifest, and its two controls.
 emu_licenses_test takes a build of `emu/` with `CHEVOZ_WINDOW=ON` and its two programs built: the build's list holds
-SDL3's, Dear ImGui's and libchdr's own licence files (emu/CMakeLists.txt builds the three in) and not those of code in
-the same submodules no target compiles (ImGui's examples, SDL's tests); package.py over the two programs gets past the
-licences and stops at the missing toolchain; its control takes `emu/third_party/SDL/LICENSE.txt` away for one run
-(renamed with `.away-873`, put back after) and package.py must refuse, naming it.
+SDL3's, Dear ImGui's and libchdr's own licence files (emu/CMakeLists.txt builds the three in), one for each of
+libchdr's `deps/` folders the build compiles (lzma's own, miniz's and zstd's from `emu/third_party/licenses`), and not
+those of code in the same submodules no target compiles (ImGui's examples, SDL's tests); package.py over the two
+programs gets past the licences and stops at the missing toolchain; its controls take
+`emu/third_party/SDL/LICENSE.txt` and then `emu/third_party/licenses/libchdr/deps/zstd-1.5.7/LICENSE` away for one run
+each (renamed with `.away-873`, put back after) and package.py must refuse, naming it. Without a build it checks the
+`deps/` rule on a made-up tree (without zstd's kept file, libchdr's licence doesn't stand in for it), and that
+package.py's gathering puts zstd's licence in `share/janus/licenses` and, with `emu/third_party/licenses` left out of
+`LICENSE_ROOTS` (the control), doesn't.
