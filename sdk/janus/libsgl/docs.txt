@@ -5,7 +5,8 @@
 #	              body for says only what its prototype shows.
 #	Version:      0.1.3
 #	Created:      13-12-2026
-#	Modified:     18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867);
+#	Modified:     18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867; an
+#	              example for every function, #44);
 #	              15-12-2026 (0.1.2: slTransferEntry's @return); 14-12-2026 (0.1.1: slTransferEntry's block, #788)
 #	Author:       Sebastian Toyos
 #
@@ -209,25 +210,59 @@ Declared under SGL's name in sega_cdc.h (the cd module), taking an int32_t, an i
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern int32_t arg2;
+extern int32_t arg3;
+extern int32_t arg4;
+int32_t result = CDC_CdInit(arg1, arg2, arg3, arg4);
+@endcode
+
 @@ CDC_CdPlay
 Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPly *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern CdcPly arg1[]; // the program's own
+int32_t result = CDC_CdPlay(arg1);
+@endcode
 
 @@ CDC_CdSeek
 Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPos *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CdcPos arg1[]; // the program's own
+int32_t result = CDC_CdSeek(arg1);
+@endcode
+
 @@ CDC_GetCurStat
 Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcStat *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CdcStat arg1[]; // the program's own
+int32_t result = CDC_GetCurStat(arg1);
+@endcode
+
 @@ CDC_TgetToc
 Declared under SGL's name in sega_cdc.h (the cd module), taking an uint32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint32_t arg1[]; // the program's own
+int32_t result = CDC_TgetToc(arg1);
+@endcode
 
 @@ GFS_ERR_ALIGN
 The value -21: a GFS error code; libsgl's code doesn't use it.
@@ -864,69 +899,188 @@ Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn and an i
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1;
+int32_t result = GFS_ByteToSct(file, arg1);
+@endcode
+
 @@ GFS_Close
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern GfsHn file; // the program's own
+GFS_Close(file);
+@endcode
 
 @@ GFS_Fread
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1;
+extern uint8_t arg2[];
+extern int32_t arg3;
+int32_t result = GFS_Fread(file, arg1, arg2, arg3);
+@endcode
+
 @@ GFS_GetDirInfo
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirId *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern GfsDirId arg2[];
+int32_t result = GFS_GetDirInfo(arg1, arg2);
+@endcode
+
 @@ GFS_GetFileInfo
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t *, an int32_t * and an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1[];
+extern int32_t arg2[];
+extern int32_t arg3[];
+extern int32_t arg4[];
+GFS_GetFileInfo(file, arg1, arg2, arg3, arg4);
+@endcode
+
 @@ GFS_GetFileSize
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t * and an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1[];
+extern int32_t arg2[];
+extern int32_t arg3[];
+GFS_GetFileSize(file, arg1, arg2, arg3);
+@endcode
 
 @@ GFS_Init
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, a void * and a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern uint8_t arg2[];
+extern GfsDirTbl arg3[];
+int32_t result = GFS_Init(arg1, arg2, arg3);
+@endcode
+
 @@ GFS_IsEof
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern GfsHn file; // the program's own
+bool result = GFS_IsEof(file);
+@endcode
 
 @@ GFS_Load
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, an int32_t, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern int32_t arg2;
+extern uint8_t arg3[];
+extern int32_t arg4;
+int32_t result = GFS_Load(arg1, arg2, arg3, arg4);
+@endcode
+
 @@ GFS_LoadDir
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern int32_t arg1;
+extern GfsDirTbl arg2[];
+int32_t result = GFS_LoadDir(arg1, arg2);
+@endcode
 
 @@ GFS_NameToId
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern int8_t arg1[]; // the program's own
+int32_t result = GFS_NameToId(arg1);
+@endcode
+
 @@ GFS_Open
 Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A gfshn; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern int32_t arg1; // the program's own
+GfsHn result = GFS_Open(arg1);
+@endcode
 
 @@ GFS_Seek
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GfsHn file;
+extern int32_t arg1;
+extern int32_t arg2;
+int32_t result = GFS_Seek(file, arg1, arg2);
+@endcode
+
 @@ GFS_SetDir
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern GfsDirTbl arg1[]; // the program's own
+int32_t result = GFS_SetDir(arg1);
+@endcode
+
 @@ GFS_Tell
 Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern GfsHn file; // the program's own
+int32_t result = GFS_Tell(file);
+@endcode
 
 @@ INT_MSK_DSP
 The value 32, an integer constant named INT_MSK_DSP in sega_int.h; libsgl's code doesn't use it.
@@ -996,42 +1150,110 @@ Declared under SGL's name in sega_snd.h (the sound module), taking a SndEfctBnkN
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern SndEfctBnkNum arg1; // the program's own
+SndRet result = SND_ChgEfct(arg1);
+@endcode
+
 @@ SND_ChgMap
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndAreaMap. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern SndAreaMap arg1; // the program's own
+SndRet result = SND_ChgMap(arg1);
+@endcode
+
 @@ SND_GetAnlHzVl
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdHzSrVl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern SndCdHzSrVl arg1[]; // the program's own
+SND_GetAnlHzVl(arg1);
+@endcode
 
 @@ SND_GetAnlTlVl
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdVlAnl * and a SndCdVlAnl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern SndCdVlAnl arg1[];
+extern SndCdVlAnl arg2[];
+SND_GetAnlTlVl(arg1, arg2);
+@endcode
+
 @@ SND_Init
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndIniDt *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern SndIniDt arg1[]; // the program's own
+SND_Init(arg1);
+@endcode
+
 @@ SND_MoveData
 Declared under SGL's name in sega_snd.h (the sound module), taking an uint16_t *, an uint32_t, an uint16_t and an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern uint16_t arg1[];
+extern uint32_t arg2;
+extern uint16_t arg3;
+extern uint16_t arg4;
+SND_MoveData(arg1, arg2, arg3, arg4);
+@endcode
 
 @@ SND_SetCdDaLev
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndLev and a SndLev. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern SndLev arg1;
+extern SndLev arg2;
+SndRet result = SND_SetCdDaLev(arg1, arg2);
+@endcode
+
 @@ SND_SetCdDaPan
 Declared under SGL's name in sega_snd.h (the sound module), taking a SndPan and a SndPan. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern SndPan arg1;
+extern SndPan arg2;
+SndRet result = SND_SetCdDaPan(arg1, arg2);
+@endcode
 
 @@ SND_StartVlAnl
 Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+SndRet result = SND_StartVlAnl();
+@endcode
+
 @@ SND_StopVlAnl
 Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A sndret; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+SndRet result = SND_StopVlAnl();
+@endcode
 
 @@ StmHn
 A handle to a stream object, defined as a pointer to StmObj.
@@ -1087,8 +1309,18 @@ A member of struct stmobj of type uint8_t, named svrstat; libsgl's code doesn't 
 @@ SYS_CheckTrack
 Checks that the disc has the CD-DA track given (spec/sgl/system.md, #561). It ends the file transfer that may be going on (commands 75H and 06H) and reads the disc's table of contents (02H, then 06H). When the track is there as audio it moves the pickup to its index 0 (11H, 1100 0200 0000 0000 for track 2) and returns; when it isn't, it leaves for the BIOS's CD player as SYS_Exit does and doesn't return. Janus's cd_block_cdda_track_cue() and cd_block_cd_player_exit(). A data track doesn't count as there, and an argument outside 1 to 99 leaves as an absent track does: neither is measured.
 
+### Example
+@code{.c}
+SYS_CheckTrack(2); // returns only when the disc has CD-DA track 2
+@endcode
+
 @@ SYS_Exit
 Leaves the program for the BIOS's CD player and doesn't come back (spec/sgl/system.md, #561): it writes 0BE1 to HIRQ, sends 00H, 04H with its parameters at 0 and 75H, then runs the BIOS's CD player. Janus's cd_block_cd_player_exit(). The argument isn't passed on: what it means to the BIOS isn't measured, and 0 and 1 end in the same picture.
+
+### Example
+@code{.c}
+SYS_Exit(0); // to the BIOS's CD player; doesn't come back
+@endcode
 
 @@ CPK_15WORK_BSIZE
 The value 0x21CC (8652): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
@@ -1683,75 +1915,203 @@ A member of CpkWork of type uint32_t[4096], named code_book; a code book array; 
 @@ CPK_CompleteDisp
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_CompleteDisp(movie);
+@endcode
+
 @@ CPK_CreateGfsMovie
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkCreatePara * and a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A cpkhn; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkCreatePara arg1[];
+extern GfsHn file;
+CpkHn result = CPK_CreateGfsMovie(arg1, file);
+@endcode
+
 @@ CPK_DestroyGfsMovie
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_DestroyGfsMovie(movie);
+@endcode
 
 @@ CPK_GetHeader
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A cpkheader *; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CpkHeader * result = CPK_GetHeader(movie);
+@endcode
+
 @@ CPK_GetPlayStatus
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A cpkplaystatus; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CpkPlayStatus result = CPK_GetPlayStatus(movie);
+@endcode
 
 @@ CPK_GetTime
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+int32_t result = CPK_GetTime(movie);
+@endcode
+
 @@ CPK_Init
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+bool result = CPK_Init();
+@endcode
 
 @@ CPK_IsDispTime
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+bool result = CPK_IsDispTime(movie);
+@endcode
+
 @@ CPK_Pause
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkPauseCmd. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern CpkPauseCmd arg1;
+bool result = CPK_Pause(movie, arg1);
+@endcode
 
 @@ CPK_PreloadHeader
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int32_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+int32_t result = CPK_PreloadHeader(movie);
+@endcode
+
 @@ CPK_SetColor
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkColorType. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern CpkColorType arg1;
+CPK_SetColor(movie, arg1);
+@endcode
 
 @@ CPK_SetDecodeAddr
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern uint8_t arg1[];
+extern int32_t arg2;
+CPK_SetDecodeAddr(movie, arg1, arg2);
+@endcode
+
 @@ CPK_SetPan
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern int32_t arg1;
+CPK_SetPan(movie, arg1);
+@endcode
 
 @@ CPK_SetSpeed
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, an int32_t and a bool. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern int32_t arg1;
+extern bool arg2;
+CPK_SetSpeed(movie, arg1, arg2);
+@endcode
+
 @@ CPK_SetVolume
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern CpkHn movie;
+extern int32_t arg1;
+CPK_SetVolume(movie, arg1);
+@endcode
 
 @@ CPK_Start
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_Start(movie);
+@endcode
+
 @@ CPK_Stop
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_Stop(movie);
+@endcode
 
 @@ CPK_Task
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern CpkHn movie; // the program's own
+CPK_Task(movie);
+@endcode
+
 @@ CPK_VblIn
 Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+CPK_VblIn();
+@endcode
 
 @@ CC_EXT
 The value 0x400 (1024), a constant of sl_def.h; libsgl's code doesn't use it.
@@ -2958,6 +3318,14 @@ Declared under SGL's name in sl_def.h (the math module), taking a FIXED * and a 
 
 @return A fixed; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern FIXED arg1[];
+extern FIXED arg2;
+FIXED result = slCheckOnScreen(arg1, arg2);
+@endcode
+
 @@ slCloseEvent
 Closes an event and returns it and its works to the free pools. The event argument is the event to close. Goes to libtask's task_list_memory_unlink() and task_list_memory_block_chain_give() on libsgl's event list.
 
@@ -3063,8 +3431,22 @@ Declared under SGL's name in sl_def.h (the math module), taking a FIXED * and a 
 
 @return A fixed; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern FIXED arg1[];
+extern FIXED arg2[];
+FIXED result = slConvert3Dto2DFX(arg1, arg2);
+@endcode
+
 @@ slCurColor
 Declared under SGL's name in sl_def.h (the print module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slCurColor(arg1);
+@endcode
 
 @@ slCurRpara
 Chooses which rotation parameter table slScrMatSet will use. The value 0 selects table A; every other value selects table B. Table A is the default before any call. Goes to libsgl's internal _sgl_rotation_current state variable.
@@ -3094,6 +3476,12 @@ slDMACopy(src, dst, 256); slDMAWait();
 Declared under SGL's name in sl_def.h (the print module), taking an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An uint32_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint32_t arg1; // the program's own
+uint32_t result = slDec2Hex(arg1);
+@endcode
 
 @@ slDispPolygon
 Adds a polygon model to the display list for rendering. Takes a pointer to the model data and a 16-bit attribute word.
@@ -3184,10 +3572,20 @@ Declared under SGL's name in sl_def.h (the peripheral module), taking no argumen
 
 @return An uint8_t; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+uint8_t result = slGetPortData1();
+@endcode
+
 @@ slGetPortData2
 Declared under SGL's name in sl_def.h (the peripheral module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An uint8_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+uint8_t result = slGetPortData2();
+@endcode
 
 @@ slGetWork
 Takes the next work item from the work list and returns it.
@@ -3206,6 +3604,11 @@ SGL exception: when the work count exceeds the capacity, SGL takes RemainWork[Wo
 @@ slGouraudTblCopy
 Declared under SGL's name in sl_def.h (the polygon module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+slGouraudTblCopy();
+@endcode
+
 @@ slInitEvent
 Initializes the event and work lists. Both lists are emptied and both stacks are filled so that entry i is at place i. EventNow is not written, nor any byte of EventBuf or WorkBuf. Goes to libtask's task_list_memory_start() with libsgl's MaxEvents and MaxWorks.
 
@@ -3217,8 +3620,28 @@ slInitEvent();
 @@ slInitGouraud
 Declared under SGL's name in sl_def.h (the polygon module), taking a GOURAUDTBL (*), an uint32_t, an uint32_t and an uint8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+// the arguments are the program's own
+extern GOURAUDTBL arg1[];
+extern uint32_t arg2;
+extern uint32_t arg3;
+extern uint8_t arg4[];
+slInitGouraud(arg1, arg2, arg3, arg4);
+@endcode
+
 @@ slInitSound
 Declared under SGL's name in sl_def.h (the sound module), taking an uint8_t *, an uint32_t, an uint8_t * and an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern uint8_t arg1[];
+extern uint32_t arg2;
+extern uint8_t arg3[];
+extern uint32_t arg4;
+slInitSound(arg1, arg2, arg3, arg4);
+@endcode
 
 @@ slInitSystem
 Initializes the entire SGL system: sets the clock, stores the TV mode, texture pointer and frame count, initializes the frame, resets the matrix stack to the unit matrix, sends RESENAB to the SCU, starts Janus's chips (CPU, SCU, VDP1, VDP2, slave), computes the screen distance for the given width, initializes the display list, and starts the frame. The first argument is the TV mode, the second a pointer to the texture table, and the third the number of frames. Goes to Janus's __sys_init_kept(), cpu_dual.c for the slave, and libsgl's internal frame, matrix, and list initialization.
@@ -3349,6 +3772,12 @@ slMultiMatrix(extra_matrix);
 @@ slNearClipFlag
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint32_t arg1; // the program's own
+slNearClipFlag(arg1);
+@endcode
+
 @@ slOverPatRA
 Sets the screen-over pattern for rotation parameter A. The pattern argument is a uint16_t whose each bit is the register's. Goes to vdp2_scrn_rotation_over_pattern_set() on the RBG0 PA screen.
 
@@ -3386,20 +3815,47 @@ Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern PCM arg1[]; // the program's own
+bool result = slPCMOff(arg1);
+@endcode
+
 @@ slPCMOn
 Declared under SGL's name in sl_def.h (the sound module), taking a PCM *, a void * and an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return An int8_t; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern PCM arg1[];
+extern uint8_t arg2[];
+extern uint32_t arg3;
+int8_t result = slPCMOn(arg1, arg2, arg3);
+@endcode
 
 @@ slPCMParmChange
 Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern PCM arg1[]; // the program's own
+bool result = slPCMParmChange(arg1);
+@endcode
+
 @@ slPCMStat
 Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern PCM arg1[]; // the program's own
+bool result = slPCMStat(arg1);
+@endcode
 
 @@ slPageNbg0
 Pages character and color data for NBG0. Goes to the internal helper _sgl_page() with NBG0's registers (PNCN0, CHCTLA and its cell-size field), passing it the three arguments as they are given.
@@ -3566,6 +4022,14 @@ slPutPolygonX(&xmodel, light);
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t and an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern uint8_t arg1;
+extern uint8_t arg2;
+bool result = slRequestCommand(arg1, arg2);
+@endcode
 
 @@ slReturnEvent
 Returns an event to the event system. Goes to libsgl's internal _sgl_event_give(), which writes the event at the count's place and nothing else; its works are not given back, an entry still in the list stays linked, and one given back twice is written past MaxEvents.
@@ -3765,6 +4229,12 @@ bits 15 to 13 of the register, which are no screen's; a copy without that step m
 @@ slSetAmbient
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slSetAmbient(arg1);
+@endcode
+
 @@ slSetDepthLimit
 Sets the depth levels that UseDepth faces get, from near, depth and step. Goes to no library call: it stores the
 three values in libsgl's own _sgl_depth_limit state.
@@ -3778,6 +4248,13 @@ slSetDepthLimit(0, 4, 5);
 Writes count Gouraud tables into VDP1 VRAM from number * 8 bytes on before it returns, table i with table[i] at all four
 corners (libmic3d's model_depth_cue_table), and makes number the table number UseDepth faces add their level to; the
 table is copied by the call and count isn't kept to 32.
+
+### Example
+@code{.c}
+// four levels, nearest first, each an RGB code: bit 15, then 5 bits each of blue, green and red
+static uint16_t fade[4] = { 0xFFFF, 0xC210, 0xA108, 0x8000 };
+slSetDepthTbl(fade, 1024, 4); // tables 1024 to 1027, from VDP1 VRAM byte 1024 * 8
+@endcode
 
 @@ slSetEvent
 Appends an event handler function to the end of the event list and returns the new event. Goes to libtask's
@@ -3813,47 +4290,113 @@ of returning NULL; libsgl does the same through _sgl_event_take_past() and task_
 @@ slSetFlatColor
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slSetFlatColor(arg1);
+@endcode
+
 @@ slSetGouraudColor
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern uint16_t arg1; // the program's own
+slSetGouraudColor(arg1);
+@endcode
 
 @@ slSetGouraudTbl
 Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint16_t arg1[]; // the program's own
+slSetGouraudTbl(arg1);
+@endcode
+
 @@ slSetPortData1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+slSetPortData1(arg1);
+@endcode
+
 @@ slSetPortData2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+slSetPortData2(arg1);
+@endcode
 
 @@ slSetPortDir1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortDir1(arg1);
+@endcode
+
 @@ slSetPortDir2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortDir2(arg1);
+@endcode
 
 @@ slSetPortExt1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortExt1(arg1);
+@endcode
+
 @@ slSetPortExt2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortExt2(arg1);
+@endcode
 
 @@ slSetPortSelect1
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
 
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortSelect1(arg1);
+@endcode
+
 @@ slSetPortSelect2
 Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
 
 @return A bool; nothing in libsgl gives it a meaning yet.
+
+### Example
+@code{.c}
+extern uint8_t arg1; // the program's own
+bool result = slSetPortSelect2(arg1);
+@endcode
 
 @@ slSetSprite
 Sends a sprite's command table to the VDP1 list at the given Z coordinate. Goes to libsgl's internal
@@ -3871,6 +4414,14 @@ slSetSprite(&mySprite, 0x640000);
 
 @@ slSlaveFunc
 Declared under SGL's name in sl_def.h (the system module), taking a void (*) (void *) and a void *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+
+### Example
+@code{.c}
+// the arguments are the program's own
+extern void handler(void *);
+extern uint8_t arg1[];
+slSlaveFunc(handler, arg1);
+@endcode
 
 @@ slSpriteCCalcCond
 Sets the sprite colour calculation condition from the low two bits of the argument. Goes to Janus's

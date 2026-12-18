@@ -1324,6 +1324,14 @@ extern bool slCheckIntBackSet(void);
  * so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A fixed; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern FIXED arg1[];
+ * extern FIXED arg2;
+ * FIXED result = slCheckOnScreen(arg1, arg2);
+ * @endcode
  */
 extern FIXED slCheckOnScreen(FIXED *, FIXED);
 /**
@@ -1463,11 +1471,25 @@ extern void slColorCalcOn(uint16_t);
  * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A fixed; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern FIXED arg1[];
+ * extern FIXED arg2[];
+ * FIXED result = slConvert3Dto2DFX(arg1, arg2);
+ * @endcode
  */
 extern FIXED slConvert3Dto2DFX(FIXED *, FIXED *);
 /**
  * Declared under SGL's name in sl_def.h (the print module), taking an uint16_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint16_t arg1; // the program's own
+ * slCurColor(arg1);
+ * @endcode
  */
 extern void slCurColor(uint16_t);
 /**
@@ -1505,6 +1527,12 @@ extern void slDMAWait(void);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An uint32_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint32_t arg1; // the program's own
+ * uint32_t result = slDec2Hex(arg1);
+ * @endcode
  */
 extern uint32_t slDec2Hex(uint32_t);
 /**
@@ -1623,6 +1651,11 @@ extern void slGetMatrix(FIXED (*)[3]);
  * a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An uint8_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * uint8_t result = slGetPortData1();
+ * @endcode
  */
 extern uint8_t slGetPortData1(void);
 /**
@@ -1630,6 +1663,11 @@ extern uint8_t slGetPortData1(void);
  * a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An uint8_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * uint8_t result = slGetPortData2();
+ * @endcode
  */
 extern uint8_t slGetPortData2(void);
 /**
@@ -1652,6 +1690,11 @@ extern WORK * slGetWork(void);
 /**
  * Declared under SGL's name in sl_def.h (the polygon module), taking no arguments. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * slGouraudTblCopy();
+ * @endcode
  */
 extern void slGouraudTblCopy(void);
 /**
@@ -1669,12 +1712,32 @@ extern void slInitEvent(void);
  * Declared under SGL's name in sl_def.h (the polygon module), taking a GOURAUDTBL (*), an uint32_t, an uint32_t and an
  * uint8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
  * stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern GOURAUDTBL arg1[];
+ * extern uint32_t arg2;
+ * extern uint32_t arg3;
+ * extern uint8_t arg4[];
+ * slInitGouraud(arg1, arg2, arg3, arg4);
+ * @endcode
  */
 extern void slInitGouraud(GOURAUDTBL (*), uint32_t, uint32_t, uint8_t *);
 /**
  * Declared under SGL's name in sl_def.h (the sound module), taking an uint8_t *, an uint32_t, an uint8_t * and an
  * uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
  * stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern uint8_t arg1[];
+ * extern uint32_t arg2;
+ * extern uint8_t arg3[];
+ * extern uint32_t arg4;
+ * slInitSound(arg1, arg2, arg3, arg4);
+ * @endcode
  */
 extern void slInitSound(uint8_t *, uint32_t, uint8_t *, uint32_t);
 /**
@@ -1855,6 +1918,12 @@ extern void slMultiMatrix(FIXED (*)[3]);
 /**
  * Declared under SGL's name in sl_def.h (the polygon module), taking an uint32_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint32_t arg1; // the program's own
+ * slNearClipFlag(arg1);
+ * @endcode
  */
 extern void slNearClipFlag(uint32_t);
 /**
@@ -1904,6 +1973,12 @@ extern void slOverRB(uint16_t);
  * that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern PCM arg1[]; // the program's own
+ * bool result = slPCMOff(arg1);
+ * @endcode
  */
 extern bool slPCMOff(PCM *);
 /**
@@ -1911,6 +1986,15 @@ extern bool slPCMOff(PCM *);
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return An int8_t; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern PCM arg1[];
+ * extern uint8_t arg2[];
+ * extern uint32_t arg3;
+ * int8_t result = slPCMOn(arg1, arg2, arg3);
+ * @endcode
  */
 extern int8_t slPCMOn(PCM *, void *, uint32_t);
 /**
@@ -1918,6 +2002,12 @@ extern int8_t slPCMOn(PCM *, void *, uint32_t);
  * that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern PCM arg1[]; // the program's own
+ * bool result = slPCMParmChange(arg1);
+ * @endcode
  */
 extern bool slPCMParmChange(PCM *);
 /**
@@ -1925,6 +2015,12 @@ extern bool slPCMParmChange(PCM *);
  * that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern PCM arg1[]; // the program's own
+ * bool result = slPCMStat(arg1);
+ * @endcode
  */
 extern bool slPCMStat(PCM *);
 /**
@@ -2140,6 +2236,14 @@ extern void slPutPolygonX(XPDATA *, FIXED *);
  * for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern uint8_t arg1;
+ * extern uint8_t arg2;
+ * bool result = slRequestCommand(arg1, arg2);
+ * @endcode
  */
 extern bool slRequestCommand(uint8_t, uint8_t);
 /**
@@ -2398,6 +2502,12 @@ extern void slScrTransparent(uint16_t);
 /**
  * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint16_t arg1; // the program's own
+ * slSetAmbient(arg1);
+ * @endcode
  */
 extern void slSetAmbient(uint16_t);
 /**
@@ -2414,6 +2524,13 @@ extern void slSetDepthLimit(uint32_t, uint16_t, uint16_t);
  * Writes count Gouraud tables into VDP1 VRAM from number * 8 bytes on before it returns, table i with table[i] at all
  * four corners (libmic3d's model_depth_cue_table), and makes number the table number UseDepth faces add their level to;
  * the table is copied by the call and count isn't kept to 32.
+ *
+ * ### Example
+ * @code{.c}
+ * // four levels, nearest first, each an RGB code: bit 15, then 5 bits each of blue, green and red
+ * static uint16_t fade[4] = { 0xFFFF, 0xC210, 0xA108, 0x8000 };
+ * slSetDepthTbl(fade, 1024, 4); // tables 1024 to 1027, from VDP1 VRAM byte 1024 * 8
+ * @endcode
  */
 extern void slSetDepthTbl(uint16_t *, uint16_t, uint16_t);
 /**
@@ -2452,26 +2569,56 @@ extern EVENT * slSetEventNext(EVENT *, void (*) (void));
 /**
  * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint16_t arg1; // the program's own
+ * slSetFlatColor(arg1);
+ * @endcode
  */
 extern void slSetFlatColor(uint16_t);
 /**
  * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint16_t arg1; // the program's own
+ * slSetGouraudColor(arg1);
+ * @endcode
  */
 extern void slSetGouraudColor(uint16_t);
 /**
  * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint16_t arg1[]; // the program's own
+ * slSetGouraudTbl(arg1);
+ * @endcode
  */
 extern void slSetGouraudTbl(uint16_t *);
 /**
  * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * slSetPortData1(arg1);
+ * @endcode
  */
 extern void slSetPortData1(uint8_t);
 /**
  * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * slSetPortData2(arg1);
+ * @endcode
  */
 extern void slSetPortData2(uint8_t);
 /**
@@ -2479,6 +2626,12 @@ extern void slSetPortData2(uint8_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * bool result = slSetPortDir1(arg1);
+ * @endcode
  */
 extern bool slSetPortDir1(uint8_t);
 /**
@@ -2486,6 +2639,12 @@ extern bool slSetPortDir1(uint8_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * bool result = slSetPortDir2(arg1);
+ * @endcode
  */
 extern bool slSetPortDir2(uint8_t);
 /**
@@ -2493,6 +2652,12 @@ extern bool slSetPortDir2(uint8_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * bool result = slSetPortExt1(arg1);
+ * @endcode
  */
 extern bool slSetPortExt1(uint8_t);
 /**
@@ -2500,6 +2665,12 @@ extern bool slSetPortExt1(uint8_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * bool result = slSetPortExt2(arg1);
+ * @endcode
  */
 extern bool slSetPortExt2(uint8_t);
 /**
@@ -2507,6 +2678,12 @@ extern bool slSetPortExt2(uint8_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * bool result = slSetPortSelect1(arg1);
+ * @endcode
  */
 extern bool slSetPortSelect1(uint8_t);
 /**
@@ -2514,6 +2691,12 @@ extern bool slSetPortSelect1(uint8_t);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A bool; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t arg1; // the program's own
+ * bool result = slSetPortSelect2(arg1);
+ * @endcode
  */
 extern bool slSetPortSelect2(uint8_t);
 /**
@@ -2535,6 +2718,14 @@ extern bool slSetSprite(SPRITE *, FIXED);
 /**
  * Declared under SGL's name in sl_def.h (the system module), taking a void (*) (void *) and a void *. libsgl has no
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern void handler(void *);
+ * extern uint8_t arg1[];
+ * slSlaveFunc(handler, arg1);
+ * @endcode
  */
 extern void slSlaveFunc(void (*) (void *), void *);
 /**

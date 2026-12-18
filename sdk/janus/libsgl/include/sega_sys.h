@@ -33,12 +33,22 @@ extern "C" {
  * for the BIOS's CD player as SYS_Exit does and doesn't return. Janus's cd_block_cdda_track_cue() and
  * cd_block_cd_player_exit(). A data track doesn't count as there, and an argument outside 1 to 99 leaves as an absent
  * track does: neither is measured.
+ *
+ * ### Example
+ * @code{.c}
+ * SYS_CheckTrack(2); // returns only when the disc has CD-DA track 2
+ * @endcode
  */
 extern void SYS_CheckTrack(int32_t);
 /**
  * Leaves the program for the BIOS's CD player and doesn't come back (spec/sgl/system.md, #561): it writes 0BE1 to HIRQ,
  * sends 00H, 04H with its parameters at 0 and 75H, then runs the BIOS's CD player. Janus's cd_block_cd_player_exit().
  * The argument isn't passed on: what it means to the BIOS isn't measured, and 0 and 1 end in the same picture.
+ *
+ * ### Example
+ * @code{.c}
+ * SYS_Exit(0); // to the BIOS's CD player; doesn't come back
+ * @endcode
  */
 extern void SYS_Exit(int32_t);
 

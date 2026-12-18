@@ -89,6 +89,12 @@ typedef uint8_t SndRet;
  * a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A sndret; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern SndEfctBnkNum arg1; // the program's own
+ * SndRet result = SND_ChgEfct(arg1);
+ * @endcode
  */
 extern SndRet SND_ChgEfct(SndEfctBnkNum);
 /**
@@ -96,27 +102,63 @@ extern SndRet SND_ChgEfct(SndEfctBnkNum);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A sndret; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * extern SndAreaMap arg1; // the program's own
+ * SndRet result = SND_ChgMap(arg1);
+ * @endcode
  */
 extern SndRet SND_ChgMap(SndAreaMap);
 /**
  * Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdHzSrVl *. libsgl has no body for it yet, so
  * a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern SndCdHzSrVl arg1[]; // the program's own
+ * SND_GetAnlHzVl(arg1);
+ * @endcode
  */
 extern void SND_GetAnlHzVl(SndCdHzSrVl *);
 /**
  * Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdVlAnl * and a SndCdVlAnl *. libsgl has no
  * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern SndCdVlAnl arg1[];
+ * extern SndCdVlAnl arg2[];
+ * SND_GetAnlTlVl(arg1, arg2);
+ * @endcode
  */
 extern void SND_GetAnlTlVl(SndCdVlAnl *, SndCdVlAnl *);
 /**
  * Declared under SGL's name in sega_snd.h (the sound module), taking a SndIniDt *. libsgl has no body for it yet, so a
  * program that calls it doesn't link (libsgl's README, "Where it stands").
+ *
+ * ### Example
+ * @code{.c}
+ * extern SndIniDt arg1[]; // the program's own
+ * SND_Init(arg1);
+ * @endcode
  */
 extern void SND_Init(SndIniDt *);
 /**
  * Declared under SGL's name in sega_snd.h (the sound module), taking an uint16_t *, an uint32_t, an uint16_t and an
  * uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
  * stands").
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern uint16_t arg1[];
+ * extern uint32_t arg2;
+ * extern uint16_t arg3;
+ * extern uint16_t arg4;
+ * SND_MoveData(arg1, arg2, arg3, arg4);
+ * @endcode
  */
 extern void SND_MoveData(uint16_t *, uint32_t, uint16_t, uint16_t);
 /**
@@ -124,6 +166,14 @@ extern void SND_MoveData(uint16_t *, uint32_t, uint16_t, uint16_t);
  * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A sndret; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern SndLev arg1;
+ * extern SndLev arg2;
+ * SndRet result = SND_SetCdDaLev(arg1, arg2);
+ * @endcode
  */
 extern SndRet SND_SetCdDaLev(SndLev, SndLev);
 /**
@@ -131,6 +181,14 @@ extern SndRet SND_SetCdDaLev(SndLev, SndLev);
  * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A sndret; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * // the arguments are the program's own
+ * extern SndPan arg1;
+ * extern SndPan arg2;
+ * SndRet result = SND_SetCdDaPan(arg1, arg2);
+ * @endcode
  */
 extern SndRet SND_SetCdDaPan(SndPan, SndPan);
 /**
@@ -138,6 +196,11 @@ extern SndRet SND_SetCdDaPan(SndPan, SndPan);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A sndret; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * SndRet result = SND_StartVlAnl();
+ * @endcode
  */
 extern SndRet SND_StartVlAnl(void);
 /**
@@ -145,6 +208,11 @@ extern SndRet SND_StartVlAnl(void);
  * program that calls it doesn't link (libsgl's README, "Where it stands").
  *
  * @return A sndret; nothing in libsgl gives it a meaning yet.
+ *
+ * ### Example
+ * @code{.c}
+ * SndRet result = SND_StopVlAnl();
+ * @endcode
  */
 extern SndRet SND_StopVlAnl(void);
 
