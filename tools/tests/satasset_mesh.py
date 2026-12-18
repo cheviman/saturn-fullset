@@ -5,10 +5,10 @@
                   depfile satasset's `mesh` command must produce from them, and the cases: two models compared
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
-                  satasset_gltf.py.
-    Version:      0.3.0
+                  satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py.
+    Version:      0.4.0
     Created:      21-11-2026
-    Modified:     29-11-2026
+    Modified:     18-12-2026 (0.4.0: each face's material and expected_files's sorts, for the sort types, #894)
     Author:       Sebastian Toyos
 
     The reference is this module's own reader and writer, from the spec (model.c's header comment and the
@@ -50,6 +50,9 @@ VDP1_VRAM_SIZE = 0x80000
 
 # The characters' words on a line of the C file: satasset's arrays' (satasset.c VALUES_PER_LINE).
 CHARACTER_WORDS_PER_LINE = 8
+
+# model.c's header: a face neither --sort nor --sort-material names is sorted by the centre (#894).
+SORT_DEFAULT = "SORT_TYPE_CENTER"
 
 # model.c's header: the MTL statements that carry nothing the VDP1 can take, read past.
 MTL_SKIPPED = ("Ka", "Ks", "Ke", "Ns", "Ni", "d", "Tr", "Tf", "illum")
@@ -232,6 +235,9 @@ def read_model(obj_path, pictures=None):
 	has_normal = False
 	has_plain = False
 	current = [NO_COLOR, None]
+	# Each face's material's name, None before any usemtl: what --sort-material picks a face's sort type by.
+	current_name = None
+	face_materials = []
 
 	for lineno, raw in enumerate(text.split("\n"), 1):
 		line = raw.split("#", 1)[0]
@@ -298,6 +304,7 @@ def read_model(obj_path, pictures=None):
 					satasset_mesh_texture.COLR_TEXTURED, characters.index(key)))
 				textured.append(True)
 			polygons.append(polygon)
+			face_materials.append(current_name)
 		elif keyword == "mtllib":
 			if len(fields) < 2:
 				raise Refused("line %d: mtllib names no file" % lineno)
@@ -318,6 +325,7 @@ def read_model(obj_path, pictures=None):
 			if name not in materials:
 				raise Refused("line %d: no material named %s" % (lineno, name))
 			current = materials[name]
+			current_name = name
 		else:
 			raise Refused("line %d: not an OBJ statement: %s" % (lineno, keyword))
 
@@ -347,6 +355,7 @@ def read_model(obj_path, pictures=None):
 		"textured": textured,
 		"characters": [(pictures[path], rect) for path, rect in characters],
 		"deps": deps,
+		"face_materials": face_materials,
 	}
 
 
@@ -359,8 +368,10 @@ def _make_escape(path):
 	return text
 
 
-def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol):
-	"""The .c, the .h and the depfile satasset writes for model, byte for byte (model.c's header gives their shape)."""
+def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol, sorts=None):
+	"""The .c, the .h and the depfile satasset writes for model, byte for byte (model.c's header gives their shape).
+	sorts: each face's sort type's name (satasset_mesh_sort.face_sorts); None, every face SORT_TYPE_CENTER, the
+	format's default."""
 	upper = symbol.upper()
 	obj_name = _basename(obj_arg)
 	header_name = _basename(out_h_arg)
@@ -389,8 +400,10 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol):
 		c.append("};")
 	c.append("")
 	c.append("const polygon_t %s_polygons[%s_POLYGONS] __attribute__((aligned(4))) = {" % (symbol, upper))
-	for polygon, textured in zip(polygons, model["textured"]):
-		c.append("\t{ .flags = { .sort_type = SORT_TYPE_CENTER, .plane_type = PLANE_TYPE_SINGLE, .use_texture = %s }, .indices = { .p = { %d, %d, %d, %d } } }," % (("true" if textured else "false",) + polygon))
+	if sorts is None:
+		sorts = [SORT_DEFAULT] * len(polygons)
+	for polygon, textured, sort in zip(polygons, model["textured"], sorts):
+		c.append("\t{ .flags = { .sort_type = %s, .plane_type = PLANE_TYPE_SINGLE, .use_texture = %s }, .indices = { .p = { %d, %d, %d, %d } } }," % ((sort, "true" if textured else "false") + polygon))
 	c.append("};")
 	c.append("")
 	c.append("const attribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {" % (symbol, upper))
@@ -878,4 +891,7 @@ def check(run, tmp):
 			fails.append(f"mesh {what}: exit {r.returncode}, expected 2")
 
 	fails += satasset_gltf.check(run, tmp)
+	# The sort types (#894): imported here, since it reads this module's reference.
+	import satasset_mesh_sort
+	fails += satasset_mesh_sort.check(run, tmp)
 	return fails

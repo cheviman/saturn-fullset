@@ -5,15 +5,21 @@
  *                  the model has them, a normal a point; a face whose material has a picture (map_Kd) is
  *                  drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      21-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset mesh <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]
+ *                         [--sort <type>] [--sort-material <material> <type>]...
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
+ *           --sort gives every face the sort type <type>, one of libmic3d's sort_type_t names (mic3d/types.h):
+ *           SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER; without it SORT_TYPE_CENTER (#894).
+ *           --sort-material gives the faces of one material (an OBJ's usemtl, a glTF material's name) its own
+ *           sort type over --sort's; once a material, and the model must have a material of that name, so a
+ *           misspelt one fails rather than sorting nothing.
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -111,10 +117,17 @@
 // A triangle is a polygon with two vertices at the same coordinates (ST-013-R3 p. 127): corner D repeats C.
 #define MESH_TRIANGLE 3
 
-// Each face's flags (mic3d/types.h): sorted by the centre of its A-C diagonal, as libmic3d's own default
-// (SORT_TYPE_BFR falls to it, render.c), and single sided, so the back face cull takes the faces turned away.
-#define MESH_SORT_TYPE "SORT_TYPE_CENTER"
+// Each face's flags (mic3d/types.h): sorted by the centre of its A-C diagonal unless --sort or --sort-material
+// says otherwise, as libmic3d's own default (SORT_TYPE_BFR falls to it, render.c's _pipeline_depth_calculate),
+// and single sided, so the back face cull takes the faces turned away.
 #define MESH_PLANE_TYPE "PLANE_TYPE_SINGLE"
+// libmic3d's sort types (mic3d/types.h sort_type_t), by the names the C file writes, in the enum's order (#894):
+// render.c sorts a face by the centre of corners A and C (CENTER, and BFR, which falls to it), the nearest of its
+// corners (MIN) or the farthest (MAX). A face's sort is an index into this table.
+static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN", "SORT_TYPE_MAX", "SORT_TYPE_CENTER" };
+#define MESH_SORT_TYPES ((int)(sizeof(mesh_sort_types) / sizeof(mesh_sort_types[0])))
+// The sort type of a face that neither --sort nor --sort-material names: the format's before #894.
+#define MESH_SORT_DEFAULT 3
 
 // CMDCTRL (ST-013-R3, appendix CMDCTRL p. 143, and Table 6.1 p. 71): JP bits 14-12 = 001 jump assign, the
 // link libmic3d's sort writes into CMDLINK; Comm bits 3-0 = 0100 the polygon draw command.
@@ -230,13 +243,21 @@ typedef struct {
 	int next;
 } Point;
 
-// A face: its points, A to D, and the command table fields it is drawn with.
+// A face: its points, A to D, the command table fields it is drawn with, and its sort type.
 typedef struct {
 	uint16_t corners[MESH_CORNERS];
 	uint16_t ctrl, pmod, colr;
 	int textured;
 	int slot;             // its character, when textured
+	int sort;             // in mesh_sort_types
 } Face;
+
+// A material's sort type, from --sort-material (#894), and whether the model has a material of that name.
+typedef struct {
+	const char *material;
+	int sort;             // in mesh_sort_types
+	int found;
+} SortMaterial;
 
 typedef struct {
 	Vec3 *v;
@@ -261,6 +282,9 @@ typedef struct {
 	int normals;          // -1 not known yet, 0 no corner names a normal, 1 every one does
 	char **deps;          // the files read, the OBJ first
 	int dep_count, dep_cap;
+	int sort;             // the faces' sort type, --sort's or MESH_SORT_DEFAULT
+	SortMaterial *sort_materials;
+	int sort_material_count;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -309,6 +333,42 @@ fail(const Where *at, const char *why)
 {
 	fprintf(stderr, "satasset: %s:%d: %s\n", at->path, at->line, why);
 	return 1;
+}
+
+// A sort type's index in mesh_sort_types from its name, -1 when it is none of them.
+static int
+sort_type_of(const char *name)
+{
+	for (int i = 0; i < MESH_SORT_TYPES; i++) {
+		if (strcmp(mesh_sort_types[i], name) == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// The model has a material of this name: a --sort-material that names it has found it.
+static void
+sort_material_found(Model *m, const char *name)
+{
+	for (int i = 0; i < m->sort_material_count; i++) {
+		if (strcmp(m->sort_materials[i].material, name) == 0) {
+			m->sort_materials[i].found = 1;
+		}
+	}
+}
+
+// The sort type of a face of the material named name (NULL when it has none): the material's --sort-material, or
+// the mesh's.
+static int
+sort_of(const Model *m, const char *name)
+{
+	for (int i = 0; name && i < m->sort_material_count; i++) {
+		if (strcmp(m->sort_materials[i].material, name) == 0) {
+			return m->sort_materials[i].sort;
+		}
+	}
+	return m->sort;
 }
 
 // The whole file, NUL-terminated; NULL when it cannot be read.
@@ -640,6 +700,7 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 	face->colr = material >= 0 ? m->materials[material].color : MESH_DEFAULT_COLOR;
 	face->textured = 0;
 	face->slot = 0;
+	face->sort = sort_of(m, material >= 0 ? m->materials[material].name : NULL);
 	int picture = material >= 0 ? m->materials[material].picture : -1;
 	if (picture >= 0) {
 		if (corners == MESH_TRIANGLE) {
@@ -784,6 +845,7 @@ read_mtl(Model *m, const char *path)
 			current->name = copy_string(tokens[1]);
 			current->color = MESH_DEFAULT_COLOR;
 			current->picture = -1;
+			sort_material_found(m, current->name);
 		} else if (strcmp(tokens[0], "Kd") == 0) {
 			if (!current) {
 				failed = fail(&at, "Kd before any newmtl");
@@ -944,6 +1006,9 @@ read_gltf(Model *m, const char *path)
 	for (int i = 0; i < g.dep_count; i++) {
 		add_dep(m, g.deps[i]);
 	}
+	for (int i = 0; i < g.material_count; i++) {
+		sort_material_found(m, g.materials[i].name);
+	}
 	for (int i = 0; !failed && i < g.material_count; i++) {
 		if (g.materials[i].textured) {
 			fprintf(stderr, "satasset: %s: material %d (%s) has a baseColorTexture: glTF holds triangles, and the VDP1 draws a character on a quad, which squashes it onto a triangle\n",
@@ -980,6 +1045,7 @@ read_gltf(Model *m, const char *path)
 		face->colr = tri->material >= 0 ? color_word(g.materials[tri->material].rgb) : MESH_DEFAULT_COLOR;
 		face->textured = 0;
 		face->slot = 0;
+		face->sort = sort_of(m, tri->material >= 0 ? g.materials[tri->material].name : NULL);
 		m->face_count++;
 	}
 	gltf_free(&g);
@@ -1193,7 +1259,7 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	for (int i = 0; i < m->face_count; i++) {
 		const uint16_t *c = m->faces[i].corners;
 		fprintf(f, "\t{ .flags = { .sort_type = %s, .plane_type = %s, .use_texture = %s }, .indices = { .p = { %u, %u, %u, %u } } },\n",
-			MESH_SORT_TYPE, MESH_PLANE_TYPE, m->faces[i].textured ? "true" : "false",
+			mesh_sort_types[m->faces[i].sort], MESH_PLANE_TYPE, m->faces[i].textured ? "true" : "false",
 			(unsigned)c[0], (unsigned)c[1], (unsigned)c[2], (unsigned)c[3]);
 	}
 	fprintf(f, "};\n");
@@ -1311,12 +1377,52 @@ model_main(int argc, char **argv)
 		return 2;
 	}
 	const char *depfile = NULL;
+	int sort = -1;
+	// Each --sort-material takes three of argv, so argc entries hold every one.
+	SortMaterial *sort_materials = (SortMaterial *)calloc((size_t)argc, sizeof(SortMaterial));
+	int sort_material_count = 0;
+	if (!sort_materials) {
+		die_memory();
+	}
 	for (int i = 6; i < argc; i++) {
+		// The option, for the message: i moves past its arguments.
+		const char *option = argv[i];
+		const char *why = NULL;
 		if (strcmp(argv[i], "--depfile") == 0 && i + 1 < argc) {
 			depfile = argv[++i];
+		} else if (strcmp(argv[i], "--sort") == 0 && i + 1 < argc) {
+			if (sort >= 0) {
+				why = "is given once";
+			} else if ((sort = sort_type_of(argv[++i])) < 0) {
+				why = "names a type that is not one of libmic3d's sort types";
+			}
+		} else if (strcmp(argv[i], "--sort-material") == 0 && i + 2 < argc) {
+			SortMaterial *s = &sort_materials[sort_material_count];
+			s->material = argv[++i];
+			s->sort = sort_type_of(argv[++i]);
+			s->found = 0;
+			for (int k = 0; k < sort_material_count; k++) {
+				if (strcmp(sort_materials[k].material, s->material) == 0) {
+					why = "names a material twice";
+				}
+			}
+			if (s->material[0] == '\0') {
+				why = "names no material";
+			} else if (s->sort < 0) {
+				why = "names a type that is not one of libmic3d's sort types";
+			}
+			sort_material_count++;
+		} else if (strcmp(argv[i], "--depfile") == 0 || strcmp(argv[i], "--sort") == 0
+			|| strcmp(argv[i], "--sort-material") == 0) {
+			why = "lacks its arguments";
 		} else {
-			fprintf(stderr, "satasset: '%s' is not an option of %s\n", argv[i], MODEL_FORMAT);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]\n", MODEL_FORMAT);
+			why = "is not an option of " MODEL_FORMAT;
+		}
+		if (why) {
+			fprintf(stderr, "satasset: '%s' %s\n", option, why);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]...\n", MODEL_FORMAT);
+			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
+			free(sort_materials);
 			return 2;
 		}
 	}
@@ -1331,7 +1437,17 @@ model_main(int argc, char **argv)
 	Model m;
 	memset(&m, 0, sizeof(m));
 	m.normals = -1;
+	m.sort = sort >= 0 ? sort : MESH_SORT_DEFAULT;
+	m.sort_materials = sort_materials;
+	m.sort_material_count = sort_material_count;
 	int failed = is_gltf(input) ? read_gltf(&m, input) : read_obj(&m, input);
+	for (int i = 0; !failed && i < m.sort_material_count; i++) {
+		if (!m.sort_materials[i].found) {
+			fprintf(stderr, "satasset: %s: --sort-material names '%s', and the model has no material of that name\n",
+				input, m.sort_materials[i].material);
+			failed = 1;
+		}
+	}
 	int32_t *points = NULL;
 	int32_t *normals = NULL;
 	if (!failed) {
@@ -1357,6 +1473,7 @@ model_main(int argc, char **argv)
 	free(points);
 	free(normals);
 	free(upper);
+	free(sort_materials);
 	model_free(&m);
 	return failed ? 1 : 0;
 }
