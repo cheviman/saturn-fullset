@@ -55,10 +55,13 @@ in the repository.
 ## Its check
 
 `janus check` runs the disc 1200 frames, in the hold, and compares the frame with `check/expected.png`: the title,
-the readout (`FPS --.-  POLYS 117  SPLIT`) and the valley under it. On the native (`chevoz_headless`, US BIOS 1.01a)
-frame 1200's FNV-1a hash (`--frame-hashes`) is `89e2b51d`. The control: the same check on `demo3d_frames.cue`, whose
-hold prints no readout, fails (7104 pixels differ). The frame was judged off our own emulator only, not beside the
-console or Mednafen.
+the readout (`FPS --.-  POLYS 114  SPLIT`) and the valley under it. On the native (`chevoz_headless`, US BIOS 1.01a,
+the console's drive) frame 1200's FNV-1a hash (`--frame-hashes`) is `96f9a825`. The control: the same check on
+`demo3d_frames.cue`, whose hold prints no readout, fails (7104 pixels differ). The frame was judged off our own emulator
+only, not beside the console or Mednafen. It was taken again for #893 (the frame before, `89e2b51d`, #666): #889's back
+face test fills the faces the old one dropped at the right of the valley (1994 pixels, and `POLYS 118`), and the rings
+at `DEMO_RING_HEIGHT` put the near ring 20 units higher, its top past the top of the screen, and 4 faces fewer drawn
+(`POLYS 114`; whether off the screen or turned away at the new angle wasn't told apart); the disc of #889's back face test alone fails the new frame (8514 pixels differ).
 
 ## What it does on the native
 
