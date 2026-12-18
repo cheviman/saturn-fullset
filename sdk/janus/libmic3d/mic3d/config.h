@@ -26,4 +26,11 @@
 #define CONFIG_MIC3D_POINTS_COUNT (CONFIG_MIC3D_CMDT_COUNT / 4)
 #endif /* !CONFIG_MIC3D_POINTS_COUNT */
 
+/* Most faces of a mesh the slave works out when it is split (#871) */
+#ifndef CONFIG_MIC3D_SPLIT_FACES_COUNT
+/** Most faces of a mesh the slave SH-2 works out with RENDER_CPUS_SPLIT: its part is the last half of the mesh's
+ * faces, at most this many, each kept in libmic3d's memory until the master joins it (64 bytes a face). */
+#define CONFIG_MIC3D_SPLIT_FACES_COUNT 128
+#endif /* !CONFIG_MIC3D_SPLIT_FACES_COUNT */
+
 #endif /* !_MIC3D_CONFIG_H_ */

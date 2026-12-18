@@ -149,7 +149,8 @@ extern void camera_moveto(const camera_t *camera);
  */
 extern fix16_mat43_t *camera_matrix_get(void);
 
-/** RENDER_CPUS_SPLIT posts the slave's half of each mesh's points as a job of
+/** RENDER_CPUS_SPLIT posts the slave's half of each mesh's points, and then
+ * its half of the faces (#871), as a job of
  * Janus's job system (cpu/job.h, #49), which shares the slave with the
  * program's own jobs. If the program hasn't started it (cpu_jobs_init),
  * RENDER_CPUS_SPLIT does, and the job system then keeps cpu_dual's entries and

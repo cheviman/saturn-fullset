@@ -40,15 +40,19 @@
 
 /* With RENDER_CPUS_SPLIT a mesh's points are the master's first half,
  * rounded up, and the slave's the rest (#115): both work out their part at
- * the same time and the master starts on the faces once the slave's is done.
- * A mesh of one point has no second half, so it is the master's alone. No
- * bigger bound is guessed: on the native the hand-off costs about the work of
- * 9 lit points or 16 unlit ones (docs/decisions.md), and a program that
- * splits only its big meshes sets render_cpus_set mesh by mesh */
+ * the same time. Then the faces (#871): the slave takes the last half of
+ * them, rounded down and at most CONFIG_MIC3D_SPLIT_FACES_COUNT, the master
+ * the rest, and the master joins the slave's after its own, in face order,
+ * so the command list is the one the master alone makes. A mesh of one point,
+ * or one face, has no second half, so it is the master's alone. No bigger
+ * bound is guessed: on the native the hand-off costs about the work of 9 lit
+ * points or 16 unlit ones (docs/decisions.md), and a program that splits only
+ * its big meshes sets render_cpus_set mesh by mesh */
 /*? Where the hand-off starts to pay is not measured on the console: the
  *? native emulates no data cache (#116), which a point's work and the
  *? hand-off's purges both lean on */
 #define SPLIT_POINTS_MIN   2
+#define SPLIT_FACES_MIN    2
 
 /* The near clip (#112). A face with a corner before the near plane is cut
  * in view space, where z is negative in front and w = -z is the distance in
@@ -179,7 +183,13 @@ static void _view_matrix_calculate(const fix16_mat43_t *world_matrix,
 static void _view_matrix_halve(fix16_mat43_t *view_matrix,
     display_halved_t halved);
 
-static void _points_xform(void);
+static uint32_t _points_xform(const faces_t *faces);
+static inline bool _face_run(pipeline_t *pipeline, uint32_t i,
+    const faces_t *faces, split_face_t *record);
+static inline bool _face_defer(split_face_t *record, uint32_t i);
+static void _faces_master(pipeline_t *pipeline, const faces_t *faces,
+    uint32_t first, uint32_t end);
+static void _faces_join(pipeline_t *pipeline, const faces_t *faces);
 static inline int32_t _job_depth_normalize(const points_job_t *job,
     fix16_t z);
 static inline int16_t _screen_coord_calculate(fix16_t depth_value,
@@ -533,7 +543,7 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
 
-    light_polygon_processor_t light_polygon_processor;
+    faces_t faces;
 
     _display_check();
 
@@ -542,142 +552,34 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
-    __light_transform(&light_polygon_processor);
+    __light_transform(&faces.processor);
 
     /* Flat lighting and the depth cue (#574): what a mesh's faces share is
      * worked out once, before _points_xform takes the master's divider */
-    const bool shaded = __shade_enabled();
+    faces.shaded = __shade_enabled();
 
-    if (shaded) {
+    if (faces.shaded) {
         __shade_mesh_begin();
     }
 
     /* Whether a face's side seen is read (one light's level, #580) */
-    const bool sided = shaded && __shade_side_wanted();
+    faces.sided = faces.shaded && __shade_side_wanted();
 
-    _points_xform();
-
-    int16_t * const z_values = render->z_values_pool;
-    int16_vec2_t * const screen_points = render->screen_points_pool;
-    const polygon_t * const polygons = render->mesh->polygons;
-
-    const bool subdivide =
+    faces.subdivide =
         (render->subdivide_distance != RENDER_SUBDIVIDE_NEVER);
 
-    for (uint32_t i = 0; i < render->mesh->polygons_count; i++) {
-        pipeline->polygon = polygons[i];
+    /* The faces' tables are the lights' own, one a face (light.c) */
+    faces.lit = __light_enabled();
 
-        pipeline->z_values[0] = z_values[pipeline->polygon.indices.p0];
-        pipeline->z_values[1] = z_values[pipeline->polygon.indices.p1];
-        pipeline->z_values[2] = z_values[pipeline->polygon.indices.p2];
-        pipeline->z_values[3] = z_values[pipeline->polygon.indices.p3];
+    /* The slave's part of the faces, if any, is the mesh's last faces: the
+     * master works out the first ones meanwhile and then joins the slave's
+     * after its own, in face order (#871) */
+    const uint32_t master_end = _points_xform(&faces);
 
-        const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
+    _faces_master(pipeline, &faces, 0, master_end);
 
-        /* A face with a corner before the near plane is cut there, before
-         * its back face test: a corner behind the eye has no screen point
-         * (#112) */
-        if (min_depth_z < 0) {
-            _pipeline_near_clip(i);
-            continue;
-        }
-
-        pipeline->screen_points[0] =
-            screen_points[pipeline->polygon.indices.p0];
-        pipeline->screen_points[1] =
-            screen_points[pipeline->polygon.indices.p1];
-        pipeline->screen_points[2] =
-            screen_points[pipeline->polygon.indices.p2];
-        pipeline->screen_points[3] =
-            screen_points[pipeline->polygon.indices.p3];
-
-        /* A face entirely in front with a corner past the coordinates the
-         * VDP1 takes is cut by the guard planes, as one across the near plane
-         * is, before its back face test: a corner held at the end of int16_t
-         * (_screen_coord_calculate) is not where the face puts it (#142). The
-         * orthographic camera's by its own guard planes (#145) */
-        if (_pipeline_vertex_range_test(pipeline)) {
-            _pipeline_near_clip(i);
-            continue;
-        }
-
-        if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
-            if ((_pipeline_backface_cull_test(pipeline))) {
-                continue;
-            }
-        }
-
-        /* The side seen, for one light's level (#580): here, before
-         * _pipeline_polygon_orient's swaps turn the corners around */
-        if (sided) {
-            pipeline->back_seen =
-                (pipeline->polygon.flags.plane_type == PLANE_TYPE_DOUBLE) &&
-                _pipeline_backface_cull_test(pipeline);
-        }
-
-        /* A face drawn as pieces (#147) is culled whole by its back, and by a
-         * side of the screen, which culls every piece of it too; the far
-         * level culls each on its own */
-        const texture_pieces_t * const pieces =
-            subdivide ? _pipeline_pieces_get(pipeline, i) : NULL;
-
-        if (pieces != NULL) {
-            _clip_flags_calculate(pipeline->screen_points,
-                pipeline->clip_flags, &pipeline->and_flags,
-                &pipeline->or_flags);
-
-            if (pipeline->and_flags == CLIP_FLAGS_NONE) {
-                _pipeline_subdivide(i, pieces);
-            }
-
-            continue;
-        }
-
-        const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
-
-        /* Cull polygons past the far level */
-        if (max_depth_z > _sort_last_list()) {
-            continue;
-        }
-
-        _clip_flags_calculate(pipeline->screen_points, pipeline->clip_flags,
-            &pipeline->and_flags, &pipeline->or_flags);
-
-        /* Cull if the polygon is entirely off screen */
-        if (pipeline->and_flags != CLIP_FLAGS_NONE) {
-            continue;
-        }
-
-        _cmdts_room_check();
-
-        const int32_t depth =
-            _pipeline_depth_calculate(pipeline, min_depth_z, max_depth_z);
-
-        __sort_insert(depth);
-
-        pipeline->attribute = render->mesh->attributes[i];
-
-        uint32_t turn = ORIENT_TURN_NONE;
-
-        if (pipeline->or_flags == CLIP_FLAGS_NONE) {
-            /* If no clip flags are set, disable pre-clipping. This
-             * should help with performance */
-            pipeline->attribute.draw_mode.pre_clipping_disable = true;
-        } else {
-            turn = _pipeline_polygon_orient(pipeline);
-        }
-
-        light_polygon_processor(pipeline);
-
-        _pipeline_gouraud_turn(pipeline, &render->mesh->attributes[i], turn);
-
-        if (shaded) {
-            __shade_face(pipeline, i, depth);
-        }
-
-        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
-
-        _cmdt_process(pipeline, render->piece_texture, cmdt);
+    if (master_end < mesh->polygons_count) {
+        _faces_join(pipeline, &faces);
     }
 }
 
@@ -1132,24 +1034,41 @@ _vdp1_init(void)
 
 /* A mesh's points, on one CPU or split (#115): the slave's part goes out
  * first, so both work at the same time, and the master's faces wait only for
- * the slave's part */
-static void
-_points_xform(void)
+ * the slave's part. Split, the slave's job goes on to the mesh's last faces
+ * once the master's points are done too (#871). Returns the master's faces'
+ * end: the mesh's faces count when they are all the master's */
+static uint32_t
+_points_xform(const faces_t *faces)
 {
     render_t * const render = __state.render;
 
     const uint32_t count = render->mesh->points_count;
+    const uint32_t faces_count = render->mesh->polygons_count;
 
     uint32_t master_count;
     master_count = count;
 
+    uint32_t slave_faces;
+    slave_faces = 0;
+
     if ((render->cpus == RENDER_CPUS_SPLIT) && (count >= SPLIT_POINTS_MIN)) {
         master_count = (count + 1) / 2;
 
-        points_job_t * const slave_job = __slave_job_get();
+        if (faces_count >= SPLIT_FACES_MIN) {
+            slave_faces = min(faces_count / 2,
+                (uint32_t)CONFIG_MIC3D_SPLIT_FACES_COUNT);
+        }
 
-        __points_job_fill(slave_job, master_count, count - master_count);
-        __points_job_own(slave_job);
+        slave_job_t * const slave_job = __slave_job_get();
+
+        __points_job_fill(&slave_job->points, master_count,
+            count - master_count);
+        __points_job_own(&slave_job->points);
+
+        slave_job->faces = *faces;
+        slave_job->faces_first = faces_count - slave_faces;
+        slave_job->faces_count = slave_faces;
+
         __slave_job_post();
     }
 
@@ -1159,10 +1078,18 @@ _points_xform(void)
     __points_xform(&job);
 
     if (master_count == count) {
-        return;
+        return faces_count;
     }
 
-    __slave_job_wait();
+    /* The slave's faces read every point, the master's part too: its part
+     * is written to memory as it is worked out, the cache writing through
+     * (SH7604 hardware manual 8.4.2, p.219) */
+    if (slave_faces != 0) {
+        __slave_faces_go();
+        __slave_points_wait();
+    } else {
+        __slave_job_wait();
+    }
 
     /* This CPU's cache can hold lines of the slave's part from an earlier
      * mesh or frame, so they are purged before the faces read them: the SH-2's
@@ -1179,6 +1106,296 @@ _points_xform(void)
     if (job.lit) {
         cpu_cache_area_purge(&__state.light->colors_pool[master_count],
             slave_count * sizeof(rgb1555_t));
+    }
+
+    return (faces_count - slave_faces);
+}
+
+/* Face i of the mesh, in the pipeline, from its corners to its command table
+ * (#871): what render_mesh_xform did for each face, on whichever CPU runs it.
+ * On the master (record NULL) it goes to the sort and the command tables as
+ * it is worked out. On the slave nothing it writes is libmic3d's: the face
+ * goes to record, for the master to join in face order, and a face whose
+ * way writes what only the master may write (the near and guard planes' cut,
+ * pieces, a table of libmic3d's own for a turned Gouraud face) is left to the
+ * master whole (SPLIT_FACE_DEFER), as it was before it was looked at. Returns
+ * whether record was written */
+static inline bool __always_inline
+_face_run(pipeline_t *pipeline, uint32_t i, const faces_t *faces,
+    split_face_t *record)
+{
+    const render_t * const render = __state.render;
+    const bool on_slave = (record != NULL);
+
+    const int16_t * const z_values = render->z_values_pool;
+    const int16_vec2_t * const screen_points = render->screen_points_pool;
+    const polygon_t * const polygons = render->mesh->polygons;
+
+    pipeline->polygon = polygons[i];
+
+    pipeline->z_values[0] = z_values[pipeline->polygon.indices.p0];
+    pipeline->z_values[1] = z_values[pipeline->polygon.indices.p1];
+    pipeline->z_values[2] = z_values[pipeline->polygon.indices.p2];
+    pipeline->z_values[3] = z_values[pipeline->polygon.indices.p3];
+
+    const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
+
+    /* A face with a corner before the near plane is cut there, before
+     * its back face test: a corner behind the eye has no screen point
+     * (#112) */
+    if (min_depth_z < 0) {
+        if (on_slave) {
+            return _face_defer(record, i);
+        }
+
+        _pipeline_near_clip(i);
+
+        return false;
+    }
+
+    pipeline->screen_points[0] = screen_points[pipeline->polygon.indices.p0];
+    pipeline->screen_points[1] = screen_points[pipeline->polygon.indices.p1];
+    pipeline->screen_points[2] = screen_points[pipeline->polygon.indices.p2];
+    pipeline->screen_points[3] = screen_points[pipeline->polygon.indices.p3];
+
+    /* A face entirely in front with a corner past the coordinates the
+     * VDP1 takes is cut by the guard planes, as one across the near plane
+     * is, before its back face test: a corner held at the end of int16_t
+     * (_screen_coord_calculate) is not where the face puts it (#142). The
+     * orthographic camera's by its own guard planes (#145) */
+    if (_pipeline_vertex_range_test(pipeline)) {
+        if (on_slave) {
+            return _face_defer(record, i);
+        }
+
+        _pipeline_near_clip(i);
+
+        return false;
+    }
+
+    if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
+        if ((_pipeline_backface_cull_test(pipeline))) {
+            return false;
+        }
+    }
+
+    /* The side seen, for one light's level (#580): here, before
+     * _pipeline_polygon_orient's swaps turn the corners around */
+    if (faces->sided) {
+        pipeline->back_seen =
+            (pipeline->polygon.flags.plane_type == PLANE_TYPE_DOUBLE) &&
+            _pipeline_backface_cull_test(pipeline);
+    }
+
+    /* A face drawn as pieces (#147) is culled whole by its back, and by a
+     * side of the screen, which culls every piece of it too; the far
+     * level culls each on its own */
+    const texture_pieces_t * const pieces =
+        faces->subdivide ? _pipeline_pieces_get(pipeline, i) : NULL;
+
+    if (pieces != NULL) {
+        if (on_slave) {
+            return _face_defer(record, i);
+        }
+
+        _clip_flags_calculate(pipeline->screen_points,
+            pipeline->clip_flags, &pipeline->and_flags,
+            &pipeline->or_flags);
+
+        if (pipeline->and_flags == CLIP_FLAGS_NONE) {
+            _pipeline_subdivide(i, pieces);
+        }
+
+        return false;
+    }
+
+    const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
+
+    /* Cull polygons past the far level */
+    if (max_depth_z > _sort_last_list()) {
+        return false;
+    }
+
+    _clip_flags_calculate(pipeline->screen_points, pipeline->clip_flags,
+        &pipeline->and_flags, &pipeline->or_flags);
+
+    /* Cull if the polygon is entirely off screen */
+    if (pipeline->and_flags != CLIP_FLAGS_NONE) {
+        return false;
+    }
+
+    /* The command tables' room and the sort are the master's: the join
+     * takes them for the slave's faces, in the same order */
+    if (!on_slave) {
+        _cmdts_room_check();
+    }
+
+    const int32_t depth =
+        _pipeline_depth_calculate(pipeline, min_depth_z, max_depth_z);
+
+    if (!on_slave) {
+        __sort_insert(depth);
+    }
+
+    const attribute_t * const attribute = &render->mesh->attributes[i];
+
+    pipeline->attribute = *attribute;
+
+    uint32_t turn = ORIENT_TURN_NONE;
+
+    if (pipeline->or_flags == CLIP_FLAGS_NONE) {
+        /* If no clip flags are set, disable pre-clipping. This
+         * should help with performance */
+        pipeline->attribute.draw_mode.pre_clipping_disable = true;
+    } else {
+        turn = _pipeline_polygon_orient(pipeline);
+    }
+
+    if (on_slave) {
+        /* A turned unlit Gouraud face takes a table of light_gst_set's pool,
+         * which is the master's (_pipeline_gouraud_turn) */
+        if ((turn != ORIENT_TURN_NONE) && !faces->lit &&
+            _face_gouraud(attribute)) {
+            return _face_defer(record, i);
+        }
+
+        /* A lit face's table is the pool's too: the slave keeps its
+         * entries, and the join takes the table */
+        if (faces->lit) {
+            __light_polygon_colors(pipeline, record->colors);
+        } else {
+            faces->processor(pipeline);
+        }
+    } else {
+        faces->processor(pipeline);
+
+        _pipeline_gouraud_turn(pipeline, attribute, turn);
+    }
+
+    if (faces->shaded) {
+        __shade_face(pipeline, i, depth);
+    }
+
+    if (on_slave) {
+        _cmdt_process(pipeline, NULL, &record->cmdt);
+
+        record->depth = depth;
+        record->face = i;
+        record->flags =
+            (faces->lit ? SPLIT_FACE_LIT : 0) |
+            (pipeline->polygon.flags.use_texture ? SPLIT_FACE_TEXTURED : 0);
+
+        return true;
+    }
+
+    vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+    _cmdt_process(pipeline, render->piece_texture, cmdt);
+
+    return false;
+}
+
+/* The slave leaves face i to the master (#871) */
+static inline bool __always_inline
+_face_defer(split_face_t *record, uint32_t i)
+{
+    record->face = i;
+    record->flags = SPLIT_FACE_DEFER;
+
+    return true;
+}
+
+/* Faces first to end - 1 of the mesh, on the master */
+static void __noinline
+_faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
+    uint32_t end)
+{
+    for (uint32_t i = first; i < end; i++) {
+        (void)_face_run(pipeline, i, faces, NULL);
+    }
+}
+
+/* The slave's part of a mesh's faces, in its own pipeline, each to the next
+ * of records but the culled ones: what slave.c's job runs once both CPUs'
+ * points are done. Returns how many records it wrote (#871) */
+uint32_t
+__faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
+    split_face_t *records)
+{
+    const uint32_t end = job->faces_first + job->faces_count;
+
+    uint32_t count;
+    count = 0;
+
+    for (uint32_t i = job->faces_first; i < end; i++) {
+        if (_face_run(pipeline, i, &job->faces, &records[count])) {
+            count++;
+        }
+    }
+
+    return count;
+}
+
+/* The slave's faces after the master's, in face order (#871): each goes
+ * through what the master does with a face it works out itself, the room
+ * check, the sort and the command table, and, lit, the table of the pool,
+ * so the sort's lists, the command tables and the pool's tables are the ones
+ * the master alone would have left. A command table takes the words
+ * _cmdt_process writes and no others, so each of the pool's keeps what the
+ * master alone would have kept in the rest. A face the slave left is worked
+ * out here, in its place */
+static void
+_faces_join(pipeline_t *pipeline, const faces_t *faces)
+{
+    __slave_job_wait();
+
+    uint32_t count;
+    const split_face_t * const records = __slave_faces_get(&count);
+
+    for (uint32_t r = 0; r < count; r++) {
+        const split_face_t * const record = &records[r];
+
+        if ((record->flags & SPLIT_FACE_DEFER) != 0) {
+            _faces_master(pipeline, faces, record->face, record->face + 1);
+
+            continue;
+        }
+
+        _cmdts_room_check();
+
+        __sort_insert(record->depth);
+
+        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+        cmdt->cmd_ctrl = record->cmdt.cmd_ctrl;
+        cmdt->cmd_pmod = record->cmdt.cmd_pmod;
+
+        if ((record->flags & SPLIT_FACE_TEXTURED) != 0) {
+            cmdt->cmd_srca = record->cmdt.cmd_srca;
+            cmdt->cmd_size = record->cmdt.cmd_size;
+        }
+
+        cmdt->cmd_colr = record->cmdt.cmd_colr;
+
+        cmdt->cmd_vertices[0] = record->cmdt.cmd_vertices[0];
+        cmdt->cmd_vertices[1] = record->cmdt.cmd_vertices[1];
+        cmdt->cmd_vertices[2] = record->cmdt.cmd_vertices[2];
+        cmdt->cmd_vertices[3] = record->cmdt.cmd_vertices[3];
+
+        cmdt->cmd_grda = record->cmdt.cmd_grda;
+
+        if ((record->flags & SPLIT_FACE_LIT) != 0) {
+            /* __light_gst_alloc stops on the pool's assert past its count
+             * (#144), as a face's own does */
+            const gst_slot_t gst_slot = __light_gst_alloc();
+            vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
+
+            for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+                gst->colors[k] = record->colors[k];
+            }
+
+            cmdt->cmd_grda = __light_shading_slot_calculate(gst_slot);
+        }
     }
 }
 
