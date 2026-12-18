@@ -13,7 +13,7 @@
 # sdk/janus holds every public header, guides.json's own READMEs and libsgl's SGL exceptions; sdk/docs the Doxyfile,
 # build.py, the stylesheet and the pictures), and by hand (gh workflow run docs.yml --ref <branch>). A link from a page
 # to a file outside these paths that stops existing is caught by the next run that does start. On a private
-# repository each run is the account's minutes (about 3 on Linux, measured 18-12-2026 in WSL: 82 s of build.py), so
+# repository each run is the account's minutes (the job took 24 s on 18-12-2026, run 50342022285, billed as one), so
 # it doesn't run on pushes that can't change the site.
 #
 # Publishing: the deploy job runs only for main, and only when the repository's Pages exists with its source set to
