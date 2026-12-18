@@ -13,13 +13,14 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               same; it prints both frame rates, the cull's gain.
               With --lists it runs #871's check of the command lists: demo3d_lists, split, and demo3d_lists_master,
               the master alone, hash each frame's command list in VDP1 VRAM; the 120 hashes, the polygons, VDP1 VRAM
-              and the last pictures must be the same, and the control, demo3d_lists_control (libmic3d's join taking
-              the slave's faces last to first), must differ. With --ab it runs #871's A/B: demo3d and demo3d_pad1 to
+              and the last pictures must be the same, and the controls must differ: demo3d_lists_control (libmic3d's
+              join taking the slave's faces last to first) and demo3d_lists_stale (slave.c without the slave's purge
+              before its faces). With --ab it runs #871's A/B: demo3d and demo3d_pad1 to
               5 (the same demo, its code at other places in the cache), each split and alone, the order turned every
               other rep, and prints the sign of split against alone rep by rep.
-Version:      0.3.0
+Version:      0.3.1
 Created:      17-12-2026
-Modified:     17-12-2026 (0.3.0: --lists and --ab, #871)
+Modified:     17-12-2026 (0.3.0: --lists and --ab, #871; 0.3.1: --lists's cache control)
 Author:       Sebastian Toyos
 
     py sdk/samples/demo3d/demo3d.py <build folder with demo3d.cue> [--frames N] [--alone] [--out FOLDER]
@@ -159,7 +160,7 @@ def read_list_hashes(dump_dir, H):
 
 def lists(run, folder, frames, out, H):
 	"""#871: the VDP1 command lists are the same whether the mesh is drawn split or by the master alone."""
-	names = ("demo3d_lists", "demo3d_lists_master", "demo3d_lists_control")
+	names = ("demo3d_lists", "demo3d_lists_master", "demo3d_lists_control", "demo3d_lists_stale")
 	results = {}
 	for name in names:
 		cue = folder / f"{name}.cue"
@@ -186,6 +187,7 @@ def lists(run, folder, frames, out, H):
 	split = results["demo3d_lists"]
 	master = results["demo3d_lists_master"]
 	control = results["demo3d_lists_control"]
+	stale = results["demo3d_lists_stale"]
 	if split[0]["alone_frames"] != 0 or master[0]["split_frames"] != 0:
 		print("FAIL: the discs did not draw one way each")
 		return 1
@@ -210,6 +212,11 @@ def lists(run, folder, frames, out, H):
 	print(f"control: {len(control_differ)} of {n} frames differ")
 	if not control_differ:
 		print("FAIL: the control's lists are the master's: the comparison can't see a join out of order")
+		return 1
+	stale_differ = [i for i in range(n) if stale[2][i] != master[2][i]]
+	print(f"cache's control: {len(stale_differ)} of {n} frames differ")
+	if not stale_differ:
+		print("FAIL: the stale slave's lists are the master's: the comparison can't see the slave's purge missing")
 		return 1
 	print("PASS: the same command lists split and alone")
 	return 0
