@@ -7,9 +7,10 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      09-12-2026
- *    Modified:     15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, #820)
+ *    Modified:     18-12-2026 (0.3.1: an example for every function, #44);
+ *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, #820)
  *                  15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's depth with its fraction and its
  *                  corners against a window, model_depth_drawn for model_key_drawn, #543, #545; a depth cue's table
  *                  of one colour, model_depth_cue_table, #544);
@@ -262,6 +263,12 @@ typedef struct model_depth_cue {
 ///
 /// @param color The level's colour.
 /// @param words The table's four words, corner A's first.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t words[MODEL_DEPTH_CUE_TABLE_WORDS];
+/// model_depth_cue_table(RGB1555(1, 8, 8, 16).raw, words);
+/// @endcode
 static inline void
 model_depth_cue_table(uint16_t color, uint16_t words[MODEL_DEPTH_CUE_TABLE_WORDS])
 {
@@ -360,6 +367,12 @@ typedef struct model_list {
 /// @param rule Which corner depth to pick: least, greatest or mean (any other rule is taken as mean).
 /// @param depths The four corner depths of the face, each 16.16.
 /// @return The face's depth by the rule, 16.16.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_t depths[MODEL_CORNERS] = { FIX16(3.0), FIX16(4.0), FIX16(5.0), FIX16(6.0) };
+/// fix16_t depth = model_face_depth(MODEL_DEPTH_MEAN, depths); // 4.5
+/// @endcode
 static inline fix16_t
 model_face_depth(model_depth_t rule, const fix16_t depths[MODEL_CORNERS])
 {
@@ -387,6 +400,11 @@ model_face_depth(model_depth_t rule, const fix16_t depths[MODEL_CORNERS])
 ///
 /// @param depth A depth, 16.16.
 /// @return The depth's key: its whole part, rounded down, as a uint16_t.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t key = model_face_key(FIX16(46.5)); // 46
+/// @endcode
 static inline uint16_t
 model_face_key(fix16_t depth)
 {
@@ -400,6 +418,12 @@ model_face_key(fix16_t depth)
 /// @param view The view with the near limit and its options.
 /// @param near_clip Whether the face has the near clip bit.
 /// @return The near limit, 16.16.
+///
+/// ### Example
+/// @code{.c}
+/// model_view_t view = { .near = FIX16(69.0), .near_whole = true, .near_clip_shift = 1 };
+/// int64_t limit = model_near_limit(&view, true); // 34.5, in 16.16
+/// @endcode
 static inline int64_t
 model_near_limit(const model_view_t *view, bool near_clip)
 {
@@ -417,6 +441,14 @@ model_near_limit(const model_view_t *view, bool near_clip)
 /// @param near_clip Whether the face has the near clip bit.
 /// @param view The view with the limits and their options.
 /// @return true when the face's depth falls between the near and far limits.
+///
+/// ### Example
+/// @code{.c}
+/// const model_view_t view = { .near = FIX16(46.0), .far = FIX16(200.0) };
+/// if (model_depth_drawn(FIX16(46.5), false, &view)) {
+/// 	// the face is between the limits: draw it
+/// }
+/// @endcode
 static inline bool
 model_depth_drawn(fix16_t depth, bool near_clip, const model_view_t *view)
 {
@@ -440,6 +472,15 @@ model_depth_drawn(fix16_t depth, bool near_clip, const model_view_t *view)
 /// @param corners The face's four placed points, A to D.
 /// @param window The rectangle, in the corners' frame.
 /// @return true when no corner is inside.
+///
+/// ### Example
+/// @code{.c}
+/// extern const model_point_t *const corners[MODEL_CORNERS]; // a face's placed points, A to D
+/// const model_window_t screen = { .left = 0, .top = 0, .right = 319, .bottom = 223 };
+/// if (model_corners_outside(corners, &screen)) {
+/// 	// no corner is on the screen
+/// }
+/// @endcode
 static inline bool
 model_corners_outside(const model_point_t *const corners[MODEL_CORNERS], const model_window_t *window)
 {
@@ -460,6 +501,15 @@ model_corners_outside(const model_point_t *const corners[MODEL_CORNERS], const m
 /// @param normal The face's normal after the matrix's rotation.
 /// @param corner_a The face's corner A after the matrix.
 /// @return true when the face's back is seen and should be culled or lit differently.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t normal = FIX16_VEC3_INITIALIZER(0.0, 0.0, 1.0);
+/// const fix16_vec3_t corner_a = FIX16_VEC3_INITIALIZER(10.0, 20.0, 30.0);
+/// if (model_face_back(MODEL_CULL_NORMAL_POINT, &normal, &corner_a)) {
+/// 	// the face's back is seen: cull it
+/// }
+/// @endcode
 static inline bool
 model_face_back(model_cull_t cull, const fix16_vec3_t *normal, const fix16_vec3_t *corner_a)
 {
@@ -477,6 +527,11 @@ model_face_back(model_cull_t cull, const fix16_vec3_t *normal, const fix16_vec3_
 ///
 /// @param v A coordinate, 16.16.
 /// @return The coordinate shifted right by MODEL_FIX16_SHIFT, truncated to int16_t.
+///
+/// ### Example
+/// @code{.c}
+/// int16_t screen_x = model_shift_coord(FIX16(3.75)); // 3
+/// @endcode
 static inline int16_t
 model_shift_coord(fix16_t v)
 {
@@ -489,6 +544,16 @@ model_shift_coord(fix16_t v)
 ///
 /// @param model The model whose points are to be placed.
 /// @param view The view with its matrix and projection; the placed points are written into view->placed.
+///
+/// ### Example
+/// @code{.c}
+/// extern const model_t ship; // the program's model
+/// static model_point_t placed[64]; // one per point of ship
+/// fix16_mat43_t matrix;
+/// fix16_mat43_identity(&matrix);
+/// const model_view_t view = { .matrix = &matrix, .projection = MODEL_PROJECTION_SHIFT, .placed = placed };
+/// model_points_place(&ship, &view);
+/// @endcode
 extern void model_points_place(const model_t *model, const model_view_t *view);
 
 /// The model drawn: its points placed (model_points_place), then each face in order, kept or left out by its depth,
@@ -512,6 +577,15 @@ extern void model_points_place(const model_t *model, const model_view_t *view);
 /// @param model The model to draw.
 /// @param view The view with its matrix, projection, depth limits, cull rule, light and depth cue.
 /// @param list The command list: take allocates each face's commands, put receives them when written.
+///
+/// ### Example
+/// @code{.c}
+/// extern const model_t ship; // the program's model
+/// extern const model_view_t ship_view; // its matrix, projection, limits and placed points
+/// extern uint16_t *commands_take(void *list, uint16_t key); // the program's command list
+/// const model_list_t commands = { .take = commands_take };
+/// model_draw(&ship, &ship_view, &commands);
+/// @endcode
 extern void model_draw(const model_t *model, const model_view_t *view, const model_list_t *list);
 
 #ifdef __cplusplus

@@ -5,10 +5,11 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     15-12-2026 (0.2.0: light_level_turned_color, the light of a face whose normal is turned as the
- *                  front test turns it, #820);
+ *    Modified:     18-12-2026 (0.2.1: an example for every function, #44);
+ *                  15-12-2026 (0.2.0: light_level_turned_color, the light of a face whose normal is turned as the front
+ *                  test turns it, #820);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
@@ -83,6 +84,13 @@
 /// 	        products floored by 2^16.
 /// @param back true for a face seen from its back, false for one seen from its front.
 /// @return The light level kept from 0 to 31.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t light = FIX16_VEC3_INITIALIZER(0.0, -1.0, 0.0); // in the face's axes
+/// const fix16_vec3_t normal = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0);
+/// uint32_t level = light_level_one(fix16_vec3_dot(&light, &normal), false); // 31
+/// @endcode
 static inline uint32_t
 light_level_one(int32_t d, bool back)
 {
@@ -103,6 +111,11 @@ light_level_one(int32_t d, bool back)
 /// @param color The colour to move, its 5-bit channels.
 /// @param level The light level, 16 neutral, added to each channel.
 /// @return The colour with each channel moved by level - 16, kept from 0 to 31, and bit 15 set.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t lit = light_level_color(RGB1555(1, 20, 4, 4).raw, SHADE_RULES_ENTRY_NEUTRAL); // unchanged
+/// @endcode
 static inline uint16_t
 light_level_color(uint16_t color, uint32_t level)
 {
@@ -132,6 +145,15 @@ light_level_color(uint16_t color, uint32_t level)
 /// @param back true for a face seen from its back, false for one seen from its front.
 /// @param color The face's colour to move.
 /// @return The colour lit by the light's level.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t turn; // the mesh's rotation transposed: none here
+/// fix16_mat33_identity(&turn);
+/// const fix16_vec3_t dir = FIX16_VEC3_INITIALIZER(0.0, -1.0, 0.0);
+/// const fix16_vec3_t normal = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0);
+/// uint16_t lit = light_level_one_color(&turn, &dir, &normal, false, RGB1555(1, 20, 4, 4).raw);
+/// @endcode
 static inline uint16_t
 light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const fix16_vec3_t *normal, bool back,
     uint16_t color)
@@ -161,6 +183,13 @@ light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const 
 /// @param back true for a face seen from its back, false for one seen from its front.
 /// @param color The face's colour to move.
 /// @return The colour lit by the light's level.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t turned = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0); // the normal in the light's axes
+/// const fix16_vec3_t dir = FIX16_VEC3_INITIALIZER(0.0, -1.0, 0.0);
+/// uint16_t lit = light_level_turned_color(&turned, &dir, false, RGB1555(1, 20, 4, 4).raw);
+/// @endcode
 static inline uint16_t
 light_level_turned_color(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bool back, uint16_t color)
 {
@@ -188,6 +217,12 @@ light_level_turned_color(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bo
 /// @param levels_log2 The log2 of the number of depth levels, 32 or more keeps the level's 32 bits.
 /// @param table The base of the CMDGRDA table the level is added to.
 /// @return The low 16 bits of table + level.
+///
+/// ### Example
+/// @code{.c}
+/// // 2^4 levels over 2^8 keys from key 10, added to table 1024
+/// uint16_t cmdgrda = render_depth_shift_grda(42, 10, 8, 4, 1024);
+/// @endcode
 static inline uint16_t
 render_depth_shift_grda(int32_t key, int64_t near, uint32_t range_log2, uint32_t levels_log2, uint16_t table)
 {

@@ -98,6 +98,27 @@ __BEGIN_DECLS
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * @param workarea The work area to initialize; its buffers must be non-NULL and correctly aligned.
+ *
+ * ### Example
+ * @code{.c}
+ * // One static pool per field of the work area, each of the type mic3d/workarea.h sizes and aligns:
+ * // libmic3d keeps them for the whole run.
+ * static workarea_mic3d_depth_values_t depth_values;
+ * static workarea_mic3d_z_values_t z_values;
+ * static workarea_mic3d_screen_points_t screen_points;
+ * static workarea_mic3d_sort_singles_t sort_singles;
+ * static workarea_mic3d_cmdts_t cmdts;
+ * static workarea_mic3d_render_matrices_t render_matrices;
+ * static workarea_mic3d_light_matrices_t light_matrices;
+ * static workarea_mic3d_colors_t colors;
+ * static workarea_mic3d_work_t work;
+ * static workarea_mic3d_t workarea = {
+ * 	.depth_values = &depth_values, .z_values = &z_values, .screen_points = &screen_points,
+ * 	.sort_singles = &sort_singles, .cmdts = &cmdts, .render_matrices = &render_matrices,
+ * 	.light_matrices = &light_matrices, .colors = &colors, .work = &work
+ * };
+ * mic3d_init(&workarea);
+ * @endcode
  */
 extern void mic3d_init(workarea_mic3d_t *workarea);
 
@@ -162,6 +183,12 @@ extern fix16_mat43_t *camera_matrix_get(void);
  * the master (cpu_jobs_wait)
  *
  * @param cpus The CPU split mode to use for mesh rendering.
+ *
+ * ### Example
+ * @code{.c}
+ * cpu_jobs_workers_set(CPU_JOB_CPUS); // the slave among the job system's workers
+ * render_cpus_set(RENDER_CPUS_SPLIT);
+ * @endcode
  */
 extern void render_cpus_set(render_cpus_t cpus);
 /** The slave's time for libmic3d's work in the last frame (up to the last
@@ -169,6 +196,13 @@ extern void render_cpus_set(render_cpus_t cpus);
  * cpu_perf_us_get
  *
  * @return The slave's timing for the last frame, on the slave's own FRT.
+ *
+ * ### Example
+ * @code{.c}
+ * render_end();
+ * const cpu_perf_t *slave = render_slave_perf_get();
+ * uint32_t slave_ticks = cpu_perf_ticks_get(slave);
+ * @endcode
  */
 extern const cpu_perf_t *render_slave_perf_get(void);
 
@@ -291,6 +325,12 @@ extern void render_end(void);
  * the clear polygon nor the list's own commands; 0 before the first (#417)
  *
  * @return The number of commands the last render_end gave the VDP1, or 0 before the first.
+ *
+ * ### Example
+ * @code{.c}
+ * render_end();
+ * uint32_t count = render_cmdt_count_get();
+ * @endcode
  */
 extern uint32_t render_cmdt_count_get(void);
 /**
@@ -326,6 +366,12 @@ extern void render_mesh_xform(const mesh_t *mesh,
  *
  * @param cmdt The command to insert; must not be NULL.
  * @param depth_z The depth for sorting, a view-space z (negative in front).
+ *
+ * ### Example
+ * @code{.c}
+ * extern const vdp1_cmdt_t marker; // the program's own command: a sprite over the scene
+ * render_cmdt_insert(&marker, FIX16(-100.0));
+ * @endcode
  */
 extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
 /**
@@ -357,6 +403,16 @@ extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
  * @param world_matrix The mesh's world transformation matrix; must not be NULL.
  * @param point The world-space point to project; must not be NULL.
  * @param xform The output screen-space result; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * fix16_mat43_t world;
+ * fix16_mat43_identity(&world);
+ * const fix16_vec3_t tip = FIX16_VEC3_INITIALIZER(0.0, 2.0, 0.0);
+ * xform_t xform;
+ * render_point_xform(&world, &tip, &xform);
+ * // xform's screen point is where the mesh's point at tip would be drawn
+ * @endcode
  */
 extern void render_point_xform(const fix16_mat43_t *world_matrix,
   const fix16_vec3_t *point, xform_t *xform);
@@ -409,6 +465,19 @@ extern void render_subdivide_set(fix16_t distance);
  *
  * @param textures The texture list to set; NULL clears the count.
  * @param count The number of textures in the list.
+ *
+ * ### Example
+ * @code{.c}
+ * vdp1_vram_partitions_t partitions;
+ * vdp1_vram_partitions_get(&partitions);
+ * // two 32 by 32 characters of 8 bits a dot, at the texture partition's start
+ * static texture_t textures[2];
+ * for (uint32_t t = 0; t < 2; t++) {
+ * 	textures[t].vram_index = TEXTURE_VRAM_INDEX((uintptr_t)partitions.texture_base + (t * 32 * 32));
+ * 	textures[t].size = TEXTURE_SIZE(32, 32);
+ * }
+ * tlist_set(textures, 2);
+ * @endcode
  */
 extern void tlist_set(const texture_t *textures, uint16_t count);
 /**
@@ -427,6 +496,12 @@ extern const texture_t *tlist_get(void);
  *
  * @param pieces The texture pieces to set; NULL clears the count.
  * @param count The number of texture piece entries.
+ *
+ * ### Example
+ * @code{.c}
+ * static texture_pieces_t pieces[2]; // filled by tlist_pieces_make, one per texture slot
+ * tlist_pieces_set(pieces, 2);
+ * @endcode
  */
 extern void tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count);
 /** Makes the pieces of a texture whose character, of color_mode, is already in
@@ -445,6 +520,14 @@ extern void tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count);
  * @param rows The number of rows to divide the character into; at most UINT8_MAX.
  * @param vram_base The VRAM address to copy columns to when there is more than one column.
  * @return The bytes used from vram_base, or 0 when there is one column.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const texture_t wall; // its character in VDP1 VRAM, 8 bits a dot
+ * extern vdp1_vram_t free_vram; // where the program has room for the columns' copies
+ * static texture_pieces_t pieces;
+ * free_vram += tlist_pieces_make(&pieces, &wall, VDP1_CMDT_CM_CB_256, 2, 4, free_vram);
+ * @endcode
  */
 extern uint32_t tlist_pieces_make(texture_pieces_t *pieces,
   const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns,
@@ -552,6 +635,11 @@ extern void light_toggle(light_id_t id, bool enabled);
  *
  * @param rule The flat lighting rule to use.
  * @param id The light index for LIGHT_FLAT_RULE_ONE_LEVEL; must be less than LIGHT_COUNT.
+ *
+ * ### Example
+ * @code{.c}
+ * light_flat_rule_set(LIGHT_FLAT_RULE_ONE_LEVEL, 0); // the faces lit by light 0's level alone
+ * @endcode
  */
 extern void light_flat_rule_set(light_flat_rule_t rule, light_id_t id);
 
@@ -587,6 +675,14 @@ extern void light_flat_rule_set(light_flat_rule_t rule, light_id_t id);
  * @param count The number of Gouraud tables; must not be zero.
  * @param near The near plane distance in front of the eye, in units.
  * @param far The far plane distance in front of the eye, in units; must be greater than near.
+ *
+ * ### Example
+ * @code{.c}
+ * vdp1_vram_partitions_t partitions;
+ * vdp1_vram_partitions_get(&partitions);
+ * // 16 Gouraud tables the program wrote at the Gouraud partition, nearest first
+ * render_depth_cue_set((vdp1_vram_t)partitions.gouraud_base, 16, FIX16(10.0), FIX16(400.0));
+ * @endcode
  */
 extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
   fix16_t near, fix16_t far);
@@ -610,6 +706,14 @@ extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
  * @param near The near plane distance in front of the eye, in units.
  * @param range_log2 The log2 of the number of sort lists the range spans.
  * @param levels_log2 The log2 of the number of Gouraud tables; at most DEPTH_CUE_LEVELS_LOG2_MAX.
+ *
+ * ### Example
+ * @code{.c}
+ * vdp1_vram_partitions_t partitions;
+ * vdp1_vram_partitions_get(&partitions);
+ * // 2^4 tables over 2^8 sort lists from 10 units in front of the eye
+ * render_depth_cue_shift_set((vdp1_vram_t)partitions.gouraud_base, FIX16(10.0), 8, 4);
+ * @endcode
  */
 extern void render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near,
   uint32_t range_log2, uint32_t levels_log2);
