@@ -2,9 +2,10 @@
  *    Name:         fs_load.h
  *    Description:  fs_load(): one call that reads a file the build packed (saturn_add_disc's COMPRESSED) from the
  *                  disc and unpacks it to memory (#34). The file's header and its format: fs_pack.h.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      29-11-2026
- *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.2: an example for every function, #44);
+ *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -65,6 +66,16 @@ typedef enum fs_load_status {
  * @param destination_size The destination's capacity in bytes; the file must unpack to no more than this.
  * @param size Set to the bytes written on FS_LOAD_OK; NULL to skip it.
  * @return FS_LOAD_OK on success, or the status saying what went wrong.
+ *
+ * ### Example
+ * @code{.c}
+ * static uint8_t buffer[1024];
+ * size_t size;
+ * fs_load_status_t status = fs_load("DATA/LEVEL.BIN", buffer, sizeof buffer, &size);
+ * if (status != FS_LOAD_OK) {
+ * 	const char *why = fs_load_status_name(status);
+ * }
+ * @endcode
  */
 extern fs_load_status_t fs_load(const char *path, void *destination, size_t destination_size, size_t *size);
 
@@ -76,6 +87,14 @@ extern fs_load_status_t fs_load(const char *path, void *destination, size_t dest
  * @param size Set to the unpacked size in bytes on FS_LOAD_OK.
  * @return FS_LOAD_OK, FS_LOAD_NOT_FOUND, FS_LOAD_READ_FAILED, FS_LOAD_NOT_PACKED, FS_LOAD_OTHER_FORMAT or
  * 	        FS_LOAD_SIZE_MISMATCH.
+ *
+ * ### Example
+ * @code{.c}
+ * size_t size;
+ * if (fs_load_size("DATA/LEVEL.BIN", &size) == FS_LOAD_OK) {
+ * 	// size is the room fs_load() needs for it
+ * }
+ * @endcode
  */
 extern fs_load_status_t fs_load_size(const char *path, size_t *size);
 
@@ -84,6 +103,11 @@ extern fs_load_status_t fs_load_size(const char *path, size_t *size);
  *
  * @param status The status to name.
  * @return The status's name, "FS_LOAD_OK" and so on; "?" for a value that isn't one.
+ *
+ * ### Example
+ * @code{.c}
+ * const char *name = fs_load_status_name(FS_LOAD_NOT_FOUND);
+ * @endcode
  */
 extern const char *fs_load_status_name(fs_load_status_t status);
 

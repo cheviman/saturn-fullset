@@ -3,9 +3,10 @@
  *    Description:  A packed file on the disc (#34): the 16-byte header `satpack file` writes before the stream and
  *                  fs_load() reads, and the one format both use. Shared by the SH-2 (fs_load.c) and the host
  *                  (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      29-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  30-11-2026 (the comment on FS_PACK_FORMAT: the console's run of 0.2.1, the decision, #324)
  *    Author:       Sebastian Toyos
  *
@@ -81,6 +82,12 @@
  *
  * @param p Pointer to the four bytes of the big-endian word.
  * @return The word as a 32-bit value, byte 0 as the most significant.
+ *
+ * ### Example
+ * @code{.c}
+ * extern uint8_t header[FS_PACK_HEADER_SIZE];
+ * uint32_t size = fs_pack_word_get(&header[FS_PACK_OFFSET_SIZE]);
+ * @endcode
  */
 static inline uint32_t
 fs_pack_word_get(const uint8_t *p)
