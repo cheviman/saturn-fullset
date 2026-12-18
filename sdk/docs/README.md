@@ -93,8 +93,10 @@ tag, so a change of its look is a change of this repository.
 
 ## Publishing (#662)
 
-[`.github/workflows/docs.yml`](../../.github/workflows/docs.yml) builds the site with Doxygen 1.18.0 and publishes it to
-GitHub Pages. Until the repository is public (#661) it runs only by hand, as the SDK's checks do; then it goes to
-every push to main, and the repository's Pages source is set to "GitHub Actions" once. The check that fails on a
-warning is in the SDK's checks (`sdk/tests/ci_checks.py`), not in the publishing, so the site goes up while a branch's
-comments are still being written.
+[`.github/workflows/docs.yml`](../../.github/workflows/docs.yml) runs `build.py --check` with Doxygen 1.18.0 on every
+push and pull request that changes the headers or the pages, and keeps the site as the run's artifact (`docs-site`,
+three days). A warning fails the run; the site is still built and kept, and from main still published, so it goes up
+while a branch's comments are still being written. It publishes to GitHub Pages from main only when the repository's
+Pages source is "GitHub Actions": until the repository is public (#661) it has no Pages and the deploy job is
+skipped. Then the source is set once, in Settings > Pages, and nothing in the workflow changes. The SDK's checks
+(`sdk/tests/ci_checks.py`) run the same check.
