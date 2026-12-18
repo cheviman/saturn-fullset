@@ -4058,6 +4058,22 @@ cmake --build build/arp --config Release
 ctest --test-dir build/arp -C Release --output-on-failure
 ```
 
+The check of the Action Replay's flash ID getters, built the same way: `flash_vendor_get` and `flash_device_get`
+must read two different words, 0x1F1F and 0xD5D5, at 0x22000000 and 0x22000002, and leave the chips in normal
+reads (#892; [`tests/flash/flash_test.c`](tests/flash/flash_test.c)). The bus `flash.h` sees is a model of the
+cartridge's two Atmel AT29C010A, one per byte lane, written from the chip's datasheet (Atmel 0394F: the ID entry
+and exit sequences, the manufacturer code at the chip's address 0 and the device code at 1) and Charles
+MacDonald's notes (the two chips, 256 Kbyte at 0x22000000), not from `flash.h`'s macros; its own control drives it
+by hand where the answer is known. libyaul's `flash_device_get` read the vendor's word, and fails there: built
+against it with `FLASH_DIR` (a folder holding its `flash.h` and `flash/map.h`), the device case reads 0x1F1F at
+0x22000000. chevoz has no Action Replay yet (#896), so the getters are not run on the emulator:
+
+```
+cmake -S sdk/tests/flash -B build/flash
+cmake --build build/flash --config Release
+ctest --test-dir build/flash -C Release --output-on-failure
+```
+
 The check of the CD file system's primary volume descriptor, built the same way: `cdfs.c`, with `DEBUG` as
 libjanus builds it, reads a disc the test serves through its `sector_read` and must stop on its assert when
 the identifier is not "CD001", which libyaul's never did (#187). Not a disc image: one with the identifier

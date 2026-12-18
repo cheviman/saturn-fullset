@@ -84,7 +84,8 @@ flash_command_write(const uint16_t command)
     MEMORY_WRITE(16, FLASH(ADDR_55), command);
 }
 
-/// @return The 16-bit vendor ID read from FLASH(VENDOR_ID) in ID-entry mode.
+/// @return The 16-bit vendor ID read from FLASH(VENDOR_ID) in ID-entry mode: one byte per chip, so 0x1F1F on the
+/// Action Replay's two AT29C010A (Atmel's manufacturer code 0x1F: datasheet 0394F, Operating Modes, note 4, p. 5).
 ///
 /// ### Example
 /// @code{.c}
@@ -94,13 +95,15 @@ static inline uint16_t __always_inline
 flash_vendor_get(void)
 {
     flash_command_write(FLASH_CMD_ID_ENTRY);
+    //? No pause after the entry or the exit, where the AT29C010A's datasheet has 10 ms each (#897).
     const uint16_t vendor_id = MEMORY_READ(16, FLASH(VENDOR_ID));
     flash_command_write(FLASH_CMD_ID_EXIT);
 
     return vendor_id;
 }
 
-/// @return The 16-bit device ID read from FLASH(VENDOR_ID) in ID-entry mode.
+/// @return The 16-bit device ID read from FLASH(DEVICE_ID) in ID-entry mode: one byte per chip, so 0xD5D5 on the
+/// Action Replay's two AT29C010A (the device code 0xD5: datasheet 0394F, Operating Modes, note 4, p. 5).
 ///
 /// ### Example
 /// @code{.c}
@@ -110,7 +113,8 @@ static inline uint16_t __always_inline
 flash_device_get(void)
 {
     flash_command_write(FLASH_CMD_ID_ENTRY);
-    const uint16_t device_id = MEMORY_READ(16, FLASH(VENDOR_ID));
+    //? No pause after the entry or the exit, where the AT29C010A's datasheet has 10 ms each (#897).
+    const uint16_t device_id = MEMORY_READ(16, FLASH(DEVICE_ID));
     flash_command_write(FLASH_CMD_ID_EXIT);
 
     return device_id;
