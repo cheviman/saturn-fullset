@@ -98,7 +98,8 @@ typedef uint32_t vdp2_cram_mode_t;
 /// @brief Reads the current CRAM mode from the VDP2 shadow RAMCTL register.
 /// @chip VDP2 (RAMCTL, bits 13-12 of the shadow register).
 /// @return The current CRAM mode: @ref VDP2_CRAM_MODE_0, @ref VDP2_CRAM_MODE_1 or @ref VDP2_CRAM_MODE_2.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_cram_mode_t mode = vdp2_cram_mode_get();
 /// @endcode
@@ -108,7 +109,8 @@ extern vdp2_cram_mode_t vdp2_cram_mode_get(void);
 /// libjanus's asserts left out, the mode's bits past CRMD's two are dropped.
 /// @chip VDP2 (RAMCTL register, via shadow_regs.ramctl).
 /// @param mode @ref VDP2_CRAM_MODE_0, @ref VDP2_CRAM_MODE_1 or @ref VDP2_CRAM_MODE_2.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_cram_mode_set(VDP2_CRAM_MODE_1);
 /// @endcode
@@ -117,7 +119,8 @@ extern void vdp2_cram_mode_set(vdp2_cram_mode_t mode);
 /// @chip VDP2 (CRAOFA and CRAOFB registers, via shadow_regs).
 /// @param scroll_screen The scroll screen whose CRAM offset field to set.
 /// @param cram A CRAM byte address; shifted right by 9 (modes 0/1) or 10 (mode 2) and masked to 3 bits.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_cram_offset_set(VDP2_SCRN_NBG0, VDP2_CRAM_ADDR(0));
 /// @endcode

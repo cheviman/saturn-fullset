@@ -116,7 +116,8 @@ typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t len
 
 /// @brief Sets the hook that replaces cd_block_sector_read() and cd_block_sectors_read().
 /// @param hook The hook function, or NULL to restore normal reads.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_read_hook_set(NULL);
 /// @endcode
@@ -136,20 +137,23 @@ typedef void (*cd_block_service_hook_t)(void);
 
 /// @brief Sets the hook that cd_block_service() calls to give the reader its turn.
 /// @param hook The hook function, or NULL to disable servicing.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_service_hook_set(NULL);
 /// @endcode
 extern void cd_block_service_hook_set(cd_block_service_hook_t hook);
 /// @brief Whether a service hook is set.
 /// @return true when a service hook is set, false otherwise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool wanted = cd_block_service_wanted();
 /// @endcode
 extern bool cd_block_service_wanted(void);
 /// @brief Calls the service hook so a long read gives the disc reader its turn.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// cd_block_service();
 /// @endcode

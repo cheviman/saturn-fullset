@@ -368,7 +368,8 @@ static_assert(sizeof(vdp1_cmdt_orderlist_t) == 12);
 /// @brief Reads the current command table pointer from VDP1.
 /// @chip VDP1 (VDP1_IOREG_BASE, copr register)
 /// @return The current CMDT index (copr value right-shifted by 2).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t idx = vdp1_cmdt_current_get();
 /// @endcode
@@ -383,7 +384,8 @@ vdp1_cmdt_current_get(void)
 /// @brief Reads the last command table pointer from VDP1.
 /// @chip VDP1 (VDP1_IOREG_BASE, lopr register)
 /// @return The last CMDT index (lopr value right-shifted by 2).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t idx = vdp1_cmdt_last_get();
 /// @endcode
@@ -398,7 +400,8 @@ vdp1_cmdt_last_get(void)
 /// @brief Marks the entry it is given as the indirect table's last: sets the end bit in its source
 /// word, bit 31 of its read address (Sega's list of SCU specification changes, item 25).
 /// @param cmdt_orderlist The entry to mark.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_orderlist_t *ol = vdp1_cmdt_orderlist_alloc(1);
 /// vdp1_cmdt_orderlist_end(ol);
@@ -415,7 +418,8 @@ vdp1_cmdt_orderlist_end(vdp1_cmdt_orderlist_t *cmdt_orderlist)
 /// @brief Allocates a CMDT list and its backing array of CMDT entries.
 /// @param count Number of CMDT entries to allocate; must be greater than zero.
 /// @return Pointer to the allocated list, or aborts on failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_list_t *list = vdp1_cmdt_list_alloc(16);
 /// vdp1_cmdt_list_free(list);
@@ -423,7 +427,8 @@ vdp1_cmdt_orderlist_end(vdp1_cmdt_orderlist_t *cmdt_orderlist)
 extern vdp1_cmdt_list_t *vdp1_cmdt_list_alloc(uint16_t count);
 /// @brief Frees the backing array and the list structure itself.
 /// @param cmdt_list The list to free; must not be NULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_list_t *list = vdp1_cmdt_list_alloc(4);
 /// vdp1_cmdt_list_free(list);
@@ -432,7 +437,8 @@ extern void vdp1_cmdt_list_free(vdp1_cmdt_list_t *cmdt_list);
 /// @brief Initializes a CMDT list with a caller-provided CMDT array.
 /// @param cmdt_list The list structure to initialize.
 /// @param cmdts Pre-allocated array of CMDT entries to back the list.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdts[4];
 /// vdp1_cmdt_list_t list;
@@ -443,7 +449,8 @@ extern void vdp1_cmdt_list_init(vdp1_cmdt_list_t *cmdt_list, vdp1_cmdt_t *cmdts)
 /// @brief Initializes an orderlist by zeroing each DMA transfer entry.
 /// @param cmdt_orderlist The orderlist to initialize.
 /// @param count Number of DMA transfer entries; must be greater than zero.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_orderlist_t ol[4];
 /// vdp1_cmdt_orderlist_init(ol, 4);
@@ -456,7 +463,8 @@ extern void vdp1_cmdt_orderlist_init(vdp1_cmdt_orderlist_t *cmdt_orderlist,
 /// changes, item 25).
 /// @param count Number of DMA transfer entries; must be greater than zero.
 /// @return Pointer to the allocated orderlist, or aborts on failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_orderlist_t *ol = vdp1_cmdt_orderlist_alloc(1);
 /// vdp1_cmdt_orderlist_free(ol);
@@ -464,7 +472,8 @@ extern void vdp1_cmdt_orderlist_init(vdp1_cmdt_orderlist_t *cmdt_orderlist,
 extern vdp1_cmdt_orderlist_t *vdp1_cmdt_orderlist_alloc(uint16_t count);
 /// @brief Frees an allocated orderlist.
 /// @param cmdt_orderlist The orderlist to free; must not be NULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_orderlist_t *ol = vdp1_cmdt_orderlist_alloc(1);
 /// vdp1_cmdt_orderlist_free(ol);
@@ -478,7 +487,8 @@ extern void vdp1_cmdt_orderlist_free(vdp1_cmdt_orderlist_t *cmdt_orderlist);
 /// @param cmdt_orderlist The orderlist to patch.
 /// @param cmdt_base Base address of the CMDT entries in VRAM.
 /// @param count Number of entries to patch; must be greater than zero.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_orderlist_t *ol = vdp1_cmdt_orderlist_alloc(1);
 /// vdp1_cmdt_orderlist_vram_patch(ol, (const vdp1_cmdt_t *)VDP1_VRAM(0), 1);
@@ -490,7 +500,8 @@ extern void vdp1_cmdt_orderlist_vram_patch(vdp1_cmdt_orderlist_t *cmdt_orderlist
 /// @brief Sets the draw mode bits in the CMDT parameter word (cmd_pmod).
 /// @param cmdt The CMDT entry to modify.
 /// @param draw_mode The draw mode value to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_draw_mode_set(&cmdt, (vdp1_cmdt_draw_mode_t){.raw = 0x0004});
@@ -510,7 +521,8 @@ vdp1_cmdt_draw_mode_set(vdp1_cmdt_t *cmdt,
 /// @brief Sets the zoom point in the CMDT control word.
 /// @param cmdt The CMDT entry to modify.
 /// @param zoom_point The zoom point value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_zoom_set(&cmdt, VDP1_CMDT_ZOOM_POINT_CENTER);
@@ -525,7 +537,8 @@ vdp1_cmdt_zoom_set(vdp1_cmdt_t *cmdt, vdp1_cmdt_zoom_point_t zoom_point)
 /// @brief Sets the color field (cmd_colr) of the CMDT entry.
 /// @param cmdt The CMDT entry to modify.
 /// @param color The RGB1555 color to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// rgb1555_t c = {0};
@@ -540,7 +553,8 @@ vdp1_cmdt_color_set(vdp1_cmdt_t *cmdt, rgb1555_t color)
 /// @brief Sets the color bank field (cmd_colr) of the CMDT entry.
 /// @param cmdt The CMDT entry to modify.
 /// @param color_bank The color bank value to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_color_bank_set(&cmdt, (vdp1_cmdt_color_bank_t){.raw = 0});
@@ -555,7 +569,8 @@ vdp1_cmdt_color_bank_set(vdp1_cmdt_t *cmdt,
 /// @brief Sets color mode 0 (CB 16) by clearing the CM bits and writing the bank.
 /// @param cmdt The CMDT entry to modify.
 /// @param color_bank The color bank value to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_color_mode0_set(&cmdt, (vdp1_cmdt_color_bank_t){.raw = 0});
@@ -571,7 +586,8 @@ vdp1_cmdt_color_mode0_set(vdp1_cmdt_t *cmdt,
 /// @brief Sets color mode 1 (CLUT 16) and the LUT base address.
 /// @param cmdt The CMDT entry to modify.
 /// @param base VRAM address of the color lookup table.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_color_mode1_set(&cmdt, (vdp1_vram_t)VDP1_VRAM(0x1000));
@@ -587,7 +603,8 @@ vdp1_cmdt_color_mode1_set(vdp1_cmdt_t *cmdt, vdp1_vram_t base)
 /// @brief Sets color mode 2 (CB 64) and the color bank value.
 /// @param cmdt The CMDT entry to modify.
 /// @param color_bank The color bank value to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_color_mode2_set(&cmdt, (vdp1_cmdt_color_bank_t){.raw = 0});
@@ -604,7 +621,8 @@ vdp1_cmdt_color_mode2_set(vdp1_cmdt_t *cmdt,
 /// @brief Sets color mode 3 (CB 128) and the color bank value.
 /// @param cmdt The CMDT entry to modify.
 /// @param color_bank The color bank value to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_color_mode3_set(&cmdt, (vdp1_cmdt_color_bank_t){.raw = 0});
@@ -621,7 +639,8 @@ vdp1_cmdt_color_mode3_set(vdp1_cmdt_t *cmdt,
 /// @brief Sets color mode 4 (CB 256) and the color bank value.
 /// @param cmdt The CMDT entry to modify.
 /// @param color_bank The color bank value to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_color_mode4_set(&cmdt, (vdp1_cmdt_color_bank_t){.raw = 0});
@@ -638,7 +657,8 @@ vdp1_cmdt_color_mode4_set(vdp1_cmdt_t *cmdt,
 /// @brief Sets the character base address in the CMDT source field (cmd_srca).
 /// @param cmdt The CMDT entry to modify.
 /// @param base VRAM address of the character data.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_char_base_set(&cmdt, (vdp1_vram_t)VDP1_VRAM(0x1000));
@@ -653,7 +673,8 @@ vdp1_cmdt_char_base_set(vdp1_cmdt_t *cmdt, vdp1_vram_t base)
 /// @param cmdt The CMDT entry to modify.
 /// @param width Character width in dots, a multiple of 8 (bits 2-0 are dropped).
 /// @param height Character height in dots.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_char_size_set(&cmdt, 16, 16);
@@ -667,7 +688,8 @@ vdp1_cmdt_char_size_set(vdp1_cmdt_t *cmdt, uint16_t width, uint16_t height)
 /// @brief Sets the horizontal and vertical flip flags in the CMDT control word.
 /// @param cmdt The CMDT entry to modify.
 /// @param flip The flip combination to apply.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// vdp1_cmdt_char_flip_set(&cmdt, VDP1_CMDT_CHAR_FLIP_H);
@@ -682,7 +704,8 @@ vdp1_cmdt_char_flip_set(vdp1_cmdt_t *cmdt, vdp1_cmdt_char_flip_t flip)
 /// @brief Sets vertex 0 of the CMDT as the zoom point position.
 /// @param cmdt The CMDT entry to modify.
 /// @param p The 2D position for the zoom point.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t p = {10, 20};
@@ -697,7 +720,8 @@ vdp1_cmdt_vtx_zoom_point_set(vdp1_cmdt_t *cmdt, int16_vec2_t p)
 /// @brief Sets vertex 1 of the CMDT as the zoom display position.
 /// @param cmdt The CMDT entry to modify.
 /// @param p The 2D position for the zoom display.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t p = {30, 40};
@@ -713,7 +737,8 @@ vdp1_cmdt_vtx_zoom_display_set(vdp1_cmdt_t *cmdt, int16_vec2_t p)
 /// @param cmdt The CMDT entry to modify.
 /// @param ulp Upper-left corner position.
 /// @param lrp Lower-right corner position.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t ulp = {0, 0};
@@ -730,7 +755,8 @@ vdp1_cmdt_vtx_scale_set(vdp1_cmdt_t *cmdt, int16_vec2_t ulp, int16_vec2_t lrp)
 /// @brief Sets vertex 0 of the CMDT as the local coordinate.
 /// @param cmdt The CMDT entry to modify.
 /// @param p The 2D local coordinate.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t p = {0, 0};
@@ -745,7 +771,8 @@ vdp1_cmdt_vtx_local_coord_set(vdp1_cmdt_t *cmdt, int16_vec2_t p)
 /// @brief Sets vertex 2 of the CMDT as the system clip coordinate.
 /// @param cmdt The CMDT entry to modify.
 /// @param p The 2D system clip coordinate.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t p = {0, 0};
@@ -761,7 +788,8 @@ vdp1_cmdt_vtx_system_clip_coord_set(vdp1_cmdt_t *cmdt, int16_vec2_t p)
 /// @param cmdt The CMDT entry to modify.
 /// @param ulp Upper-left corner of the clip rectangle.
 /// @param lrp Lower-right corner of the clip rectangle.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t ulp = {10, 10};
@@ -778,7 +806,8 @@ vdp1_cmdt_vtx_user_clip_coord_set(vdp1_cmdt_t *cmdt, int16_vec2_t ulp, int16_vec
 /// @brief Copies all four vertices into the CMDT entry.
 /// @param cmdt The CMDT entry to modify.
 /// @param vertices Array of four int16_vec2_t vertices.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt = {0};
 /// int16_vec2_t pts[4] = {{0,0},{10,0},{10,10},{0,10}};
@@ -797,7 +826,8 @@ vdp1_cmdt_vtx_set(vdp1_cmdt_t * __restrict cmdt, const int16_vec2_t * __restrict
 /// @details Gouraud shading processing is valid when a color calculation mode is specified.
 /// @param cmdt Pointer to the command table entry.
 /// @param base VRAM address for the Gouraud table; stored as (base >> 3) & 0xFFFF.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_gouraud_base_set(&cmdt, VDP1_VRAM(0));
@@ -814,7 +844,8 @@ vdp1_cmdt_gouraud_base_set(vdp1_cmdt_t *cmdt, vdp1_vram_t base)
 /// is set.
 /// @param cmdt Pointer to the command table entry.
 /// @return The command type as a vdp1_cmdt_command_t value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_command_t cmd = vdp1_cmdt_command_get(&cmdt);
@@ -828,7 +859,8 @@ vdp1_cmdt_command_get(const vdp1_cmdt_t *cmdt)
 /// @brief Sets the command type in bits 3-0 of cmd_ctrl, keeping bits 14-4 and clearing the end bit 15.
 /// @param cmdt Pointer to the command table entry.
 /// @param command The command type to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_command_set(&cmdt, VDP1_CMDT_POLYGON);
@@ -842,7 +874,8 @@ vdp1_cmdt_command_set(vdp1_cmdt_t *cmdt, vdp1_cmdt_command_t command)
 
 /// @brief Sets the command type to VDP1_CMDT_NORMAL_SPRITE.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_normal_sprite_set(&cmdt);
@@ -855,7 +888,8 @@ vdp1_cmdt_normal_sprite_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_SCALED_SPRITE.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_scaled_sprite_set(&cmdt);
@@ -868,7 +902,8 @@ vdp1_cmdt_scaled_sprite_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_DISTORTED_SPRITE.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_distorted_sprite_set(&cmdt);
@@ -881,7 +916,8 @@ vdp1_cmdt_distorted_sprite_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_POLYGON.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_polygon_set(&cmdt);
@@ -894,7 +930,8 @@ vdp1_cmdt_polygon_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_POLYLINE.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_polyline_set(&cmdt);
@@ -907,7 +944,8 @@ vdp1_cmdt_polyline_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_LINE.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_line_set(&cmdt);
@@ -920,7 +958,8 @@ vdp1_cmdt_line_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_USER_CLIP_COORD.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_user_clip_coord_set(&cmdt);
@@ -933,7 +972,8 @@ vdp1_cmdt_user_clip_coord_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_SYSTEM_CLIP_COORD.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_system_clip_coord_set(&cmdt);
@@ -946,7 +986,8 @@ vdp1_cmdt_system_clip_coord_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the command type to VDP1_CMDT_LOCAL_COORD.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_local_coord_set(&cmdt);
@@ -959,7 +1000,8 @@ vdp1_cmdt_local_coord_set(vdp1_cmdt_t *cmdt)
 
 /// @brief Clears bit 15 (end code) in cmd_ctrl.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_end_clear(&cmdt);
@@ -972,7 +1014,8 @@ vdp1_cmdt_end_clear(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets bit 15 (end code) in cmd_ctrl.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_end_set(&cmdt);
@@ -986,7 +1029,8 @@ vdp1_cmdt_end_set(vdp1_cmdt_t *cmdt)
 /// @brief Sets the link type in bits 14-12 of cmd_ctrl, keeping bit 15 and bits 11-0.
 /// @param cmdt Pointer to the command table entry.
 /// @param link_type The link type to write (bits 14-12).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_link_type_set(&cmdt, VDP1_CMDT_LINK_TYPE_JUMP_CALL);
@@ -1001,7 +1045,8 @@ vdp1_cmdt_link_type_set(vdp1_cmdt_t *cmdt, vdp1_cmdt_link_type_t link_type)
 /// @brief Sets the link word in cmd_link, shifted left by 2.
 /// @param cmdt Pointer to the command table entry.
 /// @param link The link value; stored as (link << 2).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_link_set(&cmdt, 10);
@@ -1014,7 +1059,8 @@ vdp1_cmdt_link_set(vdp1_cmdt_t *cmdt, vdp1_link_t link)
 
 /// @brief Sets the link type to JUMP_NEXT by clearing bits 14-12 in cmd_ctrl.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_next(&cmdt);
@@ -1028,7 +1074,8 @@ vdp1_cmdt_jump_next(vdp1_cmdt_t *cmdt)
 /// @brief Sets the link type to JUMP_ASSIGN and writes the link value.
 /// @param cmdt Pointer to the command table entry.
 /// @param link The link target.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_assign(&cmdt, 5);
@@ -1043,7 +1090,8 @@ vdp1_cmdt_jump_assign(vdp1_cmdt_t *cmdt, vdp1_link_t link)
 /// @brief Sets the link type to JUMP_CALL and writes the link value.
 /// @param cmdt Pointer to the command table entry.
 /// @param link The link target.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_call(&cmdt, 10);
@@ -1057,7 +1105,8 @@ vdp1_cmdt_jump_call(vdp1_cmdt_t *cmdt, vdp1_link_t link)
 
 /// @brief Sets the link type to JUMP_RETURN.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_return(&cmdt);
@@ -1070,7 +1119,8 @@ vdp1_cmdt_jump_return(vdp1_cmdt_t *cmdt)
 
 /// @brief Sets the link type to SKIP_NEXT.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_skip_next(&cmdt);
@@ -1084,7 +1134,8 @@ vdp1_cmdt_jump_skip_next(vdp1_cmdt_t *cmdt)
 /// @brief Sets the link type to SKIP_ASSIGN and writes the link value.
 /// @param cmdt Pointer to the command table entry.
 /// @param link The link target.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_skip_assign(&cmdt, 3);
@@ -1100,7 +1151,8 @@ vdp1_cmdt_jump_skip_assign(vdp1_cmdt_t *cmdt, vdp1_link_t link)
 /// @brief Sets the link type to SKIP_CALL and writes the link value.
 /// @param cmdt Pointer to the command table entry.
 /// @param link The link target.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_skip_call(&cmdt, 8);
@@ -1114,7 +1166,8 @@ vdp1_cmdt_jump_skip_call(vdp1_cmdt_t *cmdt, vdp1_link_t link)
 
 /// @brief Sets the link type to SKIP_RETURN.
 /// @param cmdt Pointer to the command table entry.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_cmdt_t cmdt;
 /// vdp1_cmdt_jump_skip_return(&cmdt);

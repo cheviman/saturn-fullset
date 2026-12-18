@@ -52,7 +52,7 @@
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_bool(1, 0);
  * @endcode
@@ -65,7 +65,7 @@ __DEFINE_MIN(min_bool, _Bool)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_char('a', 'b');
  * @endcode
@@ -78,7 +78,7 @@ __DEFINE_MIN(min_char, char)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_schar((signed char)-1, (signed char)1);
  * @endcode
@@ -91,7 +91,7 @@ __DEFINE_MIN(min_schar, signed char)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_uchar((unsigned char)10, (unsigned char)20);
  * @endcode
@@ -104,7 +104,7 @@ __DEFINE_MIN(min_uchar, unsigned char)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_short((short)10, (short)20);
  * @endcode
@@ -117,7 +117,7 @@ __DEFINE_MIN(min_short, short)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_ushort((unsigned short)10, (unsigned short)20);
  * @endcode
@@ -130,7 +130,7 @@ __DEFINE_MIN(min_ushort, unsigned short)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_int(10, 20);
  * @endcode
@@ -143,7 +143,7 @@ __DEFINE_MIN(min_int, int)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_uint(10u, 20u);
  * @endcode
@@ -156,7 +156,7 @@ __DEFINE_MIN(min_uint, unsigned)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_long(10L, 20L);
  * @endcode
@@ -169,7 +169,7 @@ __DEFINE_MIN(min_long, long)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_ulong(10UL, 20UL);
  * @endcode
@@ -182,7 +182,7 @@ __DEFINE_MIN(min_ulong, unsigned long)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_llong(10LL, 20LL);
  * @endcode
@@ -195,7 +195,7 @@ __DEFINE_MIN(min_llong, long long)
  * @param b Second value.
  * @return The smaller of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * min_ullong(10ULL, 20ULL);
  * @endcode
@@ -245,7 +245,7 @@ static inline const _T& min(const _T& _a, const _T& _b, _Compare _compare) {
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_bool(1, 0);
  * @endcode
@@ -258,7 +258,7 @@ __DEFINE_MAX(max_bool, _Bool)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_char('a', 'b');
  * @endcode
@@ -271,7 +271,7 @@ __DEFINE_MAX(max_char, char)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_schar((signed char)-1, (signed char)1);
  * @endcode
@@ -284,7 +284,7 @@ __DEFINE_MAX(max_schar, signed char)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_uchar((unsigned char)10, (unsigned char)20);
  * @endcode
@@ -297,7 +297,7 @@ __DEFINE_MAX(max_uchar, unsigned char)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_short((short)10, (short)20);
  * @endcode
@@ -310,7 +310,7 @@ __DEFINE_MAX(max_short, short)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_ushort((unsigned short)10, (unsigned short)20);
  * @endcode
@@ -323,7 +323,7 @@ __DEFINE_MAX(max_ushort, unsigned short)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_int(10, 20);
  * @endcode
@@ -336,7 +336,7 @@ __DEFINE_MAX(max_int, int)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_uint(10u, 20u);
  * @endcode
@@ -349,7 +349,7 @@ __DEFINE_MAX(max_uint, unsigned)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_long(10L, 20L);
  * @endcode
@@ -362,7 +362,7 @@ __DEFINE_MAX(max_long, long)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_ulong(10UL, 20UL);
  * @endcode
@@ -375,7 +375,7 @@ __DEFINE_MAX(max_ulong, unsigned long)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_llong(10LL, 20LL);
  * @endcode
@@ -388,7 +388,7 @@ __DEFINE_MAX(max_llong, long long)
  * @param b Second value.
  * @return The larger of the two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * max_ullong(10ULL, 20ULL);
  * @endcode
@@ -438,7 +438,7 @@ static inline const _T& max(const _T& _a, const _T& _b, _Compare _compare) {
  * @param x The value.
  * @return -1 when x is negative, 1 otherwise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign_char((char)-5);
  * @endcode
@@ -450,7 +450,7 @@ __DEFINE_SIGN(sign_char, char)
  * @param x The value.
  * @return -1 when x is negative, 1 otherwise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign_schar((signed char)-5);
  * @endcode
@@ -462,7 +462,7 @@ __DEFINE_SIGN(sign_schar, signed char)
  * @param x The value to test.
  * @return -1 if x is negative, 1 otherwise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign_short(v);
  * @endcode
@@ -474,7 +474,7 @@ __DEFINE_SIGN(sign_short, short)
  * @param x The value to test.
  * @return -1 if x is negative, 1 otherwise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign_int(v);
  * @endcode
@@ -486,7 +486,7 @@ __DEFINE_SIGN(sign_int, int)
  * @param x The value to test.
  * @return -1 if x is negative, 1 otherwise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign_long(v);
  * @endcode
@@ -498,7 +498,7 @@ __DEFINE_SIGN(sign_long, long)
  * @param x The value to test.
  * @return -1 if x is negative, 1 otherwise.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign_llong(v);
  * @endcode
@@ -512,7 +512,7 @@ __DEFINE_SIGN(sign_llong, long long)
  *
  * @param x The value to test.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sign(v);
  * @endcode
@@ -545,7 +545,7 @@ static inline constexpr int sign(signed long _x) { return (_x < 0) ? -1 : 1; }
  * @param y The lower bound.
  * @param z The upper bound.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * clamp(v, 0, 255);
  * @endcode
@@ -584,7 +584,7 @@ clamp(const _T& _value, const _T& _min, const _T& _max, _Comparer _compare) {
  * @param a The value to take the magnitude of.
  * @return The magnitude of a.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs_char(c);
  * @endcode
@@ -596,7 +596,7 @@ __DEFINE_ABS(abs_char, char)
  * @param a The value to take the magnitude of.
  * @return The magnitude of a.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs_schar(c);
  * @endcode
@@ -608,7 +608,7 @@ __DEFINE_ABS(abs_schar, signed char)
  * @param a The value to take the magnitude of.
  * @return The magnitude of a.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs_short(s);
  * @endcode
@@ -620,7 +620,7 @@ __DEFINE_ABS(abs_short, short)
  * @param a The value to take the magnitude of.
  * @return The magnitude of a.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs_int(i);
  * @endcode
@@ -632,7 +632,7 @@ __DEFINE_ABS(abs_int, int)
  * @param a The value to take the magnitude of.
  * @return The magnitude of a.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs_long(l);
  * @endcode
@@ -644,7 +644,7 @@ __DEFINE_ABS(abs_long, long)
  * @param a The value to take the magnitude of.
  * @return The magnitude of a.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs_llong(ll);
  * @endcode
@@ -660,7 +660,7 @@ __DEFINE_ABS(abs_llong, long long)
  *
  * @param a The value to take the magnitude of.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * abs(v);
  * @endcode

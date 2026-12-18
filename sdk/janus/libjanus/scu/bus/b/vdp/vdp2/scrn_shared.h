@@ -99,7 +99,8 @@ typedef enum vdp2_scrn_ccc {
 /// @chip VDP2, writes shadow back state for a later vdp2_scrn_back_sync
 /// @param vram VRAM address where the single-colour entry is placed.
 /// @param color The RGB1555 colour to fill.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x0001FFFE), RGB1555(0, 0, 0, 0));
 /// @endcode
@@ -109,7 +110,8 @@ extern void vdp2_scrn_back_color_set(vdp2_vram_t vram, rgb1555_t color);
 /// @param vram VRAM address where the buffer is placed.
 /// @param buffer Pointer to the pixel data.
 /// @param count Number of pixels to write.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// rgb1555_t sky[224];
 /// vdp2_scrn_back_buffer_set(VDP2_VRAM_ADDR(3, 0x0001FC00), sky, 224);
@@ -120,7 +122,8 @@ extern void vdp2_scrn_back_buffer_set(vdp2_vram_t vram, const rgb1555_t *buffer,
 /// @details Does nothing if no back buffer has been set (length is zero). A call the queue has no room for copies
 /// nothing (vdp_dma_enqueue returns false); the buffer stays set, so the next call queues it again (#823). A program
 /// that calls this once must call it again when the queue was full.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_back_sync();
 /// @endcode
@@ -140,7 +143,8 @@ extern void vdp2_scrn_back_color_address_set(uint32_t address, rgb1555_t color);
 /// @brief Returns the current BGON shadow register value.
 /// @chip VDP2, reads shadow_regs.bgon
 /// @return The current display mask.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_disp_t disp = vdp2_scrn_display_get();
 /// @endcode
@@ -148,7 +152,8 @@ extern vdp2_scrn_disp_t vdp2_scrn_display_get(void);
 /// @brief Sets the BGON shadow register to the given display mask.
 /// @chip VDP2, writes shadow_regs.bgon
 /// @param disp_mask The display mask to store.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_display_set(VDP2_SCRN_DISP_NONE);
 /// @endcode
@@ -159,7 +164,8 @@ extern void vdp2_scrn_display_set(vdp2_scrn_disp_t disp_mask);
 /// @chip VDP2, writes shadow_regs.prina, prinb, or prir
 /// @param scroll_screen The screen whose priority to set (NBG0-NBG3 or RBG0).
 /// @param priority Priority value 0-7; only the low 3 bits are used.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_priority_set(VDP2_SCRN_NBG3, 7);
 /// @endcode
@@ -168,7 +174,8 @@ extern void vdp2_scrn_priority_set(vdp2_scrn_t scroll_screen, uint8_t priority);
 /// @chip VDP2, reads shadow_regs.prina, prinb, or prir
 /// @param scroll_screen The screen to query.
 /// @return Priority 0-7, or 255 (-1 as uint8_t) for a screen it doesn't take.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint8_t pri = vdp2_scrn_priority_get(VDP2_SCRN_NBG0);
 /// @endcode
@@ -178,7 +185,8 @@ extern uint8_t vdp2_scrn_priority_get(vdp2_scrn_t scroll_screen);
 /// @chip VDP2, writes shadow_regs.sc0, sc1, scn2, or scn3 (x component)
 /// @param scroll_screen The screen to scroll.
 /// @param scroll New horizontal scroll value as fix16.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG0, FIX16(0.5f));
 /// @endcode
@@ -187,7 +195,8 @@ extern void vdp2_scrn_scroll_x_set(vdp2_scrn_t scroll_screen, fix16_t scroll);
 /// @chip VDP2, updates shadow_regs.sc0, sc1, scn2, or scn3 (x component)
 /// @param scroll_screen The screen to scroll.
 /// @param delta Amount to add to the current horizontal scroll.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_scroll_x_update(VDP2_SCRN_NBG0, FIX16(1.0f));
 /// @endcode
@@ -196,7 +205,8 @@ extern void vdp2_scrn_scroll_x_update(vdp2_scrn_t scroll_screen, fix16_t delta);
 /// @chip VDP2, writes shadow_regs.sc0, sc1, scn2, or scn3 (y component)
 /// @param scroll_screen The screen to scroll.
 /// @param scroll New vertical scroll value as fix16.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_scroll_y_set(VDP2_SCRN_NBG0, FIX16(0.5f));
 /// @endcode
@@ -205,7 +215,8 @@ extern void vdp2_scrn_scroll_y_set(vdp2_scrn_t scroll_screen, fix16_t scroll);
 /// @chip VDP2, updates shadow_regs.sc0, sc1, scn2, or scn3 (y component)
 /// @param scroll_screen The screen to scroll.
 /// @param delta Amount to add to the current vertical scroll.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_scroll_y_update(VDP2_SCRN_NBG0, FIX16(1.0f));
 /// @endcode

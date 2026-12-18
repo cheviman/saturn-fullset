@@ -3,9 +3,10 @@
  *    Description:  A four-corner VDP1 command's corners (#484, #526): where they are in its table, which are inside
  *                  a rectangle, and how the command can start at another corner and draw the same, from ST-013-R3,
  *                  as pure functions of a table's words.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The hardware's rules alone: which corner a program puts first is the program's (libsgl's list.c has SGL's,
@@ -66,7 +67,8 @@ vdp1_corners_x(const uint16_t *table, uint32_t k)
 /// @param table  The command table's words.
 /// @param k      Corner number (0-3).
 /// @return Corner k's y as a signed 16-bit value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t table[14] = {0};
 /// int32_t y = vdp1_corners_y(table, VDP1_CORNERS_A);
@@ -95,7 +97,8 @@ vdp1_corners_inside(int32_t x, int32_t y, int32_t left, int32_t top, int32_t rig
 /// @param table  The command table's words.
 /// @param a      First corner number to swap.
 /// @param b      Second corner number to swap.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint16_t table[14] = {0};
 /// vdp1_corners_swap(table, VDP1_CORNERS_A, VDP1_CORNERS_B);

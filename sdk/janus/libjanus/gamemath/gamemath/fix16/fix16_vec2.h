@@ -73,7 +73,7 @@ static_assert(sizeof(fix16_vec2_t) == 8);
 ///
 /// @param result The vector to set.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_zero(&v);
 /// @endcode
@@ -89,7 +89,7 @@ fix16_vec2_zero(fix16_vec2_t *result)
 /// @param v0 The vector to copy.
 /// @param[out] result The destination vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_dup(&src, &dst);
 /// @endcode
@@ -107,7 +107,7 @@ fix16_vec2_dup(const fix16_vec2_t * __restrict v0,
 /// @param v1 The second vector.
 /// @param[out] result The sum.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_add(&a, &b, &sum);
 /// @endcode
@@ -125,7 +125,7 @@ fix16_vec2_add(const fix16_vec2_t * __restrict v0,
 /// @param v0 The vector to subtract.
 /// @param[out] result The difference.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_sub(&a, &b, &diff);
 /// @endcode
@@ -142,7 +142,7 @@ fix16_vec2_sub(const fix16_vec2_t * __restrict v1,
 /// @param scalar The factor.
 /// @param result The vector to scale in place.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_scale(FIX16(2.0), &v);
 /// @endcode
@@ -159,7 +159,7 @@ fix16_vec2_scale(fix16_t scalar, fix16_vec2_t *result)
 /// @param v0 The vector to scale.
 /// @param[out] result The scaled vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_scaled(FIX16(2.0), &v, &out);
 /// @endcode
@@ -178,7 +178,7 @@ fix16_vec2_scaled(fix16_t scalar, const fix16_vec2_t * __restrict v0,
 ///
 /// @return The dot product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = fix16_vec2_inline_dot(&a, &b);
 /// @endcode
@@ -292,7 +292,7 @@ extern void fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict 
 ///
 /// @return The dot product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = fix16_vec2_dot(&a, &b);
 /// @endcode
@@ -307,7 +307,7 @@ extern fix16_t fix16_vec2_dot(const fix16_vec2_t *v0, const fix16_vec2_t *v1);
 ///
 /// @return The number of characters written to buffer, not counting the NUL terminator.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec2_str(&v, buf, 3);
 /// @endcode

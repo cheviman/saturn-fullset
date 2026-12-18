@@ -3,9 +3,10 @@
  *    Description:  VDP1 VRAM for sprites (#121): characters, colour lookup tables and Gouraud tables placed
  *                  inside the regions vdp1_vram_partitions_set cuts, each freeable, and loaded by the
  *                  SCU DMA at VBLANK-IN through Janus's queue (vdp_dma_enqueue).
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      21-11-2026
- *    Modified:     13-12-2026 (0.2.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.2: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -71,7 +72,7 @@ int sprite_vram_init(uint32_t char_block_size);
 /**
  * Releases the pools cut by sprite_vram_init and clears the cut flags.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * sprite_vram_deinit();
  * @endcode

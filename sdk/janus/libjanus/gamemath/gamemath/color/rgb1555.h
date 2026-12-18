@@ -87,7 +87,7 @@ union rgb1555 {
 /// @param[in] color_888 The source color in 8-bit per channel format.
 /// @param[out] result The converted color.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// rgb888_rgb1555_conv(&color, &out);
 /// @endcode

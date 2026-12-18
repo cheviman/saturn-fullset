@@ -184,7 +184,8 @@ typedef struct vdp2_scrn_rotation_map {
 /// order.
 /// @param cell_format Screen format: scroll screen, CCC, char size, PND size, plane size, bases.
 /// @param normal_map Base VRAM addresses for the four normal map planes (A to D).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_scrn_normal_map_t map = {0};
@@ -196,7 +197,8 @@ extern void vdp2_scrn_cell_format_set(const vdp2_scrn_cell_format_t *cell_format
 /// @chip VDP2 (CHCTLA, CHCTLB, BMPNA, BMPNB)
 /// @details NBG2 and NBG3 assert that CCC is 16 or 256 colours only.
 /// @param cell_format Screen format; reads scroll_screen and ccc fields.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_scrn_cell_ccc_set(&fmt);
@@ -205,7 +207,8 @@ extern void vdp2_scrn_cell_ccc_set(const vdp2_scrn_cell_format_t *cell_format);
 /// @brief Sets the character size bits for a cell screen in CHCTLA or CHCTLB.
 /// @chip VDP2 (CHCTLA, CHCTLB)
 /// @param cell_format Screen format; reads scroll_screen and char_size fields.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_scrn_char_size_set(&fmt);
@@ -214,7 +217,8 @@ extern void vdp2_scrn_char_size_set(const vdp2_scrn_cell_format_t *cell_format);
 /// @brief Sets the plane size bits for a cell screen in PLSZ.
 /// @chip VDP2 (PLSZ)
 /// @param cell_format Screen format; reads scroll_screen and plane_size fields.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_scrn_plane_size_set(&fmt);
@@ -224,7 +228,8 @@ extern void vdp2_scrn_plane_size_set(const vdp2_scrn_cell_format_t *cell_format)
 /// @param cell_format Screen format; passed through to vdp2_scrn_map_plane_set.
 /// @param plane Which plane (A to D) to set.
 /// @param normal_map Map union; reads base_addr[plane] for the VRAM address.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_scrn_normal_map_t map = {0};
@@ -239,7 +244,8 @@ extern void vdp2_scrn_map_set(const vdp2_scrn_cell_format_t *cell_format,
 /// @param cell_format Screen format; reads scroll_screen, char_size, and pnd_size.
 /// @param plane Which plane (A to D) to configure.
 /// @param plane_base VRAM base address for this plane (VDP2 address space).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_vram_t base = VDP2_VRAM_ADDR(0, 0);
@@ -252,7 +258,8 @@ extern void vdp2_scrn_map_plane_set(const vdp2_scrn_cell_format_t *cell_format,
 /// @details Reads the current colour RAM mode to compute the palette number.
 /// @param cell_format Screen format; reads scroll_screen, ccc, char_size, aux_mode, cpd_base,
 /// palette_base.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_cell_format_t fmt = {0};
 /// vdp2_scrn_pnd_set(&fmt);

@@ -3,9 +3,10 @@
  *    Description:  A region of video memory cut into blocks of one size, where things are placed and freed
  *                  (#121). Janus's memb does the placing: its references live in work RAM and its pool is the
  *                  region itself, so nothing of the bookkeeping is written into memory a VDP reads.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      21-11-2026
- *    Modified:     13-12-2026 (0.1.1: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.2: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  21-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -98,7 +99,7 @@ uint32_t vram_pool_free_get(const vram_pool_t *pool);
  *
  * @return The largest free run in bytes.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * uint32_t max = vram_pool_largest_get(&pool);
  * @endcode

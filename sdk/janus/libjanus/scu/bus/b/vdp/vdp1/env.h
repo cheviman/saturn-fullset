@@ -119,7 +119,8 @@ typedef struct {
 
 /// @brief Copies the default VDP1 environment into a caller-provided structure.
 /// @param env Pointer to a vdp1_env_t to fill with the default settings.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_env_t env;
 /// vdp1_env_default_init(&env);
@@ -135,7 +136,8 @@ const vdp1_env_t *vdp1_env_get(void);
 extern const vdp1_ioregs_t *vdp1_env_regs_get(void);
 /// @brief Applies the default VDP1 environment to the hardware.
 /// @chip VDP1 (TVMR, EWDR, EWLR, EWRR, through vdp1_env_set), VDP2 (SPCTL in the register shadow)
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_env_default_set();
 /// @endcode
@@ -145,7 +147,8 @@ extern void vdp1_env_set(const vdp1_env_t *env);
 
 /// @brief Stops VDP1: zeroes Janus's copy of its registers and writes 0 to TVMR, PTMR and FBCR.
 /// @chip VDP1 (TVMR, PTMR, FBCR)
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_env_stop();
 /// @endcode

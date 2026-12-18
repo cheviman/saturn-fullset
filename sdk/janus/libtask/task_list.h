@@ -5,9 +5,10 @@
  *                  a pool of work blocks of one size that a task takes and gives back. Both pools are Janus's memb
  *                  (mm/memb.h) over memory the program gives. And a list over the caller's memory (#578): its links
  *                  at the caller's offsets, its pools the caller's free stacks, its run from the running entry's link.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      08-12-2026
- *    Modified:     13-12-2026 (0.2.3: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.4: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  13-12-2026 (0.2.3: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: a list over the caller's memory, #578)
  *                  09-12-2026 (0.2.1: each free stack bounded by its capacity, an add's link a call of its own, #578)
  *                  09-12-2026 (0.2.2: the guard's comment, after the console's answer, #364)
@@ -256,7 +257,7 @@ uint32_t task_list_count(const task_list_t *list);
  *
  * @return The number of free entries, from 0 to the pool's task_count.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * task_list_free_count(&my_list);
  * @endcode
@@ -269,7 +270,7 @@ uint32_t task_list_free_count(const task_list_t *list);
  *
  * @return The number of free blocks, from 0 to the pool's block_count.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * task_list_block_free_count(&my_list);
  * @endcode
@@ -283,7 +284,7 @@ uint32_t task_list_block_free_count(const task_list_t *list);
  *
  * @return The first task_t in the list, or NULL.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * task_t *t = task_list_first(&my_list);
  * @endcode

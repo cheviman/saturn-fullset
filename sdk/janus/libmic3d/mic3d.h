@@ -106,7 +106,7 @@ extern void mic3d_init(workarea_mic3d_t *workarea);
  *
  * @param type The camera type to assign.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * camera_type_set(CAMERA_TYPE_PERSPECTIVE);
  * @endcode
@@ -119,7 +119,7 @@ extern void camera_type_set(camera_type_t type);
  *
  * @param camera The camera to look from; must not be NULL.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * camera_lookat(&camera);
  * @endcode
@@ -130,7 +130,7 @@ extern void camera_lookat(const camera_t *camera);
  *
  * @param camera The camera whose position to move to; must not be NULL.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * camera_moveto(&camera);
  * @endcode
@@ -142,7 +142,7 @@ extern void camera_moveto(const camera_t *camera);
  *
  * @return The renderer's camera matrix.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fix16_mat43_t *cam = camera_matrix_get();
  * @endcode
@@ -177,7 +177,7 @@ extern const cpu_perf_t *render_slave_perf_get(void);
  *
  * @param flags The flags to add.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_enable(RENDER_FLAGS_FLAT_LIGHTING);
  * @endcode
@@ -188,7 +188,7 @@ extern void render_enable(render_flags_t flags);
  *
  * @param flags The flags to clear.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_disable(RENDER_FLAGS_DEPTH_CUE);
  * @endcode
@@ -199,7 +199,7 @@ extern void render_disable(render_flags_t flags);
  *
  * @param flags The new set of flags.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_flags_set(RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE);
  * @endcode
@@ -212,7 +212,7 @@ extern void render_flags_set(render_flags_t flags);
  *
  * @param fov_angle The angle in the SDK's angle type.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_perspective_set(60);
  * @endcode
@@ -225,7 +225,7 @@ extern void render_perspective_set(angle_t fov_angle);
  *
  * @param scale The scale in fixed point (16.16).
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_orthographic_set(FIX16(1.0));
  * @endcode
@@ -239,7 +239,7 @@ extern void render_orthographic_set(fix16_t scale);
  *
  * @param level The sort list level for the near plane.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_near_level_set(0);
  * @endcode
@@ -253,7 +253,7 @@ extern void render_near_level_set(uint32_t level);
  *
  * @param level The sort list level for the far plane.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_far_level_set(255);
  * @endcode
@@ -267,7 +267,7 @@ extern void render_far_level_set(uint32_t level);
  * @param sort_list_buffer The buffer for sort lists; must not be NULL.
  * @param count The number of sort lists; must be a power of two.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_sort_depth_set(my_sort_lists, 256);
  * @endcode
@@ -280,7 +280,7 @@ extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
  * After a change of display mode it works the projection out again, with the DIVU:
  * not from an interrupt handler (cpu/divu.h).
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_end();
  * @endcode
@@ -302,7 +302,7 @@ extern uint32_t render_cmdt_count_get(void);
  * @param mesh The mesh to draw; must not be NULL.
  * @param world_matrix The mesh's world transformation matrix; must not be NULL.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_mesh_xform(&my_mesh, &world_matrix);
  * @endcode
@@ -338,7 +338,7 @@ extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
  * @param cmdt The command to insert; must not be NULL.
  * @param depth_z The depth for sorting, a view-space z (negative in front).
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_cmdt_nocheck_insert(&my_cmdt, FIX16(-100.0));
  * @endcode
@@ -370,7 +370,7 @@ extern void render_point_xform(const fix16_mat43_t *world_matrix,
  * @param xforms The output array of transformed points; must not be NULL.
  * @param count The number of points to transform.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_points_xform(&world_matrix, points, xforms, 8);
  * @endcode
@@ -397,7 +397,7 @@ extern void render_points_xform(const fix16_mat43_t *world_matrix,
  * @param distance The distance in front of the eye; RENDER_SUBDIVIDE_NEVER (0) disables subdivision,
  * RENDER_SUBDIVIDE_ALWAYS subdivides all.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * render_subdivide_set(FIX16(50.0));
  * @endcode
@@ -416,7 +416,7 @@ extern void tlist_set(const texture_t *textures, uint16_t count);
  *
  * @return The texture list pointer.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * const texture_t *textures = tlist_get();
  * @endcode
@@ -457,7 +457,7 @@ extern uint32_t tlist_pieces_make(texture_pieces_t *pieces,
  * @param count The number of tables in the pool.
  * @param vram_base The VRAM address where the tables are placed.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * light_gst_set(my_gst_pool, 4, VDP1_VRAM(0x70000));
  * @endcode
@@ -472,7 +472,7 @@ extern void light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count,
  * @param id The light's index; must be less than LIGHT_COUNT.
  * @param dir The direction vector; must not be NULL.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * fix16_vec3_t dir = FIX16_VEC3_INITIALIZER(1.0, -1.0, 0.0); light_dir_set(0, &dir);
  * @endcode
@@ -484,7 +484,7 @@ extern void light_dir_set(light_id_t id, const fix16_vec3_t *dir);
  * @param id The light's index; must be less than LIGHT_COUNT.
  * @param color The light's RGB colour.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * rgb1555_t white = {31, 31, 31}; light_color_set(0, white);
  * @endcode
@@ -496,7 +496,7 @@ extern void light_color_set(light_id_t id, rgb1555_t color);
  * @param id The light's index; must be less than LIGHT_COUNT.
  * @param enabled True to turn the light on, false to turn it off.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * light_toggle(0, true);
  * @endcode
@@ -619,7 +619,7 @@ extern void render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near,
  *
  * @param vram_base The VRAM address for the Gouraud table pool.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * gst_set(VDP1_VRAM(0x70000));
  * @endcode
@@ -628,7 +628,7 @@ extern void gst_set(vdp1_vram_t vram_base);
 /**
  * Clears the Gouraud shading table base address by setting it to zero.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * gst_unset();
  * @endcode
@@ -640,7 +640,7 @@ extern void gst_unset(void);
  * @param gouraud_tables The tables to copy.
  * @param put_count The number of tables to copy.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * gst_put(my_tables, 4);
  * @endcode
@@ -652,7 +652,7 @@ extern void gst_put(const vdp1_gouraud_table_t *gouraud_tables,
  * one on the SCU's DMA, or both when tables came from both work RAMs. A transfer it has waited for is forgotten, so the
  * next wait without a gst_put returns at once (#113).
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * gst_put_wait();
  * @endcode

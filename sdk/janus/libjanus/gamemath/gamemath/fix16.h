@@ -150,7 +150,7 @@ static_assert(sizeof(fix16_t) == 4);
 ///
 /// @return The low 32 bits of a × b.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_low_mul(FIX16(2.5), FIX16(4.0));
 /// @endcode
@@ -180,7 +180,7 @@ __END_ASM
 ///
 /// @return The high 32 bits of a × b.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_high_mul(FIX16(2.5), FIX16(4.0));
 /// @endcode
@@ -211,7 +211,7 @@ __END_ASM
 ///
 /// @return The product a × b in fix16.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mul(FIX16(2.5), FIX16(4.0));
 /// @endcode
@@ -245,7 +245,7 @@ __END_ASM
 ///
 /// @return The integer as a fix16 value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_int32_from(42);
 /// @endcode
@@ -261,7 +261,7 @@ fix16_int32_from(int32_t value)
 ///
 /// @return The integer part of the fix16 value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_int32_to(FIX16(2.5));
 /// @endcode
@@ -277,7 +277,7 @@ fix16_int32_to(fix16_t value)
 ///
 /// @return The nearest integer to the fix16 value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_round_int32_to(FIX16(2.5));
 /// @endcode
@@ -297,7 +297,7 @@ fix16_round_int32_to(fix16_t value)
 ///
 /// @return The integer part in raw form (value & 0xFFFF0000).
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_integral(FIX16(2.5));
 /// @endcode
@@ -313,7 +313,7 @@ fix16_integral(fix16_t value)
 ///
 /// @return The fractional part in raw form (value & 0x0000FFFF).
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_fractional(FIX16(2.5));
 /// @endcode
@@ -330,7 +330,7 @@ fix16_fractional(fix16_t value)
 ///
 /// @return The value rounded down to an integer, as fix16.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_floor(FIX16(2.7));
 /// @endcode
@@ -347,7 +347,7 @@ fix16_floor(fix16_t value)
 ///
 /// @return The value rounded up to an integer, as fix16.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_ceil(FIX16(2.1));
 /// @endcode
@@ -404,7 +404,7 @@ extern fix16_t fix16_div(fix16_t dividend, fix16_t divisor);
 ///
 /// @return a × (1 − t) + b × t.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_lerp(FIX16(0.0), FIX16(10.0), FIX16(0.5));
 /// @endcode
@@ -418,7 +418,7 @@ extern fix16_t fix16_lerp(fix16_t a, fix16_t b, fix16_t t);
 ///
 /// @return a × (1 − t/255) + b × (t/255), with t/255 rounded to nearest in fix16.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_lerp8(FIX16(0.0), FIX16(10.0), 128);
 /// @endcode
@@ -444,7 +444,7 @@ extern fix16_t fix16_sqrt(fix16_t value);
 ///
 /// @return The string length, not counting the `NUL` character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_str(FIX16(3.14159), buf, 3);
 /// @endcode

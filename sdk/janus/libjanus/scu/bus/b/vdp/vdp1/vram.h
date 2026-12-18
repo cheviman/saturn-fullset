@@ -131,7 +131,8 @@ typedef struct vdp1_vram_partitions {
 /// @param texture_size Texture region size in bytes.
 /// @param gouraud_count Number of Gouraud table entries.
 /// @param clut_count Number of color lookup table entries.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_vram_partitions_set(2048, 0x0006BFE0, 1024, 256);
 /// @endcode
@@ -140,7 +141,8 @@ extern void vdp1_vram_partitions_set(uint32_t cmdt_count, uint32_t texture_size,
 
 /// @brief Copies the current VDP1 VRAM partition layout into a caller-supplied structure.
 /// @param vram_partitions Pointer to the structure that receives the layout.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp1_vram_partitions_t partitions;
 /// vdp1_vram_partitions_get(&partitions);

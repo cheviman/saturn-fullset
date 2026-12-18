@@ -58,7 +58,8 @@ __BEGIN_DECLS
 
 /// @brief Writes the unlock sequence 0xAAAA then 0x5555 to FLASH(ADDR_55) and FLASH(ADDR_AA).
 /// @chip The cartridge's flash on the A-bus (FLASH(ADDR_55), FLASH(ADDR_AA))
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// flash_unlock();
 /// @endcode

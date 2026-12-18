@@ -72,7 +72,7 @@ typedef struct xforms {
  * @param lookat The eye position (from), target position (to), up direction, and the output basis vectors (right, up,
  * forward).
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * math3d_lookat(&lookat);
  * @endcode
@@ -90,7 +90,7 @@ extern void math3d_lookat(const lookat_t *lookat);
 ///
 /// @return The distance, 16.16.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = math3d_view_distance_calc(320, DEG2ANGLE(90.0));
 /// @endcode
@@ -148,7 +148,7 @@ extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_a
 /// @param point The point in world space, 16.16.
 /// @param[out] result The screen point and the depth scale.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// math3d_point_perspective_xform(&vm, dist, &pt, &xf);
 /// @endcode
@@ -186,7 +186,7 @@ extern void math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t 
 /// @param point The point in view space, 16.16.
 /// @param[out] result The screen point and the depth value.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// math3d_point_orthographic_xform(&view, ortho_size, &point, &result);
 /// @endcode

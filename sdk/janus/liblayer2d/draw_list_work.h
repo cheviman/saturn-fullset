@@ -4,10 +4,11 @@
  *                  area the program gives, in two halves that alternate each frame, each command with only the words
  *                  the program writes in it; each window sorted by a 16-bit key; the list sent by the SCU's indirect
  *                  DMA from a table in the program's memory, every table with only the words it is given.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      08-12-2026
- *    Modified:     14-12-2026 (0.3.0: a later window's two tables open to the program between the close and the
- *                  send, for the words the VDP1 doesn't read, #509);
+ *    Modified:     18-12-2026 (0.3.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  14-12-2026 (0.3.0: a later window's two tables open to the program between the close and the send,
+ *                  for the words the VDP1 doesn't read, #509);
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  10-12-2026 (0.2.1: draw_list_work_send's cost, #624; 0.2.0: the sizes as the program has them, the halves, the points, the shift's range,
  *                  the words of a longword, the screen's window and a command over the screen, the records drawn at
@@ -307,7 +308,7 @@ bool draw_list_work_near_set(const int32_t *distance, uint32_t shift);
  * @param shift The shift to apply to the distance, from shift_min to shift_max in draw_list_work_t.
  * @return True if the shift was applied, false if it was outside the range.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * draw_list_work_near_shift_set(4);
  * @endcode
@@ -318,7 +319,7 @@ bool draw_list_work_near_shift_set(uint32_t shift);
  *
  * @return The near limit as a 32-bit value.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * int32_t near_z = draw_list_work_near_get();
  * @endcode

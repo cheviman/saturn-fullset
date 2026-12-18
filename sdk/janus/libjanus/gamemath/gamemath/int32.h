@@ -57,7 +57,7 @@ typedef struct {
 ///
 /// @param[out] result The vector to zero.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_zero(&v);
 /// @endcode
@@ -73,7 +73,7 @@ int32_vec2_zero(int32_vec2_t *result)
 /// @param[in] v0 The vector to copy from.
 /// @param[out] result The vector to copy into.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_dup(&a, &b);
 /// @endcode
@@ -91,7 +91,7 @@ int32_vec2_dup(const int32_vec2_t * __restrict v0,
 /// @param[in] v1 The second vector.
 /// @param[out] result Where the sum is written.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_add(&a, &b, &c);
 /// @endcode
@@ -110,7 +110,7 @@ int32_vec2_add(const int32_vec2_t * __restrict v0,
 /// @param[in] v1 The vector to subtract.
 /// @param[out] result Where the difference is written.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_sub(&a, &b, &c);
 /// @endcode
@@ -129,7 +129,7 @@ int32_vec2_sub(const int32_vec2_t * __restrict v0,
 /// @param[in] v0 The vector to scale.
 /// @param[out] result Where the scaled vector is written.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_scale(3, &a, &b);
 /// @endcode
@@ -146,7 +146,7 @@ int32_vec2_scale(int8_t scalar, const int32_vec2_t * __restrict v0,
 /// @param scalar The multiplier.
 /// @param in_out The vector to scale in place.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_scaled(2, &v);
 /// @endcode
@@ -164,7 +164,7 @@ int32_vec2_scaled(int8_t scalar, int32_vec2_t *in_out)
 ///
 /// @return The string length, not counting the NUL character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// int32_vec2_str(&v, buf);
 /// @endcode

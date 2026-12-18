@@ -36,7 +36,8 @@ __BEGIN_DECLS
 /// callback, which runs after the commit, is committed at the next VBLANK-IN.
 /// @param callback_handler The function to call at V-blank-in.
 /// @param work The work pointer passed to the callback.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp_sync_vblank_in_set(NULL, NULL);
 /// @endcode
@@ -45,7 +46,8 @@ extern void vdp_sync_vblank_in_set(callback_handler_t callback_handler,
 /// @brief Sets the V-blank-out callback.
 /// @param callback_handler The function to call at V-blank-out.
 /// @param work The work pointer passed to the callback.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp_sync_vblank_out_set(NULL, NULL);
 /// @endcode
@@ -66,7 +68,8 @@ extern void vdp_sync_vblank_out_set(callback_handler_t callback_handler,
 /// @brief Sets the V-blank-in-after callback.
 /// @param callback_handler The function to call at the end of V-blank-in.
 /// @param work The work pointer passed to the callback.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp_sync_vblank_in_after_set(NULL, NULL);
 /// @endcode
@@ -96,7 +99,8 @@ extern void vdp_sync_vblank_in_after_set(callback_handler_t callback_handler,
 /// @param len The number of bytes to copy.
 /// @return true when every transfer of the copy is queued, and when len is 0 (nothing to copy, nothing queued); false
 /// when the list hasn't room for all of them: the list is then left as it was, with nothing of the copy in it.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static uint8_t cells[0x2000];
 /// bool queued = vdp_dma_enqueue((void *)VDP2_VRAM_ADDR(0, 0), cells, sizeof(cells));
@@ -115,7 +119,8 @@ extern bool vdp_dma_enqueue(void *dst, const void *src, size_t len);
 /// @param len The number of bytes, 1 to SCU_DMA_INDIRECT_LEN_MAX.
 /// @return true when queued; false when the list is full or len is 0 or over 100000H, and then nothing is
 /// written.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static uint8_t line[64];
 /// bool queued = vdp_dma_xfer_enqueue((void *)VDP2_VRAM_ADDR(3, 0x01F000), line, sizeof(line));
@@ -127,14 +132,16 @@ extern bool vdp_dma_xfer_enqueue(void *dst, const void *src, size_t len);
 /// @param capacity The number of transfers, 1 or more.
 /// @return true when the list has the new room; false when the heap had none or the list holds more than capacity,
 /// and then the list is as it was.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool ok = vdp_dma_capacity_set(20);
 /// @endcode
 extern bool vdp_dma_capacity_set(uint16_t capacity);
 /// @brief Returns how many transfers the frame's list holds.
 /// @return The list's capacity.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint32_t room = vdp_dma_capacity_get() - vdp_dma_count_get();
 /// @endcode
@@ -144,21 +151,24 @@ extern uint32_t vdp_dma_capacity_get(void);
 /// to all of them.
 /// @details Only an empty list takes it (dma_queue_stride_set).
 /// @param stride The value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp_dma_stride_set(DMA_QUEUE_STRIDE_DESTINATION);
 /// @endcode
 extern void vdp_dma_stride_set(uint8_t stride);
 /// @brief Returns the write address add value of the list's transfers, as vdp_dma_stride_set takes it.
 /// @return A scu_dma_stride_t, or DMA_QUEUE_STRIDE_DESTINATION.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// bool own = (vdp_dma_stride_get() == DMA_QUEUE_STRIDE_DESTINATION);
 /// @endcode
 extern uint8_t vdp_dma_stride_get(void);
 /// @brief Returns the number of DMA requests currently in the queue.
 /// @return The current count of queued DMA requests.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// uint32_t count = vdp_dma_count_get();
 /// @endcode
@@ -168,7 +178,8 @@ extern uint32_t vdp_dma_count_get(void);
 /// @param callback_handler The function to call.
 /// @param work The work pointer passed to the callback.
 /// @return The callback ID for later removal.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// extern void my_dma_done(void *work);
 /// callback_id_t id = vdp_dma_callback_add(my_dma_done, NULL);
@@ -177,7 +188,8 @@ extern callback_id_t vdp_dma_callback_add(callback_handler_t callback_handler,
   void *work);
 /// @brief Removes a callback from the DMA callback list.
 /// @param callback_id The ID returned by vdp_dma_callback_add.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// extern void my_dma_done(void *work);
 /// callback_id_t id = vdp_dma_callback_add(my_dma_done, NULL);

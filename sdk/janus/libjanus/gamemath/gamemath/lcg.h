@@ -1,9 +1,10 @@
 /**
  *    Name:         lcg.h
  *    Description:  A linear congruential generator modulo 2^32 and the rounded upper half of its state (#509, #484)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      14-12-2026
- *    Modified:     14-12-2026
+ *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  14-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The state is the caller's: it says where it lives, how many steps a frame or a call takes, and what it starts
@@ -55,7 +56,7 @@ typedef struct lcg {
 ///
 /// @param lcg The generator.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// lcg_t lcg = { .state = 0, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
 /// lcg_step(&lcg);

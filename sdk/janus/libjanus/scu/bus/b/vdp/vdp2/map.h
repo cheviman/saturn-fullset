@@ -1671,7 +1671,8 @@ __BEGIN_DECLS
 /// @details The pointer is to the shadow the library keeps, not to the VDP2 hardware;
 /// callers read fields through it (e.g. tvmd for the horizontal resolution).
 /// @return Pointer to the vdp2_ioregs_t shadow.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const vdp2_ioregs_t * const regs = vdp2_regs_get();
 /// @endcode
@@ -1687,7 +1688,8 @@ extern vdp2_ioregs_t vdp2_regs_shadow;
 /// @brief Returns a copy of the VDP2 register shadow.
 /// @details The copy is a snapshot; later changes to the shadow do not affect it.
 /// @return A vdp2_ioregs_t value copied from the shadow.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_ioregs_t snap = vdp2_regs_copy_get();
 /// @endcode

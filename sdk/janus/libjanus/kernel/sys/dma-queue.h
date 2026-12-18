@@ -44,14 +44,16 @@ static_assert(sizeof(struct dma_queue) == 12);
 
 /// @brief Allocates a dma_queue_t and initialises it with a heap-allocated transfer table.
 /// @return Pointer to the new queue, or NULL on allocation failure.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t *q = dma_queue_alloc();
 /// @endcode
 extern dma_queue_t *dma_queue_alloc(void);
 /// @brief Frees the transfer table and the queue structure previously allocated.
 /// @param queue Pointer to the queue to free.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t *q = dma_queue_alloc();
 /// dma_queue_free(q);
@@ -59,7 +61,8 @@ extern dma_queue_t *dma_queue_alloc(void);
 extern void dma_queue_free(dma_queue_t *queue);
 /// @brief Initialises a caller-provided queue, allocating its transfer table via memalign.
 /// @param queue Pointer to the queue to initialise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -67,7 +70,8 @@ extern void dma_queue_free(dma_queue_t *queue);
 extern void dma_queue_init(dma_queue_t *queue);
 /// @brief Deinitialises a queue, freeing its transfer table via free.
 /// @param queue Pointer to the queue to deinitialise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -84,7 +88,8 @@ extern void dma_queue_deinit(dma_queue_t *queue);
 /// @param len Transfer length in bytes, 1 to SCU_DMA_INDIRECT_LEN_MAX.
 /// @return 0 on success, -1 when the queue is full or len is 0 or over SCU_DMA_INDIRECT_LEN_MAX; a refused request
 /// writes nothing.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// static uint8_t from[256];
 /// static uint8_t to[256];
@@ -97,7 +102,8 @@ extern int32_t dma_queue_enqueue(dma_queue_t *queue, void *dst, const void *src,
 /// @brief Resets the queue count to zero without freeing the transfer table.
 /// @details Interrupts are masked (level 15) for the duration of the operation.
 /// @param queue Pointer to the queue to clear.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -107,7 +113,8 @@ extern void dma_queue_clear(dma_queue_t *queue);
 /// @brief Returns the number of transfer descriptors currently enqueued.
 /// @param queue Pointer to the queue to query.
 /// @return The current count of enqueued transfers.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -117,7 +124,8 @@ extern uint32_t dma_queue_count_get(const dma_queue_t *queue);
 /// @brief Returns how many transfer descriptors the queue's table holds.
 /// @param queue Pointer to the queue to query.
 /// @return The queue's capacity.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -131,7 +139,8 @@ extern uint32_t dma_queue_capacity_get(const dma_queue_t *queue);
 /// @param queue Pointer to the queue, initialised by dma_queue_init.
 /// @param capacity The number of transfer descriptors, 1 or more.
 /// @return true when the queue has the new table; false when it keeps the old one.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -143,7 +152,8 @@ extern bool dma_queue_capacity_set(dma_queue_t *queue, uint16_t capacity);
 /// @details Only an empty queue takes it: its transfers are run in stretches of one value each.
 /// @param queue Pointer to the empty queue.
 /// @param stride The value.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -153,7 +163,8 @@ extern void dma_queue_stride_set(dma_queue_t *queue, uint8_t stride);
 /// @brief Returns the write address add value of the queue's transfers, as dma_queue_stride_set takes it.
 /// @param queue Pointer to the queue to query.
 /// @return A scu_dma_stride_t, or DMA_QUEUE_STRIDE_DESTINATION.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// dma_queue_t q;
 /// dma_queue_init(&q);
@@ -165,7 +176,8 @@ extern uint8_t dma_queue_stride_get(const dma_queue_t *queue);
 /// htmlsaturn's docs/Sattechs.md) asks of an indirect mode table: 32 for 2 descriptors, 256 for up to 21.
 /// @param capacity The number of transfer descriptors.
 /// @return The boundary in bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// scu_dma_xfer_t *table = memalign(dma_queue_table_align(20), 20 * sizeof(scu_dma_xfer_t));
 /// @endcode

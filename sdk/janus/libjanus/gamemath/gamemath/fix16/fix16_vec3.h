@@ -138,7 +138,7 @@ struct fix16_vec3_t {
 ///
 /// @param[out] result The vector to zero out.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_zero(&myVec);
 /// @endcode
@@ -157,7 +157,7 @@ fix16_vec3_zero(fix16_vec3_t *result)
 /// @param z The z component.
 /// @param[out] result The vector to set.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_set(FIX16(1.0), FIX16(2.0), FIX16(3.0), &myVec);
 /// @endcode
@@ -174,7 +174,7 @@ fix16_vec3_set(fix16_t x, fix16_t y, fix16_t z, fix16_vec3_t *result)
 /// @param v0 The source vector to copy from.
 /// @param[out] result The vector to copy into.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_dup(&src, &dst);
 /// @endcode
@@ -193,7 +193,7 @@ fix16_vec3_dup(const fix16_vec3_t * __restrict v0,
 /// @param v1 The second operand vector.
 /// @param[out] result The sum vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_add(&a, &b, &sum);
 /// @endcode
@@ -212,7 +212,7 @@ fix16_vec3_add(const fix16_vec3_t * __restrict v0,
 /// @param v0 The vector to subtract.
 /// @param[out] result The difference vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_sub(&a, &b, &diff);
 /// @endcode
@@ -230,7 +230,7 @@ fix16_vec3_sub(const fix16_vec3_t * __restrict v1,
 /// @param scalar The fixed-point scalar to multiply by.
 /// @param[out] result The vector to scale in place.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_scale(FIX16(2.0), &myVec);
 /// @endcode
@@ -248,7 +248,7 @@ fix16_vec3_scale(fix16_t scalar, fix16_vec3_t *result)
 /// @param v The vector to scale.
 /// @param[out] result The scaled vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_scaled(FIX16(2.0), &v, &result);
 /// @endcode
@@ -268,7 +268,7 @@ fix16_vec3_scaled(fix16_t scalar, const fix16_vec3_t *v,
 ///
 /// @return The dot product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = fix16_vec3_inline_dot(&v0, &v1);
 /// @endcode
@@ -416,7 +416,7 @@ extern void fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict 
 ///
 /// @return The dot product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_t d = fix16_vec3_dot(&v0, &v1);
 /// @endcode
@@ -466,7 +466,7 @@ extern fix16_t fix16_vec3_cross_mag(const fix16_vec3_t * __restrict v0,
 ///
 /// @return The number of characters written, not counting the NUL terminator.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_vec3_str(&v, buf, 3);
 /// @endcode

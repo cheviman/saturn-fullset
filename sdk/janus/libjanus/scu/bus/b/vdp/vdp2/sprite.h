@@ -305,7 +305,8 @@ typedef struct vdp2_sprite_type_f {
 /// @chip VDP2 (PRISA, PRISB, PRISC, PRISD)
 /// @param sprite_register Sprite register 0 to 7.
 /// @param priority Priority value; masked to 3 bits (0 to 7).
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_sprite_register_t reg = 0;
 /// uint8_t pri = 3;
@@ -334,7 +335,8 @@ typedef enum vdp2_sprite_cc_condition {
 /// @chip VDP2 (CCRSA, CCRSB, CCRSC, CCRSD)
 /// @param sprite_register Sprite register 0 to 7.
 /// @param ratio Ratio value 0 to 31.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_sprite_register_t reg = 0;
 /// uint8_t ratio = 16;
@@ -346,7 +348,8 @@ extern void vdp2_sprite_cc_ratio_set(vdp2_sprite_register_t sprite_register,
 /// @chip VDP2 (SPCTL, SPCCCS bits 13-12, SPCCN bits 10-8)
 /// @param condition Comparison mode: PRIORITY_LE, PRIORITY_EQ, PRIORITY_GE, or MSB.
 /// @param number Condition number 0 to 7; ignored when condition is VDP2_SPRITE_CC_MSB.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_sprite_cc_condition_t cond = VDP2_SPRITE_CC_PRIORITY_LE;
 /// uint8_t num = 3;

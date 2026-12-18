@@ -312,7 +312,8 @@ __BEGIN_DECLS
 #define PORT_STATUS_STUNNER                     0xA0
 
 /// @brief Tail queue head type smpc_peripherals_t, a queue of smpc_peripheral entries.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripherals_t list;
 /// @endcode
@@ -777,7 +778,8 @@ struct smpc_peripheral_port {
 /// @chip SMPC (EXLE1, IOSEL1, DDR1, PDR1)
 /// @details Allocates the port and connector peripheral structures, registers the system manager
 /// handler.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripheral_init();
 /// @endcode
@@ -817,7 +819,8 @@ typedef struct smpc_peripheral_intback {
 
 /// @brief The parameters of the INTBACK the next VBLANK-INs issue.
 /// @param intback The parameters; Janus's own are status true, optimized false, ports_15byte false.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_intback_t intback = { .status = false, .optimized = true, .ports_15byte = true };
 /// smpc_peripheral_intback_set(&intback);
@@ -849,7 +852,8 @@ extern bool smpc_peripheral_intback_enabled(void);
 /// @brief Fills an analog structure from a peripheral, with buttons at 1 when pressed.
 /// @param peripheral The peripheral to read.
 /// @param analog Output structure filled with the analog state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_t *p = smpc_peripheral_raw_port(1)->peripheral;
 /// smpc_peripheral_analog_t a;
@@ -860,7 +864,8 @@ extern void smpc_peripheral_analog_get(const smpc_peripheral_t *peripheral,
 /// @brief Fills an analog structure from the peripheral directly connected to a port.
 /// @param port Port number, 1 or 2.
 /// @param analog Output structure filled with the analog state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripheral_analog_t a;
 /// smpc_peripheral_analog_port(1, &a);
@@ -870,7 +875,8 @@ extern void smpc_peripheral_analog_port(uint8_t port,
 /// @brief Fills a digital structure from a peripheral, with buttons at 1 when pressed.
 /// @param peripheral The peripheral to read.
 /// @param digital Output structure filled with the digital state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_t *p = smpc_peripheral_raw_port(1)->peripheral;
 /// smpc_peripheral_digital_t d;
@@ -881,7 +887,8 @@ extern void smpc_peripheral_digital_get(const smpc_peripheral_t *peripheral,
 /// @brief Fills a digital structure from the peripheral directly connected to a port.
 /// @param port Port number, 1 or 2.
 /// @param digital Output structure filled with the digital state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripheral_digital_t d;
 /// smpc_peripheral_digital_port(1, &d);
@@ -891,7 +898,8 @@ extern void smpc_peripheral_digital_port(uint8_t port,
 /// @brief Fills a keyboard structure from a peripheral, with buttons at 1 when pressed.
 /// @param peripheral The peripheral to read.
 /// @param keyboard Output structure filled with the keyboard state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_t *p = smpc_peripheral_raw_port(1)->peripheral;
 /// smpc_peripheral_keyboard_t k;
@@ -902,7 +910,8 @@ extern void smpc_peripheral_keyboard_get(const smpc_peripheral_t *peripheral,
 /// @brief Fills a keyboard structure from the peripheral directly connected to a port.
 /// @param port Port number, 1 or 2.
 /// @param keyboard Output structure filled with the keyboard state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripheral_keyboard_t k;
 /// smpc_peripheral_keyboard_port(1, &k);
@@ -912,7 +921,8 @@ extern void smpc_peripheral_keyboard_port(uint8_t port,
 /// @brief Fills a mouse structure from a peripheral.
 /// @param peripheral The peripheral to read.
 /// @param mouse Output structure filled with the mouse state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_t *p = smpc_peripheral_raw_port(1)->peripheral;
 /// smpc_peripheral_mouse_t m;
@@ -923,7 +933,8 @@ extern void smpc_peripheral_mouse_get(const smpc_peripheral_t *peripheral,
 /// @brief Fills a mouse structure from the peripheral directly connected to a port.
 /// @param port Port number, 1 or 2.
 /// @param mouse Output structure filled with the mouse state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripheral_mouse_t m;
 /// smpc_peripheral_mouse_port(1, &m);
@@ -933,7 +944,8 @@ extern void smpc_peripheral_mouse_port(uint8_t port,
 /// @brief Fills a racing structure from a peripheral, with buttons at 1 when pressed.
 /// @param peripheral The peripheral to read.
 /// @param racing Output structure filled with the racing state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_t *p = smpc_peripheral_raw_port(1)->peripheral;
 /// smpc_peripheral_racing_t r;
@@ -944,7 +956,8 @@ extern void smpc_peripheral_racing_get(const smpc_peripheral_t *peripheral,
 /// @brief Fills a racing structure from the peripheral directly connected to a port.
 /// @param port Port number, 1 or 2.
 /// @param racing Output structure filled with the racing state.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// smpc_peripheral_racing_t r;
 /// smpc_peripheral_racing_port(1, &r);
@@ -954,7 +967,8 @@ extern void smpc_peripheral_racing_port(uint8_t port,
 /// @brief Returns the port structure for the given port number.
 /// @param port Port number, 1 or 2.
 /// @return Pointer to the port structure, never NULL.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_port_t *p = smpc_peripheral_raw_port(1);
 /// @endcode
@@ -980,7 +994,8 @@ extern const smpc_peripheral_port_t *smpc_peripheral_raw_port(uint8_t port);
 /// time and the
 /// SMEM bytes the INTBACK returned.
 /// @return True if a new collection was parsed, false otherwise.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// if (smpc_peripheral_process()) {
 ///     smpc_peripheral_digital_t d;
@@ -1020,7 +1035,8 @@ typedef struct smpc_peripheral_gun {
 /// @details VBLANK-IN's handler rewrites the structure; copy it with that interrupt masked.
 /// @param port Port number, 1 or 2.
 /// @return Pointer to the gun state, or NULL for a port other than 1 or 2 or one with no gun connected.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// const smpc_peripheral_gun_t *gun = smpc_peripheral_gun_get(1);
 /// @endcode

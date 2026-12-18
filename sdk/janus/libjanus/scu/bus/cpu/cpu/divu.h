@@ -87,8 +87,9 @@ cpu_divu_remainder_get(void)
 ///
 /// @details The results are fetched using @ref cpu_divu_quotient_get.
 ///
-/// @param dividendh, dividendl The dividend.
-/// @param divisor              The divisor.
+/// @param dividendh The dividend's upper 32 bits.
+/// @param dividendl The dividend's lower 32 bits: writing it starts the division.
+/// @param divisor   The divisor.
 static inline void __always_inline
 cpu_divu_64_32_set(uint32_t dividendh, uint32_t dividendl, uint32_t divisor)
 {
@@ -121,7 +122,8 @@ cpu_divu_32_32_set(uint32_t dividend, uint32_t divisor)
 /// @details Both @p dh and @p dl must not be `NULL`.
 ///
 /// @param[in]  dividend The dividend to be split.
-/// @param[out] dh, dl   The upper and lower 32-bits of the dividend, respectively.
+/// @param[out] dh       The dividend's upper 32 bits.
+/// @param[out] dl       The dividend's lower 32 bits.
 static inline void __always_inline
 cpu_divu_fix16_split(fix16_t dividend, uint32_t *dh, uint32_t *dl)
 {

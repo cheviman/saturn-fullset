@@ -225,7 +225,8 @@ extern void vdp2_scrn_rotation_sop_set(const vdp2_scrn_rotation_params_t *rotati
 /// @chip VDP2 (RPMD)
 /// @details Clears only RPMD's bit 0 before ORing the mode in: bit 1, once mode 2 or 3 set it, stays.
 /// @param rotation_params Rotation parameters; rp_mode selects the mode.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_rotation_params_t rp = {0};
 /// rp.rp_mode = VDP2_SCRN_RP_MODE_0;
@@ -243,7 +244,8 @@ extern void vdp2_scrn_rotation_rp_read_set(const vdp2_scrn_rotation_params_t *ro
 /// @details KTCTL's bits are only ORed in: its AND with 0xFFFF clears none, so a bit an earlier call
 /// set stays. Does nothing when rp_mode is 2 or 3.
 /// @param rotation_params Rotation parameters; rp_mode and coeff_params are used.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// vdp2_scrn_rotation_params_t rp = {0};
 /// rp.rp_mode = VDP2_SCRN_RP_MODE_0;

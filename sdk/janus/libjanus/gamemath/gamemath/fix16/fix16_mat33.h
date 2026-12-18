@@ -101,7 +101,7 @@ __BEGIN_DECLS
 ///
 /// @param m0 The matrix to zero.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_zero(&mat);
 /// @endcode
@@ -111,7 +111,7 @@ extern void fix16_mat33_zero(fix16_mat33_t *m0);
 ///
 /// @param m0 The matrix to set.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_identity(&mat);
 /// @endcode
@@ -122,7 +122,7 @@ extern void fix16_mat33_identity(fix16_mat33_t *m0);
 /// @param m0 The source matrix.
 /// @param[out] result The destination matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_dup(&src, &dst);
 /// @endcode
@@ -133,7 +133,7 @@ extern void fix16_mat33_dup(const fix16_mat33_t *m0, fix16_mat33_t *result);
 /// @param m0 The source matrix.
 /// @param[out] result The destination matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_transpose(&src, &dst);
 /// @endcode
@@ -144,7 +144,7 @@ extern void fix16_mat33_transpose(const fix16_mat33_t * __restrict m0,
 ///
 /// @param m0 The matrix to transpose.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_inplace_transpose(&mat);
 /// @endcode
@@ -157,7 +157,7 @@ extern void fix16_mat33_inplace_transpose(fix16_mat33_t *m0);
 /// @param up The up direction.
 /// @param[out] result The resulting view matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_lookat(&eye, &target, &up, &view);
 /// @endcode
@@ -170,7 +170,7 @@ extern void fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 /// @param m1 The right operand.
 /// @param[out] result The product matrix.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_mul(&a, &b, &c);
 /// @endcode
@@ -183,7 +183,7 @@ extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
 /// @param v The vector to transform.
 /// @param[out] result The transformed vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_vec3_mul(&mat, &v, &out);
 /// @endcode
@@ -370,7 +370,7 @@ extern void fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x,
 ///
 /// @return The string length, not counting the `NUL` character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_mat33_str(&mat, buf, 4);
 /// @endcode

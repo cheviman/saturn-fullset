@@ -2,9 +2,10 @@
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.2.5
+ *    Version:      0.2.6
  *    Created:      30-11-2026
- *    Modified:     16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
+ *    Modified:     18-12-2026 (0.2.6: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.2.4: the WAITs after the data, and where the first bad header was; 0.2.3: the
  *                  transfers the block answered WAIT; 0.2.2: read_again counted by its reason, and the last failed
  *                  transfer, #821);
@@ -305,7 +306,7 @@ void codec_stream_update(void);
  *
  * @return The state: CODEC_STREAM_STOPPED, CODEC_STREAM_STARTING, CODEC_STREAM_PLAYING, or CODEC_STREAM_FAILED.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * if (codec_stream_state_get() == CODEC_STREAM_PLAYING) { ... }
  * @endcode

@@ -24,7 +24,8 @@ typedef struct {
 /// @param arena Pointer to the arena structure to initialize.
 /// @param base Pointer to the start of the memory buffer.
 /// @param byte_size Size of the buffer in bytes.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[1024];
 /// arena_t arena;
@@ -36,7 +37,8 @@ void arena_init(arena_t *arena, void *base, size_t byte_size);
 /// @param arena Pointer to an initialized arena.
 /// @param byte_size Number of bytes to allocate.
 /// @return Pointer to the allocated block, or NULL if insufficient space.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[256];
 /// arena_t arena;
@@ -47,7 +49,8 @@ void *arena_alloc(arena_t *arena, size_t byte_size);
 
 /// @brief Resets the arena so the next allocation starts at the buffer beginning.
 /// @param arena Pointer to an initialized arena.
-/// @par Example
+///
+/// ### Example
 /// @code{.c}
 /// char buf[128];
 /// arena_t arena;

@@ -160,7 +160,7 @@ extern void fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
 /// @param q0 The quaternion to conjugate.
 /// @param[out] result The conjugate.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_conjugate(&q, &qc);
 /// @endcode
@@ -172,7 +172,7 @@ extern void fix16_quat_conjugate(const fix16_quat_t *q0, fix16_quat_t *result);
 /// @param q1 The second quaternion.
 /// @param[out] result The product.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_mul(&a, &b, &c);
 /// @endcode
@@ -185,7 +185,7 @@ extern void fix16_quat_mul(const fix16_quat_t *q0, const fix16_quat_t *q1,
 /// @param v0 The vector to rotate.
 /// @param[out] result The rotated vector.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_vec3_mul(&q, &v, &vr);
 /// @endcode
@@ -200,7 +200,7 @@ extern void fix16_quat_vec3_mul(const fix16_quat_t *q0,
 ///
 /// @return The string length, not counting the NUL character.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// fix16_quat_str(&q, buf, 7);
 /// @endcode

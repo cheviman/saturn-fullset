@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      21-11-2026
- *    Modified:     13-12-2026 (0.2.2: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: windows and the refusing mode, #572; 0.2.1: draw_list_work, #579)
  *    Author:       Sebastian Toyos
  *
@@ -210,7 +211,7 @@ void draw_list_mode_set(draw_list_mode_t mode);
  *
  * @return The mode in force; DRAW_LIST_MODE_STOP until a program sets another.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * draw_list_mode_t m = draw_list_mode_get();
  * @endcode
@@ -257,7 +258,7 @@ bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
  * @return True when the table was added; false for a depth past the window's far limit, and, in DRAW_LIST_MODE_REFUSE,
  * for a full list or a vertex outside -1024..1023.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * draw_list_shape_add(&tri, 5);
  * @endcode

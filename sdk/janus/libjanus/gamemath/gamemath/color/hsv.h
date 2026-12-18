@@ -66,7 +66,7 @@ union hsv {
 /// @param[in] color_888 The RGB888 color to convert.
 /// @param[out] result Where the resulting HSV color is written.
 ///
-/// @par Example
+/// ### Example
 /// @code{.c}
 /// rgb888_hsv_conv(&color, &result);
 /// @endcode

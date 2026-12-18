@@ -2,9 +2,10 @@
  *    Name:         perf_meter.h
  *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      30-11-2026
- *    Modified:     13-12-2026 (0.1.3: a doc comment for every public name, #44);
+ *    Modified:     18-12-2026 (0.1.4: examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  13-12-2026 (0.1.3: a doc comment for every public name, #44);
  *                  03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
  *
@@ -286,7 +287,7 @@ void perf_meter_wait_begin(void);
  * Ends the section the program marked as wait, so the time from perf_meter_wait_begin goes to the master's wait instead
  * of work.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * perf_meter_wait_end();
  * @endcode
@@ -302,7 +303,7 @@ void perf_meter_slave_begin(void);
  * Ends the slave's timed section, stopping its FRT counter and recording the end. Called by the slave; does nothing on
  * the master.
  *
- * @par Example
+ * ### Example
  * @code{.c}
  * perf_meter_slave_end();
  * @endcode
