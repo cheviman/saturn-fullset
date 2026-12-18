@@ -7,7 +7,8 @@
  *    Version:      0.8.4
  *    Created:      30-11-2026
  *    Modified:     18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
- *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867);
+ *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867; an example for
+ *                  every function, #44);
  *                  17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
  *                  TileMapAsset lists);
  *                  14-12-2026 (0.8.2: #604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back);
@@ -187,6 +188,18 @@ typedef unsigned short Color;
  * Cost: up to three fields; once.
  *
  * See the example at this file's start.
+ *
+ * ### Example
+ * @code{.c}
+ * int main(void)
+ * {
+ * 	initGame();
+ * 	for (;;) {
+ * 		// update and draw
+ * 		endFrame();
+ * 	}
+ * }
+ * @endcode
  */
 extern void initGame(void);
 
@@ -212,6 +225,13 @@ extern void initGame(void);
  * Cost: the wait; a command and 15,360 dots for the polygon; a read of work RAM a command.
  *
  * See the example at this file's start.
+ *
+ * ### Example
+ * @code{.c}
+ * clearBackground(COLOR_BLACK);
+ * drawCircle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 10, COLOR_WHITE);
+ * endFrame();
+ * @endcode
  */
 extern void endFrame(void);
 
@@ -351,6 +371,15 @@ extern void beginCamera(Camera camera);
  * Cost: a write to work RAM. No chip.
  *
  * See beginCamera's example.
+ *
+ * ### Example
+ * @code{.c}
+ * Camera camera = { .x = 100, .y = 50 };
+ * beginCamera(camera);
+ * drawRectangle(120, 80, 16, 16, COLOR_RED);	// a world place: on the screen at (20, 30)
+ * endCamera();
+ * drawText("SCORE", 8, 8, COLOR_WHITE);	// a screen place again
+ * @endcode
  */
 extern void endCamera(void);
 
