@@ -222,6 +222,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/samples/hires/hires.py build/sdk/samples/hires --control low_bare
    ```
 
+   The 3D tech demo (#666) flies through a night valley drawn by libmic3d (`samples/demo3d/README.md`).
+   `demo3d.py --cull` checks the cull of the models outside the view: with it and without it, the same 120 frames
+   (the demo's clock counts frames drawn) give the same polygons and the same last picture. `demo3d.py --lists`
+   checks libmic3d's split of a mesh's faces between the SH-2s (#871): the same 120 frames, split and on the master
+   alone, give the same VDP1 command list frame by frame, and its two controls must differ from it: the slave's
+   faces joined last to first, and the slave without its cache purge before its faces:
+
+   ```
+   py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --cull
+   py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --lists
+   ```
+
    The stream sample (#175) plays `long8.wav` (`make_long.py` writes it), 80,641 samples at 11025 Hz, longer than
    a slot reaches, looped through the sound driver; the SDK's build adds it when the 68k toolchain is there, which
    the driver needs. `stream_sample.py` runs it on the native emulator and checks the audio against the WAV's
@@ -1300,7 +1312,9 @@ come on top of this (the SDK milestone's issues).
    `dual.py` checks each step's two lists are the same (hashed by the disc, the last one against the dump),
    reads the times step by step and prints the hashes a console's photo of the disc's first page is compared
    with; the disc also shows them, and the times, on four pages for a console. `mic3d_dual_stale`, the control,
-   builds the job system's `cpu_job.c` into the program without the slave's purge of a job's argument block: on a console its two
+   builds the job system's `cpu_job.c` into the program without the slave's purge of a job's argument block, and
+   since #871 a copy of libmic3d's `render.c` that splits the points alone (with the faces split as well, the
+   slave's work on its faces takes the job's lines out of its cache, and the lists came out equal): on a console its two
    lists must differ, and `dual.py --stale` fails when every step's lists are equal (an emulator whose cache
    holds no data: htmlsaturn's caches instruction fetches only). On the console (28-11-2026) `mic3d_dual` gave
    lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split faster in 32 of 32, 17,077 us

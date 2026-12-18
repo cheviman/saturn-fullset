@@ -12,7 +12,10 @@
 
 #include "state.h"
 
-typedef void (*light_polygon_processor_t)(void);
+struct pipeline;
+
+/* What a face's Gouraud table is, given the face in the pipeline */
+typedef void (*light_polygon_processor_t)(struct pipeline *pipeline);
 
 typedef struct light {
     /* Pools */
@@ -101,5 +104,6 @@ void __light_channels(const fix16_mat33_t *light_matrix,
 uint16_t __light_vertex_color(const fix16_mat33_t *world_light_matrix,
     const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal);
 void __light_gst_put(void);
+void __light_polygon_colors(const struct pipeline *pipeline, rgb1555_t *colors);
 
 #endif /* _MIC3D_LIGHT_H_ */

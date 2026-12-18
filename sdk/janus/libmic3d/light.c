@@ -30,8 +30,8 @@
  * (a uint32_t), and the terminator */
 #define GST_POOL_MESSAGE_SIZE 72
 
-static void _polygon_process(void);
-static void _polygon_passthrough_process(void);
+static void _polygon_process(pipeline_t *pipeline);
+static void _polygon_passthrough_process(pipeline_t *pipeline);
 
 static void _light_row_update(light_id_t id);
 static fix16_t *_vec3_component(fix16_vec3_t *v, light_id_t id);
@@ -330,32 +330,35 @@ _vertex_channels(const fix16_mat33_t *world_light_matrix,
 }
 
 static void
-_polygon_process(void)
+_polygon_process(pipeline_t *pipeline)
 {
-    light_t * const light = __state.light;
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     const gst_slot_t gst_slot = __light_gst_alloc();
     vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
 
     pipeline->attribute.shading_slot =
       __light_shading_slot_calculate(gst_slot);
 
-    const rgb1555_t * const colors = light->colors_pool;
+    __light_polygon_colors(pipeline, gst->colors);
+}
 
-    gst->colors[0] = colors[pipeline->polygon.indices.p[0]];
-    gst->colors[1] = colors[pipeline->polygon.indices.p[1]];
-    gst->colors[2] = colors[pipeline->polygon.indices.p[2]];
-    gst->colors[3] = colors[pipeline->polygon.indices.p[3]];
+/* A lit face's table's entries: its corners' colours, in the order its
+ * corners go out. The slave's faces keep them for the master to put in a
+ * table of the pool (#871) */
+void
+__light_polygon_colors(const pipeline_t *pipeline, rgb1555_t *colors)
+{
+    const light_t * const light = __state.light;
+    const rgb1555_t * const pool = light->colors_pool;
+
+    colors[0] = pool[pipeline->polygon.indices.p[0]];
+    colors[1] = pool[pipeline->polygon.indices.p[1]];
+    colors[2] = pool[pipeline->polygon.indices.p[2]];
+    colors[3] = pool[pipeline->polygon.indices.p[3]];
 }
 
 static void
-_polygon_passthrough_process(void)
+_polygon_passthrough_process(pipeline_t *pipeline)
 {
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     pipeline->attribute.shading_slot =
       __gst_slot_calculate(pipeline->attribute.shading_slot);
 }

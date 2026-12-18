@@ -28,9 +28,9 @@
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed.
-# Version:      0.16.0
+# Version:      0.16.1
 # Created:      21-11-2026
-# Modified:     08-12-2026
+# Modified:     18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -322,12 +322,34 @@ string(REPLACE "${_job_purge}" "/* mic3d_dual_stale: the job's purge left out (C
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_job_source}")
 # file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_stale.c" CONTENT "${_job}" @ONLY NEWLINE_STYLE UNIX)
+# Since the faces split (#871) the slave works out part of each mesh's faces after its points, which takes its
+# 4 KB cache from the job's lines (and purges it before the faces): with the job's purge left out the lists came
+# out equal in 32 of 32 steps on the native, and so they did with the faces' purge left out too (main's libmic3d:
+# 0 of 32). So the control also links a copy of libmic3d's render.c that never gives the slave faces, the points'
+# split alone, where the job's purge is what keeps the slave's job fresh. The faces' purge has its own control,
+# samples/demo3d's demo3d_lists_stale. No CMAKE_CONFIGURE_DEPENDS on render.c here: samples/demo3d names it, and
+# ninja refuses two directories naming the same file ("multiple rules generate"); a build without the samples
+# copies render.c again at its next configure.
+set(_render_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/render.c")
+set(_faces_min "#define SPLIT_FACES_MIN    2")
+file(READ "${_render_source}" _render)
+string(FIND "${_render}" "${_faces_min}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_dual_stale: ${_render_source} has no '${_faces_min}' to change")
+endif()
+string(REPLACE "${_faces_min}"
+	"#define SPLIT_FACES_MIN    0xFFFFFFFFUL /* mic3d_dual_stale: no faces for the slave (CMakeLists.txt) */"
+	_render "${_render}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/render_points_split.c" CONTENT "${_render}" @ONLY
+	NEWLINE_STYLE UNIX)
 saturn_add_disc(mic3d_dual_stale
-	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_stale.c"
+	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_stale.c" "${CMAKE_CURRENT_BINARY_DIR}/render_points_split.c"
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
 target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
+# render.c's own headers, libmic3d's internal ones
+target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 
 # The split's hand-off timed (#328): mic3d_dual with the job system's counters on and its costs on page 1 (dual.c's
 # MIC3D_DUAL_COSTS). Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose slave spins DUAL_PAD_TICKS

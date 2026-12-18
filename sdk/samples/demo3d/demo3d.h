@@ -138,6 +138,17 @@
 // sweep of the hand-off on the native (#115): from 36 points split pays, lit and unlit; under 16 it costs.
 #define DEMO_SPLIT_POINTS	36
 
+// The command lists' check (#871, CMakeLists.txt's demo3d_lists discs, demo3d.py --lists): each counted frame's
+// command tables in VDP1 VRAM hashed, from the first table to the frame's last command: libmic3d's
+// DEMO_LIST_FIXED_TABLES tables before the commands (render.c's ORDER_INDEX: the system clip, the local coordinates,
+// the clear polygon and the end), then one a command, each DEMO_CMDT_BYTES apart (ST-013-R3 §3.3, Figure 3.2: a
+// command table's boundary is 20H bytes). FNV-1a, 32 bits, as tests/cdda's and mic3d's dual.h. The hashes follow
+// the record, from word DEMO_LIST_HASHES_WORD, one a frame for DEMO_CONTROL_FRAMES frames.
+#define DEMO_LIST_FIXED_TABLES	4
+#define DEMO_CMDT_BYTES		32
+#define DEMO_FNV_OFFSET		0x811C9DC5UL
+#define DEMO_FNV_PRIME		0x01000193UL
+
 // The start: the camera holds still at the path's start for DEMO_HOLD_FIELDS (8 s at 60 Hz) under the title, or
 // until Start, and the clock that moves everything starts then. So the frame janus check reads (check/expected.json,
 // in the hold) is the same picture whatever the frame rate, and the readout shows only what doesn't depend on it.
@@ -204,5 +215,6 @@
 #define DEMO_W_ALONE_FRAMES	11
 #define DEMO_W_ALONE_MASTER_US	12
 #define DEMO_RECORD_WORDS	13
+#define DEMO_LIST_HASHES_WORD	13	/* DEMO_RECORD_WORDS: demo3d.py reads integers only */
 
 #endif /* !DEMO3D_H */

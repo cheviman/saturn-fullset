@@ -3,10 +3,12 @@
 #               with libmic3d, lit flat and depth-cued, on both SH-2s. It builds in the SDK's tree (sdk/CMakeLists.txt)
 #               and on its own against an installed Janus, as a project janus new makes: copy this folder, give it a
 #               CMakeUserPresets.json naming the Janus (the template's), and cmake --preset saturn. check/ is its
-#               janus check: the frame in the hold under the title (README.md).
-# Version:      0.1.0
+#               janus check: the frame in the hold under the title (README.md). In the SDK's tree it also builds the
+#               checks of #871 (demo3d.py): the command lists' discs, split, alone and their control, and the A/B's
+#               placement discs.
+# Version:      0.2.1
 # Created:      17-12-2026
-# Modified:     17-12-2026
+# Modified:     17-12-2026 (0.2.0: the lists' discs and the placement discs, #871; 0.2.1: the cache's control)
 # Author:       Sebastian Toyos
 
 # On its own, the project and the installed Janus; in the SDK's tree, sdk/CMakeLists.txt has done both.
@@ -49,6 +51,88 @@ foreach(_case IN ITEMS "demo3d_frames 0" "demo3d_frames_nocull 1")
 	endif()
 	list(APPEND _discs ${_name})
 endforeach()
+
+# The checks of #871, in the SDK's tree only: they read libmic3d's source, which an installed Janus doesn't have.
+set(_mic3d_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
+if(EXISTS "${_mic3d_dir}/render.c")
+	# The command lists' check (demo3d.py --lists): the demo with its clock in frames drawn, each frame's command
+	# list hashed (main.c's DEMO_LIST_HASHES), split and on the master alone; both must give the same lists. Its
+	# control links a copy of libmic3d's render.c whose join takes the slave's faces last to first, in place of the
+	# library's: its lists must differ. The copy is made at configure time, and a render.c without the line stops
+	# the configure, so the control follows the real code (tests/mic3d's controls do the same).
+	set(_render_source "${_mic3d_dir}/render.c")
+	file(READ "${_render_source}" _render)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_render_source}")
+	set(_join_line "const split_face_t * const record = &records[r];")
+	string(FIND "${_render}" "${_join_line}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "demo3d_lists_control: ${_render_source} has no '${_join_line}' to change")
+	endif()
+	string(REPLACE "${_join_line}"
+		"const split_face_t * const record = &records[count - 1 - r]; /* demo3d_lists_control: CMakeLists.txt */"
+		_render "${_render}")
+	# file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/render_join_reversed.c" CONTENT "${_render}" @ONLY
+		NEWLINE_STYLE UNIX)
+	# The cache's control, demo3d_lists_stale: a copy of slave.c without the slave's purge before its faces, so
+	# the slave reads what its cache holds of the master's points and state from an earlier mesh (the SH-2's
+	# cache has no snoop, SH7604 hardware manual 8.5.2 and 8.5.3, p.227, and the native keeps it as the console
+	# does, #116): its lists must differ.
+	set(_slave_source "${_mic3d_dir}/slave.c")
+	file(READ "${_slave_source}" _slave)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_slave_source}")
+	set(_purge_line "cpu_cache_purge();\n\n\t\t*THROUGH(&_faces_count)")
+	string(FIND "${_slave}" "${_purge_line}" _at)
+	if(_at EQUAL -1)
+		message(FATAL_ERROR "demo3d_lists_stale: ${_slave_source} has no slave purge before its faces to leave out")
+	endif()
+	string(REPLACE "${_purge_line}"
+		"/* demo3d_lists_stale: the purge left out (CMakeLists.txt) */\n\n\t\t*THROUGH(&_faces_count)"
+		_slave "${_slave}")
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/slave_stale.c" CONTENT "${_slave}" @ONLY
+		NEWLINE_STYLE UNIX)
+	foreach(_case IN ITEMS "demo3d_lists 0 0" "demo3d_lists_master 1 0" "demo3d_lists_control 0 1"
+		"demo3d_lists_stale 0 2")
+		separate_arguments(_case)
+		list(GET _case 0 _name)
+		list(GET _case 1 _master)
+		list(GET _case 2 _control)
+		set(_sources main.c)
+		if(_control EQUAL 1)
+			list(APPEND _sources "${CMAKE_CURRENT_BINARY_DIR}/render_join_reversed.c")
+		elseif(_control EQUAL 2)
+			list(APPEND _sources "${CMAKE_CURRENT_BINARY_DIR}/slave_stale.c")
+		endif()
+		saturn_add_disc(${_name}
+			SOURCES ${_sources}
+			LIBRARIES mic3d meter
+			IP_TITLE "JANUS 3D TECH DEMO"
+		)
+		target_compile_definitions(${_name} PRIVATE DEMO_CLOCK_FRAMES=4 DEMO_LIST_HASHES)
+		if(_master)
+			target_compile_definitions(${_name} PRIVATE DEMO_START_MASTER)
+		endif()
+		if(_control)
+			# render.c's and slave.c's own headers, libmic3d's internal ones
+			target_include_directories(${_name} PRIVATE "${_mic3d_dir}")
+		endif()
+		list(APPEND _discs ${_name})
+	endforeach()
+
+	# The A/B's placement (demo3d.py --ab): the demo with DEMO_TEXT_PAD instructions that never run before the code
+	# linked after main.c's, so each disc puts libmic3d's code at another place in the SH-2's cache. Each is one rep
+	# of the A/B, both ways on the same disc; the native moves with code placement by about 3 % (#666's notes).
+	foreach(_pad IN ITEMS 1 2 3 4 5)
+		math(EXPR _instructions "${_pad} * 104")
+		saturn_add_disc(demo3d_pad${_pad}
+			SOURCES main.c
+			LIBRARIES mic3d meter
+			IP_TITLE "JANUS 3D TECH DEMO"
+		)
+		target_compile_definitions(demo3d_pad${_pad} PRIVATE DEMO_TEXT_PAD=${_instructions})
+		list(APPEND _discs demo3d_pad${_pad})
+	endforeach()
+endif()
 
 foreach(_disc IN LISTS _discs)
 	foreach(_model IN LISTS _models)

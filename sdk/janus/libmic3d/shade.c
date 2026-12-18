@@ -27,8 +27,8 @@
 // may be past 80000H, the end of VRAM (§5.4 Command Tables, page 66).
 #define GOURAUD_TABLE_SIZE	8
 
-static void _face_light(uint32_t polygon_index);
-static void _face_depth_cue(int32_t depth);
+static void _face_light(pipeline_t *pipeline, uint32_t polygon_index);
+static void _face_depth_cue(pipeline_t *pipeline, int32_t depth);
 
 //ok, 08-12-2026
 void
@@ -116,14 +116,14 @@ __shade_mesh_begin(void)
 // colour lit flat and its depth's Gouraud table, each when it is on. A cut face's quads come here one by one, each
 // with its own depth.
 void
-__shade_face(uint32_t polygon_index, int32_t depth)
+__shade_face(pipeline_t *pipeline, uint32_t polygon_index, int32_t depth)
 {
 	if (__light_flat_enabled()) {
-		_face_light(polygon_index);
+		_face_light(pipeline, polygon_index);
 	}
 
 	if (RENDER_FLAG_TEST(DEPTH_CUE)) {
-		_face_depth_cue(depth);
+		_face_depth_cue(pipeline, depth);
 	}
 }
 
@@ -132,11 +132,10 @@ __shade_face(uint32_t polygon_index, int32_t depth)
 // (bit 15) has its colour in CMDCOLR, and the VDP1 calculates colour only on an RGB code (VDP1 User's Manual
 // ST-013-R3, §6.4 Color Calculation, page 93): any other face is left as the mesh has it.
 static void
-_face_light(uint32_t polygon_index)
+_face_light(pipeline_t *pipeline, uint32_t polygon_index)
 {
-	render_t * const render = __state.render;
+	const render_t * const render = __state.render;
 	const light_t * const light = __state.light;
-	pipeline_t * const pipeline = render->pipeline;
 
 	if (pipeline->polygon.flags.use_texture) {
 		return;
@@ -182,10 +181,9 @@ _face_light(uint32_t polygon_index)
 // mic3d.h's depth cue: the level of the face's sort list, from the near distance's list at the mesh's step, kept
 // in the tables render_depth_cue_set was given, and Gouraud shading on so the VDP1 reads its table.
 static void
-_face_depth_cue(int32_t depth)
+_face_depth_cue(pipeline_t *pipeline, int32_t depth)
 {
 	const render_t * const render = __state.render;
-	pipeline_t * const pipeline = render->pipeline;
 
 	pipeline->attribute.draw_mode.raw |= PMOD_GOURAUD;
 

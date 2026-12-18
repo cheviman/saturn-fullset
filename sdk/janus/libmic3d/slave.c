@@ -1,11 +1,11 @@
 /**
  *    Name:         slave.c
- *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points, posted and
- *                  waited for as a job of Janus's job system (cpu/job.h, #49), and the slave's time for its part of
- *                  a frame.
- *    Version:      0.2.1
+ *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points and then its
+ *                  last faces (#871), posted and waited for as a job of Janus's job system (cpu/job.h, #49), and
+ *                  the slave's time for its part of a frame.
+ *    Version:      0.3.0
  *    Created:      27-11-2026
- *    Modified:     03-12-2026
+ *    Modified:     17-12-2026 (0.3.0: the slave's faces, #871)
  *    Author:       Sebastian Toyos
  */
 
@@ -33,7 +33,18 @@
 
 // The slave's job: the master fills it while the slave is idle. It is the argument of the job posted: the job
 // system has the slave purge its lines before it reads them, since its cache can hold them from the last job.
-static points_job_t _job;
+static slave_job_t _job;
+
+// The slave's faces (#871): its own pipeline, and the faces it leaves for the master, with their count, written
+// by the slave and read by the master after the job (the count through the cache, the faces after a purge).
+static pipeline_t _pipeline;
+static split_face_t _faces[CONFIG_MIC3D_SPLIT_FACES_COUNT];
+static uint32_t _faces_count;
+
+// The two CPUs' points of a mesh whose faces are split, each done: set by the one, read by the other, through the
+// cache. The master clears both before it posts the job, which no CPU then runs.
+static uint32_t _points_done;
+static uint32_t _faces_go;
 // The job posted for the mesh being drawn.
 static cpu_job_id_t _job_id = CPU_JOB_NONE;
 
@@ -44,7 +55,7 @@ static uint32_t _slave_perf_index;
 // The slave's DIVU overflowed in its last job: written by the slave's handler, read by the master after the job.
 static uint32_t _slave_overflow;
 
-static void _slave_points(void *arg);
+static void _slave_mesh(void *arg);
 static void _slave_divu_ovfi_handler(void);
 
 void
@@ -75,7 +86,7 @@ render_slave_perf_get(void)
 	return &_slave_perfs[_slave_perf_index ^ 1];
 }
 
-points_job_t *
+slave_job_t *
 __slave_job_get(void)
 {
 	return &_job;
@@ -84,11 +95,15 @@ __slave_job_get(void)
 void
 __slave_job_post(void)
 {
-	_job.perf = &_slave_perfs[_slave_perf_index];
+	_job.points.perf = &_slave_perfs[_slave_perf_index];
 
-	// What the slave writes is purged from the master's cache by render.c, which knows the mesh's pools: no out.
+	*THROUGH(&_points_done) = 0;
+	*THROUGH(&_faces_go) = 0;
+
+	// What the slave writes is purged from the master's cache by render.c, which knows the mesh's pools, and by
+	// __slave_faces_get: no out.
 	const cpu_job_t job = {
-		.run = _slave_points,
+		.run = _slave_mesh,
 		.arg = &_job,
 		.arg_size = sizeof(_job),
 		.out = NULL,
@@ -114,6 +129,30 @@ __slave_job_wait(void)
 }
 
 void
+__slave_faces_go(void)
+{
+	*THROUGH(&_faces_go) = 1;
+}
+
+void
+__slave_points_wait(void)
+{
+	while (*THROUGH(&_points_done) == 0) {
+	}
+}
+
+const split_face_t *
+__slave_faces_get(uint32_t *count)
+{
+	*count = *THROUGH(&_faces_count);
+
+	// This CPU's cache can hold lines of them from an earlier mesh (8.5.2 and 8.5.3, p.227).
+	cpu_cache_area_purge(_faces, *count * sizeof(split_face_t));
+
+	return _faces;
+}
+
+void
 __slave_frame_end(void)
 {
 	// Every job of the frame was waited for, so the slave is idle and its counter is the frame's.
@@ -122,11 +161,13 @@ __slave_frame_end(void)
 	cpu_perf_clear(&_slave_perfs[_slave_perf_index]);
 }
 
-// The slave's half of a mesh's points: what the job system runs on the slave, after purging the job's lines.
+// The slave's half of a mesh's points, then its faces: what the job system runs on the slave, after purging the
+// job's lines.
 static void
-_slave_points(void *arg)
+_slave_mesh(void *arg)
 {
-	const points_job_t * const job = arg;
+	const slave_job_t * const mesh_job = arg;
+	const points_job_t * const job = &mesh_job->points;
 
 	// The slave's counter and its DIVU overflow handler, set again whenever cpu_dual has started the slave again
 	// (after a clock change, #238), which a flag in work RAM, retained, wouldn't see: each interrupt is off then.
@@ -154,6 +195,21 @@ _slave_points(void *arg)
 	}
 
 	__points_xform(job);
+
+	if (mesh_job->faces_count != 0) {
+		*THROUGH(&_points_done) = 1;
+
+		while (*THROUGH(&_faces_go) == 0) {
+		}
+
+		// The faces read libmic3d's state for the mesh (the matrices, the lights, the settings) and every point,
+		// all of which the master wrote since this CPU last read them; what the slave's cache holds of them is
+		// purged, all of it, since they are spread over libmic3d's memory and the program's (8.5.2 and 8.5.3,
+		// p.227). The master's writes are in memory: the cache writes through (8.4.2, p.219).
+		cpu_cache_purge();
+
+		*THROUGH(&_faces_count) = __faces_split_xform(mesh_job, &_pipeline, _faces);
+	}
 
 	cpu_perf_stop(perf);
 }

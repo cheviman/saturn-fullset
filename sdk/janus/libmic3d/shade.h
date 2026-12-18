@@ -37,6 +37,6 @@ __shade_side_wanted(void)
 }
 
 void __shade_mesh_begin(void);
-void __shade_face(uint32_t polygon_index, int32_t depth);
+void __shade_face(pipeline_t *pipeline, uint32_t polygon_index, int32_t depth);
 
 #endif /* _MIC3D_SHADE_H_ */

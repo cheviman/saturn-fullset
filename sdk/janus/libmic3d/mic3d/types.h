@@ -27,13 +27,16 @@ typedef enum camera_type {
     CAMERA_TYPE_PERSPECTIVE
 } camera_type_t;
 
-/** Which CPUs work out a mesh's points (#115): the master alone, or the master
- * the first half of them and the slave the rest at the same time. The faces
- * stay on the master */
+/** Which CPUs work out a mesh (#115, #871): the master alone, or both at the
+ * same time, the master the first half of its points and the slave the rest,
+ * then the slave the last half of its faces (at most
+ * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. The command list is
+ * the one the master alone makes: the master joins the slave's faces after its
+ * own, in face order */
 typedef enum render_cpus {
     /** The master SH-2 alone works out every point of the mesh. */
     RENDER_CPUS_MASTER,
-    /** The master and the slave SH-2 each work out half the points at the same time; faces stay on the master. */
+    /** The master and the slave SH-2 each work out half the points, then half the faces, at the same time. */
     RENDER_CPUS_SPLIT
 } render_cpus_t;
 
