@@ -24,10 +24,11 @@
  *                  what an orthographic one does, in the display mode of its row of scene_mode_cases, with the
  *                  frame buffer that mode takes; MIC3D_MODE_CONTROL asks for what libmic3d must refuse, and
  *                  MIC3D_MODE_LATE sets the mode after some frames in another.
- *    Version:      0.11.1
+ *    Version:      0.11.2
  *    Created:      21-11-2026
  *    Modified:     01-12-2026
  *                  14-12-2026 (0.11.1: the colour RAM modes by vdp2/cram.h's names, #760)
+ *                  18-12-2026 (0.11.2: a mode disc's list has the time it takes on the console, #524)
  *    Author:       Sebastian Toyos
  */
 
@@ -200,6 +201,9 @@ static void _slave_frame(void);
 #if defined(MIC3D_ORTHO_CASE)
 #define MESH_FIRST_DRAWN SCENE_NEAR_MESH
 #define MESH_DRAWN (SCENE_NEAR_MESH + 1)
+#elif defined(MIC3D_MODE_CASE)
+#define MESH_FIRST_DRAWN 0
+#define MESH_DRAWN (mode_near_floor(MIC3D_MODE_CASE) ? (SCENE_NEAR_MESH + 1) : SCENE_MESH_COUNT)
 #elif defined(MIC3D_NEAR_CASE)
 #define MESH_FIRST_DRAWN 0
 #define MESH_DRAWN (SCENE_NEAR_MESH + 1)
@@ -305,6 +309,12 @@ main(void)
 	mode_env_set(SCENE_MODE_LATE_FIRST);
 #elif defined(MIC3D_MODE_CASE)
 	mode_env_set(MIC3D_MODE_CASE);
+	// The frame buffers change when the list is drawn, not every field: at 640 and 704 dots the scene's list takes more
+	// VDP1 cycles at the console's figures (530,629 in mode 15, #524) than a field has, so the change cut its last parts.
+	// Double-density interlace needs a list every field, as clear_rows.c says: mode_near_floor makes it fit.
+	if (!mode_double(MIC3D_MODE_CASE)) {
+		vdp1_sync_interval_set(-1);
+	}
 #else
 	// The sprite layer: libmic3d's polygons are RGB sprite pixels, so the environment is mixed
 	// (RGB_PALETTE) — a pixel with its MSB set shows as RGB, which is what the command tables ask for.

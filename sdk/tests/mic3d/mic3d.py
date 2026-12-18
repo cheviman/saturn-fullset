@@ -37,7 +37,7 @@
 #               (projection.py display_mode): besides what a near disc checks, each line of the frame's regions on
 #               its own in double-density interlace, and the colours through colour RAM where the frame buffer has
 #               8 bits a dot. Every disc that draws has its clear polygon's corners checked (#381).
-# Version:      0.12.1
+# Version:      0.12.2
 # Created:      21-11-2026
 # Modified:     16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
 #               09-12-2026 (0.12.0: the screen set_screen sets is the thread's, so modes.py checks discs in threads,
@@ -1146,8 +1146,13 @@ def main(argv):
 	else:
 		frame_index = args.frame_index
 	frame = s["frames"][frame_index]
+	# mode.h's mode_near_floor (#524): at 640 and 704 dots in double-density interlace the near floor isn't drawn, its
+	# list having one field's time.
+	near_case = args.near_case
+	if args.mode_case is not None and mode["byte"] and "double" in mode["interlace"]:
+		near_case = None
 	try:
-		scene = scene_at(s, frame, light_case, args.near_case, args.fov_case, args.turn_case, args.ortho_case,
+		scene = scene_at(s, frame, light_case, near_case, args.fov_case, args.turn_case, args.ortho_case,
 			args.cmdt_case)
 		scene["mode"] = mode
 		if args.mode_ortho:

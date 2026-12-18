@@ -1199,7 +1199,7 @@ come on top of this (the SDK milestone's issues).
    The mode discs (#111), `mic3d_mode0` to `mic3d_mode63`, draw the near discs' scene in every display mode the VDP2
    manual allows, one row of `scene_mode_cases` each: 320, 352, 640 and 704 dots by 224 and 240 lines on an NTSC
    console and 224, 240 and 256 on a PAL one, with no interlace and with single- and double-density interlace,
-   and the exclusive monitor's four modes of 480 lines. `mic3d_mode_ortho<N>` (25 of them) draw the near floor with
+   and the exclusive monitor's four modes of 480 lines. `mic3d_mode_ortho<N>` (19 of them) draw the near floor with
    the orthographic camera, one for each screen size and shape of dot and one whose dots the exclusive monitor
    doubles. `modes.py` runs `mic3d.py --mode-case` on each (the PAL ones on the European BIOS) and prints a line a
    mode. `projection.py`'s `display_mode` works out each mode from the manuals' tables alone: the VDP1's screen, its
@@ -1207,7 +1207,9 @@ come on top of this (the SDK milestone's issues).
    formula is checked against Table 4.5), where the clear polygon starts. In double-density interlace each line of a
    face's region is checked on its own, so each field must hold the face. With 8 bits a dot (640 and 704) the same
    faces take their colours from colour RAM. `mic3d_mode_late` sets its mode after some frames in another and must
-   leave what that mode's own disc does. The seven `mic3d_mode_control<N>` ask for what libmic3d must refuse, and
+   leave what that mode's own disc does. At 640 and 704 dots in double-density interlace the discs don't draw the
+   near floor: a field's list must fit in the field, and the floor alone takes more at the console's figures (#524).
+   The other modes change the frame buffers when the list is drawn. The seven `mic3d_mode_control<N>` ask for what libmic3d must refuse, and
    must stop on the assert that names it: Gouraud shading, half-transparency, an RGB character and an RGB colour
    with 8 bits a dot; the 16-bit frame buffer at 640; the exclusive monitor without the VDP1's HDTV mode; and the
    rotated frame buffer.
@@ -2459,8 +2461,8 @@ same polygons with the poll loop slowed (the control that the reads don't slow t
 changes with their time. Its pages are for the console's photos; `tests/vdp1_timing.py` runs it on an emulator, checks
 that every run saw its draw end and compares each case with the console's figures (its least and most cycles, from a
 SAROO console's run on 06-12-2026, #428) within one pass of the console's poll loop and one of the emulator's (each
-case's cycles over its reads); END (its one read saw CEF already set) and the native model's two misses, POLY_32 and
-RIGHT_PC1, are printed with their difference and not counted. `--control` runs the lists without their draw end
+case's cycles over its reads); END (its one read saw CEF already set) and the native model's miss, RIGHT_PC1, are
+printed with their difference and not counted. `--control` runs the lists without their draw end
 command, and every run must time out:
 
 ```
@@ -2473,13 +2475,32 @@ sprites (shrunk and enlarged on each axis, in four colour modes, with high speed
 transparent dots and end codes, distorted sprites and polygons with slanted sides or lines, lines and polylines, user
 clipping, MSB on, 8-bit and rotation frame buffers and double interlace. Four of its cases are the first disc's, the
 control that it gives the figures already known. It also counts the dots each case left in the frame buffer, on the
-console too, against the ones its shape covers: a case that draws something else times something else. Until the
-console's figures are in, the other cases are printed and not compared:
+console too, against the ones its shape covers: a case that draws something else times something else. `--parts`
+compares them with the console's figures (the same SAROO console, 18-12-2026) as the first disc's; the native model's
+four misses, POLY_SHX, DST_SHX, SCL_W8_M5 and SCL_W8_M5HS, are printed with their difference and not counted:
 
 ```
 python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --parts
 python3 sdk/tests/vdp1_timing.py build/sdk/tests/vdp1_timing --parts --control
 ```
+
+What its figures say to a game, in cycles of the VDP1 (a field of 263 lines has about 447,000), for a 64 x 64
+character:
+
+| How it is drawn | Cycles |
+|---|---|
+| whole (normal, scaled or distorted) | 5,750 |
+| 32 dots wide, 64 high | 9,520 |
+| 32 x 32 | 4,810 |
+| 32 dots wide, 64 high, with high speed shrink | 3,280 |
+| 64 dots wide, 32 high | 2,920 |
+| 128 x 128 | 21,300 |
+| whole, with shadow, half-transparency or MSB on | 34,860 |
+| whole, in an 8-bit frame buffer | 5,360 |
+
+Drawing a sprite narrower than its character costs more than drawing it whole: the VDP1 reads the dots it passes over.
+High speed shrink (it reads every other dot) or a character kept at half the width avoids it. Leaving rows out costs
+nothing.
 
 When the VDP1 changes its frame buffers, for the console (#554, #604, #593): [`tests/vdp1_change`](tests/vdp1_change)
 writes FBCR's FCM and FCT at points in the display (lines 0 to 223) and through the V blank (0 to 38 lines after

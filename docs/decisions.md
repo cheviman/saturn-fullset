@@ -14533,3 +14533,99 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     - The installed Janus, `new_project.py`, `janus_check.py`, `emu_licenses_test.py`, `lost_gpu.py` and `compress.py --old-mask` pass on Windows.
     - Linux (WSL): the same 692 hashes as Windows; the docs check and its control, `compress.py`, `mic3d_model.py` and its controls, chevoz with its window and `no_audio_library.py` exit 0. The WSL copy's SDL and imgui must be clean clones: copied from the Windows tree they carry the applied patches and CRLF, and `git apply`'s check fails.
   - **Not run:** macOS; the 0.1 package's build of EMBER TIDE on the three platforms (#664); the far mountain's tip Sebas saw on J-889, not found on the native.
+
+### The VDP1 takes the console's time for every part (#524, 18-12-2026)
+
+
+- **The VDP1 takes the console's time for every part** (18-12-2026, #524; it replaces "What the disc didn't draw costs its
+  table only" in the decision of 06-12 above, and `Vdp1::_partTimed` is gone).
+  - **The figures.** `vdp1_timing_parts` 0.1.0 on the SAROO console, 18-12-2026: 72 lists, three runs each, transcribed
+    from Sebas's photos into `sdk/tests/vdp1_timing.py`'s PARTS_CONSOLE. The transcription was checked: every figure is a
+    multiple of the FRT's 8 cycles, the runs of a case are within a pass of the poll loop, the cycles over the reads give
+    that pass (about 100), and the 72 cases left the dots their shapes cover. The four cases #428's disc has too come
+    within 16 cycles of its figures.
+  - **The fit** is over both discs together, 113 lists, keeping the worst case's miss smallest (`vdp1.h` has each constant
+    with the cases it comes from). In cycles:
+
+    | What | Cost |
+    |---|---|
+    | a polygon, a sprite of any kind, a line or polyline, on top of its table | 56.0, 64.5, 42.0 |
+    | a line walked, and each of its dots | 11.25 and 1.207 |
+    | a dot in an 8-bit frame buffer | 1.112 |
+    | a dot read before it is written: shadow, half-transparency, MSB on | 8.313 |
+    | a quad's line of 8 and of 16 dots, more than that: polygon; sprite | 8.1, 4.9; 12.4, 9.7 |
+    | a character drawn narrower: each dot passed over, each dot drawn after one | 1.015 and 2.035 |
+    | Gouraud, the part and each line | 18.9 and 4.5 |
+    | a line wholly outside the area, a quad's and a line command's | 20.0 and 5.3 |
+    | coming into the area, leaving it; at the user window's edges; stopped by an end code | 5.7, 4.1; 6.1; 3.5 |
+
+  - **What the console said, against what was assumed:**
+    - Scaled and distorted sprites cost what a normal one does. Enlarging costs the dots drawn.
+    - Drawing a character narrower costs more than drawing it whole: 64 dots drawn 32 wide take 9,502 cycles a part
+      against 5,729. High speed shrink to half takes 3,266. Rows left out cost nothing.
+    - Double interlace saves nothing: the lines it doesn't write are walked.
+    - Transparent dots, mesh and ECD cost nothing and save nothing. The second end code does end the line.
+    - User clipping inside the window clips as the system area does. Outside the window the whole line is walked.
+    - MSB on costs what shadow does, six times a plain polygon.
+  - **Refitting #428's cases with the new ones** moved its constants: a part was 19.3, a line 12.17 and a dot 1.2027.
+    POLY_32, which no rule fitted, is now within the grain. The model in which a line takes the longer of two straight
+    times is gone: with it the sprite's 8, 16 and 32 dots didn't all fit.
+  - **The misses**, printed and not compared (`NOT_COMPARED`): RIGHT_PC1 (3.2 a line over, as in #428), POLY_SHX and
+    DST_SHX (13 and 15 a part over, 0.2 %), SCL_W8_M5 and SCL_W8_M5HS (0.33 a line under, 0.4 and 0.6 %).
+  - **What stays `//?`:** sprites shrunk by less than half, other widths, and lines of 9 to 31 dots but 16 are
+    interpolated (#898). perf_meter's lists (#607) aren't explained: its 16-dot polygons take 549 cycles on the console
+    and POLY_16's take 640 on the same console.
+  - **What the figures uncovered: V-Blank-OUT's interrupt** (#899, the entry below). With the new costs alone Sega Rally
+    lost its car at 2700, 450 of its drawings cut up to 2710, and Virtua Cop's attract had 23 cut. Their lists in VRAM
+    fit in the two fields between changes (583,023 cycles, and 621,475 to 708,904). With #899 the car is there and no
+    Virtua Cop drawing is cut up to 2720. `//?` Virtua Cop writes FBCR inside the blank, so #899 reaches it some other
+    way, not traced.
+  - **Checked** on Windows (the discs on BIOS 1.01a (U), the games on 1.00a (U)):
+    - `vdp1_timing.py`: 39 of 41 lists within the console's grain; `--parts`: 67 of 72, every dot count exact;
+      `--parts --control` is caught. The emulator before fails 59 lines of `--parts`.
+    - `emu/tests/vdp1/draw_time.cpp` (0.4.0) checks both discs' lists; on the old costs 56 of its checks fail.
+    - The games A/B, 12 games, 45 frames, 23cab323 against this change and #899: 36 identical, 9 differ, each looked at:
+      - Daytona's race at 9000, Daytona CCE at 2700 and 3600, Sonic 3D at 2700 and 3600, Virtua Fighter 2 at 2700 and
+        X-Men vs. Street Fighter at 2700: the same scene at another moment. X-Men vs. Street Fighter at 3600 is a fight
+        of its demo where it was a black screen.
+      - **Virtua Cop at 2700 lacks part of its background, and so does 2708**; the even frames from 2692 to 2706 but 2700
+        have it whole. `//?` 3 of its 540 drawings of over 300 parts up to 2720 walk a list that ends early. The game may
+        write it once the drawing before has ended, so a VDP1 a little slow, or a CPU, would show this way. Its lists have
+        81 to 91 sprites shrunk by less than half, whose time is not measured (#898). No capture of the console says
+        whether it drops them too.
+    - Daytona USA with the race's script at 2400, 3300, 4000, 5500, 6500, 7000, 8000 and 9000: six of the eight
+      identical, 6500 and 9000 the same scene at another moment, the textures whole. `//?` Compared with the native before,
+      not with a video of the console: #524's last point stays open for it.
+  - **libmic3d's mode discs changed with it.** At the console's figures their scene takes 530,629 cycles in mode 15 and
+    988,611 in mode 23, more than a field, so the change at every field cut the last parts in 18 checks. The
+    single-density modes now change the frame buffers when the list is drawn (`vdp1_sync_interval_set(-1)`, as
+    `clear_rows.c` did). In double density each field needs its own list in one field, so at 640 and 704 dots the near
+    floor is left out (566,472 of mode 14's 713,005 cycles) and the six orthographic discs of those modes, the floor
+    alone, are gone. `//?` No disc tests a face cut by the near plane in those modes now.
+    `modes.py` passes with its controls, and so do `mic3d.py` (three frames, seven near cases) and `subdivide.py`.
+  - **For a game:** a 64x64 character drawn whole is 5,750 cycles, drawn 32 wide 9,520 and with high speed shrink 3,280.
+    Shadow, half-transparency and MSB on are 34,860. The table is in `sdk/README.md`.
+  - **Linux** (WSL): ctest 79 of 79, and both timing discs' checks with the same figures as Windows.
+  - **Not run:** macOS; `vdp1_timing_parts` a second time on the console; the SDK's other discs against their frames before.
+
+### V-Blank-OUT's interrupt comes in the blank's last line, before the VDP1 takes FBCR (#899, 18-12-2026)
+
+- **What was wrong.** The native raised the interrupt on the cycle line 0 starts, after taking FBCR for the change
+  (#554), so FCM and FCT written as the handler starts waited a whole field.
+- **What the console had already said** (#604 and #554 above): Janus's V-Blank-OUT callback read VCNT 511, the blank's
+  last line, in `3-604 fieldsctl`, and a write at VCNT 511 is that blank's change. The native runs 457 cycles from the
+  interrupt to the first read of VCNT after it, so the console raises it at least about that long before line 0.
+- **How it showed** (#524). Sega Rally writes FBCR = 3 about 210 cycles after the interrupt, and ENDR at V-Blank-IN if
+  CEF is still 0. A field late, its list had 406,630 cycles; the one at frame 2700 takes 583,023. 450 drawings were cut
+  up to 2710, the car among what was missing. While those sprites cost nothing on the native it didn't show.
+- **What changed.** The interrupt, and the SCU DMA start factor that is the same signal, are an event of their own
+  (`EV_VBLANK_OUT_IRQ`) at the start of the blank's last line. TVSTAT's VBLANK and ODD, timer 0's clear, the INTBACK's
+  collection and the FBCR the change takes stay at line 0, where `vdp1_change` measured VBLANK and FBCR. The save state
+  goes to 42.
+  - `//?` Where in the line isn't measured: 457 cycles to a line before line 0. Sega Rally's car needs more than 200 and
+    is there with 540, 1,400 and the whole line. A disc that reads the counters first thing in the handler gives it.
+- **Checked:** `emu/tests/vdp1/change_time.cpp` 0.2.0 writes FBCR from the handler: on the last line, and that blank's
+  change; with the interrupt at line 0 again both checks fail. `event_cycle.cpp` takes the DMA's new line.
+  `vdp1_change.py` and its control, `fields.py` and its control, `sync.py`, `pong.py`, `primitives.py`,
+  `clear_probe.py --rows` (the double-density rows #554 once broke), `perf_meter.py` and `vdp1_callback.py --set all`
+  pass on Windows. The games are #524's A/B above.

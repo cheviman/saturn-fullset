@@ -251,6 +251,9 @@ static const int32_t scene_ortho_cases[] = {
 // scene_near_cases, across the near plane and cut by the guard planes too; with MIC3D_MODE_ORTHO it draws the floor
 // alone with the orthographic camera, row SCENE_MODE_ORTHO_CASE of scene_ortho_cases. SCENE_MODE_ORTHO_MODES lists
 // those discs' modes: one for each screen size and shape of dot, and one whose dots the exclusive monitor doubles.
+// Neither draws the floor at 640 and 704 dots in double-density interlace, where its list doesn't fit in the one field
+// it has (#524, mode.h's mode_near_floor): the orthographic disc's alone took 775,843 VDP1 cycles in mode 17.
+//? So no disc tests a face cut by the near plane in those modes; a smaller floor would.
 #define SCENE_MODE_NEAR_CASE 0
 #define SCENE_MODE_ORTHO_CASE 5
 #define SCENE_MODE_CASE_FIELDS 4
@@ -333,7 +336,7 @@ static const uint8_t scene_mode_cases[] = {
 	1, 3, 2, 3,
 };
 static const uint8_t scene_mode_ortho_modes[] = {
-	0, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23, 26, 34, 36, 43, 45, 52, 54, 61, 63,
+	0, 2, 3, 5, 6, 8, 9, 11, 12, 15, 18, 21, 26, 34, 36, 43, 45, 52, 61,
 };
 
 // mic3d_mode_late (#111) sets mode SCENE_MODE_LATE_FIRST, draws SCENE_MODE_LATE_FRAMES frames in it and then sets
