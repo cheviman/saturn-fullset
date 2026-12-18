@@ -7,12 +7,14 @@
  *                  out by its bounding sphere; the big meshes are worked out by both SH-2s, their points and their
  *                  faces (render_cpus_set's RENDER_CPUS_SPLIT, mesh by mesh, #871); A turns the split off and on, to
  *                  see what the slave gives. The top of the screen reads the frame rate, the polygons the last frame drew
- *                  and which CPUs; Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
+ *                  and which CPUs, and under them the render's mean time a frame on each SH-2 over the same second
+ *                  (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      17-12-2026
- *    Modified:     17-12-2026 (0.2.0: the faces split too, the command lists' check discs, #871)
+ *    Modified:     18-12-2026 (0.2.1: the means' row, a second's mean of each SH-2's render time, #871);
+ *                  17-12-2026 (0.2.0: the faces split too, the command lists' check discs, #871)
  *    Author:       Sebastian Toyos
  */
 
@@ -144,6 +146,9 @@ static void _field_count(void *work);
 static uint32_t _list_hash(uint32_t commands);
 #endif
 static void _title_print(void);
+#ifndef DEMO_CLOCK_FRAMES
+static void _mean_print(render_cpus_t cpus, uint32_t frames, uint32_t master_us, uint32_t slave_us);
+#endif
 static void _model_make(demo_model_t *model, const mesh_t *source, fix16_vec3_t *normals, uint32_t capacity);
 static bool _model_seen(const demo_model_t *model, const fix16_mat43_t *world);
 static void _cue_tables_put(void);
@@ -270,6 +275,11 @@ main(void)
 	uint32_t window_start = _fields;
 	cpu_perf_t master_time;
 	bool readout_due = true;
+	// The means' sums (demo3d.h's DEMO_MEAN_ROW): the frames of the window drawn the way the CPUs are set now, and
+	// the render's microseconds on each SH-2 in them.
+	uint32_t mean_frames = 0;
+	uint32_t mean_master_us = 0;
+	uint32_t mean_slave_us = 0;
 
 	_title_print();
 
@@ -294,6 +304,9 @@ main(void)
 			window_frames = 0;
 			window_start = now;
 			readout_due = true;
+			mean_frames = 0;
+			mean_master_us = 0;
+			mean_slave_us = 0;
 			// The title's rows go: the screen is the scene and the readout from here on.
 			dbgio_printf("\x1b[2J");
 		}
@@ -302,6 +315,10 @@ main(void)
 			cpus = (cpus == RENDER_CPUS_SPLIT) ? RENDER_CPUS_MASTER : RENDER_CPUS_SPLIT;
 			render_cpus_set(cpus);
 			readout_due = true;
+			// The mean starts again: a window mixing both ways would average neither.
+			mean_frames = 0;
+			mean_master_us = 0;
+			mean_slave_us = 0;
 		}
 
 #ifdef DEMO_CLOCK_FRAMES
@@ -382,6 +399,12 @@ main(void)
 		window_frames++;
 		const uint32_t window_fields = _fields - window_start;
 
+		if (!holding) {
+			mean_frames++;
+			mean_master_us += master_us;
+			mean_slave_us += slave_us;
+		}
+
 		if (!holding && (window_fields >= DEMO_WINDOW_FIELDS)) {
 			// Frames a second, in tenths: the window's frames over its fields, times the fields a second.
 			const uint32_t fps_tenths = (window_frames * rate * TENTHS) / window_fields;
@@ -389,7 +412,17 @@ main(void)
 			dbgio_printf(AT(DEMO_TEXT_ROW, DEMO_TEXT_COL) "FPS %2lu.%lu  POLYS %4lu  %s",
 			    (unsigned long)(fps_tenths / TENTHS), (unsigned long)(fps_tenths % TENTHS),
 			    (unsigned long)polygons, (cpus == RENDER_CPUS_SPLIT) ? "SPLIT " : "MASTER");
+			_mean_print(cpus, mean_frames, mean_master_us, mean_slave_us);
 			dbgio_flush();
+			RECORD[DEMO_W_MEAN_FRAMES] = mean_frames;
+			RECORD[DEMO_W_MEAN_MASTER_US] = mean_master_us;
+			RECORD[DEMO_W_MEAN_SLAVE_US] = mean_slave_us;
+			RECORD[DEMO_W_SHOWN_FRAMES] += mean_frames;
+			RECORD[DEMO_W_SHOWN_MASTER_US] += mean_master_us;
+			RECORD[DEMO_W_SHOWN_SLAVE_US] += mean_slave_us;
+			mean_frames = 0;
+			mean_master_us = 0;
+			mean_slave_us = 0;
 			// The text's DMA goes at the next V-blank-in (the hires sample's readout).
 			vdp2_sync();
 
@@ -402,6 +435,10 @@ main(void)
 			// which CPUs work.
 			dbgio_printf(AT(DEMO_TEXT_ROW, DEMO_TEXT_COL) "FPS --.-  POLYS %4lu  %s",
 			    (unsigned long)polygons, (cpus == RENDER_CPUS_SPLIT) ? "SPLIT " : "MASTER");
+			if (!holding) {
+				// Covers the means of the other way after A, and comes back after the meter's rows go.
+				_mean_print(cpus, 0, 0, 0);
+			}
 			dbgio_flush();
 			vdp2_sync();
 			readout_due = false;
@@ -433,6 +470,9 @@ main(void)
 		(void)readout_due;
 		(void)meter_shown;
 		(void)meter_frames;
+		(void)mean_frames;
+		(void)mean_master_us;
+		(void)mean_slave_us;
 #endif
 	}
 }
@@ -475,6 +515,26 @@ _title_print(void)
 	dbgio_printf(AT(DEMO_TITLE_LINE2_ROW, DEMO_TITLE_LINE2_COL) " libmic3d  gamemath  two SH-2s ");
 	dbgio_printf(AT(DEMO_TITLE_LINE3_ROW, DEMO_TITLE_LINE3_COL) " START flies  A splits  Y meter ");
 }
+
+#ifndef DEMO_CLOCK_FRAMES
+// The means' row (demo3d.h's DEMO_MEAN_ROW): the render's mean microseconds a frame on the master (M) and on the
+// slave (S) over frames frames (FR), each rounded down; dashes with no frame. With the master alone the slave does
+// none of the render (its time isn't read), so it shows a dash and not a 0 it didn't measure. Every way is the same
+// width, so each covers what was there.
+static void
+_mean_print(render_cpus_t cpus, uint32_t frames, uint32_t master_us, uint32_t slave_us)
+{
+	if (frames == 0) {
+		dbgio_printf(AT(DEMO_MEAN_ROW, DEMO_TEXT_COL) "AVG US  M -----  S -----  FR --");
+	} else if (cpus == RENDER_CPUS_SPLIT) {
+		dbgio_printf(AT(DEMO_MEAN_ROW, DEMO_TEXT_COL) "AVG US  M %5lu  S %5lu  FR %2lu",
+		    (unsigned long)(master_us / frames), (unsigned long)(slave_us / frames), (unsigned long)frames);
+	} else {
+		dbgio_printf(AT(DEMO_MEAN_ROW, DEMO_TEXT_COL) "AVG US  M %5lu  S     -  FR %2lu",
+		    (unsigned long)(master_us / frames), (unsigned long)frames);
+	}
+}
+#endif
 
 // A whole number of units in fix16.
 static fix16_t

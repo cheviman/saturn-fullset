@@ -25,6 +25,12 @@ mesh by mesh, #871).
   `--.-`, as the frame rate doesn't belong in the checked frame.
 - `SPLIT` or `MASTER` says which CPUs work the meshes out: split, the meshes of 36 points or more (the ground's tiles
   and the rings) give the slave half their points and half their faces, the rest stay on the master.
+- `AVG US  M 15446  S  1855  FR 30`, under it from the hold's end (#871): the render's mean time a frame in
+  microseconds, on the master (`M`, from the first mesh to `render_end`, so its wait for the slave's share too) and on
+  the slave (`S`, a dash with the master alone), over the frames (`FR`) of the same second `FPS` reads. One frame's
+  time swings 15-20 ms on the console, so libmeter's rows, one frame's, can't tell the two ways apart; this row can,
+  in one photo of each. After A it shows dashes, then the mean of the frames drawn the new way only. `demo3d.py`
+  checks the row against the record.
 - **A** turns the slave's share off and on, to see what the second SH-2 gives.
 - **Y** shows and hides libmeter's rows (`perf_meter.h`): where each frame's time goes on both SH-2s and the VDP1,
   and the memory.
