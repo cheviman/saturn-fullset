@@ -515,11 +515,9 @@ def run_doxygen(doxygen, out, inputs, mainpage, problems, copies):
 		"HTML_EXTRA_STYLESHEET": " ".join(f'"{(awesome / n).as_posix()}"' for n in
 			("doxygen-awesome.css", "doxygen-awesome-sidebar-only.css")),
 		"LAYOUT_FILE": f'"{(DOCS / "DoxygenLayout.xml").as_posix()}"',
-		# The XML is what examples() reads: every function's documentation as Doxygen parsed it.
-		"GENERATE_XML": "YES",
-		"XML_OUTPUT": "xml",
-		"XML_PROGRAMLISTING": "NO",
 	}
+	# The XML is what examples() reads: every function's documentation as Doxygen parsed it (#44).
+	settings.update({"GENERATE_XML": "YES", "XML_OUTPUT": "xml", "XML_PROGRAMLISTING": "NO"})
 	config = f'@INCLUDE = "{(DOCS / "Doxyfile").as_posix()}"\n' + "".join(f"{k} = {v}\n" for k, v in settings.items())
 	(out / "Doxyfile.build").write_text(config, encoding="utf-8")
 	done = subprocess.run([doxygen, (out / "Doxyfile.build").as_posix()], cwd=ROOT, capture_output=True, text=True)
