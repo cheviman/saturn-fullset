@@ -180,9 +180,8 @@ gives every face its centre's. An obelisk's side (220 units high) and the flat v
 wide) cross in depth, and frame to frame either came first, so the ground covered the foot in one frame and not the
 next: the console's T-889 and J-889 runs, the obelisk on the right as the flight reaches it. A ring dips 9 units into
 the valley and its lowest segment swapped with it the same way. The obelisks and the rings are now sorted by their
-nearest corner (`DEMO_STANDING_SORT`, `main.c`'s `_model_sort_set`, copies of their faces since satasset writes every
-face with the centre's sort, #894), so the ground they stand on never sorts in front of them; the pyramids, the crystals
-and the ground keep the centre.
+nearest corner (`DEMO_STANDING_SORT` in `CMakeLists.txt`, given to satasset with their assets' `SORT`, #894), so the
+ground they stand on never sorts in front of them; the pyramids, the crystals and the ground keep the centre.
 
 Measured on the native, the same check as above (8x8 blocks that differ from the frames before and after by over 40),
 against the disc before it:

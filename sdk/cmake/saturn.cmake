@@ -7,9 +7,9 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.18.0
+# Version:      0.19.0
 # Created:      17-11-2026
-# Modified:     12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -156,7 +156,12 @@
 #   	[THRESHOLD <1-255>]               # font from a TTF/OTF at LEVELS 2: the coverage from which a dot is on (128)
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
 #   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
-#   	[RATE <hz>] [CHANNELS 1|2])       # qoa: the most its rate and its channels may be (default 44100 and 2)
+#   	[RATE <hz>] [CHANNELS 1|2]        # qoa: the most its rate and its channels may be (default 44100 and 2)
+#   	[SORT <type>]                     # mesh: every face's sort type, a libmic3d sort_type_t name: SORT_TYPE_MIN
+#   	                                  # (its nearest corner), SORT_TYPE_MAX (its farthest), SORT_TYPE_CENTER (the
+#   	                                  # default, corners A and C) or SORT_TYPE_BFR (render.c sorts it as CENTER)
+#   	[SORT_MATERIAL <material> <type>...]) # mesh: the faces of a material (usemtl, a glTF material's name) with
+#   	                                  # their own sort type, over SORT's; a material the model hasn't fails (#894)
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -1137,8 +1142,8 @@ function(saturn_target_compile)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS" "FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;CHANNELS"
-		"LANGUAGES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
+		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;CHANNELS;SORT" "LANGUAGES;SORT_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -1193,6 +1198,25 @@ function(saturn_add_asset name source)
 	endif()
 	if(arg_CHANNELS)
 		list(APPEND _options --channels ${arg_CHANNELS})
+	endif()
+	if(arg_SORT)
+		list(APPEND _options --sort ${arg_SORT})
+	endif()
+	# SORT_MATERIAL's pairs, each a material and its type: satasset checks the names, the pairs are counted here.
+	list(LENGTH arg_SORT_MATERIAL _count)
+	math(EXPR _odd "${_count} % 2")
+	if(_odd)
+		message(FATAL_ERROR "saturn_add_asset(${name}): SORT_MATERIAL takes pairs, a material and its sort type")
+	endif()
+	# By index, not while(list): a material named OFF or 0 would end a while.
+	if(_count GREATER 0)
+		math(EXPR _last "${_count} - 2")
+		foreach(_i RANGE 0 ${_last} 2)
+			math(EXPR _j "${_i} + 1")
+			list(GET arg_SORT_MATERIAL ${_i} _material)
+			list(GET arg_SORT_MATERIAL ${_j} _sort)
+			list(APPEND _options --sort-material ${_material} ${_sort})
+		endforeach()
 	endif()
 	# A font and strings read the font's characters too; strings, every language's PO file. satasset refuses an
 	# option its format doesn't take, but not a file, so these are checked here.
