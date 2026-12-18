@@ -5,9 +5,10 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
               with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.1
+Version:      0.2.2
 Created:      12-12-2026
-Modified:     17-12-2026 (0.2.1: refuses when a licence file of third-party code the emulator links is missing, #873),
+Modified:     18-12-2026 (0.2.2: the zip's dates can't be in the future in any zone, #886),
+              17-12-2026 (0.2.1: refuses when a licence file of third-party code the emulator links is missing, #873),
               13-12-2026 (0.2.0: chevoz, the window, beside the headless, #739; Linux's glibc ceiling, #723; Linux's gdb dynamic: the glibc component only for a static
               one)
 Author:       Sebastian Toyos
@@ -102,6 +103,12 @@ TOOLCHAIN_PACKAGES = [
 ]
 # The tarball extensions crosstool-ng fetches (scripts/functions' CT_GetFile tries them in this order).
 TARBALL_EXTENSIONS = (".tar.xz", ".tar.lzma", ".tar.bz2", ".tar.gz", ".tgz", ".zip")
+
+# A zip entry's date is a DOS date: a wall-clock time with no zone, which every unzipper (Expand-Archive, Explorer,
+# unzip) reads as its own local time. The westmost zone is UTC-12 (IANA's Etc/GMT+12), so a date this many hours
+# before the commit's UTC time is in the past for anyone, anywhere, who unpacks after the commit. Without it, west of
+# UTC the files came out in the future and a fresh project's build re-ran CMake until ninja gave up (#886).
+ZIP_WESTMOST_UTC_OFFSET_HOURS = 12
 
 # A license whose terms ask for the source with the binary: the GNU licenses. "or" alternatives that give a
 # non-copyleft choice still count, since we don't say which one we take.
@@ -428,12 +435,20 @@ def write_licenses_md(stage, components):
 
 # ---- the archive ----
 
+def zip_date(mtime):
+	"""The DOS date every zip entry gets: the commit's UTC time moved back to the westmost zone (#886)."""
+	when = datetime.datetime.fromtimestamp(mtime, datetime.timezone.utc)
+	when -= datetime.timedelta(hours=ZIP_WESTMOST_UTC_OFFSET_HOURS)
+	return when.timetuple()[:6]
+
+
 def make_archive(stage, out_file, kind, mtime):
-	"""Entries sorted, every date the commit's: the same stage gives the same archive."""
+	"""Entries sorted, every date the commit's (the zip's moved back by zip_date): the same stage gives the same
+	archive."""
 	root = stage.name
 	entries = sorted(walk_files(stage))
 	if kind == "zip":
-		date = datetime.datetime.fromtimestamp(mtime, datetime.timezone.utc).timetuple()[:6]
+		date = zip_date(mtime)
 		with zipfile.ZipFile(out_file, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
 			for rel in entries:
 				info = zipfile.ZipInfo(f"{root}/{rel}", date_time=date)
