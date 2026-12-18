@@ -4,9 +4,11 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.8.3
+ *    Version:      0.8.4
  *    Created:      30-11-2026
- *    Modified:     17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
+ *    Modified:     18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as
+ *                  the tile map's);
+ *                  17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
  *                  TileMapAsset lists);
  *                  14-12-2026 (0.8.2: #604 the change at VBLANK-OUT, the Pong at 60, #593 the erase back);
  *                  13-12-2026 (0.8.1: a doc comment for every public name, #44);
@@ -486,7 +488,8 @@ extern int measureText(const char *text);
  *     #include <text.h>
  *     #include "letters.h"
  *     static const text_font_t letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
- *     const Font font = loadFont(&letters_font, letters_palette, 1);
+ *     static Font font;
+ *     void startTitle(void) { font = loadFont(&letters_font, letters_palette, 1); }
  *
  * @param font The font data, as TEXT_FONT makes it; it stays where it is while the font is used.
  * @param palette The font's 16 colours.
@@ -614,7 +617,8 @@ typedef enum Flip {
  *
  *     #include "car.h"
  *     static const SpriteAsset car_asset = SPRITE_ASSET(car, CAR);
- *     const Sprite car_sprite = loadSprite(&car_asset);
+ *     static Sprite car_sprite;
+ *     void startRace(void) { car_sprite = loadSprite(&car_asset); }
  *
  * @param asset The sheet; its data isn't read after this call.
  * @return The loaded sprite, with its VDP1 VRAM offset and its colours.
@@ -932,7 +936,8 @@ typedef struct Sound {
  *
  *     #include "jump.h"
  *     static const SoundAsset jump_asset = SOUND_ASSET(jump, JUMP);
- *     const Sound jump_sound = loadSound(&jump_asset);
+ *     static Sound jump_sound;
+ *     void startSounds(void) { jump_sound = loadSound(&jump_asset); }
  *
  * @param asset The sound to load; its data isn't read after this call.
  * @return The loaded sound, ready to play.
@@ -1058,7 +1063,8 @@ typedef struct Music {
  *
  *     #include "stage1.h"
  *     static const MusicAsset stage1_asset = MUSIC_ASSET(stage1, STAGE1);
- *     const Music stage1_music = loadMusic(&stage1_asset);
+ *     static Music stage1_music;
+ *     void startStage1(void) { stage1_music = loadMusic(&stage1_asset); }
  *
  * @param asset The song to load; its data isn't read after this call.
  * @return The loaded music, ready to play.

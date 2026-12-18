@@ -339,15 +339,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
    ```
 
-   `tile_map_example.py` compiles `game2d.h`'s `loadTileMap` example as written, at file scope, beside a tile map
-   satasset converted with the same symbol, and checks that `TileMapAsset`'s comment lists every name satasset's
-   header for it declares and that no tile map example passes one of them (#855). Its control is `game2d.h` before
-   #855, whose example named its `TileMap` `level_map`, satasset's array of the map's pattern names:
+   `tile_map_example.py` compiles each of `game2d.h`'s load examples (`loadTileMap`, `loadSprite`, `loadSound`,
+   `loadMusic`, `loadFont`) as written, at file scope, beside an asset satasset converted with the symbol its
+   `#include` names, with the include folders a program with `LIBRARIES game2d` gets from the Janus stage
+   (`build/sdk/janus`); the song needs a program's sound driver image. It also checks that `TileMapAsset`'s comment
+   lists every name satasset's header for a tile map declares and that no tile map example passes one of them (#855,
+   #875). Its controls are `game2d.h` before #875, whose sprite, sound, song and font examples loaded at file scope (a
+   call is no constant initializer), and before #855, whose example named its `TileMap` `level_map`, satasset's array
+   of the map's pattern names:
 
    ```
-   py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc>
+   py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc> build/sdk/janus build/sdk/samples/music/music_sound_driver.m68k/music_sound_driver.bin
+   git show a1d79343:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
+   py sdk/tests/game2d/tile_map_example.py <same four> --header <folder>/game2d.h --expect-fail "initializer element is not constant"
    git show 0621717e:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
-   py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc> --header <folder>/game2d.h --expect-fail "conflicting type"
+   py sdk/tests/game2d/tile_map_example.py <same four> --header <folder>/game2d.h --expect-fail "conflicting type"
    ```
 
    The fades and windows test (#127) draws one scene of `tests/fx/scenes.h` a disc, `fx_0` to `fx_28`: a
