@@ -5,9 +5,9 @@
  *                  the readout and the record demo3d.py reads from VDP2 VRAM. Lengths are whole units of libmic3d's
  *                  world (fix16 1.0), the units make_models.py writes the models in; angles are angle_t steps,
  *                  65536 a turn; times are fields (V-blanks).
- *    Version:      0.1.5
+ *    Version:      0.1.6
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.1.5: DEMO_RING_HEIGHT, the rings over the ground, #893; 0.1.4: DEMO_STANDING_SORT, the obelisks and rings by their nearest corner, #893; 0.1.3: #871's means' rows merged with DEMO_VDP1_INTERVAL, #889; 0.1.2: the means' row
+ *    Modified:     18-12-2026 (0.1.6: DEMO_STANDING_SORT moved to CMakeLists.txt, the obelisks' and rings' assets, #894; 0.1.5: DEMO_RING_HEIGHT, the rings over the ground, #893; 0.1.4: DEMO_STANDING_SORT, the obelisks and rings by their nearest corner, #893; 0.1.3: #871's means' rows merged with DEMO_VDP1_INTERVAL, #889; 0.1.2: the means' row
  *                  over a whole turn, DEMO_PATH_TURN and the run's words; 0.1.1: the means' row and its record words,
  *                  #871; 0.1.1 on #889's branch: DEMO_VDP1_INTERVAL)
  *    Author:       Sebastian Toyos
@@ -116,16 +116,6 @@
 #define DEMO_RING_SPIN		160
 #define DEMO_RING_PHASE		0x1000
 #define DEMO_RING_HEIGHT	90
-// How the obelisks' and the rings' faces are sorted (mic3d/types.h's sort_type_t): by their nearest corner. libmic3d
-// draws a frame's faces far to near by one depth each, and satasset gives every face its centre's (the mean of
-// corners A and C). An obelisk's side, 220 units high, and the flat valley's face in front of its foot, 100 wide, then
-// cross in depth, and frame to frame either can come first: the ground covered the foot in one frame and not the next
-// (#893; the console's T-889 and J-889 runs, the obelisk on the right). A ring's lowest segment, 11 units over the
-// valley (DEMO_RING_HEIGHT), swapped with the valley face under it the same way. By its nearest corner a standing face
-// sorts in front of the ground it stands on, the whole foot shown. The pyramids and the crystals keep the centre: the pyramids stand on the hills, which must still cover
-// what is behind them, and the crystals float over them. The ground keeps it too: by its farthest corner a hill's big
-// face went behind a far ring and the ring showed through it (#893's measurements, README.md).
-#define DEMO_STANDING_SORT	SORT_TYPE_MIN
 // The pyramids: DEMO_PYRAMIDS_OUT outside the path at DEMO_PYRAMID_OUT_RADIUS and DEMO_PYRAMIDS_IN inside it at
 // DEMO_PYRAMID_IN_RADIUS, evenly round, the inner ones turned DEMO_PYRAMID_IN_PHASE from the outer; their feet are at
 // y = 0 and the hills cover what is under the ground there.

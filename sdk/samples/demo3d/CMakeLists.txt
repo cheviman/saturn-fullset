@@ -6,9 +6,10 @@
 #               janus check: the frame in the hold under the title (README.md). In the SDK's tree it also builds the
 #               checks of #871 (demo3d.py): the command lists' discs, split, alone and their control, and the A/B's
 #               placement discs.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      17-12-2026
-# Modified:     17-12-2026 (0.2.0: the lists' discs and the placement discs, #871; 0.2.1: the cache's control)
+# Modified:     18-12-2026 (0.2.2: the obelisks and rings converted with DEMO_STANDING_SORT, #894);
+#               17-12-2026 (0.2.0: the lists' discs and the placement discs, #871; 0.2.1: the cache's control)
 # Author:       Sebastian Toyos
 
 # On its own, the project and the installed Janus; in the SDK's tree, sdk/CMakeLists.txt has done both.
@@ -31,6 +32,19 @@ foreach(_x 0 1 2 3)
 		list(APPEND _models ground${_x}${_z})
 	endforeach()
 endforeach()
+
+# How the obelisks' and the rings' faces are sorted (mic3d/types.h's sort_type_t, satasset's SORT): by their nearest
+# corner. libmic3d draws a frame's faces far to near by one depth each, and satasset gives every face its centre's
+# unless told otherwise (the mean of corners A and C). An obelisk's side, 220 units high, and the flat valley's face in
+# front of its foot, 100 wide, then cross in depth, and frame to frame either can come first: the ground covered the
+# foot in one frame and not the next (#893; the console's T-889 and J-889 runs, the obelisk on the right). A ring's
+# lowest segment, 11 units over the valley (demo3d.h's DEMO_RING_HEIGHT), swapped with the valley face under it the
+# same way. By its nearest corner a standing face sorts in front of the ground it stands on, the whole foot shown. The
+# pyramids and the crystals keep the centre: the pyramids stand on the hills, which must still cover what is behind
+# them, and the crystals float over them. The ground keeps it too: by its farthest corner a hill's big face went
+# behind a far ring and the ring showed through it (#893's measurements, README.md).
+set(DEMO_STANDING_SORT SORT_TYPE_MIN)
+set(_standing obelisk ring)
 
 # The cull's control (demo3d.py --cull): the same demo with its clock counted in frames drawn, not in fields, so a frame
 # count is the same picture whatever the frame rate, with the cull and without it.
@@ -136,6 +150,10 @@ endif()
 
 foreach(_disc IN LISTS _discs)
 	foreach(_model IN LISTS _models)
-		saturn_add_asset(${_disc} models/${_model}.obj FORMAT mesh)
+		set(_sort "")
+		if(_model IN_LIST _standing)
+			set(_sort SORT ${DEMO_STANDING_SORT})
+		endif()
+		saturn_add_asset(${_disc} models/${_model}.obj FORMAT mesh ${_sort})
 	endforeach()
 endforeach()

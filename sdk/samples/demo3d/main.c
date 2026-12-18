@@ -11,9 +11,9 @@
  *                  whole turn of the path (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.6
+ *    Version:      0.2.7
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
+ *    Modified:     18-12-2026 (0.2.7: the obelisks' and rings' sort from their assets, _model_sort_set gone, #894; 0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
  *                  #891; 0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
  *                  means' row averages a whole turn of the path, #871; 0.2.1: the means' row, a second's mean of each
  *                  SH-2's render time, #871; 0.2.1 on #889's branch: the VDP1's variable interval, a list drawn once
@@ -128,11 +128,6 @@ static fix16_vec3_t _obelisk_normals[OBELISK_POLYGONS];
 static fix16_vec3_t _pyramid_normals[PYRAMID_POLYGONS];
 static fix16_vec3_t _ring_normals[RING_POLYGONS];
 static fix16_vec3_t _crystal_normals[CRYSTAL_POLYGONS];
-// The obelisk's and the ring's faces with DEMO_STANDING_SORT (_model_sort_set): satasset's are const and all of one sort.
-//? satasset writes every face SORT_TYPE_CENTER (tools/asset/model.c MESH_SORT_TYPE), with no way to ask for another:
-//? a model that needs one copies its faces as here, #894.
-static polygon_t _obelisk_polygons_sorted[OBELISK_POLYGONS];
-static polygon_t _ring_polygons_sorted[RING_POLYGONS];
 
 static demo_model_t _ground[DEMO_GROUND_TILES];
 static demo_model_t _obelisk;
@@ -159,7 +154,6 @@ static void _title_print(void);
 static void _mean_print(render_cpus_t cpus, uint32_t loop, uint32_t frames, uint32_t master_us, uint32_t slave_us);
 #endif
 static void _model_make(demo_model_t *model, const mesh_t *source, fix16_vec3_t *normals, uint32_t capacity);
-static void _model_sort_set(demo_model_t *model, polygon_t *faces, sort_type_t sort_type);
 static bool _model_seen(const demo_model_t *model, const fix16_mat43_t *world);
 static void _cue_tables_put(void);
 static void _lights_set(void);
@@ -239,8 +233,6 @@ main(void)
 	_model_make(&_pyramid, &pyramid, _pyramid_normals, PYRAMID_POLYGONS);
 	_model_make(&_ring, &ring, _ring_normals, RING_POLYGONS);
 	_model_make(&_crystal, &crystal, _crystal_normals, CRYSTAL_POLYGONS);
-	_model_sort_set(&_obelisk, _obelisk_polygons_sorted, DEMO_STANDING_SORT);
-	_model_sort_set(&_ring, _ring_polygons_sorted, DEMO_STANDING_SORT);
 
 	// Both SH-2s from the first frame: libmic3d starts the job system on the slave (render_cpus_set). The command
 	// lists' check starts one of its discs on the master alone (CMakeLists.txt's demo3d_lists_master).
@@ -611,19 +603,6 @@ _fix16_whole(int32_t units)
 // unit vector. For a quad that is the face's normal whether or not its four corners are in one plane, and for a
 // triangle (D = C, satasset's rule) it is (C - A) x (C - B), the triangle's. make_models.py writes every face
 // counter-clockwise seen from outside, so it points out of the solid: the side flat lighting lights.
-// The model's faces with another sort type, in faces (as many as the model has): a copy of its mesh's, which satasset
-// makes const. Made once before the first frame, so the slave, which reads a split mesh's faces too, never holds an
-// older copy in its cache.
-static void
-_model_sort_set(demo_model_t *model, polygon_t *faces, sort_type_t sort_type)
-{
-	for (uint32_t i = 0; i < model->mesh.polygons_count; i++) {
-		faces[i] = model->mesh.polygons[i];
-		faces[i].flags.sort_type = sort_type;
-	}
-	model->mesh.polygons = faces;
-}
-
 static void
 _model_make(demo_model_t *model, const mesh_t *source, fix16_vec3_t *normals, uint32_t capacity)
 {
