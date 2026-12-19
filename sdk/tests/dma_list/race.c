@@ -12,7 +12,7 @@
  *                  running and has to wait for its end before it sets the level up; the copy and that field's frame
  *                  list copy are checked whole.
  *                  The control, dma_race_old, links scu_dma_transfer (old_scu_dma_race.c) and liblayer2d's send
- *                  (old_draw_list_work_bus.c) as they were at c5f69093, started unmasked. sdk/tests/dma_list.py reads
+ *                  (old_draw_list_work_bus.c) as they were at e5ddb5f8, started unmasked. sdk/tests/dma_list.py reads
  *                  what the disc writes to its debug port.
  *    Version:      0.1.0
  *    Created:      16-12-2026

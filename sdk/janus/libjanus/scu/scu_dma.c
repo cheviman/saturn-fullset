@@ -291,7 +291,7 @@ scu_dma_level_unused_get(void)
 // end. DSTA tells which: a level that reads interrupted, on standby or in operation (the flags scu_dma_level_wait
 // reads, SCU User's Manual, DSTA, pp. 48-49) has a transfer still to end, whose own end request comes after this one
 // is taken. Measured on the native (sdk/tests/dma_list, dma_stale: 200 passes a level, the stale request standing in
-// IST in all 600): 0 wrong with the check; with 6365bf5c's handlers (dma_stale_old) all 600 wrong, the wait back
+// IST in all 600): 0 wrong with the check; with da3bd122's handlers (dma_stale_old) all 600 wrong, the wait back
 // before the copy's end and the callback run with the level busy and then again at its end.
 //? That a level reads stopped in DSTA by the time its own end is taken is the native's (a transfer is stopped once
 //? its last write is made, system_bus.cpp's _scuDsta); the console isn't measured. If it read busy there, its end

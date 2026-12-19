@@ -168,7 +168,7 @@ and a measurement taken only on the native says so.
   at a time (and `sl16MapRA` and `sl16MapRB`'s 16 bytes one bit at a time), every page size and
   plane size, and a rule that gives every register it names in every line, in the sweep's order and
   in reverse, and every VDP2 register in the mixed run. The issue's title says 13; its list has 14
-  names, and all 14 needed it. These runs are on the native of commit 64dd70a; the control is the
+  names, and all 14 needed it. These runs are on the native of commit 4eac812; the control is the
   same binary with the calls off, and one old record (`slPageNbg3`'s) gave the same words again.
   The published text alone, parsed and replayed from the base state, gives the registers of all 5928
   lines; with one argument bit broken in each of the 17 runs, every run reports it.
@@ -177,22 +177,22 @@ and a measurement taken only on the native says so.
   models checked in 51,496 cases with no difference. Seven models broken in one place each miss.
   The text alone gives the 544 sprite calls and the 114 orders of `list_sort.txt`; with one bit
   turned over in each line, all 608 lines that hold a command or an order are reported (the other
-  50 say "no command"). The native is the one of commit 64dd70a. What isn't a rule is `//?`:
+  50 say "no command"). The native is the one of commit 4eac812. What isn't a rule is `//?`:
   a polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
   `SpriteBufSize` too small stops the program.
 - **`slDispSpriteHV`'s sine, cosine and rounding (#361)** are exact rules now: the two values in
   all 65535 angles that turn a sprite, and how its corners are rounded, read to 1/65536 (1080
   readings), with 320 new commands and the 117 turned ones of #271. Written again from the text
   alone, the rules give every line of the records, and five rules broken in one place each don't.
-- **The native of commit 99fb11aa (30-11-2026)**, the one #361 and what comes after it were measured
+- **The native of commit 31809f2a (30-11-2026)**, the one #361 and what comes after it were measured
   on: nine older programs (of #22, #255, #256, #306 and #271) run on it again print the same
   text and leave the same VDP1 VRAM, VDP2 VRAM and color RAM. The seven first run on the native of
   28-11-2026 leave another TVSTAT, 12787 other bytes of sound RAM and 3 of the SCSP's registers, the
   same ones in all seven: they are what the BIOS left, and came with the native's own changes of 28
-  and 29-11-2026. The native of commit 64dd70a and this one give the same hashes in every frame of
+  and 29-11-2026. The native of commit 4eac812 and this one give the same hashes in every frame of
   the one run on both. The records are differences between two runs of the same native, so none changes; the
   comparison of two IPs in `system.md` gives a few other numbers, and they are there.
-- **Round 2's last part (#250)**, on the native of commit 99fb11aa: the functions round 1 and its
+- **Round 2's last part (#250)**, on the native of commit 31809f2a: the functions round 1 and its
   sweeps showed nothing of. These are rules now, and each one gives every line of its record when it
   is written again from the text alone, and doesn't when it is broken in one place:
   - the rotation table of `slScrMatSet` in 480 cases (the coefficient address in 479, the other one
@@ -217,7 +217,7 @@ and a measurement taken only on the native says so.
   `slSetDepthTbl`, `slSetFlatColor`, `slZdspLevel`, `slPerspective` and some of `math.md`'s). Some
   sweeps stop partway (a variant SGL doesn't come back from, said in the section), and arguments are
   changed one at a time.
-- **The SBL functions and SGL's PCM (#251)**, on the native of commit 99fb11aa, with files, CD-DA
+- **The SBL functions and SGL's PCM (#251)**, on the native of commit 31809f2a, with files, CD-DA
   tracks and movies of the probe's own. The sound driver and its area map are Sega's, and only
   where they go is given. Each of the 51 functions has its record:
   - GFS's 15 functions: a model written from the text alone gives the record;
@@ -303,14 +303,14 @@ and never from what a candidate does. A difference anywhere else, or against its
   three cubes of `sdk/tests/sgl_cubes` and the list probes of #386 items 7 and 12, linked with SGL,
   hold the two addresses there and nowhere else.)
   For a program whose VDP1 VRAM changes in every frame, the spec side reads VDP1 VRAM too after
-  every frame through the native's MCP (#11) and applies the rules to each frame. Measured on the native at bb545e51: the read after 1500 frames equals
+  every frame through the native's MCP (#11) and applies the rules to each frame. Measured on the native at 165f7f9b: the read after 1500 frames equals
   the dump byte for byte; the reference against a second run of itself is EQUAL in every frame; and
   one byte changed in an END table is a DIFFER at +0x00, +0x01, +0x1E and +0x1F, a wrong address at
   +0x02 and +0x09, and no difference from +0x0A to +0x1D.
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
   (ST-058-R2), but the native's dump kept what was last written there, so they weren't compared
   until #363 was done. #363 was closed on 03-12-2026 and they are compared again: on #16's 21 discs
-  (14-12-2026, main 51fd3c29's native) they are equal in every frame from 683, read through the MCP.
+  (14-12-2026, main f983e4ae's native) they are equal in every frame from 683, read through the MCP.
 - **HCNT, 0x008-0x009 of VDP2's registers** (Sebas, 14-12-2026, #16): read only, and with EXTEN's
   EXLTEN at 0 it holds the H counter latched when the CPU last read EXTEN (ST-058-R2 section 2.5),
   so its value is the dot that read fell on: a time of the code that reads it, not a state either
@@ -319,10 +319,10 @@ and never from what a candidate does. A difference anywhere else, or against its
   cycles apart. A verdict doesn't compare timing, so these two bytes aren't compared; VCNT
   (0x00A-0x00B) is. What that lets through is a candidate whose last EXTEN read falls on another
   dot, or that never reads EXTEN, which only a program that reads HCNT back could tell; the native's
-  HCNT isn't the console's either (#786). The rule's controls (14-12-2026, main 51fd3c29's native,
+  HCNT isn't the console's either (#786). The rule's controls (14-12-2026, main f983e4ae's native,
   the reference s2 against a copy of its own run with one byte changed in every frame's register
   read and in the dump): at 0x008 or 0x009 no difference; at 0x004, 0x007, 0x00A and 0x00B a
-  DIFFER. Under it #16's 21 discs on libsgl at main 51fd3c29 are EQUAL in every frame from 683.
+  DIFFER. Under it #16's 21 discs on libsgl at main f983e4ae are EQUAL in every frame from 683.
 - **A second window's local coordinates command, words 10 and 11** (#509, Sebas, 08-12-2026): in a
   frame with two windows SGL leaves there an address of its own work area (`sgl/sprite.md`, "A
   second window's two commands"), which a program without SGL's code can't work out. In every table
@@ -339,7 +339,7 @@ request, the verdict gives the frame it starts at and how it was found. The repl
 program linked with SGL that copies a random block over both regions: its VDP2 VRAM differs from the
 reference in 19232 bytes before the replacement and in none of the 512 KB after it; with one byte of
 the replaced block flipped, it differs in exactly two, one in each region. On libsgl's discs (#362,
-05-12-2026: the records' event probe, its 21 discs built against libsgl at 9b621fac and run on that
+05-12-2026: the records' event probe, its 21 discs built against libsgl at 1129befd and run on that
 commit's native): the block is found once in each disc; after the replacement both regions equal the
 reference's in all 21; without it they differ in 5522 bytes inside the two regions (s2); and with one
 byte of the replaced block flipped, in exactly two, one in each region.

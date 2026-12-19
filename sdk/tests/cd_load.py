@@ -361,7 +361,7 @@ def control_sectors(disc, h, commands, sect):
 	if not any(cmd[3] > 1 for cmd in gets):
 		fails.append("control: no 0x63 command asked for more than 1 sector")
 	# Before #392's second change each transfer call took its TRANSFER_SECTORS with one 0x63. A control SDK from
-	# before #392's first (63de62c5) has that too; it has the busy read's commands of 2 as well.
+	# before #392's first (0e13c17f) has that too; it has the busy read's commands of 2 as well.
 	tgets = transfer_gets(commands, h)
 	counts = [cmd[3] for cmd in tgets] if tgets is not None else None
 	if counts != [h["TRANSFER_SECTORS"]] * 2:

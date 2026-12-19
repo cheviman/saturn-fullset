@@ -1,6 +1,6 @@
 # #399 on the console (spec side, round 9): one disc, run on the native as its control and on a Saturn with a SAROO, 06-12-2026.
 # The screen was read from a photo of the TV. The disc's tag "399A" was on screen. Disc SHA-256 e4b9a19f84a29d75.
-# Native: commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U).
+# Native: commit 1129befd (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U).
 #
 # Part A, before slInitSystem, with no SGL code running. Each line is one SCU level-2 DMA transfer of n bytes into sound RAM
 # (D2W 05A7F000), from work RAM-H at an address 0 mod 16 ("aligned") or 2 mod 16 ("src+2"). The registers are D2AD 101,

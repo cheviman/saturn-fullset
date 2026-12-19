@@ -1,4 +1,4 @@
-# slScrAutoDisp bank by bank, measured on the native emulator (commit 977c661d, r10-base's build) with Sega's SGL (#522):
+# slScrAutoDisp bank by bank, measured on the native emulator (commit 5ad1d480, r10-base's build) with Sega's SGL (#522):
 # one call per line, two frames after each, as records/slScrAutoDisp.txt (base state: system.md). The sweeps: VRAM-A with every
 # combination of the argument's bits 3-2, NBG2's and NBG3's colors and cell sizes and VRAMD; VRAM-B with every combination of
 # bits 1-0, NBG0's colors (codes 0-4), bit map and reduction, NBG1's colors, bit map and reduction and VRBMD, NBG0 at 16 million

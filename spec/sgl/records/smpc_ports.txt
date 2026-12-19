@@ -1,5 +1,5 @@
 # The SMPC functions: ports, INTBACK and slRequestCommand (#250)
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
 # Each line is one call in one program, with three slSynch before the next one. What it returned is all of R0 (a void function has none). "during" is
 # what the call reads and writes in the SMPC's registers (ST-169-R1's names; SF and the reads of OREG aren't here), from the native's chip-register events between a mark
 # before the call and one after it. Then come the writes of the three frames after it that the same steps without the calls don't have, and the

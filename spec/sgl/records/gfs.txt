@@ -1,5 +1,5 @@
 # GFS on a disc of the probe's own files (#251), as the probe printed it
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's GFS linked.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's GFS linked.
 # The files: byte i of file number n is (7 i + 13 (i >> 8) + n) & 255, with n and the size: A5000.BIN 1, 5000; B4096.BIN 2, 4096; C0.BIN 3, 0;
 # D1.BIN 4, 1; E204810.BIN 5, 204810; F2049.BIN 6, 2049; DIR1/SUB1.BIN 7, 3000; DIR1/SUB2.BIN 8, 2048; DIR1/DEEP/X.BIN 9, 100; DIR2/Y.BIN 10, 6144.
 # 0.BIN is the program, and ABS.TXT, BIB.TXT and CPY.TXT are there too. The folder in use is one of two tables of 24 names; GFS_Init takes 4 files.

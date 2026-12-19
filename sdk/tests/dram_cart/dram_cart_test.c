@@ -232,7 +232,7 @@ _cart_insert(enum cart_kind kind, uint32_t id)
 // The SAROO holds a read with the A-bus WAIT low while its SDRAM is busy and keeps the previous read's data on the
 // bus meanwhile (tpunix/SAROO FPGA/cachebus.v); with A0EWT at 0 the SCU takes that stale data for the
 // read the cartridge has not answered yet. The console run of #29 (08-12-2026) crashed on it, in tlsf.c's
-// "!block_is_last(block)". The control, 83546f08's dram-cart.c whose ASR0 was 0x23301FF0, must fail the first check.
+// "!block_is_last(block)". The control, 904837ad's dram-cart.c whose ASR0 was 0x23301FF0, must fail the first check.
 static void
 _check_abus(const char *name)
 {

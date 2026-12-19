@@ -37,9 +37,9 @@
 // the list to cover with polygons before it draws anything else (p. 49), so the blank erases ERASE_LINES lines, under
 // those 183, and the list opens with a polygon over the rest. Its colour is 0000H, the word the VDP2 shows nothing
 // for, and the erase's too.
-// The console once erased the frame buffer on the screen with it (#46, SD folder L-46 hold 2d0e8a8): Janus kept VBE a
+// The console once erased the frame buffer on the screen with it (#46, SD folder L-46 hold 26a6714): Janus kept VBE a
 // field more after each change, because it read CEF at VBLANK-OUT before the console's change, made at VBLANK-OUT
-// (#604, #593, sdk/tests/vdp1_change); libgame2d ran without VBE meanwhile (8174aa67), its list clearing the whole
+// (#604, #593, sdk/tests/vdp1_change); libgame2d ran without VBE meanwhile (be16aabb), its list clearing the whole
 // screen with a polygon. Janus clears VBE once the change has come since, and the polygon is back to the lines the
 // blank doesn't erase: 48 lines of dots for the VDP1 to draw a frame, not 224.
 #define ERASE_LINES		176

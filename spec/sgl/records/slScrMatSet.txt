@@ -1,5 +1,5 @@
 # slScrMatSet and slScrMatConv (#250): the rotation parameter table each matrix leaves
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
 # Each case: slCurRpara(RA) once, the current matrix set up, then slScrMatSet() ("set") or slScrMatConv() and slScrMatSet() ("conv"), and two
 # slSynch. A line is the kind, the 12 FIXED of the current matrix before them, for "conv" the 12 after slScrMatConv, then "->" and the 24 longwords
 # of parameter table A (ST-058-R2 6.3) in VDP2 VRAM, all in hex. Before each case the table in VRAM was filled with 5A5A5A5A: no longword kept it.

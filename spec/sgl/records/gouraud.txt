@@ -1,5 +1,5 @@
 # Gouraud shading by slPutPolygonX (#250): slInitGouraud, slSetGouraudTbl, slSetGouraudColor and slGouraudTblCopy
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
 # A quad of one face, drawn with slPutPolygonX(&xpdata, light) at z 200.0 in every frame, its ATTR made by ATTRIBUTE(..., No_Texture, C_RGB(31, 31, 31), 0xE000,
 # CL32KRGB | CL_Gouraud, sprPolygon, UseGouraud) (gstb E000), after slInitGouraud(table, n, 0xE000, work).
 # "vertex": the entry i of the table given to slSetGouraudTbl is 8000H + i. The line is the 9 FIXED of the matrix it was drawn with (no translation), the

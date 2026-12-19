@@ -1,5 +1,5 @@
 # slPutPolygon's projection: quads with fractions, under a matrix put with slLoadMatrix (#543)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL, TV_320x224
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL, TV_320x224
 # (#543). 128 calls a frame, each slPushMatrix(); slLoadMatrix(M); slPutPolygon(&m); slPopMatrix(); VDP1 VRAM read after the
 # frame's slSynch. Frames 0 to 2 with the distance slInitSystem leaves (MsScreenDist 00A00000, 160.0); then
 # slPerspective(DEGtoANG(60.0)) (MsScreenDist 011535DB) and one frame with no call; frames 3 to 7 with it. Part 1, 768

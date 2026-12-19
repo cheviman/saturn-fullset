@@ -10,7 +10,7 @@ Version:      0.3.0
 Created:      12-12-2026
 Modified:     15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, ~/src made for the tarballs, #19);
               13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
-              053fc38e: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
+              fc4fe9f8: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
 Author:       Sebastian Toyos
 
     python3 sdk/toolchain/build.py --target sh2eb-elf|m68k-elf --host linux|windows|macos [--prefix <folder>]
@@ -51,7 +51,7 @@ says so before building, since package.py will refuse what it builds (or mark it
 --offline runs crosstool-ng in a network namespace of its own (unshare --net), so it can only build from the
 tarballs already there: #659's check that the release's sources alone build the toolchain.
 
-The command line is this one, not main's "<target>/<configuration>" of 053fc38e: the host is what the Windows
+The command line is this one, not main's "<target>/<configuration>" of fc4fe9f8: the host is what the Windows
 steps, the package's platforms and the install folder depend on, and each host has exactly one configuration file,
 so naming the file added nothing (13-12-2026).
 """

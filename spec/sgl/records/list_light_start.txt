@@ -1,5 +1,5 @@
 # slInitSystem's light: UseLight faces drawn with no slLight call, and with slLight((0, 0, z)) once before them (#546)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
 # TV_320x224, slInitSystem's window and perspective. Each face is its own model of a quad 40 units across at z 200, points
 # (x - 20, -20, 200) (x + 20, -20, 200) (x + 20, 20, 200) (x - 20, 20, 200) with x = -120 + 16 * s for its slot s (face number
 # mod 16), one face (vertices 0 1 2 3) with the normal given, ATTRIBUTE(Dual_Plane, SORT_CEN, No_Texture, 4210H (each

@@ -2,7 +2,7 @@
 # Description:  The SH-2 division unit's overflow probe disc (#519): main.c runs fifteen divisions, the quotients
 #               from -2^31-1 down to -2^32 among them, and shows OVF, DVDNTH, DVDNTL and DVDNT after each, judged
 #               against the console's run of 08-12-2026. The control builds the same disc expecting what the native
-#               gave before it (123c00b7's divider): its screen must come out red, and framecheck.py must fail it.
+#               gave before it (0b95bcd4's divider): its screen must come out red, and framecheck.py must fail it.
 #               sh2_divu_edges and its control are the next console disc, from the same main.c.
 # Version:      0.2.0
 # Created:      07-12-2026

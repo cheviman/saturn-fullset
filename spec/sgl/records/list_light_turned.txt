@@ -1,5 +1,5 @@
 # The light rule with turned matrices and lights in every direction, quads chosen where the rule's roundings show (#546)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
 # TV_320x224, slInitSystem's window and perspective. Two programs (sets A and B), each 20 frames: slLight(L) once at the
 # frame's start, then 24 quads, each its own model of a quad 40 units across, points (-20, -20, 0) (20, -20, 0) (20, 20, 0)
 # (-20, 20, 0), one face (vertices 0 1 2 3) with the normal given, ATTR { Dual_Plane, SORT_CEN | UseLight, 0, CL32KRGB, 4210H

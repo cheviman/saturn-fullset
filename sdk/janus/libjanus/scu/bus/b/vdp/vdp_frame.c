@@ -321,7 +321,7 @@ vdp_frame_regs_send(vdp_frame_regs_t regs, uint8_t level, bool wait)
 /* Steps 1 and 2 as one SCU DMA, indirect, on the registers' level (#804): the shadow when the registers are due, then
  * 60H bytes of table A and of table B, from the tables vdp2_scrn_rotation_tables_set keeps. The 96 word writes of
  * vdp2_scrn_rotation_tables_sync kept the CPU 814 of the 1814 master cycles from the V-blank-in to libsgl's
- * slIntFunction function (the native, sgl_system's intf_f1_6400 disc, the mid step's first frame, 07204196): the SCU
+ * slIntFunction function (the native, sgl_system's intf_f1_6400 disc, the mid step's first frame, 789a8822): the SCU
  * writes them beside the steps after it, as it writes the registers. Every entry goes to the B-bus, so one write
  * address add value serves the table (scu_dma_write_stride_get; DxAD is the level's, SCU User's Manual, Figure 3.5,
  * p. 42). false, and nothing sent, when there are no tables, or when table A or the tables' memory is not on a

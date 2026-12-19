@@ -366,14 +366,14 @@ _slot_store(callback_t *callback, callback_handler_t handler, void *work)
 /* Interrupt handlers read the slots (vdp_sync.c's V-blank and VDP1 ones, vdp_dma's list, scu_dma.c's level ends,
  * cpu_dmac.c, cpu_sci.c). The pair is stored with SR's mask at 15, so an interrupt of this CPU sees the old pair or
  * the new one, never one's handler with the other's work: before #762 the two stores were plain, and one in between
- * called the new handler with the old work (sdk/tests/isr_race's callback disc on 56d0b648: 535 of 39173 calls).
+ * called the new handler with the old work (sdk/tests/isr_race's callback disc on ae7b17d9: 535 of 39173 calls).
  * One that asks meanwhile is taken a few instructions later, at the restore. Masked rather than the handler pointed
  * at the default while the work is stored: that way an interrupt in between would call neither pair, and a V-blank
  * handler would lose its frame's call; here none is lost, only delayed. scu_ic_ihr_set holds its two stores the same
  * way.
  * The restore's write of SR has a "memory" clobber (cpu_reg_sr_set), which also keeps the stores before the setter
  * returns, as #741's barrier did: the compiler never sees the slots called, and under LTO a program that set one,
- * printed and idled had the store dropped as dead (six setters of sdk/tests/isr_setters on e52f3cb3). Not volatile
+ * printed and idled had the store dropped as dead (six setters of sdk/tests/isr_setters on 2909b5a0). Not volatile
  * slots: every read of one would be volatile, and callback_t is a public type.
  * The mask is this CPU's: every slot of Janus's is one CPU's (the SCU's interrupts reach the master alone, SCU
  * User's Manual figure 1.2, p. 3, and vdp_sync.c's and scu_dma.c's setters assert the master; cpu_dmac.c's and

@@ -1,5 +1,5 @@
 # slColOffsetBUse after slColOffsetOn(0), as round 2 called it, and alone; slColOffsetOn alone (#540)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL.
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL.
 # SGL's copies of CLOFEN and CLOFSL (the VDP2_* symbols, which SGL's transfer after V-blank-in sends to VDP2, #380) read right before
 # the line's calls, right after slColOffsetOn (part R), right after the line's last call, and after the two frames that follow it.
 # Parts R and N start from both copies at 0 (written in the copies, then two frames); in part O both are written 5A5A before each

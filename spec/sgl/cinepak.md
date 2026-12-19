@@ -78,7 +78,7 @@ Measured (#251): each picture of [`records/cpk.txt`](records/cpk.txt) (CPK_Init'
 
 Starts CPK, and returns 1 (true). The program also has to call CPK_VblIn in every V-blank, as SaturnRingLib does.
 
-Measured (#251): native emulator, commit 99fb11aa, Sega's CPK (LIBCPK.A), with GFS (LIBCD.A) and SND (LIBSND.A) linked: once in each of the 6 programs of [`records/cpk.txt`](records/cpk.txt). That file has the movies, made with ffmpeg and nothing from Sega, and what each program printed: the calls, the state when it changes, and each picture with the V-blanks so far, its CPK_GetTime and its CRC-32. A decoder written from the format's public description and the rules of CPK_SetDecodeAddr, CPK_SetColor and CPK_Task gives the 90 CRC-32s of the one-strip and two-strip movies: 30 pictures of each with 15 bits, 27 of the one with sound and 3 with 24 bits. With green rounded the other way it gives none of them.
+Measured (#251): native emulator, commit 31809f2a, Sega's CPK (LIBCPK.A), with GFS (LIBCD.A) and SND (LIBSND.A) linked: once in each of the 6 programs of [`records/cpk.txt`](records/cpk.txt). That file has the movies, made with ffmpeg and nothing from Sega, and what each program printed: the calls, the state when it changes, and each picture with the V-blanks so far, its CPK_GetTime and its CRC-32. A decoder written from the format's public description and the rules of CPK_SetDecodeAddr, CPK_SetColor and CPK_Task gives the 90 CRC-32s of the one-strip and two-strip movies: 30 pictures of each with 15 bits, 27 of the one with sound and 3 with 24 bits. With green rounded the other way it gives none of them.
 
 //? Not measured: what it changes, a second call, and what it returns when it fails. Nothing on the console.
 

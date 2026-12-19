@@ -1,5 +1,5 @@
 # event.md's open questions (#331), as the probe printed them
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL; MaxEvents 64, MaxWorks 256,
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL; MaxEvents 64, MaxWorks 256,
 # RemainEvent 4352 longwords after RemainWork, 4 x MaxEvents bytes before EventBuf, and RemainWork 4 x MaxWorks bytes before WorkBuf.
 # Each part starts by writing A5 in every byte of EventBuf and WorkBuf, A5A5A5A5 in every entry of RemainEvent and RemainWork, and A5A5A5A5 or
 # A5A5 in EventTop, EventLast, EventNow, EventCount and WorkCount, and then calls slInitEvent ("init writes" calls it where it says). f and g are

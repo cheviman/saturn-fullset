@@ -308,7 +308,7 @@ _case_lw_slot_second_at:
 /* 0.2.0's cases (#364, after 0.1.0 on the console). */
 
 /* 2ND with the first write in the second half of its fetch longword and the second write in the first half of the
- * next: #364's two candidate rules for rows 09-13 part here (fb0e9e85's AE_REARM_OWN; the console's answer, R6 0,
+ * next: #364's two candidate rules for rows 09-13 part here (cf1adab9's AE_REARM_OWN; the console's answer, R6 0,
  * is sh2.cpp's AE_LATE_NEXT_ON_BUS since). */
 	.align	2
 	.global	_case_lw_second_h1

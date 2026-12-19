@@ -1,4 +1,4 @@
-# slBitMapRbg0, measured on the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
+# slBitMapRbg0, measured on the native emulator (commit 4eac812 (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
 # follow the ones in the function's section, in the same run and in this order, two frames after each line.
 # After "->", the VDP2 registers that differ from the base state (system.md, 224 lines) at that point.
 slCharRbg0(0, 0); slBitMapRbg0(0x0001, 0x0002, (void *)0x25E00000) -> CHCTLB 0300, MPOFR 12F0

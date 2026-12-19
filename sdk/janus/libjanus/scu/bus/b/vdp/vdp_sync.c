@@ -1265,7 +1265,7 @@ _vdp1_mode_variable_vblank_in(void)
              * with this erase alone, VBE is 0 again at the next line 2, and
              * neither the Pong's ball leaves a trail nor the hold probe's
              * counter piles up there (SD folders 4-604 pong and 6-593 hold,
-             * 77577f1, 12-12-2026). */
+             * 8392bc8, 12-12-2026). */
             if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
                 _state_vdp1()->shadow_ioregs.tvmr |= VDP1_TVMR_VBE;
             }

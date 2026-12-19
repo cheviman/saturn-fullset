@@ -1,5 +1,5 @@
 # slPageNbg0, slPageNbg1, slPageNbg2 and slPageRbg0 in the four color RAM modes (bits 13 and 12 of RAMCTL), the color
-# address one bit at a time (#270): the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)), Sega's SGL, one run in this
+# address one bit at a time (#270): the native emulator (commit 4eac812 (build/emu-msvc of 30-11-2026)), Sega's SGL, one run in this
 # order, two frames after each line. After "->", the VDP2 registers that differ from the base state (system.md, 224 lines).
 VDP2_RAMCTL = 0x0327; slPageNbg0((void *)0x25E18000, (void *)0x25F00000, 0x8000) -> RAMCTL 0327, PNCN0 8003
 VDP2_RAMCTL = 0x0327; slPageNbg0((void *)0x25E18000, (void *)0x25F00010, 0x8000) -> RAMCTL 0327, PNCN0 8003

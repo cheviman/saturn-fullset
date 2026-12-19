@@ -1,5 +1,5 @@
 # slDispSpriteHV with an angle and all four corners outside the window: which corner the command starts at (#513)
-# Measured on the native emulator, commit 977c661d (chevoz_headless.exe of r10-base, 07-12-2026), with Sega's SGL, TV_320x224
+# Measured on the native emulator, commit 5ad1d480 (chevoz_headless.exe of r10-base, 07-12-2026), with Sega's SGL, TV_320x224
 # (#513). 256 calls a frame, VDP1 VRAM read after the frame's slSynch; each command's CMDCOLR is the call's number. Part 1: 2048
 # random calls, the first 1024 in slInitSystem's window (x from -160 to 159 and y from -112 to 111 about its center are
 # inside) and the rest with slWindow(40, 30, 279, 193, 0x7FFF, 100, 80) at the head of each frame (-60 to 179 across and -50 to

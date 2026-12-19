@@ -25,7 +25,7 @@ works out its half of the points from the job its cache kept), as on the console
 the slave's ticks may be 0: on the console its time was 0 us in 15 of the 32 steps (docs/decisions.md). The two
 hashes the console's photo is compared with (dual.h's DUAL_S_HASH_ALONE, step 0's master-alone hash, and FNV-1a
 over every step's master-alone hash) are printed as info:. --console checks them against the console's run
-(CONSOLE): its discs were built at 83546f08 (SAROO, 08-12-2026), after #381 moved the clear polygon's first row
+(CONSOLE): its discs were built at 904837ad (SAROO, 08-12-2026), after #381 moved the clear polygon's first row
 into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
 
     py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--console] [--out FOLDER] [emulator options]
@@ -46,8 +46,8 @@ import framecheck
 from frt_perf import CLOCK_HZ
 
 # The console's first and fold hash from the photos of page 1 (SAROO, 08-12-2026, SD folders "K-111 mic3ddual
-# 83546f0" and "R-49 dualstale 83546f0", docs/decisions.md), by disc: mic3d_dual and, with --stale,
-# mic3d_dual_stale, both built at 83546f08 (#49, #328). The first run's, at be84574 (28-11-2026), were 37700DFE
+# 904837a" and "R-49 dualstale 904837a", docs/decisions.md), by disc: mic3d_dual and, with --stale,
+# mic3d_dual_stale, both built at 904837ad (#49, #328). The first run's, at 932bde8 (28-11-2026), were 37700DFE
 # 3CFD5AAC and 32D4AE93 324F82F0, before #136, #137, #142 and #381 changed the lists.
 CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}
 
@@ -117,7 +117,7 @@ def main():
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
 	parser.add_argument("--console", action="store_true",
-		help="check the first and fold hashes against the console's (a disc built at be84574)")
+		help="check the first and fold hashes against the console's (a disc built at 932bde8)")
 	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()

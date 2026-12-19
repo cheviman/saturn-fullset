@@ -5,7 +5,7 @@
 #               project from a reference build of the sdk, runs its discs on the native emulator and checks them.
 #               frt_ocrs (ocrs.c): OCRA and OCRB behind TOCR's OCRS, cpu_frt_oca_set in a loop while the watchdog's
 #               interrupt calls cpu_frt_ocb_set (#854); frt_ocrs_old, its control, links the two functions as they
-#               were at 6365bf5c (old_cpu_frt.c).
+#               were at da3bd122 (old_cpu_frt.c).
 # Version:      0.2.0
 # Created:      16-12-2026
 # Modified:     17-12-2026 (0.2.0: the frt_ocrs discs, #854)

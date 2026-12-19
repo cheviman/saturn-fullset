@@ -1,5 +1,5 @@
 # slUnitTranslate with a matrix of the program's, and slDMACopy, slDMAWait and DMA_ScuMemCopy on a block of 32 KB (#250, #251, round 9)
-# Native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL. Matrices are printed as 12 longwords,
+# Native emulator, commit 1129befd (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL. Matrices are printed as 12 longwords,
 # 16.16 fixed point, row by row (the fourth row is the translation). The blocks: src holds k + i in its longword i, dst 5A5A5A5A in every
 # longword, both at multiples of 16 in work RAM-H, read through the cache-through address. "a loop later" is after a loop over all 8192
 # longwords that counts the right ones. The control (the same binary with the calls off) printed only start and end.

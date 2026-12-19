@@ -1,4 +1,4 @@
-# slMapNbg3, measured on the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
+# slMapNbg3, measured on the native emulator (commit 4eac812 (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
 # follow the ones in the function's section, in the same run and in this order, two frames after each line.
 # After "->", the VDP2 registers that differ from the base state (system.md, 224 lines) at that point.
 slCharNbg3(0, 0); slPageNbg3((void *)0x25E00000, (void *)0x25F00000, 0x8000); slPlaneNbg3(0); slMapNbg3((void *)0x25E00000, (void *)0x25E00000, (void *)0x25E00000, (void *)0x25E00000) -> PNCN3 8000, MPOFN 4000

@@ -28,9 +28,9 @@ The reference is a build of the sdk (its CMakeCache.txt: the toolchain, the host
 Ninja). Nothing is compiled: the files are staged by the configure, and the install needs only the VS Code
 extension's package (janus_vsix) built and a stand-in for the start object it looks for. The expected stage is not a
 list of this check's own: it is the stage the same folder had before the entries were added.
-Controls, each of which must fail: --sdk a05dbc98's sdk/ (from git archive), where the linker scripts and specs files
+Controls, each of which must fail: --sdk dfdfeefc's sdk/ (from git archive), where the linker scripts and specs files
 stay in the stage and in the install, and the install before the build stops at CMake's own message; --sdk
-d7994c19's sdk/, where the installs of what wasn't built exit 0 without the libraries.
+cbd0d756's sdk/, where the installs of what wasn't built exit 0 without the libraries.
 """
 
 import argparse

@@ -12,13 +12,13 @@
  *
  *    Why the disc: compress 0.2.1's memcpy into VDP2 VRAM bank A0, display off, gave the console 6.22 cycles a
  *    longword on 29-11 and 30-11-2026 (built before #389, RAMCTL 0301H) and 6.15 on 08-12-2026 (built from
- *    83546f08, RAMCTL 1300H; `I-392 compress 83546f0`), while high work RAM (6.15/6.16) and VDP1 VRAM
+ *    904837ad, RAMCTL 1300H; `I-392 compress 904837a`), while high work RAM (6.15/6.16) and VDP1 VRAM
  *    (12.15/12.16) didn't move. #389 changed two RAMCTL fields: CRMD 0 -> 1, and RDBSA0 01B -> 00B (A0 no longer
  *    RBG0's coefficient table bank). ST-058-R2 p. 45 states that the RDBS bits apply only while a rotation scroll
  *    screen is being shown, and nothing is displayed here. This disc times the same memcpy under each of
  *    the four combinations, in turn, on the same console and disc.
  *
- *    The console's answer (`E-34 rdbs 2aea864`, SAROO, 08-12-2026): every arm reads back as written and gives
+ *    The console's answer (`E-34 rdbs 50e59d8`, SAROO, 08-12-2026): every arm reads back as written and gives
  *    the same figure, high work RAM 6.12 and A0, A1 and B0 6.18-6.19, at most 0.01 apart against spreads of
  *    0.03-0.06. Neither field moves the copy with the display off, nor the bank; the figure moves with the program
  *    (VDP2 VRAM 0.06 over high work RAM here, level on compress's 08-12 disc), `//?` why. docs/decisions.md, #34.

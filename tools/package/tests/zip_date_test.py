@@ -26,7 +26,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools/package"))
 from package import make_archive, zip_date
 
-# e8c6cb64's commit time (git log -1 --format=%ct): its Windows zip failed in the Sandbox at ~10:00 UTC-3 (#886).
+# b39f36f6's commit time (git log -1 --format=%ct): its Windows zip failed in the Sandbox at ~10:00 UTC-3 (#886).
 COMMIT_TIME = 1797596598
 # Civil time zones run from UTC-12 (Etc/GMT+12) to UTC+14 (Line Islands); every whole hour between is tested.
 WESTMOST_OFFSET_HOURS = -12

@@ -12,7 +12,7 @@
  *    Why: the console's Pong (libgame2d, 30 frames a second there, game2d.h) blinks, everything on the screen, and
  *    primitives doesn't (Sebas, 08-12-2026).
  *
- *    The first console run (08-12-2026, SD folders L-46 hold and N-46 holdcontrol, 2d0e8a8: libgame2d then erased
+ *    The first console run (08-12-2026, SD folders L-46 hold and N-46 holdcontrol, 26a6714: libgame2d then erased
  *    lines 0 to 175 with VBE at each change, one frame per endFrame with no extra wait): during the count everything
  *    blinked but UNDER THE ERASE AREA, and once stopped only that line was left (photo L-46-hold.jpg). The control
  *    counted about 3.7 frames a second (FRAME 1124 to 1199 in 20 s of N-46-holdcontrol.mp4) and its lines stayed on
@@ -20,7 +20,7 @@
  *    What made the console erase the displayed frame buffer was open: VBE still 1 at a blank with no change (Janus
  *    keeps it a field more when it takes a change for late), or FCM 1 with FCT used up at the change, the manual
  *    erase (ST-013-R3 4.2, p. 38-39). The native erases on FBCR's write alone and shows every disc here whole. The
- *    second run (08-12-2026, W-46 hold, Y-46 holderase and Z-46 holdcontrol, 8174aa6) answered VBE: all three discs
+ *    second run (08-12-2026, W-46 hold, Y-46 holderase and Z-46 holdcontrol, be16aab) answered VBE: all three discs
  *    kept their three lines, game2d_hold_erase too, and the control didn't flicker (docs/decisions.md). The discs:
  *    - game2d_hold keeps its three lines under both: no VBE and no erase area on the screen.
  *    - game2d_hold_erase, no VBE and the erase area over lines 0 to 175: three lines if VBE was the cause; only the

@@ -493,7 +493,7 @@ feed_open(uint16_t slot, const volatile uint16_t *entry)
  * After the KYONEX below, the slot's CA is the new play's from the driver's first read (#403). ST-077-R2 says KYONEX
  * executes the key on of every slot whose KYONB is set (p. 35, Figure 4.8) and that CA gives how many samples from SA
  * the slot's output is, in units of 4096 (p. 89); neither page says when CA gives the new play's. The console does at
- * once: sdk/tests/sound_ca 0.1.0 (08-12-2026, US Model 2, SAROO folder "E-403 soundca 83546f0") read CA at $408 from
+ * once: sdk/tests/sound_ca 0.1.0 (08-12-2026, US Model 2, SAROO folder "E-403 soundca 904837a") read CA at $408 from
  * its 68000 right after each key on, some 470 cycles of the 68000's instruction times after the KYONEX write (its
  * calls and its loop's set-up, waits not counted), then once every 0.73 samples for 6,144 samples. A slot played to
  * CA 2 and keyed off and on at once, as slot_prepare() does here, gave 0 at its first read; so did one replayed after

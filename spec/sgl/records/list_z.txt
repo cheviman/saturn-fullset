@@ -1,4 +1,4 @@
-# What the drawing calls return, measured on the native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), with Sega's SGL (#271).
+# What the drawing calls return, measured on the native emulator, commit 4eac812 (build/emu-msvc of 30-11-2026), with Sega's SGL (#271).
 # Part 1: the z. Each state is its own program: the call it names, then each function with its z swept: 256 values from -32768.0 in steps of 256.0,
 # 256 from 0 in steps of 2.0, and the first and last z that return 1 found by halving to 1/65536 (hex FIXED). "returns 1 for" gives the runs of values of
 # each sweep that return 1. slPutPolygon's quad is moved with slTranslate(0, 0, z); the other arguments are the ones of S, H and D in list_sort.txt.

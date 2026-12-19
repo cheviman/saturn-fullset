@@ -16,7 +16,7 @@ first deinit the free callback has been called once, with the block the allocato
 stack pointer and the stack field are cleared; a second deinit calls it no more. One fiber runs before its deinit
 (its saved stack pointer is then inside its block, not at its top) and one never runs.
 
-The control is the sdk before the fix (emu-join, e52f3cb3): its deinit handed the callback the address of the
+The control is the sdk before the fix (emu-join, 2909b5a0): its deinit handed the callback the address of the
 fiber's saved stack pointer field, and each deinit called it again, so every fiber fails; its fiber.h used ssize_t
 without the header that declares it, so on a C library that doesn't declare it through fiber.h's other headers the
 disc doesn't build at all.

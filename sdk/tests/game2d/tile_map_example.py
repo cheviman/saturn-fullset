@@ -17,13 +17,13 @@ Author:       Sebastian Toyos
 
 The reference is satasset's own headers for the assets (what a game's build includes) and the SDK's compiler, not a
 copied list. Two controls, each a game2d.h from before a fix:
-- before #875 (a1d79343), whose sprite, sound, song and font examples load at file scope: a call is no constant
+- before #875 (c394fb72), whose sprite, sound, song and font examples load at file scope: a call is no constant
   initializer, and GCC 14 says "initializer element is not constant";
-- before #855 (0621717e), whose loadTileMap example named its TileMap level_map, satasset's array of the map's
+- before #855 (49602450), whose loadTileMap example named its TileMap level_map, satasset's array of the map's
   pattern names: GCC 14 says "conflicting type qualifiers for 'level_map'".
 
     py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc> <janus stage> <sound driver.bin>
-    git show a1d79343:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
+    git show c394fb72:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
     py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc> <janus stage> <sound driver.bin> --header <folder>/game2d.h --expect-fail "initializer element is not constant"
 
 <janus stage> is the build's Janus (build/sdk/janus, SATURN_JANUS_STAGE), whose include folders a program gets; the

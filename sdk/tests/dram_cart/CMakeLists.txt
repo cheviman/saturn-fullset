@@ -22,7 +22,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 set(LIBJANUS "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libjanus" CACHE PATH "libjanus folder the test builds")
 # The folder that holds dram-cart.c and dram-cart.h. A cache variable so the same test measures another version of
-# the detection without touching the tree: the control is 83546f08's, whose ASR0 had CS0's external wait off.
+# the detection without touching the tree: the control is 904837ad's, whose ASR0 had CS0's external wait off.
 set(DRAM_CART_DIR "${LIBJANUS}/scu/bus/a/cs0/dram-cart" CACHE PATH "folder with the dram-cart.c the test builds")
 
 add_executable(dram_cart_test

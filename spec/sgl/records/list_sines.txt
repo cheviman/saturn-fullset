@@ -1,4 +1,4 @@
-# slDispSpriteHV's cosine and sine, as sizes (no sign), in 1/65536: native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), Sega's SGL (#271). Each line is the angle (hex) and the
+# slDispSpriteHV's cosine and sine, as sizes (no sign), in 1/65536: native emulator, commit 4eac812 (build/emu-msvc of 30-11-2026), Sega's SGL (#271). Each line is the angle (hex) and the
 # two sizes (decimal). They were read with texture 0 (16 dots across), the scale across 0.125 and the scale down 0, at z 200.0, so the corners are at the cosine and the
 # sine, plus and minus, from the position: each size is 480.0 less the last x that returns 1 (the cosine), and 624.0 less the last y (the sine), as FIXED,
 # found by halving. A value whose negative rounds down shows as 1 more. Angle 0 isn't here: it gives a scaled sprite.

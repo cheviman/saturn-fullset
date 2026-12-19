@@ -1,5 +1,5 @@
 # slDispSpriteHV with an angle: a turned corner at the coordinate limits (#539)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
 # TV_320x224. 64 calls a frame, z 200.0, atrb 00A8, gstb 0, colno the call's number, one of three textures: 0 is 16 by 16 dots
 # (CGadr 3550, HVsize 0210), 1 is 8 by 32 (3570, 0120), 2 is 32 by 8 (3590, 0408); VDP1 VRAM read after each frame's slSynch.
 # Window 0 is slInitSystem's (limits x -480 to 480, y -624 to 624 about its center); window 1 is slWindow(40, 30, 279, 193,

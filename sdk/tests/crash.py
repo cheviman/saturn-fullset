@@ -43,7 +43,7 @@ The controls run every time, and each one says what it must fail for:
   the slave's alone. A tree from before #411, its entries with only the pause, shows the slave's alone on the three.
 --sdk <sdk> builds the discs with another tree's sdk: one from before #25 and #368 must fail (the project leaves out
 the three discs that need what this one has), and so must a copy of this one with a piece taken out. #778: the slave
-failing inside an SMPC hold (crash_slave_hold) must show the master's screen; with a tree from before #778 (7a3a4965)
+failing inside an SMPC hold (crash_slave_hold) must show the master's screen; with a tree from before #778 (f090a341)
 it must fail, as the slave's hold keeps the lock and the master's screen waits for it for good (--only
 crash_slave_hold).
 

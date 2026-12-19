@@ -160,7 +160,7 @@ INTF_MARGIN_RUN = "intf_f1_6400"
 # on the native (15-12-2026, with the ODE); the window takes the whole program with room on both sides.
 INTF_MARGIN_FRAMES = (780, 1080)
 # The least margin, in master cycles: about three times the most a code move alone took from it, 107 (114 to 7, a
-# variant of callback_set with the same work, sdk01-r6's s06 session on 6a27c936).
+# variant of callback_set with the same work, sdk01-r6's s06 session on 61aa7bf7).
 INTF_MARGIN_MIN = 300
 # A frame belongs to the mid step when its function's first call, start mark to end mark, lasts the record's mid
 # length within this share: the quick and long steps' calls are far shorter in this run.

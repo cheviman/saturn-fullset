@@ -1,5 +1,5 @@
 # SND's commands to the sound driver, and what the driver does with the CD's sound (#251)
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's SND (LIBSND.A) and its sound driver
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's SND (LIBSND.A) and its sound driver
 # (its bytes and the map's aren't here, and nothing below comes from them).
 # First part: after SND_Init and 30 frames, the 68000 is stopped with the SMPC's SNDOFF (07H, ST-169-R1), so a command stays where it was
 # written. Each line is a call, what it returned, and each longword of sound RAM that it changed (its offset and its value, in hex; every one held 0),

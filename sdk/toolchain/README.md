@@ -398,7 +398,7 @@ python3.14 sdk/toolchain/build.py --target sh2eb-elf --host macos
 xz there gave `sh2eb-elf-gdb` a `liblzma.5.dylib` other Macs don't have; gdb uses LZMA only for a Linux binary's
 compressed debug section). `build.py` now ends by checking that every Mach-O of the toolchain links macOS's own
 libraries alone. `sh1/check.py` passes. m68k-elf built in 2449 s once its configuration took GCC's local patches
-(above), its Mach-O check clean too. The SDK built with both Mac toolchains (cf747939) gives the same bytes as the
+(above), its Mach-O check clean too. The SDK built with both Mac toolchains (9fefdbb5) gives the same bytes as the
 Windows toolchains' build of the same commit in all 677 discs' `A.BIN`. `//?` Not run yet: the arm64 half (CI's
 runner, after #661) and the universal folder of both. What is solved for macOS goes to libyaul-build-scripts as a
 PR (#19).

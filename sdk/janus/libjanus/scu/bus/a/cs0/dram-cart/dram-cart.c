@@ -30,7 +30,7 @@
 // cartridge by default (its firmware's cdblock_on and cdblock_off set CS0_RAM4M, tpunix/SAROO Firm_Saturn/cdblock.c),
 // served from SDRAM through an 8-byte line (FPGA/cachebus.v). On a miss it pulls WAIT low until the SDRAM answers
 // and keeps the previous read's data on the bus meanwhile, so without A0EWT the SCU takes that stale data when
-// the SDRAM is late. The console run of perf_meter_times_console (folder "R-29 perfmeter 83546f0", 08-12-2026)
+// the SDRAM is late. The console run of perf_meter_times_console (folder "R-29 perfmeter 904837a", 08-12-2026)
 // stopped on tlsf.c's "!block_is_last(block)": the walk read the cartridge heap's last block's size twice, the first
 // read giving a size (the free block's, read just before) and the second the last block's 2. The SAROO's own
 // firmware writes ASR0 with A0EWT at 1 (0x38803880, Firm_Saturn/crt0.S and game_load.c).

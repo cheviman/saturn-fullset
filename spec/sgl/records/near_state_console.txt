@@ -1,6 +1,6 @@
 # The near state on the console (#818, polygon.md; not a list_ record: frame counts, which no list replays): what an earlier frame changes in what slPutPolygon draws nearer than the near plane
 # Measured on a Sega Saturn (SAROO, 16-12-2026) with Sega's SGL, TV_320x224, and the same discs on the native emulator (commit
-# 2d355704's chevoz_headless.exe). The faces are list_near_state.txt's: each its own model, a square of half side 1.0 at z
+# fc8bfc46's chevoz_headless.exe). The faces are list_near_state.txt's: each its own model, a square of half side 1.0 at z
 # (k + 1) * 0.25, normal (0, 0, -1), ATTRIBUTE(Dual_Plane, SORT_CEN, No_Texture, tag, No_Gouraud, CL32KRGB, sprPolygon, option),
 # drawn with slPushMatrix(); slLoadMatrix(unit); slPutPolygon(&m); slPopMatrix(). MsScreenDist 00A00000 (slInitSystem's).
 # A run, after slInitSystem, a line of text and 8 frames with nothing drawn: if "p P/N" has P or N above 0, slZdspLevel(1);

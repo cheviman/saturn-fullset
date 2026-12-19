@@ -2,7 +2,7 @@
  *    Name:         fields.c
  *    Description:  The fields probe (#46, #554): the Pong's court and ball, drawn as the Pong draws them, and how many
  *                  fields each frame takes, measured from Janus's VBLANK-IN and VBLANK-OUT callbacks. The console ran
- *                  the Pong at 30 frames a second (08-12-2026, SD folder P-46 pong 83546f0), the native at 60: this
+ *                  the Pong at 30 frames a second (08-12-2026, SD folder P-46 pong 904837a), the native at 60: this
  *                  disc says which of Janus's two ways to keep a sync a field more the console takes.
  *                  After FIELDS_MEASURED fields it writes its record (fields_test.h) and shows it on the screen.
  *    Version:      0.2.1

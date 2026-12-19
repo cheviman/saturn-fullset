@@ -1,4 +1,4 @@
-# slScrAutoDisp, measured on the native emulator (commit 9b621fac, sdk-r9-base's build) with Sega's SGL (#380): one call
+# slScrAutoDisp, measured on the native emulator (commit 1129befd, sdk-r9-base's build) with Sega's SGL (#380): one call
 # per line, two frames after each. Before every line SGL's copies of the registers scroll.md's section names are written
 # back to the base state (system.md, 224 lines), then the line's own copies (listed first), then the call. After "->":
 # the 32 bits the call returned, then the VDP2 registers that differ from the base state two frames later.

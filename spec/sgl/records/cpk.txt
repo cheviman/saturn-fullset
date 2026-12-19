@@ -1,5 +1,5 @@
 # CPK on Cinepak movies of the probe's own (#251), as the probe printed it
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's CPK (LIBCPK.A), GFS and SND linked.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's CPK (LIBCPK.A), GFS and SND linked.
 # The movies come from ffmpeg 8.0.1 (its encoder and its FILM muxer), 30 pictures of its own test pattern: testsrc2=size=160x112:rate=15:duration=2,
 # -threads 1 -c:v cinepak -f film_cpk, with:
 #   NOSND.CPK  -min_strips 2 -max_strips 2

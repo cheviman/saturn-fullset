@@ -8,7 +8,7 @@ Description:  The VDP1 change disc's script (#554, #604, #593): runs sdk/tests/v
               line, and BEF reads 1 there (the change copies CEF, 1, to BEF, ST-013-R3 4.6, p. 52); and the change
               comes where the console makes it (SD folder 1-604 vdp1change, 10-12-2026, docs/decisions.md): a write
               in the V blank (the B points) at that blank's VBLANK-OUT, O1+000 or O1+001, and one in the display
-              (the L points, line 0 included) at the next one, O2+000 or O2+001. The native up to 93728b1f, which
+              (the L points, line 0 included) at the next one, O2+000 or O2+001. The native up to a5a74ed9, which
               changed one line after VBLANK-IN, fails every point (#554).
               --control runs vdp1_change_no_write, whose trials write nothing: no change may come, and the script
               must say so.

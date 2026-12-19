@@ -18,7 +18,7 @@ Each section: what the call changes that a program or the hardware sees, and the
 
 Sets the color slPrint writes with, from the next slPrint on: the 4 low bits of the argument become bits 15 to 12, the palette number, of each pattern name that slPrint writes (ST-058-R2 4.6). It changes no register and nothing in VDP2 VRAM itself.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL; before each slPrint("AB", slLocate(3, 4)), slCurColor with 0, 1, 15, 10H, 100H, FFFFH and 0, with the whole of VDP2 VRAM compared with a copy taken before each step. slCurColor changed nothing. slPrint's two pattern names, at 0x25E76206 and 0x25E76208, were 0082 0084, 1082 1084, F082 F084, 0082 0084, the same again, F082 F084 and 0082 0084. slPrint writes them during the call (marked 5A5A before the call and read right after it). The same steps without the calls changed nothing.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL; before each slPrint("AB", slLocate(3, 4)), slCurColor with 0, 1, 15, 10H, 100H, FFFFH and 0, with the whole of VDP2 VRAM compared with a copy taken before each step. slCurColor changed nothing. slPrint's two pattern names, at 0x25E76206 and 0x25E76208, were 0082 0084, 1082 1084, F082 F084, 0082 0084, the same again, F082 F084 and 0082 0084. slPrint writes them during the call (marked 5A5A before the call and read right after it). The same steps without the calls changed nothing.
 
 //? Not measured: other pattern name forms than the one slInitSystem leaves for slPrint's page.
 

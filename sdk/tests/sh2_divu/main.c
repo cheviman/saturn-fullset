@@ -12,7 +12,7 @@
  *    negative numbers whose quotient is the maximum value with a negative remainder (10.3.3, p. 293), and leaves
  *    DVDNTH, and DVDNTL with OVFIE at 1, with whatever the division had reached before the overflow was found (table
  *    10.2, p. 294), values it doesn't give. V1.0 of this disc asked the console. Its answer (US console + SAROO,
- *    08-12-2026, folder `B-519 divu 83546f0`, SUM 571865D6) is what every row now expects: 2^31 / -1 overflows in
+ *    08-12-2026, folder `B-519 divu 904837a`, SUM 571865D6) is what every row now expects: 2^31 / -1 overflows in
  *    64/32, two negatives with the maximum quotient and a remainder don't, H'80000000 / -1 in 32/32 doesn't and wraps,
  *    and an overflow leaves three division steps' result in DVDNTH (and in DVDNTL with OVFIE at 1). The native's
  *    rule for them is emu/src/sh2/sh2.cpp's _divide; the values below are the console's, not the rule's.
@@ -22,10 +22,10 @@
  *    (' ' as expected, '*' not): DVCR, DVDNTH, DVDNTL and DVDNT of every row. The back screen is green when every
  *    row is as expected, red when one is not; the SUM of the four registers of every row is the console's when the
  *    native gives every value. The control, sh2_divu_control, expects what the native gave before this change
- *    (123c00b7's divider, SUM 025B1EED) and must come out red.
+ *    (0b95bcd4's divider, SUM 025B1EED) and must come out red.
  *
  *    sh2_divu_edges (SH2_DIVU_EDGES): fifteen divisions V1.0 didn't run, judged against the native's rule, which the
- *    console then confirmed (08-12-2026, folder `C-519 divuedges 977b98f`: green, SUM 95983909). Rows 16-18 are the
+ *    console then confirmed (08-12-2026, folder `C-519 divuedges 5096235`: green, SUM 95983909). Rows 16-18 are the
  *    one case where the rule and a quotient-range test (Mednafen's) disagree, a negative 64/32 dividend of exactly
  *    -2^31 times a positive divisor; the others try the three steps after an overflow with negative dividends, a
  *    divisor of 0 and the divisor H'80000000. Its control, sh2_divu_edges_control, expects the quotient-range test
@@ -105,7 +105,7 @@ typedef struct {
 	uint32_t divisor;
 	uint32_t dvcr;		// DVCR before the division: 0, or OVFIE
 	divu_read_t expect;	// what the disc expects (sh2_divu: the console's reading, 08-12-2026)
-	divu_read_t control;	// what the control expects (sh2_divu: the native's before it, 123c00b7's divider)
+	divu_read_t control;	// what the control expects (sh2_divu: the native's before it, 0b95bcd4's divider)
 } divu_case_t;
 
 typedef struct {
@@ -173,7 +173,7 @@ static const divu_case_t _cases[] = {
 };
 #else
 // sh2_divu_edges. What the rows expect was the rule's prediction (emu/src/sh2/sh2.cpp's _divide), and the console
-// gave every value of it (08-12-2026, folder `C-519 divuedges 977b98f`, SUM 95983909); the control expects a
+// gave every value of it (08-12-2026, folder `C-519 divuedges 5096235`, SUM 95983909); the control expects a
 // quotient-range test (Mednafen's: 64/32 quotients outside -2^31+1..2^31-1 overflow, but for 2^31 with a negative
 // divisor and no remainder; 32/32 only by a divisor of 0).
 static const divu_case_t _cases[] = {

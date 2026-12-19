@@ -19,7 +19,7 @@ The colors are main.c's, rebuilt here: the greys (every intensity), the lattice 
 the generator's colors (every size); the disc prints a hash of the colors it took and the script needs it to match,
 so the coverage cannot drift.
 
-The control is the sdk before #734 (emu-join, e52f3cb3): its rgb888_hsv_conv wrote nothing, so the disc's hsv_t
+The control is the sdk before #734 (emu-join, 2909b5a0): its rgb888_hsv_conv wrote nothing, so the disc's hsv_t
 keeps what main.c put there before the call (main.c fills h, s and v with 0xFF), and it fails.
 
 On the PC, color.c built with MinGW's gcc gave the same as colorsys for all 16777216 colors when #734 was fixed (a

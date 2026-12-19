@@ -1,5 +1,5 @@
 # SGL's PCM functions with Sega's sound driver (#251), as the probe printed it
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's SGL and its sound driver (its bytes aren't here).
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's SGL and its sound driver (its bytes aren't here).
 # Sound started in SaturnRingLib's order: slSoundOffWait, SND_Init, SND_ChgMap(0), slInitSound, CDC_CdInit(0, 0, 5, 15), SND_SetCdDaLev(7, 7), slSoundOnWait and 30 frames.
 # The PCMs: channel c, level 127, pan 0, pitch 7000H (11025 Hz), 4096 samples of 16 bits (8192 bytes), mono, unless said. PCM_Work is 0x25A78000, PCM_WkSize 8000H. What each call returned is R0 as
 # a signed number (the header says bool for all of them but slPCMOn); where R0 was an address it isn't given. A "slot" line is an SCSP slot that changed since the last

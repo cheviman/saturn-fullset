@@ -17,7 +17,7 @@ The discs:
     never came. The print between the store and the loop is what the disc needs: with the store right before the
     loop all twelve were called on the build before #741 (13-12-2026).
 
---control runs the same discs on a build of the sdk/ that --sdk names, one before #741 (e52f3cb3): the tags in
+--control runs the same discs on a build of the sdk/ that --sdk names, one before #741 (2909b5a0): the tags in
 LOST_BEFORE must never be called, and the rest only reported: a path through a call the compiler can't see kept the
 store, so a tag may pass either way.
 
@@ -46,7 +46,7 @@ FRAMES = 1380
 # The setter tags, in the order the discs are run
 SETTERS = ("vblank_in", "vblank_out", "vblank_in_after", "vdp1_render", "vdp_dma", "scu_dma_end", "cpu_dmac",
 	"frt_ovi", "frt_oca", "frt_ocb", "wdt", "divu")
-# The tags whose callback a build before #741 (e52f3cb3) loses: every callback_set path with no call to the BIOS after
+# The tags whose callback a build before #741 (2909b5a0) loses: every callback_set path with no call to the BIOS after
 # the store (13-12-2026). cpu_dmac's config calls the BIOS to claim the vector after it (__cpu_intc_master_claim), and
 # FRT, WDT and DIVU's tables kept their stores on that build too: reported, not judged
 LOST_BEFORE = ("vblank_in", "vblank_out", "vblank_in_after", "vdp1_render", "vdp_dma", "scu_dma_end")

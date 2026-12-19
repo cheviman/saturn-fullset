@@ -1,5 +1,5 @@
 # slIntFunction (#250, round 9): one program a run, as it printed and as the native's --events traced it
-# Native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL, TV_320x224. The program: slIntFunction
+# Native emulator, commit 1129befd (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL, TV_320x224. The program: slIntFunction
 # with a short function for 6 slSynch ("quick"), then one that loops LOOPS_MID turns for 6 ("mid"), LOOPS_LONG turns for 6 ("long"), then NULL
 # for 3; it prints the calls it counted. The function reads 25FE00C8 at its start and at its end (the marks), the program 25FE0080 between
 # steps (STEP). Each event: the master cycle, its distance from the last V-blank-in interrupt, and what it is: the V-blank-in and -out

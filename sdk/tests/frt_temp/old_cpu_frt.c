@@ -1,7 +1,7 @@
 /*
  * Name:         old_cpu_frt.c
  * Description:  The control of frt_ocrs (#854): Janus's cpu_frt.c with cpu_frt_oca_set and cpu_frt_ocb_set as they
- *               were at 6365bf5c, TOCR's OCRS select and the read-modify-writes of TIER, FTCSR and TOCR made unmasked
+ *               were at da3bd122, TOCR's OCRS select and the read-modify-writes of TIER, FTCSR and TOCR made unmasked
  *               and only the two byte writes of the compare register masked (#837). The file is linked instead of
  *               the archive's, whose every function it defines.
  * Version:      0.1.0
@@ -23,10 +23,10 @@ void _cpu_frt_ocb_set_fixed(uint16_t count, cpu_frt_ihr_t ihr);
 #undef cpu_frt_oca_set
 #undef cpu_frt_ocb_set
 
-/* The included file's _ocr_write leaves the mask to its caller since #854: 6365bf5c's masked its two writes itself */
+/* The included file's _ocr_write leaves the mask to its caller since #854: da3bd122's masked its two writes itself */
 static void _old_ocr_write(uint16_t count);
 
-/* 6365bf5c's, but for _old_ocr_write's name */
+/* da3bd122's, but for _old_ocr_write's name */
 void
 cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
 {
@@ -57,7 +57,7 @@ cpu_frt_oca_set(uint16_t count, cpu_frt_ihr_t ihr)
     }
 }
 
-/* 6365bf5c's, but for _old_ocr_write's name */
+/* da3bd122's, but for _old_ocr_write's name */
 void
 cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
 {
@@ -89,7 +89,7 @@ cpu_frt_ocb_set(uint16_t count, cpu_frt_ihr_t ihr)
     }
 }
 
-/* 6365bf5c's _ocr_write */
+/* da3bd122's _ocr_write */
 static void
 _old_ocr_write(uint16_t count)
 {

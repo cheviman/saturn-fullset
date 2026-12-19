@@ -213,13 +213,13 @@ extern void initGame(void);
  * cut. With both in a field, the game runs at 60 frames a second (50 on PAL), and the pads are read every field (#423).
  * The console makes the change at VBLANK-OUT, within a line, for a change asked anywhere in the blank before it
  * (sdk/tests/vdp1_change, SD folder 1-604 vdp1change, 10-12-2026). It ran the Pong at 30 frames a second, two fields
- * a frame (08-12-2026, SD folder P-46 pong 83546f0: the ball's 4-dot steps 29.6 to 29.9 times a second), because
+ * a frame (08-12-2026, SD folder P-46 pong 904837a: the ball's 4-dot steps 29.6 to 29.9 times a second), because
  * Janus read CEF at the VBLANK-OUT interrupt, before that change, and kept the sync a field more (#604); it reads it
- * past the change's line since, and the console runs the Pong at 60 (12-12-2026, SD folder 4-604 pong 77577f1: the
+ * past the change's line since, and the console runs the Pong at 60 (12-12-2026, SD folder 4-604 pong 8392bc8: the
  * ball crosses at 232 to 234 dots a second, 58 to 59 steps of 4 dots; fields.c, 600 frames of one field of 600).
  *
  * The frame buffer is cleared by the VDP1's erase in the blank, lines 0 to 175, and a polygon over the 48 lines under
- * them, the list's first command (frame.c). From 8174aa67 to #593 it was a polygon over the whole screen, no erase:
+ * them, the list's first command (frame.c). From be16aabb to #593 it was a polygon over the whole screen, no erase:
  * with Janus's VBE kept over a blank with no change, the console erased the frame buffer on the screen (#46).
  *
  * Cost: the wait; a command and 15,360 dots for the polygon; a read of work RAM a command.

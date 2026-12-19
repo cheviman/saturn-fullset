@@ -372,7 +372,7 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     and p.30), so a field lasts NTSC's 16.715 ms in every mode. `sgl_system.py` compares m704's audio samples over
     the 300 fields from frame 1200 to 1500 with m224's, and doesn't expect the BIOS's bytes in m704's VDP1 VRAM and
     color RAM (VRAM is not retained after the clock change, p.30). Its control is the discs of a build from before
-    #269 (`git worktree add <dir> fb17dc86`, built as `sgl_system.py` builds them), which must fail the field's
+    #269 (`git worktree add <dir> 60f6c1ce`, built as `sgl_system.py` builds them), which must fail the field's
     length:
 
     ```

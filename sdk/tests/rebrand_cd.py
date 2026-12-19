@@ -16,7 +16,7 @@ to JANUS_P1.ADP, which janus_p1.adp is too. The test makes a small committed tre
 folder also named cd (libyaul's kernel/fs/cd, which has no Makefile beside it and is renamed as everything else),
 runs rebrand.py on it and checks what came out.
 
-The control is rebrand.py before #495 (`git show bb545e51:sdk/rebrand.py > old.py`): it must fail.
+The control is rebrand.py before #495 (`git show 165f7f9b:sdk/rebrand.py > old.py`): it must fail.
 
     py sdk/tests/rebrand_cd.py [--rebrand <rebrand.py>]
 """

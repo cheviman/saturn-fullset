@@ -1,6 +1,6 @@
 # #399: whether a program goes on after a PCM sound ends (spec side, round 9). One program a sound: m251_snd.c PART 8,
 # slInitSound alone, then slPCMOn on channel 0, level 127, pan 0; "n:s" is slPCMStat after n frames, as in pcm.txt.
-# Native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL and its sound driver (its bytes aren't here).
+# Native emulator, commit 1129befd (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL and its sound driver (its bytes aren't here).
 # Mode: 0 mono 16 bits, 16 mono 8 bits, 128 stereo 16 bits, 144 stereo 8 bits.
 # Pitch 0 is 44100 Hz, 7000H about 11025 Hz.
 

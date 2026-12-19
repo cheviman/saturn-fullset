@@ -1,6 +1,6 @@
 /**
  *    Name:         old_scu_dma_race.c
- *    Description:  The control of dma_race (#838): Janus's scu_dma.c with scu_dma_transfer as it was at c5f69093, the
+ *    Description:  The control of dma_race (#838): Janus's scu_dma.c with scu_dma_transfer as it was at e5ddb5f8, the
  *                  level's registers written and started with interrupts as the caller has them, and race_hold.h's
  *                  hold between the two. The file is linked instead of the archive's, whose every function it defines.
  *    Version:      0.1.0
@@ -18,7 +18,7 @@
 #include "libjanus/scu/scu_dma.c"
 #undef scu_dma_transfer
 
-/* c5f69093's: no wait before and no mask, so a V-blank-in between the registers and the start sets the level up for
+/* e5ddb5f8's: no wait before and no mask, so a V-blank-in between the registers and the start sets the level up for
  * its own transfer, which the start below then starts again */
 void
 scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)

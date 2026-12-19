@@ -1,5 +1,5 @@
 # slConvert3Dto2DFX (#250)
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
 # Each line: the 12 FIXED of the current matrix, the 3 of the point, then "->", what it returned and the two FIXED it wrote (5A5A5A5A is what
 # they held before: not written), all in hex. The third FIXED after them kept 5A5A5A5A in every call. The last 100 calls are after slPerspective(DEGtoANG(60.0)).
 00010000 00000000 00000000 00000000 00010000 00000000 00000000 00000000 00010000 00000000 00000000 00000000 | FFF884CD FF5C213F 00000000 -> 00000000 5A5A5A5A 5A5A5A5A

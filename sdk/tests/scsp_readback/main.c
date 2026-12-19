@@ -13,7 +13,7 @@
  *    Modified:     04-12-2026
  *    Author:       Sebastian Toyos
  *
- *    ST-077-R2 p. 35: a write-only register (or bit) reads 0. The native emulator reads them 0 since 0159d24c
+ *    ST-077-R2 p. 35: a write-only register (or bit) reads 0. The native emulator reads them 0 since d6d7a1a6
  *    (SystemBus::_scspReadMask), and the manual disagrees with itself on MCIEB and MCIRE (text (R), Figure 4.63 W,
  *    p. 97): this disc is the console's answer, register by register, from both CPUs.
  *

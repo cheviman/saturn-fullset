@@ -7,7 +7,7 @@
  *               two compare enables with interrupts masked. A count in the wrong register, or a bit the other
  *               function set and this one wrote over, is counted. The two functions' counts never meet: OCRA's are
  *               8000H and over, OCRB's under it and never 0.
- *               Built as frt_ocrs_old it links old_cpu_frt.c, the two functions as they were at 6365bf5c, the select
+ *               Built as frt_ocrs_old it links old_cpu_frt.c, the two functions as they were at da3bd122, the select
  *               outside the mask: the control, which has to count wrong registers.
  *
  *               The lines, on the master's SCI:

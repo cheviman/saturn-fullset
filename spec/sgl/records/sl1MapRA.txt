@@ -1,4 +1,4 @@
-# sl1MapRA, measured on the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
+# sl1MapRA, measured on the native emulator (commit 4eac812 (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
 # follow the ones in the function's section, in the same run and in this order, two frames after each line.
 # After "->", the VDP2 registers that differ from the base state (system.md, 224 lines) at that point.
 VDP2_RAMCTL = 0x1327; sl1MapRA((void *)0x25E00000) -> RAMCTL 1306, MPOFR 0004, MPABRA 0000, MPCDRA 0000, MPEFRA 0000, MPGHRA 0000, MPIJRA 0000, MPKLRA 0000, MPMNRA 0000, MPOPRA 0000

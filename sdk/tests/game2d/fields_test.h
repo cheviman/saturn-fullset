@@ -50,7 +50,7 @@
 #define FIELDS_W_VCNT_CALL_MIN	16
 #define FIELDS_W_VCNT_CALL_MAX	17
 // Every VBLANK-OUT whose callback read CEF 1, a change asked for or not. With libgame2d's VBE erase (discs up to
-// 2d0e8a85) the control's list, started after its VBLANK-IN, was drawn in the blank, and CEF read 1 at one VBLANK-OUT
+// 26a67146) the control's list, started after its VBLANK-IN, was drawn in the blank, and CEF read 1 at one VBLANK-OUT
 // a frame; its clear by a 320 x 224 polygon since (#46) doesn't fit in the blank on the native, and reads 0 there.
 #define FIELDS_W_CEF_OUT	18
 // Of the VBLANK-OUTs after a change asked for, the ones whose EDSR read BEF 1: the change copies CEF, 1 with the list

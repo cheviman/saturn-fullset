@@ -65,13 +65,13 @@ The discs (dma_list/CMakeLists.txt):
     start held over a V-blank-in that sets levels 1 and 2 up for the frame's list and VDP2's registers, 600 fields a
     level; and a long copy on levels 1 and 2 the V-blank-in finds running and waits for (#838) (race.c). Every copy
     and every field's frame list copy must arrive.
-    dma_race_old, a control: scu_dma_transfer and liblayer2d's send as they were at c5f69093, started unmasked
+    dma_race_old, a control: scu_dma_transfer and liblayer2d's send as they were at e5ddb5f8, started unmasked
     (old_scu_dma_race.c, old_draw_list_work_bus.c): "race level 1", "race level 2" and "draw_list level 1" must
     fail, and only those.
     dma_stale: on each level, 200 passes of a short copy whose end request stands behind SR's mask while a 2 KB copy
     starts on the same level; let in, the wait for the level must return at the long copy's end and its callback
     run once, after it (#851) (stale.c). Every check must pass.
-    dma_stale_old, a control: the level handlers as they were at 6365bf5c (old_scu_dma_stale.c), which take the
+    dma_stale_old, a control: the level handlers as they were at da3bd122 (old_scu_dma_stale.c), which take the
     short copy's end as the long one's: "stale level 0", "stale level 1" and "stale level 2" must fail, and only
     those (the "pending" ones, the race set up, pass on both).
 

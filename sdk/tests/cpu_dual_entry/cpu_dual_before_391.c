@@ -1,6 +1,6 @@
 /*
  * cpu_dual_before_391.c: sdk/tests/cpu_dual_entry's control (#391), libjanus's scu/bus/cpu/cpu_dual.c as it was
- * at 63de62c5, before #391 made its entries volatile, unchanged below this comment. The program that links it
+ * at 0e13c17f, before #391 made its entries volatile, unchanged below this comment. The program that links it
  * defines every symbol cpu_dual.o does, so ld never takes that member from libjanus.
  */
 

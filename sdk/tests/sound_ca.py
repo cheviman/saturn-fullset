@@ -24,8 +24,8 @@ the end; each replayed slot was at CA 2 before its key off; the slot that never 
 (p. 89, the unit), which says the probe reads CA's bits and counts its ticks right. What it reports is the answer:
 the reads, and the samples, that each replayed slot's CA kept its old value.
 
-0.2.0: the console's answer (08-12-2026, US Model 2, SAROO folder "E-403 soundca 83546f0", the disc built from
-83546f08; docs/decisions.md): in all three cases the first read after the key on gave CA 0 and CA went to 1 at tick
+0.2.0: the console's answer (08-12-2026, US Model 2, SAROO folder "E-403 soundca 904837a", the disc built from
+904837ad; docs/decisions.md): in all three cases the first read after the key on gave CA 0 and CA went to 1 at tick
 16, so no read kept an old CA (#403); and the slot replayed after its release read CA 0 in the read before its key on,
 the release over, where the native gave the 2 its phase stopped at (#517). The plain disc is held to both: no stale
 read in any case, and CA_KEY_ON 0 in the replayed case (the model's disc too: its model only acts after a key on).
@@ -66,7 +66,7 @@ RUN_FRAMES = 1480
 DISCS = ("sound_ca", "sound_ca_model")
 # The control's stale reads: CMakeLists.txt's SCA_MODEL_STALE.
 MODEL_STALE = 4
-# The console's answer, 08-12-2026 (SAROO folder "E-403 soundca 83546f0"): the reads after a key on that kept an old CA
+# The console's answer, 08-12-2026 (SAROO folder "E-403 soundca 904837a"): the reads after a key on that kept an old CA
 # (#403), and the CA of the slot replayed after its release, read before its key on with its release over (#517).
 CONSOLE_STALE = 0
 CONSOLE_CA_RELEASED = 0

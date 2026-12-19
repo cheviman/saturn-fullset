@@ -1,5 +1,5 @@
 # slPerspective: the tangent SGL takes for the half angle, where no rule here gives it (#386)
-# Measured on the native emulator, commit 9b621fac (chevoz_headless.exe of sdk-r9-base, 05-12-2026), with Sega's SGL.
+# Measured on the native emulator, commit 1129befd (chevoz_headless.exe of sdk-r9-base, 05-12-2026), with Sega's SGL.
 # Each line: the first j of the line (decimal), then T for it and the next 7 (16.16, signed, in hex), the tangent of the half angle 4j that slPerspective divides by, for
 # j from 2049 to 8192 (angles 4004H to FFFFH). Up to j = 2048, T is the true tangent of pi j / 8192 times 65536, rounded down (exactly: j = 2048 gives 00010000).
 # MsScreenDist after slPerspective(a) is (W << 32) / |T| for j = (a + 4) >> 3, rounded down, and 7FFFFFFFH when that is

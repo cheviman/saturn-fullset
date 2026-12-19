@@ -30,7 +30,7 @@
 #ifndef TEST_CONTROL_STALE
 #define TEST_CONTROL_STALE	0
 #endif
-// #29's console control: the cartridge read with CS0's external wait off, as 83546f08's dram_cart_init left it.
+// #29's console control: the cartridge read with CS0's external wait off, as 904837ad's dram_cart_init left it.
 #ifndef TEST_CART_WAIT_OFF
 #define TEST_CART_WAIT_OFF	0
 #endif

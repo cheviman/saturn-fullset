@@ -32,7 +32,7 @@
  *    is green when every judged row is as expected, red when one is not; the control, sh2_write_error_control,
  *    expects TRAPA's vector one off and must come out red. The rows run in order of risk, s9's own address last.
  *
- *    0.2.0, after 0.1.0 on the console (US console + SAROO, folder "C-364 wrerr 83546f0", 08-12-2026, green, SUM
+ *    0.2.0, after 0.1.0 on the console (US console + SAROO, folder "C-364 wrerr 904837a", 08-12-2026, green, SUM
  *    ACE229A8; docs/decisions.md, #364): rows 02-12 are judged by what the console gave, _expected's rule. Sound RAM,
  *    behind the SCU on the B-bus, drops only A0 of a misaligned longword write and takes it as two words from there
  *    (rows 05-06: 8485C1C2 C3C48A8B); high work RAM drops A1-A0 (#233). R6: one after the write, in a delay slot too
@@ -45,7 +45,7 @@
  *      (14 is the control: row 12's writes are there at the handler already).
  *    - 16, 17: an aligned longword write through the 101 partition (table 7.3, p. 135: reserved), to sound RAM at
  *      0xA5A5A5A8 and to high work RAM: whether that partition reaches the bus when nothing else errs.
- *    - 18, 19: the two rules that give rows 09-13's R6 apart (fb0e9e85's emu/src/sh2/sh2.cpp, AE_REARM_OWN): 2ND
+ *    - 18, 19: the two rules that give rows 09-13's R6 apart (cf1adab9's emu/src/sh2/sh2.cpp, AE_REARM_OWN): 2ND
  *      with the first write in the second half of its fetch longword, SL2 with both writes in one fetch longword. By
  *      the slot rule 18 gives R6 1 and 19 R6 0; by the fetch rule 18 gives 0 and 19 1.
  *    - 20: a longword read at +1 in a BRA's slot (#162's row 17 read a word there, R6 2; rows 07-08 wrote, R6 1).
@@ -55,7 +55,7 @@
  *    counted before the rows and after them, with the first address after: where the 101 partition's writes of
  *    rows 13, 15 and 16 went, if anywhere. The legend lines are gone to make room; sdk/README.md has them.
  *
- *    0.3.0, after 0.2.0 on the console (folder "C-364 wrerr2 fb0e9e8", 08-12-2026, green, OK 13 BAD 00 OPEN 08,
+ *    0.3.0, after 0.2.0 on the console (folder "C-364 wrerr2 cf1adab", 08-12-2026, green, OK 13 BAD 00 OPEN 08,
  *    SUM 631EC331, SCAN 02 02 FFFFFFFF; the native 671E4033, SCAN 01 01): every row is judged, _expected's rule.
  *    Rows 14-17 as the native: nothing of the 101 partition's writes in sound RAM two frames later, nor of an
  *    aligned write there, to sound RAM or to high work RAM, nor anywhere the scan reads (two matches before the rows

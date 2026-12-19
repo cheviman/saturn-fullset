@@ -53,7 +53,7 @@ _layer_tables_bytes(void)
 }
 
 // A block of the same size as draw_list_init's first, filled and given back before it asks.
-//? The fill doesn't reach draw_list's tables. Measured on 63de62c5 (01-12-2026, the native): the filled disc's
+//? The fill doesn't reach draw_list's tables. Measured on 0e13c17f (01-12-2026, the native): the filled disc's
 //? tables are the plain one's, table 0 holding the heap's own words in both (CTRL 0609H, CMDLINK 77CCH, PMOD 0601H,
 //? COLR 77CCH, #356's symptom) and the rest 0. Both layer discs fail on that without the fix; the own discs are
 //? where a fill reaches the tables.

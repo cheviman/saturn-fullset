@@ -65,8 +65,8 @@ FLAT_X100 = 100
 # are in this order.
 CONSOLE_RUNS = (
 	"29-11-2026, cache_timing 0.1.0, no padding (#227)",
-	"08-12-2026, cache_timing 0.2.0 from 83546f08, no padding (con-r5, F-404 cache)",
-	"08-12-2026, cache_timing 0.2.0 from 83546f08, --pad 1024 (con-r5, H-404 cachepad1024)",
+	"08-12-2026, cache_timing 0.2.0 from 904837ad, no padding (con-r5, F-404 cache)",
+	"08-12-2026, cache_timing 0.2.0 from 904837ad, --pad 1024 (con-r5, H-404 cachepad1024)",
 )
 
 # The console's ticks for N and 2N by case name, one pair a run, as its pages showed them; the figure is the header's

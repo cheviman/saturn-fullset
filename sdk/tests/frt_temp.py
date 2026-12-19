@@ -5,7 +5,7 @@ Description:  The FRT's shared TEMP register (#837) on the native emulator: buil
               writes give no wrong value while the watchdog's handler reads FRC, and that the control, the same byte
               accesses with no interrupt mask, gives wrong values in every case. And OCRA and OCRB behind TOCR's
               OCRS (#854): no count in the wrong register while the watchdog's handler sets OCRB and main code OCRA,
-              and the control, the two functions as they were at 6365bf5c, some.
+              and the control, the two functions as they were at da3bd122, some.
 Version:      0.2.0
 Created:      16-12-2026
 Modified:     17-12-2026 (0.2.0: the frt_ocrs discs, #854)

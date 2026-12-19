@@ -8,7 +8,7 @@
  *                  - MANUAL: ST-058-R2's ratio table (Color Calculation Ratio Register, pp. 243-244) lists
  *                    00000 as top : second = 31 : 1, 01111 as 16 : 16 and 11111 as 0 : 32, so n gives
  *                    (31 - n) : (n + 1) in 32nds. Ratio 0 never shows the top image whole.
- *                  - NATIVE: the native emulator (emu-native-core 94cdeaa, unchanged by #274), as htmlsaturn and
+ *                  - NATIVE: the native emulator (emu-native-core 0fffe49, unchanged by #274), as htmlsaturn and
  *                    titan.c: 6-bit alpha ((31 - n) << 1) + 1, 8-bit alpha (alpha6 << 2) + 3 = 255 - 8n, each
  *                    term truncated in 255ths (Vdp2::colorCalc); ratio 0 is alpha6 3FH, the top image as it is.
  *                  A third reading, (32 - n) : n in 32nds, lands within one level of NATIVE everywhere: only a

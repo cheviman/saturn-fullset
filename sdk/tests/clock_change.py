@@ -33,7 +33,7 @@ MEM_WORDS = [0x40000, 0x20000, 0x40000, 0x800, 0x800]
 POINTS = ["in", "right", "below", "far"]
 
 # The console's answer, from the photos of the disc's pages on the SAROO (#421, 04-12-2026, 421a-ckchg and
-# 421b-ctrl at 89ad00f): after CKCHG352 every word of VDP1 VRAM, VDP2 VRAM and colour RAM is kept, the frame
+# 421b-ctrl at eeff86c): after CKCHG352 every word of VDP1 VRAM, VDP2 VRAM and colour RAM is kept, the frame
 # buffer holds A's and B's patterns but for the erase area, which reads EWDR (else 15,812: the area's 15,808 and
 # words read while a bank changed), MODR reads 1000H, SF 0EH, and from the first field on the point inside the erase
 # area reads EWDR with PTMR at 00B. The NMI came 362,140 and 362,162 ticks after the COMREG write (two runs). The

@@ -15,7 +15,7 @@ decoder writes, each pixel's colour through the decoded palette must be the file
 must be on entry 0, the one the VDPs leave transparent. A colour map of up to 16 entries gives two pixels a byte, a
 longer one a byte a pixel.
 
-The control is the sdk before the fixes (main at 56d0b648): its indices stay the file's while its palette swaps the
+The control is the sdk before the fixes (main at ae7b17d9): its indices stay the file's while its palette swaps the
 transparent colour into entry 0, so the pixels of the two entries show each other's colour (#769); 17 colours are
 packed in 4 bits (#770); 15- and 16-bit colours come out with their bytes swapped (#775); an odd pixel count returns
 one more and takes its last 4 bits from the byte after the image (#776); and a tiled image's cells past the 1024th

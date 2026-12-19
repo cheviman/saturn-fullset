@@ -181,7 +181,7 @@ Takes a point through the current matrix and the perspective. The second argumen
 - When Z is less than the near plane (sprite.md, "The z that returns 0, and the near plane"; 80.0 after slInitSystem), it returns 0 and writes nothing.
 - Otherwise it returns Z. The factor f is (the screen's distance << 16) / Z, rounded down to FIXED, and the two values are X times f and Y times f, each divided by 65536 and rounded down. The distance is 160.0 after slInitSystem, and twice the near plane after slPerspective.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 400 calls ([`records/slConvert3Dto2DFX.txt`](records/slConvert3Dto2DFX.txt)), 40 of them with z from 0 to 195 in steps of 5, 60 random points with a unit matrix, 200 with a random translation and turns, and 100 after slPerspective(DEGtoANG(60.0)). 150 were projected and 250 returned 0. z at 80.0 is projected, and at 75.0 it isn't. The rule gives the returned value and the two written ones in all 400. Written again from this text it gives the same, and it doesn't when X times the distance is divided by Z at once (146 differ).
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 400 calls ([`records/slConvert3Dto2DFX.txt`](records/slConvert3Dto2DFX.txt)), 40 of them with z from 0 to 195 in steps of 5, 60 random points with a unit matrix, 200 with a random translation and turns, and 100 after slPerspective(DEGtoANG(60.0)). 150 were projected and 250 returned 0. z at 80.0 is projected, and at 75.0 it isn't. The rule gives the returned value and the two written ones in all 400. Written again from this text it gives the same, and it doesn't when X times the distance is divided by Z at once (146 differ).
 
 //? Not measured: slZdspLevel with it, the distance's last unit after slPerspective (twice the near plane or one more give the same 400 values), and values past 32 bits.
 
@@ -651,4 +651,4 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 
 With a matrix of the program's it clears that matrix's translation and keeps its rotation, and the current matrix doesn't change: slUnitTranslate(m), with m the unit matrix translated by (7, -2, 5.5), left m the unit matrix, and the current matrix kept its rotation by 30 degrees about Z and its translation (3, 4, 5).
 
-Measured (round 9): native emulator, commit 9b621fac, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its first three lines.
+Measured (round 9): native emulator, commit 1129befd, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its first three lines.

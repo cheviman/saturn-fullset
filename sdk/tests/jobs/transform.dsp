@@ -19,7 +19,7 @@
 ; 16bit, and 32bit data goes in two halves), so 2 is the next long word. It gives no rule for work RAM: MAME's
 ; scudsp.cpp steps a work RAM read 4 bytes only with the add code's bit 1 set and leaves it in place with number 1,
 ; and the native steps it by half the number, so the two agree on 2. So does the console (this disc, 0.1.0, SD folder
-; "J-49 jobs 83546f0", 08-12-2026): its DSP did 336 of the 768 jobs and every step's results were the model's, so 2
+; "J-49 jobs 904837a", 08-12-2026): its DSP did 336 of the 768 jobs and every step's results were the model's, so 2
 ; moves one long word in work RAM-H both ways, the points read in and the results written out. The other add numbers
 ; there are #559's and #560's.
 ;

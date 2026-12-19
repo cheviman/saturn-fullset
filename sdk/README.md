@@ -351,9 +351,9 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/game2d/tile_map_example.py <satasset> <sh2eb-elf-gcc> build/sdk/janus build/sdk/samples/music/music_sound_driver.m68k/music_sound_driver.bin
-   git show a1d79343:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
+   git show c394fb72:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
    py sdk/tests/game2d/tile_map_example.py <same four> --header <folder>/game2d.h --expect-fail "initializer element is not constant"
-   git show 0621717e:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
+   git show 49602450:sdk/janus/libgame2d/game2d.h > <folder>/game2d.h
    py sdk/tests/game2d/tile_map_example.py <same four> --header <folder>/game2d.h --expect-fail "conflicting type"
    ```
 
@@ -863,7 +863,7 @@ come on top of this (the SDK milestone's issues).
    the axes, a large, a small and an odd radius), printed through `--sci-out`. `fix16_upstream_fixes.py` checks each
    against the function's contract worked out in Python: the exact 32-bit overflow and sum, a + (b - a) * t / 255
    within |b - a| / 131072 + 2, the exact high word of the product, and `math.atan2` within the bound of the
-   approximation #496 left (747 units of a 65536 turn; `fix16_atan2.py` checks #735's table within a unit). Its control is the sdk before #496, a reference configured from bb545e51's
+   approximation #496 left (747 units of a 65536 turn; `fix16_atan2.py` checks #735's table within a unit). Its control is the sdk before #496, a reference configured from 165f7f9b's
    `sdk/`, which fails 57 of the 78 (add 5, sub 4, lerp8 31, high_mul 5, atan2 12):
 
    ```
@@ -875,7 +875,7 @@ come on top of this (the SDK milestone's issues).
    `--sci-out` give the block each got and the pointers the free callback was handed. `fiber_deinit.py` checks that
    the first deinit hands back that block once, clears the saved stack pointer and the stack, and that the second
    frees nothing; the disc's `header_only.c` includes `fiber.h` alone, so the build is #733's check. Its control is
-   the sdk at e52f3cb3: its `fiber.h` stops the build (`unknown type name 'ssize_t'`), and with that header fixed its
+   the sdk at 2909b5a0: its `fiber.h` stops the build (`unknown type name 'ssize_t'`), and with that header fixed its
    `fiber.c` fails 6 of the 10 checks (the callback got the saved stack pointer's address, every time):
 
    ```
@@ -888,7 +888,7 @@ come on top of this (the SDK milestone's issues).
    the program's SR, the SR each entry read first, the ticks each saw and how many of R0 to R14 init left not 0.
    `fiber_sr.py` checks the entry's interrupt mask and S against the program's, T, Q and M clear (SH7604 Hardware
    Manual, 2.1.2, figure 2.2, p.16), ticks seen where the mask lets them through and none where it doesn't, and R0 to
-   R14 at 0. Its control is the sdk at 56d0b648, which fails 7 of the 11: the 0xFF-filled fiber starts at SR H'3F3,
+   R14 at 0. Its control is the sdk at ae7b17d9, which fails 7 of the 11: the 0xFF-filled fiber starts at SR H'3F3,
    every interrupt masked, and the zero-filled one at mask 0 under the program's 8:
 
    ```
@@ -931,7 +931,7 @@ come on top of this (the SDK milestone's issues).
    `--sci-out` with a hash of the points. `fix16_atan2.py` builds the same points and checks each angle against
    `math.atan2` within the function's stated bound, 0.797 units of a 65536 turn (the sum of its roundings,
    worked out from `gen_atan.py`'s table), and prints the cycles a call takes against an empty call. Its control is
-   the sdk at e52f3cb3, whose ratio times an eighth of a turn fails 3864 of the 4119 (743 units at worst, and a
+   the sdk at 2909b5a0, whose ratio times an eighth of a turn fails 3864 of the 4119 (743 units at worst, and a
    quarter turn where x + y overflowed):
 
    ```
@@ -942,7 +942,7 @@ come on top of this (the SDK milestone's issues).
    (each component at 0, 51, ... 255) and 2048 colors of a known generator, each `hsv_t` printed through
    `--sci-out` with a hash of the colors. `color_hsv.py` checks each against Python's `colorsys.rgb_to_hsv`: the
    value exactly, the saturation (255 steps) and the hue (256 steps a turn) within half a step, a grey's hue and
-   saturation 0. Its control is the sdk at e52f3cb3, whose empty body left every `hsv_t` as the disc filled it:
+   saturation 0. Its control is the sdk at 2909b5a0, whose empty body left every `hsv_t` as the disc filled it:
    2520 of 2520 fail:
 
    ```
@@ -953,7 +953,7 @@ come on top of this (the SDK milestone's issues).
    colours and of 15, 16 and 24 bits, a 3x3 image and 16-bit true colour, plain and run-length encoded
    (`make_images.py`), and a 320x224 image built on the disc, past 1024 cells, everything decoded printed through
    `--sci-out`. `tga_cmap.py` checks each pixel against the image file: its colour through the decoded palette, the
-   transparent colour's pixels on entry 0, nothing written past the image. Its control is the sdk at 56d0b648, which
+   transparent colour's pixels on entry 0, nothing written past the image. Its control is the sdk at ae7b17d9, which
    fails each of the five and stops on an address error at a 16-bit word at an odd address:
 
    ```
@@ -1188,7 +1188,7 @@ come on top of this (the SDK milestone's issues).
    colours are its texels' places, so it also measures in the frame how far each quad is from perspective: each
    one drawn as pieces must be closer than in the frame that draws it whole, and no pixel of the floor may be left
    out. A distance no quad is within must leave the VDP1 VRAM and the frame of one that never subdivides.
-   `--control` swaps two pieces' characters in the dumped list and the check must fail naming one. On c80a1d8's
+   `--control` swaps two pieces' characters in the dumped list and the check must fail naming one. On ef0ba5e's
    native, which doesn't have #346's DSTA, cases 1, 2, 6, 7 and 10 leave the frame empty and fail; with it all
    twelve pass:
 
@@ -1329,7 +1329,7 @@ come on top of this (the SDK milestone's issues).
    lists equal in 32 of 32, the native's hashes (37700DFE, 3CFD5AAC), the split faster in 32 of 32, 17,077 us
    alone against 14,066 us split with the slave at 3,675 us (1.21). `mic3d_dual_stale` on the console gave lists
    equal in 0 of 32 (hashes 32D4AE93, 324F82F0), as a control must. Since the native's cache holds data (#116)
-   it gives both discs' console hashes, built at be84574 (before libmic3d's #136, #137 and #142 changed the
+   it gives both discs' console hashes, built at 932bde8 (before libmic3d's #136, #137 and #142 changed the
    lists), which `--console` checks; its times for that `mic3d_dual` are 16,021 us alone, 13,360 us split and
    3,482 us the slave, 5% to 6% short of the console's (19% before #116, 10% before #227's cached access's cost;
    stores one or two instructions apart are #325's). After #136, #137 and #142 (29-11-2026) the native and the
@@ -1670,7 +1670,7 @@ program's Makefile as it is, and leaves "yaul" in the string literals that name 
 
 ```
 py sdk/tests/rebrand_cd.py
-py sdk/tests/rebrand_cd.py --rebrand old.py   # git show bb545e51:sdk/rebrand.py > old.py: must fail
+py sdk/tests/rebrand_cd.py --rebrand old.py   # git show 165f7f9b:sdk/rebrand.py > old.py: must fail
 ```
 
 A project can also keep this repository as a submodule and add `sdk/` to its own build, with no install.
@@ -2051,7 +2051,7 @@ path it took. Then three rows, each value on the screen: CR1 after the host wrot
 at 0x2589001A, 0x2589001E and 0x25890026, a longword read at 0x25890018 and two misaligned writes at 0x25890027 and
 0x25890025, each with CR1-CR4, HIRQ and its address errors after it. The disc judges nothing: its back screen is grey
 when done, and the console's answers go to #234. Built as a project (its CMakeLists.txt says how);
-`tests/cr_latches.py` builds it, runs it and prints the rows. Its control is the emulator before 1fd8da5, one set of
+`tests/cr_latches.py` builds it, runs it and prints the rows. Its control is the emulator before 27f6f86, one set of
 latches, where rows 1 and 2 come out "1 set" and "reject". With `--keep <folder>` the disc stays in `<folder>/build`,
 for the console's SAROO.
 
@@ -2273,7 +2273,7 @@ label, OVF, DVDNTH, DVDNTL and DVDNT. Rows 01-03 and 13 fit, 04-08 are quotients
 division, 14 and 15 rows 04 and 10 with OVFIE at 1. V1.0 ran on the console on 08-12-2026 (SUM 571865D6), and since
 V1.1 every register of every row is judged against that run (`docs/decisions.md`, #519): the native that follows
 the console turns it green with the same SUM. The control, `sh2_divu_control`, expects what the native gave before
-(123c00b7's divider, SUM 025B1EED) and must come out red. The rows go over the SCI too (`dv NN ...`).
+(0b95bcd4's divider, SUM 025B1EED) and must come out red. The rows go over the SCI too (`dv NN ...`).
 
 `sh2_divu_edges`, from the same `main.c`: rows 16-30, cases V1.0 didn't run, judged against the native's rule, which
 the console then gave value for value (08-12-2026, SUM 95983909). Rows 16-18, a negative 64/32 dividend of exactly
@@ -3608,7 +3608,7 @@ the end, checked with more lines than it shows. **Do not hold X on a SAROO**: it
 answers there, and files as large as the pad files were on 29-11-2026 can damage its cartridge memory
 (`docs/decisions.md`). With X the program asks first whether the library counts with a file's size and doesn't fill
 the memory if it doesn't; that refusal has not been run on a SAROO. The disc has not yet run on a console with
-the BIOS's own library: `T-35 save 22b09adb` (built from c80a1d8) waits for a CD-R on the console's drive with
+the BIOS's own library: `T-35 save 22b09adb` (built from ef0ba5e) waits for a CD-R on the console's drive with
 the SAROO out of the slot (#35; #324 has the burner). On a SAROO without X (30-11-2026) three boots, two with no
 button and one with C, showed what the emulator shows, through the SAROO's library, and the SD's two save files
 held `SAVE_B`'s 3,000 bytes as written (`docs/decisions.md`).
@@ -3773,7 +3773,7 @@ fail. `crash_inline` fails inside a static function inlined twice, in a function
 into `main`: its screen lists the three (#398), each checked against `addr2line -i` at its level; with a tree from
 before #398 the screen has one. `crash_slave_hold` fails on the slave in a handler that comes while its SMPC hold
 waits for its command (#778): the slave gives the lock back once it has asked for the NMI, and the master's screen
-sends CDOFF and SSHOFF; with `--sdk` of a tree from before #778 (7a3a4965) the screen never comes. It takes some ten
+sends CDOFF and SSHOFF; with `--sdk` of a tree from before #778 (f090a341) the screen never comes. It takes some ten
 minutes.
 
 ```
@@ -3847,7 +3847,7 @@ exactly those. It reads clangd's default comment format and the one `CommentForm
 python3 sdk/tests/clangd_hover.py <clangd> <package folder> <configured project> [--report <file>]
 ```
 
-On the 0.1 package built from 6365bf5c with clangd 23.1 (17-12-2026): 1562 functions in 180 headers, every one with
+On the 0.1 package built from da3bd122 with clangd 23.1 (17-12-2026): 1562 functions in 180 headers, every one with
 its description and its parameters, 792 with no example, so it exits 1 until they have one. Those with no example,
 by library: libjanus 517 of 1029, liblayer2d 105 of 111, libsgl 80 of 198, libtask 28 of 31, mic3d 27 of 53,
 libbcl 11 of 11, libcodec 10 of 11, libmeter 10 of 12, libgame2d 3 of 68, `sys/init.h` 1 of 1; libfiber, libmenu
@@ -3897,9 +3897,9 @@ objects of `lib/` untouched, and an install of it must hold none of them. Before
 (#816): that install must fail naming the build step to run, and install nothing. The same must happen to an install
 of a configuration that wasn't built (#829): after `janus_vsix` alone, and under Ninja Multi-Config, with only
 Release built, for `--config Debug` and for a mistyped name. Nothing is compiled (the test writes a stand-in for the
-start object the install looks for); it needs a Ninja reference build. Its controls are `--sdk` on a05dbc98's `sdk/`
+start object the install looks for); it needs a Ninja reference build. Its controls are `--sdk` on dfdfeefc's `sdk/`
 (`git archive`), which must fail with the linker scripts and specs files still in the stage and the install, and with
-CMake's own message for the install before the build; and on d7994c19's, which must fail because what wasn't built
+CMake's own message for the install before the build; and on cbd0d756's, which must fail because what wasn't built
 installs without its libraries:
 
 ```
@@ -3986,7 +3986,7 @@ The check of libjanus's RAM cartridge detection, built the same way over a model
 an ID that is neither touches no DRAM and puts the SCU's A-bus settings back, and the settings written for a cartridge
 have CS0's external wait on, so a cartridge that holds a read with WAIT, as the SAROO does while its SDRAM is late,
 gives its data and not the previous read's (#29; [`tests/dram_cart/dram_cart_test.c`](tests/dram_cart/dram_cart_test.c)).
-`DRAM_CART_DIR` points it at another copy of `dram-cart.c`: the control is 83546f08's, which fails the external wait:
+`DRAM_CART_DIR` points it at another copy of `dram-cart.c`: the control is 904837ad's, which fails the external wait:
 
 ```
 cmake -S sdk/tests/dram_cart -B build/dram_cart
@@ -3998,7 +3998,7 @@ Its console side, [`tests/cart_reads`](tests/cart_reads), a disc for a console w
 SAROO is one by default). It lays the cartridge's heap out as perf_meter_times_console's (one block of 54,321 bytes
 taken, the rest free, TLSF's last block at the cartridge's last word) and reads it as tlsf_pool_walk does, each size
 word twice with a walker call between, and reads the last size word twice right after a word far away in the free
-block. Each of six conditions, three ASR0 settings (CS0's external wait off as 83546f08's, on as Janus's since #29, and
+block. Each of six conditions, three ASR0 settings (CS0's external wait off as 904837ad's, on as Janus's since #29, and
 the SAROO firmware's own) with the CD idle and with the slave reading the disc, takes every position once in six reps.
 The control is the same reads of a copy in low work RAM, whose answer is known: none wrong; a self-check against a
 planted wrong answer must catch every read before the reps start. The screen gives each rep's wrong reads, and the

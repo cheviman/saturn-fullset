@@ -16,7 +16,7 @@ filled with 0xFF before fiber_fiber_init, made at the program's own level; case 
 while the program holds its mask at the FRT's priority. An FRT compare match interrupt ticks while each fiber runs:
 case 0 must see it, case 1 must not.
 
-The control is the sdk before the fix (main 56d0b648): fiber_fiber_init left SR and R0 to R14 as the fiber_t held,
+The control is the sdk before the fix (main ae7b17d9): fiber_fiber_init left SR and R0 to R14 as the fiber_t held,
 so case 0 started with SR H'3F3 (every interrupt masked, T, Q, M and S set), saw no tick and kept its 0xFF
 registers, and case 1 started unmasked at a level under the program's and saw ticks: 7 of the 11 checks fail
 (measured 14-12-2026).

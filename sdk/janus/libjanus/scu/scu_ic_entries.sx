@@ -10,7 +10,7 @@
 
 // Why. The BIOS's trampoline (scu/ic.h has its disassembly) pushes R0-R7, PR and GBR, and calls the handler with JSR,
 // as a function. GCC's SH ABI leaves MACH and MACL to the caller, so a handler in C that multiplies changes them under
-// whatever the interrupt stopped. That is what #424 measured: 962dafa7's system manager handler indexes its two OREG
+// whatever the interrupt stopped. That is what #424 measured: ab453e09's system manager handler indexes its two OREG
 // buffers with a MUL.L, and music_sample's QOA decode, whose prediction is a MAC.L sum, got one wrong sample whenever
 // the interrupt came in the middle of one, which the LMS then carried for ~100 samples. The same handler without the
 // MUL.L played the whole music right.

@@ -1,5 +1,5 @@
 # slScrMatSet with W |x| + H |y| across 2^31, and the center Mx and My take (#541)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
 # TV_320x224 (W 319, H 223). slRparaInitSet with table A at 0x25E3FF00, slCurRpara(RA), two slSynch. Part 1: each line's matrix
 # (rows M00 M01 M02, M10 M11 M12, M20 M21 M22, then tx ty tz, FIXED in hex) loaded with slLoadMatrix, table A in VDP2 VRAM
 # filled with 5A5A5A5A, slScrMatSet, two slSynch, then "->" and table A's 24 longwords (ST-058-R2 6.3). The first line is

@@ -26,7 +26,7 @@ The points are main.c's, rebuilt here: the named cases, the walk around a square
 points (every size); the disc prints a hash of the points it took and the script needs it to match, so the
 coverage cannot drift.
 
-The control is the sdk before #735 (emu-join, e52f3cb3): its fix16_atan2 took the reduced eighth's ratio times an
+The control is the sdk before #735 (emu-join, 2909b5a0): its fix16_atan2 took the reduced eighth's ratio times an
 eighth of a turn, off by up to 742 units, and fails. The same disc on it gives the cycles a call took before.
 
     py sdk/tests/fix16_atan2.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]

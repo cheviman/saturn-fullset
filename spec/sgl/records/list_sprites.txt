@@ -1,5 +1,5 @@
 # slSetSprite, slDispSpriteHV and slDispSprite4P with a texture table
-# Measured on the native emulator, commit 64dd70a (build/emu-msvc of 30-11-2026), with Sega's SGL (#271). The calls are made before every slSynch;
+# Measured on the native emulator, commit 4eac812 (build/emu-msvc of 30-11-2026), with Sega's SGL (#271). The calls are made before every slSynch;
 # VDP1 VRAM was read by the SH-2 some 60,000 cycles after each slSynch returned, 4 frames in a row (6 in the overflow runs); frame 0 is the first.
 # Between two scenarios two frames draw nothing. The control, the same program drawing nothing, has only tables 0 to 2 and END in every frame.
 # The texture table given to slInitSystem: { 16, 16, 0x4000, 0x0210 }, { 32, 8, 0x4040, 0x0408 }, { 8, 24, 0x4080, 0x0118 }, { 64, 32, 0x40C0, 0x0820 }.

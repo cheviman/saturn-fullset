@@ -55,7 +55,7 @@
  *
  *    The handler is this file's own, installed in the CPU address error vector after the system's init. Janus's
  *    stub saves the registers for __exception_assert and this one prints none: what the probe measures is the
- *    screen, not the registers. Its steps are __exception_assert's (scu/bus/cpu/cpu_init.c at c80a1d8), in its
+ *    screen, not the registers. Its steps are __exception_assert's (scu/bus/cpu/cpu_init.c at ef0ba5e), in its
  *    order, with the marks and the read-backs between them, and nothing waited between the flush and the commit
  *    but what Janus waits (a hold there would let the page's DMA end before the registers' and hide the race the
  *    issue suspects). The read-back is "the first words changed": the device writes the font and the page where

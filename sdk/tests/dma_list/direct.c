@@ -110,7 +110,7 @@ static uint8_t _big_src[BIG_BYTES] __aligned(16);
 #define WH_THROUGH(p) ((volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)(p)))
 
 #if defined(DMA_DIRECT_ENQUEUE_OLD)
-/* vdp_dma_enqueue as it was before #809 (a05dbc98's vdp_sync.c): each part asked for on its own, a refused one
+/* vdp_dma_enqueue as it was before #809 (dfdfeefc's vdp_sync.c): each part asked for on its own, a refused one
  * dropped and nothing returned, so its caller could only take the copy as queued */
 static bool
 _enqueue(void *dst, const void *src, size_t len)

@@ -152,7 +152,7 @@ target_compile_definitions(dma_level_unmasked PRIVATE DMA_LEVEL_UNMASKED)
 # while the V-blank-in sets levels 1 and 2 up for the frame's list and VDP2's registers, each start held over a
 # V-blank-in (race_hold.h, race_scu_dma.c), 600 fields a level, every longword checked; and a long copy on levels 1
 # and 2 that the V-blank-in finds running (#838). dma_race_old, the control: scu_dma_transfer and liblayer2d's send as
-# they were at c5f69093, started unmasked (old_scu_dma_race.c, old_draw_list_work_bus.c).
+# they were at e5ddb5f8, started unmasked (old_scu_dma_race.c, old_draw_list_work_bus.c).
 saturn_add_disc(dma_race
 	SOURCES race.c race_scu_dma.c
 	LIBRARIES layer2d
@@ -167,7 +167,7 @@ target_compile_definitions(dma_race_old PRIVATE DMA_RACE_OLD)
 
 # dma_stale (stale.c): on each level, a short copy's end request left standing behind SR's mask while a 2 KB copy
 # starts on the same level, then let in: the wait for the level returns at the long copy's end and its callback runs
-# once, after it (#851). dma_stale_old, the control: the level handlers as they were at 6365bf5c
+# once, after it (#851). dma_stale_old, the control: the level handlers as they were at da3bd122
 # (old_scu_dma_stale.c), which take the short copy's end as the long one's.
 saturn_add_disc(dma_stale
 	SOURCES stale.c

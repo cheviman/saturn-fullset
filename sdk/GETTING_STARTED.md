@@ -164,9 +164,9 @@ system's folders, CMake and Ninja on the PATH:
 
 | platform | package | steps 2 to 4 |
 | --- | --- | --- |
-| Windows 11 Pro (PowerShell 5.1, CMake 4.2.3, Ninja 1.11.1) | windows-x64, built from a26bbd49 | unpack 66 s, configure 4 s, build 6 s, `janus check` PASS 19 s, `janus run` 17 s |
-| Ubuntu 24.04 in WSL (CMake 3.28.3, Ninja 1.11.1) | linux-x64, built on Ubuntu 22.04 from 164feb51 | unpack 14 s, configure 1 s, build 5 s, `janus check` PASS 26 s, `janus run` 22 s |
-| macOS 12.7.6 on an Intel Mac mini, i5-4308U (zsh, CMake 3.31.12 and Ninja 1.13.2 from MacPorts) | macos-universal, built on that Mac from 48862c7f | unpack 10 s, configure 10 s, build 8 s, `janus check` PASS 12 s, `janus run` 12 s |
+| Windows 11 Pro (PowerShell 5.1, CMake 4.2.3, Ninja 1.11.1) | windows-x64, built from fdc3c0eb | unpack 66 s, configure 4 s, build 6 s, `janus check` PASS 19 s, `janus run` 17 s |
+| Ubuntu 24.04 in WSL (CMake 3.28.3, Ninja 1.11.1) | linux-x64, built on Ubuntu 22.04 from 4a37e6fa | unpack 14 s, configure 1 s, build 5 s, `janus check` PASS 26 s, `janus run` 22 s |
+| macOS 12.7.6 on an Intel Mac mini, i5-4308U (zsh, CMake 3.31.12 and Ninja 1.13.2 from MacPorts) | macos-universal, built on that Mac from 21792a9e | unpack 10 s, configure 10 s, build 8 s, `janus check` PASS 12 s, `janus run` 12 s |
 
 `janus run --window` came after those runs (#739): on Windows, from a package built the same day from a work tree,
 it opened chevoz's window on Direct3D 12 with the project's frame, and chevoz gave the headless's frame hashes for
@@ -185,8 +185,8 @@ BIOS beside it, each step timed by the shell's clock:
 
 | date, machine | system | package | step 1 | steps 2 to 4 |
 | --- | --- | --- | --- | --- |
-| 17-12-2026, Ryzen 9 5900XT, 64 GB, Windows 11 Pro 26300 | Ubuntu 24.04.5 just installed in WSL (`wsl --install Ubuntu-24.04 --name janus-clean`), a user of its own, the distribution's PATH alone (CMake 3.28.3, Ninja 1.11.1 from step 1) | linux-x64, built on Ubuntu 22.04 from 6365bf5c (101,833,452 bytes, sha256 `e142e5130e042f210aeb7017c1c313745aea2060120d3091032490786ca0b90e`) | `apt update` 62 s; the install 522 s (43 packages, 78 MB); `libasound2t64` 99 s | unpack 25 s, `janus --version` answers, configure 4 s, build 6 s, `janus check` PASS 40 s, `janus run` 55 s; `janus run --window`: chevoz's window on Vulkan with "Hello, world!" |
-| 18-12-2026, the same PC | Windows Sandbox: Windows 11 Enterprise 26100, 4 GB, a fresh user, PowerShell 5.1, the package and the BIOS in a mapped folder | windows-x64: e8c6cb64's package with the zip dates of 26a6cee5 (#886) (193,121,683 bytes, sha256 `93026f3d695cf56973e63838a7e307c2cb6ab5ab73ea64a03e4b3cb194ffb065`) | no winget in the Sandbox: CMake 4.2.3's `.msi` downloaded 405 s and installed 160 s, Ninja 1.13.2's zip 5 s | unpack 92 s, `janus --version` answers, configure 2 s, build 4 s, `janus check` PASS 10 s, `janus run` 9 s; `janus run --window`: see below |
+| 17-12-2026, Ryzen 9 5900XT, 64 GB, Windows 11 Pro 26300 | Ubuntu 24.04.5 just installed in WSL (`wsl --install Ubuntu-24.04 --name janus-clean`), a user of its own, the distribution's PATH alone (CMake 3.28.3, Ninja 1.11.1 from step 1) | linux-x64, built on Ubuntu 22.04 from da3bd122 (101,833,452 bytes, sha256 `e142e5130e042f210aeb7017c1c313745aea2060120d3091032490786ca0b90e`) | `apt update` 62 s; the install 522 s (43 packages, 78 MB); `libasound2t64` 99 s | unpack 25 s, `janus --version` answers, configure 4 s, build 6 s, `janus check` PASS 40 s, `janus run` 55 s; `janus run --window`: chevoz's window on Vulkan with "Hello, world!" |
+| 18-12-2026, the same PC | Windows Sandbox: Windows 11 Enterprise 26100, 4 GB, a fresh user, PowerShell 5.1, the package and the BIOS in a mapped folder | windows-x64: b39f36f6's package with the zip dates of ff5218d9 (#886) (193,121,683 bytes, sha256 `93026f3d695cf56973e63838a7e307c2cb6ab5ab73ea64a03e4b3cb194ffb065`) | no winget in the Sandbox: CMake 4.2.3's `.msi` downloaded 405 s and installed 160 s, Ninja 1.13.2's zip 5 s | unpack 92 s, `janus --version` answers, configure 2 s, build 4 s, `janus check` PASS 10 s, `janus run` 9 s; `janus run --window`: see below |
 
 What the page lacked there and says now: `apt update` before the install (without it `ninja-build` had no
 installation candidate), and ALSA's library for the window (without it chevoz stopped at once, `SDL_Init: Failed

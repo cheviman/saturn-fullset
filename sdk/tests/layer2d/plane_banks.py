@@ -661,8 +661,8 @@ WHOLE = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE - PN_SIZE)
 def figure_3_3_cases():
 	page = lambda **kw: screen(pn_size=PN_SIZE, cg_size=CELLS * CELL_BYTES[kw.get("colours", 16)], **kw)
 	for hires in (False, True):
-		# cc_ratio 0.1 (168ebb2, #169), NBGk's pattern names in bank k: the console loses A0's and A1's. 0.2.0
-		# (4aff628): NBG0's and NBG2's in A0, NBG1's and NBG3's in A1, the characters still in bank k. Then
+		# cc_ratio 0.1 (4c5c0fa, #169), NBGk's pattern names in bank k: the console loses A0's and A1's. 0.2.0
+		# (da480b2): NBG0's and NBG2's in A0, NBG1's and NBG3's in A1, the characters still in bank k. Then
 		# cc_ratio_swapped, 0.1 with VRAM-A and VRAM-B swapped, which breaks the rule on purpose.
 		yield screens([page(pn_bank=k, cg_bank=k) for k in range(SCREENS)], hires=hires), (2, "reads")
 		yield screens([page(pn_bank=k % 2, cg_bank=k) for k in range(SCREENS)], hires=hires), None

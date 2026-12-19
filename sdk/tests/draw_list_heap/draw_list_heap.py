@@ -17,7 +17,7 @@ Why it is built this way: draw_list_init takes its command tables from malloc an
 preamble into the first three with vdp1_env_preamble_populate, which set only each table's command and
 vertices before #356: the rest was what the heap block held. draw_list_heap_filled fills a block of the size
 malloc gives draw_list_init first (SCENE_FILL puts a jump call and a link in each word), and its tables and
-frame must be draw_list_heap's. On 63de62c5 the fill didn't reach the tables, but both layer discs' table 0
+frame must be draw_list_heap's. On 0e13c17f the fill didn't reach the tables, but both layer discs' table 0
 held the heap's own words (CTRL 0609H, #356's symptom), so both fail there without the fix; the own disc fills
 its own array before calling vdp1_env_preamble_populate, where the fill does reach the tables. The
 expected words are the VDP1 manual's (ST-013-R3, pp. 70-78): the command in CTRL, the coordinates in their

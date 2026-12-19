@@ -7,7 +7,7 @@
  *                  continue in the display, an INTBACK issued in the display, and an IREG0 write that doesn't
  *                  reverse bit 7. Shown on the screen for a console run through SAROO.
  *                  The screen, the V-BLANK edges on TVSTAT and the VCNT probe are intback_display's (#426, branch
- *                  claude/con-426-0a4830, a653a3e1), whose disc times an INTBACK for the peripherals alone.
+ *                  claude/con-426-0a4830, 20b0f43b), whose disc times an INTBACK for the peripherals alone.
  *    Version:      0.1.0
  *    Created:      04-12-2026
  *    Modified:     04-12-2026

@@ -16,7 +16,7 @@
 #include "libjanus/scu/scu_dma.c"
 #undef scu_dma_level_unused_get
 
-/* d7994c19's: a level whose flag is idle and whose DSTA bits are set */
+/* cbd0d756's: a level whose flag is idle and whose DSTA bits are set */
 scu_dma_level_t
 scu_dma_level_unused_get(void)
 {

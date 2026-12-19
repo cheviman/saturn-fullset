@@ -31,7 +31,7 @@ The discs:
               the native's change one line after VBLANK-IN: the change came a field late, under the next list, and
               cut it. The variable mode (-1) has had the order since #527: the known answer.
 
---control runs the same discs on a build of the sdk/ that --sdk names, one before #553 and #617 (67e6fa8a): the
+--control runs the same discs on a build of the sdk/ that --sdk names, one before #553 and #617 (803368a1): the
 callback disc must find no block, late_f1 and late_f2 a list not drawn whole; program and late_m1 must pass as
 before, the controls' own control. The handler's times are printed for that build too: #667's before.
 

@@ -1,5 +1,5 @@
 # UseNearClip and slNearClipFlag (#250): a red quad 40 units square (Dual_Plane, SORT_CEN, no light), drawn with slPutPolygon in every frame
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL, TV_320x224.
 # after slTranslate(5.0, 3.0, z) and slRotX(angle). Each line: the part, the option in the ATTR ("plain": No_Option, "near": UseNearClip), z, the angle
 # (hex), then "->" and VDP1's table 3: CMDCTRL and the eight coordinates (decimal), or END. The parts are in the order they ran: "start", before any
 # slZdspLevel or slNearClipFlag; "level n", after slZdspLevel(n); then, at level 1 and with the quad 120 units wide and 240 high, "flag -1", before any

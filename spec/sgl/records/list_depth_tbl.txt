@@ -1,5 +1,5 @@
 # slSetDepthTbl: the VDP1 VRAM words it writes and the UseDepth faces' CMDGRDA (#544)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL,
 # TV_320x224. slSetDepthLimit(80, 10, 5) once at the start: a UseDepth face's level is (z - 80) >> 5, kept to 0..31. Then for each
 # case, in this order, in its own frames: VDP1 VRAM from (number * 8 - 64) to (number * 8 + (count + 8) * 8 + 64) filled with
 # A55A; slSetDepthTbl(table, number, count); the words of that span that are no longer A55A read right after the call

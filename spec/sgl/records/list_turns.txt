@@ -1,5 +1,5 @@
 # slDispSpriteHV turned (#361): its cosine and sine with their sign, and calls where they decide a dot
-# Measured on the native emulator, commit 99fb11aa (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL.
+# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), with Sega's SGL.
 # "turn": an angle (hex), its cosine and its sine (decimal, in 1/65536). The same run gives all 65535 angles from 0001 to FFFF; the SHA-256 of
 # them, each as two big-endian 32-bit words, the cosine and the sine, from angle 0001 on, is
 # 80182fa648ed44d005a064db53538d746031b7b03a354045ca875761f478ef2e

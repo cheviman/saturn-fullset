@@ -10,7 +10,7 @@
  *                  with the level busy, or if it hasn't run exactly once once the level has stopped and its own end
  *                  has had time to be taken.
  *                  The control, dma_stale_old, links old_scu_dma_stale.c: the level handlers as they were at
- *                  6365bf5c, which take every end as the level's.
+ *                  da3bd122, which take every end as the level's.
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
  *    Version:      0.1.0
  *    Created:      17-12-2026

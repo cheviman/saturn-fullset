@@ -12,7 +12,7 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 
 | File | Where it came from | Licence |
 |---|---|---|
-| `sdk/samples/asset/picture.png` | made for this repository (5ba9d7c, #33) | CC0-1.0 |
+| `sdk/samples/asset/picture.png` | made for this repository (0d3d8e3, #33) | CC0-1.0 |
 | `sdk/samples/demo3d/check/expected.png` | made for this repository: the demo's frame 1200 on the native, `janus check --accept` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/crystal.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/crystal.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
@@ -83,44 +83,44 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | `sdk/samples/ember_tide/title.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/water.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
-| `sdk/samples/palette/cells16.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
-| `sdk/samples/palette/cells256.png` | made for this repository (eebb6e0, #83) | CC0-1.0 |
-| `sdk/samples/pcm/tone16.wav` | made for this repository by `make_tones.py` (31a64a2, #84) | CC0-1.0 |
-| `sdk/samples/pcm/tone8.wav` | made for this repository by `make_tones.py` (31a64a2, #84) | CC0-1.0 |
-| `sdk/samples/stream/long8.wav` | made for this repository by `make_long.py` (db57e5c, #175) | CC0-1.0 |
-| `sdk/samples/tiles/big.png` | made for this repository (4b195df, #129) | CC0-1.0 |
-| `sdk/samples/tiles/plane.png` | made for this repository (4b195df, #129) | CC0-1.0 |
-| `sdk/samples/tiles/sheet.png` | made for this repository (4b195df, #129) | CC0-1.0 |
-| `sdk/samples/viewer/model.mtl` | made for this repository (38dbf91, #86) | CC0-1.0 |
-| `sdk/samples/viewer/model.obj` | made for this repository (38dbf91, #86) | CC0-1.0 |
-| `sdk/samples/viewer/model.png` | made for this repository (38dbf91, #86) | CC0-1.0 |
-| `sdk/tests/file/data/UPPER.TXT` | made for this repository (857a2ba, #195) | CC0-1.0 |
-| `sdk/tests/file/data/hello.txt` | made for this repository (857a2ba, #195) | CC0-1.0 |
-| `sdk/tests/font_file/bitmap/chars.txt` | made for this repository (a40c557b, #695) | CC0-1.0 |
-| `sdk/tests/font_file/bitmap/en.po` | made for this repository (a40c557b, #695) | CC0-1.0 |
+| `sdk/samples/palette/cells16.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
+| `sdk/samples/palette/cells256.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
+| `sdk/samples/pcm/tone16.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
+| `sdk/samples/pcm/tone8.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
+| `sdk/samples/stream/long8.wav` | made for this repository by `make_long.py` (1974464, #175) | CC0-1.0 |
+| `sdk/samples/tiles/big.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |
+| `sdk/samples/tiles/plane.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |
+| `sdk/samples/tiles/sheet.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |
+| `sdk/samples/viewer/model.mtl` | made for this repository (fa2d886, #86) | CC0-1.0 |
+| `sdk/samples/viewer/model.obj` | made for this repository (fa2d886, #86) | CC0-1.0 |
+| `sdk/samples/viewer/model.png` | made for this repository (fa2d886, #86) | CC0-1.0 |
+| `sdk/tests/file/data/UPPER.TXT` | made for this repository (030759b, #195) | CC0-1.0 |
+| `sdk/tests/file/data/hello.txt` | made for this repository (030759b, #195) | CC0-1.0 |
+| `sdk/tests/font_file/bitmap/chars.txt` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |
+| `sdk/tests/font_file/bitmap/en.po` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |
 | `sdk/tests/font_file/fonts/PixelOperator-24.bdf` | made from `PixelOperator.ttf` at 24 dots to the em by `make_bdf.py` (#751) | CC0-1.0 |
 | `sdk/tests/font_file/fonts/PixelOperator.ttf` | Pixel Operator by Jayvee Enaguas (HarvettFox96), CC0, unchanged from the author's DaFont upload, <https://www.dafont.com/pixel-operator.font>, version 2018.10.04-1 (#751) | CC0-1.0 |
-| `sdk/tests/font_file/outline/chars.txt` | made for this repository (a40c557b, #695) | CC0-1.0 |
-| `sdk/tests/font_file/outline/en.po` | made for this repository (a40c557b, #695) | CC0-1.0 |
-| `sdk/tests/font_file/sheet.png` | made from `fonts/PixelOperator-24.bdf` by `make_sheet.py` (a40c557b, #695, #751) | CC0-1.0 |
-| `sdk/tests/font_file/sheet_moved.png` | made from `fonts/PixelOperator-24.bdf` by `make_sheet.py --control` (a40c557b, #695, #751) | CC0-1.0 |
-| `sdk/tests/game2d/band.png` | made for this repository by `make_rotmap_assets.py` (29a42163, #720) | CC0-1.0 |
-| `sdk/tests/game2d/beam.png` | made for this repository by `make_effects_maps.py` (21b351c9, #718) | CC0-1.0 |
-| `sdk/tests/game2d/checker.png` | made for this repository by `make_rotmap_assets.py` (29a42163, #720) | CC0-1.0 |
-| `sdk/tests/game2d/fog.png` | made for this repository by `make_effects_maps.py` (21b351c9, #718) | CC0-1.0 |
-| `sdk/tests/game2d/glow.png` | made for this repository by `make_blend_assets.py` (477b52ff, #721) | CC0-1.0 |
-| `sdk/tests/game2d/ground.png` | made for this repository by `make_blend_assets.py` (477b52ff, #721) | CC0-1.0 |
-| `sdk/tests/game2d/lines_map.png` | made for this repository by `make_lines_maps.py` (2d398e8d, #717) | CC0-1.0 |
-| `sdk/tests/game2d/logo.png` | the Cheviman Ports logo, Sebastian Toyos's own, halved by `make_logo.py` from the ports' boot picture (a65a1ddc, #719) | CC0-1.0 |
-| `sdk/tests/game2d/mosaic_map.png` | made for this repository by `make_lines_maps.py` (2d398e8d, #717) | CC0-1.0 |
-| `sdk/tests/game2d/panel.png` | made for this repository by `make_effects_maps.py` (21b351c9, #718) | CC0-1.0 |
-| `sdk/tests/game2d/sync_map.png` | made for this repository by `make_sync_map.py` (92330df1, #716) | CC0-1.0 |
-| `sdk/tests/model/house.mtl` | made for this repository (9e193e1, #141) | CC0-1.0 |
-| `sdk/tests/model/house.obj` | made for this repository (9e193e1, #141) | CC0-1.0 |
-| `sdk/tests/model/house_textured.mtl` | made for this repository (99131c2, #140) | CC0-1.0 |
-| `sdk/tests/model/house_textured.obj` | made for this repository (99131c2, #140) | CC0-1.0 |
-| `sdk/tests/model/house_textured.png` | made for this repository (99131c2, #140) | CC0-1.0 |
-| `sdk/tests/model/house_tri.obj` | made for this repository (8a390df, #141) | CC0-1.0 |
+| `sdk/tests/font_file/outline/chars.txt` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |
+| `sdk/tests/font_file/outline/en.po` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |
+| `sdk/tests/font_file/sheet.png` | made from `fonts/PixelOperator-24.bdf` by `make_sheet.py` (7c4f3fb5, #695, #751) | CC0-1.0 |
+| `sdk/tests/font_file/sheet_moved.png` | made from `fonts/PixelOperator-24.bdf` by `make_sheet.py --control` (7c4f3fb5, #695, #751) | CC0-1.0 |
+| `sdk/tests/game2d/band.png` | made for this repository by `make_rotmap_assets.py` (f5af4ba8, #720) | CC0-1.0 |
+| `sdk/tests/game2d/beam.png` | made for this repository by `make_effects_maps.py` (32e83fe7, #718) | CC0-1.0 |
+| `sdk/tests/game2d/checker.png` | made for this repository by `make_rotmap_assets.py` (f5af4ba8, #720) | CC0-1.0 |
+| `sdk/tests/game2d/fog.png` | made for this repository by `make_effects_maps.py` (32e83fe7, #718) | CC0-1.0 |
+| `sdk/tests/game2d/glow.png` | made for this repository by `make_blend_assets.py` (01da1bff, #721) | CC0-1.0 |
+| `sdk/tests/game2d/ground.png` | made for this repository by `make_blend_assets.py` (01da1bff, #721) | CC0-1.0 |
+| `sdk/tests/game2d/lines_map.png` | made for this repository by `make_lines_maps.py` (855e3e84, #717) | CC0-1.0 |
+| `sdk/tests/game2d/logo.png` | the Cheviman Ports logo, Sebastian Toyos's own, halved by `make_logo.py` from the ports' boot picture (79b7ceb1, #719) | CC0-1.0 |
+| `sdk/tests/game2d/mosaic_map.png` | made for this repository by `make_lines_maps.py` (855e3e84, #717) | CC0-1.0 |
+| `sdk/tests/game2d/panel.png` | made for this repository by `make_effects_maps.py` (32e83fe7, #718) | CC0-1.0 |
+| `sdk/tests/game2d/sync_map.png` | made for this repository by `make_sync_map.py` (4c856343, #716) | CC0-1.0 |
+| `sdk/tests/model/house.mtl` | made for this repository (e09c177, #141) | CC0-1.0 |
+| `sdk/tests/model/house.obj` | made for this repository (e09c177, #141) | CC0-1.0 |
+| `sdk/tests/model/house_textured.mtl` | made for this repository (a388192, #140) | CC0-1.0 |
+| `sdk/tests/model/house_textured.obj` | made for this repository (a388192, #140) | CC0-1.0 |
+| `sdk/tests/model/house_textured.png` | made for this repository (a388192, #140) | CC0-1.0 |
+| `sdk/tests/model/house_tri.obj` | made for this repository (0804a35, #141) | CC0-1.0 |
 | `sdk/tests/song/song.mid` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
 | `sdk/tests/song/song.sf2` | made for this repository by `make_song.py` (#107) | CC0-1.0 |
 | `sdk/tests/tga_cmap/colours16.tga` | made for this repository by `make_images.py` (#769, #770) | CC0-1.0 |
@@ -130,8 +130,8 @@ against the files git tracks: a file with no row, a row with no file, or a licen
 | `sdk/tests/tga_cmap/odd.tga` | made for this repository by `make_images.py` (#776) | CC0-1.0 |
 | `sdk/tests/tga_cmap/rle16.tga` | made for this repository by `make_images.py` (#775) | CC0-1.0 |
 | `sdk/tests/tga_cmap/true16.tga` | made for this repository by `make_images.py` (#775) | CC0-1.0 |
-| `sdk/tests/text/en.po` | made for this repository (5a75fcf, #38) | CC0-1.0 |
-| `sdk/tests/text/es.po` | made for this repository (5a75fcf, #38) | CC0-1.0 |
-| `sdk/tests/text/font.png` | made for this repository by `make_font.py` (5a75fcf, #38) | CC0-1.0 |
-| `sdk/tests/text/font.txt` | made for this repository by `make_font.py` (5a75fcf, #38) | CC0-1.0 |
-| `sdk/tests/text/font_moved.png` | made for this repository by `make_font.py` (5a75fcf, #38) | CC0-1.0 |
+| `sdk/tests/text/en.po` | made for this repository (1e75010, #38) | CC0-1.0 |
+| `sdk/tests/text/es.po` | made for this repository (1e75010, #38) | CC0-1.0 |
+| `sdk/tests/text/font.png` | made for this repository by `make_font.py` (1e75010, #38) | CC0-1.0 |
+| `sdk/tests/text/font.txt` | made for this repository by `make_font.py` (1e75010, #38) | CC0-1.0 |
+| `sdk/tests/text/font_moved.png` | made for this repository by `make_font.py` (1e75010, #38) | CC0-1.0 |

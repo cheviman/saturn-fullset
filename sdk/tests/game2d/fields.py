@@ -17,7 +17,7 @@ answer (12-12-2026, SD folder 2-604 fields). With Janus's read before #604 they 
 O-554) and, since #554, on the native. The control, whose frames wait a field more by construction, proves the counters
 work: no frame of one field, and a BEF of 1 at the VBLANK-OUT after each change asked (the change copies CEF to BEF).
 The probe disc run as if it were the control fails the control word's and the frames' checks.
-Until 2d0e8a85 the control read CEF 1 at each frame's VBLANK-OUT, its list drawn in the blank; libgame2d's clear by
+Until 26a67146 the control read CEF 1 at each frame's VBLANK-OUT, its list drawn in the blank; libgame2d's clear by
 polygon since (#46) doesn't fit in the blank on the native, and the BEF read took its place.
 
     py sdk/tests/game2d/fields.py <build of the sdk>/tests/game2d/game2d_fields.cue [--out DIR] [the emulator's options]
@@ -37,7 +37,7 @@ import framecheck
 # on the console by sdk/tests/vdp1_change, #604). Janus's VBLANK-OUT work after a change asked waits for it before it
 # reads CEF, so the disc's own VBLANK-OUT callback, after Janus's, reads VCNT at this line or later at every VBLANK-OUT
 # of the probe, whose frames all ask for a change. Until #604 it read line 0, before the console's change: the
-# native up to 93728b1f, which changed one line after VBLANK-IN, couldn't tell, and this check did. Since #554 the
+# native up to a5a74ed9, which changed one line after VBLANK-IN, couldn't tell, and this check did. Since #554 the
 # native changes where the console does, and that read shows two fields a frame on it too.
 CHANGE_DONE_LINE = 2
 # An SDK disc boots near frame 855 on the native (664 measured with the ODE); the warm-up's 60 frames and the 600

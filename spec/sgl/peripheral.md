@@ -18,7 +18,7 @@ Each section: what the call changes that a program or the hardware sees, and the
 
 Reads PDR1 (ST-169-R1) in the call and returns it: 7F with nothing set, and the value of slSetPortData1, 55, once port 1 was direct (slSetPortSelect1) with all its pins as outputs (slSetPortDir1). In the record bit 7 is 0.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 4 reads in [`records/smpc_ports.txt`](records/smpc_ports.txt), each with its read of PDR1 in the call.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 4 reads in [`records/smpc_ports.txt`](records/smpc_ports.txt), each with its read of PDR1 in the call.
 
 //? Not measured: whether it clears bit 7 (PDR1's bit 7 read 0 in all of them). Nothing on the console.
 
@@ -28,7 +28,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 4 reads in [`reco
 
 As slGetPortData1, for port 2: it reads PDR2 in the call and returns it (7F with nothing set).
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 2 reads in [`records/smpc_ports.txt`](records/smpc_ports.txt), each with its read of PDR2 in the call.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 2 reads in [`records/smpc_ports.txt`](records/smpc_ports.txt), each with its read of PDR2 in the call.
 
 //? Not measured: whether it clears bit 7. Nothing on the console.
 
@@ -61,7 +61,7 @@ So 0 in R0 is a command taken and FFFFFFFF one that isn't, and as a bool the fir
 
 SSHON (1) with the slave running, SSHOFF (2) and NMIREQ (10) stopped the program on the native: the slave or the master had lost its program. After SYSRES (7) the native went on with it.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 33 programs of one call each in [`records/smpc_ports.txt`](records/smpc_ports.txt), with COMREG's writes from the native's events between a mark before the call and about 2 frames after it. The same programs without the call write only INTBACK's 10, and nothing after slIntBackCancel.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 33 programs of one call each in [`records/smpc_ports.txt`](records/smpc_ports.txt), with COMREG's writes from the native's events between a mark before the call and about 2 frames after it. The same programs without the call write only INTBACK's 10, and nothing after slIntBackCancel.
 
 //? Not measured: SMPC_WAIT after slIntBackCancel, the other first arguments there, the IREG values of SETMEM and SETTIM (the probe gave none), what 13 and 14 change in what INTBACK asks for, and the real SYSRES. Nothing on the console.
 
@@ -71,7 +71,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 33 programs of on
 
 Writes the 7 low bits of the argument to PDR1 (ST-169-R1) in the call (FF gives 7F), with INTBACK running or not.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 00, 55, 7F and FF, and 55 again in direct mode, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. The 55, written before slIntBackCancel, was read back by slGetPortData1 once the port was direct with all its pins as outputs.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 00, 55, 7F and FF, and 55 again in direct mode, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. The 55, written before slIntBackCancel, was read back by slGetPortData1 once the port was direct with all its pins as outputs.
 
 //? Nothing on the console.
 
@@ -81,7 +81,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 00, 55, 7F and FF
 
 As slSetPortData1, for port 2: it writes the 7 low bits of the argument to PDR2 in the call.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 00, 2A and FF, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 00, 2A and FF, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
 
 //? Nothing on the console.
 
@@ -91,7 +91,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 00, 2A and FF, in
 
 Sets which way port 1's pins go when the program drives them itself: DDR1 (ST-169-R1) becomes the 7 low bits of the argument (FF gives 7F) during the call, and it returns 0. While INTBACK is running (`slCheckIntBackSet`), as slInitSystem leaves it, it writes nothing and returns FFFFFFFF in R0 (true as a bool): the program has to call slIntBackCancel first.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 5 calls with INTBACK running (none written, in the call or in the 3 frames after it) and 7 after slIntBackCancel (each written once, in the call), in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 5 calls with INTBACK running (none written, in the call or in the 3 frames after it) and 7 after slIntBackCancel (each written once, in the call), in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
 
 //? Nothing on the console.
 
@@ -101,7 +101,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 5 calls with INTB
 
 As slSetPortDir1, for port 2: DDR2 becomes the 7 low bits of the argument. With INTBACK running it writes nothing and returns FFFFFFFF.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 4 values with INTBACK running and 5 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. Round 2's sweep and #252 gave the FFFFFFFF of a running INTBACK for every value.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 4 values with INTBACK running and 5 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. Round 2's sweep and #252 gave the FFFFFFFF of a running INTBACK for every value.
 
 //? Nothing on the console.
 
@@ -111,7 +111,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 4 values with INT
 
 Turns on port 1's external latch with SMPC_EXL_ENA (0), which sets EXLE's bit 0 (ST-169-R1), and turns it off with any other value (1, SMPC_EXL_DIS, and 2 measured), which clears it. Port 2's bit stays as it was. It writes EXLE in the call and returns 0, with INTBACK running or not.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 5 calls with INTBACK running and 2 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 5 calls with INTBACK running and 2 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
 
 //? Nothing on the console.
 
@@ -121,7 +121,7 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 5 calls with INTB
 
 As slSetPortExt1, for port 2, with EXLE's bit 1: with both latches on EXLE is 03.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 5 calls with INTBACK running and 2 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 5 calls with INTBACK running and 2 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls.
 
 //? Nothing on the console.
 
@@ -133,7 +133,7 @@ Chooses who reads port 1: SMPC_SH2_DIRECT (0), the program, which sets IOSEL's b
 
 With INTBACK cancelled, each frame writes EXLE with 01 once for each port the program reads: once with either one, twice with both, and not at all with none. It was so in every step of the record.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 7 calls with INTBACK running and 8 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. Round 2's sweep and #252 gave the FFFFFFFF of a running INTBACK for every value.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 7 calls with INTBACK running and 8 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. Round 2's sweep and #252 gave the FFFFFFFF of a running INTBACK for every value.
 
 //? Not measured: what SGL reads from a direct port in each frame, and what that EXLE write is for (it goes over what slSetPortExt1 and 2 set). Nothing on the console.
 
@@ -143,6 +143,6 @@ Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 7 calls with INTB
 
 As slSetPortSelect1, for port 2, with IOSEL's bit 1: port 1's bit stays as it was. With both ports read by the program IOSEL is 03. With INTBACK running it writes nothing and returns FFFFFFFF.
 
-Measured (#250): native emulator, commit 99fb11aa, Sega's SGL: 6 calls with INTBACK running and 6 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. Round 2's sweep and #252 gave the FFFFFFFF of a running INTBACK for every value.
+Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 6 calls with INTBACK running and 6 after slIntBackCancel, in [`records/smpc_ports.txt`](records/smpc_ports.txt), against the same steps without the calls. Round 2's sweep and #252 gave the FFFFFFFF of a running INTBACK for every value.
 
 //? Nothing on the console.

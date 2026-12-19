@@ -508,7 +508,7 @@ void draw_list_work_close(const draw_list_words_t *head, uint16_t head_count);
 /// commands by the SCU's indirect DMA, which ends on its own. A program calls it where VDP1 VRAM may be written (the
 /// V-blank-out, before the VDP1 draws). Its cost for libsgl's list of 32 sprites and a cube (a head of two tables, 10
 /// words, and END's 15): 1142 cycles of the master SH-2 on the native emulator, r13's chevoz_headless built from
-/// 3ff51cfd (py sdk/tests/sgl_list_cost.py \<build\>, its row "send 32 sprites and a cube", #624). //? Not measured on
+/// c5a28c5f (py sdk/tests/sgl_list_cost.py \<build\>, its row "send 32 sprites and a cube", #624). //? Not measured on
 /// the console. Where the cycles go and what could still be cut: #680.
 ///
 /// ### Example

@@ -20,7 +20,7 @@ Until the console has answered, a check here would be written against what the e
      two misaligned writes whether the block took a command ("cmd": CMOK came back), with CR1-CR4, HIRQ and the
      address errors after each.
 The emulator's answers per row, and the console's once Sebas has photographed them, are in #234, docs/decisions.md and
-emu/tests/cd/cr_latches.cpp. The disc's control is the emulator before 1fd8da5 (one set of latches): --emulator with
+emu/tests/cd/cr_latches.cpp. The disc's control is the emulator before 27f6f86 (one set of latches): --emulator with
 that build, where rows 1 and 2 must come out the other way.
 
 The test runs as the frame checks run (framecheck.py): the emulator and the BIOS come from sdk/tests/emulator.ini,

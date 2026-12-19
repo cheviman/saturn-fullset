@@ -13,11 +13,11 @@
  *    Modified:     08-12-2026
  *    Author:       Sebastian Toyos
  *
- *    Why: perf_meter_times_console stopped on a console with a SAROO (folder "R-29 perfmeter 83546f0", 08-12-2026)
+ *    Why: perf_meter_times_console stopped on a console with a SAROO (folder "R-29 perfmeter 904837a", 08-12-2026)
  *    in tlsf.c's "!block_is_last(block)": the walk read the heap's last size word (227FFFFCH) twice and got first a
  *    size, then 2, the word's right value. The SAROO serves the cartridge from SDRAM through an 8-byte line and, on a
  *    miss, pulls the A-bus WAIT low and keeps the previous read's data on the bus meanwhile (tpunix/SAROO
- *    FPGA/cachebus.v); 83546f08's ASR0 had CS0's external wait off. Version 0.1.0 (folder "A-29 cartreads
+ *    FPGA/cachebus.v); 904837ad's ASR0 had CS0's external wait off. Version 0.1.0 (folder "A-29 cartreads
  *    0212134", 08-12-2026) read the whole cartridge word after word under the same three settings and found no read
  *    wrong in five reps: each of its misses was the next line of an open SDRAM row, with the drive idle. The crash's
  *    reads were not that: a jump of 4 MB to the last line, right below the area the SAROO's MCU shares
@@ -50,7 +50,7 @@
 
 // The three ASR0 settings, CS0 in bits 31-16 and CS1 in bits 15-0 (SCU User's Manual p.13, Figure 1.20; CS0's
 // external wait is bit 28, item 4).
-// 83546f08's dram_cart_init: libyaul's value, CS0's external wait off.
+// 904837ad's dram_cart_init: libyaul's value, CS0's external wait off.
 #define ASR0_WAIT_OFF		0x23301FF0UL
 // dram-cart.c's DRAM_CART_ASR0 since #29: the same with CS0's external wait on.
 #define ASR0_WAIT_ON		0x33301FF0UL

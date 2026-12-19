@@ -19,7 +19,7 @@ if(NOT SATURN_SDK)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
-# No control disc: the disc judges nothing. Its control is the emulator before 1fd8da5 (#232), one set of latches,
+# No control disc: the disc judges nothing. Its control is the emulator before 27f6f86 (#232), one set of latches,
 # where rows 1 and 2 must come out the other way (cr_latches.py --emulator).
 saturn_add_disc(cr_latches
 	SOURCES main.c

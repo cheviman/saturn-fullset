@@ -27,7 +27,7 @@ Initializes the CD system: it sends the CD block's command 04H with the four arg
 | CDC_PTYPE_TNO | the track times 256, plus the index |
 | CDC_PTYPE_NOCHG | FFFFFFH |
 
-Measured (#251): native emulator, commit 99fb11aa, Sega's CDC (in LIBCD.A) linked, on a disc with two CD-DA tracks of the probe's own: [`records/cdc.txt`](records/cdc.txt) has 27 calls of the five functions, each with its arguments, what it returned, the commands and HIRQ writes the native traced between marks on both sides of it, and the status some frames later. The same steps without the calls send no command. The table and the five functions' rules, written again from this text, give the commands of the 27 calls, and they don't when a frame address has no 800000H, when pmode is cut to its low 4 bits, when NOCHG is 0, or when CdInit's last two arguments are swapped.
+Measured (#251): native emulator, commit 31809f2a, Sega's CDC (in LIBCD.A) linked, on a disc with two CD-DA tracks of the probe's own: [`records/cdc.txt`](records/cdc.txt) has 27 calls of the five functions, each with its arguments, what it returned, the commands and HIRQ writes the native traced between marks on both sides of it, and the status some frames later. The same steps without the calls send no command. The table and the five functions' rules, written again from this text, give the commands of the 27 calls, and they don't when a frame address has no 800000H, when pmode is cut to its low 4 bits, when NOCHG is 0, or when CdInit's last two arguments are swapped.
 
 //? Not measured: what each argument changes in the CD block (the native's CD block doesn't emulate all of it), the first argument's other values, and the third and fourth ones with a read that fails. Nothing on the console.
 
@@ -89,7 +89,7 @@ Returns the number of sectors that many bytes take up, rounded up: 0 for 0, 1 fo
 
 Measured (#251): 9 values with a file of 2048 byte sectors, in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "byte to sector": 9 more, negative and at the ends of 32 bits.
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "byte to sector": 9 more, negative and at the ends of 32 bits.
 
 //? Not measured: other sector sizes (the probe's disc tool writes only files of 2048 byte sectors).
 
@@ -103,7 +103,7 @@ Closing a file twice counts twice: after it, four files could be open at once wi
 
 Measured (#251): three files open at once, closed, and one more opened, in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the parts "close twice" and "a read going on".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the parts "close twice" and "a read going on".
 
 ## `GFS_Fread`
 
@@ -113,7 +113,7 @@ Reads up to the given number of sectors from the file's place, and not past its 
 
 Measured (#251): 18 reads in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record), from a one sector read to all 101 sectors of the largest file, each with its buffer filled with 5A before and checked byte by byte against the file's formula.
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "fread less than a sector, several sectors", and the program with the buffer at 2 mod 4 at its end.
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "fread less than a sector, several sectors", and the program with the buffer at 2 mod 4 at its end.
 
 //? Not measured: errors while reading (the native's disc gives none), and the time it takes (on the native it is its CD block's, not a drive's).
 
@@ -137,7 +137,7 @@ Any of the pointers can be NULL: the others are written as usual.
 
 Measured (#251): the same 7 opens as GFS_GetFileSize, in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "NULL pointers".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "NULL pointers".
 
 //? Not measured: files with a file number (the probe's disc tool writes none), and whether a NULL pointer is skipped or written through (address 0 is the BIOS ROM, where a write shows nothing).
 
@@ -149,7 +149,7 @@ Writes three values through its pointers: the sector's size (2048 in all), the n
 
 Measured (#251): files of 5000, 4096, 0, 1, 204810 (twice) and 2049 bytes, in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the parts "NULL pointers" and "open a folder".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the parts "NULL pointers" and "open a folder".
 
 //? Not measured: other sector sizes (mode 2 files: the probe's disc tool writes none), and whether a NULL pointer is skipped or written through (address 0 is the BIOS ROM, where a write shows nothing).
 
@@ -161,7 +161,7 @@ Starts GFS and reads the disc's root folder into the table, which becomes the fo
 
 Errors: GFS_ERR_OPENMAX (-5) for 0 and for 25 files, and GFS_ERR_ALIGN (-21) for a work address that isn't a multiple of 4.
 
-Measured (#251): native emulator, commit 99fb11aa, Sega's GFS (LIBCD.A) linked: [`records/gfs.txt`](records/gfs.txt), one program on a disc of the probe's own files, with every call it made, what it returned and what it wrote; the control is the same binary with the calls off. The rules of the 15 GFS functions, written again from this text, give the record's 17 ids, 16 loads, 18 reads, 16 seeks, 9 byte counts, the 37 positions and end checks after them, the 7 file sizes, the 7 file infos, and the bytes read in the 34 checks of the buffer. They miss when the end comes one sector later, when a read isn't cut at the file's end, when a seek can't go to the end, when a whole number of sectors counts one more, when a name's case doesn't matter, or when a load past the end is an error.
+Measured (#251): native emulator, commit 31809f2a, Sega's GFS (LIBCD.A) linked: [`records/gfs.txt`](records/gfs.txt), one program on a disc of the probe's own files, with every call it made, what it returned and what it wrote; the control is the same binary with the calls off. The rules of the 15 GFS functions, written again from this text, give the record's 17 ids, 16 loads, 18 reads, 16 seeks, 9 byte counts, the 37 positions and end checks after them, the 7 file sizes, the 7 file infos, and the bytes read in the 34 checks of the buffer. They miss when the end comes one sector later, when a read isn't cut at the file's end, when a seek can't go to the end, when a whole number of sectors counts one more, when a name's case doesn't matter, or when a load past the end is an error.
 
 //? Not measured: values from 5 to 24, why one fewer file than n opens, the last n that works (24 or less), the disc missing or another disc in it, and times. Nothing on the console.
 
@@ -173,7 +173,7 @@ Returns 1 when the file's place is its end, that is, its number of sectors, and 
 
 Measured (#251): 37 calls in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a read going on".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a read going on".
 
 ## `GFS_Load`
 
@@ -183,7 +183,7 @@ Reads a file of the folder in use by its place, from sector `ofs` on, without op
 
 Measured (#251): 16 loads of files in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record), each checked byte by byte against the file's formula, and the error cases. In another program, the same one up to there, loading 4096 bytes at an odd address ended in an address error on the master SH-2: a longword write at an address that isn't a multiple of 4, inside the call. At an address 2 mod 4 it was the same: the buffer has to be at a multiple of 4.
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "load", and the program with GFS_Load at 2 mod 4 at its end.
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "load", and the program with GFS_Load at 2 mod 4 at its end.
 
 //? Not measured: the time it takes (on the native it is its CD block's, not a drive's).
 
@@ -197,7 +197,7 @@ GFS keeps the address of the table in use and reads its names there. In a first 
 
 Measured (#251): the "folders" and "ids" parts of [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a big folder".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a big folder".
 
 ## `GFS_NameToId`
 
@@ -207,7 +207,7 @@ Returns the place of the name in the folder in use, from 0 on ("." is 0 and ".."
 
 Measured (#251): 17 names in the record of GFS_Init, [`records/gfs.txt`](records/gfs.txt), and more in its folder parts.
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "names".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "names".
 
 ## `GFS_Open`
 
@@ -217,7 +217,7 @@ Opens the file at place n of the folder in use and returns its handle, at its se
 
 Measured (#251): the "open" part of [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record), and the opens of its other parts.
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "open a folder".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "open a folder".
 
 ## `GFS_Seek`
 
@@ -227,7 +227,7 @@ Moves the file's place, in sectors: GFS_SEEK_SET from its start, GFS_SEEK_CUR fr
 
 Measured (#251): 16 seeks in a file of 101 sectors, each one followed by GFS_Tell and GFS_IsEof or by a read, in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the program with the seek in "a read going on".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the program with the seek in "a read going on".
 
 ## `GFS_SetDir`
 
@@ -239,7 +239,7 @@ It doesn't check that the table holds a folder. A table never read, its names al
 
 Measured (#251): 7 calls in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record). Before each change of folder, GFS_NameToId gave the ids of the one before.
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a table with no folder".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a table with no folder".
 
 ## `GFS_Tell`
 
@@ -249,4 +249,4 @@ Returns the file's place, in sectors from its start: 0 when it has just been ope
 
 Measured (#251): 37 calls in [`records/gfs.txt`](records/gfs.txt) (GFS_Init's record).
 
-Measured (#251, round 9): native emulator, commit 9b621fac, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a read going on".
+Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "a read going on".

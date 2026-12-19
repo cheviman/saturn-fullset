@@ -1,5 +1,5 @@
 # GFS's open questions on a disc of the probe's own files (#251, round 9), as the probe printed it
-# Measured on the native emulator, commit 9b621fac (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), with Sega's GFS linked.
+# Measured on the native emulator, commit 1129befd (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), with Sega's GFS linked.
 # The files are gfs.txt's, with the same formula, and two more entries in the root: ABCDEFGH.BIN (n 11, 300 bytes, a name of 12 characters), and the folder
 # DIRBIG/F000.BIN to F089.BIN (n 20 to 109, 10 to 99 bytes), a folder of 92 entries whose records take two sectors. The folder in use is one of
 # two tables of 24 names; DIRBIG goes in a table of 100. GFS_Init takes 4 files. "right n, written up to m", "GFS_Tell" and "GFS_IsEof" are as in

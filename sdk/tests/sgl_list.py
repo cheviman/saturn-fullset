@@ -215,7 +215,7 @@ OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortLis
 STOPPED = "scenarios that stop SGL's program"
 BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
 
-# What each run must leave out, by file and reason (#18): counted from spec/'s records at 9b621fac by this script's
+# What each run must leave out, by file and reason (#18): counted from spec/'s records at 1129befd by this script's
 # own rules, not by a run. A run that leaves out more or less fails, so a record that changes, or a rule that starts
 # leaving out more, shows until this follows it. The native leaves out list_turns.txt's SHA-256 too (TURNS_SHA).
 LEFT_EXPECTED = {

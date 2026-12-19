@@ -1,5 +1,5 @@
 # slDispSprite4P with all four corners outside the window: which corner the command starts at (#386 item 8)
-# Measured on the native emulator, commit 9b621fac (chevoz_headless.exe of sdk-r9-base, 05-12-2026), with Sega's SGL, TV_320x224,
+# Measured on the native emulator, commit 1129befd (chevoz_headless.exe of sdk-r9-base, 05-12-2026), with Sega's SGL, TV_320x224,
 # slInitSystem's window (x from -160 to 159 and y from -112 to 111 about its center are inside). Every call: texno 0, atrb 00A8,
 # colno its number, dir 0002, z 200.0, 512 (first part) or 256 (second part) calls a frame, VDP1 VRAM read after the slSynch.
 # Every call returned 1 and has its command, and every command's corners are the call's, in the order its CMDCTRL says

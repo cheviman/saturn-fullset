@@ -92,7 +92,7 @@ typedef void (*vec2_unit_t)(const fix16_vec2_t * __restrict, fix16_vec2_t * __re
 typedef fix16_t (*vec3_length_t)(const fix16_vec3_t *);
 typedef fix16_t (*vec2_length_t)(const fix16_vec2_t *);
 
-/* The scale as it was before #627 (3ff51cfd's fix16_vec-internal.h): a count of halvings or doublings, and the
+/* The scale as it was before #627 (c5a28c5f's fix16_vec-internal.h): a count of halvings or doublings, and the
  * components and the length shifted by it. `round` is the control's: the down scale rounded to the nearest. */
 static int32_t
 _before_scale_shift(uint32_t largest)

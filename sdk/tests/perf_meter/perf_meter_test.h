@@ -109,7 +109,7 @@
 #define TEST_CRAM_OWN		166
 // The RAM cartridge's heap, when there is one.
 #define TEST_CART		54321
-// The console's control for #29: what 83546f08's dram_cart_init wrote to the SCU's ASR0, CS0's external wait off
+// The console's control for #29: what 904837ad's dram_cart_init wrote to the SCU's ASR0, CS0's external wait off
 // (A0EWT, bit 28: SCU User's Manual p.13, Figure 1.20, item 4). perf_meter_times_console_wait_off writes it right
 // after dram_cart_init, so it differs from perf_meter_times_console in that write alone.
 #define TEST_CART_ASR0_WAIT_OFF	0x23301FF0UL

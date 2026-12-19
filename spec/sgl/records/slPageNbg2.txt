@@ -1,4 +1,4 @@
-# slPageNbg2, measured on the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
+# slPageNbg2, measured on the native emulator (commit 4eac812 (build/emu-msvc of 30-11-2026)) with Sega's SGL (#270): the calls that
 # follow the ones in the function's section, in the same run and in this order, two frames after each line.
 # After "->", the VDP2 registers that differ from the base state (system.md, 224 lines) at that point.
 slCharNbg2(0x00, 0); slPageNbg2((void *)0x25E00000, (void *)0x25F00000, 0x8000) -> PNCN2 8000

@@ -31,7 +31,7 @@ The cases the disc printed are checked to be the ones listed here, so the covera
 It runs on the emulator, not the PC: fix16_high_mul is SH-2 assembly (dmuls.l, sts mach) and fix16_atan2 divides
 on the DIVU, and the native emulator runs the SH-2 as the hardware does (LLE).
 
-The control is the sdk before #496 (bb545e51): a reference configured from that commit's sdk/ builds this same disc
+The control is the sdk before #496 (165f7f9b): a reference configured from that commit's sdk/ builds this same disc
 with libyaul's four functions, and the check must fail on each of them.
 
     py sdk/tests/fix16_upstream_fixes.py [reference] [--discs DIR] [--keep FOLDER] [emulator options]

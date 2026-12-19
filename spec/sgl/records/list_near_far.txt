@@ -1,5 +1,5 @@
 # slPutPolygon: a face drawn or not by its key, about the near plane, UseNearClip's 40 and the far limit (#543)
-# Measured on the native emulator, commit e001bce4 (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL, TV_320x224
+# Measured on the native emulator, commit e35295ca (chevoz_headless.exe of 15-12-2026, SHA-256 18d2c87969a790e7...), with Sega's SGL, TV_320x224
 # (#543). Each face is its own model of a quad 40 units across: points (-20, -20, za) (20, -20, zb) (20, 20, zc) (-20, 20, zd),
 # one face (normal (0, 0, -1), vertices 0 1 2 3), ATTRIBUTE(Dual_Plane, sort, No_Texture, tag, No_Gouraud, CL32KRGB,
 # sprPolygon, option), with option UseNearClip or No_Option; drawn with slPushMatrix(); slLoadMatrix(unit); slPutPolygon(&m);

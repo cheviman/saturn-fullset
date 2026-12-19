@@ -89,10 +89,10 @@
 // the native within 0.7% of the console: the sum of figures measured apart was what was wrong, and the console's
 // figures became the reference. Why each differs isn't known (//?); #325 asks about stores closer than these.
 // The figures move with the program around the copy, so the reference is the console's run of the program as it
-// is: since 18-12-2026 the disc built from 06398a62 (`K-850 compress 06398a6`, SAROO), 6.12, 12.15 and 6.19.
-// Before it, compress 0.2.1 built from 83546f08 (`I-392 compress 83546f0`, 08-12-2026) gave 6.15, 12.15 and 6.15.
+// is: since 18-12-2026 the disc built from 89a037f4 (`K-850 compress 89a037f`, SAROO), 6.12, 12.15 and 6.19.
+// Before it, compress 0.2.1 built from 904837ad (`I-392 compress 904837a`, 08-12-2026) gave 6.15, 12.15 and 6.15.
 // The same disc built before #389 gave 6.16, 12.16/12.17 and 6.22 (29-11 and 30-11-2026). #389's RAMCTL change
-// isn't the cause: sdk/tests/rdbs_cpu on the console (`E-34 rdbs 2aea864`, 08-12-2026) gives one figure under
+// isn't the cause: sdk/tests/rdbs_cpu on the console (`E-34 rdbs 50e59d8`, 08-12-2026) gives one figure under
 // all four combinations of its two fields (A0 6.18-6.19, high work RAM 6.12), and its own program puts VDP2 VRAM
 // 0.06 over high work RAM where compress's puts it level. The memcpy is at the same 16-byte alignment in all
 // three programs (060043A0H, 060045C0H, 060045C0H); what else in the program moves it isn't known (//?), and a
@@ -137,7 +137,7 @@
 // at mask 15 (the extra FRC read cpu_perf's _count_read makes once it sees OVF: the stop lands that much later) and 24
 // at mask 14 (the 2 and the handler's 22); on 18-12-2026, with main.c 0.2.4, 12,657 and 12,660 at mask 15 (3) and
 // 12,660 and 12,676 at mask 14 (16).
-// Measured on the console (18-12-2026, a Model 2 through the SAROO): the disc built from 06398a62 gives 12,710 and
+// Measured on the console (18-12-2026, a Model 2 through the SAROO): the disc built from 89a037f4 gives 12,710 and
 // 12,718 ticks, 8 longer at mask 15; the --old-mask disc (cue sha256 0e711669...) gives 12,713 and 12,739, 26 longer
 // at mask 14. So a pass is at most 8 (the console) and a fail at least 16 (the native's last run): the tolerance sits
 // at 12, 4 ticks from each, 0.19% of a 6,370-tick difference of windows.

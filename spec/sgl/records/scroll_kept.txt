@@ -1,5 +1,5 @@
 # Each of the 14 functions of #270 with SGL's copies of ten VDP2 registers written before it, all FFFFH and
-# then all 0, to see which bits it keeps: the native emulator (commit 64dd70a (build/emu-msvc of 30-11-2026)), Sega's SGL, one
+# then all 0, to see which bits it keeps: the native emulator (commit 4eac812 (build/emu-msvc of 30-11-2026)), Sega's SGL, one
 # run in this order, two frames after each line. After "->", the VDP2 registers that differ from the base state
 # (system.md, 224 lines) at that point.
 VDP2_MPOFN = 0xFFFF; VDP2_MPOFR = 0xFFFF; VDP2_CHCTLA = 0xFFFF; VDP2_CHCTLB = 0xFFFF; VDP2_PNCN0 = 0xFFFF; VDP2_PNCN1 = 0xFFFF; VDP2_PNCN2 = 0xFFFF; VDP2_PNCN3 = 0xFFFF; VDP2_PNCR = 0xFFFF; VDP2_RAMCTL = 0xFFFF; slMapNbg0((void *)0x25E2D000, (void *)0x25E2D000, (void *)0x25E2D000, (void *)0x25E2D000) -> RAMCTL FFFF, CHCTLA FFFF, CHCTLB FFFF, PNCN0 FFFF, PNCN1 FFFF, PNCN2 FFFF, PNCN3 FFFF, PNCR FFFF, MPOFN FFF1, MPOFR FFFF, MPABN0 1A1A, MPCDN0 1A1A
