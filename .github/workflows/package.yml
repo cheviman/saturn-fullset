@@ -3,9 +3,10 @@
 #               janus-build-scripts (#19) for Linux x64, Windows x64 and macOS universal, then one package per platform
 #               with tools/package/package.py, its check on a clean runner, and the release's source folder with the
 #               check that every copyleft component has its source (and that check's control).
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      12-12-2026
-# Modified:     13-12-2026 (0.3.0: chevoz in the packages, SDL and imgui checked out, SDL3's headers on Linux, #739;
+# Modified:     19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails, #19);
+#               13-12-2026 (0.3.0: chevoz in the packages, SDL and imgui checked out, SDL3's headers on Linux, #739;
 #               Linux's toolchain and package built on Ubuntu 22.04, glibc 2.35, #723)
 # Author:       Sebastian Toyos
 #
@@ -232,6 +233,17 @@ jobs:
           done
           mkdir -p ~/x-tools
           cp -R /Volumes/ct/x-tools/. ~/x-tools/
+      # crosstool-ng's own log, on a failure: the job's log shows only the step that failed and the linker's last line
+      # (run 50532065086, 19-12-2026: "Installing ncurses for build", clang's link of clear and tabs, no reason given).
+      - name: crosstool-ng's log
+        if: failure() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ct-ng-log-macos-${{ matrix.arch }}
+          path: |
+            /Volumes/ct/work/**/build.log*
+            /Volumes/ct/work/**/.config
+          if-no-files-found: ignore
       - name: Pack
         run: |
           python3 tools/package/ci.py pack ~/x-tools/sh2eb-elf toolchain-macos-${{ matrix.arch }}-sh2eb-elf.tar.xz
