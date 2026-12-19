@@ -17,6 +17,12 @@ gettext 0.21's `libtextstyle/lib/obstack.c:351` with that error. The error is a 
 `noreturn` function (run 50529061442, 19-12-2026). Clang 16 made that warning an error by default; Xcode 14's clang
 on the Intel Mac only warns, so the flag changes nothing there.
 
+They also set `-Dfdopen=fdopen` (#19). The zlib copies inside binutils 2.44 and GCC 14.3.0 define `fdopen` as `NULL`
+when `TARGET_OS_MAC` is defined (`zlib/zutil.h`), unless `fdopen` is already a macro. Xcode 16.4's macOS SDK defines
+`TARGET_OS_MAC` and declares `fdopen` in `_stdio.h`, so binutils' `zutil.c` stopped with "expected ')'" (run
+50532061546, 19-12-2026). A macro that names itself expands to the same word, so it leaves every `fdopen` as it is.
+It also skips zlib's `NULL` version. Later zlib releases drop the `TARGET_OS_MAC` test.
+
 How it is built on Linux and on Windows, with what was measured: [`../README.md`](../README.md).
 
 ## List of configurations
