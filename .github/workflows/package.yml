@@ -136,7 +136,23 @@ jobs:
             ncurses-dev python3-dev texinfo unzip xz-utils mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
       - name: Windows toolchain
         if: steps.cache.outputs.cache-hit != 'true'
-        run: python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host windows --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
+        run: |
+          df -h / "$HOME"
+          python3 sdk/toolchain/build.py --target ${{ matrix.target }} --host windows --prefix ~/x-tools --work ~/work --tarballs ~/tarballs
+          df -h / "$HOME"
+      # Run 50398971168 (18-12-2026): sh2eb-elf's final gcc stopped linking cc1.exe and lto-dump.exe, "ld returned 1",
+      # and the job's output holds none of ld's own message: crosstool-ng writes it to its log only.
+      - name: crosstool-ng's log and the disk, on a failure
+        if: failure()
+        run: |
+          df -h / "$HOME"
+          find ~/work -maxdepth 3 -name 'build.log*' -print
+          for f in $(find ~/work -maxdepth 3 -name build.log); do grep -n -B30 'collect2: error' "$f" | head -120; done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ctng-log-windows-${{ matrix.target }}
+          path: ~/work/**/build.log*
       - name: Pack
         run: |
           python3 tools/package/ci.py pack ~/x-tools/HOST-x86_64-w64-mingw32/${{ matrix.target }} toolchain-windows-x64-${{ matrix.target }}.tar.xz
@@ -191,8 +207,9 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -e
-          FORMULAE="autoconf automake bash binutils bison coreutils flex gawk gnu-sed grep help2man libtool lzip make
-            meson ncurses ninja texinfo wget xz"
+          # build.py's own list, so the two can't drift: this step's list lacked findutils, gnu-tar and m4, which
+          # build.py asks for, and the first uncached run (50398971168, 18-12-2026) stopped on findutils.
+          FORMULAE="$(python3 -c 'import sys; sys.path.insert(0, "sdk/toolchain"); import build; print(" ".join(build.BREW))')"
           if ! brew install $FORMULAE; then
             brew link --overwrite python@3.15
             brew install $FORMULAE
