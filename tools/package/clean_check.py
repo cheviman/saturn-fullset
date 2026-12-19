@@ -356,7 +356,9 @@ def tree_demos(tree_build, cmake):
 	"""The demos' A.BIN as the repository's own build makes them, the reference the package's are compared with: the
 	samples turned on in that build's cache (package.py builds Janus with them off; a build that has them is left as
 	it is) and only the demos' disc targets built, from the same Janus objects the package installed. Run in this
-	session's environment: it is the repository's build, not the clean session's."""
+	session's environment: it is the repository's build, not the clean session's. ember_tide's sound driver needs the
+	68k toolchain: one the build's cache names, or SATURN_M68K_TOOLCHAIN (ci.py sets it), or ~/.local/x-tools/m68k-elf
+	(saturn_m68k.cmake); without one ember_tide_disc is no target."""
 	start = time.monotonic()
 	problem = (step([cmake, "-DSATURN_BUILD_SAMPLES=ON", tree_build], tree_build, os.environ)
 		or step([cmake, "--build", tree_build, "--target", *[f"{d}_disc" for d in DEMOS]], tree_build, os.environ))

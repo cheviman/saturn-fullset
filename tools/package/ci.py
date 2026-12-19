@@ -103,7 +103,10 @@ def package(platform, artifacts, out):
 		"--m68k-toolchain", work / "toolchains/m68k-elf", "--toolchain-sources", tarballs, "--work", work / "build",
 		"--out", out, *libc)
 	# package.py's own build of this tree's sdk/ (its --work's sdk/): clean_check.py builds the demos there too, and
-	# their A.BIN are what the package's must be.
+	# their A.BIN are what the package's must be. ember_tide's sound driver needs the 68k toolchain, which that build
+	# never looked for (samples and tests off): the one package.py was given, by the variable saturn_m68k.cmake reads
+	# when the cache has none. clean_check.py's clean session drops it, so the package's own build finds its own.
+	os.environ["SATURN_M68K_TOOLCHAIN"] = str(work / "toolchains/m68k-elf")
 	call(REPO / "tools/package/clean_check.py", one(str(Path(out) / "janus-*")), "--no-bios", "--tree-build",
 		work / "build/sdk")
 
