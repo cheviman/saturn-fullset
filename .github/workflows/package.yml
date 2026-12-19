@@ -5,7 +5,7 @@
 #               check that every copyleft component has its source (and that check's control).
 # Version:      0.3.1
 # Created:      12-12-2026
-# Modified:     19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails, #19);
+# Modified:     19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails; the Homebrew step adds nothing to PATH, build.py orders it, #19);
 #               13-12-2026 (0.3.0: chevoz in the packages, SDL and imgui checked out, SDL3's headers on Linux, #739;
 #               Linux's toolchain and package built on Ubuntu 22.04, glibc 2.35, #723)
 # Author:       Sebastian Toyos
@@ -215,9 +215,10 @@ jobs:
             brew link --overwrite python@3.15
             brew install $FORMULAE
           fi
-          for f in coreutils gnu-sed grep make; do echo "$(brew --prefix)/opt/$f/libexec/gnubin" >> "$GITHUB_PATH"; done
-          for f in bison flex texinfo libtool ncurses binutils; do echo "$(brew --prefix)/opt/$f/bin" >> "$GITHUB_PATH"; done
-          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          # No PATH of its own: build.py puts the GNU tools first and binutils last, so Apple's ar and ranlib make the
+          # host's archives. This step once put Homebrew's binutils ahead of /usr/bin, and crosstool-ng's ar wrapper
+          # took GNU ar: Xcode 16.4's linker refused its libncurses.a ("archive member invalid control bits", run
+          # 50533836390, 19-12-2026), while sdk.yml, which leaves the PATH to build.py, built the same configuration.
       # crosstool-ng refuses a file system that doesn't tell a from A, which is macOS's default
       # (libyaul-build-scripts#8): the build and the toolchain go on a case-sensitive volume of their own.
       - name: A case-sensitive volume
