@@ -79,7 +79,7 @@ a Linux package with one over 2.35 or 3.4.30 (built on a newer machine); `--allo
 ## Its check
 
 ```
-py tools/package/clean_check.py <archive> --bios-dir <folder> [--control]
+py tools/package/clean_check.py <archive> --bios-dir <folder> [--control] [--tree-build <sdk build>]
 ```
 
 It unpacks the archive, checks every file against MANIFEST.json, and runs `sdk/tests/janus_check.py` (janus new, the
@@ -88,7 +88,13 @@ folder of its own, no SATURN_ or JANUS_ variable, and a PATH with only the syste
 emulator.ini it writes names the BIOS only. Then it runs that disc in the packaged `chevoz` with no window
 (`--frame-hashes`, the same core) and in the headless, 1200 frames each, and every frame's hash must be the same: the
 window's program starts on the clean session and runs the headless's machine (the window itself is seen only by
-opening it). `--control` checks the check: one byte of a file changed fails the manifest's check, the package without
+opening it). Then it builds the SDK 0.1's two demos, `sdk/samples/ember_tide` (#664) and `sdk/samples/demo3d` (#666),
+from the package alone, as a programmer outside the repository would: each sample's folder copied out of the checkout
+beside the presets files `janus new` writes, configured and built in the same clean session. `--tree-build <folder>`
+names a configured build of this tree's `sdk/` (CI gives package.py's own, whose samples are off): the samples are
+turned on there, the demos' discs built, and each A.BIN from the package must be that build's byte for byte. A.BIN is
+the same on every host; the .iso is not, by its ISO 9660 dates. Without `--tree-build` the hashes are printed, not
+compared. `--control` checks the check: one byte of a file changed fails the manifest's check, the package without
 `bin/chevoz_headless` fails janus check, and without `bin/chevoz` fails the window's run. `--no-bios` (CI's) stops
 before janus check.
 
@@ -125,7 +131,8 @@ it builds are byte for byte the package toolchain's; the discs are too when both
 
 - the toolchain jobs build with `sdk/toolchain/build.py` (Linux on Ubuntu 22.04, then the Windows one from it on
   24.04; macOS on an arm64 and an x86_64 runner, joined by `lipo_merge.py`), cached by their recipe;
-- the package jobs run `ci.py package`, which calls package.py and clean_check.py `--no-bios` (a runner has no BIOS);
+- the package jobs run `ci.py package`, which calls package.py and clean_check.py `--no-bios` (a runner has no BIOS)
+  with `--tree-build` naming package.py's Janus build, so the demos are compared with the tree's;
   Linux's on Ubuntu 22.04, the oldest system the package is for;
 - the sources job runs `ci.py sources`, which calls sources.py and check_sources.py `--control`.
 

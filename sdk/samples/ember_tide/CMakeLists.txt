@@ -5,10 +5,21 @@
 #               all CC0 and committed. sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there
 #               (saturn_m68k_found), as the sound driver needs it. Its check/ folder is janus check's (#658):
 #               janus check sdk/samples/ember_tide --disc <build>/samples/ember_tide/ember_tide.cue
-# Version:      0.1.0
+#               It also builds on its own against an installed Janus, as a project janus new makes (demo3d's way):
+#               copy this folder, give it the template's presets, and cmake --preset saturn; the package's check
+#               (tools/package/clean_check.py) builds it that way and compares its A.BIN with the tree's.
+# Version:      0.1.1
 # Created:      17-12-2026
-# Modified:     17-12-2026
+# Modified:     19-12-2026 (0.1.1: on its own against an installed Janus, #664), 17-12-2026
 # Author:       Sebastian Toyos
+
+# On its own, the project and the installed Janus; in the SDK's tree, sdk/CMakeLists.txt has done both. The sound
+# driver's 68000 program is built with the m68k-elf toolchain the package ships beside it.
+if(NOT COMMAND saturn_add_disc)
+	cmake_minimum_required(VERSION 3.21)
+	project(ember_tide LANGUAGES C CXX ASM)
+	find_package(Janus 0.1 REQUIRED)
+endif()
 
 foreach(_disc IN ITEMS ember_tide ember_tide_control)
 	saturn_add_disc(${_disc}

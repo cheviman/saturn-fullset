@@ -34,7 +34,11 @@ stage loops, faster, after the machine falls.
 ## Building
 
 It is one of the SDK's samples: the SDK's build makes `ember_tide.cue` in `<build>/samples/ember_tide/`, when the 68000
-toolchain is there (the sound driver). `make_art.py` and `make_audio.py` write the pictures, sounds and songs again;
+toolchain is there (the sound driver). On its own, against an installed Janus (the package ships the 68000 toolchain):
+copy this folder, give it the template's `CMakePresets.json` and a `CMakeUserPresets.json` naming your Janus (`janus
+new` writes both), then `cmake --preset saturn` and `cmake --build --preset saturn`; the disc is
+`build/saturn/ember_tide.cue`. The package's check builds it that way and its A.BIN must be the tree's
+(`tools/package/clean_check.py`). `make_art.py` and `make_audio.py` write the pictures, sounds and songs again;
 their output is committed, and each run writes the same bytes.
 
     py -3.14t sdk/samples/ember_tide/make_art.py

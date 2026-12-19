@@ -3,9 +3,10 @@
 Name:         ci.py
 Description:  The small file steps of the package's CI (.github/workflows/package.yml, #657) as Python, so the same
               step runs on the three runners with no shell of its own (CLAUDE.md, THREE PLATFORMS).
-Version:      0.1.0
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     19-12-2026 (0.2.0: clean_check.py given package.py's Janus build, for the demos' A.BIN, #664 #666),
+              12-12-2026
 Author:       Sebastian Toyos
 
     py tools/package/ci.py pack <folder> <archive.tar.xz>      a toolchain between jobs, links and modes kept
@@ -79,7 +80,8 @@ TOOLCHAIN_ARTIFACT = {"linux-x64": "linux-x64", "windows-x64": "windows-x64", "m
 
 def package(platform, artifacts, out):
 	"""The toolchains and tarballs out of the toolchain jobs' tar.xz files, package.py, and the package's check on the
-	runner, which has no BIOS: janus new and the build, the manifest, not janus check (clean_check.py --no-bios)."""
+	runner, which has no BIOS: janus new and the build, the manifest, the two demos built from the package against
+	the tree's, not janus check (clean_check.py --no-bios)."""
 	artifacts = Path(artifacts).resolve()
 	work = artifacts / "unpacked"
 	name = TOOLCHAIN_ARTIFACT[platform]
@@ -100,7 +102,10 @@ def package(platform, artifacts, out):
 	call(REPO / "tools/package/package.py", "--platform", platform, "--toolchain", work / "toolchains/sh2eb-elf",
 		"--m68k-toolchain", work / "toolchains/m68k-elf", "--toolchain-sources", tarballs, "--work", work / "build",
 		"--out", out, *libc)
-	call(REPO / "tools/package/clean_check.py", one(str(Path(out) / "janus-*")), "--no-bios")
+	# package.py's own build of this tree's sdk/ (its --work's sdk/): clean_check.py builds the demos there too, and
+	# their A.BIN are what the package's must be.
+	call(REPO / "tools/package/clean_check.py", one(str(Path(out) / "janus-*")), "--no-bios", "--tree-build",
+		work / "build/sdk")
 
 
 def sources(artifacts, out):

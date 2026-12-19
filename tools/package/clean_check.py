@@ -4,14 +4,16 @@ Name:         clean_check.py
 Description:  The package's own check (#657, #19): unpacks it, checks every file against its manifest, and runs
               sdk/tests/janus_check.py (janus new, the build, janus check with the packaged headless, #658) with
               nothing of this machine's in reach but CMake, Ninja and a BIOS; then runs that disc in the packaged
-              chevoz with no window, which must give the headless's frame hashes (#739).
-Version:      0.3.0
+              chevoz with no window, which must give the headless's frame hashes (#739); then builds the SDK 0.1's
+              two demos from the package alone, each A.BIN the repository's build's byte for byte (#664, #666).
+Version:      0.4.0
 Created:      12-12-2026
-Modified:     17-12-2026 (0.3.0: the new project's agent skill, also with --no-bios, #52), 13-12-2026 (0.2.0: chevoz, the window, run on the same disc, #739), 12-12-2026
+Modified:     19-12-2026 (0.4.0: the two demos built from the package, their A.BIN the tree's, #664 #666),
+              17-12-2026 (0.3.0: the new project's agent skill, also with --no-bios, #52), 13-12-2026 (0.2.0: chevoz, the window, run on the same disc, #739), 12-12-2026
 Author:       Sebastian Toyos
 
     py tools/package/clean_check.py <package archive> --bios-dir <folder> [--bios us|eur|jp]
-        [--cmake <cmake>] [--ninja <ninja>] [--keep <folder>] [--control]
+        [--cmake <cmake>] [--ninja <ninja>] [--keep <folder>] [--control] [--tree-build <sdk build>]
     py tools/package/clean_check.py <package archive> --no-bios [...]
 
 --no-bios is CI's: a runner has no BIOS (it is Sega's, and no file of it goes in a repository or a runner), so there
@@ -32,6 +34,16 @@ chevoz, the emulator with a window, can't open one in a check, but its --frame-h
 window (emu/src/app/main.cpp): the disc janus_check.py built, for WINDOW_FRAMES frames, must give the same line a frame
 as the packaged headless's --frame-hashes. That proves the program starts on a clean session and runs the machine the
 headless runs; the window itself (SDL3 and the GPU) is seen only by someone who opens it (janus run --window).
+
+The demos (DEMOS, #664 and #666) are built as a programmer outside the repository would: each sample's folder copied
+out of the checkout into the check's folder, beside the presets files janus new writes, and configured and built in
+the same clean session. --tree-build names a configured build of this tree's sdk/ (CI gives package.py's, with the
+samples off): the samples are turned on there, the demos' discs built, and each A.BIN the package built must be that
+build's byte for byte. A.BIN is the same on every host; the .iso is not (its ISO 9660 dates are the build's time).
+Without --tree-build the hashes are printed and not compared, and the output says so. The comparison's control was
+run once by hand (19-12-2026, Windows, on a package made by package.py's steps): one byte of ember_tide's main.c
+changed in its copy ("GAME OVER" to "GAME 0VER") and not in the tree, and the check failed on ember_tide's A.BIN
+while demo3d's stayed the tree's.
 
 --control checks the check: the same unpacked package with one byte of a file changed must fail the manifest's
 check, with bin/chevoz_headless taken away must fail janus check, and with bin/chevoz taken away must fail the
@@ -61,6 +73,9 @@ WINDOW = "chevoz"
 # The frames the window's run lasts: the template's check/expected.json's, by which its program has drawn its frame
 # (it leaves the BIOS at frame 680, sdk/template/CMakeLists.txt.in, #658), so the hashes cover the program too.
 WINDOW_FRAMES = 1200
+# The SDK 0.1's two demos (#664, #666), each a folder of sdk/samples and a disc of that name. The package doesn't ship
+# the samples (package.py builds Janus with SATURN_BUILD_SAMPLES=OFF): they are built from the checkout's folders.
+DEMOS = ("ember_tide", "demo3d")
 # The BIOS files [bios] default names in a dir, as janus finds them (tools/janus/janus.c, check_bios_names).
 BIOS_FILES = {"us": "Bios Saturn 1.01a (U) [!].bin", "eur": "Sega Saturn BIOS (EUR).bin", "jp": "Bios Saturn 1.00 (J) [!].bin"}
 
@@ -205,6 +220,8 @@ def main(argv):
 	ap.add_argument("--ninja", default=shutil.which("ninja"))
 	ap.add_argument("--keep", type=Path, default=None, help="unpack and build here, and leave it")
 	ap.add_argument("--control", action="store_true")
+	ap.add_argument("--tree-build", type=Path, default=None,
+		help="a configured build of this tree's sdk/ (CI: package.py's work/sdk), whose demos' A.BIN are the reference")
 	args = ap.parse_args(argv)
 	if bool(args.bios_dir) == args.no_bios:
 		raise SystemExit("clean_check: give --bios-dir, or --no-bios")
@@ -236,6 +253,7 @@ def main(argv):
 		env = clean_env(home, tools_dir, cmake)
 		if args.no_bios:
 			failures += build_only(root, base, env)
+			failures += demos(args, root, base, env)
 			args.control = False
 			return finish(failures, base, args.keep, "janus check not run: no BIOS (--no-bios)")
 		ini = base / "emulator.ini"
@@ -256,6 +274,7 @@ def main(argv):
 				failures.append(f"chevoz: {problem}")
 			else:
 				log(f"clean_check: chevoz gives the headless's {WINDOW_FRAMES} frame hashes")
+		failures += demos(args, root, base, env)
 
 		if args.control and not failures:
 			# The manifest's check must see one changed byte.
@@ -323,6 +342,84 @@ def build_only(root, base, env):
 		return [f"the project's agent skill (#52): {'; '.join(errors[:5])}"]
 	log(f"clean_check: janus new, configure and build to {cue.name} in {time.monotonic() - start:.1f} s")
 	return []
+
+
+def step(cmd, cwd, env):
+	"""One command of a build: None when it passes, else what failed, with the end of its output."""
+	r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, capture_output=True, text=True)
+	if r.returncode:
+		return f"{' '.join(str(c) for c in cmd)} ended with {r.returncode}\n{r.stdout[-3000:]}{r.stderr[-3000:]}"
+	return None
+
+
+def tree_demos(tree_build, cmake):
+	"""The demos' A.BIN as the repository's own build makes them, the reference the package's are compared with: the
+	samples turned on in that build's cache (package.py builds Janus with them off; a build that has them is left as
+	it is) and only the demos' disc targets built, from the same Janus objects the package installed. Run in this
+	session's environment: it is the repository's build, not the clean session's."""
+	start = time.monotonic()
+	problem = (step([cmake, "-DSATURN_BUILD_SAMPLES=ON", tree_build], tree_build, os.environ)
+		or step([cmake, "--build", tree_build, "--target", *[f"{d}_disc" for d in DEMOS]], tree_build, os.environ))
+	if problem:
+		return {}, [f"the tree's build: {problem}"]
+	hashes, errors = {}, []
+	for d in DEMOS:
+		a = tree_build / "samples" / d / f"{d}.cd" / "A.BIN"
+		if a.is_file():
+			hashes[d] = sha256(a)
+		else:
+			errors.append(f"no {a} in the tree's build")
+	log(f"clean_check: the tree's build of {', '.join(DEMOS)} in {time.monotonic() - start:.1f} s")
+	return hashes, errors
+
+
+def build_demos(root, base, env, reference):
+	"""Each demo built as a programmer outside the repository builds it (#664, #666): its sample folder copied out of
+	the checkout, the two presets files janus new writes put beside it (CMakeUserPresets.json names this package's
+	Janus), and cmake --preset saturn and its build in the clean session, with nothing but the package. Its A.BIN must
+	be the tree's byte for byte (reference, from tree_demos): the package's libraries, CMake files, host tools and
+	sound driver then make the program the repository makes. A.BIN and not the .iso, whose ISO 9660 dates are the
+	time of the build."""
+	exe = ".exe" if os.name == "nt" else ""
+	demos = base / "demos"
+	demos.mkdir(parents=True, exist_ok=True)
+	presets = demos / "presets"
+	problem = step([root / "bin" / f"janus{exe}", "new", presets], demos, env)
+	if problem:
+		return [f"demos: {problem}"]
+	errors = []
+	for d in DEMOS:
+		start = time.monotonic()
+		project = demos / d
+		shutil.copytree(REPO / "sdk/samples" / d, project, ignore=shutil.ignore_patterns("build"))
+		for name in ("CMakePresets.json", "CMakeUserPresets.json"):
+			shutil.copy2(presets / name, project / name)
+		problem = (step([env["CMAKE"], "--preset", "saturn"], project, env)
+			or step([env["CMAKE"], "--build", "--preset", "saturn"], project, env))
+		if problem:
+			errors.append(f"{d}: {problem}")
+			continue
+		a = project / "build/saturn" / f"{d}.cd" / "A.BIN"
+		if not a.is_file():
+			errors.append(f"{d}: no {a} after the build")
+			continue
+		got = sha256(a)
+		said = f"{d} built from the package in {time.monotonic() - start:.1f} s, A.BIN {got} ({a.stat().st_size} bytes)"
+		if reference is None:
+			log(f"clean_check: {said}, not compared (no --tree-build)")
+		elif reference.get(d) == got:
+			log(f"clean_check: {said}, the tree's the same")
+		else:
+			errors.append(f"{d}: A.BIN built from the package is {got}, the tree's is {reference.get(d, 'not built')}")
+	return errors
+
+
+def demos(args, root, base, env):
+	"""The two demos from the package, and the tree's build of them when --tree-build names one."""
+	reference, errors = None, []
+	if args.tree_build:
+		reference, errors = tree_demos(args.tree_build.resolve(), str(Path(args.cmake).resolve()))
+	return errors + build_demos(root, base, env, reference)
 
 
 def finish(failures, base, keep, note):
