@@ -45,7 +45,8 @@ on a SAROO, in five steps. Building the SDK itself starts at [`sdk/README.md`](s
 the SDK from this repository, and [a project of your own](sdk/README.md#installing-and-a-project-of-your-own)
 installs it and makes a project with `janus new`. The toolchain, GCC for the SH-2 and for the 68000, is built from
 its sources ([`sdk/toolchain`](sdk/toolchain/README.md)). The SDK's checks run its discs on the native emulator in
-[`emu/`](emu/README.md), headless, and compare each frame with the one expected. The work is in the repository's
+[`emu/`](https://github.com/cheviman/saturn-chevoz) (a submodule), headless, and compare each frame with the one
+expected. The work is in the repository's
 [issues, by milestone](https://github.com/cheviman/saturn-fullset/milestones); what exists out there and the gaps,
 in [`docs/research.md`](docs/research.md); the map by stages, in [`docs/plan.md`](docs/plan.md); the decisions in
 force, in [`docs/decisions.md`](docs/decisions.md).
@@ -115,10 +116,10 @@ Folders appear when their work starts; the rest of the map is in [`docs/plan.md`
 |---|---|
 | `sdk/` | the SDK: Janus (libyaul renamed) and its libraries, libsgl (SGL's names over ours), the samples, the project template, the toolchain's recipe and the checks (clean side only) |
 | `tools/` | the programs the SDK's build runs on the PC: `janus` (new projects, libraries added), the disc (`satdisc`), the assets (`satasset`), the SCU DSP's assembler (`satdsp`), compression (`satpack`) and the crash screen's symbols (`satsym`) |
-| `emu/` | the native LLE debugging emulator, with its MCP server: the SDK's checks run on it. It moves to a project of its own |
+| `emu/` | the native LLE debugging emulator, with its MCP server: the SDK's checks run on it. A submodule: the emulator is its own project, [saturn-chevoz](https://github.com/cheviman/saturn-chevoz), pinned here at one commit (`git submodule update --init --recursive emu`) |
 | `spec/` | the clean-room specification of SGL and SBL (spec side only) |
 | `recomp/` | static recompilation of Saturn code, for now sh2c, the SH-2 to C++ translator ([`docs/recomp.md`](docs/recomp.md)). It moves to a project of its own |
-| `docs/` | the decisions in force, the research, the plan by stages, the clean room's rules and the debugging contract |
+| `docs/` | the decisions in force, the research, the plan by stages and the clean room's rules (the debugging contract went with the emulator) |
 
 ## Platforms
 
@@ -137,8 +138,7 @@ either.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). **Except `emu/`, which is GPL v2 or later** (see
-[`emu/README.md`](emu/README.md)): the emulator is a port of htmlsaturn, which carries GPL code from
-EstyJS, Yabause and Mednafen. It is a separate program; the SDK, the tools and the games stay MIT.
+MIT. See [`LICENSE`](LICENSE). The emulator in the `emu/` submodule is a project of its own,
+[saturn-chevoz](https://github.com/cheviman/saturn-chevoz), under its own licence (GPL v2 or later).
 The SDK's samples' and tests' assets are CC0 ([`LICENSES/CC0-1.0.txt`](LICENSES/CC0-1.0.txt)), each listed with
 where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md).

@@ -5,9 +5,10 @@ Description:  Collects the GPL sources a release's packages attach, into one fol
               the repository archive at the commit the packages were built from,
               the submodules that build reads, and every upstream tarball the
               manifests name. Writes SHA256SUMS.
-Version:      0.1.1
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     13-12-2026 (0.1.1: SDL and imgui, chevoz's window, #739), 12-12-2026
+Modified:     18-12-2026 (0.2.0: the emulator is the submodule emu, and libchdr, SDL and imgui are its own submodules,
+              pinned by its commit, #656), 13-12-2026 (0.1.1: SDL and imgui, chevoz's window, #739), 12-12-2026
 Author:       Sebastian Toyos
 
 Usage: py tools/package/sources.py --out <folder> --manifest <MANIFEST.json>...
@@ -34,11 +35,15 @@ import tarfile
 from pathlib import Path
 
 # Where the submodules the package's build reads live. libyaul: the IP.BIN files
-# the packages ship; libchdr: the headless's CHD reader; SDL and imgui: chevoz's
-# window (#739), part of the GPL program's whole source; crosstool-ng: the one
-# that built the toolchains. From the .gitmodules of the superproject.
+# the packages ship; emu: the emulator, saturn-chevoz (#656); libchdr: the
+# headless's CHD reader; SDL and imgui: chevoz's window (#739), part of the GPL
+# program's whole source; crosstool-ng: the one that built the toolchains. A path
+# inside another submodule of this list (emu/third_party/...) is that one's own
+# submodule, pinned by its commit and not by the superproject's: it comes after
+# it here.
 SUBMODULES = (
 	"sdk/libyaul",
+	"emu",
 	"emu/third_party/libchdr",
 	"emu/third_party/SDL",
 	"emu/third_party/imgui",
@@ -114,19 +119,28 @@ def archive_members(commit, short):
 	# The superproject itself, as a tar stream with the prefix the packages expect.
 	streams = [git(REPO, "archive", "--format=tar", "--prefix=" + prefix, commit)]
 
+	pins = {}
 	for path in SUBMODULES:
-		# The commit the superproject pins: the third field of "<mode> commit <hash>\t<path>".
-		line = git(REPO, "ls-tree", commit, path).decode().strip()
+		# The repository that pins it: the superproject at commit, or the submodule of this list it lies in, at the
+		# commit that one is pinned to (emu/third_party/SDL is pinned by emu's tree, not by the superproject's).
+		owner, at, rel = REPO, commit, path
+		parents = [p for p in pins if path.startswith(p + "/")]
+		if parents:
+			parent = max(parents, key=len)
+			owner, at, rel = REPO / parent, pins[parent], path[len(parent) + 1:]
+		# The commit it pins: the third field of "<mode> commit <hash>\t<path>".
+		line = git(owner, "ls-tree", at, rel).decode().strip()
 		fields = line.split()
 		if len(fields) < 3 or fields[1] != "commit":
 			raise RuntimeError("%s: ls-tree gives no commit: %s" % (path, line))
 		pinned = fields[2]
+		pins[path] = pinned
 		sub = REPO / path
 		here = git(sub, "rev-parse", "HEAD").decode().strip()
 		if here != pinned:
 			raise RuntimeError(
-				"%s is at %s, %s pins %s: git submodule update --init %s"
-				% (path, here, commit, pinned, path)
+				"%s is at %s, %s pins %s: git submodule update --init --recursive %s"
+				% (path, here, at, pinned, path.split("/third_party/")[0] if parents else path)
 			)
 		streams.append(
 			git(sub, "archive", "--format=tar", "--prefix=%s%s/" % (prefix, path), pinned)

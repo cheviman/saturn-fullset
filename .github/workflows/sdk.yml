@@ -64,10 +64,12 @@ jobs:
           fetch-depth: 1
 
       # The submodules the build and the checks read: libyaul's ip folder (LIBYAUL_IP_DIR), cJSON (sdk/tests/cjson),
-      # libchdr (the emulator's CHD discs) and doxygen-awesome-css (the documentation's check, #44). crosstool-ng only
-      # when the toolchain is built.
+      # the emulator (emu, saturn-chevoz, #656) with its own libchdr (the CHD discs) and doxygen-awesome-css (the
+      # documentation's check, #44). crosstool-ng only when the toolchain is built.
       - name: Submodules
-        run: git submodule update --init --depth 1 sdk/libyaul sdk/tests/cjson/cJSON emu/third_party/libchdr sdk/docs/doxygen-awesome-css
+        run: |
+          git submodule update --init --depth 1 sdk/libyaul sdk/tests/cjson/cJSON emu sdk/docs/doxygen-awesome-css
+          git -C emu submodule update --init --depth 1 third_party/libchdr
 
       - name: Toolchain key
         id: key

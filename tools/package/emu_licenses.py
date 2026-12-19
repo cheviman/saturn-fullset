@@ -6,9 +6,10 @@ Description:  The licence files of the third-party code the emulator's two progr
               third-party folder and of the folders between it and a source apply to that source. A dependency a
               third party vendors under deps/<name> is a third party of its own (#877). package.py refuses a
               package whose tree lacks one of them, naming it.
-Version:      0.2.0
+Version:      0.2.1
 Created:      17-12-2026
-Modified:     18-12-2026 (0.2.0: deps/<name> folders are third parties of their own; licence files a vendored copy
+Modified:     18-12-2026 (0.2.1: the emulator is the submodule emu (#656): its sources are taken from the
+              superproject's top, so the licence files keep their emu/... paths), 18-12-2026 (0.2.0: deps/<name> folders are third parties of their own; licence files a vendored copy
               lacks, kept in a third_party/licenses folder, #877), 17-12-2026
 Author:       Sebastian Toyos
 
@@ -153,7 +154,12 @@ def required(build, patterns, targets=TARGETS):
 	"""The licence files the targets link, relative to the top of the tree they were built from; the
 	third-party roots that hold linked code and no licence file; and how the licence files were known."""
 	sources, source_dir = linked_sources(build, targets)
-	r = subprocess.run(["git", "-C", str(source_dir), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+	# The emulator is the submodule emu (#656): the top is the superproject's, whose files the package gathers, so the
+	# licence files keep their emu/... paths. Outside a superproject, the build's own tree.
+	r = subprocess.run(["git", "-C", str(source_dir), "rev-parse", "--show-superproject-working-tree"],
+		capture_output=True, text=True)
+	if r.returncode != 0 or not r.stdout.strip():
+		r = subprocess.run(["git", "-C", str(source_dir), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
 	top = Path(r.stdout.strip()) if r.returncode == 0 else source_dir.parent
 	known = tracked_files(top)
 	how = "git ls-files --recurse-submodules"

@@ -39,8 +39,9 @@ py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> 
   and of every folder down to the source apply to it. A dependency a third party vendors under `deps/<name>/`
   (libchdr's lzma, miniz and zstd) is a third party of its own and needs a licence file in its folder (#877); one a
   submodule's copy lacks is kept in `emu/third_party/licenses/` at the path the code has below `third_party/`
-  ([its README](../../emu/third_party/licenses/README.md)). One of them missing from this tree stops the package,
-  naming it; so does linked code with no licence file at all, a submodule under `emu/` not checked out, and, after the
+  ([its README](https://github.com/cheviman/saturn-chevoz/blob/main/third_party/licenses/README.md)). One of them
+  missing from this tree stops the package, naming it; so does linked code with no licence file at all, the submodule `emu` (saturn-chevoz, #656) or one of
+  its own not checked out (`git submodule update --init --recursive emu`), and, after the
   licences are gathered, one of those files missing from `share/janus/licenses`;
 - copies the two toolchains (leaving out crosstool-ng's build.log.bz2);
 - builds `tools/` with the platform's compiler and installs it (on Windows MSVC's runtime linked statically, /MT,
@@ -102,8 +103,9 @@ py tools/package/check_sources.py <folder> <package>... --control
 ```
 
 sources.py writes the tree's archive at the packages' commit (`saturn-fullset-<12 hex>.tar.xz`, with the submodules
-the build reads: sdk/libyaul, emu/third_party/libchdr, emu/third_party/SDL and emu/third_party/imgui, which chevoz is
-linked with, and crosstool-ng), copies each upstream tarball the manifests
+the build reads: sdk/libyaul, emu (the emulator, saturn-chevoz) and its own emu/third_party/libchdr,
+emu/third_party/SDL and emu/third_party/imgui, which chevoz is linked with, pinned by emu's commit, and crosstool-ng),
+copies each upstream tarball the manifests
 name and checks its SHA-256, and writes SHA256SUMS. check_sources.py fails a package whose copyleft components (the
 toolchains' GNU packages, the headless's and chevoz's GPL v2 or later, and glibc if Linux's gdb were linked statically) lack a
 source file or have one whose hash is not the package's, a package made from a tree with uncommitted changes, and one

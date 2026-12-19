@@ -279,7 +279,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Submodules the package's build reads
-        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui
+        # emu is saturn-chevoz (#656); libchdr, SDL and imgui are its own submodules, pinned by its commit.
+        run: |
+          git submodule update --init --depth 1 sdk/libyaul emu
+          git -C emu submodule update --init --depth 1 third_party/libchdr third_party/SDL third_party/imgui
       - uses: actions/download-artifact@v4
         with:
           pattern: toolchain-linux-*
@@ -313,7 +316,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Submodules the package's build reads
-        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui
+        # emu is saturn-chevoz (#656); libchdr, SDL and imgui are its own submodules, pinned by its commit.
+        run: |
+          git submodule update --init --depth 1 sdk/libyaul emu
+          git -C emu submodule update --init --depth 1 third_party/libchdr third_party/SDL third_party/imgui
       # The Windows toolchains, and the Linux jobs' tarballs and glibc folder: the package names its sources by them.
       # Two downloads by name: a pattern of both would also take the macOS jobs' artifacts, which this job doesn't
       # wait for.
@@ -347,7 +353,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Submodules the package's build reads
-        run: git submodule update --init --depth 1 sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui
+        # emu is saturn-chevoz (#656); libchdr, SDL and imgui are its own submodules, pinned by its commit.
+        run: |
+          git submodule update --init --depth 1 sdk/libyaul emu
+          git -C emu submodule update --init --depth 1 third_party/libchdr third_party/SDL third_party/imgui
       - uses: actions/download-artifact@v4
         with:
           pattern: toolchain-mac*
@@ -375,7 +384,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Submodules the source archive holds
-        run: git submodule update --init sdk/libyaul emu/third_party/libchdr emu/third_party/SDL emu/third_party/imgui sdk/toolchain/janus-build-scripts/crosstool-ng
+        # emu is saturn-chevoz (#656); libchdr, SDL and imgui are its own submodules, pinned by its commit.
+        run: |
+          git submodule update --init sdk/libyaul emu sdk/toolchain/janus-build-scripts/crosstool-ng
+          git -C emu submodule update --init third_party/libchdr third_party/SDL third_party/imgui
       - uses: actions/download-artifact@v4
         with:
           path: artifacts

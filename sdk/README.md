@@ -34,7 +34,8 @@ come on top of this (the SDK milestone's issues).
 
    The disc is `build/sdk/samples/hello/hello.cue`.
 
-4. The check, on the native emulator (`emu/`, built as its README says) or on
+4. The check, on the native emulator (`emu/`, the submodule saturn-chevoz: `git submodule update --init --recursive emu`,
+   then built as its README says) or on
    [htmlsaturn](https://github.com/cheviman/htmlsaturn), with a Saturn BIOS. Which one, where it is and where
    the BIOS files are go in `sdk/tests/emulator.ini`, once per machine: copy
    [`tests/emulator.example.ini`](tests/emulator.example.ini) beside it and set its paths. Every check

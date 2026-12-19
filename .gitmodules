@@ -7,15 +7,9 @@
 [submodule "sdk/tests/cjson/cJSON"]
 	path = sdk/tests/cjson/cJSON
 	url = https://github.com/DaveGamble/cJSON.git
-[submodule "emu/third_party/SDL"]
-	path = emu/third_party/SDL
-	url = https://github.com/libsdl-org/SDL.git
-[submodule "emu/third_party/imgui"]
-	path = emu/third_party/imgui
-	url = https://github.com/ocornut/imgui.git
-[submodule "emu/third_party/libchdr"]
-	path = emu/third_party/libchdr
-	url = https://github.com/rtissera/libchdr.git
 [submodule "sdk/docs/doxygen-awesome-css"]
 	path = sdk/docs/doxygen-awesome-css
 	url = https://github.com/jothepro/doxygen-awesome-css.git
+[submodule "emu"]
+	path = emu
+	url = https://github.com/cheviman/saturn-chevoz.git

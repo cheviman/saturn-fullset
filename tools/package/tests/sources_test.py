@@ -4,15 +4,16 @@ Name:         sources_test.py
 Description:  sources.py's check (#659): from a manifest that names the tree's archive and one tarball, it writes the
               archive with the tree and the three submodules the package's build reads, copies the tarball, and writes
               SHA256SUMS; the controls are a tarball whose hash is not the manifest's and one that is nowhere.
-Version:      0.1.0
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     18-12-2026 (0.2.0: emu is a submodule with its own, #656), 12-12-2026
 Author:       Sebastian Toyos
 
     py tools/package/tests/sources_test.py [<sources.py>]
 
 Runs on the tree as it is checked out: HEAD is the commit the made-up manifest names, and the submodules sdk/libyaul,
-emu/third_party/libchdr and sdk/toolchain/janus-build-scripts/crosstool-ng must be checked out.
+emu (with its own emu/third_party/libchdr, SDL and imgui) and sdk/toolchain/janus-build-scripts/crosstool-ng must be
+checked out.
 """
 
 import hashlib
@@ -26,7 +27,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 # One file of each part the archive must hold: the tree, and each submodule's (a file every checkout of it has).
-MUST_HOLD = ("sdk/CMakeLists.txt", "sdk/libyaul/README.md", "emu/third_party/libchdr/CMakeLists.txt",
+MUST_HOLD = ("sdk/CMakeLists.txt", "sdk/libyaul/README.md", "emu/CMakeLists.txt",
+	"emu/third_party/libchdr/CMakeLists.txt",
 	"sdk/toolchain/janus-build-scripts/crosstool-ng/ct-ng.in")
 
 

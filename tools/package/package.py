@@ -5,9 +5,11 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
               with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.3
+Version:      0.2.4
 Created:      12-12-2026
-Modified:     18-12-2026 (0.2.3: the licence files libchdr's vendored zstd and miniz lack, from emu/third_party/licenses,
+Modified:     18-12-2026 (0.2.4: the emulator is the submodule emu, saturn-chevoz, with its own submodules; the
+              chevoz components' version is its commit, #656),
+              18-12-2026 (0.2.3: the licence files libchdr's vendored zstd and miniz lack, from emu/third_party/licenses,
               #877),
               18-12-2026 (0.2.2: the zip's dates can't be in the future in any zone, #886),
               17-12-2026 (0.2.1: refuses when a licence file of third-party code the emulator links is missing, #873),
@@ -318,8 +320,9 @@ def build_of(program):
 
 
 def emu_submodules_missing():
-	"""The submodules under emu/ that are not checked out ('-' in git submodule status)."""
-	out = git("submodule", "status", "--", "emu")
+	"""The submodules under emu/ that are not checked out ('-' in git submodule status): emu itself and its own
+	(third_party/libchdr, SDL, imgui), which only --recursive lists (#656)."""
+	out = git("submodule", "status", "--recursive", "--", "emu")
 	return [line.split()[1] for line in out.splitlines() if line.startswith("-")]
 
 
@@ -527,7 +530,7 @@ def main(argv):
 			absent = emu_submodules_missing()
 			if absent:
 				raise SystemExit("package: the emulator's build needs these submodules, with their code and licence files "
-					"(#873): " + ", ".join(absent) + " (git submodule update --init " + " ".join(absent) + ")")
+					"(#873): " + ", ".join(absent) + " (git submodule update --init --recursive emu)")
 			emu_licenses.ask(emu_build)
 			run([cmake, "-S", REPO / "emu", "-B", emu_build, "-DCHEVOZ_WINDOW=ON", *host])
 			builds.append((emu_build, targets, True))
@@ -636,6 +639,7 @@ def main(argv):
 				"LICENSE_ROOTS lacks, #873):\n  " + "\n  ".join(left_out))
 		repo_archive = f"saturn-fullset-{commit[:12]}.tar.xz"   # tools/package/sources.py's name for it
 		ours = {"commit": commit, "sources": [{"file": repo_archive}]}
+		emu_commit = git("rev-parse", "HEAD:emu")   # the commit of saturn-chevoz the tree pins
 		components = []
 		for target in ("sh2eb-elf", "m68k-elf"):
 			t = toolchains[target]
@@ -673,11 +677,12 @@ def main(argv):
 				**ours},
 			{"name": "host-tools", "version": version, "license": "MIT and others (share/janus/licenses)",
 				"copyleft": False, **ours},
-			# The emulator's own release when it moves to its repository (#656); until then this tree is its source.
-			{"name": "chevoz-headless", "version": commit[:12], "license": "GPL-2.0-or-later", "copyleft": True, **ours},
+			# The emulator is saturn-chevoz, the submodule emu (#656): its version is the commit this tree pins, and its
+			# source is in the tree's archive (sources.py's SUBMODULES).
+			{"name": "chevoz-headless", "version": emu_commit[:12], "license": "GPL-2.0-or-later", "copyleft": True, **ours},
 			# The window holds SDL3 and Dear ImGui, whose sources the tree's archive carries (sources.py's SUBMODULES):
 			# the GPL asks for the whole program's source, the libraries it is linked with included.
-			{"name": "chevoz", "version": commit[:12],
+			{"name": "chevoz", "version": emu_commit[:12],
 				"license": "GPL-2.0-or-later (with SDL3: Zlib, Dear ImGui: MIT, its fonts: OFL-1.1)", "copyleft": True,
 				**ours},
 			{"name": "package", "version": version, "license": "MIT", "copyleft": False, **ours},
