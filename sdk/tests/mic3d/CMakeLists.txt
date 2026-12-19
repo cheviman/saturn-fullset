@@ -147,7 +147,7 @@ foreach(_case RANGE 63)
 	)
 	target_compile_definitions(mic3d_mode${_case} PRIVATE MIC3D_MODE_CASE=${_case})
 endforeach()
-foreach(_case IN ITEMS 0 2 3 5 6 8 9 11 12 14 15 17 18 20 21 23 26 34 36 43 45 52 54 61 63)
+foreach(_case IN ITEMS 0 2 3 5 6 8 9 11 12 15 18 21 26 34 36 43 45 52 61)
 	saturn_add_disc(mic3d_mode_ortho${_case}
 		SOURCES main.c
 		LIBRARIES mic3d

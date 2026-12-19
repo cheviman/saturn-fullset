@@ -2,9 +2,9 @@
  *    Name:         mode.h
  *    Description:  Sets a display mode of scene.h's scene_mode_cases and the frame buffer it takes (#111), for
  *                  main.c's mode discs and clear_rows.c.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      01-12-2026
- *    Modified:     01-12-2026
+ *    Modified:     18-12-2026 (0.2.1: mode_near_floor, #524)
  *    Author:       Sebastian Toyos
  */
 
@@ -61,6 +61,16 @@ static inline bool
 mode_double(uint32_t mode_case)
 {
 	return (mode_row_get(mode_case)[MODE_LSMD] == MODE_LSMD_DOUBLE);
+}
+
+// Whether the mode's disc draws the near floor. In double-density interlace each field shows lines of its own, so its
+// list has one field, and at 640 and 704 dots the floor alone takes more: 566,472 VDP1 cycles of mode 14's 713,005 at
+// the console's figures (#524). mic3d.py leaves it out of the same modes; the single-density ones and the orthographic
+// discs draw it at those widths.
+static inline bool
+mode_near_floor(uint32_t mode_case)
+{
+	return !(mode_double(mode_case) && mode_byte(mode_case));
 }
 
 // The frame buffer the mode takes (VDP1 User's Manual ST-013-R3, Table 4.2, p. 37), or the control's.

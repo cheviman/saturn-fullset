@@ -4,10 +4,13 @@
  *                  VDP1 is started on by a PTMR write and timed on the master's FRT until EDSR's CEF says its
  *                  draw end command was fetched, with COPR read on the way for three of them. Shown on the screen
  *                  for a console and left in VDP2 VRAM for sdk/tests/vdp1_timing.py. Built with
- *                  VT_CONTROL_NO_END, the lists have no draw end command and every run must time out.
- *    Version:      0.1.1
+ *                  VT_CONTROL_NO_END, the lists have no draw end command and every run must time out. Built with
+ *                  VT_PARTS it is the second disc (#524): parts.c's cases, the same timed run, and the dots each
+ *                  case left in the frame buffer.
+ *    Version:      0.2.0
  *    Created:      03-12-2026
- *    Modified:     17-12-2026 (0.1.1: FRC set and read by the disc's own two byte accesses, the loop the console ran,
+ *    Modified:     18-12-2026 (0.2.0: the second disc, #524; the first one's program is the same),
+ *                  17-12-2026 (0.1.1: FRC set and read by the disc's own two byte accesses, the loop the console ran,
  *                  not cpu_frt_count_get's masked ones since #837)
  *    Author:       Sebastian Toyos
  */
@@ -16,12 +19,19 @@
 #include <string.h>
 
 #include "vdp1_timing_test.h"
+#if VT_PARTS
+#include "parts.h"
+#endif
 
 #ifndef VT_CONTROL_NO_END
 #define VT_CONTROL_NO_END	0
 #endif
 
+#if VT_PARTS
+#define VERSION			"vdp1_timing_parts 0.1.0 (#524)"
+#else
 #define VERSION			"vdp1_timing 0.1.1 (#428)"
+#endif
 
 // ---------- The screen (bus_timing's escapes) ----------
 #define STRINGIFY_(x)		#x
@@ -44,6 +54,8 @@
 // changed, so no change cuts a drawing (characters remain drawable on the back screen until a change is set).
 // The erase is the displayed buffer's, not the drawn one's.
 #define FBCR_MANUAL_ERASE	0x0002
+// FCM 1, FCT 1: the frame buffers change in the next field.
+#define FBCR_MANUAL_CHANGE	0x0003
 // PTMR (4.3, p. 45): 00B idle, 01B starts the drawing on the write.
 #define PTMR_IDLE		0x0000
 #define PTMR_PLOT		0x0001
@@ -54,6 +66,8 @@
 // FBCR's FCM and FCT take effect when a field changes (4.2, p. 38): two fields after the write, the
 // manual mode is in force whichever field the write fell in.
 #define SETTLE_FIELDS		2
+// The VDP2's sprite priority registers (PRISA to PRISD, two each).
+#define SPRITE_REGISTERS	8
 
 // The CPU's interrupt mask: nothing comes in during the measurement, the FRT's overflow either (the poll loop counts
 // the wraps itself), so no handler's time lands inside a run.
@@ -100,11 +114,6 @@ _frc_get(void)
 // ENTER's left edge: its lines are 464 dots long from far left of the area into it.
 #define ENTER_LEFT_X		(-400)
 
-// VDP1 VRAM past the command tables (MAX_TABLES of 32 bytes, 0x8060): the character, the colour lookup table and the
-// Gouraud shading table the cases share.
-#define CHAR_OFFSET		0x40000
-#define LUT_OFFSET		0x48000
-#define GOURAUD_OFFSET		0x48100
 // The character's bytes: a 64 x 64 character at 16 bits a dot, the largest.
 #define CHAR_BYTES		(64 * 64 * 2)
 // Not an end code in any colour mode, and with ECD and SPD set every dot is written whatever its code.
@@ -116,6 +125,9 @@ _frc_get(void)
 
 #define POLYGON_COLOR		RGB1555(1, 31, 8, 8)
 
+#if VT_PARTS
+#define _cases			parts_cases
+#else
 typedef struct vt_case {
 	const char *name;
 	uint8_t kind;
@@ -133,6 +145,7 @@ static const vt_case_t _cases[] = {
 	VT_CASES(CASE_ENTRY)
 #undef CASE_ENTRY
 };
+#endif
 
 static_assert(sizeof(_cases) / sizeof(_cases[0]) == VT_CASE_COUNT);
 
@@ -150,9 +163,13 @@ static vdp1_cmdt_t _cmdts[MAX_TABLES];
 static vt_run_t _runs[VT_CASE_COUNT][VT_REPEATS];
 static uint32_t _timeline[VT_TIMELINES][VT_TIMELINE_ENTRIES][2];
 static uint32_t _timeline_count[VT_TIMELINES];
+#if VT_PARTS
+static uint32_t _dots[VT_CASE_COUNT];
+#endif
 
 // ---------- Building a list ----------
 
+#if !VT_PARTS
 static void
 _position(uint8_t position, uint16_t side, int16_t *x, int16_t *y, int16_t *right)
 {
@@ -230,6 +247,7 @@ _sprite_make(vdp1_cmdt_t *cmdt, const vt_case_t *c)
 	cmdt->cmd_xa = x;
 	cmdt->cmd_ya = y;
 }
+#endif /* !VT_PARTS */
 
 static uint32_t
 _list_make(const vt_case_t *c)
@@ -247,6 +265,9 @@ _list_make(const vt_case_t *c)
 	vdp1_cmdt_local_coord_set(&_cmdts[n]);
 	vdp1_cmdt_vtx_local_coord_set(&_cmdts[n], local);
 	n++;
+#if VT_PARTS
+	n += parts_window_make(&_cmdts[n], c);
+#endif
 
 	for (uint32_t i = 0; i < c->count; i++, n++) {
 		switch (c->kind) {
@@ -259,6 +280,11 @@ _list_make(const vt_case_t *c)
 			vdp1_cmdt_local_coord_set(&_cmdts[n]);
 			vdp1_cmdt_vtx_local_coord_set(&_cmdts[n], local);
 			break;
+#if VT_PARTS
+		default:
+			parts_command_make(&_cmdts[n], c, POLYGON_COLOR);
+			break;
+#else
 		case VT_KIND_POLYGON:
 			_polygon_make(&_cmdts[n], c);
 			break;
@@ -267,6 +293,7 @@ _list_make(const vt_case_t *c)
 			break;
 		default:
 			break;
+#endif
 		}
 	}
 
@@ -382,6 +409,24 @@ _fields_wait(uint32_t fields)
 	}
 }
 
+#if VT_PARTS
+// A case's frame buffer. DIE and DIL take effect when the frame buffers change (ST-013-R3 p. 35), so one change is
+// asked for (FCT 1) with them, and the manual mode comes back before anything is timed.
+static void
+_buffer_set(uint8_t buffer)
+{
+	volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
+	const uint16_t fbcr = parts_fbcr_get(buffer);
+
+	_fields_wait(1);
+	vdp1_ioregs->tvmr = parts_tvmr_get(buffer);
+	vdp1_ioregs->fbcr = fbcr | FBCR_MANUAL_CHANGE;
+	_fields_wait(SETTLE_FIELDS);
+	vdp1_ioregs->fbcr = fbcr | FBCR_MANUAL_ERASE;
+	_fields_wait(SETTLE_FIELDS);
+}
+#endif
+
 static void
 _measure(void)
 {
@@ -400,6 +445,11 @@ _measure(void)
 	_fields_wait(SETTLE_FIELDS);
 
 	_textures_make();
+#if VT_PARTS
+	parts_textures_make();
+
+	uint8_t buffer = VT_BUFFER_16;
+#endif
 
 	for (uint32_t k = 0; k < VT_CASE_COUNT; k++) {
 		int32_t timeline = -1;
@@ -410,12 +460,25 @@ _measure(void)
 			}
 		}
 
+#if VT_PARTS
+		if (_cases[k].buffer != buffer) {
+			buffer = _cases[k].buffer;
+			_buffer_set(buffer);
+		}
+		parts_dots_clear(buffer);
+#endif
 		_list_copy(_list_make(&_cases[k]));
 
 		for (uint32_t r = 0; r < VT_REPEATS; r++) {
 			_run(k, r, (r == 0) ? timeline : -1);
 		}
+#if VT_PARTS
+		_dots[k] = parts_dots_count(buffer);
+#endif
 	}
+#if VT_PARTS
+	_buffer_set(VT_BUFFER_16);
+#endif
 
 	cpu_intc_mask_set(cpu_mask);
 	scu_ic_mask_set(scu_mask);
@@ -450,6 +513,12 @@ _record(void)
 		record[VT_W_TIMELINE_COUNT + t] = _timeline_count[t];
 	}
 
+#if VT_PARTS
+	for (uint32_t k = 0; k < VT_CASE_COUNT; k++) {
+		record[VT_W_DOTS + k] = _dots[k];
+	}
+#endif
+
 	record[VT_W_DONE] = VT_DONE;
 }
 
@@ -475,7 +544,11 @@ static void
 _page_cases(uint32_t page)
 {
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
+#if VT_PARTS
+	dbgio_printf(AT(2, 1) "case        min cyc max cyc reads  dots");
+#else
 	dbgio_printf(AT(2, 1) "case          min cyc  max cyc reads");
+#endif
 
 	for (uint32_t row = 0; row < ROWS; row++) {
 		const uint32_t k = (page * ROWS) + row;
@@ -503,8 +576,14 @@ _page_cases(uint32_t page)
 			most = (cycles > most) ? cycles : most;
 		}
 
+#if VT_PARTS
+		dbgio_printf(ROW_AT "%-11s%8lu%8lu%6lu%c%5lu", (unsigned long)(FIRST_ROW + row), _cases[k].name,
+		    (unsigned long)least, (unsigned long)most, (unsigned long)_runs[k][0].reads, mark,
+		    (unsigned long)_dots[k]);
+#else
 		dbgio_printf(ROW_AT "%-13s%9lu%9lu%6lu%c", (unsigned long)(FIRST_ROW + row), _cases[k].name,
 		    (unsigned long)least, (unsigned long)most, (unsigned long)_runs[k][0].reads, mark);
+#endif
 	}
 }
 
@@ -540,6 +619,13 @@ main(void)
 	dbgio_dev_font_load();
 
 	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+
+#if VT_PARTS
+	// The frame buffers change here, so what was drawn in them would cover the pages: the sprite layer isn't shown.
+	for (uint32_t i = 0; i < SPRITE_REGISTERS; i++) {
+		vdp2_sprite_priority_set(i, 0);
+	}
+#endif
 
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
 	dbgio_printf(AT(3, 1) "measuring...");
