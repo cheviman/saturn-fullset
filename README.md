@@ -138,6 +138,14 @@ supporters also have a say in what comes next, and
 [GitHub Sponsors](https://github.com/sponsors/cheviman): entirely optional, nothing is locked behind
 either.
 
+## This repository's history
+
+The history was rewritten once, before the repository went public
+([#661](https://github.com/cheviman/saturn-fullset/issues/661)): every commit carries the author's GitHub address,
+every version of the comments that once quoted the hardware manuals word for word reads in our own words, and every
+commit hash cited in the tree names the rewritten commit. A hash quoted before that, in an issue or elsewhere, names
+the old history.
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE). The emulator in the `emu/` submodule is a project of its own,
