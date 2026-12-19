@@ -6,9 +6,10 @@ Description:  One toolchain built from janus-build-scripts (#19): crosstool-ng w
               the steps after crosstool-ng that sdk/toolchain/README.md lists by hand (the LTO plugin with a 64-bit
               off_t, libwinpthread-1.dll beside the programs, the links copied as files). CI builds with it: the
               SDK's checks (.github/workflows/sdk.yml) and the packages (.github/workflows/package.yml, #657).
-Version:      0.3.0
+Version:      0.3.1
 Created:      12-12-2026
-Modified:     15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, ~/src made for the tarballs, #19);
+Modified:     19-12-2026 (0.3.1: ncurses from the GNU mirror first, checked by crosstool-ng's sha512, #19);
+              15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, ~/src made for the tarballs, #19);
               13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
               fc4fe9f8: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
 Author:       Sebastian Toyos
@@ -57,12 +58,14 @@ so naming the file added nothing (13-12-2026).
 """
 
 import argparse
+import hashlib
 import os
 import platform
 import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -95,6 +98,16 @@ LTO_PLUGIN_CFLAGS = "-O2 -g -pipe -I{complibs}/include -D_FILE_OFFSET_BITS=64"
 # The disk image's size is a ceiling, not what it takes: a sparse image grows as it is written. The sh2eb-elf
 # build with both multilibs left about 6 GB in .build on Linux (05-12-2026), and the install is 0.3 GB.
 IMAGE_SIZE = "20g"
+# Tarballs taken from a mirror crosstool-ng doesn't try first, by the configuration's CT_<KEY>_VERSION. ncurses: its
+# first mirror in crosstool-ng is invisible-mirror.net, which gave GitHub's Linux runner (sh2eb-elf) a file whose
+# sha512 wasn't the tarball's, a different one in each of two runs (50529061442 and 50529058096, 19-12-2026), while
+# the m68k-elf job beside it got the tarball; from this machine both mirrors gave it that day. //? Why the runner got
+# another file is not known (an error page is likely: the size wasn't logged). The GNU mirror is the second one
+# crosstool-ng lists, and the file is kept only if crosstool-ng's own sha512 matches.
+FALLBACK_SOURCES = {
+	"NCURSES": "https://ftp.gnu.org/gnu/ncurses/ncurses-{version}.tar.gz",
+}
+FALLBACK_TIMEOUT = 120  # seconds for one download; ncurses 6.1 is 3.4 MB
 # Mach-O's magic numbers as a file's first four bytes: thin 64-bit and 32-bit (either byte order) and universal.
 MACHO_MAGIC = (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xce",
 	b"\xca\xfe\xba\xbe")
@@ -140,6 +153,45 @@ def config_value(config, name):
 		if line.startswith(f"{name}="):
 			return line.split("=", 1)[1].strip('"')
 	raise SystemExit(f"build: {config} has no {name}")
+
+
+def chksum(ct_src, name, version, tarball):
+	"""crosstool-ng's own sha512 of a package's tarball (packages/<name>/<version>/chksum), the one it checks."""
+	for line in (ct_src / "packages" / name / version / "chksum").read_text(encoding="utf-8").splitlines():
+		kind, file, digest = (line.split() + ["", "", ""])[:3]
+		if kind == "sha512" and file == tarball:
+			return digest
+	raise SystemExit(f"build: crosstool-ng's chksum for {name} {version} has no sha512 of {tarball}")
+
+
+def fetch_fallbacks(config, ct_src, tarballs):
+	"""The tarballs of FALLBACK_SOURCES not yet in tarballs, downloaded from the fallback mirror and kept only if
+	crosstool-ng's own sha512 matches; crosstool-ng then takes them from its local tarballs folder. A mirror that
+	fails or gives another file is left to crosstool-ng's own download, which says why."""
+	for key, url in FALLBACK_SOURCES.items():
+		version = config_value(config, f"CT_{key}_VERSION")
+		url = url.format(version=version)
+		tarball = url.rsplit("/", 1)[1]
+		dst = tarballs / tarball
+		if dst.is_file():
+			continue
+		expected = chksum(ct_src, key.lower(), version, tarball)
+		t = time.monotonic()
+		try:
+			with urllib.request.urlopen(url, timeout=FALLBACK_TIMEOUT) as response:
+				data = response.read()
+		except OSError as e:
+			log(f"build: {url}: {e}; crosstool-ng downloads {tarball} itself")
+			continue
+		got = hashlib.sha512(data).hexdigest()
+		if got != expected:
+			log(f"build: {url} gave {len(data)} bytes, sha512 {got[:16]}..., not crosstool-ng's {expected[:16]}...; "
+				f"crosstool-ng downloads {tarball} itself")
+			continue
+		tmp = dst.with_suffix(dst.suffix + ".part")
+		tmp.write_bytes(data)
+		tmp.replace(dst)
+		stage(f"{tarball} from {url} (sha512 as crosstool-ng's)", t)
 
 
 def brew_prefix(package=None):
@@ -380,6 +432,9 @@ def main(argv):
 		(Path(env.get("HOME", str(Path.home()))) / "src").mkdir(exist_ok=True)
 
 	shutil.copy2(config, work / ".config")
+	if not args.offline:
+		tarballs = args.tarballs.expanduser().resolve() if args.tarballs else Path(env.get("HOME", str(Path.home()))) / "src"
+		fetch_fallbacks(config, args.crosstool_ng.resolve(), tarballs)
 	if (work / "patches").exists():
 		shutil.rmtree(work / "patches")
 	shutil.copytree(SCRIPTS / "patches", work / "patches")

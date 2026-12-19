@@ -11,6 +11,12 @@ in the `sh2eb-elf` ones, picolibc as the C library with libstdc++ against it (#4
 `crosstool-ng` is a submodule of this repository at its release 1.29.0 (d7a90ff1), ahead of the commit
 libyaul-build-scripts pins (70c2b00): picolibc 1.8.10 and later need it (#48, `docs/decisions.md`).
 
+The two `native-macos.config` files also set `CT_EXTRA_CFLAGS_FOR_HOST` to
+`-Wno-error=incompatible-function-pointer-types` (#19). Xcode 16.4's clang, on GitHub's `macos-15` runner, stopped
+gettext 0.21's `libtextstyle/lib/obstack.c:351` with that error. The error is a function pointer assigned a
+`noreturn` function (run 50529061442, 19-12-2026). Clang 16 made that warning an error by default; Xcode 14's clang
+on the Intel Mac only warns, so the flag changes nothing there.
+
 How it is built on Linux and on Windows, with what was measured: [`../README.md`](../README.md).
 
 ## List of configurations
