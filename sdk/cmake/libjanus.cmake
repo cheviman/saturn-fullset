@@ -113,6 +113,7 @@ set(_libjanus_include_dirs
 	scu/bus/a/cs0/flash
 	scu/bus/a/cs0/usb-cart
 	scu/bus/a/cs2/cd-block
+	scu/bus/a/cs2/saroo
 	scu/bus/b/scsp
 	scu/bus/b/vdp
 	scu/bus/cpu

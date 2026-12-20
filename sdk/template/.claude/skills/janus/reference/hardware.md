@@ -102,7 +102,9 @@ mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn
 ## The CD block and files (`cd-block.h`, `fs/cd/cdfs.h`, `bcl/`)
 
 Reads the disc. Files go on the disc with `saturn_add_disc(... FILES ...)`; `cdfs` finds them by name, and
-`fs_load` (libbcl) loads one, compressed or not. The CD's audio tracks play through the SCSP.
+`fs_load` (libbcl) loads one, compressed or not. The CD's audio tracks play through the SCSP. Run from a SAROO, a
+program can hand the CD block to the console's own drive and back (`saroo.h`: `saroo_cd_block_console`,
+`saroo_cd_block_saroo`), to play an audio CD from its track 1; meanwhile nothing reads the SD (sdk/README.md, #902).
 
 ## Memory (`mm/*.h`, `malloc.h`)
 

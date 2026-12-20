@@ -3,10 +3,11 @@
  *    Description:  The CD's audio (#108): the CD block plays a range of the disc's audio tracks, and their
  *                  samples go straight to the SCSP's external input; the SH-2 starts, pauses and stops it.
  *                  How loud it sounds is the SCSP's (scsp_sound_cdda_level_set()).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *                  14-12-2026 (0.2.0: the TOC, a track's cue and the CD player's exit, #561)
+ *                  20-12-2026 (0.3.0: an audio CD's track 1, checked against the TOC, #902)
  *    Author:       Sebastian Toyos
  */
 
@@ -85,12 +86,44 @@ _command(uint16_t cr1, uint16_t cr2, uint16_t cr3, uint16_t cr4)
 	return 0;
 }
 
+/* Whether the disc's track is an audio track, by its TOC longword's CONTROL (cd-block.h, CD_BLOCK_TOC_DATA). */
+static int
+_track_audio_check(uint8_t track)
+{
+	cd_block_toc_t toc;
+	int ret = cd_block_toc_get(&toc);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	const uint32_t entry = toc.entries[track - CD_BLOCK_TOC_TRACK_FIRST];
+
+	if ((entry == CD_BLOCK_TOC_ABSENT) || ((entry & CD_BLOCK_TOC_DATA) != 0)) {
+		return CD_BLOCK_CDDA_ERROR_ABSENT;
+	}
+
+	return 0;
+}
+
 int
 cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat)
 {
-	if (first < CD_BLOCK_CDDA_TRACK_FIRST || last > CD_BLOCK_CDDA_TRACK_LAST || last < first ||
+	if (first < CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST || last > CD_BLOCK_CDDA_TRACK_LAST || last < first ||
 	    repeat > CD_BLOCK_CDDA_REPEAT_FOREVER) {
 		return CD_BLOCK_CDDA_ERROR_ARGUMENT;
+	}
+
+	/* Track 1 is a program's data on its own disc and the music on an audio CD (#902: the console's own drive with
+	 * a music CD in it, reached through a SAROO, saroo.h). The TOC tells them apart: CONTROL's data bit (IEC 60908).
+	 * //? From track 2 on the range goes as it is: whether the CD block plays a data track past track 1 as audio is
+	 * not measured, and a program's own disc has its music there. */
+	if (first == CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST) {
+		const int ret = _track_audio_check(first);
+
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	/* PEND is the end of the range: cleared before the play, so a program can wait for it. As

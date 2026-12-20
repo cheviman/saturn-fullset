@@ -12782,6 +12782,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   before, 1,800-3,600 frames: 27 frames the same, 18 moved by the later PEND, all on the same attract, title or race,
   a few frames on or behind (xvsf at 3600 in the fade to its logo); the race's cars drawn whole on both.
 
+### A SAROO hands the CD block to the console's drive and back; cd_block_on() authenticates after a CDON (#902, 20-12-2026)
+
+- **The question:** OutRunners' bonus (Sebas, 20-12-2026: with a SAROO, which already gives the 4 MB cartridge, the
+  radio plays a music CD in the console's own drive) needs a program run from the SD to hand the CD block to the
+  console's drive and back, with CS0 kept as the cartridge, and `cd_block_cdda_play` to start at an audio CD's track 1.
+- **The SAROO's facts** (tpunix/SAROO, read as a manual: `Firm_Saturn/main.h`, `Firm_Saturn/cdblock.c`,
+  `FPGA/SSMaster.v`, `Firm_MCU/Saturn/saturn_cdc.c`): SS_CTRL's bit 15 picks whose CD block answers the A-bus's reads
+  and whose CD audio reaches the SCSP (`SS_OUTEN` and the I2S select `SS_SSEL` follow it). Every write to CR1-CR4 and
+  the HIRQ mask latches into the SAROO whatever bit 15 says, and a CR4 write interrupts its microcontroller: the SAROO
+  runs every command sent to the console's block on its own disc image. Its Auth Device (E0H) answers at once (EFLS,
+  type 4) and it gates no sector on it.
+- **Decided:**
+  - `saroo_cd_block_console()` clears bit 15 alone and `saroo_cd_block_saroo()` sets it alone, keeping CS0's bits;
+    SAROO's own switch writes the register whole with CS0 at 4 MB, so a program's cartridge would change under it.
+  - `cd_block_on()` sends CDON only to a block that reads held (FFFF): CDON on a running block does nothing (#280).
+    After a CDON it sends Auth Device and waits for EFLS and the drive: a block that came up from CDON gives no data
+    sector until then (#651's console rows). The take-back runs `cd_block_on()` on the SAROO's block too, which ran
+    every command meanwhile.
+  - `cd_block_cdda_play` takes track 1 when the TOC's entry for it is audio (CONTROL's data bit clear), and refuses it
+    with `CD_BLOCK_CDDA_ERROR_ABSENT` otherwise: on a program's own disc track 1 is the program.
+- **Measured on the native** (saturn-chevoz 9c0e5bd, `--drive console`, US BIOS 1.01a): `sdk/tests/saroo_cd`
+  COMPLETE: no SAROO (its ID reads 0000), both calls refused, track 1 refused as data and track 2 playing in 2 fields,
+  CR1-CR4 and HIRQ FFFF after `cd_block_off()`, `cd_block_on()` back in 305 fields at PAUSE on FAD 150, the file read
+  whole after it. The control: without the Auth Device the file read after `cd_block_on()` never ended in 3000
+  frames. `sdk/tests/cdda` COMPLETE with its controls.
+- `//?` **Not measured:** the console (#902's run sheet: US Model 2, SAROO, a music CD); how long CDON, the drive and
+  Auth Device take with an audio CD; what CDOFF does to a drive that plays; that the SD reads after the take-back. An
+  audio CD's track 1 can't be run on the native: it changes no disc while it runs (cheviman/saturn-chevoz#299).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
