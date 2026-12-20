@@ -142,11 +142,15 @@ The release that attaches them is #668.
 
 ```
 py tools/package/tests/lipo_merge_test.py
+py tools/package/tests/macos_floor_test.py
 py tools/package/tests/sources_test.py
 py tools/package/tests/emu_licenses_test.py <emu build>
 ```
 
 lipo_merge_test checks what lipo_merge.py decides for each file with a fake lipo, so it runs where there is no Mac.
+macos_floor_test checks the minimum macOS macos_floor.py reads from made-up Mach-O files, thin and universal, so it
+runs where there is no Mac too. On a Mac, `python3 tools/package/macos_floor.py <folder> --list --control` reads a
+real tree: CI's package of run 50563765626 has 92 toolchain files at 15.0, which `otool -l` reads the same.
 sources_test runs sources.py on the tree as checked out, with a made-up manifest, and its two controls.
 emu_licenses_test takes a build of `emu/` with `CHEVOZ_WINDOW=ON` and its two programs built: the build's list holds
 SDL3's, Dear ImGui's and libchdr's own licence files (emu/CMakeLists.txt builds the three in), one for each of

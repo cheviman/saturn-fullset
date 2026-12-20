@@ -6,9 +6,10 @@ Description:  One toolchain built from janus-build-scripts (#19): crosstool-ng w
               the steps after crosstool-ng that sdk/toolchain/README.md lists by hand (the LTO plugin with a 64-bit
               off_t, libwinpthread-1.dll beside the programs, the links copied as files). CI builds with it: the
               SDK's checks (.github/workflows/sdk.yml) and the packages (.github/workflows/package.yml, #657).
-Version:      0.3.1
+Version:      0.3.2
 Created:      12-12-2026
-Modified:     19-12-2026 (0.3.1: ncurses from the GNU mirror first, checked by crosstool-ng's sha512, #19);
+Modified:     20-12-2026 (0.3.2: macOS builds for Monterey, MACOSX_DEPLOYMENT_TARGET, and checks every Mach-O asks for it, #19);
+              19-12-2026 (0.3.1: ncurses from the GNU mirror first, checked by crosstool-ng's sha512, #19);
               15-12-2026 (MacPorts where Homebrew is not, macOS 12 on the Intel Mac, ~/src made for the tarballs, #19);
               13-12-2026 (the build machine's glibc against the release's ceiling, #723; joined with main's,
               fc4fe9f8: macOS's Homebrew PATH, the case-sensitive disk image, nosys.specs; one command line, this one)
@@ -75,6 +76,7 @@ CT_NG_SRC = SCRIPTS / "crosstool-ng"
 MACOS = platform.system() == "Darwin"
 sys.path.insert(0, str(ROOT / "tools/package"))
 import glibc_ceiling  # noqa: E402 (the release's ceiling, one place)
+import macos_floor  # noqa: E402 (the oldest macOS the package runs on, one place)
 
 CONFIG_BY_HOST = {
 	"linux": "native-linux.config",
@@ -205,6 +207,10 @@ def environment():
 	env = dict(os.environ)
 	if not MACOS:
 		return env, {}
+	# Apple's clang and ld build for the SDK's own macOS when nothing says otherwise: CI's macos-15 cc1 asked for 15.0
+	# and called a libc++ function Monterey's /usr/lib/libc++.1.dylib lacks, so it stopped there (run 50563765626).
+	# crosstool-ng passes the variable on to every configure and make it runs (it unsets MAKEFLAGS and GREP_OPTIONS).
+	env["MACOSX_DEPLOYMENT_TARGET"] = macos_floor.MACOS_DEPLOYMENT_TARGET
 	# Homebrew when it has the packages; else MacPorts, if it is there: the Intel Mac keeps an old Homebrew in
 	# /usr/local without them beside the MacPorts that has them (15-12-2026).
 	first = missing = None
@@ -490,6 +496,13 @@ def main(argv):
 			raise SystemExit("build: programs that link libraries a Mac without this machine's packages doesn't "
 				"have:\n  " + "\n  ".join(foreign))
 		log("build: every Mach-O of the toolchain links macOS's own libraries alone")
+		results = macos_floor.scan(toolchain)
+		newer = macos_floor.over(results, macos_floor.MACOS_DEPLOYMENT_TARGET)
+		if newer:
+			raise SystemExit(f"build: programs that ask for a macOS newer than {macos_floor.MACOS_DEPLOYMENT_TARGET}, "
+				"which the package runs on:\n  " + "\n  ".join(newer[:12]))
+		log(f"build: the toolchain's {len(results)} Mach-O files ask for macOS "
+			f"{macos_floor.version_text(macos_floor.newest(results))} at the newest")
 
 	if args.host == "windows":
 		windows_after(args.target, work, toolchain, env, config_value(config, "CT_GCC_VERSION"))

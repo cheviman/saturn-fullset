@@ -5,9 +5,10 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
               with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.4
+Version:      0.2.5
 Created:      12-12-2026
-Modified:     18-12-2026 (0.2.4: the emulator is the submodule emu, saturn-chevoz, with its own submodules; the
+Modified:     20-12-2026 (0.2.5: every Mach-O of the macOS stage against the oldest macOS it runs on, macos_floor.py, #19),
+              18-12-2026 (0.2.4: the emulator is the submodule emu, saturn-chevoz, with its own submodules; the
               chevoz components' version is its commit, #656),
               18-12-2026 (0.2.3: the licence files libchdr's vendored zstd and miniz lack, from emu/third_party/licenses,
               #877),
@@ -68,6 +69,7 @@ from pathlib import Path
 
 import emu_licenses
 import glibc_ceiling
+import macos_floor
 
 REPO = Path(__file__).resolve().parents[2]
 CONFIGS = REPO / "sdk/toolchain/janus-build-scripts/configs"
@@ -82,8 +84,9 @@ PLATFORMS = {
 }
 
 # The oldest macOS the package runs on: Monterey (12), the Intel Mac that checks the x86_64 half by hand (#19's
-# decision, 09-12-2026). CMake passes it to Clang as -mmacosx-version-min for the host tools and the headless.
-MACOS_DEPLOYMENT_TARGET = "12.0"
+# decision, 09-12-2026), in one place for the toolchain's build too (tools/package/macos_floor.py). CMake passes it
+# to Clang as -mmacosx-version-min for the host tools and the emulators.
+MACOS_DEPLOYMENT_TARGET = macos_floor.MACOS_DEPLOYMENT_TARGET
 
 # The packages crosstool-ng builds, as its configuration names them (CT_<NAME>_VERSION, enabled by the symbol in the
 # second column), with each one's tarball name and license. The licenses are the packages' own COPYING files, which
@@ -629,6 +632,22 @@ def main(argv):
 				raise SystemExit("package: programs over the glibc ceiling; build on Ubuntu 22.04 (sdk/toolchain/README.md) or"
 					" give --allow-newer-glibc:\n  " + "\n  ".join(messages[:12]))
 
+	macos = None
+	if plat == "macos-universal":
+		with Stage("oldest macOS"):
+			# Every Mach-O of the stage, the toolchains' included: a newer runner runs a program built for its own
+			# macOS, so only what the program asks for shows that Monterey can't (cc1 asked for 15.0 and stopped on a
+			# libc++ symbol Monterey lacks, run 50563765626, #19).
+			results = macos_floor.scan(stage)
+			bad = macos_floor.over(results, MACOS_DEPLOYMENT_TARGET)
+			macos = {"floor": MACOS_DEPLOYMENT_TARGET, "newest": macos_floor.version_text(macos_floor.newest(results)),
+				"files": len(results), "within": not bad}
+			log(f"package: {len(results)} Mach-O files, newest minimum macOS {macos['newest']} (floor {macos['floor']}): "
+				f"{len(bad)} over")
+			if bad:
+				raise SystemExit("package: Mach-O files that ask for a macOS newer than the package's oldest (a toolchain "
+					"built without MACOSX_DEPLOYMENT_TARGET, sdk/toolchain/build.py):\n  " + "\n  ".join(bad[:12]))
+
 	with Stage("licenses and manifest"):
 		gather_licenses(stage)
 		# Every licence file the check above asked for, in the package: one under a folder LICENSE_ROOTS doesn't walk
@@ -699,6 +718,7 @@ def main(argv):
 			"package": name, "version": version, "platform": plat, "commit": commit, "dirty": dirty,
 			"recipe_matches": recipe_matches, "made_by": "tools/package/package.py",
 			**({"glibc": glibc} if glibc else {}),
+			**({"macos": macos} if macos else {}),
 			"components": components, "files": files,
 		}
 		(stage / "MANIFEST.json").write_text(json.dumps(manifest, indent="\t") + "\n", encoding="utf-8", newline="\n")
