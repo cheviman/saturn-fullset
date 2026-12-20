@@ -2,7 +2,7 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.4.0: the copy between guard words on the PC, the rotation tables' copy, #521)
  *                  07-12-2026 (0.4.1: the tv modes, from system.c, which list.c reads too, #505)
@@ -10,6 +10,7 @@
  *                  08-12-2026 (0.5.0: SGL's copy is Janus's register shadow, one image, #571)
  *                  09-12-2026 (0.6.0: the frame's count, wait and V-blank steps are Janus's vdp_frame, #582)
  *                  15-12-2026 (0.7.0: _sgl_rotation_table, a table of the rotation tables' copy, #541)
+ *                  19-12-2026 (0.7.1: on the PC a word past the guard after the copy lands on its last word, #19)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -61,9 +62,16 @@ extern uint16_t _sgl_host_vdp2_memory[SGL_HOST_GUARD_WORDS + SGL_VDP2_REG_COUNT 
 /* Where the Saturn's register word k is in the PC's shadow. Janus writes some registers as one 32-bit member
  * (vdp2_ioregs_t's sc0, zm0, bkta...): the PC stores its low half first, the Saturn its high one, so those pairs are
  * swapped there. The test fills the table from vdp2_ioregs_t's members, by offsetof. A word past the shadow stays
- * where it is, so a write there lands in the guard and the test sees it (#521). */
+ * where it is, so a write there lands in the guard and the test sees it (#521). A word past the guard too lands on
+ * the guard's last word, so the test still sees it and the PC never writes outside the array: a copy of scroll.c
+ * without _sgl_byte_past's bound writes slBMPalette(0x8000)'s byte 802CH past the copy, 0x200 bytes of guard; on
+ * Linux that landed in other writable memory, on macOS it stopped the program on a read-only page (Apple clang 14
+ * on the Intel Mac; CI's macos-15 failed the same control, sgl_registers.py's "past 11FH written into the memory
+ * after the copy", #19). */
 extern uint8_t _sgl_host_word[SGL_VDP2_REG_COUNT];
-#define SGL_HOST_WORD(k)	(((uint32_t)(k) < SGL_VDP2_REG_COUNT) ? (uint32_t)_sgl_host_word[k] : (uint32_t)(k))
+#define SGL_HOST_GUARD_LAST	(SGL_VDP2_REG_COUNT + SGL_HOST_GUARD_WORDS - 1)
+#define SGL_HOST_WORD(k)	(((uint32_t)(k) < SGL_VDP2_REG_COUNT) ? (uint32_t)_sgl_host_word[k] : \
+	(((uint32_t)(k) <= SGL_HOST_GUARD_LAST) ? (uint32_t)(k) : (uint32_t)SGL_HOST_GUARD_LAST))
 #else
 #include <vdp.h>
 
