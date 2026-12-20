@@ -3,9 +3,10 @@
     Name:         cd_read.py
     Description:  The background read test's script (#682): writes the files the discs read, builds
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
-    Version:      0.1.0
+    Version:      0.2.0
     Created:      10-12-2026
-    Modified:     10-12-2026
+    Modified:     20-12-2026 (0.2.0: the reads' windows and cost, the turn from a whole empty frame, the base
+                  frames' work and draw, and the A-bus probe, #715); 10-12-2026
     Author:       Sebastian Toyos
 """
 
@@ -41,7 +42,10 @@ SOUND_RAM_SIZE = 0x80000
 
 # cd_read_stats_t's fields in their order.
 STATS = ("sectors", "done", "cancelled", "failed", "ticks", "commands", "yielded", "resumed", "read_again",
-	"slice_full", "frt")
+	"slice_full", "frt", "windows", "cost")
+
+# The FRT's divisor of the CPU's clock as Janus starts it (cpu_init.c: cpu_frt_init(CPU_FRT_CLOCK_DIV_8)).
+FRT_DIVISOR = 8
 
 # The file names in the order the record holds them.
 FILE_NAMES = ("F64", "F300", "F1M")
@@ -135,11 +139,16 @@ def _print_stats(disc, h):
 		cpu_us = stats["frt"] * 1000 / disc.word("W_FRT_1MS")
 		print(f"  ticks' cpu: {cpu_us / 1000:.1f} ms, {cpu_us / stats['sectors']:.1f} us/sector, "
 			f"{cpu_us / stats['ticks']:.1f} us/tick")
+	if disc.word("W_FRT_1MS"):
+		print(f"  windows {stats['windows']}, a take's cost {stats['cost'] * 1000 / disc.word('W_FRT_1MS'):.1f} us "
+			"(from GET THEN DELETE to the copy's end, the largest decayed)")
 
 
 def _print_timing(disc, h, base_idle_sum, base_idle_min, base_frames, idle_sum, idle_min, read_us, read_sectors):
 	"""The timing block shared by bg and sync."""
-	turn_us = disc.word("W_TURN_US") / h["CALIBRATE_TURNS"]
+	# A turn's time from the calibration: a whole empty frame's microseconds over its turns.
+	turns = disc.word("W_CALIBRATE_TURNS")
+	turn_us = disc.word("W_CALIBRATE_US") / turns if turns else 0
 	base_avg = base_idle_sum / base_frames if base_frames else 0
 	read_avg = idle_sum / disc.word("W_FRAMES") if disc.word("W_FRAMES") else 0
 	rate = read_sectors * 1e6 / read_us if read_us else 0
@@ -150,7 +159,11 @@ def _print_timing(disc, h, base_idle_sum, base_idle_min, base_frames, idle_sum, 
 		f"max fields {disc.word('W_FIELDS_MAX')}")
 	print(f"  read idle: min {idle_min} avg {read_avg:.1f} turns")
 	print(f"  read: {read_us} us, {read_sectors} sectors, {rate:.1f} sectors/s")
-	print(f"  turn: {turn_us:.4f} us")
+	print(f"  turn: {turn_us:.4f} us (an empty frame: {disc.word('W_CALIBRATE_US')} us, {turns} turns); "
+		f"the base frames' free time {base_avg * turn_us:.0f} us")
+	if base_frames:
+		print(f"  base frame: work {disc.word('W_BASE_WORK_US') / base_frames:.0f} us, "
+			f"draw {disc.word('W_BASE_DRAW_US') / base_frames:.0f} us")
 	return base_avg, read_avg, turn_us
 
 
@@ -171,6 +184,9 @@ def check_bg(disc, h, expect):
 	if disc.word("W_BASE_FIELDS") != disc.word("W_BASE_FRAMES"):
 		fails.append(f"the workload took {disc.word('W_BASE_FIELDS')} fields for {disc.word('W_BASE_FRAMES')} "
 			"frames with no read: it doesn't fit a field")
+	if not 0 < disc.word("W_CALIBRATE_US") <= h["CALIBRATE_US_MAX"]:
+		fails.append(f"the calibration's empty frame took {disc.word('W_CALIBRATE_US')} us, not in "
+			f"(0, {h['CALIBRATE_US_MAX']}]")
 	_print_files(disc, h, expect)
 
 	for i, name in enumerate(FILE_NAMES):
@@ -186,6 +202,9 @@ def check_bg(disc, h, expect):
 		fails.append(f"missed {disc.word('W_MISSED')} frames")
 	if disc.word("W_FIELDS") != disc.word("W_FRAMES"):
 		fails.append(f"fields {disc.word('W_FIELDS')}, not frames {disc.word('W_FRAMES')}")
+	# The reads took sectors in the frames' free time, so in windows that cd_read_idle() opened.
+	if disc.words[h["W_STATS"] + STATS.index("windows")] == 0:
+		fails.append("no window opened: the reads didn't wait for the frame's free time")
 
 	read_us = disc.word("W_READ_US")
 	read_sectors = disc.word("W_READ_SECTORS")
@@ -212,6 +231,9 @@ def check_sync(disc, h, expect):
 	if disc.word("W_BASE_FIELDS") != disc.word("W_BASE_FRAMES"):
 		fails.append(f"the workload took {disc.word('W_BASE_FIELDS')} fields for {disc.word('W_BASE_FRAMES')} "
 			"frames with no read: it doesn't fit a field")
+	if not 0 < disc.word("W_CALIBRATE_US") <= h["CALIBRATE_US_MAX"]:
+		fails.append(f"the calibration's empty frame took {disc.word('W_CALIBRATE_US')} us, not in "
+			f"(0, {h['CALIBRATE_US_MAX']}]")
 	_print_files(disc, h, expect)
 
 	for i, name in enumerate(FILE_NAMES):
@@ -300,6 +322,16 @@ def check_drive(disc, h, expect):
 		fails.append(f"done calls {d('D_DONE_CALLS')}, not 6")
 
 	print(f"  drive: cancel {d('D_CANCEL_BYTES')} bytes, yielded {d('D_YIELDED')}")
+	# The probe: PROBE_READS word reads of each address, every interrupt masked, in FRT counts. Past the cached
+	# word's loop, in the CPU's cycles a read (chevoz#268: the native charges the A-bus nothing).
+	cached = d("D_PROBE_CACHED")
+	if cached == 0 or d("D_PROBE_WRAM") <= cached:
+		fails.append(f"probe cached {cached}, wram {d('D_PROBE_WRAM')}: the cache-through reads must cost more")
+	for name in ("WRAM", "HIRQ"):
+		count = d(f"D_PROBE_{name}")
+		cycles = (count - cached) * FRT_DIVISOR / h["PROBE_READS"]
+		print(f"  probe {name.lower()}: {count} counts, {cycles:.2f} cycles a read past the loop's "
+			f"({cached} counts)")
 	print(f"  drive: range {d('D_RANGE_HASH'):08X}, after {d('D_AFTER_HASH'):08X}, middle {d('D_MIDDLE_HASH'):08X}, "
 		f"big {d('D_BIG_HASH'):08X}, packed {d('D_PACKED_HASH'):08X}")
 	_print_stats(disc, h)

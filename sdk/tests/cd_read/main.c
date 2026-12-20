@@ -5,9 +5,12 @@
  *                  control (SYNC), and what a read does against the drive's other users (DRIVE). cd_read_test.h says
  *                  what each disc does; the record in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console
  *                  photo: it names the build (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     10-12-2026
+ *    Modified:     20-12-2026 (0.2.0: each frame opens the reads' window with cd_read_idle() once its list is handed
+ *                  over; the calibration times a whole empty frame; the base frames' work and draw; the A-Bus probe,
+ *                  #715);
+ *                  10-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -20,6 +23,7 @@
 #include <mm/lwram.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +42,9 @@ _Static_assert(CDR_STATE_QUEUED == CD_READ_STATE_QUEUED && CDR_STATE_READING == 
 _Static_assert(CDR_STREAM_PLAYING == CODEC_STREAM_PLAYING && CDR_ERROR_STREAM == CD_READ_ERROR_STREAM &&
     CDR_ERROR_BUSY == CODEC_STREAM_ERROR_BUSY, "cd_read_test.h's values are Janus's");
 _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "the stats are CDR_STATS_WORDS words");
+
+// A field of the stats as the record holds them.
+#define CDR_STAT(field)		RECORD[CDR_W_STATS + offsetof(cd_read_stats_t, field) / sizeof(uint32_t)]
 
 // The build's name for the photo, and the hashes the files must give (cd_read.py's, 0 for none: the screen's verdict
 // then leaves them out).
@@ -77,6 +84,9 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 #define SLOT			4
 #define BLOCKS			8
 
+// The CD block's HIRQ, the probe's A-Bus word: a read changes nothing (cd-block-internal.h's map).
+#define PROBE_HIRQ		((const volatile uint16_t *)CD_BLOCK(0x0008))
+
 #define CHECK(condition)	_check((condition), __LINE__)
 
 static const char * const _names[CDR_FILES] = { "F64.BIN", "F300.BIN", "F1M.BIN" };
@@ -94,6 +104,14 @@ static cd_read_t _reads[CDR_FILES];
 static volatile uint32_t _fields = 0;
 static uint32_t _frames = 0;
 static uint32_t _done_calls = 0;
+
+// The base frames' work and draw, timed while these point at their counters.
+static cpu_perf_t *_work_perf = NULL;
+static cpu_perf_t *_draw_perf = NULL;
+
+// The probe's word in high work RAM, and where its reads go so none is left out.
+static uint16_t _probe_word __aligned(4) = 0x0682;
+static volatile uint32_t _probe_sink;
 
 static void
 _check(bool good, uint32_t line)
@@ -196,8 +214,10 @@ _draw(void)
 	draw_list_submit();
 }
 
-// The wait for the sync, counted in turns: the master's free time. Stops at turns_max, for the calibration.
-static uint32_t
+// The wait for the sync, counted in turns: the master's free time. Stops at turns_max. One copy for every caller: a
+// copy inlined in each, as LTO made it, gave the bg disc's calibration a loop with a branch over a literal pool in
+// it (0.832 us a turn against the frames' 0.756), and the calibration timed a turn the frames didn't run (#715).
+static uint32_t __noinline
 _wait(uint32_t turns_max)
 {
 	uint32_t idle = 0;
@@ -208,36 +228,64 @@ _wait(uint32_t turns_max)
 	return idle;
 }
 
-// A turn's time: the same loop timed for CDR_CALIBRATE_TURNS turns of a frame's wait, an empty frame's (the VDP1 draws
-// nothing and the master waits for the change, longer than the turns). The record says 0 if the wait ended first.
+// An empty frame: the VDP1 draws nothing and the master waits for the change.
+static void
+_empty_frame(void)
+{
+	draw_list_begin(NULL);
+	draw_list_submit();
+	vdp1_sync();
+}
+
+// A turn's time: an empty frame's whole wait timed, from the change before it (the frame before is empty too and ends
+// at one) to its own, turns and microseconds. However long a turn takes, the count is what fits in the field: no count
+// is asked of it (#715: 8,000 turns asked of a wait begun anywhere in the field didn't fit on the console).
 static void
 _calibrate(void)
 {
 	cpu_perf_t perf;
 
-	draw_list_begin(NULL);
-	draw_list_submit();
-	vdp1_sync();
+	_empty_frame();
+	vdp1_sync_wait();
+
+	_empty_frame();
 	cpu_perf_clear(&perf);
 	cpu_perf_start(&perf);
 
-	const uint32_t turns = _wait(CDR_CALIBRATE_TURNS);
+	const uint32_t turns = _wait(UINT32_MAX);
 
 	cpu_perf_stop(&perf);
-	RECORD[CDR_W_TURN_US] = (turns == CDR_CALIBRATE_TURNS) ? cpu_perf_us_get(&perf) : 0;
-	CHECK(turns == CDR_CALIBRATE_TURNS);
-	vdp1_sync_wait();
+	RECORD[CDR_W_CALIBRATE_US] = cpu_perf_us_get(&perf);
+	RECORD[CDR_W_CALIBRATE_TURNS] = turns;
+	CHECK(turns != 0);
 }
 
-// One frame of the workload: the reads' update, the master's work, the VDP1's list, and the wait for the sync.
-// Returns the wait's turns.
+// One frame of the workload: the reads' update, the master's work, the VDP1's list, the reads' window opened once the
+// list is handed over, and the wait for the sync. Returns the wait's turns.
 static uint32_t
 _frame(void)
 {
 	cd_read_update();
+
+	if (_work_perf != NULL) {
+		cpu_perf_start(_work_perf);
+	}
 	_work();
+	if (_work_perf != NULL) {
+		cpu_perf_stop(_work_perf);
+	}
+
+	if (_draw_perf != NULL) {
+		cpu_perf_start(_draw_perf);
+	}
 	_draw();
 	vdp1_sync();
+	if (_draw_perf != NULL) {
+		cpu_perf_stop(_draw_perf);
+	}
+
+	// The master has nothing more to do this frame: the reads may take the rest of it.
+	cd_read_idle();
 
 	const uint32_t idle = _wait(UINT32_MAX);
 
@@ -300,13 +348,32 @@ _workload(void)
 	(void)_frame();
 
 	uint32_t fields_before = _fields;
+	cpu_perf_t work_perf;
+	cpu_perf_t draw_perf;
 
+	cpu_perf_clear(&work_perf);
+	cpu_perf_clear(&draw_perf);
+	_work_perf = &work_perf;
+	_draw_perf = &draw_perf;
 	for (uint32_t i = 0; i < CDR_BASE_FRAMES; i++) {
 		_window_frame(&fields_before, CDR_W_BASE_FRAMES, CDR_W_BASE_FIELDS, 0, 0, CDR_W_BASE_IDLE_MIN,
 		    CDR_W_BASE_IDLE_SUM);
 	}
+	_work_perf = NULL;
+	_draw_perf = NULL;
+	RECORD[CDR_W_BASE_WORK_US] = cpu_perf_us_get(&work_perf);
+	RECORD[CDR_W_BASE_DRAW_US] = cpu_perf_us_get(&draw_perf);
 
 	cpu_perf_t perf;
+
+#if CDR_DISC == CDR_BG
+	// No cap but the window's time: what the frame leaves free is what the reads may take.
+	const cd_read_config_t config = {
+		.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_MAX, .copy_level = CD_READ_COPY_LEVEL
+	};
+
+	CHECK(cd_read_config_set(&config) == CD_READ_OK);
+#endif
 
 	cpu_perf_clear(&perf);
 	cpu_perf_start(&perf);
@@ -383,6 +450,8 @@ _workload(void)
 
 	// The workload a field a frame with no read: what the reads are measured against.
 	CHECK(RECORD[CDR_W_BASE_FIELDS] == RECORD[CDR_W_BASE_FRAMES]);
+	// The calibration's wait began at a change and ended at the next: a field at most, with its handlers.
+	CHECK(RECORD[CDR_W_CALIBRATE_US] <= CDR_CALIBRATE_US_MAX);
 
 #if CDR_DISC == CDR_BG
 	// No frame of two fields, and the drive's pace: the screen's verdict, the script's too.
@@ -415,9 +484,33 @@ _until(const cd_read_t *read, uint32_t bytes)
 		cd_read_update();
 		codec_stream_update();
 		vdp2_sync();
+		cd_read_idle();
 		vdp2_sync_wait();
 	}
 	cd_read_update();
+}
+
+// CDR_PROBE_READS word reads of one address with every interrupt masked, in the FRT's counts: one loop for the three
+// addresses, so its own instructions cost the same in each.
+static uint32_t __noinline
+_probe(const volatile uint16_t *address)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+	uint32_t sink = 0;
+
+	cpu_intc_mask_set(15);
+
+	const uint16_t from = cpu_frt_count_get();
+
+	for (uint32_t i = 0; i < CDR_PROBE_READS; i++) {
+		sink += *address;
+	}
+
+	const uint16_t to = cpu_frt_count_get();
+
+	cpu_intc_mask_set(mask);
+	_probe_sink = sink;
+	return (uint16_t)(to - from);
 }
 
 static void
@@ -561,6 +654,13 @@ _drive(void)
 	// packed one.
 	d[CDR_D_DONE_CALLS] = _done_calls;
 	CHECK(_done_calls == 6);
+
+	// The A-Bus probe, with no read queued: the loop's own cost, the control, the CD block's register.
+	CHECK(!cd_read_busy());
+	d[CDR_D_PROBE_CACHED] = _probe(&_probe_word);
+	d[CDR_D_PROBE_WRAM] = _probe((const volatile uint16_t *)(CPU_CACHE_THROUGH | (uintptr_t)&_probe_word));
+	d[CDR_D_PROBE_HIRQ] = _probe(PROBE_HIRQ);
+	CHECK(d[CDR_D_PROBE_CACHED] != 0 && d[CDR_D_PROBE_WRAM] > d[CDR_D_PROBE_CACHED]);
 }
 
 // ---------- The screen ----------
@@ -574,17 +674,25 @@ _verdict(void)
 static void
 _show(void)
 {
-	dbgio_printf("\x1b[2J\x1b[1;1Hcd_read 0.1.0 (#682) %s\n", CDR_TAG);
+	dbgio_printf("\x1b[2J\x1b[1;1Hcd_read 0.2.0 (#715) %s\n", CDR_TAG);
 	dbgio_printf("disc %s\n\n", (CDR_DISC == CDR_BG) ? "BG" : (CDR_DISC == CDR_SYNC) ? "SYNC (control)" : "DRIVE");
 
 #if CDR_DISC != CDR_DRIVE
 	const uint32_t base_frames = RECORD[CDR_W_BASE_FRAMES];
 	const uint32_t frames = RECORD[CDR_W_FRAMES];
+	const uint32_t base_idle = (base_frames != 0) ? RECORD[CDR_W_BASE_IDLE_SUM] / base_frames : 0;
+	// A turn's nanoseconds, from the calibration; the base frames' free time and their work and draw, a frame.
+	const uint32_t turn_ns = (RECORD[CDR_W_CALIBRATE_TURNS] != 0) ?
+	    (uint32_t)((uint64_t)RECORD[CDR_W_CALIBRATE_US] * 1000ULL / RECORD[CDR_W_CALIBRATE_TURNS]) : 0;
 
 	dbgio_printf("base frames %lu fields %lu\n", (unsigned long)base_frames,
 	    (unsigned long)RECORD[CDR_W_BASE_FIELDS]);
-	dbgio_printf("base idle min %lu avg %lu\n", (unsigned long)RECORD[CDR_W_BASE_IDLE_MIN],
-	    (unsigned long)((base_frames != 0) ? RECORD[CDR_W_BASE_IDLE_SUM] / base_frames : 0));
+	dbgio_printf("base idle min %lu avg %lu\n", (unsigned long)RECORD[CDR_W_BASE_IDLE_MIN], (unsigned long)base_idle);
+	dbgio_printf("turn %lu ns  free %lu us\n", (unsigned long)turn_ns,
+	    (unsigned long)((uint64_t)base_idle * turn_ns / 1000ULL));
+	dbgio_printf("work %lu us  draw %lu us\n",
+	    (unsigned long)((base_frames != 0) ? RECORD[CDR_W_BASE_WORK_US] / base_frames : 0),
+	    (unsigned long)((base_frames != 0) ? RECORD[CDR_W_BASE_DRAW_US] / base_frames : 0));
 	dbgio_printf("read frames %lu fields %lu\n", (unsigned long)frames, (unsigned long)RECORD[CDR_W_FIELDS]);
 	dbgio_printf("missed %lu  max fields %lu\n", (unsigned long)RECORD[CDR_W_MISSED],
 	    (unsigned long)RECORD[CDR_W_FIELDS_MAX]);
@@ -606,18 +714,33 @@ _show(void)
 #else
 	for (uint32_t i = 0; i < CDR_DRIVE_WORDS; i++) {
 		dbgio_printf("%2lu %08lX%s", (unsigned long)i, (unsigned long)RECORD[CDR_W_DRIVE + i],
-		    ((i & 1) != 0) ? "\n" : "   ");
+		    (((i & 1) != 0) || (i + 1 == CDR_DRIVE_WORDS)) ? "\n" : "   ");
+	}
+	// The probe's reads past the loop's own, in nanoseconds a read: the FRT's counts at its counts a millisecond.
+	// cd_read.py turns them into the CPU's cycles.
+	const volatile uint32_t * const d = &RECORD[CDR_W_DRIVE];
+	const uint32_t cached = d[CDR_D_PROBE_CACHED];
+	const uint64_t per = (uint64_t)RECORD[CDR_W_FRT_1MS] * CDR_PROBE_READS;
+
+	if (per != 0) {
+		dbgio_printf("abus hirq %lu ns  wram %lu ns\n",
+		    (unsigned long)((uint64_t)(d[CDR_D_PROBE_HIRQ] - cached) * 1000000ULL / per),
+		    (unsigned long)((uint64_t)(d[CDR_D_PROBE_WRAM] - cached) * 1000000ULL / per));
 	}
 #endif
-	dbgio_printf("\nticks %lu cmds %lu sectors %lu\n", (unsigned long)RECORD[CDR_W_STATS + 4],
-	    (unsigned long)RECORD[CDR_W_STATS + 5], (unsigned long)RECORD[CDR_W_STATS + 0]);
-	dbgio_printf("yield %lu resume %lu again %lu full %lu\n", (unsigned long)RECORD[CDR_W_STATS + 6],
-	    (unsigned long)RECORD[CDR_W_STATS + 7], (unsigned long)RECORD[CDR_W_STATS + 8],
-	    (unsigned long)RECORD[CDR_W_STATS + 9]);
-	// The ticks' CPU time a sector, in microseconds: the stats' frt at the FRT's counts a millisecond.
-	if (RECORD[CDR_W_STATS + 0] != 0 && RECORD[CDR_W_FRT_1MS] != 0) {
-		dbgio_printf("cpu %lu us/sector\n", (unsigned long)((uint64_t)RECORD[CDR_W_STATS + 10] * 1000ULL /
-		    RECORD[CDR_W_FRT_1MS] / RECORD[CDR_W_STATS + 0]));
+	dbgio_printf("\nticks %lu cmds %lu sectors %lu\n", (unsigned long)CDR_STAT(ticks), (unsigned long)CDR_STAT(commands),
+	    (unsigned long)CDR_STAT(sectors));
+	dbgio_printf("yield %lu resume %lu again %lu full %lu\n", (unsigned long)CDR_STAT(yielded),
+	    (unsigned long)CDR_STAT(resumed), (unsigned long)CDR_STAT(read_again), (unsigned long)CDR_STAT(slice_full));
+	// The ticks' CPU time a sector, and a take's cost as the windows count it, in microseconds: the FRT's counts at
+	// its counts a millisecond.
+	if (RECORD[CDR_W_FRT_1MS] != 0) {
+		dbgio_printf("windows %lu cost %lu us\n", (unsigned long)CDR_STAT(windows),
+		    (unsigned long)((uint64_t)CDR_STAT(cost) * 1000ULL / RECORD[CDR_W_FRT_1MS]));
+	}
+	if (CDR_STAT(sectors) != 0 && RECORD[CDR_W_FRT_1MS] != 0) {
+		dbgio_printf("cpu %lu us/sector\n", (unsigned long)((uint64_t)CDR_STAT(frt) * 1000ULL /
+		    RECORD[CDR_W_FRT_1MS] / CDR_STAT(sectors)));
 	}
 	dbgio_printf("\n%s  line %lu\n", _verdict(), (unsigned long)RECORD[CDR_W_FAILED]);
 	dbgio_flush();

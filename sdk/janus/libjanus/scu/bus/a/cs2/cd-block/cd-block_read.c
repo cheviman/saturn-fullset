@@ -2,9 +2,11 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     10-12-2026
+ *    Modified:     20-12-2026 (0.2.0: a sector is begun only in the window, the frame's idle, and only if its measured
+ *                  cost ends before the next frame, #715);
+ *                  10-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The engine sends one command at a time and never waits for it: a step sends it and returns, and a later step
@@ -90,6 +92,12 @@
 // The steps a read through cd_block_sectors_read() runs before it takes the drive, to end a sector being taken: the
 // spin cd_block_cmd_execute() allows a command.
 #define YIELD_STEPS		0x00240000UL
+// The engine's clock is FRC's 16 bits carried into 32 (_clock()), which holds only while FRC is read at least once a
+// turn (65536 counts, 19.5 ms at phi/8 and 26.8 MHz): a parked timer ticks this far ahead, half a turn, and no step
+// asks for more (DRIVE_US is the longest).
+#define CLOCK_TICKS		0x8000
+// A take's cost is the longest of the last ones: each new one that is shorter takes this part of it off.
+#define COST_DECAY		8
 
 // What a step asks for next: another at once, or nothing until cd_read_update() or cd_read_start().
 #define STEP_NOW		0
@@ -104,7 +112,7 @@ typedef enum phase {
 	// The drive connected to the partition's filter, then asked for what hasn't come of the range.
 	PHASE_CONNECT,
 	PHASE_PLAY,
-	// The partition's count, and the wait before the next count while the drive reads.
+	// The partition's count, and the wait before the next count while the drive reads, in the window.
 	PHASE_COUNT,
 	PHASE_DRIVE_WAIT,
 	// A sector taken (Get Then Delete Sector Data), its DRDY and copy, and the transfer ended.
@@ -116,7 +124,7 @@ typedef enum phase {
 	PHASE_HALT_STATUS,
 	// The drive asked whether it stopped, after QUIET_US with nothing come.
 	PHASE_QUIET_STATUS,
-	// The slice is taken: nothing until the next update.
+	// No sector fits: the window is closed, its time or its sectors are all taken. Nothing until the next window.
 	PHASE_SLICE
 } phase_t;
 
@@ -163,9 +171,28 @@ static struct {
 	uint32_t halt_tries;
 	// Sectors that may still be taken before the next update.
 	uint32_t budget;
-	// The timer's compare B is set, and parked (a whole turn away).
+	// The timer's compare B is set, and parked (CLOCK_TICKS away, with nothing to do).
 	bool ticking;
 	bool parked;
+	// The engine's clock in FRT counts (_clock()), and whether it has been carried since the frame's update: the
+	// timer ran all along, so FRC was read every turn.
+	uint32_t clock;
+	uint16_t clock_at;
+	bool carried;
+	// The frame: when its cd_read_update() came, the last frames' lengths from an update to the next (0: none yet),
+	// and whether cd_read_idle() came in it.
+	uint32_t frame_at;
+	uint32_t periods[CD_READ_PERIODS];
+	uint32_t period_next;
+	bool idle_called;
+	// The window: open until window_end, the next frame's start foretold, and the sectors begun in it.
+	bool window;
+	uint32_t window_end;
+	uint32_t window_sectors;
+	// A sector's take, from its Get Then Delete's send to its copy's end: the longest of the last ones (COST_DECAY),
+	// 0 before the first; and when the one being taken was sent.
+	uint32_t cost;
+	uint32_t take_at;
 	// The times, in ticks.
 	uint32_t answer_ticks;
 	uint32_t answer_max_ticks;
@@ -256,15 +283,15 @@ _arm(uint32_t ticks)
 	_e.parked = false;
 }
 
-// No tick until something asks for one: compare B set just behind FRC, a whole turn away (19.5 ms at phi/8 and 26.8
-// MHz). A tick can't turn its own interrupt off (cpu_frt.c's handler turns it back on after the tick), so a parked
-// timer ticks once a turn and finds nothing; cd_read_update() turns it off once nothing is queued.
+// Nothing to do until something asks: compare B set CLOCK_TICKS ahead. A tick can't turn its own interrupt off
+// (cpu_frt.c's handler turns it back on after the tick), so a parked timer ticks every CLOCK_TICKS, finds nothing and
+// carries the clock; cd_read_update() turns it off once nothing is queued.
 static void
 _park(void)
 {
 	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-	const uint16_t at = (uint16_t)(cpu_frt_count_get() - 1);
+	const uint16_t at = (uint16_t)(cpu_frt_count_get() + CLOCK_TICKS);
 
 	regs->tocr |= TOCR_OCRS;
 	regs->ocrbh = (uint8_t)(at >> 8);
@@ -272,7 +299,8 @@ _park(void)
 	_e.parked = true;
 }
 
-// The timer off: from the program's side only.
+// The timer off: from the program's side only. The clock is no longer carried, and the window closes: a time taken
+// from it now could be a turn short.
 static void
 _stop(void)
 {
@@ -281,6 +309,65 @@ _stop(void)
 		_e.ticking = false;
 	}
 	_e.parked = true;
+	_e.carried = false;
+	_e.window = false;
+}
+
+// The engine's clock: FRC's counts since the program's first call, carried past each turn by being read at least
+// once a turn (CLOCK_TICKS).
+static uint32_t
+_clock(void)
+{
+	const uint16_t now = cpu_frt_count_get();
+
+	_e.clock += (uint16_t)(now - _e.clock_at);
+	_e.clock_at = now;
+	return _e.clock;
+}
+
+// ---------- The window ----------
+
+// The window opens until the next frame's start: this frame's update and the shortest of the last frames. Not before
+// a frame has been measured, nor while the clock isn't carried since the update (the time to the end would be a guess).
+static void
+_window_open(void)
+{
+	if (!_e.carried) {
+		return;
+	}
+
+	uint32_t period = 0;
+
+	for (uint32_t i = 0; i < CD_READ_PERIODS; i++) {
+		if (_e.periods[i] != 0 && (period == 0 || _e.periods[i] < period)) {
+			period = _e.periods[i];
+		}
+	}
+	if (period == 0) {
+		return;
+	}
+
+	_e.window = true;
+	_e.window_end = _e.frame_at + period;
+	_e.window_sectors = 0;
+	_stats.windows++;
+}
+
+// Whether a sector may be begun now: the window is open, the update's sectors aren't all taken, and the take ends
+// before the window does by what the last ones cost. Before a take has been measured, one sector a window.
+static bool
+_fits(void)
+{
+	if (!_e.window || _e.budget == 0) {
+		return false;
+	}
+	if (_e.cost == 0) {
+		return _e.window_sectors == 0;
+	}
+
+	const int32_t left = (int32_t)(_e.window_end - _clock());
+
+	return left >= (int32_t)_e.cost;
 }
 
 static uint32_t
@@ -420,11 +507,12 @@ _next(void)
 	if (!_e.ours && _range_left() != 0) {
 		return _ask();
 	}
+	// Outside the window nothing more is done, not even a look at the partition: the program's frame is the CPU's.
+	if (!_fits()) {
+		_phase(PHASE_SLICE);
+		return STEP_PARK;
+	}
 	if (_e.buffered != 0) {
-		if (_e.budget == 0) {
-			_phase(PHASE_SLICE);
-			return STEP_PARK;
-		}
 		_phase(PHASE_GET);
 		return STEP_NOW;
 	}
@@ -534,6 +622,14 @@ _copy(void)
 
 	cpu_intc_mask_set(mask);
 
+	// The take's cost, from its command's send to here, the interrupts taken in the copy included: the longest of
+	// the last ones.
+	const uint32_t took = _clock() - _e.take_at;
+	const uint32_t decayed = _e.cost - (_e.cost / COST_DECAY);
+
+	_e.cost = (took > decayed) ? took : decayed;
+	_stats.cost = _e.cost;
+
 	if (keep) {
 		if (!direct) {
 			memcpy(to, (const uint8_t *)_bounce + head, bytes);
@@ -595,12 +691,7 @@ _answered(void)
 		_e.ours = true;
 		_e.quiet = 0;
 		_e.quiet_at = cpu_frt_count_get();
-		if (_e.buffered != 0 && _e.budget != 0) {
-			_phase(PHASE_GET);
-			return STEP_NOW;
-		}
-		_phase(PHASE_DRIVE_WAIT);
-		return _e.drive_ticks;
+		return _next();
 
 	case PHASE_COUNT:
 		return _counted();
@@ -768,8 +859,11 @@ _step(void)
 		return _e.answer_ticks;
 
 	case PHASE_GET:
-		// One sector for each command, the partition's oldest (#392).
-		(void)_send(CMD_GET_DELETE << 8, 0, partition, 1, EHST | DRDY);
+		// One sector for each command, the partition's oldest (#392). Its take is timed from here.
+		if (_send(CMD_GET_DELETE << 8, 0, partition, 1, EHST | DRDY)) {
+			_e.take_at = _clock();
+			_e.window_sectors++;
+		}
 		return _e.answer_ticks;
 
 	case PHASE_DATA:
@@ -805,7 +899,7 @@ _step(void)
 		return _e.answer_ticks;
 
 	case PHASE_SLICE:
-		if (_e.budget == 0) {
+		if (!_fits()) {
 			return STEP_PARK;
 		}
 		_phase(PHASE_COUNT);
@@ -820,6 +914,7 @@ _tick(void)
 {
 	const uint16_t from = cpu_frt_count_get();
 
+	(void)_clock();
 	_stats.ticks++;
 
 	uint32_t next = STEP_NOW;
@@ -1000,12 +1095,26 @@ cd_read_update(void)
 	*tail = _ended;
 	_ended = NULL;
 
-	if (_e.phase == PHASE_SLICE) {
+	// The frame that ends: its length, if the clock was carried through it, and the reads left waiting for a window.
+	const uint32_t now = _clock();
+
+	if (_e.carried) {
+		_e.periods[_e.period_next] = now - _e.frame_at;
+		_e.period_next = (_e.period_next + 1) % CD_READ_PERIODS;
+	}
+	_e.frame_at = now;
+	if (_e.phase == PHASE_SLICE && _e.read != NULL) {
 		_stats.slice_full++;
 	}
+	_e.window = false;
 	_e.budget = _config.sectors_per_update;
 
 	if (cd_read_busy()) {
+		_e.carried = _e.ticking;
+		// A program that doesn't say where its idle begins has its window from here, before its frame's work.
+		if (!_e.idle_called) {
+			_window_open();
+		}
 		if (_e.parked) {
 			_arm(ARM_MIN_TICKS);
 		}
@@ -1015,6 +1124,7 @@ cd_read_update(void)
 			cd_block_read_hook_set(NULL);
 		}
 	}
+	_e.idle_called = false;
 
 	cpu_intc_mask_set(mask);
 
@@ -1028,6 +1138,25 @@ cd_read_update(void)
 			read->done(read, read->work);
 		}
 	}
+}
+
+void
+cd_read_idle(void)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(15);
+
+	(void)_clock();
+	_e.idle_called = true;
+	if (cd_read_busy()) {
+		_window_open();
+		if (_e.window && _e.parked) {
+			_arm(ARM_MIN_TICKS);
+		}
+	}
+
+	cpu_intc_mask_set(mask);
 }
 
 bool

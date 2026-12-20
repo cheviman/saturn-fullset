@@ -3409,8 +3409,13 @@ ended. Its `bytes` grows as sectors come and its `state` says where it is (queue
 failed); `cd_read_cancel` takes one back. The sectors are taken by the master SH-2's free-running timer (its compare
 B): each tick sends a command or reads an answer and returns, never waits, and a sector's copy runs with the mask
 lowered to 7, so the VDPs' interrupts are taken during it. The CD block's own interrupt would be the natural trigger,
-but with a SAROO none reaches the SH-2 (#288). At most `sectors_per_update` sectors (3) are taken between two updates:
-180 a second at 60 frames, over a 2x drive's 150; a game at 30 frames sets 6 (`cd_read_config_set`). The drive is
+but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the frame's free time (#715): the program
+calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`, before waiting for the next frame),
+which opens a window to the next frame's predicted start, and a sector is begun only while its measured cost fits in
+what is left of it (1.1 ms of the master a sector on the console). A program that never calls it gets the window at
+`cd_read_update()`, as before, so a sector's copy can then delay the frame's work. At most `sectors_per_update`
+sectors (3) are taken between two updates, 180 a second at 60 frames, over a 2x drive's 150 (`cd_read_config_set`;
+`CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide). The drive is
 one: while a sound plays from the disc `cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a read is queued
 `codec_stream_play()` does (`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a read (`fs_load`,
 `fopen`) is made, the read stopping for it and going on after. A packed file read this way is unpacked with
@@ -3425,8 +3430,12 @@ static cd_read_t level;
 level = (cd_read_t){ .fad = entry.starting_fad, .length = entry.size, .buffer = buffer, .done = level_ready };
 cd_read_start(&level);
 while (true) {
-	cd_read_update();                       /* once a frame */
-	...
+	cd_read_update();                       /* once a frame, at its start */
+	game_update();
+	game_draw();
+	vdp1_sync();
+	cd_read_idle();                         /* the list is committed: the rest of the frame is free */
+	vdp1_sync_wait();
 }
 ```
 
@@ -3434,10 +3443,12 @@ The check, [`tests/cd_read`](tests/cd_read), builds three discs. `bg` reads 64 K
 while a fixed workload draws a frame a field; `sync`, its control, reads the same files with `cd_block_sectors_read()`
 and must lose frames; `drive` reads a byte range, cancels a read halfway and reads another, makes a
 `cd_block_sectors_read()` in the middle of a read, plays a sound against a read both ways, and reads and unpacks a
-packed file against `fs_load()`. On the native (10-12-2026): `bg` ran 273 frames in 273 fields while it read 668
-sectors at 146 a second (`sync`: 149, and 269 fields in its one frame); the ticks took 506 us of the master a sector
-(`cd_read_stats_get`'s `frt`), and the game's free time fell 1.7 ms a frame, 10% of it (docs/decisions.md). Each
-disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo:
+packed file against `fs_load()`, and times 4,096 reads of the CD block's HIRQ against a cached word's and a
+cache-through one's, the A-bus's cost. On the native (20-12-2026): `bg` ran 274 frames in 274 fields while it read
+668 sectors at 146 a second, in 273 windows (`sync`: 149, and 269 fields in its one frame); the ticks took 507 us of
+the master a sector (`cd_read_stats_get`'s `frt`), and the game's free time fell 1.6 ms a frame, 9% of it
+(docs/decisions.md). Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo, with
+the turn's time, the base frame's work and draw, the windows and a take's cost:
 
 ```
 python3 sdk/tests/cd_read.py build/sdk
