@@ -2027,6 +2027,12 @@ cd_block_cdda_stop();                                     // the motor stops
 
 One pickup: a data read while a track plays stops the track, and it doesn't come back by itself.
 
+An audio CD's music starts at track 1 (`CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST`), where a program's own disc has the
+program (#902): `cd_block_cdda_play` takes tracks 1-99, and when `first` is 1 it reads the disc's TOC and refuses
+with `CD_BLOCK_CDDA_ERROR_ABSENT` if track 1 is absent or data (its CONTROL's data bit), so on a program's own disc it
+plays nothing. An audio CD is in the drive only on a console whose CD block reads its own drive: with a SAROO, after
+`saroo_cd_block_console()` (next section).
+
 The check, [`tests/cdda`](tests/cdda), native only (it reads `chevoz_headless --audio`): seven discs from one
 program, each with a data track and a 4-second audio track of known samples (a played track, played twice
 with its level halved, paused and stopped, a data read while it plays, two controls: no level, no play, and a
@@ -2038,6 +2044,85 @@ output; and every run also checks the check, with real runs given the wrong expe
 ```
 python3 sdk/tests/cdda.py build/sdk
 ```
+
+### A SAROO's switch to the console's own drive
+
+A program run from a SAROO reads its disc image from the SD card through the SAROO's own CD block; the console's
+own drive and CD block sit behind it, held by the SMPC's CDOFF since the SAROO's menu started. Janus hands the bus
+between them (#902), from [`saroo.h`](janus/libjanus/scu/bus/a/cs2/saroo/saroo.h), included by `janus.h`:
+
+- `bool saroo_detect(void)`: the SAROO's ID register at 0x25807000 reads 0x5253 (`SAROO_ID_CODE`).
+- `int saroo_cd_block_console(void)`: clears bit 15 of the SAROO's control register (0x25897004), which hands the
+  A-bus's CD block, and the CD audio into the SCSP, to the console's own block, and keeps the register's other bits,
+  so the 4 MB RAM cartridge on CS0 stays as it is; then `cd_block_on()`.
+- `int saroo_cd_block_saroo(void)`: `cd_block_off()` on the console's block, bit 15 set again, then `cd_block_on()`
+  on the SAROO's block, which saw every command sent meanwhile.
+- Both return `SAROO_ERROR_ABSENT` with no SAROO in the slot, and touch nothing then; else `cd_block_on()`'s return.
+- `void cd_block_off(void)` and `int cd_block_on(void)`
+  ([`cd-block.h`](janus/libjanus/scu/bus/a/cs2/cd-block/cd-block.h)): CDOFF holds the block; `cd_block_on()` sends
+  CDON when the block reads held (FFFF), waits for its signature, runs `cd_block_init()`, waits until the drive
+  settles, and after a CDON runs Auth Device (E0H) again: a block that came up from CDON gives no data sector until
+  then (measured on the console, #651). It returns 0, `-CD_STATUS_NO_DISC` or `-CD_STATUS_OPEN` with no disc, or
+  `CD_BLOCK_ERROR_TIMEOUT` when the block, the drive or Auth Device didn't come in their bounds. With an original
+  disc the console took about 8 s (#651).
+
+The facts come from the SAROO's own source, tpunix/SAROO (`Firm_Saturn/main.h` and `cdblock.c`, `FPGA/SSMaster.v`,
+`Firm_MCU/Saturn/saturn_cdc.c`), read as a manual, and from the console (#234, #280, #651).
+
+One block at a time: while the console's drive has the CD block nothing reads the SD, the program's own files
+included (`fopen()` reads the console's disc then). A program loads what it needs into RAM or the 4 MB cartridge
+before it switches, and switches back to read the SD again.
+
+```c
+if (saroo_detect() && (saroo_cd_block_console() == 0)) {
+	// The console's drive has the block: its CD audio, in stereo at the loudest level.
+	scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_LEFT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_LEFT);
+	scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_RIGHT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_RIGHT);
+	cd_block_cdda_play(CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST, CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST, 0);
+	// ... the music plays
+	cd_block_cdda_stop();
+	// The SAROO's block again: the SD's files read again.
+	saroo_cd_block_saroo();
+}
+```
+
+The test is [`tests/saroo_cd`](tests/saroo_cd), built and run by `tests/saroo_cd.py`, which writes the disc's data
+file `PATTERN.BIN` (64 KB of a known pattern) and an audio track 2. On the native, which has no SAROO, it checks:
+`saroo_detect()` 0 and both calls refused with `SAROO_ERROR_ABSENT`; the file read before and after; the TOC (track 1
+data, track 2 audio); `cd_block_cdda_play(0, ...)` out of range, `(1, ...)` refused as data, `(2, ...)` plays;
+`cd_block_off()` leaves CR1-CR4 and HIRQ at FFFF; `cd_block_on()` brings the block back with its drive at PAUSE or
+STANDBY, a second `cd_block_on()` with the block up returns 0, and the file reads again after it. On the native
+(saturn-chevoz 9c0e5bd, the console's drive, US BIOS 1.01a, 20-12-2026) every check holds: the first PLAY 2 fields
+after the play, `cd_block_on()` back in 305 fields with the drive at PAUSE on FAD 150, the second in 1 field. Its
+control: without the Auth Device after CDON, the file read after `cd_block_on()` never ended. An audio CD's track 1
+itself is the console's to show: the native can't change its disc while it runs (cheviman/saturn-chevoz#299).
+
+```
+python3 sdk/tests/saroo_cd.py build/sdk
+```
+
+The console's run sheet (#902):
+
+1. Build the disc, and copy `saroo_cd.cue`, `saroo_cd.iso` and the folder `saroo_cd.audio` (track 2) from
+	`<folder>/build` into a folder of their own on the SAROO's SD card:
+
+	```
+	python3 sdk/tests/saroo_cd.py build/sdk --keep <folder> --build-only
+	```
+
+2. A US Model 2 with the SAROO in the cartridge slot, a music CD in the console's own drive, lid closed.
+3. Start saroo_cd from the SAROO's menu. The back screen is blue while the steps run and the line near the bottom
+	names the step; track 1 plays for 15 seconds (it must be heard), then stops.
+4. When the back screen turns grey the steps are done: photograph the whole page.
+5. What the page should read: `ID 5253 detect 1 path 1`; `ctrl B000` and `P0 FFFFFEFE` (the SAROO's disc's track 1
+	is data); `F0` and `F1` `00010000 bad 00000000 0902C0DE`; `C 00000000` with `ctrl 3000` and a status of 01 or
+	02 (PAUSE, STANDBY); `T 00000000` with `t1` beginning 01, not 41 (audio); `P 00000000`, a play value that is
+	not FFFFFFFE and a first status beginning 03 (PLAY); `S 00000000`; `B 00000000` with `ctrl B000`;
+	`done 53524344`. The control register's values are those #234 read.
+6. Two more runs if there is time: with the drive empty `C` reads FFFFFFF9 (no disc) or FFFFFFFA (tray open), `T`,
+	`P` and `S` stay FFFFFFFF, and `B` and `F1` still run; with a game disc in the drive `P` reads FFFFFEFE (its
+	track 1 is data).
+7. The photos go to #902.
 
 ### The CD block's registers, asked of the console
 

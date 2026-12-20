@@ -1,0 +1,121 @@
+/**
+ *    Name:         saroo.h
+ *    Description:  The SAROO in the cartridge slot (#902): finding it, and handing the CD block on the A-bus to the
+ *                  console's own drive and back, with CS0 left as the cartridge the program found.
+ *    Version:      0.1.0
+ *    Created:      20-12-2026
+ *    Modified:     20-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_SAROO_H_
+#define _JANUS_SAROO_H_
+
+/// @file
+/// @brief The SAROO: its ID, and its switch between its own CD block and the console's own drive.
+
+#include <sys/cdefs.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <scu/map.h>
+
+__BEGIN_DECLS
+
+/**
+ * A SAROO takes the console's CD block's place on the A-bus: its FPGA answers the block's registers and its
+ * microcontroller the commands, from the disc images on its SD card. The console's own block and drive are still
+ * there, held by the SMPC's CDOFF (the SAROO's menu leaves them so before it starts a program), and the SAROO hands
+ * the bus back to them when a program asks (#902, Sebastian Toyos, 20-12-2026): a program that came from the SD can
+ * then play an audio CD in the console's drive (cd_block_cdda_play() from CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST).
+ *
+ * The facts are from tpunix/SAROO (GPL-3.0-only, read as a hardware reference: `Firm_Saturn/main.h` names the
+ * registers and the control bits, `Firm_Saturn/cdblock.c` the switch, `FPGA/SSMaster.v` what the bits drive), and
+ * from the console: a running program cleared the CD block bit and sent CDON, and the console's own block answered
+ * (#234 `cr_latches`, #280 `cd_onoff`, #651 `cd_auth`; `docs/decisions.md`).
+ *
+ * One block at a time: while the console's drive has the bus, nothing reads the SD. A program that plays the
+ * console's drive while it runs loads first what it will need (the SAROO's 4 MB RAM cartridge holds it).
+ */
+
+/// @brief The SAROO's ID register: CS2's 0x7000, 0x25807000 (`Firm_Saturn/main.h`, SS_ID).
+#define SAROO_ID_ADDR			CS2(0x7000UL)
+/// @brief What the ID register reads with a SAROO in the slot: 5253H, "SR" (`FPGA/SSMaster.v`; a disc read it on
+/// the console, #234).
+#define SAROO_ID_CODE			0x5253U
+
+/// @brief The SAROO's control register: CS2's 0x97004, 0x25897004 (`Firm_Saturn/main.h`, SS_CTRL). Its FPGA picks it
+/// by A14-A12 and A5-A2 alone (`FPGA/SSMaster.v`), so 0x25807004 reaches it too.
+#define SAROO_CTRL_ADDR			CS2(0x97004UL)
+/// @brief The control register's bit 15: set, the SAROO's own CD block has the bus; clear, the console's own. It
+/// also picks which one's CD audio goes to the SCSP (`FPGA/SSMaster.v`: the CD block's reads, SS_OUTEN and the I2S
+/// select SS_SSEL follow it).
+#define SAROO_CTRL_CD_BLOCK		0x8000U
+/// @brief The control register's bits 13-12: what CS0 is (`Firm_Saturn/main.h`, `FPGA/SSMaster.v`).
+#define SAROO_CTRL_CS0_MASK		0x3000U
+/// @brief CS0 as the SAROO's 4 MB RAM cartridge, the slot's default: the SAROO's own switch writes it both ways
+/// (`Firm_Saturn/cdblock.c`), and the console read B000 with the SAROO's block on, 3000 with it off (#234).
+#define SAROO_CTRL_CS0_RAM_4M		0x3000U
+
+/// @brief Returned by saroo_cd_block_console() and saroo_cd_block_saroo() when no SAROO answers its ID.
+#define SAROO_ERROR_ABSENT		(-0x200)
+
+/// @brief Whether a SAROO is in the slot: its ID register reads SAROO_ID_CODE.
+/// @details //? What a console without a SAROO reads there is not measured: CS2's 0x7000 is a cartridge's space,
+/// which no other cartridge in our set decodes.
+/// @return true when the ID register reads SAROO_ID_CODE.
+/// @chip SAROO (ID register, CS2)
+///
+/// ### Example
+/// @code{.c}
+/// if (saroo_detect()) {
+/// 	// a SAROO: the console's own drive may hold a music CD
+/// }
+/// @endcode
+extern bool saroo_detect(void);
+
+/**
+ * Hands the CD block to the console's own drive: the control register's bit 15 cleared, the rest of it as it was
+ * (CS0 stays the cartridge the program found), then cd_block_on(), which sends CDON to the console's held block, waits
+ * until its drive settles and authenticates its disc again (#651). The SAROO's own switch writes the register whole
+ * with CS0 at 4 MB; keeping the other bits is ours, so a program's cartridge never changes under it.
+ *
+ * //? The SAROO's microcontroller still gets every command written to the CD block meanwhile (`FPGA/SSMaster.v`: a
+ * write to CR4 interrupts it whatever bit 15 says) and runs it on its own disc image; saroo_cd_block_saroo() starts
+ * its block afresh for that.
+ */
+/// @return 0 when the console's drive settled with a disc, SAROO_ERROR_ABSENT with no SAROO, or what cd_block_on()
+///  returns: -CD_STATUS_NO_DISC or -CD_STATUS_OPEN with no disc, CD_BLOCK_ERROR_TIMEOUT, or a negative CD block
+///  status.
+/// @chip SAROO (control register), SMPC (CDON), CD block
+///
+/// ### Example
+/// @code{.c}
+/// if (saroo_cd_block_console() == 0) {
+/// 	cd_block_cdda_play(CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST, CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST, 0);
+/// }
+/// @endcode
+extern int saroo_cd_block_console(void);
+
+/**
+ * Takes the CD block back from the console's drive: cd_block_off() (CDOFF, the console's block held, as the SAROO's
+ * menu leaves it), the control register's bit 15 set, then cd_block_on() on the SAROO's own block, which starts it
+ * afresh (cd_block_init()) after the commands it ran meanwhile, and waits for its drive. Files read from the SD
+ * again after it.
+ */
+/// @return 0, SAROO_ERROR_ABSENT with no SAROO, or what cd_block_on() returns.
+/// @chip SMPC (CDOFF), SAROO (control register), CD block
+///
+/// ### Example
+/// @code{.c}
+/// cd_block_cdda_stop();
+/// if (saroo_cd_block_saroo() == 0) {
+/// 	// fopen() reads the SD's disc image again
+/// }
+/// @endcode
+extern int saroo_cd_block_saroo(void);
+
+__END_DECLS
+
+#endif /* !_JANUS_SAROO_H_ */

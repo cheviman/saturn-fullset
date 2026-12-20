@@ -167,6 +167,7 @@ SHARED_INCLUDE_DIRS:= \
 	../lib$(MAIN_TARGET)/scu/bus/a/cs0/flash \
 	../lib$(MAIN_TARGET)/scu/bus/a/cs0/usb-cart \
 	../lib$(MAIN_TARGET)/scu/bus/a/cs2/cd-block \
+	../lib$(MAIN_TARGET)/scu/bus/a/cs2/saroo \
 	../lib$(MAIN_TARGET)/scu/bus/b/scsp \
 	../lib$(MAIN_TARGET)/scu/bus/b/vdp \
 	../lib$(MAIN_TARGET)/scu/bus/cpu \

@@ -36,6 +36,7 @@
 
 /* CS2 */
 #include <cd-block.h>
+#include <saroo.h>
 
 #include <vdp.h>
 #include <scsp.h>

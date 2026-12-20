@@ -59,6 +59,60 @@ extern int cd_block_init(void);
 extern bool cd_block_initialized(void);
 
 /**
+ * The CD block off and on (#902, Sebastian Toyos, 20-12-2026): the SMPC's CDOFF holds the block and CDON lets it come
+ * up again from its power-on state (ST-169-R1, p. 27-28). Measured on the console's own block (#280, #651): held,
+ * its registers read FFFF and it takes no command; after CDON they read 0 for about 25 fields, then the block shows
+ * its signature ("CDBLOCK" in CR1-CR4) with its buffer, partitions and filters empty, and with a disc in the drive
+ * the drive paused 184-190 fields after CDON. It has forgotten the disc's authentication too: a read gets no data
+ * sector until Auth Device (E0H) runs again (#651).
+ *
+ * Janus uses them for a SAROO's switch to the console's own drive and back (saroo.h).
+ */
+/// @brief Returned by cd_block_on() when the block shows no signature, its drive doesn't settle or Auth Device doesn't
+/// end, in its bound.
+#define CD_BLOCK_ERROR_TIMEOUT		(-0x110)
+
+/// @brief Holds the CD block: the SMPC's CDOFF.
+/// @details The block's state goes, what cd_block_init() set up and any sector it kept included, and it takes no
+/// command until cd_block_on(): reads, the file system's and fopen()'s too, fail meanwhile.
+/// @chip SMPC (CDOFF, COMREG and SF), CD block
+///
+/// ### Example
+/// @code{.c}
+/// cd_block_off();
+/// // ... the block is held: its registers read FFFF
+/// int ret = cd_block_on();
+/// @endcode
+extern void cd_block_off(void);
+
+/**
+ * Brings the CD block up and waits until it can read: when its registers read FFFF (held by CDOFF), the SMPC's CDON
+ * and a wait for its signature; then cd_block_init(), and Get Status until the drive is no longer busy, seeking or
+ * retrying; then, after a CDON, Auth Device (E0H) and the drive's wait again, so data sectors reach the filters as
+ * after the BIOS's boot (#651). The disc's type is cd_block_cmd_auth_check()'s after it (an audio CD's is 1). A
+ * block that already runs only gets cd_block_init() and the wait for its drive: CDON changes nothing on it (#280),
+ * and it kept its disc's authentication.
+ *
+ * It takes about 8 s with an original disc on the console: the drive paused 184-190 fields after CDON and Auth
+ * Device ended 268-283 fields after it was sent (#651). //? With an audio CD, with no disc and with the tray open,
+ * not measured on the console (#902's run sheet asks it).
+ */
+/// @return 0 when the drive settled with a disc (PAUSE or STANDBY, or PLAY or SCAN on a block that was up and
+///  playing), -CD_STATUS_NO_DISC or -CD_STATUS_OPEN when it has none, CD_BLOCK_ERROR_TIMEOUT when the signature, the
+///  drive or Auth Device didn't come in their bound, -1 when the block stayed busy to a command, or another negative
+///  CD block status (-CD_STATUS_REJECT for a refused one).
+/// @chip SMPC (CDON), CD block (CR1-CR4, HIRQ; Get Status, Auth Device), VDP2 (TVSTAT, the fields counted)
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_on();
+/// if (ret == -CD_STATUS_NO_DISC) {
+/// 	// the drive is empty
+/// }
+/// @endcode
+extern int cd_block_on(void);
+
+/**
  * Return if the cd block is busy for commands (HIRQ & CMOK) == false
  */
 /// @return true when the CD block is busy for commands ((HIRQ & CMOK) == 0), false otherwise.
@@ -240,13 +294,17 @@ extern void cd_block_service(void);
  *
  * What these return: 0, a negative CD block status (as cd_block_cmd_*), or one of these.
  */
-#define CD_BLOCK_CDDA_ERROR_ARGUMENT	(-0x100)	/* a track out of 2-99, last before first, or a repeat over 15 */
+#define CD_BLOCK_CDDA_ERROR_ARGUMENT	(-0x100)	/* a track out of 1-99, last before first, or a repeat over 15 */
 /// @brief Returned when the CD block refused the command (status 0xFF).
 #define CD_BLOCK_CDDA_ERROR_REJECTED	(-0x101)	/* the CD block refused the command (status 0xFF) */
 
-/* The tracks an audio range may span: track 1 is the program's data. */
-/// @brief The first playable audio track: 2 (track 1 is the data).
+/* The tracks an audio range may span. On a program's own disc track 1 is its data and the music starts at 2; on an
+ * audio CD, such as a music CD in the console's own drive behind a SAROO (saroo.h, #902), it starts at 1. */
+/// @brief The first audio track of a program's own disc: 2 (track 1 is the data).
 #define CD_BLOCK_CDDA_TRACK_FIRST	2
+/// @brief The first track of an audio CD: 1 (Red Book). cd_block_cdda_play() starts a range there only when the
+/// disc's TOC says track 1 is audio (CD_BLOCK_TOC_DATA clear).
+#define CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST	1
 /// @brief The last playable audio track: 99.
 #define CD_BLOCK_CDDA_TRACK_LAST	99
 
@@ -256,7 +314,8 @@ extern void cd_block_service(void);
 /// @brief Repeat value that plays the range until the program stops it: 15.
 #define CD_BLOCK_CDDA_REPEAT_FOREVER	15
 
-/// @brief Returned by cd_block_cdda_track_cue() when the disc has no audio track of that number.
+/// @brief Returned by cd_block_cdda_track_cue(), and by cd_block_cdda_play() for a range from track 1, when the disc
+/// has no audio track of that number.
 #define CD_BLOCK_CDDA_ERROR_ABSENT	(-0x102)
 
 /// @brief The first track a TOC has, and so the lowest cd_block_cdda_track_cue() may name: 1 (Red Book).
@@ -332,18 +391,25 @@ __noreturn extern void cd_block_cd_player_exit(void);
 /**
  * Plays tracks first to last (both included) from the first's start to the last's end, then again repeat
  * times. When it ends the drive pauses and the CD block raises PEND in HIRQ (cleared here first).
+ *
+ * A range from track 1 reads the disc's TOC first (cd_block_toc_get()) and plays only when track 1 is audio: an
+ * audio CD's first song, where a program's own disc has its data (#902).
  */
-/// @param first First audio track to play, 2 to 99 (track 1 is the data).
-/// @param last Last audio track to play, 2 to 99, not before first.
+/// @param first First audio track to play, 1 to 99: 1 on an audio CD, CD_BLOCK_CDDA_TRACK_FIRST (2) on a
+///  program's own disc.
+/// @param last Last audio track to play, 1 to 99, not before first.
 /// @param repeat 0 plays the range once, 1 to 14 that many times more, 15 until stopped.
 /// @return 0, a negative CD block status, CD_BLOCK_CDDA_ERROR_ARGUMENT when an argument is
-///  out of range, or CD_BLOCK_CDDA_ERROR_REJECTED.
+///  out of range, CD_BLOCK_CDDA_ERROR_ABSENT when first is 1 and the disc's track 1 is data or missing, or
+///  CD_BLOCK_CDDA_ERROR_REJECTED.
 ///
 /// ### Example
 /// @code{.c}
 /// int status = cd_block_cdda_play(CD_BLOCK_CDDA_TRACK_FIRST, CD_BLOCK_CDDA_TRACK_LAST, 0);
 /// if (status != 0)
 /// 	return;
+/// // an audio CD in the drive: its first song to its last
+/// status = cd_block_cdda_play(CD_BLOCK_CDDA_TRACK_AUDIO_CD_FIRST, CD_BLOCK_CDDA_TRACK_LAST, 0);
 /// @endcode
 extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
 
