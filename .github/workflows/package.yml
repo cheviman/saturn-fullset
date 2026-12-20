@@ -3,9 +3,10 @@
 #               janus-build-scripts (#19) for Linux x64, Windows x64 and macOS universal, then one package per platform
 #               with tools/package/package.py, its check on a clean runner, and the release's source folder with the
 #               check that every copyleft component has its source (and that check's control).
-# Version:      0.3.1
+# Version:      0.3.2
 # Created:      12-12-2026
-# Modified:     19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails; the Homebrew step adds nothing to PATH, build.py orders it, #19;
+# Modified:     20-12-2026 (0.3.2: the universal toolchain keeps arm64's log and mkheaders, the two non-Mach-O files that differ, #19);
+#               19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails; the Homebrew step adds nothing to PATH, build.py orders it, #19;
 #               the package's check builds the two demos from it, #664 #666);
 #               13-12-2026 (0.3.0: chevoz in the packages, SDL and imgui checked out, SDL3's headers on Linux, #739;
 #               Linux's toolchain and package built on Ubuntu 22.04, glibc 2.35, #723)
@@ -273,7 +274,12 @@ jobs:
           for t in sh2eb-elf m68k-elf; do
             python3 tools/package/ci.py unpack toolchain-macos-arm64-$t.tar.xz arm64
             python3 tools/package/ci.py unpack toolchain-macos-x86_64-$t.tar.xz x86_64
-            python3 tools/package/lipo_merge.py arm64/$t x86_64/$t universal/$t
+            # Two files differ and aren't Mach-O (run 50537888667): crosstool-ng's log of each build, and GCC's
+            # mkheaders, whose last fallback shell is Homebrew's bash, /opt/homebrew/bin/bash on arm64 and
+            # /usr/local/bin/bash on x86_64, after $CONFIG_SHELL and $SHELL and before /bin/sh: arm64's runs on both.
+            # The universal folder's log is arm64's build; x86_64's stays in its own artifact.
+            python3 tools/package/lipo_merge.py arm64/$t x86_64/$t universal/$t \
+              --take-first build.log.bz2 --take-first 'libexec/gcc/*/install-tools/mkheaders'
             python3 tools/package/ci.py pack universal/$t toolchain-macos-universal-$t.tar.xz
           done
       - uses: actions/upload-artifact@v4
