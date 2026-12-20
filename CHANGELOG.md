@@ -4,7 +4,7 @@ What changes from one release of the SDK to the next. The 0.x releases are devel
 may still change between them, and each change is listed here. A stable interface and semantic versioning start at
 1.0 (#40).
 
-## 0.1.0 (not released yet)
+## 0.1.0 (20-12-2026)
 
 The first release: an SDK for the Sega Saturn that needs none of Sega's libraries, in one package per platform
 (Windows x64, Linux x64, macOS universal).
