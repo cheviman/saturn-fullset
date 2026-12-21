@@ -95,9 +95,10 @@ extern void cd_block_off(void);
  * authentication.
  *
  * It takes about 8 s with an original disc on the console: the drive paused 184-190 fields after CDON and Auth
- * Device ended 268-283 fields after it was sent (#651). With a music CD it took 660 fields, 11 s, and left the drive
- * paused at FAD 150 (saroo_cd 0.1.1 through saroo_cd_block_console(), #903). //? With no disc and with the tray open,
- * not measured on the console (#902's run sheet asks it).
+ * Device ended 268-283 fields after it was sent (#651). With a music CD it took 236-660 fields, 4-11 s, and left the
+ * drive paused at FAD 150; with no disc it returned -CD_STATUS_NO_DISC in 216-217 fields (saroo_cd 0.1.1 to 0.1.3
+ * through saroo_cd_block_console(), #903). Sometimes the console's drive never leaves BUSY after CDON, and it returns
+ * CD_BLOCK_ERROR_TIMEOUT (#909). //? With the tray open, not measured on the console.
  */
 /// @return 0 when the drive settled with a disc (PAUSE or STANDBY, or PLAY or SCAN on a block that was up and
 ///  playing), -CD_STATUS_NO_DISC or -CD_STATUS_OPEN when it has none, CD_BLOCK_ERROR_TIMEOUT when the signature,

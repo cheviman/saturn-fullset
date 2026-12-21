@@ -2116,6 +2116,19 @@ step and track 1 was heard:
 0.1.0, without the Get Status in `saroo_cd_block_saroo()`, played the music and then stopped in that call: that is
 its control.
 
+saroo_cd 0.1.2 and 0.1.3 (21-12-2026, #903) hand the block over twice in a run, six runs with a disc in the drive:
+- With a music CD, the signature came 26 fields after CDON every time, and the drive paused 222-597 fields after it.
+  `saroo_cd_block_console()` returned 0 in 236-660 fields. Auth Device ended within a field.
+- With a game disc, it returned 0 in 522-526 fields. The drive paused at 218-222, and Auth Device ended 251-260 fields
+  after it was sent.
+- With the drive empty, it returned FFFFFFF9 (no disc) in 216-217 fields.
+- `saroo_cd_block_saroo()` returned 0 within a field with the drive playing, and the drive kept spinning under CDOFF.
+- In 2 of the 6 runs the console's drive never left BUSY (Get Status 00FFFFFF). Both hand-overs of the run returned
+  `CD_BLOCK_ERROR_TIMEOUT` after 926 fields, and 0.1.3's watch read BUSY 1800 fields more. In one more run the first
+  hand-over came up and the second stuck. That is #909.
+- 0.1.3's library stopped the drive before CDOFF. Its second run still stuck from the first hand-over, and 0.1.2's run
+  with the drive playing at CDOFF passed, so the stop was taken out.
+
 ```
 python3 sdk/tests/saroo_cd.py build/sdk
 ```
@@ -2129,7 +2142,8 @@ The console's run sheet (#902):
 	python3 sdk/tests/saroo_cd.py build/sdk --keep <folder> --build-only
 	```
 
-2. A US Model 2 with the SAROO in the cartridge slot, a music CD in the console's own drive, lid closed.
+2. A US Model 2 with the SAROO in the cartridge slot, a music CD in the console's own drive, lid closed. Power the
+	console off and on before each run, and note it: whether a stuck drive follows a reset is #909's question.
 3. Start saroo_cd from the SAROO's menu. The back screen is blue while the steps run, the page fills in as each
 	step ends and the line near the bottom names the step running. If the screen stays blue on one step, photograph
 	it: the page shows every step before it. Since 0.1.2 (#903) the run goes:
@@ -2145,7 +2159,9 @@ The console's run sheet (#902):
 	- `F0`, `F1` and `F2` `00010000 bad 00000000 0902C0DE`.
 	- `C 00000000` with `ctrl 3000` and a status of 01 or 02 (PAUSE, STANDBY); under it `sig`, `pause` and `efls`,
 	  the fields since the call at which the signature, the drive's first PAUSE or STANDBY and Auth Device's end came
-	  (-1 never). The signature came 24-25 fields after CDON in #280 and #651: that is the trace's control.
+	  (-1 never). The signature came 24-25 fields after CDON in #280 and #651: that is the trace's control. The
+	  status row ends `w -1 FFFFFFFF`: since 0.1.3 a hand-over that times out is watched for up to 1800 fields more,
+	  and `w` is the fields until the drive left BUSY (-2 never), with Get Status then (#909).
 	- `T 00000000` with `t1` beginning 01, not 41 (audio); `P 00000000`, a play value that is not FFFFFFFE and a first
 	  status beginning 03 (PLAY).
 	- `B 00000000` and `B2 00000000`, each with `ctrl B000` and an `h` (HIRQ) whose last digit is odd (CMOK up).

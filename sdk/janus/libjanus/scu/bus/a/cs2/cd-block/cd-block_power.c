@@ -3,7 +3,7 @@
  *    Description:  The CD block off and on (#902): the SMPC's CDOFF holds it, CDON lets it come up from its power-on
  *                  state, and cd_block_on() waits until the block answers, its drive settles and the disc is
  *                  authenticated again, so a program can read or play right after. A SAROO's switch to the console's own drive goes through them (saroo.c).
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -34,9 +34,9 @@
 /* The bounds, in fields: guards against a block or a drive that never comes, not times of the hardware. The
  * signature came in 24-25 fields on the console (#280, #651): 300 is more than ten times that. The drive paused
  * 184-190 fields after CDON with an original disc (#651), and cd_auth's own bound, 900, held it. With a music CD the
- * whole of cd_block_on() after CDON, Auth Device included, took 660 fields on the console, so each wait stayed inside
- * its bound (saroo_cd 0.1.1, #903). //? How those 660 split between the signature, the drive and Auth Device is not
- * measured. */
+ * whole of cd_block_on() after CDON, Auth Device included, took 236-660 fields on the console: the signature at field
+ * 26, the drive's first PAUSE at 222-597 (saroo_cd 0.1.1 to 0.1.3, #903). A drive that never leaves BUSY is what
+ * DRIVE_FIELDS_MAX cuts: saroo_cd 0.1.3 watched one 1800 fields past it, still BUSY (#909). */
 #define SIGNATURE_FIELDS_MAX	300U
 #define DRIVE_FIELDS_MAX	900U
 
@@ -51,7 +51,8 @@
  * native gates the same way. The BIOS sent it at boot; cd_block_on() sends it again after a CDON. EFLS came 268-283
  * fields after it on the console with an original disc (#651): 900 is the bound, as the drive's. A SAROO's block
  * answers it at once and gates no sector on it (tpunix/SAROO, Firm_MCU/Saturn/saturn_cdc.c, auth_device()). With a
- * music CD it is inside cd_block_on()'s 660 fields (#903). //? Its own part with a music CD is not measured. */
+ * music CD EFLS never read down in the trace, once a field: it ended within a field. With a game disc it came 251-260
+ * fields after it was sent (saroo_cd 0.1.2, #903). */
 #define AUTH_FIELDS_MAX		900U
 
 /* The drive's status in Get Status's CR1, its high byte's low nibble (cd-block/cmd.h's CD_STATUS_*). The block's
