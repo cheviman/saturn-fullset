@@ -13124,6 +13124,42 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - `//?` **Not measured:** the console (the run sheet is in `sdk/README.md`); whether the console's own block answers
   WAIT to a read's 0x63 while the drive plays (#821, #834); Linux and macOS.
 
+### A disc a player's tool finishes: the kit, and the image step as installed sources (#918, 21-12-2026)
+
+- **The question:** a port of an arcade game ships none of the ROM's data, so a tool the game ships (its disc maker)
+  writes some of the disc's files on the player's computer, from the player's own ROM set, and builds the image there,
+  on Windows, macOS and Linux. That image has to be the one `saturn_add_disc` builds, the one checked on the native
+  and on the console. The maker is one executable on each system, so it can't run or link satdisc (MSVC doesn't take
+  MinGW's objects), and a clean machine (a CI job, a release) has no ROM set to build the disc folder with.
+- **Decided:**
+  - The image step is sources a host program compiles in: `satdisc_iso.c` and `satdisc_iso.h`, installed in
+    `share/janus/disc` with the host tools. `find_package(Janus COMPONENTS disc)` names the folder
+    (`SATURN_DISC_SOURCES`) and skips the Saturn's build, which a host project can't configure. satdisc's `track` and
+    `cue` moved there as `satdisc_track_file` and `satdisc_cue_file`; satdisc calls them, its output unchanged.
+  - `PLAYER_FILES <names>` names `FILES` by their names in the root: the only files of a disc that come from outside
+    the build. What the build writes (LWRAM.BIN, the overlays, the packed files) stays in the kit.
+  - The kit is a folder of its own, `<name>.kit`: `cd/` (the disc folder without the player's files, `IP.BIN` in its
+    root as in `<name>.cd`), `audio/` (the tracks' sources, `NN.raw`) and `image.txt`. Not the disc folder with a
+    file added: every file in that folder is a file of the disc, and one the image left out by name would be a second
+    exception after `IP.BIN`, in the emulator's disc folder too.
+  - `image.txt` holds the rest of step e: a version line, the names (`ISO9660_FULL_NAMES`), the player's files and
+    the tracks. The maker's sources refuse a line they don't know and a version past theirs. A newer Janus's kit, for
+    example one with #912's file order, then stops an older maker's build instead of becoming another image.
+  - The date is not in the kit. `satdisc_kit_image` takes it as `satdisc_iso_file` does, and `satdisc_iso_date`
+    gives `SOURCE_DATE_EPOCH` or the maker's fallback. The image equals the build's when both are dated the same.
+  - The kit's image refuses a player's file that isn't in the disc folder, naming it. Without that check the disc
+    would build and lack the file, and boot to a game that fails later.
+- **Measured** (21-12-2026, Windows, MSVC; `sdk/tests/disc_kit.py` against the tools of #918 installed over
+  janus-main's stage): the kit builds with the player's files absent. Its image, tracks and cue, made by a maker
+  compiled from the installed sources (`/W4 /WX`), are the build's byte for byte (full names, a folder, a packed file,
+  two audio tracks). Both controls fail: with one player's file missing the maker refuses and names it, and with one
+  byte of one changed the image differs at that byte. satdisc's `track` and `cue` write what they wrote:
+  `tools/tests/satdisc_test.py` passes on Windows and on Linux (gcc 13.3, `-Wall -Wextra -pedantic -Werror`, which the
+  maker's sources pass too; xorriso reads every file there).
+- `//?` **Not measured:** macOS, and the whole test on Linux, which needs a Janus installed there (the close of the
+  work session runs it on the three, against a Janus built with #918). Until #912 is decided the kit carries no file
+  order, and the order is satdisc's, the same for the build and the maker.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

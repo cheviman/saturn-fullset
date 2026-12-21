@@ -2,10 +2,12 @@
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line) and
-#               satpack (a file compressed for the disc).
-# Version:      0.5.0
+#               satpack (a file compressed for the disc); and the disc image's sources installed for a
+#               host program (#918).
+# Version:      0.6.0
 # Created:      17-11-2026
-# Modified:     13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
+# Modified:     21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
+#               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
 #               29-11-2026
 # Author:       Sebastian Toyos
 
@@ -185,3 +187,7 @@ saturn_sources_stamp(host_tools.sources ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.."
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
 install(TARGETS satdisc satasset satdsp satsym janus satpack RUNTIME DESTINATION bin)
+# The disc image's builder as sources, for a host program that makes a game's image on the player's computer (a disc
+# maker, #918): the program is one executable on each system, which can't link satdisc (MSVC doesn't take MinGW's
+# objects), so it compiles them in. find_package(Janus COMPONENTS disc) names the folder (SATURN_DISC_SOURCES).
+install(FILES disc/satdisc_iso.c disc/satdisc_iso.h DESTINATION share/janus/disc)

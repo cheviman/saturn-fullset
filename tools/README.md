@@ -27,7 +27,10 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 
 The image itself is built by `disc/satdisc_iso.c` (`satdisc_iso.h`), apart from the command line (#70): it writes
 the sectors to a file or hands them to a sink, so the emulator (`emu/`) builds the same image in memory from a disc
-folder. It stays MIT; `emu/` compiles it as it is.
+folder. It stays MIT; `emu/` compiles it as it is. The audio tracks' files and the cue are functions there too
+(`satdisc_track_file`, `satdisc_cue_file`; `satdisc track` and `satdisc cue` call them), and so is the image of a
+disc's kit (`satdisc_kit_image`, #918): the install puts `satdisc_iso.c` and `satdisc_iso.h` in `share/janus/disc`
+for a game's disc maker, a program of the PC that compiles them in (`sdk/README.md`, `PLAYER_FILES`).
 
 ## Building
 

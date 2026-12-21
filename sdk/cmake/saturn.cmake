@@ -7,10 +7,11 @@
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
-#               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905).
-# Version:      0.20.0
+#               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
+#               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
+# Version:      0.21.0
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     21-12-2026 (0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -28,6 +29,8 @@
 #   	[FOLDERS <folders>...]            # folders put in the disc's root by their names, all they hold (#195)
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
+#   	[ISO9660_FULL_NAMES]              # full ISO 9660 names in the primary volume, not Level 1 (#248)
+#   	[PLAYER_FILES <names>...]         # FILES a player's tool adds, left out of the kit, <name>_kit (#918)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec,
 #   	                                  # meter (#29), task (#570), and game2d, which brings layer2d in (#46)
@@ -58,6 +61,22 @@
 # 44,100 Hz, little-endian, left first, as a CD's audio sector holds them, with no header (a WAV's data
 # without its RIFF header). satdisc track adds the 2-second pregap of silence and pads the last sector,
 # into <name>.audio/NN.bin beside the cue, which names them (#177).
+#
+# PLAYER_FILES (#918) are for a game whose disc can't ship whole: a port of an arcade game carries none of the ROM's
+# data, so some of its files are made on the player's computer, from the player's own ROM set, by a tool the game
+# ships (its disc maker). They are FILES, named by their names on the disc; the disc needs them as it needs any file,
+# and the target <name>_kit writes the rest of the image step without them, into <name>.kit beside the disc:
+#   cd/          the disc folder without them, IP.BIN in its root, as the disc folder is (#70)
+#   audio/       the AUDIO_TRACKS as they are, NN.raw in the tracks' order
+#   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the player's files
+#                and the tracks; tools/disc/satdisc_iso.h says its lines (SATDISC_KIT_NAME)
+# The kit builds with none of the player's files present, and no ROM set is needed to make it (a CI job, a release).
+# The maker puts them in cd/ (or a copy of it) and calls satdisc_kit_image(), from the sources the package installs
+# in share/janus/disc (find_package(Janus COMPONENTS disc) names the folder, SATURN_DISC_SOURCES): the image, its
+# tracks and its cue are then the ones this build writes, byte for byte with the same SOURCE_DATE_EPOCH
+# (sdk/tests/disc_kit.py). A kit line those sources don't know stops the maker, so a kit of a newer Janus isn't
+# turned into another image by an older maker's sources. <name>_kit is not in ALL; <name>_disc still builds the disc,
+# with the player's files where FILES says.
 #
 # The C side declares `extern const uint8_t <symbol>[]` and `<symbol>_end[]`. A relative file is
 # relative to the program's folder and is given to ld as written, because ld names its own
@@ -1161,7 +1180,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -1202,6 +1221,7 @@ function(saturn_add_disc name)
 	set(_bin "${_config_out}/${name}.bin")
 	set(_ip_dir "${_out}/${name}.ip")
 	set(_cd_dir "${_config_out}/${name}.cd")
+	set(_kit_dir "${_config_out}/${name}.kit")
 	set(_iso "${_config_out}/${name}.iso")
 	set(_cue "${_config_out}/${name}.cue")
 
@@ -1294,6 +1314,21 @@ function(saturn_add_disc name)
 		list(APPEND _files "${_file}")
 		list(APPEND _names "${_fname}")
 	endforeach()
+	# The files a player's tool adds (#918) are FILES by their names in the root, the only files of the disc that come
+	# from outside the build: what the build writes (LWRAM.BIN, the overlays, the packed files) is in the kit.
+	set(_player_files "")
+	foreach(_player IN LISTS arg_PLAYER_FILES)
+		list(FIND _names "${_player}" _at)
+		if(_at EQUAL -1)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_FILES: '${_player}' is not the name of one of FILES, "
+				"which are the files a player's tool adds to the disc's root")
+		endif()
+		list(GET _files ${_at} _player_file)
+		if(_player_file IN_LIST _player_files)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_FILES: '${_player}' twice")
+		endif()
+		list(APPEND _player_files "${_player_file}")
+	endforeach()
 	# The program's sections in low work RAM (#502), the file libjanus's loader reads from the root by this name.
 	if(arg_LOW_WORK_RAM OR arg_LOW_WORK_RAM_SECTIONS)
 		if("LWRAM.BIN" IN_LIST _names)
@@ -1344,6 +1379,7 @@ function(saturn_add_disc name)
 	# "<folder>/<path>" as it would on the PC from the folder that holds it. Their files are the copy's
 	# dependencies, globbed again at each build so a file added there is seen.
 	set(_folder_commands "")
+	set(_kit_folder_commands "")
 	set(_folder_files "")
 	foreach(_folder IN LISTS arg_FOLDERS)
 		get_filename_component(_folder "${_folder}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -1358,6 +1394,7 @@ function(saturn_add_disc name)
 		file(GLOB_RECURSE _in_folder CONFIGURE_DEPENDS "${_folder}/*")
 		list(APPEND _folder_files ${_in_folder})
 		list(APPEND _folder_commands COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_folder}" "${_cd_dir}/${_fname}")
+		list(APPEND _kit_folder_commands COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_folder}" "${_kit_dir}/cd/${_fname}")
 	endforeach()
 	# The IP.BIN goes into the root too (#70), so the folder alone is the disc: the emulator boots it as it is, with
 	# no image step. It is the system area's, not a file: satdisc and the emulator leave it out of the listing, so a
@@ -1403,6 +1440,8 @@ function(saturn_add_disc name)
 	endif()
 	set(_track_commands COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_audio}" COMMAND "${CMAKE_COMMAND}" -E make_directory "${_audio}")
 	set(_track_sources)
+	set(_kit_track_commands)
+	set(_kit_tracks)
 	set(_n 1)
 	foreach(_track IN LISTS arg_AUDIO_TRACKS)
 		get_filename_component(_track "${_track}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -1413,6 +1452,9 @@ function(saturn_add_disc name)
 		endif()
 		list(APPEND _track_commands COMMAND "${SATURN_SATDISC}" track "${_track}" "${_audio}/${_nn}.bin")
 		list(APPEND _track_sources "${_track}")
+		# The kit takes the source as it is, and the maker writes its track (satdisc_track_file, #918).
+		list(APPEND _kit_track_commands COMMAND "${CMAKE_COMMAND}" -E copy "${_track}" "${_kit_dir}/audio/${_nn}.raw")
+		list(APPEND _kit_tracks "${_nn}.raw")
 		math(EXPR _n "${_n} + 1")
 	endforeach()
 	# ISO9660_FULL_NAMES (#248): the primary tree takes full ISO 9660 names (satdisc iso --full-names), as
@@ -1429,6 +1471,50 @@ function(saturn_add_disc name)
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
+
+	# f. The kit (#918): step d's folder without the player's files, the tracks' sources, and image.txt, the rest of
+	# step e's arguments, in the lines satdisc_iso.h gives (SATDISC_KIT_NAME): the format's version is its
+	# SATDISC_KIT_VERSION, and the two change together. image.txt is the same in every configuration, written at
+	# configure with LF on every system (file(CONFIGURE), #314); a name is put in it whole (@ONLY over one variable
+	# substitutes that variable once, so an '@' or a '$' in a name stays). The template ends the last line itself:
+	# file(CONFIGURE) adds a newline to one that doesn't end in one (CMake 4.2.3, measured: "\n\n" at the end). It
+	# goes last, so a kit with it is whole.
+	if(arg_PLAYER_FILES)
+		set(_kit_lines "satdisc-kit 1")
+		if(arg_ISO9660_FULL_NAMES)
+			list(APPEND _kit_lines "names full")
+		else()
+			list(APPEND _kit_lines "names level1")
+		endif()
+		foreach(_player IN LISTS arg_PLAYER_FILES)
+			list(APPEND _kit_lines "player ${_player}")
+		endforeach()
+		foreach(_raw IN LISTS _kit_tracks)
+			list(APPEND _kit_lines "track ${_raw}")
+		endforeach()
+		list(JOIN _kit_lines "\n" _kit_text)
+		set(_kit_image "${_out}/${name}.default/image.txt")
+		file(CONFIGURE OUTPUT "${_kit_image}" CONTENT "@_kit_text@\n" @ONLY NEWLINE_STYLE UNIX)
+		set(_kit_files ${_files})
+		list(REMOVE_ITEM _kit_files ${_player_files})
+		set(_kit_copy "")
+		if(_kit_files)
+			set(_kit_copy COMMAND "${CMAKE_COMMAND}" -E copy ${_kit_files} "${_kit_dir}/cd")
+		endif()
+		add_custom_command(OUTPUT "${_kit_dir}/image.txt"
+			COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_kit_dir}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_kit_dir}/cd" "${_kit_dir}/audio"
+			COMMAND "${CMAKE_COMMAND}" -E copy "${_bin}" "${_kit_dir}/cd/A.BIN"
+			${_kit_copy}
+			COMMAND "${CMAKE_COMMAND}" -E copy "${_ip_dir}/IP.BIN" "${_kit_dir}/cd/IP.BIN"
+			${_kit_folder_commands}
+			${_kit_track_commands}
+			COMMAND "${CMAKE_COMMAND}" -E copy "${_kit_image}" "${_kit_dir}/image.txt"
+			DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" ${_kit_files} ${_folder_files} ${_track_sources} "${_kit_image}"
+			COMMENT "Disc kit of ${name}, without the player's files"
+			VERBATIM)
+		add_custom_target(${name}_kit DEPENDS "${_kit_dir}/image.txt")
+	endif()
 endfunction()
 
 function(saturn_target_compile)
