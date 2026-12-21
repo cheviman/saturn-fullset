@@ -3449,9 +3449,9 @@ cache-through one's, the A-bus's cost. On the native (20-12-2026): `bg` ran 274 
 the master a sector (`cd_read_stats_get`'s `frt`), and the game's free time fell 1.6 ms a frame, 9% of it
 (docs/decisions.md). On the console through a SAROO (21-12-2026), whose reads come faster than a drive's: `bg` 145
 frames in 145 fields, 668 sectors at 275 a second, 4.6 a window, 1.16 ms of the master a sector; `sync` 47 fields
-for its frame; `drive` every check. Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo, with
-the turn's time, the base frame's work and draw, the windows, a take's cost and `late`, the timer's compares found
-passed once written and set again (a compare written late would tick 19.5 ms later):
+for its frame; `drive` every check. Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a
+console's photo, with the turn's time, the base frame's work and draw, the windows, a take's cost and `late`, the
+timer's compares found passed once written and set again (a compare written late would tick 19.5 ms later):
 
 ```
 python3 sdk/tests/cd_read.py build/sdk
