@@ -1,7 +1,7 @@
 /**
  *    Name:         saroo.c
  *    Description:  The SAROO's switch between its own CD block and the console's own drive (#902), saroo.h.
- *    Version:      0.1.2
+ *    Version:      0.1.4
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -71,7 +71,10 @@ saroo_cd_block_saroo(void)
 	}
 
 	/* The console's block held, as the SAROO's menu leaves it, so the next saroo_cd_block_console() finds it so.
-	 * //? What CDOFF does to a drive that plays (its motor, its audio) is not measured. */
+	 * CDOFF holds a block whose drive plays within a field, and the drive keeps spinning under it (saroo_cd 0.1.2,
+	 * #903). No stop first: saroo_cd 0.1.3's library stopped the drive here, and the drive still stuck in BUSY from a
+	 * run's first hand-over, before any CDOFF of ours, while 0.1.2 handed back a playing drive and the next hand-over
+	 * came up (#909). */
 	cd_block_off();
 
 	const uint16_t ctrl = MEMORY_READ(16, SAROO_CTRL_ADDR);

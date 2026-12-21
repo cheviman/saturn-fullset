@@ -12821,6 +12821,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     signature, and returns `CD_BLOCK_ERROR_TIMEOUT` instead of hanging.
   - `cd_block_cdda_play` takes track 1 when the TOC's entry for it is audio (CONTROL's data bit clear), and refuses it
     with `CD_BLOCK_CDDA_ERROR_ABSENT` otherwise: on a program's own disc track 1 is the program.
+  - The take-back holds the console's drive as it is, with no stop before CDOFF: the stop was tried and changed nothing
+    measured (dead hypotheses, 21-12-2026).
 - **Measured on the native** (saturn-chevoz 9c0e5bd, `--drive console`, US BIOS 1.01a): `sdk/tests/saroo_cd`
   COMPLETE: no SAROO (its ID reads 0000), both calls refused, track 1 refused as data and track 2 playing in 2 fields,
   CR1-CR4 and HIRQ FFFF after `cd_block_off()`, `cd_block_on()` back in 305 fields at PAUSE on FAD 150, the file read
@@ -12844,10 +12846,18 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - The control is 0.1.0's stop: the same console and CD without the Get Status. A return of 0 within a field rules
     out the bounded CMOK wait doing the work: a wait that ran out would have returned `CD_BLOCK_ERROR_TIMEOUT` after
     300 fields.
-- `//?` **Not measured:** how the 660 fields split between CDON's signature, the drive and Auth Device with a music
-  CD; what CDOFF does to a drive that plays (the run stops it first); the empty drive and a game disc in it (the run
-  sheet's optional runs). An audio CD's track 1 can't be run on the native: it changes no disc while it runs
-  (cheviman/saturn-chevoz#299).
+  - `saroo_cd` 0.1.2 and 0.1.3 hand the block over twice in a run. Over six runs with a disc:
+    - The signature came 26 fields after CDON every time.
+    - With a music CD the drive paused 222-597 fields after CDON, and `saroo_cd_block_console()` returned 0 in
+      236-660 fields. EFLS never read down in the once-a-field trace, so Auth Device ended within a field.
+    - With a game disc it returned 0 in 522-526 fields: the drive paused at 218-222, and Auth Device ended 251-260
+      fields after it was sent.
+    - With the drive empty it returned NO_DISC in 216-217 fields.
+    - CDOFF on a drive that played held the block within a field, and the drive kept spinning (heard).
+    - In 2 runs the drive never left BUSY from the first hand-over: 926 fields to the bound, and 1800 more in 0.1.3's
+      watch. In 1 more run the second hand-over stuck (#909).
+- `//?` **Not measured:** the lid open; why the drive sometimes stays BUSY and what brings it back (#909). An audio
+  CD's track 1 can't be run on the native: it changes no disc while it runs (cheviman/saturn-chevoz#299).
 
 ### Reading the disc in the background: steps on the master's FRT compare, a slice of sectors a frame (#682, 10-12-2026)
 
@@ -13027,6 +13037,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   work: each SAROO firmware is known to break games.
 
 ## Dead hypotheses
+
+- **A drive held by CDOFF while it plays is what leaves the next hand-over BUSY** (21-12-2026, #903). saroo_cd 0.1.2's
+  first console run handed the block back with track 1 playing; the drive kept spinning, and the next
+  `saroo_cd_block_console()` read BUSY until its bound. 0.1.3's library stopped the drive and waited for it to rest
+  before CDOFF (b28381a7). Its first run passed. Run after a power cycle with the same music CD, 0.1.2 also passed: C2
+  in 366 fields with the drive playing at CDOFF. 0.1.3's second run stuck in BUSY from the first hand-over, before any
+  CDOFF of the program's, and its stop then waited its 300 fields on the BUSY drive. Another 0.1.2 run had stuck the
+  same way. The stop was taken out of `saroo_cd_block_saroo()`; the stuck drive is #909.
 
 - **One DSTA read for both of `scu_dma_config_set`'s waits, and `scu_dma_level_end_set` skipping an unchanged
   callback** (15-12-2026, #812). Stepped on intf_f1_6400's frame 688 over 8 code layouts: one read for both waits (382

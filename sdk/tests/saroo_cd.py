@@ -4,7 +4,7 @@ Name:         saroo_cd.py
 Description:  Builds sdk/tests/saroo_cd and runs its disc on the emulator (#902): the SAROO's switch to the console's
               own drive and an audio CD's track 1. On the native path it judges the refusals, the file read and the
               CD block's own answers; on the SAROO path it prints every step's words for the run sheet.
-Version:      0.1.1
+Version:      0.1.3
 Created:      20-12-2026
 Modified:     21-12-2026
 Author:       Sebastian Toyos
@@ -122,6 +122,35 @@ def write_track(path):
 	path.write_bytes(bytes(TRACK_SECTORS * TRACK_SECTOR_BYTES))
 
 
+def marks_text(h, base):
+	"""The trace's marks (saroo_cd_test.h) as text: fields since the call, or 'never'."""
+	r = h["SC_RECORD"]
+	parts = []
+	for name, slot in (("signature", "SC_M_SIG"), ("PAUSE or STANDBY", "SC_M_PAUSE"), ("EFLS's last rise", "SC_M_EFLS")):
+		w = r[base + h[slot]]
+		parts.append(f"{name} {'never' if w == h['SC_NONE'] else f'at field {w}'}")
+	return ", ".join(parts)
+
+
+def watch_text(h, fields_slot, status_slot):
+	"""The watch after a hand-over that timed out (saroo_cd_test.h) as text."""
+	r = h["SC_RECORD"]
+	fields = r[h[fields_slot]]
+	if fields == h["SC_NONE"]:
+		return "no watch (no timeout)"
+	if fields == h["SC_TIMEOUT"]:
+		return (f"the drive still busy {ft(h, h['SC_WATCH_FIELDS'])} past the bound, "
+			f"Get Status {status_text(h, r[h[status_slot]])}")
+	return f"the drive settled {ft(h, fields)} past the bound, Get Status {status_text(h, r[h[status_slot]])}"
+
+
+def marks_ordered(h, base, total):
+	"""The marks all seen, in their order, inside the call's fields."""
+	r = h["SC_RECORD"]
+	sig, pause, efls = (r[base + h[slot]] for slot in ("SC_M_SIG", "SC_M_PAUSE", "SC_M_EFLS"))
+	return h["SC_NONE"] not in (sig, pause, efls) and sig < pause < efls <= total
+
+
 def print_native(h):
 	"""The native path's checks, as 'ok' and 'FAIL' lines; the failures, as text."""
 	r = h["SC_RECORD"]
@@ -168,6 +197,8 @@ def print_native(h):
 	ready = (h["CD_STATUS_PAUSE"], h["CD_STATUS_STANDBY"])
 	check(status != h["SC_NONE"] and status_code(h, status) in ready, "Get Status after cd_block_on()",
 		status_text(h, status), f"code {ready[0]} (PAUSE) or {ready[1]} (STANDBY)")
+	check(marks_ordered(h, h["SC_W_E_MARKS"], r[h["SC_W_E_FIELDS"]]), "cd_block_on()'s trace",
+		marks_text(h, h["SC_W_E_MARKS"]), "signature, then PAUSE or STANDBY, then EFLS, inside its fields")
 	check(r[h["SC_W_E2_RET"]] == 0, "the second cd_block_on()", ret_text(h, r[h["SC_W_E2_RET"]]), "0")
 	print(f"     F0 {file_text(h, h['SC_W_F0'])}")
 	print(f"     F1 {file_text(h, h['SC_W_F1'])}")
@@ -176,6 +207,7 @@ def print_native(h):
 	print(f"     the first PLAY in {ft(h, r[h['SC_W_A_PLAY2_FIELDS']])}")
 	print(f"     cd_block_on() in {ft(h, r[h['SC_W_E_FIELDS']])} (Get Status then {status_text(h, r[h['SC_W_E_STATUS']])}), "
 		f"the second in {ft(h, r[h['SC_W_E2_FIELDS']])}")
+	print(f"     cd_block_on()'s trace: {marks_text(h, h['SC_W_E_MARKS'])}")
 	return failures
 
 
@@ -188,6 +220,8 @@ def print_console(h):
 	print(f"P0 cd_block_cdda_play(1, 1, 0) on the SAROO's disc image: {ret_text(h, r[h['SC_W_P0_RET']])}")
 	print(f"C  saroo_cd_block_console(): {ret_text(h, r[h['SC_W_C_RET']])}, {ft(h, r[h['SC_W_C_FIELDS']])}, control "
 		f"0x{r[h['SC_W_C_CTRL']]:04X}, Get Status {status_text(h, r[h['SC_W_C_STATUS']])}")
+	print(f"   its trace: {marks_text(h, h['SC_W_C_MARKS'])}")
+	print(f"   {watch_text(h, 'SC_W_C_WATCH_FIELDS', 'SC_W_C_WATCH_STATUS')}")
 	print(f"T  the console's disc's TOC: {ret_text(h, r[h['SC_W_T_RET']])}, track 1 0x{r[h['SC_W_T_TRACK1']]:08X}, "
 		f"track 2 0x{r[h['SC_W_T_TRACK2']]:08X}, first 0x{r[h['SC_W_T_FIRST']]:08X}, "
 		f"last 0x{r[h['SC_W_T_LAST']]:08X}, lead-out 0x{r[h['SC_W_T_LEADOUT']]:08X}")
@@ -196,11 +230,18 @@ def print_console(h):
 		f"Get Status {status_text(h, r[h['SC_W_P_STATUS_FIRST']])}")
 	print(f"   at the end of {ft(h, h['SC_PLAY_FIELDS'])}: Get Status {status_text(h, r[h['SC_W_P_STATUS_END']])}, "
 		f"track and index 0x{r[h['SC_W_P_TRACK_END']]:04X}")
+	print(f"B  saroo_cd_block_saroo() with the drive playing: {ret_text(h, r[h['SC_W_B_RET']])}, "
+		f"{ft(h, r[h['SC_W_B_FIELDS']])}, control 0x{r[h['SC_W_B_CTRL']]:04X}, HIRQ 0x{r[h['SC_W_B_HIRQ']]:04X}")
+	print(f"F1 {file_text(h, h['SC_W_F1'])}")
+	print(f"C2 saroo_cd_block_console() again: {ret_text(h, r[h['SC_W_C2_RET']])}, {ft(h, r[h['SC_W_C2_FIELDS']])}, "
+		f"control 0x{r[h['SC_W_C2_CTRL']]:04X}, Get Status {status_text(h, r[h['SC_W_C2_STATUS']])}")
+	print(f"   its trace: {marks_text(h, h['SC_W_C2_MARKS'])}")
+	print(f"   {watch_text(h, 'SC_W_C2_WATCH_FIELDS', 'SC_W_C2_WATCH_STATUS')}")
 	print(f"S  cd_block_cdda_stop(): {ret_text(h, r[h['SC_W_S_RET']])}, Get Status "
 		f"{status_text(h, r[h['SC_W_S_STATUS']])}")
-	print(f"B  saroo_cd_block_saroo(): {ret_text(h, r[h['SC_W_B_RET']])}, {ft(h, r[h['SC_W_B_FIELDS']])}, control "
-		f"0x{r[h['SC_W_B_CTRL']]:04X}, HIRQ 0x{r[h['SC_W_B_HIRQ']]:04X}")
-	print(f"F1 {file_text(h, h['SC_W_F1'])}")
+	print(f"B2 saroo_cd_block_saroo() after the stop: {ret_text(h, r[h['SC_W_B2_RET']])}, "
+		f"{ft(h, r[h['SC_W_B2_FIELDS']])}, control 0x{r[h['SC_W_B2_CTRL']]:04X}, HIRQ 0x{r[h['SC_W_B2_HIRQ']]:04X}")
+	print(f"F2 {file_text(h, h['SC_W_F2'])}")
 
 
 def main():

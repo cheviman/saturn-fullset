@@ -2,7 +2,7 @@
  *    Name:         saroo.h
  *    Description:  The SAROO in the cartridge slot (#902): finding it, and handing the CD block on the A-bus to the
  *                  console's own drive and back, with CS0 left as the cartridge the program found.
- *    Version:      0.1.2
+ *    Version:      0.1.4
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -80,7 +80,9 @@ extern bool saroo_detect(void);
  * (CS0 stays the cartridge the program found), then cd_block_on(), which sends CDON to the console's held block, waits
  * until its drive settles and authenticates its disc again (#651). The SAROO's own switch writes the register whole
  * with CS0 at 4 MB; keeping the other bits is ours, so a program's cartridge never changes under it. On the console,
- * with a music CD in its drive, it took 660 fields (11 s) and read the control register 3000 after it (#903).
+ * with a music CD in its drive, it took 236-660 fields (4-11 s), with a game disc 522-526, and found no disc in
+ * 216-217; the control register read 3000 after it (#903). Sometimes the console's drive never leaves BUSY after CDON:
+ * the call returns CD_BLOCK_ERROR_TIMEOUT after 926 fields (15 s), and the next call in the same run did too (#909).
  *
  * The SAROO still sees every command written to the CD block meanwhile and runs none: a write to CR4 interrupts its
  * microcontroller whatever bit 15 says (`FPGA/SSMaster.v`), which drops the command while bit 15 is clear
@@ -88,8 +90,8 @@ extern bool saroo_detect(void);
  * (`FPGA/SSMaster.v`, ss_hirq_clr: bit 15 gates no write), CMOK with it; saroo_cd_block_saroo() raises it again.
  */
 /// @return 0 when the console's drive settled with a disc, SAROO_ERROR_ABSENT with no SAROO, or what cd_block_on()
-///  returns: -CD_STATUS_NO_DISC or -CD_STATUS_OPEN with no disc, CD_BLOCK_ERROR_TIMEOUT, or a negative CD block
-///  status.
+///  returns: -CD_STATUS_NO_DISC or -CD_STATUS_OPEN with no disc, CD_BLOCK_ERROR_TIMEOUT (a drive stuck in BUSY among
+///  them, #909), or a negative CD block status.
 /// @chip SAROO (control register), SMPC (CDON), CD block
 ///
 /// ### Example
@@ -110,6 +112,9 @@ extern int saroo_cd_block_console(void);
  * answered command raises it (`Firm_MCU/Saturn/saturn_cdc.c`, cdc_cmd_process()): the Get Status is that command.
  * Without it cd_block_init() waited for CMOK forever: the console run stopped in this call, after track 1 had played
  * (sdk/tests/saroo_cd 0.1.0, #903). With it the call returned 0 within a field and the SD read again (0.1.1, #903).
+ *
+ * The console's drive is held as it is: one that plays keeps spinning under CDOFF (0.1.2, #903). Stopping it first
+ * changed nothing measured (#909).
  */
 /// @return 0, SAROO_ERROR_ABSENT with no SAROO, or what cd_block_on() returns: CD_BLOCK_ERROR_TIMEOUT when the
 ///  SAROO's CMOK doesn't come back in its bound.
