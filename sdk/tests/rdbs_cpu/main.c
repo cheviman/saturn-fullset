@@ -140,11 +140,10 @@ _memcpy_timed(uint8_t *dst, const uint8_t *src, volatile uint32_t *out)
 
 // The wrap control (#865, compress's #850): the whole copies to high work RAM twice, once with FRC set to 0, so the
 // wrap is past the window, and once with FRC set so that the wrap falls in the window's middle. FRC is set before
-// the window starts and cpu_perf_start reads it after. The two must be within COMPRESS_WRAP_TOLERANCE_TICKS
+// the window starts and cpu_perf_start reads it after. The two must be within RDBS_WRAP_TOLERANCE_TICKS
 // (rdbs_cpu.py); built with the windows at mask 14 (rdbs_cpu_old_mask) the second holds the overflow handler.
-//? #865: on the native (21-12-2026) the window the wrap falls in is still 19 ticks longer at mask 15, 21 apart against
-//? 12, where compress's disc gives 2; with no wrap in either window they are 2 apart. The console's rows 20-21 say
-//? whether that cost is the hardware's or the native's.
+// At mask 15 the window the wrap falls in is still longer, on the console (30 ticks, 21-12-2026) as on the native
+// (21): the hardware's cost, not the native's, so the tolerance is this disc's own (rdbs_cpu_test.h, #865).
 static void
 _control_wrap(uint8_t *dst, const uint8_t *src)
 {

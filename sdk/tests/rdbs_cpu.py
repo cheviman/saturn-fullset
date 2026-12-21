@@ -4,9 +4,9 @@ Name:         rdbs_cpu.py
 Description:  Runs the RDBS disc (#34) on the native emulator and reads its record: compress's memcpy control into
               high work RAM and VDP2 VRAM banks A0, A1 and B0, display off, under four RAMCTL values (rdbs_cpu_test.h).
               It checks that each arm's RAMCTL reads back as written and prints the figures.
-Version:      0.2.0
+Version:      0.2.1
 Created:      08-12-2026
-Modified:     21-12-2026 (0.2.0: the windows' failures and the wrap control, and --old-mask, the disc with the
+Modified:     21-12-2026 (0.2.1: RDBS_WRAP_TOLERANCE_TICKS, the console's; 0.2.0: the windows' failures and the wrap control, and --old-mask, the disc with the
               windows at mask 14 that the wrap control must catch, #865),
               16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
@@ -25,7 +25,8 @@ into A0, A1 and B0; the native gives 6.09 and 6.22.
 
 The memcpy windows run at SR mask 15 since #865, as compress's since #850: at 14 the FRT's overflow handler ran inside
 a window that a wrap fell in, and its ticks counted as the copy's. The wrap control times the same window with the
-wrap past it and in its middle; the two must be within COMPRESS_WRAP_TOLERANCE_TICKS. --old-mask runs the disc built
+wrap past it and in its middle; the two must be within RDBS_WRAP_TOLERANCE_TICKS (33: the console gives 30 at 15
+and 53 at 14, 21-12-2026). --old-mask runs the disc built
 with the windows at 14, where that check must fail (with --expect-fail wrap), so the control is shown to catch it.
 
     py sdk/tests/rdbs_cpu.py <build>/tests/rdbs_cpu [--control | --old-mask] [--expect-fail TEXT] [--emulator ...]
@@ -126,9 +127,9 @@ def main(argv=None):
 		fail("failures: %d windows past one FRT wrap" % rec[h["RDBS_W_FAILURES"]])
 	off, on = rec[h["RDBS_W_WRAP"]], rec[h["RDBS_W_WRAP"] + 1]
 	print("wrap control: %d ticks with the wrap past the window, %d with it inside" % (off, on))
-	if abs(on - off) > c["COMPRESS_WRAP_TOLERANCE_TICKS"]:
+	if abs(on - off) > h["RDBS_WRAP_TOLERANCE_TICKS"]:
 		fail("wrap: %d ticks against %d, %d apart (within %d): the overflow handler is in the window"
-			% (on, off, abs(on - off), c["COMPRESS_WRAP_TOLERANCE_TICKS"]))
+			% (on, off, abs(on - off), h["RDBS_WRAP_TOLERANCE_TICKS"]))
 
 	if args.expect_fail:
 		if not fail_lines:
