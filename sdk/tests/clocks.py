@@ -5,9 +5,10 @@ Description:  The test of the C library's clocks on Janus (#498) on the native e
               its discs with --sci-out and checks time(), gettimeofday, timespec_get, gmtime, clock_getres and the
               monotonic clock against the emulator's RTC and the frame each line left the master's SCI in; clock()
               against the monotonic clock (#564); CLOCK_MONOTONIC from a strict C11 file (#565)
-Version:      0.5.1
+Version:      0.6.0
 Created:      08-12-2026
-Modified:     16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.6.0: time() with the display off gives the time, found on the V counter, #566),
+              16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621, after round
               emu-r12's 0.2.0, --span and the RTC's clock, #563)
               13-12-2026 (0.4.0: c11.c, #565)
@@ -22,7 +23,7 @@ of a frame a little before the one its line left in: the window is RTC_LAG_FRAME
 its time between two of the RTC's seconds SPAN apart must be SPAN seconds, give or take the frame or so each end is
 seen late by (SPAN_TOLERANCE_FRAMES). Both discs are checked the same way: clocks, whose time() asks the SMPC for its
 status itself, and clocks_pads, whose time() takes the answer of the pads' INTBACK each frame. Before the display is
-on, time() must give EAGAIN soon.
+on, time() must give the time within a field or two: the window is found on the V counter (#566).
 clock() (#564) is read between two reads of CLOCK_MONOTONIC at each end of the span: Janus's times counts the same
 clock from the same era, so clock()'s value, in units of CLOCKS_PER_SEC, must lie between the two reads truncated to
 that unit (C17 7.27.2.1: the processor time, divided by CLOCKS_PER_SEC for seconds). CLOCKS_PER_SEC must be picolibc's,
@@ -84,10 +85,12 @@ MIN_READS_PER_SPAN_SECOND = 50
 
 NS_PER_SECOND = 1_000_000_000
 
-# With the display off, time() with no pads' INTBACK gives EAGAIN once TVSTAT's VBLANK has read 1 for longer than the
-# longest vertical blanking, 6 ms (libc/sys/time.c's VBLANK_LONGEST_US): twice that is soon, against the 100 ms it
-# waits for a V-BLANK-IN otherwise (RTC_WAIT_MS).
-DISPLAY_OFF_LIMIT_US = 12000
+# With the display off, time() with no pads' INTBACK finds its window on the V counter (#566): a field's wait at
+# most, with the shadow off, and the longest blanking first, 6 ms (libc/sys/time.c's VBLANK_LONGEST_US), with the
+# shadow on and TVMD off. Two NTSC fields and a little are the bound, against the 100 ms of RTC_WAIT_MS.
+DISPLAY_OFF_LIMIT_US = 40000
+# The seconds between the display-off lines and the time line, which follows them once the display is on.
+DISPLAY_OFF_BEFORE_SECONDS = 5
 # picolibc's EAGAIN (errno.h)
 EAGAIN = 11
 
@@ -148,13 +151,16 @@ def check(lines, span_seconds):
 	cks = int(clock.group(2)) if clock else None
 
 	# off: Janus's shadow of TVMD says so; unsynced: the shadow says on and TVMD is still off, so only the blanking's
-	# length tells.
+	# length tells. Both give the time (against the time line's, after them), soon (#566).
+	_, time_line = find(lines, TIME)
+	later = int(time_line.group(1)) if time_line else None
 	for state in ("off", "unsynced"):
 		m = next((mm for mm in (DISPLAY_OFF.match(line) for (_, line) in lines) if mm and mm.group(1) == state), None)
-		results.append((f"time() with the display {state} fails soon",
-			m is not None and (int(m.group(2)), int(m.group(3))) == (-1, EAGAIN) and
-			int(m.group(4)) <= DISPLAY_OFF_LIMIT_US,
-			f"{m.group(0)}, want -1 {EAGAIN} in {DISPLAY_OFF_LIMIT_US} us at most" if m else f"no display {state} line"))
+		results.append((f"time() with the display {state} gives the time soon",
+			m is not None and later is not None and int(m.group(3)) == 0 and
+			0 <= later - int(m.group(2)) <= DISPLAY_OFF_BEFORE_SECONDS and int(m.group(4)) <= DISPLAY_OFF_LIMIT_US,
+			f"{m.group(0)}, want the time line's ({later}) or up to {DISPLAY_OFF_BEFORE_SECONDS} s before, errno 0, "
+			f"in {DISPLAY_OFF_LIMIT_US} us at most" if m else f"no display {state} line"))
 
 	frame, m = find(lines, TIME)
 	t0 = None

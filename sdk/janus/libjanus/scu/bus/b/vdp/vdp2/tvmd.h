@@ -432,7 +432,7 @@ extern void vdp2_tvmd_border_set(bool enable);
 // Waits for the start of the V blank count times, from outside it: count fields, with the display on or off (#416).
 // On, by TVSTAT's VBLANK; off, when that bit reads 1 all the time, by the V counter, which it latches by reading
 // EXTEN (a Stunner's shot not yet taken is dropped, as in vdp2_tvmd_vcount_wait).
-//? The V counter running with the display off is not measured on a console (vdp2_tvmd.c).
+// The V counter runs with the display off on a console as with it on (vdp2_tvmd.c, #416).
 /// @brief Waits for the start of V-BLANK-IN a given number of times.
 /// @details Counts fields whether the display is on or off; with the display off it uses the V counter.
 /// @param count Number of V-BLANK-IN periods to wait for.
