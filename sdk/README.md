@@ -3735,6 +3735,97 @@ python3 sdk/tests/bss_overflow.py build/sdk
 python3 sdk/tests/lwram_sections.py build/sdk
 ```
 
+#### Code overlays
+
+An overlay is code and data that the program reads from the disc when it needs them, into one region of memory that
+all the program's overlays share: only one is in the region at a time. It is for a program whose code doesn't fit in
+work RAM with its data (#905: the OutRunners port's).
+
+A program declares its overlays before it, with `saturn_add_overlay(<program> <NAME> SOURCES <files>...)`, and their
+region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`, which `saturn_add_program` takes too. NAME
+is 1 to 8 of A-Z, 0-9 and _, the disc's file names at ISO 9660 level 1, and a program has 255 overlays at most. The
+sources are C or assembly, and compile with the program's options, definitions and include folders; C++ is refused,
+since its inline functions and templates are COMDAT groups, of which ld keeps one copy, and the overlay's could be the
+one the resident code's calls go to.
+
+`OVERLAY_REGION HIGH` puts the region in high work RAM right after the program, past its `.bss` and its cache-through
+partition, and the heap (`malloc`) starts after the region (after the crash screen's symbols, with `CRASH_SYMBOLS`);
+`LOW` puts it in low work RAM after the program's sections there (at its start when there are none), and
+`lwram_malloc`'s heap starts after it. The size is in bytes, a multiple of 4. The link places the region: the program
+never names an address.
+
+The build links every overlay at the region with the program, in one link, so an overlay calls the resident code and
+reads its data directly. The link stops when an overlay is bigger than the region (`saturn.cmake: overlay <NAME> is
+bigger than its program's OVERLAY_REGION`) and when an overlay refers to another (ld's NOCROSSREFS: `prohibited cross
+reference`). The resident code may call into an overlay only while that overlay is loaded: nothing checks that.
+
+Each overlay is written as its own file, `<NAME>.OVL`, which `saturn_add_disc` puts in the disc's root
+(`saturn_add_program` leaves it in `<build>/<program>.overlays/`); the program's binary leaves the overlays out. The
+file starts with a 32-byte header (`kernel/mm/overlay_file.h`): "JOVL", a version, the overlay's index, a CRC-8 of
+the rest, its size and the program's build id (ld's `--build-id=sha1`).
+
+In C, `#include <mm/overlay.h>`, and `overlay_load("NAME")` reads the file into the region and returns 0, or an error:
+`OVERLAY_ERROR_UNKNOWN` (no overlay of that name), `OVERLAY_ERROR_SIZE`, `OVERLAY_ERROR_HEADER`, `OVERLAY_ERROR_BUILD`
+(the file is another build's: a stale disc), `OVERLAY_ERROR_CRC`, or the CD's own error. After an error no overlay is
+loaded. `overlay_loaded()` gives the loaded overlay's name, or NULL. The load blocks until the file is read; one in
+the background, with `cd_read` (#715), is for later.
+
+Loading the overlay that is already in the region reads nothing, so its data keeps what the calls before left; loading
+it again after another one reads it from the disc again, so its data and zeroed data are the file's again, as at its
+first load. An overlay has no constructors. `overlay_load()` purges the cache of the CPU that calls it; a slave that
+runs an overlay's code purges its own (`cpu_cache_purge()`). The crash screen (`CRASH_SYMBOLS`) names no function in
+the region: which overlay was in it is the running program's to know, not the table's.
+
+```cmake
+saturn_add_overlay(game ALPHA SOURCES alpha.c)
+saturn_add_overlay(game BETA SOURCES beta.c)
+saturn_add_overlay(game GAMMA SOURCES gamma.c)
+saturn_add_disc(game SOURCES main.c OVERLAY_REGION HIGH 0x8000)
+```
+
+```c
+#include <mm/overlay.h>
+
+if (overlay_load("ALPHA") == 0) {
+	alpha_run(1);
+}
+```
+
+The check, [`tests/overlay`](tests/overlay), driven by `overlay.py`: three overlays loaded in turn, each calling back
+into the resident code, on a disc with the region in low work RAM and the same program with it in high work RAM; each
+function's result is what the program computes from the overlays' tables, ALPHA loaded again gives its first result
+again, and ALPHA loaded while it is in keeps its data. nm finds the region, the overlays' functions in it and each
+`.OVL` the size the link gave it, and the program's binary holds none of them. A region too small and a cross reference
+must not link, and a disc with each `.OVL` damaged in its own way (ALPHA's index, a byte of BETA's code, GAMMA's build
+id) must have each load refused with its own error. On the native (saturn-chevoz 9c0e5bd, US BIOS 1.01a, 21-12-2026)
+all of it holds, in Release and in Debug with `CRASH_SYMBOLS`; the damaged disc is the intact one's control: its four
+loads give -770, -772, -771 and -770 (`OVERLAY_ERROR_HEADER`, `_CRC`, `_BUILD`, `_HEADER`).
+
+```
+python3 sdk/tests/overlay.py build/sdk
+```
+
+The console's run sheet (#905):
+
+1. Build the discs, and copy `overlay.cue` and `overlay.iso`, and `overlay_high.cue` and `overlay_high.iso`, from
+	`<folder>/build` into a folder of their own each on the SAROO's SD card:
+
+	```
+	python3 sdk/tests/overlay.py build/sdk --keep <folder>
+	```
+
+2. A US Model 2 with the SAROO in the cartridge slot.
+3. Start overlay from the SAROO's menu. The back screen is blue while the program runs, and each load and check
+	writes its line.
+4. When the back screen turns green every load gave 0 and every check passed; red, something didn't. Photograph the
+	whole page either way.
+5. What the page should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0` and `load ALPHA 0` twice; fifteen lines
+	ending in `PASS`, the values `alpha_1 41FB3C5C`, `alpha_2 40F95D59`, `beta_1 552D4E70`, `gamma_1 5F5A5D7A`,
+	`alpha_again 41FB3C5C` and `alpha_kept 41F85C59`, which the native gave; then `overlay: end`.
+6. The same with overlay_high: the same lines but the addresses (`addr_*`, `heap_after_region`), which are in high
+	work RAM.
+7. The photos go to #905.
+
 ### Saving
 
 `<save.h>` (in `janus.h`, #35) is the save API over the BIOS's backup library (`bup.h`): `save_init` once, with

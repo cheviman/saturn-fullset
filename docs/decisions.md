@@ -12959,6 +12959,56 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console);
   `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
 
+### Code overlays: one link, the region placed by it, each overlay a file the loader checks (#905, 21-12-2026)
+
+- **The question:** OutRunners' port needs more code than work RAM holds with its data, and Janus had no overlays:
+  libyaul's `overlay` example (which `sdk/tests/examples.py` ports, #188) links one overlay by its object files'
+  names at a fixed address and loads it with no check. #905 asks for overlays declared in the build, linked at a
+  region in high or low work RAM, written as files on the disc, a link that fails when one is bigger than the region
+  or calls another, and a loader that refuses a wrong or stale file.
+- **Decided:**
+  - **One link.** The overlays are linked with the program, in a GNU ld `OVERLAY` statement at the region, with
+    NOCROSSREFS: an overlay calls the resident code and reads its data as any code does, the link stops on a reference
+    from one overlay to another, and an `ASSERT` stops it when one is bigger than the region. A separate link per
+    overlay against the program's symbols (`--just-symbols`) would check neither.
+  - **The link places the region,** after what is already there: HIGH after the program's cache-through partition, with
+    `___end`, and so the heap and the crash screen's symbols, after the region; LOW after `.lwram.bss`, with
+    `___lwram_end`, and so `lwram_malloc`'s heap, after it. A program never names an address, so nothing it adds can
+    run into the region unseen. The program's copy of janus.x (`<name>.overlays.x`, as LOW_WORK_RAM_SECTIONS' is) has
+    janus.x's markers replaced; janus.x itself places nothing new, and its loader `ASSERT` reads `___lwram_bss_end`,
+    so a program with only an overlays' region in low work RAM doesn't need LWRAM.BIN's loader.
+  - **The sections by name, not the files':** each overlay's sources compile in an object library with the program's
+    options, `ld -r` makes them one object, and objcopy renames its sections `.overlay.<NAME>.*` and drops its LTO
+    sections. janus.specs puts `-flto -ffat-lto-objects` after a program's own flags, so the objects carry the machine
+    code too: the program's LTO link takes them as compiled, and moves nothing into or out of them. A pattern by the
+    object's file name, as libyaul's example uses, holds only for the names one build system gives its objects.
+  - **The file is checked before it counts as loaded.** Its 32-byte header (`overlay_file.h`): "JOVL", a version, the
+    index, a CRC-8 (libbcl's, as fs_pack's), the size and the program's build id. The link writes the first three (the
+    header is the section's start, so the overlay's code is at the region's start plus 32); satpack writes the rest
+    from the section and the program's `.note.gnu.build-id` (`--build-id=sha1`, the same for the same sources). A disc
+    with another build's file, a damaged one or another overlay's under the name is refused with its own error, and
+    the region is left empty.
+  - **What a load does:** an overlay that is in the region is not read again (its data keeps what the calls left);
+    one loaded after another is read again, so its data and zeroed data are the file's (the zeroed data is in the file,
+    as zeros). It purges the calling CPU's cache. No constructors, thread-local data, cache-through data or unwinder
+    tables in an overlay: a catch-all section and its `ASSERT` stop the link.
+  - **C and assembly only.** C++'s inline functions and templates are COMDAT groups, of which ld keeps one copy, and
+    the overlay's could be the one the resident code's calls go to: nothing in the link would say so.
+  - **The crash screen names no function in the region** (satsym 0.6.0): every overlay's code is at the same
+    addresses, and which one was loaded at the crash is the program's to know; a table that named one would guess.
+    satsym's embed starts the binary at the program's code, past low work RAM's and the overlays' sections, which the
+    binary leaves out: with code in low work RAM (LOW_WORK_RAM_SECTIONS, or a LOW region) it took the origin there and
+    refused the binary, so the Debug build of overlay's LOW disc stopped at satsym. `satsym_test.py`'s embed program
+    has such code and two overlays now, and the satsym before fails it.
+- **Measured on the native** (saturn-chevoz 9c0e5bd, US BIOS 1.01a): `sdk/tests/overlay.py` passes in Release and in
+  Debug with CRASH_SYMBOLS: three overlays loaded in turn, each calling back into the resident code, giving what the
+  program computes from their tables, with the region in low work RAM and in high work RAM; ALPHA loaded again gives
+  its first result again, and loaded while it is in keeps its data; a region too small and a cross reference don't
+  link, with saturn.cmake's message and ld's. The control: the same disc with ALPHA's index, a byte of BETA's code and
+  a byte of GAMMA's build id changed, whose loads give -770, -772, -771 and -770 (header, CRC, build id, header).
+- `//?` **Not measured:** the console (#905's run sheet: US Model 2, SAROO); a load's time, which is the CD's
+  (`cd_block_sectors_read`); a load in the background, with `cd_read` (#715), which waits for that to be merged.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

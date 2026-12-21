@@ -6,10 +6,11 @@
 #               its binary, as build.post.bin.mk stops; both take a program's own specs and linker
 #               script (SH_SPECS); saturn_add_asset(): a source asset the build converts into the program;
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
-#               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500).
-# Version:      0.19.0
+#               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
+#               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905).
+# Version:      0.20.0
 # Created:      17-11-2026
-# Modified:     18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     21-12-2026 (0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -34,6 +35,7 @@
 #   	[LINKER_SCRIPT <file>]            # the program's own linker script (#90)
 #   	[LOW_WORK_RAM]                    # the program has sections in low work RAM: their loader (#502)
 #   	[LOW_WORK_RAM_SECTIONS <patterns>...]   # input sections put in low work RAM, by ld's patterns (#502)
+#   	[OVERLAY_REGION HIGH|LOW <size>]  # where saturn_add_overlay's overlays are loaded (#905)
 #   	[LOG_LEVEL error|warn|info|debug|trace]   # the log lines kept (#26); default: debug in Debug, else warn
 #   	[CRASH_SYMBOLS ON|OFF]            # a crash shows functions and lines (#25); default: ON in Debug, else OFF
 #   	[PROFILE]                         # the profiling zones are in the program (<sys/profile.h>, #693)
@@ -66,7 +68,7 @@
 #   	SOURCES <files>...                # required
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
-#   	[LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE])
+#   	[OVERLAY_REGION HIGH|LOW <size>] [LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
 # current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
@@ -108,6 +110,23 @@
 # (docs/decisions.md, #117) and the SCU's DMA doesn't reach it (#110): hot code, and what a DMA moves, stay in high
 # work RAM. LOW_WORK_RAM_SECTIONS links the program with its own copy of janus.x, the patterns in its .lwram.sections,
 # so it doesn't go with LINKER_SCRIPT or SPECS: such a program names those sections in its own script, as janus.x does.
+#
+#   saturn_add_overlay(<program> <NAME>
+#   	SOURCES <files>...)               # C or assembly; before saturn_add_disc or saturn_add_program (#905)
+#
+# An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay
+# of the program shares: <mm/overlay.h>'s overlay_load("NAME") reads it, and one is in the region at a time. NAME is
+# 1-8 of A-Z, 0-9 and _ (the disc's file names, ISO 9660 level 1), 255 overlays a program at most; the program then
+# takes OVERLAY_REGION HIGH|LOW <size>, the region's bytes (a multiple of 4), which the link places: HIGH after the
+# program, the heap after it; LOW after the program's sections in low work RAM, lwram_malloc's heap after it. An
+# overlay's sources compile as the program's do, with what the program target has. All of them are linked with the
+# program, at the region, in one link: an overlay calls the resident code and reads its data as any code does, and the
+# link stops when one is bigger than the region or refers to another overlay (NOCROSSREFS). The program's binary leaves
+# them out, and each one is written as <NAME>.OVL, its header with the program's build id and a CRC-8 of the rest
+# (kernel/mm/overlay_file.h), which saturn_add_disc puts in the disc's root (saturn_add_program leaves them in
+# <name>.overlays/). C++ is refused: its inline functions and templates are COMDAT groups, of which ld keeps one copy,
+# and the overlay's could be the one the resident code's calls go to. OVERLAY_REGION links the program with its own
+# copy of janus.x, so it doesn't go with LINKER_SCRIPT or SPECS.
 #
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
@@ -405,14 +424,206 @@ function(_saturn_command_when when out)
 	set(${out} ${_command} PARENT_SCOPE)
 endfunction()
 
+# An overlay of <program>'s (#905): its sources, which the program's link puts in its overlays' region and the build
+# writes as <NAME>.OVL. Declared before the program (saturn_add_disc or saturn_add_program), which reads them back
+# from global properties, as the folder that calls this may not be the one that included saturn.cmake (#99).
+function(saturn_add_overlay program overlay)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "SOURCES")
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	if(TARGET ${program})
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): the program is made already: declare its "
+			"overlays before its saturn_add_disc or saturn_add_program, whose link places them")
+	endif()
+	# The file's name on the disc is <overlay>.OVL, an ISO 9660 Level 1 name (8.3, A-Z 0-9 _), so the primary tree
+	# holds it as it is, whatever ISO9660_FULL_NAMES says, and the loader finds it by that name in either tree.
+	if(NOT overlay MATCHES "^[A-Z0-9_]+$")
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): an overlay's name is 1 to 8 of A-Z, 0-9 and _, "
+			"its file's name on the disc (<name>.OVL)")
+	endif()
+	string(LENGTH "${overlay}" _length)
+	if(_length GREATER 8)
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): an overlay's name is 1 to 8 of A-Z, 0-9 and _, "
+			"its file's name on the disc (<name>.OVL)")
+	endif()
+	if(NOT arg_SOURCES)
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): SOURCES is required")
+	endif()
+	get_property(_overlays GLOBAL PROPERTY SATURN_OVERLAYS_${program})
+	if(overlay IN_LIST _overlays)
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): declared twice")
+	endif()
+	# The header's index is a byte (overlay_file.h).
+	list(LENGTH _overlays _count)
+	if(_count GREATER_EQUAL 255)
+		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): a program has 255 overlays at most "
+			"(the index in an overlay file's header is a byte)")
+	endif()
+	set(_sources "")
+	foreach(_src IN LISTS arg_SOURCES)
+		# C++'s inline functions and templates are COMDAT groups: ld keeps one copy of each group by its symbol, and the
+		# overlay's could be the one the resident code's calls go to, which nothing in the link checks (overlay.h).
+		if(_src MATCHES "\\.(cxx|cpp|cc|C)$")
+			message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): ${_src}: an overlay's sources are C or "
+				"assembly; C++'s COMDAT groups could take the resident code's calls into the overlay")
+		endif()
+		get_filename_component(_src "${_src}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		list(APPEND _sources "${_src}")
+	endforeach()
+	set_property(GLOBAL APPEND PROPERTY SATURN_OVERLAYS_${program} "${overlay}")
+	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_SOURCES "${_sources}")
+endfunction()
+
+# The program's copy of janus.x with its overlays (#905), in <script_var>: the region (OVERLAY_REGION <ram> <size>), an
+# OVERLAY statement with one section for each overlay, each beginning with the header the link writes (overlay_file.h),
+# their segments, the build id's note in the program's read-only data, and the checks.
+function(_saturn_overlay_script caller name ram size overlays script_var)
+	set(_script "${${script_var}}")
+	# Each marker once, as LOW_WORK_RAM_SECTIONS' are: a janus.x without one is not the one these lines were written for.
+	function(_saturn_overlay_replace what with)
+		string(FIND "${_script}" "${what}" _first)
+		string(FIND "${_script}" "${what}" _last REVERSE)
+		if(_first EQUAL -1 OR NOT _first EQUAL _last)
+			message(FATAL_ERROR "${caller}(${name}): OVERLAY_REGION: janus.x doesn't hold '${what}' once")
+		endif()
+		string(REPLACE "${what}" "${with}" _script "${_script}")
+		set(_script "${_script}" PARENT_SCOPE)
+	endfunction()
+
+	set(_phdrs "")
+	set(_sections "")
+	set(_checks "")
+	set(_index 0)
+	foreach(_ovl IN LISTS overlays)
+		string(APPEND _phdrs "overlay_${_ovl} PT_LOAD;\n  ")
+		# The header's first 12 bytes: the magic, the version, the index, then the CRC, a zero and the size, which
+		# satpack overlay writes, as it writes the 20 bytes of the build id after them.
+		string(APPEND _sections
+			"    .overlay.${_ovl}\n"
+			"    {\n"
+			"      LONG (0x4A4F564C)\n"
+			"      BYTE (1) BYTE (${_index}) BYTE (0) BYTE (0)\n"
+			"      LONG (0)\n"
+			"      LONG (0) LONG (0) LONG (0) LONG (0) LONG (0)\n"
+			"      *(.overlay.${_ovl}.text .overlay.${_ovl}.text.*)\n"
+			"      *(.overlay.${_ovl}.rodata .overlay.${_ovl}.rodata.* .overlay.${_ovl}.rdata)\n"
+			"      *(.overlay.${_ovl}.data .overlay.${_ovl}.data.* .overlay.${_ovl}.sdata .overlay.${_ovl}.sdata.*)\n"
+			"      *(.overlay.${_ovl}.bss .overlay.${_ovl}.bss.* .overlay.${_ovl}.sbss .overlay.${_ovl}.sbss.*)\n"
+			"      . = ALIGN (4);\n"
+			"    } :overlay_${_ovl}\n")
+		string(APPEND _checks
+			"  ___janus_overlay_${_ovl}_size = SIZEOF (.overlay.${_ovl});\n"
+			"  ASSERT (SIZEOF (.overlay.${_ovl}) <= ${size},\n"
+			"    \"saturn.cmake: overlay ${_ovl} is bigger than its program's OVERLAY_REGION (#905)\")\n")
+		math(EXPR _index "${_index} + 1")
+	endforeach()
+
+	if(ram STREQUAL "LOW")
+		set(_base "___lwram_bss_end")
+	else()
+		set(_base "___janus_overlay_program_end")
+	endif()
+	string(CONCAT _region
+		"/* The program's overlays (saturn.cmake, OVERLAY_REGION ${ram} ${size}, #905): one region, where every\n"
+		"   * overlay is linked, and each one's section the file the build writes as <NAME>.OVL. Their load addresses\n"
+		"   * follow the region, one overlay after another: nothing loads them there, as the program's binary leaves\n"
+		"   * them out, but ld refuses two sections loaded at one address. NOCROSSREFS stops a link where an overlay\n"
+		"   * refers to another. */\n"
+		"  ___janus_overlay_region_start = ALIGN (${_base}, 16);\n"
+		"  ___janus_overlay_region_end = ___janus_overlay_region_start + ${size};\n"
+		"  OVERLAY ___janus_overlay_region_start : NOCROSSREFS AT (___janus_overlay_region_end)\n"
+		"  {\n"
+		"${_sections}"
+		"  }\n"
+		"${_checks}"
+		"\n"
+		"  /* What an overlay holds that its section doesn't place (constructors, thread-local variables, cache-through\n"
+		"   * data, the unwinder's tables): nothing would run it or find it at the load, so the link stops. */\n"
+		"  .overlay.rest 0 (NOLOAD) :\n"
+		"  {\n"
+		"     ___janus_overlay_rest_start = .;\n"
+		"     *(.overlay.*)\n"
+		"     ___janus_overlay_rest_end = .;\n"
+		"  } :NONE\n"
+		"  ASSERT (___janus_overlay_rest_end == ___janus_overlay_rest_start,\n"
+		"    \"saturn.cmake: an overlay holds sections it can't: constructors, thread-local variables, "
+		"cache-through data or the unwinder's tables (#905)\")\n")
+
+	_saturn_overlay_replace("/* OVERLAY_PHDRS */" "${_phdrs}")
+	_saturn_overlay_replace("/* OVERLAY_BUILD_ID */"
+		".note.gnu.build-id :\n  {\n     ___janus_build_id = .;\n     KEEP (*(.note.gnu.build-id))\n  } :text")
+	if(ram STREQUAL "LOW")
+		string(CONCAT _region "${_region}"
+			"  ASSERT (___janus_overlay_region_end <= ___janus_lwram_start + ___janus_lwram_size,\n"
+			"    \"saturn.cmake: the overlays' region runs past low work RAM's end (#905)\")")
+		_saturn_overlay_replace("/* OVERLAY_REGION_LOW */" "${_region}")
+		_saturn_overlay_replace("  ___lwram_end = ___lwram_bss_end;" "  ___lwram_end = ___janus_overlay_region_end;")
+	else()
+		string(CONCAT _region
+			"  ___janus_overlay_program_end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);\n\n  ${_region}\n"
+			"  ___end = ___janus_overlay_region_end;")
+		_saturn_overlay_replace("  ___end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);" "${_region}")
+	endif()
+	set(${script_var} "${_script}" PARENT_SCOPE)
+endfunction()
+
 # What saturn_add_disc and saturn_add_program share: the program, its files linked in, and its binary
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
-		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
+		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
+	endif()
+	# The overlays (#905): saturn_add_overlay's, and their region.
+	get_property(_overlays GLOBAL PROPERTY SATURN_OVERLAYS_${name})
+	set(_overlay_ram "")
+	set(_overlay_size "")
+	if(_overlays OR arg_OVERLAY_REGION)
+		if(NOT _overlays)
+			message(FATAL_ERROR "${caller}(${name}): OVERLAY_REGION with no overlay: declare them with "
+				"saturn_add_overlay(${name} <NAME> SOURCES ...) before this call")
+		endif()
+		list(LENGTH arg_OVERLAY_REGION _region_args)
+		if(NOT _region_args EQUAL 2)
+			message(FATAL_ERROR "${caller}(${name}): its overlays (${_overlays}) need OVERLAY_REGION HIGH|LOW <size>")
+		endif()
+		list(GET arg_OVERLAY_REGION 0 _overlay_ram)
+		list(GET arg_OVERLAY_REGION 1 _overlay_size)
+		if(NOT _overlay_ram MATCHES "^(HIGH|LOW)$")
+			message(FATAL_ERROR "${caller}(${name}): OVERLAY_REGION ${_overlay_ram}: the region is in HIGH or LOW work RAM")
+		endif()
+		# A size the linker script reads as a number: decimal or 0x hexadecimal, a multiple of 4, as the region's end
+		# is the heap's start (and ___end's, which satsym takes 4-aligned).
+		if(NOT _overlay_size MATCHES "^(0[xX][0-9A-Fa-f]+|[1-9][0-9]*)$")
+			message(FATAL_ERROR "${caller}(${name}): OVERLAY_REGION's size '${_overlay_size}' is no number")
+		endif()
+		math(EXPR _overlay_rest "${_overlay_size} % 4")
+		if(_overlay_size EQUAL 0 OR NOT _overlay_rest EQUAL 0)
+			message(FATAL_ERROR "${caller}(${name}): OVERLAY_REGION's size ${_overlay_size} is not a multiple of 4 above 0")
+		endif()
+		if(arg_LINKER_SCRIPT OR arg_SPECS)
+			message(FATAL_ERROR "${caller}(${name}): overlays place their region in janus.x's copy: a program with its own "
+				"LINKER_SCRIPT or SPECS has no copy of janus.x to place them in")
+		endif()
+		# The table overlay_load() reads (overlay.h): each overlay's name, file and size, the link's symbol.
+		string(CONCAT _table
+			"/* Written by saturn.cmake for ${name}: its overlays, the table overlay_load() reads (#905). */\n\n"
+			"#include <stdint.h>\n\n#include <mm/overlay.h>\n\n")
+		foreach(_ovl IN LISTS _overlays)
+			string(APPEND _table "extern const uint8_t __janus_overlay_${_ovl}_size[];\n")
+		endforeach()
+		string(APPEND _table "\nconst overlay_entry_t __janus_overlay_table[] = {\n")
+		foreach(_ovl IN LISTS _overlays)
+			string(APPEND _table "\t{ \"${_ovl}\", \"${_ovl}.OVL\", __janus_overlay_${_ovl}_size },\n")
+		endforeach()
+		list(LENGTH _overlays _count)
+		string(APPEND _table "};\n\nconst uint32_t __janus_overlay_count = ${_count};\n")
+		set(_table_file "${CMAKE_CURRENT_BINARY_DIR}/${name}.overlays.c")
+		file(CONFIGURE OUTPUT "${_table_file}" CONTENT "${_table}" @ONLY NEWLINE_STYLE UNIX)
+		list(APPEND arg_SOURCES "${_table_file}")
 	endif()
 	list(LENGTH arg_BUILTIN_ASSETS _builtin_count)
 	math(EXPR _builtin_odd "${_builtin_count} % 2")
@@ -523,7 +734,16 @@ function(_saturn_program caller name)
 	# its .lwram.sections, which comes before .text, so they take the input sections they name before .text's and
 	# .rodata's patterns do, and the .bss ones in its .lwram.bss, ahead of .bss's (#532). A program with its own
 	# LINKER_SCRIPT or SPECS names them in its own script.
+	#
+	# Overlays (#905) are such a script too: the region, the overlays' sections and their checks in its copy of janus.x
+	# (_saturn_overlay_script), with LOW_WORK_RAM_SECTIONS' patterns when the program has both.
 	set(_ld "")
+	set(_janus_x "${SATURN_JANUS_STAGE}/lib/ldscripts/janus.x")
+	set(_script "")
+	set(_written_for "")
+	if(arg_LOW_WORK_RAM_SECTIONS OR _overlays)
+		file(READ "${_janus_x}" _script)
+	endif()
 	if(arg_LOW_WORK_RAM_SECTIONS)
 		if(arg_LINKER_SCRIPT OR arg_SPECS)
 			message(FATAL_ERROR "${caller}(${name}): LOW_WORK_RAM_SECTIONS puts sections in janus.x's .lwram.sections: "
@@ -574,8 +794,6 @@ function(_saturn_program caller name)
 			endif()
 			list(APPEND _${_kind}_patterns "${_pattern}")
 		endforeach()
-		set(_janus_x "${SATURN_JANUS_STAGE}/lib/ldscripts/janus.x")
-		file(READ "${_janus_x}" _script)
 		foreach(_kind IN ITEMS loaded zeroed)
 			if(_kind STREQUAL "loaded")
 				set(_marker "/* LOW_WORK_RAM_SECTIONS */")
@@ -601,7 +819,18 @@ function(_saturn_program caller name)
 			string(REPLACE "${_marker}" "${_placed}" _script "${_script}")
 		endforeach()
 		set(_ld "${_out}/${name}.lwram.x")
-		set(_content "/* Written by saturn.cmake for ${name}: janus.x with its LOW_WORK_RAM_SECTIONS (#502). */\n\n${_script}")
+		set(_written_for "its LOW_WORK_RAM_SECTIONS (#502)")
+	endif()
+	if(_overlays)
+		_saturn_overlay_script(${caller} ${name} ${_overlay_ram} ${_overlay_size} "${_overlays}" _script)
+		set(_ld "${_out}/${name}.overlays.x")
+		if(_written_for)
+			string(APPEND _written_for " and ")
+		endif()
+		string(APPEND _written_for "its overlays (#905)")
+	endif()
+	if(arg_LOW_WORK_RAM_SECTIONS OR _overlays)
+		set(_content "/* Written by saturn.cmake for ${name}: janus.x with ${_written_for}. */\n\n${_script}")
 		set(_old "")
 		if(EXISTS "${_ld}")
 			file(READ "${_ld}" _old)
@@ -744,6 +973,71 @@ function(_saturn_program caller name)
 		target_link_options(${name} PRIVATE "-Wl,--undefined=___lwram_image_load" "-Wl,--no-warn-rwx-segments")
 	endif()
 
+	# a4. The overlays (#905). Each one's sources compile as the program's do, with what the program target has (its
+	# options, definitions and include folders, those the caller adds after this call too), into an object library;
+	# ld -r makes them one object, and objcopy renames its sections .overlay.<NAME>.<section>, which the program's copy
+	# of janus.x places in the overlay's section (_saturn_overlay_script). Picking them by name and not by their files'
+	# names, as libyaul's overlay example does, holds whatever CMake names the objects. janus.specs compiles with -flto
+	# -ffat-lto-objects, and its -flto comes after a -fno-lto of the program's: the objects carry the machine code too,
+	# and their LTO sections go, so the program's link takes them as compiled and LTO moves nothing in or out of them.
+	set(_overlay_outputs "")
+	set(_overlay_commands "")
+	if(_overlays)
+		get_property(SATURN_LD GLOBAL PROPERTY SATURN_LD)
+		find_program(SATURN_SATPACK satpack HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+		if(NOT SATURN_SATPACK)
+			message(FATAL_ERROR "${caller}(${name}): its overlays' files are satpack's: build the host tools first "
+				"(tools/README.md) and pass -DSATURN_HOST_TOOLS=<their build folder>")
+		endif()
+		set(_overlay_dir "${_config_out}/${name}.overlays")
+		# The build id ties the program to its overlays' files: overlay_load() compares the one each file carries with
+		# the program's own (overlay_file.h). ld's SHA-1 of the output, so the same sources give the same id. Each
+		# overlay's segment holds its code and data together, so ld warns that it is writable and executable, as with
+		# LOW_WORK_RAM's: the SH-2 has no MMU, nothing reads a segment's flags.
+		target_link_options(${name} PRIVATE "-Wl,--build-id=sha1" "-Wl,--no-warn-rwx-segments")
+		set(_note "${_overlay_dir}/build-id.note")
+		set(_overlay_commands
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_overlay_dir}"
+			COMMAND "${CMAKE_OBJCOPY}" -O binary -j .note.gnu.build-id "$<TARGET_FILE:${name}>" "${_note}")
+		foreach(_ovl IN LISTS _overlays)
+			get_property(_sources GLOBAL PROPERTY SATURN_OVERLAY_${name}_${_ovl}_SOURCES)
+			set(_target ${name}_overlay_${_ovl})
+			add_library(${_target} OBJECT ${_sources})
+			foreach(_src IN LISTS _sources)
+				if(_src MATCHES "\\.sx$")
+					set_source_files_properties("${_src}" PROPERTIES LANGUAGE ASM)
+				endif()
+			endforeach()
+			target_link_libraries(${_target} PRIVATE saturn_program)
+			target_compile_options(${_target} PRIVATE "$<TARGET_PROPERTY:${name},COMPILE_OPTIONS>")
+			target_compile_definitions(${_target} PRIVATE "$<TARGET_PROPERTY:${name},COMPILE_DEFINITIONS>")
+			target_include_directories(${_target} PRIVATE "$<TARGET_PROPERTY:${name},INCLUDE_DIRECTORIES>")
+			set_property(SOURCE ${_sources} APPEND PROPERTY OBJECT_DEPENDS ${_compile_specs} ${_spec_files})
+			set(_object "${_overlay_dir}/${_ovl}.o")
+			add_custom_command(OUTPUT "${_object}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${_overlay_dir}"
+				COMMAND "${SATURN_LD}" -r -o "${_object}" "$<TARGET_OBJECTS:${_target}>"
+				COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*" "--remove-section=.gnu.debuglto_*"
+					"--prefix-alloc-sections=.overlay.${_ovl}" "${_object}"
+				DEPENDS ${_target} "$<TARGET_OBJECTS:${_target}>"
+				COMMAND_EXPAND_LISTS
+				COMMENT "Overlay ${_ovl} of ${name}"
+				VERBATIM)
+			add_custom_target(${_target}_object DEPENDS "${_object}")
+			add_dependencies(${name} ${_target}_object)
+			target_link_libraries(${name} PRIVATE "${_object}")
+			set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_object}")
+			# The overlay's file: its section from the link, then satpack overlay writes in what only the finished link
+			# knows (overlay_file.h).
+			set(_image "${_overlay_dir}/${_ovl}.img")
+			set(_file "${_overlay_dir}/${_ovl}.OVL")
+			list(APPEND _overlay_outputs "${_file}")
+			list(APPEND _overlay_commands
+				COMMAND "${CMAKE_OBJCOPY}" -O binary -j ".overlay.${_ovl}" "$<TARGET_FILE:${name}>" "${_image}"
+				COMMAND "${SATURN_SATPACK}" overlay "${_image}" "${_note}" "${_file}")
+		endforeach()
+	endif()
+
 	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,
 	# what the IP.BIN's loader reads to IP_1ST_READ_ADDR.
 	# CRASH_SYMBOLS (#25): the names and lines of a crash, after the program. They take the heap's memory, so a
@@ -813,24 +1107,33 @@ function(_saturn_program caller name)
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_lwram_dir}"
 			COMMAND "${CMAKE_OBJCOPY}" -O binary -j ".lwram*" "$<TARGET_FILE:${name}>" "${_lwram_image}")
 	endif()
-	add_custom_command(OUTPUT "${_bin}" ${_lwram_outputs}
+	# The overlays (#905) are their own files too, <NAME>.OVL, which saturn_add_disc puts in the disc's root
+	# (saturn_add_program leaves them in <name>.overlays/): their sections, loaded after the region, are left out of the
+	# binary, which would otherwise run up to them.
+	set(_overlay_depends "")
+	if(_overlays)
+		list(APPEND _objcopy_remove -R ".overlay.*")
+		set(_overlay_depends "${SATURN_SATPACK}")
+	endif()
+	add_custom_command(OUTPUT "${_bin}" ${_lwram_outputs} ${_overlay_outputs}
 		${_symbols_missing}
 		COMMAND "${CMAKE_OBJCOPY}" -O binary ${_objcopy_remove} "$<TARGET_FILE:${name}>" "${_bin}"
 		${_lwram_commands}
+		${_overlay_commands}
 		${_symbols_command}
-		DEPENDS ${name} ${_symbols_depends}
+		DEPENDS ${name} ${_symbols_depends} ${_overlay_depends}
 		COMMENT "Binary ${name}.bin"
 		VERBATIM)
 endfunction()
 
 function(saturn_add_program name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS"
-		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS")
+		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
 	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS}
-		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
+		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS} OVERLAY_REGION ${arg_OVERLAY_REGION})
 	if(arg_LOW_WORK_RAM)
 		list(APPEND _args LOW_WORK_RAM)
 	endif()
@@ -856,7 +1159,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -902,7 +1205,7 @@ function(saturn_add_disc name)
 
 	# a, a2 and b: the program and its binary.
 	set(_args SOURCES ${arg_SOURCES} LIBRARIES ${arg_LIBRARIES} BUILTIN_ASSETS ${arg_BUILTIN_ASSETS} SPECS ${arg_SPECS}
-		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS})
+		LOW_WORK_RAM_SECTIONS ${arg_LOW_WORK_RAM_SECTIONS} OVERLAY_REGION ${arg_OVERLAY_REGION})
 	if(arg_LOW_WORK_RAM)
 		list(APPEND _args LOW_WORK_RAM)
 	endif()
@@ -998,6 +1301,16 @@ function(saturn_add_disc name)
 		list(APPEND _files "${_config_out}/${name}.lwram/LWRAM.BIN")
 		list(APPEND _names "LWRAM.BIN")
 	endif()
+	# The program's overlays (#905), each <NAME>.OVL, which overlay_load() reads from the root by that name.
+	get_property(_overlays GLOBAL PROPERTY SATURN_OVERLAYS_${name})
+	foreach(_ovl IN LISTS _overlays)
+		if("${_ovl}.OVL" IN_LIST _names)
+			message(FATAL_ERROR "saturn_add_disc(${name}): ${_ovl}.OVL is the program's overlay ${_ovl}, written by the "
+				"build: a program's file can't take its name in the root")
+		endif()
+		list(APPEND _files "${_config_out}/${name}.overlays/${_ovl}.OVL")
+		list(APPEND _names "${_ovl}.OVL")
+	endforeach()
 	# The COMPRESSED files (#34): each packed by `satpack file` (its header and the stream in the one format
 	# sdk/janus/libbcl/fs_pack.h names, FS_PACK_FORMAT) into the build's folder, and put in the root under the
 	# source's own name, as FILES are; fs_load("<name>", ...) reads one back. The format is named there only, so

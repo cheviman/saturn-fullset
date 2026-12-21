@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""
+Name:         overlay.py
+Description:  Code overlays (#905): a disc whose resident code loads three overlays in turn, from their files, into the
+              region saturn_add_disc's OVERLAY_REGION placed: in low work RAM, and the same program with it in high work
+              RAM. A region too small and an overlay that calls another must not link, and a disc with each overlay's
+              file damaged in its own way must have each load refused with the loader's own error.
+Version:      0.1.0
+Created:      21-12-2026
+Modified:     21-12-2026
+Author:       Sebastian Toyos
+
+Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
+32-byte header (overlay_file.h: JOVL, the version, its index, a CRC-8, its size and the program's build id), which
+overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay builds:
+
+- overlay: the region in low work RAM, 0x8000 bytes, and three overlays, ALPHA, BETA and GAMMA, each a function, a
+  table, data and zeroed data. nm must find the region its size and in low work RAM, each overlay's function in it,
+  and each ___janus_overlay_<NAME>_size the size of the <NAME>.OVL the build wrote, whose header must be right and
+  which the disc must hold byte for byte; the program's binary must hold none of the overlays. On the native, the
+  program's fifteen checks must pass: the three load in turn and their functions give what the program computes from
+  the tables in overlay_test.h; ALPHA loaded again is read again (its data is the file's), and loaded while it is in
+  it is not (its data is what the call before left); the heap of the RAM the region is in starts after it.
+- overlay_high: the same program with the region in high work RAM: the same checks.
+- overlay_big_fits links a 4 KB overlay in a region of 8 KB; overlay_too_big, the same overlay in 1 KB, must not link,
+  ld giving saturn.cmake's message; overlay_cross, an overlay calling another's function, must not link, ld naming the
+  cross reference (NOCROSSREFS).
+- overlay_damaged: overlay's disc with ALPHA's index, a byte of BETA's code and a byte of GAMMA's build id changed. The
+  control is overlay's disc, which passes: each load of the damaged one must fail with its own error (the header's,
+  the CRC's, the build id's), leave no overlay loaded, and the checks that need one must not be printed.
+
+    py sdk/tests/overlay.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
+        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+
+The sdk, the toolchain and the generator come from the reference's CMakeCache.txt, as lwram_sections.py takes them.
+The program's lines go out over the master's SCI (--sci-out, the native's option), read as libgimbal.py reads its
+discs.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import buildlog
+import buildtree
+import framecheck
+from libgimbal import run_disc
+from sci_out import read_cache
+
+# OVERLAY_REGION's size in both discs (tests/overlay/CMakeLists.txt).
+REGION_SIZE = 0x8000
+# The overlays in the order saturn_add_overlay declares them, which is their index in their files' header.
+OVERLAYS = (("ALPHA", 0), ("BETA", 1), ("GAMMA", 2))
+# overlay_file.h: the magic, the version, the header's size, and the offsets of the index, the size and the build id.
+OVL_MAGIC = b"JOVL"
+OVL_VERSION = 1
+OVL_HEADER_SIZE = 32
+OVL_INDEX = 5
+OVL_SIZE = 8
+OVL_BUILD_ID = 12
+# overlay.h's errors: the file's header, its build id, its CRC.
+ERROR_HEADER = -0x302
+ERROR_BUILD = -0x303
+ERROR_CRC = -0x304
+# A disc's sector: the overlays' files each start at one.
+SECTOR = 2048
+# The program's checks, "overlay: <check> PASS|FAIL <value>", and its loads, "overlay: load <NAME> <result>".
+CHECKS = ("none_first", "unknown", "addr_alpha", "addr_beta", "addr_gamma", "loaded_alpha", "alpha_1", "alpha_2",
+	"loaded_beta", "beta_1", "loaded_gamma", "gamma_1", "alpha_again", "alpha_kept", "heap_after_region")
+LOADS = [("ALPHA", 0), ("BETA", 0), ("GAMMA", 0), ("ALPHA", 0), ("ALPHA", 0)]
+# The damaged disc: ALPHA's second load fails as its first did, so the third isn't made.
+DAMAGED_CHECKS = ("none_first", "unknown", "addr_alpha", "addr_beta", "addr_gamma", "failed_alpha_none",
+	"failed_beta_none", "failed_gamma_none", "heap_after_region")
+DAMAGED_LOADS = [("ALPHA", ERROR_HEADER), ("BETA", ERROR_CRC), ("GAMMA", ERROR_BUILD), ("ALPHA", ERROR_HEADER)]
+# The two that must not link, and what ld must say.
+NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its program's OVERLAY_REGION"),
+	("overlay_cross_bin", "prohibited cross reference from .overlay.CROSSA to `_cross_b_run' in .overlay.CROSSB"))
+# SDK discs reach the program near frame 855 (#832); the runs stop at the end of the frame the program's last line went
+# out in (#621), FRAMES is only the cap.
+FRAMES = 1680
+LAST_LINE = "overlay: end"
+LINE = re.compile(r"^overlay: (\w+) (PASS|FAIL) ([0-9A-F]{8})$")
+LOAD = re.compile(r"^overlay: load (\w+) (-?\d+)$")
+
+
+def nm_symbols(nm, elf):
+	"""{name: address} of the .elf's symbols."""
+	r = subprocess.run([nm, str(elf)], capture_output=True, text=True)
+	symbols = {}
+	for line in r.stdout.splitlines():
+		f = line.split()
+		if len(f) == 3:
+			symbols[f[2]] = int(f[0], 16)
+	return symbols
+
+
+def program_lines(text):
+	"""{check: (PASS or FAIL, value)}, [(name, result)] of the loads, and whether the program said it ended."""
+	found = {}
+	loads = []
+	ended = False
+	for line in text.splitlines():
+		m = LINE.match(line)
+		if m:
+			found[m.group(1)] = (m.group(2), int(m.group(3), 16))
+			continue
+		m = LOAD.match(line)
+		if m:
+			loads.append((m.group(1), int(m.group(2))))
+			continue
+		if line == LAST_LINE:
+			ended = True
+	return found, loads, ended
+
+
+def find_overlay(iso, data):
+	"""The offset in the disc's image of the sector that starts with the file data, if exactly one does."""
+	offsets = [o for o in range(0, len(iso) - len(data) + 1, SECTOR) if iso[o:o + len(data)] == data]
+	return offsets[0] if len(offsets) == 1 else None
+
+
+def check_link(out, n, nm):
+	"""nm's addresses, the overlays' files and the disc's copies of n; returns whether they are right."""
+	symbols = nm_symbols(nm, out / f"{n}.elf")
+	need = ("___janus_overlay_region_start", "___janus_overlay_region_end", "_alpha_run", "_beta_run", "_gamma_run",
+		"___janus_lwram_start", "___janus_lwram_size", "___janus_hwram_start", "___janus_hwram_size")
+	missing = [s for s in need if s not in symbols]
+	if missing:
+		print(f"FAIL {n}: no {', '.join(missing)} in its .elf (nm)")
+		return False
+	start, end = symbols["___janus_overlay_region_start"], symbols["___janus_overlay_region_end"]
+	# The work RAM OVERLAY_REGION names, as janus.x gives it (LOW for overlay, HIGH for overlay_high).
+	ram = "lwram" if n == "overlay" else "hwram"
+	ram_start, ram_size = symbols[f"___janus_{ram}_start"], symbols[f"___janus_{ram}_size"]
+	if end - start != REGION_SIZE or not ram_start <= start < end <= ram_start + ram_size:
+		print(f"FAIL {n}: the region 0x{start:08X}..0x{end:08X}, not {REGION_SIZE:#x} bytes in {ram} "
+			f"(0x{ram_start:08X}, {ram_size:#x} bytes)")
+		return False
+	outside = [f for f in ("_alpha_run", "_beta_run", "_gamma_run") if not start + OVL_HEADER_SIZE <= symbols[f] < end]
+	if outside:
+		print(f"FAIL {n}: {', '.join(outside)} not in the region past its header")
+		return False
+
+	binary = (out / f"{n}.bin").read_bytes()
+	for name, index in OVERLAYS:
+		size = symbols.get(f"___janus_overlay_{name}_size")
+		path = out / f"{n}.overlays" / f"{name}.OVL"
+		data = path.read_bytes() if path.is_file() else b""
+		if size != len(data) or len(data) <= OVL_HEADER_SIZE:
+			print(f"FAIL {n}: ___janus_overlay_{name}_size {size}, {path.name} {len(data)} bytes")
+			return False
+		if (data[:4] != OVL_MAGIC or data[4] != OVL_VERSION or data[OVL_INDEX] != index
+				or int.from_bytes(data[OVL_SIZE:OVL_SIZE + 4], "big") != len(data)):
+			print(f"FAIL {n}: {path.name}'s header {data[:12].hex()} isn't JOVL, version {OVL_VERSION}, index {index} "
+				f"and its size")
+			return False
+		copy = out / f"{n}.cd" / f"{name}.OVL"
+		if not copy.is_file() or copy.read_bytes() != data:
+			print(f"FAIL {n}: the disc's {name}.OVL isn't the one the build wrote")
+			return False
+		# The binary is the resident code alone: an overlay's code and data, past its header, aren't in it.
+		if data[OVL_HEADER_SIZE:] in binary:
+			print(f"FAIL {n}: {n}.bin holds {name}'s code")
+			return False
+	print(f"PASS {n}: the region 0x{start:08X}..0x{end:08X} in {ram}, the three overlays' functions in it, their files "
+		f"and the disc's copies, and {n}.bin ({len(binary)} bytes) without them")
+	return True
+
+
+def damage(out, base):
+	"""overlay's disc with each overlay's file damaged in its own way, as overlay_damaged.iso and .cue in base; returns
+	whether it was made."""
+	iso = (out / "overlay.iso").read_bytes()
+	damaged = bytearray(iso)
+	for name, index in OVERLAYS:
+		data = (out / "overlay.overlays" / f"{name}.OVL").read_bytes()
+		at = find_overlay(iso, data)
+		if at is None:
+			print(f"FAIL overlay_damaged: {name}.OVL isn't at one sector of overlay.iso")
+			return False
+		if name == "ALPHA":
+			damaged[at + OVL_INDEX] ^= 0x40	# the header's index: another overlay's file
+		elif name == "BETA":
+			damaged[at + OVL_HEADER_SIZE] ^= 0x01	# the first byte of its code: the CRC
+		else:
+			damaged[at + OVL_BUILD_ID] ^= 0x01	# the build id: another build's file
+	(base / "overlay_damaged.iso").write_bytes(damaged)
+	cue = (out / "overlay.cue").read_text(encoding="ascii")
+	if cue.count('"overlay.iso"') != 1:
+		print(f"FAIL overlay_damaged: overlay.cue doesn't name overlay.iso once")
+		return False
+	(base / "overlay_damaged.cue").write_text(cue.replace('"overlay.iso"', '"overlay_damaged.iso"'), encoding="ascii")
+	return True
+
+
+def check_run(run, name, cue, base, want_loads, want_checks):
+	"""Run the disc and compare its loads and checks; returns whether they are right."""
+	failed, report, text = run_disc(run, name, cue, FRAMES, base, LAST_LINE)
+	print(report)
+	if failed:
+		return False
+	found, loads, ended = program_lines(text)
+	if not ended:
+		print(f"FAIL {name}: the program didn't say {LAST_LINE!r}")
+		return False
+	if loads != want_loads:
+		print(f"FAIL {name}: the loads {loads}, expected {want_loads}")
+		return False
+	if set(found) != set(want_checks):
+		print(f"FAIL {name}: the checks {sorted(found)}, expected {sorted(want_checks)}")
+		return False
+	bad = [c for c in want_checks if found[c][0] != "PASS"]
+	if bad:
+		print(f"FAIL {name}: " + ", ".join(f"{c} {found[c][0]} {found[c][1]:08X}" for c in bad))
+		return False
+	print(f"PASS {name}: the {len(want_loads)} loads gave {[r for _, r in want_loads]}, and the {len(want_checks)} "
+		f"checks passed")
+	return True
+
+
+def main():
+	parser = argparse.ArgumentParser(description="A disc's resident code loads its overlays into their region (#905).")
+	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="build in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"overlay.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+	if run.kind != "native":
+		print("overlay.py: --sci-out is the native emulator's (chevoz_headless, #149)", file=sys.stderr)
+		return 2
+
+	cache = Path(args.build).resolve() / "CMakeCache.txt"
+	if not cache.is_file():
+		print(f"not found: {cache}")
+		return 1
+	entries = read_cache(cache)
+	for name in ("CMAKE_HOME_DIRECTORY", "CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR", "SATURN_TOOLCHAIN"):
+		if not entries.get(name):
+			print(f"FAIL: {name} not in CMakeCache.txt")
+			return 1
+	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
+	project = sdk / "tests" / "overlay"
+	nm = shutil.which("sh2eb-elf-nm", path=str(Path(entries["SATURN_TOOLCHAIN"]) / "bin"))
+	if nm is None:
+		print(f"FAIL: no sh2eb-elf-nm in {entries['SATURN_TOOLCHAIN']}/bin")
+		return 1
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+
+	keep = Path(args.keep).resolve() if args.keep else None
+	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-overlay-"))
+	base.mkdir(parents=True, exist_ok=True)
+	out = base / "build"
+	try:
+		configure = [cmake, "-S", str(project), "-B", str(out), "-G", entries["CMAKE_GENERATOR"],
+			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
+			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+			if entries.get(name):
+				configure.append(f"-D{name}={entries[name]}")
+		# The reference tree's Janus, built once per tree, unless these options change it (#622).
+		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
+		# 1. What must build, in one build.
+		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
+				"overlay_big_fits_bin"]):
+			r = subprocess.run(cmd, capture_output=True, text=True)
+			if r.returncode:
+				print(buildlog.command_failure(cmd, r))
+				return 1
+		print("PASS overlay_big_fits: a 4 KB overlay links in a region of 8 KB")
+
+		ok = True
+		# 2. The two that must not link, each target alone, so that nothing else fails in its build.
+		for name, message in NO_LINK:
+			r = subprocess.run([cmake, "--build", str(out), "--target", name], capture_output=True, text=True)
+			text = (r.stdout or "") + (r.stderr or "")
+			if r.returncode != 0 and message in text:
+				print(f"PASS {name}: the link stops: {message}")
+			else:
+				ok = False
+				print(f"FAIL {name}: exit {r.returncode}, without {message!r} in:\n{text[-2000:]}")
+
+		# 3. What linked, read back.
+		for n in ("overlay", "overlay_high"):
+			ok = check_link(out, n, nm) and ok
+
+		# 4. The three discs on the native.
+		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS), ("overlay_high", out / "overlay_high.cue", LOADS, CHECKS)]
+		if damage(out, base):
+			discs.append(("overlay_damaged", base / "overlay_damaged.cue", DAMAGED_LOADS, DAMAGED_CHECKS))
+		else:
+			ok = False
+		for name, cue, want_loads, want_checks in discs:
+			ok = check_run(run, name, cue, base, want_loads, want_checks) and ok
+
+		if not ok:
+			return 1
+		print("overlay: the resident code loads its three overlays in turn into the region, in low work RAM and in high "
+			"work RAM; a region too small and a cross reference don't link; each damaged file is refused with its error")
+		return 0
+	finally:
+		if not keep:
+			shutil.rmtree(base, ignore_errors=True)
+
+
+if __name__ == "__main__":
+	sys.exit(main())
