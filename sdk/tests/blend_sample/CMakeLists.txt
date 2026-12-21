@@ -1,10 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  The software blending sample's test project (#79): sdk/samples/blend's disc, or with
 #               BLEND_CONTROL_EXAMPLE_CLAMP the control, the sample with the example's own clamp.
-#               sdk/tests/blend_sample.py configures it and checks its frames.
-# Version:      0.1.0
+#               BLEND_CHANGE_WAIT_FIELDS sets the fields the sample waits after a frame buffer change, for the
+#               console run without that wait. sdk/tests/blend_sample.py configures it and checks its frames.
+# Version:      0.1.1
 # Created:      03-12-2026
-# Modified:     03-12-2026
+# Modified:     21-12-2026 (0.1.1: BLEND_CHANGE_WAIT_FIELDS, #79), 03-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -27,4 +28,9 @@ saturn_add_disc(blend
 )
 if(BLEND_CONTROL_EXAMPLE_CLAMP)
 	target_compile_definitions(blend PRIVATE BLEND_CONTROL_EXAMPLE_CLAMP)
+endif()
+# The console's run without the extra field wait (#79): CHANGE_WAIT_FIELDS given, 0 for none.
+set(BLEND_CHANGE_WAIT_FIELDS "" CACHE STRING "The fields the sample waits after a frame buffer change (empty: the sample's own)")
+if(NOT BLEND_CHANGE_WAIT_FIELDS STREQUAL "")
+	target_compile_definitions(blend PRIVATE CHANGE_WAIT_FIELDS=${BLEND_CHANGE_WAIT_FIELDS})
 endif()

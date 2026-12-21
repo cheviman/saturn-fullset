@@ -5,9 +5,9 @@
  *                  saturation, where the pad puts it; libyaul-examples' vdp1-software-blending (Israel Jacquez)
  *                  ported to Janus (#79). The pad moves the second flare; sdk/tests/blend_sample.py checks the
  *                  frame dot by dot.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     21-12-2026 (0.1.2: CHANGE_WAIT_FIELDS settable by the build, #79), 03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -36,8 +36,11 @@
 #define CHANNEL_MAX   (31)
 /* The pad's move per loop */
 #define FLARE_STEP    (5)
-/* The VBLANK-INs the loop waits after a frame buffer change before it syncs the next list: see main() */
+/* The VBLANK-INs the loop waits after a frame buffer change before it syncs the next list: see main(). A build may
+ * set it: the console run with 0 tells whether the console needs the wait (#79) */
+#ifndef CHANGE_WAIT_FIELDS
 #define CHANGE_WAIT_FIELDS (1)
+#endif /* CHANGE_WAIT_FIELDS */
 /* The grey of the box: RGB555 15, 15, 15 with the MSB set */
 #define GREY_BOX      (0xBDEF)
 
