@@ -215,6 +215,12 @@ vdp2_tvmd_vblank_in_next_wait(uint32_t count)
     }
 }
 
+bool
+vdp2_tvmd_vblank_get(void)
+{
+    return _vblank();
+}
+
 void
 vdp2_tvmd_border_set(bool enable)
 {

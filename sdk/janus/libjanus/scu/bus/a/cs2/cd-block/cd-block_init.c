@@ -6,11 +6,16 @@
  * Romulo Fernandes Machado <abra185@gmail.com>
  */
 
+#include <stdint.h>
+#include <string.h>
+
 #include <cd-block.h>
 
 #include <cpu/instructions.h>
 
 #include <smpc/smc.h>
+
+#include <vdp2/tvmd.h>
 
 #include "cd-block-internal.h"
 
@@ -260,22 +265,31 @@ _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer
     }
 
     /* Transfer from register to user space */
-    uint16_t *read_buffer;
-    read_buffer = (uint16_t *)output_buffer;
-
     uint32_t to_read;
     to_read = (buffer_length % 2) ? buffer_length - 1 : buffer_length;
 
-    uint32_t read_bytes;
-    read_bytes = 0;
-    for (uint32_t i = 0; i < to_read; i += 2) {
-        *read_buffer = MEMORY_READ(16, CD_BLOCK(DTR));
-        read_buffer++;
-        read_bytes += 2;
+    /* DTR gives 16 bits a read, and an SH-2 store of 16 bits to an odd address is an address error: a buffer there
+     * takes each read as two bytes (#911, Sebastian Toyos, 21-12-2026). read() hands the caller's buffer, wherever
+     * fread() was given it. The reads of DTR are the same either way. */
+    if (((uintptr_t)output_buffer & 1) == 0) {
+        uint16_t *read_buffer;
+        read_buffer = (uint16_t *)output_buffer;
+
+        for (uint32_t i = 0; i < to_read; i += 2) {
+            *read_buffer = MEMORY_READ(16, CD_BLOCK(DTR));
+            read_buffer++;
+        }
+    } else {
+        for (uint32_t i = 0; i < to_read; i += 2) {
+            const uint16_t word = MEMORY_READ(16, CD_BLOCK(DTR));
+
+            output_buffer[i] = (word >> 8) & 0xFF;
+            output_buffer[i + 1] = word & 0xFF;
+        }
     }
 
     /* If odd number of bytes, read the last one separated */
-    if (read_bytes < buffer_length) {
+    if (to_read < buffer_length) {
         const uint16_t tmp = MEMORY_READ(16, CD_BLOCK(DTR));
 
         output_buffer[buffer_length - 1] = (tmp >> 8) & 0xFF;
@@ -415,6 +429,128 @@ cd_block_sector_read(fad_t fad, void *output_buffer)
     return 0;
 }
 
+/* The bound of the wait for each sector of a read, in fields, counted again from each sector taken: a guard against a
+ * drive that never gives it, so the read returns instead of hanging (#911, Sebastian Toyos, 21-12-2026), not a time
+ * of the hardware. The value and the reason are cd-block_power.c's DRIVE_FIELDS_MAX's: the console's drive settled
+ * 184-597 fields after CDON (#651, #903), and a 2x drive that plays gives a sector every 6.7 ms. Before #911 the
+ * wait had no bound. */
+#define SECTOR_FIELDS_MAX       900U
+
+/* The status a command answered with the WAIT flag returns (cd_block_cmd_execute()): the console's own block answered
+ * Get Then Delete Sector Data with 0x83 (WAIT and PLAY) while its drive played, and did nothing, so the sector stayed
+ * in the partition (#821); codec/stream.c asks the same command again, and the console's music played through 130
+ * such answers. Not a REJECT (0xFF), nor the DRDY wait's CD_STATUS_TIMEOUT (0xAA), which have the bit too. */
+static bool
+_waited(int ret)
+{
+    return (ret > 0) && (ret != CD_STATUS_REJECT) && (ret != CD_STATUS_TIMEOUT) && ((ret & CD_STATUS_WAIT) != 0);
+}
+
+/* The fields a wait has seen start: a V blank's start since the last look is one more (vdp2_tvmd_vblank_get()). A
+ * look comes every command, far more often than the V blank's 2 ms or more. */
+typedef struct {
+    bool blank;
+    uint32_t fields;
+} _fields_t;
+
+static void
+_fields_start(_fields_t *fields)
+{
+    fields->blank = vdp2_tvmd_vblank_get();
+    fields->fields = 0;
+}
+
+static bool
+_fields_over(_fields_t *fields)
+{
+    const bool blank = vdp2_tvmd_vblank_get();
+
+    if (blank && !fields->blank) {
+        fields->fields++;
+    }
+    fields->blank = blank;
+
+    return (fields->fields >= SECTOR_FIELDS_MAX);
+}
+
+/* The next sector of the partition, or its first length bytes, into output_buffer: the wait for it and the commands
+ * the block answers WAIT are bounded by SECTOR_FIELDS_MAX. */
+static int
+_sector_take(uint8_t *output_buffer, uint32_t length)
+{
+    _fields_t fields;
+
+    _fields_start(&fields);
+
+    /* Wait until there's data ready */
+    while (cd_block_cmd_sector_number_get(0) == 0) {
+        if (_fields_over(&fields)) {
+            return CD_BLOCK_ERROR_TIMEOUT;
+        }
+    }
+
+    for (;;) {
+        /* One sector for each Get Then Delete Sector Data (0x63), however many are ready (#392, Sebastian Toyos,
+         * 01-12-2026). A SAROO answers the command with its first sector and loads the next ones from an interrupt
+         * while the SH-2 reads them, so an SH-2 that gets ahead reads old bytes with no error (docs/research.md;
+         * the race itself wasn't measured): codec/stream.h's reads take one sector each for the same reason. The
+         * whole file ready at once used to go in one command. */
+        const int ret = cd_block_transfer_data(0, 0, output_buffer, length);
+
+        if (!_waited(ret)) {
+            return ret;
+        }
+
+        if (_fields_over(&fields)) {
+            return CD_BLOCK_ERROR_TIMEOUT;
+        }
+    }
+}
+
+/* Bytes offset to offset + length of the sectors from fad, offset less than a sector, with one Play for all the
+ * sectors they touch (#911). With sector NULL (offset 0) every sector goes straight to buffer, the last one's first
+ * bytes only, as cd_block_sectors_read() always took them. With a sector, the first goes through it when the bytes
+ * start inside it, and the last always does, so it ends holding the last sector whole. */
+static int
+_range_read(fad_t fad, uint32_t offset, uint8_t *buffer, uint32_t length, uint32_t count, uint8_t *sector)
+{
+    int ret;
+
+    if ((ret = cd_block_cmd_selector_reset(0, 0)) != 0) {
+        return ret;
+    }
+
+    if ((ret = cd_block_cmd_cd_dev_connection_set(0)) != 0) {
+        return ret;
+    }
+
+    if ((ret = cd_block_cmd_disk_play(0, fad, count)) != 0) {
+        return ret;
+    }
+
+    const uint32_t end = offset + length;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t from = (i == 0) ? offset : 0;
+        const uint32_t to = (i == (count - 1)) ? (end - (i * CDFS_SECTOR_SIZE)) : CDFS_SECTOR_SIZE;
+        const bool through = (sector != NULL) && ((from != 0) || (i == (count - 1)));
+
+        if (through) {
+            if ((ret = _sector_take(sector, CDFS_SECTOR_SIZE)) != 0) {
+                return ret;
+            }
+
+            (void)memcpy(buffer, sector + from, to - from);
+        } else if ((ret = _sector_take(buffer, to)) != 0) {
+            return ret;
+        }
+
+        buffer += to - from;
+    }
+
+    return 0;
+}
+
 int
 cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length)
 {
@@ -426,50 +562,83 @@ cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length)
         return _read_hook(fad, output_buffer, length);
     }
 
-    uint8_t *buffer_ptr = (uint8_t *)output_buffer;
-
     /* Get the sector count from length */
     const uint32_t sector_count = (length + (CDFS_SECTOR_SIZE - 1)) / CDFS_SECTOR_SIZE;
 
+    return _range_read(fad, 0, (uint8_t *)output_buffer, length, sector_count, NULL);
+}
+
+/* cd_block_bytes_read() while a hook is set: the hook reads whole sectors from a sector's start, so the first sector
+ * when the bytes start inside it and the last one go through sector, and those between straight to buffer, at most
+ * three calls. */
+static int
+_bytes_hooked(fad_t fad, uint32_t offset, uint8_t *buffer, uint32_t length, uint32_t count, uint8_t *sector)
+{
+    const uint32_t end = offset + length;
+
+    uint32_t i = 0;
     int ret;
 
-    if ((ret = cd_block_cmd_selector_reset(0, 0)) != 0) {
-        return ret;
-    }
-
-    if ((ret = cd_block_cmd_cd_dev_connection_set(0)) != 0) {
-        return ret;
-    }
-
-    if ((ret = cd_block_cmd_disk_play(0, fad, sector_count)) != 0) {
-        return ret;
-    }
-
-    uint32_t bytes_missing = length;
-
-    while (bytes_missing > 0) {
-        /* Wait until there's data ready */
-        while (cd_block_cmd_sector_number_get(0) == 0) {
-        }
-
-        /* One sector for each Get Then Delete Sector Data (0x63), however many are ready (#392, Sebastian Toyos,
-         * 01-12-2026). A SAROO answers the command with its first sector and loads the next ones from an interrupt
-         * while the SH-2 reads them, so an SH-2 that gets ahead reads old bytes with no error (docs/research.md;
-         * the race itself wasn't measured): codec/stream.h's reads take one sector each for the same reason. The
-         * whole file ready at once used to go in one command. */
-        const uint32_t bytes_to_read = (bytes_missing < CDFS_SECTOR_SIZE) ? bytes_missing : CDFS_SECTOR_SIZE;
-
-        /* Setup a transfer from CD buffer to buffer, then delete data
-         * from CD buffer */
-        if ((ret = cd_block_transfer_data(0, 0, buffer_ptr, bytes_to_read)) != 0) {
+    if (offset != 0) {
+        if ((ret = _read_hook(fad, sector, CDFS_SECTOR_SIZE)) != 0) {
             return ret;
         }
 
-        buffer_ptr += bytes_to_read;
-        bytes_missing -= bytes_to_read;
+        const uint32_t to = (count == 1) ? end : CDFS_SECTOR_SIZE;
+
+        (void)memcpy(buffer, sector + offset, to - offset);
+        buffer += to - offset;
+        i = 1;
+    }
+
+    if ((i + 1) < count) {
+        const uint32_t between = count - 1 - i;
+
+        if ((ret = _read_hook(fad + i, buffer, between * CDFS_SECTOR_SIZE)) != 0) {
+            return ret;
+        }
+
+        buffer += between * CDFS_SECTOR_SIZE;
+        i += between;
+    }
+
+    if (i < count) {
+        if ((ret = _read_hook(fad + i, sector, CDFS_SECTOR_SIZE)) != 0) {
+            return ret;
+        }
+
+        (void)memcpy(buffer, sector, end - (i * CDFS_SECTOR_SIZE));
     }
 
     return 0;
+}
+
+int
+cd_block_bytes_read(fad_t fad, uint32_t offset, void *buffer, uint32_t length, void *sector)
+{
+    assert(fad >= 150);
+    assert(buffer != NULL);
+    assert(length > 0);
+    assert(sector != NULL);
+    assert(((uintptr_t)sector & 1) == 0);
+
+    fad += offset / CDFS_SECTOR_SIZE;
+    offset %= CDFS_SECTOR_SIZE;
+
+    const uint32_t count = (offset + length + (CDFS_SECTOR_SIZE - 1)) / CDFS_SECTOR_SIZE;
+
+    if (_read_hook != NULL) {
+        return _bytes_hooked(fad, offset, (uint8_t *)buffer, length, count, (uint8_t *)sector);
+    }
+
+    int ret;
+
+    /* As cd_block_sector_read(), which read() called for each sector before #911. */
+    if ((ret = cd_block_cmd_sector_length_set(SECTOR_LENGTH_2048)) != 0) {
+        return ret;
+    }
+
+    return _range_read(fad, offset, (uint8_t *)buffer, length, count, (uint8_t *)sector);
 }
 
 static int

@@ -69,7 +69,8 @@ extern bool cd_block_initialized(void);
  * Janus uses them for a SAROO's switch to the console's own drive and back (saroo.h).
  */
 /// @brief Returned by cd_block_on() when the block shows no signature, raises no CMOK, its drive doesn't settle or
-/// Auth Device doesn't end, in its bound.
+/// Auth Device doesn't end, in its bound; and by cd_block_sectors_read() and cd_block_bytes_read() when a sector
+/// doesn't come in its bound (#911).
 #define CD_BLOCK_ERROR_TIMEOUT		(-0x110)
 
 /// @brief Holds the CD block: the SMPC's CDOFF.
@@ -211,6 +212,11 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
  * Read multiple sectors to a memory location. This function initialize and
  * spins the disk to retrieve data.
  *
+ * One Play for all the sectors, one Get Then Delete Sector Data for each (#392). Since #911 (Sebastian Toyos,
+ * 21-12-2026) a command the block answers with WAIT is asked again (#821), the wait for each sector is bounded (900
+ * fields, CD_BLOCK_ERROR_TIMEOUT), and output_buffer may be at an odd address. Of a length that isn't whole sectors,
+ * the last sector's first bytes only are written.
+ *
  * @param output_buffer Buffer where data will be recorded.
  * @param length        Length of buffer in bytes.
  * @param fad           FAD to start reading from.
@@ -225,6 +231,42 @@ extern int cd_block_sector_read(fad_t fad, void *output_buffer);
 /// 	return;
 /// @endcode
 extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length);
+
+/**
+ * Bytes of the sectors from fad, from offset on, with one Play for all the sectors they touch: what read() (fread())
+ * takes a file's bytes with (#911, Sebastian Toyos, 21-12-2026). Before it, read() played each sector alone, which is
+ * a seek a sector: 1,385 sectors read in one fread() took about 94 s on the native and over a minute on a console with
+ * a SAROO.
+ *
+ * The sectors whose bytes are all asked for go straight to buffer; the first, when the bytes start inside it, and the
+ * last go through sector, which ends holding the last one whole, so the next read of that sector needs no command.
+ * buffer may be at any address (cd_block_transfer_data() takes an odd one a byte at a time); sector at an even one.
+ * Every Get Then Delete Sector Data asks for one sector (#392); one the block answers with WAIT is asked again (#821);
+ * the wait for each sector is bounded (900 fields).
+ *
+ * While a read hook is set (cd_block_read_hook_set()) the hook reads instead, in at most three calls: the first
+ * sector into sector when the bytes start inside it, those between into buffer, the last into sector.
+ *
+ * @param fad    FAD of the file's first sector, or of any sector before the bytes.
+ * @param offset Where the bytes start, in bytes from fad's sector's start: may be past it.
+ * @param buffer Where the bytes go, length of them.
+ * @param length How many bytes, more than 0.
+ * @param sector A sector's room (CDFS_SECTOR_SIZE bytes, at an even address): on return 0, the last sector whole.
+ */
+/// @return 0 on success; CD_BLOCK_ERROR_TIMEOUT when a sector didn't come in its bound; else a CD block status, or
+///  the hook's error. After an error what buffer and sector hold is undefined.
+/// @chip CD block (Set Sector Length, Reset Selector, Set CD Device Connection, Play Disc, Get Sector Number, Get Then
+///  Delete Sector Data, End Data Transfer), VDP2 (TVSTAT or the V counter, the fields counted)
+///
+/// ### Example
+/// @code{.c}
+/// _Alignas(4) static uint8_t sector[CDFS_SECTOR_SIZE];
+/// uint8_t record[5000];
+/// // 5,000 bytes 1,234,567 bytes into the file whose first sector is fad
+/// if (cd_block_bytes_read(fad, 1234567, record, sizeof(record), sector) != 0)
+/// 	return;
+/// @endcode
+extern int cd_block_bytes_read(fad_t fad, uint32_t offset, void *buffer, uint32_t length, void *sector);
 
 /**
  * What reads the disc all the time, such as a sound that plays from it (codec/stream.h), shares the drive's one
