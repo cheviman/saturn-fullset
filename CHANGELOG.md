@@ -39,6 +39,12 @@ may still change between them, and each change is listed here. A stable interfac
   (`read()`, #911). Only `fread` and `fwrite` change. Programs pick it up when they are built with the new
   toolchain; the configurations are in `sdk/toolchain/janus-build-scripts/configs/sh2eb-elf`.
 
+### Fixed
+
+- **libjanus: `cpu_cache_line_purge()` and `cpu_cache_area_purge()` take a cache-through address** (#946). Given one
+  (`0x26...`) they wrote to the cache's address array and left the lines asked for in the cache; now both partitions'
+  addresses purge the same lines.
+
 ## 0.1.0 (20-12-2026)
 
 The first release: an SDK for the Sega Saturn that needs none of Sega's libraries, in one package per platform

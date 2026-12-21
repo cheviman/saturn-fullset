@@ -1,15 +1,15 @@
 /**
  *    Name:         main.c
- *    Description:  The SH-2 cache test disc (#237, #242, #243): in each case the slave reads X through its cache,
+ *    Description:  The SH-2 cache test disc (#237, #242, #243, #946): in each case the slave reads X through its cache,
  *                  the master changes X, and the slave reads it again after the case's step (none, a line purge, the
  *                  cache-through partition, clearing CE three ways, cpu_cache_disable, setting CE,
- *                  libyaul's area purge, Janus's area purge); then the slave reads its cache's four ways with
- *                  cpu_cache_data_way_read (the way read). It writes what the slave read to VDP2 VRAM, which
- *                  sdk/tests/sh2_cache.py reads, and shows each case against what the console must give, for a
- *                  console with no link (#1-#3).
- *    Version:      0.4.0
+ *                  libyaul's area purge, Janus's area purge, both purges by a cache-through address); then the
+ *                  slave reads its cache's four ways with cpu_cache_data_way_read (the way read). It writes what
+ *                  the slave read to VDP2 VRAM, which sdk/tests/sh2_cache.py reads, and shows each case against
+ *                  what the console must give, for a console with no link (#1-#3).
+ *    Version:      0.5.0
  *    Created:      27-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     21-12-2026 (0.5.0: the purges with a cache-through address, #946); 29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The cases and why each gives what it gives are in sh2_cache_test.h. The control (CMakeLists.txt,
@@ -35,11 +35,11 @@ _Static_assert(SH2_CACHE_TAG_MASK == CPU_CACHE_TAG_MASK, "sh2_cache_test.h's tag
 #if SH2_CACHE_CONTROL
 #define CHANGED_VALUE		SH2_CACHE_OLD
 #define WAY_LINES_LOADED	(SH2_CACHE_WAY_LINES - 1)
-#define VERSION			"sh2_cache 0.4.0 (#243) CONTROL"
+#define VERSION			"sh2_cache 0.5.0 (#946) CONTROL"
 #else
 #define CHANGED_VALUE		SH2_CACHE_NEW
 #define WAY_LINES_LOADED	SH2_CACHE_WAY_LINES
-#define VERSION			"sh2_cache 0.4.0 (#243)"
+#define VERSION			"sh2_cache 0.5.0 (#946)"
 #endif
 
 // X's two lines (sh2_cache_test.h): the area's line, then X's. volatile so that every read in the program is a
@@ -76,7 +76,9 @@ static const uint32_t _wants[SH2_CACHE_CASES] = {
 	[SH2_CACHE_OFF] = SH2_CACHE_OFF_WANTS,
 	[SH2_CACHE_ON_NEXT] = SH2_CACHE_ON_NEXT_WANTS,
 	[SH2_CACHE_AREA_OLD] = SH2_CACHE_AREA_OLD_WANTS,
-	[SH2_CACHE_AREA_PURGE] = SH2_CACHE_AREA_PURGE_WANTS
+	[SH2_CACHE_AREA_PURGE] = SH2_CACHE_AREA_PURGE_WANTS,
+	[SH2_CACHE_LINE_THROUGH] = SH2_CACHE_LINE_THROUGH_WANTS,
+	[SH2_CACHE_AREA_THROUGH] = SH2_CACHE_AREA_THROUGH_WANTS
 };
 
 static const char * const _names[SH2_CACHE_CASES] = {
@@ -89,7 +91,9 @@ static const char * const _names[SH2_CACHE_CASES] = {
 	[SH2_CACHE_OFF] = "cache off",
 	[SH2_CACHE_ON_NEXT] = "on next",
 	[SH2_CACHE_AREA_OLD] = "area old",
-	[SH2_CACHE_AREA_PURGE] = "area purge"
+	[SH2_CACHE_AREA_PURGE] = "area purge",
+	[SH2_CACHE_LINE_THROUGH] = "line thru",
+	[SH2_CACHE_AREA_THROUGH] = "area thru"
 };
 
 static uint32_t _record_first[SH2_CACHE_CASES];
@@ -334,6 +338,14 @@ _slave_entry(void)
 		cpu_cache_area_purge(AREA, SH2_CACHE_AREA_LEN);
 		_second = *X;
 		break;
+	case SH2_CACHE_LINE_THROUGH:
+		cpu_cache_line_purge((void *)THROUGH(X));
+		_second = *X;
+		break;
+	case SH2_CACHE_AREA_THROUGH:
+		cpu_cache_area_purge((void *)THROUGH(AREA), SH2_CACHE_AREA_LEN);
+		_second = *X;
+		break;
 	default:	// SH2_CACHE_NONE, and SH2_CACHE_ON_NEXT after its first read
 		_second = *X;
 		break;
@@ -427,9 +439,8 @@ _judge(uint32_t c, bool held)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #define PAGE_FIELDS		480	// 8 s at 60 Hz: the page is shown again, so a photo can be taken at any time
 #define FIRST_CASE_ROW		6
-#define CCR_ROW			(FIRST_CASE_ROW + SH2_CACHE_CASES + 1)
-#define OFF_CCR_ROW		(CCR_ROW + 1)
-#define HELD_ROW		(OFF_CCR_ROW + 1)
+#define CCR_ROW			(FIRST_CASE_ROW + SH2_CACHE_CASES)
+#define HELD_ROW		(CCR_ROW + 1)
 #define SUMMARY_ROW		(HELD_ROW + 2)
 #define WAY_ROW			(SUMMARY_ROW + 1)
 
@@ -462,8 +473,9 @@ _page(bool held, uint32_t ok, uint32_t bad, uint32_t open)
 		    _want_name(c), _judge(c, held));
 	}
 
-	dbgio_printf("[%u;1Hslave CCR %02lX (CE is bit 0)", CCR_ROW, (unsigned long)(_slave_ccr & 0xFFUL));
-	dbgio_printf("[%u;1Hoff read's CCR read-back %02lX", OFF_CCR_ROW, (unsigned long)(_off_ccr & 0xFFUL));
+	// One row for both: the page's 28 rows hold the twelve cases and the four ways.
+	dbgio_printf("[%u;1Hslave CCR %02lX, off read's read-back %02lX", CCR_ROW, (unsigned long)(_slave_ccr & 0xFFUL),
+	    (unsigned long)(_off_ccr & 0xFFUL));
 	if (held) {
 		dbgio_printf("[%u;1Hthe cache held X's line: yes", HELD_ROW);
 	} else {

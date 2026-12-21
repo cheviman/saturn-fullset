@@ -2554,12 +2554,14 @@ An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.
 other one wrote either reads it through the cache-through partition (`CPU_CACHE_THROUGH`, p.216) or purges the lines
 first: `cpu_cache_line_purge` for one line, `cpu_cache_area_purge` for an area, which purges every 16-byte line the
 area touches, from the one that holds its first byte to the one that holds its last, wherever in a line it starts
-(#237), and `cpu_cache_purge` for the whole cache. The check, [`tests/sh2_cache`](tests/sh2_cache): in each case the
+(#237), and `cpu_cache_purge` for the whole cache. The two that take an address take the cached one or the
+cache-through one (#946). The check, [`tests/sh2_cache`](tests/sh2_cache): in each case the
 slave reads X through its cache, the master changes X through the cache-through partition, and the slave reads it
 again after the case's step: none (the old value: the control that the cache held the line), a line purge, the
 cache-through partition, its cache off (the new value), and an area 8 bytes into the line before X's, 16 bytes long,
 purged with libyaul's count (one line, so the old value; kept in the disc as the control) and with Janus's (two
-lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
+lines, the new value); since 0.5.0 the line and the area purged by their cache-through address too (the new value; the
+old one before #946). The disc shows each case against the console on the screen, green when every case is as the
 console must give, red when one is not, yellow when the rest are open. htmlsaturn caches instruction fetches only,
 so there the cases that need the cache to hold the line are open and the two counts show the same; the native's
 cache holds data since #116 and gives every case the console gives, OFF_NEXT's old value included (a CCR write

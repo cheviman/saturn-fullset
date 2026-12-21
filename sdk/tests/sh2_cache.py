@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 Name:         sh2_cache.py
-Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237, #242, #243): in each case the slave
-              reads X through its cache, the master changes X, and the slave reads it again after the case's step;
-              then the slave reads its cache's four ways with cpu_cache_data_way_read. This script checks each case's
-              two reads, and each way's entry 0, against what the console must give.
-Version:      0.4.4
+Description:  Builds sdk/tests/sh2_cache and runs its disc on the emulator (#237, #242, #243, #946): in each case
+              the slave reads X through its cache, the master changes X, and the slave reads it again after the
+              case's step; then the slave reads its cache's four ways with cpu_cache_data_way_read. This script checks
+              each case's two reads, and each way's entry 0, against what the console must give.
+Version:      0.5.0
 Created:      27-11-2026
-Modified:     16-12-2026 (0.4.4: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.5.0: the purges with a cache-through address, #946),
+              16-12-2026 (0.4.4: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.3: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -17,6 +18,9 @@ cache-through partition reaches memory (p.216), so each case's second read is ol
 (sh2_cache_test.h). The case that tells the two area purges apart, an area that starts 8 bytes into the line before
 X's, gives the old value with libyaul's count (AREA_OLD, kept in the disc as the control) and the new one with
 Janus's (AREA_PURGE).
+
+LINE_THROUGH and AREA_THROUGH (#946) purge by a cache-through address: the new value, as LINE's and AREA_PURGE's.
+Before the fix the purges wrote to the cache's address array and both gave the old one.
 
 The cases whose old value needs the cache to hold X's line (NONE, OFF_NEXT and AREA_OLD) are judged only when the
 record shows it did (NONE old and THROUGH new) and are open otherwise: htmlsaturn caches instruction fetches only, so
@@ -73,7 +77,7 @@ FRAMES = 1380
 
 # The cases, in sh2_cache_test.h's order, by the names of its SH2_CACHE_<case> defines.
 CASES = ["NONE", "LINE", "THROUGH", "OFF_NEXT", "OFF_NOPS", "OFF_READ", "OFF", "ON_NEXT", "AREA_OLD",
-	"AREA_PURGE"]
+	"AREA_PURGE", "LINE_THROUGH", "AREA_THROUGH"]
 
 
 def read_header(header, prefix="SH2_CACHE_"):
@@ -251,7 +255,7 @@ def main():
 
 		held, rows = judge(h, record)
 		for case, first, second, wants, verdict in rows:
-			print(f"{verdict:5} {case:10} first 0x{first:08X} second 0x{second:08X} wants 0x{wants:08X}")
+			print(f"{verdict:5} {case:12} first 0x{first:08X} second 0x{second:08X} wants 0x{wants:08X}")
 		print(f"slave CCR 0x{record[h['SH2_CACHE_W_SLAVE_CCR']] & 0xFF:02X}; off read's CCR read-back "
 			f"0x{record[h['SH2_CACHE_W_OFF_CCR']] & 0xFF:02X}; the cache held X's line: "
 			+ ("yes" if held else "no, so the cases that need it are open (#116)"))
