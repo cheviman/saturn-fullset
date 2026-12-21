@@ -6,9 +6,11 @@
 #               check is janus framecheck's (tools/frame/framecheck.c, #658), the one janus check runs in a project
 #               outside this repository, so htmlsaturn's frame.mjs, the native chevoz_headless and an SDK user's
 #               disc are judged alike. Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.4.0
+# Version:      0.4.1
 # Created:      22-11-2026
-# Modified:     16-12-2026 (0.4.0: the tests run the native's own drive, the console's, and count from its boot, #832),
+# Modified:     21-12-2026 (0.4.1: the headless's stamp checked against emu/, whose root its paths start at since
+#               cheviman/saturn-chevoz#300),
+#               16-12-2026 (0.4.0: the tests run the native's own drive, the console's, and count from its boot, #832),
 #               16-12-2026 (0.3.0: the native's drive, --drive or [emulator] drive, ode for the tests until #832, #634),
 #               13-12-2026 (0.2.1: a warning when the native wasn't built from this tree's emu/, #748),
 #               12-12-2026 (0.2.0: expected.json read and the frame checked by janus framecheck, #658),
@@ -297,7 +299,8 @@ def resolve_run(args):
 # The native another tree built (#748): a worktree's emulator.ini, copied from main's, named main's headless of 01-12,
 # and clocks.py failed 6 of 28 with nothing saying the emulator was older than the tree. emu/CMakeLists.txt writes
 # chevoz_headless.sources beside the headless (tools/cmake/sources_stamp.cmake): every file it was compiled from with
-# its SHA-256, checked here against this tree. A warning and not an error: an A/B of two emulator builds runs an
+# its SHA-256, checked here against this tree's emu/. Its paths start at chevoz's own root, since chevoz builds with no
+# saturn-fullset beside it (cheviman/saturn-chevoz#300). A warning and not an error: an A/B of two emulator builds runs an
 # older one on purpose. Once per headless and process, under a lock, as the slow checks resolve from threads (#612).
 _stale_checked = set()
 _stale_lock = threading.Lock()
@@ -317,7 +320,7 @@ def warn_stale_native(path):
 		if key in _stale_checked or not (_REPO / "emu" / "CMakeLists.txt").is_file():
 			return []
 		_stale_checked.add(key)
-		problems = sources_stamp.check(native_stamp(path), _REPO)
+		problems = sources_stamp.check(native_stamp(path), _REPO / "emu")
 		if problems:
 			print("WARNING %s wasn't built from this tree's emu/ (#748), its results may be another emulator's: %s"
 				% (path, sources_stamp.describe(native_stamp(path), problems)), file=sys.stderr, flush=True)
