@@ -5,9 +5,10 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.6.0
+ *    Version:      0.6.1
  *    Created:      22-11-2026
- *    Modified:     21-12-2026 (0.6.0: row 41 not run, chevoz#43), 30-11-2026
+ *    Modified:     21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (US Model 2, SAROO 0.9; docs/decisions.md): case 40 hung the console, so
@@ -66,6 +67,11 @@
  *    to row 39 the console reset, on the third run that died past pages 4-5, so pages 1-3 were never drawn. Row 41 is
  *    not run, as row 40 isn't, so the run can end and every page be photographed. //? Why it kills the console is
  *    still not known; it gets its own disc once pages 1-3 are read.
+ *
+ *    0.6.1, after 0.6.0 on the console (21-12-2026, pages 4 and 5 as before): it still died after them, so row 41
+ *    is not the only one, or not the one. sh2_exceptions_step (CMakeLists.txt, SH2_EXC_STEP) is the same disc that
+ *    holds each row's marker on the screen for STEP_FRAMES before running it, from row 39 on: the last marker a
+ *    video shows is the row that kills the console. sh2_exceptions itself runs as 0.6.0 did.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -168,13 +174,23 @@
 #ifndef SH2_EXC_CONTROL
 #define SH2_EXC_CONTROL		0
 #endif
+#ifndef SH2_EXC_STEP
+#define SH2_EXC_STEP		0
+#endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.0 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.1 CONTROL"
+#elif SH2_EXC_STEP
+#define VEC_TRAPA_EXPECTED	VEC_TRAPA
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.1 STEP"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.0"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.1"
 #endif
+
+// The step disc (0.6.1): how long each row's marker stays on the screen before the row runs, from row 39 on. Two
+// seconds at 60 Hz, for a video at any frame rate, or a photo, to read it.
+#define STEP_FRAMES		120
 
 // The checksum's rotation: each word is XORed into the sum rotated left by 5.
 #define SUM_ROTATE		5
@@ -949,6 +965,15 @@ main(void)
 			dbgio_printf("\x1b[%u;%uH%02u>", row, col, (unsigned int)c->id);
 		}
 		_screen_flush();
+
+#if SH2_EXC_STEP
+		// The step disc: the row about to run, held, so the last one a video shows is the row that killed the console.
+		if (c->id >= MIS_RUN_BEFORE) {
+			dbgio_printf("\x1b[%u;%uHSTEP: ROW %02u NEXT", SUM_ROW, LEFT_COL, (unsigned int)c->id);
+			_screen_flush();
+			vdp2_tvmd_vblank_in_next_wait(STEP_FRAMES);
+		}
+#endif
 
 		if ((c->flags & F_SKIP) != 0) {
 			r->mark = ' ';
