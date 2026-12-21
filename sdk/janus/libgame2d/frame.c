@@ -4,7 +4,7 @@
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
  *    Version:      0.8.2
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.8.2: the erase polygon by __draw_list_box_add, #929);
+ *    Modified:     21-12-2026 (0.8.2: the back gradient filled when its colours change, #929);
  *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
  *                  12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
@@ -92,6 +92,10 @@ static Color _gradient_bottom;
 static rgb1555_t _gradient[GAME_HEIGHT];
 static rgb1555_t _gradient_shown[GAME_HEIGHT];
 static bool _gradient_shown_on;
+// The colours _gradient holds, which a game keeps from one frame to the next: it is filled again when they change
+// (#929). A colour has its MSB set (__game2d_color_check), so 0 is none.
+static Color _gradient_filled_top;
+static Color _gradient_filled_bottom;
 
 // The colour the back screen never had: a clearBackground after a gradient writes its colour again.
 #define BACK_NONE		0x0000
@@ -370,7 +374,11 @@ endFrame(void)
 		const rgb1555_t top = { .raw = _gradient_top };
 		const rgb1555_t bottom = { .raw = _gradient_bottom };
 
-		back_gradient_fill(_gradient, GAME_HEIGHT, top, bottom);
+		if ((_gradient_filled_top != _gradient_top) || (_gradient_filled_bottom != _gradient_bottom)) {
+			back_gradient_fill(_gradient, GAME_HEIGHT, top, bottom);
+			_gradient_filled_top = _gradient_top;
+			_gradient_filled_bottom = _gradient_bottom;
+		}
 		if (!_gradient_on) {
 			vdp2_scrn_back_buffer_set(GAME_GRADIENT_VRAM, _gradient, GAME_HEIGHT);
 			_gradient_on = true;
