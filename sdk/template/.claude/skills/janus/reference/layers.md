@@ -2,9 +2,9 @@
 	Name:         layers.md
 	Description:  Janus's libraries by layer (high, middle, low), when to use each, how a project takes one and where
 	              its header is (#52)
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     21-12-2026 (0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -21,7 +21,7 @@ being the folder `.mcp.json`'s command is in.
 | layer | library | `LIBRARIES` | header | what it is for |
 |---|---|---|---|---|
 | high | libgame2d | `game2d` | `game2d/game2d.h` | a 2D game in plain calls: `initGame`, `clearBackground`, `drawRectangle`, `drawLine`, `drawCircle`, `drawText`, `drawSprite*`, `drawTileMap`, `drawRotationMap`, `endFrame`; `isButtonDown/Pressed/Released`, actions; `loadSound`/`playSound`, `loadMusic`/`playMusic`; animations, cameras, tile maps, collisions, scenes, windows |
-| middle | liblayer2d | `layer2d` | `layer2d/*.h` | the 2D machinery: the VDP1 command list (`draw_list.h`: sprites, polygons, polylines, lines), sprite formats and VRAM (`sprite_vram.h`, `vram_pool.h`), scroll planes (`scroll_plane.h`), rotation planes (`rotation_plane.h`), VRAM banks and cycle patterns (`plane_banks.h`), fades, windows, line effects, text |
+| middle | liblayer2d | `layer2d` | `layer2d/*.h` | the 2D machinery: the VDP1 command list (`draw_list.h`: sprites, polygons, polylines, lines), sprite formats and VRAM (`sprite_vram.h`, `vram_pool.h`, `texture_cache.h` for textures loaded as they are drawn), scroll planes (`scroll_plane.h`), rotation planes (`rotation_plane.h`), VRAM banks and cycle patterns (`plane_banks.h`), fades, windows, line effects, text |
 | middle | libmic3d | `mic3d` | `mic3d/mic3d.h` | 3D: camera, meshes and models, lights, depth cueing, Gouraud shading, the VDP1 commands they become, work shared with the slave SH-2 |
 | middle | gamemath | (in libjanus) | `janus/gamemath/*.h` | fixed point (`fix16`), vectors, matrices, quaternions, trig tables, colour conversions, on the SH-2's multiplier and divider |
 | middle | libtask | `task` | `task/task_list.h` | a frame's list of tasks, each with its own memory, and a pool of work blocks; nothing is malloc'd |

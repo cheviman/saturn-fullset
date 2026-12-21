@@ -17,7 +17,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -3627,7 +3627,7 @@ needs and never places it by address:
 |---|---|---|---|
 | High work RAM | 1 MB at `0x06000000` (`HWRAM`) | the program from `0x06004000`, the stacks below it (the master's 8,704 bytes down from `0x06004000`, the slave's 4,096 down from `0x06001E00`: "The stacks and their guard"), its own 40 KB pool | `malloc` and its family, from the program's end to the RAM's |
 | Low work RAM | 1 MB at `0x00200000` (`LWRAM`) | nothing, but the sections a program places there ("A program larger than high work RAM") | `lwram_malloc`, `lwram_memalign`, `lwram_realloc`, `lwram_free` (`<mm/lwram.h>`), after those sections |
-| VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region |
+| VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region, `texture_cache` for textures loaded as they are drawn |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it | `scsp_sound_sample_load` and the streams, after the driver |
@@ -4354,6 +4354,23 @@ each must be caught ([`tests/sprite_vram/sprite_vram_test.c`](tests/sprite_vram/
 cmake -S sdk/tests/sprite_vram -B build/sprite_vram
 cmake --build build/sprite_vram --config Release
 ctest --test-dir build/sprite_vram -C Release --output-on-failure
+```
+
+The check of the 2D layer's texture cache (liblayer2d's `texture_cache`, #904), built alone on the PC: random
+workloads of finds, adds, removes and clears over regions of 4 KB to the whole texture partition, 8 to 512 records
+and 1 to 3 kept frames, checked after every call against the test's own list of what the cache holds. No texture
+may lie over another, off 20H bytes (CMDSRCA's boundary, ST-013-R3 §6.5, p. 103) or past its region's end; a texture
+used by one of the kept frames may never be evicted; nothing may be evicted while a gap and a record are free; an
+add may fail only when evicting every evictable texture would leave no gap that fits or no record, and then evicts
+nothing; and the counts must be the test's. Its controls build copies of the cache with one line changed, a texture
+of the frame before taken as evictable, a gap one unit short taken as fitting, and no eviction for room, and each
+must be caught by its own check ([`tests/texture_cache/texture_cache_test.c`](tests/texture_cache/texture_cache_test.c)).
+`LIBLAYER2D` points it at another copy of the layer:
+
+```
+cmake -S sdk/tests/texture_cache -B build/texture_cache
+cmake --build build/texture_cache --config Release
+ctest --test-dir build/texture_cache -C Release --output-on-failure
 ```
 
 The check of the 2D layer's VDP2 banks and cycle patterns (liblayer2d's `plane_banks`, #123): for every

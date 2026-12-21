@@ -848,6 +848,20 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   Janus's VBLANK-IN DMA queue;
   whether one can land under a frame the VDP1 is still drawing is `//?` until the console says
   (#1-#3).
+- **Textures loaded as they are drawn: liblayer2d's `texture_cache`** (21-12-2026, #904). A game whose pictures
+  don't fit in VDP1 VRAM at once (OutRunners' race: 2 to 6 MB, 53 to 248 KB a frame) keeps the ones it drew lately
+  and loads the others when a frame needs them. The cache places textures of any size in a region the program gives,
+  keyed by three words of the program's, and writes nothing to VRAM. It places in units of 20H, not 8: CMDSRCA is
+  the address / 8 with its low 2 bits 0 (ST-013-R3 §6.5, p. 103, #352 above), and `draw_list_sprite_add` asserts
+  it; the brief that asked for the cache said 8, and the manual's page wins. A texture used by one of the last
+  `kept_frames` frames (2 by default: the list being built and the one the VDP1 draws) is kept, since the VDP1 may
+  be reading it and its address is in a command table; the kept ones are never moved. An add takes the smallest gap
+  that fits; when none does, it evicts the oldest evictable textures until the room one leaves joins its neighbours'
+  into a gap that fits. Before evicting anything it checks that evicting every evictable texture would make room,
+  so an add that fails evicts nothing: OutRunners' provisional cache evicted until none was left and then failed,
+  emptying the cache of everything the next frames could have found. The books are three lists over records the
+  program gives in work RAM (no malloc), so either SH-2 can run it. #700's libmic3d residency can add its value by
+  coverage and its upload cap over the same placement.
 - **Tile sets and sprite sheets are our own code, not satconv** (Sebas, 20-11-2026, #129). libyaul's satconv
   (Nathan Misner) already converts BMP sprites, tiles and maps, but it is GPLv3 and the SDK is MIT, and Janus
   leaves it out for that (`sdk/janus/README.md`). satasset writes the formats from the hardware's own (the VDP
