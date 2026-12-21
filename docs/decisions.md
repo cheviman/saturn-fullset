@@ -13124,6 +13124,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - `//?` **Not measured:** the console (the run sheet is in `sdk/README.md`); whether the console's own block answers
   WAIT to a read's 0x63 while the drive plays (#821, #834); Linux and macOS.
 
+### picolibc is built with fast-bufio (#917, 21-12-2026)
+
+- **The question:** after #911, `read()` takes a call's sectors with one Play, but picolibc's `fread` still reached
+  it 512 bytes at a time and took each byte through `getc`, about 186 cycles a byte. The OutRunners port reads its
+  sprites' pictures with `fseek` and `fread` in the middle of a race, up to about 250 KB in a frame.
+- **Decided:** the three `sh2eb-elf` configurations build picolibc 1.8.12 with `-Dfast-bufio=true`. It is picolibc's
+  own option, not a change of ours to its code. With it, `fread` and `fwrite` of a buffered file copy whole runs
+  from and to the 512-byte buffer, and hand the rest of a request to `read()` and `write()` whole when it is 512 bytes
+  or more. `fwrite` keeps the byte path for a line-buffered stream. Only `fread.c` and `fwrite.c` read the option.
+  A program picks it up when it is built with the rebuilt toolchain.
+- **Measured** with the Windows toolchain rebuilt from this configuration (WSL, 2166 s):
+  - Its configuration differs from the toolchain it replaces in that line alone. In both multilibs' `libc.a`, only
+    `fread` and `fwrite` differ in code (`objdump -d` of all 1,033 members).
+  - The SDK builds with it (5,881 steps). Of its 745 programs, the music sample's three link `fread`, and none link
+    `fwrite`.
+  - `file_reads.py` says `picolibc fast-bufio: yes`. Every read gives the pattern and the model's Plays.
+  - On the native's ODE drive, the whole 2,834,640-byte file takes 9,240.9 ms in 1 Play (36,923 ms and 1,385 Plays
+    before), with a 39.1 ms median at the 8 places (88.8 ms before). These are the figures of the experiment that
+    linked fast-bufio's `fread` into the test, to the tenth of a millisecond.
+  - On the console's drive, the whole file takes 9,367.8 ms in 1 Play (184,675 ms and 1,385 Plays before), with a
+    188.9 ms median at the places (466.6 ms before).
+  - `file.py`, `long_names.py`, `music_sample.py` (the disc and both controls), `cd_load.py`, `audio_stream.py` and
+    `saroo_cd.py` pass with it.
+- **macOS:** the toolchain rebuilt from `native-macos.config` on the Intel Mac (4,616 s). The SDK built with it gives
+  the same 691 `A.BIN` files as Windows's, byte for byte, and `file_reads.py` gives the same figures on the native's
+  ODE drive (9,240.9 ms, 1 Play, both discs PASS).
+- `//?` **Not measured:** the console (`sdk/README.md`'s run sheet reads `hook calls 3` from this toolchain). Linux's
+  toolchain is not rebuilt here; CI builds it from the configuration.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

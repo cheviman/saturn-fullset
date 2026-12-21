@@ -32,6 +32,12 @@ may still change between them, and each change is listed here. A stable interfac
 - **libjanus: `cd_block_sectors_read()` asks again for a sector the CD block answers WAIT to, and gives up after
   900 fields** with `CD_BLOCK_ERROR_TIMEOUT` (#911, #821). Before, a WAIT ended the read with an error and a drive
   that never had the sector hung it. It also takes a destination at an odd address.
+- **The `sh2eb-elf` toolchain: picolibc built with fast-bufio** (#917). Its `fread` and `fwrite` of a buffered file
+  copy whole runs from and to the 512-byte buffer and hand a request of 512 bytes or more to `read()` and `write()`
+  whole; before, every byte went through `getc` or the stream's `put` (about 186 CPU cycles a byte on the native),
+  and `fread` refilled the buffer with a `read()` of 512 bytes. A 2.8 MB `fread` from the disc is one Play
+  (`read()`, #911). Only `fread` and `fwrite` change. Programs pick it up when they are built with the new
+  toolchain; the configurations are in `sdk/toolchain/janus-build-scripts/configs/sh2eb-elf`.
 
 ## 0.1.0 (20-12-2026)
 

@@ -19,20 +19,24 @@ came out identical byte for byte with either, `sh2eb-elf` and `m68k-elf` (24-11-
 | gdb | 16.3 | same |
 | libc | picolibc 1.8.12 (libc, libm), libstdc++ and libsupc++ against it | same |
 
-**The C library** (#48) is picolibc, crosstool-ng's `CT_LIBC_PICOLIBC`, with the symbols `ct-ng olddefconfig`
-gives it copied into the configurations as text, and two changes of ours. `-Denable-malloc=false`
-(`CT_LIBC_PICOLIBC_EXTRA_CONFIG_ARRAY`): the allocator is Janus's TLSF, so picolibc's own, over `sbrk`,
-is left out rather than linked beside it. And `--enable-cxx-flags` goes from `CT_CC_GCC_EXTRA_CONFIG_ARRAY`:
-it came without its value, which mattered to nothing while libstdc++ wasn't built, and libstdc++'s
-configure stops on it ("--enable-cxx-flags needs compiler flags as arguments"). The rest is picolibc's
-default: tinystdio (no malloc in `printf`), `double` the default `printf` format, and `errno` and the
-rest of its state thread-local, which on the SH is at GBR, so a program sets GBR on each CPU before its
-first call. The multilib `-m2 -mb` takes is the default folder (`.`). libstdc++ is the hosted one: its
-headers refuse `-ffreestanding` ("This header is not available in freestanding mode."). Until Janus
-links it, the SDK builds as before with it: its 245 program binaries came out the same byte for byte
-with and without picolibc in the toolchain (24-11-2026, Linux), and the same on Windows with the
-Windows-hosted one. It took 874 s to build on Linux and 1631 s for Windows (32 threads), and the Windows
-one is 236 MB.
+**The C library** (#48) is picolibc, crosstool-ng's `CT_LIBC_PICOLIBC`, with the symbols `ct-ng olddefconfig` gives
+it copied into the configurations as text, and three changes of ours. `-Denable-malloc=false`
+(`CT_LIBC_PICOLIBC_EXTRA_CONFIG_ARRAY`): the allocator is Janus's TLSF, so picolibc's own, over `sbrk`, is left out
+rather than linked beside it. `-Dfast-bufio=true` (the same variable, #917): picolibc's `fread` and `fwrite` of a
+buffered file (`fwrite` not of a line-buffered one) then copy whole runs from and to the buffer and hand the rest of
+a request to `read` and `write` whole when it is the buffer's size or more (512 bytes, `BUFSIZ`); without it, its
+default, they take every byte through `getc` and the stream's `put`, and a big `fread` of a disc file reached
+Janus's `read` 512 bytes at a time: 1,385 Plays and 36.9 s for a 2.8 MB file on the native, 9.2 s and one Play with
+it (#911, `docs/decisions.md`). The option changes `fread.c` and `fwrite.c` alone. And `--enable-cxx-flags` goes
+from `CT_CC_GCC_EXTRA_CONFIG_ARRAY`: it came without its value, which mattered to nothing while libstdc++ wasn't
+built, and libstdc++'s configure stops on it ("--enable-cxx-flags needs compiler flags as arguments"). The rest is
+picolibc's default: tinystdio (no malloc in `printf`), `double` the default `printf` format, and `errno` and the
+rest of its state thread-local, which on the SH is at GBR, so a program sets GBR on each CPU before its first call.
+The multilib `-m2 -mb` takes is the default folder (`.`). libstdc++ is the hosted one: its headers refuse
+`-ffreestanding` ("This header is not available in freestanding mode."). Until Janus links it, the SDK builds as
+before with it: its 245 program binaries came out the same byte for byte with and without picolibc in the toolchain
+(24-11-2026, Linux), and the same on Windows with the Windows-hosted one. It took 874 s to build on Linux and 1631 s
+for Windows (32 threads), and the Windows one is 236 MB.
 
 **Why not the newest GCC:** the configuration is the one libyaul builds and tests with. The SH
 backend is still in GCC 16 and in master (checked 17-11-2026), but it still uses the old `reload`
