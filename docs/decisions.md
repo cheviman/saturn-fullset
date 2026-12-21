@@ -7133,6 +7133,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     it falls in, up to a line (53 ticks) late, as every SMPC command's end does (#454). A line after the switch
     overwrote the batch's time with `SMPC_LATENCY_CMD` once the only batch had closed the phase; it now asks IREG1's
     PEN. The save state is version 19 (the time from V-BLANK-OUT to the first batch).
+  - **The end at its own cycle (cheviman/saturn-chevoz#171, 21-12-2026)** left every case counted from the command 5
+    ticks late: the disc reads the FRT in its interrupt handler, a path of 162-164 cycles on the native, which the
+    console's figures hold too. The native's times are the console's less it (`SMPC_PERIPH_AT_ONCE_US` 435.1,
+    `SMPC_PERIPH_OPTIMIZED_AT_ONCE_US` 447.0, `SMPC_PERIPH_COLLECT_US` 304.2, centred on 1484-1491 from COMREG), and
+    intback_display reads 370-371 at lines 16 and 112, 381 at 222, 1487-1488 16 lines into V-BLANK (OPE 1), the OPE 0
+    cases inside their ranges but 16 lines into V-BLANK (12348-12350, the `//?` above). The path is the native's
+    SH-2 and bus: not measured apart on the console.
   - `//?` (#826's console run did see one, after an unanswered INTBACK: its entry below, and #839):
     the manual's optimization measures a first collection unoptimized and places the next ones (p.56); every
     INTBACK of the disc, its first included, answered at the optimized point, so the native has no first
@@ -12458,6 +12465,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   control's day of the week reads 5, the one sent, while the date it reads, 06-12-2026, is a Sunday (0): the SMPC
   keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
   Not run on Linux or macOS.
+- **The native keeps it** since cheviman/saturn-chevoz#269 (21-12-2026), and `smpc_settime.py` 0.1.3 checks the
+  control's day of the week is 5: 8 of 8 on chevoz's branch `claude/r16-smpc-60fb3c`, 1 of 8 wrong (0) on chevoz 1d14c11.
 
 ### INTBACK may go out at V-BLANK-IN: ST-169-R1 p. 56 holds, p. 17's 300 us hold doesn't (#744, 13-12-2026)
 
@@ -12473,6 +12482,11 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   about 36 us later when the command lands on its V-BLANK-IN. The native takes 911-987 ticks wherever it lands:
   an emulator issue. Only these three points were measured, not the rest of the field. `time.c` keeps its 300 us
   wait after a V-BLANK-IN seen: not needed, not wrong.
+- **The native since cheviman/saturn-chevoz#270 (21-12-2026, with #171's end at its own cycle):** the status 259.6
+  us (the console's middle less the disc's own poll path, 31 cycles on the native), and the SMPC busy 44.8 us from
+  V-BLANK-IN, an INTBACK landing in that span starting its status when it ends (the console's 16-tick spread there
+  follows where the write lands). The disc reads -300us 873-880, VBI 998-1012, +600us 873-880: VBI inside, the others
+  within 3 ticks, the native's poll of IST taking about 4 ticks a pass where the console's spread says 2 at most.
 
 ### A 3D pad answers as a standard pad in digital mode, ID 16H with 6 bytes in analog mode (#747, 13-12-2026)
 
