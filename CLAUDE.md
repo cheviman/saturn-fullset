@@ -86,22 +86,23 @@ Windows, Linux and macOS build and pass the tests on every change. Nothing that 
 paths with `/`, no names that differ only in case, line endings fixed by `.gitattributes`, no build
 step that needs bash or PowerShell.
 
-## A ROUND'S JOIN CHECKS WHAT THE ROUND CHANGED, NOT THE WHOLE LIST
+## THE HEAVY TESTS RUN ONCE, AT THE CLOSE OF THE WORK SESSION
 
-Since 09-12-2026 (Sebas: "quise hacer una sesión de 10 tickets, para cubrir ponele 30 en el día, y me metiste 24
-horas de testing"; "me reventaste la máquina"). A round is about ten tickets and there are about three a day. The
-whole list, README's check plus every round's own tests, takes about 11.5 h per platform. In round s484 that was 143
-steps that build their own programs (471 min), 211 that only run build/sdk's programs in the emulator (194 min) and
-the builds.
+Since 21-12-2026 (Sebas: "porque tarda mucho los test"; "hagamos que la prueba sea como cierre de la sesion de
+trabajo"). In round emu-r16 three round sessions each ran every SDK disc against the same reference headless (about
+two hours each, the reference run three times over) and held the heavy queue's three slots, so a fourth waited over
+an hour. Before that, since 09-12-2026 (Sebas: "me metiste 24 horas de testing"), each round's join ran what the round
+changed; the whole list, README's check plus every round's own tests, takes about 11.5 h per platform.
 
-- **The join builds on every platform and hashes every program.** That build and these runs are what "pass the
-  tests on every change" (THREE PLATFORMS) means for a round.
-- **It runs only what the round can change:**
-  - the emulator checks whose programs' hashes changed: the same program on the same emulator gives the same
-    result;
-  - the round's own tests and the C++ checks;
-  - the checks that build their own programs, for the libraries and files the round touched.
-  Linux runs the build, the hashes and those self-building checks.
+- **A round session writes, commits and runs only short controls**: the one control each fix needs before its
+  commit, minutes long and without the heavy queue. It builds no SDK. Its report says what the close must check:
+  the programs or games, the frames, and the result each must give.
+- **A round's join merges, builds and runs the C++ checks (ctest)**, and stays local.
+- **The close of the work session runs the heavy tests once**, over everything the session joined: the build on
+  every platform, every program's hashes against the reference (the reference run once), the games A/B, and each
+  check the rounds asked for. Linux runs the build, the hashes and the self-building checks of what was touched.
+  That is what "pass the tests on every change" (THREE PLATFORMS) means for a work session. What passes is pushed
+  and its issues closed; what fails goes back to its issue.
 - **The whole list is not run by default.** It runs when Sebas asks for it, and it never holds up a push.
 - **A run that takes over an hour is announced with its estimate** before it is launched.
 - **What makes the whole list shorter is tracked in three issues:** #612 (threads), #621 (stop a run on the
@@ -121,7 +122,9 @@ the builds.
 
 **Commits and pushes don't wait for Sebas's go-ahead** (since 23-11-2026, he asked not to be asked in
 this project): a change is committed and pushed once it is verified (build, tests and the measurements
-its commit message states), one change at a time. What wasn't measured is said in the commit message.
+its commit message states), one change at a time. A round's commits are pushed after the close of the work
+session's tests (THE HEAVY TESTS RUN ONCE, AT THE CLOSE OF THE WORK SESSION). What wasn't measured is said in the
+commit message.
 
 ## STYLE
 
