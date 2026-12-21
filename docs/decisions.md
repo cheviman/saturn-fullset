@@ -12458,6 +12458,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   control's day of the week reads 5, the one sent, while the date it reads, 06-12-2026, is a Sunday (0): the SMPC
   keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
   Not run on Linux or macOS.
+- **The native keeps it** since cheviman/saturn-chevoz#269 (21-12-2026), and `smpc_settime.py` 0.1.3 checks the
+  control's day of the week is 5: 8 of 8 on chevoz's branch `claude/r16-smpc-60fb3c`, 1 of 8 wrong (0) on chevoz 1d14c11.
 
 ### INTBACK may go out at V-BLANK-IN: ST-169-R1 p. 56 holds, p. 17's 300 us hold doesn't (#744, 13-12-2026)
 

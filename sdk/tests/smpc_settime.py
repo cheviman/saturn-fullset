@@ -3,9 +3,10 @@
 Name:         smpc_settime.py
 Description:  The disc's SETTIME parameters against ST-169-R1, on the native emulator: builds sdk/tests/smpc_settime,
               runs it with sci_project.run_disc until "done", and checks the lines the disc printed on the master's SCI.
-Version:      0.1.2
+Version:      0.1.3
 Created:      13-12-2026
-Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.1.3: the control's day of the week checked, 5 as the console, cheviman/saturn-chevoz#269),
+              16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
               13-12-2026
               13-12-2026 (0.1.1: the console's day of the week in the info line, #749)
 Author:       Sebastian Toyos
@@ -21,7 +22,8 @@ Why it is built this way (#749): the reference is ST-169-R1, not the disc's own 
 - The control sets the same date with the parameters as before #749 (the day in IREG2's bits 7-4, the day of the week
   in IREG3): IREG2 5CH and IREG3 06H, so it must read day 06, which is not the set's day. Which day of the week it
   gives back, 5 (kept as set) or 0 (counted from the date, a Sunday), the manual doesn't say: the console keeps it
-  (5, 13-12-2026), the native counts it (0). An info line shows it; it is not checked until the native keeps it.
+  (5, SAROO, 13-12-2026), so it must read 5 (cheviman/saturn-chevoz#269; the native counted it from the date, 0,
+  before it).
 - The restore puts the time the clock had back, plus the seconds the disc took, through smpc_rtc_time_bcd_to: the
   date read after it must be the original's (the disc takes under a second on the native). Before #749 that
   conversion put the year's BCD digits in reverse order (1996 became 6991), which this check fails on.
@@ -51,6 +53,8 @@ TICKED_SECONDS = 57
 
 # The control's parameters as before #749: IREG2 5CH, IREG3 06H, so day 06 (the module docstring says why).
 CONTROL_DAY = "06"
+# The day of the week the control sends in IREG2's bits 7-4, which the console gives back (cheviman/saturn-chevoz#269).
+CONTROL_WEEKDAY = "5"
 
 # SETTIME's code, ST-169-R1 p. 46.
 OREG31 = "16"
@@ -77,10 +81,7 @@ def check(lines, times):
 	checks = 0
 	text = [line.strip() for line in lines]
 
-	# The control's day of the week, info only.
 	control = times.get("control")
-	control_wd = control[3] if control is not None else "?"
-	print(f"  control's day of the week: {control_wd} (the console keeps it as set: 5; 0 is counted from the date)")
 
 	# 1. the line "done" is present.
 	checks += 1
@@ -147,6 +148,17 @@ def check(lines, times):
 		failed += 1
 	else:
 		print(f"ok   control DIFFERS (control's day {control[2]})")
+
+	# 5b. the control's day of the week as it was sent, as the console gives it back (cheviman/saturn-chevoz#269).
+	checks += 1
+	if control is None:
+		print("FAIL control's day of the week: the control's time line is missing")
+		failed += 1
+	elif control[3] != CONTROL_WEEKDAY:
+		print(f"FAIL control's day of the week: {control[3]} != {CONTROL_WEEKDAY} (the console keeps it as set)")
+		failed += 1
+	else:
+		print(f"ok   control's day of the week {control[3]} as sent")
 
 	# 6. "restore oreg31 16" present.
 	checks += 1
