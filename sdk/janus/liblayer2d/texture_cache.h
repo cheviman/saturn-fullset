@@ -78,8 +78,8 @@ __BEGIN_DECLS
 /// 0, so a character starts on 20H bytes (ST-013-R3 §6.5, p. 103), and so does a lookup table in colour mode 1,
 /// through CMDCOLR (§6.4, p. 101); draw_list_sprite_add() asserts both. The region starts on 20H and every size is
 /// rounded up to 20H: a gap shorter than that could hold no texture anyway.
-/// What the VDP1 does with a CMDSRCA whose low 2 bits aren't 0 isn't measured on the console (#352's
-/// sdk/tests/vdp1_srca probe): the manual's page is the rule until it is.
+/// A US Model 2 reads a character from CMDSRCA * 8 whatever its low 2 bits (#352's sdk/tests/vdp1_srca, 21-12-2026),
+/// so 20H is the manual's rule, not that console's: it stays, as one console revision isn't every one.
 #define TEXTURE_CACHE_UNIT 0x20
 
 /// The frames whose textures are kept, the current one included, when the program builds one list while the VDP1

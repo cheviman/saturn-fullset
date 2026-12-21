@@ -141,7 +141,8 @@ come on top of this (the SDK milestone's issues).
    `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
    one staircase character with CMDSRCA at its address / 8 plus 0, 1, 2, 3, 4 and 8. The top bar of each sprite has
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
-   and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103).
+   and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103). A US Model 2 gave
+   1, 2, 3, 4, 5 and 9 dots on 21-12-2026, as the native does: it reads from CMDSRCA * 8 whatever its low bits.
 
    `tests/vdp1_transp` is a console probe too (#282): the target `vdp1_transp_disc` builds a disc that fills
    every case's dots with 0123H, draws polygons in colour mode 000 with CMDCOLR 8000H, FC00H and 0000H, MSB-on

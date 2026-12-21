@@ -889,12 +889,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   whose frame isn't a multiple of 32 bytes (12x10 at 4 bits: 80) couldn't be copied as it was and drawn through the
   draw list, which asks for the 20H the same page gives: frame 1 stopped on its assert. The page is the one
   description, so 20H is the boundary; the font's glyphs (32 and 64 bytes) don't change, and `loadSprite` copies a
-  sheet in one go. `//?` What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the
-  console. Its probe is `sdk/tests/vdp1_srca` (03-12-2026): a staircase character drawn with CMDSRCA at its
+  sheet in one go. What the VDP1 does with a CMDSRCA whose low two bits aren't 0 was measured on the console
+  on 21-12-2026 with `sdk/tests/vdp1_srca` (03-12-2026): a staircase character drawn with CMDSRCA at its
   address / 8 plus 0, 1, 2, 3, 4 and 8, as normal and scaled sprites, whose top bar has one dot more for each 8
   bytes the VDP1 started further on. On the native (0831f007) the top bars have 1, 2, 3, 4, 5 and 9 dots: it
-  reads from the address as written (`vdp1.cpp`'s `srca << 3`), which no manual page says and no console run
-  has shown. One bank serves the whole sheet, numbered by first
+  reads from the address as written (`vdp1.cpp`'s `srca << 3`), which no manual page says. A US Model 2 (SAROO,
+  disc built from 2e56720a) gives the same: on a photo of the scaled sprites the top bars are 12, 26, 40, 52, 74
+  and about 130 pixels at a dot of about 14, so 1, 2, 3, 4, 5 and 9 dots, and the console ignores the manual's
+  low bits as the native does. The 20H stays: it is the manual's rule, it costs at most 24 bytes a frame, and
+  one console revision measured isn't every one; relaxing it to 8 bytes is a separate decision. One bank serves the whole sheet, numbered by first
   appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a

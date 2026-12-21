@@ -10,9 +10,10 @@
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
  *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
  *                  file, in qoa.c (#50).
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      18-11-2026
- *    Modified:     12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
+ *    Modified:     21-12-2026 (#352: the console reads a character from CMDSRCA * 8 whatever its low bits)
+ *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
@@ -109,8 +110,9 @@
 // wide, at most 63 * 8, and at most 255 rows. CMDSRCA holds the character's address divided by 8 with its low
 // two bits 0 (ST-013-R3 6.5, p. 103), so a character starts on 20H bytes and each frame is padded to that: a
 // sheet copied as it is keeps every frame where the draw list takes it (#352).
-//? What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the console (#352): the probe is
-// sdk/tests/vdp1_srca.
+// The console doesn't need the 20H: a US Model 2 reads a character from CMDSRCA * 8 whatever CMDSRCA's low two bits
+// (sdk/tests/vdp1_srca, 21-12-2026: top bars of 1, 2, 3, 4, 5 and 9 dots at +0, +1, +2, +3, +4 and +8). The
+// padding stays at the manual's 20H, as one console revision isn't every one (#352).
 #define VDP1_WIDTH_STEP 8
 #define VDP1_WIDTH_MAX (0x3F * VDP1_WIDTH_STEP)
 #define VDP1_HEIGHT_MAX 0xFF
