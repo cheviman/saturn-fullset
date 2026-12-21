@@ -2,8 +2,8 @@
  *    Name:         bcl_lzsa2.c
  *    Description:  bcl_lzsa2_decompress: an LZSA2 stream (StreamFormat.md: a 3-byte header, then blocks behind a
  *                  3-byte frame each, a zero frame at the end) into memory, with LZSA 1.4.1's own block decoder
- *                  and frame reader (lzsa/, zlib) as they are; and bcl_lzsa2_decompress_service, the same with a call
- *                  every few kilobytes, through the block decoder's one alteration (#394).
+ *                  and frame reader (lzsa/, zlib), the block decoder with its copies altered for the SH-2 (#942); and
+ *                  bcl_lzsa2_decompress_service, the same with a call every few kilobytes (#394).
  *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     01-12-2026
