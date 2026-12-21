@@ -2,15 +2,15 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     21-12-2026 (0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -192,6 +192,21 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `vram_pool_free(pool, addr)` — frees; -1 for invalid address.
 - `vram_pool_free_get(pool)` — total free bytes.
 - `vram_pool_largest_get(pool)` — longest contiguous free run.
+
+## Texture Cache (VDP1 textures loaded as they are drawn)
+
+- `TEXTURE_CACHE_UNIT` — 20H: where a character starts (CMDSRCA); sizes round up to it.
+- `TEXTURE_CACHE_KEPT_FRAMES_DEFAULT` — 2: the list being built and the one the VDP1 draws.
+- `texture_cache_entry_t` — key, vram, size, used_at, user (the program's word); the rest is the cache's.
+- `texture_cache_stats_t` — hits, misses, evictions, failures, record_failures, entries, bytes_used, largest_gap.
+- `texture_cache_init(cache, base, size, records, record_count, kept_frames)` — region and work-RAM records; -1 on a bad argument.
+- `texture_cache_clear(cache)` — drops every texture; frame and counts stay.
+- `texture_cache_frame_next(cache)` — once a frame, before its finds.
+- `texture_cache_frame_get(cache)` — the current frame.
+- `texture_cache_find(cache, key0, key1, key2)` — the texture or NULL; a hit marks it used by this frame.
+- `texture_cache_add(cache, key0, key1, key2, size)` — places it, evicting the oldest unkept ones if needed; NULL (and nothing evicted) when the kept ones leave no room. The program writes the texture.
+- `texture_cache_remove(cache, texture)` — takes one out, kept or not.
+- `texture_cache_stats_get(cache, stats)` — the counts and the largest gap.
 
 ## Sprite Format (VDP2 sprite type and colour)
 

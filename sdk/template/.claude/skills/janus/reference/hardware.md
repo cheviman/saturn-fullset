@@ -2,9 +2,9 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     21-12-2026 (0.1.1: texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -112,7 +112,7 @@ program can hand the CD block to the console's own drive and back (`saroo.h`: `s
 |---|---|---|
 | high work RAM, 1 MB | `0x06000000`; the program from `0x06004000` | `malloc` and its family |
 | low work RAM, 1 MB | `0x00200000` | `lwram_malloc` (`mm/lwram.h`) |
-| VDP1 VRAM, 512 KB | command tables, then sprites | liblayer2d's `sprite_vram`, `vram_pool` |
+| VDP1 VRAM, 512 KB | command tables, then sprites | liblayer2d's `sprite_vram`, `vram_pool`, `texture_cache` (textures loaded as they are drawn) |
 | VDP2 VRAM, 512 KB in four banks | planes | liblayer2d's planes with `plane_banks` |
 | colour RAM, 4 KB | colours | the planes and sprite formats |
 | sound RAM, 512 KB | the driver, then samples | `scsp_sound_sample_load` |

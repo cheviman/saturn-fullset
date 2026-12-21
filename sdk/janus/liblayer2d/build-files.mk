@@ -3,6 +3,7 @@
 LIB_SRCS:= \
 	vram_pool.c \
 	sprite_vram.c \
+	texture_cache.c \
 	sprite_format.c \
 	draw_list.c \
 	draw_list_work.c \
@@ -23,6 +24,7 @@ LIB_SRCS:= \
 INSTALL_HEADER_FILES:= \
 	./:vram_pool.h:./layer2d/ \
 	./:sprite_vram.h:./layer2d/ \
+	./:texture_cache.h:./layer2d/ \
 	./:sprite_format.h:./layer2d/ \
 	./:draw_list.h:./layer2d/ \
 	./:draw_list_work.h:./layer2d/ \
