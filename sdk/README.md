@@ -3393,7 +3393,8 @@ buffer, with or without its fast-bufio option as the toolchain's `picolibc.h` sa
 Play a sector). The control disc has one byte changed, and only the reads that cover it must fail; `--control` runs
 the same discs built on the SDK before #911, where the bytes pass and the Plays are the old ones. On the native's ODE
 drive the whole file takes 36.9 s and 1,385 Plays with the toolchain built without fast-bufio, before #911 and after
-it; with fast-bufio's `fread` linked in, 18.5 s before #911 and 9.2 s, one Play, after it (#917).
+it; with fast-bufio's `fread`, 18.5 s before #911 and 9.2 s, one Play, after it. With the toolchain built with
+fast-bufio (#917), the console's drive reads it in 9.4 s with one Play, 184.7 s before.
 
 ```
 python3 sdk/tests/file_reads.py build/sdk
