@@ -2,9 +2,9 @@
  *    Name:         qoa_sh2.sx
  *    Description:  QOA's inner loop for the SH-2 (#50): qoa.c's __qoa_slices_decode, the same samples and the same
  *                  state, instruction by instruction.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     21-12-2026 (0.1.1: the clamp's range in MACH and a slice's start in 9 cycles less, #942)
  *    Author:       Sebastian Toyos
  *
  *    void __qoa_slices_decode(codec_qoa_channel_t *qoa, int16_t *out, uint32_t slices)
@@ -16,8 +16,9 @@
  *              from a sample to the next                        in bits 4-2: its place in the row
  *      r3      the residual, then the weights' step        r14  where the samples go
  *      r0-r2   the sum and the temporaries
- *    The clamp's two constants are in PR, since nothing here calls, and in the stack. //? MACH would hold the second
- *    one if MULS.W leaves it alone, which the SH7604 hardware manual doesn't say ("Rn x Rm -> MAC", table 2.13, p. 36).
+ *    The clamp's two constants are in PR, since nothing here calls, and in MACH: MULS.W writes MACL and "the MACH
+ *    register data does not change" (SH-1/SH-2/SH-DSP Software Manual, REJ09B0171-0500O, 6.1.40, p. 217; the SH7604
+ *    hardware manual only says "Rn x Rm -> MAC", table 2.13, p. 36). Every interrupt handler of Janus saves it (#424).
  */
 
 #define QOA_HISTORY	0
@@ -26,15 +27,14 @@
 #define QOA_STRIDE	36
 
 /* The stack: the slice's low longword, the slices left, the channel's struct, the next slice, the bytes to the one
- * after it, the table of residuals, and the clamp's range */
+ * after it, and the table of residuals */
 #define FRAME_LOW	0
 #define FRAME_SLICES	4
 #define FRAME_QOA	8
 #define FRAME_SLICE	12
 #define FRAME_STRIDE	16
 #define FRAME_TABLE	20
-#define FRAME_RANGE	24
-#define FRAME_SIZE	28
+#define FRAME_SIZE	24
 
 /* One sample: a to d are its history, the oldest first, and the sample takes a's place */
 .macro SAMPLE a b c d offset
@@ -56,7 +56,7 @@
         shar r3                         ! The step: the residual over 16, 17 bits down from the table's
         sts macl, r2
         add r2, r1                      ! The sum
-        mov.l @(FRAME_RANGE, r15), r2
+        sts mach, r2
         sts pr, r0
         add r1, r0
         cmp/hs r2, r0                   ! Past the sample's range, 13 bits up?
@@ -96,10 +96,8 @@
         exts.w r0, \a
 .endm
 
-/* The first residual of a run is in bits 29-27: turned to bits 4-2 */
+/* The first residual of a run to bits 4-2: from bits 31-29, 5 turns */
 .macro RUN_TURN
-        rotl r13
-        rotl r13
         rotl r13
         rotl r13
         rotl r13
@@ -139,7 +137,7 @@ ___qoa_slices_decode:
         mov.l .Lsum_min_away, r0
         lds r0, pr
         mov.l .Lsum_range, r0
-        mov.l r0, @(FRAME_RANGE, r15)
+        lds r0, mach
         mov r5, r14
 
         mov.l @(QOA_HISTORY + 0, r4), r8
@@ -162,29 +160,26 @@ ___qoa_slices_decode:
 
 .Lslice:
         mov.l @(FRAME_SLICE, r15), r1
+.Lslice_next:
         mov.l @(FRAME_STRIDE, r15), r2
         mov.l @r1, r13                  ! The high longword: the scale factor, residuals 0 to 8, a bit of 9
         mov.l @(4, r1), r3              ! The low one: the other two bits of 9, residuals 10 to 19
         add r2, r1
         mov.l r1, @(FRAME_SLICE, r15)
         mov r13, r0
-        rotl r0
-        rotl r0
-        rotl r0
-        rotl r0
-        and #0x0F, r0                   ! The scale factor: its row is 8 longwords
+        shlr16 r0
+        shlr8 r0
+        and #0xF0, r0                   ! The scale factor, 16 times: its row is 8 longwords
         mov.l @(FRAME_TABLE, r15), r12
-        shll2 r0
-        shll2 r0
         shll r0
         add r0, r12
+        shll r3                         ! Residuals 0 to 9 in one longword's low 30 bits, 10 to 19 in the other's
+        rotcl r13                       ! high 30
+        shll r3
+        rotcl r13
         mov.l r3, @(FRAME_LOW, r15)
-        mov r3, r0                      ! Residuals 0 to 9 in one longword's low 30 bits
-        rotl r0
-        rotl r0
-        and #0x03, r0
-        shll2 r13
-        or r0, r13
+        rotl r13                        ! These are in bits 29-27: two turns more
+        rotl r13
         RUN_TURN
 
         SAMPLE r8, r9, r10, r11, 0
@@ -218,8 +213,8 @@ ___qoa_slices_decode:
         dt r0
         bt/s .Ldone
         mov.l r0, @(FRAME_SLICES, r15)
-        bra .Lslice
-        nop
+        bra .Lslice_next
+        mov.l @(FRAME_SLICE, r15), r1
 
 .Ldone:
         mov.l @(FRAME_QOA, r15), r0
