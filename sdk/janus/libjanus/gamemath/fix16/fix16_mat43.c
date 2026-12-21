@@ -14,6 +14,8 @@
 #include <gamemath/math3d.h>
 #include "gamemath/fix16/fix16_vec3.h"
 
+#include "fix16_mat33-internal.h"
+
 void
 fix16_mat43_zero(fix16_mat43_t *m0)
 {
@@ -44,9 +46,9 @@ fix16_mat43_invert(const fix16_mat43_t *m0, fix16_mat43_t *result)
 
     fix16_mat33_transpose(&m0->rotation, &result->rotation);
 
-    result->translation.x = -fix16_vec3_dot(m00, &m0->translation);
-    result->translation.y = -fix16_vec3_dot(m01, &m0->translation);
-    result->translation.z = -fix16_vec3_dot(m02, &m0->translation);
+    result->translation.x = -fix16_vec3_inline_dot(m00, &m0->translation);
+    result->translation.y = -fix16_vec3_inline_dot(m01, &m0->translation);
+    result->translation.z = -fix16_vec3_inline_dot(m02, &m0->translation);
 }
 
 void
@@ -75,18 +77,87 @@ fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 void
 fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1, fix16_mat43_t *result)
 {
-    fix16_mat33_mul(&m0->rotation, &m1->rotation, &result->rotation);
-    fix16_mat43_pos3_mul(m0, &m1->translation, &result->translation);
+    const fix16_t *row = &m0->rotation.row[0].x;
+    const fix16_t *column = &m1->translation.x;
+    const fix16_t *moved = &m0->translation.x;
+    fix16_t *out = &result->rotation.row[0].x;
+
+    /* From an element of m0's translation, once mov.l has stepped past it, to the result's. */
+    const int32_t to_result = (int32_t)((uint32_t)&result->translation.x - (uint32_t)&m0->translation.x) -
+        (int32_t)sizeof(fix16_t);
+
+    __register uint32_t high;
+    __register uint32_t x;
+    __register uint32_t y;
+    __register uint32_t z;
+    __register uint32_t rows;
+
+    /* A row a turn (#927): its product by m1's translation, plus m0's own, then by m1's three columns, the last of which
+     * ends where the translation starts. Each is written once nothing left to do reads what it lies over when the result
+     * is m0, so the result may be m0; it may not be m1. The loop starts at an odd half, as fix16_mat33-internal.h's
+     * macro needs. */
+    __declare_asm("\t.align 2\n"
+                  "\tmov #3, %[rows]\n"
+                  "1:\n"
+                  "\tclrmac\n"
+                  "\tmac.l @%[column]+, @%[row]+\n"
+                  "\tmac.l @%[column]+, @%[row]+\n"
+                  "\tmac.l @%[column]+, @%[row]+\n"
+                  "\tadd #-48, %[column]\n"
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tmov.l @%[moved]+, %[x]\n"
+                  "\tsts macl, %[z]\n"
+                  "\txtrct %[high], %[z]\n"
+                  "\tadd %[x], %[z]\n"
+                  "\tdt %[rows]\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  "\tmov.l %[z], @(%[to_result], %[moved])\n"
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[x]\n"
+                  "\txtrct %[high], %[x]\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[y]\n"
+                  "\txtrct %[high], %[y]\n"
+                  "\tnop\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  "\tsts mach, %[high]\n"
+                  "\tmov.l %[x], @%[out]\n"
+                  "\tsts macl, %[z]\n"
+                  "\tmov.l %[y], @(4, %[out])\n"
+                  "\txtrct %[high], %[z]\n"
+                  "\tmov.l %[z], @(8, %[out])\n"
+                  "\tbf.s 1b\n"
+                  "\tadd #12, %[out]\n"
+                  : [row] "+&r" (row),
+                    [column] "+&r" (column),
+                    [moved] "+&r" (moved),
+                    [out] "+&r" (out),
+                    [high] "=&r" (high),
+                    [x] "=&r" (x),
+                    [y] "=&r" (y),
+                    [z] "=&r" (z),
+                    [rows] "=&r" (rows)
+                  /* The three matrices through "memory": an operand each would keep its address in a register. */
+                  : [to_result] "z" (to_result)
+                  : "mach", "macl", "t", "memory");
 }
 
 void
 fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v, fix16_vec3_t *result)
 {
-    fix16_mat43_vec3_mul(m0, v, result);
+    const fix16_t x = fix16_vec3_inline_dot(&m0->rotation.row[0], v) + m0->translation.x;
+    const fix16_t y = fix16_vec3_inline_dot(&m0->rotation.row[1], v) + m0->translation.y;
+    const fix16_t z = fix16_vec3_inline_dot(&m0->rotation.row[2], v) + m0->translation.z;
 
-    result->x = result->x + m0->translation.x;
-    result->y = result->y + m0->translation.y;
-    result->z = result->z + m0->translation.z;
+    result->x = x;
+    result->y = y;
+    result->z = z;
 }
 
 void

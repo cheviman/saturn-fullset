@@ -3,9 +3,10 @@
  *    Description:  gamemath's functions that libsgl's math.c and fix16_mat43_stack.c call, for building them on the
  *                  PC (#569): the same arithmetic as fix16_mat43.c, fix16_mat33.c and fix16_vec3.c, over this
  *                  folder's fix16_mat43.h; fix16_div as the division unit gives it
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
+ *    Modified:     21-12-2026 (0.4.0: a product's result may be its left matrix, and the 3x3 one's its right one too,
+ *                  as gamemath's, #927); 09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
  *                  the SH-2's divider as C's, for libmic3d's model_draw.c, #586)
  *    Author:       Sebastian Toyos
  */
@@ -117,6 +118,7 @@ fix16_mat33_inplace_transpose(fix16_mat33_t *m0)
 void
 fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1, fix16_mat33_t *result)
 {
+	fix16_mat33_t product;
 	fix16_vec3_t column;
 	int i;
 	int j;
@@ -126,9 +128,11 @@ fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1, fix16_mat33_t 
 			column.x = vec3_get(&m1->row[0], j);
 			column.y = vec3_get(&m1->row[1], j);
 			column.z = vec3_get(&m1->row[2], j);
-			vec3_set(&result->row[i], j, fix16_vec3_inline_dot(&m0->row[i], &column));
+			vec3_set(&product.row[i], j, fix16_vec3_inline_dot(&m0->row[i], &column));
 		}
 	}
+
+	*result = product;
 }
 
 void
@@ -161,19 +165,24 @@ fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v, fix16_vec3_
 void
 fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v, fix16_vec3_t *result)
 {
-	fix16_mat43_vec3_mul(m0, v, result);
+	fix16_vec3_t turned;
+
+	fix16_mat43_vec3_mul(m0, v, &turned);
 
 	/* The SH-2's add wraps; C's int32_t overflow is undefined. */
-	result->x = (fix16_t)((uint32_t)result->x + (uint32_t)m0->translation.x);
-	result->y = (fix16_t)((uint32_t)result->y + (uint32_t)m0->translation.y);
-	result->z = (fix16_t)((uint32_t)result->z + (uint32_t)m0->translation.z);
+	result->x = (fix16_t)((uint32_t)turned.x + (uint32_t)m0->translation.x);
+	result->y = (fix16_t)((uint32_t)turned.y + (uint32_t)m0->translation.y);
+	result->z = (fix16_t)((uint32_t)turned.z + (uint32_t)m0->translation.z);
 }
 
 void
 fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1, fix16_mat43_t *result)
 {
-	fix16_mat33_mul(&m0->rotation, &m1->rotation, &result->rotation);
-	fix16_mat43_pos3_mul(m0, &m1->translation, &result->translation);
+	fix16_mat43_t product;
+
+	fix16_mat33_mul(&m0->rotation, &m1->rotation, &product.rotation);
+	fix16_mat43_pos3_mul(m0, &m1->translation, &product.translation);
+	*result = product;
 }
 
 /* math3d_view_point_project (math3d.c, #507): the scale the distance times 65536 over z, and each coordinate times

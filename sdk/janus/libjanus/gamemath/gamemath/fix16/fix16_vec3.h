@@ -292,7 +292,7 @@ fix16_vec3_inline_dot(const fix16_vec3_t *a, const fix16_vec3_t *b)
                     [aux1] "=&r" (aux1)
                   : "m" (*a),
                     "m" (*b)
-                  : "mach", "macl", "memory");
+                  : "mach", "macl");
 
     return aux1;
 }

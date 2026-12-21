@@ -15,6 +15,7 @@
 #include <gamemath/fix16/fix16_trig.h>
 #include <gamemath/math3d.h>
 
+#include "fix16_mat33-internal.h"
 #include "fix16_products-internal.h"
 
 void
@@ -130,34 +131,87 @@ fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
     math3d_lookat(&lookat);
 }
 
+/* A result that is m1 reads it from a copy: every row of the result needs all of m1. Apart, so the product itself has
+ * no frame on the stack. */
+static void __noinline
+_mat33_copied_mul(const fix16_mat33_t *m0, fix16_mat33_t *result)
+{
+    const fix16_mat33_t copy = *result;
+
+    fix16_mat33_mul(m0, &copy, result);
+}
+
 void
 fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
   fix16_mat33_t *result)
 {
-    fix16_mat33_t transpose;
+    if (result == m1) {
+        _mat33_copied_mul(m0, result);
+        return;
+    }
 
-    fix16_mat33_transpose(m1, &transpose);
+    const fix16_t *row = &m0->row[0].x;
+    const fix16_t *column = &m1->row[0].x;
+    fix16_t *out = &result->row[0].x;
 
-    result->row[0].x = fix16_vec3_dot(&m0->row[0], &transpose.row[0]);
-    result->row[0].y = fix16_vec3_dot(&m0->row[0], &transpose.row[1]);
-    result->row[0].z = fix16_vec3_dot(&m0->row[0], &transpose.row[2]);
+    __register uint32_t high;
+    __register uint32_t x;
+    __register uint32_t y;
+    __register uint32_t z;
+    __register uint32_t rows;
 
-    result->row[1].x = fix16_vec3_dot(&m0->row[1], &transpose.row[0]);
-    result->row[1].y = fix16_vec3_dot(&m0->row[1], &transpose.row[1]);
-    result->row[1].z = fix16_vec3_dot(&m0->row[1], &transpose.row[2]);
-
-    result->row[2].x = fix16_vec3_dot(&m0->row[2], &transpose.row[0]);
-    result->row[2].y = fix16_vec3_dot(&m0->row[2], &transpose.row[1]);
-    result->row[2].z = fix16_vec3_dot(&m0->row[2], &transpose.row[2]);
+    /* A row a turn (#927), its three elements written once the row is read, so the result may be m0. The loop starts at
+     * an odd half, where the macro's first instruction has to be. */
+    __declare_asm("\t.align 2\n"
+                  "\tmov #3, %[rows]\n"
+                  "1:\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[x]\n"
+                  "\txtrct %[high], %[x]\n"
+                  "\tdt %[rows]\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[y]\n"
+                  "\txtrct %[high], %[y]\n"
+                  "\tnop\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  "\tadd #-36, %[column]\n"
+                  "\tmov.l %[x], @%[out]\n"
+                  "\tsts mach, %[high]\n"
+                  "\tmov.l %[y], @(4, %[out])\n"
+                  "\tsts macl, %[z]\n"
+                  "\txtrct %[high], %[z]\n"
+                  "\tmov.l %[z], @(8, %[out])\n"
+                  "\tbf.s 1b\n"
+                  "\tadd #12, %[out]\n"
+                  : [row] "+&r" (row),
+                    [column] "+&r" (column),
+                    [out] "+&r" (out),
+                    [high] "=&r" (high),
+                    [x] "=&r" (x),
+                    [y] "=&r" (y),
+                    [z] "=&r" (z),
+                    [rows] "=&r" (rows)
+                  : /* The three matrices through "memory": an operand each would keep its address in a register. */
+                  : "mach", "macl", "t", "memory");
 }
 
 void
 fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result)
 {
-    result->x = fix16_vec3_dot(&m0->row[0], v);
-    result->y = fix16_vec3_dot(&m0->row[1], v);
-    result->z = fix16_vec3_dot(&m0->row[2], v);
+    const fix16_t x = fix16_vec3_inline_dot(&m0->row[0], v);
+    const fix16_t y = fix16_vec3_inline_dot(&m0->row[1], v);
+    const fix16_t z = fix16_vec3_inline_dot(&m0->row[2], v);
+
+    result->x = x;
+    result->y = y;
+    result->z = z;
 }
 
 void

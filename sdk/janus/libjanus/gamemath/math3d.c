@@ -83,19 +83,18 @@ math3d_point_perspective_xform(const fix16_mat43_t *view_matrix, fix16_t view_di
     const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
     const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
 
-    fix16_vec3_t p;
+    const fix16_t z = fix16_vec3_inline_dot(m2, point) + view_matrix->translation.z;
 
-    p.z = fix16_vec3_dot(m2, point) + view_matrix->translation.z;
+    cpu_divu_fix16_set(view_distance, z);
 
-    cpu_divu_fix16_set(view_distance, p.z);
+    const fix16_t x = fix16_vec3_inline_dot(m0, point) + view_matrix->translation.x;
+    const fix16_t y = fix16_vec3_inline_dot(m1, point) + view_matrix->translation.y;
 
-    p.x = fix16_vec3_dot(m0, point) + view_matrix->translation.x;
-    p.y = fix16_vec3_dot(m1, point) + view_matrix->translation.y;
+    const fix16_t scale = cpu_divu_quotient_get();
 
-    result->depth_value = cpu_divu_quotient_get();
-
-    result->screen_point.x = fix16_high_mul(result->depth_value, p.x);
-    result->screen_point.y = fix16_high_mul(result->depth_value, p.y);
+    result->depth_value = scale;
+    result->screen_point.x = fix16_high_mul(scale, x);
+    result->screen_point.y = fix16_high_mul(scale, y);
 }
 
 /* The division and products math3d_point_perspective_xform makes after its
@@ -115,10 +114,11 @@ math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t *view_point,
 
     cpu_divu_fix16_set(view_distance, view_point->z);
 
-    result->depth_value = cpu_divu_quotient_get();
+    const fix16_t scale = cpu_divu_quotient_get();
 
-    result->screen_point.x = fix16_high_mul(result->depth_value, view_point->x);
-    result->screen_point.y = fix16_high_mul(result->depth_value, view_point->y);
+    result->depth_value = scale;
+    result->screen_point.x = fix16_high_mul(scale, view_point->x);
+    result->screen_point.y = fix16_high_mul(scale, view_point->y);
 }
 
 void
@@ -129,10 +129,15 @@ math3d_point_orthographic_xform(const fix16_mat43_t *view_matrix,
     assert(point != NULL);
     assert(result != NULL);
 
-    fix16_vec3_t p;
-    fix16_mat43_pos3_mul(view_matrix, point, &p);
+    const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
+    const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
+    const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
 
-    result->screen_point.x = fix16_high_mul( ortho_size, p.x);
-    result->screen_point.y = fix16_high_mul(-ortho_size, p.y);
-    result->depth_value = p.z;
+    const fix16_t x = fix16_vec3_inline_dot(m0, point) + view_matrix->translation.x;
+    const fix16_t y = fix16_vec3_inline_dot(m1, point) + view_matrix->translation.y;
+    const fix16_t z = fix16_vec3_inline_dot(m2, point) + view_matrix->translation.z;
+
+    result->screen_point.x = fix16_high_mul( ortho_size, x);
+    result->screen_point.y = fix16_high_mul(-ortho_size, y);
+    result->depth_value = z;
 }
