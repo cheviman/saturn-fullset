@@ -9,10 +9,20 @@
 
 #include <cpu/cache.h>
 
+// Both purges below run from the cache. Only CCR's whole purge must be made with the cache off (SH7604 hardware manual
+// 8.4.6, p.223, and 8.5.5, p.229); an associative purge is a write that the cache takes itself, in 2 cycles, and the
+// manual's own example makes two in a row from any code (8.4.7, p.224; 8.5.2, Figure 8.13, p.227). libyaul ran them
+// from the cache-through area, where each instruction is fetched from high work RAM: on the console the same write
+// costs 1.50 cycles from the cache and 6.89 from the cache-through area (#124, bus_timing's PURGE_WL and
+// PURGE_WL_CT). What they load in the cache is their own code, a few lines.
+
+#define LINE_LONGS (CPU_CACHE_LINE_SIZE / sizeof(uint32_t))
+
+/* The address that purges the line holding x: the associative purge area (A31-A29 = 010), table 8.2, p.216 */
 #define CALCULATE_PURGE_ADDRESS(x)                                             \
     (CPU_CACHE_PURGE | ((uintptr_t)(x) & ~(CPU_CACHE_LINE_SIZE - 1)))
 
-void __uncached_function
+void
 cpu_cache_line_purge(void *address)
 {
     volatile uint32_t * const purge_address =
@@ -26,25 +36,35 @@ cpu_cache_line_purge(void *address)
 // on a line touches one line more than its length rounded up to lines: 16 bytes from 8 bytes into a line touch
 // two, which libyaul's count, uint32_pow2_round(len, 4) / 16, purged as one, leaving the area's last line as the
 // cache held it.
-//ok, 27-11-2026
-void __uncached_function
+//ok, 21-12-2026
+void
 cpu_cache_area_purge(void *address, uint32_t len)
 {
     if (len == 0) {
         return;
     }
 
-    const uintptr_t first_line = (uintptr_t)address & ~(CPU_CACHE_LINE_SIZE - 1);
-    const uintptr_t last_line = ((uintptr_t)address + len - 1) & ~(CPU_CACHE_LINE_SIZE - 1);
-    const uint32_t cache_line_count = ((last_line - first_line) / CPU_CACHE_LINE_SIZE) + 1;
+    const uint32_t line_offset = (uintptr_t)address & (CPU_CACHE_LINE_SIZE - 1);
+    const uint32_t cache_line_count = (line_offset + len + (CPU_CACHE_LINE_SIZE - 1)) / CPU_CACHE_LINE_SIZE;
 
     volatile uint32_t *purge_address;
     purge_address = (volatile uint32_t *)CALCULATE_PURGE_ADDRESS(address);
 
-    for (uint32_t line = 0; line < cache_line_count; line++) {
+    /* The lines past a multiple of four first, then four lines a turn, all from one register: a MOV.L's displacement
+     * reaches 60 bytes */
+    for (uint32_t rest = cache_line_count % 4; rest != 0; rest--) {
         *purge_address = 0x00000000;
 
-        purge_address += CPU_CACHE_LINE_SIZE / sizeof(uint32_t);
+        purge_address += LINE_LONGS;
+    }
+
+    for (uint32_t turns = cache_line_count / 4; turns != 0; turns--) {
+        purge_address[0 * LINE_LONGS] = 0x00000000;
+        purge_address[1 * LINE_LONGS] = 0x00000000;
+        purge_address[2 * LINE_LONGS] = 0x00000000;
+        purge_address[3 * LINE_LONGS] = 0x00000000;
+
+        purge_address += 4 * LINE_LONGS;
     }
 }
 
