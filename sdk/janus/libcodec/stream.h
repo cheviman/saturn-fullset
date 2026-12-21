@@ -353,7 +353,9 @@ void codec_stream_update(void);
  *
  * ### Example
  * @code{.c}
- * if (codec_stream_state_get() == CODEC_STREAM_PLAYING) { ... }
+ * if (codec_stream_state_get() == CODEC_STREAM_PLAYING) {
+ * 	// the music is heard
+ * }
  * @endcode
  */
 codec_stream_state_t codec_stream_state_get(void);

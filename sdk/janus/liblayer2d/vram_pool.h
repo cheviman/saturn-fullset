@@ -144,6 +144,7 @@ uint32_t vram_pool_free_get(const vram_pool_t *pool);
  *
  * ### Example
  * @code{.c}
+ * extern vram_pool_t pool; // from vram_pool_init
  * uint32_t max = vram_pool_largest_get(&pool);
  * @endcode
  */

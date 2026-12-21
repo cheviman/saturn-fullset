@@ -87,6 +87,9 @@ typedef struct {
  *
  * ### Example
  * @code{.c}
+ * extern const uint8_t file_data[]; // the program's own, the TGA file's bytes
+ * tga_t tga;
+ * int32_t result;
  * result = tga_read(&tga, file_data);
  * @endcode
  */
@@ -101,6 +104,9 @@ int32_t tga_read(tga_t *tga, const uint8_t *file);
  *
  * ### Example
  * @code{.c}
+ * extern tga_t tga; // from tga_read
+ * extern uint8_t dst_buffer[]; // the program's own, with room for the picture
+ * int32_t result;
  * result = tga_image_decode_tiled(&tga, dst_buffer);
  * @endcode
  */
@@ -117,6 +123,9 @@ int32_t tga_image_decode_tiled(const tga_t *tga, void *dst);
  *
  * ### Example
  * @code{.c}
+ * extern tga_t tga; // from tga_read
+ * extern uint8_t dst_buffer[]; // the program's own, with room for the picture
+ * int32_t result;
  * result = tga_image_decode(&tga, dst_buffer);
  * @endcode
  */
@@ -131,6 +140,9 @@ int32_t tga_image_decode(const tga_t *tga, void *dst);
  *
  * ### Example
  * @code{.c}
+ * extern tga_t tga; // from tga_read
+ * uint16_t cmap_buffer[256];
+ * int32_t result;
  * result = tga_cmap_decode(&tga, cmap_buffer);
  * @endcode
  */
@@ -143,6 +155,7 @@ int32_t tga_cmap_decode(const tga_t *tga, uint16_t *dst);
  *
  * ### Example
  * @code{.c}
+ * int32_t result = TGA_FILE_CORRUPTED; // what tga_read returned
  * const char *msg = tga_error_stringify(result);
  * @endcode
  */

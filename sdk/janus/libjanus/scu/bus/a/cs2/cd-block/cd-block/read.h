@@ -243,8 +243,10 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 ///
 /// ### Example
 /// @code{.c}
+/// extern uint8_t buffer[1400 * 2352]; // the program's own, the file's length in whole sectors
+/// extern void level_ready(cd_read_t *read, void *work); // the program's own, called when it ends
 /// static cd_read_t level;
-/// cdfs_path_entry_t entry;	// cdfs_path_find("COURSE1.BIN", &entry) while the game loaded
+/// extern cdfs_path_entry_t entry;	// cdfs_path_find("COURSE1.BIN", &entry) while the game loaded
 /// level = (cd_read_t){ .fad = entry.starting_fad, .length = entry.size, .buffer = buffer, .done = level_ready };
 /// if (cd_read_start(&level) != CD_READ_OK) {
 /// 	// CD_READ_ERROR_STREAM: a sound plays from the disc
@@ -260,6 +262,7 @@ int32_t cd_read_start(cd_read_t *read);
 ///
 /// ### Example
 /// @code{.c}
+/// extern cd_read_t left_course, right_course; // the program's own, filled as cd_read_start's example
 /// // The fork went the other way: the other course is read instead
 /// cd_read_cancel(&left_course);
 /// (void)cd_read_start(&right_course);
@@ -272,6 +275,9 @@ void cd_read_cancel(cd_read_t *read);
 ///
 /// ### Example
 /// @code{.c}
+/// extern void game_update(void); // the program's own
+/// extern void game_draw(void); // the program's own
+///
 /// while (true) {
 /// 	cd_read_update();	// the frame begins
 /// 	game_update();
@@ -290,6 +296,7 @@ void cd_read_update(void);
 ///
 /// ### Example
 /// @code{.c}
+/// extern void game_draw(void); // the program's own
 /// game_draw();
 /// vdp1_sync();
 /// cd_read_idle();
@@ -303,6 +310,10 @@ void cd_read_idle(void);
 ///
 /// ### Example
 /// @code{.c}
+/// #include <codec/stream.h>
+///
+/// extern codec_stream_file_t file; // from codec_stream_file_open
+/// extern codec_stream_play_t play; // how to play it
 /// if (!cd_read_busy()) {
 /// 	(void)codec_stream_play(&file, &play);
 /// }

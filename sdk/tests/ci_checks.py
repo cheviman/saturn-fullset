@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.2.0
+Version:      0.3.0
 Created:      13-12-2026
-Modified:     13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
+Modified:     21-12-2026 (0.3.0: #41's check, every C example of the documentation compiled, and its control;
+              0.2.0: #44's check, every public symbol documented, and its control)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
@@ -18,7 +19,9 @@ Author:       Sebastian Toyos
 The BIOS checks boot the disc on the native emulator and need the BIOS files, which are never uploaded to GitHub
 (not in the repository, artifacts or caches): without --bios-dir they are listed as NOT RUN with the reason
 NO_BIOS. --not-run names the extra checks the workflow passes with its own reason. The documentation's check (#44,
-sdk/docs/build.py) needs Doxygen: $JANUS_DOXYGEN or doxygen on PATH (the workflow installs 1.18.0). The log of every check goes to
+sdk/docs/build.py) needs Doxygen: $JANUS_DOXYGEN or doxygen on PATH (the workflow installs 1.18.0). The
+examples' check (#41, sdk/tests/doc_examples.py) needs sh2eb-elf-gcc, found under $SATURN_TOOLCHAIN (the workflow
+sets it) or ~/.local/x-tools/sh2eb-elf, and no build of the SDK. The log of every check goes to
 build/ci-logs/<slug>.log; the totals go to GITHUB_STEP_SUMMARY when the environment has it.
 """
 
@@ -55,7 +58,7 @@ class Check:
 
 
 def checks(args):
-	"""All 20 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All 22 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
@@ -66,6 +69,11 @@ def checks(args):
 		# must fail, their documented twin pass.
 		Check("docs --check (#44)", [PY, "sdk/docs/build.py", "--check", "--out", f"{B}/docs"]),
 		Check("docs --control (#44)", [PY, "sdk/docs/build.py", "--control", "--out", f"{B}/docs"]),
+		# #41: every C example of the public headers and the pages compiled with sh2eb-elf-gcc; its control: a function
+		# that doesn't exist, an argument too many, an undeclared variable, a wrong field and a variable nobody set must fail.
+		Check("doc_examples (#41)", [PY, "sdk/tests/doc_examples.py", "--out", f"{B}/doc-examples"]),
+		Check("doc_examples --control (#41)", [PY, "sdk/tests/doc_examples.py", "--control", "--out",
+			f"{B}/doc-examples"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

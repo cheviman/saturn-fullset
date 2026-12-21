@@ -71,6 +71,31 @@ The control (`--control`) runs the same Doxyfile and rules over four headers it 
 function, a reference to a name nobody declares and a header with no @file block must each fail, naming what failed;
 their twin with everything documented must pass with no warning, or the configuration itself warns.
 
+## The examples (#41)
+
+[`sdk/tests/doc_examples.py`](../tests/doc_examples.py) compiles every C example of the documentation: each
+`@code{.c}` block of a public header and each `c` block of `README.md`, `sdk/README.md`, `sdk/GETTING_STARTED.md` and
+`sdk/ASSETS.md`. It needs `sh2eb-elf-gcc` and no build of the SDK, and takes under a minute:
+
+```
+python3 sdk/tests/doc_examples.py                   every example; exit 1 when one doesn't compile
+python3 sdk/tests/doc_examples.py --only fix16.h    only those whose file:line matches
+python3 sdk/tests/doc_examples.py --control         the check's control
+```
+
+Each example is one file, with the headers its reader would include, at file scope or as a function's body. It must
+declare every name it uses, so it can be pasted: what a call reads gets a short value, and what only the program has
+(a loaded picture, a function of the game) is `extern` with a comment that says so. An example that reads a variable
+before anything sets it fails too. A block that isn't C (a memory
+map, a listing) is a plain `@code`. The headers `satasset` writes for the examples' files have stand-ins in
+[`sdk/tests/doc_examples`](../tests/doc_examples).
+
+It proves that an example's names, types and arguments are the library's today. It links nothing and runs nothing:
+an example that compiles and does the wrong thing passes. So does an unset object given to a function
+that takes a plain pointer, which GCC takes for one that sets it. The control's six wrong examples (a function that
+doesn't exist, an argument too many, an undeclared variable, a wrong field, an unset value, an unset object) must
+fail and its three right ones pass.
+
 ## The front end, and why
 
 Doxygen, because #44 writes Doxygen comments, which clangd shows on hover. On top of its HTML, the stylesheet

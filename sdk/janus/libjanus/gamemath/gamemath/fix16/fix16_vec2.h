@@ -75,6 +75,7 @@ static_assert(sizeof(fix16_vec2_t) == 8);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t v;
 /// fix16_vec2_zero(&v);
 /// @endcode
 static inline void __always_inline
@@ -91,6 +92,7 @@ fix16_vec2_zero(fix16_vec2_t *result)
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t src = FIX16_VEC2(1.0, 2.0), dst;
 /// fix16_vec2_dup(&src, &dst);
 /// @endcode
 static inline void __always_inline
@@ -109,6 +111,7 @@ fix16_vec2_dup(const fix16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t a = FIX16_VEC2(1.0, 2.0), b = FIX16_VEC2(3.0, 4.0), sum;
 /// fix16_vec2_add(&a, &b, &sum);
 /// @endcode
 static inline void __always_inline
@@ -127,6 +130,7 @@ fix16_vec2_add(const fix16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t a = FIX16_VEC2(1.0, 2.0), b = FIX16_VEC2(3.0, 4.0), diff;
 /// fix16_vec2_sub(&a, &b, &diff);
 /// @endcode
 static inline void __always_inline
@@ -144,6 +148,7 @@ fix16_vec2_sub(const fix16_vec2_t * __restrict v1,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(1.0, 2.0);
 /// fix16_vec2_scale(FIX16(2.0), &v);
 /// @endcode
 static inline void __always_inline
@@ -161,6 +166,8 @@ fix16_vec2_scale(fix16_t scalar, fix16_vec2_t *result)
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(1.0, 2.0);
+/// fix16_vec2_t out;
 /// fix16_vec2_scaled(FIX16(2.0), &v, &out);
 /// @endcode
 static inline void __always_inline
@@ -180,6 +187,7 @@ fix16_vec2_scaled(fix16_t scalar, const fix16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t a = FIX16_VEC2(1.0, 2.0), b = FIX16_VEC2(3.0, 4.0);
 /// fix16_t d = fix16_vec2_inline_dot(&a, &b);
 /// @endcode
 __BEGIN_ASM
@@ -332,6 +340,7 @@ extern void fix16_vec2_normalized_table_newton2(const fix16_vec2_t * __restrict 
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t a = FIX16_VEC2(1.0, 2.0), b = FIX16_VEC2(3.0, 4.0);
 /// fix16_t d = fix16_vec2_dot(&a, &b);
 /// @endcode
 extern fix16_t fix16_vec2_dot(const fix16_vec2_t *v0, const fix16_vec2_t *v1);
@@ -347,6 +356,8 @@ extern fix16_t fix16_vec2_dot(const fix16_vec2_t *v0, const fix16_vec2_t *v1);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec2_t v = FIX16_VEC2(1.0, 2.0);
+/// char buf[64];
 /// fix16_vec2_str(&v, buf, 3);
 /// @endcode
 extern size_t fix16_vec2_str(const fix16_vec2_t *v0, char *buffer, int32_t decimals);

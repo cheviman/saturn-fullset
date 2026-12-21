@@ -46,12 +46,18 @@
  * 	texture_cache_init(&cache, region, region_size, records, 512, TEXTURE_CACHE_KEPT_FRAMES_DEFAULT);
  * }
  *
+ * // the pictures the frame draws, the program's own
+ * struct picture { uint32_t place, shape, bytes; };
+ * extern struct picture pictures[];
+ * extern int pictures_count;
+ *
  * void frame(void) {
  * 	texture_cache_frame_next(&cache);
- * 	for (each picture the frame draws) {
- * 		texture_cache_entry_t *texture = texture_cache_find(&cache, picture.place, picture.shape, 0);
+ * 	for (int i = 0; i < pictures_count; i++) {
+ * 		const struct picture *picture = &pictures[i];
+ * 		texture_cache_entry_t *texture = texture_cache_find(&cache, picture->place, picture->shape, 0);
  * 		if (texture == NULL) {
- * 			texture = texture_cache_add(&cache, picture.place, picture.shape, 0, picture.bytes);
+ * 			texture = texture_cache_add(&cache, picture->place, picture->shape, 0, picture->bytes);
  * 			if (texture == NULL) {
  * 				continue; // the kept textures leave no room: not drawn this frame
  * 			}
@@ -259,6 +265,7 @@ uint32_t texture_cache_frame_get(const texture_cache_t *cache);
 ///
 /// ### Example
 /// @code{.c}
+/// extern uint32_t place, shape; // the picture's, as texture_cache_add had them
 /// extern texture_cache_t cache; // from texture_cache_init
 /// texture_cache_entry_t *texture = texture_cache_find(&cache, place, shape, 0);
 /// if (texture != NULL) {
@@ -290,6 +297,7 @@ texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0,
 ///
 /// ### Example
 /// @code{.c}
+/// extern uint32_t place, shape, width, height; // the picture's
 /// extern texture_cache_t cache; // from texture_cache_init
 /// texture_cache_entry_t *texture = texture_cache_add(&cache, place, shape, 0, width * height / 2);
 /// if (texture != NULL) {
@@ -307,6 +315,8 @@ texture_cache_entry_t *texture_cache_add(texture_cache_t *cache, uint32_t key0, 
 ///
 /// ### Example
 /// @code{.c}
+/// extern uint32_t place, shape, bytes; // the picture's
+/// extern bool read_picture(uint32_t place, void *vram); // the program's own
 /// extern texture_cache_t cache; // from texture_cache_init
 /// texture_cache_entry_t *texture = texture_cache_add(&cache, place, shape, 0, bytes);
 /// if ((texture != NULL) && !read_picture(place, texture->vram)) {

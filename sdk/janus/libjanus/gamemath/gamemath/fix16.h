@@ -472,6 +472,7 @@ extern fix16_t fix16_sqrt(fix16_t value);
 ///
 /// ### Example
 /// @code{.c}
+/// char buf[64];
 /// fix16_str(FIX16(3.14159), buf, 3);
 /// @endcode
 extern size_t fix16_str(fix16_t value, char *buffer, int32_t decimals);

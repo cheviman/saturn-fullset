@@ -1797,6 +1797,9 @@ saturn_add_sound_driver(mygame)   # needs the 68000's toolchain, as saturn_add_m
 ```
 
 ```c
+enum { SHOT_SAMPLES = 8000 };
+extern const int16_t shot_pcm[SHOT_SAMPLES]; // the program's own, 16-bit PCM
+
 scsp_sound_sample_t shot;
 const scsp_sound_play_t play = { .oct = 0, .fns = 0, .level = 0, .pan = 0, .loop = false };
 
@@ -2715,6 +2718,9 @@ draws there, for the first V-blank-in after it ends, counted by `vdp1_sync_chang
 waits for the change, so a program commits a frame's registers before it puts the next frame's list:
 
 ```c
+extern vdp1_cmdt_t cmdts[64]; // the program's own, built each frame
+extern uint16_t count;        // how many of them the frame uses
+
 vdp1_sync_interval_set(-1);
 vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT);
 
@@ -3709,20 +3715,26 @@ one: while a sound plays from the disc `cd_read_start()` refuses (`CD_READ_ERROR
 `fs_unpack(file, file_size, destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
 
 ```c
+extern uint8_t buffer[];                        /* the program's own, the file's length in whole sectors */
+extern void game_update(void), game_draw(void); /* the program's own */
+
 static void level_ready(cd_read_t *read, void *work) { /* read->state, read->bytes */ }
 
-cdfs_path_entry_t entry;
-cdfs_path_find("LEVEL2.BIN", &entry);
-static cd_read_t level;
-level = (cd_read_t){ .fad = entry.starting_fad, .length = entry.size, .buffer = buffer, .done = level_ready };
-cd_read_start(&level);
-while (true) {
-	cd_read_update();                       /* once a frame, at its start */
-	game_update();
-	game_draw();
-	vdp1_sync();
-	cd_read_idle();                         /* the list is committed: the rest of the frame is free */
-	vdp1_sync_wait();
+void game_run(void)
+{
+	cdfs_path_entry_t entry;
+	cdfs_path_find("LEVEL2.BIN", &entry);
+	static cd_read_t level;
+	level = (cd_read_t){ .fad = entry.starting_fad, .length = entry.size, .buffer = buffer, .done = level_ready };
+	cd_read_start(&level);
+	while (true) {
+		cd_read_update();                       /* once a frame, at its start */
+		game_update();
+		game_draw();
+		vdp1_sync();
+		cd_read_idle();                         /* the list is committed: the rest of the frame is free */
+		vdp1_sync_wait();
+	}
 }
 ```
 
@@ -3967,6 +3979,8 @@ saturn_add_disc(game SOURCES main.c OVERLAY_REGION HIGH 0x8000)
 
 ```c
 #include <mm/overlay.h>
+
+extern void alpha_run(int value); // a function of the overlay's
 
 if (overlay_load("ALPHA") == 0) {
 	alpha_run(1);

@@ -134,6 +134,7 @@ __BEGIN_DECLS
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m;
 /// fix16_mat43_zero(&m);
 /// @endcode
 extern void fix16_mat43_zero(fix16_mat43_t *m0);
@@ -144,6 +145,7 @@ extern void fix16_mat43_zero(fix16_mat43_t *m0);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m;
 /// fix16_mat43_identity(&m);
 /// @endcode
 extern void fix16_mat43_identity(fix16_mat43_t *m0);
@@ -155,6 +157,8 @@ extern void fix16_mat43_identity(fix16_mat43_t *m0);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t src, dst;
+/// fix16_mat43_identity(&src);
 /// fix16_mat43_dup(&src, &dst);
 /// @endcode
 extern void fix16_mat43_dup(const fix16_mat43_t *m0, fix16_mat43_t *result);
@@ -167,6 +171,8 @@ extern void fix16_mat43_dup(const fix16_mat43_t *m0, fix16_mat43_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m, inv;
+/// fix16_mat43_identity(&m);
 /// fix16_mat43_invert(&m, &inv);
 /// @endcode
 extern void fix16_mat43_invert(const fix16_mat43_t *m0, fix16_mat43_t *result);
@@ -178,6 +184,8 @@ extern void fix16_mat43_invert(const fix16_mat43_t *m0, fix16_mat43_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m;
+/// fix16_mat43_identity(&m);
 /// fix16_mat43_inplace_invert(&m);
 /// @endcode
 extern void fix16_mat43_inplace_invert(fix16_mat43_t *m0);
@@ -191,6 +199,9 @@ extern void fix16_mat43_inplace_invert(fix16_mat43_t *m0);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t eye = FIX16_VEC3(1.0, 2.0, 3.0), target = FIX16_VEC3(0.0, 0.0, 0.0);
+/// fix16_vec3_t up = FIX16_VEC3(0.0, 1.0, 0.0);
+/// fix16_mat43_t view;
 /// fix16_mat43_lookat(&eye, &target, &up, &view);
 /// @endcode
 extern void fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
@@ -204,6 +215,9 @@ extern void fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t a, b, c;
+/// fix16_mat43_identity(&a);
+/// fix16_mat43_identity(&b);
 /// fix16_mat43_mul(&a, &b, &c);
 /// @endcode
 extern void fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1,
@@ -217,6 +231,9 @@ extern void fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m;
+/// fix16_mat43_identity(&m);
+/// fix16_vec3_t pos = FIX16_VEC3(1.0, 2.0, 3.0), out;
 /// fix16_mat43_pos3_mul(&m, &pos, &out);
 /// @endcode
 extern void fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
@@ -230,6 +247,9 @@ extern void fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m;
+/// fix16_mat43_identity(&m);
+/// fix16_vec3_t v = FIX16_VEC3(1.0, 2.0, 3.0), out;
 /// fix16_mat43_vec3_mul(&m, &v, &out);
 /// @endcode
 extern void fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
@@ -368,6 +388,7 @@ extern void fix16_mat43_z_sincos_rotate(const fix16_mat43_t *m0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t rot;
 /// fix16_mat43_x_rotation_set(DEG2ANGLE(90.0), &rot);
 /// @endcode
 extern void fix16_mat43_x_rotation_set(angle_t rx, fix16_mat43_t *result);
@@ -379,6 +400,7 @@ extern void fix16_mat43_x_rotation_set(angle_t rx, fix16_mat43_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t rot;
 /// fix16_mat43_y_rotation_set(DEG2ANGLE(90.0), &rot);
 /// @endcode
 extern void fix16_mat43_y_rotation_set(angle_t ry, fix16_mat43_t *result);
@@ -390,6 +412,7 @@ extern void fix16_mat43_y_rotation_set(angle_t ry, fix16_mat43_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t rot;
 /// fix16_mat43_z_rotation_set(DEG2ANGLE(90.0), &rot);
 /// @endcode
 extern void fix16_mat43_z_rotation_set(angle_t rz, fix16_mat43_t *result);
@@ -403,6 +426,7 @@ extern void fix16_mat43_z_rotation_set(angle_t rz, fix16_mat43_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t rot;
 /// fix16_mat43_rotation_set(DEG2ANGLE(45.0), DEG2ANGLE(90.0), DEG2ANGLE(0.0), &rot);
 /// @endcode
 extern void fix16_mat43_rotation_set(angle_t rx, angle_t ry, angle_t rz,
@@ -418,6 +442,10 @@ extern void fix16_mat43_rotation_set(angle_t rx, angle_t ry, angle_t rz,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t m;
+/// fix16_mat43_identity(&m);
+/// char buf[160];
+/// size_t len;
 /// len = fix16_mat43_str(&m, buf, 4);
 /// @endcode
 extern size_t fix16_mat43_str(const fix16_mat43_t *m0, char *buffer,

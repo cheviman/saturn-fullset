@@ -59,6 +59,7 @@ typedef struct {
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t v;
 /// uint16_vec2_zero(&v);
 /// @endcode
 static inline void __always_inline
@@ -75,6 +76,7 @@ uint16_vec2_zero(uint16_vec2_t *result)
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t src = UINT16_VEC2(1, 2), dst;
 /// uint16_vec2_dup(&src, &dst);
 /// @endcode
 static inline void __always_inline
@@ -93,6 +95,7 @@ uint16_vec2_dup(const uint16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t a = UINT16_VEC2(1, 2), b = UINT16_VEC2(3, 4), c;
 /// uint16_vec2_add(&a, &b, &c);
 /// @endcode
 static inline void __always_inline
@@ -112,6 +115,7 @@ uint16_vec2_add(const uint16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t a = UINT16_VEC2(3, 4), b = UINT16_VEC2(1, 2), c;
 /// uint16_vec2_sub(&a, &b, &c);
 /// @endcode
 static inline void __always_inline
@@ -131,6 +135,7 @@ uint16_vec2_sub(const uint16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t a = UINT16_VEC2(1, 2), b;
 /// uint16_vec2_scale(3, &a, &b);
 /// @endcode
 static inline void __always_inline
@@ -148,6 +153,7 @@ uint16_vec2_scale(const uint8_t scalar, const uint16_vec2_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t v = UINT16_VEC2(10, 20);
 /// uint16_vec2_scaled(3, &v);
 /// @endcode
 static inline void __always_inline
@@ -166,6 +172,8 @@ uint16_vec2_scaled(const uint8_t scalar, uint16_vec2_t *in_out)
 ///
 /// ### Example
 /// @code{.c}
+/// uint16_vec2_t v = UINT16_VEC2(100, 200);
+/// char buf[64];
 /// uint16_vec2_str(&v, buf);
 /// @endcode
 extern size_t uint16_vec2_str(const uint16_vec2_t *v0, char *buffer);

@@ -74,6 +74,10 @@ typedef struct xforms {
  *
  * ### Example
  * @code{.c}
+ * fix16_vec3_t eye = FIX16_VEC3(0.0, 0.0, -10.0), target = FIX16_VEC3(0.0, 0.0, 0.0);
+ * fix16_vec3_t world_up = FIX16_VEC3(0.0, 1.0, 0.0), right, up, forward;
+ * lookat_t lookat = { .from = &eye, .to = &target, .up = &world_up,
+ * 	.basis_right = &right, .basis_up = &up, .basis_forward = &forward };
  * math3d_lookat(&lookat);
  * @endcode
  */
@@ -162,6 +166,11 @@ extern fix16_t math3d_view_distance_fov_calc(int16_t screen_width, angle_t fov_a
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t vm;
+/// fix16_mat43_identity(&vm);
+/// fix16_t dist = FIX16(160.0);
+/// fix16_vec3_t pt = FIX16_VEC3(1.0, 2.0, 30.0);
+/// xform_t xf;
 /// math3d_point_perspective_xform(&vm, dist, &pt, &xf);
 /// @endcode
 extern void math3d_point_perspective_xform(const fix16_mat43_t *view_matrix,
@@ -208,6 +217,11 @@ extern void math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t 
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat43_t view;
+/// fix16_mat43_identity(&view);
+/// fix16_t ortho_size = FIX16(64.0);
+/// fix16_vec3_t point = FIX16_VEC3(1.0, 2.0, 3.0);
+/// xform_t result;
 /// math3d_point_orthographic_xform(&view, ortho_size, &point, &result);
 /// @endcode
 extern void math3d_point_orthographic_xform(const fix16_mat43_t *view_matrix,

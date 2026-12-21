@@ -140,6 +140,7 @@ struct fix16_vec3_t {
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t myVec;
 /// fix16_vec3_zero(&myVec);
 /// @endcode
 static inline void __always_inline
@@ -159,6 +160,7 @@ fix16_vec3_zero(fix16_vec3_t *result)
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t myVec;
 /// fix16_vec3_set(FIX16(1.0), FIX16(2.0), FIX16(3.0), &myVec);
 /// @endcode
 static inline void __always_inline
@@ -176,6 +178,7 @@ fix16_vec3_set(fix16_t x, fix16_t y, fix16_t z, fix16_vec3_t *result)
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t src = FIX16_VEC3(1.0, 2.0, 3.0), dst;
 /// fix16_vec3_dup(&src, &dst);
 /// @endcode
 static inline void __always_inline
@@ -195,6 +198,8 @@ fix16_vec3_dup(const fix16_vec3_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t a = FIX16_VEC3(1.0, 2.0, 3.0), b = FIX16_VEC3(0.5, 0.5, 0.5);
+/// fix16_vec3_t sum;
 /// fix16_vec3_add(&a, &b, &sum);
 /// @endcode
 static inline void __always_inline
@@ -214,6 +219,8 @@ fix16_vec3_add(const fix16_vec3_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t a = FIX16_VEC3(1.0, 2.0, 3.0), b = FIX16_VEC3(0.5, 0.5, 0.5);
+/// fix16_vec3_t diff;
 /// fix16_vec3_sub(&a, &b, &diff);
 /// @endcode
 static inline void __always_inline
@@ -232,6 +239,7 @@ fix16_vec3_sub(const fix16_vec3_t * __restrict v1,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t myVec = FIX16_VEC3(1.0, 2.0, 3.0);
 /// fix16_vec3_scale(FIX16(2.0), &myVec);
 /// @endcode
 static inline void __always_inline
@@ -250,6 +258,8 @@ fix16_vec3_scale(fix16_t scalar, fix16_vec3_t *result)
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t v = FIX16_VEC3(1.0, 2.0, 3.0);
+/// fix16_vec3_t result;
 /// fix16_vec3_scaled(FIX16(2.0), &v, &result);
 /// @endcode
 static inline void __always_inline
@@ -270,6 +280,7 @@ fix16_vec3_scaled(fix16_t scalar, const fix16_vec3_t *v,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t v0 = FIX16_VEC3(1.0, 2.0, 3.0), v1 = FIX16_VEC3(4.0, 5.0, 6.0);
 /// fix16_t d = fix16_vec3_inline_dot(&v0, &v1);
 /// @endcode
 __BEGIN_ASM
@@ -475,6 +486,7 @@ extern void fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict 
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t v0 = FIX16_VEC3(1.0, 2.0, 3.0), v1 = FIX16_VEC3(4.0, 5.0, 6.0);
 /// fix16_t d = fix16_vec3_dot(&v0, &v1);
 /// @endcode
 extern fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
@@ -540,6 +552,8 @@ extern fix16_t fix16_vec3_cross_mag(const fix16_vec3_t * __restrict v0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t v = FIX16_VEC3(1.0, 2.0, 3.0);
+/// char buf[64];
 /// fix16_vec3_str(&v, buf, 3);
 /// @endcode
 extern size_t fix16_vec3_str(const fix16_vec3_t *v0, char *buffer, int32_t decimals);

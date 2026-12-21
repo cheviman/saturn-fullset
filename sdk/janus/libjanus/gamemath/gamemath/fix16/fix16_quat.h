@@ -194,6 +194,8 @@ extern void fix16_quat_axis_sincos(const fix16_vec3_t *axis, fix16_t sin_value,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_quat_t q = FIX16_QUAT_INITIALIZER(0.0, 0.0, 0.0, 1.0);
+/// fix16_quat_t qc;
 /// fix16_quat_conjugate(&q, &qc);
 /// @endcode
 extern void fix16_quat_conjugate(const fix16_quat_t *q0, fix16_quat_t *result);
@@ -206,6 +208,9 @@ extern void fix16_quat_conjugate(const fix16_quat_t *q0, fix16_quat_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_quat_t a = FIX16_QUAT_INITIALIZER(0.0, 0.0, 0.0, 1.0);
+/// fix16_quat_t b = FIX16_QUAT_INITIALIZER(0.0, 0.0, 0.0, 1.0);
+/// fix16_quat_t c;
 /// fix16_quat_mul(&a, &b, &c);
 /// @endcode
 extern void fix16_quat_mul(const fix16_quat_t *q0, const fix16_quat_t *q1,
@@ -219,6 +224,8 @@ extern void fix16_quat_mul(const fix16_quat_t *q0, const fix16_quat_t *q1,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_quat_t q = FIX16_QUAT_INITIALIZER(0.0, 0.0, 0.0, 1.0);
+/// fix16_vec3_t v = FIX16_VEC3(1.0, 2.0, 3.0), vr;
 /// fix16_quat_vec3_mul(&q, &v, &vr);
 /// @endcode
 extern void fix16_quat_vec3_mul(const fix16_quat_t *q0,
@@ -234,6 +241,8 @@ extern void fix16_quat_vec3_mul(const fix16_quat_t *q0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_quat_t q = FIX16_QUAT_INITIALIZER(0.0, 0.0, 0.0, 1.0);
+/// char buf[64];
 /// fix16_quat_str(&q, buf, 7);
 /// @endcode
 extern size_t fix16_quat_str(const fix16_quat_t *q0, char *buffer,

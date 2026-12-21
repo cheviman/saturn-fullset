@@ -89,6 +89,8 @@ union rgb1555 {
 ///
 /// ### Example
 /// @code{.c}
+/// rgb888_t color = RGB888(1, 255, 128, 64);
+/// rgb1555_t out;
 /// rgb888_rgb1555_conv(&color, &out);
 /// @endcode
 extern void rgb888_rgb1555_conv(const rgb888_t *color_888, rgb1555_t *result);

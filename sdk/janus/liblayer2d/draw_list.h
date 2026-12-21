@@ -303,6 +303,8 @@ bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
  *
  * ### Example
  * @code{.c}
+ * draw_list_shape_t tri = { .kind = DRAW_LIST_SHAPE_POLYGON, .color = RGB1555(1, 31, 0, 0).raw,
+ * 	.points = { { 0, -40 }, { 40, 40 }, { -40, 40 }, { -40, 40 } } };
  * draw_list_shape_add(&tri, 5);
  * @endcode
  */

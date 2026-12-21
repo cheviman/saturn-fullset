@@ -62,6 +62,8 @@ typedef struct fix16_plane {
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_plane_t p = FIX16_PLANE_INITIALIZER(0.0, 1.0, 0.0, 0.0, 2.0, 0.0);
+/// char buf[64];
 /// fix16_plane_str(&p, buf, 4);
 /// @endcode
 extern size_t fix16_plane_str(const fix16_plane_t *plane, char *buffer, int32_t decimals);

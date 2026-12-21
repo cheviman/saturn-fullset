@@ -116,6 +116,7 @@ struct euler_t {
 ///
 /// ### Example
 /// @code{.c}
+/// angle_t a = DEG2ANGLE(45.0);
 /// fix16_t d = angle_deg_to(a);
 /// @endcode
 static inline fix16_t __always_inline
@@ -132,6 +133,7 @@ angle_deg_to(angle_t angle)
 ///
 /// ### Example
 /// @code{.c}
+/// angle_t a = DEG2ANGLE(45.0);
 /// fix16_t r = angle_rad_to(a);
 /// @endcode
 static inline fix16_t __always_inline
@@ -148,6 +150,7 @@ angle_rad_to(angle_t angle)
  *
  * ### Example
  * @code{.c}
+ * angle_t a = DEG2ANGLE(45.0);
  * int32_t deg = angle_int32_to(a);
  * @endcode
  */

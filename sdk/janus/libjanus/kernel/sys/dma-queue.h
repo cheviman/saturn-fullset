@@ -179,6 +179,8 @@ extern uint8_t dma_queue_stride_get(const dma_queue_t *queue);
 ///
 /// ### Example
 /// @code{.c}
+/// #include <malloc.h>
+///
 /// scu_dma_xfer_t *table = memalign(dma_queue_table_align(20), 20 * sizeof(scu_dma_xfer_t));
 /// @endcode
 extern uint32_t dma_queue_table_align(uint16_t capacity);

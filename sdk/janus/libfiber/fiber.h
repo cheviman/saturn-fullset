@@ -56,6 +56,7 @@ typedef void (*fiber_stack_free_t)(void *p);
  *
  * ### Example
  * @code{.c}
+ * fiber_t my_fiber;
  * fiber_context_mac_save(&my_fiber);
  * @endcode
  */
@@ -73,6 +74,7 @@ fiber_context_mac_save(fiber_t *fiber)
  *
  * ### Example
  * @code{.c}
+ * extern fiber_t my_fiber; // saved before with fiber_context_mac_save
  * fiber_context_mac_restore(&my_fiber);
  * @endcode
  */
@@ -100,6 +102,8 @@ extern void fiber_init(void);
  *
  * ### Example
  * @code{.c}
+ * extern void *my_alloc(size_t align, size_t amount); // the program's own
+ * extern void my_free(void *p);
  * fiber_stack_allocator_set(my_alloc, my_free);
  * @endcode
  */
@@ -120,6 +124,8 @@ extern void fiber_stack_allocator_set(fiber_stack_alloc_t stack_alloc, fiber_sta
  *
  * ### Example
  * @code{.c}
+ * extern void my_entry(void); // the program's own
+ * static fiber_t my_fiber;
  * fiber_fiber_init(&my_fiber, 1024, my_entry);
  * @endcode
  */
@@ -132,6 +138,7 @@ extern int32_t fiber_fiber_init(fiber_t *fiber, ssize_t stack_size, fiber_entry_
  *
  * ### Example
  * @code{.c}
+ * extern fiber_t my_fiber; // from fiber_fiber_init
  * fiber_fiber_deinit(&my_fiber);
  * @endcode
  */
@@ -144,6 +151,7 @@ extern void fiber_fiber_deinit(fiber_t *fiber);
  *
  * ### Example
  * @code{.c}
+ * extern fiber_t other_fiber; // from fiber_fiber_init
  * fiber_yield(&other_fiber);
  * @endcode
  */

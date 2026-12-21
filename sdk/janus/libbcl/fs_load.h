@@ -94,6 +94,8 @@ extern fs_load_status_t fs_load(const char *path, void *destination, size_t dest
  * ### Example
  * @code{.c}
  * // packed: a COMPRESSED file read whole with cd_read_start(), packed_size bytes
+ * extern uint8_t packed[];
+ * extern size_t packed_size;
  * static uint8_t level[65536];
  * size_t size;
  * fs_load_status_t status = fs_unpack(packed, packed_size, level, sizeof level, &size);

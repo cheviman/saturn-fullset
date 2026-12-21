@@ -539,7 +539,7 @@ int32_t scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *
 ///
 /// ### Example
 /// @code{.c}
-/// scsp_sound_feed_t feed;
+/// extern scsp_sound_feed_t feed; // from scsp_sound_feed_open
 /// uint32_t ahead = scsp_sound_feed_ahead_get(&feed);
 /// @endcode
 uint32_t scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed);
@@ -551,7 +551,7 @@ uint32_t scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed);
 ///
 /// ### Example
 /// @code{.c}
-/// scsp_sound_feed_t feed;
+/// extern scsp_sound_feed_t feed; // from scsp_sound_feed_open
 /// bool done = scsp_sound_feed_played_get(&feed);
 /// @endcode
 bool scsp_sound_feed_played_get(const scsp_sound_feed_t *feed);

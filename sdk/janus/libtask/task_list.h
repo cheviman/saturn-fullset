@@ -348,6 +348,7 @@ uint32_t task_list_count(const task_list_t *list);
  *
  * ### Example
  * @code{.c}
+ * extern task_list_t my_list; // the program's own
  * task_list_free_count(&my_list);
  * @endcode
  */
@@ -361,6 +362,7 @@ uint32_t task_list_free_count(const task_list_t *list);
  *
  * ### Example
  * @code{.c}
+ * extern task_list_t my_list; // the program's own
  * task_list_block_free_count(&my_list);
  * @endcode
  */
@@ -375,6 +377,7 @@ uint32_t task_list_block_free_count(const task_list_t *list);
  *
  * ### Example
  * @code{.c}
+ * extern task_list_t my_list; // the program's own
  * task_t *t = task_list_first(&my_list);
  * @endcode
  */

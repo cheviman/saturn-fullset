@@ -39,6 +39,7 @@ __BEGIN_DECLS
 /// @details For writing to @ref WTCSRW and @ref WTCNTW, use 16-bit writes only:
 ///
 /// @code{.c}
+/// uint16_t value = 0x18;
 /// *(volatile uint16_t *)WTCSRW = 0xA518 | (value & 0xFF);
 /// *(volatile uint16_t *)WTCNTW = 0x5A00 | (value & 0xFF);
 /// @endcode

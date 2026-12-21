@@ -103,6 +103,7 @@ __BEGIN_DECLS
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t mat;
 /// fix16_mat33_zero(&mat);
 /// @endcode
 extern void fix16_mat33_zero(fix16_mat33_t *m0);
@@ -113,6 +114,7 @@ extern void fix16_mat33_zero(fix16_mat33_t *m0);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t mat;
 /// fix16_mat33_identity(&mat);
 /// @endcode
 extern void fix16_mat33_identity(fix16_mat33_t *m0);
@@ -124,6 +126,8 @@ extern void fix16_mat33_identity(fix16_mat33_t *m0);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t src, dst;
+/// fix16_mat33_identity(&src);
 /// fix16_mat33_dup(&src, &dst);
 /// @endcode
 extern void fix16_mat33_dup(const fix16_mat33_t *m0, fix16_mat33_t *result);
@@ -135,6 +139,8 @@ extern void fix16_mat33_dup(const fix16_mat33_t *m0, fix16_mat33_t *result);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t src, dst;
+/// fix16_mat33_identity(&src);
 /// fix16_mat33_transpose(&src, &dst);
 /// @endcode
 extern void fix16_mat33_transpose(const fix16_mat33_t * __restrict m0,
@@ -146,6 +152,8 @@ extern void fix16_mat33_transpose(const fix16_mat33_t * __restrict m0,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t mat;
+/// fix16_mat33_identity(&mat);
 /// fix16_mat33_inplace_transpose(&mat);
 /// @endcode
 extern void fix16_mat33_inplace_transpose(fix16_mat33_t *m0);
@@ -159,6 +167,9 @@ extern void fix16_mat33_inplace_transpose(fix16_mat33_t *m0);
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_vec3_t eye = FIX16_VEC3(1.0, 2.0, 3.0), target = FIX16_VEC3(0.0, 0.0, 0.0);
+/// fix16_vec3_t up = FIX16_VEC3(0.0, 1.0, 0.0);
+/// fix16_mat33_t view;
 /// fix16_mat33_lookat(&eye, &target, &up, &view);
 /// @endcode
 extern void fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
@@ -172,6 +183,9 @@ extern void fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t a, b, c;
+/// fix16_mat33_identity(&a);
+/// fix16_mat33_identity(&b);
 /// fix16_mat33_mul(&a, &b, &c);
 /// @endcode
 extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
@@ -185,6 +199,9 @@ extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t mat;
+/// fix16_mat33_identity(&mat);
+/// fix16_vec3_t v = FIX16_VEC3(1.0, 2.0, 3.0), out;
 /// fix16_mat33_vec3_mul(&mat, &v, &out);
 /// @endcode
 extern void fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
@@ -478,6 +495,9 @@ extern void fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_mat33_t mat;
+/// fix16_mat33_identity(&mat);
+/// char buf[128];
 /// fix16_mat33_str(&mat, buf, 4);
 /// @endcode
 extern size_t fix16_mat33_str(const fix16_mat33_t *m0, char *buffer,

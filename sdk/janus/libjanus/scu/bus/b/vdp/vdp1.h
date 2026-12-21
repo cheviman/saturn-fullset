@@ -234,6 +234,9 @@ extern vdp_sync_mode_t vdp1_sync_mode_get(void);
 ///
 /// ### Example
 /// @code{.c}
+/// extern vdp1_cmdt_t cmdts[64]; // the program's own, filled before each frame
+/// extern int count; // the program's own, the number of entries used
+///
 /// vdp1_sync_interval_set(-1);
 /// vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT);
 ///
@@ -316,7 +319,7 @@ extern void vdp1_sync_cmdt_list_put(const vdp1_cmdt_list_t *cmdt_list,
 ///
 /// ### Example
 /// @code{.c}
-/// vdp1_cmdt_orderlist_t orderlist;
+/// extern vdp1_cmdt_orderlist_t orderlist; // the program's own, set up with vdp1_cmdt_orderlist_init
 /// vdp1_sync_cmdt_orderlist_put(&orderlist);
 /// @endcode
 extern void vdp1_sync_cmdt_orderlist_put(const vdp1_cmdt_orderlist_t *cmdt_orderlist);

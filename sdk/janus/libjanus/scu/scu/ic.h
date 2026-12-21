@@ -401,7 +401,7 @@ scu_ic_mask_set(scu_ic_mask_t mask)
 /// interrupts.
 ///
 /// Effectively, the function does the following,
-/// @code{.c}
+/// @code
 /// SCU(IMS) = (SCU(IMS) & and_mask) | or_mask;
 /// @endcode
 ///

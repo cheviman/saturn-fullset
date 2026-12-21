@@ -31,6 +31,7 @@ __BEGIN_DECLS
 ///
 /// ### Example
 /// @code{.c}
+/// angle_t angle = DEG2ANGLE(45.0);
 /// fix16_sin(angle);
 /// @endcode
 extern fix16_t fix16_sin(angle_t angle);
@@ -43,6 +44,7 @@ extern fix16_t fix16_sin(angle_t angle);
 ///
 /// ### Example
 /// @code{.c}
+/// angle_t angle = DEG2ANGLE(45.0);
 /// fix16_cos(angle);
 /// @endcode
 extern fix16_t fix16_cos(angle_t angle);
@@ -58,6 +60,7 @@ extern fix16_t fix16_cos(angle_t angle);
 ///
 /// ### Example
 /// @code{.c}
+/// angle_t angle = DEG2ANGLE(45.0);
 /// fix16_tan(angle);
 /// @endcode
 extern fix16_t fix16_tan(angle_t angle);
@@ -70,6 +73,8 @@ extern fix16_t fix16_tan(angle_t angle);
 ///
 /// ### Example
 /// @code{.c}
+/// angle_t angle = DEG2ANGLE(45.0);
+/// fix16_t s, c;
 /// fix16_sincos(angle, &s, &c);
 /// @endcode
 extern void fix16_sincos(angle_t angle, fix16_t *result_sin,
@@ -90,6 +95,7 @@ extern void fix16_sincos(angle_t angle, fix16_t *result_sin,
 ///
 /// ### Example
 /// @code{.c}
+/// fix16_t dy = FIX16(0.5), dx = FIX16(1.0);
 /// angle_t a = fix16_atan2(dy, dx);
 /// @endcode
 extern angle_t fix16_atan2(fix16_t y, fix16_t x);

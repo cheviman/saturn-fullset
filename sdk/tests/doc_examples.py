@@ -3,7 +3,8 @@
 Name:         doc_examples.py
 Description:  Every C example of the documentation compiled with the SDK's compiler (#41): each @code block of the
               public headers and each ```c block of the pages, as a reader would paste it, so an example that names
-              something a library no longer has fails here and not in a program. Nothing is linked and nothing runs.
+              something a library no longer has, or reads a variable it never set, fails here and not in a program.
+              Nothing is linked and nothing runs.
 Version:      0.1.0
 Created:      21-12-2026
 Modified:     21-12-2026
@@ -15,15 +16,18 @@ Author:       Sebastian Toyos
 An example is one file: the headers a program includes for it (the library's, then the example's own), and its text,
 as it is, either at file scope or as a function's body: whichever of the two compiles, since an example may show
 declarations or statements. It has to declare what it uses: a name it takes from nowhere is an error, as it is for
-who pastes it. #line gives each error the place in the header or the page.
+who pastes it. So is a variable read before anything sets it, which takes the optimizer's passes to see: the example
+is compiled to assembly, which is thrown away. //? GCC sees it for a value and for a const pointer; an unset object
+given to a function that takes a plain pointer passes, since the function may be the one that sets it. #line gives each error
+the place in the header or the page.
 
 The public headers are the ones the documentation shows, copied as the install lays them out (sdk/docs/build.py's
 public_headers and copy_headers), so the check needs the toolchain and no build of the SDK. The compiler is --gcc,
 then $SATURN_TOOLCHAIN/bin, then ~/.local/x-tools/sh2eb-elf/bin, then PATH.
 
 --control: each of a list of examples written here must get its own verdict: a call to a function that doesn't
-exist, a call with an argument too many, an undeclared variable and a wrong struct field fail; a body, a file-scope
-declaration and a function pass.
+exist, a call with an argument too many, an undeclared variable, a wrong struct field, a value nobody set and an
+object nobody set fail; a body, a file-scope declaration and a function pass.
 """
 
 import argparse
@@ -53,9 +57,10 @@ DEFINES_FUNCTION = re.compile(r"^(?!(?:if|for|while|switch|else|do)\b)\w[^\n;=(]
 BRINGS = {"game2d": ("layer2d",)}
 
 # What a program of the SDK is compiled with (sdk/cmake/saturn.cmake's C list, without its warnings: an example's
-# unused variable is not a fault, and what makes a stale example fail is an error on GCC 14).
-CFLAGS = ("-fsyntax-only", "-std=gnu11", "-m2", "-mb", "-D_DEFAULT_SOURCE", "-fno-diagnostics-color",
-	"-fmax-errors=5", "-w")
+# unused variable is not a fault, and what makes a stale example fail is an error on GCC 14), and the two warnings of
+# a variable nobody set, as errors: without -O2 GCC doesn't look for them, and -w would silence them.
+CFLAGS = ("-S", "-o", os.devnull, "-O2", "-std=gnu11", "-m2", "-mb", "-D_DEFAULT_SOURCE", "-fno-diagnostics-color",
+	"-fmax-errors=5", "-Werror=uninitialized", "-Werror=maybe-uninitialized")
 
 
 class Example:
@@ -106,10 +111,14 @@ def folders(example, include):
 
 
 def compile_example(example, gcc, include, work):
-	"""None when the example compiles, at file scope or as a body; else the errors of the scope it is written for."""
+	"""None when the example compiles, at file scope or as a body; else the errors of the scope it is written for, which
+	is tried first."""
 	where = f'#line {example.line} "{example.source}"\n'
 	units = (includes(example) + "void example(void);\nvoid example(void)\n{\n" + where + example.text + "\n;}\n",
 		includes(example) + where + example.text + "\n")
+	# A function defined at the text's left edge says file scope; anything else is read as statements.
+	if DEFINES_FUNCTION.search(example.text):
+		units = units[::-1]
 	errors = []
 	for unit in units:
 		with tempfile.NamedTemporaryFile("w", suffix=".c", dir=work, delete=False, encoding="utf-8", newline="\n") as f:
@@ -120,8 +129,7 @@ def compile_example(example, gcc, include, work):
 		if done.returncode == 0:
 			return None
 		errors.append([line for line in done.stderr.splitlines() if "error:" in line] or done.stderr.splitlines()[-3:])
-	# A function defined at the text's left edge says file scope; anything else is read as statements.
-	return errors[1 if DEFINES_FUNCTION.search(example.text) else 0]
+	return errors[0]
 
 
 def find_gcc(given):
@@ -148,6 +156,8 @@ CONTROLS = (
 	("an argument too many", False, "vdp2_sync(1, 2, 3);"),
 	("an undeclared variable", False, "vdp1_cmdt_end_set(&nobody_declares_me);"),
 	("a field the struct doesn't have", False, "vdp1_cmdt_t cmdt = {0};\ncmdt.cmd_nothing = 1;"),
+	("a value nobody set", False, "int count;\nvdp1_sync_interval_set(count);"),
+	("an object nobody set", False, "fix16_mat43_t m, inverse;\nfix16_mat43_invert(&m, &inverse);"),
 	("a body", True, "vdp1_cmdt_t cmdt = {0};\nvdp1_cmdt_end_set(&cmdt);"),
 	("a declaration at file scope", True, "static vdp1_cmdt_t cmdts[4];"),
 	("a function", True, "static void\nframe(void)\n{\n\tvdp2_sync();\n}"),

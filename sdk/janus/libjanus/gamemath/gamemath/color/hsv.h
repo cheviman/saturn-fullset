@@ -68,6 +68,8 @@ union hsv {
 ///
 /// ### Example
 /// @code{.c}
+/// rgb888_t color = RGB888(0, 255, 128, 0);
+/// hsv_t result;
 /// rgb888_hsv_conv(&color, &result);
 /// @endcode
 extern void rgb888_hsv_conv(const rgb888_t *color_888, hsv_t *result);

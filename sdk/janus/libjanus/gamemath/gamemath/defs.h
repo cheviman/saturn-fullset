@@ -464,6 +464,7 @@ __DEFINE_SIGN(sign_schar, signed char)
  *
  * ### Example
  * @code{.c}
+ * short v = -7;
  * sign_short(v);
  * @endcode
  */
@@ -476,6 +477,7 @@ __DEFINE_SIGN(sign_short, short)
  *
  * ### Example
  * @code{.c}
+ * int v = -7;
  * sign_int(v);
  * @endcode
  */
@@ -488,6 +490,7 @@ __DEFINE_SIGN(sign_int, int)
  *
  * ### Example
  * @code{.c}
+ * long v = -7;
  * sign_long(v);
  * @endcode
  */
@@ -500,6 +503,7 @@ __DEFINE_SIGN(sign_long, long)
  *
  * ### Example
  * @code{.c}
+ * long long v = 42;
  * sign_llong(v);
  * @endcode
  */
@@ -514,6 +518,7 @@ __DEFINE_SIGN(sign_llong, long long)
  *
  * ### Example
  * @code{.c}
+ * int v = -3;
  * sign(v);
  * @endcode
  */
@@ -547,6 +552,7 @@ static inline constexpr int sign(signed long _x) { return (_x < 0) ? -1 : 1; }
  *
  * ### Example
  * @code{.c}
+ * int v = 128;
  * clamp(v, 0, 255);
  * @endcode
  */
@@ -586,6 +592,7 @@ clamp(const _T& _value, const _T& _min, const _T& _max, _Comparer _compare) {
  *
  * ### Example
  * @code{.c}
+ * char c = -1;
  * abs_char(c);
  * @endcode
  */
@@ -598,6 +605,7 @@ __DEFINE_ABS(abs_char, char)
  *
  * ### Example
  * @code{.c}
+ * signed char c = -42;
  * abs_schar(c);
  * @endcode
  */
@@ -610,6 +618,7 @@ __DEFINE_ABS(abs_schar, signed char)
  *
  * ### Example
  * @code{.c}
+ * short s = -5;
  * abs_short(s);
  * @endcode
  */
@@ -622,6 +631,7 @@ __DEFINE_ABS(abs_short, short)
  *
  * ### Example
  * @code{.c}
+ * int i = -42;
  * abs_int(i);
  * @endcode
  */
@@ -634,6 +644,7 @@ __DEFINE_ABS(abs_int, int)
  *
  * ### Example
  * @code{.c}
+ * long l = -42;
  * abs_long(l);
  * @endcode
  */
@@ -646,6 +657,7 @@ __DEFINE_ABS(abs_long, long)
  *
  * ### Example
  * @code{.c}
+ * long long ll = -42;
  * abs_llong(ll);
  * @endcode
  */
@@ -662,6 +674,7 @@ __DEFINE_ABS(abs_llong, long long)
  *
  * ### Example
  * @code{.c}
+ * int v = -42;
  * abs(v);
  * @endcode
  */

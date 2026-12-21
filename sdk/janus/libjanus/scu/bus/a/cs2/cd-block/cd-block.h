@@ -260,6 +260,7 @@ extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length
 ///
 /// ### Example
 /// @code{.c}
+/// extern fad_t fad; // the program's own, the file's first sector
 /// _Alignas(4) static uint8_t sector[CDFS_SECTOR_SIZE];
 /// uint8_t record[5000];
 /// // 5,000 bytes 1,234,567 bytes into the file whose first sector is fad
@@ -297,6 +298,7 @@ extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
  *
  * ### Example
  * @code{.c}
+ * extern int my_hook(fad_t fad, void *output_buffer, uint32_t length); // the program's own
  * if (cd_block_read_hook_get() == NULL) {
  * 	cd_block_read_hook_set(my_hook);
  * }

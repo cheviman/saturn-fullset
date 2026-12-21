@@ -128,6 +128,8 @@ void menu_init(menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
+ * extern menu_entry_t my_entries[4]; // the program's own
  * menu_entries_set(&menu, my_entries, 4);
  * @endcode
  */
@@ -140,6 +142,8 @@ void menu_entries_set(menu_t *menu, menu_entry_t *entries, uint32_t count);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
+ * extern void my_input_handler(menu_t *menu); // the program's own
  * menu_input_set(&menu, my_input_handler);
  * @endcode
  */
@@ -153,6 +157,7 @@ void menu_input_set(menu_t *menu, menu_input_fn_t input_fn);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
  * menu_update(&menu);
  * @endcode
  */
@@ -167,6 +172,7 @@ void menu_update(menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
  * menu_cursor_t pos = menu_cursor(&menu);
  * @endcode
  */
@@ -178,6 +184,7 @@ menu_cursor_t menu_cursor(menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
  * menu_cursor_up_move(&menu);
  * @endcode
  */
@@ -189,6 +196,7 @@ void menu_cursor_up_move(menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
  * menu_cursor_down_move(&menu);
  * @endcode
  */
@@ -201,6 +209,7 @@ void menu_cursor_down_move(menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
  * menu_cycle_call(&menu, -1);
  * @endcode
  */
@@ -212,6 +221,7 @@ void menu_cycle_call(menu_t *menu, int32_t direction);
  *
  * ### Example
  * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
  * menu_action_call(&menu);
  * @endcode
  */

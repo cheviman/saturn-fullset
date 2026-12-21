@@ -75,6 +75,7 @@ struct scroll_menu {
  *
  * ### Example
  * @code{.c}
+ * static scroll_menu_t my_menu;
  * scroll_menu_init(&my_menu);
  * @endcode
  */
@@ -89,6 +90,8 @@ void scroll_menu_init(scroll_menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
+ * extern menu_entry_t my_entries[10]; // the program's own
  * scroll_menu_entries_set(&my_menu, my_entries, 10);
  * @endcode
  */
@@ -102,6 +105,8 @@ void scroll_menu_entries_set(scroll_menu_t *menu, menu_entry_t *menu_entry, uint
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
+ * extern void handle_input(scroll_menu_t *menu); // the program's own
  * scroll_menu_input_set(&my_menu, handle_input);
  * @endcode
  */
@@ -115,6 +120,8 @@ void scroll_menu_input_set(scroll_menu_t *menu, scroll_menu_fn_t input_fn);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
+ * extern void handle_update(scroll_menu_t *menu); // the program's own
  * scroll_menu_update_set(&my_menu, handle_update);
  * @endcode
  */
@@ -129,6 +136,7 @@ void scroll_menu_update_set(scroll_menu_t *menu, scroll_menu_fn_t update_fn);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
  * menu_cursor_t local = scroll_menu_local_cursor(&my_menu);
  * @endcode
  */
@@ -142,6 +150,7 @@ menu_cursor_t scroll_menu_local_cursor(scroll_menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
  * menu_cursor_t global = scroll_menu_cursor(&my_menu);
  * @endcode
  */
@@ -153,6 +162,7 @@ menu_cursor_t scroll_menu_cursor(scroll_menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
  * scroll_menu_cursor_down(&my_menu);
  * @endcode
  */
@@ -164,6 +174,7 @@ void scroll_menu_cursor_down(scroll_menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
  * scroll_menu_cursor_up(&my_menu);
  * @endcode
  */
@@ -176,6 +187,7 @@ void scroll_menu_cursor_up(scroll_menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
  * scroll_menu_action_call(&my_menu);
  * @endcode
  */
@@ -189,6 +201,7 @@ void scroll_menu_action_call(scroll_menu_t *menu);
  *
  * ### Example
  * @code{.c}
+ * extern scroll_menu_t my_menu; // the program's own, set up with scroll_menu_init
  * scroll_menu_update(&my_menu);
  * @endcode
  */

@@ -358,6 +358,10 @@ typedef struct Camera {
  *
  * ### Example
  * @code{.c}
+ * extern TileMap level_layer; // the program's own, loaded before
+ * extern Sprite hero; // the program's own, loaded before
+ * Camera camera = { .x = 0, .y = 0 };
+ * int x = 0, y = 0;
  * beginCamera(camera); drawTileMap(level_layer, 0, 0); drawSprite(hero, x, y); endCamera();
  * @endcode
  *
@@ -524,6 +528,7 @@ extern void drawText(const char *text, int x, int y, Color color);
  *
  * ### Example
  * @code{.c}
+ * const char *text = "PRESS START";
  * drawText(text, (GAME_WIDTH - measureText(text)) / 2, 100, COLOR_WHITE);
  * @endcode
  *
@@ -568,6 +573,7 @@ extern Font loadFont(const struct text_font *font, const uint16_t *palette, int 
  *
  * ### Example
  * @code{.c}
+ * extern Font font; // the program's own, loaded before
  * unloadFont(font);
  * @endcode
  *
@@ -588,6 +594,10 @@ extern void unloadFont(Font font);
  *
  * ### Example
  * @code{.c}
+ * extern Font font; // the program's own, loaded before
+ * extern const char *const game_text[2][1]; // the program's own, its strings by language
+ * enum { GAME_TEXT_STR_TITLE };
+ * int language = 0;
  * drawTextFont(font, game_text[language][GAME_TEXT_STR_TITLE], 16, 16);
  * @endcode
  *
@@ -702,6 +712,7 @@ extern Sprite loadSprite(const SpriteAsset *asset);
  *
  * ### Example
  * @code{.c}
+ * extern Sprite boss; // the program's own, loaded before
  * unloadSprite(boss);
  * @endcode
  *
@@ -719,6 +730,7 @@ extern void unloadSprite(Sprite sprite);
  *
  * ### Example
  * @code{.c}
+ * extern Sprite car; // the program's own, loaded before
  * drawSprite(car, 160, 120);
  * @endcode
  *
@@ -738,6 +750,8 @@ extern void drawSprite(Sprite sprite, int x, int y);
  *
  * ### Example
  * @code{.c}
+ * extern Sprite hero; // the program's own, loaded before
+ * int x = 160, y = 120;
  * drawSpriteFrame(hero, 2, x, y, FLIP_HORIZONTAL);
  * @endcode
  *
@@ -761,6 +775,7 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  *
  * ### Example
  * @code{.c}
+ * extern Sprite boss; // the program's own, loaded before
  * drawSpriteScaled(boss, 0, 100, 40, boss.width * 2, boss.height * 2, FLIP_NONE);
  * @endcode
  *
@@ -796,6 +811,8 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  *
  * ### Example
  * @code{.c}
+ * extern Sprite mine; // the program's own, loaded before
+ * int x = 160, y = 112;
  * drawSpriteRotated(mine, 0, x, y, (int)(getFrameCount() * 512), GAME_SCALE_ONE, FLIP_NONE);
  * @endcode
  *
@@ -829,6 +846,8 @@ extern void drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle,
  *
  * ### Example
  * @code{.c}
+ * extern Sprite explosion; // the program's own, loaded before
+ * int f = 0, x = 160, y = 112;
  * drawSpriteBlend(explosion, f, x, y, 16, FLIP_NONE);
  * @endcode
  *
@@ -892,6 +911,7 @@ extern void drawSpriteBlend(Sprite sprite, int frame, int x, int y, int share, F
  *
  * ### Example
  * @code{.c}
+ * static int x = 0;
  * if (isButtonDown(BUTTON_A)) { x++; }
  * @endcode
  *
@@ -909,6 +929,7 @@ extern bool isButtonDown(unsigned int buttons);
  *
  * ### Example
  * @code{.c}
+ * static bool paused = false;
  * if (isButtonPressed(BUTTON_START)) { paused = !paused; }
  * @endcode
  *
@@ -926,6 +947,8 @@ extern bool isButtonPressed(unsigned int buttons);
  *
  * ### Example
  * @code{.c}
+ * extern void shoot(int charge); // the program's own
+ * int charge = 1;
  * if (isButtonReleased(BUTTON_A)) { shoot(charge); }
  * @endcode
  *
@@ -944,6 +967,7 @@ extern bool isButtonReleased(unsigned int buttons);
  *
  * ### Example
  * @code{.c}
+ * static int paddle2 = 112;
  * if (isPlayerButtonDown(2, BUTTON_UP)) { paddle2--; }
  * @endcode
  *
@@ -960,6 +984,7 @@ extern bool isPlayerButtonDown(int player, unsigned int buttons);
  *
  * ### Example
  * @code{.c}
+ * int players = 1;
  * if (isPlayerButtonPressed(2, BUTTON_START)) { players = 2; }
  * @endcode
  *
@@ -1061,6 +1086,7 @@ extern Sound loadSound(const SoundAsset *asset);
  *
  * ### Example
  * @code{.c}
+ * extern Sound engine; // the program's own, loaded before
  * playSound(engine);
  * @endcode
  *
@@ -1080,6 +1106,7 @@ extern void playSound(Sound sound);
  *
  * ### Example
  * @code{.c}
+ * extern Sound engine; // the program's own, loaded before
  * playSoundEx(engine, 180, -5, true);
  * @endcode
  *
@@ -1099,6 +1126,7 @@ extern void playSoundEx(Sound sound, int volume, int pan, bool loop);
  *
  * ### Example
  * @code{.c}
+ * extern Sound engine; // the program's own, loaded before
  * stopSound(engine);
  * @endcode
  *
@@ -1115,6 +1143,7 @@ extern void stopSound(Sound sound);
  *
  * ### Example
  * @code{.c}
+ * extern Sound voice, next; // the program's own, loaded before
  * if (!isSoundPlaying(voice)) { playSound(next); }
  * @endcode
  *
@@ -1132,6 +1161,8 @@ extern bool isSoundPlaying(Sound sound);
  *
  * ### Example
  * @code{.c}
+ * extern const SoundAsset boss_asset; // the program's own
+ * static Sound boss_sound;
  * unloadSounds(); boss_sound = loadSound(&boss_asset);
  * @endcode
  */
@@ -1202,6 +1233,8 @@ extern Music loadMusic(const MusicAsset *asset);
  *
  * ### Example
  * @code{.c}
+ * extern const MusicAsset stage1_asset; // the program's own, loaded before
+ * Music stage1_music = loadMusic(&stage1_asset);
  * playMusic(stage1_music, true);
  * @endcode
  *
@@ -1250,7 +1283,8 @@ typedef struct Animation {
  *
  * ### Example
  * @code{.c}
- * Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true }; ... updateAnimation(&walk);
+ * Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true };
+ * updateAnimation(&walk); // once a frame
  * @endcode
  *
  * @param animation The animation to move on by one game frame.
@@ -1264,6 +1298,7 @@ extern void updateAnimation(Animation *animation);
  *
  * ### Example
  * @code{.c}
+ * Animation attack = { .first = 0, .count = 4, .ticks = 8, .loop = true };
  * if (isButtonPressed(BUTTON_B)) { resetAnimation(&attack); }
  * @endcode
  *
@@ -1280,6 +1315,9 @@ extern void resetAnimation(Animation *animation);
  *
  * ### Example
  * @code{.c}
+ * extern Sprite hero; // the program's own, loaded before
+ * extern Animation walk; // the program's own, as updateAnimation's example
+ * int x = 160, y = 112;
  * drawSpriteFrame(hero, getAnimationFrame(&walk), x, y, FLIP_HORIZONTAL);
  * @endcode
  *
@@ -1297,6 +1335,8 @@ extern int getAnimationFrame(const Animation *animation);
  *
  * ### Example
  * @code{.c}
+ * extern Animation explosion; // the program's own, as updateAnimation's example
+ * bool alive = true;
  * if (isAnimationOver(&explosion)) { alive = false; }
  * @endcode
  *
@@ -1314,6 +1354,10 @@ extern bool isAnimationOver(const Animation *animation);
  *
  * ### Example
  * @code{.c}
+ * extern Sprite hero; // the program's own, loaded before
+ * extern Animation walk; // the program's own, as updateAnimation's example
+ * int x = 160, y = 112;
+ * bool left = false;
  * drawAnimation(hero, &walk, x, y, left ? FLIP_HORIZONTAL : FLIP_NONE);
  * @endcode
  *
@@ -1431,6 +1475,8 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
  *
  * ### Example
  * @code{.c}
+ * extern const TileMapAsset level2_asset; // the program's own
+ * static TileMap level_layer;
  * unloadTileMaps(); level_layer = loadTileMap(&level2_asset);
  * @endcode
  */
@@ -1446,6 +1492,7 @@ extern void unloadTileMaps(void);
  *
  * ### Example
  * @code{.c}
+ * extern TileMap trees; // the program's own, loaded before
  * setTileMapFront(trees, true);
  * @endcode
  *
@@ -1478,6 +1525,10 @@ extern void setTileMapFront(TileMap map, bool front);
  *
  * ### Example
  * @code{.c}
+ * extern TileMap sea; // the program's own, loaded before
+ * extern const int sine_table[64]; // the program's own, a turn in 64 steps
+ * int waves[GAME_LINE_SCROLL_LINES];
+ * static int t = 0;
  * for (int i = 0; i < GAME_LINE_SCROLL_LINES; i++) waves[i] = sine_table[(i + t) & 63] >> 4;
  * setTileMapLineScroll(sea, waves);
  * @endcode
@@ -1500,6 +1551,8 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  *
  * ### Example
  * @code{.c}
+ * extern TileMap level_layer; // the program's own, a loaded map
+ * int fade_step = 0;
  * setTileMapMosaic(level_layer, 1 + fade_step / 4);
  * @endcode
  *
@@ -1525,6 +1578,7 @@ extern void setTileMapMosaic(TileMap map, int size);
  *
  * ### Example
  * @code{.c}
+ * extern TileMap fog; // the program's own, loaded before
  * setTileMapBlend(fog, 12);
  * @endcode
  *
@@ -1597,6 +1651,7 @@ extern void setWindow(ScreenWindow window, int x, int y, int width, int height);
  *
  * ### Example
  * @code{.c}
+ * extern const WindowSpan beam_spans[80]; // the program's own, a span a line
  * setWindowLines(SCREEN_WINDOW_1, 120, 80, beam_spans);
  * @endcode
  *
@@ -1618,6 +1673,7 @@ extern void setWindowLines(ScreenWindow window, int y, int count, const WindowSp
  *
  * ### Example
  * @code{.c}
+ * extern TileMap lit_room; // the program's own, loaded before
  * setTileMapWindow(lit_room, SCREEN_WINDOW_1, WINDOW_SHOWS_INSIDE);
  * @endcode
  *
@@ -1657,6 +1713,7 @@ typedef struct RotationMap {
  *
  * ### Example
  * @code{.c}
+ * extern const TileMapAsset emblem_asset; // the program's own
  * RotationMap emblem = loadRotationMap(&emblem_asset);
  * @endcode
  *
@@ -1690,6 +1747,7 @@ extern void unloadRotationMap(void);
  *
  * ### Example
  * @code{.c}
+ * extern RotationMap emblem; // the program's own, loaded before
  * drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
  * @endcode
  *
@@ -1716,6 +1774,8 @@ extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
  *
  * ### Example
  * @code{.c}
+ * extern RotationMap track; // the program's own, loaded before
+ * int car_x = 256, car_y = 256, car_heading = 0;
  * drawRotationFloor(track, car_x, car_y, car_heading, 24, 80);
  * @endcode
  *
@@ -1744,6 +1804,8 @@ extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int he
  *
  * ### Example
  * @code{.c}
+ * extern TileMap level_layer; // the program's own, loaded before
+ * Camera camera = { .x = 0, .y = 0 };
  * beginCamera(camera); drawTileMap(level_layer, 0, 0); endCamera();
  * @endcode
  *
@@ -1764,6 +1826,10 @@ extern void drawTileMap(TileMap map, int x, int y);
  *
  * ### Example
  * @code{.c}
+ * extern TileMap level_layer; // the program's own, loaded before
+ * enum { TILE_FLOOR = 1 }; // the number of the map's floor tile
+ * int x = 160, y = 112;
+ * bool falling = true;
  * if (getTile(level_layer, x, y + 16) == TILE_FLOOR) { falling = false; }
  * @endcode
  *
@@ -1799,6 +1865,8 @@ typedef struct Rectangle {
  *
  * ### Example
  * @code{.c}
+ * Rectangle hero_box = {10, 20, 16, 16}, coin_box = {50, 60, 8, 8};
+ * int coins = 0;
  * if (checkCollisionRectangles(hero_box, coin_box)) { coins++; }
  * @endcode
  *
@@ -1819,6 +1887,8 @@ extern bool checkCollisionRectangles(Rectangle a, Rectangle b);
  *
  * ### Example
  * @code{.c}
+ * int x = 10, y = 20, enemy_x = 50, enemy_y = 60;
+ * extern void hit(void); // the program's own
  * if (checkCollisionCircles(x, y, 8, enemy_x, enemy_y, 12)) { hit(); }
  * @endcode
  *
@@ -1842,6 +1912,8 @@ extern bool checkCollisionCircles(int x0, int y0, int radius0, int x1, int y1, i
  *
  * ### Example
  * @code{.c}
+ * int ball_x = 10, ball_y = 20, ball_dx = -1;
+ * Rectangle paddle = { 4, 10, 4, 24 };
  * if (checkCollisionCircleRectangle(ball_x, ball_y, 4, paddle)) { ball_dx = -ball_dx; }
  * @endcode
  *
@@ -1862,6 +1934,9 @@ extern bool checkCollisionCircleRectangle(int x, int y, int radius, Rectangle re
  *
  * ### Example
  * @code{.c}
+ * extern void press(void); // the program's own
+ * int cursor_x = 160, cursor_y = 112;
+ * Rectangle button = { 140, 100, 40, 24 };
  * if (checkCollisionPoint(cursor_x, cursor_y, button)) { press(); }
  * @endcode
  *
@@ -1909,6 +1984,8 @@ extern void bindAction(int action, int player, unsigned int buttons);
  *
  * ### Example
  * @code{.c}
+ * enum { ACTION_SHOOT }; // bound with bindAction
+ * static int charge = 0;
  * if (isActionDown(ACTION_SHOOT)) { charge++; }
  * @endcode
  *
@@ -1924,6 +2001,8 @@ extern bool isActionDown(int action);
  *
  * ### Example
  * @code{.c}
+ * enum { ACTION_JUMP }; // bound with bindAction
+ * extern Sound jump_sound; // the program's own, loaded before
  * if (isActionPressed(ACTION_JUMP)) { playSound(jump_sound); }
  * @endcode
  *
@@ -1939,6 +2018,9 @@ extern bool isActionPressed(int action);
  *
  * ### Example
  * @code{.c}
+ * enum { ACTION_SHOOT }; // bound with bindAction
+ * extern void shoot(int charge); // the program's own
+ * int charge = 1;
  * if (isActionReleased(ACTION_SHOOT)) { shoot(charge); }
  * @endcode
  *
@@ -1974,6 +2056,7 @@ typedef struct Scene {
  *
  * ### Example
  * @code{.c}
+ * extern void titleUpdate(void), titleDraw(void); // the program's own
  * static const Scene title = { .update = titleUpdate, .draw = titleDraw };
  * initGame();
  * runScenes(&title);
@@ -1993,6 +2076,9 @@ extern void runScenes(const Scene *first);
  *
  * ### Example
  * @code{.c}
+ * extern void level1_update(void); // the program's own
+ * extern void level1_draw(void); // the program's own
+ * static const Scene level1 = { .update = level1_update, .draw = level1_draw };
  * if (isButtonPressed(BUTTON_START)) { setScene(&level1); }
  * @endcode
  *

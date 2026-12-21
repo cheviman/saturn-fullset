@@ -113,7 +113,7 @@ extern void vdp2_scrn_back_color_set(vdp2_vram_t vram, rgb1555_t color);
 ///
 /// ### Example
 /// @code{.c}
-/// rgb1555_t sky[224];
+/// extern rgb1555_t sky[224]; // the program's own, a colour for each line
 /// vdp2_scrn_back_buffer_set(VDP2_VRAM_ADDR(3, 0x0001FC00), sky, 224);
 /// @endcode
 extern void vdp2_scrn_back_buffer_set(vdp2_vram_t vram, const rgb1555_t *buffer, uint32_t count);

@@ -157,6 +157,8 @@ extern void camera_type_set(camera_type_t type);
  *
  * ### Example
  * @code{.c}
+ * camera_t camera = { .position = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0),
+ * 	.target = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0), .up = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0) };
  * camera_lookat(&camera);
  * @endcode
  */
@@ -168,6 +170,8 @@ extern void camera_lookat(const camera_t *camera);
  *
  * ### Example
  * @code{.c}
+ * camera_t camera = { .position = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0),
+ * 	.target = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0), .up = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0) };
  * camera_moveto(&camera);
  * @endcode
  */
@@ -318,6 +322,7 @@ extern void render_far_level_set(uint32_t level);
  *
  * ### Example
  * @code{.c}
+ * static sort_list_t my_sort_lists[256];
  * render_sort_depth_set(my_sort_lists, 256);
  * @endcode
  */
@@ -359,6 +364,8 @@ extern uint32_t render_cmdt_count_get(void);
  *
  * ### Example
  * @code{.c}
+ * extern mesh_t my_mesh; // the program's own, loaded before
+ * extern fix16_mat43_t world_matrix; // the program's own
  * render_mesh_xform(&my_mesh, &world_matrix);
  * @endcode
  */
@@ -401,6 +408,7 @@ extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
  *
  * ### Example
  * @code{.c}
+ * extern const vdp1_cmdt_t my_cmdt; // the program's own command
  * render_cmdt_nocheck_insert(&my_cmdt, FIX16(-100.0));
  * @endcode
  */
@@ -443,6 +451,10 @@ extern void render_point_xform(const fix16_mat43_t *world_matrix,
  *
  * ### Example
  * @code{.c}
+ * extern const fix16_vec3_t points[8]; // the program's own
+ * fix16_mat43_t world_matrix;
+ * fix16_mat43_identity(&world_matrix);
+ * xform_t xforms[8];
  * render_points_xform(&world_matrix, points, xforms, 8);
  * @endcode
  */
@@ -557,6 +569,7 @@ extern uint32_t tlist_pieces_make(texture_pieces_t *pieces,
  *
  * ### Example
  * @code{.c}
+ * static vdp1_gouraud_table_t my_gst_pool[4];
  * light_gst_set(my_gst_pool, 4, VDP1_VRAM(0x70000));
  * @endcode
  */
@@ -761,6 +774,7 @@ extern void gst_unset(void);
  *
  * ### Example
  * @code{.c}
+ * extern vdp1_gouraud_table_t my_tables[4]; // the program's own, filled before
  * gst_put(my_tables, 4);
  * @endcode
  */

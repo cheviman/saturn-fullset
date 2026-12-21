@@ -1099,6 +1099,7 @@ extern const void *Zbuffer; /* defined by the program */
  *
  * ### Example
  * @code{.c}
+ * extern uint8_t dest[256], source[256]; // the program's own
  * DMA_ScuMemCopy(dest, source, 256);
  * @endcode
  */
@@ -1109,6 +1110,7 @@ extern void DMA_ScuMemCopy(void *, void *, uint32_t);
  *
  * ### Example
  * @code{.c}
+ * extern uint8_t map_layout[16]; // the program's own, a plane a byte
  * sl16MapRA(map_layout);
  * @endcode
  */
@@ -1122,6 +1124,7 @@ extern void sl16MapRA(uint8_t *);
  *
  * ### Example
  * @code{.c}
+ * extern uint8_t map_layout[16]; // the program's own, a plane a byte
  * sl16MapRB(map_layout);
  * @endcode
  */
@@ -1132,6 +1135,7 @@ extern void sl16MapRB(uint8_t *);
  *
  * ### Example
  * @code{.c}
+ * void *map_data = (void *)VDP2_VRAM_A1;
  * sl1MapRA(map_data);
  * @endcode
  */
@@ -1142,6 +1146,7 @@ extern void sl1MapRA(void *);
  *
  * ### Example
  * @code{.c}
+ * void *map_data = (void *)VDP2_VRAM_A1;
  * sl1MapRB(map_data);
  * @endcode
  */
@@ -1181,6 +1186,7 @@ extern void slBack1ColSet(void *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * void *bitmap_vram = (void *)VDP2_VRAM_A0;
  * slBitMapNbg0(3, 2, bitmap_vram);
  * @endcode
  */
@@ -1195,6 +1201,7 @@ extern void slBitMapNbg0(uint16_t, uint16_t, void *);
  *
  * ### Example
  * @code{.c}
+ * void *bitmap_vram = (void *)VDP2_VRAM_A0;
  * slBitMapNbg1(3, 2, bitmap_vram);
  * @endcode
  */
@@ -1210,6 +1217,7 @@ extern void slBitMapNbg1(uint16_t, uint16_t, void *);
  *
  * ### Example
  * @code{.c}
+ * void *bitmap_vram = (void *)VDP2_VRAM_A0;
  * slBitMapRbg0(3, 2, bitmap_vram);
  * @endcode
  */
@@ -1222,6 +1230,7 @@ extern void slBitMapRbg0(uint16_t, uint16_t, void *);
  *
  * ### Example
  * @code{.c}
+ * FIXED result[3];
  * slCalcPoint(0x10000, 0x20000, 0x30000, result); // 1.0, 2.0, 3.0
  * @endcode
  */
@@ -1234,6 +1243,7 @@ extern FIXED slCalcPoint(FIXED, FIXED, FIXED, FIXED *);
  *
  * ### Example
  * @code{.c}
+ * FIXED src[3] = { 0x10000, 0, 0 }, dst[3]; // 1.0, 0.0, 0.0
  * slCalcVector(src, dst);
  * @endcode
  */
@@ -1343,7 +1353,8 @@ extern FIXED slCheckOnScreen(FIXED *, FIXED);
  *
  * ### Example
  * @code{.c}
- * slCloseEvent(&my_event);
+ * extern EVENT *my_event; // from slSetEvent
+ * slCloseEvent(my_event);
  * @endcode
  */
 extern void slCloseEvent(EVENT *);
@@ -1509,6 +1520,7 @@ extern void slCurRpara(uint16_t);
  *
  * ### Example
  * @code{.c}
+ * extern uint8_t src[256], dst[256]; // the program's own
  * slDMACopy(src, dst, 256);
  * @endcode
  */
@@ -1518,6 +1530,7 @@ extern void slDMACopy(void *, void *, uint32_t);
  *
  * ### Example
  * @code{.c}
+ * extern uint8_t src[256], dst[256]; // the program's own
  * slDMACopy(src, dst, 256); slDMAWait();
  * @endcode
  */
@@ -1546,6 +1559,7 @@ extern uint32_t slDec2Hex(uint32_t);
  *
  * ### Example
  * @code{.c}
+ * extern PDATA model; // the program's own, loaded before
  * slDispPolygon(&model, 0);
  * @endcode
  */
@@ -1564,6 +1578,10 @@ extern bool slDispPolygon(PDATA *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * extern SPR_ATTR attr; // the program's own
+ * FIXED corners[8] = { -0x200000, -0x200000, 0x200000, -0x200000,
+ * 	0x200000, 0x200000, -0x200000, 0x200000 };
+ * FIXED z = 0x640000; // 100.0; the corners, x and y each, at 32.0 from the centre
  * slDispSprite4P(corners, z, &attr);
  * @endcode
  */
@@ -1582,6 +1600,8 @@ extern bool slDispSprite4P(FIXED *, FIXED, SPR_ATTR *);
  *
  * ### Example
  * @code{.c}
+ * extern SPR_ATTR attr; // the program's own
+ * FIXED pos[5] = { 0, 0, 0x640000, 0x10000, 0x10000 }; // x, y, z, and the scale across and down
  * slDispSpriteHV(pos, &attr, 0);
  * @endcode
  *
@@ -1750,7 +1770,8 @@ extern void slInitSound(uint8_t *, uint32_t, uint8_t *, uint32_t);
  *
  * ### Example
  * @code{.c}
- * slInitSystem(TV_704x480, textures, 2);
+ * extern TEXTURE textures[]; // the program's own
+ * slInitSystem(0x001D, textures, 2); // 704x480, a frame every 2 fields
  * @endcode
  */
 extern void slInitSystem(uint16_t, TEXTURE *, int8_t);
@@ -1775,6 +1796,7 @@ extern bool slIntBackCancel(void);
  *
  * ### Example
  * @code{.c}
+ * extern void my_handler(void); // the program's own
  * slIntFunction(my_handler);
  * @endcode
  */
@@ -1786,6 +1808,7 @@ extern void slIntFunction(void (*) (void));
  *
  * ### Example
  * @code{.c}
+ * FIXED m[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
  * slLoadMatrix(m); slInversMatrix();
  * @endcode
  *
@@ -1825,6 +1848,7 @@ extern void slKtableRB(void *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * FIXED light_dir[3] = { 0, -65536, 0 };
  * slLight(light_dir);
  * @endcode
  */
@@ -1835,6 +1859,7 @@ extern void slLight(FIXED *);
  *
  * ### Example
  * @code{.c}
+ * FIXED my_matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
  * slLoadMatrix(my_matrix);
  * @endcode
  */
@@ -1847,6 +1872,7 @@ extern void slLoadMatrix(FIXED (*)[3]);
  *
  * ### Example
  * @code{.c}
+ * FIXED cam_pos[3] = { 0, 0, -0x640000 }, target_pos[3] = { 0, 0, 0 }; // from z = -100.0 to the origin
  * slLookAt(cam_pos, target_pos, 0);
  * @endcode
  */
@@ -1869,7 +1895,8 @@ extern void slMakeKtable(void *);
  *
  * ### Example
  * @code{.c}
- * slMapNbg0(cell_map, char_pat, h_scroll, v_scroll);
+ * void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+ * slMapNbg0(map, map, map, map);
  * @endcode
  */
 extern void slMapNbg0(void *, void *, void *, void *);
@@ -1879,7 +1906,8 @@ extern void slMapNbg0(void *, void *, void *, void *);
  *
  * ### Example
  * @code{.c}
- * slMapNbg1(cell_map, char_pat, h_scroll, v_scroll);
+ * void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+ * slMapNbg1(map, map, map, map);
  * @endcode
  */
 extern void slMapNbg1(void *, void *, void *, void *);
@@ -1890,7 +1918,8 @@ extern void slMapNbg1(void *, void *, void *, void *);
  *
  * ### Example
  * @code{.c}
- * slMapNbg2(cell_map, char_pat, h_scroll, v_scroll);
+ * void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+ * slMapNbg2(map, map, map, map);
  * @endcode
  */
 extern void slMapNbg2(void *, void *, void *, void *);
@@ -1900,7 +1929,8 @@ extern void slMapNbg2(void *, void *, void *, void *);
  *
  * ### Example
  * @code{.c}
- * slMapNbg3(cell_map, char_pat, h_scroll, v_scroll);
+ * void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+ * slMapNbg3(map, map, map, map);
  * @endcode
  */
 extern void slMapNbg3(void *, void *, void *, void *);
@@ -1911,6 +1941,7 @@ extern void slMapNbg3(void *, void *, void *, void *);
  *
  * ### Example
  * @code{.c}
+ * FIXED extra_matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
  * slMultiMatrix(extra_matrix);
  * @endcode
  */
@@ -2029,6 +2060,7 @@ extern bool slPCMStat(PCM *);
  *
  * ### Example
  * @code{.c}
+ * void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
  * slPageNbg0(cells_addr, colors_addr, 0x0100);
  * @endcode
  */
@@ -2039,6 +2071,7 @@ extern void slPageNbg0(void *, void *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
  * slPageNbg1(cells_addr, colors_addr, 0x0100);
  * @endcode
  */
@@ -2049,6 +2082,7 @@ extern void slPageNbg1(void *, void *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
  * slPageNbg2(cells_addr, colors_addr, 0x0100);
  * @endcode
  */
@@ -2060,6 +2094,7 @@ extern void slPageNbg2(void *, void *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
  * slPageNbg3(cells_addr, colors_addr, 0x0100);
  * @endcode
  */
@@ -2071,6 +2106,7 @@ extern void slPageNbg3(void *, void *, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
  * slPageRbg0(cells_addr, colors_addr, 0x0100);
  * @endcode
  */
@@ -2158,6 +2194,7 @@ extern void slPlaneRB(uint16_t);
  *
  * ### Example
  * @code{.c}
+ * FIXED x = 0x10000, y = 0x20000, z = 0x30000; // 1.0, 2.0, 3.0
  * slPushMatrix(); slTranslate(x, y, z); slPopMatrix();
  * @endcode
  */
@@ -2206,6 +2243,8 @@ extern bool slPushUnitMatrix(void);
  *
  * ### Example
  * @code{.c}
+ * extern PDATA model; // the program's own, loaded before
+ *
  * slPutPolygon(&model);
  * @endcode
  */
@@ -2217,6 +2256,7 @@ extern bool slPutPolygon(PDATA *);
  *
  * ### Example
  * @code{.c}
+ * extern PDATA model; // the program's own, loaded before
  * slPutPolygonS(&model);
  * @endcode
  */
@@ -2227,6 +2267,8 @@ extern bool slPutPolygonS(PDATA *);
  *
  * ### Example
  * @code{.c}
+ * extern XPDATA xmodel; // the program's own
+ * FIXED light[3] = { 0, -0x10000, 0 };
  * slPutPolygonX(&xmodel, light);
  * @endcode
  */
@@ -2253,7 +2295,8 @@ extern bool slRequestCommand(uint8_t, uint8_t);
  *
  * ### Example
  * @code{.c}
- * slReturnEvent(&ev);
+ * extern EVENT *ev; // from slGetEvent
+ * slReturnEvent(ev);
  * @endcode
  */
 extern void slReturnEvent(EVENT *);
@@ -2267,7 +2310,8 @@ extern void slReturnEvent(EVENT *);
  *
  * ### Example
  * @code{.c}
- * slReturnWork(&wk);
+ * extern WORK *wk; // from slGetWork
+ * slReturnWork(wk);
  * @endcode
  */
 extern void slReturnWork(WORK *);
@@ -2298,6 +2342,7 @@ extern void slRotX(ANGLE);
  *
  * ### Example
  * @code{.c}
+ * FIXED s = 46341, c = 46341; // the sine and the cosine of 45 degrees
  * slRotXSC(s, c);
  * @endcode
  */
@@ -2318,6 +2363,7 @@ extern void slRotY(ANGLE);
  *
  * ### Example
  * @code{.c}
+ * FIXED s = 46341, c = 46341; // the sine and the cosine of 45 degrees
  * slRotYSC(s, c);
  * @endcode
  */
@@ -2338,6 +2384,7 @@ extern void slRotZ(ANGLE);
  *
  * ### Example
  * @code{.c}
+ * FIXED s = 46341, c = 46341; // the sine and the cosine of 45 degrees
  * slRotZSC(s, c);
  * @endcode
  */
@@ -2350,6 +2397,7 @@ extern void slRotZSC(FIXED, FIXED);
  *
  * ### Example
  * @code{.c}
+ * ROTSCROLL rpara;
  * slRparaInitSet(&rpara);
  * @endcode
  */
@@ -2542,6 +2590,7 @@ extern void slSetDepthTbl(uint16_t *, uint16_t, uint16_t);
  *
  * ### Example
  * @code{.c}
+ * extern void myHandler(void); // the program's own
  * EVENT *ev = slSetEvent(myHandler);
  * @endcode
  *
@@ -2559,6 +2608,8 @@ extern EVENT * slSetEvent(void (*) (void));
  *
  * ### Example
  * @code{.c}
+ * extern void myHandler(void); // the program's own
+ * extern EVENT *afterEvent; // from slSetEvent
  * EVENT *ev = slSetEventNext(afterEvent, myHandler);
  * @endcode
  *
@@ -2711,6 +2762,7 @@ extern bool slSetPortSelect2(uint8_t);
  *
  * ### Example
  * @code{.c}
+ * extern SPRITE mySprite; // the program's own
  * slSetSprite(&mySprite, 0x640000);
  * @endcode
  */
@@ -2799,6 +2851,7 @@ extern void slTVOn(void);
  *
  * ### Example
  * @code{.c}
+ * extern uint8_t src_buffer[64], dst_buffer[64]; // the program's own
  * bool queued = slTransferEntry(src_buffer, dst_buffer, sizeof(src_buffer));
  * @endcode
  */
@@ -2851,6 +2904,7 @@ extern void slUnitMatrix(FIXED (*)[3]);
  *
  * ### Example
  * @code{.c}
+ * FIXED matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
  * slUnitTranslate(matrix);
  * @endcode
  */
