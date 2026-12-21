@@ -1425,7 +1425,9 @@ cmake --build --preset saturn
 The disc is `mygame/build/saturn/mygame.cue`, and `saturn-debug` is the debug build. `janus new` copies
 [`template/`](template/) with hello's `main.c`: a `CMakeLists.txt` that calls `find_package(Janus)`, the
 `CMakePresets.json` that says what the project is, and a `CMakeUserPresets.json` that says where this
-machine's Janus is (git ignores it).
+machine's Janus is (git ignores it). `STRUCTURE.md` (#921), its title the project's, is the game's structure to fill
+in before the code that loads: its scenes, its disc in reading order, its memory with no cartridge, the cartridge as a
+cache, its rules, where it stands and the order of the work; the skill below says when and how it is written.
 
 The project carries its check (#658): `check/expected.json` and `check/expected.png`, hello's frame after 1380
 frames (the program leaves the BIOS near frame 855). `janus check` runs the built disc in the headless and compares
@@ -1480,7 +1482,7 @@ agent can read as Markdown: how to build, run and check the disc, how to debug t
 toolchain, breakpoints and watchpoints, a worked session), the layers and when to use each, each chip and the header
 that drives it with its manual's pages, the known traps and the measurement method, porting, how a game starts and
 loads as a commercial one does (`reference/game-structure.md`, #910: the boot, loading screens, the disc's layout and
-the numbers to measure), and what to do when something is missing (an issue draft, `propose_issue` or
+the numbers to measure; and the game's `STRUCTURE.md` written first and read before any work, #921), and what to do when something is missing (an issue draft, `propose_issue` or
 `proposals/<name>.md`, never a silent workaround). It names no machine path, so a project keeps it in git.
 `reference/api/` holds a digest of each library's header, one line a call, drafted from the headers. Its check, which
 needs nothing built, and its control (each broken case must fail):
@@ -1491,7 +1493,8 @@ py sdk/tests/skill_check.py --control
 ```
 
 `new_project.py` and `janus_check.py` (and so the package's `clean_check.py`, with or without a BIOS) compare the new
-project's `.claude/` with this repository's `template/.claude/`, so an install or a package that leaves it out fails.
+project's `.claude/` with this repository's `template/.claude/`, and its `STRUCTURE.md` with `template/STRUCTURE.md.in`
+(the title aside), so an install or a package that leaves either out fails.
 The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
 task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
 server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):

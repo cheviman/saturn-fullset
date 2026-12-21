@@ -1,15 +1,16 @@
 ---
 name: janus
-description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, finding a bug with breakpoints and watchpoints, making or porting a game (how it starts and loads: the boot, loading screens, the disc's layout), or when a function, library or tool the work needs seems missing.
+description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, finding a bug with breakpoints and watchpoints, making or porting a game (its STRUCTURE.md, written first and read before any work; how it starts and loads: the boot, loading screens, the disc's layout), or when a function, library or tool the work needs seems missing.
 ---
 
 <!--
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.1.1
+	Version:      0.2.0
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.1: game-structure.md, how a game starts and loads, #910); 17-12-2026
+	Modified:     21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
+	              21-12-2026 (0.1.1: game-structure.md, how a game starts and loads, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -33,6 +34,10 @@ fact here comes from Janus's headers and guides, and **what you don't know you d
    memory showed, not what the source suggests.
 4. **A frame is right only beside a reference** (the console, or an expected frame someone checked), never
    because it "looks fine". [reference/traps.md](reference/traps.md) has the measurement method.
+5. **A game's structure is written first, and followed.** `STRUCTURE.md`, beside `CMakeLists.txt`, says the game's
+   scenes, its disc, its memory with no cartridge and the order of the work. Read it before starting any piece of
+   work on the game; the piece goes in its place there, and a piece with no place gets its place written there
+   first ([reference/game-structure.md](reference/game-structure.md)).
 
 ## The project
 
@@ -42,6 +47,7 @@ fact here comes from Janus's headers and guides, and **what you don't know you d
 | `CMakeLists.txt` | `find_package(Janus)` and `saturn_add_disc(<name> SOURCES ... LIBRARIES ...)` |
 | `CMakePresets.json`, `CMakeUserPresets.json` | presets `saturn` (Release, -O2) and `saturn-debug` (Debug, -Og, crash symbols) |
 | `emulator.ini` | where the BIOS is: `[bios]` `default = <file>` (the user's dump of their own console; Janus has none, and none is ever downloaded) |
+| `STRUCTURE.md` | the game's structure: its scenes, its disc, its memory, where it stands, the order of the work; filled before the code that loads |
 | `check/expected.png` | the frame `janus check` compares with |
 | `.mcp.json` | the emulator's MCP server, `janus run --mcp`: the `saturn` tools |
 
@@ -105,3 +111,9 @@ Saturn game is laid out so it starts and loads as a commercial one does (a small
 loading screens that move, the disc read in long runs and in reading order, loads per mode and level, memory without
 a cartridge) and the numbers to measure before a disc is ready. A game that reads all its data before it draws shows
 the player a black screen while the drive works.
+
+Then write the game's `STRUCTURE.md` before the code that loads: the scenes (each one's code, what it reads on
+entering, the screen while it reads), the disc in reading order, each memory zone with no cartridge, the cartridge as
+a cache, the rules, where it stands, and the order of the work. A port or a decompiled game starts with a census of
+what each scene reads, and nothing is sized before it. From then on every session reads `STRUCTURE.md` before it
+starts, puts its work in its place there, and leaves "Where it stands" true.

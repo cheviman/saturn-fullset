@@ -4,10 +4,12 @@ Name:         skill_check.py
 Description:  The template's agent skill (#52), sdk/template/.claude/skills/janus: its files are well formed (SKILL.md's
               front matter as Claude Code reads it, every relative link to a file of the skill, every file with its
               header, no template token left in a file janus new copies as it is), and a project janus new made holds
-              the template's .claude folder byte for byte. --control checks the check.
-Version:      0.1.0
+              the template's .claude folder byte for byte; and the game's STRUCTURE.md (#921): the template's
+              STRUCTURE.md.in has every section, and the project's is that text with its tokens rendered.
+              --control checks the check.
+Version:      0.2.0
 Created:      17-12-2026
-Modified:     17-12-2026
+Modified:     21-12-2026 (0.2.0: STRUCTURE.md, #921); 17-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/skill_check.py                       the template's skill, as the repository holds it
@@ -43,6 +45,11 @@ HEADER_FIELDS = ("Name:", "Description:", "Version:", "Created:", "Modified:", "
 HEADER_WITHIN_LINES = 12
 LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
 TOKEN = re.compile(r"@JANUS_[A-Z0-9_]+@")
+# The game's structure (#921): janus new renders STRUCTURE.md.in into the project's STRUCTURE.md, and the skill's
+# SKILL.md and reference/game-structure.md name these sections as what a game fills in before its loading code.
+STRUCTURE = "STRUCTURE.md"
+STRUCTURE_SECTIONS = ("## The scenes", "## The disc", "## Memory with no cartridge", "## The cartridge",
+	"## The rules", "## Where it stands", "## The order")
 
 
 def front_matter(text):
@@ -113,17 +120,59 @@ def tree(folder):
 	return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
+def structure_template_errors(template=TEMPLATE):
+	"""What is wrong with the template's STRUCTURE.md.in: a section missing, or no title for janus new to render."""
+	path = template / (STRUCTURE + ".in")
+	if not path.is_file():
+		return [f"no {path}"]
+	text = path.read_text(encoding="utf-8")
+	errors = [f"{path.name} has no {s!r}" for s in STRUCTURE_SECTIONS
+		if not re.search("^" + re.escape(s) + "(?: |$)", text, re.M)]
+	if "@JANUS_TITLE@" not in text:
+		errors.append(f"{path.name} has no @JANUS_TITLE@: the project's page would not carry the game's title")
+	return errors
+
+
+def structure_errors(project, template=TEMPLATE):
+	"""What is wrong with the STRUCTURE.md janus new wrote in `project`: missing, a token left, or not the template's
+	text. Each token of STRUCTURE.md.in stands for any text on its line, the same text wherever the token repeats."""
+	path = project / STRUCTURE
+	if not path.is_file():
+		return [f"{project} has no {STRUCTURE}"]
+	got = path.read_text(encoding="utf-8")
+	left = sorted(set(TOKEN.findall(got)))
+	if left:
+		return [f"{STRUCTURE} holds {', '.join(left)}: janus new didn't render it"]
+	reference = template / (STRUCTURE + ".in")
+	if not reference.is_file():
+		return [f"no {reference}: the reference is missing"]
+	want = reference.read_text(encoding="utf-8")
+	parts, tokens, names, pattern = TOKEN.split(want), TOKEN.findall(want), {}, ""
+	for i, part in enumerate(parts):
+		pattern += re.escape(part)
+		if i < len(tokens):
+			if tokens[i] in names:
+				pattern += f"(?P={names[tokens[i]]})"
+			else:
+				names[tokens[i]] = f"t{len(names)}"
+				pattern += f"(?P<{names[tokens[i]]}>[^\\n]+)"
+	if not re.fullmatch(pattern, got):
+		return [f"{STRUCTURE} differs from the template's {STRUCTURE}.in, its tokens aside"]
+	return []
+
+
 def project_errors(project, template=TEMPLATE):
-	"""What a project janus new made lacks of the template's .claude folder: every file, byte for byte."""
+	"""What a project janus new made lacks of the template: its .claude folder, every file byte for byte, and its
+	STRUCTURE.md rendered from STRUCTURE.md.in."""
 	want = tree(template / CLAUDE)
 	if not want:
 		return [f"{template / CLAUDE} holds no file: the reference is empty"]
 	if not (project / SKILL_DIR / "SKILL.md").is_file():
-		return [f"{project} has no {SKILL_DIR.as_posix()}/SKILL.md"]
+		return [f"{project} has no {SKILL_DIR.as_posix()}/SKILL.md"] + structure_errors(project, template)
 	got = tree(project / CLAUDE)
 	errors = [f"{CLAUDE}/{rel} is missing" for rel in want if rel not in got]
 	errors += [f"{CLAUDE}/{rel} differs from the template's" for rel in want if rel in got and got[rel] != want[rel]]
-	return errors
+	return errors + structure_errors(project, template)
 
 
 def control():
@@ -168,10 +217,40 @@ def control():
 		broken("no_header", no_header)
 		broken("other_name", other_name)
 
-		# A project: the template's folder copied is right; one file gone, one byte changed, and none at all fail.
+		# The template's STRUCTURE.md.in: as it is it passes; a section gone, or the title token gone, fails.
+		def template_case(name, change):
+			copy = base / f"template_{name}"
+			copy.mkdir()
+			shutil.copy2(TEMPLATE / (STRUCTURE + ".in"), copy)
+			change(copy / (STRUCTURE + ".in"))
+			errors = structure_template_errors(copy)
+			if name == "whole":
+				print(f"control template_whole: {'passes' if not errors else 'FAILED: ' + errors[0]}")
+				if errors:
+					passed.append("template_whole failed")
+				return
+			print(f"control template_{name}: {'fails as it must: ' + errors[0] if errors else 'PASSED'}")
+			if not errors:
+				passed.append(f"template_{name}")
+
+		def edit(path, old, new):
+			text = path.read_text(encoding="utf-8")
+			if old not in text:
+				raise SystemExit(f"control: {old!r} isn't in {path}: the control no longer breaks anything")
+			path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+		template_case("whole", lambda p: None)
+		template_case("no_disc", lambda p: edit(p, "## The disc\n", "## Disc\n"))
+		template_case("no_title", lambda p: edit(p, "@JANUS_TITLE@", "GAME"))
+
+		# A project: the template's folder copied and its STRUCTURE.md rendered (as janus new does, with a title) is
+		# right; one file gone, one byte changed, none at all, no STRUCTURE.md, one with its token left, one with a
+		# section gone, and one whose two titles differ fail.
 		def project_case(name, change):
 			project = base / f"project_{name}"
 			shutil.copytree(TEMPLATE / CLAUDE, project / CLAUDE)
+			rendered = (TEMPLATE / (STRUCTURE + ".in")).read_text(encoding="utf-8").replace("@JANUS_TITLE@", "MY GAME")
+			(project / STRUCTURE).write_text(rendered, encoding="utf-8", newline="\n")
 			change(project)
 			errors = project_errors(project)
 			if name == "whole":
@@ -194,10 +273,20 @@ def control():
 		def none(p):
 			shutil.rmtree(p / CLAUDE)
 
+		def structure_token(p):
+			shutil.copy2(TEMPLATE / (STRUCTURE + ".in"), p / STRUCTURE)
+
+		def title_differs(p):
+			edit(p / STRUCTURE, "# MY GAME on the Saturn", "# OTHER on the Saturn")
+
 		project_case("whole", lambda p: None)
 		project_case("one_gone", one_gone)
 		project_case("one_byte", one_byte)
 		project_case("none", none)
+		project_case("structure_gone", lambda p: (p / STRUCTURE).unlink())
+		project_case("structure_token", structure_token)
+		project_case("structure_section", lambda p: edit(p / STRUCTURE, "## The order\n", ""))
+		project_case("structure_title", title_differs)
 	finally:
 		shutil.rmtree(base, ignore_errors=True)
 	return passed
@@ -208,7 +297,7 @@ def main(argv):
 		passed = control()
 		print(f"skill_check: control {'FAIL: ' + ', '.join(passed) if passed else 'PASS'}")
 		return 1 if passed else 0
-	errors = skill_errors(TEMPLATE / SKILL_DIR)
+	errors = skill_errors(TEMPLATE / SKILL_DIR) + structure_template_errors()
 	if argv[:1] == ["--project"] and len(argv) == 2:
 		errors += project_errors(Path(argv[1]).resolve())
 	elif argv:
@@ -217,7 +306,7 @@ def main(argv):
 	for e in errors:
 		print(f"FAIL: {e}")
 	files = len(tree(TEMPLATE / CLAUDE))
-	print(f"skill_check: {'FAIL' if errors else 'PASS'} ({files} files in {TEMPLATE.name}/{CLAUDE})")
+	print(f"skill_check: {'FAIL' if errors else 'PASS'} ({files} files in {TEMPLATE.name}/{CLAUDE}, and {TEMPLATE.name}/{STRUCTURE}.in)")
 	return 1 if errors else 0
 
 
