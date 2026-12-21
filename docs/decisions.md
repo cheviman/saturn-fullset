@@ -15009,3 +15009,34 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Decided in the session:** issues are transferred before the filter, so the messages' `#N` are rewritten by split_cite with the real numbers; `git filter-repo` needs `--no-ff`, or the history loses one side of merge 09c63057; a closing keyword whose target was open would have become "for" (none was); the 22 citations of fullset commits that chevoz doesn't keep stay until #661's commit map rewrites them. 296 issues went to chevoz, 13 to recomp, 5 to bios, 8 to saroo-clone and 3 to link; the old URLs redirect.
   - **Measured:** the fullset side builds 689 programs on Windows and on Linux, identical on both and to 37543d05's own 689 (the 695 of round s16 counted six stale A.BIN files, corrected above); chevoz's ctest 85 of 85; the window build, `sources_test.py` and `emu_licenses_test.py` pass on Windows. Outside emu/ the two commits change only what moving the two folders asks for (`.gitmodules`, the workflows' submodules, the packaging's paths, the docs' links).
   - **Not run:** CI (Actions are out of minutes until the repository is public, #664; the workflows check out the emu submodule, which needs saturn-chevoz public or a token); macOS; the console. saturn-chevoz holds another session's branch `claude/vdp1-timing-207` (49a953ab), on chevoz's first history; main already has #524's committed work.
+
+### The console finishes the SH-2 exceptions disc (chevoz#43, 21-12-2026)
+
+- **The run.** `sdk/tests/sh2_exceptions` 0.6.3's step disc (folder `K-161 sh2step63 db0e579`, US Model 2, SAROO 0.9),
+  rows 40, 41, 44 and 52 not run: photos of the five pages, OK 66 BAD 00 OPEN 12, SUM AE41F0D7. The native, chevoz
+  d56cf4d7, gives the same counts and AF58A329.
+- **Four rows differ, and only those.** The sum is a rotate and an exclusive or, so the two sums' difference is each
+  differing word's, rotated: rows 45, 47 and 51 as read leave one PC for row 36 that closes it, the photo's.
+
+  | Row | Case | Console PC, R6 | Native PC, R6 |
+  |---|---|---|---|
+  | 36 | the DMAC's address error | 0600463E, 0 | 06004638, 0 |
+  | 45 | MOV.W to SAR0 + 1 | 0600474E, 1 | 06004750, 2 |
+  | 47 | MOV.L to H'FFFFFE00 | 060047A0, 3 | 0600479E, 2 |
+  | 51 | MOV.B to H'FFFFFFF0 in BRA's slot | 0600481C, 3 | 0600481A, 2 |
+
+- **What 0.3.0 asked (rows 45-51).** 46: another module's byte write is two late, as row 15's. 48: a second error right
+  after the first is one exception, R6 = 0. 49 and 50: a branch after the faulting instruction runs with its slot, the
+  two counting as two, and the PC stacked is the target. 45, 47 and 51 change the rule.
+- **The rule, the native's since chevoz 3f815a2e (chevoz#323, local until the session's close).** A module write is two
+  late with its PC's A1 set (15, 46, 50) and three with A1 clear (47, 51), in a slot or not; a word at an odd address of
+  the modules is as one in RAM (45 as 09). With it the native's sum is AE59F0D7, the console's but for row 36's PC.
+  `//?` Why, not known; a byte at A1 clear outside a slot and a longword at A1 set are not measured.
+- **Row 36 is still not a finding.** The console stacks the PC right after the DMAOR store (H'0600463C); the native, the
+  one right after the CHCR0 store (H'06004636). `_dmac_clear` puts DMAOR back as it found it, so DME may be 1 before the
+  channel starts: the console may start at DMAOR's store, or at CHCR0's and take four instructions. A disc with DME 0
+  first tells them apart.
+- **What kills the console.** Rows 44 (TAS.B to the SCI's TDR) and 52 (a byte read at H'E0003000) each made the program
+  start again from row 01 with no BIOS logo, and that second run hung at row 47 (0.6.1's and 0.6.2's step discs). Row
+  44 had passed in 0.2.0. `//?` What restarts it is not known. Row 41 was blamed on a screen drawn late: it runs again
+  in the next disc.
