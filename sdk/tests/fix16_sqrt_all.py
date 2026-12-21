@@ -35,8 +35,8 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 FIX16 = TESTS.parent / "janus" / "libjanus" / "gamemath" / "fix16"
 FILES = ("fix16_sqrt.c", "fix16_sqrt-internal.h", "fix16_sqrt.inc")
-# The stand-ins of Janus's gamemath/fix16.h (the type only) and sys/cdefs.h on the PC.
-HOSTS = (TESTS / "vdp2" / "host", TESTS / "mm" / "host")
+# The stand-ins of Janus's gamemath/fix16.h (the type only) and sys/cdefs.h on the PC, and then gamemath's own headers.
+HOSTS = (TESTS / "vdp2" / "host", TESTS / "mm" / "host", FIX16.parent)
 
 VALUES = 1 << 32
 # Each process's share: small enough for the threads to end together.
@@ -53,43 +53,44 @@ CONTROLS = (
 )
 
 
-def build(cc, folder, change=None):
-	"""The program over a copy of the library's files, with one text changed for a control."""
+def build(cc, folder, change=None, test="fix16_sqrt_all", source=FIX16, files=FILES):
+	"""The test's program over a copy of the library's files (the first one is compiled), with one text changed for a
+	control. uint64_sqrt_all.py builds its own with it."""
 	folder.mkdir()
-	for name in FILES:
-		shutil.copy(FIX16 / name, folder / name)
+	for name in files:
+		shutil.copy(source / name, folder / name)
 	if change:
 		name, text, broken = change
-		source = (folder / name).read_text(encoding="utf-8")
-		if source.count(text) != 1:
-			raise SystemExit(f"FAIL: {name} has the control's text {source.count(text)} times, not once: {text}")
-		(folder / name).write_text(source.replace(text, broken), encoding="utf-8")
-	program = folder / ("fix16_sqrt_all.exe" if os.name == "nt" else "fix16_sqrt_all")
+		code = (folder / name).read_text(encoding="utf-8")
+		if code.count(text) != 1:
+			raise SystemExit(f"FAIL: {name} has the control's text {code.count(text)} times, not once: {text}")
+		(folder / name).write_text(code.replace(text, broken), encoding="utf-8")
+	program = folder / (test + (".exe" if os.name == "nt" else ""))
 	# glibc's _FORTIFY_SOURCE uses __always_inline, which sdk/tests/mm/host gives Janus's meaning (as sgl_registers.py).
 	cmd = [cc, "-std=c11", "-O2", "-U_FORTIFY_SOURCE", "-Wall", "-Wextra", "-Werror", "-o", str(program)]
 	for host in HOSTS:
 		cmd += ["-I", str(host)]
-	cmd += [str(TESTS / "fix16_sqrt_all" / "main.c"), str(folder / "fix16_sqrt.c")]
+	cmd += [str(TESTS / test / "main.c"), str(folder / files[0])]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		raise SystemExit(f"FAIL: {' '.join(cmd)}\n{(r.stdout + r.stderr)[-3000:]}")
 	return program
 
 
-def run(program, threads):
-	"""(values checked, wrong ones, the first wrong one's line or None) over the 2^32 values."""
-	share = VALUES // PIECES
+def run(program, threads, pieces=tuple((k * (VALUES // PIECES), VALUES // PIECES) for k in range(PIECES))):
+	"""(values checked, wrong ones, the first wrong one's line or None) over the pieces (first, count), each one a run of
+	the program: the 2^32 values if none are given."""
 
-	def piece(k):
-		r = subprocess.run([str(program), str(k * share), str(share)], capture_output=True, text=True)
+	def piece(words):
+		r = subprocess.run([str(program), *map(str, words)], capture_output=True, text=True)
 		if r.returncode:
-			raise SystemExit(f"FAIL: {program} {k * share}: exit {r.returncode}\n{r.stderr[-2000:]}")
+			raise SystemExit(f"FAIL: {program} {words}: exit {r.returncode}\n{r.stderr[-2000:]}")
 		lines = r.stdout.splitlines()
 		count, wrong = (int(word) for word in lines[0].split())
 		return count, wrong, lines[1] if len(lines) > 1 else None
 
 	with ThreadPoolExecutor(threads) as pool:
-		results = list(pool.map(piece, range(PIECES)))
+		results = list(pool.map(piece, pieces))
 	return (sum(r[0] for r in results), sum(r[1] for r in results),
 		next((r[2] for r in results if r[2]), None))
 
