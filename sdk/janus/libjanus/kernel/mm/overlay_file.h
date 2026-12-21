@@ -1,8 +1,8 @@
 /**
  *    Name:         overlay_file.h
  *    Description:  An overlay's file on the disc (#905): the 32-byte header the link and `satpack overlay` write at the
- *                  start of <NAME>.OVL, which overlay_load() checks. Shared by the SH-2 (overlay.c), the linker script
- *                  saturn.cmake writes, and the host (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
+ *                  start of `<NAME>.OVL`, which overlay_load() checks. Shared by the SH-2 (overlay.c), the linker
+ *                  script saturn.cmake writes, and the host (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
  *    Version:      0.1.0
  *    Created:      21-12-2026
  *    Modified:     21-12-2026
@@ -30,7 +30,7 @@
 
 /**
  * @file
- * @brief An overlay's file on the disc (#905): the 32-byte header at the start of <NAME>.OVL, which the link and
+ * @brief An overlay's file on the disc (#905): the 32-byte header at the start of `<NAME>.OVL`, which the link and
  * `satpack overlay` write and overlay_load() checks. Shared by the SH-2 and the host, so it takes nothing but
  * <stdint.h>.
  */

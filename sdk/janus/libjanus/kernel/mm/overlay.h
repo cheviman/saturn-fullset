@@ -57,11 +57,11 @@ __BEGIN_DECLS
 /// @brief The file read doesn't match its own CRC: it was damaged on the disc or on the way.
 #define OVERLAY_ERROR_CRC		(-0x304)
 
-/// @brief An overlay of the program's, as the build lists them (saturn.cmake writes the table, <program>.overlays.c).
+/// @brief An overlay of the program's, as the build lists them (saturn.cmake writes the table, `<program>.overlays.c`).
 typedef struct overlay_entry {
 	/// @brief The overlay's name, as saturn_add_overlay gave it: 1 to 8 of A-Z, 0-9 and _.
 	const char *name;
-	/// @brief Its file in the disc's root, <name>.OVL.
+	/// @brief Its file in the disc's root, `<name>.OVL`.
 	const char *file;
 	/// @brief The link's symbol whose address is the overlay's size in bytes, its header included.
 	const uint8_t *size;
@@ -69,7 +69,7 @@ typedef struct overlay_entry {
 
 /// @brief Reads one of the program's overlays from the disc into the overlays' region, and checks it.
 /// @chip CD block, reading the file's sectors through cd_block_sectors_read().
-/// @details Finds <name>.OVL in the disc's root, refuses a file whose size isn't the overlay's, reads it whole into
+/// @details Finds `<name>.OVL` in the disc's root, refuses a file whose size isn't the overlay's, reads it whole into
 /// the region, then checks its header (magic, version, index, size), the link's build id against the program's own
 /// and the CRC-8 of the rest, and purges the calling CPU's cache. An overlay already in the region is not read again:
 /// its data keeps what the program wrote in it. Any error leaves the region holding no overlay (overlay_loaded()
