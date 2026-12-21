@@ -2,9 +2,11 @@
  *    Name:         sprite.c
  *    Description:  libgame2d's sprites (#46): satasset's sprite sheets placed in VDP1 VRAM and drawn a frame at a
  *                  time, at their size, scaled, or turned and scaled.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#721: drawSpriteBlend; #719: drawSpriteRotated; 02-12: #352 the sheet copied in one go)
+ *    Modified:     21-12-2026 (0.4.1: a sprite's fields set once, its colour bank without its format, and a turned
+ *                  one's corners worked out once, #929);
+ *                  12-12-2026 (#721: drawSpriteBlend; #719: drawSpriteRotated; 02-12: #352 the sheet copied in one go)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -68,6 +70,8 @@ _palette_load(const uint16_t *palette)
 	// would draw in the other's (#406). endFrame stops the other order, dbgio started after the palette.
 	assert(((slot != DBGIO_SLOT) || !dbgio_vdp2_default_started()) &&
 	    "loadSprite: a fourth palette of 256 colours, whose entries 2032 to 2047 are dbgio's colours (the meter's text)");
+	assert((sprite_format_colour(&__game2d.format, 0, 0, (uint16_t)(slot << BANK_SHIFT), false) ==
+	    (slot << BANK_SHIFT)) && "loadSprite: a palette whose word isn't its dot colour");
 	_palette_used[slot] = true;
 	if (slot == DBGIO_SLOT) {
 		__game2d.dbgio_colors = true;
@@ -152,6 +156,9 @@ static bool _blend_on;
 // A share is the VDP2's ratio n read the other way: top : second = (31 - n) : (n + 1) (ST-058-R2 pp. 243-244).
 #define BLEND_RATIO_TOP		31
 
+// CMDPMOD of a sheet's table (6.3, p. 82): the end codes off (ECD, bit 7) and its colour mode (bits 5 to 3).
+#define SPRITE_MODE(color_mode)	((uint16_t)(0x0080 | ((color_mode) << 3)))
+
 static void
 _sprite_set(draw_list_sprite_t *out, const Sprite *sprite, int frame, Flip flip)
 {
@@ -164,27 +171,29 @@ _sprite_set(draw_list_sprite_t *out, const Sprite *sprite, int frame, Flip flip)
 
 	assert(((unsigned int)flip <= FLIP_BOTH) && "game2d: a flip that isn't one");
 
-	memset(out, 0, sizeof(*out));
+	// Every field the caller's form reads is set once, here or by the caller, and the others aren't (#929): a zoom
+	// point, a Gouraud table and the points a form leaves out are read by no table this makes.
 	out->char_base = sprite->chars + ((uint32_t)frame * sprite->frameSize);
 	out->width = (uint16_t)sprite->width;
 	out->height = (uint16_t)sprite->height;
 	out->flip = flips[flip];
 	// Dot 0 is the transparent code and the last code a colour, as satasset writes them, so the end codes are off
 	// (docs/decisions.md, #129).
-	out->draw_mode.end_code_disable = true;
-
 	switch (sprite->bpp) {
 	case BPP_LUT:
-		out->draw_mode.color_mode = VDP1_CMDT_CM_CLUT_16;
+		out->draw_mode.raw = SPRITE_MODE(VDP1_CMDT_CM_CLUT_16);
+		out->color_bank = 0;
 		out->lut_base = sprite->palette;
 		break;
 	case BPP_BANK:
-		out->draw_mode.color_mode = VDP1_CMDT_CM_CB_256;
-		out->color_bank = sprite_format_colour(&__game2d.format, 0, 0,
-		    (uint16_t)(sprite->palette << BANK_SHIFT), false);
+		out->draw_mode.raw = SPRITE_MODE(VDP1_CMDT_CM_CB_256);
+		// Priority level 0, ratio register 0 and no shadow, whose bits are 0: the dot colour is the word
+		// (sprite_format_colour, which loadSprite asked once).
+		out->color_bank = (uint16_t)(sprite->palette << BANK_SHIFT);
 		break;
 	default:
-		out->draw_mode.color_mode = VDP1_CMDT_CM_RGB_32768;
+		out->draw_mode.raw = SPRITE_MODE(VDP1_CMDT_CM_RGB_32768);
+		out->color_bank = 0;
 		break;
 	}
 }
@@ -294,8 +303,11 @@ drawSpriteRotated(Sprite sprite, int frame, int x, int y, int angle, int scale, 
 		return;
 	}
 
+	// The table sprite_turn_add makes, with the corners there are: it would turn them again (#929).
 	_sprite_set(&out, &sprite, frame, flip);
-	sprite_turn_add(&out, &turn, GAME_DEPTH);
+	out.form = DRAW_LIST_FORM_DISTORTED;
+	memcpy(out.points, corners, sizeof(out.points));
+	draw_list_sprite_add(&out, GAME_DEPTH);
 }
 
 // The ratio register of a share this frame: the one it has, or the next, its ratio in Janus's VDP2 register shadow.
