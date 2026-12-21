@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.8.4
+ *    Version:      0.8.5
  *    Created:      30-11-2026
- *    Modified:     18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
+ *    Modified:     21-12-2026 (0.8.5: #924 the erase's rows are Janus's vdp1_sync_erase_rows_get, 179 on NTSC);
+ *                  18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
  *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867; an example for
  *                  every function, #44);
  *                  17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
@@ -218,11 +219,12 @@ extern void initGame(void);
  * past the change's line since, and the console runs the Pong at 60 (12-12-2026, SD folder 4-604 pong 8392bc8: the
  * ball crosses at 232 to 234 dots a second, 58 to 59 steps of 4 dots; fields.c, 600 frames of one field of 600).
  *
- * The frame buffer is cleared by the VDP1's erase in the blank, lines 0 to 175, and a polygon over the 48 lines under
- * them, the list's first command (frame.c). From be16aabb to #593 it was a polygon over the whole screen, no erase:
+ * The frame buffer is cleared by the VDP1's erase in the blank, over the rows it has time for (Janus's
+ * vdp1_sync_erase_rows_get(), #924: 0 to 178 on NTSC, every row on PAL), and a polygon over the 45 lines under them on
+ * NTSC, the list's first command (frame.c). From be16aabb to #593 it was a polygon over the whole screen, no erase:
  * with Janus's VBE kept over a blank with no change, the console erased the frame buffer on the screen (#46).
  *
- * Cost: the wait; a command and 15,360 dots for the polygon; a read of work RAM a command.
+ * Cost: the wait; a command and 14,400 dots for the polygon on NTSC; a read of work RAM a command.
  *
  * See the example at this file's start.
  *

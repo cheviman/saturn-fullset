@@ -2,9 +2,9 @@
 	Name:         traps.md
 	Description:  The traps a Janus program falls into, and the measurement method that tells a result from a guess
 	              (#52)
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     21-12-2026 (0.1.1: the variable mode's bottom rows, #924); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -35,6 +35,11 @@ Each was hit by a real program and is in Janus's guides; the fix is in the line 
   DIVU, which the program's division may hold); C's `/` there.
 - **VDP2 registers show at the next sync**: Janus writes its shadow at V-blank (`vdp2_sync`), so a register set
   and read back the same frame on the screen hasn't changed yet.
+- **Your own VDP1 list in the variable mode leaves a trail at the bottom.** With `vdp1_sync_interval_set(-1)` the
+  V blank's erase reaches only the top 179 of 224 rows on NTSC; on the console the rows below keep the sprites of
+  earlier frames, and the emulators, which erase everything at once, show nothing wrong. Open each list with
+  `vdp1_sync_erase_cover_set()`'s polygon, after the clip and local coordinates ([hardware.md](hardware.md));
+  libgame2d and libmic3d do it for their programs.
 - **VDP2 planes need their cycle patterns**: a plane set by hand without its bank reads placed shows wrong cells,
   and nothing reports it. liblayer2d's `plane_banks` places them.
 - **Memory by zone, never by address**: high work RAM's `malloc`, low work RAM's `lwram_malloc`, VRAM through the

@@ -174,6 +174,9 @@ extern void vdp1_sync_wait(void);
 /// waits for line 0. The variable mode changes the frame buffers when the list has ended, or with the
 /// program's VDP2 commit: vdp1_sync_change_set().
 /// Positive: fixed mode with this interval; FBCR gets FCM and FCT.
+/// The variable mode erases the buffer it changes to in the V blank (VBE), and the blank has time for only the top
+/// rows of the screen: vdp1_sync_erase_rows_get(). Its list covers the rest itself with
+/// vdp1_sync_erase_cover_set(), or it keeps what earlier frames drew there (#924).
 /// @param interval 0 for automatic, negative for a variable cap, positive for a fixed interval.
 ///
 /// ### Example
@@ -182,6 +185,8 @@ extern void vdp1_sync_wait(void);
 /// @endcode
 extern void vdp1_sync_interval_set(int8_t interval);
 /// @brief Sets whether a sync erases the frame buffer before changing it.
+/// @details In the variable mode the erase is the V blank's and reaches only vdp1_sync_erase_rows_get()'s rows: the
+/// list covers the rest (vdp1_sync_erase_cover_set()).
 /// @param mode VDP1_SYNC_MODE_ERASE_CHANGE or VDP1_SYNC_MODE_CHANGE_ONLY.
 ///
 /// ### Example
@@ -197,6 +202,71 @@ extern void vdp1_sync_mode_set(vdp_sync_mode_t mode);
 /// vdp_sync_mode_t mode = vdp1_sync_mode_get();
 /// @endcode
 extern vdp_sync_mode_t vdp1_sync_mode_get(void);
+
+/* #924. The variable mode (vdp1_sync_interval_set() negative) with the erase (VDP1_SYNC_MODE_ERASE_CHANGE, the
+ * default) asks for the frame buffers' change with VBE, FCM and FCT: the VDP1 erases the buffer it changes to in that
+ * V blank (VDP1 User's Manual ST-013-R3, 4.2, p. 38), and the blank has time for only so many dots (4.4, Table 4.5,
+ * p. 50): at 320 x 224 on NTSC, 58,812 dots, 179 rows of the screen's whole width. What the erase doesn't reach, the
+ * list has to cover with polygons before it draws anything else (p. 49): rows below it keep what the buffer held two
+ * frames before, and a program on vdp1_sync alone leaves a trail of its sprites there (the OutRunners port, the bottom
+ * ~15% of every scene on a US Model 2, 21-12-2026). The emulators erase the whole area at once and show none of it
+ * (saturn-chevoz#315).
+ *
+ * - vdp1_sync_erase_rows_get() gives the rows, from the top, that the erase is sure to reach in the display mode the
+ *   program set: Table 4.5's time for an erase area of the screen's whole width from row 0 (vdp1_env_set()'s
+ *   erase_points), which is the default's.
+ * - vdp1_sync_erase_cover_set() writes the polygon over the rows below them, in the erase's colour, into a command
+ *   table the program places in its list after its system clip and local coordinate commands and before anything it
+ *   draws, so it paints under every sprite. It is written again when the display mode changes.
+ * - libgame2d (frame.c) and libmic3d (render.c) do it for their programs; a program on vdp1_sync alone does it itself.
+ * - The automatic and fixed modes erase in a field's display, not in the blank, and VDP1_SYNC_MODE_CHANGE_ONLY erases
+ *   nothing: none of them is this limit's.
+ *
+ * Janus doesn't put the polygon in itself: the list is the program's, from command table 0 where the VDP1 starts, and
+ * the polygon has to follow the program's own clip and local coordinates. */
+/// @brief Returns the rows of the screen, from the top, that the variable mode's V-blank erase is sure to reach in the
+/// display mode the program set (vdp2_tvmd_display_res_set()), committed or not.
+/// @details Worked out as Table 4.5 (VDP1 User's Manual ST-013-R3, 4.4, p. 50) is, for an erase area of the screen's
+/// whole width from row 0: (the raster's dots - 200) x (the field's rasters - the rasters displayed) dots, an area of
+/// (X3 - X1 + 1) x (Y3 - Y1 + 1) x 8, a raster less with interlace. In the list's coordinates: doubled in
+/// double-density interlace, whose fields draw every other row. The screen's height where the erase reaches every row
+/// (PAL's longer blank); 0 with the exclusive monitor, whose HDTV mode Table 4.5 gives no time for. The console's erase
+/// has reached past these rows in every mode measured (#111, #381): they are the time the manual guarantees.
+/// @return The rows the erase reaches; the rows from there to the screen's bottom are the list's to cover.
+///
+/// ### Example
+/// @code{.c}
+/// // 179 at 320 x 224 on NTSC: rows 179 to 223 are the list's
+/// const uint16_t rows = vdp1_sync_erase_rows_get();
+/// @endcode
+extern uint16_t vdp1_sync_erase_rows_get(void);
+/// @brief Writes the polygon that covers the rows the variable mode's V-blank erase doesn't reach.
+/// @details A polygon of the erase's colour (vdp1_env_set()'s erase_color, 0000H by default) over the screen's whole
+/// width, from vdp1_sync_erase_rows_get()'s row to the bottom, with pre-clipping off. Sets the command, its draw mode,
+/// colour and corners; the end bit is cleared and the link (CMDCTRL's JP) is left as it was. Place it after the list's
+/// system clip and local coordinate commands and before anything drawn, and write it again when the display mode
+/// changes. Where the erase reaches every row it returns false and the polygon is the screen's last row, which the
+/// erase painted in the same colour: drawn, it changes nothing; the program may skip it.
+/// @param cmdt The command table to write; must not be NULL.
+/// @param origin The local coordinates the list set before it (vdp1_cmdt_vtx_local_coord_set()): its corners are the
+/// screen's minus these.
+/// @return true when there are rows to cover, false when the erase reaches every row.
+///
+/// ### Example
+/// @code{.c}
+/// vdp1_cmdt_t cmdts[4] = {0};
+/// const int16_vec2_t origin = INT16_VEC2_INITIALIZER(0, 0);
+///
+/// vdp1_cmdt_system_clip_coord_set(&cmdts[0]);
+/// vdp1_cmdt_vtx_system_clip_coord_set(&cmdts[0], INT16_VEC2_INITIALIZER(319, 223));
+/// vdp1_cmdt_local_coord_set(&cmdts[1]);
+/// vdp1_cmdt_vtx_local_coord_set(&cmdts[1], origin);
+/// // Before any sprite: the rows the blank's erase doesn't reach
+/// vdp1_sync_erase_cover_set(&cmdts[2], origin);
+/// // ... the frame's sprites, then the end
+/// vdp1_cmdt_end_set(&cmdts[3]);
+/// @endcode
+extern bool vdp1_sync_erase_cover_set(vdp1_cmdt_t *cmdt, int16_vec2_t origin);
 
 /* #906. A program whose VDP2 picture and VDP1 list belong to the same frame, and whose frames take one field or more,
  * needs the list shown with its frame's layers. In the variable mode the change comes at the first V-blank-in that

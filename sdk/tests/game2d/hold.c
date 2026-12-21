@@ -53,8 +53,10 @@
 // The frames drawn before the probe stops: two seconds on NTSC, past initGame's three fields (game2d.h).
 #define HOLD_FRAMES		120
 
-// The lines the V blank erases, frame.c's ERASE_LINES: the erase area is lines 0 to 175 (EWLR/EWRR, vdp1_env_set);
-// the polygon libgame2d draws first covers the rest of each list.
+// The lines the V blank erased when the console was photographed, frame.c's ERASE_LINES then: the erase area was lines
+// 0 to 175 (EWLR/EWRR, vdp1_env_set); the polygon libgame2d draws first covers the rest of each list. Since #924 the
+// area is Janus's vdp1_sync_erase_rows_get(), 179 lines on NTSC: BOTTOM_Y's line, 192 to 199, is under it too, and
+// stays where the photos have it.
 #define HOLD_ERASE_LINES	176
 
 // The three lines: in the erase area's top and middle, and under it.

@@ -13189,6 +13189,51 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   work session runs it on the three, against a Janus built with #918). Until #912 is decided the kit carries no file
   order, and the order is satdisc's, the same for the build and the maker.
 
+### The variable mode's bottom rows: Janus gives the rows and the covering polygon, the program puts it in its list (#924, 21-12-2026)
+
+- **The question:** in the variable mode (`vdp1_sync_interval_set(-1)`) the change in the V blank erases the buffer
+  it changes to, and the blank has time for only part of it: (raster dots - 200) x (field rasters - displayed
+  rasters) dots, a row counted as (X3 - X1 + 1) x 8 dots (ST-013-R3 4.4, Table 4.5, p. 50). At 320 x 224 on NTSC
+  that is 58,812 dots, 179 rows of 328. The OutRunners port draws its sprites with `vdp1_sync()` alone, and on the
+  console (US Model 2 and SAROO, 21-12-2026) the bottom ~15% of every scene kept old sprites; chevoz erases the
+  whole area at once (saturn-chevoz#315) and showed none of it. libgame2d and libmic3d each covered those rows with
+  a polygon of their own, computed twice (176 rows in libgame2d, 179 in libmic3d); a program on `vdp1_sync()` alone
+  had neither.
+- **Decided:**
+  - libjanus gives the rows, `vdp1_sync_erase_rows_get()`, for the display mode in use (libmic3d's computation, moved:
+    PAL reaches every row, an interlaced field one raster less, double density's rows doubled, the HDTV modes none),
+    and the polygon, `vdp1_sync_erase_cover_set(cmdt, origin)`: a polygon in the erase colour (`vdp1_env_t`'s, 0000H
+    by default) from the first row the erase misses to the last, pre-clipping off (CMDPMOD 08C0), corners given in
+    the program's local coordinates. The link is left to the program. When the erase reaches every row it returns
+    false and the polygon is the last row, which the erase covers anyway.
+  - `vdp1_sync()` does not put the polygon in itself. The list is the program's from command table 0, where the VDP1
+    starts; a polygon of Janus's ahead of it would draw before the program's system clip and local coordinates (it
+    has to be inside them), and libmic3d uses that table as its subroutine call. A command table the program places
+    is what libgame2d and libmic3d already do.
+  - libgame2d and libmic3d call both; libgame2d's 176 rows become 179: its erase area ends at row 178 and its
+    polygon starts at 179. 176 was 58,812 / 320, which counts a row of 320 dots; Table 4.5 counts 328.
+  - `vdp1.h`, the Janus skill (hardware.md, traps.md, porting.md, game-structure.md) say a program on `vdp1_sync()`
+    alone in that mode covers those rows, and how.
+- **Measured** (21-12-2026, Windows, chevoz headless; `sdk/tests/vdp1_erase_cover.py`): the test draws with
+  `vdp1_sync()` alone, a square in the top band (rows 16-31) and one in the bottom band (rows 200-215) moving 24 dots
+  a frame, and after each list ends reads the buffer it drew. With the polygon: 60 frames, both bands found 60, stale
+  0. The control (`vdp1_erase_cover_area`, the erase area cut to rows 0-178 so nothing erases the bottom band) is
+  caught: bottom stale 60, 3072 stale dots on the last frame (twelve 16 x 16 squares). Without the polygon
+  (`vdp1_erase_cover_none`) the bottom band is clean on chevoz, which erases the whole area: the script notes it,
+  and `--expect-reach` requires the trail once saturn-chevoz#315 erases at the console's reach.
+- **Measured, libmic3d and libgame2d unchanged** (21-12-2026, Windows, chevoz headless): libmic3d's
+  `clear_probe.py` passes with its controls (the polygon from row 179 at 320 x 224, 175 at 352, CMDPMOD 08C0 and
+  0800 where the probes ask), and `--rows` passes in all 24 NTSC modes, each control failing naming its corners: the
+  command table libjanus writes is the one libmic3d wrote. libgame2d's `primitives.py`
+  passes its controls (rectangle, line, circle, text, sprite, camera, each failing as it must), `pong.py`'s control is
+  caught at frame 147, `sync.py` and `fields.py` pass; libmic3d's `modes.py` passes in modes 0, 2, 26 and 28, seven
+  discs.
+  The documentation check (`sdk/docs/build.py --check`, Doxygen 1.18.0) passes with 0 warnings, both functions on the
+  site; the SDK's ten host ctest projects pass.
+- `//?` **Not measured:** the console (the run sheet is in `sdk/README.md`; `vdp1_erase_cover_none` is the disc that
+  shows the trail there), the polygon's one colour against the erase's two bytes in 8 bpp (EWDR, p. 46), interlace
+  and PAL on the console, Linux and macOS, and the rest of the game2d and mic3d lists (the close of the work session).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

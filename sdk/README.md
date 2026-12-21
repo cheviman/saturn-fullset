@@ -2760,6 +2760,44 @@ The console's run sheet (#906), on a US Model 2 with a SAROO:
 	row whose end is `+1` is a list that ended before its commit, and the sheet asks for that disc again with more
 	polygons.
 
+What the variable mode's erase leaves under it (#924): the change in the V blank erases the buffer it changes to, and
+the blank has time for only the top rows, 179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50;
+`vdp1_sync_erase_rows_get()`). The rows below keep what was drawn there two frames before unless the list covers them:
+`vdp1_sync_erase_cover_set()` writes that polygon, which libgame2d and libmic3d put in their lists and a program on
+`vdp1_sync` alone puts in its own (`vdp1.h`). [`tests/vdp1_erase_cover`](tests/vdp1_erase_cover) draws with `vdp1_sync`
+alone in the variable mode: a yellow square moving along rows 16 to 31, inside the erase's rows, and a magenta one
+along rows 200 to 215, under them, 24 dots a frame. After each list ends, and before it asks for the change, it reads
+both bands of the buffer it drew: the square must be whole where it was drawn, and a dot of its colour anywhere else is
+stale. Three discs, the same table skipped or not: `vdp1_erase_cover` opens its list with the covering polygon;
+`vdp1_erase_cover_none` skips it (the OutRunners port's list before #924); `vdp1_erase_cover_area` skips it and cuts the
+erase area to the erase's rows, so nothing erases the bottom band on any machine: the control, whose stale dots the
+read must see. `tests/vdp1_erase_cover.py` runs the three and reads their records from the VDP2 VRAM dump. The
+emulators erase the whole area at once (saturn-chevoz#315), so `vdp1_erase_cover_none` shows no trail on them and the
+script only notes it; once chevoz erases at the console's reach, `--expect-reach` requires its trail:
+
+```
+python3 sdk/tests/vdp1_erase_cover.py build/sdk/tests/vdp1_erase_cover
+```
+
+The console's run sheet (#924), on a US Model 2 with a SAROO:
+
+1. Build the three discs (`cmake --build build/sdk --target vdp1_erase_cover_disc vdp1_erase_cover_none_disc
+	vdp1_erase_cover_area_disc`) and copy each disc's `.cue` and `.iso` from `build/sdk/tests/vdp1_erase_cover` into a
+	folder of its own on the SAROO's SD card, the three folders' first letters not used by any other folder there.
+2. Start the `vdp1_erase_cover` folder from the SAROO's menu. For two or three seconds the squares move across the
+	screen and the page says `measuring...`; then it shows the version line `vdp1_erase_cover 0.1.0 (#924)`,
+	`POLYGON  rows 179  covers 1`, `frames 60`, the top and bottom bands' `found 60 stale 0`, `first stale --`,
+	`last frame's stale dots 0`, and `ok`. Under the page, one yellow square near the top and one magenta square near the bottom. Photograph the whole
+	screen.
+3. The same for `vdp1_erase_cover_none`: what #924 is about. The page says `NONE`, and on the console the bottom band
+	should keep the squares of the frames before, a row of magenta squares at the bottom of the screen, its line
+	`bottom found 60 stale` 60 or near it and the verdict `trail`; the top band one yellow square and `stale 0`.
+4. The same for `vdp1_erase_cover_area`, the control: `AREA`, the bottom band's stale count 60, the trail at the
+	bottom, `last frame's stale dots 3072` (the twelve squares of the frames before, 16 x 16 each), and
+	`ok: stale seen`, as on the native.
+5. The photos go to #924. A `NONE` page with no trail says the console's erase reached row 215 in that run, past the
+	~190 the OutRunners port showed.
+
 What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
 array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604

@@ -2,9 +2,9 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.2
+	Version:      0.1.3
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
+	Modified:     21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
 	              texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -59,6 +59,15 @@ corners, A to D (7.6, p. 124). liblayer2d's `draw_list.h` builds the list; libmi
 - Its frame buffer's 8-bit mode replaces only (no colour calculation, ST-013-R3 p. 93); the blend of sprites with
   planes is the VDP2's colour calculation.
 - EWLR and EWRR, the erase window, are write-only (ST-013-R3 p. 47): Janus keeps a copy (`vdp1_env_regs_get`).
+- **The variable mode's erase reaches only the top rows.** `vdp1_sync_interval_set(-1)` (or any negative interval)
+  changes the frame buffers in the V blank and erases the next one there (VBE), and the blank has time for 58,812
+  dots at 320 x 224 on NTSC (ST-013-R3 4.4, Table 4.5, p. 50): 179 rows. Rows below keep what was drawn two frames
+  before, so a moving sprite leaves a trail at the bottom of the screen (the OutRunners port, about the bottom 15%,
+  on a US Model 2). The emulators erase the whole area at once and don't show it. A program that builds its own list
+  for `vdp1_sync` opens it, after its system clip and local coordinates and before anything drawn, with
+  `vdp1_sync_erase_cover_set(&cmdt, origin)` (`vdp1.h`): a polygon in the erase's colour over the rows
+  `vdp1_sync_erase_rows_get()` says the erase doesn't reach, written again if the display mode changes. libgame2d
+  and libmic3d already do it. The automatic and fixed modes erase in the display and need none (#924).
 
 ## The VDP2: planes, colours and the picture (`vdp2.h`, `vdp2/*.h`)
 
@@ -80,7 +89,9 @@ banks (A0, A1, B0, B1), colour RAM 4 KB.
 ## The frame
 
 `vdp_frame.h` paces the program: a frame is the VDP1's drawing and the VDP2's sync at V-blank. libgame2d's
-`endFrame` and liblayer2d's list end do it for a program of theirs. NTSC gives 60 fields a second.
+`endFrame` and liblayer2d's list end do it for a program of theirs. NTSC gives 60 fields a second. A program on
+`vdp1_sync` alone in the variable mode covers the rows the blank's erase doesn't reach in every list (the VDP1,
+above).
 
 ## The SMPC: pads, the clock, resets (`smpc.h`, `smpc/*.h`)
 
