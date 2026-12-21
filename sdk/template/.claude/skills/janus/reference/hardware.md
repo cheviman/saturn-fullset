@@ -2,9 +2,10 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.1
+	Version:      0.1.2
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.1: texture_cache in VDP1 VRAM's row, #904); 17-12-2026
+	Modified:     21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
+	              texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -101,8 +102,9 @@ mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn
 
 ## The CD block and files (`cd-block.h`, `fs/cd/cdfs.h`, `bcl/`)
 
-Reads the disc. Files go on the disc with `saturn_add_disc(... FILES ...)`; `cdfs` finds them by name, and
-`fs_load` (libbcl) loads one, compressed or not. The CD's audio tracks play through the SCSP. Run from a SAROO, a
+Reads the disc. Files go on the disc with `saturn_add_disc(... FILES ...)`; `cdfs` finds them by name and
+`cd_block_sectors_read` reads one with one command; `fs_load` (libbcl) loads one packed with `COMPRESSED` (a file
+that isn't packed it refuses). When and how a game reads them: [game-structure.md](game-structure.md). The CD's audio tracks play through the SCSP. Run from a SAROO, a
 program can hand the CD block to the console's own drive and back (`saroo.h`: `saroo_cd_block_console`,
 `saroo_cd_block_saroo`), to play an audio CD from its track 1; meanwhile nothing reads the SD (sdk/README.md, #902).
 

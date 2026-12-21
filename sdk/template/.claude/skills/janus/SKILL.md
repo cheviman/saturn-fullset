@@ -1,15 +1,15 @@
 ---
 name: janus
-description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, finding a bug with breakpoints and watchpoints, porting a game, or when a function, library or tool the work needs seems missing.
+description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, finding a bug with breakpoints and watchpoints, making or porting a game (how it starts and loads: the boot, loading screens, the disc's layout), or when a function, library or tool the work needs seems missing.
 ---
 
 <!--
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     21-12-2026 (0.1.1: game-structure.md, how a game starts and loads, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -97,3 +97,11 @@ The short version; [reference/debugging.md](reference/debugging.md) has every to
 
 When to go down a layer, and every library's headers: [reference/layers.md](reference/layers.md). How each
 chip is driven: [reference/hardware.md](reference/hardware.md). Porting: [reference/porting.md](reference/porting.md).
+
+## Making a game, or porting one
+
+Before its first screen and its first file, read [reference/game-structure.md](reference/game-structure.md): how a
+Saturn game is laid out so it starts and loads as a commercial one does (a small first program, a screen at once,
+loading screens that move, the disc read in long runs and in reading order, loads per mode and level, memory without
+a cartridge) and the numbers to measure before a disc is ready. A game that reads all its data before it draws shows
+the player a black screen while the drive works.
