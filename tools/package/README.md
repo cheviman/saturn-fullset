@@ -161,4 +161,6 @@ programs gets past the licences and stops at the missing toolchain; its controls
 each (renamed with `.away-873`, put back after) and package.py must refuse, naming it. Without a build it checks the
 `deps/` rule on a made-up tree (without zstd's kept file, libchdr's licence doesn't stand in for it), and that
 package.py's gathering puts zstd's licence in `share/janus/licenses` and, with `emu/third_party/licenses` left out of
-`LICENSE_ROOTS` (the control), doesn't.
+`LICENSE_ROOTS` (the control), doesn't. With a build, the gathering must also hold every licence file of the build's
+list: package.py asks for them only after the gathering, a step its runs here never reach, so a folder
+`LICENSE_ROOTS` lacks shows only there (`emu/third_party/saturn-fullset`, chevoz's copies of this tree, #922).

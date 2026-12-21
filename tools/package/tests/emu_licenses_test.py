@@ -5,10 +5,12 @@ Description:  The test for emu_licenses.py (#873, #877): refreshes a build, chec
               against what the emulator's CMakeLists.txt links, and runs package.py with every licence file there
               and again with one taken away, to see that it passes the licences and refuses the missing one; checks
               that a dependency vendored under deps/<name> needs a licence file of its own, and that package.py's
-              gathering puts the ones the vendored copies lack in share/janus/licenses.
-Version:      0.2.0
+              gathering puts the ones the vendored copies lack in share/janus/licenses, and every one of the build's
+              list.
+Version:      0.3.0
 Created:      17-12-2026
-Modified:     18-12-2026 (0.2.0: libchdr's deps, each with its own licence file; zstd's taken away as a second
+Modified:     21-12-2026 (0.3.0: the gathering holds every licence file of the build's list, #922),
+              18-12-2026 (0.2.0: libchdr's deps, each with its own licence file; zstd's taken away as a second
               control; the gathering, with a control, #877), 17-12-2026
 Author:       Sebastian Toyos
 
@@ -127,9 +129,12 @@ def rule_checks():
 	return fails
 
 
-def gather_checks(work):
-	"""package.py's gathering puts zstd's BSD licence in share/janus/licenses; its control, with the overlay folder
-	left out of LICENSE_ROOTS, must not. Returns the failures."""
+def gather_checks(work, need):
+	"""package.py's gathering puts every licence file of the build's list (need) in share/janus/licenses, zstd's BSD
+	licence among them; its control, with the overlay folder left out of LICENSE_ROOTS, must not hold zstd's. The
+	whole list is what package.py asks for after the gathering, a step its runs here never reach (they stop at the
+	missing toolchain): a folder LICENSE_ROOTS lacks shows only here (emu/third_party/saturn-fullset, #922). Returns
+	the failures."""
 	fails = []
 	roots = package.LICENSE_ROOTS
 	for label, use in (("gathered", roots), ("control, without " + OVERLAY_ROOT, tuple(r for r in roots if r != OVERLAY_ROOT))):
@@ -145,6 +150,11 @@ def gather_checks(work):
 		print(f"--- {label}: share/janus/licenses/{ZSTD_GATHERED} {'holds zstd BSD licence' if has else 'is not there'}")
 		if has != (use is roots):
 			fails.append(f"gathering ({label}): zstd's licence {'there' if has else 'not there'}")
+		if use is roots:
+			left = [rel for rel in need if not (stage / "share/janus/licenses" / rel).is_file()]
+			print(f"--- {label}: {len(need) - len(left)} of the build's {len(need)} licence files in share/janus/licenses")
+			for rel in left:
+				fails.append(f"gathering: {rel} is in the build's list and not gathered (a folder LICENSE_ROOTS lacks)")
 	return fails
 
 
@@ -200,7 +210,7 @@ def main(argv):
 				print(f"  {line}")
 			if not (code != 0 and REFUSED in out and f"{rel} is missing" in out):
 				fails.append("control: package.py did not refuse naming " + rel)
-		fails += gather_checks(work)
+		fails += gather_checks(work, need)
 	if not fails:
 		print("emu_licenses_test: PASS")
 		return 0

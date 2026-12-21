@@ -5,9 +5,10 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
               with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.5
+Version:      0.2.6
 Created:      12-12-2026
-Modified:     20-12-2026 (0.2.5: every Mach-O of the macOS stage against the oldest macOS it runs on, macos_floor.py, #19),
+Modified:     21-12-2026 (0.2.6: emu/third_party/saturn-fullset's licence gathered, chevoz's copies of this tree, #922),
+              20-12-2026 (0.2.5: every Mach-O of the macOS stage against the oldest macOS it runs on, macos_floor.py, #19),
               18-12-2026 (0.2.4: the emulator is the submodule emu, saturn-chevoz, with its own submodules; the
               chevoz components' version is its commit, #656),
               18-12-2026 (0.2.3: the licence files libchdr's vendored zstd and miniz lack, from emu/third_party/licenses,
@@ -137,8 +138,12 @@ LICENSE_NAMES = ("LICENSE*", "COPYING*", "NOTICE*", "*-NOTICE.txt", "CREDITS.md"
 # chevoz holds SDL3 (zlib), Dear ImGui (MIT) and its fonts (SIL OFL 1.1: Inter, JetBrains Mono, whose licence is
 # OFL.txt, Font Awesome Free), each with its licence file in its folder (emu/CREDITS.md). emu/third_party/licenses
 # holds the licence files of code a submodule vendors without them (libchdr's zstd and miniz, #877).
+# emu/third_party/saturn-fullset holds this tree's own files chevoz compiles (satdisc's image builder, satdsp's
+# disassembler), copied byte for byte with this tree's LICENSE since saturn-chevoz#300: the licences' check asks for
+# that copy, as it asks for any folder under third_party (#922).
 LICENSE_ROOTS = ("sdk/janus", "tools/third_party", "emu/third_party/cdblock", "emu/third_party/libchdr",
-	"emu/third_party/SDL", "emu/third_party/imgui", "emu/third_party/fonts", "emu/third_party/licenses")
+	"emu/third_party/SDL", "emu/third_party/imgui", "emu/third_party/fonts", "emu/third_party/licenses",
+	"emu/third_party/saturn-fullset")
 
 
 def log(msg):
