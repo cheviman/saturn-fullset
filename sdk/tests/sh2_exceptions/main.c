@@ -753,7 +753,8 @@ _entry_print(uint32_t i)
 	dbgio_printf("\x1b[%u;%uH%02u%c", row, col, (unsigned int)c->id, r->mark);
 
 	if ((c->flags & F_SKIP) != 0) {
-		dbgio_puts("SKIPPED: HANGS V1");
+		// Row 40 hung 0.1.0 and row 41 from 0.4.1 on: the rows' comments say which version.
+		dbgio_puts("SKIPPED: HANGS");
 		return;
 	}
 
