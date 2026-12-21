@@ -5,18 +5,20 @@
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-11-2026
- *    Modified:     08-12-2026 (0.2.0: windows, each sorted alone with a far limit, and the refusing mode, #572)
+ *    Modified:     21-12-2026 (0.3.0: an add writes its table once, a longword at a time, #929),
+ *                  08-12-2026 (0.2.0: windows, each sorted alone with a far limit, and the refusing mode, #572)
  *    Author:       Sebastian Toyos
  *
  *    The list, table by table: the system clip, then each window's user clip and local coordinates followed by
- *    its tables, then the end. The preamble's user clip and local coordinates are the first window's. _depths
- *    is indexed as _tables, and _window_first is the first table of the window open now: what draw_list_submit
- *    or the next draw_list_window_open sorts.
+ *    its tables, then the end. The preamble's user clip and local coordinates are the first window's. The depths
+ *    are indexed as the tables, and window_first is the first table of the window open now: what draw_list_submit or
+ *    the next draw_list_window_open sorts.
  */
 
 #include <assert.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,6 +27,7 @@
 #include <vdp2/map.h>
 
 #include "draw_list.h"
+#include "draw_list-internal.h"
 
 // The command table's vertex fields hold 11 bits, the upper 5 extending the sign (VDP1 User's Manual
 // ST-013-R3, §6.7, p. 105).
@@ -47,18 +50,27 @@ static const uint16_t _color_bank_mask[6] = {
 	0x000F, 0x0000, 0x003F, 0x007F, 0x00FF, 0x0000
 };
 
-static vdp1_cmdt_t *_tables;
+// What every add reads, in one structure of longwords: one address in a register reaches them all, and a longword needs
+// no extension (#929).
+static struct {
+	vdp1_cmdt_t *tables;
+	uint16_t *depths;
+	uint32_t count;
+	// The tables the program can add to a list: the capacity less the preamble and the end (0 when they don't fit).
+	uint32_t room;
+	// The window open now: its far limit, its first table, and whether a table of it is deeper than the one added
+	// before it, so it has to be sorted.
+	uint32_t window_far;
+	uint32_t window_first;
+	uint32_t window_unsorted;
+} _list = { .window_far = DRAW_LIST_FAR_NONE };
+
 static uint16_t _capacity;
-static uint16_t _count;
-static uint16_t *_depths;
 static uint16_t *_order;
 static uint16_t *_scratch;
 
 // The mode the program chose (draw_list_mode_set); draw_list_init doesn't change it.
 static draw_list_mode_t _mode = DRAW_LIST_MODE_STOP;
-// The window open now: its first table and its far limit.
-static uint16_t _window_first;
-static uint16_t _window_far = DRAW_LIST_FAR_NONE;
 // The calls refused since draw_list_begin.
 static uint16_t _refused;
 // The frame's system clip, which a window's user clip stays inside (§7.2, p. 113).
@@ -85,8 +97,7 @@ static int16_vec2_t _system_clip;
 	}									\
 } while (false)
 
-// A vertex out of range among count: the assert or the refusal for the first one, point by point, X before Y, out
-// of line, so what every add pays stays _points_check's one branch.
+// A vertex out of range among count: the assert or the refusal for the first one, point by point, X before Y.
 static bool __noinline
 _points_refuse(const int16_vec2_t *points, uint32_t count)
 {
@@ -102,8 +113,8 @@ _points_refuse(const int16_vec2_t *points, uint32_t count)
 
 // Every vertex the command reads is in [-1024, 1023] (§6.7, p. 105). A coordinate minus -1024, as 16 bits, is
 // below 2048 only when it is in range (one below wraps to 33792 or more, one above is 2048 or more), so the OR of
-// all of them is below 2048 only when every one is: one branch for all the points. game2d's cost test (#572)
-// measured drawRectangle 86 cycles slower with a call per point, and 36 with a branch per coordinate inlined.
+// all of them is below 2048 only when every one is: one branch for all the points. An add's short path has its own
+// (_VERTEX_BITS), two coordinates at a time.
 static inline bool __always_inline
 _points_check(const int16_vec2_t *points, uint32_t count)
 {
@@ -206,39 +217,139 @@ _shape_points_check(const draw_list_shape_t *shape)
 	}
 }
 
-// A full list: the assert or the refusal, out of line.
+// A full list: the assert or the refusal.
 static bool __noinline
 _room_refuse(uint16_t count)
 {
-	_REFUSE_UNLESS(((uint32_t)_count + count + DRAW_LIST_END_COUNT <= _capacity),
+	_REFUSE_UNLESS((_list.count + count + DRAW_LIST_END_COUNT <= _capacity),
 	    "draw_list: more tables than the command table region holds");
 
 	return true;
 }
 
-// Whether count more tables and the end still fit in the command table region; inlined, as _points_check.
+// Whether count more tables and the end still fit in the command table region.
 static inline bool __always_inline
 _room_check(uint16_t count)
 {
-	if (__builtin_expect((uint32_t)_count + count + DRAW_LIST_END_COUNT <= _capacity, 1)) {
+	if (__builtin_expect(_list.count + count + DRAW_LIST_END_COUNT <= _capacity, 1)) {
 		return true;
 	}
 
 	return _room_refuse(count);
 }
 
-// The next table, zeroed, at the depth given; _room_check said it fits.
-static vdp1_cmdt_t *
-_table_next(uint16_t depth)
+// The add reads and writes two words at a time (#929): the structures and the command table hold them in pairs on 4
+// bytes, and a longword is one instruction, as a word is.
+typedef uint32_t __attribute__((__may_alias__)) _pair_t;
+
+// The command table's longwords (Table 6.1, p. 71, and its fields after it).
+enum {
+	_PAIR_CTRL_LINK,
+	_PAIR_PMOD_COLR,
+	_PAIR_SRCA_SIZE,
+	_PAIR_A,
+	_PAIR_B,
+	_PAIR_C,
+	_PAIR_D,
+	_PAIR_GRDA
+};
+
+static_assert(offsetof(vdp1_cmdt_t, cmd_ctrl) == (_PAIR_CTRL_LINK * sizeof(_pair_t)));
+static_assert(offsetof(vdp1_cmdt_t, cmd_pmod) == (_PAIR_PMOD_COLR * sizeof(_pair_t)));
+static_assert(offsetof(vdp1_cmdt_t, cmd_srca) == (_PAIR_SRCA_SIZE * sizeof(_pair_t)));
+static_assert(offsetof(vdp1_cmdt_t, cmd_vertices) == (_PAIR_A * sizeof(_pair_t)));
+static_assert(offsetof(vdp1_cmdt_t, cmd_grda) == (_PAIR_GRDA * sizeof(_pair_t)));
+// A shape's command follows its kind.
+static_assert((VDP1_CMDT_POLYLINE == (VDP1_CMDT_POLYGON + DRAW_LIST_SHAPE_POLYLINE)) &&
+    (VDP1_CMDT_LINE == (VDP1_CMDT_POLYGON + DRAW_LIST_SHAPE_LINE)));
+// The words the add reads as a pair.
+static_assert(offsetof(draw_list_sprite_t, height) == (offsetof(draw_list_sprite_t, width) + 2));
+static_assert((offsetof(draw_list_sprite_t, width) % sizeof(_pair_t)) == 0);
+static_assert(offsetof(draw_list_sprite_t, color_bank) == (offsetof(draw_list_sprite_t, draw_mode) + 2));
+static_assert((offsetof(draw_list_sprite_t, draw_mode) % sizeof(_pair_t)) == 0);
+static_assert(offsetof(draw_list_shape_t, draw_mode) == (offsetof(draw_list_shape_t, color) + 2));
+static_assert((offsetof(draw_list_shape_t, color) % sizeof(_pair_t)) == 0);
+static_assert(sizeof(int16_vec2_t) == sizeof(_pair_t));
+
+#define _HIGH(word)		((uint32_t)(word) << 16)
+
+// CMDPMOD's bits (§6.3, p. 82).
+#define _PMOD_MSB_ON		0x8000U
+#define _PMOD_HSS		0x1000U
+#define _PMOD_CLIP		0x0400U
+#define _PMOD_CMOD		0x0200U
+#define _PMOD_ECD_SPD		0x00C0U
+#define _PMOD_COLOR_MODE	0x0038U
+#define _PMOD_COLOR_MODE_SHIFT	3
+#define _PMOD_CC		0x0007U
+// Every bit a rule of _draw_mode_check or _gouraud_check reads. With all of them 0, a table that replaces with no user
+// clipping, which most are, each of those rules holds.
+#define _PMOD_RULED		(_PMOD_MSB_ON | _PMOD_HSS | _PMOD_CLIP | _PMOD_CMOD | _PMOD_CC)
+
+// The bits a character's or a lookup table's offset in VDP1 VRAM has 0: under 20H, and from 80000H up (§5.4, p. 66).
+#define _OFFSET_WRONG		(~0x7FFE0U)
+// The same of a Gouraud table's, on 8 bytes (§3.3, p. 31).
+#define _GOURAUD_WRONG		(~0x7FFF8U)
+// The bits a width and height pair has 0: a width a multiple of 8 up to 504, a height up to 255.
+#define _SIZE_WRONG		(~0x01F800FFU)
+// The bits a scaled zoom's width and height pair has 0: each 0..1023.
+#define _ZOOM_WRONG		0xFC00FC00U
+// A vertex is in -1024..1023 when its bits 15 to 10 are equal, and then each of its bits 15 to 11 equals the one under
+// it: the XOR of the pair with itself a bit up is 0 there for both coordinates at once.
+#define _VERTEX_WRONG		0xF800F800U
+#define _VERTEX_BITS(pair)	((pair) ^ ((pair) << 1))
+
+// Whether a draw mode with a bit of _PMOD_RULED meets _draw_mode_check, _gouraud_check and the add's own rule on what
+// a colour calculation other than replace and shadow needs (calculable). It only answers: the functions with the
+// asserts say which rule was broken.
+static inline bool __always_inline
+_mode_passes(uint32_t mode, uint32_t gouraud_offset, bool calculable)
 {
-	vdp1_cmdt_t *cmdt = &_tables[_count];
+	const uint32_t cc = mode & _PMOD_CC;
 
-	memset(cmdt, 0, sizeof(*cmdt));
+	if (((mode & _PMOD_HSS) != 0) || ((mode & (_PMOD_CLIP | _PMOD_CMOD)) == _PMOD_CMOD)) {
+		return false;
+	}
 
-	_depths[_count] = depth;
-	_count++;
+	if (cc == VDP1_CMDT_CC_REPLACE) {
+		return true;
+	}
 
-	return cmdt;
+	if (((mode & _PMOD_MSB_ON) != 0) || (vdp1_env_get()->bpp == VDP1_ENV_BPP_8)) {
+		return false;
+	}
+
+	if (cc == VDP1_CMDT_CC_SHADOW) {
+		return true;
+	}
+
+	if (!calculable || (cc == 5)) {
+		return false;
+	}
+
+	return (cc < VDP1_CMDT_CC_GOURAUD) || ((gouraud_offset & _GOURAUD_WRONG) == 0);
+}
+
+// Whether the calculation reads a Gouraud table: 4, 6 and 7 (5 is prohibited).
+static inline bool __always_inline
+_mode_gouraud(uint32_t mode)
+{
+	return (mode & VDP1_CMDT_CC_GOURAUD) != 0;
+}
+
+// The add's last step: the table at count is written, and takes its depth. The depth before a window's first table is the
+// largest (_window_start), so that one is never deeper.
+static inline void __always_inline
+_table_commit(uint32_t count, uint16_t depth)
+{
+	uint16_t * const at = &_list.depths[count];
+
+	if (__builtin_expect(at[-1] < depth, 0)) {
+		_list.window_unsorted = 1;
+	}
+
+	at[0] = depth;
+	_list.count = count + 1;
 }
 
 // A window's two tables, whole: every word set, as vdp1_env_preamble_populate writes the preamble's (#356).
@@ -278,7 +389,7 @@ _window_check(const draw_list_window_t *window)
 static void
 _sort(uint16_t base, uint16_t count)
 {
-	const uint16_t * const depths = &_depths[base];
+	const uint16_t * const depths = &_list.depths[base];
 
 	for (uint16_t i = 0; i < count; i++) {
 		_order[i] = i;
@@ -331,7 +442,7 @@ _sort(uint16_t base, uint16_t count)
 static void
 _apply_order(uint16_t base, uint16_t count)
 {
-	vdp1_cmdt_t * const tables = &_tables[base];
+	vdp1_cmdt_t * const tables = &_list.tables[base];
 
 	for (uint16_t i = 0; i < count; i++) {
 		if (_order[i] == i) {
@@ -356,22 +467,27 @@ _apply_order(uint16_t base, uint16_t count)
 
 // Sorts the window open now by depth: the VDP1 draws the tables in list order, each over what was drawn before
 // (§3.2, p. 29), so a larger depth is drawn earlier, and only inside the window, whose clip and local
-// coordinates hold for its own tables alone. Fast path: the depths are already non-increasing in added order,
-// so nothing moves.
+// coordinates hold for its own tables alone. Fast path: the depths are already non-increasing in added order, as
+// _table_commit saw them, so nothing moves.
 static void
 _window_sort(void)
 {
-	const uint16_t added = _count - _window_first;
-	const uint16_t * const depths = &_depths[_window_first];
+	if (_list.window_unsorted != 0) {
+		const uint32_t added = _list.count - _list.window_first;
 
-	for (uint16_t i = 1; i < added; i++) {
-		if (depths[i - 1] < depths[i]) {
-			_sort(_window_first, added);
-			_apply_order(_window_first, added);
-
-			return;
-		}
+		_sort((uint16_t)_list.window_first, (uint16_t)added);
+		_apply_order((uint16_t)_list.window_first, (uint16_t)added);
 	}
+}
+
+// The window whose first table is the next one added: nothing in it, so nothing to sort. The depth before that one is
+// the largest, for _table_commit; it is a set command's or the preamble's, which have none.
+static void
+_window_start(void)
+{
+	_list.window_first = _list.count;
+	_list.window_unsorted = 0;
+	_list.depths[_list.count - 1] = UINT16_MAX;
 }
 
 void
@@ -389,23 +505,25 @@ draw_list_init(void)
 	assert((count <= 0xFFFF) &&
 	    "draw_list: the command table region holds more tables than uint16_t counts");
 
-	free(_tables);
-	free(_depths);
+	free(_list.tables);
+	free(_list.depths);
 	free(_order);
 	free(_scratch);
 
-	_tables = malloc(count * sizeof(vdp1_cmdt_t));
-	_depths = malloc(count * sizeof(uint16_t));
+	_list.tables = malloc(count * sizeof(vdp1_cmdt_t));
+	_list.depths = malloc(count * sizeof(uint16_t));
 	_order = malloc(count * sizeof(uint16_t));
 	_scratch = malloc(count * sizeof(uint16_t));
 
-	assert(_tables != NULL);
-	assert(_depths != NULL);
+	assert(_list.tables != NULL);
+	assert(_list.depths != NULL);
 	assert(_order != NULL);
 	assert(_scratch != NULL);
 
 	_capacity = (uint16_t)count;
-	_count = 0;
+	_list.count = 0;
+	_list.room = (count > (DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT)) ?
+	    (count - (DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT)) : 0;
 }
 
 uint16_t
@@ -417,7 +535,7 @@ draw_list_capacity_get(void)
 uint16_t
 draw_list_count_get(void)
 {
-	return _count;
+	return (uint16_t)_list.count;
 }
 
 void
@@ -443,9 +561,9 @@ draw_list_refused_get(void)
 void
 draw_list_begin(const vdp1_env_coords_t *coords)
 {
-	assert(_tables != NULL);
+	assert(_list.tables != NULL);
 
-	// The previous list's transfer to VDP1 VRAM reads _tables; it must have ended before they are
+	// The previous list's transfer to VDP1 VRAM reads _list.tables; it must have ended before they are
 	// written again.
 	vdp1_sync_put_wait();
 
@@ -487,13 +605,13 @@ draw_list_begin(const vdp1_env_coords_t *coords)
 		    "draw_list: 640 and 704 dots take the 8-bit frame buffer, 320 and 352 the 16-bit one (VDP1 Table 4.2)");
 	}
 
-	vdp1_env_preamble_populate(_tables, coords);
+	vdp1_env_preamble_populate(_list.tables, coords);
 
-	_count = DRAW_LIST_PREAMBLE_COUNT;
+	_list.count = DRAW_LIST_PREAMBLE_COUNT;
 
 	// The preamble's user clip and local coordinates are the first window's, with no far limit.
-	_window_first = DRAW_LIST_PREAMBLE_COUNT;
-	_window_far = DRAW_LIST_FAR_NONE;
+	_window_start();
+	_list.window_far = DRAW_LIST_FAR_NONE;
 	_refused = 0;
 	_system_clip = coords->system_clip;
 }
@@ -502,17 +620,17 @@ bool
 draw_list_window_open(const draw_list_window_t *window)
 {
 	assert(window != NULL);
-	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
+	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	if (!_window_check(window)) {
 		return false;
 	}
 
-	if (_count == _window_first) {
+	if (_list.count == _list.window_first) {
 		// The window open now has no table: the new one's two tables are written over its two, which draws
 		// the same, as nothing is drawn between them (§7.2, p. 113; §7.3, p. 117).
-		_window_clip_write(&_tables[_window_first - _WINDOW_CLIP_BACK], window);
-		_window_local_write(&_tables[_window_first - _WINDOW_LOCAL_BACK], window);
+		_window_clip_write(&_list.tables[_list.window_first - _WINDOW_CLIP_BACK], window);
+		_window_local_write(&_list.tables[_list.window_first - _WINDOW_LOCAL_BACK], window);
 	} else {
 		if (!_room_check(DRAW_LIST_WINDOW_COUNT)) {
 			return false;
@@ -520,27 +638,29 @@ draw_list_window_open(const draw_list_window_t *window)
 
 		_window_sort();
 
-		_window_clip_write(&_tables[_count], window);
-		_window_local_write(&_tables[_count + 1], window);
+		_window_clip_write(&_list.tables[_list.count], window);
+		_window_local_write(&_list.tables[_list.count + 1], window);
 
-		_count += DRAW_LIST_WINDOW_COUNT;
-		_window_first = _count;
+		_list.count += DRAW_LIST_WINDOW_COUNT;
+		_window_start();
 	}
 
-	_window_far = window->far;
+	_list.window_far = window->far;
 
 	return true;
 }
 
-bool
-draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
+// Every rule of an added sprite, in order: the assert that names the first one broken, or the refusal. The add comes
+// here only with a sprite its short path didn't take, so no other add pays what a rule costs here (#929).
+static bool
+_sprite_check(const draw_list_sprite_t *sprite, uint16_t depth)
 {
 	assert(sprite != NULL);
 	assert((sprite->form < DRAW_LIST_FORM_COUNT) && "draw_list: unknown sprite form");
-	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
+	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	// Past the window's far limit: not added, before any other work, as a program culls with it.
-	if (depth > _window_far) {
+	if (depth > _list.window_far) {
 		return false;
 	}
 
@@ -614,87 +734,205 @@ draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
 		}
 	}
 
-	if (!_room_check(1)) {
+	return _room_check(1);
+}
+
+// What an add's short path refuses, _sprite_check or _shape_check names or refuses: they hold the same rules, so one
+// that found none broken would leave a table out in silence.
+#define _CHECK_REFUSED(passed)	assert(!(passed) && "draw_list: an add's short path refused what its rules allow")
+
+// The end of the short path for a sprite that isn't added; a tail call, so the path saves no register for it.
+static bool __noinline
+_sprite_refuse(const draw_list_sprite_t *sprite, uint16_t depth)
+{
+	_CHECK_REFUSED(_sprite_check(sprite, depth));
+
+	return false;
+}
+
+bool
+draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
+{
+	const uint32_t count = _list.count;
+	_pair_t * const table = (_pair_t *)&_list.tables[count];
+	const _pair_t * const points = (const _pair_t *)sprite->points;
+
+	// The short path (#929): each rule of _sprite_check is a test here, and a sprite that fails any goes there. The
+	// table is written once, a longword at a time and as its words are known: until _table_commit it isn't in the
+	// list, so what a refused sprite left in it is never read.
+	if ((sprite == NULL) || ((count - DRAW_LIST_PREAMBLE_COUNT) >= _list.room) || (depth > _list.window_far)) {
+		goto check;
+	}
+
+	const uint32_t character = sprite->char_base - VDP1_VRAM(0);
+	const uint32_t size = *(const _pair_t *)&sprite->width;
+
+	if (((character & _OFFSET_WRONG) != 0) || ((size & _SIZE_WRONG) != 0) || ((size >> 16) == 0) ||
+	    ((size & 0xFFFF) == 0)) {
+		goto check;
+	}
+
+	// CMDSRCA is the address / 8 (§6.5, p. 103) and CMDSIZE the width / 8 in bits 13 to 8 and the height (Table 8.5,
+	// p. 149).
+	table[_PAIR_SRCA_SIZE] = _HIGH(character >> 3) | ((size >> 16) << 5) | (size & 0xFF);
+
+	uint32_t mode_color = *(const _pair_t *)&sprite->draw_mode;
+	const uint32_t mode = mode_color >> 16;
+	const uint32_t color_mode = (mode & _PMOD_COLOR_MODE) >> _PMOD_COLOR_MODE_SHIFT;
+	uint32_t gouraud = 0;
+
+	if (color_mode == VDP1_CMDT_CM_CLUT_16) {
+		const uint32_t lut = sprite->lut_base - VDP1_VRAM(0);
+
+		if ((lut & _OFFSET_WRONG) != 0) {
+			goto check;
+		}
+
+		// CMDCOLR is the lookup table's address / 8 (§6.4, p. 101).
+		mode_color = _HIGH(mode) | (lut >> 3);
+	} else if (color_mode == VDP1_CMDT_CM_RGB_32768) {
+		if (vdp1_env_get()->bpp == VDP1_ENV_BPP_8) {
+			goto check;
+		}
+
+		mode_color = _HIGH(mode);
+	} else if ((color_mode > VDP1_CMDT_CM_RGB_32768) || ((mode_color & _color_bank_mask[color_mode]) != 0)) {
+		goto check;
+	}
+
+	if ((mode & _PMOD_RULED) != 0) {
+		const uint32_t offset = sprite->gouraud_base - VDP1_VRAM(0);
+
+		if (!_mode_passes(mode, offset, (color_mode == VDP1_CMDT_CM_CLUT_16) ||
+		    (color_mode == VDP1_CMDT_CM_RGB_32768))) {
+			goto check;
+		}
+
+		if (_mode_gouraud(mode)) {
+			gouraud = _HIGH(offset >> 3);
+		}
+	}
+
+	table[_PAIR_PMOD_COLR] = mode_color;
+	table[_PAIR_GRDA] = gouraud;
+
+	const uint32_t a = points[0];
+	uint32_t ctrl = sprite->flip;
+
+	if ((_VERTEX_BITS(a) & _VERTEX_WRONG) != 0) {
+		goto check;
+	}
+
+	table[_PAIR_A] = a;
+
+	// The vertices each form reads (Table 6.6, p. 105); the others are 0.
+	if (sprite->form == DRAW_LIST_FORM_NORMAL) {
+		table[_PAIR_B] = 0;
+		table[_PAIR_C] = 0;
+		table[_PAIR_D] = 0;
+		ctrl |= VDP1_CMDT_NORMAL_SPRITE;
+	} else {
+		const uint32_t b = points[1];
+
+		switch (sprite->form) {
+		case DRAW_LIST_FORM_SCALED_ZOOM:
+			// The nine zoom points' codes are 5 to FH less 8 and CH (Figure 6.1, p. 73).
+			if (((b & _ZOOM_WRONG) != 0) || (sprite->zoom_point < VDP1_CMDT_ZOOM_POINT_UPPER_LEFT) ||
+			    (sprite->zoom_point > VDP1_CMDT_ZOOM_POINT_LOWER_RIGHT) || ((sprite->zoom_point & 3) == 0)) {
+				goto check;
+			}
+
+			table[_PAIR_B] = b;
+			table[_PAIR_C] = 0;
+			table[_PAIR_D] = 0;
+			ctrl |= VDP1_CMDT_SCALED_SPRITE | ((uint32_t)sprite->zoom_point << 8);
+			break;
+		case DRAW_LIST_FORM_SCALED_CORNERS:
+			if ((_VERTEX_BITS(b) & _VERTEX_WRONG) != 0) {
+				goto check;
+			}
+
+			table[_PAIR_B] = 0;
+			table[_PAIR_C] = b;
+			table[_PAIR_D] = 0;
+			ctrl |= VDP1_CMDT_SCALED_SPRITE;
+			break;
+		case DRAW_LIST_FORM_DISTORTED: {
+			const uint32_t c = points[2];
+			const uint32_t d = points[3];
+
+			if (((_VERTEX_BITS(b) | _VERTEX_BITS(c) | _VERTEX_BITS(d)) & _VERTEX_WRONG) != 0) {
+				goto check;
+			}
+
+			table[_PAIR_B] = b;
+			table[_PAIR_C] = c;
+			table[_PAIR_D] = d;
+			ctrl |= VDP1_CMDT_DISTORTED_SPRITE;
+			break;
+		}
+		default:
+			goto check;
+		}
+	}
+
+	table[_PAIR_CTRL_LINK] = _HIGH(ctrl);
+	_table_commit(count, depth);
+
+	return true;
+
+check:
+	return _sprite_refuse(sprite, depth);
+}
+
+void
+__draw_list_again_get(draw_list_again_t *again)
+{
+	const _pair_t * const table = (const _pair_t *)&_list.tables[_list.count - 1];
+
+	again->mode_color = table[_PAIR_PMOD_COLR];
+	again->size = table[_PAIR_SRCA_SIZE] & 0xFFFF;
+}
+
+bool
+__draw_list_sprite_again(const draw_list_again_t *again, vdp1_vram_t char_base, uint32_t corner, uint16_t depth)
+{
+	const uint32_t count = _list.count;
+	const uint32_t character = char_base - VDP1_VRAM(0);
+
+	if (((count - DRAW_LIST_PREAMBLE_COUNT) >= _list.room) || ((character & _OFFSET_WRONG) != 0) ||
+	    ((_VERTEX_BITS(corner) & _VERTEX_WRONG) != 0)) {
 		return false;
 	}
 
-	vdp1_cmdt_t *cmdt = _table_next(depth);
+	_pair_t * const table = (_pair_t *)&_list.tables[count];
 
-	switch (sprite->form) {
-	case DRAW_LIST_FORM_NORMAL:
-		vdp1_cmdt_normal_sprite_set(cmdt);
-		break;
-	case DRAW_LIST_FORM_SCALED_ZOOM:
-	case DRAW_LIST_FORM_SCALED_CORNERS:
-		vdp1_cmdt_scaled_sprite_set(cmdt);
-		break;
-	case DRAW_LIST_FORM_DISTORTED:
-		vdp1_cmdt_distorted_sprite_set(cmdt);
-		break;
-	default:
-		break;
-	}
+	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_NORMAL_SPRITE);
+	table[_PAIR_PMOD_COLR] = again->mode_color;
+	table[_PAIR_SRCA_SIZE] = _HIGH(character >> 3) | again->size;
+	table[_PAIR_A] = corner;
+	table[_PAIR_B] = 0;
+	table[_PAIR_C] = 0;
+	table[_PAIR_D] = 0;
+	table[_PAIR_GRDA] = 0;
 
-	if (sprite->form == DRAW_LIST_FORM_SCALED_ZOOM) {
-		vdp1_cmdt_zoom_set(cmdt, sprite->zoom_point);
-	}
-
-	vdp1_cmdt_char_flip_set(cmdt, sprite->flip);
-	vdp1_cmdt_draw_mode_set(cmdt, sprite->draw_mode);
-
-	switch (sprite->draw_mode.color_mode) {
-	case VDP1_CMDT_CM_CLUT_16:
-		cmdt->cmd_colr = (uint16_t)((sprite->lut_base - VDP1_VRAM(0)) >> 3);
-		break;
-	case VDP1_CMDT_CM_RGB_32768:
-		cmdt->cmd_colr = 0;
-		break;
-	default:
-		cmdt->cmd_colr = sprite->color_bank;
-		break;
-	}
-
-	vdp1_cmdt_char_base_set(cmdt, sprite->char_base - VDP1_VRAM(0));
-
-	if ((sprite->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD) ||
-	    (sprite->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_LUMINANCE) ||
-	    (sprite->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_TRANSPARENT)) {
-		vdp1_cmdt_gouraud_base_set(cmdt, sprite->gouraud_base - VDP1_VRAM(0));
-	}
-
-	vdp1_cmdt_char_size_set(cmdt, sprite->width, sprite->height);
-
-	switch (sprite->form) {
-	case DRAW_LIST_FORM_NORMAL:
-		cmdt->cmd_xa = sprite->points[0].x;
-		cmdt->cmd_ya = sprite->points[0].y;
-		break;
-	case DRAW_LIST_FORM_SCALED_ZOOM:
-		vdp1_cmdt_vtx_zoom_point_set(cmdt, sprite->points[0]);
-		vdp1_cmdt_vtx_zoom_display_set(cmdt, sprite->points[1]);
-		break;
-	case DRAW_LIST_FORM_SCALED_CORNERS:
-		vdp1_cmdt_vtx_scale_set(cmdt, sprite->points[0], sprite->points[1]);
-		break;
-	case DRAW_LIST_FORM_DISTORTED:
-		vdp1_cmdt_vtx_set(cmdt, sprite->points);
-		break;
-	default:
-		break;
-	}
+	// As deep as the one before it, so the window's order doesn't change.
+	_list.depths[count] = depth;
+	_list.count = count + 1;
 
 	return true;
 }
 
-bool
-draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
+// Every rule of an added shape, as _sprite_check.
+static bool
+_shape_check(const draw_list_shape_t *shape, uint16_t depth)
 {
 	assert(shape != NULL);
 	assert((shape->kind < DRAW_LIST_SHAPE_KIND_COUNT) && "draw_list: unknown shape kind");
-	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
+	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	// Past the window's far limit: not added, before any other work, as a program culls with it.
-	if (depth > _window_far) {
+	if (depth > _list.window_far) {
 		return false;
 	}
 
@@ -717,48 +955,113 @@ draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 		    "draw_list: a shape's colour calculation needs an RGB code");
 	}
 
-	if (!_room_check(1)) {
-		return false;
+	return _room_check(1);
+}
+
+static bool __noinline
+_shape_refuse(const draw_list_shape_t *shape, uint16_t depth)
+{
+	_CHECK_REFUSED(_shape_check(shape, depth));
+
+	return false;
+}
+
+bool
+draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
+{
+	const uint32_t count = _list.count;
+	_pair_t * const table = (_pair_t *)&_list.tables[count];
+	const _pair_t * const points = (const _pair_t *)shape->points;
+
+	// The short path, as draw_list_sprite_add's.
+	if ((shape == NULL) || ((count - DRAW_LIST_PREAMBLE_COUNT) >= _list.room) || (depth > _list.window_far) ||
+	    (shape->kind >= DRAW_LIST_SHAPE_KIND_COUNT)) {
+		goto check;
 	}
 
-	vdp1_cmdt_t *cmdt = _table_next(depth);
+	const uint32_t color_mode_pair = *(const _pair_t *)&shape->color;
+	uint32_t gouraud = 0;
 
-	switch (shape->kind) {
-	case DRAW_LIST_SHAPE_POLYGON:
-		vdp1_cmdt_polygon_set(cmdt);
-		break;
-	case DRAW_LIST_SHAPE_POLYLINE:
-		vdp1_cmdt_polyline_set(cmdt);
-		break;
-	case DRAW_LIST_SHAPE_LINE:
-		vdp1_cmdt_line_set(cmdt);
-		break;
-	default:
-		break;
+	// The colour mode is 0 (§7.7, p. 126).
+	if ((color_mode_pair & (_PMOD_RULED | _PMOD_COLOR_MODE)) != 0) {
+		const uint32_t offset = shape->gouraud_base - VDP1_VRAM(0);
+
+		// A calculation needs an RGB code, whose MSB is set (§7.7, p. 126).
+		if (((color_mode_pair & _PMOD_COLOR_MODE) != 0) ||
+		    !_mode_passes(color_mode_pair & 0xFFFF, offset, (color_mode_pair >> 31) != 0)) {
+			goto check;
+		}
+
+		if (_mode_gouraud(color_mode_pair)) {
+			gouraud = _HIGH(offset >> 3);
+		}
 	}
 
-	// vdp1_cmdt_draw_mode_set sets ECD and SPD itself for these commands, as §7.7's table shows them 1.
-	vdp1_cmdt_draw_mode_set(cmdt, shape->draw_mode);
-	cmdt->cmd_colr = shape->color;
+	// ECD and SPD are 1 for these commands (§7.7's table), as vdp1_cmdt_draw_mode_set sets them.
+	table[_PAIR_PMOD_COLR] = ((color_mode_pair << 16) | (color_mode_pair >> 16)) | _HIGH(_PMOD_ECD_SPD);
+	table[_PAIR_SRCA_SIZE] = 0;
+	table[_PAIR_GRDA] = gouraud;
 
-	if ((shape->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD) ||
-	    (shape->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_LUMINANCE) ||
-	    (shape->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_TRANSPARENT)) {
-		vdp1_cmdt_gouraud_base_set(cmdt, shape->gouraud_base - VDP1_VRAM(0));
+	const uint32_t a = points[0];
+	const uint32_t b = points[1];
+	uint32_t c = 0;
+	uint32_t d = 0;
+	uint32_t bits = _VERTEX_BITS(a) | _VERTEX_BITS(b);
+
+	if (shape->kind != DRAW_LIST_SHAPE_LINE) {
+		c = points[2];
+		d = points[3];
+		bits |= _VERTEX_BITS(c) | _VERTEX_BITS(d);
 	}
 
-	switch (shape->kind) {
-	case DRAW_LIST_SHAPE_POLYGON:
-	case DRAW_LIST_SHAPE_POLYLINE:
-		vdp1_cmdt_vtx_set(cmdt, shape->points);
-		break;
-	case DRAW_LIST_SHAPE_LINE:
-		cmdt->cmd_vertices[0] = shape->points[0];
-		cmdt->cmd_vertices[1] = shape->points[1];
-		break;
-	default:
-		break;
+	if ((bits & _VERTEX_WRONG) != 0) {
+		goto check;
 	}
+
+	table[_PAIR_A] = a;
+	table[_PAIR_B] = b;
+	table[_PAIR_C] = c;
+	table[_PAIR_D] = d;
+	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_POLYGON + shape->kind);
+	_table_commit(count, depth);
+
+	return true;
+
+check:
+	return _shape_refuse(shape, depth);
+}
+
+bool
+__draw_list_box_add(uint32_t upper_left, uint32_t lower_right, uint16_t color, uint16_t depth)
+{
+	const uint32_t count = _list.count;
+	const uint32_t upper_right = (lower_right & 0xFFFF0000) | (upper_left & 0xFFFF);
+	const uint32_t lower_left = (upper_left & 0xFFFF0000) | (lower_right & 0xFFFF);
+
+	// The rules a polygon of these vertices and this draw mode can break.
+	if (((count - DRAW_LIST_PREAMBLE_COUNT) >= _list.room) || (depth > _list.window_far)) {
+		draw_list_shape_t shape = { .kind = DRAW_LIST_SHAPE_POLYGON, .color = color };
+		_pair_t * const points = (_pair_t *)shape.points;
+
+		points[0] = upper_left;
+		points[1] = upper_right;
+		points[2] = lower_right;
+		points[3] = lower_left;
+
+		return _shape_refuse(&shape, depth);
+	}
+
+	_pair_t * const table = (_pair_t *)&_list.tables[count];
+
+	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_POLYGON);
+	table[_PAIR_PMOD_COLR] = _HIGH(_PMOD_ECD_SPD) | color;
+	table[_PAIR_SRCA_SIZE] = 0;
+	table[_PAIR_A] = upper_left;
+	table[_PAIR_B] = upper_right;
+	table[_PAIR_C] = lower_right;
+	table[_PAIR_D] = lower_left;
+	table[_PAIR_GRDA] = 0;
+	_table_commit(count, depth);
 
 	return true;
 }
@@ -766,23 +1069,23 @@ draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 void
 draw_list_submit(void)
 {
-	assert(_tables != NULL);
-	assert((_count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
+	assert(_list.tables != NULL);
+	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	// The windows before it were sorted when the next one opened.
 	_window_sort();
 
 	// The end: a zeroed table with the end bit set.
-	vdp1_cmdt_t *end = &_tables[_count];
+	vdp1_cmdt_t *end = &_list.tables[_list.count];
 
 	memset(end, 0, sizeof(*end));
 	vdp1_cmdt_end_set(end);
 
-	const uint16_t tables = _count + DRAW_LIST_END_COUNT;
+	const uint16_t tables = (uint16_t)(_list.count + DRAW_LIST_END_COUNT);
 
 	assert((tables <= _capacity) &&
 	    "draw_list: the list with the end is longer than the command table region");
 
-	vdp1_sync_cmdt_put(_tables, tables, 0);
+	vdp1_sync_cmdt_put(_list.tables, tables, 0);
 	vdp1_sync_render();
 }

@@ -20,8 +20,8 @@ saturn_add_disc(draw_list_windows
 # coordinate write. Its object defines every draw_list function, so the linker takes none from liblayer2d's
 # draw_list.o. The rule must be found as written, or the control would test nothing.
 set(_draw_list "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d/draw_list.c")
-set(_rule "_window_clip_write(&_tables[_count], window);")
-set(_broken "_window_local_write(&_tables[_count], window);")
+set(_rule "_window_clip_write(&_list.tables[_list.count], window);")
+set(_broken "_window_local_write(&_list.tables[_list.count], window);")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_draw_list}")
 file(READ "${_draw_list}" _source)
 string(FIND "${_source}" "${_rule}" _at)
@@ -36,8 +36,10 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/draw_list_control.c" "#undef NDEBUG\n${_
 # kept the build tree's absolute path: the control's A.BIN was 90588 bytes built under D:/vs-cheviman/... and 90556
 # under /home/... (round s484's joint run, the one program of 614 whose hash differed). Taken off here too, __FILE__ is
 # draw_list_control.c on every platform and in every checkout. //ok, 09-12-2026
+# Its own folder is where draw_list-internal.h is, which isn't installed.
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/draw_list_control.c" PROPERTIES
-	COMPILE_OPTIONS "-fmacro-prefix-map=${CMAKE_CURRENT_BINARY_DIR}/=")
+	COMPILE_OPTIONS "-fmacro-prefix-map=${CMAKE_CURRENT_BINARY_DIR}/="
+	INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d")
 
 saturn_add_disc(draw_list_windows_control
 	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/draw_list_control.c"
