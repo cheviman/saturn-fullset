@@ -15032,11 +15032,15 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   late with its PC's A1 set (15, 46, 50) and three with A1 clear (47, 51), in a slot or not; a word at an odd address of
   the modules is as one in RAM (45 as 09). With it the native's sum is AE59F0D7, the console's but for row 36's PC.
   `//?` Why, not known; a byte at A1 clear outside a slot and a longword at A1 set are not measured.
-- **Row 36 is still not a finding.** The console stacks the PC right after the DMAOR store (H'0600463C); the native, the
-  one right after the CHCR0 store (H'06004636). `_dmac_clear` puts DMAOR back as it found it, so DME may be 1 before the
-  channel starts: the console may start at DMAOR's store, or at CHCR0's and take four instructions. A disc with DME 0
-  first tells them apart.
+- **Row 36: the DMAC's address error comes several instructions after the transfer starts** (0.7.0's step disc,
+  `L-161 sh2step70 0227290`, the same day: OK 66 BAD 00 OPEN 13, SUM 01CD9B80; the native with chevoz#323's fix
+  00059B80, and row 36's PC is the whole difference between the sums). DMAOR is 1 as the program finds it, on both. In
+  0.6.3 DME stayed at 1, so the CHCR0 store (H'06004636) started the transfer, and three instructions ran after it
+  (two PC-relative loads and the DMAOR store: PC H'0600463E). In 0.7.0 DME is 0 before the case, so the DMAOR store
+  (H'0600463C) starts it, and seven NOPs ran (PC H'0600464C). The native runs the transfer inside the store that starts
+  it and takes vector 10 at the next instruction both times. `//?` Two rows give no cycle count, so the native keeps its
+  rule until a disc times it (chevoz#324).
 - **What kills the console.** Rows 44 (TAS.B to the SCI's TDR) and 52 (a byte read at H'E0003000) each made the program
   start again from row 01 with no BIOS logo, and that second run hung at row 47 (0.6.1's and 0.6.2's step discs). Row
-  44 had passed in 0.2.0. `//?` What restarts it is not known. Row 41 was blamed on a screen drawn late: it runs again
-  in the next disc.
+  44 had passed in 0.2.0. `//?` What restarts it is not known (chevoz#325). Row 41 was blamed on a screen drawn late: in
+  0.7.0 it runs last and takes vector 9 with R6 = 0, as the native.

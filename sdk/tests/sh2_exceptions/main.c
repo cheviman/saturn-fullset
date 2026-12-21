@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      22-11-2026
- *    Modified:     21-12-2026 (0.7.0: DME 0 before rows 35 and 36, row 41 again, last, chevoz#43), 21-12-2026 (0.6.3: row 52 not run, chevoz#43), 21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
+ *    Modified:     21-12-2026 (0.7.1: comments, what the console gave, chevoz#43), 21-12-2026 (0.7.0: DME 0 before rows 35 and 36, row 41 again, last, chevoz#43), 21-12-2026 (0.6.3: row 52 not run, chevoz#43), 21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -90,6 +90,8 @@
  *    it, and row 36's PC (the console's after the DMAOR store, the native's after the CHCR0 store) could be either's
  *    start. DMAOR as the program found it is on page 3. Row 41, blamed for row 44's restart, runs again, last of all:
  *    if it does kill the console, "ROW 41 NEXT" on the step disc is the last marker, with page 1's rows drawn.
+ *    On the console (21-12-2026): OK 66 BAD 00 OPEN 13, SUM 01CD9B80. Row 41 takes vector 9, as the native. Row 36's PC
+ *    is seven NOPs after the DMAOR store (H'0600464C), where the native has none (H'0600463E): chevoz#324.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
