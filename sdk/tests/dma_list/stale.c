@@ -17,9 +17,9 @@
  *                  da3bd122, which take every end as the level's.
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port; built with DMA_LIST_SCREEN
  *                  (dma_stale_screen, dma_stale_old_screen) the lines go on the screen at the end, for a console.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      17-12-2026
- *    Modified:     21-12-2026 (0.4.0: the raw end probe, #863), 21-12-2026 (0.3.0: the callback's calls as 0, 1 and 2+, again a field later, IMS at the first copy's start, and an IST control with the level's end unmasked in IMS, #863; 0.2.0: the screen build, #863), 17-12-2026
+ *    Modified:     21-12-2026 (0.4.1: pending reported, not judged, #863), 21-12-2026 (0.4.0: the raw end probe, #863), 21-12-2026 (0.3.0: the callback's calls as 0, 1 and 2+, again a field later, IMS at the first copy's start, and an IST control with the level's end unmasked in IMS, #863; 0.2.0: the screen build, #863), 17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -125,7 +125,7 @@ _raw_handler(void)
 }
 
 static void
-_stale(scu_dma_level_t level, const char *name, const char *pending_name)
+_stale(scu_dma_level_t level, const char *name)
 {
 	scu_dma_handle_t first;
 	scu_dma_handle_t second;
@@ -280,8 +280,10 @@ _stale(scu_dma_level_t level, const char *name, const char *pending_name)
 	_print_dec(STALE_CONTROL_PASSES);
 	_print("\n");
 
-	/* Both discs: the race is set up in every pass, the first copy's end standing when the second starts */
-	_check(pending == STALE_PASSES, pending_name, "pending", pending);
+	/* pending, the first copy's end seen in IST before the second starts, is shown and not judged: the native shows it
+	 * in every pass, the console in none, its held request kept out of IST (US Model 2, 0.3.0 and 0.4.0, 21-12-2026,
+	 * 0/600 and control 0/60), while dma_stale_old's wrong 200 on every level shows the race set up there all the same
+	 * (chevoz#314) */
 	_check(wrong == 0, name, "wrong", wrong);
 }
 
@@ -371,9 +373,9 @@ main(void)
 
 	_print("start " DISC_NAME "\n");
 
-	_stale(0, "stale level 0", "stale level 0 pending");
-	_stale(1, "stale level 1", "stale level 1 pending");
-	_stale(2, "stale level 2", "stale level 2 pending");
+	_stale(0, "stale level 0");
+	_stale(1, "stale level 1");
+	_stale(2, "stale level 2");
 
 	_raw(0);
 	_raw(1);

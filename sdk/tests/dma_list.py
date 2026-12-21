@@ -8,9 +8,10 @@ Description:  The test of Janus's frame transfer list and libsgl's slTransferEnt
               taken after its next transfer started (#851): builds sdk/tests/dma_list's
               discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.6.1
+Version:      0.6.2
 Created:      14-12-2026
-Modified:     21-12-2026 (0.6.1: dma_stale's frames for stale.c 0.3.0, #863),
+Modified:     21-12-2026 (0.6.2: dma_stale's pending shown, not judged, #863),
+              21-12-2026 (0.6.1: dma_stale's frames for stale.c 0.3.0, #863),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
               console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
@@ -74,7 +75,7 @@ The discs (dma_list/CMakeLists.txt):
     run once, after it (#851) (stale.c). Every check must pass.
     dma_stale_old, a control: the level handlers as they were at da3bd122 (old_scu_dma_stale.c), which take the
     short copy's end as the long one's: "stale level 0", "stale level 1" and "stale level 2" must fail, and only
-    those (the "pending" ones, the race set up, pass on both).
+    those. Whether IST showed the first end is shown ("info ... pending"), not judged: the console never shows it (#863).
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
