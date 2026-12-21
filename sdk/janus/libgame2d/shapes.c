@@ -1,15 +1,15 @@
 /**
  *    Name:         shapes.c
  *    Description:  libgame2d's shapes (#46): the rectangle, the line and the circle as VDP1 commands.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     21-12-2026 (a box's table written by draw_list.c in one call, #929)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
  */
 
-#include <string.h>
+#include "../liblayer2d/draw_list-internal.h"
 
 #include "game2d-internal.h"
 
@@ -43,20 +43,7 @@ _box_add(int left, int top, int right, int bottom, Color color)
 		return;
 	}
 
-	draw_list_shape_t shape;
-
-	memset(&shape, 0, sizeof(shape));
-	shape.kind = DRAW_LIST_SHAPE_POLYGON;
-	shape.points[0].x = (int16_t)left;
-	shape.points[0].y = (int16_t)top;
-	shape.points[1].x = (int16_t)right;
-	shape.points[1].y = (int16_t)top;
-	shape.points[2].x = (int16_t)right;
-	shape.points[2].y = (int16_t)bottom;
-	shape.points[3].x = (int16_t)left;
-	shape.points[3].y = (int16_t)bottom;
-	shape.color = color;
-	draw_list_shape_add(&shape, GAME_DEPTH);
+	__draw_list_box_add(DRAW_LIST_VERTEX(left, top), DRAW_LIST_VERTEX(right, bottom), color, GAME_DEPTH);
 }
 
 void
@@ -95,15 +82,16 @@ drawLine(int x0, int y0, int x1, int y1, Color color)
 	assert((left >= VERTEX_MIN) && (right <= VERTEX_MAX) && (top >= VERTEX_MIN) && (bottom <= VERTEX_MAX) &&
 	    "drawLine: an end outside -1024..1023 of the screen");
 
+	// A line's fields; the other two points and a Gouraud table are read by none of its tables.
 	draw_list_shape_t shape;
 
-	memset(&shape, 0, sizeof(shape));
 	shape.kind = DRAW_LIST_SHAPE_LINE;
 	shape.points[0].x = (int16_t)x0;
 	shape.points[0].y = (int16_t)y0;
 	shape.points[1].x = (int16_t)x1;
 	shape.points[1].y = (int16_t)y1;
 	shape.color = color;
+	shape.draw_mode.raw = 0;
 	draw_list_shape_add(&shape, GAME_DEPTH);
 }
 

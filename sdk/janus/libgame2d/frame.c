@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.1
+ *    Version:      0.8.2
  *    Created:      30-11-2026
- *    Modified:     14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
+ *    Modified:     21-12-2026 (0.8.2: the erase polygon by __draw_list_box_add, #929);
+ *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
  *                  12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
  *                  no VDP1 erase; 01-12: #406)
@@ -23,6 +24,7 @@
 #include <vdp-internal.h>
 
 #include "../liblayer2d/back_lines.h"
+#include "../liblayer2d/draw_list-internal.h"
 #include "../liblayer2d/sprite_vram.h"
 
 #include "game2d-internal.h"
@@ -169,27 +171,12 @@ _field_tables(void *work)
 static void
 _list_begin(void)
 {
-	draw_list_shape_t shape;
-
-	if (__game2d.sync == FRAME_SYNC_FIELD) {
-		draw_list_begin(NULL);
-		return;
-	}
-
-	memset(&shape, 0, sizeof(shape));
-	shape.kind = DRAW_LIST_SHAPE_POLYGON;
-	shape.points[0].x = 0;
-	shape.points[0].y = ERASE_LINES;
-	shape.points[1].x = SCREEN_LAST_X;
-	shape.points[1].y = ERASE_LINES;
-	shape.points[2].x = SCREEN_LAST_X;
-	shape.points[2].y = SCREEN_LAST_Y;
-	shape.points[3].x = 0;
-	shape.points[3].y = SCREEN_LAST_Y;
-	shape.color = ERASE_COLOR;
-
 	draw_list_begin(NULL);
-	draw_list_shape_add(&shape, ERASE_DEPTH);
+
+	if (__game2d.sync != FRAME_SYNC_FIELD) {
+		__draw_list_box_add(DRAW_LIST_VERTEX(0, ERASE_LINES), DRAW_LIST_VERTEX(SCREEN_LAST_X, SCREEN_LAST_Y),
+		    ERASE_COLOR, ERASE_DEPTH);
+	}
 }
 
 // drawSpriteBlend's priority number (#721), for the maps behind there are, and its two registers in Janus's shadow:
