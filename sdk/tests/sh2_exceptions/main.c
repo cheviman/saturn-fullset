@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.6.1
+ *    Version:      0.6.2
  *    Created:      22-11-2026
- *    Modified:     21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
+ *    Modified:     21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -72,6 +72,12 @@
  *    is not the only one, or not the one. sh2_exceptions_step (CMakeLists.txt, SH2_EXC_STEP) is the same disc that
  *    holds each row's marker on the screen for STEP_FRAMES before running it, from row 39 on: the last marker a
  *    video shows is the row that kills the console. sh2_exceptions itself runs as 0.6.0 did.
+ *
+ *    0.6.2, after the step disc on the console (21-12-2026): rows 39 and 42 ran, then "ROW 44 NEXT" and the program
+ *    started again from row 01, with no reset of the console: "ROW 43 NEXT" never showed. Row 44, TAS.B to the SCI's
+ *    TDR, is what killed the earlier runs, and the asynchronous screen showed row 41 then. On that second run the
+ *    program hung at row 47, which the first run had passed: row 44 left something behind. Row 44 is not run.
+ *    //? Row 41 skipped since 0.6.0 may well be harmless; it runs again once pages 1-3 are read.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -179,13 +185,13 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.1 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.2 CONTROL"
 #elif SH2_EXC_STEP
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.1 STEP"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.2 STEP"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.1"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.2"
 #endif
 
 // The step disc (0.6.1): how long each row's marker stays on the screen before the row runs, from row 39 on. Two
@@ -327,7 +333,9 @@ static const exc_case_t _cases[] = {
 	TAS_AE(42),
 	// 44: TAS.B to the SCI's TDR, a byte of the on-chip modules: the "on-chip I/O space" of table 4.6, if it is the
 	// modules and not the partition.
-	TAS_AE(44),
+	// 44: it restarted the program on the console, which then hung at row 47 (the step disc, 21-12-2026), so it is
+	// not run.
+	{ID(44), case_44, VEC_CPU_ADDRESS_ERROR, case_44_pc, SR_CASE, 0, 0, F_SKIP, 0},
 	// 43: a fetch from the on-chip modules: the PC stacked is the fetch's address, as exceptions.cpp expects. Last:
 	// had the console taken no exception, it would run the modules' registers as code.
 	{43, case_43, VEC_CPU_ADDRESS_ERROR, (const void *)ONCHIP_LOW, SR_CASE, 0, 0, 0, 0},
