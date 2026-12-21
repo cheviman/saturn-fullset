@@ -1740,6 +1740,33 @@ saturn_add_disc(mygame
 )
 ```
 
+### Versions, and what a release may change
+
+A program written on one release should build with the next (#40). The version is `major.minor.patch`, the `VERSION`
+of [`CMakeLists.txt`](CMakeLists.txt), and [`CHANGELOG.md`](../CHANGELOG.md) says what each release changes:
+
+- **Before 1.0** a release may remove or change a name of the public headers, and the changelog names each one under
+  Changed or Removed.
+- **From 1.0 on** only a new major version may. A minor version adds, and a patch version corrects.
+
+What counts as the interface is what a program can name: the functions and their prototypes, the macros and how many
+arguments they take, the types, their fields and the enumerators of the headers the SDK installs. A name that starts
+with `_` is the implementation's and may change at any time. A field added to a structure is not a break: a program
+is built again with each release, and one that names the fields it sets (`{ .field = value }`) builds as before.
+
+[`tests/api_changes.py`](tests/api_changes.py) holds the headers to it. It reads the last release's tag with
+`git archive`, lists with the compiler what each side declares, and fails on a break the changelog doesn't name or,
+from 1.0 on, on one without a new major version (seconds, with no build of the SDK):
+
+```
+py sdk/tests/api_changes.py                  what a program of the last release would no longer find
+py sdk/tests/api_changes.py --added          the new names too, to write the changelog from
+py sdk/tests/api_changes.py --control        one change of each kind, which must be found
+```
+
+It doesn't see a constant with a new value, nor a function that does something else with the same prototype: those are
+for who makes the change to write in the changelog.
+
 ### Jo Engine's samples, witnesses of the toolchain and of the native
 
 Jo Engine (MIT, https://github.com/johannes-fetz/joengine) runs no Sega library: its own startup, linker script, 68k sound driver and CD file system, and only libgcc, libc and libstdc++ from the toolchain (#81). So it asks of us what a program of no SDK asks: a compiler, a linker, a disc and a machine. Its makefile is never run: a reader of the part of GNU make it uses reads what it would compile and with which flags, so the lists are never copied by hand and a sample's makefile says what it says. The makefile is read as on Windows (OS=Windows_NT), whatever the system: that branch takes the headers and libraries of the compiler, where the others take Jo Engine's own newlib from Compiler/WINDOWS/sh-elf, and so the three platforms compile the same program.

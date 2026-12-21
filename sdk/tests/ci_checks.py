@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.2.0
+Version:      0.3.0
 Created:      13-12-2026
-Modified:     13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
+Modified:     21-12-2026 (0.3.0: #40's check, the public headers against the last release's, and its control)
+              13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
@@ -55,7 +56,7 @@ class Check:
 
 
 def checks(args):
-	"""All 20 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All 22 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
@@ -66,6 +67,10 @@ def checks(args):
 		# must fail, their documented twin pass.
 		Check("docs --check (#44)", [PY, "sdk/docs/build.py", "--check", "--out", f"{B}/docs"]),
 		Check("docs --control (#44)", [PY, "sdk/docs/build.py", "--control", "--out", f"{B}/docs"]),
+		# #40: what a program of the last release would no longer find is named in CHANGELOG.md; its control: one change
+		# of each kind. It reads the release's tag (sdk.yml fetches the tags).
+		Check("api_changes (#40)", [PY, "sdk/tests/api_changes.py", "--out", f"{B}/api"]),
+		Check("api_changes --control (#40)", [PY, "sdk/tests/api_changes.py", "--control", "--out", f"{B}/api"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),
