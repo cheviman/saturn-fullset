@@ -1,0 +1,175 @@
+<!--
+	Name:         game-structure.md
+	Description:  How a Saturn game is laid out in time and on the disc so it starts and loads as a commercial one does:
+	              a small first program, a screen at once, loading screens that move, long reads in reading order,
+	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
+	              (#910)
+	Version:      0.1.0
+	Created:      21-12-2026
+	Modified:     21-12-2026
+	Author:       Sebastian Toyos
+-->
+
+# How a Saturn game is built to start and load
+
+A game is laid out in time (what is read when) and on the disc (where it is). A disc that reads all its data before
+it draws shows a black screen while the drive works: a port's first disc read a 2.8 MB pack with one `fread` before
+its first picture, and the console showed a minute of black. Nothing here is a rule of taste: each point is a cost
+measured below or a call Janus gives.
+
+**Where the numbers come from.** "Native" is `chevoz_headless` (Janus's emulator, with the console's drive model)
+and the US BIOS 1.01a; "console" is a US Model 2, through a SAROO or its own drive as said. A `//?` marks a figure
+the console hasn't given yet, with its issue. A SAROO reads about 7 times faster than a drive (876 sectors a second
+on #715's sync disc): its load times are not a drive's, its CPU costs are. **Load times are judged on the console's
+own drive, from a CD-R.**
+
+## The costs that decide the layout
+
+| what | figure | from |
+|---|---|---|
+| a 2x drive's sector, 2,048 bytes | 6.667 ms: 150 a second, ~300 KB a second | the drive's captures (docs/decisions.md, #471) |
+| a read of 512 KB with one `cd_block_sectors_read()` | 1.71-1.84 s | native (#910's probe) |
+| the same 512 KB with one `fread()` | 34.3 s: a Play a sector (#911) | native (#910's probe) |
+| a seek over 12,762 sectors | no sector in 16 polls, one a field (267 ms) | console's own drive, CD-R (cd_replay's FAR) |
+| a seek on the native | one step after the first Play, whatever the distance: file order costs nothing there | docs/decisions.md (#634); `//?` cheviman/saturn-chevoz#284 |
+| power-on to `main()` | frame 849 (14.2 s) for a program up to ~630 KB | native (#910's probe); console `//?` #915 |
+
+## 1. The boot: a small first program
+
+The BIOS reads one file, the program (`A.BIN`, the binary of `saturn_add_disc`), whole, into high work RAM from
+`0x06004000`; it must end by `0x06100000` (sdk/README.md, "A program larger than high work RAM"). It reads it while
+its logo shows: up to a size the read is hidden behind the BIOS's own wait, and past it every sector delays
+`main()`. Measured on the native (the program's size, then the frame its first line ran in):
+
+| program | 82 KB | 399 KB | 604 KB | 706 KB | 808 KB | 911 KB |
+|---|---|---|---|---|---|---|
+| `main()` at frame | 849 | 849 | 849 | 861 | 881 | 901 |
+
+Past about 630 KB each 100 KB is 20 frames more: 50 sectors at a 2x drive's 150 a second. `//?` How much the
+console's logo hides is #915's run.
+
+- **Everything linked into the program is read at boot**: its code, its data and every `saturn_add_asset` (satasset
+  writes a header and an array the program links; only QOA has a disc file, `saturn_qoa_file`). A disc file of a
+  converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
+- **Code per mode goes in overlays** (#905: `saturn_add_overlay(<program> <NAME> SOURCES ...)` and
+  `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")` from `<mm/overlay.h>` reads one into
+  the region, blocking; in the background, #908). The resident core is what the first screen and every mode share.
+- **Low work RAM's sections are read before `main()`**: a program with `LOW_WORK_RAM` sections has `LWRAM.BIN`, which
+  libjanus reads with one `cd_block_sectors_read()` before the constructors (`kernel/mm/lwram_image.c`, #502). What
+  goes there delays the first screen by its read; put there what the game needs, not what a later mode does.
+
+## 2. A screen at once
+
+The first thing `main()` does is put something on the screen from data already in the program (a logo, a licence
+or publisher screen, NOW LOADING): a few KB of tiles or sprites, or text. The first file is read after it is up.
+**A black screen is never a loading screen**, and neither is the BIOS's last picture held.
+
+## 3. Loading screens that move
+
+Any wait over about a second shows a screen that keeps moving. Two ways, both measured, and one not to take:
+
+- **From the V-blank-in, during a blocking load.** `vdp_sync_vblank_in_set(callback, work)` (`vdp.h`) is called
+  every field while the program waits in `cd_block_sectors_read()` (and `fs_load()`, which reads with it) or
+  `fread()`: `cd_block_cmd_execute()` masks interrupts only while a command runs, and a sector's copy runs
+  unmasked. Native (#910's probe): 102 of 102 fields during a 1.71 s read, 2,054 of 2,054 during a 34.3 s `fread`;
+  its control, the same read at interrupt mask 15, counted 0. A `vdp2_sync()` asked for in that callback is
+  committed in the same V blank (`vdp.h`, #617), so the callback can move a plane, change colours or blink a layer
+  through the VDP2's registers. The rules of a handler hold there: no `fix16_div` or other DIVU work
+  ([traps.md](traps.md)), no CD block call. Janus has no ready-made loading animation: `//?` #914. On the console
+  `//?` #915.
+- **Reads in the frame's idle, while the game keeps drawing** (`cd-block/read.h`, #682, #715). `cd_read_start()`
+  queues a file's byte range and returns; the program calls `cd_read_update()` once a frame at its start and
+  `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame. Native: 274 frames in
+  274 fields at 146 sectors a second; console through a SAROO: 145 frames in 145 fields at 275 a second. A packed
+  file read this way is unpacked with `fs_unpack()` (`fs_load.h`).
+- **Not the slave reading the disc.** The CD block's functions hold no lock between the two CPUs (#682's decision in
+  docs/decisions.md): one CPU drives the drive.
+
+## 4. The disc read in long runs, the files in reading order
+
+- **One command for many sectors.** `cd_block_sectors_read(fad, buffer, length)` sends one Play for the whole run
+  (then one Get Then Delete Sector Data a sector, #392); `fs_load()` reads a whole packed file with it; `cd_read`
+  takes ranges of 64 sectors. Find a file's first sector once, with `cdfs_path_find()`, while loading.
+- **Not `fopen`/`fread` for big data, today**: `read()` sends a Play for each sector (#911), 34.3 s for 512 KB where
+  one `cd_block_sectors_read()` takes 1.71-1.84 s (native). `//?` What they cost after #911 is in #911.
+- **One file per load**: a level's or a mode's data in one file is one read, no seek between pieces.
+- **The files in the order the game reads them.** satdisc lays the root's files out first, then each folder's, and
+  inside a folder by ISO 9660 name (`tools/disc/satdisc_iso.c`); `saturn_add_disc` doesn't choose the order, `//?`
+  #912. Until then, put the files a load reads one after another in one folder with names that sort in that order
+  (`DATA/00TITLE.BIN`, `DATA/01MENU.BIN`). **Not in the root with a digit first**: the BIOS reads the root's first
+  file record in ISO 9660 order as the program, `A.BIN` (libyaul's rule and the emulators', satdisc_iso.c's `//?`:
+  the console's isn't measured), and `01TITLE.BIN` sorts before it.
+- The native charges no seek by distance (cheviman/saturn-chevoz#284), so the order's gain shows only on the
+  console's own drive.
+
+## 5. Data on the disc as the game uses it
+
+- **Ready to go where it goes**: pictures in the formats VRAM and colour RAM take (satasset's `rgb555`, `pal4`,
+  `pal8`, `tile4`, `tile8`, `sprite4/8/16`, [porting.md](porting.md)), samples as the SCSP reads them (`pcm`),
+  made on the PC at build time. As disc files: `//?` #913.
+- **Records ready to use**: the game's own build tool (a host program, run by `add_custom_command`) writes them in the
+  layout the SH-2 reads (big-endian, aligned); at load the program at most fixes offsets up in one pass. No text to
+  parse, no tables rebuilt at load.
+- **Packed only where unpacking costs less than reading what it saves.** `saturn_add_disc(... COMPRESSED <file>)` and
+  `fs_load(path, destination, size, &got)` (LZSA2, libbcl). On a 2x drive (native) an 88 KB program file loads in
+  296 ms as it is and 162 ms packed to 31.5%; on a SAROO (console) in ~49 ms as it is and ~84 ms packed
+  (docs/decisions.md, #34): packing pays on a drive, not on a SAROO. `//?` On the console's own drive it isn't
+  measured (#34).
+  `fs_load` needs a `malloc` buffer of the packed size; unpack into work RAM and copy to VRAM, since an LZ decoder is
+  3.8 to 6 times slower into VRAM (`fs_load.h`).
+
+## 6. Load per mode and level
+
+- Only what the next screen needs: the title and the attract first; a level's or a course's data at its loading
+  screen; code per mode in overlays (section 1).
+- What is needed later streams in during play with `cd_read` (section 3): at most 3 sectors a frame by default
+  (`CD_READ_SECTORS_PER_UPDATE_DEFAULT`, 180 a second at 60 frames, over a 2x drive's 150); a game at 30 frames
+  sets 6 (`cd_read_config_set()`).
+- **One drive**: a sound streamed from the disc (`codec/stream.h`) and a `cd_read` refuse each other
+  (`CD_READ_ERROR_STREAM`, `CODEC_STREAM_ERROR_BUSY`), and the CD's audio doesn't play while data is read (one
+  pickup). A game that reads during play has its music in sound RAM (the SCSP), not on CD audio tracks.
+
+## 7. Memory without a cartridge
+
+- **What the console always has** ([hardware.md](hardware.md)): high work RAM 1 MB (the program and `malloc`), low
+  work RAM 1 MB (`lwram_malloc`; a 16-bit bus, and the SCU's DMA doesn't reach it: hot code and DMA sources stay in
+  high work RAM), VDP1 VRAM 512 KB, VDP2 VRAM 512 KB, colour RAM 4 KB, sound RAM 512 KB. Every mode fits there.
+- **A RAM cartridge (1 or 4 MB) only caches**, unless the game is made to require one:
+  `dram_cart_init()`, then `dram_cart_heap_present()` and `dram_cart_malloc()` (`<mm/dram_cart_heap.h>`). With it,
+  keep what was read so the next mode reads less; without it, the game runs the same, slower to load.
+- Plan each mode's budget per zone; the heaps' use walks with `mm_stats_walk`, VDP1 VRAM's with
+  `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get` (sdk/README.md, "Memory zones").
+
+## 8. The numbers to measure before calling a disc ready
+
+There is no published commercial norm Janus has a source for; these are the measures, and Janus's own figures.
+
+| measure | how | Janus's figure |
+|---|---|---|
+| power-on to `main()` | MCP: `load`, `add_breakpoint` at `_main` (`sh2eb-elf-nm`), `run` 3000, `status`'s frame ([debugging.md](debugging.md)) | 849 (native, program up to ~630 KB) |
+| power-on to the first screen, to the title | MCP `run` with `hashes: true`: the first frame with that screen's hash | the game's own |
+| each load between modes | `cpu_perf_start`/`cpu_perf_us_get` (`cpu/perf.h`) around it, shown on screen; on the console's own drive from a CD-R | the game's own |
+| the loading screen moves | `run` with `hashes: true` over the load: the hash changes every frame the animation should | the game's own |
+| with and without the cartridge | the MCP's `load` with and without `cart`; a disc whose product ID is `JANUS` gets none by default ([traps.md](traps.md)) | the game's own |
+
+## Checklist
+
+**A new game:**
+- [ ] The program (`A.BIN`) holds the resident core and the first screen's data; its size is known and under ~630 KB
+  (the native's figure; the console's is #915).
+- [ ] `main()` shows a screen before the first file read; no black screen at any load.
+- [ ] Every wait over a second moves: V-blank-in callback, or `cd_read` in the idle.
+- [ ] Big data is read with `cd_block_sectors_read`, `fs_load` or `cd_read`, never `fread` (until #911).
+- [ ] One file per load; files read in sequence sit in one folder, named in reading order; nothing in the root sorts
+  before `A.BIN`.
+- [ ] Data on the disc as the game uses it; packed only where the console's drive says it pays.
+- [ ] Each mode's data and code loaded at its own loading screen; overlays for code.
+- [ ] Every mode fits without a cartridge; with one, it caches.
+- [ ] The section 8 numbers measured on the native, then on the console's own drive from a CD-R.
+
+**A port**, after the order in [porting.md](porting.md) has it running:
+- [ ] Find where the original loads everything at start (one big read, records built at load) and split it per mode.
+- [ ] Move its file reads off `fread` onto long reads; time each load before and after.
+- [ ] Put a screen up before the first read, and a moving one over every load over a second.
+- [ ] Every gap found (a call, a tool, an emulator feature) is an issue ([issues.md](issues.md)) and a `//?` naming
+  it where the port works around it.

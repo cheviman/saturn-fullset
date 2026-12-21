@@ -1478,10 +1478,12 @@ project, the headless's tools through `janus run --mcp` (git ignores it too: it 
 Beside it, `.claude/skills/janus/` is the SDK's knowledge for an agent (#52), a Claude Code project skill that any
 agent can read as Markdown: how to build, run and check the disc, how to debug through those tools (addresses from the
 toolchain, breakpoints and watchpoints, a worked session), the layers and when to use each, each chip and the header
-that drives it with its manual's pages, the known traps and the measurement method, porting, and what to do when
-something is missing (an issue draft, `propose_issue` or `proposals/<name>.md`, never a silent workaround). It names
-no machine path, so a project keeps it in git. `reference/api/` holds a digest of each library's header, one line a call,
-drafted from the headers. Its check, which needs nothing built, and its control (each broken case must fail):
+that drives it with its manual's pages, the known traps and the measurement method, porting, how a game starts and
+loads as a commercial one does (`reference/game-structure.md`, #910: the boot, loading screens, the disc's layout and
+the numbers to measure), and what to do when something is missing (an issue draft, `propose_issue` or
+`proposals/<name>.md`, never a silent workaround). It names no machine path, so a project keeps it in git.
+`reference/api/` holds a digest of each library's header, one line a call, drafted from the headers. Its check, which
+needs nothing built, and its control (each broken case must fail):
 
 ```
 py sdk/tests/skill_check.py

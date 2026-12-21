@@ -2,9 +2,10 @@
 	Name:         porting.md
 	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
 	              assets, the files on the disc and how a port is checked (#52)
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     21-12-2026 (0.1.1: step 5, the start and the loads as a Saturn game's; fs_load reads packed files
+	              only, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -23,6 +24,10 @@ libraries' code are not material to read or copy.
    issue draft ([issues.md](issues.md)), and the port goes on with a `//?` workaround naming it, or waits.
 4. **Then move it to Janus's own layers**, one part at a time, checking the frames stay the same (their hashes)
    after each move.
+5. **Then lay out its start and its loads as a Saturn game's** ([game-structure.md](game-structure.md)): a game
+   from another platform often reads everything at start, which on a 2x drive is a black screen for seconds or
+   minutes. A small first program, a screen before the first read, long reads instead of `fread`, a load per mode,
+   each load timed before and after.
 
 ## From SGL (Sega's library)
 
@@ -66,8 +71,9 @@ its 3D onto libmic3d, its fixed-point math onto gamemath, its per-frame update o
 | `strings` (`LANGUAGES es.po`) | PO files | the strings, checked against the font |
 | `mesh` | OBJ with its MTL and texture | a libmic3d model |
 
-Big data goes on the disc instead: `saturn_add_disc(... FILES <file>...)`, loaded at run time (`fs_load`,
-`cdfs`).
+Big data goes on the disc instead: `saturn_add_disc(... FILES <file>...)`, read at run time with
+`cdfs_path_find` and `cd_block_sectors_read`, or `COMPRESSED <file>...`, read with `fs_load` (which takes packed
+files only). How and when to read them: [game-structure.md](game-structure.md).
 
 **Sound**: `saturn_add_sound_driver(<name>)` builds Janus's 68000 driver into the program; libgame2d's
 `loadSound`/`playSound` and `loadMusic`/`playMusic` use it.
