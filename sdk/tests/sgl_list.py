@@ -2722,8 +2722,8 @@ BROKEN = (
 		"\t*_entry_link(number) = s->first;\n\ts->first = (int16_t)number;\n\treturn;\n\tif (s->first == _ENTRY_NONE) {",
 		"list_sort"),
 	("the greatest key first", "layer2d/draw_list_work.c",
-		"for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {\n\t\t\tif (_sort_heads[k - 1]",
-		"for (uint32_t j = _SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tif (_sort_heads[k - 1]", "list_sort"),
+		"for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {\n\t\t\tconst int16_t head =",
+		"for (uint32_t j = _SORT_BUCKETS, k = 1; j > 0; j--, k++) {\n\t\t\tconst int16_t head =", "list_sort"),
 	("the key less the near plane", "layer2d/draw_list_work.c", "(uint16_t)((uint32_t)(z - near) >> _FIXED_SHIFT)",
 		"(uint16_t)((uint32_t)z >> _FIXED_SHIFT)", "list_depth"),
 	("z greater than the near plane", "layer2d/draw_list_work.c", "if ((z <= near) ||", "if ((z < near) ||", "list_z"),
@@ -2836,7 +2836,7 @@ BROKEN = (
 		"table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_ACROSS;",
 		"list_corners"),
 	("SortListSize", "layer2d/draw_list_work.c",
-		"if (count >= _work.transfer_limit) {", "if (count > _work.transfer_limit) {", "list_limits:sort_list"),
+		"return count < _work.transfer_limit;", "return count <= _work.transfer_limit;", "list_limits:sort_list"),
 	# polygon.c's rules are libmic3d's model_draw since #586: each broken in its model_draw.c or mic3d/model_draw.h.
 	# The broken projection divides by view.z, which is 0 at some points: there it keeps the right value, since a
 	# division by 0 is undefined in C and its outcome was the compiler's (MinGW gcc went on to list_models' DIFF, Apple

@@ -7,9 +7,10 @@ Description:  liblayer2d's draw_list_work (#579), each of its options on the PC:
               the caller gives written word by word, a near limit as a shift of a distance the caller keeps, a
               command limit and a window's far limit. Each run's output is compared with what this script works
               out from the options, line by line.
-Version:      0.1.1
+Version:      0.1.2
 Created:      08-12-2026
-Modified:     10-12-2026 (0.1.1: the head words control follows the loop that shifts the mask, #624)
+Modified:     21-12-2026 (0.1.2: the transfers' controls follow their two rules' functions, #929),
+              10-12-2026 (0.1.1: the head words control follows the loop that shifts the mask, #624)
 Author:       Sebastian Toyos
 
     py sdk/tests/draw_list_work.py [--cc gcc] [--keep DIR]
@@ -252,9 +253,9 @@ CONTROLS = [
 	("halves alternating", "\tif (++_work.half >= work->halves) {", "\tif (++_work.half >= 1) {"),
 	("one half", "\tif (++_work.half >= work->halves) {", "\tif (++_work.half >= 2) {"),
 	("half size", "_work.half_bytes = work->entries_bytes / work->halves;", "_work.half_bytes = work->entries_bytes / 2;"),
-	("the 16th word", ".bytes = work->sent_words * (uint32_t)sizeof(uint16_t),",
-		".bytes = DRAW_LIST_WORK_TABLE_WORDS * (uint32_t)sizeof(uint16_t),"),
-	("the SCU's table length", "if (count >= _work.transfer_limit) {", "if (count > _work.transfer_limit) {"),
+	("the 16th word", "return _work.work->sent_words * (uint32_t)sizeof(uint16_t);",
+		"return DRAW_LIST_WORK_TABLE_WORDS * (uint32_t)sizeof(uint16_t);"),
+	("the SCU's table length", "return count < _work.transfer_limit;", "return count <= _work.transfer_limit;"),
 	("a transfer's 12 bytes", "\tuint32_t source;\n} draw_list_transfer_t;", "\tuintptr_t source;\n} draw_list_transfer_t;",
 		"draw_list_work.h"),
 	("head words given", "if ((mask & 1U) != 0) {", "if (mask != 0) {"),
