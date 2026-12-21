@@ -2,9 +2,9 @@
  *    Name:         check.h
  *    Description:  What a dma_list disc writes to the native emulator's debug port, which sdk/tests/dma_list.py reads:
  *                  "start <disc>", then "ok <check>" or "bad <check> <field>=<value>...", then "end <bad lines>".
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     21-12-2026 (0.2.0: DMA_LIST_SCREEN, the lines kept for the screen, #863), 16-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -19,11 +19,26 @@
 
 static uint32_t _bad;
 
+#if defined(DMA_LIST_SCREEN)
+/* A screen build, for a console (#863): the lines go to a buffer that the disc shows with dbgio at its end, not to
+ * the debug port, which on a console is the cartridge's space (the SAROO's) */
+#define DMA_LIST_SCREEN_BYTES (2048)
+static char _screen_text[DMA_LIST_SCREEN_BYTES];
+static uint32_t _screen_length;
+#endif /* DMA_LIST_SCREEN */
+
 static void __unused
 _print(const char *text)
 {
 	while (*text != '\0') {
+#if defined(DMA_LIST_SCREEN)
+		if (_screen_length < (DMA_LIST_SCREEN_BYTES - 1)) {
+			_screen_text[_screen_length++] = *text;
+		}
+		text++;
+#else
 		*(volatile uint8_t *)MEDNAFEN_DEBUG_PORT = (uint8_t)*text++;
+#endif /* DMA_LIST_SCREEN */
 	}
 }
 

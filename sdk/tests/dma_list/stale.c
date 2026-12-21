@@ -11,10 +11,11 @@
  *                  has had time to be taken.
  *                  The control, dma_stale_old, links old_scu_dma_stale.c: the level handlers as they were at
  *                  da3bd122, which take every end as the level's.
- *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
- *    Version:      0.1.0
+ *                  sdk/tests/dma_list.py reads what the disc writes to its debug port; built with DMA_LIST_SCREEN
+ *                  (dma_stale_screen, dma_stale_old_screen) the lines go on the screen at the end, for a console.
+ *    Version:      0.2.0
  *    Created:      17-12-2026
- *    Modified:     17-12-2026
+ *    Modified:     21-12-2026 (0.2.0: the screen build, #863), 17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -205,6 +206,17 @@ main(void)
 	_print("end ");
 	_print_dec(_bad);
 	_print("\n");
+
+#if defined(DMA_LIST_SCREEN)
+	/* The lines on the screen, after every pass: dbgio starts only now, so its VRAM use can't meet the copies */
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	dbgio_printf("\x1b[2J\x1b[1;1H%s", _screen_text);
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
+#endif /* DMA_LIST_SCREEN */
 
 	while (true) {
 	}
