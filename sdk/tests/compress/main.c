@@ -8,9 +8,10 @@
  *                  sdk/tests/compress.py, and shows it on the screen for a console with no link. While it
  *                  measures, the back screen's bars say the phase and the file (compress_test.h); built with
  *                  COMPRESS_TRACE the display never goes off and a line of text names each step before it runs.
- *    Version:      0.2.4
+ *    Version:      0.2.5
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.2.4: the screen's title says the disc's version, #850),
+ *    Modified:     21-12-2026 (0.2.5: the memcpy control's copy is control_copy, the loop its references are of, #926),
+ *                  18-12-2026 (0.2.4: the screen's title says the disc's version, #850),
  *                  17-12-2026 (0.2.3: the memcpy control's windows at SR mask 15, so the FRT's overflow handler never runs
  *                  inside one, and the wrap control that proves it, #850),
  *                  30-11-2026 (0.2.0: the progress bars and the trace build: the console's run of 0.1.0 stayed
@@ -238,19 +239,19 @@ _control_memcpy(void)
 		uint8_t * const dst = (d == COMPRESS_DEST_HWRAM) ? hwram : _dest(d);
 
 		TRACE("memcpy", NONE, NONE, NONE, d);
-		// Twice before: the source's lines and memcpy's are in the cache when the time starts.
-		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
-		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+		// Twice before: the source's lines and the copy's are in the cache when the time starts.
+		control_copy(dst, src, COMPRESS_CTL_SIZE);
+		control_copy(dst, src, COMPRESS_CTL_SIZE);
 
 		_quiet_begin(COMPRESS_CTL_MASK);
 		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
-			(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+			control_copy(dst, src, COMPRESS_CTL_SIZE);
 		}
 		const uint32_t full = _quiet_end();
 
 		_quiet_begin(COMPRESS_CTL_MASK);
 		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
-			(void)memcpy(dst, src, COMPRESS_CTL_SIZE / 2);
+			control_copy(dst, src, COMPRESS_CTL_SIZE / 2);
 		}
 		const uint32_t half = _quiet_end();
 
@@ -284,8 +285,8 @@ _control_wrap(void)
 	}
 
 	TRACE("wrap", NONE, NONE, NONE, NONE);
-	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
-	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+	control_copy(dst, src, COMPRESS_CTL_SIZE);
+	control_copy(dst, src, COMPRESS_CTL_SIZE);
 
 	uint32_t ticks[2] = { 0, 0 };
 
@@ -296,7 +297,7 @@ _control_wrap(void)
 
 		_quiet_begin(COMPRESS_CTL_MASK);
 		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
-			(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+			control_copy(dst, src, COMPRESS_CTL_SIZE);
 		}
 		ticks[w] = _quiet_end();
 	}
@@ -492,9 +493,9 @@ _control_flip(void)
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #ifdef COMPRESS_TRACE
-#define VERSION			"compress 0.2.4 trace (#34)"
+#define VERSION			"compress 0.2.5 trace (#34)"
 #else
-#define VERSION			"compress 0.2.4 (#34)"
+#define VERSION			"compress 0.2.5 (#34)"
 #endif
 #define PAGE_FIELDS		480	// 8 s at 60 Hz a page, then the next, round and round, for a photo of each
 #define X10			10

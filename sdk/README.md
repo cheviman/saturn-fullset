@@ -3101,6 +3101,28 @@ python3 sdk/tests/memalign.py build/sdk
 python3 sdk/tests/memalign.py build/sdk --control shift
 ```
 
+`memcpy`, `memmove`, `memcmp` and `memchr` are Janus's, written for the SH-2 (#926,
+[`libc/string`](janus/libjanus/libc/string)): every program links them in place of picolibc's, with nothing to ask for.
+With both addresses and the size even, `memcpy` stores only words and longwords, the only sizes the VDP2's color RAM
+takes (ST-058-R2 1.2, p. 3). Cycles a call on the native, both addresses on longwords, picolibc's and then Janus's:
+
+| bytes | `memcpy` | `memmove` | `memcmp` | `memchr` |
+|---|---|---|---|---|
+| 8 | 62, 37 | 98, 45 | 111, 38 | 97, 73 |
+| 64 | 132, 94 | 664, 102 | 839, 136 | 713, 138 |
+| 256 | 424, 291 | 2,601, 298 | 3,338, 472 | 2,825, 475 |
+| 1,024 | 1,595, 1,075 | 10,351, 1,087 | 13,321, 1,824 | 11,273, 1,820 |
+
+`memcpy` is slower than picolibc's in some short copies: by 12 cycles or fewer at 1 to 3 bytes, by up to 26 with the
+source two bytes off the destination's longword, and by up to 53 with an odd address, mostly between 16 and 64 bytes.
+A constant size GCC copies inline and calls neither. The test runs the four over every pair of alignments, short length
+and overlap against byte loops of its own, with functions that must fail beside them, looks in the program's map for
+whose they are, and has the SH-2's user break controller watch for a byte stored by an even copy:
+
+```
+python3 sdk/tests/string_functions.py build/sdk
+```
+
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
 writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit: each CPU sets
 its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it; a program
@@ -4161,7 +4183,7 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   linked with libjanus.
 - **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
   function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
-  its function has no unwind data, as picolibc's `memcpy`, or it is an interrupt handler, which nothing called. Then
+  its function has no unwind data, as `memcpy`, or it is an interrupt handler, which nothing called. Then
   `pr?` says where PR points: for a function that calls no other, that is its caller. `...` means there were more
   than 24.
 - **`near`.** A CPU address error is taken one instruction after the access, or two when the access is in a delay
@@ -4667,3 +4689,9 @@ python3 sdk/tests/assets_cc0.py --control
 Janus starts from [libyaul](https://github.com/yaul-org/libyaul), by Israel Jacquez and its
 contributors, under the MIT license, and its toolchain from
 [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts).
+
+[sh4zam](https://github.com/gyrovorbis/sh4zam), Falco Girgis's math and memory library for the Dreamcast's SH-4 (MIT
+license), is where the search for cycles that began with Janus's `memcpy` (#926) comes from: its benchmarks
+([memcpy](https://sh4zam.com/benchmarks/memcpy/)) showed what a path for each alignment and a loop unrolled to the
+bus's pace are worth. No code of sh4zam is in Janus, which has another CPU to write for; each file that took an idea
+from it says which.

@@ -13189,6 +13189,37 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   work session runs it on the three, against a Janus built with #918). Until #912 is decided the kit carries no file
   order, and the order is satdisc's, the same for the build and the maker.
 
+### memcpy, memmove, memcmp and memchr are Janus's (#926, 21-12-2026)
+
+- **The question:** sh4zam's memcpy for the SH-4 (Falco Girgis, MIT, https://sh4zam.com/benchmarks/memcpy/) nearly
+  doubles its toolchain's. Its instructions (`movca.l`, `pref`, `fmov.d`) don't exist on the SH-2; its approach, a path
+  for each alignment and a loop unrolled to the bus's pace, does. picolibc's `memcpy` is newlib's hand-written one, and
+  its `memmove`, `memcmp` and `memchr`, built for size, go byte by byte.
+- **Decided:** the four are written from scratch in `libc/string`, sh4zam credited in each file, in `sdk/README.md`'s
+  Credits and here. `memset` stays picolibc's: its loop is already at the bus's pace.
+- **ld takes ours only when asked before the libraries:** with `-ljanus` ahead of `-lc` every program still linked
+  picolibc's. GCC's own calls to `memcpy` come out of the LTO after ld has gone through `libjanus.a`, and the first
+  to ask is a member of `libc.a`, which `libc.a` then serves. `janus-crt0.sx` asks for the four, in a section nothing
+  refers to: `--gc-sections` drops it, and with it the functions a program doesn't call (hello has `memcpy` alone).
+- **Measured** (native, cycles a call, picolibc's and then ours, aligned): `memcpy` 38, 31 at 4 bytes, 59, 51 at 16, 132,
+  94 at 64, 1,595, 1,075 at 1,024; one or three bytes off, 3,188, 2,385 at 1,024; two bytes off, 1,344, 1,363:
+  picolibc's was at the bus's pace there. `memmove` 10,351, 1,087 at 1,024; `memcmp` 13,321, 1,824; `memchr` 11,273,
+  1,820. **Slower:** `memcpy` at 1 to 3 bytes (12 cycles at most), with the source two bytes off (26 at most, all even)
+  and with an odd address, mostly from 16 to 64 bytes (53 at most); `memmove` at 1 and 2 bytes. Choosing the path
+  costs more than picolibc's single test there, and the loops don't win it back.
+- **Even copies store no byte.** The VDP2's color RAM takes words and longwords only (ST-058-R2 1.2, p. 3), and programs
+  copy palettes with `memcpy`. The first version closed an aligned copy of 4k + 2 bytes with two byte stores, where
+  picolibc's stores a word. With both addresses and the size even there is now a path of words: 0 of 200 copies store a
+  byte, seen by the SH-2's user break controller (channel B); 130 of 200 of picolibc's do.
+- **The memcpy control of #34 has its own copy** (`tests/compress/control_copy.sx`): the console's references are of
+  newlib's loop, not of the library's function. With it `rdbs_cpu` gives the 6.09 and 6.22 it gave; with Janus's
+  `memcpy` in its place, 4.11 into high work RAM and 6.07 into VDP2 VRAM.
+- **Where the linker puts the code moves a program's cycles by itself:** demo3d with only unused bytes added to one
+  function, four sizes, same frames: its idle loop moves by up to 4,100 cycles a frame. A cut smaller than that needs
+  the function timed alone, or the means of several paddings.
+- `//?` **Not measured:** the console. The native charges newlib's loop what the console does (6.09 against 6.12 to
+  6.16 cycles a longword); ours it has only on the native.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

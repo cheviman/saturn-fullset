@@ -5,8 +5,8 @@
  * Joe Fenton <jlfenton65@gmail.com>
  * Israel Jacquez <mrkotfw@gmail.com>
  *
- * Modified:     09-12-2026 (Sebastian Toyos: __sys_main_enter, the step into main with the start description's SR
- *               and stack, #583)
+ * Modified:     21-12-2026 (Sebastian Toyos: Janus's memcpy, memmove, memcmp and memchr before picolibc's, #926),
+ *               09-12-2026 (__sys_main_enter, the step into main with the start description's SR and stack, #583)
  */
 
 /* SR with I3-I0 at 1111: every interrupt masked, M, Q, S and T 0 (SH7604 hardware manual, figure 2.2, p. 16).
@@ -76,3 +76,14 @@ ___sys_main_enter:
 .long _exit
 
 .size ___sys_main_enter, . - ___sys_main_enter
+
+/* libc/string's functions, before picolibc's (#926). Nothing asks for memcpy when ld goes through libjanus.a: GCC's own
+ * calls to it come out of the LTO after the libraries are read, and the first one that asks is a member of libc.a, which
+ * then takes libc.a's. Asked for here, ld takes libjanus.a's, each in an object of its own. Nothing refers to this
+ * section, so --gc-sections drops it, and with it the functions the program doesn't call. */
+.section .text.janus_string_functions, "ax"
+.align 2
+.long _memchr
+.long _memcmp
+.long _memcpy
+.long _memmove

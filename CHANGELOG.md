@@ -24,6 +24,11 @@ may still change between them, and each change is listed here. A stable interfac
 
 ### Changed
 
+- **libjanus: `memcpy`, `memmove`, `memcmp` and `memchr` written for the SH-2** (#926), in place of picolibc's in every
+  program. On the native a 1 KB aligned copy takes 1,075 cycles where it took 1,595, `memmove` 1,087 where it took
+  10,351, `memcmp` 1,824 for 13,321 and `memchr` 1,820 for 11,273. Some copies of under 64 bytes, unaligned, take up to
+  53 cycles more. With both addresses and the size even, `memcpy` stores no byte, so a palette can go to the color RAM
+  with it whatever its length. The approach follows [sh4zam](https://github.com/gyrovorbis/sh4zam)'s (Falco Girgis).
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the
