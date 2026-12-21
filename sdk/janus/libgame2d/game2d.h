@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.8.4
+ *    Version:      0.8.5
  *    Created:      30-11-2026
- *    Modified:     18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
+ *    Modified:     21-12-2026 (0.8.5: the costs of the calls that draw, #929);
+ *                  18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
  *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867; an example for
  *                  every function, #44);
  *                  17-12-2026 (0.8.3: #855 the tile map examples' names clear of satasset's, which
@@ -321,8 +322,8 @@ extern void clearBackground(Color color);
  * The table goes into VRAM libgame2d keeps (the first call places the tile maps around it), in the vertical blank
  * where the frame's registers are committed.
  *
- * Cost: GAME_HEIGHT colours worked out and written into VRAM in the blank each frame, about 3,000 cycles.
- * //? An estimate; cost.py hasn't measured it.
+ * Cost: GAME_HEIGHT colours written into VRAM in the blank each frame, and worked out in endFrame when they aren't
+ * the frame before's, about 5,100 cycles (measured apart from cost.py, #929).
  *
  * ### Example
  * @code{.c}
@@ -394,7 +395,7 @@ extern void endCamera(void);
  * colour. Exactly width x height dots: a VDP1 polygon with its corners on the rectangle's corner dots, cut to the
  * screen, so it can be larger.
  *
- * Cost: 1 command, width x height dots on the screen and about 500 cycles.
+ * Cost: 1 command, width x height dots on the screen and about 200 cycles.
  *
  * ### Example
  * @code{.c}
@@ -419,7 +420,7 @@ extern void drawRectangle(int x, int y, int width, int height, Color color);
  * (ST-013-R3, 7.9, p. 130). The screen cuts what is past it; an end outside -1024..1023 on the screen stops the
  * program unless the whole line is past one side of the screen.
  *
- * Cost: 1 command, a dot for each step of its longer side (those past the screen too) and about 500 cycles.
+ * Cost: 1 command, a dot for each step of its longer side (those past the screen too) and about 200 cycles.
  *
  * ### Example
  * @code{.c}
@@ -450,7 +451,7 @@ extern void drawLine(int x0, int y0, int x1, int y1, Color color);
  *     radius          0      4      8     16      30      64     111
  *     commands        1      5      9     19      35      75     131
  *     dots            1     69    225    861   2,933  13,085  39,061
- *     cycles        600  2,500  4,400  9,000  16,500  35,200  61,300
+ *     cycles        300  1,000  1,700  3,300   5,900  12,500  21,800
  *
  * A radius r takes about 1.17 x r commands; the boxes off the screen take none.
  *
@@ -497,8 +498,8 @@ typedef struct Font {
  * the spaces too, and one wholly off it takes none. So a string can start or end anywhere an int reaches, with or
  * without a camera, and run past the VDP1's -1024..1023 (#373): only what is on the screen goes to the list.
  *
- * Cost: 1 command, 64 dots and about 800 cycles a character on the screen (7,120 for 10 on the native, from 10,220
- * before #379: the string is walked once). One off it adds no command: about 200 cycles left of the screen, about 100
+ * Cost: 1 command, 64 dots and about 300 cycles a character on the screen (2,125 for 10 on the native, from 7,884
+ * before #929). One off it adds no command: about 100 cycles left of the screen, and as many
  * right of it, where the rest of its line is skipped to its '\n', and none below it, where the text ends. A line above
  * the screen is skipped as one right of it is (not measured). The first time in a frame a new colour is used, 16
  * writes to VDP1 VRAM.
@@ -520,7 +521,7 @@ extern void drawText(const char *text, int x, int y, Color color);
  *
  * text: a string. Returns 8 dots a character. No chip.
  *
- * Cost: about 300 cycles a character.
+ * Cost: about 100 cycles a character.
  *
  * ### Example
  * @code{.c}
@@ -582,7 +583,7 @@ extern void unloadFont(Font font);
  * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h). The screen
  * cuts it as drawText's, by the glyph's whole box (the font's glyph width and height, not its width in the text).
  *
- * Cost: 1 command, the glyph's dots and about 800 cycles a character on the screen, and off it as drawText's; a
+ * Cost: 1 command, the glyph's dots and about 300 cycles a character on the screen, and off it as drawText's; a
  * font with widths searches each glyph left of the screen too, for its width.
  * //? cost.py measures drawText only.
  *
@@ -715,7 +716,7 @@ extern void unloadSprite(Sprite sprite);
  * sprite: from loadSprite. (x, y): its top-left dot. Its transparent dots show what is under. A VDP1 normal sprite,
  * exact to the dot.
  *
- * Cost: 1 command, width x height dots (the transparent ones too) and about 700 cycles.
+ * Cost: 1 command, width x height dots (the transparent ones too) and about 300 cycles.
  *
  * ### Example
  * @code{.c}
@@ -757,7 +758,7 @@ extern void drawSpriteFrame(Sprite sprite, int frame, int x, int y, Flip flip);
  * //? which dot of the frame each one shows is the VDP1's own stepping. Its rows on the native emulator aren't
  * checked against the manual (emu/src/vdp1, #165). The rest as drawSpriteFrame.
  *
- * Cost: 1 command, the larger of both sizes' dots, and about 700 cycles.
+ * Cost: 1 command, the larger of both sizes' dots, and about 300 cycles.
  *
  * ### Example
  * @code{.c}
@@ -791,8 +792,8 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  * -1024..1023 on the screen, which the draw list checks. A frame whose turned box has no dot on the screen adds
  * no command.
  *
- * Cost: 1 command, the dots of the turned box, and about 1,500 cycles.
- * //? The cycles are an estimate from sprite_turn's eight products; cost.py hasn't measured this call.
+ * Cost: 1 command, the dots of the turned box, and about 800 cycles (722 at a scale under 16 and a frame up to 512
+ * dots a side, whose corners fit 32 bits; measured apart from cost.py, #929).
  *
  * ### Example
  * @code{.c}
@@ -1712,7 +1713,9 @@ extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
  * frame that turns from drawRotationMap to a floor or back shows its first table with the frame before's
  * coefficient setting (KTCTL).
  *
- * Cost: a coefficient a line worked out and written in the blank, about 20,000 cycles. //? An estimate.
+ * Cost: in the blank, a coefficient a line worked out and written when the height or the horizon aren't the frame
+ * before's, about 6,500 cycles, and about 600 when they are (measured apart from cost.py, #929; the native doesn't
+ * charge the division unit's wait, chevoz#217).
  *
  * ### Example
  * @code{.c}
@@ -1736,8 +1739,8 @@ extern void drawRotationFloor(RotationMap map, int x, int y, int heading, int he
  * VDP2 scroll plane's scroll, exact to the dot, which changes with the frame. An assert stops a map more than 32,767
  * dots off.
  *
- * Cost: no command and no dots. About 900 cycles, and, when it has moved by a tile, the tiles of the rows and
- * columns that come near the screen, each one a write to VDP2 VRAM: about 25,000 cycles for a row or a column of 64
+ * Cost: no command and no dots. About 700 cycles, and, when it has moved by a tile, the tiles of the rows and
+ * columns that come near the screen, each one a write to VDP2 VRAM: about 11,000 cycles for a row or a column of 64
  * 8x8 tiles (a page of 16x16 ones is 32). They are written
  * off the screen while a map of 8x8 tiles moves less than 88 dots across and 136 down a frame (80 and 136 with
  * 16x16 ones): a longer jump can show its old tiles for a field.
@@ -1760,7 +1763,7 @@ extern void drawTileMap(TileMap map, int x, int y);
  * (0, 0). Returns the tile's number in its tile set (satasset numbers them as they first appear, left to right and
  * top to bottom; a tile and its flips are one), or GAME_NO_TILE outside the map. No chip.
  *
- * Cost: about 300 cycles, two divisions among them.
+ * Cost: about 100 cycles.
  *
  * ### Example
  * @code{.c}
