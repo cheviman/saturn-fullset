@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      22-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     21-12-2026 (0.6.0: row 41 not run, chevoz#43), 30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    0.2.0, after the console's first photo (US Model 2, SAROO 0.9; docs/decisions.md): case 40 hung the console, so
@@ -61,6 +61,11 @@
  *    blank, R6 = 1, except the word writes (56, 57, 66, 67, 76, 77): R6 = 2 on both buses, where row 09, a word write
  *    at an odd address too, has 1 (LATE_WORD_WRITE). After pages 4 and 5 the console hung again, as 0.4.1's video
  *    showed on row 41; the //? above stands.
+ *
+ *    0.6.0, after 0.5.0 on the console (21-12-2026, photos of pages 4 and 5, which gave 30-11's rows again): going on
+ *    to row 39 the console reset, on the third run that died past pages 4-5, so pages 1-3 were never drawn. Row 41 is
+ *    not run, as row 40 isn't, so the run can end and every page be photographed. //? Why it kills the console is
+ *    still not known; it gets its own disc once pages 1-3 are read.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -165,10 +170,10 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V5.0 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.0 CONTROL"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V5.0"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.0"
 #endif
 
 // The checksum's rotation: each word is XORed into the sum rotated left by 5.
@@ -300,7 +305,10 @@ static const exc_case_t _cases[] = {
 	// 40: TAS.B to H'E0003000, in the I/O partition outside the on-chip modules: it hung the console (0.1.0's photo,
 	// "40>" and nothing after), so it is not run.
 	{40, case_40, VEC_CPU_ADDRESS_ERROR, case_40_pc, SR_CASE, 0, 0, F_SKIP, 0},
-	TAS_AE(41), TAS_AE(42),
+	// 41: TAS.B to the cache's address array (H'60003000): it passed in 0.2.0 and 0.3.0, and from 0.4.1 on it killed the
+	// console before pages 1-3 were drawn, three runs out of three (0.6.0), so it is not run.
+	{ID(41), case_41, VEC_CPU_ADDRESS_ERROR, case_41_pc, SR_CASE, 0, 0, F_SKIP, 0},
+	TAS_AE(42),
 	// 44: TAS.B to the SCI's TDR, a byte of the on-chip modules: the "on-chip I/O space" of table 4.6, if it is the
 	// modules and not the partition.
 	TAS_AE(44),
