@@ -51,9 +51,10 @@ console's logo hides is #915's run.
 - **Everything linked into the program is read at boot**: its code, its data and every `saturn_add_asset` (satasset
   writes a header and an array the program links; only QOA has a disc file, `saturn_qoa_file`). A disc file of a
   converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
-- **Code per mode goes in overlays** (#905: `saturn_add_overlay(<program> <NAME> SOURCES ...)` and
-  `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")` from `<mm/overlay.h>` reads one into
-  the region, blocking; in the background, #908). The resident core is what the first screen and every mode share.
+- **Code per mode goes in overlays.** `//?` Not in this Janus yet: #905 brings them (`saturn_add_overlay(<program>
+  <NAME> SOURCES ...)` and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")` from
+  `<mm/overlay.h>` reads one into the region, blocking; in the background, #908). Until then all code is in the
+  program and counts against the boot. The resident core is what the first screen and every mode share.
 - **Low work RAM's sections are read before `main()`**: a program with `LOW_WORK_RAM` sections has `LWRAM.BIN`, which
   libjanus reads with one `cd_block_sectors_read()` before the constructors (`kernel/mm/lwram_image.c`, #502). What
   goes there delays the first screen by its read; put there what the game needs, not what a later mode does.
@@ -121,7 +122,7 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 ## 6. Load per mode and level
 
 - Only what the next screen needs: the title and the attract first; a level's or a course's data at its loading
-  screen; code per mode in overlays (section 1).
+  screen; code per mode in overlays once Janus has them (section 1, #905).
 - What is needed later streams in during play with `cd_read` (section 3): at most 3 sectors a frame by default
   (`CD_READ_SECTORS_PER_UPDATE_DEFAULT`, 180 a second at 60 frames, over a 2x drive's 150); a game at 30 frames
   sets 6 (`cd_read_config_set()`).
@@ -163,7 +164,7 @@ There is no published commercial norm Janus has a source for; these are the meas
 - [ ] One file per load; files read in sequence sit in one folder, named in reading order; nothing in the root sorts
   before `A.BIN`.
 - [ ] Data on the disc as the game uses it; packed only where the console's drive says it pays.
-- [ ] Each mode's data and code loaded at its own loading screen; overlays for code.
+- [ ] Each mode's data loaded at its own loading screen, and its code once overlays are in (#905).
 - [ ] Every mode fits without a cartridge; with one, it caches.
 - [ ] The section 8 numbers measured on the native, then on the console's own drive from a CD-R.
 
