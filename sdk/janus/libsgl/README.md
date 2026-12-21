@@ -258,7 +258,9 @@ py sdk/tests/sgl_interface.py --srl <SaturnRingLib checkout without modules/sgl>
 ```
 
 checks that the headers are what `gen_interface.py` writes, the two checks above, every header alone from C
-and from C++, and every SaturnRingLib sample compiled (not linked) against them. How to check SaturnRingLib
+and from C++, that the C library's headers stay the toolchain's with libsgl's folder first (with
+`-DNO_SGL_STDLIB` too, which SaturnRingLib's STL sample passes, #82), and every SaturnRingLib sample, with its
+own makefile's flags and the `tlsf.c` it links, compiled (not linked) against them. How to check SaturnRingLib
 out without Sega's `modules/sgl` is in the script's header.
 
 ```
