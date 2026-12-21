@@ -7,7 +7,7 @@
  *                  Janus's refusal, track 1 against the disc's own TOC and the block's off and on, traced. It leaves a
  *                  record in VDP2 VRAM, which sdk/tests/saroo_cd.py reads, and the same words on screen for the run
  *                  sheet's photo.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -22,7 +22,7 @@
 
 #include "saroo_cd_test.h"
 
-#define VERSION			"saroo_cd 0.1.2 (#903)"
+#define VERSION			"saroo_cd 0.1.3 (#903)"
 
 #define RECORD			((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + SC_RECORD_OFFSET))
 
@@ -277,10 +277,41 @@ _console_play(void)
 	}
 }
 
-// saroo_cd_block_console(), traced: its return, the fields it took, the control register and Get Status after, and
-// the trace's marks.
+// The watch (saroo_cd_test.h): after a hand-over that timed out, the fields until the drive is neither busy, seeking
+// nor retrying, and Get Status then.
+static void
+_watch(uint32_t w_fields, uint32_t w_status)
+{
+	cd_block_status_t status;
+
+	_record[w_fields] = SC_TIMEOUT;
+
+	for (uint32_t field = 1; field <= SC_WATCH_FIELDS; field++) {
+		_field_next();
+
+		const uint32_t word = _status_word(&status);
+
+		_record[w_status] = word;
+
+		if (word == SC_NONE) {
+			continue;
+		}
+
+		const uint32_t code = (word >> SC_STATUS_SHIFT) & SC_STATUS_CODE_MASK;
+
+		if ((code != SC_STATUS_BUSY) && (code != SC_STATUS_SEEK) && (code != SC_STATUS_RETRY)) {
+			_record[w_fields] = field;
+
+			return;
+		}
+	}
+}
+
+// saroo_cd_block_console(), traced: its return, the fields it took, the control register and Get Status after, the
+// trace's marks, and the watch when it timed out.
 static int
-_console_on(uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_status, uint32_t w_marks)
+_console_on(uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_status, uint32_t w_marks,
+    uint32_t w_watch_fields, uint32_t w_watch_status)
 {
 	cd_block_status_t status;
 	const uint32_t start = _fields;
@@ -295,6 +326,10 @@ _console_on(uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_statu
 	_record[w_ctrl] = MEMORY_READ(16, SAROO_CTRL_ADDR);
 	_record[w_status] = _status_word(&status);
 	_marks(w_marks);
+
+	if (ret == CD_BLOCK_ERROR_TIMEOUT) {
+		_watch(w_watch_fields, w_watch_status);
+	}
 
 	return ret;
 }
@@ -328,7 +363,8 @@ _path_console(void)
 	_step("C: saroo_cd_block_console()");
 
 	// No disc in the console's drive, or the lid open: nothing to read or play, and the block still goes back.
-	if (_console_on(SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS) == 0) {
+	if (_console_on(SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS, SC_W_C_WATCH_FIELDS,
+	    SC_W_C_WATCH_STATUS) == 0) {
 		_step("T: the music CD's TOC");
 		_toc_record();
 
@@ -347,7 +383,8 @@ _path_console(void)
 
 	_step("C2: saroo_cd_block_console() again");
 
-	if (_console_on(SC_W_C2_RET, SC_W_C2_FIELDS, SC_W_C2_CTRL, SC_W_C2_STATUS, SC_W_C2_MARKS) == 0) {
+	if (_console_on(SC_W_C2_RET, SC_W_C2_FIELDS, SC_W_C2_CTRL, SC_W_C2_STATUS, SC_W_C2_MARKS, SC_W_C2_WATCH_FIELDS,
+	    SC_W_C2_WATCH_STATUS) == 0) {
 		_step("S: cdda_stop()");
 		_record[SC_W_S_RET] = _ret(cd_block_cdda_stop());
 		_fields_wait(SC_STOP_FIELDS);
@@ -460,11 +497,14 @@ _page_marks(uint32_t row, uint32_t w)
 
 static void
 _page_on(uint32_t row, const char *name, uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_status,
-    uint32_t w_marks)
+    uint32_t w_marks, uint32_t w_watch_fields, uint32_t w_watch_status)
 {
 	dbgio_printf("\x1b[%lu;1H %-2s %08lX %lu f ctrl %04lX", (unsigned long)row, name,
 	    (unsigned long)_record[w_ret], (unsigned long)_record[w_fields], (unsigned long)_record[w_ctrl]);
-	dbgio_printf("\x1b[%lu;1H    status %08lX", (unsigned long)(row + 1), (unsigned long)_record[w_status]);
+	// The watch's fields as a signed decimal: -1 not run, -2 the drive never settled in it.
+	dbgio_printf("\x1b[%lu;1H    status %08lX w %ld %08lX", (unsigned long)(row + 1),
+	    (unsigned long)_record[w_status], (long)(int32_t)_record[w_watch_fields],
+	    (unsigned long)_record[w_watch_status]);
 	_page_marks(row + 2, w_marks);
 }
 
@@ -488,7 +528,8 @@ _page(void)
 		dbgio_printf(AT(3, 1) " ctrl %04lX P0 %08lX", (unsigned long)_record[SC_W_CTRL_START],
 		    (unsigned long)_record[SC_W_P0_RET]);
 		_page_file(4, "F0", SC_W_F0);
-		_page_on(5, "C", SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS);
+		_page_on(5, "C", SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS, SC_W_C_WATCH_FIELDS,
+		    SC_W_C_WATCH_STATUS);
 		_page_toc(8);
 		dbgio_printf(AT(11, 1) " P  %08lX play %08lX", (unsigned long)_record[SC_W_P_RET],
 		    (unsigned long)_record[SC_W_P_PLAY_FIELDS]);
@@ -497,7 +538,8 @@ _page(void)
 		dbgio_printf(AT(13, 1) "    track %08lX", (unsigned long)_record[SC_W_P_TRACK_END]);
 		_page_back(14, "B", SC_W_B_RET, SC_W_B_FIELDS, SC_W_B_CTRL, SC_W_B_HIRQ);
 		_page_file(15, "F1", SC_W_F1);
-		_page_on(16, "C2", SC_W_C2_RET, SC_W_C2_FIELDS, SC_W_C2_CTRL, SC_W_C2_STATUS, SC_W_C2_MARKS);
+		_page_on(16, "C2", SC_W_C2_RET, SC_W_C2_FIELDS, SC_W_C2_CTRL, SC_W_C2_STATUS, SC_W_C2_MARKS,
+		    SC_W_C2_WATCH_FIELDS, SC_W_C2_WATCH_STATUS);
 		dbgio_printf(AT(19, 1) " S  %08lX status %08lX", (unsigned long)_record[SC_W_S_RET],
 		    (unsigned long)_record[SC_W_S_STATUS]);
 		_page_back(20, "B2", SC_W_B2_RET, SC_W_B2_FIELDS, SC_W_B2_CTRL, SC_W_B2_HIRQ);

@@ -3,7 +3,7 @@
  *    Description:  The SAROO's switch to the console's own drive and an audio CD's track 1 (#902): the paths, the
  *                  steps, the waits, the file the disc reads and the record it leaves. The one source for main.c and
  *                  sdk/tests/saroo_cd.py, which reads it.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -39,6 +39,10 @@
 // With no disc in the console's drive, or the lid open, C and C2 fail, T, P and S are not run, and B, F1, B2 and F2
 // still are. With a game disc in it P is refused (its track 1 is data) and the rest runs.
 //
+// The watch (0.1.3): when C or C2 returns CD_BLOCK_ERROR_TIMEOUT, Get Status once a field for at most
+// SC_WATCH_FIELDS more: the fields until the drive reads neither BUSY, SEEK nor RETRY (SC_TIMEOUT if it never does),
+// and Get Status then. It measures how long the drive really takes where cd_block_on()'s bound cut it.
+//
 // The trace: while saroo_cd_block_console() (C, C2) or cd_block_on() (E) runs, the VBLANK-IN handler keeps HIRQ and
 // CR1 once a field, read only (no command, no write; a command masks the interrupt while it runs, cd-block_execute.c).
 // From it, each in fields since the call, SC_NONE if never seen:
@@ -60,6 +64,10 @@
 #define SC_PLAY_FIELDS			900	// 15 s of track 1 at 60 Hz: long enough to hear it and photograph it
 #define SC_STOP_FIELDS			60
 #define SC_LISTEN_FIELDS		300	// 5 s to hear whether the drive still spins after B's CDOFF
+#define SC_WATCH_FIELDS			1800	// 30 s past cd_block_on()'s bound
+#define SC_STATUS_BUSY			0x00UL
+#define SC_STATUS_SEEK			0x04UL
+#define SC_STATUS_RETRY			0x08UL
 #define SC_TRACE_FIELDS			2048	// the trace's room: C took 660 fields with a music CD (0.1.1, #903)
 #define SC_SIGNATURE_CR1		0x0043UL	// CR1 of the signature "\0CDBLOCK" (cd-block_power.c)
 #define SC_HIRQ_EFLS			0x0200UL	// HIRQ's EFLS (cd-block-internal.h)
@@ -174,7 +182,11 @@
 #define SC_W_B2_HIRQ			62
 #define SC_W_F2				63
 #define SC_W_E_MARKS			66
-#define SC_W_DONE			69
+#define SC_W_C_WATCH_FIELDS		69	// the watch after C (0.1.3), SC_NONE when C didn't time out
+#define SC_W_C_WATCH_STATUS		70
+#define SC_W_C2_WATCH_FIELDS		71
+#define SC_W_C2_WATCH_STATUS		72
+#define SC_W_DONE			73
 #define SC_RECORD_WORDS			(SC_W_DONE + 1)
 #define SC_DONE				0x53524344UL	/* "SRCD" */
 

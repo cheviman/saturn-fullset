@@ -4,7 +4,7 @@ Name:         saroo_cd.py
 Description:  Builds sdk/tests/saroo_cd and runs its disc on the emulator (#902): the SAROO's switch to the console's
               own drive and an audio CD's track 1. On the native path it judges the refusals, the file read and the
               CD block's own answers; on the SAROO path it prints every step's words for the run sheet.
-Version:      0.1.2
+Version:      0.1.3
 Created:      20-12-2026
 Modified:     21-12-2026
 Author:       Sebastian Toyos
@@ -132,6 +132,18 @@ def marks_text(h, base):
 	return ", ".join(parts)
 
 
+def watch_text(h, fields_slot, status_slot):
+	"""The watch after a hand-over that timed out (saroo_cd_test.h) as text."""
+	r = h["SC_RECORD"]
+	fields = r[h[fields_slot]]
+	if fields == h["SC_NONE"]:
+		return "no watch (no timeout)"
+	if fields == h["SC_TIMEOUT"]:
+		return (f"the drive still busy {ft(h, h['SC_WATCH_FIELDS'])} past the bound, "
+			f"Get Status {status_text(h, r[h[status_slot]])}")
+	return f"the drive settled {ft(h, fields)} past the bound, Get Status {status_text(h, r[h[status_slot]])}"
+
+
 def marks_ordered(h, base, total):
 	"""The marks all seen, in their order, inside the call's fields."""
 	r = h["SC_RECORD"]
@@ -209,6 +221,7 @@ def print_console(h):
 	print(f"C  saroo_cd_block_console(): {ret_text(h, r[h['SC_W_C_RET']])}, {ft(h, r[h['SC_W_C_FIELDS']])}, control "
 		f"0x{r[h['SC_W_C_CTRL']]:04X}, Get Status {status_text(h, r[h['SC_W_C_STATUS']])}")
 	print(f"   its trace: {marks_text(h, h['SC_W_C_MARKS'])}")
+	print(f"   {watch_text(h, 'SC_W_C_WATCH_FIELDS', 'SC_W_C_WATCH_STATUS')}")
 	print(f"T  the console's disc's TOC: {ret_text(h, r[h['SC_W_T_RET']])}, track 1 0x{r[h['SC_W_T_TRACK1']]:08X}, "
 		f"track 2 0x{r[h['SC_W_T_TRACK2']]:08X}, first 0x{r[h['SC_W_T_FIRST']]:08X}, "
 		f"last 0x{r[h['SC_W_T_LAST']]:08X}, lead-out 0x{r[h['SC_W_T_LEADOUT']]:08X}")
@@ -223,6 +236,7 @@ def print_console(h):
 	print(f"C2 saroo_cd_block_console() again: {ret_text(h, r[h['SC_W_C2_RET']])}, {ft(h, r[h['SC_W_C2_FIELDS']])}, "
 		f"control 0x{r[h['SC_W_C2_CTRL']]:04X}, Get Status {status_text(h, r[h['SC_W_C2_STATUS']])}")
 	print(f"   its trace: {marks_text(h, h['SC_W_C2_MARKS'])}")
+	print(f"   {watch_text(h, 'SC_W_C2_WATCH_FIELDS', 'SC_W_C2_WATCH_STATUS')}")
 	print(f"S  cd_block_cdda_stop(): {ret_text(h, r[h['SC_W_S_RET']])}, Get Status "
 		f"{status_text(h, r[h['SC_W_S_STATUS']])}")
 	print(f"B2 saroo_cd_block_saroo() after the stop: {ret_text(h, r[h['SC_W_B2_RET']])}, "

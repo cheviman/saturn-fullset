@@ -2,7 +2,7 @@
  *    Name:         saroo.h
  *    Description:  The SAROO in the cartridge slot (#902): finding it, and handing the CD block on the A-bus to the
  *                  console's own drive and back, with CS0 left as the cartridge the program found.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -101,8 +101,9 @@ extern bool saroo_detect(void);
 extern int saroo_cd_block_console(void);
 
 /**
- * Takes the CD block back from the console's drive: cd_block_off() (CDOFF, the console's block held, as the SAROO's
- * menu leaves it), the control register's bit 15 set, a Get Status written to CR1-CR4 when the SAROO's CMOK is down,
+ * Takes the CD block back from the console's drive: the console's drive stopped (cd_block_cdda_stop(), then Get
+ * Status until it rests, bounded), cd_block_off() (CDOFF, the console's block held, as the SAROO's menu leaves it),
+ * the control register's bit 15 set, a Get Status written to CR1-CR4 when the SAROO's CMOK is down,
  * then cd_block_on() on the SAROO's own block, which starts it afresh (cd_block_init()) and waits for its drive. Files
  * read from the SD again after it.
  *
@@ -110,6 +111,9 @@ extern int saroo_cd_block_console(void);
  * answered command raises it (`Firm_MCU/Saturn/saturn_cdc.c`, cdc_cmd_process()): the Get Status is that command.
  * Without it cd_block_init() waited for CMOK forever: the console run stopped in this call, after track 1 had played
  * (sdk/tests/saroo_cd 0.1.0, #903). With it the call returned 0 within a field and the SD read again (0.1.1, #903).
+ *
+ * The stop is for the next saroo_cd_block_console(): a drive held by CDOFF while it played kept spinning, and the next
+ * CDON's block read BUSY until cd_block_on()'s bound ran out (0.1.2, a music CD, #903).
  */
 /// @return 0, SAROO_ERROR_ABSENT with no SAROO, or what cd_block_on() returns: CD_BLOCK_ERROR_TIMEOUT when the
 ///  SAROO's CMOK doesn't come back in its bound.
