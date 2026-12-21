@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.2.0
+Version:      0.3.0
 Created:      13-12-2026
-Modified:     13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
+Modified:     21-12-2026 (0.3.0: the Pong sample's tests from a recording and their control, cheviman/saturn-chevoz#261),
+              13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
@@ -55,7 +56,7 @@ class Check:
 
 
 def checks(args):
-	"""All 20 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All 23 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
@@ -100,6 +101,18 @@ def checks(args):
 			judge=lambda code, out: code == 1 and "FAIL 7 of 30" in out and
 				{l.split(":")[0][5:].strip() for l in out.splitlines() if l.startswith("DIFF ")} == SGL_MATH_KNOWN,
 			needs_bios=True),
+		# cheviman/saturn-chevoz#261: a sample's test from a recording. pong.py plays pong_replay.jsonl, the script's match
+		# recorded by chevoz_headless --record, and judges it by its model of the rules; replay_check.py is a project's
+		# test of the same recording, the hashes at the frames pong.py judged; its control, START one frame later,
+		# must fail at 1084, the first frame START changes.
+		Check("pong --replay (saturn-chevoz#261)", [PY, "sdk/tests/game2d/pong.py", f"{B}/sdk/samples/pong/pong.cue",
+			"--replay", "sdk/tests/game2d/pong_replay.jsonl"] + emu, needs_bios=True),
+		Check("replay_check pong (saturn-chevoz#261)", [PY, "sdk/tests/replay_check.py",
+			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
+			"sdk/tests/game2d/pong_replay.hashes"] + emu, needs_bios=True),
+		Check("replay_check pong --control moved (saturn-chevoz#261)", [PY, "sdk/tests/replay_check.py",
+			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay_moved.jsonl",
+			"sdk/tests/game2d/pong_replay.hashes", "--expect-fail", "frame 1084:"] + emu, needs_bios=True),
 	]
 
 

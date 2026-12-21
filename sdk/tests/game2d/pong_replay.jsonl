@@ -1,0 +1,10 @@
+{"recording":"chevoz input","format":1,"emulator":{"stateVersion":45,"sources":"833c7a64"},"bios":"12fed9eb","disc":{"product":"JANUS","version":"V1.000","date":"01/01/1994","title":"SATURN-FULLSET PONG"},"start":{"frame":0}}
+{"frame":0,"smpc":{"port1":"F1 02 FF FF","port2":"F0"}}
+{"frame":1080,"set":{"pad1a":247},"smpc":{"port1":"F1 02 F7 FF","port2":"F0"}}
+{"frame":1090,"set":{"pad1a":255},"smpc":{"port1":"F1 02 FF FF","port2":"F0"}}
+{"frame":1095,"set":{"pad1a":223},"smpc":{"port1":"F1 02 DF FF","port2":"F0"}}
+{"frame":1109,"set":{"pad1a":255},"smpc":{"port1":"F1 02 FF FF","port2":"F0"}}
+{"frame":1260,"set":{"pad1a":239},"smpc":{"port1":"F1 02 EF FF","port2":"F0"}}
+{"frame":1390,"set":{"pad1a":223},"smpc":{"port1":"F1 02 DF FF","port2":"F0"}}
+{"frame":1530,"set":{"pad1a":255},"smpc":{"port1":"F1 02 FF FF","port2":"F0"}}
+{"end":3180}

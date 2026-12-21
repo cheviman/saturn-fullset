@@ -1,0 +1,9 @@
+# pong_replay.jsonl's frames, written by sdk/tests/replay_check.py --write (chevoz #261) and judged first by
+# game2d/pong.py --replay, which compares them with its model of the match: 900 the title, 1084 the first frame
+# pong_replay_moved.jsonl (START one frame later) changes, 1200 to 1600 the match, 3180 its end.
+900 50e15add
+1084 c1273f8d
+1200 d88706ad
+1400 7da79925
+1600 f232732d
+3180 56eaec3d
