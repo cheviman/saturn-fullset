@@ -4,7 +4,7 @@ Name:         saroo_cd.py
 Description:  Builds sdk/tests/saroo_cd and runs its disc on the emulator (#902): the SAROO's switch to the console's
               own drive and an audio CD's track 1. On the native path it judges the refusals, the file read and the
               CD block's own answers; on the SAROO path it prints every step's words for the run sheet.
-Version:      0.1.3
+Version:      0.1.4
 Created:      20-12-2026
 Modified:     21-12-2026
 Author:       Sebastian Toyos
@@ -15,6 +15,14 @@ controls are the library's own: saroo_detect() and the two blocks refuse with SA
 the file read is the pattern the disc wrote, the TOC is the disc's own, cd_block_cdda_play()'s arguments are its own
 range and its track 1 is data, cd_block_off() holds every register (FFFF) and cd_block_on() brings the block up with
 no CDON (#280). The SAROO path's answers are #902's run sheet's, photographed.
+
+The drive's audio CD (0.1.4, chevoz#299): on the console a SAROO boots the program from its SD card while the console's
+drive holds a music CD, whose track 1 is music, not a program. The native runs the disc twice: once as it is, the
+control, where step D finds this disc still in the drive and cd_block_cdda_play(1, 1, 0) is refused (track 1 is data);
+and once with --drive-disc, an audio CD the native's drive holds from the program's cd_block_off() on, where D reads
+its TOC (track 1 audio, the only track), cd_block_cdda_play(1, 1, 0) returns 0 and the WAV (--audio) carries track 1's
+samples whole, found by cdda.py's own analysis (cdda_analysis.segments). The same analysis finds none in the control's
+WAV.
 
 The test runs as the frame checks run (framecheck.py): the emulator and the BIOS come from sdk/tests/emulator.ini,
 and --emulator, --config, --bios and --bios-dir override it.
@@ -39,6 +47,8 @@ from pathlib import Path
 
 import buildlog
 import buildtree
+import cdda
+import cdda_analysis
 import framecheck
 from frt_perf import read_cache
 from sh2_cache import read_header
@@ -48,8 +58,9 @@ from sh2_cache import read_header
 VDP2_VRAM_SIZE = 0x80000
 
 # The program starts near frame 855 with the console's drive (#634, #832); the native path's waits are bounded by
-# SC_PLAY_WAIT_FIELDS (600) and cd_block_on()'s 300 + 900 fields, so 3000 frames leave room for the ordinary run.
-FRAMES = 3000
+# SC_PLAY_WAIT_FIELDS (600) and cd_block_on()'s 300 + 900 fields, so 3000 frames left room for the ordinary run; step D
+# (0.1.4) adds SC_D_PLAY_FIELDS (360) and its TOC read: 600 more.
+FRAMES = 3600
 
 # The audio track: 150 sectors of 588 stereo 16-bit little-endian samples (2352 bytes a sector). Its content is not
 # checked, only that it plays (saroo_cd_test.h's step P).
@@ -122,6 +133,26 @@ def write_track(path):
 	path.write_bytes(bytes(TRACK_SECTORS * TRACK_SECTOR_BYTES))
 
 
+# The drive's audio CD (chevoz#299): one audio track, cdda.py's own track (its samples, written by cdda.write_track,
+# 300 sectors, 4 s), at the disc's start.
+DRIVE_DISC_CUE = "drive.cue"
+DRIVE_DISC_BIN = "drive.bin"
+DRIVE_TRACK = 1
+
+
+def write_drive_disc(folder):
+	"""The audio CD the native's drive holds after cd_block_off(): a cue and its one track; the cue's path."""
+	cdda.write_track(folder / DRIVE_DISC_BIN)
+	cue = folder / DRIVE_DISC_CUE
+	cue.write_text(f'FILE "{DRIVE_DISC_BIN}" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n')
+	return cue
+
+
+def toc_track(word):
+	"""A TOC entry's track number: the first and last tracks' entries hold it in bits 23-16 (cd-block.h)."""
+	return (word >> 16) & 0xFF
+
+
 def marks_text(h, base):
 	"""The trace's marks (saroo_cd_test.h) as text: fields since the call, or 'never'."""
 	r = h["SC_RECORD"]
@@ -151,8 +182,9 @@ def marks_ordered(h, base, total):
 	return h["SC_NONE"] not in (sig, pause, efls) and sig < pause < efls <= total
 
 
-def print_native(h):
-	"""The native path's checks, as 'ok' and 'FAIL' lines; the failures, as text."""
+def print_native(h, drive):
+	"""The native path's checks, as 'ok' and 'FAIL' lines; the failures, as text. drive: the run with --drive-disc,
+	the audio CD in the drive from cd_block_off() on."""
 	r = h["SC_RECORD"]
 	failures = []
 
@@ -171,7 +203,9 @@ def print_native(h):
 		ret_text(h, r[h["SC_W_N_CONSOLE_RET"]]), str(h["SAROO_ERROR_ABSENT"]))
 	check(signed(r[h["SC_W_N_SAROO_RET"]]) == h["SAROO_ERROR_ABSENT"], "saroo_cd_block_saroo()",
 		ret_text(h, r[h["SC_W_N_SAROO_RET"]]), str(h["SAROO_ERROR_ABSENT"]))
-	for step, slot in (("F0", "SC_W_F0"), ("F1", "SC_W_F1")):
+	# F1 comes after cd_block_off(): with the audio CD in the drive what Janus's fopen() makes of it is not asked here,
+	# so it is printed, not judged.
+	for step, slot in (("F0", "SC_W_F0"),) if drive else (("F0", "SC_W_F0"), ("F1", "SC_W_F1")):
 		base = h[slot]
 		whole = (r[base + h["SC_F_BYTES"]] == h["SC_FILE_BYTES"] and r[base + h["SC_F_BAD"]] == 0
 			and r[base + h["SC_F_FIRST"]] == h["SC_FILE_ADD"])
@@ -200,6 +234,26 @@ def print_native(h):
 	check(marks_ordered(h, h["SC_W_E_MARKS"], r[h["SC_W_E_FIELDS"]]), "cd_block_on()'s trace",
 		marks_text(h, h["SC_W_E_MARKS"]), "signature, then PAUSE or STANDBY, then EFLS, inside its fields")
 	check(r[h["SC_W_E2_RET"]] == 0, "the second cd_block_on()", ret_text(h, r[h["SC_W_E2_RET"]]), "0")
+	d = h["SC_W_D_T"]
+	d_track1 = r[d + h["SC_W_T_TRACK1"] - h["SC_W_T_RET"]]
+	d_last = r[d + h["SC_W_T_LAST"] - h["SC_W_T_RET"]]
+	check(r[d] == 0, "D the drive's TOC read", ret_text(h, r[d]), "0")
+	if drive:
+		check(d_track1 != h["SC_NONE"] and not d_track1 & h["SC_TOC_DATA"], "D the audio CD's track 1 is audio",
+			f"0x{d_track1:08X}", "SC_TOC_DATA clear")
+		check(d_last != h["SC_NONE"] and toc_track(d_last) == DRIVE_TRACK, "D the audio CD's last track",
+			f"0x{d_last:08X}", f"track {DRIVE_TRACK}")
+		check(r[h["SC_W_D_PLAY_RET"]] == 0, "D cd_block_cdda_play(1, 1, 0) on the audio CD",
+			ret_text(h, r[h["SC_W_D_PLAY_RET"]]), "0")
+		check(r[h["SC_W_D_PLAY_FIELDS"]] not in (h["SC_TIMEOUT"], h["SC_NONE"]), "D the first PLAY",
+			ft(h, r[h["SC_W_D_PLAY_FIELDS"]]), "not a timeout")
+		check(r[h["SC_W_D_STOP_RET"]] == 0, "D cd_block_cdda_stop()", ret_text(h, r[h["SC_W_D_STOP_RET"]]), "0")
+	else:
+		# The control: the drive still holds this disc, as T read it.
+		check(d_track1 == r[h["SC_W_T_TRACK1"]] and d_track1 & h["SC_TOC_DATA"], "D the drive's track 1 is this disc's",
+			f"0x{d_track1:08X}", f"0x{r[h['SC_W_T_TRACK1']]:08X} (T's, data)")
+		check(signed(r[h["SC_W_D_PLAY_RET"]]) == h["CD_BLOCK_CDDA_ERROR_ABSENT"], "D cd_block_cdda_play(1, 1, 0) refused",
+			ret_text(h, r[h["SC_W_D_PLAY_RET"]]), str(h["CD_BLOCK_CDDA_ERROR_ABSENT"]))
 	print(f"     F0 {file_text(h, h['SC_W_F0'])}")
 	print(f"     F1 {file_text(h, h['SC_W_F1'])}")
 	print(f"     TOC track 1 0x{r[h['SC_W_T_TRACK1']]:08X}, track 2 0x{r[h['SC_W_T_TRACK2']]:08X}, "
@@ -208,7 +262,31 @@ def print_native(h):
 	print(f"     cd_block_on() in {ft(h, r[h['SC_W_E_FIELDS']])} (Get Status then {status_text(h, r[h['SC_W_E_STATUS']])}), "
 		f"the second in {ft(h, r[h['SC_W_E2_FIELDS']])}")
 	print(f"     cd_block_on()'s trace: {marks_text(h, h['SC_W_E_MARKS'])}")
+	print(f"     D TOC track 1 0x{d_track1:08X}, last 0x{d_last:08X}, play {ret_text(h, r[h['SC_W_D_PLAY_RET']])}, "
+		f"the first PLAY in {ft(h, r[h['SC_W_D_PLAY_FIELDS']])}, stop {ret_text(h, r[h['SC_W_D_STOP_RET']])}")
 	return failures
+
+
+def print_drive_audio(wav, track_left, track_right, drive):
+	"""The WAV against the drive's audio CD's track 1 (cdda_analysis.segments, cdda.py's): with --drive-disc one
+	stretch of it, the whole track from its first sample; in the control, none. The failures, as text."""
+	try:
+		data = cdda.parse_wav(wav)
+	except (OSError, ValueError) as e:
+		print(f"FAIL the audio: {e}")
+		return ["the audio"]
+	values = struct.unpack(f"<{len(data) // 4}f", data)
+	segs = cdda_analysis.segments(list(values[0::2]), list(values[1::2]), track_left, track_right)
+	found = [(s["track_start"], s["length"]) for s in segs]
+	if drive:
+		ok = len(found) == 1 and found[0] == (0, len(track_left))
+		expected = f"one stretch, the track's samples 0 to {len(track_left)}"
+	else:
+		ok = not found
+		expected = "none (the control: no audio CD in the drive)"
+	what = "the WAV carries the audio CD's track 1" if drive else "the WAV carries none of the audio CD's track"
+	print(f"{'ok  ' if ok else 'FAIL'} {what}" + ("" if ok else f": got {found}, expected {expected}"))
+	return [] if ok else [what]
 
 
 def print_console(h):
@@ -344,34 +422,56 @@ def main():
 			print(f"built: {cue}")
 			return 0
 
-		out = base / "run-saroo_cd"
-		out.mkdir(parents=True, exist_ok=True)
-		code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump")
-		if code not in (0, 1):
-			print(f"FAIL: {run.kind} on {cue.name}, {FRAMES} frames (exit {code})\n" + "\n".join(lines)
-				+ f"\n{stderr[-2000:]}")
-			return 1
-		dump_path = out / "dump" / "vdp2-vram.bin"
-		dump = dump_path.read_bytes() if dump_path.is_file() else b""
-		if len(dump) != VDP2_VRAM_SIZE:
-			print(f"FAIL: no vdp2-vram.bin of {VDP2_VRAM_SIZE} bytes in the dump")
-			return 1
-		offset = h["SC_RECORD_OFFSET"]
-		words = h["SC_RECORD_WORDS"]
-		raw = dump[offset:offset + words * 4]
-		h["SC_RECORD"] = [int.from_bytes(raw[i * 4:(i + 1) * 4], "big") for i in range(words)]
-		if h["SC_RECORD"][h["SC_W_DONE"]] != h["SC_DONE"]:
-			print(f"FAIL: done: got 0x{h['SC_RECORD'][h['SC_W_DONE']]:08X}, expected 0x{h['SC_DONE']:08X}")
-			return 1
+		# The native runs the disc twice (chevoz#299): as it is, the control, and with the audio CD in its drive from
+		# cd_block_off() on. --audio and --drive-disc are the native's only: htmlsaturn runs it once, as before.
+		runs = [("the program's disc in the drive", None)]
+		track_left = track_right = None
+		if run.kind == "native":
+			drive_cue = write_drive_disc(data)
+			track_left, track_right = cdda_analysis.read_track(str(drive_cue), DRIVE_TRACK)
+			runs.append(("the drive's audio CD after cd_block_off()", drive_cue))
+		failed = False
+		for name, drive_cue in runs:
+			out = base / ("run-saroo_cd" if drive_cue is None else "run-saroo_cd-drive")
+			out.mkdir(parents=True, exist_ok=True)
+			extra = None
+			wav = out / "audio.wav"
+			if run.kind == "native":
+				# An earlier run's sound goes first (#405): framecheck deletes the frame and the dump, --audio's is ours.
+				wav.unlink(missing_ok=True)
+				extra = ["--audio", str(wav)] + (["--drive-disc", str(drive_cue)] if drive_cue else [])
+			code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, out / "frame.png", None, out / "dump",
+				extra_args=extra)
+			if code not in (0, 1):
+				print(f"FAIL: {run.kind} on {cue.name}, {name}, {FRAMES} frames (exit {code})\n" + "\n".join(lines)
+					+ f"\n{stderr[-2000:]}")
+				return 1
+			dump_path = out / "dump" / "vdp2-vram.bin"
+			dump = dump_path.read_bytes() if dump_path.is_file() else b""
+			if len(dump) != VDP2_VRAM_SIZE:
+				print(f"FAIL: {name}: no vdp2-vram.bin of {VDP2_VRAM_SIZE} bytes in the dump")
+				return 1
+			offset = h["SC_RECORD_OFFSET"]
+			words = h["SC_RECORD_WORDS"]
+			raw = dump[offset:offset + words * 4]
+			h["SC_RECORD"] = [int.from_bytes(raw[i * 4:(i + 1) * 4], "big") for i in range(words)]
+			if h["SC_RECORD"][h["SC_W_DONE"]] != h["SC_DONE"]:
+				print(f"FAIL: {name}: done: got 0x{h['SC_RECORD'][h['SC_W_DONE']]:08X}, expected 0x{h['SC_DONE']:08X}")
+				return 1
 
-		if h["SC_RECORD"][h["SC_W_PATH"]] == h["SC_PATH_SAROO"]:
-			print_console(h)
-			print("console path: the console's answers are #902's run sheet's, photographed")
-			return 0
-		failures = print_native(h)
-		if failures:
+			if h["SC_RECORD"][h["SC_W_PATH"]] == h["SC_PATH_SAROO"]:
+				print_console(h)
+				print("console path: the console's answers are #902's run sheet's, photographed")
+				return 0
+			print(f"-- {name}")
+			failures = print_native(h, drive_cue is not None)
+			if run.kind == "native":
+				failures += print_drive_audio(wav, track_left, track_right, drive_cue is not None)
+			failed = failed or bool(failures)
+		if failed:
 			return 1
-		print("COMPLETE (#902: no SAROO on the native; the console path is the run sheet's)")
+		print("COMPLETE (#902: no SAROO on the native; the console path is the run sheet's; chevoz#299: the drive's "
+			"audio CD's track 1 plays after cd_block_off())")
 		return 0
 	finally:
 		if not keep:

@@ -4,10 +4,11 @@
  *                  a SAROO it hands the CD block to the console's drive, plays track 1 of the music CD there, takes
  *                  the block back while it plays and reads a file from the SD, then does it again with a stop before
  *                  the take-back, tracing each hand-over field by field (#903); on the native (no SAROO) it checks
- *                  Janus's refusal, track 1 against the disc's own TOC and the block's off and on, traced. It leaves a
- *                  record in VDP2 VRAM, which sdk/tests/saroo_cd.py reads, and the same words on screen for the run
- *                  sheet's photo.
- *    Version:      0.1.3
+ *                  Janus's refusal, track 1 against the disc's own TOC and the block's off and on, traced, then
+ *                  track 1 of the disc the drive holds after them (an audio CD with the native's --drive-disc,
+ *                  chevoz#299). It leaves a record in VDP2 VRAM, which sdk/tests/saroo_cd.py reads, and the same words
+ *                  on screen for the run sheet's photo.
+ *    Version:      0.1.4
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -22,7 +23,7 @@
 
 #include "saroo_cd_test.h"
 
-#define VERSION			"saroo_cd 0.1.3 (#903)"
+#define VERSION			"saroo_cd 0.1.4 (chevoz#299)"
 
 #define RECORD			((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + SC_RECORD_OFFSET))
 
@@ -230,19 +231,28 @@ _play_watch(uint32_t limit, bool until_play, uint32_t *play_fields, uint32_t *st
 }
 
 static void
-_toc_record(void)
+_toc_record(uint32_t w)
 {
 	const int ret = cd_block_toc_get(&_toc);
 
-	_record[SC_W_T_RET] = _ret(ret);
+	// T's order (saroo_cd_test.h): SC_W_T_RET to SC_W_T_LEADOUT, and D's SC_TOC_WORDS from SC_W_D_T.
+	_record[w + (SC_W_T_RET - SC_W_T_RET)] = _ret(ret);
 
 	if (ret == 0) {
-		_record[SC_W_T_TRACK1] = _toc.entries[0];
-		_record[SC_W_T_TRACK2] = _toc.entries[1];
-		_record[SC_W_T_FIRST] = _toc.entries[SC_TOC_FIRST];
-		_record[SC_W_T_LAST] = _toc.entries[SC_TOC_LAST];
-		_record[SC_W_T_LEADOUT] = _toc.entries[SC_TOC_LEADOUT];
+		_record[w + (SC_W_T_TRACK1 - SC_W_T_RET)] = _toc.entries[0];
+		_record[w + (SC_W_T_TRACK2 - SC_W_T_RET)] = _toc.entries[1];
+		_record[w + (SC_W_T_FIRST - SC_W_T_RET)] = _toc.entries[SC_TOC_FIRST];
+		_record[w + (SC_W_T_LAST - SC_W_T_RET)] = _toc.entries[SC_TOC_LAST];
+		_record[w + (SC_W_T_LEADOUT - SC_W_T_RET)] = _toc.entries[SC_TOC_LEADOUT];
 	}
+}
+
+// Both CD channels at the loudest level, each on its own side, as P plays (saroo_cd_test.h).
+static void
+_cdda_level_up(void)
+{
+	(void)scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_LEFT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_LEFT);
+	(void)scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_RIGHT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_RIGHT);
 }
 
 // ------------------------------------------------------------------ the console path
@@ -250,8 +260,7 @@ _toc_record(void)
 static void
 _console_play(void)
 {
-	(void)scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_LEFT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_LEFT);
-	(void)scsp_sound_cdda_level_set(SCSP_SOUND_CDDA_RIGHT, SCSP_SOUND_CDDA_LEVEL_MAX, SCSP_SOUND_CDDA_PAN_RIGHT);
+	_cdda_level_up();
 
 	_step("P: cdda_play(1, 1, 0)");
 
@@ -366,7 +375,7 @@ _path_console(void)
 	if (_console_on(SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS, SC_W_C_WATCH_FIELDS,
 	    SC_W_C_WATCH_STATUS) == 0) {
 		_step("T: the music CD's TOC");
-		_toc_record();
+		_toc_record(SC_W_T_RET);
 
 		_console_play();
 	}
@@ -415,7 +424,7 @@ _path_native(void)
 	_file_read(SC_W_F0);
 
 	_step("T: the disc's TOC");
-	_toc_record();
+	_toc_record(SC_W_T_RET);
 
 	_step("A: cdda_play's track 1");
 	_record[SC_W_A_PLAY0_RET] = _ret(cd_block_cdda_play(0, 1, 0));
@@ -461,6 +470,24 @@ _path_native(void)
 
 	_step("F1: the file again");
 	_file_read(SC_W_F1);
+
+	// D (chevoz#299): the disc the drive holds now. The native's --drive-disc put an audio CD there at cd_block_off();
+	// without it this disc is still there, and its track 1 is refused as in A.
+	_step("D: the drive's disc, track 1");
+	_toc_record(SC_W_D_T);
+	_cdda_level_up();
+
+	const int play = cd_block_cdda_play(1, 1, 0);
+
+	_record[SC_W_D_PLAY_RET] = _ret(play);
+
+	if (play == 0) {
+		uint32_t first;
+
+		_play_watch(SC_D_PLAY_FIELDS, false, &_record[SC_W_D_PLAY_FIELDS], &first);
+	}
+
+	_record[SC_W_D_STOP_RET] = _ret(cd_block_cdda_stop());
 }
 
 // ------------------------------------------------------------------ the page
@@ -562,6 +589,10 @@ _page(void)
 		dbgio_printf(AT(13, 1) " E2 %08lX %lu f", (unsigned long)_record[SC_W_E2_RET],
 		    (unsigned long)_record[SC_W_E2_FIELDS]);
 		_page_file(14, "F1", SC_W_F1);
+		dbgio_printf(AT(15, 1) " D  toc %08lX track 1 %08lX", (unsigned long)_record[SC_W_D_T],
+		    (unsigned long)_record[SC_W_D_T + (SC_W_T_TRACK1 - SC_W_T_RET)]);
+		dbgio_printf(AT(16, 1) "    play %08lX %08lX stop %08lX", (unsigned long)_record[SC_W_D_PLAY_RET],
+		    (unsigned long)_record[SC_W_D_PLAY_FIELDS], (unsigned long)_record[SC_W_D_STOP_RET]);
 	}
 
 	dbgio_printf("\x1b[%lu;1H done %08lX", (unsigned long)DONE_ROW, (unsigned long)_record[SC_W_DONE]);
