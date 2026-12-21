@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.6.2
+ *    Version:      0.6.3
  *    Created:      22-11-2026
- *    Modified:     21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
+ *    Modified:     21-12-2026 (0.6.3: row 52 not run, chevoz#43), 21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -78,6 +78,12 @@
  *    TDR, is what killed the earlier runs, and the asynchronous screen showed row 41 then. On that second run the
  *    program hung at row 47, which the first run had passed: row 44 left something behind. Row 44 is not run.
  *    //? Row 41 skipped since 0.6.0 may well be harmless; it runs again once pages 1-3 are read.
+ *
+ *    0.6.3, after 0.6.2's step disc on the console (21-12-2026): rows 39, 42 and 43 ran (43: vector 09, PC H'FFFFFE00,
+ *    as exceptions.cpp expects), then "ROW 52 NEXT", and the screen lost its signal with no BIOS logo and the program
+ *    started again from row 01, hanging at row 47 as 0.6.1's did after row 44. Row 52, a plain read at H'E0003000,
+ *    does what row 44's TAS.B did, so it is not run either: the run ends and pages 1-3 can be photographed.
+ *    //? What restarts the program without the BIOS, and what row 47 then hangs on, is not known.
  *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
@@ -185,13 +191,13 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.2 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.3 CONTROL"
 #elif SH2_EXC_STEP
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.2 STEP"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.3 STEP"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.2"
+#define TITLE			"SH7604 EXCEPTIONS #161 V6.3"
 #endif
 
 // The step disc (0.6.1): how long each row's marker stays on the screen before the row runs, from row 39 on. Two
@@ -341,7 +347,8 @@ static const exc_case_t _cases[] = {
 	{43, case_43, VEC_CPU_ADDRESS_ERROR, (const void *)ONCHIP_LOW, SR_CASE, 0, 0, 0, 0},
 	// 52: a plain read at H'E0003000, where TAS.B hung the console (#164). Last of all: if it hangs, all else is drawn.
 	// Without an exception the PC column shows the byte read.
-	{52, case_52, VEC_NONE, NULL, SR_CASE, 0, 0, F_OPEN | F_OBS, 0},
+	// On the console it restarted the program, which then hung at row 47 (0.6.2's step disc, 21-12-2026): not run.
+	{52, case_52, VEC_NONE, NULL, SR_CASE, 0, 0, F_SKIP, 0},
 };
 
 #define CASE_COUNT	(sizeof(_cases) / sizeof(_cases[0]))
