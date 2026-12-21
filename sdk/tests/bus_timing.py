@@ -4,9 +4,10 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.2.5
+Version:      0.2.6
 Created:      27-11-2026
-Modified:     16-12-2026 (0.2.5: frames counted from power on with the console drive's boot; the flat control
+Modified:     21-12-2026 (0.2.6: the two VDP2 cycle-pattern cases get the console's own figures, #228),
+              16-12-2026 (0.2.5: frames counted from power on with the console drive's boot; the flat control
               asks the check's own slack of the cases it must catch, #832),
               09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
@@ -21,10 +22,10 @@ cost 1.00, which is what the native charged before #117, and against the native 
 the check tells from 1.00 at its console figure (in hundredths, half of one either way) must then fail; the run exits 0
 when they all did.
 
-VDP2 VRAM with the display on (#228) waits for the beam: its figures get BEAM_LINES_EACH_WAY besides the 1%, and the
-two cases with a cycle pattern giving the CPU every timing, which the console hasn't run yet, are checked against the
-display-off figures the manual makes them (EXPECTED_AS). The control of #228 is the native before it, which charged the
-display-off figure there: --emulator with that build fails the two reads.
+VDP2 VRAM with the display on (#228) waits for the beam: its figures get BEAM_LINES_EACH_WAY besides the 1%. The two
+cases with a cycle pattern giving the CPU every timing were checked against the display-off figures the manual makes
+them until the console ran them (21-12-2026): it doesn't let them in at once, 43.14 against 40.97 a read and 7.15
+against 5.57 a write, so they have their own figures in CONSOLE and EXPECTED_AS is empty.
 
     py sdk/tests/bus_timing.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--keep <folder>] [--control flat]
@@ -77,10 +78,10 @@ BEAM_LINES_EACH_WAY = 1
 FIELD_CYCLES = Fraction(44920400, 100)
 FIELD_LINES = 263
 
-# Cases without a console figure yet, checked against another case's (#228): a bank whose cycle pattern gives the CPU
-# every timing lets it in at once (ST-058-R2 pp. 35-36), so its figure is the display-off one. Sebas's console run of
-# disc 0.2.0 replaces these with its own figures in CONSOLE.
-EXPECTED_AS = {"VDP2_VRAM_CPU_RL": "VDP2_VRAM_RL", "VDP2_VRAM_CPU_WL": "VDP2_VRAM_WL"}
+# Cases without a console figure yet, checked against another case's. Empty since 21-12-2026: VDP2_VRAM_CPU_RL and
+# _WL were checked against the display-off figures (a bank whose cycle pattern gives the CPU every timing lets it in
+# at once, ST-058-R2 pp. 35-36, #228), and the console gave them their own, slower ones (CONSOLE).
+EXPECTED_AS = {}
 
 # The flat control's expectation: 1.00 cycles an access, times 100.
 FLAT_X100 = 100
@@ -115,6 +116,9 @@ CONSOLE = {
 	# bus_timing 0.2.0 (#323), the same console, 29-11-2026: pages 2 and 3.
 	"NOPS_CT": 638, "PURGE_WL": 150, "PURGE_WL_CT": 689,
 	"dual S_NOPS_CT": 1105, "dual M_HWRAM_RL_S_NOPS_CT": 1426, "dual S_NOPS_CT_M_HWRAM_RL": 1821,
+	# bus_timing 0.2.1 (#228), the same console, 21-12-2026: page 2. The rest of its pages gave the figures above
+	# again, within one or two hundredths as a photo is read.
+	"VDP2_VRAM_CPU_RL": 4314, "VDP2_VRAM_CPU_WL": 715,
 }
 
 # What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
