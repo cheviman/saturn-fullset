@@ -4,6 +4,17 @@ What changes from one release of the SDK to the next. The 0.x releases are devel
 may still change between them, and each change is listed here. A stable interface and semantic versioning start at
 1.0 (#40).
 
+## Unreleased
+
+### Added
+
+- **libjanus: the VDP1's frame buffer change held for the VDP2 commit** (#906).
+  `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)` makes the variable mode (`vdp1_sync_interval_set(-1)`) show a
+  synced list from the V-blank-in that applies the program's next `vdp2_sync()`, so below 60 frames a second a
+  frame's sprites show with its own layers, not a frame ahead of them. A list still drawing at that V-blank-in is
+  shown at the first one after it ends, counted by `vdp1_sync_change_late_get()`. The default,
+  `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was.
+
 ## 0.1.0 (20-12-2026)
 
 The first release: an SDK for the Sega Saturn that needs none of Sega's libraries, in one package per platform

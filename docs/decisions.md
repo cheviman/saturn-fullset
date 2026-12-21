@@ -12959,6 +12959,43 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console);
   `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
 
+### The variable mode can hold the VDP1's change for the program's VDP2 commit (#906, 21-12-2026)
+
+- **The question:** OutRunners' port (its game frames take one or two fields, its VDP2 picture and VDP1 list belong
+  to the same frame) showed its sprites a frame ahead of its layers on the native: the variable mode changes the
+  frame buffers at the first V-blank-in that finds the list ended, and the port commits the frame's VDP2 registers a
+  field later. The program has to own the change.
+- **Decided:**
+  - An option of the variable mode, not a fourth interval mode: `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)`
+    (`VDP1_SYNC_CHANGE_DRAWN` is the default). It keeps the variable mode's VBE, its CEF read past VBLANK-OUT (#604)
+    and #437's late write, which a new mode would have to copy.
+  - The change is written at the V-blank-in that applies a VDP2 commit, which the console makes at that blank's
+    VBLANK-OUT (#604) with the committed registers in its display. A commit asked for in the render callback or the
+    V-blank-in callback is applied in the same V blank (#617), so `_vblank_in_handler` looks again after the callbacks
+    (`_vdp1_change_commit_check`).
+  - A commit that comes while the list still draws is owed: the change comes at the first V-blank-in that finds the
+    list ended, and `vdp1_sync_change_late_get()` counts it. No frame rate cap is counted in this option.
+  - The next list's put waits for the sync's end: `vdp1_sync_render()` would otherwise find the held list's commit
+    request and draw nothing, and a draw started before the change would be cut by it (#527). So no list is put from
+    an interrupt in this option (the VBLANK-OUT handler ends the sync), and a program that never commits waits for
+    ever; both are in `vdp1.h`.
+  - vdp_frame's register hand-over (`VDP_FRAME_REGS_CPU` or `_DMA`, #582) is not a commit to this option.
+- **Measured on the native** (saturn-chevoz 9c0e5bd, US BIOS 1.01a): `sdk/tests/vdp1_commit.py`, 15 passes of five
+  kinds (a short list with the commit asked for 0, 1 or 2 fields after its end, a late list of four whole-screen
+  polygons from line 200 with the commit at its first V-blank-in, a commit asked for in the render callback), each
+  change seen by a mark in the drawn buffer (`vdp1_change`'s method). On `vdp1_commit` every change comes in its
+  commit's blank, or for the LATE passes in the first blank after the draw ends (commit +1, end and change +2), once
+  a pass; Janus counts 3 late changes, one a LATE pass. The control, `vdp1_commit_drawn` (the default), changes every
+  pass at its draw's end: the 6 D1 and D2 passes change before their commit, and the script requires exactly those.
+- **The sync's tests** after the change, on the same native: `vdp1_callback.py --set all` (the six interval modes, base,
+  long and vblank: every list one callback, every sync finished) and `vdp_sync.py` (the V-blank-in callback's commit,
+  #617; the late lists, #553). All pass. Programs that keep the default run the code they ran before: every new path
+  is behind `change_commit`, and the variable mode's change write moved into `_vdp1_mode_variable_change_write()`
+  unchanged.
+- `//?` **Not measured:** the console (#907, the run sheet in `sdk/README.md`); whether the console's VDP1
+  still draws the LATE list past its commit (#428); whether VBE written from the check after the callbacks still
+  reaches the change's erase on the console; interlace and PAL; Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
