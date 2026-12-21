@@ -3108,16 +3108,18 @@ takes (ST-058-R2 1.2, p. 3). Cycles a call on the native, both addresses on long
 
 | bytes | `memcpy` | `memmove` | `memcmp` | `memchr` |
 |---|---|---|---|---|
-| 8 | 62, 37 | 98, 45 | 111, 38 | 97, 73 |
-| 64 | 132, 94 | 664, 102 | 839, 136 | 713, 138 |
-| 256 | 424, 291 | 2,601, 298 | 3,338, 472 | 2,825, 475 |
-| 1,024 | 1,595, 1,075 | 10,351, 1,087 | 13,321, 1,824 | 11,273, 1,820 |
+| 8 | 61, 37 | 98, 45 | 111, 38 | 97, 73 |
+| 64 | 132, 95 | 664, 102 | 839, 136 | 713, 138 |
+| 256 | 426, 291 | 2,601, 298 | 3,338, 472 | 2,825, 475 |
+| 1,024 | 1,595, 1,080 | 10,351, 1,087 | 13,321, 1,824 | 11,273, 1,820 |
 
-`memcpy` is slower than picolibc's in some short copies: by 12 cycles or fewer at 1 to 3 bytes, by up to 26 with the
-source two bytes off the destination's longword, and by up to 53 with an odd address, mostly between 16 and 64 bytes.
-A constant size GCC copies inline and calls neither. The test runs the four over every pair of alignments, short length
-and overlap against byte loops of its own, with functions that must fail beside them, looks in the program's map for
-whose they are, and has the SH-2's user break controller watch for a byte stored by an even copy:
+`memcpy` is slower than picolibc's in some short copies: by 12 cycles or fewer at 1 and 2 bytes, and by up to 42
+unaligned, mostly between 11 and 48 bytes. Unaligned copies of 11 bytes or more store longwords, because into VRAM a
+longword costs hardly more than a byte (11.6 cycles against 10.5 into the VDP1's): 128 bytes into VDP1 VRAM with the
+source one byte off take 458 cycles, 1,091 with picolibc's. A constant size GCC copies inline and calls neither. The
+test runs the four over every pair of alignments, short length and overlap against byte loops of its own, with functions
+that must fail beside them, looks in the program's map for whose they are, and has the SH-2's user break controller
+watch for a byte stored by an even copy:
 
 ```
 python3 sdk/tests/string_functions.py build/sdk

@@ -13202,11 +13202,17 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   to ask is a member of `libc.a`, which `libc.a` then serves. `janus-crt0.sx` asks for the four, in a section nothing
   refers to: `--gc-sections` drops it, and with it the functions a program doesn't call (hello has `memcpy` alone).
 - **Measured** (native, cycles a call, picolibc's and then ours, aligned): `memcpy` 38, 31 at 4 bytes, 59, 51 at 16, 132,
-  94 at 64, 1,595, 1,075 at 1,024; one or three bytes off, 3,188, 2,385 at 1,024; two bytes off, 1,344, 1,363:
+  95 at 64, 1,595, 1,080 at 1,024; one or three bytes off, 3,188, 2,383 at 1,024; two bytes off, 1,344, 1,368:
   picolibc's was at the bus's pace there. `memmove` 10,351, 1,087 at 1,024; `memcmp` 13,321, 1,824; `memchr` 11,273,
-  1,820. **Slower:** `memcpy` at 1 to 3 bytes (12 cycles at most), with the source two bytes off (26 at most, all even)
-  and with an odd address, mostly from 16 to 64 bytes (53 at most); `memmove` at 1 and 2 bytes. Choosing the path
-  costs more than picolibc's single test there, and the loops don't win it back.
+  1,820. **Slower:** `memcpy` at 1 and 2 bytes (12 cycles at most) and unaligned, mostly from 11 to 48 bytes (42 at
+  most); `memmove` at 1 and 2 bytes. Choosing the path costs more than picolibc's single test there, and the loops
+  don't win it back.
+- **Unaligned copies go by longwords from 11 bytes on.** The first version went by bytes and words up to 32, timed
+  only into high work RAM, and `compress` showed LZSA2 at twice its time into VRAM (MTEX, VDP1: 25.25 to 51.92 cycles
+  a byte): a store costs nearly the same whatever its size (native: into VDP1 VRAM 10.5 cycles a byte or a word, 11.6
+  a longword; into the VDP2's 5.2 and 5.8). Now LZSA2 takes 6% less into VDP1 VRAM on the corpus's mean, 1.2% more
+  at worst, and LZ4 36% less. Into high work RAM LZSA2 is 0.5% slower on the mean and 16% on MTEX (5.47 to 6.34): its
+  copies are short and unaligned. The console's cost of each store is not measured.
 - **Even copies store no byte.** The VDP2's color RAM takes words and longwords only (ST-058-R2 1.2, p. 3), and programs
   copy palettes with `memcpy`. The first version closed an aligned copy of 4k + 2 bytes with two byte stores, where
   picolibc's stores a word. With both addresses and the size even there is now a path of words: 0 of 200 copies store a
