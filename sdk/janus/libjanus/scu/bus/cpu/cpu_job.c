@@ -2,9 +2,10 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      29-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.4.0: the master's bookkeeping in two lines of its cache, no scan for a worker with
+ *                  nothing to take, #931), 08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -39,9 +40,10 @@ extern void __crash_slave_check(void);
 #define ID_MASK			0x7FFFFFFFUL
 
 static_assert((CPU_JOBS_MAX & (CPU_JOBS_MAX - 1)) == 0);
+// A place in the table, and a count of its jobs, fit in a byte (_own).
+static_assert(CPU_JOBS_MAX <= UINT8_MAX);
 
 typedef enum {
-	JOB_FREE,
 	JOB_PENDING,
 	JOB_RUNNING,
 	JOB_DONE
@@ -52,22 +54,31 @@ typedef struct {
 	job_state_t state;
 } entry_t;
 
-// The master's own: only the master reads or writes these, so they are in memory as any variable is.
-static entry_t _entries[CPU_JOBS_MAX];
-// The oldest job still in the table, and the next job's place: free-running counts of jobs.
-static uint32_t _first;
-static uint32_t _next;
-static uint8_t _workers;
-static bool _started;
-static bool _perf;
-// The jobs handed to the slave, by the count of jobs handed to it when each was, and how many of them the master
-// has seen done.
-static uint32_t _slave_jobs[SLAVE_DEPTH];
-static uint32_t _slave_handed;
-static uint32_t _slave_seen;
-// The DSP's job.
-static bool _dsp_running;
-static uint32_t _dsp_job;
+// The master's own: only the master reads or writes these, so they are in memory as any variable is. A call comes from
+// the middle of a program's frame, with neither its code nor its data in the cache any more: what every call reads is
+// together, in two lines, and a job in two of its own (#931).
+static entry_t _entries[CPU_JOBS_MAX] __aligned(CPU_CACHE_LINE_SIZE);
+static struct {
+	// The oldest job still in the table, and the next job's place: free-running counts of jobs.
+	uint32_t first;
+	uint32_t next;
+	// Every job from first to here has been taken: a search for a pending one starts here. Never before first.
+	uint32_t oldest;
+	// The jobs handed to the slave, and how many of them the master has seen done.
+	uint32_t slave_handed;
+	uint32_t slave_seen;
+	// The pending jobs the DSP may run.
+	uint8_t dsp_pending;
+	bool dsp_running;
+	uint8_t workers;
+	bool perf;
+	// The places in the table of the slave's jobs, by the count of jobs handed to it when each was, and the DSP's.
+	uint8_t slave_jobs[SLAVE_DEPTH];
+	uint8_t dsp_job;
+	bool started;
+} _own __aligned(CPU_CACHE_LINE_SIZE);
+
+static_assert(sizeof(_own) <= (2 * CPU_CACHE_LINE_SIZE));
 
 static uint32_t _counts[CPU_JOBS_WORKERS];
 // Read and written through the cache-through partition by cpu_perf's own functions (cpu/perf.h).
@@ -107,6 +118,28 @@ _entry(uint32_t number)
 	return &_entries[number % CPU_JOBS_MAX];
 }
 
+// Whether the DSP may run the job: it runs a job's DSP form, so a job without one can't go to it.
+static inline bool
+_dsp_may(const entry_t *e)
+{
+	return ((e->job.where & CPU_JOB_DSP) != 0) && (e->job.dsp != NULL);
+}
+
+// Frees the table's oldest jobs that are done: after a job is.
+static inline void
+_table_free(void)
+{
+	uint32_t first = _own.first;
+
+	while (first != _own.next && _entry(first)->state == JOB_DONE) {
+		if (_own.oldest == first) {
+			_own.oldest++;
+		}
+		first++;
+	}
+	_own.first = first;
+}
+
 // A job another worker did: what it wrote is not in the master's cache, which may hold those lines from before.
 static void
 _job_finish(uint32_t number, cpu_jobs_worker_t worker)
@@ -114,11 +147,11 @@ _job_finish(uint32_t number, cpu_jobs_worker_t worker)
 	entry_t * const e = _entry(number);
 
 	if (e->job.out_size != 0) {
-		if (_perf) {
+		if (_own.perf) {
 			cpu_perf_start(&_costs[CPU_JOBS_COST_MASTER_PURGE]);
 		}
 		cpu_cache_area_purge(e->job.out, e->job.out_size);
-		if (_perf) {
+		if (_own.perf) {
 			cpu_perf_stop(&_costs[CPU_JOBS_COST_MASTER_PURGE]);
 		}
 	}
@@ -126,42 +159,66 @@ _job_finish(uint32_t number, cpu_jobs_worker_t worker)
 	_counts[worker]++;
 }
 
-// Marks done what the slave and the DSP have finished, and frees the table's oldest jobs that are done.
-static void
-_collect(void)
+// Marks done what the slave, whose count of jobs done is given, and the DSP have finished.
+static void __noinline
+_finished_mark(uint32_t done)
 {
-	const uint32_t done = _shared.done;
-
-	while (_slave_seen != done) {
-		_job_finish(_slave_jobs[_slave_seen % SLAVE_DEPTH], CPU_JOBS_WORKER_SLAVE);
-		_slave_seen++;
+	while (_own.slave_seen != done) {
+		_job_finish(_own.slave_jobs[_own.slave_seen % SLAVE_DEPTH], CPU_JOBS_WORKER_SLAVE);
+		_own.slave_seen++;
 	}
 
-	if (_dsp_running && scu_dsp_program_end()) {
-		entry_t * const e = _entry(_dsp_job);
+	if (_own.dsp_running && scu_dsp_program_end()) {
+		entry_t * const e = _entry(_own.dsp_job);
 
-		if (_perf) {
+		if (_own.perf) {
 			cpu_perf_stop(&_perfs[CPU_JOBS_WORKER_DSP]);
 		}
-		_dsp_running = false;
+		_own.dsp_running = false;
 		// Before the DSP gets another job: its data RAM is this job's until then.
 		if (e->job.dsp->collect != NULL) {
 			e->job.dsp->collect(e->job.arg);
 		}
-		_job_finish(_dsp_job, CPU_JOBS_WORKER_DSP);
+		_job_finish(_own.dsp_job, CPU_JOBS_WORKER_DSP);
 	}
 
-	while (_first != _next && _entry(_first)->state == JOB_DONE) {
-		_entry(_first)->state = JOB_FREE;
-		_first++;
+	_table_free();
+}
+
+// Most calls find nothing finished, and leave before a register is saved.
+static inline void
+_collect(void)
+{
+	const uint32_t done = _shared.done;
+
+	if (_own.slave_seen != done || _own.dsp_running) {
+		_finished_mark(done);
 	}
 }
 
-// The oldest pending job the worker may run, marked running: its number in *number. False for none.
-static bool
-_take(uint8_t worker_bit, uint32_t *number)
+// A pending job goes to a worker.
+static inline void
+_entry_run(entry_t *e)
 {
-	for (uint32_t n = _first; n != _next; n++) {
+	e->state = JOB_RUNNING;
+	if (_dsp_may(e)) {
+		_own.dsp_pending--;
+	}
+}
+
+// The oldest pending job the worker may run, marked running: its number, or _own.next for none.
+static uint32_t
+_take(uint8_t worker_bit)
+{
+	const uint32_t next = _own.next;
+	uint32_t n = _own.oldest;
+
+	while (n != next && _entry(n)->state != JOB_PENDING) {
+		n++;
+	}
+	_own.oldest = n;
+
+	for (; n != next; n++) {
 		entry_t * const e = _entry(n);
 
 		if (e->state != JOB_PENDING || (e->job.where & worker_bit) == 0) {
@@ -171,11 +228,13 @@ _take(uint8_t worker_bit, uint32_t *number)
 		if ((worker_bit == CPU_JOB_DSP) ? (e->job.dsp == NULL) : (e->job.run == NULL)) {
 			continue;
 		}
-		e->state = JOB_RUNNING;
-		*number = n;
-		return true;
+		_entry_run(e);
+		if (n == _own.oldest) {
+			_own.oldest = n + 1;
+		}
+		break;
 	}
-	return false;
+	return n;
 }
 
 static void
@@ -189,9 +248,9 @@ _dsp_start(uint32_t number)
 	}
 	scu_dsp_program_pc_set(dsp->pc);
 
-	_dsp_job = number;
-	_dsp_running = true;
-	if (_perf) {
+	_own.dsp_job = (uint8_t)(number % CPU_JOBS_MAX);
+	_own.dsp_running = true;
+	if (_own.perf) {
 		cpu_perf_start(&_perfs[CPU_JOBS_WORKER_DSP]);
 	}
 	scu_dsp_program_start();
@@ -201,38 +260,49 @@ static void
 _slave_hand(uint32_t number)
 {
 	const entry_t * const e = _entry(number);
-	volatile slave_slot_t * const slot = &_shared.slots[_slave_handed % SLAVE_DEPTH];
+	volatile slave_slot_t * const slot = &_shared.slots[_own.slave_handed % SLAVE_DEPTH];
 
 	slot->run = e->job.run;
 	slot->arg = e->job.arg;
 	slot->arg_size = e->job.arg_size;
 
-	_slave_jobs[_slave_handed % SLAVE_DEPTH] = number;
-	_slave_handed++;
+	_own.slave_jobs[_own.slave_handed % SLAVE_DEPTH] = (uint8_t)(number % CPU_JOBS_MAX);
+	_own.slave_handed++;
 	// The slot is in memory before head counts it, and head before the notify: the cache is write-through and
 	// the CPU waits until each write is done (SH7604 hardware manual 8.4.2, p.219).
-	_shared.head = _slave_handed;
+	_shared.head = _own.slave_handed;
 
 	cpu_dual_slave_notify();
 }
 
 // Gives the DSP and the slave what they can take. The DSP first: what it runs costs neither SH-2 anything.
+static void __noinline
+_pending_give(void)
+{
+	if (_own.dsp_pending != 0 && (_own.workers & CPU_JOB_DSP) != 0 && !_own.dsp_running) {
+		_dsp_start(_take(CPU_JOB_DSP));
+	}
+
+	if ((_own.workers & CPU_JOB_SLAVE) != 0) {
+		// A slot is free once the job that was in it is seen done: the slave copied it out before it ran it.
+		while (_own.slave_handed - _own.slave_seen < SLAVE_DEPTH && _own.oldest != _own.next) {
+			const uint32_t number = _take(CPU_JOB_SLAVE);
+
+			if (number == _own.next) {
+				break;
+			}
+			_slave_hand(number);
+		}
+	}
+}
+
+// What has finished, and then what can start.
 static void
 _dispatch(void)
 {
-	uint32_t number;
-
 	_collect();
-
-	if ((_workers & CPU_JOB_DSP) != 0 && !_dsp_running && _take(CPU_JOB_DSP, &number)) {
-		_dsp_start(number);
-	}
-
-	if ((_workers & CPU_JOB_SLAVE) != 0) {
-		// A slot is free once the job that was in it is seen done: the slave copied it out before it ran it.
-		while (_slave_handed - _slave_seen < SLAVE_DEPTH && _take(CPU_JOB_SLAVE, &number)) {
-			_slave_hand(number);
-		}
+	if (_own.oldest != _own.next) {
+		_pending_give();
 	}
 }
 
@@ -241,15 +311,16 @@ _master_run(uint32_t number)
 {
 	entry_t * const e = _entry(number);
 
-	if (_perf) {
+	if (_own.perf) {
 		cpu_perf_start(&_perfs[CPU_JOBS_WORKER_MASTER]);
 	}
 	e->job.run(e->job.arg);
-	if (_perf) {
+	if (_own.perf) {
 		cpu_perf_stop(&_perfs[CPU_JOBS_WORKER_MASTER]);
 	}
 	e->state = JOB_DONE;
 	_counts[CPU_JOBS_WORKER_MASTER]++;
+	_table_free();
 }
 
 // Waits until the slave may have finished a job or the DSP has ended. The slave's notification is the master's
@@ -267,7 +338,7 @@ _idle(void)
 
 	__crash_slave_check();
 
-	if (_perf) {
+	if (_own.perf) {
 		cpu_perf_start(&_costs[CPU_JOBS_COST_MASTER_WAIT]);
 	}
 	for (;;) {
@@ -278,11 +349,11 @@ _idle(void)
 		//? The DSP's end is polled at its control port, a read on the bus the slave works through, every
 		// turn of this loop while the DSP runs. ENDI's interrupt would tell the master without it; what the
 		// polling costs the slave on the console is not measured (#602: on the native the DSP takes no time, so the polling never runs).
-		if (_dsp_running && scu_dsp_program_end()) {
+		if (_own.dsp_running && scu_dsp_program_end()) {
 			break;
 		}
 	}
-	if (_perf) {
+	if (_own.perf) {
 		cpu_perf_stop(&_costs[CPU_JOBS_COST_MASTER_WAIT]);
 	}
 	// Checked again whatever ended the wait: a slave's crash that came as the notification (#368).
@@ -293,9 +364,9 @@ _idle(void)
 static bool
 _job_live(cpu_job_id_t id)
 {
-	const uint32_t age = ((uint32_t)id - _first) & ID_MASK;
+	const uint32_t age = ((uint32_t)id - _own.first) & ID_MASK;
 
-	if (id == CPU_JOB_NONE || age >= ((_next - _first) & ID_MASK)) {
+	if (id == CPU_JOB_NONE || age >= ((_own.next - _own.first) & ID_MASK)) {
 		return false;
 	}
 	return _entry((uint32_t)id)->state != JOB_DONE;
@@ -304,16 +375,15 @@ _job_live(cpu_job_id_t id)
 void
 cpu_jobs_init(void)
 {
-	for (uint32_t i = 0; i < CPU_JOBS_MAX; i++) {
-		_entries[i].state = JOB_FREE;
-	}
-	_first = 0;
-	_next = 0;
-	_workers = CPU_JOB_ANY;
-	_slave_handed = 0;
-	_slave_seen = 0;
-	_dsp_running = false;
-	_perf = false;
+	_own.first = 0;
+	_own.next = 0;
+	_own.oldest = 0;
+	_own.workers = CPU_JOB_ANY;
+	_own.slave_handed = 0;
+	_own.slave_seen = 0;
+	_own.dsp_pending = 0;
+	_own.dsp_running = false;
+	_own.perf = false;
 
 	_shared.head = 0;
 	_shared.done = 0;
@@ -325,41 +395,44 @@ cpu_jobs_init(void)
 	cpu_dual_master_clear();
 	cpu_dual_slave_set(_slave_entry);
 
-	_started = true;
+	_own.started = true;
 }
 
 bool
 cpu_jobs_started(void)
 {
-	return _started;
+	return _own.started;
 }
 
 void
 cpu_jobs_workers_set(uint8_t workers)
 {
-	_workers = workers & CPU_JOB_ANY;
+	_own.workers = workers & CPU_JOB_ANY;
 }
 
 cpu_job_id_t
 cpu_jobs_post(const cpu_job_t *job)
 {
-	assert(_started);
+	assert(_own.started);
 	assert((job->where & CPU_JOB_ANY) != 0);
 	assert(job->run != NULL || job->dsp != NULL);
 
-	if (_next - _first == CPU_JOBS_MAX) {
+	if (_own.next - _own.first == CPU_JOBS_MAX) {
 		_collect();
-		if (_next - _first == CPU_JOBS_MAX) {
+		if (_own.next - _own.first == CPU_JOBS_MAX) {
 			return CPU_JOB_NONE;
 		}
 	}
 
-	const uint32_t number = _next;
+	const uint32_t number = _own.next;
 	entry_t * const e = _entry(number);
 
 	e->job = *job;
 	e->state = JOB_PENDING;
-	_next++;
+	if (_dsp_may(e)) {
+		_own.dsp_pending++;
+	}
+	_own.next++;
 
 	_dispatch();
 
@@ -385,22 +458,19 @@ void
 cpu_jobs_job_wait(cpu_job_id_t id)
 {
 	for (;;) {
-		uint32_t number;
-
 		_dispatch();
 		if (!_job_live(id)) {
 			return;
 		}
 		// Still pending and the master's to run too: nobody else has taken it, so the master does.
 		entry_t * const e = _entry((uint32_t)id);
-		if (e->state == JOB_PENDING && (_workers & e->job.where & CPU_JOB_MASTER) != 0 && e->job.run != NULL) {
-			e->state = JOB_RUNNING;
-			number = (uint32_t)id;
-			_master_run(number);
+		if (e->state == JOB_PENDING && (_own.workers & e->job.where & CPU_JOB_MASTER) != 0 && e->job.run != NULL) {
+			_entry_run(e);
+			_master_run((uint32_t)id);
 			continue;
 		}
 		// Nothing runs anywhere and the job is not done: no worker in use may run it.
-		assert(_slave_handed != _slave_seen || _dsp_running);
+		assert(_own.slave_handed != _own.slave_seen || _own.dsp_running);
 		_idle();
 	}
 }
@@ -409,18 +479,20 @@ void
 cpu_jobs_wait(void)
 {
 	for (;;) {
-		uint32_t number;
-
 		_dispatch();
-		if (_first == _next) {
+		if (_own.first == _own.next) {
 			return;
 		}
-		if ((_workers & CPU_JOB_MASTER) != 0 && _take(CPU_JOB_MASTER, &number)) {
-			_master_run(number);
-			continue;
+		if ((_own.workers & CPU_JOB_MASTER) != 0) {
+			const uint32_t number = _take(CPU_JOB_MASTER);
+
+			if (number != _own.next) {
+				_master_run(number);
+				continue;
+			}
 		}
 		// Nothing runs anywhere and jobs are left: no worker in use may run them.
-		assert(_slave_handed != _slave_seen || _dsp_running);
+		assert(_own.slave_handed != _own.slave_seen || _own.dsp_running);
 		_idle();
 	}
 }
@@ -433,7 +505,7 @@ cpu_jobs_perf_set(bool enabled)
 	if (enabled && !cpu_perf_counting()) {
 		cpu_perf_init();
 	}
-	_perf = enabled;
+	_own.perf = enabled;
 	_shared.perf = enabled ? 1 : 0;
 }
 
@@ -454,7 +526,7 @@ cpu_jobs_perf_clear(void)
 bool
 cpu_jobs_perf_enabled(void)
 {
-	return _perf;
+	return _own.perf;
 }
 
 const cpu_perf_t *
