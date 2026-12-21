@@ -3,10 +3,10 @@
 	Description:  How a Saturn game is laid out in time and on the disc so it starts and loads as a commercial one does:
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
-	              (#910)
-	Version:      0.1.1
+	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
+	Version:      0.2.0
 	Created:      21-12-2026
-	Modified:     21-12-2026
+	Modified:     21-12-2026 (0.2.0: the structure first, STRUCTURE.md, #921); 21-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -16,6 +16,33 @@ A game is laid out in time (what is read when) and on the disc (where it is). A 
 it draws shows a black screen while the drive works: a port's first disc read a 2.8 MB pack with one `fread` before
 its first picture, and the console showed a minute of black. Nothing here is a rule of taste: each point is a cost
 measured below or a call Janus gives.
+
+## The structure first: STRUCTURE.md
+
+A game's structure is written down before the code that loads anything, in the project's `STRUCTURE.md` (`janus new`
+puts one beside `CMakeLists.txt`, its sections ready to fill): the scenes (each one's code, resident or an overlay;
+what it reads on entering; the screen shown while it reads), the disc (the files in the order the game reads them),
+memory with no cartridge (each zone, what it holds, each scene's share once measured), the cartridge (a cache), the
+game's rules, where it stands, and the order of the work. The sections below are what fills it.
+
+- **Every piece of work has its place there.** A piece with no place gets its place written there first, then the
+  piece; a change to the structure changes the page in the same commit. Without it each piece (a start screen, a
+  load, an overlay) is decided on its own, and the next one has to guess where it goes.
+- **A session reads it before it starts**, and leaves its "Where it stands" true when it ends.
+- **A port or a decompiled game starts with a census**: run it and note what each scene reads (which data, with its
+  size) and where its own code changes scene. Nothing is sized before the census. Then a skeleton of the scenes,
+  hooked on the game's own scene changes, that loads what the game loads today, so nothing changes yet; each later
+  step moves one piece out of memory and is measured before and after.
+- **A new game writes its scenes, its disc and each zone's budget before its data is made**, and builds each scene
+  with its load and its screen from its first version.
+
+The same port built its start screen and its first load piece by piece before it had this page, and wrote the page
+afterwards; from then on each piece had its row. Two of its scene rows, as an example of what a row says:
+
+| scene | code | reads on entering | screen while it reads |
+|---|---|---|---|
+| Race | resident + the race overlay | the first course, the chosen car, the race's samples | a small LOADING with its cars |
+| During the race | resident + the race overlay | the course ahead, as the car goes; the next course at each fork | none: read in the frame's idle (`cd_read`) |
 
 **Where the numbers come from.** "Native" is `chevoz_headless` (Janus's emulator, with the console's drive model)
 and the US BIOS 1.01a; "console" is a US Model 2, through a SAROO or its own drive as said. A `//?` marks a figure
@@ -156,6 +183,8 @@ There is no published commercial norm Janus has a source for; these are the meas
 ## Checklist
 
 **A new game:**
+- [ ] `STRUCTURE.md` filled (the scenes, the disc, each zone's budget) before the code that loads; every piece of
+  work after it has its row there.
 - [ ] The program (`A.BIN`) holds the resident core and the first screen's data; its size is known and under ~630 KB
   (the native's figure; the console's is #915).
 - [ ] `main()` shows a screen before the first file read; no black screen at any load.
@@ -169,6 +198,8 @@ There is no published commercial norm Janus has a source for; these are the meas
 - [ ] The section 8 numbers measured on the native, then on the console's own drive from a CD-R.
 
 **A port**, after the order in [porting.md](porting.md) has it running:
+- [ ] The census of what each scene reads, and where the game changes scene, in `STRUCTURE.md` before anything is
+  sized; then the scenes' skeleton, loading what the game loads today.
 - [ ] Find where the original loads everything at start (one big read, records built at load) and split it per mode.
 - [ ] Move its file reads off `fread` onto long reads; time each load before and after.
 - [ ] Put a screen up before the first read, and a moving one over every load over a second.

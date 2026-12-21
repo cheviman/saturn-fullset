@@ -1,0 +1,111 @@
+<!--
+	STRUCTURE.md: @JANUS_TITLE@'s structure, as a commercial Saturn game's. janus new wrote it from Janus's template
+	(#921); why each section is there is in .claude/skills/janus/reference/game-structure.md. Replace each <...> with
+	the game's own and keep the sections.
+-->
+
+# @JANUS_TITLE@ on the Saturn: the structure
+
+This page is the base every piece of the game follows: how a commercial Saturn game is built
+([game-structure.md](.claude/skills/janus/reference/game-structure.md)), laid on this game. It is written before the
+code that loads anything, and read before any piece of work starts. A piece of work goes in its place here; a piece
+that has no place here gets its place written here first, so no one has to guess. A figure not measured yet says
+"to measure", and its measure comes before the piece that depends on it.
+
+The case that binds is the console with no cartridge: 2 MB of work RAM (1 MB high, 1 MB low), one 2x drive (150
+sectors, about 300 KB, a second), and <what the game reads from the disc during play, or "nothing during play">.
+With a cartridge the structure is the same and the cartridge is a cache.
+
+## The scenes
+
+The game is a chain of scenes: the boot, the title, each menu, each mode, each level, what is read during play. Each
+one has its code (resident, or an overlay loaded into the overlay region), its data in memory, what it reads on
+entering, and the screen shown while it reads. No scene holds the whole game.
+
+| scene | code: resident or an overlay | what it reads on entering | the screen shown while it reads |
+|---|---|---|---|
+| **The boot** | resident: the program, `A.BIN` | `A.BIN`, read whole by the BIOS (and `LWRAM.BIN` before `main()`, if the program has low work RAM sections) | the BIOS's logo, then <the first screen, from data in the program> |
+| **<scene>** | <resident, or resident + `<NAME>.OVL`> | <its files, with their sizes> | <a screen that moves, or a fade if it takes under a second> |
+| **<scene>** | | | |
+| **During <play>** | <resident + `<NAME>.OVL`> | <what is read as the game goes: `cd_read`, in the frame's idle> | none: the game keeps drawing |
+
+What decides when a scene changes: <the game's own code, the function or the state that changes it>. The change
+loads what the next scene needs behind its screen, and gives the game control again once that is in memory.
+
+## The disc
+
+The files in the order the game reads them, each read whole with one command (`cd_block_sectors_read()`, `fs_load()`
+for a packed one, `cd_read` during play), never `fread()` for big data; one file per load. Every file is made on the
+PC at build time, ready to use: big-endian, aligned, in the formats VRAM, colour RAM and the SCSP take. The console
+parses nothing and builds nothing. How to name the files so the disc holds them in this order, and when packing pays:
+[game-structure.md](.claude/skills/janus/reference/game-structure.md), sections 4 and 5.
+
+| order | file | size | read by | what it holds | made by |
+|---|---|---:|---|---|---|
+| 1 | `A.BIN` | <size> | the BIOS, at power-on | the resident code and the first screen's data | `saturn_add_disc` |
+| 2 | `<FOLDER/00NAME.BIN>` | <size> | <scene> | <what> | <the tool that makes it> |
+| | | | | | |
+
+## Memory with no cartridge
+
+Every scene fits here. Each scene's share of each zone is written once it is measured (the heaps with
+`mm_stats_walk`, VDP1 VRAM with `sprite_vram_free_get`, sound RAM with `scsp_sound_free_get`). A scene that doesn't
+fit is rebuilt (less in memory, more read), never handed the cartridge.
+
+| zone | size | what it holds | <scene> | <scene> |
+|---|---:|---|---:|---:|
+| High work RAM | 1 MB | the program (`A.BIN`, from `0x06004000`), the stacks, `malloc`'s heap: <the overlay region if it is here, the game's state, the data every scene shares> | to measure | to measure |
+| Low work RAM | 1 MB | `lwram_malloc`'s heap: <data on its way to VRAM, read buffers, the loading screen while it is up>; a 16-bit bus the SCU's DMA doesn't reach, so no hot code and no DMA source | | |
+| VDP1 VRAM | 512 KB | the command table, <the sprites> | | |
+| VDP2 VRAM | 512 KB | <the planes' tiles and maps> | | |
+| Colour RAM | 4 KB | <the palettes> | | |
+| Sound RAM | 512 KB | the sound driver, <the scene's samples and music> | | |
+
+## The cartridge
+
+A cache, never a need: the same scenes and the same reads, and each file read once is kept in the cartridge
+(`dram_cart_heap_present()`, `dram_cart_malloc()`), so the next time it is copied, not read. <What the game keeps
+there first, and what that frees: the drive during play, a scene's load.>
+
+## The rules
+
+1. A scene loads only what it needs, behind its own screen. Nothing loads the whole game.
+2. `main()` puts a screen up from data in the program before the first read. A wait over a second shows a screen
+   that moves; a black screen is never a loading screen.
+3. A file is read whole with one command; the reads during play happen in the frame's idle; one CPU drives the
+   drive.
+4. The data on the disc is as the game uses it, made on the PC.
+5. Every scene fits without the cartridge; with one, the game only loads faster.
+6. Each scene is measured: the time to enter it, its share of each zone, its frame time; on the emulator first, then
+   on the console's own drive from a CD-R, with and without the cartridge.
+7. A piece of work with no place in this page gets its place written here first; a change to the structure changes
+   this page in the same commit.
+8. <The game's own: for a port, its logic unchanged by every load (a load adds frames of the loading screen, never
+   changes the game's), and the comparison that proves it.>
+
+## Where it stands (<DD-MM-YYYY>)
+
+| piece | state |
+|---|---|
+| This page | <written; the census done, or to do> |
+| The boot and the first screen | <to do, or done (its commit)> |
+| <piece> | <to do, to measure, done (its commit), or the issue it waits on> |
+
+## The order
+
+**A port, or a decompiled game** (it runs on Janus, loading as it did where it came from):
+
+1. **The census.** Run the game and note what each scene reads (which pieces of its data, with their sizes) and
+   where its own code changes scene. Its table goes in The scenes. Nothing is sized before it.
+2. **The scenes' skeleton.** The table of scenes in code, hooked on the game's own scene changes, each with its load
+   and its screen. At first every scene loads what the game loads today and nothing leaves memory, so the game is
+   as it was; each later step takes one piece out.
+3. **One piece at a time out of memory**, each measured before and after, with its row here updated: the data split
+   per scene and made on the PC ready to use; the code per mode in overlays; what play needs later read during play
+   with `cd_read`. Then the run with no cartridge from the start to the end.
+
+**A new game:**
+
+1. **The scenes, the disc and each zone's budget**, written here before the data is made.
+2. **The boot and the first screen**: a small program, and a screen before the first read.
+3. **Each scene built with its load and its screen** from its first version, and measured as it is built.

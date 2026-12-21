@@ -2,10 +2,10 @@
 	Name:         porting.md
 	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
 	              assets, the files on the disc and how a port is checked (#52)
-	Version:      0.1.1
+	Version:      0.1.2
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.1: step 5, the start and the loads as a Saturn game's; fs_load reads packed files
-	              only, #910); 17-12-2026
+	Modified:     21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
+	              and the loads as a Saturn game's; fs_load reads packed files only, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -26,8 +26,9 @@ libraries' code are not material to read or copy.
    after each move.
 5. **Then lay out its start and its loads as a Saturn game's** ([game-structure.md](game-structure.md)): a game
    from another platform often reads everything at start, which on a 2x drive is a black screen for seconds or
-   minutes. A small first program, a screen before the first read, long reads instead of `fread`, a load per mode,
-   each load timed before and after.
+   minutes. First its `STRUCTURE.md`: the census of what each scene reads, and the scenes' skeleton loading what the
+   game loads today; then, one piece at a time, a small first program, a screen before the first read, long reads
+   instead of `fread`, a load per mode, each load timed before and after.
 
 ## From SGL (Sega's library)
 
