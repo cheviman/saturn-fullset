@@ -4,7 +4,7 @@ Name:         driver_paths.py
 Description:  Builds sdk/tests/driver_paths and runs its two discs on the emulator (#931): every driver path cut for speed
               must leave what the code it replaced leaves, over every case, and take fewer cycles a call; the control,
               whose new paths are broken copies, must fail every path.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
 Modified:     21-12-2026
 Author:       Sebastian Toyos
@@ -41,7 +41,7 @@ VDP2_VRAM_SIZE = 0x80000
 FRAMES = 1000
 
 # The paths, in main.c's order.
-PATHS = ("area purge",)
+PATHS = ("area purge", "VDP1 preamble", "perf count")
 
 
 def define(text, name):
