@@ -288,16 +288,17 @@ extern void fix16_vec2_normalized(const fix16_vec2_t * __restrict v0, fix16_vec2
 ///
 /// @details As fix16_vec3_normalize_table_newton2 (fix16_vec3.h): the vector scaled into [16.0, 32.0), a guess of
 /// 1 / length from the same table of 88 entries indexed by the scaled squared length S >> 21 (a 2-vector's S is in
-/// [2^24, 2^27): indices 8 to 63), two Newton steps with multiplications only, no square root loop and no DIVU.
+/// [2^24, 2^27): indices 8 to 63), two Newton steps with multiplications only, no square root and no DIVU.
 ///
 /// Its error against the exact unit vector (worked out in Python with exact integers, sdk/tests/fix16_vec_newton.py):
 /// each component within 0.77 steps, from half a step of rounding, 0.17 steps of the guess and the steps, 0.09 of
 /// the scale and 0.01 of the other cuts; the unit vector's length within 0.88 steps of 1.0. Measured over the
 /// test's 375 vectors: 0.52 steps and 0.62, the exact one's 0.51 and 0.60.
 ///
-/// Its cost on the native (fix16_vec_newton.py, 10-12-2026, passes interleaved, the option faster in every pair):
-/// 130 cycles a unit vector against the exact one's 381 for vectors already in [16.0, 32.0), 182 against 432 over
-/// every scale of fix16, the call taken out (180 and 434, 265 and 517 before #627's scale by products).
+/// Its cost on the native (fix16_vec_newton.py, 21-12-2026, passes interleaved, the option faster in every pair):
+/// 131 cycles a unit vector against the exact one's 154 for vectors already in [16.0, 32.0), 167 against 187 over
+/// every scale of fix16, the call taken out and the exact one's division not charged, as fix16_vec3.h says. Before
+/// #927 the exact one took 381 and 432 against 130 and 182.
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
 ///

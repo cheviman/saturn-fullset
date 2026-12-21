@@ -27,17 +27,9 @@
 static inline bool __always_inline
 _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, __fix16_vec_scale_t *scale)
 {
-    uint32_t largest = __fix16_vec_magnitude(v0->x);
-    const uint32_t y = __fix16_vec_magnitude(v0->y);
-    const uint32_t z = __fix16_vec_magnitude(v0->z);
-
-    if (y > largest) {
-        largest = y;
-    }
-
-    if (z > largest) {
-        largest = z;
-    }
+    /* The OR has the largest magnitude's highest bit, all the scale needs (#927, __fix16_vec_scale_get). */
+    const uint32_t largest = __fix16_vec_magnitude(v0->x) | __fix16_vec_magnitude(v0->y) |
+        __fix16_vec_magnitude(v0->z);
 
     if (largest == 0) {
         return false;
@@ -67,28 +59,29 @@ _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, __fix16_vec_scale_t *s
  * place: the end needs the scaled components, and a copy of itself scaled by a power of two has the same
  * direction. The zero vector stays the zero vector and starts no division; any other one comes out of the first
  * half with its largest component at 16.0 or more, so the second half tells them apart by the vector alone. */
-static inline void __always_inline
-_vec3_unit_start(fix16_vec3_t *v0)
+static inline bool __always_inline
+_vec3_unit_start(const fix16_vec3_t *v0, fix16_vec3_t *result)
 {
     __fix16_vec_scale_t scale;
 
-    /* In place: _vec3_scale reads each component before it writes it. */
-    if (!_vec3_scale(v0, v0, &scale)) {
-        return;
+    /* In place too: _vec3_scale reads each component before it writes it. */
+    if (!_vec3_scale(v0, result, &scale)) {
+        fix16_vec3_zero(result);
+
+        return false;
     }
 
-    const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(v0));
+    const fix16_t length = __fix16_vec_sqrt(fix16_vec3_inline_dot(result, result));
 
     __fix16_vec_reciprocal_start(length);
+
+    return true;
 }
 
+/* The second half, for a vector the first one started a division for. */
 static inline void __always_inline
 _vec3_unit_end(fix16_vec3_t *v0)
 {
-    if ((v0->x == 0) && (v0->y == 0) && (v0->z == 0)) {
-        return;
-    }
-
     const int32_t reciprocal = __fix16_vec_reciprocal_get();
 
     v0->x = __fix16_vec_unit_component(v0->x, reciprocal);
@@ -99,57 +92,61 @@ _vec3_unit_end(fix16_vec3_t *v0)
 void
 fix16_vec3_normalize(fix16_vec3_t *v0)
 {
-    _vec3_unit_start(v0);
-    _vec3_unit_end(v0);
+    if (_vec3_unit_start(v0, v0)) {
+        _vec3_unit_end(v0);
+    }
 }
 
 void
 fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result)
 {
-    *result = *v0;
-
-    _vec3_unit_start(result);
-    _vec3_unit_end(result);
+    if (_vec3_unit_start(v0, result)) {
+        _vec3_unit_end(result);
+    }
 }
 
 void
 fix16_vec3_normalize_start(fix16_vec3_t *v0)
 {
-    _vec3_unit_start(v0);
+    (void)_vec3_unit_start(v0, v0);
 }
 
 void
 fix16_vec3_normalize_end(fix16_vec3_t *v0)
 {
-    _vec3_unit_end(v0);
+    if ((v0->x | v0->y | v0->z) != 0) {
+        _vec3_unit_end(v0);
+    }
 }
 
 /* #588: the option beside the exact unit vector, the same scale and components with the reciprocal from
- * fix16_vec-internal.h's table and two Newton steps instead of fix16_sqrt's loop and the DIVU. In place, as
+ * fix16_vec-internal.h's table and two Newton steps instead of the exact root and the DIVU. In place, as
  * _vec3_unit_start: _vec3_scale reads each component before it writes it. The zero vector stays the zero vector. */
 static inline void __always_inline
-_vec3_unit_table_newton2(fix16_vec3_t *v0)
+_vec3_unit_table_newton2(const fix16_vec3_t *v0, fix16_vec3_t *result)
 {
     __fix16_vec_scale_t scale;
 
-    if (!_vec3_scale(v0, v0, &scale)) {
+    if (!_vec3_scale(v0, result, &scale)) {
+        fix16_vec3_zero(result);
+
         return;
     }
 
-    const int32_t reciprocal = __fix16_vec_reciprocal_newton(fix16_vec3_sqr_length(v0),
+    const int32_t reciprocal = __fix16_vec_reciprocal_newton(fix16_vec3_inline_dot(result, result),
         __fix16_vec_newton_table, FIX16_VEC_NEWTON_STEPS);
 
-    v0->x = __fix16_vec_unit_component(v0->x, reciprocal);
-    v0->y = __fix16_vec_unit_component(v0->y, reciprocal);
-    v0->z = __fix16_vec_unit_component(v0->z, reciprocal);
+    result->x = __fix16_vec_unit_component(result->x, reciprocal);
+    result->y = __fix16_vec_unit_component(result->y, reciprocal);
+    result->z = __fix16_vec_unit_component(result->z, reciprocal);
 }
 
 //ok, 09-12-2026
 void
 fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0)
 {
-    _vec3_unit_table_newton2(v0);
+    _vec3_unit_table_newton2(v0, v0);
 }
 
 //ok, 09-12-2026
@@ -157,9 +154,7 @@ void
 fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result)
 {
-    *result = *v0;
-
-    _vec3_unit_table_newton2(result);
+    _vec3_unit_table_newton2(v0, result);
 }
 
 fix16_t
@@ -173,7 +168,7 @@ fix16_vec3_length(const fix16_vec3_t *v0)
     }
 
     /* Under 2^21.8: the scaled vector's largest component is under 32.0, so its length under 32 * sqrt(3). */
-    const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(&scaled));
+    const fix16_t length = __fix16_vec_sqrt(fix16_vec3_inline_dot(&scaled, &scaled));
 
     return __fix16_vec_length_unscaled(length, &scale);
 }
@@ -181,26 +176,8 @@ fix16_vec3_length(const fix16_vec3_t *v0)
 fix16_t
 fix16_vec3_sqr_length(const fix16_vec3_t *v0)
 {
-    const fix16_vec3_t v0_shifted = {
-        .x = v0->x,
-        .y = v0->y,
-        .z = v0->z
-    };
-
-    const fix16_vec3_t *v0_p1 = &v0_shifted;
-    const fix16_vec3_t *v0_p2 = &v0_shifted;
-
-    cpu_instr_clrmac();
-    cpu_instr_macl(&v0_p1, &v0_p2);
-    cpu_instr_macl(&v0_p1, &v0_p2);
-    cpu_instr_macl(&v0_p1, &v0_p2);
-
-    const fix16_t mach = cpu_instr_sts_mach();
-    const fix16_t macl = cpu_instr_sts_macl();
-
-    const fix16_t length = cpu_instr_xtrct(mach, macl);
-
-    return length;
+    /* mac.l reads both its operands through v0 (#927: libyaul's took them from a copy on the stack). */
+    return fix16_vec3_inline_dot(v0, v0);
 }
 
 fix16_t
