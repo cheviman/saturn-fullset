@@ -5,9 +5,9 @@
  *                  takes the block back and reads a file from the SD; on the native (no SAROO) it checks Janus's
  *                  refusal, track 1 against the disc's own TOC and the block's off and on. It leaves a record in VDP2
  *                  VRAM, which sdk/tests/saroo_cd.py reads, and the same words on screen for the run sheet's photo.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      20-12-2026
- *    Modified:     20-12-2026
+ *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The paths, the steps, the waits, the file and the record are in saroo_cd_test.h.
@@ -20,7 +20,7 @@
 
 #include "saroo_cd_test.h"
 
-#define VERSION			"saroo_cd 0.1.0 (#902)"
+#define VERSION			"saroo_cd 0.1.1 (#903)"
 
 #define RECORD			((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + SC_RECORD_OFFSET))
 
@@ -75,12 +75,16 @@ _record_copy(void)
 	}
 }
 
-// What has been measured goes to VRAM before every step, so a step that never returns still leaves the ones before
-// it in the dump, and the screen says which step it is.
+static void _page(void);
+
+// What has been measured goes to VRAM and to the page before every step, so a step that never returns still leaves
+// the ones before it in the dump and on screen, and the screen says which step it is: the console run that stopped
+// at B showed only the step (saroo_cd 0.1.0, #903).
 static void
 _step(const char *what)
 {
 	_record_copy();
+	_page();
 	dbgio_printf(AT(STEP_ROW, 1) "step %-34s", what);
 	dbgio_flush();
 	vdp2_sync();
@@ -255,6 +259,7 @@ _path_console(void)
 	_record[SC_W_B_RET] = _ret(saroo_cd_block_saroo());
 	_record[SC_W_B_FIELDS] = _fields - b_start;
 	_record[SC_W_B_CTRL] = MEMORY_READ(16, SAROO_CTRL_ADDR);
+	_record[SC_W_B_HIRQ] = MEMORY_READ(16, CD_BLOCK(SC_HIRQ));
 
 	_step("F1: the file, from the SD again");
 	_file_read(SC_W_F1);
@@ -368,8 +373,9 @@ _page(void)
 		dbgio_printf(AT(12, 1) "    track %08lX", (unsigned long)_record[SC_W_P_TRACK_END]);
 		dbgio_printf(AT(13, 1) " S  %08lX status %08lX", (unsigned long)_record[SC_W_S_RET],
 		    (unsigned long)_record[SC_W_S_STATUS]);
-		dbgio_printf(AT(14, 1) " B  %08lX %lu f ctrl %04lX", (unsigned long)_record[SC_W_B_RET],
-		    (unsigned long)_record[SC_W_B_FIELDS], (unsigned long)_record[SC_W_B_CTRL]);
+		dbgio_printf(AT(14, 1) " B  %08lX %lu f ctrl %04lX h %04lX", (unsigned long)_record[SC_W_B_RET],
+		    (unsigned long)_record[SC_W_B_FIELDS], (unsigned long)_record[SC_W_B_CTRL],
+		    (unsigned long)_record[SC_W_B_HIRQ]);
 		_page_file(15, "F1", SC_W_F1);
 	} else {
 		dbgio_printf(AT(3, 1) " N  %08lX %08lX", (unsigned long)_record[SC_W_N_CONSOLE_RET],

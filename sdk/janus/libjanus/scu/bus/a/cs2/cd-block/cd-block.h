@@ -68,8 +68,8 @@ extern bool cd_block_initialized(void);
  *
  * Janus uses them for a SAROO's switch to the console's own drive and back (saroo.h).
  */
-/// @brief Returned by cd_block_on() when the block shows no signature, its drive doesn't settle or Auth Device doesn't
-/// end, in its bound.
+/// @brief Returned by cd_block_on() when the block shows no signature, raises no CMOK, its drive doesn't settle or
+/// Auth Device doesn't end, in its bound.
 #define CD_BLOCK_ERROR_TIMEOUT		(-0x110)
 
 /// @brief Holds the CD block: the SMPC's CDOFF.
@@ -87,20 +87,21 @@ extern void cd_block_off(void);
 
 /**
  * Brings the CD block up and waits until it can read: when its registers read FFFF (held by CDOFF), the SMPC's CDON
- * and a wait for its signature; then cd_block_init(), and Get Status until the drive is no longer busy, seeking or
- * retrying; then, after a CDON, Auth Device (E0H) and the drive's wait again, so data sectors reach the filters as
- * after the BIOS's boot (#651). The disc's type is cd_block_cmd_auth_check()'s after it (an audio CD's is 1). A
- * block that already runs only gets cd_block_init() and the wait for its drive: CDON changes nothing on it (#280),
- * and it kept its disc's authentication.
+ * and a wait for its signature; then a wait for CMOK, bounded (cd_block_init() waits for it with none),
+ * cd_block_init(), and Get Status until the drive is no longer busy, seeking or retrying; then, after a CDON, Auth
+ * Device (E0H) and the drive's wait again, so data sectors reach the filters as after the BIOS's boot (#651). The
+ * disc's type is cd_block_cmd_auth_check()'s after it (an audio CD's is 1). A block that already runs only gets the
+ * wait for CMOK, cd_block_init() and the wait for its drive: CDON changes nothing on it (#280), and it kept its disc's
+ * authentication.
  *
  * It takes about 8 s with an original disc on the console: the drive paused 184-190 fields after CDON and Auth
  * Device ended 268-283 fields after it was sent (#651). //? With an audio CD, with no disc and with the tray open,
  * not measured on the console (#902's run sheet asks it).
  */
 /// @return 0 when the drive settled with a disc (PAUSE or STANDBY, or PLAY or SCAN on a block that was up and
-///  playing), -CD_STATUS_NO_DISC or -CD_STATUS_OPEN when it has none, CD_BLOCK_ERROR_TIMEOUT when the signature, the
-///  drive or Auth Device didn't come in their bound, -1 when the block stayed busy to a command, or another negative
-///  CD block status (-CD_STATUS_REJECT for a refused one).
+///  playing), -CD_STATUS_NO_DISC or -CD_STATUS_OPEN when it has none, CD_BLOCK_ERROR_TIMEOUT when the signature,
+///  CMOK, the drive or Auth Device didn't come in their bound, -1 when the block stayed busy to a command, or another
+///  negative CD block status (-CD_STATUS_REJECT for a refused one).
 /// @chip SMPC (CDON), CD block (CR1-CR4, HIRQ; Get Status, Auth Device), VDP2 (TVSTAT, the fields counted)
 ///
 /// ### Example

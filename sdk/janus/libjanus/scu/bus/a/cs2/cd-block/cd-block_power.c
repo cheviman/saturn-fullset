@@ -3,9 +3,9 @@
  *    Description:  The CD block off and on (#902): the SMPC's CDOFF holds it, CDON lets it come up from its power-on
  *                  state, and cd_block_on() waits until the block answers, its drive settles and the disc is
  *                  authenticated again, so a program can read or play right after. A SAROO's switch to the console's own drive goes through them (saroo.c).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      20-12-2026
- *    Modified:     20-12-2026
+ *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -37,6 +37,12 @@
  * CD, not measured (#902's run sheet). */
 #define SIGNATURE_FIELDS_MAX	300U
 #define DRIVE_FIELDS_MAX	900U
+
+/* CMOK, which cd_block_init() waits for with no bound: up with the signature after CDON (HIRQ 0BE1, #280), and on a
+ * running block once its last command is answered. A SAROO's is down after the console's block had commands and comes
+ * back with the Get Status saroo_cd_block_saroo() sends (saroo.c). The bound is the signature's: a guard against a
+ * block that never answers, so cd_block_on() returns instead of hanging (the console run stopped there, #903). */
+#define CMOK_FIELDS_MAX		300U
 
 /* A block that came up from CDON has forgotten the disc's authentication: on the console's own block a read after
  * CDON got no data sector, twice, until Auth Device (E0H), and 16 after it (sdk/tests/cd_auth 0.1.1, #651); the
@@ -78,6 +84,20 @@ _signature_wait(void)
 {
 	for (uint32_t fields = 0; !_signature(); fields++) {
 		if (fields >= SIGNATURE_FIELDS_MAX) {
+			return CD_BLOCK_ERROR_TIMEOUT;
+		}
+
+		vdp2_tvmd_vblank_in_next_wait(1);
+	}
+
+	return 0;
+}
+
+static int
+_cmok_wait(void)
+{
+	for (uint32_t fields = 0; (MEMORY_READ(16, CD_BLOCK(HIRQ)) & CMOK) == 0; fields++) {
+		if (fields >= CMOK_FIELDS_MAX) {
 			return CD_BLOCK_ERROR_TIMEOUT;
 		}
 
@@ -164,9 +184,13 @@ cd_block_on(void)
 		}
 	}
 
-	int ret = cd_block_init();
+	int ret = _cmok_wait();
 
 	if (ret != 0) {
+		return ret;
+	}
+
+	if ((ret = cd_block_init()) != 0) {
 		return _negative(ret);
 	}
 

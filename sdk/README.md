@@ -2055,15 +2055,19 @@ between them (#902), from [`saroo.h`](janus/libjanus/scu/bus/a/cs2/saroo/saroo.h
 - `int saroo_cd_block_console(void)`: clears bit 15 of the SAROO's control register (0x25897004), which hands the
   A-bus's CD block, and the CD audio into the SCSP, to the console's own block, and keeps the register's other bits,
   so the 4 MB RAM cartridge on CS0 stays as it is; then `cd_block_on()`.
-- `int saroo_cd_block_saroo(void)`: `cd_block_off()` on the console's block, bit 15 set again, then `cd_block_on()`
-  on the SAROO's block, which saw every command sent meanwhile.
+- `int saroo_cd_block_saroo(void)`: `cd_block_off()` on the console's block, bit 15 set again, a Get Status written
+  straight to CR1-CR4 when the SAROO's CMOK is down, then `cd_block_on()` on the SAROO's block. The SAROO's FPGA
+  clears its own HIRQ on every write the console's block gets and its microcontroller drops those commands, so its
+  CMOK stays down until a command is answered: without the Get Status `cd_block_init()` waited for it forever, and the
+  console run stopped there after the music CD had played (#903).
 - Both return `SAROO_ERROR_ABSENT` with no SAROO in the slot, and touch nothing then; else `cd_block_on()`'s return.
 - `void cd_block_off(void)` and `int cd_block_on(void)`
   ([`cd-block.h`](janus/libjanus/scu/bus/a/cs2/cd-block/cd-block.h)): CDOFF holds the block; `cd_block_on()` sends
   CDON when the block reads held (FFFF), waits for its signature, runs `cd_block_init()`, waits until the drive
   settles, and after a CDON runs Auth Device (E0H) again: a block that came up from CDON gives no data sector until
-  then (measured on the console, #651). It returns 0, `-CD_STATUS_NO_DISC` or `-CD_STATUS_OPEN` with no disc, or
-  `CD_BLOCK_ERROR_TIMEOUT` when the block, the drive or Auth Device didn't come in their bounds. With an original
+  then (measured on the console, #651). It waits for CMOK, bounded, before `cd_block_init()`, which waits for it with
+  none. It returns 0, `-CD_STATUS_NO_DISC` or `-CD_STATUS_OPEN` with no disc, or `CD_BLOCK_ERROR_TIMEOUT` when the
+  block, CMOK, the drive or Auth Device didn't come in their bounds. With an original
   disc the console took about 8 s (#651).
 
 The facts come from the SAROO's own source, tpunix/SAROO (`Firm_Saturn/main.h` and `cdblock.c`, `FPGA/SSMaster.v`,
@@ -2092,10 +2096,13 @@ file `PATTERN.BIN` (64 KB of a known pattern) and an audio track 2. On the nativ
 data, track 2 audio); `cd_block_cdda_play(0, ...)` out of range, `(1, ...)` refused as data, `(2, ...)` plays;
 `cd_block_off()` leaves CR1-CR4 and HIRQ at FFFF; `cd_block_on()` brings the block back with its drive at PAUSE or
 STANDBY, a second `cd_block_on()` with the block up returns 0, and the file reads again after it. On the native
-(saturn-chevoz 9c0e5bd, the console's drive, US BIOS 1.01a, 20-12-2026) every check holds: the first PLAY 2 fields
-after the play, `cd_block_on()` back in 305 fields with the drive at PAUSE on FAD 150, the second in 1 field. Its
-control: without the Auth Device after CDON, the file read after `cd_block_on()` never ended. An audio CD's track 1
-itself is the console's to show: the native can't change its disc while it runs (cheviman/saturn-chevoz#299).
+(saturn-chevoz 9c0e5bd, the console's drive, US BIOS 1.01a, 21-12-2026, saroo_cd 0.1.1) every check holds: the
+first PLAY 1 field after the play (2 in 0.1.0, which drew the page less often), `cd_block_on()` back in 305 fields
+with the drive at PAUSE on FAD 150, the second in 1 field. Its control: without the Auth Device after CDON, the file
+read after `cd_block_on()` never ended. An audio CD's track 1 itself is the console's to show: the native can't change
+its disc while it runs (cheviman/saturn-chevoz#299). On the console (US Model 2, SAROO, 21-12-2026, saroo_cd 0.1.0)
+track 1 of a music CD was heard, and the run stopped in `saroo_cd_block_saroo()`; 0.1.1 has the Get Status that stop
+called for, and its console run is #903's.
 
 ```
 python3 sdk/tests/saroo_cd.py build/sdk
@@ -2111,18 +2118,19 @@ The console's run sheet (#902):
 	```
 
 2. A US Model 2 with the SAROO in the cartridge slot, a music CD in the console's own drive, lid closed.
-3. Start saroo_cd from the SAROO's menu. The back screen is blue while the steps run and the line near the bottom
-	names the step; track 1 plays for 15 seconds (it must be heard), then stops.
+3. Start saroo_cd from the SAROO's menu. The back screen is blue while the steps run, the page fills in as each
+	step ends and the line near the bottom names the step running; track 1 plays for 15 seconds (it must be heard),
+	then stops. If the screen stays blue on one step, photograph it: the page shows every step before it.
 4. When the back screen turns grey the steps are done: photograph the whole page.
 5. What the page should read: `ID 5253 detect 1 path 1`; `ctrl B000` and `P0 FFFFFEFE` (the SAROO's disc's track 1
 	is data); `F0` and `F1` `00010000 bad 00000000 0902C0DE`; `C 00000000` with `ctrl 3000` and a status of 01 or
 	02 (PAUSE, STANDBY); `T 00000000` with `t1` beginning 01, not 41 (audio); `P 00000000`, a play value that is
-	not FFFFFFFE and a first status beginning 03 (PLAY); `S 00000000`; `B 00000000` with `ctrl B000`;
-	`done 53524344`. The control register's values are those #234 read.
+	not FFFFFFFE and a first status beginning 03 (PLAY); `S 00000000`; `B 00000000` with `ctrl B000` and an `h`
+	(HIRQ) whose last digit is odd (CMOK up); `done 53524344`. The control register's values are those #234 read.
 6. Two more runs if there is time: with the drive empty `C` reads FFFFFFF9 (no disc) or FFFFFFFA (tray open), `T`,
 	`P` and `S` stay FFFFFFFF, and `B` and `F1` still run; with a game disc in the drive `P` reads FFFFFEFE (its
 	track 1 is data).
-7. The photos go to #902.
+7. The photos go to #903.
 
 ### The CD block's registers, asked of the console
 

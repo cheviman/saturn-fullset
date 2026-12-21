@@ -4,9 +4,9 @@ Name:         saroo_cd.py
 Description:  Builds sdk/tests/saroo_cd and runs its disc on the emulator (#902): the SAROO's switch to the console's
               own drive and an audio CD's track 1. On the native path it judges the refusals, the file read and the
               CD block's own answers; on the SAROO path it prints every step's words for the run sheet.
-Version:      0.1.0
+Version:      0.1.1
 Created:      20-12-2026
-Modified:     20-12-2026
+Modified:     21-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#902): the disc is the one source of the run sheet (saroo_cd_test.h), and the console's
@@ -199,7 +199,7 @@ def print_console(h):
 	print(f"S  cd_block_cdda_stop(): {ret_text(h, r[h['SC_W_S_RET']])}, Get Status "
 		f"{status_text(h, r[h['SC_W_S_STATUS']])}")
 	print(f"B  saroo_cd_block_saroo(): {ret_text(h, r[h['SC_W_B_RET']])}, {ft(h, r[h['SC_W_B_FIELDS']])}, control "
-		f"0x{r[h['SC_W_B_CTRL']]:04X}")
+		f"0x{r[h['SC_W_B_CTRL']]:04X}, HIRQ 0x{r[h['SC_W_B_HIRQ']]:04X}")
 	print(f"F1 {file_text(h, h['SC_W_F1'])}")
 
 
