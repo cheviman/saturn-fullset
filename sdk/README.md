@@ -3768,7 +3768,7 @@ In C, `#include <mm/overlay.h>`, and `overlay_load("NAME")` reads the file into 
 `OVERLAY_ERROR_UNKNOWN` (no overlay of that name), `OVERLAY_ERROR_SIZE`, `OVERLAY_ERROR_HEADER`, `OVERLAY_ERROR_BUILD`
 (the file is another build's: a stale disc), `OVERLAY_ERROR_CRC`, or the CD's own error. After an error no overlay is
 loaded. `overlay_loaded()` gives the loaded overlay's name, or NULL. The load blocks until the file is read; one in
-the background, with `cd_read` (#715), is for later.
+the background, with `cd_read` (#715), is #908.
 
 Loading the overlay that is already in the region reads nothing, so its data keeps what the calls before left; loading
 it again after another one reads it from the disc again, so its data and zeroed data are the file's again, as at its

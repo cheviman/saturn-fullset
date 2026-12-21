@@ -13007,7 +13007,7 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   link, with saturn.cmake's message and ld's. The control: the same disc with ALPHA's index, a byte of BETA's code and
   a byte of GAMMA's build id changed, whose loads give -770, -772, -771 and -770 (header, CRC, build id, header).
 - `//?` **Not measured:** the console (#905's run sheet: US Model 2, SAROO); a load's time, which is the CD's
-  (`cd_block_sectors_read`); a load in the background, with `cd_read` (#715), which waits for that to be merged.
+  (`cd_block_sectors_read`); a load in the background, with `cd_read` (#715, merged since): #908.
 
 ## Hardware on the bench
 
