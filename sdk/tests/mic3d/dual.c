@@ -123,7 +123,7 @@ static uint32_t _frame_costs[DUAL_COSTS_WORDS];
 // for libmic3d's jobs (slave.c posts them with no out).
 #define DUAL_PURGE_REPS		64
 #define DUAL_SCREEN_POINT_BYTES	4
-#define DUAL_Z_VALUE_BYTES	2
+#define DUAL_DEPTH_VALUE_BYTES	4
 #define DUAL_COLOR_BYTES	2
 
 static uint32_t
@@ -131,14 +131,14 @@ _purge_time(void)
 {
 	cpu_perf_t perf;
 	uint8_t * const screen = _screen_points.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_SCREEN_POINT_BYTES;
-	uint8_t * const z = _z_values.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_Z_VALUE_BYTES;
+	uint8_t * const depth = _depth_values.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_DEPTH_VALUE_BYTES;
 	uint8_t * const colors = _colors.pool + (DUAL_POINTS - DUAL_SLAVE_POINTS) * DUAL_COLOR_BYTES;
 
 	cpu_perf_clear(&perf);
 	cpu_perf_start(&perf);
 	for (uint32_t r = 0; r < DUAL_PURGE_REPS; r++) {
 		cpu_cache_area_purge(screen, DUAL_SLAVE_POINTS * DUAL_SCREEN_POINT_BYTES);
-		cpu_cache_area_purge(z, DUAL_SLAVE_POINTS * DUAL_Z_VALUE_BYTES);
+		cpu_cache_area_purge(depth, DUAL_SLAVE_POINTS * DUAL_DEPTH_VALUE_BYTES);
 		cpu_cache_area_purge(colors, DUAL_SLAVE_POINTS * DUAL_COLOR_BYTES);
 	}
 	cpu_perf_stop(&perf);

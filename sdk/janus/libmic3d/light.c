@@ -30,9 +30,6 @@
  * (a uint32_t), and the terminator */
 #define GST_POOL_MESSAGE_SIZE 72
 
-static void _polygon_process(pipeline_t *pipeline);
-static void _polygon_passthrough_process(pipeline_t *pipeline);
-
 static void _light_row_update(light_id_t id);
 static fix16_t *_vec3_component(fix16_vec3_t *v, light_id_t id);
 static fix16_t _channel_saturate(fix16_t intensity);
@@ -221,13 +218,9 @@ __light_flat_enabled(void)
 }
 
 void
-__light_transform(light_polygon_processor_t *processor)
+__light_transform(void)
 {
     light_t * const light = __state.light;
-
-    *processor = __light_enabled()
-        ? _polygon_process
-        : _polygon_passthrough_process;
 
     /* The vertices' lighting and the faces' (#574) both read the lights in
      * the mesh's axes */
@@ -327,40 +320,6 @@ _vertex_channels(const fix16_mat33_t *world_light_matrix,
     channels[0] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[0], &reach));
     channels[1] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[1], &reach));
     channels[2] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[2], &reach));
-}
-
-static void
-_polygon_process(pipeline_t *pipeline)
-{
-    const gst_slot_t gst_slot = __light_gst_alloc();
-    vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
-
-    pipeline->attribute.shading_slot =
-      __light_shading_slot_calculate(gst_slot);
-
-    __light_polygon_colors(pipeline, gst->colors);
-}
-
-/* A lit face's table's entries: its corners' colours, in the order its
- * corners go out. The slave's faces keep them for the master to put in a
- * table of the pool (#871) */
-void
-__light_polygon_colors(const pipeline_t *pipeline, rgb1555_t *colors)
-{
-    const light_t * const light = __state.light;
-    const rgb1555_t * const pool = light->colors_pool;
-
-    colors[0] = pool[pipeline->polygon.indices.p[0]];
-    colors[1] = pool[pipeline->polygon.indices.p[1]];
-    colors[2] = pool[pipeline->polygon.indices.p[2]];
-    colors[3] = pool[pipeline->polygon.indices.p[3]];
-}
-
-static void
-_polygon_passthrough_process(pipeline_t *pipeline)
-{
-    pipeline->attribute.shading_slot =
-      __gst_slot_calculate(pipeline->attribute.shading_slot);
 }
 
 void

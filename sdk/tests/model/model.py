@@ -52,7 +52,7 @@ CMDCTRL_POLYGON = 0x1004
 CMDPMOD_POLYGON = 0x00C0
 
 # scene_of's polygon fields: the centre depth sort (neither the minimum nor the maximum corner, so
-# projection.py's _depth_center_calculate), a single-sided plane (0, so the back face cull applies),
+# projection.py's _face_depth_calculate), a single-sided plane (0, so the back face cull applies),
 # untextured, and the mesh format's CMDCTRL and CMDPMOD above.
 SORT_CENTER = 3
 PLANE_SINGLE = 0

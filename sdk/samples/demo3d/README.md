@@ -161,7 +161,7 @@ faces that came and went, was libmic3d's back face test. It took the triangle of
 quads have a height at each corner, so they are not flat: seen low, that triangle turned away while the quad the VDP1
 draws from all four corners faced the camera, and the face was left out, the dark blue behind showing, or drawn for one
 frame when the triangle turned back. libmic3d now takes the whole quad's signed area, the cross product of its
-diagonals, the test it already took for a cut face (`render.c`'s `_pipeline_backface_cull_test`, `projection.py`'s
+diagonals, the test it already took for a cut face (`render.c`'s `_face_backface_cull_test`, `projection.py`'s
 `_back_facing`); a triangle gives the same as before.
 
 Measured on the native. A face log (an experiment's `render.c`, each face's way through `_face_run` a frame, written to

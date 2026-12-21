@@ -161,7 +161,7 @@ def one_level_color(colr, rotation, lights, light_id, normal, back, sided=True):
 
 def back_seen(name, rotation, centre, half, screen_distance):
 	"""Whether the eye sees the face's back: its corners A, B, C on the screen, (C - A) x (B - A) at most 0. render.c's
-	_pipeline_backface_cull_test takes the whole quad's area since #889, whose sign on a flat square seen whole is
+	_face_backface_cull_test takes the whole quad's area since #889, whose sign on a flat square seen whole is
 	that triangle's: one of its two halves can't face the other way. The corners are the square's about its
 	centre in its own x-y plane, turned by its rotation, projected (x, y) = (d x / z, -d y / z)."""
 	square = [(-half, -half), (half, -half), (half, half)]

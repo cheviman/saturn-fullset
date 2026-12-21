@@ -821,7 +821,7 @@ def apply_gouraud_control(vram, s, proj):
 
 # The turn discs (#143). The turn face is the turn mesh's one polygon (scene_at names the meshes by row).
 TURN_FACE = "mesh %d polygon 0"
-# libmic3d's orientation (render.c _pipeline_polygon_orient, projection.py): which of the face's corners each of
+# libmic3d's orientation (render.c _face_turn, projection.py): which of the face's corners each of
 # the VDP1's A, B, C and D is, for each way it turns the face, SCENE_TURN_LR and SCENE_TURN_TB or'ed.
 TURN_ORDERS = {0: [0, 1, 2, 3], 1: [1, 0, 3, 2], 2: [3, 2, 1, 0], 3: [2, 3, 0, 1]}
 # A region near a corner: on the line from the corner to the face's centroid, at the first of these fractions

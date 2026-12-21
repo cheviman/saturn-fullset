@@ -1,12 +1,13 @@
 /**
  *    Name:         shade.c
  *    Description:  libmic3d's faces lit flat and depth cued (#574): render_depth_cue_set, what a mesh's faces share
- *                  (__shade_mesh_begin), and each face's colour and Gouraud table (__shade_face). The arithmetic is
- *                  mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
+ *                  (__shade_mesh_begin), and each face's colour (__shade_face_color) and Gouraud table
+ *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (0.2.0: LIGHT_FLAT_RULE_ONE_LEVEL and render_depth_cue_shift_set, #580)
+ *    Modified:     21-12-2026 (0.3.0: a face's words given and returned, not in the pipeline, #928)
+ *                  08-12-2026 (0.2.0: LIGHT_FLAT_RULE_ONE_LEVEL and render_depth_cue_shift_set, #580)
  *    Author:       Sebastian Toyos
  */
 
@@ -26,9 +27,6 @@
 // A Gouraud table is 8 bytes on an 8-byte boundary (VDP1 User's Manual ST-013-R3, §3.3, Figure 3.2), and none
 // may be past 80000H, the end of VRAM (§5.4 Command Tables, page 66).
 #define GOURAUD_TABLE_SIZE	8
-
-static void _face_light(pipeline_t *pipeline, uint32_t polygon_index);
-static void _face_depth_cue(pipeline_t *pipeline, int32_t depth);
 
 //ok, 08-12-2026
 void
@@ -112,51 +110,29 @@ __shade_mesh_begin(void)
 	render->depth_cue_step = fix16_div(fix16_int32_from(render->depth_cue_count), fix16_int32_from(span));
 }
 
-// The face in the pipeline, polygon_index of the mesh, sorted at depth, about to become its command table: its
-// colour lit flat and its depth's Gouraud table, each when it is on. A cut face's quads come here one by one, each
-// with its own depth.
-void
-__shade_face(pipeline_t *pipeline, uint32_t polygon_index, int32_t depth)
-{
-	if (__light_flat_enabled()) {
-		_face_light(pipeline, polygon_index);
-	}
-
-	if (RENDER_FLAG_TEST(DEPTH_CUE)) {
-		_face_depth_cue(pipeline, depth);
-	}
-}
-
 // mic3d.h's flat lighting: the face's normal lit as a vertex's is (light.c), and the entry it gets moves each
-// channel of the face's colour as the VDP1 would move it (Table 5.3). Only an untextured face with an RGB code
-// (bit 15) has its colour in CMDCOLR, and the VDP1 calculates colour only on an RGB code (VDP1 User's Manual
-// ST-013-R3, §6.4 Color Calculation, page 93): any other face is left as the mesh has it.
-static void
-_face_light(pipeline_t *pipeline, uint32_t polygon_index)
+// channel of the face's colour as the VDP1 would move it (Table 5.3). color is the face's CMDCOLR, and what is
+// returned the one it goes out with. Only an untextured face with an RGB code (bit 15) has its colour in CMDCOLR, and
+// the VDP1 calculates colour only on an RGB code (VDP1 User's Manual ST-013-R3, §6.4 Color Calculation, page 93): any
+// other face is left as the mesh has it. Called while __light_flat_enabled.
+uint32_t
+__shade_face_color(uint32_t color, bool textured, uint32_t polygon_index, bool back_seen)
 {
+	if (textured || ((color & COLOR_MSB) == 0)) {
+		return color;
+	}
+
 	const render_t * const render = __state.render;
 	const light_t * const light = __state.light;
 
-	if (pipeline->polygon.flags.use_texture) {
-		return;
-	}
-
-	const uint16_t color = pipeline->attribute.palette_data.raw;
-
-	if ((color & COLOR_MSB) == 0) {
-		return;
-	}
-
 	// One light's level (#580): the light's row of the lights in the mesh's axes dotted with the normal, the side
-	// seen set by render.c before the corners were turned
+	// seen told by render.c from the corners as the face has them
 	if (light->flat_rule == LIGHT_FLAT_RULE_ONE_LEVEL) {
 		const fix16_t d = fix16_vec3_dot(&light->world_light_matrix->row[light->flat_id],
 		    &render->mesh->polygon_normals[polygon_index]);
-		const uint32_t level = light_level_one(d, pipeline->back_seen);
+		const uint32_t level = light_level_one(d, back_seen);
 
-		pipeline->attribute.palette_data.raw = light_level_color(color, level);
-
-		return;
+		return light_level_color(color, level);
 	}
 
 	fix16_t channels[COLOR_CHANNELS];
@@ -164,7 +140,7 @@ _face_light(pipeline_t *pipeline, uint32_t polygon_index)
 	// The lights turned into the mesh's axes (__light_transform), so the normal is never turned
 	__light_channels(light->world_light_matrix, &render->mesh->polygon_normals[polygon_index], channels);
 
-	uint16_t lit = COLOR_MSB;
+	uint32_t lit = COLOR_MSB;
 
 	for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
 		const uint32_t shift = c * COLOR_CHANNEL_BITS;
@@ -172,32 +148,30 @@ _face_light(pipeline_t *pipeline, uint32_t polygon_index)
 		const int32_t entry = fix16_int32_to(channels[c]);
 		const int32_t moved = channel + entry - GOURAUD_ENTRY_NEUTRAL;
 
-		lit |= (uint16_t)(clamp(moved, 0, COLOR_CHANNEL_MAX) << shift);
+		lit |= clamp(moved, 0, COLOR_CHANNEL_MAX) << shift;
 	}
 
-	pipeline->attribute.palette_data.raw = lit;
+	return lit;
 }
 
-// mic3d.h's depth cue: the level of the face's sort list, from the near distance's list at the mesh's step, kept
-// in the tables render_depth_cue_set was given, and Gouraud shading on so the VDP1 reads its table.
-static void
-_face_depth_cue(pipeline_t *pipeline, int32_t depth)
+// mic3d.h's depth cue, the CMDGRDA of a face sorted at depth: the level of its sort list, from the near distance's
+// list at the mesh's step, kept in the tables render_depth_cue_set was given. The face goes out with Gouraud shading
+// on (PMOD_GOURAUD), so the VDP1 reads its table; a cut face's quads each have their own depth. Called while the
+// depth cue is on.
+uint32_t
+__shade_face_slot(int32_t depth)
 {
 	const render_t * const render = __state.render;
 
-	pipeline->attribute.draw_mode.raw |= PMOD_GOURAUD;
-
 	// The levels by a shift (#580): the table's CMDGRDA plus the level
 	if (render->depth_cue_by_shift) {
-		pipeline->attribute.shading_slot = render_depth_shift_grda(depth, render->depth_cue_key,
+		return render_depth_shift_grda(depth, render->depth_cue_key,
 		    render->depth_cue_range_log2, render->depth_cue_levels_log2, render->depth_cue_slot);
-
-		return;
 	}
 
 	// (depth - near list) whole lists times the fix16 step: fix16_mul's 64-bit product floored by 2^16
 	const int32_t level = fix16_mul(depth - render->depth_cue_key, render->depth_cue_step);
 	const int32_t kept = clamp(level, 0, (int32_t)render->depth_cue_count - 1);
 
-	pipeline->attribute.shading_slot = render->depth_cue_slot + kept;
+	return (render->depth_cue_slot + kept);
 }

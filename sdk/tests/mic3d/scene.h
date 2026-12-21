@@ -136,7 +136,7 @@ static const int16_t scene_near_cases[] = {
 // The turn discs (#143, CMakeLists.txt, MIC3D_TURN_CASE) draw the scene and the turn face, row
 // SCENE_TURN_MESH of scene_meshes, after the SCENE_MESH_COUNT rows every disc draws, unlit. The face is a
 // Gouraud polygon whose table, scene_turn_gouraud, gives each corner a colour of its own; when its corner A
-// is off the screen libmic3d turns it (render.c _pipeline_polygon_orient: A-B and D-C swapped when A is past
+// is off the screen libmic3d turns it (render.c _face_turn: A-B and D-C swapped when A is past
 // a side, A-D and B-C when past the top or the bottom), and the VDP1 gives table entry N to the vertex it
 // is handed as N (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table 8.2), so a turned face whose table is
 // not turned with it shows each colour at another corner. One row a disc: the face's x, y and z, then how
@@ -177,7 +177,7 @@ static const uint16_t scene_turn_gouraud[] = {
 // Gouraud polygon whose table is the turn face's, scene_turn_gouraud at SCENE_TURN_GST_SLOT (red at A, green at
 // B, blue at C, white at D), its corners given on the screen in libmic3d's local coordinates (0, 0 at the
 // screen's centre, x -176..176, y -112..112, -Y up). When its corner A is off the screen render_cmdt_insert
-// turns it as _pipeline_polygon_orient turns a face (A-B and D-C swapped when A is past a side, A-D and B-C
+// turns it as _face_turn turns a face (A-B and D-C swapped when A is past a side, A-D and B-C
 // when past the top or the bottom), and the VDP1 gives table entry N to the vertex it is handed as N (VDP1
 // User's Manual ST-013-R3, §8.2, page 141, Table 8.2), so a turned command whose table is not turned with it
 // shows each colour at another corner. One row a disc: the corners A, B, C and D, x then y, then how
@@ -514,7 +514,7 @@ static const uint16_t scene_fov_cases[] = {
 // flags (sort type: 0 BFR, 1 MIN, 2 MAX, 3 CENTER; plane type: 0 single, 1 double; textured: 0 or 1),
 // then the attribute: CMDCTRL, CMDPMOD and CMDCOLR as the command table takes them, the texture slot
 // and the Gouraud slot. Each face is wound the way libmic3d keeps a face that looks at the camera
-// (render.c _pipeline_backface_cull_test): A, B, C, D counter-clockwise seen from outside its mesh in a
+// (render.c _face_backface_cull_test): A, B, C, D counter-clockwise seen from outside its mesh in a
 // world whose up is -Y (libmic3d negates Y on the screen: "-Y up").
 //   CMDCTRL (VDP1 User's Manual, command table): JP bits 14-12 = 1, jump assign, the link libmic3d's
 //   sort writes; Comm bits 3-0 = 4 polygon, 2 distorted sprite.
