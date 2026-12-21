@@ -83,9 +83,9 @@
 #define ESEL_US			20000
 #define DATA_US			50000
 // The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
-// isn't measured. #715's first console run read 90 sectors a second with 2.35 commands a sector, where the frame's
-// 6.8 ms free held about 5 takes of 1.07 ms; the native, with this at 2 and so every arm the program makes written
-// late, reads 82 a second with 2.30. So _arm() sets a compare found late again, and stats.late counts how often.
+// isn't measured, but it is often 16 counts or more: #715's bg disc found 274 compares late in 145 frames on the
+// console (the native 1), each set again by _arm() (stats.late), and read 275 sectors a second, against 90 when
+// they were left to tick a turn later. The native reads 82 a second, as the console did, with this at 2.
 #define ARM_MIN_TICKS		16
 // The steps a tick runs at most before it lets the game run.
 #define TICK_STEPS		8

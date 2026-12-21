@@ -12893,9 +12893,18 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   688, and the figures the native had at 16 before (146.4 sectors a second, 2,639 commands, 71 updates waiting). At
   16: late 1 on bg and 6 on drive (the native too writes one late now and then), and the three discs pass (bg 273
   frames in 273 fields, 146.4 a second; sync 269 fields, 149.3 a second; drive every check).
-- **Open**: the console's run with `late` on its screen, where the cause is measured (late above 0, and bg at 120
-  sectors a second or more); the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the
-  console).
+- **The console's run of the fix** (21-12-2026, US Model 2 with the SAROO, build `715-c646b46`, photos), all three PASS:
+  - bg: the base frames 60 in 60 fields, the same turn, free time, work and draw as before. With the reads, 145
+    frames in 145 fields, none missed; 668 sectors in 2.42 s, 275 a second (90 before): 1.8 times a 2x drive's 150,
+    since the SAROO gives faster than a drive. 4.6 sectors a window in 144 windows, a take 1,052 us, the ticks
+    1,155 us of the master a sector; the frame's free time fell from 9,027 turns to 1,702 on average (5.5 of its
+    6.8 ms read), 950 at the least. **late 274**: about two a frame, the update's and the idle's, so most arms the
+    program makes are written after FRC has passed them on the console (the native: 1).
+  - sync: 47 fields for its one frame, 872 sectors a second, its stats 0, as before.
+  - drive: every check, late 22, the cancel at 202,752 bytes (the native 200,704); the probe as before, HIRQ 619 ns
+    and cache-through 263 ns a read past the loop.
+- **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console);
+  `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
 
 ## Hardware on the bench
 

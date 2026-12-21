@@ -3447,7 +3447,9 @@ packed file against `fs_load()`, and times 4,096 reads of the CD block's HIRQ ag
 cache-through one's, the A-bus's cost. On the native (20-12-2026): `bg` ran 274 frames in 274 fields while it read
 668 sectors at 146 a second, in 273 windows (`sync`: 149, and 269 fields in its one frame); the ticks took 507 us of
 the master a sector (`cd_read_stats_get`'s `frt`), and the game's free time fell 1.6 ms a frame, 9% of it
-(docs/decisions.md). Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo, with
+(docs/decisions.md). On the console through a SAROO (21-12-2026), whose reads come faster than a drive's: `bg` 145
+frames in 145 fields, 668 sectors at 275 a second, 4.6 a window, 1.16 ms of the master a sector; `sync` 47 fields
+for its frame; `drive` every check. Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo, with
 the turn's time, the base frame's work and draw, the windows, a take's cost and `late`, the timer's compares found
 passed once written and set again (a compare written late would tick 19.5 ms later):
 
