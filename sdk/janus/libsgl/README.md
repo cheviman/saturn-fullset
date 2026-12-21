@@ -336,10 +336,12 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     and `sdk/tests/first_state.py` checks the init itself; `py sdk/tests/sgl_system.py <reference>`
     dumps `sdk/tests/sgl_system`'s four discs (TV_320x224, 320x240, 320x256, 704x480) at frame 1200 and finds
     every VDP2 register, VDP1 table, grey ramp, color RAM word and VDP2 VRAM region slInitSystem writes equal to
-    system.md's. Of VDP1's four command tables it writes only the words slInitSystem writes (#319): tables 0 and
-    1 whole, table 2's CMDCTRL, CMDLINK, CMDXA and CMDYA, table 3's CMDCTRL; the other 25 of the 60 words
-    system.md gives keep what was in VDP1 VRAM (`gen_first_state_base.py`, `VDP1_WRITTEN`; which words SGL writes is
-    not settled word by word in `spec/`, #350). `sgl_system.py`'s `fill` disc marks the tables before
+    system.md's. Of VDP1's four command tables it writes only the 29 words slInitSystem writes (#319, #350): table 0's
+    CMDCTRL, CMDLINK, CMDXC and CMDYC, table 1's same four with CMDXA and CMDYA, table 2's CMDCTRL, CMDLINK, CMDXA
+    and CMDYA, and table 3's 15 words (END, the addresses of `SortList` and `Zbuffer`, and SGL's five link longwords,
+    which libsgl writes as 0). The other 35 of the 64, each table's 16th among them, keep what was in VDP1 VRAM.
+    `gen_first_state_base.py` and `sgl_system.py` read the list from system.md ("Which of those words SGL writes").
+    `sgl_system.py`'s `fill` disc marks the tables before
     slInitSystem and finds the mark in every word left and system.md's value in every word written.
   - **the start** (`start.c`, `workarea.c`, `sgl_layout.h`, `specs/sgl-main.specs`, #269, #583): a program with
     `LIBRARIES sgl` starts through Janus's start (`janus-crt0`, `__sys_init`) with SGL's description of it,
@@ -347,8 +349,8 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     060FB800, no chip started before `main` and the master's exception vectors the BIOS's; libsgl has no start code
     of its own. So what the BIOS left in VDP1 VRAM and color RAM is kept; `slInitSystem` starts Janus's chips
     (`__sys_init_kept`). Janus's crash screen is `sys_crash_screen_set`, before `slInitSystem` or after it. m224's whole
-    VDP1 VRAM has the reference's SHA-256 with the record's values put in the 25 table words libsgl leaves (#319:
-    they hold the BIOS's bytes, which follow the IP, and the record's program's own). `sgl_system.py` checks the start too: its `bios` disc (no start
+    VDP1 VRAM hash, with the record's values put in the table words libsgl leaves, is shown and not judged: table 3's
+    longwords past END are each program's own addresses (#350). `sgl_system.py` checks the start too: its `bios` disc (no start
     file) and its `pre` disc (stopped at `main`) hold the same VDP1 VRAM, VDP2 VRAM, color RAM and sound RAM, and
     its `start` disc reads SR 000000F0 and GBR 060FFC00 at `main` and a thread-local variable's initializer where
     GBR points. Color RAM follows the IP the disc boots with (docs/decisions.md).
