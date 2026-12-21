@@ -419,6 +419,9 @@ extern void rotation_view_set(rotation_layer_t *layer, rotation_param_t param, c
 
 /// Writes the parameter's table and its coefficient table for a floor (the CPU writes VRAM now) and turns its
 /// coefficient table on: one 2-word coefficient a display line, used as kx and ky (KTCTL, KTAOF, pp. 168-170).
+/// A floor without line colours whose height and horizon are the ones of the parameter's last one writes only the
+/// parameter's table: its coefficients are in VRAM since then, so a program doesn't write over them. After
+/// rotation_layer_set every coefficient is written again.
 ///
 /// @param layer The layer whose table and coefficient table to write.
 /// @param param Which rotation parameter (A or B) to write for.
