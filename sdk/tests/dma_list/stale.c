@@ -8,14 +8,17 @@
  *                  copy's end request in, and waits for the level again. Each pass is wrong if that wait returns
  *                  with DSTA giving the level busy or the copy's last longword not arrived, if the callback runs
  *                  with the level busy, or if it hasn't run exactly once once the level has stopped and its own end
- *                  has had time to be taken.
+ *                  has had time to be taken. The callback's calls are counted as 0, 1 and 2+, the calls are read
+ *                  again a field later for a callback that ran late, IMS is read at the first copy's start, and a
+ *                  control loop starts the first copy with the level's end unmasked in IMS, to tell whether IST
+ *                  shows the end with the level unmasked in IMS (#863).
  *                  The control, dma_stale_old, links old_scu_dma_stale.c: the level handlers as they were at
  *                  da3bd122, which take every end as the level's.
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port; built with DMA_LIST_SCREEN
  *                  (dma_stale_screen, dma_stale_old_screen) the lines go on the screen at the end, for a console.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      17-12-2026
- *    Modified:     21-12-2026 (0.2.0: the screen build, #863), 17-12-2026
+ *    Modified:     21-12-2026 (0.3.0: the callback's calls as 0, 1 and 2+, again a field later, IMS at the first copy's start, and an IST control with the level's end unmasked in IMS, #863; 0.2.0: the screen build, #863), 17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -31,6 +34,8 @@
 
 /* The passes of each level */
 #define STALE_PASSES (200)
+/* The control's passes on each level: the first copy with its end unmasked in IMS (#863) */
+#define STALE_CONTROL_PASSES (20)
 /* The first copy: short, so that it ends well inside the pass */
 #define FIRST_BYTES (16)
 #define FIRST_DST VDP2_VRAM_ADDR(2, 0x01000)
@@ -59,6 +64,13 @@ static const uint32_t _ist_end[SCU_DMA_LEVEL_COUNT] = {
 	SCU_IC_IST_LEVEL_0_DMA_END,
 	SCU_IC_IST_LEVEL_1_DMA_END,
 	SCU_IC_IST_LEVEL_2_DMA_END
+};
+
+/* IMS's end bit of each level */
+static const uint32_t _ims_end[SCU_DMA_LEVEL_COUNT] = {
+	SCU_IC_MASK_LEVEL_0_DMA_END,
+	SCU_IC_MASK_LEVEL_1_DMA_END,
+	SCU_IC_MASK_LEVEL_2_DMA_END
 };
 
 static void
@@ -96,7 +108,11 @@ _stale(scu_dma_level_t level, const char *name, const char *pending_name)
 	uint32_t early = 0;
 	uint32_t short_copies = 0;
 	uint32_t callback_busy = 0;
-	uint32_t callback_count = 0;
+	uint32_t calls_zero = 0;
+	uint32_t calls_one = 0;
+	uint32_t calls_more = 0;
+	uint32_t late = 0;
+	uint32_t ims_first = 0;
 
 	for (uint32_t pass = 0; pass < STALE_PASSES; pass++) {
 		/* Every pass's copy different from the one before, so one that didn't arrive shows */
@@ -113,6 +129,10 @@ _stale(scu_dma_level_t level, const char *name, const char *pending_name)
 		const uint8_t mask = cpu_intc_mask_get();
 
 		cpu_intc_mask_set(15);
+
+		if (pass == 0) {
+			ims_first = scu_ic_mask_get();
+		}
 
 		scu_dma_config_start(level, &first, NULL, NULL);
 		scu_dma_level_wait(level);
@@ -146,11 +166,19 @@ _stale(scu_dma_level_t level, const char *name, const char *pending_name)
 		const uint32_t calls = _calls;
 		const uint32_t calls_busy = _calls_busy;
 
+		vdp2_tvmd_vblank_in_next_wait(1);
+
+		/* A callback that the settle loop was too short for shows a field later */
+		const uint32_t calls_late = _calls;
+
 		pending += seen ? 1 : 0;
 		early += busy ? 1 : 0;
 		short_copies += arrived ? 0 : 1;
 		callback_busy += (calls_busy != 0) ? 1 : 0;
-		callback_count += (calls != 1) ? 1 : 0;
+		calls_zero += (calls == 0) ? 1 : 0;
+		calls_one += (calls == 1) ? 1 : 0;
+		calls_more += (calls >= 2) ? 1 : 0;
+		late += (calls_late != calls) ? 1 : 0;
 
 		if (busy || !arrived || (calls_busy != 0) || (calls != 1)) {
 			wrong++;
@@ -170,7 +198,56 @@ _stale(scu_dma_level_t level, const char *name, const char *pending_name)
 	_print(" callback_busy ");
 	_print_dec(callback_busy);
 	_print(" callback_not_once ");
-	_print_dec(callback_count);
+	_print_dec(calls_zero + calls_more);
+	_print(" calls0 ");
+	_print_dec(calls_zero);
+	_print(" calls1 ");
+	_print_dec(calls_one);
+	_print(" calls2 ");
+	_print_dec(calls_more);
+	_print(" late ");
+	_print_dec(late);
+	_print(" ims ");
+	_print_hex(ims_first, 8);
+	_print("\n");
+
+	/* SR at 15 keeps the CPU from taking the end, so unmasking the level in IMS only lets IST show it; a 0
+	 * written to IST's bit withdraws it (SCU User's Manual Table 3.8, p. 59) before IMS is put back */
+	uint32_t control_seen = 0;
+
+	for (uint32_t pass = 0; pass < STALE_CONTROL_PASSES; pass++) {
+		vdp2_tvmd_vblank_out_wait();
+
+		const uint8_t mask = cpu_intc_mask_get();
+
+		cpu_intc_mask_set(15);
+
+		const scu_ic_mask_t ims = scu_ic_mask_get();
+
+		scu_ic_mask_set(ims & ~_ims_end[level]);
+
+		scu_dma_config_start(level, &first, NULL, NULL);
+		scu_dma_level_wait(level);
+
+		for (uint32_t i = 0; i < PENDING_TRIES; i++) {
+			if ((scu_ic_status_get() & _ist_end[level]) != 0) {
+				control_seen++;
+
+				break;
+			}
+		}
+
+		scu_ic_status_set((scu_ic_status_reg_t)~_ist_end[level]);
+		scu_ic_mask_set(ims);
+		cpu_intc_mask_set(mask);
+	}
+
+	_print("info ");
+	_print(name);
+	_print(" control pending ");
+	_print_dec(control_seen);
+	_print("/");
+	_print_dec(STALE_CONTROL_PASSES);
 	_print("\n");
 
 	/* Both discs: the race is set up in every pass, the first copy's end standing when the second starts */
