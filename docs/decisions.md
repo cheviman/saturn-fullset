@@ -12992,9 +12992,19 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   #617; the late lists, #553). All pass. Programs that keep the default run the code they ran before: every new path
   is behind `change_commit`, and the variable mode's change write moved into `_vdp1_mode_variable_change_write()`
   unchanged.
-- `//?` **Not measured:** the console (#907, the run sheet in `sdk/README.md`); whether the console's VDP1
-  still draws the LATE list past its commit (#428); whether VBE written from the check after the callbacks still
-  reaches the change's erase on the console; interlace and PAL; Linux and macOS.
+- **The console** (#907, `sdk/README.md`'s run sheet; US Model 2, SAROO, SD folders `C-906 commit` and `K-906 drawn`,
+  built from f067797b; one photo each, 21-12-2026, read row by row): both pages are the native's in every number.
+  - `vdp1_commit`: `COMMIT passes 15 late 3`, `changes 15 callbacks 15`, every row `ok`: D0 `+1 +1 +1`, D1
+    `+2 +1 +2`, D2 `+3 +1 +3`, CB `+1 +1 +1`, LATE `+1 +2 +2`. The console's VDP1 draws the four whole-screen polygons
+    past the commit's V-blank-in too, and the change written from `_vdp1_change_commit_check()` after the callbacks
+    (the CB rows) comes in that blank.
+  - `vdp1_commit_drawn`, the control: `DRAWN (control) passes 15 late 0`, the D1 and D2 rows changing at `+1`, before
+    their commit, and reading `NO`, the others `ok`.
+  - The syncs' absolute fields too: 6, 8, 11, 15, 18, 20, 22, 25, 29, 32, 34, 36, 39, 43, 46 on `vdp1_commit` and 6,
+    8, 10, 13, 16, 18, 20, 22, 25, 28, 30, 32, 34, 37, 40 on the control, as the native's records.
+- `//?` **Not measured:** whether VBE written from the check after the callbacks still reaches as many lines of the
+  change's erase on the console (the pages show when the change comes, not what the erase clears); interlace and PAL;
+  Linux and macOS.
 
 ## Hardware on the bench
 

@@ -50,10 +50,9 @@
 // The display line a late list starts at, 40 lines before VBLANK-IN at 240 lines (vdp2/tvmd.h's diagram, #37).
 #define CM_LATE_LINE		200
 // A late list's polygons, each 320 by 240 in one colour, to draw past the V-blank-in that applies the commit asked for
-// at their start: on the native (#428's VDP1 times) every LATE pass ends in the field after it, its end +2 from the
-// sync (vdp1_commit.py, 21-12-2026). vdp1_commit.py checks that every LATE pass did end after it.
-//? The console's VDP1 times aren't measured (#428, #907): a console that draws the four before that V-blank-in reads
-//? a LATE end of +1, and the disc needs more polygons.
+// at their start: every LATE pass ends in the field after it, its end +2 from the sync, on the native (vdp1_commit.py)
+// and on the console (#907: US Model 2, SAROO, 21-12-2026). vdp1_commit.py checks that every LATE pass did end after
+// it.
 #define CM_LATE_POLYGONS	4
 // A sync that hasn't ended in this many V-blank-ins is stuck: the slowest pass here takes 3.
 #define CM_STUCK_FIELDS		16
