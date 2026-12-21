@@ -11,14 +11,15 @@
  *                  has had time to be taken. The callback's calls are counted as 0, 1 and 2+, the calls are read
  *                  again a field later for a callback that ran late, IMS is read at the first copy's start, and a
  *                  control loop starts the first copy with the level's end unmasked in IMS, to tell whether IST
- *                  shows the end with the level unmasked in IMS (#863).
+ *                  shows the end with the level unmasked in IMS (#863). The raw probe counts how many times the
+ *                  level's end interrupt is taken for one copy.
  *                  The control, dma_stale_old, links old_scu_dma_stale.c: the level handlers as they were at
  *                  da3bd122, which take every end as the level's.
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port; built with DMA_LIST_SCREEN
  *                  (dma_stale_screen, dma_stale_old_screen) the lines go on the screen at the end, for a console.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      17-12-2026
- *    Modified:     21-12-2026 (0.3.0: the callback's calls as 0, 1 and 2+, again a field later, IMS at the first copy's start, and an IST control with the level's end unmasked in IMS, #863; 0.2.0: the screen build, #863), 17-12-2026
+ *    Modified:     21-12-2026 (0.4.0: the raw end probe, #863), 21-12-2026 (0.3.0: the callback's calls as 0, 1 and 2+, again a field later, IMS at the first copy's start, and an IST control with the level's end unmasked in IMS, #863; 0.2.0: the screen build, #863), 17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -73,6 +74,21 @@ static const uint32_t _ims_end[SCU_DMA_LEVEL_COUNT] = {
 	SCU_IC_MASK_LEVEL_2_DMA_END
 };
 
+/* The raw probe's passes on each level and SR state (0.4.0, #863) */
+#define RAW_PASSES (20)
+
+/* The end interrupt's vector of each level */
+static const scu_ic_interrupt_t _end_vector[SCU_DMA_LEVEL_COUNT] = {
+	SCU_IC_INTERRUPT_LEVEL_0_DMA_END,
+	SCU_IC_INTERRUPT_LEVEL_1_DMA_END,
+	SCU_IC_INTERRUPT_LEVEL_2_DMA_END
+};
+
+/* Janus's handler of the level under the probe, which the test's own calls after counting */
+static scu_ic_ihr_t _raw_janus;
+static volatile uint32_t _raw_entries;
+static volatile uint32_t _raw_busy;
+
 static void
 _end(void *work __unused)
 {
@@ -92,6 +108,20 @@ _handle_make(scu_dma_handle_t *handle, void *dst, const void *src, size_t len)
 	handle->dnc = len;
 	handle->dnad = SCU_DMA_DNAD_RA | scu_dma_write_stride_get((uintptr_t)dst);
 	handle->dnmd = SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP;
+}
+
+/* The test's end handler: counts the delivery and whether DSTA still shows the level busy, then calls Janus's, so
+ * Janus's flags and the V-blank-in's own transfers go on as before */
+static void
+_raw_handler(void)
+{
+	_raw_entries++;
+
+	if (scu_dma_level_busy(_level) != 0) {
+		_raw_busy++;
+	}
+
+	_raw_janus();
 }
 
 static void
@@ -255,6 +285,71 @@ _stale(scu_dma_level_t level, const char *name, const char *pending_name)
 	_check(wrong == 0, name, "wrong", wrong);
 }
 
+static void
+_raw(scu_dma_level_t level)
+{
+	scu_dma_handle_t copy;
+	_handle_make(&copy, (void *)LONG_DST, _src, LONG_BYTES);
+
+	uint32_t split[2][3] = {{0}};
+	uint32_t busy = 0;
+
+	_level = level;
+	_raw_janus = scu_ic_ihr_get(_end_vector[level]);
+	scu_ic_ihr_set(_end_vector[level], _raw_handler);
+
+	for (uint32_t masked = 0; masked < 2; masked++) {
+		for (uint32_t pass = 0; pass < RAW_PASSES; pass++) {
+			vdp2_tvmd_vblank_out_wait();
+
+			_raw_entries = 0;
+			_raw_busy = 0;
+
+			const uint8_t mask = cpu_intc_mask_get();
+
+			if (masked) {
+				cpu_intc_mask_set(15);
+			}
+
+			scu_dma_config_start(level, &copy, NULL, NULL);
+			scu_dma_level_wait(level);
+
+			while (scu_dma_level_busy(level) != 0) {
+			}
+
+			cpu_intc_mask_set(mask);
+
+			for (uint32_t i = 0; i < SETTLE_TRIES; i++) {
+				cpu_instr_nop();
+			}
+
+			const uint32_t entries = _raw_entries;
+			split[masked][(entries >= 2) ? 2 : entries]++;
+			busy += _raw_busy;
+		}
+	}
+
+	scu_ic_ihr_set(_end_vector[level], _raw_janus);
+
+	_print("raw L");
+	_print_dec(level);
+	_print(" u ");
+	_print_dec(split[0][0]);
+	_print("/");
+	_print_dec(split[0][1]);
+	_print("/");
+	_print_dec(split[0][2]);
+	_print(" m ");
+	_print_dec(split[1][0]);
+	_print("/");
+	_print_dec(split[1][1]);
+	_print("/");
+	_print_dec(split[1][2]);
+	_print(" busy ");
+	_print_dec(busy);
+	_print("\n");
+}
+
 void
 user_init(void)
 {
@@ -279,6 +374,10 @@ main(void)
 	_stale(0, "stale level 0", "stale level 0 pending");
 	_stale(1, "stale level 1", "stale level 1 pending");
 	_stale(2, "stale level 2", "stale level 2 pending");
+
+	_raw(0);
+	_raw(1);
+	_raw(2);
 
 	_print("end ");
 	_print_dec(_bad);
