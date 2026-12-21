@@ -10,6 +10,8 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **A build container** (#30). `tools/container/Dockerfile` makes an image from the SDK's Linux package with what a
+  project's build needs, and a disc built in it is the one a native build makes, byte for byte.
 - **Code overlays** (#905). `saturn_add_overlay()` and `saturn_add_disc`'s `OVERLAY_REGION HIGH|LOW <size>` link a
   program's overlays at one region of work RAM, in one link with the program, and write each as a file of the disc;
   `overlay_load()` (`mm/overlay.h`) reads one into the region and checks it, and `overlay_loaded()` says which is in.

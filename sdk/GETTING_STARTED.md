@@ -156,6 +156,8 @@ towards white and lightens the dark blue (#658).
 - [A project of your own](README.md#installing-and-a-project-of-your-own): debugging with gdb, VS Code, more
   libraries (`janus add`), assets and the IP.BIN.
 - The libraries, one guide each, and every function's reference: [the documentation](README.md).
+- A build with Docker, for a server or a machine with nothing of this installed:
+  [`tools/container/README.md`](../tools/container/README.md).
 
 ## How this page was checked
 

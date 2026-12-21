@@ -134,6 +134,9 @@ it builds are byte for byte the package toolchain's; the discs are too when both
 - the package jobs run `ci.py package`, which calls package.py and clean_check.py `--no-bios` (a runner has no BIOS)
   with `--tree-build` naming package.py's Janus build, so the demos are compared with the tree's;
   Linux's on Ubuntu 22.04, the oldest system the package is for;
+- each package job then runs `ci.py samples`, which builds every sample from the package, and the container job makes
+  the build container (#30, [`tools/container/README.md`](../container/README.md)) from Linux's package, builds them in
+  it and compares every file of every disc with each platform's;
 - the sources job runs `ci.py sources`, which calls sources.py and check_sources.py `--control`.
 
 The release that attaches them is #668.
