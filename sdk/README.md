@@ -3704,9 +3704,14 @@ the VDPs' interrupts are taken during it; `CD_READ_COPY_CPU` (`cd_read_config_se
 `cd_read_stats_get()` says how many each copied, what a sector costs the master (`master`) and how long the DMAC's
 transfer takes (`transfer`). The CD block's own interrupt would be the natural trigger, but with a SAROO none reaches
 the SH-2 (#288). The sectors are taken in the frame's free time (#715): the program calls `cd_read_idle()` once the
-frame's list is committed (after `vdp1_sync()`, before waiting for the next frame), which opens a window to the next
-frame's predicted start, and a sector is begun only while its measured cost fits in what is left of it (1.1 ms a sector
-on the console with the CPU's copy). A program that never calls it gets the window at `cd_read_update()`, the whole
+frame's list is committed (after `vdp1_sync()`, before waiting for the next frame), which opens a window to the end of
+that wait, and a sector is begun only while its measured cost fits in what is left of it (1.1 ms a sector on the console
+with the CPU's copy). In a program that waits for the V blank the wait ends a whole number of fields after the frame's
+`cd_read_update()`, at 50 or 60 Hz, so the window ends at the first of those after `cd_read_idle()`, and goes on to the
+next if the program still waits (#940); in one that doesn't, at the next frame's start as the last four foretell it.
+A read that has had no sector for 60 ms (`CD_READ_STARVED_US`) because no window had room for one takes one from the
+next update with no window, so it goes on in a program with no idle at all; `stats.starved` counts them. A program that
+never calls `cd_read_idle()` gets the window at `cd_read_update()`, the whole
 frame: the DMAC's transfers then go beside the frame's work, for a game with no idle to give, and slow it by the ticks
 and the bus they take. At most `sectors_per_update` sectors (3) are taken between two updates, 180 a second at 60
 frames, over a 2x drive's 150 (`cd_read_config_set`; `CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide).
@@ -3733,10 +3738,12 @@ while (true) {
 }
 ```
 
-The check, [`tests/cd_read`](tests/cd_read), builds five discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
+The check, [`tests/cd_read`](tests/cd_read), builds six discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
 while a fixed workload draws a frame a field; `cpu` is the same with the CPU's copy, the control for what a sector
 costs the master, which must be more than `bg`'s; `work` is `bg` with no `cd_read_idle()` and 3 sectors an update, the
-transfers beside the frame's work; `sync`, the reads' control, reads the same files with `cd_block_sectors_read()` and
+transfers beside the frame's work; `alt` (#940) reads 300 KB under frames of one and two fields in turn, in 120 frames
+at most, 64 KB under frames held to two fields, and 64 KB under frames with less idle than a sector takes, which must
+come a sector every fourth frame; `sync`, the reads' control, reads the same files with `cd_block_sectors_read()` and
 must lose frames; `drive` reads a byte range, cancels a read halfway and reads another, makes a
 `cd_block_sectors_read()` in the middle of a read, plays a sound against a read both ways, and reads and unpacks a
 packed file against `fs_load()`, reads a file into high work RAM, low work RAM and a cartridge (the native's `--cart
@@ -3758,12 +3765,15 @@ python3 sdk/tests/cd_read.py build/sdk --discs bg,cpu
 python3 sdk/tests/cd_read.py build/sdk --build-only --tag <name> --keep <folder>
 ```
 
-The console's run sheet (#925), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
+`alt`'s control is the engine before #940: with `cd-block_read.c` as it was in b7a8e023 its first and third parts must
+fail, their reads standing still after a sector at most, and its second pass.
 
-1. Build the discs with `--build-only --tag 925-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
-	`cd_read_work` and `cd_read_drive`, each one's `.cue` and `.iso`, from `<folder>/build` into a folder of its own on
-	the SAROO's SD card, its first character used by no other folder there. No game is deleted.
-2. Start each from the SAROO's menu and wait for its page: `cd_read 0.3.0 (#925)`, the tag and the disc's name on top,
+The console's run sheet (#925, #940), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
+
+1. Build the discs with `--build-only --tag 940-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
+	`cd_read_work`, `cd_read_alt` and `cd_read_drive`, each one's `.cue` and `.iso`, from `<folder>/build` into a folder
+	of its own on the SAROO's SD card, its first character used by no other folder there. No game is deleted.
+2. Start each from the SAROO's menu and wait for its page: `cd_read 0.4.0 (#940)`, the tag and the disc's name on top,
 	`PASS` or `FAIL` and a line at the bottom. Photograph the whole page.
 3. BG: `PASS`, `missed 0`, `by dma 668, <T> us  by cpu 0` and `master <M> us/sector`. **T and M are the figures the run
 	is for**: how long the DMAC takes for a sector, and what the sector costs the master.
@@ -3773,7 +3783,10 @@ The console's run sheet (#925), on a US Model 2 with a SAROO (a 4 MB RAM cartrid
 	what the reads take of a frame that works while they go on.
 6. DRIVE: `PASS`. Its words 23, 25 and 27 are 00000000 (what the cache gave otherwise than high work RAM, low work RAM
 	and the cartridge), and 29 the cartridge's bytes, 00400000 for 4 MB; with none in the slot 27, 28 and 29 are 0.
-7. The photos go to #925.
+7. ALT: `PASS`. Its lines are each part's frames, fields and sectors taken with no window: ALTERNATE 120 frames at most
+	and half as many fields again, HELD 40 at most and twice the fields, FULL 124 to 160 with as many fields and 32
+	sectors. In the other discs `starved` is 0.
+8. The photos go to #925 and #940.
 
 ### Memory zones
 

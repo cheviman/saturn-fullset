@@ -12930,7 +12930,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **What Janus does now**: `cd_read_update()` at the frame's start closes the window and measures the frame's period
   (the clock carried over it); `cd_read_idle()`, called once the frame's list is committed (after `vdp1_sync()`),
   opens a window to the next frame's predicted start (the last update plus the shortest of the last
-  `CD_READ_PERIODS`, 4, periods). A sector is begun only while its take fits before the window's end: the take's cost
+  `CD_READ_PERIODS`, 4, periods; #940, below, changed the end for a program that waits for the V blank). A sector is
+  begun only while its take fits before the window's end: the take's cost
   is measured from GET THEN DELETE's send to the copy's end, the largest of the last ones decayed by an eighth a take,
   and before any is measured one sector a window. With no `cd_read_idle()` call the window opens at the update, as
   before. A 32-bit clock carries FRC's 16 bits: a parked tick looks every 0x8000 counts so no wrap is missed.
@@ -13024,7 +13025,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   goes to the engine's own buffer.
 - **The window's rule is the same:** a sector is begun if its take, now mostly the DMAC's, ends before the next frame.
   A game whose idle is shorter than that doesn't call `cd_read_idle()`: its window is the whole frame, and the
-  transfers go beside its work, where the CPU's copy pushed the work past VBLANK-IN (#715).
+  transfers go beside its work, where the CPU's copy pushed the work past VBLANK-IN (#715). (Where the next frame
+  starts: #940, the next entry.)
 - **`cpu_dmac_enable()` writes DMAOR once** (it wrote DME 0 and then 1). DME off aborts both channels at the end of the
   bus cycle (9.3.8, p. 284), between a word's read and its write, and `cpu_dmac_transfer()` and `cpu_dmac_memset()`
   call it for channel 0: a word of the sector on channel 1 would be lost.
@@ -13042,6 +13044,45 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Not measured yet:** this was compiled, not run. The native's run comes with the merge. On the console (the run sheet
   in `sdk/README.md`): the master's time and the transfer's, a sector. //? The transfer is estimated at 0.8 to 0.95 ms,
   from HIRQ's 619 ns a read (#715) and a write to work RAM.
+
+### The background read's window ends at the V blank the program waits for, with a floor (#940, 21-12-2026)
+
+- **The question:** `cd_read_idle()`'s window ended at the frame's start plus the shortest of the last four frames
+  (#715). In a program whose frames take one field or two that is one field, over before a frame of two gets to its
+  idle. OutRunners' race (the native, frames of 17 to 19 ms) had reads of 8 sectors standing still for 250 frames,
+  waiting some 10 ms for the V blank in each.
+- **Decided: a whole number of fields after the frame's `cd_read_update()`**, the first after `cd_read_idle()`.
+  - A program that waits for the V blank starts every frame at the same place of a field, so the fields gone by since
+    its start say where its wait can end, with no need of how long the last frames were.
+  - The field's length is the TV standard's, 263 lines or 313 (`__vdp2_tvmd_field_us()`), in the FRT's counts, so one
+    rule does 50 and 60 Hz and both clocks. The last frames correct it: the window ends as early as the earliest of
+    them did in its field, which for frames of one field is the end it had before, to the count.
+  - A program that goes on waiting past that V blank (one held at 30 frames a second) has the window go on to the
+    next, 1 ms after it, once its update hasn't come. No sector is begun that would be under way at any of them. Such a
+    program loses that millisecond and a take's length at each V blank inside its wait; before, it lost nothing.
+- **Not the VDP2's V counter,** which also says where the field is:
+  - Reading it takes a latch (a read of EXTEN), which drops a Stunner's shot not yet taken (ST-058-R2 pp. 19-24, #36).
+  - It gives VBLANK-IN, and the wait of the VDP1's variable mode ends at VBLANK-OUT (#604), 39 lines later with 224
+    displayed: 2.5 ms of the idle, two sectors, would be lost each frame. The frame's own start has that in it.
+- **Who waits for the V blank:** the program with more than half of its last four frames within 1 ms of a whole number
+  of fields. The others keep the shortest of the four. //? The millisecond is a choice, not a measure: what a program's
+  V blank work moves its update by.
+- **The floor: 60 ms** (`CD_READ_STARVED_US`). A read that has had no sector in that time for want of a window has one
+  from the next update, beside the frame's work.
+  - It is every fourth frame at 60 a second: 15 sectors a second, a tenth of a 2x drive's, so 8 sectors in about half a
+    second. Few, because a program that starves its reads has no time to spare: each costs it the ticks of a sector,
+    1.1 ms with the CPU's copy on the console (#715) and a part of that with the DMAC's (//? #925's run).
+  - A time and not a count of updates: four updates of a console program at 8 frames a second are half a second for one
+    sector. With a time, a program under 17 frames a second has one every frame.
+  - A read that waits for the drive (a seek) isn't starved: the time counts from the last window that found nothing in
+    the partition.
+  - Such a sector's take, longer beside the program's work, may lower the cost the windows count but not raise it. It
+    must be able to lower it: the cost came down only with takes, so one long take could have closed every window.
+- **With no `cd_read_idle()`** the window is as before, from the update and as long as the shortest frame.
+- **The check** (`sdk/tests/cd_read` 0.4.0): the disc `alt`, whose frames are timed by the FRT, so they have the same
+  shape on the native and on the console. Its control is the engine of b7a8e023, where the first and third parts must
+  stand still. `bg`, `cpu` and `work` must take no starved sector.
+- **Not measured yet:** this was compiled, not run.
 
 ### The variable mode can hold the VDP1's change for the program's VDP2 commit (#906, 21-12-2026)
 

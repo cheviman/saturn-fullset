@@ -2,9 +2,10 @@
  *    Name:         cd_read_test.h
  *    Description:  The background read test's numbers (#682): what each disc does, the files it reads, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_read.py. Only numbers: the script reads it too.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.3.0: the sectors copied by the DMAC: the discs CPU, its control, and WORK; the read
+ *    Modified:     21-12-2026 (0.4.0: the disc ALT and its parts; the stats' starved, 19 words, #940);
+ *                  21-12-2026 (0.3.0: the sectors copied by the DMAC: the discs CPU, its control, and WORK; the read
  *                  frames' work and draw; the stats' dma, cpu, transfer and master, 18 words; DRIVE's reads into each
  *                  memory with their lines kept in the cache, #925);
  *                  21-12-2026 (0.2.0: the stats' late, 14 words, #715);
@@ -26,6 +27,13 @@
 //  - CPU, BG's control for the copy (#925): the same, with the CPU copying the sectors (CD_READ_COPY_CPU).
 //  - WORK: BG with no cd_read_idle() and Janus's default sectors an update, for a game with no idle to give: the
 //    window is the whole frame, so the DMAC's transfers go beside the frame's work.
+//  - ALT (#940): frames timed by the FRT, so they have the same shape on the native and on a console, in three parts
+//    (CDR_PART_*). ALTERNATE: frames of one field and of two in turn, the first with less idle than a sector takes and
+//    the second with most of a field; F300.BIN in CDR_ALTERNATE_FRAMES_MAX. HELD: every frame waits for its second
+//    V blank and hands its work over just before the first, as a game held at 30 frames a second; F64.BIN in
+//    CDR_HELD_FRAMES_MAX. FULL: every frame is one field with less idle than a sector takes; F64.BIN comes by
+//    CD_READ_STARVED_US alone, a sector every fourth frame. Before #940 the window of a frame of two fields after one
+//    of one had ended before its idle: ALTERNATE and FULL stood still after a sector at most.
 //  - SYNC, BG's control: the same frames, the same files read in the same frame with cd_block_sectors_read(); it must
 //    miss frames.
 //  - DRIVE: a byte range of a file, a read taken back halfway, a cd_block_sectors_read() in the middle of a read, a
@@ -38,6 +46,7 @@
 #define CDR_DRIVE		3
 #define CDR_CPU			4
 #define CDR_WORK		5
+#define CDR_ALT			6
 
 // The files cd_read.py writes: bytes nothing compresses (audio_stream.py's Lcg). 64 KB, an odd size whose last
 // sector is part of one, and 999,999 bytes, the largest odd size under a MB that low work RAM's heap holds (lwram.h).
@@ -83,6 +92,25 @@
 #define CDR_DRIVE_SECTORS_PER_SECOND	150
 #define CDR_THROUGHPUT_MIN_PERCENT	80
 
+// ALT's parts. A field's microseconds (263 lines of 1708 cycles at 26.8741 MHz, 313 at 26.6875); what the short work
+// leaves of its field, less than the answer to one command takes on the native (333 us) and than a transfer does on
+// the console; and how far past the field the long work goes.
+#define CDR_PART_ALTERNATE	0
+#define CDR_PART_HELD		1
+#define CDR_PART_FULL		2
+#define CDR_PARTS		3
+#define CDR_FIELD_US_NTSC	16715
+#define CDR_FIELD_US_PAL	20032
+#define CDR_SHORT_LEFT_US	300
+#define CDR_LONG_OVER_US	1000
+// The frames each part may take. ALTERNATE's 147 sectors take a 2x drive about 40 of its frames and its seek; the
+// starved reads' one sector every 60 ms would give 45 in 120. HELD's 32 take 7 and the seek; starved, 20 in 40.
+// FULL's 32 take 129 at a sector every fourth frame (60 Hz); in fewer than the least here some came before their time.
+#define CDR_ALTERNATE_FRAMES_MAX	120
+#define CDR_HELD_FRAMES_MAX	40
+#define CDR_FULL_FRAMES_MAX	160
+#define CDR_FULL_FRAMES_MIN	124
+
 // The record, where tests/audio_stream and cd_load have theirs: VDP2 VRAM from this offset, 32-bit words.
 #define CDR_RECORD_OFFSET	0x5E000
 #define CDR_MAGIC		0x43445244UL
@@ -94,7 +122,7 @@
 #define CDR_W_FAILED		3
 // cd_read_stats_t, in its order, at the disc's end.
 #define CDR_W_STATS		4
-#define CDR_STATS_WORDS		18
+#define CDR_STATS_WORDS		19
 // BG's and SYNC's frames: before the reads, the frames, the master's free time each frame (CDR_W_*_IDLE_*: turns of
 // the wait for the sync, min and sum), and the fields.
 #define CDR_W_BASE_FRAMES	(CDR_W_STATS + CDR_STATS_WORDS)
@@ -177,7 +205,17 @@
 // The reads DRIVE makes with a done, without the cartridge's: the range, the read taken back, the one after it, the one
 // with the read in its middle, the small one, the packed one, and the two work RAMs'.
 #define CDR_DRIVE_DONE_CALLS	8
-#define CDR_RECORD_WORDS	(CDR_W_DRIVE + CDR_DRIVE_WORDS)
+// ALT's parts, CDR_PART_WORDS each: the frames until its read ended (or the most), their fields, the read's bytes and
+// state then, the buffer's hash, and the sectors taken with no window (stats.starved).
+#define CDR_W_PARTS		(CDR_W_DRIVE + CDR_DRIVE_WORDS)
+#define CDR_PART_FRAMES		0
+#define CDR_PART_FIELDS		1
+#define CDR_PART_BYTES		2
+#define CDR_PART_STATE		3
+#define CDR_PART_HASH		4
+#define CDR_PART_STARVED	5
+#define CDR_PART_WORDS		6
+#define CDR_RECORD_WORDS	(CDR_W_PARTS + CDR_PARTS * CDR_PART_WORDS)
 #define CDR_PROBE_READS		4096
 
 // The values of Janus's enums and statuses the record holds, for cd_read.py (main.c checks they are Janus's):

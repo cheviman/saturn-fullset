@@ -107,13 +107,15 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   `//?` #915.
 - **Reads in the frame's idle, while the game keeps drawing** (`cd-block/read.h`, #682, #715). `cd_read_start()`
   queues a file's byte range and returns; the program calls `cd_read_update()` once a frame at its start and
-  `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame. Native: 274 frames in
+  `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame, until the V blank the
+  program waits for, whether its frames take one field, two or some of each (#940). Native: 274 frames in
   274 fields at 146 sectors a second; console through a SAROO: 145 frames in 145 fields at 275 a second. A packed
   file read this way is unpacked with `fs_unpack()` (`fs_load.h`).
 - **The master's DMAC copies each sector while the game runs** (#925), on channel 1: leave that channel alone while a
   read is queued, and start no SCU DMA from the cartridge to the VDPs or the sound RAM meanwhile. The buffer may be in
   either work RAM or the cartridge. A game with less idle than a sector takes (about 1 ms) doesn't call
-  `cd_read_idle()`: the sectors are then taken all through the frame, beside its work. `cd_read_stats_get()` gives what
+  `cd_read_idle()`: the sectors are then taken all through the frame, beside its work. If it does call it, a read with no
+  sector for 60 ms takes one all the same (`stats.starved`), 15 a second at most. `cd_read_stats_get()` gives what
   a sector costs the master (`master`) and the transfer's length (`transfer`). On the console `//?` #925's run.
 - **Not the slave reading the disc.** The CD block's functions hold no lock between the two CPUs (#682's decision in
   docs/decisions.md): one CPU drives the drive.

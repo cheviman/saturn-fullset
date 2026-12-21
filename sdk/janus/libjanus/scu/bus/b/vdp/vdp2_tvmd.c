@@ -203,6 +203,24 @@ __vdp2_tvmd_vblank_us(void)
     return ((VDP2_TVMD_NTSC_FIELD_LINES - lines) * VDP2_TVMD_NTSC_LINE_US10) / 10;
 }
 
+// A whole field's time, a VBLANK-IN to the next, in us: 16,700 on NTSC (the console's 263 lines of 1708 cycles are
+// 16,715, #197) and 20,032 on PAL. 0 for the exclusive monitor modes, as above.
+uint32_t
+__vdp2_tvmd_field_us(void)
+{
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    if ((vdp2_ioregs->tvmd & VDP2_TVMD_HRESO_EXCLUSIVE) != 0) {
+        return 0;
+    }
+
+    if (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) {
+        return (VDP2_TVMD_PAL_FIELD_LINES * VDP2_TVMD_PAL_LINE_US10) / 10;
+    }
+
+    return (VDP2_TVMD_NTSC_FIELD_LINES * VDP2_TVMD_NTSC_LINE_US10) / 10;
+}
+
 void
 vdp2_tvmd_vblank_in_next_wait(uint32_t count)
 {

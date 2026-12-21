@@ -3,12 +3,14 @@
  *    Description:  The background read test's discs (#682): files of 64 KB to 1 MB read in the background while a fixed
  *                  workload draws at 60 frames a second (BG), the same files read with cd_block_sectors_read() as its
  *                  control (SYNC), the same with the CPU's copy in the DMAC's place (CPU) and beside the frame's work
- *                  (WORK), and what a read does against the drive's other users (DRIVE). cd_read_test.h says what each
- *                  disc does; the record in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console
- *                  photo: it names the build (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
- *    Version:      0.3.0
+ *                  (WORK), reads under frames of one and two fields and frames with no idle (ALT), and what a read
+ *                  does against the drive's other users (DRIVE). cd_read_test.h says what each disc does; the record
+ *                  in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console photo: it names the build
+ *                  (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
+ *    Version:      0.4.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.3.0: the discs CPU and WORK, the read frames' work and draw, who copied the sectors
+ *    Modified:     21-12-2026 (0.4.0: the disc ALT; the screen shows the stats' starved, #940);
+ *                  21-12-2026 (0.3.0: the discs CPU and WORK, the read frames' work and draw, who copied the sectors
  *                  and what a sector costs the master, DRIVE's reads into each memory, #925);
  *                  21-12-2026 (0.2.0: the screen shows the stats' late, #715);
  *                  20-12-2026 (0.2.0: each frame opens the reads' window with cd_read_idle() once its list is handed
@@ -58,7 +60,7 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 #ifndef CDR_TAG
 #define CDR_TAG			"?"
 #endif
-#define TITLE			"cd_read 0.3.0 (#925) " CDR_TAG
+#define TITLE			"cd_read 0.4.0 (#940) " CDR_TAG
 #ifndef CDR_EXPECT_F64
 #define CDR_EXPECT_F64		0
 #endif
@@ -495,6 +497,134 @@ _workload(void)
 	vdp1_sync_wait();
 }
 
+// ---------- ALT ----------
+
+static void
+_field_wait(void)
+{
+	const uint32_t field = _fields;
+
+	while (_fields == field) {
+	}
+}
+
+// A frame from the V blank it begins at: the reads' update, work ticks of the FRT gone by, the reads' window, and the
+// wait for the next V blank, or for the frame's vblanks-th if that is later. The work is a time and not a count of
+// turns, so the ticks' own time doesn't change the frame's shape, nor does the machine.
+static void
+_timed_frame(uint32_t work, uint32_t vblanks)
+{
+	const uint32_t start = _fields;
+	uint16_t at = cpu_frt_count_get();
+	uint32_t worked = 0;
+
+	cd_read_update();
+
+	while (worked < work) {
+		const uint16_t now = cpu_frt_count_get();
+
+		worked += (uint16_t)(now - at);
+		at = now;
+	}
+
+	const uint32_t next = _fields - start + 1;
+	const uint32_t until = (next < vblanks) ? vblanks : next;
+
+	cd_read_idle();
+	while (_fields - start < until) {
+	}
+}
+
+// A part: a file read under its frames, the even ones with the first work and the odd ones with the second, until it
+// has ended or frames_max have gone by. fields is what those frames must take.
+static void
+_part(uint32_t part, uint32_t file, const uint32_t works[2], uint32_t vblanks, uint32_t frames_max)
+{
+	volatile uint32_t * const words = &RECORD[CDR_W_PARTS + part * CDR_PART_WORDS];
+	cd_read_t * const read = &_reads[file];
+	cd_read_stats_t before;
+	cd_read_stats_t after;
+
+	memset(_buffers[file], 0, _sizes[file]);
+	*read = (cd_read_t){
+		.fad = _entries[file].starting_fad, .offset = 0, .length = _sizes[file], .buffer = _buffers[file],
+		.done = _done, .work = NULL
+	};
+	cd_read_stats_get(&before);
+
+	_field_wait();
+
+	const uint32_t from = _fields;
+	uint32_t frames = 0;
+
+	CHECK(cd_read_start(read) == CD_READ_OK);
+	while (frames < frames_max && !_ended(read)) {
+		_timed_frame(works[frames & 1], vblanks);
+		frames++;
+	}
+
+	words[CDR_PART_FRAMES] = frames;
+	words[CDR_PART_FIELDS] = _fields - from;
+	words[CDR_PART_BYTES] = read->bytes;
+	words[CDR_PART_STATE] = read->state;
+	cd_read_stats_get(&after);
+	words[CDR_PART_STARVED] = after.starved - before.starved;
+
+	// One that stood still is taken back, and the drive let go before the next part.
+	cd_read_cancel(read);
+	for (uint32_t i = 0; i < CDR_DRIVE_FRAMES_MAX && cd_read_busy(); i++) {
+		cd_read_update();
+		_field_wait();
+	}
+	cd_read_update();
+
+	words[CDR_PART_HASH] = _bytes_hash(_buffers[file], _sizes[file]);
+	CHECK(words[CDR_PART_STATE] == CD_READ_STATE_DONE && words[CDR_PART_BYTES] == _sizes[file]);
+	if (_expect[file] != 0) {
+		CHECK(words[CDR_PART_HASH] == _expect[file]);
+	}
+}
+
+static void
+_alt(void)
+{
+	const uint32_t rate = RECORD[CDR_W_FRT_1MS];
+	const uint32_t field_us = (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? CDR_FIELD_US_PAL :
+	    CDR_FIELD_US_NTSC;
+	// A work that ends just before the field does, and one that ends just after.
+	const uint32_t below = (field_us - CDR_SHORT_LEFT_US) * rate / 1000;
+	const uint32_t above = (field_us + CDR_LONG_OVER_US) * rate / 1000;
+	const uint32_t alternate[2] = { below, above };
+	const uint32_t full[2] = { below, below };
+	cd_read_config_t config = CD_READ_CONFIG_DEFAULT;
+
+	// No cap but the windows' time, as BG.
+	config.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_MAX;
+	CHECK(cd_read_config_set(&config) == CD_READ_OK);
+
+	_buffers[F64] = _buf64;
+	_buffers[F300] = _buf300;
+	_files_find();
+
+	_part(CDR_PART_ALTERNATE, F300, alternate, 1, CDR_ALTERNATE_FRAMES_MAX);
+	_part(CDR_PART_HELD, F64, full, 2, CDR_HELD_FRAMES_MAX);
+	_part(CDR_PART_FULL, F64, full, 1, CDR_FULL_FRAMES_MAX);
+
+	// The frames had the shape each part is for: one and two fields in turn, two each, one each.
+	const volatile uint32_t * const parts = &RECORD[CDR_W_PARTS];
+	const volatile uint32_t * const a = &parts[CDR_PART_ALTERNATE * CDR_PART_WORDS];
+	const volatile uint32_t * const h = &parts[CDR_PART_HELD * CDR_PART_WORDS];
+	const volatile uint32_t * const f = &parts[CDR_PART_FULL * CDR_PART_WORDS];
+
+	CHECK(a[CDR_PART_FIELDS] == a[CDR_PART_FRAMES] + a[CDR_PART_FRAMES] / 2);
+	CHECK(h[CDR_PART_FIELDS] == h[CDR_PART_FRAMES] * 2);
+	CHECK(f[CDR_PART_FIELDS] == f[CDR_PART_FRAMES]);
+	// FULL's sectors all came with no window, and no closer together than CD_READ_STARVED_US.
+	CHECK(f[CDR_PART_STARVED] == (CDR_F64_SIZE + CDFS_SECTOR_SIZE - 1) / CDFS_SECTOR_SIZE);
+	CHECK(f[CDR_PART_FRAMES] >= CDR_FULL_FRAMES_MIN);
+	CHECK(_done_calls == CDR_PARTS);
+}
+
 // ---------- DRIVE ----------
 
 // Frames of the update alone until the read has ended, and one more for its end to be told; not for ever.
@@ -771,6 +901,8 @@ _disc_name(void)
 		return "CPU (the copy's control)";
 	case CDR_WORK:
 		return "WORK";
+	case CDR_ALT:
+		return "ALT";
 	default:
 		return "DRIVE";
 	}
@@ -789,7 +921,21 @@ _show(void)
 	dbgio_printf("\x1b[2J\x1b[1;1H" TITLE "\n");
 	dbgio_printf("disc %s\n\n", _disc_name());
 
-#if CDR_DISC != CDR_DRIVE
+#if CDR_DISC == CDR_ALT
+	static const char * const names[CDR_PARTS] = { "ALTERNATE", "HELD", "FULL" };
+
+	dbgio_printf("part frames fields starved\n");
+	for (uint32_t p = 0; p < CDR_PARTS; p++) {
+		const volatile uint32_t * const words = &RECORD[CDR_W_PARTS + p * CDR_PART_WORDS];
+		const uint32_t expect = _expect[(p == CDR_PART_ALTERNATE) ? F300 : F64];
+
+		dbgio_printf("%-9s %lu %lu %lu\n", names[p], (unsigned long)words[CDR_PART_FRAMES],
+		    (unsigned long)words[CDR_PART_FIELDS], (unsigned long)words[CDR_PART_STARVED]);
+		dbgio_printf("  %lu bytes st %lu %08lX %s\n", (unsigned long)words[CDR_PART_BYTES],
+		    (unsigned long)words[CDR_PART_STATE], (unsigned long)words[CDR_PART_HASH],
+		    (expect == 0) ? "?" : (words[CDR_PART_HASH] == expect) ? "ok" : "BAD");
+	}
+#elif CDR_DISC != CDR_DRIVE
 	const uint32_t base_frames = RECORD[CDR_W_BASE_FRAMES];
 	const uint32_t frames = RECORD[CDR_W_FRAMES];
 	const uint32_t base_idle = (base_frames != 0) ? RECORD[CDR_W_BASE_IDLE_SUM] / base_frames : 0;
@@ -857,6 +1003,8 @@ _show(void)
 		dbgio_printf("master %lu us/sector, all %lu\n", _us(CDR_STAT(master)),
 		    _us(CDR_STAT(frt)) / CDR_STAT(sectors));
 	}
+	// Taken with no window: ALT's FULL part's, and none in the discs whose frames have an idle.
+	dbgio_printf("starved %lu\n", (unsigned long)CDR_STAT(starved));
 	dbgio_printf("\n%s  line %lu\n", _verdict(), (unsigned long)RECORD[CDR_W_FAILED]);
 	dbgio_flush();
 }
@@ -894,6 +1042,8 @@ main(void)
 
 #if CDR_DISC == CDR_DRIVE
 	_drive();
+#elif CDR_DISC == CDR_ALT
+	_alt();
 #else
 	_workload();
 #endif

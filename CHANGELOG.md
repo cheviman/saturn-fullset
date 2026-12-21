@@ -38,9 +38,17 @@ may still change between them, and each change is listed here. A stable interfac
   and `fread` refilled the buffer with a `read()` of 512 bytes. A 2.8 MB `fread` from the disc is one Play
   (`read()`, #911). Only `fread` and `fwrite` change. Programs pick it up when they are built with the new
   toolchain; the configurations are in `sdk/toolchain/janus-build-scripts/configs/sh2eb-elf`.
+- **libjanus: a background read's sectors are copied by the SH-2's DMAC** (`cd-block/read.h`, #925), on channel 1,
+  while the program runs. While a read is queued the program leaves that channel alone and doesn't call
+  `cpu_dmac_disable()`; `cd_read_config_t` has a new member, `copy`, and `CD_READ_COPY_CPU` in it asks for the CPU's
+  copy as before. `cd_read_stats_t` is longer: `dma`, `cpu`, `transfer`, `master` and `starved` at its end.
 
 ### Fixed
 
+- **libjanus: background reads under frames of one and two fields** (`cd-block/read.h`, #940). `cd_read_idle()`'s
+  window ends at the V blank the program waits for, whatever the last frames' lengths: a frame of two fields after one
+  of one had no window, and a read could stand still for as long as they alternated. And a read with no sector for
+  60 ms (`CD_READ_STARVED_US`) takes one with no window.
 - **libjanus: `cpu_cache_line_purge()` and `cpu_cache_area_purge()` take a cache-through address** (#946). Given one
   (`0x26...`) they wrote to the cache's address array and left the lines asked for in the cache; now both partitions'
   addresses purge the same lines.

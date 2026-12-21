@@ -2,9 +2,12 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.3.0: a sector is copied by the SH-2's DMAC while the program runs: cd_read_config_t's
+ *    Modified:     21-12-2026 (0.4.0: cd_read_idle()'s window ends at the V blank the program waits for, whatever the
+ *                  last frames' lengths; CD_READ_STARVED_US and stats.starved, a sector with no window for a read
+ *                  that had none, #940);
+ *                  21-12-2026 (0.3.0: a sector is copied by the SH-2's DMAC while the program runs: cd_read_config_t's
  *                  copy, stats.dma, .cpu, .transfer and .master, #925);
  *                  21-12-2026 (0.2.0: stats.late, the compares set again, #715);
  *                  20-12-2026 (0.2.0: the sectors are taken in the frame's idle, a window cd_read_idle() opens, each
@@ -65,17 +68,28 @@ __BEGIN_DECLS
 //
 // The window: a sector is taken only in the program's idle. The program calls cd_read_update() once a frame, at its
 // start, and cd_read_idle() once a frame, when the frame's work is handed over and it is about to wait for the next
-// frame (after vdp1_sync()). The window opens at cd_read_idle() and ends where the next frame is foretold to start: this
-// frame's cd_read_update() and the shortest of the last CD_READ_PERIODS frames, each from an update to the next. A
-// sector is begun only if its take ends before then by what a take costs on the machine it runs on: the longest of the
-// last ones, measured from its Get Then Delete Sector Data to its copy's end. So the reads neither delay the frame's
-// work nor its next start, on the native or on a console, whatever a sector costs there; what doesn't fit waits in the
-// CD block for the next window. A program that never calls cd_read_idle() has its window from cd_read_update(): the
-// reads then go beside its work and slow it by the ticks and by what the DMAC takes of the bus, which is what a game
-// with less idle than a sector's take needs (with the CPU's copy they pushed the work later: three sectors at 1.1 ms
-// each before it took every frame of a console to two fields, #715). There is no window until a frame's length has been
-// measured with the timer running (the frame after the first read is started, or after the reads stopped and the timer
-// with them), and before a take's cost is measured a window takes one sector.
+// frame (after vdp1_sync()). The window opens at cd_read_idle() and ends where the program's wait does:
+//  - The program waits for the V blank when most of its last CD_READ_PERIODS frames, each from an update to the next,
+//    were a whole number of fields long. Its wait ends a whole number of fields after its cd_read_update(), so the
+//    window ends at the first of those after cd_read_idle(), at 50 or 60 Hz, however long the last frames were (#940:
+//    a frame of two fields after one of one had no window, for as long as they alternated). If the program goes on
+//    waiting past it, as one held at 30 frames a second does, the window goes on to the next, a millisecond later; no
+//    sector is begun that would be under way at any of them.
+//  - A program that doesn't wait for the V blank: at this frame's cd_read_update() and the shortest of those frames.
+// A sector is begun only if its take ends before then by what a take costs on the machine it runs on: the longest of
+// the last ones, measured from its Get Then Delete Sector Data to its copy's end. So the reads neither delay the
+// frame's work nor its next start, on the native or on a console, whatever a sector costs there; what doesn't fit waits
+// in the CD block for the next window. A program that never calls cd_read_idle() has its window from cd_read_update(),
+// as long as the shortest of the last frames: the reads then go beside its work and slow it by the ticks and by what
+// the DMAC takes of the bus, which is what a game with less idle than a sector's take needs (with the CPU's copy they
+// pushed the work later: three sectors at 1.1 ms each before it took every frame of a console to two fields, #715).
+// There is no window until a frame's length has been measured with the timer running (the frame after the first read
+// is started, or after the reads stopped and the timer with them), and before a take's cost is measured a window takes
+// one sector.
+//
+// A read that has had no sector for CD_READ_STARVED_US because no window had room for one takes one from the next
+// cd_read_update(), beside the frame's work (#940): a program with no idle to give slows its reads, it doesn't stop
+// them. stats.starved counts those sectors.
 //
 // At most sectors_per_update sectors are taken between two calls of cd_read_update(): CD_READ_SECTORS_PER_UPDATE_DEFAULT
 // keeps a 2x drive's 150 sectors a second (2.5 a frame) at 60 frames a second; a game at 30 sets 6 (cd_read_config_set());
@@ -129,9 +143,17 @@ __BEGIN_DECLS
 #define CD_READ_COPY_DMA			0
 /// @brief cd_read_config_t's copy: the CPU copies every sector, and channel CD_READ_DMAC_CHANNEL is the program's.
 #define CD_READ_COPY_CPU			1
-/// @brief The frames whose length foretells the next frame's start: the shortest of the last ones, so a frame that took
-/// longer (a field missed) doesn't move the window's end past the next frame's start.
+/// @brief The frames whose length foretells the next frame's start. When most of them are whole fields the program waits
+/// for the V blank, and its next frame starts at one; else the shortest of them says, so a frame that took longer
+/// doesn't move the window's end past the next frame's start.
 #define CD_READ_PERIODS				4
+/// @brief The time a read may go with no sector for want of a window, in microseconds: the first cd_read_update() after
+/// it lets it take one with none. That is every fourth frame at 60 frames a second, every second one at 30 and every
+/// one under 17: 15 sectors a second at most, a tenth of a 2x drive's, so eight sectors come in about half a second. A
+/// time and not a count of updates, which would leave the slowest programs with the least. It costs the program a
+/// sector's stats.master each time: 1.1 ms on the console with the CPU's copy (#715), under 2 % of four frames. //? With
+/// the DMAC's copy, a part of that, not measured on the console.
+#define CD_READ_STARVED_US			60000
 
 /// @brief The call did what it was asked.
 #define CD_READ_OK			0
@@ -213,7 +235,7 @@ typedef struct cd_read_config {
 	.copy = CD_READ_COPY_DMA \
 }
 
-/// @brief The reads' figures since the program started: copies of the counts, 72 bytes.
+/// @brief The reads' figures since the program started: copies of the counts, 76 bytes.
 typedef struct cd_read_stats {
 	/// Sectors taken.
 	uint32_t sectors;
@@ -260,6 +282,9 @@ typedef struct cd_read_stats {
 	/// to the CD block (0 before the first), the longest of the last ones. frt over sectors is the mean, with the ticks
 	/// that wait for the drive in it.
 	uint32_t master;
+	/// Sectors taken with no window, by reads that had had none for CD_READ_STARVED_US: of sectors, and 0 in a program
+	/// whose frames have an idle as long as cost.
+	uint32_t starved;
 } cd_read_stats_t;
 
 /// @brief Sets how the reads go, for the reads started from then on.
@@ -313,7 +338,8 @@ void cd_read_cancel(cd_read_t *read);
 
 /// @brief Once each frame, at its start (the top of the game's loop): the window closes, the frame's length is
 /// measured, and each read that has ended since the last call is told, its done called in the order they ended. It
-/// takes no sector itself: the timer's ticks do, in the window cd_read_idle() opens.
+/// takes no sector itself: the timer's ticks do, in the window cd_read_idle() opens. Call it right after the wait that
+/// ends the frame, not after its work: the window's end is counted from here.
 ///
 /// ### Example
 /// @code{.c}
@@ -329,10 +355,11 @@ void cd_read_cancel(cd_read_t *read);
 void cd_read_update(void);
 
 /// @brief Once each frame, when its work is handed over and the program is about to wait for the next frame (after
-/// vdp1_sync(), before vdp1_sync_wait()): the window opens, and the reads take sectors until the next frame's start as
-/// the last frames foretell it, each only if its measured cost ends before then. Without it the window opens at
-/// cd_read_update() and is the whole frame: the reads go beside the frame's work, for a game whose idle is shorter than
-/// a sector's take.
+/// vdp1_sync(), before vdp1_sync_wait()): the window opens, and the reads take sectors until the V blank that ends the
+/// wait, each only if its measured cost ends before then; past it, if the program still waits, until the next. For a
+/// program that doesn't wait for the V blank it is the next frame's start as the last frames foretell it. Without this
+/// call the window opens at cd_read_update() and is the whole frame: the reads go beside the frame's work, for a game
+/// whose idle is shorter than a sector's take.
 ///
 /// ### Example
 /// @code{.c}

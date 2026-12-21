@@ -3,9 +3,10 @@
     Name:         cd_read.py
     Description:  The background read test's script (#682): writes the files the discs read, builds
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
-    Version:      0.3.0
+    Version:      0.4.0
     Created:      10-12-2026
-    Modified:     21-12-2026 (0.3.0: the discs cpu and work, who copied the sectors, the master's and the DMAC's time a
+    Modified:     21-12-2026 (0.4.0: the disc alt, and no starved sector in bg, cpu and work, #940);
+                  21-12-2026 (0.3.0: the discs cpu and work, who copied the sectors, the master's and the DMAC's time a
                   sector, DRIVE's reads into each memory with a cartridge in the slot, #925);
                   21-12-2026 (0.2.0: the stats' late, #715);
                   20-12-2026 (0.2.0: the reads' windows and cost, the turn from a whole empty frame, the base
@@ -36,6 +37,7 @@ FRAMES = {
 	"bg": 1800,
 	"cpu": 1800,
 	"work": 1800,
+	"alt": 2000,
 	"sync": 1800,
 	"drive": 2800,
 }
@@ -51,7 +53,7 @@ SOUND_RAM_SIZE = 0x80000
 
 # cd_read_stats_t's fields in their order.
 STATS = ("sectors", "done", "cancelled", "failed", "ticks", "commands", "yielded", "resumed", "read_again",
-	"slice_full", "frt", "windows", "cost", "late", "dma", "cpu", "transfer", "master")
+	"slice_full", "frt", "windows", "cost", "late", "dma", "cpu", "transfer", "master", "starved")
 
 # The FRT's divisor of the CPU's clock as Janus starts it (cpu_init.c: cpu_frt_init(CPU_FRT_CLOCK_DIV_8)).
 FRT_DIVISOR = 8
@@ -62,8 +64,16 @@ FILE_NAMES = ("F64", "F300", "F1M")
 # The memories DRIVE reads into, in the order the record holds them (CDR_MEMORY_*).
 MEMORY_NAMES = ("high work RAM", "low work RAM", "cartridge")
 
-# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5.
-DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5}
+# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5, ALT 6.
+DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5, "alt": 6}
+
+# ALT's parts in the record's order (CDR_PART_*): the file each reads, the fields its frames must take, and the most
+# frames it may.
+ALT_PARTS = (
+	("ALTERNATE", "F300", lambda frames: frames + frames // 2, "ALTERNATE_FRAMES_MAX"),
+	("HELD", "F64", lambda frames: 2 * frames, "HELD_FRAMES_MAX"),
+	("FULL", "F64", lambda frames: frames, "FULL_FRAMES_MAX"),
+)
 
 # A 60 Hz frame in microseconds.
 FRAME_US = 16683
@@ -243,6 +253,9 @@ def check_bg(disc, h, expect, name="bg"):
 	# The reads took sectors in windows: the ones cd_read_idle() opened in the frames' free time, or work's whole frames.
 	if disc.words[h["W_STATS"] + STATS.index("windows")] == 0:
 		fails.append("no window opened: the reads didn't go by the frames")
+	# Every frame has an idle several takes long, so no read starves (#940).
+	if disc.stat("starved"):
+		fails.append(f"{disc.stat('starved')} sectors taken with no window, in frames with room for them")
 
 	read_us = disc.word("W_READ_US")
 	read_sectors = disc.word("W_READ_SECTORS")
@@ -260,6 +273,34 @@ def check_bg(disc, h, expect, name="bg"):
 	cost_us_per_sector = cost_us_per_frame * disc.word("W_FRAMES") / read_sectors if read_sectors else 0
 	print(f"  cost: {cost_us_per_frame:.1f} us/frame ({pct:.1f}% of a frame), {cost_us_per_sector:.1f} us/sector")
 
+	_print_stats(disc, h)
+	return fails
+
+
+def check_alt(disc, h, expect):
+	"""alt: reads under frames of one and two fields in turn, frames held to two, and frames with no idle (#940)."""
+	fails = check_record(disc, h, "alt") + check_copies(disc, "alt")
+	for part, (name, file, fields_of, frames_max) in enumerate(ALT_PARTS):
+		at = h["W_PARTS"] + part * h["PART_WORDS"]
+
+		def p(key):
+			return disc.words[at + h[f"PART_{key}"]]
+
+		frames, size = p("FRAMES"), h[f"{file}_SIZE"]
+		print(f"  {name}: {p('BYTES')} of {size} bytes in {frames} frames (at most {h[frames_max]}), "
+			f"{p('FIELDS')} fields, {p('STARVED')} sectors with no window, state {p('STATE')}, {p('HASH'):08X}")
+		if p("FIELDS") != fields_of(frames):
+			fails.append(f"{name}: {frames} frames took {p('FIELDS')} fields, not {fields_of(frames)}")
+		if p("STATE") != h["STATE_DONE"] or p("BYTES") != size:
+			fails.append(f"{name}: {p('BYTES')} of {size} bytes in {frames} frames, state {p('STATE')}: not DONE")
+		elif p("HASH") != expect[file]:
+			fails.append(f"{name}: {file}.BIN hash {p('HASH'):08X}, not {expect[file]:08X}")
+		if name == "FULL":
+			sectors = (size + 2047) // 2048
+			if p("STARVED") != sectors:
+				fails.append(f"FULL: {p('STARVED')} sectors taken with no window, not all {sectors}")
+			if frames < h["FULL_FRAMES_MIN"]:
+				fails.append(f"FULL: {frames} frames, not {h['FULL_FRAMES_MIN']} at least: a sector before its time")
 	_print_stats(disc, h)
 	return fails
 
@@ -410,7 +451,8 @@ def command(cmd):
 def main():
 	parser = argparse.ArgumentParser(description="The background read test's script (#682).")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", default="bg,cpu,work,sync,drive", help="the discs to build and run, comma-separated")
+	parser.add_argument("--discs", default="bg,cpu,work,alt,sync,drive",
+		help="the discs to build and run, comma-separated")
 	parser.add_argument("--tag", default="local", help="the build's name for the photo")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
@@ -501,6 +543,8 @@ def main():
 				disc = discs[name] = future.result()
 				if name in ("bg", "cpu", "work"):
 					fails_disc = check_bg(disc, h, expect, name)
+				elif name == "alt":
+					fails_disc = check_alt(disc, h, expect)
 				elif name == "sync":
 					fails_disc = check_sync(disc, h, expect)
 				elif name == "drive":

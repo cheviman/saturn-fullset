@@ -2,9 +2,12 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.3.0: a sector's words are moved by the SH-2's DMAC, started by a step and ended by a
+ *    Modified:     21-12-2026 (0.4.0: the idle's window ends at the V blank the program waits for, whatever the last
+ *                  frames' lengths, and goes on to the next if it still waits; a read with nothing for
+ *                  CD_READ_STARVED_US has a sector with no window, #940);
+ *                  21-12-2026 (0.3.0: a sector's words are moved by the SH-2's DMAC, started by a step and ended by a
  *                  later one, #925);
  *                  21-12-2026 (0.2.0: a compare found passed once written is set again, stats.late, #715);
  *                  20-12-2026 (0.2.0: a sector is begun only in the window, the frame's idle, and only if its measured
@@ -42,6 +45,8 @@
 #include <cpu/frt.h>
 #include <cpu/intc.h>
 #include <cpu/map.h>
+
+#include <vdp-internal.h>
 
 #include "cd-block-internal.h"
 
@@ -108,6 +113,11 @@
 //    times the CPU's copy, for a DMAC that only waits for the bus and for the other channel.
 #define COPY_FIRST_US		500
 #define COPY_MAX_US		50000
+//  - FIELD_SLACK_US for how far a frame's length may be from a whole number of fields in a program that waits for the
+//    V blank: what comes between the blank and its cd_read_update(), the V blank's handlers and commits, isn't the
+//    same every frame. A window that goes on past a V blank waits as long for that update. //? Not a time of the
+//    hardware, nor measured in a game: under half of the V blank (2.5 ms with 224 lines), where that work goes.
+#define FIELD_SLACK_US		1000
 // The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
 // isn't measured, but it is often 16 counts or more: #715's bg disc found 274 compares late in 145 frames on the
 // console (the native 1), each set again by _arm() (stats.late), and read 275 sectors a second, against 90 when
@@ -157,7 +167,8 @@ typedef enum phase {
 	PHASE_HALT_STATUS,
 	// The drive asked whether it stopped, after QUIET_US with nothing come.
 	PHASE_QUIET_STATUS,
-	// No sector fits: the window is closed, its time or its sectors are all taken. Nothing until the next window.
+	// No sector fits: the window is closed, its time or its sectors are all taken. Nothing until the next window, or
+	// until this one goes on past a V blank (_park()).
 	PHASE_SLICE
 } phase_t;
 
@@ -208,7 +219,12 @@ static struct {
 	uint32_t halt_tries;
 	// Sectors that may still be taken before the next update.
 	uint32_t budget;
-	// The timer's compare B is set, and parked (CLOCK_TICKS away, with nothing to do).
+	// When the read last had a sector, or a window with none in the partition to take; whether it may have one with no
+	// window, for having had neither in CD_READ_STARVED_US; and whether the sector being taken is that one.
+	uint32_t fed_at;
+	bool starved;
+	bool starved_take;
+	// The timer's compare B is set, and parked (nothing to do until it comes, or until the program asks: _park()).
 	bool ticking;
 	bool parked;
 	// The engine's clock in FRT counts (_clock()), and whether it has been carried since the frame's update: the
@@ -222,9 +238,11 @@ static struct {
 	uint32_t periods[CD_READ_PERIODS];
 	uint32_t period_next;
 	bool idle_called;
-	// The window: open until window_end, the next frame's start foretold, and the sectors begun in it.
+	// The window: open until window_end, the next frame's start foretold, and the sectors begun in it. window_field is
+	// a field's ticks in the window of a program that waits for the V blank, which goes on field by field, else 0.
 	bool window;
 	uint32_t window_end;
+	uint32_t window_field;
 	uint32_t window_sectors;
 	// A sector's take, from its Get Then Delete's send to its copy's end: the longest of the last ones (COST_DECAY),
 	// 0 before the first; and when the one being taken was sent.
@@ -243,6 +261,8 @@ static struct {
 	uint32_t data_ticks;
 	uint32_t copy_first_ticks;
 	uint32_t copy_max_ticks;
+	uint32_t slack_ticks;
+	uint32_t starved_ticks;
 } _e = {
 	.phase = PHASE_IDLE,
 	.budget = CD_READ_SECTORS_PER_UPDATE_DEFAULT,
@@ -341,22 +361,6 @@ _arm(uint32_t ticks)
 	_e.parked = false;
 }
 
-// Nothing to do until something asks: compare B set CLOCK_TICKS ahead. A tick can't turn its own interrupt off
-// (cpu_frt.c's handler turns it back on after the tick), so a parked timer ticks every CLOCK_TICKS, finds nothing and
-// carries the clock; cd_read_update() turns it off once nothing is queued.
-static void
-_park(void)
-{
-	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-	const uint16_t at = (uint16_t)(cpu_frt_count_get() + CLOCK_TICKS);
-
-	regs->tocr |= TOCR_OCRS;
-	regs->ocrbh = (uint8_t)(at >> 8);
-	regs->ocrbl = (uint8_t)(at & 0xFF);
-	_e.parked = true;
-}
-
 // The timer off: from the program's side only. The clock is no longer carried, and the window closes: a time taken
 // from it now could be a turn short.
 static void
@@ -383,12 +387,69 @@ _clock(void)
 	return _e.clock;
 }
 
+static uint32_t
+_us_ticks(uint32_t us, uint32_t ticks_1ms)
+{
+	const uint32_t ticks = (us * ticks_1ms + 999) / 1000;
+
+	return (ticks == 0) ? 1 : ticks;
+}
+
 // ---------- The window ----------
 
-// The window opens until the next frame's start: this frame's update and the shortest of the last frames. Not before
-// a frame has been measured, nor while the clock isn't carried since the update (the time to the end would be a guess).
+// Whether the program waits for the V blank, by its last frames, each from an update to the next: more than half of
+// them a whole number of fields long, give or take the slack. Returns a field's ticks, and in first the time from a
+// frame's start to the first V blank its wait may end at: a field, and what the earliest of those frames was off its
+// own. 0 where the program doesn't wait for it, or the fields' length isn't known (an exclusive monitor's modes).
+//
+// The fields are counted from the frame's start, not read from the VDP2's V counter: a V counter read takes a latch,
+// which drops a Stunner's shot (vdp2/tvmd.h, #36), and the wait of a program with the VDP1's variable mode ends at
+// VBLANK-OUT, 2.5 ms after the blank the counter shows, which the frame's own start has in it.
+static uint32_t
+_wait_field(uint32_t *first)
+{
+	const uint32_t field_us = __vdp2_tvmd_field_us();
+	const uint32_t ticks_1ms = cpu_frt_count_1ms_get();
+
+	if (field_us == 0 || ticks_1ms == 0) {
+		return 0;
+	}
+
+	const uint32_t field = _us_ticks(field_us, ticks_1ms);
+	const uint32_t slack = _e.slack_ticks;
+	uint32_t measured = 0;
+	uint32_t whole = 0;
+	uint32_t earliest = 2 * slack;
+
+	for (uint32_t i = 0; i < CD_READ_PERIODS; i++) {
+		const uint32_t period = _e.periods[i];
+
+		if (period == 0) {
+			continue;
+		}
+		measured++;
+
+		const uint32_t over = (period + slack) % field;
+
+		if (period + slack >= field && over <= 2 * slack) {
+			whole++;
+			if (over < earliest) {
+				earliest = over;
+			}
+		}
+	}
+	if (whole * 2 <= measured) {
+		return 0;
+	}
+	*first = field + earliest - slack;
+	return field;
+}
+
+// The window opens until the next frame's start. With a field, the first V blank from now that the program's wait may
+// end at (_wait_field()); with 0, this frame's update and the shortest of the last frames. Not before a frame has been
+// measured, nor while the clock isn't carried since the update (the time to the end would be a guess).
 static void
-_window_open(void)
+_window_open(uint32_t field, uint32_t first)
 {
 	if (!_e.carried) {
 		return;
@@ -406,26 +467,75 @@ _window_open(void)
 	}
 
 	_e.window = true;
-	_e.window_end = _e.frame_at + period;
+	_e.window_field = field;
 	_e.window_sectors = 0;
 	_stats.windows++;
+
+	if (field == 0) {
+		_e.window_end = _e.frame_at + period;
+		return;
+	}
+
+	const uint32_t now = _clock();
+
+	_e.window_end = _e.frame_at + first;
+	while ((int32_t)(_e.window_end - now) <= 0) {
+		_e.window_end += field;
+	}
 }
 
-// Whether a sector may be begun now: the window is open, the update's sectors aren't all taken, and the take ends
-// before the window does by what the last ones cost. Before a take has been measured, one sector a window.
+// Whether a sector may be begun now: the update's sectors aren't all taken, and the window is open and the take ends
+// before it does by what the last ones cost (before a take has been measured, one sector a window); or the read has
+// starved.
 static bool
 _fits(void)
 {
-	if (!_e.window || _e.budget == 0) {
+	if (_e.budget == 0) {
 		return false;
 	}
+	if (_e.starved) {
+		return true;
+	}
+	if (!_e.window) {
+		return false;
+	}
+
+	int32_t left = (int32_t)(_e.window_end - _clock());
+
+	// The V blank has gone by, and the program would have come for its next frame: it waits for a later one (a game
+	// held at 30 frames a second), and the window goes on to it.
+	if (_e.window_field != 0 && left <= -(int32_t)_e.slack_ticks) {
+		while (left <= 0) {
+			_e.window_end += _e.window_field;
+			left += (int32_t)_e.window_field;
+		}
+		_e.window_sectors = 0;
+	}
+
 	if (_e.cost == 0) {
 		return _e.window_sectors == 0;
 	}
-
-	const int32_t left = (int32_t)(_e.window_end - _clock());
-
 	return left >= (int32_t)_e.cost;
+}
+
+// Nothing to do until something asks: compare B set CLOCK_TICKS ahead, or where the window goes on past a V blank, if
+// that is sooner. A tick can't turn its own interrupt off (cpu_frt.c's handler turns it back on after the tick), so a
+// parked timer ticks every CLOCK_TICKS, finds nothing and carries the clock; cd_read_update() turns it off once nothing
+// is queued.
+static void
+_park(void)
+{
+	uint32_t ticks = CLOCK_TICKS;
+
+	if (_e.phase == PHASE_SLICE && _e.window && _e.window_field != 0 && _e.budget != 0) {
+		const int32_t on = (int32_t)(_e.window_end + _e.slack_ticks - _clock());
+
+		if (on < CLOCK_TICKS) {
+			ticks = (on > 0) ? (uint32_t)on : 0;
+		}
+	}
+	_arm(ticks);
+	_e.parked = true;
 }
 
 // One of a sector's figures, the longest of the last ones, with a new one: a shorter one takes a part of it off.
@@ -435,14 +545,6 @@ _longest(uint32_t longest, uint32_t took)
 	const uint32_t decayed = longest - (longest / COST_DECAY);
 
 	return (took > decayed) ? took : decayed;
-}
-
-static uint32_t
-_us_ticks(uint32_t us, uint32_t ticks_1ms)
-{
-	const uint32_t ticks = (us * ticks_1ms + 999) / 1000;
-
-	return (ticks == 0) ? 1 : ticks;
 }
 
 // ---------- The queue ----------
@@ -583,6 +685,8 @@ _next(void)
 		_phase(PHASE_GET);
 		return STEP_NOW;
 	}
+	// It is the drive the read waits for, not a window.
+	_e.fed_at = _clock();
 	_phase(PHASE_DRIVE_WAIT);
 	return _e.drive_ticks;
 }
@@ -619,7 +723,10 @@ _counted(void)
 static uint32_t
 _ended_transfer(void)
 {
+	const bool starved = _e.starved_take;
+
 	_hirq_clear(DRDY);
+	_e.starved_take = false;
 
 	if (_e.failing != 0) {
 		const int32_t status = _e.failing;
@@ -647,7 +754,11 @@ _ended_transfer(void)
 			_e.budget--;
 		}
 		_e.quiet = 0;
+		_e.fed_at = _clock();
 		_stats.sectors++;
+		if (starved) {
+			_stats.starved++;
+		}
 	}
 
 	cd_read_t * const read = _e.read;
@@ -803,13 +914,19 @@ _copy_cpu(void)
 }
 
 // The sector is whole where its words went: the take's cost, from its command's send to here, the interrupts taken in
-// a CPU's copy included, and its bytes in the read's buffer, unless the read was taken back meanwhile.
+// a CPU's copy included, and its bytes in the read's buffer, unless the read was taken back meanwhile. A starved read's
+// take goes beside the program's work, which makes it longer than one in the idle: it may bring the cost down, or a
+// single long take would keep every window too short for good, but not up.
 static void
 _copied(bool dma)
 {
 	cd_read_t * const read = _e.read;
 
-	_e.cost = _longest(_e.cost, _clock() - _e.take_at);
+	const uint32_t cost = _longest(_e.cost, _clock() - _e.take_at);
+
+	if (!_e.starved_take || _e.cost == 0 || cost < _e.cost) {
+		_e.cost = cost;
+	}
 	_stats.cost = _e.cost;
 
 	if (read->state == CD_READ_STATE_READING) {
@@ -1082,6 +1199,9 @@ _step(void)
 			_e.again = false;
 			_e.copied = false;
 			_e.failing = 0;
+			_e.fed_at = _clock();
+			_e.starved = false;
+			_e.starved_take = false;
 			read->state = CD_READ_STATE_READING;
 		}
 		// The partition may hold what a read taken back left in it.
@@ -1145,6 +1265,11 @@ _step(void)
 		if (_send(CMD_GET_DELETE << 8, 0, partition, 1, EHST | DRDY)) {
 			_e.take_at = _clock();
 			_e.window_sectors++;
+			// The starved read has its sector; a refused command, sent again, is still for that one.
+			if (_e.starved) {
+				_e.starved = false;
+				_e.starved_take = true;
+			}
 			_e.master_sum = 0;
 			_e.master_at = from;
 		}
@@ -1337,6 +1462,8 @@ cd_read_start(cd_read_t *read)
 		_e.data_ticks = _us_ticks(DATA_US, ticks_1ms);
 		_e.copy_first_ticks = _us_ticks(COPY_FIRST_US, ticks_1ms);
 		_e.copy_max_ticks = _us_ticks(COPY_MAX_US, ticks_1ms);
+		_e.slack_ticks = _us_ticks(FIELD_SLACK_US, ticks_1ms);
+		_e.starved_ticks = _us_ticks(CD_READ_STARVED_US, ticks_1ms);
 		_e.budget = _config.sectors_per_update;
 		cd_block_read_hook_set(_hook);
 	}
@@ -1409,15 +1536,20 @@ cd_read_update(void)
 	_e.frame_at = now;
 	if (_e.phase == PHASE_SLICE && _e.read != NULL) {
 		_stats.slice_full++;
+		// No window has had room for a sector in all this time: one is taken now, with none.
+		if (now - _e.fed_at >= _e.starved_ticks) {
+			_e.starved = true;
+		}
 	}
 	_e.window = false;
 	_e.budget = _config.sectors_per_update;
 
 	if (cd_read_busy()) {
 		_e.carried = _e.ticking;
-		// A program that doesn't say where its idle begins has its window from here, before its frame's work.
+		// A program that doesn't say where its idle begins has its window from here, before its frame's work: a
+		// frame as long as the shortest of the last ones, whatever it waits for.
 		if (!_e.idle_called) {
-			_window_open();
+			_window_open(0, 0);
 		}
 		if (_e.parked) {
 			_arm(ARM_MIN_TICKS);
@@ -1447,6 +1579,9 @@ cd_read_update(void)
 void
 cd_read_idle(void)
 {
+	// Before the mask: only the program's calls change the frames' lengths.
+	uint32_t first = 0;
+	const uint32_t field = cd_read_busy() ? _wait_field(&first) : 0;
 	const uint8_t mask = cpu_intc_mask_get();
 
 	cpu_intc_mask_set(15);
@@ -1454,7 +1589,7 @@ cd_read_idle(void)
 	(void)_clock();
 	_e.idle_called = true;
 	if (cd_read_busy()) {
-		_window_open();
+		_window_open(field, first);
 		if (_e.window && _e.parked) {
 			_arm(ARM_MIN_TICKS);
 		}
