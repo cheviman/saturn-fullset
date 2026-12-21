@@ -14,6 +14,24 @@ may still change between them, and each change is listed here. A stable interfac
   frame's sprites show with its own layers, not a frame ahead of them. A list still drawing at that V-blank-in is
   shown at the first one after it ends, counted by `vdp1_sync_change_late_get()`. The default,
   `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was.
+- **libjanus: `cd_block_bytes_read()`** (#911). Reads `length` bytes from `offset` bytes past a FAD with one Play:
+  the whole sectors go straight into the caller's buffer, and only a partial first sector and the last one through
+  a one-sector buffer the caller gives, which holds the last sector afterwards. With a read hook (#17) set, the hook
+  is called at most three times.
+- **libjanus: `vdp2_tvmd_vblank_get()`** (#911). Whether the VDP2 is in its vertical blank now, read from TVSTAT
+  with the display on and from the V counter with it off, as the blank waits read it, so a loop can count fields
+  without waiting for one.
+
+### Changed
+
+- **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
+  Now the bytes in the file's buffered sector are copied with no command and the rest come from
+  `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the
+  toolchain builds it now, calls `read()` 512 bytes at a time, so one big `fread` still sends a Play a sector until
+  picolibc is built with fast-bufio (#917); a `read()` on `fileno(f)` gets the whole length today.
+- **libjanus: `cd_block_sectors_read()` asks again for a sector the CD block answers WAIT to, and gives up after
+  900 fields** with `CD_BLOCK_ERROR_TIMEOUT` (#911, #821). Before, a WAIT ended the read with an error and a drive
+  that never had the sector hung it. It also takes a destination at an odd address.
 
 ## 0.1.0 (20-12-2026)
 

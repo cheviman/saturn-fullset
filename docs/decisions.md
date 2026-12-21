@@ -13080,6 +13080,50 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - `//?` **Not measured:** the console (#905's run sheet: US Model 2, SAROO); a load's time, which is the CD's
   (`cd_block_sectors_read`); a load in the background, with `cd_read` (#715, merged since): #908.
 
+### read() takes a call's sectors with one Play; picolibc's fread reaches it 512 bytes at a time (#911, 21-12-2026)
+
+- **The question:** the OutRunners port read its 2.8 MB pack with one `fread`. It took 93.9 s on the native, and
+  the console's screen stayed black for over a minute with the SAROO. Janus's `read()` sent one Play for each
+  sector its one-sector buffer didn't hold, a seek a sector.
+- **Decided:**
+  - `read()` copies the bytes the buffered sector holds with no command, and takes the rest with one Play through
+    `cd_block_bytes_read()`. The whole sectors go straight into the caller's buffer. A partial first sector and the
+    last one go through the file's buffer, which keeps the last for the next call. Position, `lseek()` and the
+    buffered sector are as before.
+  - One sector for each Get Then Delete Sector Data, as #392 has it. A WAIT answer (#821) is asked again, and the
+    wait for each sector is bounded at 900 fields, the value of `DRIVE_FIELDS_MAX`. `cd_block_sectors_read()` shares
+    both; before, it ended on a WAIT and waited forever for a sector that never came.
+  - An odd destination is written a byte at a time from each DTR word in the transfer itself, not through a bounce
+    buffer: `fread` hands `read()` the caller's pointer as it is, and an SH-2 16-bit store to an odd address is an
+    address error.
+  - With a read hook (#17), `cd_block_bytes_read()` calls it at most three times: the partial first sector, the
+    whole ones, the last.
+- **Measured on the native** (saturn-chevoz 2dd8afe, US BIOS 1.01a): `sdk/tests/file_reads.py`, a 2,834,640-byte
+  pattern file read through `fread` 13 ways (one byte, part of a sector, across a sector's end, whole sectors, a
+  record, both into an odd address, 40 reads in turns, the file's end, a hooked record, two reads in one sector, the
+  whole file into the 4 MB cartridge, 5,000 bytes at 8 places). Every byte matches the pattern. The control disc,
+  with one byte changed, fails exactly the two reads that cover it. The Plays are counted between the program's marks
+  in `--events`.
+  - **picolibc's `fread` doesn't hand `read()` the length.** picolibc 1.8.12 sends a large `fread` straight to
+    `read()` only when built with its fast-bufio option (off by default, and off in our toolchain, #917). Without
+    it, `fread` takes each byte through `getc` and refills a 512-byte buffer with one `read()` at a time. To measure
+    both layers, picolibc 1.8.12's own `fread.c` was compiled with `__FAST_BUFIO` and linked into the test.
+  - The whole file on the ODE drive: with picolibc as built, 36,923 ms and 1,385 Plays before #911 and after it.
+    With fast-bufio's `fread`, 18,464 ms and 1,385 Plays before, and 9,241 ms and 1 Play after. The 8 places'
+    median: 94.0, 88.8, 61.2 and 39.1 ms. The `getc` loop costs about 186 cycles a byte; the rest is the Plays.
+  - On the console's drive, with picolibc as built: 184,675 ms for the whole file before and after (1,385 Plays),
+    and a 466.6 ms median for the places after.
+  - Every one of the six runs (four on the ODE drive, two on the console's) gives the Plays of a model of both
+    layers, written from picolibc's `bufio.c` and `fread.c` and from `file.c`, in all 13 reads. After #911 with
+    fast-bufio: one Play for every read but the 40 turns (20, one a sector) and the hooked record (3). The test reads
+    the toolchain's `picolibc.h` to know which `fread` the discs have.
+  - `file.py`, `cd_reads.py` and `cd_load.py` pass with the new Janus.
+- **The port** reads the pack with `cd_read()` now (one background read, 9.4 s at 2x). Its sprites' pictures still
+  come through `fseek` and `fread` during a race, where the `getc` loop costs frames: #917 builds picolibc with
+  fast-bufio.
+- `//?` **Not measured:** the console (the run sheet is in `sdk/README.md`); whether the console's own block answers
+  WAIT to a read's 0x63 while the drive plays (#821, #834); Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

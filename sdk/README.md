@@ -3351,9 +3351,15 @@ python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm 
 
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
 are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find the path with `cdfs_path_find`
-(`kernel/fs/cd/cdfs.h`) and read the file a sector at a time through the CD block (the first `open` initializes
-it). `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it
-holds, and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
+(`kernel/fs/cd/cdfs.h`) and read through the CD block (the first `open` initializes it). A `read` takes all the
+sectors it touches with one Play (`cd_block_bytes_read`, #911): the whole ones go straight to the caller's buffer, at
+any address, and the first when the bytes start inside it and the last go through the file's one-sector buffer,
+which keeps the last for the next `read`; before #911 each sector was a Play of its own, a seek a sector. picolibc's
+`fread` goes through its own 512-byte buffer: built without its fast-bufio option, as the toolchain is now, it takes
+each byte through `getc` and calls `read` 512 bytes at a time, so a big `fread` is still a Play a sector (#917); a
+`read` on `fileno(f)` gets the whole length in one call.
+`saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it holds,
+and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
 and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
 `"<folder>/<path>"` exactly as the build's folder names it (case included). `ISO9660_FULL_NAMES` gives the BIOS's
 tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', as SaturnRingLib's discs have
@@ -3371,6 +3377,42 @@ long file changed, and only the check that reads it must fail.
 ```
 python3 sdk/tests/file.py build/sdk
 ```
+
+The check of `fread`'s reads, [`tests/file_reads`](tests/file_reads) (#911): a pattern file of the OutRunners pack's
+size (2,834,640 bytes, 1,385 sectors; cd_reads' pattern, every word naming its sector and its place in it) read
+through `fread` at odd places and lengths: one byte, part of a sector, across a sector's end, whole sectors, a record
+that starts and ends inside sectors, both into an odd address, 40 reads in turns, the file's end, a record with a
+read hook set (one that reads as the CD block does and counts its calls), two reads within the buffer's sector, the
+whole file in one `fread` into the 4 MB RAM cartridge, and 5,000 bytes at 8 places. Every byte is checked against
+the pattern; the whole file's read and each place's are timed. `tests/file_reads.py` writes the file, builds the two
+discs, runs them with `--cart ram-4m` and counts the Plays each read sends between the program's marks (Get Filter
+Mode, in the native's `--events`) against a model of the two layers a read goes through: picolibc's 512-byte stdio
+buffer, with or without its fast-bufio option as the toolchain's `picolibc.h` says (`--fast-bufio` names it), over
+`read()` after #911 (one Play for what the buffered sector doesn't hold, three hook calls at most) or before it (a
+Play a sector). The control disc has one byte changed, and only the reads that cover it must fail; `--control` runs
+the same discs built on the SDK before #911, where the bytes pass and the Plays are the old ones. On the native's ODE
+drive the whole file takes 36.9 s and 1,385 Plays with the toolchain built without fast-bufio, before #911 and after
+it; with fast-bufio's `fread` linked in, 18.5 s before #911 and 9.2 s, one Play, after it (#917).
+
+```
+python3 sdk/tests/file_reads.py build/sdk
+```
+
+The console's run sheet (#911), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
+
+1. Build the disc with `--keep <folder>` and copy `file_reads.cue` and `file_reads.iso` from `<folder>/build` into a
+	folder of its own on the SAROO's SD card (`ISO`), its first character used by no other folder there, the files
+	renamed to a name of their own (the cue's FILE line with them). List the folders before and after; no game is
+	deleted.
+2. Start it from the SAROO's menu. The page shows `file_reads 0.1.0 (#911)`, then a line a check as each ends, the
+	hook's calls, the whole file's time, each place's time and `file_reads: 13 of 13`. Photograph the whole page.
+3. What it should read: every check `ok`; `hook calls 4` from a toolchain without fast-bufio, `hook calls 3` with
+	it; the whole file's and the places' times, recorded: the SAROO serves sectors at its own pace, not a drive's, so
+	they aren't compared with the native's.
+4. The console's own drive, with the same disc on a CD-R: every check but `the whole file` (no RAM cartridge, unless
+	one is in the slot) must be `ok`; the places take a seek each (#911 asks whether its Get Then Delete Sector Data
+	gets WAIT while the drive plays, #821: the read now asks it again, and the bytes must still be right).
+5. The photos go to #911.
 
 The check of full names, [`tests/long_names`](tests/long_names): a disc with `ISO9660_FULL_NAMES` and the data folder
 of SaturnRingLib's sample "VDP2 - RBG0 Rotation Parameters" by its names, whose program lists the folder through

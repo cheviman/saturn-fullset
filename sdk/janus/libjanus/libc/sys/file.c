@@ -2,9 +2,10 @@
  *    Name:         file.c
  *    Description:  open, read, write, lseek and close for files on the disc, read only (#195): what picolibc's
  *                  fopen and fdopen call, which libjanus didn't give.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      26-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     21-12-2026 (0.2.0: read() takes a read's sectors with one Play, cd_block_bytes_read(), #911),
+ *                  01-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -133,31 +134,36 @@ read(int fd, void *buf, size_t count)
 	uint8_t * const dst = (uint8_t *)buf;
 	size_t offset = 0;
 
-	while (offset < to_read) {
-		const uint32_t sector = f->position / FILE_SECTOR_SIZE;
+	// The bytes in the sector the buffer holds, with no command.
+	const uint32_t first = f->position / FILE_SECTOR_SIZE;
 
-		// Read the sector into the buffer if it doesn't already hold it.
-		if (f->buffer_sector != (int32_t)sector) {
-			const fad_t fad = f->starting_fad + sector;
-
-			if (cd_block_sector_read(fad, &f->buffer) != 0) {
-				f->buffer_sector = -1;
-				errno = EIO;
-				return -1;
-			}
-
-			f->buffer_sector = (int32_t)sector;
-		}
-
-		// Copy the bytes from the buffer.
+	if (f->buffer_sector == (int32_t)first) {
 		const uint32_t byte_in_sector = f->position % FILE_SECTOR_SIZE;
 		const size_t bytes_in_sector = FILE_SECTOR_SIZE - byte_in_sector;
-		const size_t chunk = bytes_in_sector < (to_read - offset) ? bytes_in_sector : (to_read - offset);
+		const size_t chunk = bytes_in_sector < to_read ? bytes_in_sector : to_read;
 
-		memcpy(dst + offset, f->buffer.buffer8 + byte_in_sector, chunk);
+		memcpy(dst, f->buffer.buffer8 + byte_in_sector, chunk);
 
 		f->position += chunk;
-		offset += chunk;
+		offset = chunk;
+	}
+
+	// The rest with one Play for all its sectors (#911, Sebastian Toyos, 21-12-2026): the whole sectors go straight
+	// to the caller's buffer, the partial first and the last through the file's buffer, which ends holding the last.
+	// read() used to play each sector alone, a seek a sector: one fread() of a 2.8 MB file took about 94 s on the
+	// native and over a minute on a console with a SAROO. While a read hook is set it reads instead (#17).
+	if (offset < to_read) {
+		const size_t rest = to_read - offset;
+		const uint32_t last = (f->position + rest - 1) / FILE_SECTOR_SIZE;
+
+		if (cd_block_bytes_read(f->starting_fad, f->position, dst + offset, rest, f->buffer.buffer8) != 0) {
+			f->buffer_sector = -1;
+			errno = EIO;
+			return -1;
+		}
+
+		f->buffer_sector = (int32_t)last;
+		f->position += rest;
 	}
 
 	return (ssize_t)to_read;

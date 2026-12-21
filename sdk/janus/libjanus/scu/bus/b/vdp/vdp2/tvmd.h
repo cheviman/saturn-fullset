@@ -443,6 +443,26 @@ extern void vdp2_tvmd_border_set(bool enable);
 /// @endcode
 extern void vdp2_tvmd_vblank_in_next_wait(uint32_t count);
 
+// What vdp2_tvmd_vblank_in_next_wait counts fields by, asked once, for a loop that counts fields while it does other
+// work: the CD block's reads bound their wait for a sector by them (#911, Sebastian Toyos, 21-12-2026). The same
+// sources as that wait, so with the display off the V counter is latched (a Stunner's shot not yet taken is dropped).
+/// @brief Whether the beam is in the V blank, with the display on or off.
+/// @details On, TVSTAT's VBLANK; off, the V counter past the display's lines. A loop that sees it go from false to
+/// true has seen a field start.
+/// @return True while the beam is in the V blank.
+///
+/// ### Example
+/// @code{.c}
+/// bool was = vdp2_tvmd_vblank_get();
+/// uint32_t fields = 0;
+/// while (fields < 60) {
+/// 	const bool is = vdp2_tvmd_vblank_get();
+/// 	fields += (is && !was) ? 1 : 0;
+/// 	was = is;
+/// }
+/// @endcode
+extern bool vdp2_tvmd_vblank_get(void);
+
 // The Stunner's latch (#36, Stunner bulletin "Initialization" and "Reading Coordinates"): with enable, EXTEN's
 // EXLTEN goes to 1 in the register and in vdp2_sync()'s copy, so the H/V counters latch on port bit 6 (SMPC EXLE)
 // instead of on reads of EXTEN.
