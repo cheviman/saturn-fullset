@@ -5,10 +5,12 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.5
+ *    Version:      0.1.6
  *    Created:      23-11-2026
- *    Modified:     02-12-2026 (#388: plane_layer_usage_add)
+ *    Modified:     21-12-2026 (0.1.6: the tiles that enter and the lines' table without a division or a test each,
+ *                  #929)
  *                  14-12-2026 (0.1.5: the colour RAM modes by vdp2/cram.h's names, #760)
+ *                  02-12-2026 (#388: plane_layer_usage_add)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -237,16 +239,32 @@ static void
 _window_write(const plane_state_t *state, int32_t x0, int32_t y0, int32_t w, int32_t h)
 {
 	const plane_t * const plane = state->plane;
-	const int32_t pt = state->page_tiles;
+	const int32_t map_width = plane->map_width;
+	const int32_t map_height = plane->map_height;
+	// The page's tiles a side, 32 or 64, so its remainder is a mask, a negative tile's too.
+	const uint32_t page_width = (uint32_t)state->page_tiles;
+	const uint32_t page_mask = page_width - 1;
+	// The map's remainder is divided out for the first tile and row alone, and goes round with them after: two
+	// divisions a tile were most of what one cost (#929).
+	const int32_t map_first = _mod(x0, map_width);
+	int32_t map_y = _mod(y0, map_height);
 
 	for (int32_t y = y0; y < (y0 + h); y++) {
-		const uint32_t row = (uint32_t)_mod(y, plane->map_height) * plane->map_width;
-		const uint32_t page_row = (uint32_t)_mod(y, pt) * (uint32_t)pt;
+		const plane_cell_t * const row = &plane->map[(uint32_t)map_y * (uint32_t)map_width];
+		const uint32_t page_row = ((uint32_t)y & page_mask) * page_width;
+		int32_t map_x = map_first;
+
+		if (++map_y == map_height) {
+			map_y = 0;
+		}
 
 		for (int32_t x = x0; x < (x0 + w); x++) {
-			const plane_cell_t cell = plane->map[row + (uint32_t)_mod(x, plane->map_width)];
-			const uint32_t word = _pattern_name(state, cell);
-			const uint32_t at = page_row + (uint32_t)_mod(x, pt);
+			const uint32_t word = _pattern_name(state, row[map_x]);
+			const uint32_t at = page_row + ((uint32_t)x & page_mask);
+
+			if (++map_x == map_width) {
+				map_x = 0;
+			}
 
 			if (state->two_words) {
 				((volatile uint32_t *)VDP2_VRAM_ADDR(0, state->pn_vram))[at] = word;
@@ -774,10 +792,13 @@ plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	if (plane->bitmap) {
 		return;
 	}
-	const int32_t dots = plane->big ? PLANE_TILE_DOTS_BIG : PLANE_CELL_DOTS;
 	const int32_t pt = state->page_tiles;
-	const int32_t nx = _floor_div(_dots(x), dots) - state->margin_x;
-	const int32_t ny = _floor_div(_dots(y), dots) - state->margin_y;
+	// Each side a constant, so its division is a shift: by a side read at run time it is libgcc's loop, twice a frame
+	// for each plane that scrolls (#929).
+	const int32_t nx = (plane->big ? _floor_div(_dots(x), PLANE_TILE_DOTS_BIG) :
+	    _floor_div(_dots(x), PLANE_CELL_DOTS)) - state->margin_x;
+	const int32_t ny = (plane->big ? _floor_div(_dots(y), PLANE_TILE_DOTS_BIG) :
+	    _floor_div(_dots(y), PLANE_CELL_DOTS)) - state->margin_y;
 	const int32_t dx = nx - state->window_x;
 	const int32_t dy = ny - state->window_y;
 
@@ -839,6 +860,16 @@ plane_zoom_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	state->zoom_y = y;
 }
 
+// One value of every line into the line table: entry longwords from one line's to the next.
+static void
+_lines_column_write(volatile uint32_t *table, uint32_t entry, const fix16_t *values, uint32_t count, uint32_t mask)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		*table = (uint32_t)values[i] & mask;
+		table += entry;
+	}
+}
+
 void
 plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plane_lines_t *lines)
 {
@@ -858,20 +889,26 @@ plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plane_lines_t *l
 	const uint32_t per = (uint32_t)((lsmd == _TVMD_LSMD_SINGLE) ? 2 : 1) << lines->interval;
 	const uint32_t count = ((uint32_t)layer->height + per - 1) / per;
 	volatile uint32_t * const table = (volatile uint32_t *)VDP2_VRAM_ADDR(0, state->lines_vram);
+	// A line's entry has the values given, in this order; each is written down its own column, so no line asks which
+	// there are (#929).
+	const uint32_t entry = ((lines->x != NULL) ? 1U : 0U) + ((lines->y != NULL) ? 1U : 0U) +
+	    ((lines->zoom != NULL) ? 1U : 0U);
 	uint32_t at = 0;
 
-	for (uint32_t i = 0; i < count; i++) {
-		if (lines->x != NULL) {
-			table[at++] = (uint32_t)lines->x[i] & _LINE_SCROLL_MASK;
-		}
-		if (lines->y != NULL) {
-			table[at++] = (uint32_t)lines->y[i] & _LINE_SCROLL_MASK;
-		}
-		if (lines->zoom != NULL) {
-			assert(((lines->zoom[i] >= _ZOOM_STEP) && (lines->zoom[i] <= _zoom_x_limit(plane))) ||
+	if (lines->x != NULL) {
+		_lines_column_write(&table[at++], entry, lines->x, count, _LINE_SCROLL_MASK);
+	}
+	if (lines->y != NULL) {
+		_lines_column_write(&table[at++], entry, lines->y, count, _LINE_SCROLL_MASK);
+	}
+	if (lines->zoom != NULL) {
+		const fix16_t limit = _zoom_x_limit(plane);
+
+		for (uint32_t i = 0; i < count; i++) {
+			assert(((lines->zoom[i] >= _ZOOM_STEP) && (lines->zoom[i] <= limit)) ||
 			    !"plane: a line's horizontal increment under 1/256 or past the ZMCTL designation (p. 129)");
-			table[at++] = (uint32_t)lines->zoom[i] & _LINE_ZOOM_MASK;
 		}
+		_lines_column_write(&table[at++], entry, lines->zoom, count, _LINE_ZOOM_MASK);
 	}
 	const vdp2_scrn_ls_format_t format = {
 		.scroll_screen = screen,

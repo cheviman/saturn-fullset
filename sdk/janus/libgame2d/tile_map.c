@@ -2,9 +2,10 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      30-11-2026
- *    Modified:     12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
+ *    Modified:     21-12-2026 (0.7.1: getTile by shifts, #929);
+ *                  12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2).
@@ -388,12 +389,17 @@ getTile(TileMap map, int x, int y)
 	_check(map);
 
 	const plane_t * const plane = &_planes[map.index];
-	const int side = plane->big ? PLANE_TILE_DOTS_BIG : PLANE_CELL_DOTS;
 
 	if ((x < 0) || (y < 0) || (x >= map.width) || (y >= map.height)) {
 		return GAME_NO_TILE;
 	}
-	return PLANE_CELL_TILE(plane->map[((y / side) * plane->map_width) + (x / side)]);
+
+	// Each side a constant, so the division is a shift: by a side read at run time it is libgcc's loop, twice a call
+	// (#929).
+	const uint32_t column = plane->big ? ((uint32_t)x / PLANE_TILE_DOTS_BIG) : ((uint32_t)x / PLANE_CELL_DOTS);
+	const uint32_t row = plane->big ? ((uint32_t)y / PLANE_TILE_DOTS_BIG) : ((uint32_t)y / PLANE_CELL_DOTS);
+
+	return PLANE_CELL_TILE(plane->map[(row * plane->map_width) + column]);
 }
 
 void
