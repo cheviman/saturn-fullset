@@ -4,9 +4,9 @@ Name:         cpu_profile.py
 Description:  Builds sdk/tests/cpu_profile and runs its disc on the native emulator (cheviman/saturn-chevoz#229 and
               #292): a frame's --profile and --counts checked against the cycles, instructions and cache misses the
               SH7604 manual gives its kernels, and the frame hashes of a run counted against a run not counted.
-Version:      0.1.0
+Version:      0.1.1
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     21-12-2026 (0.1.1: an emulator without the options fails, not raises)
 Author:       Sebastian Toyos
 
 Why it is built this way: the reference is the manual (cpu_profile_test.h says what each kernel costs and why), not
@@ -205,6 +205,11 @@ def main():
 				extra_args=["--frame-hashes", hashes[label]] + extra)
 			if code != 0:
 				print(f"FAIL: {run.kind} on {cue.name}, {label} (exit {code})\n" + "\n".join(lines) + f"\n{stderr[-2000:]}")
+				return 1
+		# An emulator without the options runs as if they weren't given, and writes neither file.
+		for written in (base / "counts.txt", base / "profile.txt"):
+			if not written.is_file():
+				print(f"FAIL: the emulator wrote no {written.name}: it has no --counts or --profile")
 				return 1
 		dump = (base / "run-counted" / "dump" / "vdp2-vram.bin").read_bytes()
 		record = [int.from_bytes(dump[h["RECORD_OFFSET"] + 4 * i:h["RECORD_OFFSET"] + 4 * i + 4], "big") for i in range(h["RECORD_WORDS"])]
