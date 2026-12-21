@@ -4,9 +4,10 @@ Name:         field_length.py
 Description:  Builds sdk/tests/field_length and runs its two discs (320 and 352 mode) on the native emulator (issue
               #197): each sums the FRT at phi/32 over 600 VBLANK-INs and prints the cycles a field takes, and this
               script checks the ticks against the console's.
-Version:      0.2.3
+Version:      0.3.0
 Created:      27-11-2026
-Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.3.0: a disc's run stops on its line, --sci-until-prefix, cheviman/saturn-chevoz#257),
+              16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -50,12 +51,18 @@ from pathlib import Path
 import buildlog
 import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
 # Frames the emulator runs: an SDK disc reaches its program near frame 855, then twice 10 settle fields and 600
 # measured ones (polled, then in the interrupt).
 FRAMES = 2280
+
+# The start of the one line the program prints, after its measurement (main.c): the rest is what it measured. A run
+# stops at the end of the frame the line came in (frames 2078 and 2083, 21-12-2026), FRAMES only the cap
+# (cheviman/saturn-chevoz#257).
+LINE_START = "field_length: rate "
 
 # The window for the ticks: the sum is a count of whole ticks between two reads, so where the first read falls in
 # its tick can make it one more or one less than the field's cycles give. The console's own interrupt sum moved by
@@ -81,7 +88,7 @@ CONSOLE_TICKS = {
 def parse_field_line(text):
 	"""The field_length line's fields as a dict, or None when no line matches."""
 	for line in text.splitlines():
-		match = re.match(r'field_length: rate (\d+) mode (\d+) fields (\d+) ticks (\d+) cycles_x100 (\d+) polled (\d+)',
+		match = re.match(re.escape(LINE_START) + r'(\d+) mode (\d+) fields (\d+) ticks (\d+) cycles_x100 (\d+) polled (\d+)',
 			line)
 		if match:
 			return {
@@ -101,7 +108,8 @@ def run_disc(run, cue, base, name):
 	out_dir.mkdir(parents=True, exist_ok=True)
 	sci_out_file = out_dir / "sci-out.txt"
 
-	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(sci_out_file)]
+	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(sci_out_file),
+		*sci_project.until_args(run, sci_project.Prefix(LINE_START))]
 
 	stderr_tail = bytearray()
 

@@ -6,9 +6,11 @@ Description:  The C library test (#48, step 5) on the native emulator: runs cJSO
               docs/decisions.md expects to fail, and the control fails as the same control fails on the host.
               parse_examples and json_patch_tests read their inputs from the disc with fopen, and a second control
               changes one of them there (#195).
-Version:      0.3.1
+Version:      0.4.0
 Created:      24-11-2026
-Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.4.0: the runs stop on Unity's summary and its verdict in a row, json_patch_tests' too,
+              cheviman/saturn-chevoz#257),
+              16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -54,10 +56,9 @@ from sci_out import parse_sci_out, read_cache
 FRAMES = 1980
 FRAMES_LONG = {"cjson_json_patch_tests": 3180, "cjson_parse_hex4": 2580}
 # A disc's run stops at the end of the frame of its last line, Unity's verdict (OK, or FAIL where failures are
-# expected), the frames above only caps (#621): every test returns UNITY_END(), and nothing comes after it.
-# json_patch_tests prints OK for each of its cases too (json_patch_tests.c), so its first would stop it: it runs its
-# frames.
-UNTIL_NOT = {"cjson_json_patch_tests"}
+# expected), the frames above only caps (#621): every test returns UNITY_END(), and nothing comes after it. The wait
+# is Unity's summary line and then the verdict, in a row (cheviman/saturn-chevoz#257): json_patch_tests prints OK for each
+# of its cases too (json_patch_tests.c), and the verdict alone would stop it at its first.
 
 TESTS_DIR = Path(__file__).resolve().parent / "cjson" / "cJSON" / "tests"
 
@@ -181,13 +182,12 @@ def run_disc(run, disc, cue, base):
 	"""Run a disc with --sci-out and compare the master's text with the expected one. Returns (failed, report)."""
 	out_file = base / f"{disc}-sci-out.txt"
 	cmd = [str(run.path), str(cue), str(FRAMES_LONG.get(disc, FRAMES)), run.bios, "--sci-out", str(out_file)]
-	if disc not in UNTIL_NOT:
-		try:
-			test = dict(DISCS).get(disc)
-			last = [line for line in expected_text(test, CONTROLS.get(disc, KNOWN.get(test, {})))[0].split("\n") if line][-1]
-			cmd += sci_project.until_args(run, last)
-		except ValueError:
-			pass  # no test source: the run goes to its frames, and the check below says why it fails
+	try:
+		test = dict(DISCS).get(disc)
+		summary, verdict = [line for line in expected_text(test, CONTROLS.get(disc, KNOWN.get(test, {})))[0].split("\n") if line][-2:]
+		cmd += sci_project.until_args(run, (summary, verdict))
+	except ValueError:
+		pass  # no test source: the run goes to its frames, and the check below says why it fails
 
 	# A program that crashes into an exception loop makes the emulator log every instruction it can't execute, and on
 	# 24-11-2026 such a run filled 11 GB of a script's memory through capture_output (#196): only the last 4096

@@ -5,9 +5,10 @@ Description:  The C++ runtime test (#48, step 4) on the native emulator: runs th
               --sci-out and compares what each CPU wrote with what main.cxx must write; and the same program
               linked with a script of its own that takes Janus's fragments, and that script without
               janus-exit.x, whose exit runs no atexit function (#206).
-Version:      0.2.3
+Version:      0.3.0
 Created:      24-11-2026
-Modified:     16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.3.0: a disc's run stops on each CPU's last line, cheviman/saturn-chevoz#257),
+              16-12-2026 (0.2.3: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -36,6 +37,7 @@ from pathlib import Path
 import buildlog
 import buildtree
 import framecheck
+import sci_project
 from sci_out import parse_sci_out, read_cache
 
 
@@ -91,6 +93,11 @@ EXPECTED = {
 	"cxx_runtime_own.cue": (MASTER, SLAVE),
 	"cxx_runtime_noexit.cue": (MASTER_NOEXIT, SLAVE),
 }
+
+
+def last_line(expected):
+	"""The last line of a CPU's expected text, without its newline."""
+	return expected.decode("ascii").rstrip("\n").split("\n")[-1]
 
 
 def check_cpu(lines, disc, cpu, expected):
@@ -197,7 +204,12 @@ def main():
 		failed = False
 		for name, cue in discs.items():
 			out_file = base / f"{Path(name).stem}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
+			master_exp, slave_exp = EXPECTED[name]
+			# The master and the slave race to their ends, so either's last line may come last: the run stops at the
+			# end of the frame in which both have come (cheviman/saturn-chevoz#257), at frame 876 or 878 of FRAMES
+			# (21-12-2026).
+			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, last_line(master_exp), last_line(slave_exp))]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL: {name}: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -216,7 +228,6 @@ def main():
 				continue
 
 			disc = Path(name).stem
-			master_exp, slave_exp = EXPECTED[name]
 			if check_cpu(lines, disc, "master", master_exp):
 				failed = True
 			if check_cpu(lines, disc, "slave", slave_exp):
