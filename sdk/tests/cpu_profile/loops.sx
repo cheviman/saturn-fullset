@@ -1,0 +1,88 @@
+/**
+ *    Name:         loops.sx
+ *    Description:  The CPU profile disc's kernels (cheviman/saturn-chevoz#229 and #292): A, B (A with one NOP more)
+ *                  and the thrash kernel's five blocks, placed by .org so that every block's first line is in cache
+ *                  entry 0 and A and B are in entries of their own (cpu_profile_test.h).
+ *    Version:      0.1.0
+ *    Created:      21-12-2026
+ *    Modified:     21-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "cpu_profile_test.h"
+
+/* The section starts on a 1024-byte boundary, so .org's offsets are the cache's: an offset that is a multiple of
+ * CP_THRASH_STRIDE is in entry 0 (A9-A4 = 0, 8.4.1, p. 217). */
+
+	.text
+	.align	10
+
+	/* Block 0: the thrash kernel's loop test, and its way out. */
+	.global	_cp_thrash_block0
+_cp_thrash_block0:
+	dt	r4
+	bt	1f
+	bra	_cp_thrash_block1
+	nop
+1:	rts
+	nop
+
+	/* Kernel A: DT, CP_A_NOPS NOPs, BF/S and its slot. */
+	.org	CP_A_OFFSET
+	.global	_cp_kernel_a
+_cp_kernel_a:
+	dt	r4
+	.rept	CP_A_NOPS
+	nop
+	.endr
+	bf/s	_cp_kernel_a
+	nop
+	rts
+	nop
+
+	/* Kernel B: kernel A with one NOP more, the control. */
+	.org	CP_B_OFFSET
+	.global	_cp_kernel_b
+_cp_kernel_b:
+	dt	r4
+	.rept	CP_B_NOPS
+	nop
+	.endr
+	bf/s	_cp_kernel_b
+	nop
+	rts
+	nop
+
+	/* The thrash kernel's entry: block 4 goes back to block 0 through R5. */
+	.org	CP_THRASH_STRIDE - 0x100
+	.global	_cp_kernel_thrash
+_cp_kernel_thrash:
+	mov.l	2f, r5
+	bra	_cp_thrash_block0
+	nop
+	.align	2
+2:	.long	_cp_thrash_block0
+
+	.org	CP_THRASH_STRIDE * 1
+	.global	_cp_thrash_block1
+_cp_thrash_block1:
+	bra	_cp_thrash_block2
+	nop
+
+	.org	CP_THRASH_STRIDE * 2
+	.global	_cp_thrash_block2
+_cp_thrash_block2:
+	bra	_cp_thrash_block3
+	nop
+
+	.org	CP_THRASH_STRIDE * 3
+	.global	_cp_thrash_block3
+_cp_thrash_block3:
+	bra	_cp_thrash_block4
+	nop
+
+	.org	CP_THRASH_STRIDE * 4
+	.global	_cp_thrash_block4
+_cp_thrash_block4:
+	jmp	@r5
+	nop

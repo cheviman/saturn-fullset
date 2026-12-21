@@ -2771,6 +2771,20 @@ python3 sdk/tests/cache_timing.py build/sdk
 python3 sdk/tests/cache_timing.py build/sdk --control flat
 ```
 
+The native emulator's per-CPU counts and profile against the SH7604 manual (cheviman/saturn-chevoz#229 and #292):
+[`tests/cpu_profile`](tests/cpu_profile) masks the interrupts and runs three kernels forever on the master: A (DT,
+four NOPs, BF/S and its slot), B (A with one NOP more, the control) and a thrash kernel whose five blocks, 1024 bytes
+apart, are five lines for one cache entry's four ways. `tests/cpu_profile.py` builds it from the SDK's build and runs
+it twice on the native, once with `--counts` and `--profile 1250:<file>`: every PC of A and B must read its runs times
+its states (table 2.17), B's iteration one NOP's state more at that NOP, every run of a thrash block's first
+instruction a miss, the master's cycles over ten frames ten fields of 320 mode as `field_length` measured them, the
+profile's rows the `--counts` line, chevoz's `tools/profile_symbols.py` the kernel's rows under its symbol, and every
+frame hash the same with the options and without them. Native only: the options are chevoz_headless's.
+
+```
+python3 sdk/tests/cpu_profile.py build/sdk --emulator <chevoz>/build/chevoz_headless
+```
+
 A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the
 FRT at phi/32 over 600 VBLANK-INs and shows the cycles a field takes on the screen (and sends them through stdout):
 `field_length` in 320 mode, `field_length_352` in 352 mode, the clock the BIOS's clock change routine sets. Built as a
