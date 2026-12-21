@@ -2373,6 +2373,14 @@ fixed run's up to there; its control, a line the program never sends, must run t
 python3 sdk/tests/sci_until.py build/sdk
 ```
 
+A last line that isn't one exact text is still a wait (cheviman/saturn-chevoz#257): `until_args` takes
+`sci_project.Prefix(start)` for a line that ends on the values the program measured (`--sci-until-prefix`), a tuple
+for lines that come in a row on one CPU (`--sci-until-then`: Unity's summary and then its verdict, as `cjson.py`
+waits for, since `json_patch_tests` prints `OK` for each case), and several waits for a program whose CPUs race to
+their ends, the run stopping when every one has come (`cxx_runtime.py`, `stack.py`'s `stack_slave`).
+`field_length.py`, `stack.py`'s eleven discs, `cxx_runtime.py` and all of `cjson.py`'s discs stop on their last
+lines this way.
+
 ### The SH-2's exceptions, on the console
 
 [`tests/sh2_exceptions`](tests/sh2_exceptions) is a disc for the console as much as for the emulator (#161): it runs
