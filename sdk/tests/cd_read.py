@@ -3,9 +3,11 @@
     Name:         cd_read.py
     Description:  The background read test's script (#682): writes the files the discs read, builds
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
-    Version:      0.2.0
+    Version:      0.3.0
     Created:      10-12-2026
-    Modified:     21-12-2026 (0.2.0: the stats' late, #715);
+    Modified:     21-12-2026 (0.3.0: the discs cpu and work, who copied the sectors, the master's and the DMAC's time a
+                  sector, DRIVE's reads into each memory with a cartridge in the slot, #925);
+                  21-12-2026 (0.2.0: the stats' late, #715);
                   20-12-2026 (0.2.0: the reads' windows and cost, the turn from a whole empty frame, the base
                   frames' work and draw, and the A-bus probe, #715); 10-12-2026
     Author:       Sebastian Toyos
@@ -32,9 +34,15 @@ from audio_stream import Lcg, sounds_make, fnv
 # 150 sectors a second.
 FRAMES = {
 	"bg": 1800,
+	"cpu": 1800,
+	"work": 1800,
 	"sync": 1800,
-	"drive": 2400,
+	"drive": 2800,
 }
+# The cartridge DRIVE runs with, the native's --cart, and its bytes: the third memory a sector goes to. On a console the
+# disc reads into the one it finds, or into none.
+DRIVE_CART = "ram-4m"
+DRIVE_CART_SIZE = 0x400000
 # The discs' runs at a time: each is an emulator.
 JOBS = 2
 
@@ -43,7 +51,7 @@ SOUND_RAM_SIZE = 0x80000
 
 # cd_read_stats_t's fields in their order.
 STATS = ("sectors", "done", "cancelled", "failed", "ticks", "commands", "yielded", "resumed", "read_again",
-	"slice_full", "frt", "windows", "cost", "late")
+	"slice_full", "frt", "windows", "cost", "late", "dma", "cpu", "transfer", "master")
 
 # The FRT's divisor of the CPU's clock as Janus starts it (cpu_init.c: cpu_frt_init(CPU_FRT_CLOCK_DIV_8)).
 FRT_DIVISOR = 8
@@ -51,8 +59,11 @@ FRT_DIVISOR = 8
 # The file names in the order the record holds them.
 FILE_NAMES = ("F64", "F300", "F1M")
 
-# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3.
-DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3}
+# The memories DRIVE reads into, in the order the record holds them (CDR_MEMORY_*).
+MEMORY_NAMES = ("high work RAM", "low work RAM", "cartridge")
+
+# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5.
+DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5}
 
 # A 60 Hz frame in microseconds.
 FRAME_US = 16683
@@ -90,9 +101,10 @@ def files_make(folder, satasset, h_ast, h):
 
 class Disc:
 	"""A disc's run: its record and its memory."""
-	def __init__(self, run, cue, frames, folder, h):
+	def __init__(self, run, cue, frames, folder, h, extra_args=None):
 		folder.mkdir(parents=True, exist_ok=True)
-		code, lines, stderr = framecheck.run_emulator(run, cue, frames, folder / "frame.png", None, folder / "dump")
+		code, lines, stderr = framecheck.run_emulator(run, cue, frames, folder / "frame.png", None, folder / "dump",
+			extra_args)
 		if code not in (0, 1):
 			raise RuntimeError(f"{cue.name}, {frames} frames (exit {code}): {stderr[-1000:]}")
 		self.name, self.h, self.frames = cue.stem, h, frames
@@ -115,6 +127,14 @@ class Disc:
 		value = self.word(name, at)
 		return value - 0x100000000 if value >= 0x80000000 else value
 
+	def stat(self, name):
+		return self.words[self.h["W_STATS"] + STATS.index(name)]
+
+	def us(self, counts):
+		"""FRT counts in microseconds, 0 with no FRT's rate in the record."""
+		rate = self.word("W_FRT_1MS")
+		return counts * 1000 / rate if rate else 0
+
 
 def check_record(disc, h, name):
 	"""What every disc must have: it finished and nothing it checked itself failed."""
@@ -131,6 +151,15 @@ def check_record(disc, h, name):
 	return fails
 
 
+def check_copies(disc, name):
+	"""Who copied the sectors: the CPU in its own disc, the DMAC every one in the others."""
+	sectors, dma, cpu = disc.stat("sectors"), disc.stat("dma"), disc.stat("cpu")
+	wanted = (0, sectors) if name == "cpu" else (sectors, 0)
+	if sectors == 0 or (dma, cpu) != wanted:
+		return [f"{sectors} sectors, {dma} copied by the DMAC and {cpu} by the CPU: not {wanted[0]} and {wanted[1]}"]
+	return []
+
+
 def _print_stats(disc, h):
 	"""The cd_read_stats_t words, by name, and the ticks' CPU time (frt at W_FRT_1MS counts a millisecond)."""
 	base = h["W_STATS"]
@@ -144,6 +173,9 @@ def _print_stats(disc, h):
 		print(f"  windows {stats['windows']}, a take's cost {stats['cost'] * 1000 / disc.word('W_FRT_1MS'):.1f} us "
 			"(from GET THEN DELETE to the copy's end, the largest decayed); "
 			f"compares set again for being late {stats['late']}")
+		print(f"  copied by the DMAC {stats['dma']}, by the CPU {stats['cpu']}; the master "
+			f"{disc.us(stats['master']):.1f} us a sector, the DMAC's transfer {disc.us(stats['transfer']):.1f} us "
+			"(the last sectors', the largest decayed)")
 
 
 def _print_timing(disc, h, base_idle_sum, base_idle_min, base_frames, idle_sum, idle_min, read_us, read_sectors):
@@ -166,6 +198,9 @@ def _print_timing(disc, h, base_idle_sum, base_idle_min, base_frames, idle_sum, 
 	if base_frames:
 		print(f"  base frame: work {disc.word('W_BASE_WORK_US') / base_frames:.0f} us, "
 			f"draw {disc.word('W_BASE_DRAW_US') / base_frames:.0f} us")
+	if disc.word("W_READ_WORK_US") and disc.word("W_FRAMES"):
+		print(f"  read frame: work {disc.word('W_READ_WORK_US') / disc.word('W_FRAMES'):.0f} us, "
+			f"draw {disc.word('W_READ_DRAW_US') / disc.word('W_FRAMES'):.0f} us")
 	return base_avg, read_avg, turn_us
 
 
@@ -181,8 +216,9 @@ def _print_files(disc, h, expect):
 		print(f"  {name}.BIN: {hash_val:08X} {ok}, {bytes_val} bytes, state {state_val}, frame {frame_val}")
 
 
-def check_bg(disc, h, expect):
-	fails = check_record(disc, h, "bg")
+def check_bg(disc, h, expect, name="bg"):
+	"""bg, cpu and work: the files read in the background."""
+	fails = check_record(disc, h, name) + check_copies(disc, name)
 	if disc.word("W_BASE_FIELDS") != disc.word("W_BASE_FRAMES"):
 		fails.append(f"the workload took {disc.word('W_BASE_FIELDS')} fields for {disc.word('W_BASE_FRAMES')} "
 			"frames with no read: it doesn't fit a field")
@@ -204,9 +240,9 @@ def check_bg(disc, h, expect):
 		fails.append(f"missed {disc.word('W_MISSED')} frames")
 	if disc.word("W_FIELDS") != disc.word("W_FRAMES"):
 		fails.append(f"fields {disc.word('W_FIELDS')}, not frames {disc.word('W_FRAMES')}")
-	# The reads took sectors in the frames' free time, so in windows that cd_read_idle() opened.
+	# The reads took sectors in windows: the ones cd_read_idle() opened in the frames' free time, or work's whole frames.
 	if disc.words[h["W_STATS"] + STATS.index("windows")] == 0:
-		fails.append("no window opened: the reads didn't wait for the frame's free time")
+		fails.append("no window opened: the reads didn't go by the frames")
 
 	read_us = disc.word("W_READ_US")
 	read_sectors = disc.word("W_READ_SECTORS")
@@ -261,7 +297,7 @@ def check_sync(disc, h, expect):
 
 
 def check_drive(disc, h, expect):
-	fails = check_record(disc, h, "drive")
+	fails = check_record(disc, h, "drive") + check_copies(disc, "drive")
 	base = h["W_DRIVE"]
 
 	def d(key):
@@ -319,9 +355,23 @@ def check_drive(disc, h, expect):
 	if d("D_PACKED_HASH") != d("D_LOAD_HASH"):
 		fails.append(f"packed hash {d('D_PACKED_HASH'):08X} != load hash {d('D_LOAD_HASH'):08X}")
 
-	# Done calls.
-	if d("D_DONE_CALLS") != 6:
-		fails.append(f"done calls {d('D_DONE_CALLS')}, not 6")
+	# A read into each memory, its lines loaded into the cache all along.
+	if d("D_CART_SIZE") != DRIVE_CART_SIZE:
+		fails.append(f"the cartridge's DRAM {d('D_CART_SIZE'):#x} bytes, not {DRIVE_CART_SIZE:#x}")
+	for i, memory in enumerate(MEMORY_NAMES):
+		at = base + h["D_MEMORIES"] + i * h["MEMORY_WORDS"]
+		stale = disc.words[at + h["MEMORY_STALE"]]
+		hash_val = disc.words[at + h["MEMORY_HASH"]]
+		print(f"  into {memory}: {hash_val:08X}, {stale} words the cache gave otherwise than the memory")
+		if stale:
+			fails.append(f"{memory}: {stale} words the cache gave otherwise than the memory")
+		if hash_val != expect["F64"]:
+			fails.append(f"{memory}: hash {hash_val:08X}, not {expect['F64']:08X}")
+
+	# Done calls, the cartridge's read among them.
+	calls = h["DRIVE_DONE_CALLS"] + (1 if d("D_CART_SIZE") else 0)
+	if d("D_DONE_CALLS") != calls:
+		fails.append(f"done calls {d('D_DONE_CALLS')}, not {calls}")
 
 	print(f"  drive: cancel {d('D_CANCEL_BYTES')} bytes, yielded {d('D_YIELDED')}")
 	# The probe: PROBE_READS word reads of each address, every interrupt masked, in FRT counts. Past the cached
@@ -340,6 +390,17 @@ def check_drive(disc, h, expect):
 	return fails
 
 
+def check_master(discs):
+	"""What a sector costs the master with the DMAC's copy (bg) and with the CPU's (cpu), when both ran."""
+	if "bg" not in discs or "cpu" not in discs:
+		return []
+	dma, cpu = (discs[name].us(discs[name].stat("master")) for name in ("bg", "cpu"))
+	print(f"the master, a sector: {dma:.1f} us with the DMAC's copy, {cpu:.1f} us with the CPU's")
+	if not 0 < dma < cpu:
+		return [f"the DMAC's copy holds the master {dma:.1f} us a sector, the CPU's {cpu:.1f}: not less"]
+	return []
+
+
 def command(cmd):
 	r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
 	if r.returncode:
@@ -349,7 +410,7 @@ def command(cmd):
 def main():
 	parser = argparse.ArgumentParser(description="The background read test's script (#682).")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", default="bg,sync,drive", help="the discs to build and run, comma-separated")
+	parser.add_argument("--discs", default="bg,cpu,work,sync,drive", help="the discs to build and run, comma-separated")
 	parser.add_argument("--tag", default="local", help="the build's name for the photo")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
@@ -429,16 +490,17 @@ def main():
 
 		def one(name):
 			frames = FRAMES[name]
-			disc = Disc(run, base / "build" / f"cd_read_{name}.cue", frames, base / f"run-{name}", h)
-			return disc
+			return Disc(run, base / "build" / f"cd_read_{name}.cue", frames, base / f"run-{name}", h,
+				["--cart", DRIVE_CART] if name == "drive" else None)
 
 		with ThreadPoolExecutor(max_workers=JOBS) as executor:
 			futures = {name: executor.submit(one, name) for name in names}
+			discs = {}
 			for name, future in futures.items():
 				print(f"{name}:")
-				disc = future.result()
-				if name == "bg":
-					fails_disc = check_bg(disc, h, expect)
+				disc = discs[name] = future.result()
+				if name in ("bg", "cpu", "work"):
+					fails_disc = check_bg(disc, h, expect, name)
 				elif name == "sync":
 					fails_disc = check_sync(disc, h, expect)
 				elif name == "drive":
@@ -446,6 +508,7 @@ def main():
 				else:
 					fails_disc = []
 				failures += [f"{name}: {f}" for f in fails_disc]
+			failures += check_master(discs)
 	except (RuntimeError, OSError, ValueError) as e:
 		print(f"FAIL: {e}")
 		return 1

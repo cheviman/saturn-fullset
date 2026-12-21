@@ -2,9 +2,11 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.2.0: stats.late, the compares set again, #715);
+ *    Modified:     21-12-2026 (0.3.0: a sector is copied by the SH-2's DMAC while the program runs: cd_read_config_t's
+ *                  copy, stats.dma, .cpu, .transfer and .master, #925);
+ *                  21-12-2026 (0.2.0: stats.late, the compares set again, #715);
  *                  20-12-2026 (0.2.0: the sectors are taken in the frame's idle, a window cd_read_idle() opens, each
  *                  only if its measured cost ends before the next frame, #715);
  *                  10-12-2026
@@ -40,16 +42,26 @@ __BEGIN_DECLS
 // returns. It never waits for the drive, nor for the CD block's answer to a command: those are the waits
 // cd_block_sectors_read() spins in, with every interrupt masked. The CD block's own interrupt would be the natural
 // trigger, but with a SAROO no A-Bus interrupt reaches the SH-2 (#288): the timer is the SH-2's own and works on both.
-// The timer's interrupt is at level 15 (cpu_frt.c), so a tick holds every other interrupt but for the copy below.
+// The timer's interrupt is at level 15 (cpu_frt.c), so a tick holds every other interrupt but for the CPU's copy
+// below.
 //
 // The drive reads up to CD_READ_RANGE_SECTORS of the read's sectors into partition CD_READ_PARTITION of the CD block's
 // buffer, and the next range once CD_READ_RANGE_LOW or fewer are left, as codec/stream.h does. A tick takes a sector out
-// with one Get Then Delete Sector Data each (a SAROO may give old bytes for a command of several, #392), copies its
-// 2,048 bytes from the data port with the CPU, and ends the transfer. The copy is the one long piece of a tick: it runs
-// with the CPU's interrupt mask lowered to CD_READ_COPY_LEVEL, so the VDPs' interrupts and the others above that level
-// are taken during it, as if the read were an interrupt of that level. It is also what a sector costs the master:
-// 1,103 us of a tick's time a sector on the console through a SAROO, about half that on the native, which charges the
-// A-bus's reads nothing (#715, docs/decisions.md).
+// with one Get Then Delete Sector Data each (a SAROO may give old bytes for a command of several, #392), its 2,048
+// bytes are copied from the data port, and the transfer is ended.
+//
+// The copy is the SH-2's own DMAC's (#925): a tick starts channel CD_READ_DMAC_CHANNEL on the sector and returns, and a
+// later one finds it ended, drops the buffer's lines from the master's cache and ends the transfer. The master runs the
+// program meanwhile. The DMAC takes the bus for a word at a time (cycle-steal), so what runs from the cache goes on, and
+// a load that misses it or a store waits for the word under way. The buffer may be in either work RAM or the cartridge.
+// The CPU copies the sector itself, in the tick, where the DMAC can't: a buffer in the cache used as RAM, the channel
+// or the DMAC taken by the program, the sector after one whose transfer was halted (an NMI, an address error); or
+// where the program asks for it (cd_read_config_t's copy). stats.dma and stats.cpu count each. The CPU's copy is the
+// one long piece of a tick: it runs with the interrupt mask lowered to CD_READ_COPY_LEVEL, so the VDPs' interrupts and
+// the others above that level are taken during it, as if the read were an interrupt of that level. With it a sector
+// cost the master 1,103 us of a tick's time on the console through a SAROO, about half that on the native, which
+// charges the A-bus's reads nothing (#715, docs/decisions.md). //? With the DMAC's it isn't measured on the console:
+// stats.master is the master's time a sector and stats.transfer the DMAC's.
 //
 // The window: a sector is taken only in the program's idle. The program calls cd_read_update() once a frame, at its
 // start, and cd_read_idle() once a frame, when the frame's work is handed over and it is about to wait for the next
@@ -59,10 +71,11 @@ __BEGIN_DECLS
 // last ones, measured from its Get Then Delete Sector Data to its copy's end. So the reads neither delay the frame's
 // work nor its next start, on the native or on a console, whatever a sector costs there; what doesn't fit waits in the
 // CD block for the next window. A program that never calls cd_read_idle() has its window from cd_read_update(): the
-// reads then come before its work and push it later (#715: three sectors at 1.1 ms each before the frame's work took
-// every frame of a console to two fields). There is no window until a frame's length has been measured with the timer
-// running (the frame after the first read is started, or after the reads stopped and the timer with them), and before
-// a take's cost is measured a window takes one sector.
+// reads then go beside its work and slow it by the ticks and by what the DMAC takes of the bus, which is what a game
+// with less idle than a sector's take needs (with the CPU's copy they pushed the work later: three sectors at 1.1 ms
+// each before it took every frame of a console to two fields, #715). There is no window until a frame's length has been
+// measured with the timer running (the frame after the first read is started, or after the reads stopped and the timer
+// with them), and before a take's cost is measured a window takes one sector.
 //
 // At most sectors_per_update sectors are taken between two calls of cd_read_update(): CD_READ_SECTORS_PER_UPDATE_DEFAULT
 // keeps a 2x drive's 150 sectors a second (2.5 a frame) at 60 frames a second; a game at 30 sets 6 (cd_read_config_set());
@@ -80,9 +93,17 @@ __BEGIN_DECLS
 //    cd_block_init(), and every cd_block_cmd_* call (the tick's commands would cross them). If one does, the read
 //    finds its partition not as it left it and reads the range again (stats.read_again), or fails.
 //
-// What a read needs of the program: its buffer, length bytes, untouched until the read ends; and the FRT counting from
-// the CPU's clock, as Janus starts it (cpu_frt_init() with a divisor; not CPU_FRT_CLOCK_DIV_RISING_EDGE). The master
-// calls these functions, never an interrupt handler or the slave.
+// What a read needs of the program:
+//  - Its buffer, length bytes, untouched until the read ends. The slave's cache isn't the master's: a slave that reads
+//    the buffer purges its lines first (cpu_cache_area_purge()), as after anything the master writes.
+//  - The FRT counting from the CPU's clock, as Janus starts it (cpu_frt_init() with a divisor; not
+//    CPU_FRT_CLOCK_DIV_RISING_EDGE).
+//  - The master's DMAC channel CD_READ_DMAC_CHANNEL left alone while a read is queued (Janus's own transfers are on
+//    channel 0), and its DMAC on: cpu_dmac_disable() halts a sector's transfer, which is then read again.
+//  - No SCU DMA between the A-bus and the B-bus (the cartridge to VRAM or sound RAM) while a read is queued: the
+//    processors may not touch either bus during one, the console may hang (SCU bulletin No. 08), and the ticks read the
+//    CD block, which is on the A-bus. That holds for the CPU's copy as well.
+//  - The master calls these functions, never an interrupt handler or the slave.
 
 /// @brief The CD block's filter and partition the reads go to: the one before codec/stream.h's 23, and not the 0 of
 /// cd_block_sectors_read().
@@ -101,6 +122,13 @@ __BEGIN_DECLS
 /// @brief The CPU's interrupt mask while a sector is copied, by default: the CD block's own interrupt's level (SCU
 /// external 0 is level 7, SCU User's Manual Table 3.7), so everything the SCU gives a higher level is taken during it.
 #define CD_READ_COPY_LEVEL			7
+/// @brief The channel of the master's DMAC that copies the sectors: Janus's own transfers and clears are on channel 0,
+/// which goes first when both have a word to move (cpu_dmac_enable()'s priority).
+#define CD_READ_DMAC_CHANNEL			1
+/// @brief cd_read_config_t's copy: the master's DMAC copies the sectors, and the CPU those it can't.
+#define CD_READ_COPY_DMA			0
+/// @brief cd_read_config_t's copy: the CPU copies every sector, and channel CD_READ_DMAC_CHANNEL is the program's.
+#define CD_READ_COPY_CPU			1
 /// @brief The frames whose length foretells the next frame's start: the shortest of the last ones, so a frame that took
 /// longer (a field missed) doesn't move the window's end past the next frame's start.
 #define CD_READ_PERIODS				4
@@ -173,16 +201,19 @@ typedef struct cd_read_config {
 	/// Sectors taken between two calls of cd_read_update() at most, 1 to CD_READ_SECTORS_PER_UPDATE_MAX: a cap on
 	/// the window, which is what keeps the frame.
 	uint8_t sectors_per_update;
-	/// The CPU's interrupt mask while a sector is copied, 0 to 15 (15: nothing is taken during the copy).
+	/// The CPU's interrupt mask while it copies a sector, 0 to 15 (15: nothing is taken during the copy).
 	uint8_t copy_level;
+	/// Who copies a sector: CD_READ_COPY_DMA (0) or CD_READ_COPY_CPU.
+	uint8_t copy;
 } cd_read_config_t;
 
 /// @brief The configuration a program has with no cd_read_config_set().
 #define CD_READ_CONFIG_DEFAULT { \
-	.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_DEFAULT, .copy_level = CD_READ_COPY_LEVEL \
+	.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_DEFAULT, .copy_level = CD_READ_COPY_LEVEL, \
+	.copy = CD_READ_COPY_DMA \
 }
 
-/// @brief The reads' figures since the program started: copies of the counts, 56 bytes.
+/// @brief The reads' figures since the program started: copies of the counts, 72 bytes.
 typedef struct cd_read_stats {
 	/// Sectors taken.
 	uint32_t sectors;
@@ -207,22 +238,35 @@ typedef struct cd_read_stats {
 	uint32_t slice_full;
 	/// The FRT's counts the ticks took, from their first line to their last: the CPU time the reads took from the
 	/// program, at cpu_frt_count_1ms_get() counts a millisecond. Not in it: the interrupt's entry and exit around each
-	/// tick. In it: interrupts above copy_level taken during a copy.
+	/// tick, and what the DMAC's words make the program wait for the bus. In it: interrupts above copy_level taken during
+	/// the CPU's copy.
 	uint32_t frt;
 	/// Windows opened.
 	uint32_t windows;
-	/// A sector's take as the windows count it now, in the FRT's counts (0 before the first).
+	/// A sector's take as the windows count it now, in the FRT's counts (0 before the first): from its command to its
+	/// copy's end, the longest of the last ones. With the DMAC's copy the program runs during most of it.
 	uint32_t cost;
 	/// Times the timer's compare was found passed once written (FRC had reached it while it was set) and was set
 	/// again further on: one written late would come a turn of FRC later, 19.5 ms at phi/8 in 320 mode.
 	uint32_t late;
+	/// Sectors the DMAC copied, and sectors the CPU did: together, sectors.
+	uint32_t dma;
+	uint32_t cpu;
+	/// A sector's transfer by the DMAC, in the FRT's counts, from its start to the tick that found it ended (0 before the
+	/// first): the longest of the last ones, as cost. On the native it is that tick's own time: it makes the whole
+	/// transfer as it starts.
+	uint32_t transfer;
+	/// What a sector costs the master, in the FRT's counts: the ticks' time from its command to its transfer's end told
+	/// to the CD block (0 before the first), the longest of the last ones. frt over sectors is the mean, with the ticks
+	/// that wait for the drive in it.
+	uint32_t master;
 } cd_read_stats_t;
 
 /// @brief Sets how the reads go, for the reads started from then on.
 ///
 /// @returns CD_READ_OK, or CD_READ_ERROR_ARGUMENT for a value out of its range or with a read queued.
 ///
-/// @param config The sectors a window takes at most and the mask while a sector is copied.
+/// @param config The sectors a window takes at most, who copies them, and the mask while the CPU does.
 ///
 /// ### Example
 /// @code{.c}
@@ -253,8 +297,9 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 int32_t cd_read_start(cd_read_t *read);
 
 /// @brief Takes the read back. A queued one never reads; the one being read stops at the sector it is taking, and the
-/// drive stops. Its state is CD_READ_STATE_CANCELLED at once, and cd_read_update() tells its end. A read that isn't
-/// queued (ended, or never started) is left as it is.
+/// drive stops. Its state is CD_READ_STATE_CANCELLED at once, and cd_read_update() tells its end. Its buffer is the
+/// program's once this returns: a sector's transfer under way goes elsewhere. A read that isn't queued (ended, or never
+/// started) is left as it is.
 ///
 /// @param read The read to take back.
 ///
@@ -286,7 +331,8 @@ void cd_read_update(void);
 /// @brief Once each frame, when its work is handed over and the program is about to wait for the next frame (after
 /// vdp1_sync(), before vdp1_sync_wait()): the window opens, and the reads take sectors until the next frame's start as
 /// the last frames foretell it, each only if its measured cost ends before then. Without it the window opens at
-/// cd_read_update(), before the frame's work.
+/// cd_read_update() and is the whole frame: the reads go beside the frame's work, for a game whose idle is shorter than
+/// a sector's take.
 ///
 /// ### Example
 /// @code{.c}
@@ -318,6 +364,7 @@ bool cd_read_busy(void);
 /// cd_read_stats_t stats;
 /// cd_read_stats_get(&stats);
 /// const uint32_t us = (uint32_t)((uint64_t)stats.frt * 1000 / cpu_frt_count_1ms_get());	// the CPU they took
+/// const uint32_t sector = stats.master * 1000 / cpu_frt_count_1ms_get();	// and the last sectors, each
 /// @endcode
 void cd_read_stats_get(cd_read_stats_t *stats);
 

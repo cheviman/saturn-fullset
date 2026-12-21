@@ -2,9 +2,12 @@
  *    Name:         cd_read_test.h
  *    Description:  The background read test's numbers (#682): what each disc does, the files it reads, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_read.py. Only numbers: the script reads it too.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.2.0: the stats' late, 14 words, #715);
+ *    Modified:     21-12-2026 (0.3.0: the sectors copied by the DMAC: the discs CPU, its control, and WORK; the read
+ *                  frames' work and draw; the stats' dma, cpu, transfer and master, 18 words; DRIVE's reads into each
+ *                  memory with their lines kept in the cache, #925);
+ *                  21-12-2026 (0.2.0: the stats' late, 14 words, #715);
  *                  20-12-2026 (0.2.0: the reads in the frame's idle, cd_read_idle(); the calibration timed over a whole
  *                  empty frame; the base frames' work and draw times; DRIVE's A-Bus probe, #715);
  *                  10-12-2026
@@ -19,15 +22,22 @@
 //    read, then with the three files read in the background (cd_read_start(), queued in one frame), in the window
 //    each frame's cd_read_idle() opens once its list is handed to the VDP1, with no cap but the window's time
 //    (CD_READ_SECTORS_PER_UPDATE_MAX); the record has the fields each frame took, the master's free time each frame,
-//    the time and the hashes.
+//    the time and the hashes. The SH-2's DMAC copies the sectors, Janus's default.
+//  - CPU, BG's control for the copy (#925): the same, with the CPU copying the sectors (CD_READ_COPY_CPU).
+//  - WORK: BG with no cd_read_idle() and Janus's default sectors an update, for a game with no idle to give: the
+//    window is the whole frame, so the DMAC's transfers go beside the frame's work.
 //  - SYNC, BG's control: the same frames, the same files read in the same frame with cd_block_sectors_read(); it must
 //    miss frames.
 //  - DRIVE: a byte range of a file, a read taken back halfway, a cd_block_sectors_read() in the middle of a read, a
 //    sound that plays from the disc against a read (each refuses the other), and a packed file read in the background
-//    and unpacked with fs_unpack() against fs_load(); then the A-Bus's cost to the master (cheviman/saturn-chevoz#268).
+//    and unpacked with fs_unpack() against fs_load(); F64.BIN read into high work RAM, low work RAM and the cartridge
+//    if there is one, while the master loads the lines the sectors go to again and again (#925); then the A-Bus's cost
+//    to the master (cheviman/saturn-chevoz#268).
 #define CDR_BG			1
 #define CDR_SYNC		2
 #define CDR_DRIVE		3
+#define CDR_CPU			4
+#define CDR_WORK		5
 
 // The files cd_read.py writes: bytes nothing compresses (audio_stream.py's Lcg). 64 KB, an odd size whose last
 // sector is part of one, and 999,999 bytes, the largest odd size under a MB that low work RAM's heap holds (lwram.h).
@@ -84,7 +94,7 @@
 #define CDR_W_FAILED		3
 // cd_read_stats_t, in its order, at the disc's end.
 #define CDR_W_STATS		4
-#define CDR_STATS_WORDS		14
+#define CDR_STATS_WORDS		18
 // BG's and SYNC's frames: before the reads, the frames, the master's free time each frame (CDR_W_*_IDLE_*: turns of
 // the wait for the sync, min and sum), and the fields.
 #define CDR_W_BASE_FRAMES	(CDR_W_STATS + CDR_STATS_WORDS)
@@ -111,8 +121,11 @@
 // The base frames' work, summed: the master's loop (_work), and the list built, sent and synced (_draw, vdp1_sync).
 #define CDR_W_BASE_WORK_US	(CDR_W_FRAMES + 10)
 #define CDR_W_BASE_DRAW_US	(CDR_W_FRAMES + 11)
+// The same of the frames the reads went on in (BG, CPU and WORK; 0 in SYNC): what they took of the work beside them.
+#define CDR_W_READ_WORK_US	(CDR_W_FRAMES + 12)
+#define CDR_W_READ_DRAW_US	(CDR_W_FRAMES + 13)
 // Each file's hash, bytes, state and the frame of the window it ended in (CDR_FILE_WORDS each).
-#define CDR_W_FILES		(CDR_W_FRAMES + 12)
+#define CDR_W_FILES		(CDR_W_FRAMES + 14)
 #define CDR_FILE_HASH		0
 #define CDR_FILE_BYTES		1
 #define CDR_FILE_STATE		2
@@ -148,7 +161,22 @@
 #define CDR_D_PROBE_CACHED	20
 #define CDR_D_PROBE_WRAM	21
 #define CDR_D_PROBE_HIRQ	22
-#define CDR_DRIVE_WORDS		23
+// F64.BIN read into each memory (CDR_MEMORY_*) with its lines kept in the cache (#925): the words that, once the read
+// said they were in, the cache gave otherwise than the memory (0 is right), and the file's hash through the cache. Then
+// the cartridge's bytes of DRAM, 0 with none: its two words stay 0 and its read isn't made.
+#define CDR_D_MEMORIES		23
+#define CDR_MEMORY_HWRAM	0
+#define CDR_MEMORY_LWRAM	1
+#define CDR_MEMORY_CART		2
+#define CDR_MEMORIES		3
+#define CDR_MEMORY_STALE	0
+#define CDR_MEMORY_HASH		1
+#define CDR_MEMORY_WORDS	2
+#define CDR_D_CART_SIZE		(CDR_D_MEMORIES + CDR_MEMORIES * CDR_MEMORY_WORDS)
+#define CDR_DRIVE_WORDS		(CDR_D_CART_SIZE + 1)
+// The reads DRIVE makes with a done, without the cartridge's: the range, the read taken back, the one after it, the one
+// with the read in its middle, the small one, the packed one, and the two work RAMs'.
+#define CDR_DRIVE_DONE_CALLS	8
 #define CDR_RECORD_WORDS	(CDR_W_DRIVE + CDR_DRIVE_WORDS)
 #define CDR_PROBE_READS		4096
 

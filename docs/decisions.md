@@ -12980,8 +12980,68 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - sync: 47 fields for its one frame, 872 sectors a second, its stats 0, as before.
   - drive: every check, late 22, the cancel at 202,752 bytes (the native 200,704); the probe as before, HIRQ 619 ns
     and cache-through 263 ns a read past the loop.
-- **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console);
-  `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
+- **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console): done in
+  #925, the next entry; `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
+
+### The background read's sectors are copied by the SH-2's DMAC, on channel 1 (#925, 21-12-2026)
+
+- **The question:** a sector's copy by the CPU holds the master 1.05 to 1.15 ms on the console (#715). OutRunners' port
+  reads during the race at 60 frames a second with no cartridge: a 2x drive's 2.5 sectors a frame are 2.7 ms of its
+  16.7. Which DMA moves the sector from the CD block's data port, and who ends it.
+- **Decided: channel 1 of the master's DMAC**, cycle-steal, a word at a time from the data port's fixed address,
+  started by the timer's tick that finds DRDY and ended by a later tick of the same timer.
+- **Why not the SCU's DMA:**
+  - Of the work RAMs it reaches only the high one (SCU User's Manual fig. 2.2, p. 17; bulletin No. 04), and it can't
+    write the A-bus (No. 01). A game with no cartridge keeps its big data in low work RAM, and one with a cartridge
+    reads into it: both would stay the CPU's.
+  - Its levels are in use: 0 the VDP1's list, 1 the V blank's queue to the VDPs, 2 the debug text and the programs'. A
+    level 2 can't be started while a level 1 runs (No. 35), and no more than two run at once (No. 20): a transfer of
+    about a millisecond would make the V blank's wait, or wait for them.
+  - It could read the port (a fixed address is allowed for CS2: No. 16; table 3.2, p. 43). //? Whether it leaves the
+    SH-2 its bus during the A-bus's wait, which would make it the cheaper of the two for a buffer in high work RAM,
+    isn't measured.
+- **Why the DMAC so:**
+  - It writes both work RAMs and the cartridge, and its bus cycles are the CPU's copy's: the same address and size,
+    which the console has read its files with. //? A longword read of the port would halve them: not measured.
+  - Channel 1: every use Janus and libsgl make of the DMAC is on channel 0. The slave has a DMAC of its own.
+  - Cycle-steal: the bus goes back to the CPU after each word, and the memories are refreshed (SH7604 9.3.4,
+    pp. 255-256). The master isn't free of it: what runs from the cache goes on, a miss or a store waits for the word
+    under way.
+- **Why a tick ends it, not the DMAC's interrupt:** both channels have one level (IPRA), which with their vectors the
+  start's description may leave to the program (#583), and the end's command is the engine's, whose state a second
+  handler would share. A tick looks at the transfer where the last ones ended, and one that finds it running reads the
+  words left (TCR) and comes back when they will be done.
+- **The cache:** the DMAC writes behind it. The sector's 128 lines are purged once its last word is written, not
+  before: the program may load a line in the middle, with what it keeps beside the buffer. The loop is the engine's,
+  run from the cache: `cpu_cache_area_purge()` runs from memory, where an instruction costs 6.38 cycles on the console
+  (`bus_timing`'s NOPS_CT, #124), about 143 us a sector for its five a line; a purge from the cache costs 1.50.
+- **When the CPU copies** (`stats.cpu` counts them, `stats.dma` the others): a buffer in the cache used as RAM, which
+  the DMAC can't reach (9.5, p. 285); channel 1 running something of the program's; the DMAC halted while channel 0 has
+  a transfer to go; the sector after one whose transfer was halted by an NMI or an address error, which is read again;
+  and where the program asks for it, `cd_read_config_t`'s `copy` (`CD_READ_COPY_CPU`), the test's control.
+- **A sector is still read out whole**, one Get Then Delete Sector Data each (#392). A read taken back in the middle of
+  a transfer has its buffer back when `cd_read_cancel()` returns: the channel is stopped and what is left of the sector
+  goes to the engine's own buffer.
+- **The window's rule is the same:** a sector is begun if its take, now mostly the DMAC's, ends before the next frame.
+  A game whose idle is shorter than that doesn't call `cd_read_idle()`: its window is the whole frame, and the
+  transfers go beside its work, where the CPU's copy pushed the work past VBLANK-IN (#715).
+- **`cpu_dmac_enable()` writes DMAOR once** (it wrote DME 0 and then 1). DME off aborts both channels at the end of the
+  bus cycle (9.3.8, p. 284), between a word's read and its write, and `cpu_dmac_transfer()` and `cpu_dmac_memset()`
+  call it for channel 0: a word of the sector on channel 1 would be lost.
+- **`cd_block_sectors_read()` keeps the CPU's copy** (`fread`, `fs_load()`): its caller waits for the last byte, so
+  nobody has the time the DMAC would free, and at 2x the drive's 6.7 ms a sector is what it waits for. Only a transfer
+  shorter than the CPU's loop would gain, which `stats.transfer` will say on the console. A program that has a channel
+  to give already has `cd_block_transfer_data_dmac()`.
+- **The figures:** `stats.master`, the ticks' time a sector, and `stats.transfer`, the DMAC's, each the longest of the
+  last ones; `cost` is still the take the windows count. The native makes a transfer whole inside the CHCR write, with
+  no time of its own (`sh2.cpp`, `_dmaExecute()`), and charges the A-bus nothing (cheviman/saturn-chevoz#268): its
+  `transfer` is a look's time, and what the DMAC takes from a program beside it doesn't show there.
+- **The check** (`sdk/tests/cd_read` 0.3.0): `cpu`, bg with the CPU's copy, is the control for the master's time; `work`
+  reads with no `cd_read_idle()`; `drive` reads a file into each work RAM and a cartridge while the master keeps loading
+  the lines the next sector goes to, and compares each sector through the cache and past it.
+- **Not measured yet:** this was compiled, not run. The native's run comes with the merge. On the console (the run sheet
+  in `sdk/README.md`): the master's time and the transfer's, a sector. //? The transfer is estimated at 0.8 to 0.95 ms,
+  from HIRQ's 619 ns a read (#715) and a write to work RAM.
 
 ### The variable mode can hold the VDP1's change for the program's VDP2 commit (#906, 21-12-2026)
 

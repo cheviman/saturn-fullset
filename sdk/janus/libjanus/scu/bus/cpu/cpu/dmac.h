@@ -297,6 +297,11 @@ cpu_dmac_channel_transfer_set(cpu_dmac_channel_t ch, uint32_t tcr_bits)
 
 /// @brief Enable CPU-DMAC.
 ///
+/// @details The error flags are cleared (AE and NMIF, DMAOR read before), and channel 0 has the priority. In one write:
+/// DME stays on if it was, so the other channel's transfer goes on. Turning DME off aborts both channels' transfers at
+/// the end of the bus cycle, between a unit's read and its write (SH7604 hardware manual 9.3.8, p.284), and channel 1
+/// may have one of the CD's sectors under way (cd-block/read.h, #925).
+///
 /// ### Example
 /// @code{.c}
 /// cpu_dmac_enable();
@@ -306,8 +311,8 @@ cpu_dmac_enable(void)
 {
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-    cpu_ioregs->dmaor &= ~0x0000000F;
-    cpu_ioregs->dmaor |= 0x00000001;
+    (void)cpu_ioregs->dmaor;
+    cpu_ioregs->dmaor = 0x00000001;
 }
 
 /// @brief Disable CPU-DMAC.
