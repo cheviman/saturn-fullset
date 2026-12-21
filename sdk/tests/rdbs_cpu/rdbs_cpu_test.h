@@ -2,9 +2,9 @@
  *    Name:         rdbs_cpu_test.h
  *    Description:  What the RDBS disc (#34's memcpy control into VDP2 VRAM) and sdk/tests/rdbs_cpu.py share: the
  *                  RAMCTL arms, the destinations, the reps and the record's layout in VDP2 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (the console's answer)
+ *    Modified:     21-12-2026 (0.2.0: the failures and the wrap control, #865), 08-12-2026 (the console's answer)
  *    Author:       Sebastian Toyos
  *
  *    rdbs_cpu.py reads every RDBS_ define here with compress.py's reader, so each is one integer, an expression of
@@ -75,7 +75,13 @@
 #define RDBS_W_RAMCTL			2
 // Per arm, destination and rep: the ticks of COMPRESS_CTL_COPIES whole copies, then of as many half copies.
 #define RDBS_W_TICKS			(RDBS_W_RAMCTL + RDBS_ARMS)
-#define RDBS_W_DONE			(RDBS_W_TICKS + RDBS_ARMS * RDBS_DESTS * RDBS_REPS * 2)
+// The windows that read one FRT wrap or more: at COMPRESS_CTL_MASK 15 a window counts one wrap at most, so a longer
+// one reads wrong, not slow (compress_test.h, #865). Must be 0.
+#define RDBS_W_FAILURES		(RDBS_W_TICKS + RDBS_ARMS * RDBS_DESTS * RDBS_REPS * 2)
+// The wrap control (#865, compress's #850): the whole copies to high work RAM with the wrap past the window, then with
+// the wrap in its middle; within COMPRESS_WRAP_TOLERANCE_TICKS of each other when the overflow handler is out.
+#define RDBS_W_WRAP			(RDBS_W_FAILURES + 1)
+#define RDBS_W_DONE			(RDBS_W_WRAP + 2)
 #define RDBS_RECORD_WORDS		(RDBS_W_DONE + 1)
 
 #endif /* RDBS_CPU_TEST_H */

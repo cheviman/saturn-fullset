@@ -6,9 +6,10 @@
  *                  record goes to VDP2 VRAM for sdk/tests/rdbs_cpu.py, and a page shows it for a photo. Built
  *                  with RDBS_CONTROL the disc never writes RAMCTL: every arm reads back Janus's, which the script
  *                  must fail on.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.2.0: the memcpy windows at SR mask 15, so the FRT's overflow handler never runs
+ *                  inside one, and the wrap control that proves it, #865), 08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -31,10 +32,6 @@
 _Static_assert(RDBS_RECORD_OFFSET + RDBS_RECORD_WORDS * 4 <= 0x60000, "the record ends in bank B0");
 _Static_assert(0x40000 + COMPRESS_CTL_SIZE <= RDBS_RECORD_OFFSET, "the B0 destination ends before the record");
 
-// The FRT's interrupt only, as compress's: the CPU at 14 lets the OVI (15) count the wraps, and the SCU masked
-// keeps its V-BLANK-IN out of the time.
-#define MASK_FRT_ONLY		14
-
 static const uint16_t _ramctl[RDBS_ARMS] = {
 	RDBS_RAMCTL_ARM0, RDBS_RAMCTL_ARM1, RDBS_RAMCTL_ARM2, RDBS_RAMCTL_ARM3
 };
@@ -42,14 +39,20 @@ static const uint16_t _ramctl[RDBS_ARMS] = {
 static cpu_perf_t _perf;
 static uint8_t _saved_cpu_mask;
 static uint32_t _saved_scu_mask;
+// The windows that read one FRT wrap or more (RDBS_W_FAILURES)
+static uint32_t _failures;
 
+// The windows run at COMPRESS_CTL_MASK, 15 (#865, as compress's since #850): at 14 the FRT's overflow interrupt
+// (level 15) ran inside a window a wrap fell in, and its handler's ticks counted as the copy's. At 15 it can't, and
+// cpu_perf counts a pending wrap through OVF, one at most, which holds while a window is under COMPRESS_FRC_TICKS
+// (the disc counts a failure past it). The SCU masked keeps its V-BLANK-IN out of the time.
 static void
-_quiet_begin(void)
+_quiet_begin(uint8_t cpu_mask)
 {
 	_saved_scu_mask = scu_ic_mask_get();
 	scu_ic_mask_set(SCU_IC_MASK_ALL);
 	_saved_cpu_mask = cpu_intc_mask_get();
-	cpu_intc_mask_set(MASK_FRT_ONLY);
+	cpu_intc_mask_set(cpu_mask);
 	cpu_perf_clear(&_perf);
 	cpu_perf_start(&_perf);
 }
@@ -117,17 +120,56 @@ _memcpy_timed(uint8_t *dst, const uint8_t *src, volatile uint32_t *out)
 	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 
-	_quiet_begin();
+	_quiet_begin(COMPRESS_CTL_MASK);
 	for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
 		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
 	}
 	out[0] = _quiet_end();
 
-	_quiet_begin();
+	_quiet_begin(COMPRESS_CTL_MASK);
 	for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
 		(void)memcpy(dst, src, COMPRESS_CTL_SIZE / 2);
 	}
 	out[1] = _quiet_end();
+
+	// At mask 15 a window counts one wrap at most: a longer one reads wrong, not slow.
+	if (out[0] >= COMPRESS_FRC_TICKS) {
+		_failures++;
+	}
+}
+
+// The wrap control (#865, compress's #850): the whole copies to high work RAM twice, once with FRC set to 0, so the
+// wrap is past the window, and once with FRC set so that the wrap falls in the window's middle. FRC is set before
+// the window starts and cpu_perf_start reads it after. The two must be within COMPRESS_WRAP_TOLERANCE_TICKS
+// (rdbs_cpu.py); built with the windows at mask 14 (rdbs_cpu_old_mask) the second holds the overflow handler.
+//? #865: on the native (21-12-2026) the window the wrap falls in is still 19 ticks longer at mask 15, 21 apart against
+//? 12, where compress's disc gives 2; with no wrap in either window they are 2 apart. The console's rows 20-21 say
+//? whether that cost is the hardware's or the native's.
+static void
+_control_wrap(uint8_t *dst, const uint8_t *src)
+{
+	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+
+	uint32_t ticks[2] = { 0, 0 };
+
+	for (uint32_t w = 0; w < 2; w++) {
+		// The first pass starts FRC at 0; the second half of what the first took short of the wrap.
+		cpu_frt_count_set((uint16_t)((w == 0) ? 0 : (COMPRESS_FRC_TICKS - ticks[0] / 2)));
+
+		_quiet_begin(COMPRESS_CTL_MASK);
+		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
+			(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+		}
+		ticks[w] = _quiet_end();
+	}
+
+	// The first window must be one the half can be taken of, and well under a wrap.
+	if (ticks[0] == 0 || ticks[0] >= COMPRESS_FRC_TICKS / 2) {
+		_failures++;
+	}
+	RECORD[RDBS_W_WRAP] = ticks[0];
+	RECORD[RDBS_W_WRAP + 1] = ticks[1];
 }
 
 // ---------- The page ----------
@@ -136,9 +178,9 @@ _memcpy_timed(uint8_t *dst, const uint8_t *src, volatile uint32_t *out)
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #if RDBS_CONTROL
-#define VERSION			"rdbs_cpu 0.1.0 CONTROL (#34)"
+#define VERSION			"rdbs_cpu 0.2.0 CONTROL (#34 #865)"
 #else
-#define VERSION			"rdbs_cpu 0.1.0 (#34)"
+#define VERSION			"rdbs_cpu 0.2.0 (#34 #865)"
 #endif
 #define X100			100
 
@@ -198,6 +240,9 @@ _page(void)
 	}
 	dbgio_printf(AT(17, 1) "compress 0.2.1 A0: 6.22 (0301), 6.15");
 	dbgio_printf(AT(18, 1) "(1300); hwram 6.15-6.16");
+	dbgio_printf(AT(20, 1) "wrap off %lu on %lu", (unsigned long)RECORD[RDBS_W_WRAP],
+	    (unsigned long)RECORD[RDBS_W_WRAP + 1]);
+	dbgio_printf(AT(21, 1) "failures %lu", (unsigned long)RECORD[RDBS_W_FAILURES]);
 }
 
 // ---------- Main ----------
@@ -243,6 +288,8 @@ main(void)
 
 	// Janus's value back before the page: dbgio's VDP2 device takes the VRAM as Janus's start left it.
 	_ramctl_set(RDBS_ARM_JANUS, false);
+	_control_wrap(hwram, src);
+	RECORD[RDBS_W_FAILURES] = _failures;
 	RECORD[RDBS_W_DONE] = RDBS_DONE;
 
 	free(hwram);

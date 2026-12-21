@@ -4,9 +4,11 @@ Name:         rdbs_cpu.py
 Description:  Runs the RDBS disc (#34) on the native emulator and reads its record: compress's memcpy control into
               high work RAM and VDP2 VRAM banks A0, A1 and B0, display off, under four RAMCTL values (rdbs_cpu_test.h).
               It checks that each arm's RAMCTL reads back as written and prints the figures.
-Version:      0.1.1
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.2.0: the windows' failures and the wrap control, and --old-mask, the disc with the
+              windows at mask 14 that the wrap control must catch, #865),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
 Author:       Sebastian Toyos
 
@@ -21,7 +23,12 @@ alignment). What the disc answers is the difference between the arms on one cons
 The console's page (`E-34 rdbs 50e59d8`, 08-12-2026): no difference, every arm 6.12 into high work RAM and 6.18-6.19
 into A0, A1 and B0; the native gives 6.09 and 6.22.
 
-    py sdk/tests/rdbs_cpu.py <build>/tests/rdbs_cpu [--control] [--expect-fail TEXT] [--emulator ...]
+The memcpy windows run at SR mask 15 since #865, as compress's since #850: at 14 the FRT's overflow handler ran inside
+a window that a wrap fell in, and its ticks counted as the copy's. The wrap control times the same window with the
+wrap past it and in its middle; the two must be within COMPRESS_WRAP_TOLERANCE_TICKS. --old-mask runs the disc built
+with the windows at 14, where that check must fail (with --expect-fail wrap), so the control is shown to catch it.
+
+    py sdk/tests/rdbs_cpu.py <build>/tests/rdbs_cpu [--control | --old-mask] [--expect-fail TEXT] [--emulator ...]
 """
 
 import argparse
@@ -49,6 +56,8 @@ def main(argv=None):
 	parser = argparse.ArgumentParser(description="The RDBS disc (#34).")
 	parser.add_argument("build", help="the folder with the discs")
 	parser.add_argument("--control", action="store_true", help="run the control disc")
+	parser.add_argument("--old-mask", action="store_true",
+		help="run the disc whose windows are at mask 14, as before #865: its wrap check must fail")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="the run must fail and each TEXT must be in some FAIL line")
 	parser.add_argument("--out", default=None, help="output directory (default: <build>/rdbs_cpu_out)")
@@ -68,7 +77,7 @@ def main(argv=None):
 		print(str(e), file=sys.stderr)
 		return 2
 
-	disc = "rdbs_cpu_control" if args.control else "rdbs_cpu"
+	disc = "rdbs_cpu_control" if args.control else ("rdbs_cpu_old_mask" if args.old_mask else "rdbs_cpu")
 	dump = out_dir / ("dump_" + disc)
 	code, _, stderr = framecheck.run_emulator(run, str(build / (disc + ".cue")), FRAMES, str(out_dir / (disc + ".png")),
 		dump_dir=str(dump))
@@ -111,6 +120,15 @@ def main(argv=None):
 		print("%04X   %04X   " % (want, got) + "".join("%8.2f +%4.2f" % (m / 100, s / 100) for m, s in cells))
 		if got != want:
 			fail("arm %d: RAMCTL reads %04XH, written %04XH" % (a, got, want))
+
+	# At mask 15 a window counts one wrap at most: one that read a whole wrap or more is wrong, not slow (#865).
+	if rec[h["RDBS_W_FAILURES"]] != 0:
+		fail("failures: %d windows past one FRT wrap" % rec[h["RDBS_W_FAILURES"]])
+	off, on = rec[h["RDBS_W_WRAP"]], rec[h["RDBS_W_WRAP"] + 1]
+	print("wrap control: %d ticks with the wrap past the window, %d with it inside" % (off, on))
+	if abs(on - off) > c["COMPRESS_WRAP_TOLERANCE_TICKS"]:
+		fail("wrap: %d ticks against %d, %d apart (within %d): the overflow handler is in the window"
+			% (on, off, abs(on - off), c["COMPRESS_WRAP_TOLERANCE_TICKS"]))
 
 	if args.expect_fail:
 		if not fail_lines:
