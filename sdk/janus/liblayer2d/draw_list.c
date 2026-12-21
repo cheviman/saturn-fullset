@@ -7,7 +7,8 @@
  *                  and the refusing mode (#572).
  *    Version:      0.3.0
  *    Created:      21-11-2026
- *    Modified:     21-12-2026 (0.3.0: an add writes its table once, a longword at a time, #929),
+ *    Modified:     21-12-2026 (0.3.0: an add writes its table once, a longword at a time, and the sort goes by the
+ *                  depths' digits, #929),
  *                  08-12-2026 (0.2.0: windows, each sorted alone with a far limit, and the refusing mode, #572)
  *    Author:       Sebastian Toyos
  *
@@ -384,84 +385,148 @@ _window_check(const draw_list_window_t *window)
 	return _points_check(&window->local, 1);
 }
 
-// A stable bottom-up merge sort of _order by _depths[base + ...] descending: equal depths keep the order they
-// were added in. _order is the source map: _order[i] is the index of the element that goes to position i.
+// Up to this many tables the insertion costs less than the digits' counts do (#929).
+#define _SORT_INSERT_MAX	24
+// The digits of a depth: two of 4 bits in each of its two bytes.
+#define _SORT_BYTES		2
+#define _SORT_DIGIT_BITS	4
+#define _SORT_DIGIT_VALUES	(1U << _SORT_DIGIT_BITS)
+#define _SORT_DIGIT_MASK	(_SORT_DIGIT_VALUES - 1U)
+
+// The order of a few tables: each index goes before the shallower ones, and an equal one it doesn't pass.
 static void
-_sort(uint16_t base, uint16_t count)
+_sort_insert(const uint16_t *depths, uint32_t count)
 {
-	const uint16_t * const depths = &_list.depths[base];
+	_order[0] = 0;
 
-	for (uint16_t i = 0; i < count; i++) {
-		_order[i] = i;
-	}
+	for (uint32_t i = 1; i < count; i++) {
+		const uint16_t depth = depths[i];
+		uint16_t *at = &_order[i];
 
-	// 32 bits: width doubles past the count, which a uint16_t could not hold for a count over 32768.
-	for (uint32_t width = 1; width < count; width *= 2) {
-		for (uint32_t left = 0; left < count; left += 2 * width) {
-			uint32_t mid = left + width;
-			uint32_t right = left + 2 * width;
-
-			if (mid > count) {
-				mid = count;
-			}
-
-			if (right > count) {
-				right = count;
-			}
-
-			uint32_t i = left;
-			uint32_t j = mid;
-			uint32_t k = left;
-
-			while ((i < mid) && (j < right)) {
-				// Larger depth first; equal keeps the left (earlier) one.
-				if (depths[_order[i]] >= depths[_order[j]]) {
-					_scratch[k++] = _order[i++];
-				} else {
-					_scratch[k++] = _order[j++];
-				}
-			}
-
-			while (i < mid) {
-				_scratch[k++] = _order[i++];
-			}
-
-			while (j < right) {
-				_scratch[k++] = _order[j++];
-			}
-
-			for (uint32_t m = left; m < right; m++) {
-				_order[m] = _scratch[m];
-			}
+		while ((at != _order) && (depths[at[-1]] < depth)) {
+			at[0] = at[-1];
+			at--;
 		}
+
+		*at = (uint16_t)i;
 	}
 }
 
-// Applies the source map in _order to the tables from base in place, cycle by cycle, with one table as the
-// temporary; each position ends up holding the table that was at _order[i].
+// A pass by one digit: the indices of from to to, the greatest digit first and those of a digit in the order they
+// come. bytes is the depths' byte that has the digit; high tells which half of it.
+static inline void __always_inline
+_sort_pass(const uint8_t *bytes, bool high, const uint16_t *from, uint16_t *to, uint32_t count)
+{
+	uint32_t counts[_SORT_DIGIT_VALUES] = { 0 };
+	uint16_t *places[_SORT_DIGIT_VALUES];
+
+	for (uint32_t i = 0; i < count; i++) {
+		const uint32_t byte = bytes[from[i] * sizeof(uint16_t)];
+
+		counts[high ? (byte >> _SORT_DIGIT_BITS) : (byte & _SORT_DIGIT_MASK)]++;
+	}
+
+	for (uint32_t value = _SORT_DIGIT_VALUES; value-- > 0;) {
+		places[value] = to;
+		to += counts[value];
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		const uint32_t byte = bytes[from[i] * sizeof(uint16_t)];
+
+		*places[high ? (byte >> _SORT_DIGIT_BITS) : (byte & _SORT_DIGIT_MASK)]++ = from[i];
+	}
+}
+
+// The order of the tables from base by their depths, descending, equal ones as they were added: element i is the index
+// of the table that goes to position i. By digits from the lowest up, without the ones every depth has equal, as
+// a program's few layers have most of them (#929: 200 tables of random depths took about 100,000 cycles by merging).
+static uint16_t *
+_sort(uint32_t base, uint32_t count)
+{
+	const uint16_t * const depths = &_list.depths[base];
+
+	if (count <= _SORT_INSERT_MAX) {
+		_sort_insert(depths, count);
+
+		return _order;
+	}
+
+	uint16_t *from = _order;
+	uint16_t *to = _scratch;
+	uint32_t varies = 0;
+
+	for (uint32_t i = 0; i < count; i++) {
+		varies |= (uint32_t)depths[i] ^ depths[0];
+		from[i] = (uint16_t)i;
+	}
+
+	// Big-endian: the depth's low byte is the second.
+	for (uint32_t byte = _SORT_BYTES; byte-- > 0; varies >>= 2 * _SORT_DIGIT_BITS) {
+		const uint8_t * const bytes = (const uint8_t *)depths + byte;
+
+		if ((varies & _SORT_DIGIT_MASK) != 0) {
+			_sort_pass(bytes, false, from, to, count);
+
+			uint16_t * const sorted = to;
+
+			to = from;
+			from = sorted;
+		}
+
+		if ((varies & (_SORT_DIGIT_MASK << _SORT_DIGIT_BITS)) != 0) {
+			_sort_pass(bytes, true, from, to, count);
+
+			uint16_t * const sorted = to;
+
+			to = from;
+			from = sorted;
+		}
+	}
+
+	return from;
+}
+
+static inline void __always_inline
+_table_copy(vdp1_cmdt_t *to, const vdp1_cmdt_t *from)
+{
+	_pair_t * const out = (_pair_t *)to;
+	const _pair_t * const in = (const _pair_t *)from;
+
+	// Eight copies in a row: the loop's count and branch were as much again as the longwords (#929).
+#pragma GCC unroll 8
+	for (uint32_t k = 0; k <= _PAIR_GRDA; k++) {
+		out[k] = in[k];
+	}
+}
+
+// Applies the order to the tables from base in place, cycle by cycle, with one table as the temporary; each position
+// ends up holding the table that was at order[i].
 static void
-_apply_order(uint16_t base, uint16_t count)
+_apply_order(uint32_t base, uint16_t *order, uint32_t count)
 {
 	vdp1_cmdt_t * const tables = &_list.tables[base];
 
-	for (uint16_t i = 0; i < count; i++) {
-		if (_order[i] == i) {
+	for (uint32_t i = 0; i < count; i++) {
+		if (order[i] == i) {
 			continue;
 		}
 
-		uint16_t j = i;
-		uint16_t next = _order[j];
-		vdp1_cmdt_t tmp = tables[j];
+		uint32_t j = i;
+		uint32_t next = order[j];
+		vdp1_cmdt_t tmp;
+
+		_table_copy(&tmp, &tables[j]);
 
 		while (next != i) {
-			tables[j] = tables[next];
-			_order[j] = j;
+			_table_copy(&tables[j], &tables[next]);
+			order[j] = (uint16_t)j;
 			j = next;
-			next = _order[j];
+			next = order[j];
 		}
 
-		tables[j] = tmp;
-		_order[j] = j;
+		_table_copy(&tables[j], &tmp);
+		order[j] = (uint16_t)j;
 	}
 }
 
@@ -475,8 +540,7 @@ _window_sort(void)
 	if (_list.window_unsorted != 0) {
 		const uint32_t added = _list.count - _list.window_first;
 
-		_sort((uint16_t)_list.window_first, (uint16_t)added);
-		_apply_order((uint16_t)_list.window_first, (uint16_t)added);
+		_apply_order(_list.window_first, _sort(_list.window_first, added), added);
 	}
 }
 
