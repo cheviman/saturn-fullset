@@ -5,9 +5,9 @@
  *                  judges each row against what the SH7604 hardware manual says, or the console where it
  *                  measured otherwise, and paints the back screen green when every judged row is as expected, red
  *                  when one is not.
- *    Version:      0.6.3
+ *    Version:      0.7.0
  *    Created:      22-11-2026
- *    Modified:     21-12-2026 (0.6.3: row 52 not run, chevoz#43), 21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
+ *    Modified:     21-12-2026 (0.7.0: DME 0 before rows 35 and 36, row 41 again, last, chevoz#43), 21-12-2026 (0.6.3: row 52 not run, chevoz#43), 21-12-2026 (0.6.2: row 44 not run, chevoz#43), 21-12-2026 (0.6.1: the step disc, chevoz#43), 21-12-2026 (0.6.0: row 41 not run, chevoz#43),
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
@@ -85,6 +85,12 @@
  *    does what row 44's TAS.B did, so it is not run either: the run ends and pages 1-3 can be photographed.
  *    //? What restarts the program without the BIOS, and what row 47 then hangs on, is not known.
  *
+ *    0.7.0, after 0.6.3's step disc ran to its end on the console (21-12-2026; docs/decisions.md): rows 35 and 36 start
+ *    with DMAOR's DME at 0, so the DMAC can't start before the case's DMAOR store. Until now DMAOR was as Janus left
+ *    it, and row 36's PC (the console's after the DMAOR store, the native's after the CHCR0 store) could be either's
+ *    start. DMAOR as the program found it is on page 3. Row 41, blamed for row 44's restart, runs again, last of all:
+ *    if it does kill the console, "ROW 41 NEXT" on the step disc is the last marker, with page 1's rows drawn.
+ *
  *    The same cases as emu/tests/sh2/exceptions.cpp, on the console: until the serial cable exists (#1-#3) the console
  *    answers on the screen, a photo of the TV is read, and the native emulator's --png of this disc is the other side.
  *    The cases run in order of risk: the controls first, then the address errors a console takes without harm, the
@@ -132,6 +138,7 @@
 #define DMAC_DMAOR		0xFFFFFFB0UL
 #define CHCR_TE			0x00000002UL
 #define DMAOR_AE		0x00000004UL
+#define DMAOR_DME		0x00000001UL
 #define DMA_COUNT		4UL		// cases.sx's DMA_COUNT
 
 // The DMAC's state after a DMA case in one word: DMAOR bits 3-0, TCR0 bits 11-0, CHCR0 bits 15-0. Judged: AE, TCR0
@@ -152,6 +159,7 @@
 #define ROWS_PER_COLUMN		22
 #define SUMMARY_ROW		26
 #define SUM_ROW			27
+#define PAGE3_DMAOR_ROW		20	// below page 3's eight rows
 
 // Page 2: the count of cases.sx's NONE_ADDS that ran (R6) for rows 01-44, "NN*CC", 11 rows of 4 groups.
 #define PAGE2_ROWS		11
@@ -191,13 +199,13 @@
 #endif
 #if SH2_EXC_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.3 CONTROL"
+#define TITLE			"SH7604 EXCEPTIONS #161 V7.0 CONTROL"
 #elif SH2_EXC_STEP
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.3 STEP"
+#define TITLE			"SH7604 EXCEPTIONS #161 V7.0 STEP"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 EXCEPTIONS #161 V6.3"
+#define TITLE			"SH7604 EXCEPTIONS #161 V7.0"
 #endif
 
 // The step disc (0.6.1): how long each row's marker stays on the screen before the row runs, from row 39 on. Two
@@ -333,9 +341,6 @@ static const exc_case_t _cases[] = {
 	// 40: TAS.B to H'E0003000, in the I/O partition outside the on-chip modules: it hung the console (0.1.0's photo,
 	// "40>" and nothing after), so it is not run.
 	{40, case_40, VEC_CPU_ADDRESS_ERROR, case_40_pc, SR_CASE, 0, 0, F_SKIP, 0},
-	// 41: TAS.B to the cache's address array (H'60003000): it passed in 0.2.0 and 0.3.0, and from 0.4.1 on it killed the
-	// console before pages 1-3 were drawn, three runs out of three (0.6.0), so it is not run.
-	{ID(41), case_41, VEC_CPU_ADDRESS_ERROR, case_41_pc, SR_CASE, 0, 0, F_SKIP, 0},
 	TAS_AE(42),
 	// 44: TAS.B to the SCI's TDR, a byte of the on-chip modules: the "on-chip I/O space" of table 4.6, if it is the
 	// modules and not the partition.
@@ -349,11 +354,15 @@ static const exc_case_t _cases[] = {
 	// Without an exception the PC column shows the byte read.
 	// On the console it restarted the program, which then hung at row 47 (0.6.2's step disc, 21-12-2026): not run.
 	{52, case_52, VEC_NONE, NULL, SR_CASE, 0, 0, F_SKIP, 0},
+	// 41: TAS.B to the cache's address array (H'60003000): it passed in 0.2.0 and 0.3.0; 0.6.0 to 0.6.3 left it out for
+	// what row 44 did. Last of all, in case it does kill the console.
+	TAS_AE(41),
 };
 
 #define CASE_COUNT	(sizeof(_cases) / sizeof(_cases[0]))
 
 static exc_result_t _results[CASE_COUNT];
+static uint32_t _dmaor_found;	// DMAOR as the program found it, on page 3 (row 36)
 
 static void
 _screen_flush(void)
@@ -709,7 +718,7 @@ _vbr_table_build(void)
 	exc_vbr_table[VEC_TRAPA] = (uint32_t)exc_vec32;
 }
 
-// Channel 0 off, TE and AE cleared (each by reading 1 and writing 0), DMAOR back to what it was.
+// Channel 0 off, TE and AE cleared (each by reading 1 and writing 0), DMAOR left as `dmaor` says, AE aside.
 static void
 _dmac_clear(uint32_t dmaor)
 {
@@ -870,6 +879,8 @@ _page3_draw(void)
 		_entry_at(c->id, &row, &col);
 		dbgio_printf("\x1b[%u;%uH%02lX", row, (unsigned int)PAGE3_COUNT_COL, (unsigned long)(_results[i].count & 0xFFUL));
 	}
+
+	dbgio_printf("\x1b[%u;%uHDMAOR AT START %08lX", PAGE3_DMAOR_ROW, LEFT_COL, (unsigned long)_dmaor_found);
 }
 
 // Every page carries the title, the totals and the checksum, so each photo stands on its own.
@@ -950,6 +961,8 @@ main(void)
 
 	const uint32_t dmaor = MEMORY_READ(32, DMAC_DMAOR);
 
+	_dmaor_found = dmaor;
+
 	for (uint32_t i = 0; i < CASE_COUNT; i++) {
 		const exc_case_t * const c = &_cases[i];
 		exc_result_t * const r = &_results[i];
@@ -1002,7 +1015,7 @@ main(void)
 			_results[i - 1].obs = 0;
 		} else {
 			if ((c->flags & F_DMA) != 0) {
-				_dmac_clear(dmaor);
+				_dmac_clear(dmaor & ~DMAOR_DME);	// only the case's own DMAOR store may start the channel
 			}
 
 			for (uint32_t w = 0; w < REC_ALL_WORDS; w++) {
