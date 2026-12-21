@@ -1,11 +1,13 @@
 /**
  *    Name:         main.c
  *    Description:  The SAROO's switch to the console's own drive and an audio CD's track 1 (#902). On a console with
- *                  a SAROO it hands the CD block to the console's drive, plays track 1 of the music CD there, stops,
- *                  takes the block back and reads a file from the SD; on the native (no SAROO) it checks Janus's
- *                  refusal, track 1 against the disc's own TOC and the block's off and on. It leaves a record in VDP2
- *                  VRAM, which sdk/tests/saroo_cd.py reads, and the same words on screen for the run sheet's photo.
- *    Version:      0.1.1
+ *                  a SAROO it hands the CD block to the console's drive, plays track 1 of the music CD there, takes
+ *                  the block back while it plays and reads a file from the SD, then does it again with a stop before
+ *                  the take-back, tracing each hand-over field by field (#903); on the native (no SAROO) it checks
+ *                  Janus's refusal, track 1 against the disc's own TOC and the block's off and on, traced. It leaves a
+ *                  record in VDP2 VRAM, which sdk/tests/saroo_cd.py reads, and the same words on screen for the run
+ *                  sheet's photo.
+ *    Version:      0.1.2
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -20,7 +22,7 @@
 
 #include "saroo_cd_test.h"
 
-#define VERSION			"saroo_cd 0.1.1 (#903)"
+#define VERSION			"saroo_cd 0.1.2 (#903)"
 
 #define RECORD			((volatile uint32_t *)(VDP2_VRAM_ADDR(0, 0) + SC_RECORD_OFFSET))
 
@@ -30,7 +32,8 @@
 #define STRINGIFY_(x)		#x
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
-#define STEP_ROW		20
+#define STEP_ROW		25
+#define DONE_ROW		23
 // The page is drawn again every two seconds: the words don't change once the steps are done.
 #define PAGE_FIELDS		120
 // The back screen: blue while the steps run, grey once the record is whole (as cd_onoff's), so a photo says which.
@@ -44,10 +47,69 @@ static cd_block_toc_t _toc;
 
 static volatile uint32_t _fields;
 
+// The trace (saroo_cd_test.h): HIRQ in the upper half, CR1 in the lower, once a field while _trace_on.
+static volatile uint32_t _trace[SC_TRACE_FIELDS];
+static volatile uint32_t _trace_n;
+static volatile bool _trace_on;
+
 static void
 _vblank_in(void *work __unused)
 {
 	_fields++;
+
+	if (_trace_on && (_trace_n < SC_TRACE_FIELDS)) {
+		_trace[_trace_n] = ((uint32_t)MEMORY_READ(16, CD_BLOCK(SC_HIRQ)) << 16) |
+		    (uint32_t)MEMORY_READ(16, CD_BLOCK(SC_CR1));
+		_trace_n++;
+	}
+}
+
+static void
+_trace_start(void)
+{
+	_trace_n = 0;
+	_trace_on = true;
+}
+
+static void
+_trace_stop(void)
+{
+	_trace_on = false;
+}
+
+// The trace's marks into three record words: fields since the call, the first VBLANK-IN after it counted as 1.
+static void
+_marks(uint32_t w)
+{
+	uint32_t sig = SC_NONE;
+	uint32_t pause = SC_NONE;
+	uint32_t efls = SC_NONE;
+	const uint32_t n = _trace_n;
+
+	for (uint32_t i = 0; i < n; i++) {
+		const uint32_t hirq = _trace[i] >> 16;
+		const uint32_t cr1 = _trace[i] & 0xFFFFUL;
+
+		if (sig == SC_NONE) {
+			if (cr1 == SC_SIGNATURE_CR1) {
+				sig = i + 1;
+			}
+		} else if ((pause == SC_NONE) && (cr1 != SC_HELD_READ)) {
+			const uint32_t code = (cr1 >> 8) & SC_STATUS_CODE_MASK;
+
+			if ((code == SC_STATUS_PAUSE) || (code == SC_STATUS_STANDBY)) {
+				pause = i + 1;
+			}
+		}
+
+		if ((i > 0) && ((hirq & SC_HIRQ_EFLS) != 0) && (((_trace[i - 1] >> 16) & SC_HIRQ_EFLS) == 0)) {
+			efls = i + 1;
+		}
+	}
+
+	_record[w + SC_M_SIG] = sig;
+	_record[w + SC_M_PAUSE] = pause;
+	_record[w + SC_M_EFLS] = efls;
 }
 
 static void
@@ -215,6 +277,40 @@ _console_play(void)
 	}
 }
 
+// saroo_cd_block_console(), traced: its return, the fields it took, the control register and Get Status after, and
+// the trace's marks.
+static int
+_console_on(uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_status, uint32_t w_marks)
+{
+	cd_block_status_t status;
+	const uint32_t start = _fields;
+
+	_trace_start();
+
+	const int ret = saroo_cd_block_console();
+
+	_trace_stop();
+	_record[w_ret] = _ret(ret);
+	_record[w_fields] = _fields - start;
+	_record[w_ctrl] = MEMORY_READ(16, SAROO_CTRL_ADDR);
+	_record[w_status] = _status_word(&status);
+	_marks(w_marks);
+
+	return ret;
+}
+
+// saroo_cd_block_saroo(): its return, the fields it took, the control register and HIRQ after.
+static void
+_saroo_back(uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_hirq)
+{
+	const uint32_t start = _fields;
+
+	_record[w_ret] = _ret(saroo_cd_block_saroo());
+	_record[w_fields] = _fields - start;
+	_record[w_ctrl] = MEMORY_READ(16, SAROO_CTRL_ADDR);
+	_record[w_hirq] = MEMORY_READ(16, CD_BLOCK(SC_HIRQ));
+}
+
 static void
 _path_console(void)
 {
@@ -231,38 +327,38 @@ _path_console(void)
 
 	_step("C: saroo_cd_block_console()");
 
-	const uint32_t c_start = _fields;
-	const int c_ret = saroo_cd_block_console();
-
-	_record[SC_W_C_RET] = _ret(c_ret);
-	_record[SC_W_C_FIELDS] = _fields - c_start;
-	_record[SC_W_C_CTRL] = MEMORY_READ(16, SAROO_CTRL_ADDR);
-	_record[SC_W_C_STATUS] = _status_word(&status);
-
-	// No disc in the console's drive: nothing to read or play, and the block still goes back.
-	if (c_ret == 0) {
+	// No disc in the console's drive, or the lid open: nothing to read or play, and the block still goes back.
+	if (_console_on(SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS) == 0) {
 		_step("T: the music CD's TOC");
 		_toc_record();
 
 		_console_play();
+	}
 
+	// No stop: the drive still plays when CDOFF holds its block (#903).
+	_step("B: saroo_cd_block_saroo(), playing");
+	_saroo_back(SC_W_B_RET, SC_W_B_FIELDS, SC_W_B_CTRL, SC_W_B_HIRQ);
+
+	_step("L: listen: does the drive spin?");
+	_fields_wait(SC_LISTEN_FIELDS);
+
+	_step("F1: the file, from the SD again");
+	_file_read(SC_W_F1);
+
+	_step("C2: saroo_cd_block_console() again");
+
+	if (_console_on(SC_W_C2_RET, SC_W_C2_FIELDS, SC_W_C2_CTRL, SC_W_C2_STATUS, SC_W_C2_MARKS) == 0) {
 		_step("S: cdda_stop()");
 		_record[SC_W_S_RET] = _ret(cd_block_cdda_stop());
 		_fields_wait(SC_STOP_FIELDS);
 		_record[SC_W_S_STATUS] = _status_word(&status);
 	}
 
-	_step("B: saroo_cd_block_saroo()");
+	_step("B2: saroo_cd_block_saroo()");
+	_saroo_back(SC_W_B2_RET, SC_W_B2_FIELDS, SC_W_B2_CTRL, SC_W_B2_HIRQ);
 
-	const uint32_t b_start = _fields;
-
-	_record[SC_W_B_RET] = _ret(saroo_cd_block_saroo());
-	_record[SC_W_B_FIELDS] = _fields - b_start;
-	_record[SC_W_B_CTRL] = MEMORY_READ(16, SAROO_CTRL_ADDR);
-	_record[SC_W_B_HIRQ] = MEMORY_READ(16, CD_BLOCK(SC_HIRQ));
-
-	_step("F1: the file, from the SD again");
-	_file_read(SC_W_F1);
+	_step("F2: the file, from the SD a third time");
+	_file_read(SC_W_F2);
 }
 
 // ------------------------------------------------------------------ the native path
@@ -312,9 +408,12 @@ _path_native(void)
 
 	const uint32_t e_start = _fields;
 
+	_trace_start();
 	_record[SC_W_E_RET] = _ret(cd_block_on());
+	_trace_stop();
 	_record[SC_W_E_FIELDS] = _fields - e_start;
 	_record[SC_W_E_STATUS] = _status_word(&status);
+	_marks(SC_W_E_MARKS);
 
 	_step("E: cd_block_on(), the block up");
 
@@ -350,6 +449,33 @@ _page_toc(uint32_t row)
 	    (unsigned long)_record[SC_W_T_LEADOUT]);
 }
 
+static void
+_page_marks(uint32_t row, uint32_t w)
+{
+	// Fields as signed decimals: a mark never seen (SC_NONE) reads -1.
+	dbgio_printf("\x1b[%lu;1H    sig %ld pause %ld efls %ld", (unsigned long)row,
+	    (long)(int32_t)_record[w + SC_M_SIG], (long)(int32_t)_record[w + SC_M_PAUSE],
+	    (long)(int32_t)_record[w + SC_M_EFLS]);
+}
+
+static void
+_page_on(uint32_t row, const char *name, uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_status,
+    uint32_t w_marks)
+{
+	dbgio_printf("\x1b[%lu;1H %-2s %08lX %lu f ctrl %04lX", (unsigned long)row, name,
+	    (unsigned long)_record[w_ret], (unsigned long)_record[w_fields], (unsigned long)_record[w_ctrl]);
+	dbgio_printf("\x1b[%lu;1H    status %08lX", (unsigned long)(row + 1), (unsigned long)_record[w_status]);
+	_page_marks(row + 2, w_marks);
+}
+
+static void
+_page_back(uint32_t row, const char *name, uint32_t w_ret, uint32_t w_fields, uint32_t w_ctrl, uint32_t w_hirq)
+{
+	dbgio_printf("\x1b[%lu;1H %-2s %08lX %lu f ctrl %04lX h %04lX", (unsigned long)row, name,
+	    (unsigned long)_record[w_ret], (unsigned long)_record[w_fields], (unsigned long)_record[w_ctrl],
+	    (unsigned long)_record[w_hirq]);
+}
+
 // Every record word in hex, as saroo_cd.py prints them: the photo is read against #902's run sheet.
 static void
 _page(void)
@@ -362,21 +488,20 @@ _page(void)
 		dbgio_printf(AT(3, 1) " ctrl %04lX P0 %08lX", (unsigned long)_record[SC_W_CTRL_START],
 		    (unsigned long)_record[SC_W_P0_RET]);
 		_page_file(4, "F0", SC_W_F0);
-		dbgio_printf(AT(5, 1) " C  %08lX %lu f ctrl %04lX", (unsigned long)_record[SC_W_C_RET],
-		    (unsigned long)_record[SC_W_C_FIELDS], (unsigned long)_record[SC_W_C_CTRL]);
-		dbgio_printf(AT(6, 1) "    status %08lX", (unsigned long)_record[SC_W_C_STATUS]);
-		_page_toc(7);
-		dbgio_printf(AT(10, 1) " P  %08lX play %08lX", (unsigned long)_record[SC_W_P_RET],
+		_page_on(5, "C", SC_W_C_RET, SC_W_C_FIELDS, SC_W_C_CTRL, SC_W_C_STATUS, SC_W_C_MARKS);
+		_page_toc(8);
+		dbgio_printf(AT(11, 1) " P  %08lX play %08lX", (unsigned long)_record[SC_W_P_RET],
 		    (unsigned long)_record[SC_W_P_PLAY_FIELDS]);
-		dbgio_printf(AT(11, 1) "    first %08lX end %08lX", (unsigned long)_record[SC_W_P_STATUS_FIRST],
+		dbgio_printf(AT(12, 1) "    first %08lX end %08lX", (unsigned long)_record[SC_W_P_STATUS_FIRST],
 		    (unsigned long)_record[SC_W_P_STATUS_END]);
-		dbgio_printf(AT(12, 1) "    track %08lX", (unsigned long)_record[SC_W_P_TRACK_END]);
-		dbgio_printf(AT(13, 1) " S  %08lX status %08lX", (unsigned long)_record[SC_W_S_RET],
-		    (unsigned long)_record[SC_W_S_STATUS]);
-		dbgio_printf(AT(14, 1) " B  %08lX %lu f ctrl %04lX h %04lX", (unsigned long)_record[SC_W_B_RET],
-		    (unsigned long)_record[SC_W_B_FIELDS], (unsigned long)_record[SC_W_B_CTRL],
-		    (unsigned long)_record[SC_W_B_HIRQ]);
+		dbgio_printf(AT(13, 1) "    track %08lX", (unsigned long)_record[SC_W_P_TRACK_END]);
+		_page_back(14, "B", SC_W_B_RET, SC_W_B_FIELDS, SC_W_B_CTRL, SC_W_B_HIRQ);
 		_page_file(15, "F1", SC_W_F1);
+		_page_on(16, "C2", SC_W_C2_RET, SC_W_C2_FIELDS, SC_W_C2_CTRL, SC_W_C2_STATUS, SC_W_C2_MARKS);
+		dbgio_printf(AT(19, 1) " S  %08lX status %08lX", (unsigned long)_record[SC_W_S_RET],
+		    (unsigned long)_record[SC_W_S_STATUS]);
+		_page_back(20, "B2", SC_W_B2_RET, SC_W_B2_FIELDS, SC_W_B2_CTRL, SC_W_B2_HIRQ);
+		_page_file(21, "F2", SC_W_F2);
 	} else {
 		dbgio_printf(AT(3, 1) " N  %08lX %08lX", (unsigned long)_record[SC_W_N_CONSOLE_RET],
 		    (unsigned long)_record[SC_W_N_SAROO_RET]);
@@ -391,12 +516,13 @@ _page(void)
 		    (unsigned long)_record[SC_W_O_SNAP + 3], (unsigned long)_record[SC_W_O_SNAP + 4]);
 		dbgio_printf(AT(11, 1) " E  %08lX %lu f status %08lX", (unsigned long)_record[SC_W_E_RET],
 		    (unsigned long)_record[SC_W_E_FIELDS], (unsigned long)_record[SC_W_E_STATUS]);
-		dbgio_printf(AT(12, 1) " E2 %08lX %lu f", (unsigned long)_record[SC_W_E2_RET],
+		_page_marks(12, SC_W_E_MARKS);
+		dbgio_printf(AT(13, 1) " E2 %08lX %lu f", (unsigned long)_record[SC_W_E2_RET],
 		    (unsigned long)_record[SC_W_E2_FIELDS]);
-		_page_file(13, "F1", SC_W_F1);
+		_page_file(14, "F1", SC_W_F1);
 	}
 
-	dbgio_printf(AT(17, 1) " done %08lX", (unsigned long)_record[SC_W_DONE]);
+	dbgio_printf("\x1b[%lu;1H done %08lX", (unsigned long)DONE_ROW, (unsigned long)_record[SC_W_DONE]);
 }
 
 // ------------------------------------------------------------------ main

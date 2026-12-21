@@ -2131,17 +2131,32 @@ The console's run sheet (#902):
 
 2. A US Model 2 with the SAROO in the cartridge slot, a music CD in the console's own drive, lid closed.
 3. Start saroo_cd from the SAROO's menu. The back screen is blue while the steps run, the page fills in as each
-	step ends and the line near the bottom names the step running; track 1 plays for 15 seconds (it must be heard),
-	then stops. If the screen stays blue on one step, photograph it: the page shows every step before it.
+	step ends and the line near the bottom names the step running. If the screen stays blue on one step, photograph
+	it: the page shows every step before it. Since 0.1.2 (#903) the run goes:
+	- track 1 plays for 15 seconds (it must be heard);
+	- `B` takes the block back with no stop, and the music cuts there;
+	- for 5 seconds the step reads `L: listen`: does the console's drive still spin (its motor's hum), or does it
+	  spin down?
+	- `C2` hands the block to the console's drive again (about 11 s of quiet), then `S` stops it and `B2` takes it
+	  back.
 4. When the back screen turns grey the steps are done: photograph the whole page.
-5. What the page should read: `ID 5253 detect 1 path 1`; `ctrl B000` and `P0 FFFFFEFE` (the SAROO's disc's track 1
-	is data); `F0` and `F1` `00010000 bad 00000000 0902C0DE`; `C 00000000` with `ctrl 3000` and a status of 01 or
-	02 (PAUSE, STANDBY); `T 00000000` with `t1` beginning 01, not 41 (audio); `P 00000000`, a play value that is
-	not FFFFFFFE and a first status beginning 03 (PLAY); `S 00000000`; `B 00000000` with `ctrl B000` and an `h`
-	(HIRQ) whose last digit is odd (CMOK up); `done 53524344`. The control register's values are those #234 read.
-6. Two more runs if there is time: with the drive empty `C` reads FFFFFFF9 (no disc) or FFFFFFFA (tray open), `T`,
-	`P` and `S` stay FFFFFFFF, and `B` and `F1` still run; with a game disc in the drive `P` reads FFFFFEFE (its
-	track 1 is data).
+5. What the page should read:
+	- `ID 5253 detect 1 path 1`; `ctrl B000` and `P0 FFFFFEFE` (the SAROO's disc's track 1 is data).
+	- `F0`, `F1` and `F2` `00010000 bad 00000000 0902C0DE`.
+	- `C 00000000` with `ctrl 3000` and a status of 01 or 02 (PAUSE, STANDBY); under it `sig`, `pause` and `efls`,
+	  the fields since the call at which the signature, the drive's first PAUSE or STANDBY and Auth Device's end came
+	  (-1 never). The signature came 24-25 fields after CDON in #280 and #651: that is the trace's control.
+	- `T 00000000` with `t1` beginning 01, not 41 (audio); `P 00000000`, a play value that is not FFFFFFFE and a first
+	  status beginning 03 (PLAY).
+	- `B 00000000` and `B2 00000000`, each with `ctrl B000` and an `h` (HIRQ) whose last digit is odd (CMOK up).
+	- `C2` as `C`, with its own trace; `S 00000000`.
+	- `done 53524344`. The control register's values are those #234 read.
+6. Three more runs, the same disc each time:
+	- With the drive empty and the lid closed, `C` and `C2` read FFFFFFF9 (no disc), and their field counts are how
+	  long the drive takes to find it has none.
+	- With the lid open, they read FFFFFFFA (open).
+	- With a game disc in the drive, `P` reads FFFFFEFE (its track 1 is data).
+	In every one `T`, `P` and `S` stay FFFFFFFF where `C` failed, and `B`, `F1`, `B2` and `F2` still run.
 7. The photos go to #903.
 
 ### The CD block's registers, asked of the console
