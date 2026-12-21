@@ -12867,8 +12867,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     274 frames in 274 fields, none missed, 668 sectors in 4.58 s, 145.9 a second; 273 windows, a take's cost 693 us,
     the ticks 507 us of the master a sector; the free time fell 1.57 ms a frame, 646 us a sector.
   - sync: 269 fields for its one frame, 149.3 sectors a second. drive: all its checks pass, 358 windows.
-- **Open**: the console's run of the new discs; the copy by the SH-2's DMAC, which would free the master during a
-  sector (1.1 ms on the console).
+- **The console's run of these discs** (21-12-2026, US Model 2 with the SAROO, build `715-e10956f`, photos):
+  - bg: the base frames 60 in 60 fields, a turn 756 ns, free 6,825 us, work 8,981 us, draw 669 us. With the reads,
+    441 frames in 441 fields, none missed: the window kept the frame. But 668 sectors took 7.37 s, 90 a second, under
+    the check's 120 (80% of a 2x drive): FAIL at main.c:459. A take's cost 1,066 us, the ticks 1,160 us of the master
+    a sector, 440 windows, 403 updates that found the reads waiting for a window, 1,950 ticks, 1,571 commands.
+  - sync: 47 fields for its one frame, 874 sectors a second, PASS. drive: PASS. Its probe, 4,096 reads at 26.87 MHz:
+    the loop 3,081 counts, cache-through 6,709, HIRQ 11,600, so a cache-through read costs 263 ns (7.1 cycles) more
+    than the loop's cached one and a read of the CD block's HIRQ 619 ns (16.6 cycles) more. The native: 7.3 cycles
+    and none. The A-bus read the native doesn't charge (cheviman/saturn-chevoz#268) is 16.6 cycles on the console.
+- **Why bg took so few**: 6.8 ms free held about 5 takes of 1.07 ms, and the windows took 1.5 a frame. Ticks were
+  lost. A window that takes sectors starts with a tick and a count, and each sector takes a tick and a command for
+  GET THEN DELETE and another for END DATA TRANSFER; an update that finds the reads parked re-arms them, one tick
+  more. The 668 sectors' 1,336 ticks, the 440 windows' first ticks and the 403 parked updates' ticks come to 2,179
+  at least; the screen has 1,950. The program's calls (`cd_read_update`, `cd_read_idle`, `cd_read_start`) set the
+  compare 16 counts ahead (`ARM_MIN_TICKS`, 128 cycles), and a compare written once FRC has reached it matches a turn
+  later, 19.5 ms. Until then nothing ticks, and the next update doesn't re-arm: the reads aren't parked. The native,
+  with the margin at 2 so that every arm the program makes is late, gives the console's figures: 82 sectors a second
+  (the console 90), 2.30 commands a sector (2.35), FAIL at main.c:459 and no frame missed. //? How long the console
+  takes from FRC's read to OCRB's write isn't measured: about 30 instructions and 4 of the FRT's registers lie between
+  them, and `_arm` runs once or twice a frame, so its lines may be out of the cache.
+- **What Janus does now** (21-12-2026): `_arm()` reads OCRB's low byte back once it is written (a read of the same
+  address waits for the write to land, SH7604 7.11.2), then FRC again; if FRC has reached the compare, the compare is
+  written again twice as far ahead and counted (`stats.late`, on the screen). The native with the margin at 2: late
+  688, and the figures the native had at 16 before (146.4 sectors a second, 2,639 commands, 71 updates waiting). At
+  16: late 1 on bg and 6 on drive (the native too writes one late now and then), and the three discs pass (bg 273
+  frames in 273 fields, 146.4 a second; sync 269 fields, 149.3 a second; drive every check).
+- **Open**: the console's run with `late` on its screen, where the cause is measured (late above 0, and bg at 120
+  sectors a second or more); the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the
+  console).
 
 ## Hardware on the bench
 

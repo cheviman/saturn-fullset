@@ -7,7 +7,8 @@
  *                  photo: it names the build (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
  *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     20-12-2026 (0.2.0: each frame opens the reads' window with cd_read_idle() once its list is handed
+ *    Modified:     21-12-2026 (0.2.0: the screen shows the stats' late, #715);
+ *                  20-12-2026 (0.2.0: each frame opens the reads' window with cd_read_idle() once its list is handed
  *                  over; the calibration times a whole empty frame; the base frames' work and draw; the A-Bus probe,
  *                  #715);
  *                  10-12-2026
@@ -735,8 +736,9 @@ _show(void)
 	// The ticks' CPU time a sector, and a take's cost as the windows count it, in microseconds: the FRT's counts at
 	// its counts a millisecond.
 	if (RECORD[CDR_W_FRT_1MS] != 0) {
-		dbgio_printf("windows %lu cost %lu us\n", (unsigned long)CDR_STAT(windows),
-		    (unsigned long)((uint64_t)CDR_STAT(cost) * 1000ULL / RECORD[CDR_W_FRT_1MS]));
+		dbgio_printf("windows %lu cost %lu us late %lu\n", (unsigned long)CDR_STAT(windows),
+		    (unsigned long)((uint64_t)CDR_STAT(cost) * 1000ULL / RECORD[CDR_W_FRT_1MS]),
+		    (unsigned long)CDR_STAT(late));
 	}
 	if (CDR_STAT(sectors) != 0 && RECORD[CDR_W_FRT_1MS] != 0) {
 		dbgio_printf("cpu %lu us/sector\n", (unsigned long)((uint64_t)CDR_STAT(frt) * 1000ULL /

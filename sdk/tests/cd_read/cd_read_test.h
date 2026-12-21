@@ -4,7 +4,8 @@
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_read.py. Only numbers: the script reads it too.
  *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     20-12-2026 (0.2.0: the reads in the frame's idle, cd_read_idle(); the calibration timed over a whole
+ *    Modified:     21-12-2026 (0.2.0: the stats' late, 14 words, #715);
+ *                  20-12-2026 (0.2.0: the reads in the frame's idle, cd_read_idle(); the calibration timed over a whole
  *                  empty frame; the base frames' work and draw times; DRIVE's A-Bus probe, #715);
  *                  10-12-2026
  *    Author:       Sebastian Toyos
@@ -83,7 +84,7 @@
 #define CDR_W_FAILED		3
 // cd_read_stats_t, in its order, at the disc's end.
 #define CDR_W_STATS		4
-#define CDR_STATS_WORDS		13
+#define CDR_STATS_WORDS		14
 // BG's and SYNC's frames: before the reads, the frames, the master's free time each frame (CDR_W_*_IDLE_*: turns of
 // the wait for the sync, min and sum), and the fields.
 #define CDR_W_BASE_FRAMES	(CDR_W_STATS + CDR_STATS_WORDS)

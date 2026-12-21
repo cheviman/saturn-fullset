@@ -5,7 +5,8 @@
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
     Version:      0.2.0
     Created:      10-12-2026
-    Modified:     20-12-2026 (0.2.0: the reads' windows and cost, the turn from a whole empty frame, the base
+    Modified:     21-12-2026 (0.2.0: the stats' late, #715);
+                  20-12-2026 (0.2.0: the reads' windows and cost, the turn from a whole empty frame, the base
                   frames' work and draw, and the A-bus probe, #715); 10-12-2026
     Author:       Sebastian Toyos
 """
@@ -42,7 +43,7 @@ SOUND_RAM_SIZE = 0x80000
 
 # cd_read_stats_t's fields in their order.
 STATS = ("sectors", "done", "cancelled", "failed", "ticks", "commands", "yielded", "resumed", "read_again",
-	"slice_full", "frt", "windows", "cost")
+	"slice_full", "frt", "windows", "cost", "late")
 
 # The FRT's divisor of the CPU's clock as Janus starts it (cpu_init.c: cpu_frt_init(CPU_FRT_CLOCK_DIV_8)).
 FRT_DIVISOR = 8
@@ -141,7 +142,8 @@ def _print_stats(disc, h):
 			f"{cpu_us / stats['ticks']:.1f} us/tick")
 	if disc.word("W_FRT_1MS"):
 		print(f"  windows {stats['windows']}, a take's cost {stats['cost'] * 1000 / disc.word('W_FRT_1MS'):.1f} us "
-			"(from GET THEN DELETE to the copy's end, the largest decayed)")
+			"(from GET THEN DELETE to the copy's end, the largest decayed); "
+			f"compares set again for being late {stats['late']}")
 
 
 def _print_timing(disc, h, base_idle_sum, base_idle_min, base_frames, idle_sum, idle_min, read_us, read_sectors):

@@ -4,7 +4,8 @@
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
  *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     20-12-2026 (0.2.0: a sector is begun only in the window, the frame's idle, and only if its measured
+ *    Modified:     21-12-2026 (0.2.0: a compare found passed once written is set again, stats.late, #715);
+ *                  20-12-2026 (0.2.0: a sector is begun only in the window, the frame's idle, and only if its measured
  *                  cost ends before the next frame, #715);
  *                  10-12-2026
  *    Author:       Sebastian Toyos
@@ -81,7 +82,10 @@
 #define QUIET_US		200000
 #define ESEL_US			20000
 #define DATA_US			50000
-// The least time a compare is set ahead, in ticks, so FRC can't pass it while OCRB is written.
+// The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
+// isn't measured. #715's first console run read 90 sectors a second with 2.35 commands a sector, where the frame's
+// 6.8 ms free held about 5 takes of 1.07 ms; the native, with this at 2 and so every arm the program makes written
+// late, reads 82 a second with 2.30. So _arm() sets a compare found late again, and stats.late counts how often.
 #define ARM_MIN_TICKS		16
 // The steps a tick runs at most before it lets the game run.
 #define TICK_STEPS		8
@@ -252,7 +256,11 @@ _send(uint16_t cr1, uint16_t cr2, uint16_t cr3, uint16_t cr4, uint16_t flags)
 
 // ---------- The timer ----------
 
-// The next tick, ticks of the FRT from now: OCRB set that far from FRC.
+// The next tick, ticks of the FRT from now: OCRB set that far from FRC. A compare written after FRC has reached it
+// matches a turn later (65536 counts, 19.5 ms at phi/8 in 320 mode), so FRC is read again once OCRB holds it: if FRC
+// reached it meanwhile, the compare is set again, twice as far, and counted (stats.late). OCRB's low byte is read back
+// first: a write to an on-chip module is reported done before it lands, and a read of the same address waits for it
+// (SH7604 hardware manual 7.11.2, pp.210-211; #242), so FRC is read once OCRB holds the compare.
 static void
 _arm(uint32_t ticks)
 {
@@ -261,24 +269,35 @@ _arm(uint32_t ticks)
 	if (ticks < ARM_MIN_TICKS) {
 		ticks = ARM_MIN_TICKS;
 	}
-	if (ticks > UINT16_MAX - ARM_MIN_TICKS) {
-		ticks = UINT16_MAX - ARM_MIN_TICKS;
-	}
 
-	uint16_t at = (uint16_t)(cpu_frt_count_get() + ticks);
-
-	if (!_e.ticking) {
-		// cpu_frt_ocb_set() takes a count of 0 for "off".
-		if (at == 0) {
-			at = 1;
+	for (;;) {
+		if (ticks > UINT16_MAX - ARM_MIN_TICKS) {
+			ticks = UINT16_MAX - ARM_MIN_TICKS;
 		}
-		// The first: the vector claimed and compare B's interrupt on (cpu/frt.h).
-		cpu_frt_ocb_set(at, _tick);
-		_e.ticking = true;
-	} else {
-		regs->tocr |= TOCR_OCRS;
-		regs->ocrbh = (uint8_t)(at >> 8);
-		regs->ocrbl = (uint8_t)(at & 0xFF);
+
+		const uint16_t from = cpu_frt_count_get();
+		uint16_t at = (uint16_t)(from + ticks);
+
+		if (!_e.ticking) {
+			// cpu_frt_ocb_set() takes a count of 0 for "off".
+			if (at == 0) {
+				at = 1;
+			}
+			// The first: the vector claimed and compare B's interrupt on (cpu/frt.h).
+			cpu_frt_ocb_set(at, _tick);
+			_e.ticking = true;
+		} else {
+			regs->tocr |= TOCR_OCRS;
+			regs->ocrbh = (uint8_t)(at >> 8);
+			regs->ocrbl = (uint8_t)(at & 0xFF);
+		}
+		(void)regs->ocrbl;
+
+		if ((uint16_t)(cpu_frt_count_get() - from) < ticks) {
+			break;
+		}
+		_stats.late++;
+		ticks *= 2;
 	}
 	_e.parked = false;
 }

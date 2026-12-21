@@ -3448,7 +3448,8 @@ cache-through one's, the A-bus's cost. On the native (20-12-2026): `bg` ran 274 
 668 sectors at 146 a second, in 273 windows (`sync`: 149, and 269 fields in its one frame); the ticks took 507 us of
 the master a sector (`cd_read_stats_get`'s `frt`), and the game's free time fell 1.6 ms a frame, 9% of it
 (docs/decisions.md). Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a console's photo, with
-the turn's time, the base frame's work and draw, the windows and a take's cost:
+the turn's time, the base frame's work and draw, the windows, a take's cost and `late`, the timer's compares found
+passed once written and set again (a compare written late would tick 19.5 ms later):
 
 ```
 python3 sdk/tests/cd_read.py build/sdk

@@ -4,7 +4,8 @@
  *                  returns at once, and the frame never waits for the drive.
  *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     20-12-2026 (0.2.0: the sectors are taken in the frame's idle, a window cd_read_idle() opens, each
+ *    Modified:     21-12-2026 (0.2.0: stats.late, the compares set again, #715);
+ *                  20-12-2026 (0.2.0: the sectors are taken in the frame's idle, a window cd_read_idle() opens, each
  *                  only if its measured cost ends before the next frame, #715);
  *                  10-12-2026
  *    Author:       Sebastian Toyos
@@ -181,7 +182,7 @@ typedef struct cd_read_config {
 	.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_DEFAULT, .copy_level = CD_READ_COPY_LEVEL \
 }
 
-/// @brief The reads' figures since the program started: copies of the counts, 52 bytes.
+/// @brief The reads' figures since the program started: copies of the counts, 56 bytes.
 typedef struct cd_read_stats {
 	/// Sectors taken.
 	uint32_t sectors;
@@ -212,6 +213,9 @@ typedef struct cd_read_stats {
 	uint32_t windows;
 	/// A sector's take as the windows count it now, in the FRT's counts (0 before the first).
 	uint32_t cost;
+	/// Times the timer's compare was found passed once written (FRC had reached it while it was set) and was set
+	/// again further on: one written late would come a turn of FRC later, 19.5 ms at phi/8 in 320 mode.
+	uint32_t late;
 } cd_read_stats_t;
 
 /// @brief Sets how the reads go, for the reads started from then on.
