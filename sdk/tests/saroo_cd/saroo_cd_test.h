@@ -3,9 +3,9 @@
  *    Description:  The SAROO's switch to the console's own drive and an audio CD's track 1 (#902): the paths, the
  *                  steps, the waits, the file the disc reads and the record it leaves. The one source for main.c and
  *                  sdk/tests/saroo_cd.py, which reads it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      20-12-2026
- *    Modified:     20-12-2026
+ *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -26,7 +26,8 @@
 //	P	both CD channels' level up, cd_block_cdda_play(1, 1, 0), then Get Status every field for SC_PLAY_FIELDS:
 //		the field it first reads PLAY, the FAD then and at the end, the track and status at the end
 //	S	cd_block_cdda_stop(), Get Status SC_STOP_FIELDS later
-//	B	saroo_cd_block_saroo(): its return, the fields it took, the control register after
+//	B	saroo_cd_block_saroo(): its return, the fields it took, the control register after, and HIRQ after: CMOK
+//		says whether the SAROO's block answered (saroo.c's _cmok_raise(), #903)
 //	F1	the same file read again, from the SD
 // With no disc in the console's drive C fails, T, P and S are not run, and B and F1 still are.
 //
@@ -133,7 +134,8 @@
 #define SC_W_E2_RET			43
 #define SC_W_E2_FIELDS			44
 #define SC_W_F1				45
-#define SC_W_DONE			48
+#define SC_W_B_HIRQ			48	// HIRQ's raw read after saroo_cd_block_saroo() (#903)
+#define SC_W_DONE			49
 #define SC_RECORD_WORDS			(SC_W_DONE + 1)
 #define SC_DONE				0x53524344UL	/* "SRCD" */
 

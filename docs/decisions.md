@@ -12790,16 +12790,21 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **The SAROO's facts** (tpunix/SAROO, read as a manual: `Firm_Saturn/main.h`, `Firm_Saturn/cdblock.c`,
   `FPGA/SSMaster.v`, `Firm_MCU/Saturn/saturn_cdc.c`): SS_CTRL's bit 15 picks whose CD block answers the A-bus's reads
   and whose CD audio reaches the SCSP (`SS_OUTEN` and the I2S select `SS_SSEL` follow it). Every write to CR1-CR4 and
-  the HIRQ mask latches into the SAROO whatever bit 15 says, and a CR4 write interrupts its microcontroller: the SAROO
-  runs every command sent to the console's block on its own disc image. Its Auth Device (E0H) answers at once (EFLS,
-  type 4) and it gates no sector on it.
+  the HIRQ mask latches into the SAROO whatever bit 15 says, a write to HIRQ clears the SAROO's HIRQ too
+  (`ss_hirq_clr`), and a CR4 write interrupts its microcontroller, which drops the command while bit 15 is clear
+  (`saturn_cdc.c`, `cdc_cmd_process()`; `Firm_MCU/Saturn/saturn_main.c`, `sirq_task()`): the console's commands run on
+  no disc image of the SAROO's, and leave its CMOK down, which only an answered command raises. Its Auth Device (E0H)
+  answers at once (EFLS, type 4) and it gates no sector on it.
 - **Decided:**
   - `saroo_cd_block_console()` clears bit 15 alone and `saroo_cd_block_saroo()` sets it alone, keeping CS0's bits;
     SAROO's own switch writes the register whole with CS0 at 4 MB, so a program's cartridge would change under it.
   - `cd_block_on()` sends CDON only to a block that reads held (FFFF): CDON on a running block does nothing (#280).
     After a CDON it sends Auth Device and waits for EFLS and the drive: a block that came up from CDON gives no data
-    sector until then (#651's console rows). The take-back runs `cd_block_on()` on the SAROO's block too, which ran
-    every command meanwhile.
+    sector until then (#651's console rows). The take-back runs `cd_block_on()` on the SAROO's block too.
+  - The take-back writes a Get Status straight to CR1-CR4 when the SAROO's CMOK is down after bit 15 is set, so its
+    microcontroller answers and raises CMOK (#903): `cd_block_cmd_execute()` refuses a block whose CMOK is down, and
+    `cd_block_init()` waits for CMOK with no bound. `cd_block_on()` waits for CMOK first, bounded at 300 fields as the
+    signature, and returns `CD_BLOCK_ERROR_TIMEOUT` instead of hanging.
   - `cd_block_cdda_play` takes track 1 when the TOC's entry for it is audio (CONTROL's data bit clear), and refuses it
     with `CD_BLOCK_CDDA_ERROR_ABSENT` otherwise: on a program's own disc track 1 is the program.
 - **Measured on the native** (saturn-chevoz 9c0e5bd, `--drive console`, US BIOS 1.01a): `sdk/tests/saroo_cd`
@@ -12807,9 +12812,15 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   CR1-CR4 and HIRQ FFFF after `cd_block_off()`, `cd_block_on()` back in 305 fields at PAUSE on FAD 150, the file read
   whole after it. The control: without the Auth Device the file read after `cd_block_on()` never ended in 3000
   frames. `sdk/tests/cdda` COMPLETE with its controls.
-- `//?` **Not measured:** the console (#902's run sheet: US Model 2, SAROO, a music CD); how long CDON, the drive and
-  Auth Device take with an audio CD; what CDOFF does to a drive that plays; that the SD reads after the take-back. An
-  audio CD's track 1 can't be run on the native: it changes no disc while it runs (cheviman/saturn-chevoz#299).
+- **On the console** (US Model 2, SAROO, a music CD in the console's drive, `saroo_cd` 0.1.0, Sebas, 21-12-2026,
+  #903): track 1 of the music CD was heard, so `saroo_cd_block_console()` handed the block over and
+  `cd_block_cdda_play(1, 1, 0)` played it. The run then stopped in `saroo_cd_block_saroo()` (step B) and never came
+  back; 0.1.0 drew the page only at the end, so no value was photographed. The SAROO's source explains a stop there
+  (its CMOK down, `cd_block_init()` waiting for it): the Get Status above is the fix, and 0.1.1 draws the page at every
+  step and records HIRQ after B. The native has no SAROO and can't run it.
+- `//?` **Not measured:** that 0.1.1's take-back ends on the console and the SD reads after it (#903); how long CDON,
+  the drive and Auth Device take with an audio CD; what CDOFF does to a drive that plays. An audio CD's track 1 can't
+  be run on the native: it changes no disc while it runs (cheviman/saturn-chevoz#299).
 
 ## Hardware on the bench
 
