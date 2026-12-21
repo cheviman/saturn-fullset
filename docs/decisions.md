@@ -13147,6 +13147,9 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     188.9 ms median at the places (466.6 ms before).
   - `file.py`, `long_names.py`, `music_sample.py` (the disc and both controls), `cd_load.py`, `audio_stream.py` and
     `saroo_cd.py` pass with it.
+- **macOS:** the toolchain rebuilt from `native-macos.config` on the Intel Mac (4,616 s). The SDK built with it gives
+  the same 691 `A.BIN` files as Windows's, byte for byte, and `file_reads.py` gives the same figures on the native's
+  ODE drive (9,240.9 ms, 1 Play, both discs PASS).
 - `//?` **Not measured:** the console (`sdk/README.md`'s run sheet reads `hook calls 3` from this toolchain). Linux's
   toolchain is not rebuilt here; CI builds it from the configuration.
 
