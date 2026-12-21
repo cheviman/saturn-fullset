@@ -8597,7 +8597,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - `//?` Not modelled: how soon the DMAC takes the bus after an auto-request or a DREQ (p. 208: a DREQ's cycle two
   states later at the earliest); the silent cycle of a short-pitch write after an access in its row (p. 154),
   which the CPU's writes don't count either; the decoder's sector moves its DREQ units at one instant, as the
-  drive model hands it the sector.
+  drive model hands it the sector. Since round emu-r17 a DREQ0 unit takes the bus 5 states after its request,
+  the silent cycle is counted and the sector's units were already spread by #645 (cheviman/saturn-chevoz#246): see "a DREQ0 unit's start"
+  below.
 - **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
 
 ### The CD block board's DRAM is refreshed, and the CPU waits (#470, 09-12-2026)
@@ -15117,3 +15119,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   ead5fbff: 691 of 691 frame-hash lists identical. Janus's fixed and capped variable modes write FCM alone, the change
   in the next V blank, and start the next list after it, so the bank erased is the same one either way.
 - **Not run:** the console (pp.38-39 are the reference), Linux, macOS, the games A/B.
+
+### The CD block board: a DREQ0 unit's start, a short pitch write's silent cycle, a sector's units spread (cheviman/saturn-chevoz#236, #237 and #238, 21-12-2026, round emu-r17)
+
+- **A DREQ's unit takes the bus 5 states after the request** (cheviman/saturn-chevoz#236). srg320's captures of a console's CD block
+  (`docs/srg320-captures.md` in saturn-chevoz, "The CD drive's words"): DACK0 10 to 12 samples at 40 MHz after DREQ0
+  falls, 5 to 6 states at the SH-1's 20 MHz, and SDACK1 13 after SDREQ1. The SH7032/SH7034 manual gives two states at
+  the earliest (section 9.3.5, p. 208). Chosen: the console's least, 5 (`Sh7034::dreq_states`), the rest of the spread
+  taken as the CPU's bus cycle under way, which the unit already waits for (cheviman/saturn-chevoz#246's second fix). A sector word's unit
+  moves by them; the count, the word in the DRAM and the count end's event with it.
+  - `//?` Where DACK falls in the unit's cycle (taken as its first state), and how the 5 split into the sampling and
+    the arbitration.
+  - **DREQ1's units still move at the request** (cheviman/saturn-chevoz#308): delayed alone, the six-word FIFO would run
+    empty before them, and the host side gives 0 for an empty FIFO where a console's A-bus waits on AWAIT.
+- **A short pitch DRAM write in its row takes the silent cycle** (cheviman/saturn-chevoz#238; manual p. 154, Figures 8.24 and 8.25): at short
+  pitch in burst operation, the CPU's and a dual address DMA's writes after a read or a write in the same row take one
+  state more, as a single address DMA write did each time already. From the buffer DRAM a store in the code's row
+  takes 3 cycles where a load takes 2; a dual address burst within a row 3 a word. At long pitch nothing changes: the
+  firmware's BSC (WCR1 `0xffff`) is long pitch, so the console figures of cheviman/saturn-chevoz#242 keep their cells.
+- **A sector's units spread over the sector** (cheviman/saturn-chevoz#237): cheviman/saturn-chevoz#246 already sent the 1,170 words at the drive's rate. The test
+  cheviman/saturn-chevoz#237 asked for: a loop in the DRAM loses alike in each of eight windows of 16,000 cycles of a double speed sector,
+  against a copy whose channel takes no word; with the words at one instant it fails.
+- **Measured** (saturn-chevoz 12041b96, 072de5df, 3c975025): Windows, MSVC 19.50, Release. `test_cdblock_board` 20,330
+  assertions, 0 failed; ctest 85 of 85, `cd_host_board` among them. Controls: each test fails with its change taken
+  out (the old silent rule: 2 checks; `dreq_states` out of the word's time: 6; the sector's words at one instant: the
+  new test and the pace and cost tests). No save state field changes. Not measured: a console, Linux, macOS, any disc
+  with `--cdblock-firmware` (the games run the high-level CD block).
