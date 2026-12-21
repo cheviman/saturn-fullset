@@ -4,10 +4,11 @@
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
+ *                  21-12-2026 (0.6.0: embed's origin leaves out low work RAM's and the overlays' code, #905)
  *    Author:       Sebastian Toyos
  */
 
@@ -37,6 +38,10 @@
 
 // The sentinel for "no file index" in the DWARF-to-table mapping, from jsym.h.
 #define FILE_MAP_NONE		JSYM_NONE
+
+// The start of the names janus.x gives low work RAM's sections (.lwram, .lwram.bss, #502), which saturn.cmake's
+// binary leaves out as it does the overlays' (FUNCTIONS_OVERLAY_PREFIX).
+#define EMBED_LWRAM_PREFIX	".lwram"
 
 typedef struct build_stats {
 	uint32_t functions;
@@ -927,9 +932,14 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 	}
 
 	// Where the binary starts: the code's lowest address. .uncached is code too, in the cache-through
-	// addresses, which are above.
+	// addresses, which are above. Not the code the binary leaves out, which saturn.cmake's objcopy -R names:
+	// low work RAM's sections (LWRAM.BIN, #502) and the overlays' (their .OVL files, #905), which in low work
+	// RAM are below the program and would take the origin there.
 	for (i = 0; i < elf.section_count; i++) {
 		const elf_section_t *sec = &elf.sections[i];
+		if (strncmp(sec->name, EMBED_LWRAM_PREFIX, sizeof(EMBED_LWRAM_PREFIX) - 1u) == 0 ||
+			strncmp(sec->name, FUNCTIONS_OVERLAY_PREFIX, sizeof(FUNCTIONS_OVERLAY_PREFIX) - 1u) == 0)
+			continue;
 		if ((sec->flags & ELF_SHF_EXECINSTR) != 0u && sec->size > 0 && sec->addr < origin)
 			origin = sec->addr;
 	}

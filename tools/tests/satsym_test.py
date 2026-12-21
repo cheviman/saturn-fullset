@@ -4,10 +4,11 @@ Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines and, with -f -i,
               for the functions inlined at each address and the lines of their calls (#398), readelf for the
               functions and the unwind rules, at every address of every function.
-Version:      0.5.0
+Version:      0.6.0
 Created:      18-11-2026
 Modified:     02-12-2026 (#398: the inlined functions)
               14-12-2026 (0.5.0: embed's --limit by a symbol's name, #552)
+              21-12-2026 (0.6.0: the overlays' functions left out, and embed past low work RAM's code, #905)
 Author:       Sebastian Toyos
 
 Usage: satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
@@ -176,14 +177,15 @@ def base(path):
 
 def functions(prefix, elf):
 	"""The functions satsym must keep, from readelf, by the rule functions.c documents: FUNC symbols in
-	executable sections, and GLOBAL ones with no type that aren't inside a FUNC with a size; one per
+	executable sections but an overlay's (#905), and GLOBAL ones with no type that aren't inside a FUNC with a size; one per
 	address (FUNC first, then GLOBAL, then WEAK, then LOCAL, then the smaller name); a size of 0 runs to the next function or the section's end; a function is cut at the next one's
 	start; one leading '_' off the name."""
 	secs = {}
 	for line in run([prefix + "readelf", "-SW", elf]).stdout.splitlines():
 		m = re.match(r"^\s*\[\s*(\d+)\]\s+(.*?)\s+[A-Z_+0-9]+\s+([0-9a-f]{8})\s+[0-9a-f]{6,}\s+([0-9a-f]{6,})\s+\S+\s+(\S*)\s", line)
 		if m:
-			secs[int(m.group(1))] = (int(m.group(3), 16), int(m.group(4), 16), "X" in m.group(5))
+			secs[int(m.group(1))] = (int(m.group(3), 16), int(m.group(4), 16),
+				"X" in m.group(5) and not m.group(2).startswith(OVERLAY_PREFIX))
 	syms = []
 	for line in run([prefix + "readelf", "-sW", elf]).stdout.splitlines():
 		m = re.match(r"^\s*\d+:\s+([0-9a-f]{8})\s+(\S+)\s+(FUNC|NOTYPE)\s+(\w+)\s+\w+\s+(\d+) (.*)$", line)
@@ -525,6 +527,9 @@ def damaged_elves(satsym, work):
 
 
 # jsym.h's JSYM_EMBED_*: the program's word for its table (the mark, the size, the sum), and where the table goes.
+# Code in low work RAM too (#502), and two overlays at one address (#905), below the program and out of its binary as
+# saturn.cmake's objcopy leaves them: embed starts the binary at the program's code, and the table names the code in
+# low work RAM and neither overlay's.
 EMBED_PROGRAM = r"""
 .section .text
 .global _start
@@ -536,11 +541,34 @@ _start:
 ___crash_symbols:
 	.ascii "JSEM"
 	.long 0, 0
+.section .lwram.text, "ax"
+.global _in_lwram
+.type _in_lwram, @function
+_in_lwram:
+	rts
+	nop
+.size _in_lwram, .-_in_lwram
+.section .overlay.A.text, "ax"
+.global _in_overlay_a
+.type _in_overlay_a, @function
+_in_overlay_a:
+	rts
+	nop
+.size _in_overlay_a, .-_in_overlay_a
+.section .overlay.B.text, "ax"
+.global _in_overlay_b
+.type _in_overlay_b, @function
+_in_overlay_b:
+	rts
+	nop
+.size _in_overlay_b, .-_in_overlay_b
 """
 # After the code, a .bss the binary doesn't have, as a program whose last section isn't loaded.
 EMBED_SCRIPT = """
 SECTIONS
 {
+	.lwram.text 0x00200000 : { *(.lwram.text) }
+	OVERLAY 0x00210000 : AT (0x00220000) { .overlay.A.text { *(.overlay.A.text) } .overlay.B.text { *(.overlay.B.text) } }
 	. = 0x06004000;
 	.text : { *(.text) }
 	.bss : { . = ALIGN(16); . += 0x40; }
@@ -549,6 +577,12 @@ SECTIONS
 """
 EMBED_ORIGIN = 0x06004000
 EMBED_ALIGN = 16
+# What saturn.cmake's objcopy leaves out of a program's binary: low work RAM's sections and the overlays' (#905).
+EMBED_LEFT_OUT = ["-R", ".lwram*", "-R", ".overlay.*"]
+EMBED_LWRAM = 0x00200000
+EMBED_OVERLAYS = 0x00210000
+# functions.h's FUNCTIONS_OVERLAY_PREFIX: the start of an overlay's sections' names (#905).
+OVERLAY_PREFIX = ".overlay."
 
 
 def fnv1a(data):
@@ -572,7 +606,11 @@ def embedding(satsym, prefix, work):
 		return
 	table, binary = os.path.join(work, "embed.jsym"), os.path.join(work, "embed.bin")
 	run([satsym, "build", elf, table])
-	run([prefix + "objcopy", "-O", "binary", elf, binary])
+	run([prefix + "objcopy", "-O", "binary"] + EMBED_LEFT_OUT + [elf, binary])
+	named = lookup(satsym, table, (EMBED_LWRAM, EMBED_OVERLAYS))
+	if [named.get(a, [None, None])[1] for a in (EMBED_LWRAM, EMBED_OVERLAYS)] != ["in_lwram", "?"]:
+		fail(f"embed's program: the table names {named}, expected in_lwram at 0x{EMBED_LWRAM:08X} and no function "
+			f"at the overlays' 0x{EMBED_OVERLAYS:08X}")
 	symbols = {}
 	for line in run([prefix + "nm", elf]).stdout.splitlines():
 		p = line.split()
@@ -621,7 +659,8 @@ def embedding(satsym, prefix, work):
 	if os.path.exists(plain) and run([satsym, "embed", plain, binary]).returncode != 1:
 		fail("embed: a program with no ___crash_symbols wasn't refused")
 	if len(FAILURES) == failed:
-		print(f"ok   embed: {len(want)} bytes of table after {end}, the heap's end a byte short of them, and what it refuses")
+		print(f"ok   embed: {len(want)} bytes of table after {end}, the heap's end a byte short of them, and what it refuses; "
+			"the binary from the program's code with code in low work RAM and overlays below it, named but the overlays'")
 
 
 def main():
