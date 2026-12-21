@@ -5,7 +5,8 @@
  *                  (#484, #615)
  *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     21-12-2026 (0.2.0: the quotients by products, the same ones, #927);
+ *    Modified:     21-12-2026 (0.2.0: the quotients by products, the same ones; it compiles as C++ and gamemath.h
+ *                  includes it, #927);
  *                  18-12-2026 (0.1.2: an example for every function, #44);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
@@ -221,9 +222,9 @@ fix16_screen_plane_ramp_calc(fix16_screen_ramp_t *ramp, const fix16_mat43_t *pla
 	const uint32_t a = span << FIX16_SCREEN_PLANE_ONE_SHIFT;
 
 	if (s == 0) {
-		ramp->start = 0;
-		ramp->line = 0;
-		ramp->dot = 0;
+		ramp->start = (fix16_t)(uint32_t)0;
+		ramp->line = (fix16_t)(uint32_t)0;
+		ramp->dot = (fix16_t)(uint32_t)0;
 		return;
 	}
 
@@ -232,7 +233,7 @@ fix16_screen_plane_ramp_calc(fix16_screen_ramp_t *ramp, const fix16_mat43_t *pla
 
 	ramp->dot = (x < 0) ? (fix16_t)((uint32_t)0 - dot) : (fix16_t)dot;
 	ramp->line = (y < 0) ? (fix16_t)((uint32_t)0 - line) : (fix16_t)line;
-	ramp->start = (fix16_t)fix16_screen_plane_muldiv(((x < 0) ? w : 0) + ((y < 0) ? h : 0), a, s);
+	ramp->start = (fix16_t)(uint32_t)fix16_screen_plane_muldiv(((x < 0) ? w : 0) + ((y < 0) ? h : 0), a, s);
 }
 
 /// @p m's z column with its sign changed: @p m times diag(1, 1, -1), the translation kept.
