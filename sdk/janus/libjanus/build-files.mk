@@ -99,6 +99,7 @@ LIB_SRCS+= \
 	kernel/mm/tlsf.c \
 	kernel/mm/lwram.c \
 	kernel/mm/lwram_image.c \
+	kernel/mm/overlay.c \
 	kernel/mm/dram_cart_heap.c
 
 LIB_SRCS+= \
@@ -350,6 +351,8 @@ INSTALL_HEADER_FILES+= \
 	./kernel/mm/:memb.h:janus/mm/ \
 	./kernel/mm/:mm_stats.h:janus/mm/ \
 	./kernel/mm/:lwram.h:janus/mm/ \
+	./kernel/mm/:overlay.h:janus/mm/ \
+	./kernel/mm/:overlay_file.h:janus/mm/ \
 	./kernel/mm/:dram_cart_heap.h:janus/mm/
 
 ifeq ($(strip $(JANUS_OPTION_MALLOC_IMPL)),tlsf)

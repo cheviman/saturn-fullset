@@ -167,7 +167,9 @@ add_executable(satpack pack/satpack.c
 	"${BCL_DIR}/bcl_lz4.c" "${BCL_DIR}/bcl_lzsa2.c"
 	$<TARGET_OBJECTS:pack_third_party>)
 target_include_directories(satpack PRIVATE pack/bcl third_party/lz4 "${BCL_DIR}" "${BCL_DIR}/lz4" "${BCL_DIR}/lzsa" "${LZSA_DIR}"
-	"${LZSA_DIR}/libdivsufsort/include")
+	"${LZSA_DIR}/libdivsufsort/include"
+	# overlay_file.h, an overlay file's header, which satpack overlay writes and libjanus's loader reads (#905).
+	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/kernel/mm")
 if(NOT WIN32)
 	target_link_libraries(satpack PRIVATE m)
 endif()

@@ -2,9 +2,10 @@
  *    Name:         functions.c
  *    Description:  The functions of a program, from its ELF's symbol table: the ranges of code the
  *                  crash screen can name.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      19-11-2026
  *    Modified:     30-11-2026
+ *                  21-12-2026 (0.3.0: an overlay's functions are left out, #905)
  *    Author:       Sebastian Toyos
  */
 
@@ -22,7 +23,10 @@
 //    ELF_STB_GLOBAL, whose shndx is a real section (not ELF_SHN_UNDEF, below elf->section_count) and
 //    whose section has ELF_SHF_EXECINSTR in its flags. The second kind is assembly with no .type:
 //    picolibc's memcpy and memset, whose code went by the name of whatever function came before. An
-//    ELF without a symbol table (symbols NULL or symbol_count 0) has no functions.
+//    ELF without a symbol table (symbols NULL or symbol_count 0) has no functions. Nor are the ones in
+//    a section whose name starts with FUNCTIONS_OVERLAY_PREFIX (#905): a program's overlays share one
+//    region's addresses, and which one is there at a crash is the running program's to know, not the
+//    table's; one name for all of them would be a guess.
 // 2. Sort the candidates by: value (ascending); then ELF_STT_FUNC first; then binding rank (ELF_STB_GLOBAL 0, ELF_STB_WEAK 1,
 //    ELF_STB_LOCAL 2, any other binding 3); then name (strcmp, ascending); then size (ascending);
 //    then shndx (ascending).
@@ -131,6 +135,8 @@ bool functions_read(const elf_t *elf, functions_function_t **out, uint32_t *coun
 			continue;
 		const elf_section_t *sec = &elf->sections[s->shndx];
 		if ((sec->flags & ELF_SHF_EXECINSTR) == 0u)
+			continue;
+		if (strncmp(sec->name, FUNCTIONS_OVERLAY_PREFIX, sizeof(FUNCTIONS_OVERLAY_PREFIX) - 1u) == 0)
 			continue;
 
 		candidates[n].value = s->value;

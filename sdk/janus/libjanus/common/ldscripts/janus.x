@@ -57,6 +57,7 @@ PHDRS {
   uncached_data PT_LOAD;
   uncached_text PT_LOAD;
   lwram PT_LOAD;
+  /* OVERLAY_PHDRS */
 }
 
 SECTIONS
@@ -107,6 +108,11 @@ SECTIONS
      ___lwram_bss_end = .;
   } > lwram :lwram
 
+  /* Where a program's overlays go when their region is in low work RAM (#905): saturn.cmake's OVERLAY_REGION LOW
+   * links the program with its own copy of this script, the comment below replaced by the region and an OVERLAY
+   * statement, and ___lwram_end, near the end, moved past the region. */
+  /* OVERLAY_REGION_LOW */
+
   .text :
   {
      *(.text)
@@ -140,6 +146,10 @@ SECTIONS
 
   ASSERT (___janus_initfini_end == ___janus_initfini_start,
     "janus.x: .init_array or .fini_array in an object: GCC here uses .ctors and .dtors (janus-c++.x), and nothing runs these")
+
+  /* A program with overlays (#905) is linked with --build-id: saturn.cmake's copy of this script puts the note here,
+   * in the program's read-only data, where the overlay loader compares it with the one each overlay file carries. */
+  /* OVERLAY_BUILD_ID */
 
   /* The unwinder's tables, .eh_frame and .gcc_except_table, for libstdc++'s std::string and a program built
    * with -fexceptions (#48, #193; janus-eh.x says why). A fragment, so a program's own script places them as
@@ -219,7 +229,9 @@ SECTIONS
      . = ALIGN (4);
   } :uncached_text
 
-  /* Back to cached addresses */
+  /* Back to cached addresses. A program whose overlays' region is in high work RAM (saturn.cmake's OVERLAY_REGION
+   * HIGH, #905) has this line replaced in its copy of the script: the region goes here, and ___end after it, so the
+   * crash symbols and the heap start past it. */
   ___end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);
 
   /* The program, loaded, must end in high work RAM (#501): .bss and the cache-through partition, loaded after it,
@@ -228,13 +240,15 @@ SECTIONS
   ASSERT (___end <= ___janus_hwram_start + ___janus_hwram_size,
     "janus.x: the program runs past high work RAM's end: .bss, or the cache-through partition loaded after it")
 
-  /* Where lwram_malloc's heap starts (kernel/mm/lwram.c); .lwram and .lwram.bss are at the script's start */
+  /* Where lwram_malloc's heap starts (kernel/mm/lwram.c); .lwram and .lwram.bss are at the script's start. OVERLAY_REGION
+   * LOW (#905) replaces this line in the program's copy: the heap starts after the overlays' region. */
   ___lwram_end = ___lwram_bss_end;
 
   /* Nothing reads LWRAM.BIN or zeroes .lwram.bss in a program that doesn't link the loader, which
    * saturn_add_disc's LOW_WORK_RAM brings in: without it the sections would be there in the ELF and not in the
-   * console's memory. */
-  ASSERT (___lwram_end == ___janus_lwram_start || DEFINED (___lwram_image_load),
+   * console's memory. Up to .lwram.bss's end and not ___lwram_end: an overlays' region after it (#905) is
+   * overlay_load()'s to fill, not this loader's. */
+  ASSERT (___lwram_bss_end == ___janus_lwram_start || DEFINED (___lwram_image_load),
     "janus.x: sections in low work RAM need their loader: give saturn_add_disc or saturn_add_program LOW_WORK_RAM")
 
   /* A stack in low work RAM (IP_MASTER_STACK_ADDR and IP_SLAVE_STACK_ADDR there, #194) is above the program's

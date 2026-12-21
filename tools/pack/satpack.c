@@ -5,9 +5,9 @@
  *                  Encoders: libbcl's four from sdk/janus/tools/bcl (Marcus Geelnard's RLE, LZ77, Huffman, zlib
  *                  licence; fuzziqer's PRS, no licence written), LZ4 1.10.0's HC compressor (BSD-2-Clause,
  *                  tools/third_party/lz4), LZSA 1.4.1's compressor (zlib, tools/third_party/lzsa).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     21-12-2026 (0.3.0: satpack overlay, an overlay's file, #905); 29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satpack <format> <input> <output>
@@ -15,6 +15,9 @@
  *           satpack file <input> <output>
  *           the packed file fs_load() reads (#34): fs_pack.h's header, then the stream in FS_PACK_FORMAT, the one
  *           format fs_pack.h names; what saturn_add_disc's COMPRESSED runs.
+ *           satpack overlay <image> <build-id note> <output>
+ *           an overlay's file, which overlay_load() reads (#905): the overlay's section from the program's link,
+ *           its header's size, build id and CRC written in (overlay_file.h); what saturn.cmake's overlays run.
  *    Exit: 0 written, 1 the input could not be read/compressed/verified or the output not written, 2 a usage error.
  *
  *    The first draft of this file was the local worker's, reviewed.
@@ -31,6 +34,7 @@
 #include "fs_pack.h"
 #include "lz4hc.h"
 #include "lib.h"
+#include "overlay_file.h"
 
 // The largest input this tool takes: 16 MiB. A Saturn disc's data tracks and the VRAM a game fills are far below
 // this; a bigger file is a mistake in the arguments.
@@ -207,7 +211,8 @@ word_put(uint8_t *p, uint32_t value)
 static void
 die_usage(void)
 {
-	fprintf(stderr, "usage: satpack <format> <input> <output>\n       satpack file <input> <output>\n");
+	fprintf(stderr, "usage: satpack <format> <input> <output>\n       satpack file <input> <output>\n"
+	    "       satpack overlay <image> <build-id note> <output>\n");
 	exit(2);
 }
 
@@ -261,9 +266,77 @@ read_file(const char *path, size_t *size)
 	return buf;
 }
 
+// The note ld writes with --build-id=sha1 (the ELF specification's note: its name's size, its descriptor's size and
+// its type, then the name and the descriptor, each padded to 4): name "GNU" with its NUL, type NT_GNU_BUILD_ID (3),
+// 20 bytes of SHA-1. Read here as the build's objcopy -O binary -j .note.gnu.build-id writes it.
+#define NOTE_GNU_NAME_SIZE	4
+#define NOTE_GNU_BUILD_ID	3
+
+// A big-endian word of a note or a header, read byte by byte.
+static uint32_t
+word_get(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+// satpack overlay (#905): an overlay's section as objcopy -O binary wrote it from the program's link, with the header
+// the linker script began it with (overlay_file.h: the magic, the version and the index, the rest zero), becomes the
+// file overlay_load() reads: the size, the link's build id and the CRC-8 of what follows the header written in. An
+// image that isn't such a header's, or a note that isn't a 20-byte GNU build id, is refused: a file the loader
+// would refuse at every load is a build's error.
+static int
+overlay_main(const char *image_path, const char *note_path, const char *output_path)
+{
+	size_t size;
+	uint8_t *image = read_file(image_path, &size);
+
+	if (size <= OVERLAY_FILE_HEADER_SIZE) {
+		die(image_path, "smaller than an overlay's header and one byte");
+	}
+	if ((word_get(&image[OVERLAY_FILE_OFFSET_MAGIC]) != OVERLAY_FILE_MAGIC) ||
+	    (image[OVERLAY_FILE_OFFSET_VERSION] != OVERLAY_FILE_VERSION)) {
+		die(image_path, "no overlay header of this version at its start (overlay_file.h): not an overlay's section");
+	}
+	// What the link leaves to this tool is zero: one that isn't was written already, or isn't the link's.
+	for (size_t i = OVERLAY_FILE_OFFSET_CRC; i < OVERLAY_FILE_HEADER_SIZE; i++) {
+		if (image[i] != 0) {
+			die(image_path, "its header's CRC, size or build id is already written");
+		}
+	}
+
+	size_t note_size;
+	uint8_t *note = read_file(note_path, &note_size);
+
+	if ((note_size != OVERLAY_FILE_NOTE_ID_OFFSET + OVERLAY_FILE_BUILD_ID_SIZE) ||
+	    (word_get(&note[0]) != NOTE_GNU_NAME_SIZE) || (word_get(&note[4]) != OVERLAY_FILE_BUILD_ID_SIZE) ||
+	    (word_get(&note[8]) != NOTE_GNU_BUILD_ID) || (memcmp(&note[12], "GNU", NOTE_GNU_NAME_SIZE) != 0)) {
+		die(note_path, "not a GNU build-id note of 20 bytes (ld --build-id=sha1)");
+	}
+
+	// MAX_INPUT_SIZE keeps the size in its 32-bit word.
+	image[OVERLAY_FILE_OFFSET_CRC] = crc8(&image[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE);
+	word_put(&image[OVERLAY_FILE_OFFSET_SIZE], (uint32_t)size);
+	memcpy(&image[OVERLAY_FILE_OFFSET_BUILD_ID], &note[OVERLAY_FILE_NOTE_ID_OFFSET], OVERLAY_FILE_BUILD_ID_SIZE);
+
+	FILE *of = fopen(output_path, "wb");
+	if (!of) {
+		die(output_path, "cannot write");
+	}
+	if ((fwrite(image, 1, size, of) != size) || (fclose(of) != 0)) {
+		die(output_path, "cannot write");
+	}
+
+	free(image);
+	free(note);
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
+	if ((argc == 5) && (strcmp(argv[1], "overlay") == 0)) {
+		return overlay_main(argv[2], argv[3], argv[4]);
+	}
 	if (argc != 4) {
 		die_usage();
 	}

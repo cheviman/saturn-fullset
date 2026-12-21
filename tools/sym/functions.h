@@ -2,9 +2,10 @@
  *    Name:         functions.h
  *    Description:  The functions of a program, from its ELF's symbol table: the ranges of code the
  *                  crash screen can name.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      19-11-2026
  *    Modified:     19-11-2026
+ *                  21-12-2026 (0.2.0: an overlay's functions are left out, #905)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,6 +17,9 @@
 #include <stdint.h>
 
 #include "elf.h"
+
+// The start of the name saturn.cmake gives an overlay's sections (.overlay.<NAME>.<section>, #905).
+#define FUNCTIONS_OVERLAY_PREFIX ".overlay."
 
 typedef struct functions_function {
 	uint32_t start;
