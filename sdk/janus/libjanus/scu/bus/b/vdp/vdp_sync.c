@@ -116,6 +116,12 @@ struct vdp1_state {
     /* The frame buffer change asked for was written to FBCR in the display, after the VBLANK-OUT its field began with
      * (#437): see _vdp1_change_requested() */
     unsigned int change_late:1;
+    /* #906. The variable mode's change waits for a V-blank-in that applies a VDP2 commit:
+     * vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT) */
+    unsigned int change_commit:1;
+    /* #906. A commit was applied while the synced list still drew: its change is owed, at the first V-blank-in that
+     * finds the list ended */
+    unsigned int commit_owed:1;
     int8_t frame_count;
     const struct vdp1_mode_table *current_mode;
 } __aligned(4);
@@ -136,6 +142,10 @@ static struct {
 } _state __aligned(16);
 
 static_assert(sizeof(_state) == 28);
+
+/* #906. The changes held for a commit that came after it, at a later V-blank-in, because the list still drew at the
+ * commit's: vdp1_sync_change_late_get() */
+static volatile uint32_t _vdp1_change_late_count;
 
 static scu_dma_handle_t _vdp1_dma_handle;
 static scu_dma_handle_t _vdp1_orderlist_dma_handle;
@@ -287,12 +297,24 @@ static void _vdp1_mode_fixed_vblank_out(void);
  *    abort the plot, resulting in a soft lock. All state is reset at this
  *    point.
  *
- * 6. vdp1_sync_wait() blocks until SYNC_FLAG_VDP1_SYNC is cleared. */
+ * 6. vdp1_sync_wait() blocks until SYNC_FLAG_VDP1_SYNC is cleared.
+ *
+ * #906. With the change held for the commit (vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)), step 4 also waits for a
+ *    V-blank-in that applies a VDP2 commit (SYNC_FLAG_VDP2_SYNC as the V-blank-in handler commits it), and no frame
+ *    rate cap is counted: the program's commits pace the frames. A commit that finds the list still drawing leaves
+ *    the change owed (commit_owed), and the first V-blank-in that finds the list ended asks for it, late, counted in
+ *    _vdp1_change_late_count. A commit asked for in the render callback or in the V-blank-in callback (#617) is
+ *    found by _vdp1_change_commit_check(), after both. The next list's put waits for the sync's end (step 5): before
+ *    it, vdp1_sync_render() finds this list's commit request and draws nothing. */
 static void _vdp1_mode_variable_dma(void);
 static void _vdp1_mode_variable_sync_render(void);
 static void _vdp1_mode_variable_sprite_end(void);
 static void _vdp1_mode_variable_vblank_in(void);
 static void _vdp1_mode_variable_vblank_out(void);
+
+static void _vdp1_mode_variable_change_write(void);
+static void _vdp1_change_commit_taken(bool commit_now);
+static void _vdp1_change_commit_check(void);
 
 /* Interface to either of the three modes */
 static const struct vdp1_mode_table {
@@ -523,6 +545,7 @@ vdp1_sync_interval_set(int8_t interval)
 
     _state.vdp1.interval_mode = mode;
     _state.vdp1.change_late = 0;
+    _state.vdp1.commit_owed = 0;
 
     _state.vdp1.current_mode = &_vdp1_mode_table[mode];
 }
@@ -537,6 +560,34 @@ void
 vdp1_sync_mode_set(vdp_sync_mode_t mode)
 {
     _state.vdp1.fb_mode = mode;
+}
+
+void
+vdp1_sync_change_set(vdp1_sync_change_t change)
+{
+    /* The V-blank-in handler writes the same word of the state (its bit fields): masked, neither write is lost */
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(15);
+
+    _state.vdp1.change_commit = (change == VDP1_SYNC_CHANGE_COMMIT) ? 1 : 0;
+    _state.vdp1.commit_owed = 0;
+    _state.vdp1.frame_count = 0;
+
+    _vdp1_change_late_count = 0;
+
+    cpu_intc_mask_set(sr_mask);
+}
+
+vdp1_sync_change_t
+vdp1_sync_change_get(void)
+{
+    return (_state.vdp1.change_commit != 0) ? VDP1_SYNC_CHANGE_COMMIT : VDP1_SYNC_CHANGE_DRAWN;
+}
+
+uint32_t
+vdp1_sync_change_late_get(void)
+{
+    return _vdp1_change_late_count;
 }
 
 void
@@ -847,6 +898,10 @@ _vdp1_init(void)
     _state.vdp1.frame_rate = 0;
     _state.vdp1.frame_count = 0;
     _state.vdp1.change_late = 0;
+    _state.vdp1.change_commit = 0;
+    _state.vdp1.commit_owed = 0;
+
+    _vdp1_change_late_count = 0;
 
     _state.vdp1.interval_mode = VDP1_INTERVAL_MODE_AUTO;
 
@@ -879,6 +934,16 @@ _vdp1_sync_put(void)
      * as at that point, the VDP1 is idling */
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST) {
         while ((_state.vdp1.flags & VDP1_FLAG_LIST_COMMITTED) != VDP1_FLAG_LIST_COMMITTED) {
+        }
+
+        /* #906. A list held for the commit stays in the buffer being drawn, its commit request standing, until the
+         * change: vdp1_sync_render() would find that request and draw nothing of the next list, and a draw started
+         * before the change would be cut by it (#527, _vdp1_mode_variable_vblank_out). So the next list waits for the
+         * sync's end, at the VBLANK-OUT after the change, which comes with the program's next VDP2 commit */
+        if ((_state.vdp1.change_commit != 0) &&
+            (_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_VARIABLE)) {
+            while ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) {
+            }
         }
     } else if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) == VDP1_FLAG_REQUEST_XFER_LIST) {
         while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
@@ -1241,8 +1306,25 @@ _vdp1_mode_variable_vblank_in(void)
     const bool list_committed =
       ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED);
 
+    /* #906. This V-blank-in applies a VDP2 commit the program asked for before it: the handler commits after this
+     * step (_vblank_in_handler) */
+    const bool change_commit = (_state.vdp1.change_commit != 0);
+    const bool commit_now =
+      change_commit && ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
+
     if (transfer_status.cef || list_committed) {
-        if ((frame_count + 1) == frame_rate) {
+        if (change_commit) {
+            /* #906. The list has ended: its change comes with the commit, or now if a commit already came while it
+             * drew. No frame rate cap is counted, and no FCM is written alone: the program's commits pace it */
+            if (commit_now || (_state.vdp1.commit_owed != 0)) {
+                frame_count = -1;
+
+                state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
+
+                _vdp1_mode_variable_change_write();
+                _vdp1_change_commit_taken(commit_now);
+            }
+        } else if ((frame_count + 1) == frame_rate) {
             if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
                 _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
@@ -1258,22 +1340,7 @@ _vdp1_mode_variable_vblank_in(void)
 
             state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
 
-            _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
-
-            /* VBE written here, at VBLANK-IN, reaches the erase of this
-             * blank's change on the console: libgame2d clears lines 0 to 175
-             * with this erase alone, VBE is 0 again at the next line 2, and
-             * neither the Pong's ball leaves a trail nor the hold probe's
-             * counter piles up there (SD folders 4-604 pong and 6-593 hold,
-             * 8392bc8, 12-12-2026). */
-            if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
-                _state_vdp1()->shadow_ioregs.tvmr |= VDP1_TVMR_VBE;
-            }
-
-            vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
-            vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
-
-            _vdp1_change_requested();
+            _vdp1_mode_variable_change_write();
         }
 
         /* The render callback after the change's write (#527): FCM and FCT
@@ -1296,12 +1363,99 @@ _vdp1_mode_variable_vblank_in(void)
              * (#79) */
             state_vdp1_flags = _state.vdp1.flags;
         }
+    } else if (commit_now) {
+        /* #906. The commit comes while the list still draws: its layers show over the last list until the first
+         * V-blank-in that finds this one ended, which changes the buffers then, late */
+        _state.vdp1.commit_owed = 1;
     }
 
     frame_count++;
 
     _state.vdp1.flags = state_vdp1_flags;
     _state.vdp1.frame_count = frame_count;
+}
+
+/* The variable mode's change, asked for at a V-blank-in: VBE for the erase, and FCM|FCT, which the console takes at
+ * this blank's VBLANK-OUT when written anywhere in the V blank (#604). The caller sets VDP1_FLAG_REQUEST_CHANGE */
+static void
+_vdp1_mode_variable_change_write(void)
+{
+    volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
+
+    _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
+
+    /* VBE written here, at VBLANK-IN, reaches the erase of this
+     * blank's change on the console: libgame2d clears lines 0 to 175
+     * with this erase alone, VBE is 0 again at the next line 2, and
+     * neither the Pong's ball leaves a trail nor the hold probe's
+     * counter piles up there (SD folders 4-604 pong and 6-593 hold,
+     * 8392bc8, 12-12-2026). */
+    //? #906: from _vdp1_change_commit_check() VBE is written later in the V blank, after the V-blank-in and render
+    //? callbacks; whether the console's erase still reaches as many lines then is not measured.
+    if (_state.vdp1.fb_mode == VDP1_FB_MODE_ERASE_CHANGE) {
+        _state_vdp1()->shadow_ioregs.tvmr |= VDP1_TVMR_VBE;
+    }
+
+    vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
+    vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
+
+    _vdp1_change_requested();
+}
+
+/* #906. A change held for the commit has been asked for: late when no commit is applied at this V-blank-in, the
+ * commit having come at an earlier one while the list drew */
+static void
+_vdp1_change_commit_taken(bool commit_now)
+{
+    if (!commit_now) {
+        _vdp1_change_late_count++;
+    }
+
+    _state.vdp1.commit_owed = 0;
+}
+
+/* #906. Called by the V-blank-in handler after its callbacks, with a VDP2 commit due in this V blank and a VDP1 sync
+ * running: a commit asked for in the render callback, which the variable mode's step calls after its own look at the
+ * commit, or in the V-blank-in callback (#617), takes the change here, in the same V blank. With the commit asked for
+ * before the V-blank-in the step has already taken it, and this finds the change asked for. */
+static void
+_vdp1_change_commit_check(void)
+{
+    if ((_state.vdp1.interval_mode != VDP1_INTERVAL_MODE_VARIABLE) || (_state.vdp1.change_commit == 0)) {
+        return;
+    }
+
+    uint8_t state_vdp1_flags;
+    state_vdp1_flags = _state.vdp1.flags;
+
+    /* No list rendered, or its change already asked for */
+    if ((state_vdp1_flags & (VDP1_FLAG_REQUEST_COMMIT_LIST | VDP1_FLAG_REQUEST_CHANGE)) !=
+        VDP1_FLAG_REQUEST_COMMIT_LIST) {
+        return;
+    }
+
+    const bool list_committed =
+      ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED);
+
+    if (!list_committed && !vdp1_transfer_status_get().cef) {
+        _state.vdp1.commit_owed = 1;
+
+        return;
+    }
+
+    state_vdp1_flags |= VDP1_FLAG_REQUEST_CHANGE;
+
+    _state.vdp1.flags = state_vdp1_flags;
+    _state.vdp1.frame_count = 0;
+
+    _vdp1_mode_variable_change_write();
+    _vdp1_change_commit_taken(true);
+
+    /* A list that ended after the step looked at it: its render callback once, after the change's write, as the step
+     * calls it (#527) */
+    if (!list_committed) {
+        _vdp1_sprite_end_call();
+    }
 }
 
 static void
@@ -1477,6 +1631,14 @@ _vblank_in_handler(void)
     }
 
     callback_call(&_vblank_in_callback);
+
+    /* #906. The change held for the commit, with a commit asked for in the render callback or in the callback above:
+     * both run after the VDP1's step looked at the flags. Read as they are now (#617) */
+    if ((_state.vdp1.change_commit != 0) &&
+        ((_state.flags & (SYNC_FLAG_MASK_V1SVBI | SYNC_FLAG_VDP2_SYNC)) ==
+         (SYNC_FLAG_MASK_V1SVBI | SYNC_FLAG_VDP2_SYNC))) {
+        _vdp1_change_commit_check();
+    }
 
     /* VBLANK-IN interrupt runs at the first line after the active display:
      * #224 with 224 lines (vdp2/tvmd.h's diagram) */

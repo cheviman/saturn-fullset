@@ -2602,6 +2602,61 @@ python3 sdk/tests/vdp1_change.py build/sdk/tests/vdp1_change
 python3 sdk/tests/vdp1_change.py build/sdk/tests/vdp1_change --control
 ```
 
+A VDP1 list shown with its frame's VDP2 commit (#906): in the variable mode (`vdp1_sync_interval_set(-1)`) the frame
+buffers change at the first V-blank-in that finds the synced list ended. A program whose frames take a field or more,
+and whose VDP2 registers belong to the same frame as its list, shows the list a frame ahead of the layers when it
+commits them a field after the list ends. `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)`
+([`vdp1.h`](janus/libjanus/scu/bus/b/vdp/vdp1.h)) holds the change for the V-blank-in that applies the program's next
+`vdp2_sync()` (also one asked for in the render callback or the V-blank-in callback, #617), and when the list still
+draws there, for the first V-blank-in after it ends, counted by `vdp1_sync_change_late_get()`. The next list's put
+waits for the change, so a program commits a frame's registers before it puts the next frame's list:
+
+```c
+vdp1_sync_interval_set(-1);
+vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT);
+
+while (true) {
+	vdp1_sync_cmdt_put(cmdts, count, 0);  // the frame's list, drawn into the buffer not shown
+	vdp1_sync_render();
+	vdp1_sync();
+	// ... the frame's VDP2 registers into the shadow
+	vdp2_sync();                          // shown with them, from the V-blank-in that commits them
+	vdp2_sync_wait();
+}
+```
+
+[`tests/vdp1_commit`](tests/vdp1_commit) runs 15 passes, three rounds of five: a short list whose commit the program
+asks for 0, 1 or 2 fields after it ends (D0, D1, D2), a list of four whole-screen polygons started at line 200 whose
+commit comes while it draws (LATE), and a commit asked for in the render callback (CB). It sees each change by a mark
+in the frame buffer being drawn (`vdp1_change`'s method) and keeps, a pass, the field of its sync, of its commit, of
+the first V-blank-in after its draw ended (the sprite draw end interrupt) and of the change. `tests/vdp1_commit.py`
+runs both discs and reads their records from the VDP2 VRAM dump: on `vdp1_commit` every change comes in its commit's
+blank, or in the first after the draw ends when that is later, once a pass, and Janus's late count is the LATE
+passes'; `vdp1_commit_drawn`, the control, runs the same passes in the default, where every change comes in the first
+blank after the draw ends, so D1's and D2's come before their commit, and the script must say so:
+
+```
+python3 sdk/tests/vdp1_commit.py build/sdk/tests/vdp1_commit
+```
+
+The console's run sheet (#906), on a US Model 2 with a SAROO:
+
+1. Build both discs (`cmake --build build/sdk --target vdp1_commit_disc vdp1_commit_drawn_disc`) and copy each disc's
+	`.cue` and `.iso` from `build/sdk/tests/vdp1_commit` into a folder of its own on the SAROO's SD card, the two
+	folders' first letters not used by any other folder there (for example `C-906 commit` and `K-906 drawn`).
+2. Start `C-906 commit` from the SAROO's menu. The page says `measuring...` for about a second (the 15 passes take
+	about 50 fields), then shows the version line `vdp1_commit 0.1.0 (#906)`, a line with the disc's change
+	(`COMMIT`), the passes and the late changes, a line with the changes and the callbacks, and one row a pass ending
+	in `ok` or `NO`. Photograph the whole page.
+3. What the page should read: `COMMIT passes 15 late 3` and `changes 15 callbacks 15`; the D0 rows `+1 +1 +1`, D1
+	`+2 +1 +2`, D2 `+3 +1 +3`, CB `+1 +1 +1` (commit, end, change, in fields from the sync), and the LATE rows a commit
+	of `+1`, an end of `+2` or later and the change equal to the end; every row `ok`.
+4. The same for `K-906 drawn`: `DRAWN (control)` and `late 0`; every change equal to its end, so the D1 and D2 rows
+	read a change of `+1` before their commit and `NO`, the others `ok`.
+5. The photos go to #907, the console run of this sheet. The console's VDP1 draws at its own speed (#428): a LATE
+	row whose end is `+1` is a list that ended before its commit, and the sheet asks for that disc again with more
+	polygons.
+
 What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
 array, the master alone, with bus_timing's method, and shows each case's figure and ticks on one page. The SH7604

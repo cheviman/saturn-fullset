@@ -80,6 +80,15 @@ typedef enum vdp_sync_mode {
     VDP1_SYNC_MODE_CHANGE_ONLY  = 1
 } vdp_sync_mode_t;
 
+/// @brief When the variable mode changes the frame buffers (vdp1_sync_change_set()).
+typedef enum vdp1_sync_change {
+    /// @brief At the first V-blank-in that finds the synced list ended, within the frame rate cap: the default.
+    VDP1_SYNC_CHANGE_DRAWN  = 0,
+    /// @brief At the V-blank-in that applies the program's next VDP2 commit (vdp2_sync()), or, when the list still
+    /// draws there, at the first V-blank-in that finds it ended (a late change, counted).
+    VDP1_SYNC_CHANGE_COMMIT = 1
+} vdp1_sync_change_t;
+
 /// @brief Reads the VDP1 mode status register.
 /// @chip VDP1 (MODr at VDP1_IOREG_BASE)
 /// @return The mode status as a vdp1_mode_status_t.
@@ -162,7 +171,8 @@ extern void vdp1_sync_wait(void);
 /// Negative: variable mode, at most one frame every -interval fields: -1 is no cap, -2 is 30 Hz on NTSC
 /// and
 /// 25 Hz on PAL. It waits for the next VBLANK-IN, stops plotting (PTMR), writes FCM and FCT to FBCR and
-/// waits for line 0.
+/// waits for line 0. The variable mode changes the frame buffers when the list has ended, or with the
+/// program's VDP2 commit: vdp1_sync_change_set().
 /// Positive: fixed mode with this interval; FBCR gets FCM and FCT.
 /// @param interval 0 for automatic, negative for a variable cap, positive for a fixed interval.
 ///
@@ -187,6 +197,74 @@ extern void vdp1_sync_mode_set(vdp_sync_mode_t mode);
 /// vdp_sync_mode_t mode = vdp1_sync_mode_get();
 /// @endcode
 extern vdp_sync_mode_t vdp1_sync_mode_get(void);
+
+/* #906. A program whose VDP2 picture and VDP1 list belong to the same frame, and whose frames take one field or more,
+ * needs the list shown with its frame's layers. In the variable mode the change comes at the first V-blank-in that
+ * finds the list ended, from vdp1_sync() on: below 60 frames a second that can be a field or more before the
+ * program commits the frame's VDP2 registers, and the sprites show a frame ahead of the layers (the OutRunners port's
+ * title, on the native). VDP1_SYNC_CHANGE_COMMIT holds the change for the commit:
+ *
+ * - The list put and rendered (vdp1_sync_render(), which starts its draw into the buffer not shown) and synced
+ *   (vdp1_sync()) is shown from the first V-blank-in from then on that applies a VDP2 commit: a vdp2_sync() asked for
+ *   before it, or one asked for in the V-blank-in callback or in the render callback, which that V blank commits
+ *   (#617). The console changes the buffers at that blank's VBLANK-OUT (#604), the same blank whose display shows the
+ *   committed registers.
+ * - When the list still draws at that V-blank-in, the change comes at the first V-blank-in that finds it ended: the
+ *   commit's layers show for those fields over the list before. vdp1_sync_change_late_get() counts these changes.
+ * - The render callback runs once a list, at the first V-blank-in that finds it ended, after the change's write when
+ *   the change comes there, as in the variable mode.
+ * - No frame rate cap is counted (an interval of -2 or lower is taken as -1): the program's commits pace the frames.
+ * - The next list's put (vdp1_sync_cmdt_put() and the others) waits for this list's change, so that its draw never
+ *   starts under it. So the program commits a frame's VDP2 registers before it puts the next frame's list, and before
+ *   it waits on vdp1_sync_wait(): with no commit to come, either waits for ever. For the same reason no list is put
+ *   from the render callback or the V-blank-in callback: they run in the V-blank-in's interrupt, and the sync ends in
+ *   the VBLANK-OUT handler, which can't run before that interrupt returns.
+ * - Only the variable mode holds the change: the automatic and fixed modes keep theirs.
+ *
+ * A program on vdp_frame.h that sends its registers in the frame's hand-over (VDP_FRAME_REGS_CPU or _DMA) makes no
+ * vdp2_sync(): that hand-over is not a commit to this option. */
+/// @brief Sets when the variable mode changes the frame buffers: when the list has ended (the default), or with the
+/// program's next VDP2 commit.
+/// @details Also clears the count of late changes and any change owed to an earlier commit. Set it between syncs, as
+/// vdp1_sync_interval_set(): before the first list or after vdp1_sync_wait(). With VDP1_SYNC_CHANGE_COMMIT the list
+/// synced with vdp1_sync() is shown from the V-blank-in that applies the next vdp2_sync(), or, when it still draws
+/// there, from the first V-blank-in that finds it ended (counted by vdp1_sync_change_late_get()); the next list's put
+/// waits for that change. No frame rate cap is counted. The automatic and fixed modes are not affected.
+/// @param change VDP1_SYNC_CHANGE_DRAWN or VDP1_SYNC_CHANGE_COMMIT.
+///
+/// ### Example
+/// @code{.c}
+/// vdp1_sync_interval_set(-1);
+/// vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT);
+///
+/// while (true) {
+/// 	// The frame's list, drawn into the buffer not shown
+/// 	vdp1_sync_cmdt_put(cmdts, count, 0);
+/// 	vdp1_sync_render();
+/// 	vdp1_sync();
+/// 	// The frame's VDP2 registers in the shadow, then committed: the list is shown with them
+/// 	vdp2_sync();
+/// 	vdp2_sync_wait();
+/// }
+/// @endcode
+extern void vdp1_sync_change_set(vdp1_sync_change_t change);
+/// @brief Returns when the variable mode changes the frame buffers, as vdp1_sync_change_set() last set it.
+/// @return VDP1_SYNC_CHANGE_DRAWN or VDP1_SYNC_CHANGE_COMMIT.
+///
+/// ### Example
+/// @code{.c}
+/// bool held = (vdp1_sync_change_get() == VDP1_SYNC_CHANGE_COMMIT);
+/// @endcode
+extern vdp1_sync_change_t vdp1_sync_change_get(void);
+/// @brief Returns how many changes held for a commit came after it, since vdp1_sync_change_set(): the list still drew
+/// at the commit's V-blank-in, and the commit's layers showed over the list before until it ended.
+/// @return The count of late changes.
+///
+/// ### Example
+/// @code{.c}
+/// const uint32_t late = vdp1_sync_change_late_get();
+/// @endcode
+extern uint32_t vdp1_sync_change_late_get(void);
 
 /// @brief Requests a transfer list with no command tables copied, as a put would, and runs the
 /// current interval mode's DMA step.
@@ -289,8 +367,11 @@ extern void vdp1_sync_put_set(callback_handler_t callback_handler,
   void *work);
 
 /* The render callback runs once a synced list, from the VBLANK-IN handler, at
- * its level (F, above VBLANK-OUT's E and the SMPC's 8), before the frame
- * buffer change of the fixed and variable modes is written. It may take
+ * its level (F, above VBLANK-OUT's E and the SMPC's 8), after the frame
+ * buffer change of the fixed and variable modes is written there (#527,
+ * #553: written after a long callback, the change came a field late). With
+ * the change held for the commit (vdp1_sync_change_set), a callback that
+ * asks for vdp2_sync() takes the change into this V blank (#906). It may take
  * longer than the V blank (#437): the VBLANK-OUT handler runs late, after it,
  * and the sync ends at the next VBLANK-OUT whose field the change came in;
  * the SMPC's interrupt comes in time for the INTBACK and the pads are read.
@@ -302,7 +383,8 @@ extern void vdp1_sync_put_set(callback_handler_t callback_handler,
 /// @brief Sets the callback invoked during the render phase at VBLANK-IN.
 /// @param callback_handler The callback function, or NULL to clear.
 /// @param work Opaque pointer passed to the callback.
-/// @details The callback runs from the VBLANK-IN handler, before the frame buffer change is written. In
+/// @details The callback runs from the VBLANK-IN handler, after the frame buffer change it comes with is
+/// written. In
 /// the
 /// automatic mode the VDP1 changes buffers at every field: a callback that writes the frame buffer
 /// across a field
