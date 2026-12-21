@@ -2,12 +2,26 @@
 
 What changes from one release of the SDK to the next. The 0.x releases are developer previews: a library's interface
 may still change between them, and each change is listed here. A stable interface and semantic versioning start at
-1.0 (#40).
+1.0 (#40): from then on, what a program would have to change comes only with a new major version. Until then a removed
+or changed name is always under Changed or Removed, by its name: `sdk/tests/api_changes.py` compares the public headers
+with the last release's and fails on one that isn't.
 
 ## Unreleased
 
 ### Added
 
+- **Code overlays** (#905). `saturn_add_overlay()` and `saturn_add_disc`'s `OVERLAY_REGION HIGH|LOW <size>` link a
+  program's overlays at one region of work RAM, in one link with the program, and write each as a file of the disc;
+  `overlay_load()` (`mm/overlay.h`) reads one into the region and checks it, and `overlay_loaded()` says which is in.
+- **libjanus: files read from the disc in the background** (#682, #715). `cd_read_start()` (`cd-block/read.h`) returns
+  at once, `cd_read_update()` goes at a frame's start, and `cd_read_idle()` gives the reads what is left of the frame.
+  `fs_unpack()` (libbcl) unpacks a packed file read this way, with `fs_load()`'s checks. While a read is queued,
+  starting a sound's stream gives `CODEC_STREAM_ERROR_BUSY`.
+- **libjanus: a SAROO's switch to the console's own drive** (#902, #903). `saroo_detect()`, `saroo_cd_block_console()`
+  and `saroo_cd_block_saroo()` (`saroo.h`) hand the CD block to the console's drive and back; `cd_block_off()` and
+  `cd_block_on()` hold and start the block, and `cd_block_cdda_play()` takes an audio CD's track 1.
+- **liblayer2d: a cache of VDP1 textures of any size** (#904). `texture_cache.h` keeps the textures a game streams in
+  a region of VDP1 VRAM, by the program's own key, and evicts the oldest that no frame in flight uses.
 - **libjanus: the VDP1's frame buffer change held for the VDP2 commit** (#906).
   `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)` makes the variable mode (`vdp1_sync_interval_set(-1)`) show a
   synced list from the V-blank-in that applies the program's next `vdp2_sync()`, so below 60 frames a second a

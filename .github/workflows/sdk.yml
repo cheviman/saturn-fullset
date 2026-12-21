@@ -4,9 +4,10 @@
 #               the host tools, the native emulator's headless and its ctest, the SDK and every program's hash,
 #               then sdk/tests/ci_checks.py, which names each check it doesn't run and why. The two platforms'
 #               A.BIN hashes are compared last: the same sources must give the same programs on both.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      13-12-2026
-# Modified:     13-12-2026 (0.2.0: Doxygen and doxygen-awesome-css for #44's check in ci_checks.py; 0.1.1: build.py's
+# Modified:     21-12-2026 (0.3.0: the releases' tags fetched, for #40's check in ci_checks.py)
+#               13-12-2026 (0.2.0: Doxygen and doxygen-awesome-css for #44's check in ci_checks.py; 0.1.1: build.py's
 #               command line joined with the package's: --target and --host)
 # Author:       Sebastian Toyos
 #
@@ -62,6 +63,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
+
+      # The releases' tags, one commit each: api_changes.py compares the public headers with the last one's (#40).
+      - name: Releases' tags
+        run: git fetch --depth 1 origin 'refs/tags/v*:refs/tags/v*'
 
       # The submodules the build and the checks read: libyaul's ip folder (LIBYAUL_IP_DIR), cJSON (sdk/tests/cjson),
       # the emulator (emu, saturn-chevoz, #656) with its own libchdr (the CHD discs) and doxygen-awesome-css (the
