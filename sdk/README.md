@@ -2100,9 +2100,21 @@ STANDBY, a second `cd_block_on()` with the block up returns 0, and the file read
 first PLAY 1 field after the play (2 in 0.1.0, which drew the page less often), `cd_block_on()` back in 305 fields
 with the drive at PAUSE on FAD 150, the second in 1 field. Its control: without the Auth Device after CDON, the file
 read after `cd_block_on()` never ended. An audio CD's track 1 itself is the console's to show: the native can't change
-its disc while it runs (cheviman/saturn-chevoz#299). On the console (US Model 2, SAROO, 21-12-2026, saroo_cd 0.1.0)
-track 1 of a music CD was heard, and the run stopped in `saroo_cd_block_saroo()`; 0.1.1 has the Get Status that stop
-called for, and its console run is #903's.
+its disc while it runs (cheviman/saturn-chevoz#299).
+
+On the console (US Model 2, SAROO, a two-track music CD in its drive, 21-12-2026, #903), saroo_cd 0.1.1 ran every
+step and track 1 was heard:
+- `saroo_cd_block_console()` returned 0 in 660 fields (11 s), with the control register at 3000 and the drive
+  paused at FAD 150.
+- The TOC read track 1 as audio (`t1 010000B7`).
+- `cd_block_cdda_play(1, 1, 0)` returned 0. The first PLAY came 10 fields later at FAD 184, and the drive was at
+  FAD 1299, still in track 1, 900 fields on.
+- `cd_block_cdda_stop()` left it at STANDBY.
+- `saroo_cd_block_saroo()` returned 0 within a field, with the control register at B000 and HIRQ 0DC1 (CMOK up).
+- The file read whole from the SD before and after.
+
+0.1.0, without the Get Status in `saroo_cd_block_saroo()`, played the music and then stopped in that call: that is
+its control.
 
 ```
 python3 sdk/tests/saroo_cd.py build/sdk

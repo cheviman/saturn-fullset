@@ -2,7 +2,7 @@
  *    Name:         saroo.h
  *    Description:  The SAROO in the cartridge slot (#902): finding it, and handing the CD block on the A-bus to the
  *                  console's own drive and back, with CS0 left as the cartridge the program found.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -79,7 +79,8 @@ extern bool saroo_detect(void);
  * Hands the CD block to the console's own drive: the control register's bit 15 cleared, the rest of it as it was
  * (CS0 stays the cartridge the program found), then cd_block_on(), which sends CDON to the console's held block, waits
  * until its drive settles and authenticates its disc again (#651). The SAROO's own switch writes the register whole
- * with CS0 at 4 MB; keeping the other bits is ours, so a program's cartridge never changes under it.
+ * with CS0 at 4 MB; keeping the other bits is ours, so a program's cartridge never changes under it. On the console,
+ * with a music CD in its drive, it took 660 fields (11 s) and read the control register 3000 after it (#903).
  *
  * The SAROO still sees every command written to the CD block meanwhile and runs none: a write to CR4 interrupts its
  * microcontroller whatever bit 15 says (`FPGA/SSMaster.v`), which drops the command while bit 15 is clear
@@ -108,7 +109,7 @@ extern int saroo_cd_block_console(void);
  * The SAROO's CMOK is down once the console's block has had a command (saroo_cd_block_console()), and only an
  * answered command raises it (`Firm_MCU/Saturn/saturn_cdc.c`, cdc_cmd_process()): the Get Status is that command.
  * Without it cd_block_init() waited for CMOK forever: the console run stopped in this call, after track 1 had played
- * (sdk/tests/saroo_cd 0.1.0, #903).
+ * (sdk/tests/saroo_cd 0.1.0, #903). With it the call returned 0 within a field and the SD read again (0.1.1, #903).
  */
 /// @return 0, SAROO_ERROR_ABSENT with no SAROO, or what cd_block_on() returns: CD_BLOCK_ERROR_TIMEOUT when the
 ///  SAROO's CMOK doesn't come back in its bound.

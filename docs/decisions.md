@@ -12812,15 +12812,28 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   CR1-CR4 and HIRQ FFFF after `cd_block_off()`, `cd_block_on()` back in 305 fields at PAUSE on FAD 150, the file read
   whole after it. The control: without the Auth Device the file read after `cd_block_on()` never ended in 3000
   frames. `sdk/tests/cdda` COMPLETE with its controls.
-- **On the console** (US Model 2, SAROO, a music CD in the console's drive, `saroo_cd` 0.1.0, Sebas, 21-12-2026,
-  #903): track 1 of the music CD was heard, so `saroo_cd_block_console()` handed the block over and
-  `cd_block_cdda_play(1, 1, 0)` played it. The run then stopped in `saroo_cd_block_saroo()` (step B) and never came
-  back; 0.1.0 drew the page only at the end, so no value was photographed. The SAROO's source explains a stop there
-  (its CMOK down, `cd_block_init()` waiting for it): the Get Status above is the fix, and 0.1.1 draws the page at every
-  step and records HIRQ after B. The native has no SAROO and can't run it.
-- `//?` **Not measured:** that 0.1.1's take-back ends on the console and the SD reads after it (#903); how long CDON,
-  the drive and Auth Device take with an audio CD; what CDOFF does to a drive that plays. An audio CD's track 1 can't
-  be run on the native: it changes no disc while it runs (cheviman/saturn-chevoz#299).
+- **On the console** (US Model 2, SAROO, a two-track music CD in the console's drive, Sebas, 21-12-2026, #903):
+  - `saroo_cd` 0.1.0: track 1 was heard, so `saroo_cd_block_console()` handed the block over and
+    `cd_block_cdda_play(1, 1, 0)` played it. Then the run stopped in `saroo_cd_block_saroo()` (step B) and never came
+    back. 0.1.0 drew the page only at the end, so no value was photographed. The SAROO's source explains a stop there
+    (its CMOK down, `cd_block_init()` waiting for it).
+  - `saroo_cd` 0.1.1, with the Get Status: every step ran and track 1 was heard.
+    - `saroo_cd_block_console()` returned 0 in 660 fields, with the control register at 3000 and Get Status at PAUSE,
+      FAD 150.
+    - The TOC read track 1 as audio, at FAD 183.
+    - The play returned 0, the first PLAY came 10 fields later at FAD 184, and Get Status read PLAY at FAD 1299,
+      track 1 index 1, 900 fields after the play: 1115 sectors in 890 fields, 75 a second, an audio CD's speed.
+    - The stop left the drive at STANDBY.
+    - `saroo_cd_block_saroo()` returned 0 within the field it started in, with the control register at B000 and HIRQ
+      0DC1 (CMOK up).
+    - The file read whole from the SD before and after.
+  - The control is 0.1.0's stop: the same console and CD without the Get Status. A return of 0 within a field rules
+    out the bounded CMOK wait doing the work: a wait that ran out would have returned `CD_BLOCK_ERROR_TIMEOUT` after
+    300 fields.
+- `//?` **Not measured:** how the 660 fields split between CDON's signature, the drive and Auth Device with a music
+  CD; what CDOFF does to a drive that plays (the run stops it first); the empty drive and a game disc in it (the run
+  sheet's optional runs). An audio CD's track 1 can't be run on the native: it changes no disc while it runs
+  (cheviman/saturn-chevoz#299).
 
 ## Hardware on the bench
 
