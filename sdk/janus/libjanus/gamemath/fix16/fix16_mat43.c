@@ -58,10 +58,15 @@ fix16_mat43_inplace_invert(fix16_mat43_t *m0)
     const fix16_vec3_t * const m01 = &m0->rotation.row[1];
     const fix16_vec3_t * const m02 = &m0->rotation.row[2];
 
-    /* Invert translation before transpose */
-    m0->translation.x = -fix16_vec3_dot(m00, &m0->translation);
-    m0->translation.y = -fix16_vec3_dot(m01, &m0->translation);
-    m0->translation.z = -fix16_vec3_dot(m02, &m0->translation);
+    /* The three from the translation as it came and before the transpose: libyaul's wrote x and worked y and z out from
+     * the new one (#941). */
+    const fix16_t x = -fix16_vec3_inline_dot(m00, &m0->translation);
+    const fix16_t y = -fix16_vec3_inline_dot(m01, &m0->translation);
+    const fix16_t z = -fix16_vec3_inline_dot(m02, &m0->translation);
+
+    m0->translation.x = x;
+    m0->translation.y = y;
+    m0->translation.z = z;
 
     fix16_mat33_inplace_transpose(&m0->rotation);
 }

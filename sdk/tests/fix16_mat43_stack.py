@@ -6,16 +6,18 @@ Description:  gamemath's matrix stack and in-place transforms test (#569) on the
               sdk/tests/fix16_mat43_stack from a reference build of the sdk with it, runs the disc with --sci-out,
               and checks what the disc compared: every result of gamemath's exact, and the control (each sum rounded
               to the nearest step instead) missing.
-Version:      0.2.1
+Version:      0.3.0
 Created:      08-12-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.3.0: the inverse in place, #941),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
 Why on the emulator and not on the PC: the products are the SH-2's own code (mac.l, dmuls.l, xtrct), and a PC build
 would replace exactly that. The reference is external: each element is the exact sum of its products in Python's
 integers, floored by 2^16 and kept modulo 2^32, a rotation's negated sine the sine negated as a 32-bit word (the
-header's contract). The disc compares each element with it, and prints per transform the cases, the misses of
+header's contract); the inverse in place is the rotation transposed and the translation's three sums negated as
+words, all three of the translation it was given (fix16_mat43.h, #941). The disc compares each element with it, and prints per transform the cases, the misses of
 gamemath's function, the misses of the control, the control's misses on the cases of whole steps, and a sum of
 every word gamemath's function gave, which this script works out again from the exact results: a disc that
 compared nothing, or the wrong words, can't print it.
@@ -64,9 +66,11 @@ ONE = 1 << 16
 MIN = -(1 << 31)
 MAX = (1 << 31) - 1
 
-# main.c's transforms, in its order, and what each takes after the matrix: a matrix, a vector, or a sine and cosine.
+# main.c's transforms, in its order, and what each takes after the matrix: a matrix, a vector, a sine and cosine, or
+# nothing.
 OPS = (("mul", "matrix"), ("translate", "vector"), ("scale", "vector"), ("x_rotate", "sincos"),
-	("y_rotate", "sincos"), ("z_rotate", "sincos"))
+	("y_rotate", "sincos"), ("z_rotate", "sincos"), ("invert", "none"))
+ARG_WORDS = {"matrix": 12, "vector": 3, "sincos": 2, "none": 0}
 
 # The stack's sequence, main.c's TEST_STACK_STEPS on a stack of three levels: what each call must return.
 STACK_RETURNS = (1, 1, 0, 0, 1, 1, 0, 1)
@@ -108,6 +112,8 @@ def exact(op, m, arg):
 		return m[0:9] + [wrap(dot(r[i], arg) + t[i]) for i in range(3)]
 	if op == "scale":
 		return [floor16(r[i][k] * arg[k]) for i in range(3) for k in range(3)] + t
+	if op == "invert":
+		return [r[k][i] for i in range(3) for k in range(3)] + [wrap(-dot(r[i], t)) for i in range(3)]
 	s, c = arg
 	ns = wrap(-s)
 	columns = {
@@ -134,26 +140,25 @@ def cases_for(op, kind, rng):
 	edges = edge_values()
 
 	def arg_of(value_list):
-		count = {"matrix": 12, "vector": 3, "sincos": 2}[kind]
-		return [value_list[i % len(value_list)] for i in range(count)]
+		return [value_list[i % len(value_list)] for i in range(ARG_WORDS[kind])]
 
 	out = []
 	# Whole steps: integer matrices and arguments whose products are whole steps, small enough not to wrap.
 	for n in range(4):
 		m = [(rng.randrange(-8, 9)) * ONE for _ in range(12)]
-		arg = [(rng.randrange(-8, 9)) * ONE for _ in range({"matrix": 12, "vector": 3, "sincos": 2}[kind])]
+		arg = [(rng.randrange(-8, 9)) * ONE for _ in range(ARG_WORDS[kind])]
 		out.append((f"whole_{n}", True, m, arg))
 	out.append(("unit", True, unit, arg_of([ONE, 0, 0, 0, ONE, 0, 0, 0, ONE, 0, 0, 0] if kind == "matrix"
 		else [ONE, 0, ONE] if kind == "vector" else [0, ONE])))
 	# Edges: every edge value in every place, rotated, against an argument of edges.
 	for n in range(len(edges)):
 		m = [edges[(n + i) % len(edges)] for i in range(12)]
-		arg = [edges[(n * 5 + i) % len(edges)] for i in range({"matrix": 12, "vector": 3, "sincos": 2}[kind])]
+		arg = [edges[(n * 5 + i) % len(edges)] for i in range(ARG_WORDS[kind])]
 		out.append((f"edge_{n}", False, m, arg))
 	# The named overflows.
 	mins = [MIN] * 12
-	out.append(("sum_past_2_63", False, mins, [MIN] * {"matrix": 12, "vector": 3, "sincos": 2}[kind]))
-	out.append(("result_past_fix16", False, [MAX] * 12, [MAX] * {"matrix": 12, "vector": 3, "sincos": 2}[kind]))
+	out.append(("sum_past_2_63", False, mins, [MIN] * ARG_WORDS[kind]))
+	out.append(("result_past_fix16", False, [MAX] * 12, [MAX] * ARG_WORDS[kind]))
 	tw = unit[:9] + [MAX, MIN, MAX]
 	out.append(("translation_wraps", False, tw, arg_of([MAX, MIN, ONE] if kind != "matrix" else
 		[ONE, 0, 0, 0, ONE, 0, 0, 0, ONE, ONE, -ONE, ONE])))
@@ -162,11 +167,11 @@ def cases_for(op, kind, rng):
 	# Random over the whole range, and over small values (a few units with every fraction).
 	for n in range(RANDOM_CASES):
 		m = [rng.randrange(MIN, MAX + 1) for _ in range(12)]
-		arg = [rng.randrange(MIN, MAX + 1) for _ in range({"matrix": 12, "vector": 3, "sincos": 2}[kind])]
+		arg = [rng.randrange(MIN, MAX + 1) for _ in range(ARG_WORDS[kind])]
 		out.append((f"random_{n}", False, m, arg))
 	for n in range(SMALL_CASES):
 		m = [rng.randrange(-4 * ONE, 4 * ONE) for _ in range(12)]
-		arg = [rng.randrange(-4 * ONE, 4 * ONE) for _ in range({"matrix": 12, "vector": 3, "sincos": 2}[kind])]
+		arg = [rng.randrange(-4 * ONE, 4 * ONE) for _ in range(ARG_WORDS[kind])]
 		out.append((f"small_{n}", False, m, arg))
 	return out
 

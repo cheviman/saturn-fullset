@@ -4,9 +4,9 @@
  *                  fix16_mat43_stack.py writes with the exact results, goes through gamemath's function and through
  *                  the control, the same sums rounded to the nearest step, and the program compares both with the
  *                  exact words and prints what it found over the master's SCI
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.2.0: the inverse in place, #941)
  *    Author:       Sebastian Toyos
  *
  *    A matrix is 12 words: the rotation's rows (x, y, z each) and then the translation, fix16_mat43_t's order. A
@@ -128,6 +128,12 @@ static void
 _sdk_z_rotate(fix16_mat43_t *m, const uint32_t *arg)
 {
 	fix16_mat43_inplace_z_sincos_rotate(m, (fix16_t)arg[0], (fix16_t)arg[1]);
+}
+
+static void
+_sdk_invert(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	fix16_mat43_inplace_invert(m);
 }
 
 /* The control: the same sums, rounded to the nearest step. */
@@ -255,6 +261,17 @@ _control_z_rotate(fix16_mat43_t *m, const uint32_t *arg)
 	}
 }
 
+static void
+_control_invert(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	const fix16_mat43_t from = *m;
+
+	fix16_mat33_transpose(&from.rotation, &m->rotation);
+	m->translation.x = _word_negate(_control_dot(&from.rotation.row[0], &from.translation));
+	m->translation.y = _word_negate(_control_dot(&from.rotation.row[1], &from.translation));
+	m->translation.z = _word_negate(_control_dot(&from.rotation.row[2], &from.translation));
+}
+
 typedef struct {
 	const char *name;
 	const test_case_t *cases;
@@ -273,6 +290,7 @@ static test_op_entry_t volatile _ops[] = {
 	TEST_OP(x_rotate),
 	TEST_OP(y_rotate),
 	TEST_OP(z_rotate),
+	TEST_OP(invert),
 };
 
 #define TEST_OP_COUNT	(sizeof(_ops) / sizeof(_ops[0]))
