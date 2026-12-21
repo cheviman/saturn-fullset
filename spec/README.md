@@ -1,7 +1,7 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.6
+	Version:      0.2.7
 	Created:      28-11-2026
 	Modified:     21-12-2026
 	Author:       Sebastian Toyos
@@ -229,9 +229,10 @@ and a measurement taken only on the native says so.
     strips come out wrong, and chunks with an odd size stop the program;
   - `SYS_Exit` and `SYS_CheckTrack`, which end in the BIOS's CD player.
 
-  The PCM functions are measured with sounds that don't have to refill their buffer. On the native
-  a longer one whose last piece is 1 to 6 bytes stops the program when it ends. On the console it
-  goes on, so that is the native's SCU DMA timing (`slPCMOn`, #399).
+  The PCM functions are measured with sounds that don't have to refill their buffer. Longer ones are
+  measured only for whether the program goes on when they end: it does, on the console (two sizes)
+  and on the native (35 sounds). The native of 1129befd stopped there when the last piece was 1 to 6
+  bytes, by its SCU DMA timing, fixed since (`slPCMOn`, #399).
 - **Open**: every function has a record now, but that doesn't mean all of it is known. What isn't is
   `//?` in each section, and `py spec/check.py` lists the sections with one in three kinds: open
   (the native can still answer something), console only, and generic (only the sweep's edge, which

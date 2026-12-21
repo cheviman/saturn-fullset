@@ -73,3 +73,100 @@ frame 759: data + 3FFEH, sound RAM 7CC00H, 2 bytes
 # from --scsp-keys, the 19232 bytes mono 8 bits played whole three times (key on at frames 993, 2036, 3078, off 135 frames
 # later), the 620972 bytes stereo 16 bits whole twice (1128 to 1998, 2171 to 3041) and was playing again from 3212, the 4621
 # bytes mono 8 bits whole twice (1998 to 2035, 3041 to 3077), all at 11025 Hz; its frame went on changing to the last frame.
+
+# ---- 21-12-2026: the same programs on the native with the fix (cheviman/saturn-chevoz#206) ----
+# Native emulator, commit 19f84898 (saturn-chevoz 53a5aee3; chevoz_headless.exe, SHA-256 69b7c194d09b01f0), 1500 frames each. The discs are
+# the ones of the runs above, and one more for each size of #399's table that had none. The program of 16384 bytes, built again, is the same
+# byte for byte. All 35 go on. "before" is what the same disc does on commit 1129befd.
+
+size 4096, mode 0, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 8192, mode 0, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 8194, mode 0, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16368, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16382, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16384, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 16386, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 16388, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 16390, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16392, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16394, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16396, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16398, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16400, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 19232, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 20480, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 24576, mode 0, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 32768, mode 0, pitch 0000: 10:1 20:1 30:1 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 49152, mode 0, pitch 0000: 10:1 20:1 30:1 40:1 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 65536, mode 0, pitch 0000: 10:1 20:1 30:1 40:1 50:1 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16384, mode 0, pitch 7000: 10:1 20:1 30:1 40:1 50:1 60:1 70:1 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 32768, mode 0, pitch 7000: 10:1 20:1 30:1 40:1 50:1 60:1 70:1 80:1 90:1 100:1 110:1 120:0; goes on; before: stopped
+size 4096, mode 16, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 8192, mode 16, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 8208, mode 16, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 12288, mode 16, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16384, mode 16, pitch 0000: 10:1 20:1 30:1 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 19232, mode 16, pitch 0000: 10:1 20:1 30:1 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 8192, mode 16, pitch 7000: 10:1 20:1 30:1 40:1 50:1 60:1 70:1 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 19232, mode 16, pitch 7000: 10:1 20:1 30:1 40:1 50:1 60:1 70:1 80:1 90:1 100:1 110:1 120:1; goes on; before: went on
+size 8192, mode 128, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 16384, mode 128, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 24576, mode 128, pitch 0000: 10:1 20:0 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: went on
+size 32768, mode 128, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+size 16384, mode 144, pitch 0000: 10:1 20:1 30:0 40:0 50:0 60:0 70:0 80:0 90:0 100:0 110:0 120:0; goes on; before: stopped
+
+# Control: the same emulator (saturn-chevoz 53a5aee3) with only the time of #206's transfer taken out, so that it ends at the old
+# one write a cycle (SHA-256 c7dd60192d97f3b9).
+
+size 4096, mode 0, pitch 0000: goes on
+size 8192, mode 0, pitch 0000: goes on
+size 8194, mode 0, pitch 0000: goes on
+size 16384, mode 0, pitch 0000: 10:1 and then nothing more: the program stopped
+size 16386, mode 0, pitch 0000: 10:1 and then nothing more: the program stopped
+size 16388, mode 0, pitch 0000: 10:1 and then nothing more: the program stopped
+size 16390, mode 0, pitch 0000: goes on
+size 49152, mode 0, pitch 0000: 10:1 20:1 30:1 and then nothing more: the program stopped
+size 4096, mode 16, pitch 0000: goes on
+size 8192, mode 16, pitch 0000: 10:1 and then nothing more: the program stopped
+size 8192, mode 128, pitch 0000: goes on
+size 16384, mode 128, pitch 0000: goes on
+
+# The sound's last piece on the native with the fix, from --trace --events: the level-2 transfers under 256 bytes, each with its bytes and the
+# master cycles from D2EN to its end interrupt (a stereo sound has one a channel). "before" is commit 1129befd, as above: it stopped on every
+# sound with a piece of 1 to 6 bytes and on no other.
+
+size 4096, mode 0, pitch 0000: none under 256 bytes; before: went on
+size 8192, mode 0, pitch 0000: none under 256 bytes; before: went on
+size 8194, mode 0, pitch 0000: none under 256 bytes; before: went on
+size 16368, mode 0, pitch 0000: 14 bytes, end after 130 cycles; before: went on
+size 16382, mode 0, pitch 0000: none under 256 bytes; before: went on
+size 16384, mode 0, pitch 0000: 2 bytes, end after 47 cycles; before: stopped
+size 16386, mode 0, pitch 0000: 4 bytes, end after 60 cycles; before: stopped
+size 16388, mode 0, pitch 0000: 6 bytes, end after 75 cycles; before: stopped
+size 16390, mode 0, pitch 0000: 8 bytes, end after 87 cycles; before: went on
+size 16392, mode 0, pitch 0000: 10 bytes, end after 101 cycles; before: went on
+size 16394, mode 0, pitch 0000: 12 bytes, end after 116 cycles; before: went on
+size 16396, mode 0, pitch 0000: 14 bytes, end after 131 cycles; before: went on
+size 16398, mode 0, pitch 0000: 16 bytes, end after 141 cycles; before: went on
+size 16400, mode 0, pitch 0000: 18 bytes, end after 155 cycles; before: went on
+size 19232, mode 0, pitch 0000: 222 bytes, end after 1529 cycles; before: went on
+size 20480, mode 0, pitch 0000: none under 256 bytes; before: went on
+size 24576, mode 0, pitch 0000: none under 256 bytes; before: went on
+size 32768, mode 0, pitch 0000: 4 bytes, end after 61 cycles; before: stopped
+size 49152, mode 0, pitch 0000: 6 bytes, end after 75 cycles; before: stopped
+size 65536, mode 0, pitch 0000: 8 bytes, end after 87 cycles; before: went on
+size 16384, mode 0, pitch 7000: 2 bytes, end after 47 cycles; before: stopped
+size 32768, mode 0, pitch 7000: 4 bytes, end after 61 cycles; before: stopped
+size 4096, mode 16, pitch 0000: none under 256 bytes; before: went on
+size 8192, mode 16, pitch 0000: 1 bytes, end after 47 cycles; before: stopped
+size 8208, mode 16, pitch 0000: 17 bytes, end after 155 cycles; before: went on
+size 12288, mode 16, pitch 0000: none under 256 bytes; before: went on
+size 16384, mode 16, pitch 0000: 2 bytes, end after 47 cycles; before: stopped
+size 19232, mode 16, pitch 0000: 222 bytes, end after 1530 cycles; before: went on
+size 8192, mode 16, pitch 7000: 1 bytes, end after 47 cycles; before: stopped
+size 19232, mode 16, pitch 7000: 222 bytes, end after 1530 cycles; before: went on
+size 8192, mode 128, pitch 0000: none under 256 bytes; before: went on
+size 16384, mode 128, pitch 0000: none under 256 bytes; before: went on
+size 24576, mode 128, pitch 0000: none under 256 bytes; before: went on
+size 32768, mode 128, pitch 0000: 2 bytes, end after 47 cycles, then 2 bytes, end after 47 cycles; before: stopped
+size 16384, mode 144, pitch 0000: 1 bytes, end after 49 cycles, then 1 bytes, end after 47 cycles; before: stopped
