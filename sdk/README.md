@@ -333,12 +333,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
    py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
    py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 147 of the match differs"
+   py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue --replay sdk/tests/game2d/pong_replay.jsonl
+   py sdk/tests/replay_check.py build/sdk/samples/pong/pong.cue sdk/tests/game2d/pong_replay.jsonl sdk/tests/game2d/pong_replay.hashes
+   py sdk/tests/replay_check.py build/sdk/samples/pong/pong.cue sdk/tests/game2d/pong_replay_moved.jsonl sdk/tests/game2d/pong_replay.hashes --expect-fail "frame 1084:"
    py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide.cue
    py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide_control.cue --expect-fail pace
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
    ```
+
+   A game's test can come from a recording of its input (cheviman/saturn-chevoz#261): `chevoz_headless --record
+   <file>` writes what the pads set each frame and what the SMPC hands the program for it, and `--replay <file>`
+   plays it back, checking those bytes every frame. `replay_check.py` is a project's test from one: the disc, the
+   recording, and the hashes at the frames the project chose (`--write F1,F2,...` writes them from a run, once the
+   frames are judged right). `pong.py --replay` plays the Pong match from `pong_replay.jsonl`, its script's match
+   recorded, and judges it by its rules as it does the script; `pong_replay_moved.jsonl`, with START one frame later,
+   is `replay_check.py`'s control.
 
    `tile_map_example.py` compiles each of `game2d.h`'s load examples (`loadTileMap`, `loadSprite`, `loadSound`,
    `loadMusic`, `loadFont`) as written, at file scope, beside an asset satasset converted with the symbol its
