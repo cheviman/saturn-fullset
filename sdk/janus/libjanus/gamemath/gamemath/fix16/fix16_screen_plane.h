@@ -3,9 +3,10 @@
  *    Description:  A plane drawn on the screen through a view matrix: the matrix turned toward the plane (its z
  *                  column's sign changed) and the plane's depth ramp over the screen's dots and lines, exact
  *                  (#484, #615)
- *    Version:      0.1.2
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *    Modified:     21-12-2026 (0.2.0: the quotients by products, the same ones, #927);
+ *                  18-12-2026 (0.1.2: an example for every function, #44);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
@@ -26,8 +27,9 @@
  *
  *    each one exact and then rounded to the nearest fix16, a half away from zero. When the translation's z is above
  *    0 the plane is on the other side and the ramp runs the other way: x and y change sign first. With S = 0 (the
- *    plane faces the screen, so its depth is one) the three are 0. The products are split so that nothing passes
- *    64 bits: S is under 2^43 for a screen of up to 2048 dots a side, and span is up to 1023.
+ *    plane faces the screen, so its depth is one) the three are 0. S is under 2^43 for a screen of up to 2048
+ *    dots a side, and span is up to 1023, so a product may pass 64 bits: fix16_screen_plane_muldiv says how it is
+ *    divided.
  *
  *    The turn. fix16_screen_plane_mirror_z changes the sign of M's z column (row[0].z, row[1].z and row[2].z): M
  *    times the mirror in z, diag(1, 1, -1), which is exact, and the translation stays. -2^31 stays -2^31, as the
@@ -53,8 +55,15 @@
 
 /// The largest span the ramp takes, and the bits of the split product (see the file's header).
 #define FIX16_SCREEN_PLANE_SPAN_MAX	1023
-/** The number of bits in the low half when a is split for muldiv, so every product and sum stays under 2^57. */
-#define FIX16_SCREEN_PLANE_SPLIT	13
+/** The parabola C0 - (C1 - C2 d) d, in units of 2^-29, within 1.02 % of 1 / d for d from 1/2 to 1, the least a
+ * parabola can reach there: 420 / 99, 576 / 99 and 256 / 99. */
+#define FIX16_SCREEN_PLANE_GUESS_C0	2277627616U
+#define FIX16_SCREEN_PLANE_GUESS_C1	3123603587U	/**< 576 / 99, in units of 2^-29 */
+#define FIX16_SCREEN_PLANE_GUESS_C2	1388268261U	/**< 256 / 99, in units of 2^-29 */
+/** The 2 of Newton's step for a reciprocal, in units of 2^-29. */
+#define FIX16_SCREEN_PLANE_TWO_29	0x40000000U
+/** The 2 of Newton's step for a reciprocal, in units of 2^-30. */
+#define FIX16_SCREEN_PLANE_TWO_30	0x80000000U
 #define FIX16_SCREEN_PLANE_ONE_SHIFT	16	/**< fix16's 1.0 */
 
 /// The ramp's value at the screen's first dot of its first line and its steps, all fix16.
@@ -67,8 +76,29 @@ typedef struct fix16_screen_ramp {
 	fix16_t dot;
 } fix16_screen_ramp_t;
 
-/// n a / s rounded to the nearest whole number, a half up, for n <= s < 2^43 and a < 2^26: a is split in two
-/// halves of 13 bits, so every product and sum stays under 2^57.
+/// The high word of a product of two words, one dmulu.l.
+///
+/// @param a A factor.
+/// @param b The other one.
+/// @return a * b / 2^32, rounded down.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t half = fix16_screen_plane_high_mul(1000, 0x80000000U); // 500
+/// @endcode
+static inline uint32_t
+fix16_screen_plane_high_mul(uint32_t a, uint32_t b)
+{
+	return (uint32_t)(((uint64_t)a * b) >> 32);
+}
+
+/// n a / s rounded to the nearest whole number, a half up, for n <= s < 2^43 and a < 2^26.
+///
+/// By products, with no division (#927): the four of 64 bits a call took were software, 2380 cycles a ramp where this
+/// takes 552 (native emulator, 21-12-2026). s and n are shifted until s holds bit 63, which keeps n / s. From d, s's
+/// high word as a fraction, a parabola and two steps of Newton give 1 / d within 1.3 parts in 10^8 under and 2^-30
+/// over (worked out for each of the 2^31 values of d). So n / s times a comes out at most 1/16 over, which the half
+/// added covers, and at most 1.92 under, so what is left of n a + s / 2 holds s twice at most.
 ///
 /// @param n The numerator, at most s.
 /// @param a The multiplier, less than 2^26.
@@ -82,12 +112,65 @@ typedef struct fix16_screen_ramp {
 static inline uint64_t
 fix16_screen_plane_muldiv(uint64_t n, uint32_t a, uint64_t s)
 {
-	const uint64_t high = a >> FIX16_SCREEN_PLANE_SPLIT;
-	const uint64_t low = a & ((1UL << FIX16_SCREEN_PLANE_SPLIT) - 1);
-	const uint64_t q = (n * high) / s;
-	const uint64_t r = (n * high) % s;
+	uint64_t scaled_s = s;
+	uint64_t scaled_n = n;
 
-	return (q << FIX16_SCREEN_PLANE_SPLIT) + (((r << FIX16_SCREEN_PLANE_SPLIT) + n * low + s / 2) / s);
+	/* 21 zeros at the top or more, s being under 2^43. Each step is a shift by a constant, which the SH-2 has. */
+	if ((uint32_t)(scaled_s >> 32) == 0) {
+		scaled_s <<= 32;
+		scaled_n <<= 32;
+	}
+
+	if ((uint32_t)(scaled_s >> 32) < (1UL << 16)) {
+		scaled_s <<= 16;
+		scaled_n <<= 16;
+	}
+
+	if ((uint32_t)(scaled_s >> 32) < (1UL << 24)) {
+		scaled_s <<= 8;
+		scaled_n <<= 8;
+	}
+
+	if ((uint32_t)(scaled_s >> 32) < (1UL << 28)) {
+		scaled_s <<= 4;
+		scaled_n <<= 4;
+	}
+
+	if ((uint32_t)(scaled_s >> 32) < (1UL << 30)) {
+		scaled_s <<= 2;
+		scaled_n <<= 2;
+	}
+
+	if ((uint32_t)(scaled_s >> 32) < (1UL << 31)) {
+		scaled_s <<= 1;
+		scaled_n <<= 1;
+	}
+
+	const uint32_t d = (uint32_t)(scaled_s >> 32);
+	const uint32_t top = (uint32_t)(scaled_n >> 32);
+
+	uint32_t y = FIX16_SCREEN_PLANE_GUESS_C0 - fix16_screen_plane_high_mul(d,
+	    FIX16_SCREEN_PLANE_GUESS_C1 - fix16_screen_plane_high_mul(d, FIX16_SCREEN_PLANE_GUESS_C2));
+
+	/* y (2 - d y), from units of 2^-29 to 2^-30, and again in those. */
+	y = fix16_screen_plane_high_mul(y, (FIX16_SCREEN_PLANE_TWO_29 - fix16_screen_plane_high_mul(d, y)) << 2) << 2;
+	y = fix16_screen_plane_high_mul(y, (FIX16_SCREEN_PLANE_TWO_30 - fix16_screen_plane_high_mul(d, y)) << 1) << 1;
+
+	uint32_t q = fix16_screen_plane_high_mul(fix16_screen_plane_high_mul(top, y), a << 2);
+
+	/* Modulo 2^64, and the difference is under 3 s. */
+	uint64_t rest = (n * a) + (s / 2) - (q * s);
+
+	if (rest >= s) {
+		rest -= s;
+		q++;
+	}
+
+	if (rest >= s) {
+		q++;
+	}
+
+	return q;
 }
 
 /// The magnitude as an unsigned number: -2^31's is 2^31.
