@@ -1,7 +1,7 @@
 /**
  *    Name:         saroo.c
  *    Description:  The SAROO's switch between its own CD block and the console's own drive (#902), saroo.h.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -26,7 +26,8 @@
  * has it read CR1-CR4 and answer (Firm_MCU/Saturn/saturn_main.c, sirq_task()). The registers are written straight:
  * cd_block_cmd_execute() refuses a block whose CMOK is down. cd_block_on() waits for CMOK after it, bounded.
  * Without it the console run stopped in saroo_cd_block_saroo(), after track 1 had played (sdk/tests/saroo_cd 0.1.0,
- * #903). //? That the Get Status ends the stop is saroo_cd 0.1.1's console run to show. */
+ * #903); with it the call returned 0 within the field it started in, HIRQ read 0DC1 after it (CMOK up), and the file
+ * read whole from the SD (saroo_cd 0.1.1, US Model 2, a music CD, 21-12-2026, #903). */
 static void
 _cmok_raise(void)
 {
@@ -80,6 +81,6 @@ saroo_cd_block_saroo(void)
 	_cmok_raise();
 
 	/* The SAROO's block never reads FFFF, so cd_block_on() sends no CDON: it starts the block afresh and waits for its
-	 * drive. //? That a file reads from the SD after it is the console run's to show (#902's run sheet). */
+	 * drive. On the console the file read whole from the SD after it (saroo_cd 0.1.1, #903). */
 	return cd_block_on();
 }

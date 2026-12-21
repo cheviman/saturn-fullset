@@ -3,7 +3,7 @@
  *    Description:  The CD block off and on (#902): the SMPC's CDOFF holds it, CDON lets it come up from its power-on
  *                  state, and cd_block_on() waits until the block answers, its drive settles and the disc is
  *                  authenticated again, so a program can read or play right after. A SAROO's switch to the console's own drive goes through them (saroo.c).
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -33,8 +33,10 @@
 
 /* The bounds, in fields: guards against a block or a drive that never comes, not times of the hardware. The
  * signature came in 24-25 fields on the console (#280, #651): 300 is more than ten times that. The drive paused
- * 184-190 fields after CDON with an original disc (#651), and cd_auth's own bound, 900, held it. //? With an audio
- * CD, not measured (#902's run sheet). */
+ * 184-190 fields after CDON with an original disc (#651), and cd_auth's own bound, 900, held it. With a music CD the
+ * whole of cd_block_on() after CDON, Auth Device included, took 660 fields on the console, so each wait stayed inside
+ * its bound (saroo_cd 0.1.1, #903). //? How those 660 split between the signature, the drive and Auth Device is not
+ * measured. */
 #define SIGNATURE_FIELDS_MAX	300U
 #define DRIVE_FIELDS_MAX	900U
 
@@ -48,8 +50,8 @@
  * CDON got no data sector, twice, until Auth Device (E0H), and 16 after it (sdk/tests/cd_auth 0.1.1, #651); the
  * native gates the same way. The BIOS sent it at boot; cd_block_on() sends it again after a CDON. EFLS came 268-283
  * fields after it on the console with an original disc (#651): 900 is the bound, as the drive's. A SAROO's block
- * answers it at once and gates no sector on it (tpunix/SAROO, Firm_MCU/Saturn/saturn_cdc.c, auth_device()). //? How
- * long it takes with an audio CD, not measured (#902's run sheet). */
+ * answers it at once and gates no sector on it (tpunix/SAROO, Firm_MCU/Saturn/saturn_cdc.c, auth_device()). With a
+ * music CD it is inside cd_block_on()'s 660 fields (#903). //? Its own part with a music CD is not measured. */
 #define AUTH_FIELDS_MAX		900U
 
 /* The drive's status in Get Status's CR1, its high byte's low nibble (cd-block/cmd.h's CD_STATUS_*). The block's
