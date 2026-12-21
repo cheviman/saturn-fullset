@@ -4,9 +4,10 @@
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
  *                  CPU out; the hold of a command whose result is read, until it is read (#757); the parameters and
  *                  COMREG written under the take's mask (#779); and a failed CPU's lock given back (#778)
- *    Version:      0.3.3
+ *    Version:      0.4.0
  *    Created:      13-12-2026
- *    Modified:     13-12-2026
+ *    Modified:     21-12-2026 (0.4.0: smpc_smc_queue, a command sent just before the next INTBACK, #932)
+ *                  13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
  *                  14-12-2026 (0.3.0: smpc_smc_send, the hold writes the command too, #779)
  *                  14-12-2026 (0.3.1: smpc_smc_abandon, a failed CPU's lock given back, #778)
@@ -75,6 +76,7 @@
 
 #include <cpu/cache.h>
 #include <cpu/dual.h>
+#include <cpu/frt.h>
 #include <cpu/intc.h>
 
 #include <smpc/map.h>
@@ -319,4 +321,83 @@ smpc_smc_abandon(void)
 	}
 
 	cpu_intc_mask_set(level);
+}
+
+/* The commands waiting for a VBLANK-IN (smpc_smc_queue, #932). The writer's count and the handler's are each written by
+ * one side, the writer's with the handler held off, as two of this CPU's levels may queue. */
+typedef struct {
+	cpu_smpc_cmd_t command;
+	uint8_t ireg_count;
+	uint8_t iregs[SMPC_SMC_IREG_COUNT];
+} smc_queued_t;
+
+static smc_queued_t _queue[SMPC_SMC_QUEUE_COUNT];
+static volatile uint32_t _queued = 0;
+static volatile uint32_t _queue_sent = 0;
+
+/* How long the VBLANK-IN's handler waits for the command it sent to end. Every command but the clock changes, the
+ * system reset and INTBACK takes 30 to 70 us at most (ST-169-R1, tables 2.1 to 2.3, pp. 11 and 12); one that takes
+ * longer costs its field's INTBACK, which finds SF at 1 and isn't sent. */
+#define SMC_QUEUE_WAIT_US	100U
+#define US_PER_MS		1000U
+
+bool
+smpc_smc_queue(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count)
+{
+	assert(ireg_count <= SMPC_SMC_IREG_COUNT);
+
+	const uint8_t level = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
+
+	const bool room = ((_queued - _queue_sent) < SMPC_SMC_QUEUE_COUNT);
+
+	if (room) {
+		smc_queued_t * const entry = &_queue[_queued % SMPC_SMC_QUEUE_COUNT];
+
+		entry->command = command;
+		entry->ireg_count = (uint8_t)ireg_count;
+
+		for (uint32_t i = 0; i < ireg_count; i++) {
+			entry->iregs[i] = iregs[i];
+		}
+
+		_queued++;
+	}
+
+	cpu_intc_mask_set(level);
+
+	return room;
+}
+
+bool
+__smpc_smc_queued(void)
+{
+	return (_queued != _queue_sent);
+}
+
+void
+__smpc_smc_queue_send(void)
+{
+	if (_queued == _queue_sent) {
+		return;
+	}
+
+	// One try, as the INTBACK's own: this handler can't wait for the other CPU nor for a command in progress.
+	if (!smpc_smc_claim(false)) {
+		return;
+	}
+
+	const smc_queued_t * const entry = &_queue[_queue_sent % SMPC_SMC_QUEUE_COUNT];
+
+	_issue(entry->command, entry->iregs, entry->ireg_count);
+	_queue_sent++;
+
+	/* 0 with the FRT on an external clock: no wait then, and the INTBACK goes out a field later. */
+	const uint32_t wait = (cpu_frt_count_1ms_get() * SMC_QUEUE_WAIT_US) / US_PER_MS;
+	const uint16_t start = cpu_frt_count_get();
+
+	while (((*(volatile uint8_t *)SMPC(SF) & SMPC_SMC_SF_BUSY) != 0) &&
+	    ((uint16_t)(cpu_frt_count_get() - start) < wait)) {
+	}
 }

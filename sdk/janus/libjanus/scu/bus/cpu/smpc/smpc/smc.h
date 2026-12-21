@@ -116,6 +116,31 @@ typedef enum cpu_smpc_cmd {
 /// @endcode
 extern void smpc_smc_send(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
 
+/// The commands smpc_smc_queue() holds at once.
+#define SMPC_SMC_QUEUE_COUNT 4
+
+/// @brief Leaves a command for the VBLANK-IN's handler to send, before the field's INTBACK (#932): the call writes no
+/// register and doesn't wait for the SMPC.
+/// @details For a program whose peripherals are read (smpc_peripheral_init()) and that sends a command from the middle
+/// of a frame, where smpc_smc_send() would wait for an INTBACK in progress to end. One command goes out a field, in
+/// the order they were queued, at the end of the VBLANK-IN's handler and 300 us after the VBLANK-IN, which that field's
+/// handler waits for (ST-169-R1, issue timing for other commands, p. 17), with the INTBACK stopped too
+/// (smpc_peripheral_intback_enable()). Without smpc_peripheral_init() nothing sends them.
+/// @chip none in the call; SMPC (SF, IREG, COMREG) at the VBLANK-IN
+///
+/// @param command The command.
+/// @param iregs Its parameters, IREG0 first, copied in the call, or NULL with @p ireg_count 0.
+/// @param ireg_count How many, at most @ref SMPC_SMC_IREG_COUNT.
+/// @return true when it was queued, false with @ref SMPC_SMC_QUEUE_COUNT waiting already.
+///
+/// ### Example
+/// @code{.c}
+/// if (!smpc_smc_queue(SMPC_SMC_SNDON, NULL, 0)) { // the sound CPU on at the next V-blank-in
+/// 	// four commands wait already
+/// }
+/// @endcode
+extern bool smpc_smc_queue(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
+
 /// @brief Sends a command whose result the caller reads, as smpc_smc_send() does, and keeps the lock until
 /// smpc_smc_release(), so that neither Janus's VBLANK-IN INTBACK nor the other CPU's command can take SF between the
 /// command's end and the read of its result (#757). The SMPC writes a command's code to OREG31 when it begins one
