@@ -1,10 +1,10 @@
 /**
  *    Name:         fs_load.c
- *    Description:  fs_load(), fs_load_size() and fs_load_status_name() (fs_load.h): a packed file (fs_pack.h) read
- *                  from the disc with cdfs and unpacked with libbcl's decoder of FS_PACK_FORMAT (#34).
- *    Version:      0.2.0
+ *    Description:  fs_load(), fs_unpack(), fs_load_size() and fs_load_status_name() (fs_load.h): a packed file
+ *                  (fs_pack.h) read from the disc with cdfs and unpacked with libbcl's decoder of FS_PACK_FORMAT (#34).
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     10-12-2026 (0.3.0: fs_unpack(), what fs_load() does once the file is read, #682)
  *    Author:       Sebastian Toyos
  */
 
@@ -132,36 +132,55 @@ fs_load(const char *path, void *destination, size_t destination_size, size_t *si
 		return FS_LOAD_NO_MEMORY;
 	}
 
-	uint32_t unpacked_size = 0;
-	const uint8_t * const stream = file + FS_PACK_HEADER_SIZE;
-	const uint32_t stream_size = entry.size - FS_PACK_HEADER_SIZE;
-
 	if (cd_block_sectors_read(entry.starting_fad, file, entry.size) != 0) {
 		status = FS_LOAD_READ_FAILED;
-	} else if ((status = _header_check(file, entry.size, &unpacked_size)) != FS_LOAD_OK) {
-		// status says which.
-	} else if (unpacked_size > destination_size) {
-		status = FS_LOAD_DESTINATION_TOO_SMALL;
-	} else if (_crc(stream, stream_size) != file[FS_PACK_OFFSET_CRC]) {
-		status = FS_LOAD_BROKEN;
 	} else {
-		// The bound is the header's size, not the destination's: a stream that would give more is refused
-		// (-1) rather than allowed to fill the rest of the destination.
-		const int32_t written = cd_block_service_wanted() ?
-		    UNPACK_SERVICE(stream, destination, stream_size, unpacked_size) :
-		    UNPACK(stream, destination, stream_size, unpacked_size);
-
-		if (written < 0) {
-			status = FS_LOAD_BROKEN;
-		} else if ((uint32_t)written != unpacked_size) {
-			status = FS_LOAD_SIZE_MISMATCH;
-		} else if (size != NULL) {
-			*size = (size_t)written;
-		}
+		status = fs_unpack(file, entry.size, destination, destination_size, size);
 	}
 
 	free(file);
 	return status;
+}
+
+fs_load_status_t
+fs_unpack(const void *file, size_t file_size, void *destination, size_t destination_size, size_t *size)
+{
+	if (file_size < FS_PACK_HEADER_SIZE) {
+		return FS_LOAD_NOT_PACKED;
+	}
+
+	const uint8_t * const header = file;
+	const uint8_t * const stream = header + FS_PACK_HEADER_SIZE;
+	const uint32_t stream_size = file_size - FS_PACK_HEADER_SIZE;
+	uint32_t unpacked_size = 0;
+	fs_load_status_t status;
+
+	if ((status = _header_check(header, file_size, &unpacked_size)) != FS_LOAD_OK) {
+		return status;
+	}
+	if (unpacked_size > destination_size) {
+		return FS_LOAD_DESTINATION_TOO_SMALL;
+	}
+	if (_crc(stream, stream_size) != header[FS_PACK_OFFSET_CRC]) {
+		return FS_LOAD_BROKEN;
+	}
+
+	// The bound is the header's size, not the destination's: a stream that would give more is refused (-1) rather
+	// than allowed to fill the rest of the destination.
+	const int32_t written = cd_block_service_wanted() ?
+	    UNPACK_SERVICE(stream, destination, stream_size, unpacked_size) :
+	    UNPACK(stream, destination, stream_size, unpacked_size);
+
+	if (written < 0) {
+		return FS_LOAD_BROKEN;
+	}
+	if ((uint32_t)written != unpacked_size) {
+		return FS_LOAD_SIZE_MISMATCH;
+	}
+	if (size != NULL) {
+		*size = (size_t)written;
+	}
+	return FS_LOAD_OK;
 }
 
 fs_load_status_t

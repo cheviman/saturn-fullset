@@ -247,6 +247,21 @@ typedef int (*cd_block_read_hook_t)(fad_t fad, void *output_buffer, uint32_t len
 extern void cd_block_read_hook_set(cd_block_read_hook_t hook);
 
 /**
+ * The hook set, or NULL: whose the drive is. The background reads (cd-block/read.h) don't start while another's hook
+ * is set (#682, Sebastian Toyos, 10-12-2026).
+ *
+ * @returns The hook cd_block_read_hook_set() set last, or NULL when the reads are the CD block's own.
+ *
+ * ### Example
+ * @code{.c}
+ * if (cd_block_read_hook_get() == NULL) {
+ * 	cd_block_read_hook_set(my_hook);
+ * }
+ * @endcode
+ */
+extern cd_block_read_hook_t cd_block_read_hook_get(void);
+
+/**
  * What a program does for a long time with what it read, such as fs_load()'s check and unpacking of a packed file,
  * may leave what reads the disc all the time without its turn for longer than it can wait: a sound that plays from
  * the disc runs out after the time of its feed, 464 ms by default (codec/stream.h). Such work calls

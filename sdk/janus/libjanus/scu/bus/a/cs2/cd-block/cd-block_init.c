@@ -349,6 +349,12 @@ cd_block_read_hook_set(cd_block_read_hook_t hook)
     _read_hook = hook;
 }
 
+cd_block_read_hook_t
+cd_block_read_hook_get(void)
+{
+    return _read_hook;
+}
+
 void
 cd_block_service_hook_set(cd_block_service_hook_t hook)
 {

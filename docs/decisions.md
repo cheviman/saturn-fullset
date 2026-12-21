@@ -12835,6 +12835,130 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   sheet's optional runs). An audio CD's track 1 can't be run on the native: it changes no disc while it runs
   (cheviman/saturn-chevoz#299).
 
+### Reading the disc in the background: steps on the master's FRT compare, a slice of sectors a frame (#682, 10-12-2026)
+
+- **What a game needs**: files read while it runs at 60 frames a second. `cd_block_sectors_read()` spins on every
+  command and sector with every interrupt masked: 668 sectors (64 KB, 300 KB and 1 MB) took 4.47 s in one frame on the
+  native (`cd_read`'s sync disc: 269 fields), about 1 ms a sector on the console (#392's SAROO run).
+- **What Janus does** (`cd-block/read.h`, `cd-block_read.c`): a read is queued (`cd_read_start()`) and taken by a
+  state machine whose every step sends a command or reads an answer and returns; the master SH-2's FRT compare B
+  (`cpu_frt_ocb_set()`) runs a few steps and sets the next look, 100 us ahead while an answer is awaited and 2 ms while
+  the drive reads. A sector's copy is the one long step, with the mask lowered to 7. At most `sectors_per_update` (3)
+  sectors are taken between two `cd_read_update()`s, once a frame: 180 a second at 60 frames. Ranges of 64 sectors,
+  the next asked for at 32 left (codec/stream.c's), one sector a 0x63 (#392), partition 22.
+- **Why the FRT and not the others**:
+  - The CD block's own interrupt (SCU external 0) never reaches the SH-2 with a SAROO (#288): it would work on a
+    drive and not on the board half the tests run on. The FRT is the SH-2's own.
+  - Steps from `cd_read_update()` alone, once a frame, would read one command's answer a frame, and a sector takes
+    three at least (Get Sector Number, 0x63, End Data Transfer): under 20 sectors a second.
+  - The slave SH-2 reading with `cd_block_sectors_read()` takes the slave from the game, and the CD block's commands
+    and HIRQ would be the two CPUs' to share: cd-block's functions hold no lock between the CPUs.
+- **The drive is one**: a sound from the disc (`codec/stream.h`) and a read refuse each other (`CD_READ_ERROR_STREAM`,
+  `CODEC_STREAM_ERROR_BUSY`), so neither cuts the other in silence; a `cd_block_sectors_read()` in the middle of a read
+  (`fs_load()`, `fopen()`) is served through the CD block's read hook: the read's sector ends, the drive stops, the
+  other read is made, and the read asks for the rest. `fs_unpack()` (libbcl) unpacks a packed file read this way.
+- **Measured on the native** (r13-base's, BIOS 1.01a (U), Windows; `py sdk/tests/cd_read.py`):
+  - bg: the workload (24,000 turns of the master and 48 squares of 32 dots) a field a frame with no read (60 frames
+    in 60 fields), and with the three files read: 273 frames in 273 fields, none missed; 668 sectors in 4.56 s, 146.4
+    a second (the sync control: 149.4, the native's 2x drive).
+  - The ticks' own time (`cd_read_stats_t.frt`): 506 and 508 us of the master a sector in two runs, 24 us a tick, 21
+    ticks and 5.2 commands a sector. The wait's turns (each 0.745 us, timed in an empty frame's wait) fell from 12,197 to 9,871 a
+    frame: 1.73 ms, 10.4% of a frame, 708 us a sector. The 200 us between the two are the interrupt's entry and exit
+    and what the ticks cost the loop around them; the turns are what the game sees.
+  - drive: the byte range (12,345 to 112,345 of F1M.BIN), the read cancelled at 200,704 bytes and the one after it, the
+    `cd_block_sectors_read()` in the middle (one yield, both files whole), the refusals both ways, and the packed file
+    against `fs_load()`: all pass. The DRIVE disc's ticks: 495 us a sector.
+  - The first run (40,000 turns, squares of 48) took two fields a frame with no read, the master's work and the VDP1's
+    list not fitting before VBLANK-IN; at 30 frames the slice gave 89 sectors a second, its 3 a frame. The header says
+    so: a game at 30 sets 6.
+- **Open**:
+  - The console: `7-682 bg`, `8-682 sync` and `9-682 drive` on the SD, beside #604's batch 2 (bg needs #604's change to
+    run a frame a field). Its screen gives the frames, the fields, the rate and the ticks' time a sector.
+  - //? The answer's look every 100 us against the native's answer in 333 us makes some 3 ticks a command that find
+    nothing; the console's answer time isn't measured. Its run says how many ticks a sector it takes.
+  - The copy by the CPU: an SH-2 DMAC copy (`cd_block_transfer_data_dmac()`'s) would free the master during it.
+  - Linux (WSL): the libraries and the three discs built, each program (A.BIN) identical to Windows' by sha256; not
+    run there. macOS: not built.
+
+### The background read takes sectors in the frame's free time, in a window cd_read_idle() opens (#715, 20-12-2026)
+
+- **What the console said** (12-12-2026, US Model 2 with the SAROO, `7-682 bg` and `8-682 sync`): with no read the
+  workload ran 60 frames in 60 fields, the wait's turns 9,045 at least and 9,116 on average; with the reads, 224 frames
+  in 446 fields, 222 missed and never more than 2 fields a frame, while the wait's turns rose to 26,666 on average: the
+  master idled a whole field each frame. 668 sectors in 7.46 s (89 a second, the slice's 3 a frame at 30 frames), and
+  the ticks took 1,103 us of the master a sector (`frt`), against the native's 506 to 528. The sync control took 47
+  fields for its one frame (876 sectors a second: the SAROO reads faster than a drive), as it must.
+- **The cause**: the slice's 3 sectors were taken as soon as `cd_read_update()` re-armed the tick, at the frame's
+  start, before the frame's work. The screen had no turn's time, but its turns give one: a frame of two fields left
+  17,550 turns more than a frame of one, less the three sectors' 3.3 ms, so a turn is about 0.76 us, the free time
+  was about 6.9 ms and the work and the draw about 9.8 ms. 3.3 ms of copies at the start moved the work's end and the
+  VDP1 list's commit past VBLANK-IN, so every frame took two fields. On the native the same three sectors cost 1.5 ms
+  and its free time is 7.7 ms: it fit, so the native passed.
+- **Why the native disagreed** (cheviman/saturn-chevoz#268): it charges the A-bus nothing. `system_bus.cpp` says so
+  ("Not measured, so charged nothing: backup RAM, the A-bus, ...", and "//? The A-bus waits (#186): none charged"),
+  its wait table has no row for CS2, and the SH-2's bus wait returns for every area past cache-through. A sector's
+  1,024 reads of the CD block's data register are charged their instructions alone: 528 us a sector against the
+  console's 1,103. The frame's work and draw are about 1 ms short on the native as well (8.8 ms against about 9.8),
+  their split between the A-bus, the SCU's DMA (also charged nothing) and the VDP1 not known. The `drive` disc now
+  measures the A-bus: 4,096 word reads of HIRQ with every interrupt masked, beside a cached word (the loop's own
+  cost) and the same word through cache-through (the control: the native's WRAM-H row is the console's), in FRT
+  counts. On the native: the loop 6.0 cycles a read, cache-through 7.3 more, HIRQ none more.
+- **What Janus does now**: `cd_read_update()` at the frame's start closes the window and measures the frame's period
+  (the clock carried over it); `cd_read_idle()`, called once the frame's list is committed (after `vdp1_sync()`),
+  opens a window to the next frame's predicted start (the last update plus the shortest of the last
+  `CD_READ_PERIODS`, 4, periods). A sector is begun only while its take fits before the window's end: the take's cost
+  is measured from GET THEN DELETE's send to the copy's end, the largest of the last ones decayed by an eighth a take,
+  and before any is measured one sector a window. With no `cd_read_idle()` call the window opens at the update, as
+  before. A 32-bit clock carries FRC's 16 bits: a parked tick looks every 0x8000 counts so no wrap is missed.
+  `sectors_per_update` stays as a cap (3; the bg disc sets the most, 64, so the window alone limits it).
+- **The calibration**: the turn is no longer timed over a fixed count, which on the console ran past a frame. A whole
+  empty frame's wait is timed, its microseconds over its turns. The wait is one function for every caller: inlined
+  by LTO, the bg disc's calibration had a copy whose loop branched over a literal pool, and timed 0.832 us a turn
+  against the frames' 0.718 (the sync disc's copy had none). With one copy both discs give 0.7184 us.
+- **Measured on the native** (20-12-2026, chevoz 9c0e5bd, BIOS 1.01a (U), Windows; `py sdk/tests/cd_read.py`):
+  - bg: the base frames 60 in 60 fields, work 8,124 us, draw 658 us, free 7,728 us (10,757 turns); with the reads,
+    274 frames in 274 fields, none missed, 668 sectors in 4.58 s, 145.9 a second; 273 windows, a take's cost 693 us,
+    the ticks 507 us of the master a sector; the free time fell 1.57 ms a frame, 646 us a sector.
+  - sync: 269 fields for its one frame, 149.3 sectors a second. drive: all its checks pass, 358 windows.
+- **The console's run of these discs** (21-12-2026, US Model 2 with the SAROO, build `715-e10956f`, photos):
+  - bg: the base frames 60 in 60 fields, a turn 756 ns, free 6,825 us, work 8,981 us, draw 669 us. With the reads,
+    441 frames in 441 fields, none missed: the window kept the frame. But 668 sectors took 7.37 s, 90 a second, under
+    the check's 120 (80% of a 2x drive): FAIL at main.c:459. A take's cost 1,066 us, the ticks 1,160 us of the master
+    a sector, 440 windows, 403 updates that found the reads waiting for a window, 1,950 ticks, 1,571 commands.
+  - sync: 47 fields for its one frame, 874 sectors a second, PASS. drive: PASS. Its probe, 4,096 reads at 26.87 MHz:
+    the loop 3,081 counts, cache-through 6,709, HIRQ 11,600, so a cache-through read costs 263 ns (7.1 cycles) more
+    than the loop's cached one and a read of the CD block's HIRQ 619 ns (16.6 cycles) more. The native: 7.3 cycles
+    and none. The A-bus read the native doesn't charge (cheviman/saturn-chevoz#268) is 16.6 cycles on the console.
+- **Why bg took so few**: 6.8 ms free held about 5 takes of 1.07 ms, and the windows took 1.5 a frame. Ticks were
+  lost. A window that takes sectors starts with a tick and a count, and each sector takes a tick and a command for
+  GET THEN DELETE and another for END DATA TRANSFER; an update that finds the reads parked re-arms them, one tick
+  more. The 668 sectors' 1,336 ticks, the 440 windows' first ticks and the 403 parked updates' ticks come to 2,179
+  at least; the screen has 1,950. The program's calls (`cd_read_update`, `cd_read_idle`, `cd_read_start`) set the
+  compare 16 counts ahead (`ARM_MIN_TICKS`, 128 cycles), and a compare written once FRC has reached it matches a turn
+  later, 19.5 ms. Until then nothing ticks, and the next update doesn't re-arm: the reads aren't parked. The native,
+  with the margin at 2 so that every arm the program makes is late, gives the console's figures: 82 sectors a second
+  (the console 90), 2.30 commands a sector (2.35), FAIL at main.c:459 and no frame missed. //? How long the console
+  takes from FRC's read to OCRB's write isn't measured: about 30 instructions and 4 of the FRT's registers lie between
+  them, and `_arm` runs once or twice a frame, so its lines may be out of the cache.
+- **What Janus does now** (21-12-2026): `_arm()` reads OCRB's low byte back once it is written (a read of the same
+  address waits for the write to land, SH7604 7.11.2), then FRC again; if FRC has reached the compare, the compare is
+  written again twice as far ahead and counted (`stats.late`, on the screen). The native with the margin at 2: late
+  688, and the figures the native had at 16 before (146.4 sectors a second, 2,639 commands, 71 updates waiting). At
+  16: late 1 on bg and 6 on drive (the native too writes one late now and then), and the three discs pass (bg 273
+  frames in 273 fields, 146.4 a second; sync 269 fields, 149.3 a second; drive every check).
+- **The console's run of the fix** (21-12-2026, US Model 2 with the SAROO, build `715-c646b46`, photos), all three PASS:
+  - bg: the base frames 60 in 60 fields, the same turn, free time, work and draw as before. With the reads, 145
+    frames in 145 fields, none missed; 668 sectors in 2.42 s, 275 a second (90 before): 1.8 times a 2x drive's 150,
+    since the SAROO gives faster than a drive. 4.6 sectors a window in 144 windows, a take 1,052 us, the ticks
+    1,155 us of the master a sector; the frame's free time fell from 9,027 turns to 1,702 on average (5.5 of its
+    6.8 ms read), 950 at the least. **late 274**: about two a frame, the update's and the idle's, so most arms the
+    program makes are written after FRC has passed them on the console (the native: 1).
+  - sync: 47 fields for its one frame, 872 sectors a second, its stats 0, as before.
+  - drive: every check, late 22, the cancel at 202,752 bytes (the native 200,704); the probe as before, HIRQ 619 ns
+    and cache-through 263 ns a read past the loop.
+- **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console);
+  `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

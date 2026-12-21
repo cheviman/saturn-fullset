@@ -192,6 +192,7 @@ LIB_SRCS+= \
 	scu/bus/a/cs2/cd-block/cd-block_execute.c \
 	scu/bus/a/cs2/cd-block/cd-block_init.c \
 	scu/bus/a/cs2/cd-block/cd-block_power.c \
+	scu/bus/a/cs2/cd-block/cd-block_read.c \
 	scu/bus/a/cs2/saroo/saroo.c \
 	\
 	scu/bus/b/scsp/scsp_feed.c \
@@ -383,7 +384,8 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./scu/bus/a/cs2/cd-block/:cd-block.h:janus/ \
-	./scu/bus/a/cs2/cd-block/cd-block/:cmd.h:janus/cd-block/
+	./scu/bus/a/cs2/cd-block/cd-block/:cmd.h:janus/cd-block/ \
+	./scu/bus/a/cs2/cd-block/cd-block/:read.h:janus/cd-block/
 
 INSTALL_HEADER_FILES+= \
 	./scu/bus/a/cs2/saroo/:saroo.h:janus/
