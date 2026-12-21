@@ -14912,3 +14912,35 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Decided in the session:** issues are transferred before the filter, so the messages' `#N` are rewritten by split_cite with the real numbers; `git filter-repo` needs `--no-ff`, or the history loses one side of merge 09c63057; a closing keyword whose target was open would have become "for" (none was); the 22 citations of fullset commits that chevoz doesn't keep stay until #661's commit map rewrites them. 296 issues went to chevoz, 13 to recomp, 5 to bios, 8 to saroo-clone and 3 to link; the old URLs redirect.
   - **Measured:** the fullset side builds 689 programs on Windows and on Linux, identical on both and to 37543d05's own 689 (the 695 of round s16 counted six stale A.BIN files, corrected above); chevoz's ctest 85 of 85; the window build, `sources_test.py` and `emu_licenses_test.py` pass on Windows. Outside emu/ the two commits change only what moving the two folders asks for (`.gitmodules`, the workflows' submodules, the packaging's paths, the docs' links).
   - **Not run:** CI (Actions are out of minutes until the repository is public, #664; the workflows check out the emu submodule, which needs saturn-chevoz public or a token); macOS; the console. saturn-chevoz holds another session's branch `claude/vdp1-timing-207` (49a953ab), on chevoz's first history; main already has #524's committed work.
+
+### The VDP1's manual erase is the display bank's, in the next field (cheviman/saturn-chevoz#161, 21-12-2026)
+
+- **What was wrong.** The native took FBCR written with FCM 1, FCT 0 (manual erase) as a flag that the next drawing's
+  start (a PTMR write, or the change's PTM 10B start) spent erasing the bank about to be drawn. ST-013-R3 4.2: p.38's
+  table "Manual mode (erase): Erase in next field"; p.39 Erase (Manual Mode): "Erase/write of the display frame buffer
+  is performed in the next specified field", no change; Table 4.3(a) shows the bank displayed in that field as "Display
+  and erase/write", the other "Draw". So a list started between the erase's write and the change wiped what the CPU had
+  written into the bank drawn.
+- **How it showed.** sdk/samples/blend (#79) writes into the bank drawn from the render callback; it waited one extra
+  field (vdp2_tvmd_vblank_in_next_wait) marked //? with this issue. Since #554/#212 moved the change past V-Blank-OUT,
+  the sample without that wait already passes `blend_sample.py` on the native before #161 too (start, down, down-right):
+  the wait no longer hid anything there, the erase's bank was right by luck of order (the next list started after the
+  change).
+- **What changed.** The FBCR write hook arms vdp1EraseDisplayManual, not vdp1EraseManual (which stays VBE's);
+  latchChange at V-Blank-OUT takes it with FCM 1 and FCT 0 still in FBCR (_eraseDue); plot() at the change makes it
+  _eraseField; the next field change erases the display bank (_eraseDisplay -> _eraseFill on _fbDisplay) before any bank
+  change. The field shows the bank as it was; the next one shows it erased, or gets it handed to drawing erased. Save
+  state 43. _plotWhole (rigs without the system clock) does the same by frames.
+  - `//?` FCM 1 FCT 0 left in FBCR without a new write is read as not erasing again (Table 4.3(a)'s 20 frames/sec rows
+    leave the setting blank in the field between change and erase): not measured. EWDR/EWLR/EWRR read when the field
+    ends: not measured. Double-density interlace not looked at.
+- **Checked:** chevoz `tests/vdp1/manual_erase.cpp` (14 checks: erase shows the old bank in the next field and the
+  erased bank in the one after, the area only; a drawing started in the erase's blank keeps the CPU's bank; erase then
+  change hands the erased bank to drawing; change alone erases nothing). Control: the same test on 1d14c11's core fails
+  4 (the display bank's erase, both checks of the drawing started in the erase's blank, the bank handed back after erase
+  and change). chevoz ctest 81 of 81 on Windows. `blend_sample.py` with the sample without the wait: PASS on both
+  headlesses; `vdp1_change.py`, `clock_change.py` and their controls give the same on both.
+- **The SDK discs:** every disc of the reference tree (691, 1200 frames, US BIOS 1.01a), chevoz 1d14c11 against
+  ead5fbff: 691 of 691 frame-hash lists identical. Janus's fixed and capped variable modes write FCM alone, the change
+  in the next V blank, and start the next list after it, so the bank erased is the same one either way.
+- **Not run:** the console (pp.38-39 are the reference), Linux, macOS, the games A/B.
