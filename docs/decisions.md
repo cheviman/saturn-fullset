@@ -8513,7 +8513,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   on a read and the host's command on a write, sent whole at CR4's write (the library takes the four words at once:
   `//?` the SH-1 can't see CR1-CR3 before it), the data register and the data port at 25818000H the interface chip's
   FIFO (`CDBLOCK_DEVICE_TIMING`). `//?` An empty FIFO gives 0 and a full one drops the word: the A-bus wait is not
-  modelled. The interface chip's other host registers are plain storage (`//?`).
+  modelled. (Since cheviman/saturn-chevoz#308 a data port access waits for the word DREQ1's unit brings: see that
+  entry, at the end.) The interface chip's other host registers are plain storage (`//?`).
 - **The interrupt**: SCU external 0 while (flags & mask), raised at the high-level block's moments: a host write to
   HIRQ or its mask, and after a run in which the SH-1 wrote HIRQ (the library's `CDBLOCK_LOG_HOST_FLAGS` log).
 - **Time**: the board runs its share of each scheduler segment (`advancePeripherals`, beside `cdTick`) at
@@ -15145,3 +15146,31 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   out (the old silent rule: 2 checks; `dreq_states` out of the word's time: 6; the sector's words at one instant: the
   new test and the pace and cost tests). No save state field changes. Not measured: a console, Linux, macOS, any disc
   with `--cdblock-firmware` (the games run the high-level CD block).
+
+### The CD block board's DREQ1 units take the bus 5 states after the request, and the data port waits for them (cheviman/saturn-chevoz#308, 21-12-2026)
+
+- **What was wrong.** With device timing the board moved DMA channel 1's units at the interface chip's request: the
+  words reached the transfer FIFO, and the units took the SH-1's bus, at once. srg320's captures show SDACK1 13
+  samples at 40 MHz (6.5 states at 20 MHz) after SDREQ1, then words 4 samples apart (`emu`'s
+  `docs/srg320-captures.md`, "Data transfer to the host"). DREQ0's units were moved by 5 states in round emu-r17
+  (cheviman/saturn-chevoz#236); DREQ1's were left, because delayed alone they empty the 6-word FIFO and the host read
+  0 there instead of waiting as the A-bus does on AWAIT.
+- **What changed.** With the clock, a DREQ1 request's unit takes the bus `Sh7034::dreq_states` (5) after it: one DMAC
+  samples both DREQs, and the one SDREQ1 capture lies inside DREQ0's spread, the rest taken as the CPU's bus cycle
+  under way (#236's choice). While the request holds, the next unit follows on the bus; a word toward the host
+  enters the FIFO as its unit ends and counts in it while on its way. The library gives `cdblock_host_fifo_due`, the
+  cycle the FIFO next changes, and `CdBoard` runs the board to it while a data port read finds the FIFO empty or a
+  write finds it full. With nothing on its way a read still gives 0. A unit in the model is 2 states, as the
+  captures' 4 samples a word.
+  - `//?` The SH-2 is not held for that wait: a host access does not know the board's cycle it falls at
+    (cheviman/saturn-chevoz#313).
+  - `//?` In cycle-steal mode the CPU's bus cycle between two units of a held request is not modelled.
+- **A save state changes**: the interface's next unit, the end of the unit in flight and its word. chevoz's
+  `STATE_VERSION` 46.
+- **Checked:** `third_party/cdblock/tests/emulator/timing.cpp`'s "FIFO's DREQ1 units on the clock" fails with the 5
+  states taken out (20 checks); `tests/cd/host_board.cpp` 0.1.1 reads two words from an empty FIFO with channel 1
+  armed (1234 5678), fails without the wait (0 0), and has the read with nothing on its way giving 0 as its control.
+  Windows, MSVC 19.50, Release: ctest 89 of 89, `test_cdblock_board` 20,394 assertions, 0 failed. The SDK's
+  `samples/asset` disc, 1,300 frames (BIOS 1.01a U), gives the same 1,300 frame hashes as round emu-r17's headless,
+  with the high-level CD block and with `--cdblock-firmware` (a CDB105 image).
+  - **Not measured:** a console; Linux; macOS; the games with `--cdblock-firmware`.
