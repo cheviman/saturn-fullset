@@ -1508,6 +1508,53 @@ saturn_add_disc(mygame
 )
 ```
 
+A game whose disc can't ship whole (a port of an arcade game carries none of the ROM's data) ships a disc maker, a
+program of the PC that finishes the disc on the player's computer from the player's own files (#918). The files the
+maker writes are `FILES` named again in `PLAYER_FILES`, and the target `<name>_kit` builds `<name>.kit` beside the
+disc with none of them there: `cd/`, the disc folder without them, `IP.BIN` in it; `audio/`, the audio tracks'
+sources; and `image.txt`, what else the image step takes (`ISO9660_FULL_NAMES`, the player's files, the tracks;
+`satdisc_iso.h` says its lines). No ROM set is needed to build it, so a CI job or a release builds it.
+
+```cmake
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES data/LEVELS.DAT "${CMAKE_CURRENT_BINARY_DIR}/rom/SPRITES.BIN"
+	PLAYER_FILES SPRITES.BIN
+)
+```
+
+```
+cmake --build --preset saturn --target mygame_kit
+```
+
+The maker compiles the image step in. The install's `share/janus/disc` holds `satdisc_iso.c` and `satdisc_iso.h`
+(MIT, [`../tools/disc`](../tools/disc) in this repository), and `find_package(Janus COMPONENTS disc)`, in a project
+built with the PC's own compiler (MSVC, GCC or Clang; no Saturn toolchain), names that folder `SATURN_DISC_SOURCES`:
+
+```cmake
+find_package(Janus REQUIRED COMPONENTS disc)
+add_executable(mygame_maker maker.c "${SATURN_DISC_SOURCES}/satdisc_iso.c")
+target_include_directories(mygame_maker PRIVATE "${SATURN_DISC_SOURCES}")
+```
+
+The maker writes the player's files into the kit's `cd/`, or into a copy of it, and calls
+`satdisc_kit_image(kit, cd_dir, date, out, "mygame", error, sizeof error)` (`cd_dir` NULL for the kit's own `cd/`):
+it writes `out/mygame.iso`, the audio tracks in `out/mygame.audio/` and `out/mygame.cue`, the files `mygame_disc`
+writes, byte for byte when both are dated the same (`satdisc_iso_date` gives `SOURCE_DATE_EPOCH`, or the fallback
+the maker passes). It refuses a kit whose player's file isn't there, naming it, and a kit line its sources don't
+know, so a newer Janus's kit isn't made into another image. `satdisc_track_file` and `satdisc_cue_file` are satdisc's
+`track` and `cue` commands, for a maker that puts the image together its own way. The check,
+[`tests/disc_kit`](tests/disc_kit), builds against an installed Janus a disc with two player's files, full names, a
+folder, a packed file and two audio tracks; then its kit with the player's files absent, and the maker from the
+installed sources. The maker's image, tracks and cue must be the build's byte for byte; its controls, the kit without
+one of the files and with one byte of one changed, must fail:
+
+```
+python3 sdk/tests/disc_kit.py --janus <folder>
+python3 sdk/tests/disc_kit.py --janus <folder> --control missing
+python3 sdk/tests/disc_kit.py --janus <folder> --control changed
+```
+
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
 layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders
