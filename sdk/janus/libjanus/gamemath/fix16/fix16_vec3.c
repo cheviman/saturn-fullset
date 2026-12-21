@@ -196,36 +196,61 @@ fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1)
  * over 2^16, which the high word's low half and the low word's high half give (xtrct), after adding the rounding:
  * VEC3_CROSS_ROUND, half a step, less one unit for a negative difference, so that a tie at -k.5 goes to -(k + 1)
  * as k.5 goes to k + 1 and the cross product stays antisymmetric, v1 x v0 = -(v0 x v1), to the step. The result
- * fits fix16 when the rounded high word is in [-2^15, 2^15), which one add and one unsigned compare tell (a shift
+ * fits fix16 when the rounded high word is in [-2^15, 2^15), its low half's sign extended being itself (exts.w; a shift
  * of 15 is a libgcc call on the SH-2, which shifts only by 1, 2, 8 and 16); past it the component is fix16's
  * largest or its most negative, so a cross product too large keeps each component's sign.
  *
  * The result must not be v0 or v1, as the __restrict says: libyaul's, as GCC built it (-O2, 30-11-2026), wrote
  * result->x before it read v0->x and v1->x, so a shared result never worked, and #338 does not start promising it. */
 #define VEC3_CROSS_ROUND                0x00008000UL
-#define VEC3_CROSS_FIT_BIAS             0x00008000UL
-#define VEC3_CROSS_FIT_LIMIT            0x00010000UL
+/* -VEC3_CROSS_ROUND in 64 bits, for subc to take away. */
+#define VEC3_CROSS_ROUND_MINUS_LOW      (0UL - VEC3_CROSS_ROUND)
+#define VEC3_CROSS_ROUND_MINUS_HIGH     0xFFFFFFFFUL
 #define VEC3_CROSS_COMPONENT_MAX        ((fix16_t)INT32_MAX)
 #define VEC3_CROSS_COMPONENT_MIN        ((fix16_t)INT32_MIN)
 
 static inline fix16_t __always_inline
 _vec3_cross_rounded(fix16_t a, fix16_t d, fix16_t b, fix16_t c)
 {
-    /* Two 32 x 32 signed products, dmuls.l on the SH-2, and their exact 64-bit difference (clrt, subc). */
-    const int64_t difference = ((int64_t)a * (int64_t)d) - ((int64_t)b * (int64_t)c);
+    __register uint32_t high;
+    __register uint32_t low;
+    __register uint32_t other;
 
-    /* The difference's sign word is 0 or -1, so the bias is half a step, or half a step less one unit. */
-    const int64_t rounded = difference + (int64_t)(VEC3_CROSS_ROUND + (uint32_t)(difference >> 63));
+    /* The two 32 x 32 signed products and their exact 64-bit difference (clrt, subc). Then the rounding (#927):
+     * shll puts the difference's sign in T, and taking away -VEC3_CROSS_ROUND, as 64 bits, and T adds half a step, or
+     * half a step less one unit, in the two subc that carry it. GCC's own way there was a mask of the sign, an add and
+     * two addc, 8 instructions for 4. */
+    __declare_asm("\tdmuls.l %[a], %[d]\n"
+                  "\tclrt\n"
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[low]\n"
+                  "\tdmuls.l %[b], %[c]\n"
+                  "\tsts macl, %[other]\n"
+                  "\tsubc %[other], %[low]\n"
+                  "\tsts mach, %[other]\n"
+                  "\tsubc %[other], %[high]\n"
+                  "\tmov %[high], %[other]\n"
+                  "\tshll %[other]\n"
+                  "\tsubc %[round_low], %[low]\n"
+                  "\tsubc %[round_high], %[high]\n"
+                  : [high] "=&r" (high),
+                    [low] "=&r" (low),
+                    [other] "=&r" (other)
+                  : [a] "r" (a),
+                    [d] "r" (d),
+                    [b] "r" (b),
+                    [c] "r" (c),
+                    [round_low] "r" (VEC3_CROSS_ROUND_MINUS_LOW),
+                    [round_high] "r" (VEC3_CROSS_ROUND_MINUS_HIGH)
+                  : "mach", "macl", "t");
 
-    const int32_t high = (int32_t)(rounded >> 32);
-    const uint32_t low = (uint32_t)rounded;
-
-    if (((uint32_t)high + VEC3_CROSS_FIT_BIAS) >= VEC3_CROSS_FIT_LIMIT) {
-        return ((high < 0) ? VEC3_CROSS_COMPONENT_MIN : VEC3_CROSS_COMPONENT_MAX);
+    /* Seldom, so the component that fits is the one without a branch taken. */
+    if (__builtin_expect((int32_t)high != (int32_t)(int16_t)high, 0)) {
+        return (((int32_t)high < 0) ? VEC3_CROSS_COMPONENT_MIN : VEC3_CROSS_COMPONENT_MAX);
     }
 
     /* rounded >> 16: the high word's low half over the low word's high half. */
-    return (fix16_t)cpu_instr_xtrct((uint32_t)high, low);
+    return (fix16_t)cpu_instr_xtrct(high, low);
 }
 
 void
