@@ -3355,9 +3355,10 @@ are picolibc's, over libjanus's `open`, `read`, `lseek` and `close`, which find 
 sectors it touches with one Play (`cd_block_bytes_read`, #911): the whole ones go straight to the caller's buffer, at
 any address, and the first when the bytes start inside it and the last go through the file's one-sector buffer,
 which keeps the last for the next `read`; before #911 each sector was a Play of its own, a seek a sector. picolibc's
-`fread` goes through its own 512-byte buffer: built without its fast-bufio option, as the toolchain is now, it takes
-each byte through `getc` and calls `read` 512 bytes at a time, so a big `fread` is still a Play a sector (#917); a
-`read` on `fileno(f)` gets the whole length in one call.
+`fread` goes through its own 512-byte buffer, built with its fast-bufio option (#917): it copies what the buffer
+holds, and hands the rest of the request to `read` whole when it is 512 bytes or more, so a big `fread` is one Play;
+a smaller rest refills the buffer with a `read` of 512 bytes. A toolchain built before #917 takes each byte through `getc` and calls `read`
+512 bytes at a time, a Play a sector.
 `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it holds,
 and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
 and keeps the names as they are in a Joliet tree, which is where `fopen` looks, so a program opens
