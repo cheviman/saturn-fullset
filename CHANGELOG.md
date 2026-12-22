@@ -12,6 +12,8 @@ with the last release's and fails on one that isn't.
 
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
+- **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new
+  project's VS Code tasks use them even when `bin/` is not on the PATH.
 - **`janus run --input <file.json>`** (#20). The run with the pad's buttons pressed at the frames the file gives.
 - **satasset: a mesh's face normals** (#618, #869). The mesh format writes `<symbol>_polygon_normals`, one a face, and
   the `mesh_t` points at them, so a converted model can be drawn with `RENDER_FLAGS_FLAT_LIGHTING` as it is. They take
@@ -127,6 +129,8 @@ with the last release's and fails on one that isn't.
   toolchain; the configurations are in `sdk/toolchain/janus-build-scripts/configs/sh2eb-elf`.
 - **gamemath: `fix16_round_int32_to()` is right at both ends of fix16** (#953). From 32767.5 up and from -32767.5 down
   the sum overflowed and it gave the other sign; now 32768 and -32768.
+- **CMake: a project under a folder with a Windows short name builds** (#20). `C:/Users/RUNNER~1` was written long in
+  some of the build's paths, and Ninja found no rule for the sound driver's binary.
 - **satasset: `song`'s `--driver` is optional** (#27). Without it the song's size isn't checked against the sound RAM
   the driver leaves.
 - **libmic3d: less than half the master SH-2's time** (#928, native emulator). demo3d's master takes 174,162 cycles a

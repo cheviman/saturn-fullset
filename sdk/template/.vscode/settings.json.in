@@ -1,9 +1,9 @@
 // Name:         .vscode/settings.json
 // Description:  Where this machine's Janus, toolchain and cmake are, for tasks.json and launch.json (#45). janus new
 //               wrote it from Janus's template; the project's .gitignore keeps it out, as CMakeUserPresets.json.
-// Version:      0.1.0
+// Version:      0.1.1
 // Created:      12-12-2026
-// Modified:     12-12-2026
+// Modified:     21-12-2026 (0.1.1: janus.cmake is the package's cmake, #20), 12-12-2026
 // Author:       Sebastian Toyos
 {
 	// The Janus this project was made with: janus (run, check) is in its bin/.
@@ -11,8 +11,8 @@
 	// The sh2eb-elf toolchain, whose bin/ has sh2eb-elf-gdb: Janus's own folder when Janus is installed into the
 	// toolchain's, as the SDK installs it; otherwise the folder SATURN_TOOLCHAIN names.
 	"janus.toolchain": "@JANUS_ROOT@",
-	// The cmake the tasks run: the one on PATH, or its full path.
-	"janus.cmake": "cmake",
+	// The cmake the tasks run: the one in Janus's bin/ (packages after 0.1.0 have it, #20), or the one on PATH.
+	"janus.cmake": "@JANUS_CMAKE@",
 	// The TCP port janus run --gdb serves on and gdb connects to, on 127.0.0.1. Any free port: the debug adapter is
 	// given the address before the server starts, so it can't be 0 (the system's pick) here.
 	"janus.gdbPort": 2345,

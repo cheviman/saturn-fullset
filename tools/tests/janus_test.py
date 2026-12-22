@@ -4,7 +4,7 @@ Name:         janus_test.py
 Description:  Tests `janus new` against a template written here, in a fake installed Janus.
 Version:      0.2.0
 Created:      18-11-2026
-Modified:     21-12-2026 (0.2.0: new --2d and run --input, #20), 13-12-2026 (0.1.1: --version names the SDK's version, read from sdk/CMakeLists.txt, #737), 26-11-2026
+Modified:     21-12-2026 (0.2.0: new --2d, run --input and @JANUS_CMAKE@, #20), 13-12-2026 (0.1.1: --version names the SDK's version, read from sdk/CMakeLists.txt, #737), 26-11-2026
 Author:       Sebastian Toyos
 
 Why a template of its own and not the SDK's: what is checked is the copy, not one template's contents.
@@ -44,6 +44,7 @@ TEMPLATE = {
 	".gitignore": b"build/\nCMakeUserPresets.json\n",
 	"sub/dir/name.txt.in": b"@JANUS_PROJECT@@JANUS_PROJECT@",
 	"roots.txt.in": b"@JANUS_ROOT@" * 64,
+	"cmake.txt.in": b"@JANUS_CMAKE@",
 }
 # What --2d puts over it (#20): two files in the place of the template's, one of them rendered, and one more.
 TEMPLATE_2D = {
@@ -108,6 +109,7 @@ def main():
 			".gitignore": TEMPLATE[".gitignore"],
 			"sub/dir/name.txt": b"my-gamemy-game",
 			"roots.txt": root_text.encode("utf-8") * 64,
+			"cmake.txt": b"cmake",
 		}
 		got = tree(work / "my-game") if (work / "my-game").is_dir() else {}
 		check(sorted(got) == sorted(expected), f"new my-game: files {sorted(got)}, expected {sorted(expected)}")
@@ -118,6 +120,15 @@ def main():
 				check(False, f"new my-game: {name} has {len(have)} bytes, expected {len(data)}; first difference at byte {first}")
 			else:
 				check(have == data, f"new my-game: {name} is {have!r}, expected {data!r}")
+
+		# The package's cmake beside janus (#20): its full path; without it, above, the one on PATH.
+		beside = root / "bin" / ("cmake" + EXE)
+		beside.write_bytes(b"")
+		r = run(janus, "new", str(work / "with-cmake"))
+		beside.unlink()
+		have = work / "with-cmake/cmake.txt"
+		check(have.is_file() and have.read_bytes() == f"{root_text}/bin/cmake{EXE}".encode("utf-8"),
+			f"new with bin/cmake: exit {r.returncode}, {have.read_bytes() if have.is_file() else 'no file'!r}")
 
 		# 1b. --2d: the template with the second one's files over it, before the folder or after it; an install
 		# without the second template makes nothing.

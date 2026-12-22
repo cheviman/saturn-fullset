@@ -1,9 +1,9 @@
 # Name:         saturn_asset.cmake
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27)
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     22-12-2026 (0.2.0: LOSS, SILENCE and LOOP, #974)
+# Modified:     22-12-2026 (0.2.1: paths keep a Windows short name, #20); 22-12-2026 (0.2.0: LOSS, SILENCE and LOOP, #974)
 # Author:       Sebastian Toyos
 
 function(saturn_add_asset name source)
@@ -18,7 +18,7 @@ function(saturn_add_asset name source)
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_asset(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
-	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 	if(NOT arg_NAME)
 		get_filename_component(arg_NAME "${_src}" NAME_WE)
 	endif()
@@ -100,13 +100,13 @@ function(saturn_add_asset name source)
 		if(NOT arg_CHARS)
 			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT ${arg_FORMAT} needs CHARS <characters file>")
 		endif()
-		get_filename_component(_chars "${arg_CHARS}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH arg_CHARS BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _chars)
 	elseif(arg_CHARS)
 		message(FATAL_ERROR "saturn_add_asset(${name}): CHARS is for FORMAT font and strings")
 	endif()
 	set(_languages "")
 	foreach(_po IN LISTS arg_LANGUAGES)
-		get_filename_component(_po "${_po}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH _po BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _po)
 		list(APPEND _languages "${_po}")
 	endforeach()
 	if(_languages AND NOT arg_FORMAT STREQUAL "strings")
@@ -125,7 +125,7 @@ function(saturn_add_asset name source)
 			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs the program's sound driver: call "
 				"saturn_add_sound_driver(${name}) first")
 		endif()
-		get_filename_component(_soundfont "${arg_SOUNDFONT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH arg_SOUNDFONT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _soundfont)
 		list(APPEND _options --soundfont "${_soundfont}")
 		# A program of the PC has no sound driver, and no sound RAM to measure the song against.
 		if(NOT _host)

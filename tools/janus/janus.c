@@ -7,7 +7,7 @@
  *                  chevoz's window (#739).
  *    Version:      0.5.0
  *    Created:      18-11-2026
- *    Modified:     21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -369,6 +369,12 @@ static int ensure_space(unsigned char **buf, size_t *cap, size_t pos, size_t nee
 	return 0;
 }
 
+#ifdef _WIN32
+#define PROGRAM_SUFFIX ".exe"
+#else
+#define PROGRAM_SUFFIX ""
+#endif
+
 static int render_in_file(const unsigned char *src, size_t len,
 	const char *project, const char *title,
 	const char *root, const char *file_label,
@@ -382,6 +388,12 @@ static int render_in_file(const unsigned char *src, size_t len,
 		fprintf(stderr, "janus: memory error\n");
 		return -1;
 	}
+
+	/* The cmake a project's editor tasks run: the package's beside janus, which an editor opened from the desktop's
+	   menu finds without the terminal's PATH (#20), or the one on PATH when Janus was installed without it. */
+	char cmake[4096];
+	int cn = snprintf(cmake, sizeof cmake, "%s/bin/cmake%s", root, PROGRAM_SUFFIX);
+	if (cn < 0 || (size_t)cn >= sizeof cmake || !path_exists(cmake)) strcpy(cmake, "cmake");
 
 	size_t oi = 0;
 	size_t i = 0;
@@ -445,6 +457,7 @@ static int render_in_file(const unsigned char *src, size_t len,
 		if (strcmp(tok, "@JANUS_PROJECT@") == 0) repl = project;
 		else if (strcmp(tok, "@JANUS_TITLE@") == 0) repl = title;
 		else if (strcmp(tok, "@JANUS_ROOT@") == 0) repl = root;
+		else if (strcmp(tok, "@JANUS_CMAKE@") == 0) repl = cmake;
 
 		if (!repl) {
 			fprintf(stderr, "janus: unknown token %s in %s\n", tok, file_label);
