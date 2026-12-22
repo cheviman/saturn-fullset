@@ -14,6 +14,11 @@ may still change between them, and each change is listed here. A stable interfac
   frame's sprites show with its own layers, not a frame ahead of them. A list still drawing at that V-blank-in is
   shown at the first one after it ends, counted by `vdp1_sync_change_late_get()`. The default,
   `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was.
+- **libjanus: an order for the background reads** (`cd-block/read.h`, #943). `cd_read_t` has `priority`
+  (`CD_READ_PRIORITY_LOW`, `_NORMAL`, `_HIGH`): the highest goes first, and those of one priority in the order they were
+  started, as before. A read under way is set aside for one of a higher priority at the end of its range, or after the
+  sector being taken if the other has `cut` set, and goes on later from where it was. A program that sets neither has
+  its reads as they were. `cd_read_t` and `cd_read_stats_t` are longer (`before`, `aside`, `held`, `behind`).
 - **libjanus: `cd_block_bytes_read()`** (#911). Reads `length` bytes from `offset` bytes past a FAD with one Play:
   the whole sectors go straight into the caller's buffer, and only a partial first sector and the last one through
   a one-sector buffer the caller gives, which holds the last sector afterwards. With a read hook (#17) set, the hook
@@ -52,6 +57,8 @@ may still change between them, and each change is listed here. A stable interfac
 - **libjanus: `cpu_cache_line_purge()` and `cpu_cache_area_purge()` take a cache-through address** (#946). Given one
   (`0x26...`) they wrote to the cache's address array and left the lines asked for in the cache; now both partitions'
   addresses purge the same lines.
+- **libjanus: a background read into sound RAM writes it in 16-bit words** (`cd-block/read.h`, #943), as the SCSP asks
+  of the main CPU: the bytes of a sector only partly the read's went there with `memcpy()`.
 
 ## 0.1.0 (20-12-2026)
 

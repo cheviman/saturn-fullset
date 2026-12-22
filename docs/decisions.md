@@ -13084,6 +13084,38 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   stand still. `bg`, `cpu` and `work` must take no starved sector.
 - **Not measured yet:** this was compiled, not run.
 
+### The background reads go by priority, and one under way is set aside at the end of its range (#943, 21-12-2026)
+
+- **The question:** `cd_read_start()`'s reads went one after another as they were started. In OutRunners' port the
+  sound's reads, up to 128 KB, hold a race's pictures for all their length, and nothing can go before them.
+- **Decided:**
+  - A read has a `priority`, a number: the queue goes from the highest, and in one priority in the order of the starts,
+    so a program that sets none has the order it had. A number and not a "behind the others" flag: a game has more than
+    two kinds (what this frame lacks, what the next seconds need, samples), and the queue is the same code.
+  - The read under way is set aside, not cancelled: it goes back into the queue, before the others of its priority,
+    its bytes kept and its state still READING, and begins again at the sector after them.
+  - It is set aside at the end of the range asked of the drive, or after a range's sectors (64) if more were on their
+    way. Stopping sooner throws away what the drive has read ahead and still pays the seek, so it is the program's to
+    ask for, by `cut` in the read that can't wait. From then on the drive is asked for nothing more for the low read.
+  - A low read has no floor: it waits for as long as higher ones are started. The program knows which of its reads may
+    wait for ever, and `stats.behind` says how long one did.
+- **Sound RAM is the DMAC's to write,** with the 68000 and the sound generator using it meanwhile. From the manuals:
+  - The SCSP orders its memory's accesses one by one, the main CPU's before the 68000's, and holds the main CPU until
+    its own is over (ST-077-R2 3.1 and 3.2, pp. 19-20).
+  - The SH-2's DMAC moves data between any two external addresses by a read cycle and a write cycle of the same bus
+    controller the CPU's go through, with the same waits (SH7604 9.3.4, pp. 254-255; 7.11.2, p. 211). A word it writes
+    is to the SCSP one the CPU writes, and cycle-steal leaves the CPU the bus between two of them.
+  - Nothing in the SCU's bulletins is against it: No. 08 is of the SCU's own DMA, between the A-bus and the B-bus.
+  - The manual asks for 16-bit accesses (3.1, p. 19). A sector only partly the read's went there through `memcpy()`,
+    which writes bytes: it goes in words now.
+  - //? No console has made these writes. `cd_read_config_set()`'s `CD_READ_COPY_CPU` is the way back.
+- **What a sector's take costs is kept apart for sound RAM.** Its writes take 18.54 cycles a word on the console (#117),
+  where work RAM's are a few, so with one figure for both the windows of one kind of read would be measured by the
+  other's: too long for work RAM, or too short for sound RAM, whose sector would end in the next frame.
+- **The check** (`sdk/tests/cd_read` 0.5.0): the disc `order`, two readers, one long, low and into sound RAM with the
+  driver running, the other short and high, and a queue of three priorities. Its control is the engine of 163e1106.
+- **Not measured yet:** this was compiled, not run.
+
 ### The variable mode can hold the VDP1's change for the program's VDP2 commit (#906, 21-12-2026)
 
 - **The question:** OutRunners' port (its game frames take one or two fields, its VDP2 picture and VDP1 list belong

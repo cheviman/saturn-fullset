@@ -3,13 +3,15 @@
  *    Description:  The background read test's discs (#682): files of 64 KB to 1 MB read in the background while a fixed
  *                  workload draws at 60 frames a second (BG), the same files read with cd_block_sectors_read() as its
  *                  control (SYNC), the same with the CPU's copy in the DMAC's place (CPU) and beside the frame's work
- *                  (WORK), reads under frames of one and two fields and frames with no idle (ALT), and what a read
- *                  does against the drive's other users (DRIVE). cd_read_test.h says what each disc does; the record
+ *                  (WORK), reads under frames of one and two fields and frames with no idle (ALT), a read that goes
+ *                  before another (ORDER), and what a read does against the drive's other users (DRIVE).
+ *                  cd_read_test.h says what each disc does; the record
  *                  in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console photo: it names the build
  *                  (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.4.0: the disc ALT; the screen shows the stats' starved, #940);
+ *    Modified:     21-12-2026 (0.5.0: the disc ORDER, #943);
+ *                  21-12-2026 (0.4.0: the disc ALT; the screen shows the stats' starved, #940);
  *                  21-12-2026 (0.3.0: the discs CPU and WORK, the read frames' work and draw, who copied the sectors
  *                  and what a sector costs the master, DRIVE's reads into each memory, #925);
  *                  21-12-2026 (0.2.0: the screen shows the stats' late, #715);
@@ -27,6 +29,7 @@
 #include <fs/cd/cdfs.h>
 #include <fs_load.h>
 #include <mm/lwram.h>
+#include <scsp/sound.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -50,6 +53,9 @@ _Static_assert(CDR_STATE_QUEUED == CD_READ_STATE_QUEUED && CDR_STATE_READING == 
     CDR_STATE_FAILED == CD_READ_STATE_FAILED, "cd_read_test.h's states are cd_read_state_t's");
 _Static_assert(CDR_STREAM_PLAYING == CODEC_STREAM_PLAYING && CDR_ERROR_STREAM == CD_READ_ERROR_STREAM &&
     CDR_ERROR_BUSY == CODEC_STREAM_ERROR_BUSY, "cd_read_test.h's values are Janus's");
+_Static_assert(CDR_PASS_SECTORS == CD_READ_RANGE_SECTORS, "PASS's bound is a range");
+_Static_assert(CDR_LOW_AT + CDR_LOW_LENGTH + 2 * sizeof(uint16_t) <= SCSP_SOUND_RAM_SIZE, "ORDER's low read ends in "
+    "sound RAM");
 _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "the stats are CDR_STATS_WORDS words");
 
 // A field of the stats as the record holds them.
@@ -60,7 +66,7 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 #ifndef CDR_TAG
 #define CDR_TAG			"?"
 #endif
-#define TITLE			"cd_read 0.4.0 (#940) " CDR_TAG
+#define TITLE			"cd_read 0.5.0 (#943) " CDR_TAG
 #ifndef CDR_EXPECT_F64
 #define CDR_EXPECT_F64		0
 #endif
@@ -72,6 +78,9 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 #endif
 #ifndef CDR_EXPECT_RANGE
 #define CDR_EXPECT_RANGE	0
+#endif
+#ifndef CDR_EXPECT_LOW
+#define CDR_EXPECT_LOW		0
 #endif
 #ifndef CDR_EXPECT_PACKED
 #define CDR_EXPECT_PACKED	0
@@ -93,6 +102,10 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 // The sound DRIVE plays: cd_load's slot and blocks.
 #define SLOT			4
 #define BLOCKS			8
+
+// Sound RAM as the SH-2 reaches it, past the cache (SCU User's Manual, Figure 1.5, "Sound Region"): read and written in
+// 16-bit words (ST-077-R2 3.1, caution (1), p. 19).
+#define SOUND_RAM(x)		((volatile uint16_t *)(0x25A00000UL + (x)))
 
 // The CD block's HIRQ, the probe's A-Bus word: a read changes nothing (cd-block-internal.h's map).
 #define PROBE_HIRQ		((const volatile uint16_t *)CD_BLOCK(0x0008))
@@ -625,6 +638,175 @@ _alt(void)
 	CHECK(_done_calls == CDR_PARTS);
 }
 
+// ---------- ORDER ----------
+
+// Two readers: the low one, straight into sound RAM, and the high one, started once a part of the low one is in.
+static void
+_order_part(uint32_t part, bool cut)
+{
+	volatile uint32_t * const words = &RECORD[CDR_W_ORDER + part * CDR_OPART_WORDS];
+	volatile uint16_t * const sound = SOUND_RAM(CDR_LOW_AT);
+	const uint32_t sound_words = (CDR_LOW_LENGTH + 1) / 2;
+	cd_read_t low = {
+		.fad = _entries[F1M].starting_fad, .offset = CDR_LOW_OFFSET, .length = CDR_LOW_LENGTH,
+		.buffer = (void *)(uintptr_t)sound, .done = _done, .priority = CD_READ_PRIORITY_LOW
+	};
+	cd_read_t high = {
+		.fad = _entries[F64].starting_fad, .offset = 0, .length = CDR_F64_SIZE, .buffer = _buf64, .done = _done,
+		.cut = cut
+	};
+	// The ticks write them while the loop below looks.
+	const volatile cd_read_t * const low_now = &low;
+	const volatile cd_read_t * const high_now = &high;
+	bool started = false;
+	bool began = false;
+	bool ended = false;
+	uint32_t started_at = 0;
+
+	memset(_buf64, 0, CDR_F64_SIZE);
+	for (int32_t i = -1; i <= (int32_t)sound_words; i++) {
+		sound[i] = CDR_LOW_GUARD;
+	}
+
+	CHECK(cd_read_start(&low) == CD_READ_OK);
+	_field_wait();
+
+	for (uint32_t frame = 0; frame < CDR_ORDER_FRAMES_MAX && !(ended && _ended(&low)); frame++) {
+		const uint32_t field = _fields;
+
+		cd_read_update();
+		if (!started && low.bytes >= CDR_HIGH_AT) {
+			// No tick between the count and the start: what the low read takes from here is what the high one waits for.
+			const uint8_t mask = cpu_intc_mask_get();
+
+			cpu_intc_mask_set(15);
+			words[CDR_OPART_FROM] = low_now->bytes;
+			CHECK(cd_read_start(&high) == CD_READ_OK);
+			cpu_intc_mask_set(mask);
+			started = true;
+			started_at = frame;
+		}
+		cd_read_idle();
+
+		// Looked at all along: the low read goes on a few commands after the high one's end.
+		while (_fields == field) {
+			if (started && !began && high_now->bytes != 0) {
+				words[CDR_OPART_BEGAN] = low_now->bytes;
+				began = true;
+			}
+			if (started && !ended && high_now->state >= CD_READ_STATE_DONE) {
+				words[CDR_OPART_ENDED] = low_now->bytes;
+				words[CDR_OPART_STATE_THEN] = low_now->state;
+				words[CDR_OPART_FRAMES] = frame - started_at + 1;
+				ended = true;
+			}
+		}
+	}
+	cd_read_update();
+
+	cd_read_stats_t stats;
+
+	cd_read_stats_get(&stats);
+	words[CDR_OPART_HELD] = stats.held;
+	words[CDR_OPART_TRANSFER] = stats.transfer;
+	words[CDR_OPART_LOW_STATE] = low.state;
+	words[CDR_OPART_HIGH_HASH] = _bytes_hash(_buf64, CDR_F64_SIZE);
+
+	// The words before and after it, and the byte beside its last one.
+	words[CDR_OPART_GUARD] = sound[-1] == CDR_LOW_GUARD && sound[sound_words] == CDR_LOW_GUARD &&
+	    (sound[sound_words - 1] & 0xFF) == (CDR_LOW_GUARD & 0xFF);
+	for (uint32_t i = 0; i < sound_words; i++) {
+		((uint16_t *)(uintptr_t)_buf300)[i] = sound[i];
+	}
+	words[CDR_OPART_LOW_HASH] = _bytes_hash(_buf300, CDR_LOW_LENGTH);
+
+	const uint32_t most = cut ? CDR_CUT_SECTORS : CDR_PASS_SECTORS;
+
+	CHECK(began && ended);
+	CHECK(words[CDR_OPART_BEGAN] - words[CDR_OPART_FROM] <= most * CDFS_SECTOR_SIZE);
+	CHECK(words[CDR_OPART_ENDED] == words[CDR_OPART_BEGAN]);
+	CHECK(words[CDR_OPART_STATE_THEN] == CD_READ_STATE_READING);
+	CHECK(high.state == CD_READ_STATE_DONE && low.state == CD_READ_STATE_DONE && low.bytes == CDR_LOW_LENGTH);
+	CHECK(words[CDR_OPART_GUARD] != 0);
+	if (CDR_EXPECT_F64 != 0 && CDR_EXPECT_LOW != 0) {
+		CHECK(words[CDR_OPART_HIGH_HASH] == CDR_EXPECT_F64 && words[CDR_OPART_LOW_HASH] == CDR_EXPECT_LOW);
+	}
+	// One that never ended is taken back: its cd_read_t goes with this call.
+	cd_read_cancel(&low);
+	cd_read_cancel(&high);
+	for (uint32_t i = 0; i < CDR_DRIVE_FRAMES_MAX && cd_read_busy(); i++) {
+		cd_read_update();
+		_field_wait();
+	}
+	cd_read_update();
+}
+
+static void
+_queue_done(cd_read_t *read __unused, void *work)
+{
+	RECORD[CDR_W_QUEUE_ORDER] = (RECORD[CDR_W_QUEUE_ORDER] << 4) | (uint32_t)(uintptr_t)work;
+}
+
+static void
+_order(void)
+{
+	static const int8_t priorities[CDR_QUEUE_READS] = {
+		CD_READ_PRIORITY_LOW, CD_READ_PRIORITY_NORMAL, CD_READ_PRIORITY_HIGH, CD_READ_PRIORITY_NORMAL
+	};
+	cd_read_config_t config = CD_READ_CONFIG_DEFAULT;
+
+	// No cap but the windows' time, as BG.
+	config.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_MAX;
+	CHECK(cd_read_config_set(&config) == CD_READ_OK);
+	_files_find();
+	// The 68000 runs its driver from sound RAM all along, as a game's.
+	scsp_sound_init();
+
+	_order_part(CDR_ORDER_CUT, true);
+	_order_part(CDR_ORDER_PASS, false);
+	CHECK(RECORD[CDR_W_ORDER + CDR_ORDER_PASS * CDR_OPART_WORDS + CDR_OPART_HELD] >
+	    RECORD[CDR_W_ORDER + CDR_ORDER_CUT * CDR_OPART_WORDS + CDR_OPART_HELD]);
+
+	// QUEUE. No tick between the first start and the last, so the four are queued before any has begun.
+	static cd_read_t reads[CDR_QUEUE_READS];
+	const uint32_t bytes = CDR_QUEUE_READS * CDR_QUEUE_LENGTH;
+
+	memset(_buf300, 0, bytes);
+	_field_wait();
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(15);
+	for (uint32_t i = 0; i < CDR_QUEUE_READS; i++) {
+		reads[i] = (cd_read_t){
+			.fad = _entries[F300].starting_fad, .offset = i * CDR_QUEUE_LENGTH, .length = CDR_QUEUE_LENGTH,
+			.buffer = _buf300 + i * CDR_QUEUE_LENGTH, .done = _queue_done, .work = (void *)(uintptr_t)(i + 1),
+			.priority = priorities[i]
+		};
+		CHECK(cd_read_start(&reads[i]) == CD_READ_OK);
+	}
+	cpu_intc_mask_set(mask);
+
+	for (uint32_t i = 0; i < CDR_ORDER_FRAMES_MAX && cd_read_busy(); i++) {
+		cd_read_update();
+		cd_read_idle();
+		_field_wait();
+	}
+	cd_read_update();
+	CHECK(RECORD[CDR_W_QUEUE_ORDER] == CDR_QUEUE_ORDER);
+
+	CHECK(cd_block_sectors_read(_entries[F300].starting_fad, _buf64, bytes) == 0);
+	RECORD[CDR_W_QUEUE_SAME] = memcmp(_buf64, _buf300, bytes) == 0;
+	CHECK(RECORD[CDR_W_QUEUE_SAME] != 0);
+
+	cd_read_stats_t stats;
+
+	cd_read_stats_get(&stats);
+	CHECK(stats.before == CDR_ORDER_BEFORE && stats.aside == CDR_ORDER_ASIDE);
+	CHECK(stats.behind != 0);
+	CHECK(_done_calls == 2 * CDR_ORDERS);
+}
+
 // ---------- DRIVE ----------
 
 // Frames of the update alone until the read has ended, and one more for its end to be told; not for ever.
@@ -903,6 +1085,8 @@ _disc_name(void)
 		return "WORK";
 	case CDR_ALT:
 		return "ALT";
+	case CDR_ORDER:
+		return "ORDER";
 	default:
 		return "DRIVE";
 	}
@@ -935,6 +1119,31 @@ _show(void)
 		    (unsigned long)words[CDR_PART_STATE], (unsigned long)words[CDR_PART_HASH],
 		    (expect == 0) ? "?" : (words[CDR_PART_HASH] == expect) ? "ok" : "BAD");
 	}
+#elif CDR_DISC == CDR_ORDER
+	static const char * const names[CDR_ORDERS] = { "CUT", "PASS" };
+	static const uint32_t most[CDR_ORDERS] = { CDR_CUT_SECTORS, CDR_PASS_SECTORS };
+
+	for (uint32_t p = 0; p < CDR_ORDERS; p++) {
+		const volatile uint32_t * const words = &RECORD[CDR_W_ORDER + p * CDR_OPART_WORDS];
+
+		dbgio_printf("%-4s low took %lu bytes, max %lu\n", names[p],
+		    (unsigned long)(words[CDR_OPART_BEGAN] - words[CDR_OPART_FROM]),
+		    (unsigned long)(most[p] * CDFS_SECTOR_SIZE));
+		dbgio_printf("  then %lu st %lu, %lu frames\n", (unsigned long)(words[CDR_OPART_ENDED] - words[CDR_OPART_BEGAN]),
+		    (unsigned long)words[CDR_OPART_STATE_THEN], (unsigned long)words[CDR_OPART_FRAMES]);
+		dbgio_printf("  held %lu us, dma to sound %lu us\n", _us(words[CDR_OPART_HELD]),
+		    _us(words[CDR_OPART_TRANSFER]));
+		dbgio_printf("  high %08lX %s low %08lX %s\n", (unsigned long)words[CDR_OPART_HIGH_HASH],
+		    (CDR_EXPECT_F64 == 0) ? "?" : (words[CDR_OPART_HIGH_HASH] == CDR_EXPECT_F64) ? "ok" : "BAD",
+		    (unsigned long)words[CDR_OPART_LOW_HASH],
+		    (CDR_EXPECT_LOW == 0) ? "?" : (words[CDR_OPART_LOW_HASH] == CDR_EXPECT_LOW) ? "ok" : "BAD");
+		dbgio_printf("  low st %lu, beside it %s\n", (unsigned long)words[CDR_OPART_LOW_STATE],
+		    (words[CDR_OPART_GUARD] != 0) ? "ok" : "BAD");
+	}
+	dbgio_printf("QUEUE %04lX, bytes %s\n", (unsigned long)RECORD[CDR_W_QUEUE_ORDER],
+	    (RECORD[CDR_W_QUEUE_SAME] != 0) ? "ok" : "BAD");
+	dbgio_printf("before %lu aside %lu behind %lu us\n", (unsigned long)CDR_STAT(before),
+	    (unsigned long)CDR_STAT(aside), _us(CDR_STAT(behind)));
 #elif CDR_DISC != CDR_DRIVE
 	const uint32_t base_frames = RECORD[CDR_W_BASE_FRAMES];
 	const uint32_t frames = RECORD[CDR_W_FRAMES];
@@ -1044,6 +1253,8 @@ main(void)
 	_drive();
 #elif CDR_DISC == CDR_ALT
 	_alt();
+#elif CDR_DISC == CDR_ORDER
+	_order();
 #else
 	_workload();
 #endif

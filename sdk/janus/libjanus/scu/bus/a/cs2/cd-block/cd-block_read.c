@@ -2,9 +2,11 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.4.0: the idle's window ends at the V blank the program waits for, whatever the last
+ *    Modified:     21-12-2026 (0.5.0: the queue goes by priority, and a read under way is set aside for one of a
+ *                  higher priority; sound RAM written in words, with a take's cost of its own, #943);
+ *                  21-12-2026 (0.4.0: the idle's window ends at the V blank the program waits for, whatever the last
  *                  frames' lengths, and goes on to the next if it still waits; a read with nothing for
  *                  CD_READ_STARVED_US has a sector with no window, #940);
  *                  21-12-2026 (0.3.0: a sector's words are moved by the SH-2's DMAC, started by a step and ended by a
@@ -32,6 +34,10 @@
  *    buffered count them: asked of the drive, copied to the buffer, and in the partition at the last look. Only this
  *    code takes sectors out of the partition and no more come than were asked for, so the partition's count says which
  *    sector comes next (codec/stream.c reads its file the same way).
+ *
+ *    A read set aside for one of a higher priority (#943) goes back to the queue with its bytes: they say which sector
+ *    of its sequence comes next when its turn comes again. The partition is emptied between two reads, so nothing of
+ *    it stays there.
  */
 
 #include <stddef.h>
@@ -46,12 +52,17 @@
 #include <cpu/intc.h>
 #include <cpu/map.h>
 
+#include <scsp/sound.h>
+
 #include <vdp-internal.h>
 
 #include "cd-block-internal.h"
 
 #define SECTOR_SIZE		CDFS_SECTOR_SIZE
 #define SECTOR_WORDS		(SECTOR_SIZE / 2)
+
+// Sound RAM's first address, without its partition (SCU User's Manual, Figure 1.5, "Sound Region").
+#define SOUND_RAM_FIRST		0x05A00000UL
 
 // The CD block's commands as cd-block_cmds.c writes them: CR1's high byte.
 #define CMD_GET_STATUS		0x00
@@ -200,6 +211,10 @@ static struct {
 	uint32_t requested;
 	uint32_t taken;
 	uint32_t buffered;
+	// What taken was when a read of a higher priority first waited for this one, and whether this one's buffer is in
+	// sound RAM.
+	uint32_t behind_from;
+	bool sound;
 	// The drive was left reading the range and nothing has taken it away.
 	bool ours;
 	// The partition wasn't as it was left: once reset, the sequence goes on from what was taken.
@@ -245,8 +260,9 @@ static struct {
 	uint32_t window_field;
 	uint32_t window_sectors;
 	// A sector's take, from its Get Then Delete's send to its copy's end: the longest of the last ones (COST_DECAY),
-	// 0 before the first; and when the one being taken was sent.
-	uint32_t cost;
+	// 0 before the first, sound RAM's apart from the others' (sound: its writes are the slowest); and when the one
+	// being taken was sent.
+	uint32_t cost[2];
 	uint32_t take_at;
 	// The ticks' time the sector being taken has had so far, from its Get Then Delete, and the FRC it is counted up to:
 	// stats.master once its End Data Transfer is answered.
@@ -512,10 +528,12 @@ _fits(void)
 		_e.window_sectors = 0;
 	}
 
-	if (_e.cost == 0) {
+	const uint32_t cost = _e.cost[_e.sound];
+
+	if (cost == 0) {
 		return _e.window_sectors == 0;
 	}
-	return left >= (int32_t)_e.cost;
+	return left >= (int32_t)cost;
 }
 
 // Nothing to do until something asks: compare B set CLOCK_TICKS ahead, or where the window goes on past a V blank, if
@@ -570,6 +588,20 @@ _append(cd_read_t **list, cd_read_t *read)
 		at = &(*at)->next;
 	}
 	read->next = NULL;
+	*at = read;
+}
+
+// Into the queue, the highest priority first: after those of its own, which were started before it, or ahead of them
+// if it has begun already and was set aside.
+static void
+_enqueue(cd_read_t *read, bool begun)
+{
+	cd_read_t **at = &_queue;
+
+	while (*at != NULL && ((*at)->priority > read->priority || (!begun && (*at)->priority == read->priority))) {
+		at = &(*at)->next;
+	}
+	read->next = *at;
 	*at = read;
 }
 
@@ -646,6 +678,51 @@ _fail(int32_t status)
 	return STEP_NOW;
 }
 
+// Whether a read of a higher priority than the one under way waits for it. One taken back has ended already, and is let
+// go at the next step: it is in the list of those to tell, so it can't go back into the queue.
+static bool
+_higher_waits(void)
+{
+	return _queue != NULL && _e.read != NULL && _e.read->state == CD_READ_STATE_READING &&
+	    _queue->priority > _e.read->priority;
+}
+
+// Whether the read under way gives the drive up now to the ones that go before it: what was asked of the drive for it
+// has been taken, it has taken a range since they began to wait (one asked with CD_READ_RANGE_LOW sectors still in the
+// partition is that much more), or one of them asked for the drive at once.
+static bool
+_gives_way(void)
+{
+	if (!_higher_waits()) {
+		return false;
+	}
+	if (_range_left() + _e.buffered == 0 || _e.taken - _e.behind_from >= CD_READ_RANGE_SECTORS) {
+		return true;
+	}
+	for (const cd_read_t *read = _queue; read != NULL && read->priority > _e.read->priority; read = read->next) {
+		if (read->cut) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The read under way set aside: back in the queue, still READING, the first of its priority. The drive is stopped if
+// it still reads for it, and the partition emptied: the sectors in it are read again when the read goes on.
+static uint32_t
+_give_way(void)
+{
+	cd_read_t * const read = _e.read;
+
+	_e.read = NULL;
+	read->wait_at = _clock();
+	read->passed = true;
+	_enqueue(read, true);
+	_stats.aside++;
+	_phase(PHASE_HALT);
+	return STEP_NOW;
+}
+
 // The next range, if the last has come whole and there are sectors after it; then the drive is asked for what hasn't
 // come of it.
 static uint32_t
@@ -669,12 +746,23 @@ _next(void)
 	if (_e.ours && _range_left() == 0) {
 		_e.ours = false;
 	}
-	if (!_e.ours && _e.requested < _e.count && _range_left() == 0 && _e.buffered <= CD_READ_RANGE_LOW) {
-		return _ask();
-	}
-	// The drive stopped before the range's end (another read took it, #682's yield), and is asked for the rest.
-	if (!_e.ours && _range_left() != 0) {
-		return _ask();
+	if (_higher_waits()) {
+		// Another read goes before this one: the drive is asked for nothing more for it, and what it was asked for is
+		// taken first, unless this one gives way at once.
+		if (!_e.ours) {
+			_e.requested = _e.taken + _e.buffered;
+		}
+		if (_gives_way()) {
+			return _give_way();
+		}
+	} else {
+		if (!_e.ours && _e.requested < _e.count && _range_left() == 0 && _e.buffered <= CD_READ_RANGE_LOW) {
+			return _ask();
+		}
+		// The drive stopped before the range's end (another read took it, #682's yield), and is asked for the rest.
+		if (!_e.ours && _range_left() != 0) {
+			return _ask();
+		}
 	}
 	// Outside the window nothing more is done, not even a look at the partition: the program's frame is the CPU's.
 	if (!_fits()) {
@@ -913,6 +1001,51 @@ _copy_cpu(void)
 	cpu_intc_mask_set(mask);
 }
 
+// Whether the address is sound RAM's.
+static bool
+_sound_ram(const void *address)
+{
+	return ((uintptr_t)address & ~CPU_ADDRESS_PARTITION_MASK) - SOUND_RAM_FIRST < SCSP_SOUND_RAM_SIZE;
+}
+
+// The read's bytes of a sector that went to _bounce, to its buffer. The SH-2 reads and writes sound RAM in 16-bit
+// units (ST-077-R2 3.1, caution (1), p. 19), which memcpy() doesn't keep to: there they go in words, with the
+// interrupts above copy_level taken meanwhile, as in _copy_cpu(), for a sector's writes take the SCSP 0.7 ms. A word
+// only half the read's, at an odd end, is written with the other byte it had, read past the cache.
+static void
+_bounce_out(uint8_t *to, const uint8_t *from, uint32_t bytes)
+{
+	if (!_sound_ram(to)) {
+		memcpy(to, from, bytes);
+		return;
+	}
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	if (_config.copy_level < mask) {
+		cpu_intc_mask_set(_config.copy_level);
+	}
+
+	for (uint32_t i = 0; i < bytes; ) {
+		const uintptr_t at = (uintptr_t)to + i;
+		volatile uint16_t * const word = (volatile uint16_t *)(at & ~(uintptr_t)1);
+		const volatile uint16_t * const had = (const volatile uint16_t *)(CPU_CACHE_THROUGH | (uintptr_t)word);
+
+		if ((at & 1) != 0) {
+			*word = (uint16_t)((*had & 0xFF00) | from[i]);
+			i++;
+		} else if (i + 1 == bytes) {
+			*word = (uint16_t)((from[i] << 8) | (*had & 0x00FF));
+			i++;
+		} else {
+			*word = (uint16_t)((from[i] << 8) | from[i + 1]);
+			i += 2;
+		}
+	}
+
+	cpu_intc_mask_set(mask);
+}
+
 // The sector is whole where its words went: the take's cost, from its command's send to here, the interrupts taken in
 // a CPU's copy included, and its bytes in the read's buffer, unless the read was taken back meanwhile. A starved read's
 // take goes beside the program's work, which makes it longer than one in the idle: it may bring the cost down, or a
@@ -922,22 +1055,23 @@ _copied(bool dma)
 {
 	cd_read_t * const read = _e.read;
 
-	const uint32_t cost = _longest(_e.cost, _clock() - _e.take_at);
-
-	if (!_e.starved_take || _e.cost == 0 || cost < _e.cost) {
-		_e.cost = cost;
-	}
-	_stats.cost = _e.cost;
-
 	if (read->state == CD_READ_STATE_READING) {
 		uint32_t head;
 		const uint32_t bytes = _sector_bytes(&head);
 
 		if (_e.words == _bounce) {
-			memcpy((uint8_t *)read->buffer + read->bytes, (const uint8_t *)_bounce + head, bytes);
+			_bounce_out((uint8_t *)read->buffer + read->bytes, (const uint8_t *)_bounce + head, bytes);
 		}
 		read->bytes += bytes;
 	}
+
+	uint32_t * const kept = &_e.cost[_e.sound];
+	const uint32_t cost = _longest(*kept, _clock() - _e.take_at);
+
+	if (!_e.starved_take || *kept == 0 || cost < *kept) {
+		*kept = cost;
+	}
+	_stats.cost = *kept;
 
 	if (dma) {
 		_stats.dma++;
@@ -1116,7 +1250,7 @@ _answered(void)
 			// It stopped with sectors of the range still to come: they are asked for again.
 			_stats.resumed++;
 			_e.ours = false;
-			return _ask();
+			return _next();
 		}
 		_e.quiet = 0;
 		_phase(PHASE_DRIVE_WAIT);
@@ -1125,6 +1259,23 @@ _answered(void)
 	default:
 		return STEP_NOW;
 	}
+}
+
+// The read has the drive, for the first time or again: how long it waited for it, where another read went first.
+static void
+_waited_for(cd_read_t *read)
+{
+	const uint32_t waited = _clock() - read->wait_at;
+
+	if (read->passed) {
+		if (waited > _stats.behind) {
+			_stats.behind = waited;
+		}
+	} else if (read->held && waited > _stats.held) {
+		_stats.held = waited;
+	}
+	read->passed = false;
+	read->held = false;
 }
 
 // One step: an answer read, or the phase's action. Returns the ticks to the next step, STEP_NOW or STEP_PARK.
@@ -1178,7 +1329,7 @@ _step(void)
 	case PHASE_IDLE:
 		if (_e.read != NULL) {
 			// After a reset that kept the read (_e.again).
-			return _ask();
+			return _next();
 		}
 		if (_queue == NULL) {
 			return STEP_PARK;
@@ -1192,8 +1343,10 @@ _step(void)
 			_e.first = read->offset / SECTOR_SIZE;
 			_e.skip = read->offset % SECTOR_SIZE;
 			_e.count = (_e.skip + read->length + SECTOR_SIZE - 1) / SECTOR_SIZE;
-			_e.requested = 0;
-			_e.taken = 0;
+			// One set aside goes on from its bytes: whole sectors, the first without its skip.
+			_e.taken = (read->bytes == 0) ? 0 : (_e.skip + read->bytes) / SECTOR_SIZE;
+			_e.requested = _e.taken;
+			_e.sound = _sound_ram(read->buffer);
 			_e.buffered = 0;
 			_e.ours = false;
 			_e.again = false;
@@ -1202,6 +1355,7 @@ _step(void)
 			_e.fed_at = _clock();
 			_e.starved = false;
 			_e.starved_take = false;
+			_waited_for(read);
 			read->state = CD_READ_STATE_READING;
 		}
 		// The partition may hold what a read taken back left in it.
@@ -1228,7 +1382,7 @@ _step(void)
 			_phase(PHASE_IDLE);
 			return STEP_NOW;
 		}
-		return _ask();
+		return _next();
 
 	case PHASE_CONNECT:
 		(void)_send(CMD_CONNECT << 8, 0, partition, 0, ESEL);
@@ -1312,6 +1466,9 @@ _step(void)
 		return _e.answer_ticks;
 
 	case PHASE_SLICE:
+		if (_gives_way()) {
+			return _give_way();
+		}
 		if (!_fits()) {
 			return STEP_PARK;
 		}
@@ -1421,7 +1578,8 @@ cd_read_config_set(const cd_read_config_t *config)
 	}
 	if (config->copy != _config.copy) {
 		// What a take costs is measured again: the other copy's says nothing of this one's.
-		_e.cost = 0;
+		_e.cost[0] = 0;
+		_e.cost[1] = 0;
 	}
 	_config = *config;
 	_e.budget = _config.sectors_per_update;
@@ -1474,7 +1632,29 @@ cd_read_start(cd_read_t *read)
 	read->bytes = 0;
 	read->error = 0;
 	read->state = CD_READ_STATE_QUEUED;
-	_append(&_queue, read);
+	read->wait_at = _clock();
+	read->passed = false;
+
+	// The reads of a lower priority it goes before: the one under way, which holds it until it gives the drive up, and
+	// those queued. A range is counted from the first read the one under way holds.
+	read->held = _e.read != NULL && _e.read->state == CD_READ_STATE_READING &&
+	    _e.read->priority < read->priority;
+	if (read->held && !_higher_waits()) {
+		_e.behind_from = _e.taken;
+	}
+
+	bool before = read->held;
+
+	for (cd_read_t *other = _queue; other != NULL; other = other->next) {
+		if (other->priority < read->priority) {
+			other->passed = true;
+			before = true;
+		}
+	}
+	if (before) {
+		_stats.before++;
+	}
+	_enqueue(read, false);
 
 	if (_e.parked) {
 		_arm(ARM_MIN_TICKS);
@@ -1496,8 +1676,9 @@ cd_read_cancel(cd_read_t *read)
 	cpu_intc_mask_set(15);
 
 	if (read->state == CD_READ_STATE_QUEUED || read->state == CD_READ_STATE_READING) {
-		// The one being read is out of the queue already: the engine sees its state at its next command. Its buffer is
-		// the program's again once this returns, so a transfer into it goes elsewhere from here.
+		// One set aside is in the queue, though READING, and _end() takes it out. The one being read is out of it
+		// already: the engine sees its state at its next command. Its buffer is the program's again once this returns,
+		// so a transfer into it goes elsewhere from here.
 		if (_e.read == read && _e.phase == PHASE_COPY && _e.words != _bounce) {
 			_dma_aside();
 		}

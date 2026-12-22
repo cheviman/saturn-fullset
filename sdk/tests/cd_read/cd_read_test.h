@@ -2,9 +2,10 @@
  *    Name:         cd_read_test.h
  *    Description:  The background read test's numbers (#682): what each disc does, the files it reads, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_read.py. Only numbers: the script reads it too.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.4.0: the disc ALT and its parts; the stats' starved, 19 words, #940);
+ *    Modified:     21-12-2026 (0.5.0: the disc ORDER; the stats' before, aside, held and behind, 23 words, #943);
+ *                  21-12-2026 (0.4.0: the disc ALT and its parts; the stats' starved, 19 words, #940);
  *                  21-12-2026 (0.3.0: the sectors copied by the DMAC: the discs CPU, its control, and WORK; the read
  *                  frames' work and draw; the stats' dma, cpu, transfer and master, 18 words; DRIVE's reads into each
  *                  memory with their lines kept in the cache, #925);
@@ -34,6 +35,13 @@
 //    CDR_HELD_FRAMES_MAX. FULL: every frame is one field with less idle than a sector takes; F64.BIN comes by
 //    CD_READ_STARVED_US alone, a sector every fourth frame. Before #940 the window of a frame of two fields after one
 //    of one had ended before its idle: ALTERNATE and FULL stood still after a sector at most.
+//  - ORDER (#943): two readers of the drive. CUT and PASS: F1M.BIN's CDR_LOW_LENGTH bytes go straight into sound RAM at
+//    a low priority, as a game's samples, with the 68000's driver running, and once CDR_HIGH_AT of them are in F64.BIN
+//    is started before them, with cut in the first and without it in the second. F64.BIN must begin after a sector more
+//    of the low read at most in CUT, a range at most in PASS, and the low read stand still, still READING, until it has
+//    ended; then go on to its end. QUEUE: four reads of 8 KB started one after another, a low one, a normal, a high
+//    and a normal, which must end as the third, the second, the fourth and the first. Before #943 each read waited for
+//    all of those started before it.
 //  - SYNC, BG's control: the same frames, the same files read in the same frame with cd_block_sectors_read(); it must
 //    miss frames.
 //  - DRIVE: a byte range of a file, a read taken back halfway, a cd_block_sectors_read() in the middle of a read, a
@@ -47,6 +55,7 @@
 #define CDR_CPU			4
 #define CDR_WORK		5
 #define CDR_ALT			6
+#define CDR_ORDER		7
 
 // The files cd_read.py writes: bytes nothing compresses (audio_stream.py's Lcg). 64 KB, an odd size whose last
 // sector is part of one, and 999,999 bytes, the largest odd size under a MB that low work RAM's heap holds (lwram.h).
@@ -111,6 +120,34 @@
 #define CDR_FULL_FRAMES_MAX	160
 #define CDR_FULL_FRAMES_MIN	124
 
+// ORDER's parts that have two readers. CUT is the first, so that the stats' held is its wait before it is PASS's.
+#define CDR_ORDER_CUT		0
+#define CDR_ORDER_PASS		1
+#define CDR_ORDERS		2
+// The low read: from this byte of F1M.BIN, this many, 128 sectors of which the first and the last are only partly its
+// own. Its offset is even and no multiple of four, so the sectors land on words and not on longwords, and its length is
+// odd, so its last word is half its own. It goes to sound RAM from this byte, the upper half, away from the driver.
+#define CDR_LOW_OFFSET		1002
+#define CDR_LOW_LENGTH		259999
+#define CDR_LOW_AT		0x40000
+// What the words around it hold before it, and must hold after.
+#define CDR_LOW_GUARD		0xA55A
+// The low read's bytes when the high one is started, and the most sectors it may take from then to the high one's
+// first: the one under way in CUT, CD_READ_RANGE_SECTORS in PASS (main.c checks it is Janus's).
+#define CDR_HIGH_AT		16384
+#define CDR_CUT_SECTORS		1
+#define CDR_PASS_SECTORS	64
+// QUEUE's reads, their bytes, and the order they must end in, a digit a read.
+#define CDR_QUEUE_READS		4
+#define CDR_QUEUE_LENGTH	8192
+#define CDR_QUEUE_ORDER		0x3241
+// The most frames a part may take. The 160 sectors of CUT and of PASS take a 2x drive 64 and four seeks.
+#define CDR_ORDER_FRAMES_MAX	400
+// What the stats must count: a read that went first in CUT and in PASS and three in QUEUE; and one set aside in CUT and
+// in PASS (QUEUE's four are queued before the first has begun).
+#define CDR_ORDER_BEFORE	5
+#define CDR_ORDER_ASIDE		2
+
 // The record, where tests/audio_stream and cd_load have theirs: VDP2 VRAM from this offset, 32-bit words.
 #define CDR_RECORD_OFFSET	0x5E000
 #define CDR_MAGIC		0x43445244UL
@@ -122,7 +159,7 @@
 #define CDR_W_FAILED		3
 // cd_read_stats_t, in its order, at the disc's end.
 #define CDR_W_STATS		4
-#define CDR_STATS_WORDS		19
+#define CDR_STATS_WORDS		23
 // BG's and SYNC's frames: before the reads, the frames, the master's free time each frame (CDR_W_*_IDLE_*: turns of
 // the wait for the sync, min and sum), and the fields.
 #define CDR_W_BASE_FRAMES	(CDR_W_STATS + CDR_STATS_WORDS)
@@ -215,7 +252,27 @@
 #define CDR_PART_HASH		4
 #define CDR_PART_STARVED	5
 #define CDR_PART_WORDS		6
-#define CDR_RECORD_WORDS	(CDR_W_PARTS + CDR_PARTS * CDR_PART_WORDS)
+// ORDER's CUT and PASS, CDR_OPART_WORDS each: the low read's bytes when the high one was started, when it had its first
+// bytes and when it ended; the low one's state then; the frames from the high one's start to its end; the stats' held
+// after the part; the high read's hash, the low one's, its state at its end, whether the words around it are as they
+// were, and the DMAC's time for one of the low read's last sectors, into sound RAM, in the FRT's counts (the stats'
+// transfer). Then QUEUE's order, and whether its bytes are the ones a blocking read gives.
+#define CDR_W_ORDER		(CDR_W_PARTS + CDR_PARTS * CDR_PART_WORDS)
+#define CDR_OPART_FROM		0
+#define CDR_OPART_BEGAN		1
+#define CDR_OPART_ENDED		2
+#define CDR_OPART_STATE_THEN	3
+#define CDR_OPART_FRAMES	4
+#define CDR_OPART_HELD		5
+#define CDR_OPART_HIGH_HASH	6
+#define CDR_OPART_LOW_HASH	7
+#define CDR_OPART_LOW_STATE	8
+#define CDR_OPART_GUARD		9
+#define CDR_OPART_TRANSFER	10
+#define CDR_OPART_WORDS		11
+#define CDR_W_QUEUE_ORDER	(CDR_W_ORDER + CDR_ORDERS * CDR_OPART_WORDS)
+#define CDR_W_QUEUE_SAME	(CDR_W_QUEUE_ORDER + 1)
+#define CDR_RECORD_WORDS	(CDR_W_QUEUE_SAME + 1)
 #define CDR_PROBE_READS		4096
 
 // The values of Janus's enums and statuses the record holds, for cd_read.py (main.c checks they are Janus's):

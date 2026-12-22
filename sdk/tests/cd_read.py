@@ -3,9 +3,10 @@
     Name:         cd_read.py
     Description:  The background read test's script (#682): writes the files the discs read, builds
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
-    Version:      0.4.0
+    Version:      0.5.0
     Created:      10-12-2026
-    Modified:     21-12-2026 (0.4.0: the disc alt, and no starved sector in bg, cpu and work, #940);
+    Modified:     21-12-2026 (0.5.0: the disc order, a read that goes before another, #943);
+                  21-12-2026 (0.4.0: the disc alt, and no starved sector in bg, cpu and work, #940);
                   21-12-2026 (0.3.0: the discs cpu and work, who copied the sectors, the master's and the DMAC's time a
                   sector, DRIVE's reads into each memory with a cartridge in the slot, #925);
                   21-12-2026 (0.2.0: the stats' late, #715);
@@ -38,6 +39,7 @@ FRAMES = {
 	"cpu": 1800,
 	"work": 1800,
 	"alt": 2000,
+	"order": 1800,
 	"sync": 1800,
 	"drive": 2800,
 }
@@ -53,7 +55,8 @@ SOUND_RAM_SIZE = 0x80000
 
 # cd_read_stats_t's fields in their order.
 STATS = ("sectors", "done", "cancelled", "failed", "ticks", "commands", "yielded", "resumed", "read_again",
-	"slice_full", "frt", "windows", "cost", "late", "dma", "cpu", "transfer", "master", "starved")
+	"slice_full", "frt", "windows", "cost", "late", "dma", "cpu", "transfer", "master", "starved",
+	"before", "aside", "held", "behind")
 
 # The FRT's divisor of the CPU's clock as Janus starts it (cpu_init.c: cpu_frt_init(CPU_FRT_CLOCK_DIV_8)).
 FRT_DIVISOR = 8
@@ -64,8 +67,8 @@ FILE_NAMES = ("F64", "F300", "F1M")
 # The memories DRIVE reads into, in the order the record holds them (CDR_MEMORY_*).
 MEMORY_NAMES = ("high work RAM", "low work RAM", "cartridge")
 
-# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5, ALT 6.
-DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5, "alt": 6}
+# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5, ALT 6, ORDER 7.
+DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5, "alt": 6, "order": 7}
 
 # ALT's parts in the record's order (CDR_PART_*): the file each reads, the fields its frames must take, and the most
 # frames it may.
@@ -73,6 +76,13 @@ ALT_PARTS = (
 	("ALTERNATE", "F300", lambda frames: frames + frames // 2, "ALTERNATE_FRAMES_MAX"),
 	("HELD", "F64", lambda frames: 2 * frames, "HELD_FRAMES_MAX"),
 	("FULL", "F64", lambda frames: frames, "FULL_FRAMES_MAX"),
+)
+
+# ORDER's parts of two readers in the record's order (CDR_ORDER_*): the most sectors the low one may take once the high
+# one waits for it.
+ORDER_PARTS = (
+	("CUT", "CUT_SECTORS"),
+	("PASS", "PASS_SECTORS"),
 )
 
 # A 60 Hz frame in microseconds.
@@ -305,6 +315,64 @@ def check_alt(disc, h, expect):
 	return fails
 
 
+def check_order(disc, h, expect):
+	"""order: a long low read into sound RAM and a short high one started before what is left of it; and the queue's
+	order (#943)."""
+	fails = check_record(disc, h, "order") + check_copies(disc, "order")
+	held = []
+	for part, (name, most_key) in enumerate(ORDER_PARTS):
+		at = h["W_ORDER"] + part * h["OPART_WORDS"]
+
+		def p(key):
+			return disc.words[at + h[f"OPART_{key}"]]
+
+		most = h[most_key] * 2048
+		took, during = p("BEGAN") - p("FROM"), p("ENDED") - p("BEGAN")
+		held.append(p("HELD"))
+		print(f"  {name}: the low read took {took} bytes before the high one's first (at most {most}) and {during} "
+			f"during it, its state then {p('STATE_THEN')}; {p('FRAMES')} frames to the high one's end, held "
+			f"{disc.us(p('HELD')) / 1000:.1f} ms; the DMAC's transfer into sound RAM {disc.us(p('TRANSFER')):.1f} us a "
+			"sector")
+		if p("FROM") < h["HIGH_AT"] or not p("FRAMES"):
+			fails.append(f"{name}: the high read didn't start and end inside the low one")
+			continue
+		if not 0 <= took <= most:
+			fails.append(f"{name}: the low read took {took} bytes before the high one's first, not {most} at most")
+		if during:
+			fails.append(f"{name}: the low read took {during} bytes while the high one was read")
+		if p("STATE_THEN") != h["STATE_READING"]:
+			fails.append(f"{name}: the low read's state was {p('STATE_THEN')} at the high one's end, not READING")
+		if p("LOW_STATE") != h["STATE_DONE"]:
+			fails.append(f"{name}: the low read's state is {p('LOW_STATE')} at the part's end, not DONE")
+		for read, file in (("HIGH", "F64"), ("LOW", "LOW")):
+			if p(f"{read}_HASH") != expect[file]:
+				fails.append(f"{name}: the {read.lower()} read's hash {p(f'{read}_HASH'):08X}, not {expect[file]:08X}")
+		if not p("GUARD"):
+			fails.append(f"{name}: the low read wrote sound RAM beside its own bytes")
+	if not 0 < held[0] < held[1]:
+		fails.append(f"held {held[0]} counts in CUT and {held[1]} in PASS: cut must wait less")
+
+	# The last part's bytes, in the emulator's own sound RAM: nothing of the test's reads them first.
+	low = fnv(h, disc.sound_ram[h["LOW_AT"]:h["LOW_AT"] + h["LOW_LENGTH"]])
+	if low != expect["LOW"]:
+		fails.append(f"sound RAM's dump holds {low:08X}, not {expect['LOW']:08X}")
+
+	order = disc.word("W_QUEUE_ORDER")
+	print(f"  QUEUE: ended in the order {order:X}; {disc.stat('before')} reads went first, "
+		f"{disc.stat('aside')} set aside, {disc.us(disc.stat('behind')) / 1000:.1f} ms the longest behind another")
+	if order != h["QUEUE_ORDER"]:
+		fails.append(f"QUEUE: ended in the order {order:X}, not {h['QUEUE_ORDER']:X}")
+	if not disc.word("W_QUEUE_SAME"):
+		fails.append("QUEUE: its bytes aren't the ones a blocking read gives")
+	if (disc.stat("before"), disc.stat("aside")) != (h["ORDER_BEFORE"], h["ORDER_ASIDE"]):
+		fails.append(f"the stats' before and aside {disc.stat('before')} and {disc.stat('aside')}, not "
+			f"{h['ORDER_BEFORE']} and {h['ORDER_ASIDE']}")
+	if not disc.stat("behind"):
+		fails.append("the stats' behind is 0: the low reads waited for nothing")
+	_print_stats(disc, h)
+	return fails
+
+
 def check_sync(disc, h, expect):
 	fails = check_record(disc, h, "sync")
 	if disc.word("W_BASE_FIELDS") != disc.word("W_BASE_FRAMES"):
@@ -451,7 +519,7 @@ def command(cmd):
 def main():
 	parser = argparse.ArgumentParser(description="The background read test's script (#682).")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", default="bg,cpu,work,alt,sync,drive",
+	parser.add_argument("--discs", default="bg,cpu,work,alt,order,sync,drive",
 		help="the discs to build and run, comma-separated")
 	parser.add_argument("--tag", default="local", help="the build's name for the photo")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
@@ -501,6 +569,7 @@ def main():
 			"F300": fnv(h, files["F300.BIN"]),
 			"F1M": fnv(h, files["F1M.BIN"]),
 			"RANGE": fnv(h, files["F1M.BIN"][h["RANGE_OFFSET"]:h["RANGE_OFFSET"] + h["RANGE_LENGTH"]]),
+			"LOW": fnv(h, files["F1M.BIN"][h["LOW_OFFSET"]:h["LOW_OFFSET"] + h["LOW_LENGTH"]]),
 			"PACKED": fnv(h, files["BIG.BIN"]),
 		}
 
@@ -518,6 +587,7 @@ def main():
 			f"-DCDR_EXPECT_F300=0x{expect['F300']:08X}UL",
 			f"-DCDR_EXPECT_F1M=0x{expect['F1M']:08X}UL",
 			f"-DCDR_EXPECT_RANGE=0x{expect['RANGE']:08X}UL",
+			f"-DCDR_EXPECT_LOW=0x{expect['LOW']:08X}UL",
 			f"-DCDR_EXPECT_PACKED=0x{expect['PACKED']:08X}UL"]
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
 				"SATURN_M68K_TOOLCHAIN"):
@@ -545,6 +615,8 @@ def main():
 					fails_disc = check_bg(disc, h, expect, name)
 				elif name == "alt":
 					fails_disc = check_alt(disc, h, expect)
+				elif name == "order":
+					fails_disc = check_order(disc, h, expect)
 				elif name == "sync":
 					fails_disc = check_sync(disc, h, expect)
 				elif name == "drive":

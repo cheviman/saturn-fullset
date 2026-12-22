@@ -2,9 +2,11 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.4.0: cd_read_idle()'s window ends at the V blank the program waits for, whatever the
+ *    Modified:     21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
+ *                  RAM as a read's buffer, #943);
+ *                  21-12-2026 (0.4.0: cd_read_idle()'s window ends at the V blank the program waits for, whatever the
  *                  last frames' lengths; CD_READ_STARVED_US and stats.starved, a sector with no window for a read
  *                  that had none, #940);
  *                  21-12-2026 (0.3.0: a sector is copied by the SH-2's DMAC while the program runs: cd_read_config_t's
@@ -37,8 +39,18 @@ __BEGIN_DECLS
 // How it works. A read is a byte range of a file on the disc, given by the file's first sector (cdfs_path_find()'s
 // starting_fad, found while the game loads: that call waits for the drive) and copied into the program's memory. The
 // program starts it with cd_read_start(), which returns at once, and asks how far it is (bytes, state) or is told when
-// it ends (done, from cd_read_update()). Several reads queue and are read one after another, in the order they were
-// started; cd_read_cancel() takes one back, read or not (the fork went the other way).
+// it ends (done, from cd_read_update()). Several reads queue and are read one after another: the ones of the highest
+// priority first, and those of one priority in the order they were started. cd_read_cancel() takes one back, read or
+// not (the fork went the other way).
+//
+// The order (#943): a read started while one of a lower priority is under way goes before what is left of that one. By
+// default the drive isn't stopped for it: the read under way ends the range it asked of the drive, and never takes more
+// than CD_READ_RANGE_SECTORS sectors (0.4 s of a 2x drive) once the other waits. With cut set the other waits for the
+// sector being taken alone, and the drive is stopped. The read under way is then set aside: its bytes stay, its state is
+// still CD_READ_STATE_READING, and it goes on from there when nothing goes before it. What had come of it to the CD
+// block's buffer and wasn't taken is read again, and each change of read is a seek of the drive, there and back. Nothing
+// makes sure that a low read ends: it waits for as long as higher ones are started. stats.before and stats.aside count
+// the reads that went first and those set aside, and stats.held and stats.behind say how long each kind waited.
 //
 // The work is done by a tick of the master SH-2's free-running timer (its compare B, cpu/frt.h), between the game's own
 // work: each tick looks at the CD block's flags, and when the CD block has answered it sends the next command and
@@ -56,7 +68,8 @@ __BEGIN_DECLS
 // The copy is the SH-2's own DMAC's (#925): a tick starts channel CD_READ_DMAC_CHANNEL on the sector and returns, and a
 // later one finds it ended, drops the buffer's lines from the master's cache and ends the transfer. The master runs the
 // program meanwhile. The DMAC takes the bus for a word at a time (cycle-steal), so what runs from the cache goes on, and
-// a load that misses it or a store waits for the word under way. The buffer may be in either work RAM or the cartridge.
+// a load that misses it or a store waits for the word under way. The buffer may be in either work RAM, the cartridge or
+// sound RAM.
 // The CPU copies the sector itself, in the tick, where the DMAC can't: a buffer in the cache used as RAM, the channel
 // or the DMAC taken by the program, the sector after one whose transfer was halted (an NMI, an address error); or
 // where the program asks for it (cd_read_config_t's copy). stats.dma and stats.cpu count each. The CPU's copy is the
@@ -65,6 +78,21 @@ __BEGIN_DECLS
 // cost the master 1,103 us of a tick's time on the console through a SAROO, about half that on the native, which
 // charges the A-bus's reads nothing (#715, docs/decisions.md). //? With the DMAC's it isn't measured on the console:
 // stats.master is the master's time a sector and stats.transfer the DMAC's.
+//
+// Sound RAM as the buffer (from 0x25A00000, #943) is the DMAC's to write as any other, though the SCSP and the 68000 use
+// it meanwhile:
+//  - The SCSP gives its memory out an access at a time: to its sound generator and DSP first, then the refresh, its own
+//    DMA, the main CPU, and the 68000 last (ST-077-R2 3.2, p. 20); an access of the main CPU's waits until its turn is
+//    over (3.1, caution (2), p. 19). A word the DMAC writes is an external bus cycle as one the CPU writes, and the
+//    DMAC's next read waits for its end (SH7604 7.11.2, p. 211), so the SCSP can't tell them apart.
+//  - It is read and written in 16-bit units (caution (1), p. 19): the DMAC and the CPU's copy write words, and so does a
+//    sector only partly the read's. A word only half the read's, where the buffer or the length is odd, is written with
+//    the other byte it had: nothing else may be writing that one.
+//  - Caution (2) asks for no long run of accesses, for the waits they make: between two writes of a sector's comes the
+//    data port's read, with either copy, and with the DMAC's the bus goes back to the CPU as well.
+//  - Its writes are the slowest: 18.5 cycles a word on the console, the CPU's (#117), so 0.7 ms of the bus a sector,
+//    whoever copies it. The windows count what a sector costs there apart from the other memories. //? The DMAC's writes
+//    there aren't measured on the console; CD_READ_COPY_CPU is the way back.
 //
 // The window: a sector is taken only in the program's idle. The program calls cd_read_update() once a frame, at its
 // start, and cd_read_idle() once a frame, when the frame's work is handed over and it is about to wait for the next
@@ -155,6 +183,14 @@ __BEGIN_DECLS
 /// the DMAC's copy, a part of that, not measured on the console.
 #define CD_READ_STARVED_US			60000
 
+/// @brief cd_read_t's priority: a read that can wait for the others (a sound's samples, a level further on).
+#define CD_READ_PRIORITY_LOW			(-1)
+/// @brief cd_read_t's priority for a read that says none: 0, so a program that sets no priority has its reads in the
+/// order it starts them. Any other value of an int8_t is a priority as well.
+#define CD_READ_PRIORITY_NORMAL			0
+/// @brief cd_read_t's priority: a read that goes before the others.
+#define CD_READ_PRIORITY_HIGH			1
+
 /// @brief The call did what it was asked.
 #define CD_READ_OK			0
 /// @brief A read with no buffer or no length, a configuration out of its range, or a read already queued.
@@ -174,7 +210,7 @@ typedef enum cd_read_state {
 	CD_READ_STATE_IDLE,
 	/// Waiting for the reads before it.
 	CD_READ_STATE_QUEUED,
-	/// Its sectors are being taken.
+	/// Its sectors are being taken, or some were and it is set aside for reads of a higher priority.
 	CD_READ_STATE_READING,
 	/// Every byte is in the buffer.
 	CD_READ_STATE_DONE,
@@ -192,7 +228,7 @@ typedef struct cd_read cd_read_t;
 typedef void (*cd_read_done_t)(cd_read_t *read, void *work);
 
 /// @brief A read. The program sets fad to work before cd_read_start() and leaves them alone until the read ends;
-/// bytes, state and error are Janus's, for the program to read; next is Janus's own.
+/// bytes, state and error are Janus's, for the program to read; what follows them is Janus's own.
 struct cd_read {
 	/// The file's first sector (cdfs_path_entry_t's starting_fad).
 	fad_t fad;
@@ -206,6 +242,12 @@ struct cd_read {
 	cd_read_done_t done;
 	/// Given to done as its work.
 	void *work;
+	/// The higher goes first (CD_READ_PRIORITY_*); reads of one priority go as they were started.
+	int8_t priority;
+	/// Started while a read of a lower priority is under way, it has the drive once the sector being taken is in, and
+	/// not at the end of that read's range: for one the program needs now. The other's sectors that had come and
+	/// weren't taken are read again.
+	bool cut;
 
 	/// The bytes in the buffer so far, from its start.
 	volatile uint32_t bytes;
@@ -214,8 +256,12 @@ struct cd_read {
 	/// The CD block's status when a command failed (as cd_block_cmd_* return it) or CD_READ_STATUS_TIMEOUT, else 0.
 	volatile int32_t error;
 
-	/// Janus's own: the next read queued.
+	/// Janus's own: the next read queued; when it began to wait for the drive, and whether for a read of a lower
+	/// priority under way or for one that went before it.
 	cd_read_t *next;
+	uint32_t wait_at;
+	bool held;
+	bool passed;
 };
 
 /// @brief How the reads go. cd_read_config_set() before the first read, or with none queued.
@@ -235,7 +281,7 @@ typedef struct cd_read_config {
 	.copy = CD_READ_COPY_DMA \
 }
 
-/// @brief The reads' figures since the program started: copies of the counts, 76 bytes.
+/// @brief The reads' figures since the program started: copies of the counts, 92 bytes.
 typedef struct cd_read_stats {
 	/// Sectors taken.
 	uint32_t sectors;
@@ -266,7 +312,8 @@ typedef struct cd_read_stats {
 	/// Windows opened.
 	uint32_t windows;
 	/// A sector's take as the windows count it now, in the FRT's counts (0 before the first): from its command to its
-	/// copy's end, the longest of the last ones. With the DMAC's copy the program runs during most of it.
+	/// copy's end, the longest of the last ones. With the DMAC's copy the program runs during most of it. Sound RAM's
+	/// sectors are counted apart from the other memories': this is the last sector's kind.
 	uint32_t cost;
 	/// Times the timer's compare was found passed once written (FRC had reached it while it was set) and was set
 	/// again further on: one written late would come a turn of FRC later, 19.5 ms at phi/8 in 320 mode.
@@ -285,6 +332,17 @@ typedef struct cd_read_stats {
 	/// Sectors taken with no window, by reads that had had none for CD_READ_STARVED_US: of sectors, and 0 in a program
 	/// whose frames have an idle as long as cost.
 	uint32_t starved;
+	/// Reads that went before another of a lower priority, queued or under way, when they were started.
+	uint32_t before;
+	/// Times a read under way was set aside for one of a higher priority.
+	uint32_t aside;
+	/// The longest a read waited for one of a lower priority under way to give the drive up, from its start to the
+	/// drive's being its own, in the FRT's counts (32 bits of them, 21 minutes at phi/8). A read made with
+	/// cd_block_sectors_read() meanwhile isn't in it whole.
+	uint32_t held;
+	/// The longest a read that others went before waited for the drive, from its start or from when it was set aside,
+	/// counted as held.
+	uint32_t behind;
 } cd_read_stats_t;
 
 /// @brief Sets how the reads go, for the reads started from then on.
@@ -302,13 +360,13 @@ typedef struct cd_read_stats {
 /// @endcode
 int32_t cd_read_config_set(const cd_read_config_t *config);
 
-/// @brief Queues the read and returns: its state is CD_READ_STATE_QUEUED or _READING, and bytes 0.
+/// @brief Queues the read by its priority and returns: its state is CD_READ_STATE_QUEUED or _READING, and bytes 0.
 ///
 /// @returns CD_READ_OK, CD_READ_ERROR_ARGUMENT, CD_READ_ERROR_STREAM or CD_READ_ERROR_STATE. Refused, the read is left
 /// as it was.
 ///
-/// @param read The read: its fad, offset, length, buffer, done and work set, the rest Janus's. It stays the program's
-/// to keep, untouched, until it has ended.
+/// @param read The read: its fad, offset, length, buffer, done, work, priority and cut set, the rest Janus's. It stays
+/// the program's to keep, untouched, until it has ended.
 ///
 /// ### Example
 /// @code{.c}
@@ -318,6 +376,12 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 /// if (cd_read_start(&level) != CD_READ_OK) {
 /// 	// CD_READ_ERROR_STREAM: a sound plays from the disc
 /// }
+/// // Samples that can wait, straight into sound RAM; and a picture this frame lacks, which goes before them at once
+/// samples = (cd_read_t){ .fad = sounds_fad, .offset = from, .length = bytes, .buffer = (void *)0x25A40000,
+/// 	.priority = CD_READ_PRIORITY_LOW };
+/// (void)cd_read_start(&samples);
+/// picture = (cd_read_t){ .fad = pictures_fad, .offset = at, .length = size, .buffer = store, .cut = true };
+/// (void)cd_read_start(&picture);
 /// @endcode
 int32_t cd_read_start(cd_read_t *read);
 

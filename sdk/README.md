@@ -3694,31 +3694,40 @@ python3 sdk/tests/cd_load.py <build of the SDK before #392> --control --disc sec
 Files are read in the background with `cd-block/read.h` (#682): `cd_read_start(&read)` queues a read (a file's first
 FAD, from `cdfs_path_find`, a byte offset, a length and a buffer) and returns at once; the program calls
 `cd_read_update()` once a frame, and each read that has ended since is told through its `done`, in the order they
-ended. Its `bytes` grows as sectors come and its `state` says where it is (queued, reading, done, cancelled or failed);
-`cd_read_cancel` takes one back. The sectors are taken by the master SH-2's free-running timer (its compare B): each
-tick sends a command or reads an answer and returns, never waits. A sector's bytes are copied by the SH-2's DMAC, on
-channel 1, while the master runs the program (#925): one tick starts the transfer and a later one ends it and purges
-the sector from the cache, in either work RAM or the cartridge. While a read is queued channel 1 is the reads' (Janus's
-own transfers are on channel 0). Where the DMAC can't take a sector the CPU copies it, with the mask lowered to 7, so
-the VDPs' interrupts are taken during it; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always.
-`cd_read_stats_get()` says how many each copied, what a sector costs the master (`master`) and how long the DMAC's
-transfer takes (`transfer`). The CD block's own interrupt would be the natural trigger, but with a SAROO none reaches
-the SH-2 (#288). The sectors are taken in the frame's free time (#715): the program calls `cd_read_idle()` once the
-frame's list is committed (after `vdp1_sync()`, before waiting for the next frame), which opens a window to the end of
-that wait, and a sector is begun only while its measured cost fits in what is left of it (1.1 ms a sector on the console
-with the CPU's copy). In a program that waits for the V blank the wait ends a whole number of fields after the frame's
-`cd_read_update()`, at 50 or 60 Hz, so the window ends at the first of those after `cd_read_idle()`, and goes on to the
-next if the program still waits (#940); in one that doesn't, at the next frame's start as the last four foretell it.
-A read that has had no sector for 60 ms (`CD_READ_STARVED_US`) because no window had room for one takes one from the
-next update with no window, so it goes on in a program with no idle at all; `stats.starved` counts them. A program that
-never calls `cd_read_idle()` gets the window at `cd_read_update()`, the whole
-frame: the DMAC's transfers then go beside the frame's work, for a game with no idle to give, and slow it by the ticks
-and the bus they take. At most `sectors_per_update` sectors (3) are taken between two updates, 180 a second at 60
-frames, over a 2x drive's 150 (`cd_read_config_set`; `CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide).
-The drive is one: while a sound plays from the disc `cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a
-read is queued `codec_stream_play()` does (`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a
-read (`fs_load`, `fopen`) is made, the read stopping for it and going on after. A packed file read this way is unpacked
-with `fs_unpack(file, file_size, destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
+ended. Reads go one after another, by their `priority` (`CD_READ_PRIORITY_LOW`, `_NORMAL`, which is 0, and `_HIGH`)
+and, in one priority, as they were started (#943). One started while a read of a lower priority is under way goes
+before what is left of that one, which ends the range it asked of the drive first, 64 sectors at most (0.43 s of a 2x
+drive), or, with `cut` set in the new one, only the sector being taken. The read set aside keeps its bytes, is still
+"reading", and goes on once nothing goes before it: a long read that can wait (a sound's samples) is started low, and
+what this frame lacks with `cut`. Each change of read costs the drive's seeks there and back, and a low read ends only
+once the others leave it the drive; `cd_read_stats_get()` counts the reads that went first (`before`) and the times one
+was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). Its `bytes` grows as sectors come and
+its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
+are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
+returns, never waits. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
+(#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
+the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
+words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
+the DMAC can't take a sector the CPU copies it, with the mask lowered to 7, so the VDPs' interrupts are taken during
+it; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
+copied, what a sector costs the master (`master`) and how long the DMAC's transfer takes (`transfer`). The CD block's
+own interrupt would be the natural trigger, but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the
+frame's free time (#715): the program calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`,
+before waiting for the next frame), which opens a window to the end of that wait, and a sector is begun only while its
+measured cost fits in what is left of it (1.1 ms a sector on the console with the CPU's copy). In a program that waits
+for the V blank the wait ends a whole number of fields after the frame's `cd_read_update()`, at 50 or 60 Hz, so the
+window ends at the first of those after `cd_read_idle()`, and goes on to the next if the program still waits (#940); in
+one that doesn't, at the next frame's start as the last four foretell it. A read that has had no sector for 60 ms
+(`CD_READ_STARVED_US`) because no window had room for one takes one from the next update with no window, so it goes on
+in a program with no idle at all; `stats.starved` counts them. A program that never calls `cd_read_idle()` gets the
+window at `cd_read_update()`, the whole frame: the DMAC's transfers then go beside the frame's work, for a game with no
+idle to give, and slow it by the ticks and the bus they take. At most `sectors_per_update` sectors (3) are taken
+between two updates, 180 a second at 60 frames, over a 2x drive's 150 (`cd_read_config_set`;
+`CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide). The drive is one: while a sound plays from the disc
+`cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a read is queued `codec_stream_play()` does
+(`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a read (`fs_load`, `fopen`) is made, the read
+stopping for it and going on after. A packed file read this way is unpacked with `fs_unpack(file, file_size,
+destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
 
 ```c
 static void level_ready(cd_read_t *read, void *work) { /* read->state, read->bytes */ }
@@ -3738,12 +3747,15 @@ while (true) {
 }
 ```
 
-The check, [`tests/cd_read`](tests/cd_read), builds six discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
+The check, [`tests/cd_read`](tests/cd_read), builds seven discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
 while a fixed workload draws a frame a field; `cpu` is the same with the CPU's copy, the control for what a sector
 costs the master, which must be more than `bg`'s; `work` is `bg` with no `cd_read_idle()` and 3 sectors an update, the
 transfers beside the frame's work; `alt` (#940) reads 300 KB under frames of one and two fields in turn, in 120 frames
 at most, 64 KB under frames held to two fields, and 64 KB under frames with less idle than a sector takes, which must
-come a sector every fourth frame; `sync`, the reads' control, reads the same files with `cd_block_sectors_read()` and
+come a sector every fourth frame; `order` (#943) reads 260 KB of a file into sound RAM at a low priority, with the sound
+driver running, starts a read of 64 KB in its middle, once with `cut` and once without, which must begin a sector and
+64 sectors later at most, with the low one standing still until it ends, and four short reads of three priorities, which
+must end in their order; `sync`, the reads' control, reads the same files with `cd_block_sectors_read()` and
 must lose frames; `drive` reads a byte range, cancels a read halfway and reads another, makes a
 `cd_block_sectors_read()` in the middle of a read, plays a sound against a read both ways, and reads and unpacks a
 packed file against `fs_load()`, reads a file into high work RAM, low work RAM and a cartridge (the native's `--cart
@@ -3766,14 +3778,17 @@ python3 sdk/tests/cd_read.py build/sdk --build-only --tag <name> --keep <folder>
 ```
 
 `alt`'s control is the engine before #940: with `cd-block_read.c` as it was in b7a8e023 its first and third parts must
-fail, their reads standing still after a sector at most, and its second pass.
+fail, their reads standing still after a sector at most, and its second pass. `order`'s is the engine before #943: with
+`cd-block_read.c` as it was in 163e1106 its high reads must wait for the low one's end and the four short ones end as
+they were started.
 
-The console's run sheet (#925, #940), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
+The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
 
-1. Build the discs with `--build-only --tag 940-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
-	`cd_read_work`, `cd_read_alt` and `cd_read_drive`, each one's `.cue` and `.iso`, from `<folder>/build` into a folder
-	of its own on the SAROO's SD card, its first character used by no other folder there. No game is deleted.
-2. Start each from the SAROO's menu and wait for its page: `cd_read 0.4.0 (#940)`, the tag and the disc's name on top,
+1. Build the discs with `--build-only --tag 943-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
+	`cd_read_work`, `cd_read_alt`, `cd_read_order` and `cd_read_drive`, each one's `.cue` and `.iso`, from
+	`<folder>/build` into a folder of its own on the SAROO's SD card, its first character used by no other folder there.
+	No game is deleted.
+2. Start each from the SAROO's menu and wait for its page: `cd_read 0.5.0 (#943)`, the tag and the disc's name on top,
 	`PASS` or `FAIL` and a line at the bottom. Photograph the whole page.
 3. BG: `PASS`, `missed 0`, `by dma 668, <T> us  by cpu 0` and `master <M> us/sector`. **T and M are the figures the run
 	is for**: how long the DMAC takes for a sector, and what the sector costs the master.
@@ -3786,7 +3801,11 @@ The console's run sheet (#925, #940), on a US Model 2 with a SAROO (a 4 MB RAM c
 7. ALT: `PASS`. Its lines are each part's frames, fields and sectors taken with no window: ALTERNATE 120 frames at most
 	and half as many fields again, HELD 40 at most and twice the fields, FULL 124 to 160 with as many fields and 32
 	sectors. In the other discs `starved` is 0.
-8. The photos go to #925 and #940.
+8. ORDER: `PASS`. CUT's low read took 2,048 bytes at most and PASS's 131,072, `then 0 st 2` in both, both hashes `ok`,
+	`beside it ok`, CUT's `held` less than PASS's; `QUEUE 3241, bytes ok`; `before 5 aside 2`. Its low read is the
+	DMAC's writes into sound RAM with the 68000 running, which no console has made yet: a `BAD` low hash says it can't,
+	and `dma to sound <T> us` is what a sector takes it there, **the figure this disc is run for**.
+9. The photos go to #925, #940 and #943.
 
 ### Memory zones
 
