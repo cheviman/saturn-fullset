@@ -1763,8 +1763,8 @@ The sound CPU's programs are built with `m68k-elf-gcc` ([`toolchain/README.md`](
 looked for in `SATURN_M68K_TOOLCHAIN` or `~/.local/x-tools/m68k-elf`, only by a project that has one.
 `saturn_add_m68k_program` compiles them into a flat binary that starts at sound RAM 0, the vector table
 first ([`cmake/m68k-sound-ram.ld`](cmake/m68k-sound-ram.ld): a source defines the `.vectors` section),
-and `saturn_embed_m68k_program` puts that binary inside an SH-2 program, which copies it into sound RAM
-and starts the 68000 with SMPC's SNDON:
+and `saturn_embed_m68k_program` puts that binary inside an SH-2 program, which calls `scsp_init()` (what the BIOS
+left running in the SCSP stops, "Sound", below, #973), copies it into sound RAM and starts the 68000 with SMPC's SNDON:
 
 ```cmake
 saturn_add_m68k_program(driver SOURCES vectors.sx driver.c)
@@ -1800,7 +1800,7 @@ saturn_add_sound_driver(mygame)   # needs the 68000's toolchain, as saturn_add_m
 scsp_sound_sample_t shot;
 const scsp_sound_play_t play = { .oct = 0, .fns = 0, .level = 0, .pan = 0, .loop = false };
 
-scsp_sound_init();   // SNDOFF, the DSP's program cleared, the driver copied, SNDON
+scsp_sound_init();   // SNDOFF, the DSP stopped, the driver copied, SNDON
 if (scsp_sound_sample_load(&shot, shot_pcm, SHOT_SAMPLES, false) == SCSP_SOUND_ERROR_NO_ROOM) {
 	// it doesn't fit in the sound RAM left: scsp_sound_free_get() says how much is
 }
@@ -1820,13 +1820,42 @@ python3 sdk/tests/sound_pcm.py build/sdk
 ```
 
 A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
-with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and masks and clears every SCSP interrupt;
-[`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's twelve words and its fields
+with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and the DSP (`scsp_dsp_stop()`, below) and masks
+and clears every SCSP interrupt; [`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's
+twelve words and its fields
 (`scsp_slot_sa_set`, `scsp_slot_kyonb_set`, `scsp_slot_kyonex_execute`), and
 [`scsp/control.h`](janus/libjanus/scu/bus/b/scsp/scsp/control.h) the common control register's (master volume,
 MIDI, DMA, the timers, the interrupt registers), each field's macro naming its page in ST-077-R2. It doesn't mix
 with the driver above: `scsp_init()` is for a program with no `scsp_sound_init()`. libyaul-examples' scsp-tone
 builds with it, in `tests/examples.py`.
+
+A program that brings its own 68000 program (`saturn_add_m68k_program`) calls `scsp_init()` too, before it copies
+anything into sound RAM (#973). The BIOS leaves two things running in the SCSP. One is its sound driver on the 68000,
+which SNDOFF stops. The other is an effects program in the DSP, which SNDOFF doesn't: at every sample it writes a ring
+buffer of 64 KB at `0x30000` of sound RAM, whatever the program has put there. The symptom is samples and sequences
+that are right in the first 192 KB of sound RAM and turn into noise or silence from `0x30000` to `0x3FFFF`, only once
+sound RAM is full enough to reach there, so it looks like a fault of the disc's reads. `scsp_init()` and
+`scsp_sound_init()` both take that program out with `scsp_dsp_stop()`; a program that sends SNDOFF by itself calls it
+right after, and one that loads a DSP program of its own calls it to take that one out again. A program that calls none
+of the three, on libsgl's start too, starts with the BIOS's still running.
+
+The check, [`tests/scsp_dsp`](tests/scsp_dsp): the disc calls `scsp_init()`, fills the 512 KB of sound RAM with a
+pattern, leaves it alone for 300 fields and compares it whole. `tests/scsp_dsp.py` reads what it found and works the
+pattern out again over the dump of sound RAM: no byte may have changed, in either. It counts the DSP's steps before and
+after `scsp_init()`, and a run with none before fails, since there was nothing to stop: the disc is started through the
+BIOS. The control disc is the same program with the DSP left running, as `scsp_init()` left it before #973, and must
+come out changed from `0x30000` to `0x3FFFF` and nowhere else:
+
+```
+python3 sdk/tests/scsp_dsp.py build/sdk
+```
+
+On a console, `--keep <folder>` leaves `<folder>/build/scsp_dsp.cue` and `scsp_dsp_control.cue`. Each shows its page
+some seven seconds after the program starts: the DSP's steps before and after, the bytes changed, the first and last
+address, and the verdict in the back screen's colour. `scsp_dsp` should be green, `changed 0 of 524288 bytes`; the
+control red, with its first and last address in `30000`-`3FFFF`. Yellow is a DSP with no program at the start, which
+says nothing. `//?` No console has run them yet, nor read the DSP's program from the SH-2 (ST-077-R2 p. 107 gives it as
+read and written).
 
 ### A sample longer than a slot reaches
 
@@ -3857,7 +3886,7 @@ needs and never places it by address:
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region, `texture_cache` for textures loaded as they are drawn |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
-| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it | `scsp_sound_sample_load` and the streams, after the driver |
+| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
 What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's

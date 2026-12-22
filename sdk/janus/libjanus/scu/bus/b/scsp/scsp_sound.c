@@ -10,9 +10,10 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.4.3
+ *    Version:      0.4.4
  *    Created:      23-11-2026
- *    Modified:     02-12-2026 (#388: scsp_sound_loaded)
+ *    Modified:     22-12-2026 (0.4.4: the DSP's program cleared by scsp_dsp_stop(), scsp_dsp.c, #973);
+ *                  02-12-2026 (#388: scsp_sound_loaded)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,10 +52,6 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 // ST-077-R2 p. 73: OCT is a 4-bit two's complement.
 #define SCSP_SOUND_OCT_MIN (-8)
 #define SCSP_SOUND_OCT_MAX 7
-
-// The DSP's microprogram: 128 steps of 64 bits at $800-$BFF (ST-077-R2 p. 32), as 512 words.
-#define SCSP_DSP_MPRO 0x800
-#define SCSP_DSP_MPRO_WORDS (128 * 4)
 
 // The driver's end in the image is a big-endian long, read as two words, high first.
 #define WORD_SHIFT 16
@@ -147,18 +144,10 @@ scsp_sound_init(void)
 	// The 68000 stopped before its memory is written: the BIOS's driver must not run on half a copy.
 	smpc_smc_sndoff_call();
 
-	// The DSP doesn't stop with the 68000: it goes on running the program the BIOS left, and its ring buffer
-	// is in sound RAM, where samples go. Measured (23-11-2026, BIOS 1.00a (U), the native emulator): the BIOS
-	// leaves 100 steps of program and RBP at 0x30000, and between frames 400 and 600 65,375 bytes of
-	// 0x30000-0x3FFFF changed; with the program cleared, none changed in 700 frames. It is cleared here, before
-	// anything is loaded, and not by the driver: that would leave samples loaded with the 68000 stopped (or not
-	// yet started) under the DSP's writes. A step of zeros writes nothing (its MWT is 0: the emulator's
-	// _decodeDsp; ST-077-R2's text doesn't give the step's format).
-	volatile uint16_t *const mpro = (volatile uint16_t *)SCSP(SCSP_DSP_MPRO);
-
-	for (uint32_t i = 0; i < SCSP_DSP_MPRO_WORDS; i++) {
-		mpro[i] = 0;
-	}
+	// The DSP goes on with the 68000 stopped, and the BIOS's program writes its ring buffer over the samples
+	// (scsp_dsp.c has the measure). It is stopped here, before anything is loaded, and not by the driver: that
+	// would leave samples loaded with the 68000 stopped (or not yet started) under the DSP's writes.
+	scsp_dsp_stop();
 
 	*(volatile uint16_t *)SCSP(SCSP_COMMON_CONTROL) = SCSP_MEM4MB | SCSP_MVOL_MAX;
 

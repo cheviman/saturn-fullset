@@ -2,9 +2,9 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.3
+	Version:      0.1.4
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
+	Modified:     22-12-2026 (0.1.4: the DSP program the BIOS leaves running, #973); 21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
 	              texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -110,6 +110,14 @@ the dot clock change (352/320, ST-169-R1 pp. 30-31) and NMIREQ (table 2.5, p. 20
 SH-2 loads (`saturn_add_sound_driver(<name>)` in `CMakeLists.txt`, then `scsp_sound_init`) and commands through a
 mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn_add_asset(... FORMAT pcm)`), up to
 65,536 samples a play; longer ones stream through a ring. libgame2d's `loadSound`/`playSound` sit on it.
+
+- **The BIOS leaves its effects program running in the SCSP's DSP**, and stopping the 68000 (SNDOFF) doesn't stop it. At
+  every sample it writes its ring buffer, 64 KB at `0x30000` of sound RAM (`0x25A30000` from the SH-2), over whatever is
+  there. `scsp_sound_init` stops it, and so does `scsp_init`, the start for a program with a 68000 program of its own
+  (`saturn_add_m68k_program`) or that writes the SCSP's registers itself (`scsp/slot.h`, `scsp/control.h`): call one of
+  them before anything goes into sound RAM. `scsp_dsp_stop` does only that, for a program that loads a DSP program of its
+  own and takes it out again. A program that sends SNDOFF by itself and calls none of the three has the BIOS's still
+  running. How it shows: [debugging.md](debugging.md).
 
 ## The CD block and files (`cd-block.h`, `fs/cd/cdfs.h`, `bcl/`)
 

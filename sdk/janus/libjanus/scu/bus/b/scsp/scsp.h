@@ -11,7 +11,8 @@
  *    sends it commands through the mailbox in sound RAM (scsp/sound.h). The SH-2 writes no slot register:
  *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026). A song, a .mid and
  *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026). A feed plays what
- *    the program writes while it plays (#17, 30-11-2026).
+ *    the program writes while it plays (#17, 30-11-2026). The DSP is stopped by both starts, scsp_sound_init() and
+ *    scsp_init(), and by scsp_dsp_stop() (#973, 22-12-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -39,17 +40,25 @@
 
 __BEGIN_DECLS
 
-/* A program that writes the SCSP's registers itself, with scsp/slot.h and scsp/control.h, calls this first (#496,
- * from libyaul's 7895ade4): it stops the sound CPU (SMPC's SNDOFF), so the BIOS's driver no longer writes the
- * registers or sound memory, disables every SCSP interrupt of both CPUs and resets their requests. Not with Janus's
- * sound driver, which scsp_sound_init() starts on the 68000 again. SNDOFF goes out as smpc/smc.h's calls do, which
- * keep it from meeting the INTBACK Janus sends at VBLANK-IN (#556): that field's INTBACK is skipped. //? Measured on
- * the native emulator only (tests/smpc_race). */
-/// @brief Stops the sound CPU and resets the SCSP for direct register access.
-/// @chip SMPC (smpc_smc_sndoff_call), SCSP (interrupts and requests)
+/* A program that writes the SCSP's registers itself, with scsp/slot.h and scsp/control.h, or that loads a 68000 program
+ * of its own (saturn_add_m68k_program) calls this first, before anything goes into sound memory (#496, from libyaul's
+ * 7895ade4): it stops the sound CPU (SMPC's SNDOFF), so the BIOS's driver no longer writes the registers or sound
+ * memory, stops the DSP (scsp_dsp_stop(), #973), whose program the BIOS leaves writing 64 KB of sound memory at 0x30000,
+ * disables every SCSP interrupt of both CPUs and resets their requests. Not with Janus's sound driver, which
+ * scsp_sound_init() starts on the 68000 again. SNDOFF goes out as smpc/smc.h's calls do, which keep it from meeting the
+ * INTBACK Janus sends at VBLANK-IN (#556): that field's INTBACK is skipped. //? Measured on the native emulator only
+ * (tests/smpc_race). */
+/// @brief Stops the sound CPU and the DSP and resets the SCSP's interrupts, for direct register access or a
+/// 68000 program of the program's own.
+/// @chip SMPC (smpc_smc_sndoff_call), SCSP (DSP program, interrupts and requests)
 /// @details Stops the 68000 sound driver (SMPC's SNDOFF) so it no longer writes the SCSP's registers
-/// or sound memory, disables every SCSP interrupt of both CPUs and resets their requests.
-/// Call before writing the SCSP's registers directly with scsp/slot.h and scsp/control.h.
+/// or sound memory, stops the DSP (scsp_dsp_stop()), disables every SCSP interrupt of both CPUs and resets
+/// their requests.
+/// The BIOS leaves its effects program running in the DSP, with a ring buffer of 64 KB at 0x30000 of sound
+/// memory that it writes at every sample, the 68000 stopped or not: what a program loads at 0x30000 to
+/// 0x3FFFF without this call turns into noise or silence within a second, and the rest stays right.
+/// Call before writing the SCSP's registers directly with scsp/slot.h and scsp/control.h, and before
+/// loading anything into sound memory.
 /// Not for use with Janus's sound driver, which scsp_sound_init() starts on the 68000 again.
 ///
 /// ### Example
@@ -57,6 +66,26 @@ __BEGIN_DECLS
 /// scsp_init();
 /// @endcode
 void scsp_init(void);
+
+/* Stops the SCSP's DSP by clearing its program (MPRO, 128 steps of 4 words, ST-077-R2 p. 32 and 107): no step is left
+ * that writes sound memory (#973). scsp_init() and scsp_sound_init() call it after SNDOFF, since the BIOS leaves its
+ * effects program running; a program that loads a DSP program of its own (its COEF, MADRS and MPRO, and RBL and RBP by
+ * scsp_rbl_rbp_set()) calls it to take that one out again. The ring buffer's memory is left as the DSP wrote it. RBL,
+ * RBP, COEF and MADRS keep their values, and so does EFREG: //? what the slots' EFSDL plays from it after this isn't
+ * measured. */
+/// @brief Stops the SCSP's DSP: clears its program, so it no longer writes sound memory.
+/// @chip SCSP (DSP program)
+/// @details The DSP runs its program at every sample whether the 68000 runs or not. scsp_init() and
+/// scsp_sound_init() call this, for the effects program the BIOS leaves running, so a program needs it only
+/// to take out a DSP program it loaded itself.
+/// It doesn't stop the 68000, and leaves the ring buffer's memory, RBL, RBP, COEF, MADRS and EFREG as they
+/// were.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_dsp_stop();
+/// @endcode
+void scsp_dsp_stop(void);
 
 /* What the scsp_sound_* calls return: 0, or one of these. */
 /// @brief What the scsp_sound_* calls return when they succeeded (0).
@@ -113,8 +142,9 @@ typedef struct scsp_sound_play {
 				 * the loop's first again (p. 38: the data at LSA and at LEA are the same) */
 } scsp_sound_play_t;
 
-/* Stops the 68000 (SMPC's SNDOFF), sets MEM4MB and MVOL, copies the driver into sound RAM from address 0 and
- * starts the 68000 (SNDON). Every sample loaded before is forgotten: sound RAM after the driver is free again.
+/* Stops the 68000 (SMPC's SNDOFF) and the DSP (scsp_dsp_stop()), sets MEM4MB and MVOL, copies the driver into sound
+ * RAM from address 0 and starts the 68000 (SNDON). Every sample loaded before is forgotten: sound RAM after the driver
+ * is free again.
  * First of all, while the driver loaded before still runs, it calls the hook below, if one is set. */
 /// @brief Stops the 68000, clears the DSP's program, sets MEM4MB and MVOL, copies the driver into sound
 /// RAM

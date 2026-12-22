@@ -196,6 +196,7 @@ LIB_SRCS+= \
 	scu/bus/a/cs2/cd-block/cd-block_read.c \
 	scu/bus/a/cs2/saroo/saroo.c \
 	\
+	scu/bus/b/scsp/scsp_dsp.c \
 	scu/bus/b/scsp/scsp_feed.c \
 	scu/bus/b/scsp/scsp_init.c \
 	scu/bus/b/scsp/scsp_sound.c \
