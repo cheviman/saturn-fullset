@@ -4,9 +4,10 @@
  *                  right after the command tables, and inserts as many commands a frame as its row of table_limit.h
  *                  says, the most that fit or one more. table_limit.py checks the texture, the list and the frame,
  *                  or the assert libmic3d must stop on.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     22-12-2026 (0.1.1: the workarea has no z_values, #955);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -35,7 +36,6 @@
 #define TEXTURE_PMOD 0x00E8
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -46,7 +46,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

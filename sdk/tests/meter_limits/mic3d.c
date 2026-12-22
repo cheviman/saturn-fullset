@@ -5,9 +5,10 @@
  *                  Mednafen's debug port. A count of the FRT's wraps put back to 0 under the meter moves the second.
  *                  With METER_LIMITS_CONTROL the program calls cpu_perf_init() after mic3d_init(), what libmic3d's
  *                  __perf_init did before #415, when it was built with MIC3D_PERF=1 (gone since #430).
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *                  03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,7 +25,6 @@
 #define FRAME_FIELDS		12
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -35,7 +35,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

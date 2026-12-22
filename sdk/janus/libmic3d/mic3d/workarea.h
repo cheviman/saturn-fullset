@@ -25,8 +25,6 @@
 #define POOL_MIC3D_CMDTS_COUNT           CONFIG_MIC3D_CMDT_COUNT
 /** Number of depth values in the pool, equal to the configured points count. */
 #define POOL_MIC3D_DEPTH_VALUES_COUNT    CONFIG_MIC3D_POINTS_COUNT
-/** Number of Z values in the pool, equal to the configured points count. */
-#define POOL_MIC3D_Z_VALUES_COUNT        CONFIG_MIC3D_POINTS_COUNT
 /** Number of screen points in the pool, equal to the configured points count. */
 #define POOL_MIC3D_SCREEN_POINTS_COUNT   CONFIG_MIC3D_POINTS_COUNT
 /** Number of render matrices in the pool, fixed at 2. */
@@ -42,8 +40,6 @@
 #define WORKAREA_MIC3D_CMDTS_BYTE_SIZE           (STRUCT_MIC3D_CMDTS_BYTE_SIZE * POOL_MIC3D_CMDTS_COUNT)
 /** Size in bytes of the depth values pool area. */
 #define WORKAREA_MIC3D_DEPTH_VALUES_BYTE_SIZE    (STRUCT_MIC3D_DEPTH_VALUES_BYTE_SIZE * POOL_MIC3D_DEPTH_VALUES_COUNT)
-/** Size in bytes of the Z values pool area. */
-#define WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE        (STRUCT_MIC3D_Z_VALUES_BYTE_SIZE * POOL_MIC3D_Z_VALUES_COUNT)
 /** Size in bytes of the screen points pool area. */
 #define WORKAREA_MIC3D_SCREEN_POINTS_BYTE_SIZE   (STRUCT_MIC3D_SCREEN_POINTS_BYTE_SIZE * POOL_MIC3D_SCREEN_POINTS_COUNT)
 /** Size in bytes of the render matrices pool area. */
@@ -61,8 +57,6 @@
 #define WORKAREA_MIC3D_CMDTS_ALIGNMENT           16
 /** Required memory alignment in bytes for the depth values pool, set to 16. */
 #define WORKAREA_MIC3D_DEPTH_VALUES_ALIGNMENT    16
-/** Required memory alignment in bytes for the Z values pool, set to 16. */
-#define WORKAREA_MIC3D_Z_VALUES_ALIGNMENT        16
 /** Required memory alignment in bytes for the screen points pool, set to 16. */
 #define WORKAREA_MIC3D_SCREEN_POINTS_ALIGNMENT   16
 /** Required memory alignment in bytes for the render matrices pool, set to 16. */
@@ -89,11 +83,6 @@ __WORKAREA_MIC3D_DECLARE_STRUCT(cmdts, CMDTS);
  */
 __WORKAREA_MIC3D_DECLARE_STRUCT(depth_values, DEPTH_VALUES);
 /**
- * Byte array of WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE bytes, one slot per point (CONFIG_MIC3D_POINTS_COUNT), aligned to 16
- * bytes. libmic3d reads and writes none of it: the depths are in depth_values.
- */
-__WORKAREA_MIC3D_DECLARE_STRUCT(z_values, Z_VALUES);
-/**
  * Byte array of WORKAREA_MIC3D_SCREEN_POINTS_BYTE_SIZE bytes, one slot per point (CONFIG_MIC3D_POINTS_COUNT), aligned
  * to 16 bytes.
  */
@@ -116,8 +105,6 @@ __WORKAREA_MIC3D_DECLARE_STRUCT(work, WORK);
 typedef struct workarea_mic3d {
     /** Pointer to the workarea_mic3d_depth_values_t buffer. */
     workarea_mic3d_depth_values_t *depth_values;
-    /** Pointer to the workarea_mic3d_z_values_t buffer, or NULL: libmic3d doesn't use it. */
-    workarea_mic3d_z_values_t *z_values;
     /** Pointer to the workarea_mic3d_screen_points_t buffer. */
     workarea_mic3d_screen_points_t *screen_points;
     /** Pointer to the workarea_mic3d_sort_singles_t buffer, sized CONFIG_MIC3D_CMDT_COUNT. */

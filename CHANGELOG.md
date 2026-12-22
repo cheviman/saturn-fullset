@@ -95,6 +95,11 @@ with the last release's and fails on one that isn't.
 
 ### Changed
 
+- **libmic3d: `workarea_mic3d_t` no longer has `z_values`** (#955), which libmic3d never used. A program made for 0.1
+  takes out its `static workarea_mic3d_z_values_t` and the `.z_values` line of its `workarea_mic3d_t`. With the field
+  `workarea_mic3d_t.z_values` go `struct workarea_mic3d_z_values` and its `workarea_mic3d_z_values_t`,
+  `POOL_MIC3D_Z_VALUES_COUNT`, `WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE`, `WORKAREA_MIC3D_Z_VALUES_ALIGNMENT` and
+  `STRUCT_MIC3D_Z_VALUES_BYTE_SIZE`.
 - **The disc's `COMPRESSED` files are LZ4, no longer LZSA2** (#34), because the console's own drive loads a program
   file fastest with it (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file is). A project's next build
   packs its files again; a file packed by 0.1 and kept is refused by `fs_load()` and `fs_unpack()`

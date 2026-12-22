@@ -15895,6 +15895,12 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - `scroll.md` counts 22 resolutions, `TV_320x224` to `TV_704x512`, and doesn't name the other ten. They aren't added:
   a name libsgl gives must be one SGL has. The spec side is asked to list them with their values.
 
+### libmic3d's workarea has no `z_values` (#955, 22-12-2026)
+
+- `workarea_mic3d_t`'s `z_values` was never read or written by libmic3d: the depths a face needs are locals of the
+  render and the sort's own `depth_values`. It goes in 0.2, with its type and its sizes. A program made for 0.1 takes
+  out the variable and the field; it then has 2 bytes a point of work RAM more.
+
 ### libmic3d cuts a face with a far corner in 64 bits (#964, 22-12-2026)
 
 - The reach (guard times -z) and a corner's distance to a plane are fix16 sums that pass 32 bits when a corner is
