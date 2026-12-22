@@ -15927,3 +15927,13 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   `cold` and their branch unlikely, which took near4 from 2823 to 2750.
 - A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
   with corners more than 32768 apart.
+
+### slInitSystem's rotation tables start by the display's size (#677, 22-12-2026)
+
+- Both tables' Xst and Yst integer words are 256 - width / 4 and 256 - height / 4 in the four modes `system.md`
+  measured (320x224, 320x240, 320x256, 704x480), and no other byte of the tables changes between them.
+  `gen_first_state_base.py` checks both facts and stops when they don't hold (its control: one byte changed in a
+  copy of the measurement, and it names it).
+- The measured modes keep their bytes. The other TV modes take the rule as Janus's `FIRST_STATE_VDP2_ROTATION_START`:
+  `//?` our choice until measured on the console. On the native, `TV_640x224` starts both tables at 0060 and 00C8,
+  and `TV_352x240` at 00A8 and 00C4.

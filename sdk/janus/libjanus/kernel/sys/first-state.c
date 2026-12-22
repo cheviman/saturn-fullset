@@ -2,9 +2,10 @@
  *    Name:         first-state.c
  *    Description:  first_state_set: a system's first state as the program describes it, step by step in its order
  *                  (#584, first-state.h)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026 (0.1.1: the registers' write is Janus's frame's, vdp_frame_regs_send, #582)
+ *    Modified:     22-12-2026 (0.3.0: the rotation parameter tables' screen start by the display's size, #677)
+ *                  09-12-2026 (0.1.1: the registers' write is Janus's frame's, vdp_frame_regs_send, #582)
  *                  13-12-2026 (0.1.2: the TV mode and the clock are vdp2_tvmd.c's one code, #676)
  *                  14-12-2026 (0.2.0: the TV mode's display_off_write, #568)
  *    Author:       Sebastian Toyos
@@ -28,6 +29,7 @@
 #include <vdp2/vram.h>
 #include <vdp_frame.h>
 #include <vdp2/map.h>
+#include <vdp2/fields.h>
 
 /* TVMD's DISP, bit 15 (ST-058-R2 TVMD, p. 17); vdp2/map.h names the register, not its bits. */
 #define FIRST_STATE_TVMD_DISP	0x8000U
@@ -41,6 +43,15 @@
 #define FIRST_STATE_CMDT_YA             7
 #define FIRST_STATE_CMDT_XC             10
 #define FIRST_STATE_CMDT_YC             11
+
+/* A rotation parameter table's Xst and Yst integer words (ST-058-R2 chapter 6, p. 153: longwords at +00H and
+ * +04H, the integer part in their upper word), and their rule over the display's size, the four modes'
+ * spec/sgl/system.md measured (first-state.h, FIRST_STATE_VDP2_ROTATION_START). */
+#define FIRST_STATE_ROTATION_TABLES     2
+#define FIRST_STATE_ROTATION_XST        0
+#define FIRST_STATE_ROTATION_YST        4
+#define FIRST_STATE_ROTATION_BASE       256
+#define FIRST_STATE_ROTATION_DIVISOR    4
 
 /* The register blocks' sizes: VDP2's 180000H to 18011EH (ST-058-R2 16.1), VDP1's 100000H to 100016H (ST-013-R3
  * 2.1, System Registers, p. 23). */
@@ -142,6 +153,22 @@ _vdp1_cmdt_display_write(const first_state_step_t *step)
 }
 
 static void
+_vdp2_rotation_start_write(const first_state_step_t *step)
+{
+	const uint16_t width = _state_vdp2()->tv.resolution.x;
+	const uint16_t height = _state_vdp2()->tv.resolution.y;
+	const uint16_t xst = FIRST_STATE_ROTATION_BASE - (width / FIRST_STATE_ROTATION_DIVISOR);
+	const uint16_t yst = FIRST_STATE_ROTATION_BASE - (height / FIRST_STATE_ROTATION_DIVISOR);
+
+	for (uint32_t t = 0; t < FIRST_STATE_ROTATION_TABLES; t++) {
+		const uint32_t table = step->rotation_start.address + (t * VDP2_FIELDS_RPT_B_OFFSET);
+
+		MEMORY_WRITE(16, table + FIRST_STATE_ROTATION_XST, xst);
+		MEMORY_WRITE(16, table + FIRST_STATE_ROTATION_YST, yst);
+	}
+}
+
+static void
 _vdp1_regs_write(const first_state_step_t *step)
 {
 	for (uint32_t k = 0; k < step->regs.count; k++) {
@@ -198,6 +225,9 @@ first_state_set(const first_state_step_t *steps, uint32_t count)
 			break;
 		case FIRST_STATE_CALL:
 			callback_call(&step->call);
+			break;
+		case FIRST_STATE_VDP2_ROTATION_START:
+			_vdp2_rotation_start_write(step);
 			break;
 		default:
 			assert(false);

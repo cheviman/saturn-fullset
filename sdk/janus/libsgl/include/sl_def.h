@@ -1877,6 +1877,11 @@ extern void slInitSound(uint8_t *, uint32_t, uint8_t *, uint32_t);
  * frames. Goes to Janus's __sys_init_kept(), cpu_dual.c for the slave, and libsgl's internal frame, matrix, and list
  * initialization.
  *
+ * The two rotation parameter tables it writes start at Xst 256 - width / 4 and Yst 256 - height / 4 (width 320: B0H,
+ * 352: A8H, 640: 60H, 704: 50H; height 224: C8H, 240: C4H, 256: C0H, 448: 90H, 480: 88H, 512: 80H). Measured on
+ * TV_320x224, TV_320x240, TV_320x256 and TV_704x480; the other modes take the same rule, our choice until they are
+ * measured (#677).
+ *
  * ### Example
  * @code{.c}
  * extern TEXTURE textures[]; // the program's own

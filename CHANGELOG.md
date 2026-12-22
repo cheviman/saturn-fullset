@@ -98,6 +98,9 @@ with the last release's and fails on one that isn't.
 
 ### Changed
 
+- **libsgl: `slInitSystem` starts the rotation parameter tables by the display's size** (#677). On a TV mode other than
+  `TV_320x224`, `TV_320x240`, `TV_320x256` and `TV_704x480` it wrote 320x224's screen start (Xst and Yst, B0H and C8H);
+  now 256 - width / 4 and 256 - height / 4, the rule those four keep. Those modes aren't measured: our choice.
 - **libmic3d: `workarea_mic3d_t` no longer has `z_values`** (#955), which libmic3d never used. A program made for 0.1
   takes out its `static workarea_mic3d_z_values_t` and the `.z_values` line of its `workarea_mic3d_t`. With the field
   `workarea_mic3d_t.z_values` go `struct workarea_mic3d_z_values` and its `workarea_mic3d_z_values_t`,

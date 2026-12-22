@@ -3764,6 +3764,8 @@ slInitSound(arg1, arg2, arg3, arg4);
 @@ slInitSystem
 Initializes the entire SGL system: sets the clock, stores the TV mode, texture pointer and frame count, initializes the frame, resets the matrix stack to the unit matrix, sends RESENAB to the SCU, starts Janus's chips (CPU, SCU, VDP1, VDP2, slave), computes the screen distance for the given width, initializes the display list, and starts the frame. The first argument is the TV mode, the second a pointer to the texture table, and the third the number of frames. Goes to Janus's __sys_init_kept(), cpu_dual.c for the slave, and libsgl's internal frame, matrix, and list initialization.
 
+The two rotation parameter tables it writes start at Xst 256 - width / 4 and Yst 256 - height / 4 (width 320: B0H, 352: A8H, 640: 60H, 704: 50H; height 224: C8H, 240: C4H, 256: C0H, 448: 90H, 480: 88H, 512: 80H). Measured on TV_320x224, TV_320x240, TV_320x256 and TV_704x480; the other modes take the same rule, our choice until they are measured (#677).
+
 ### Example
 @code{.c}
 extern TEXTURE textures[]; // the program's own
