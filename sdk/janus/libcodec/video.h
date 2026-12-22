@@ -98,10 +98,27 @@
  *
  * codec_video_frame_begin() reads a frame and writes its codebooks and palette into the decoder; then each half is
  * decoded on its own, by codec_video_half_decode(), with nothing from the other: one SH-2 can take each. A half
- * purges the calling CPU's cache first, so it reads what the other CPU wrote.
+ * purges the calling CPU's cache first, so it reads what the other CPU wrote. The CPU that then reads the frame (to
+ * copy it, or to hash it) purges its own, cpu_cache_purge(), since part of the frame may be old in it; DMA reads
+ * memory and needs no purge.
  *
- * What it takes: 11 KB for the decoder, two frames (143 KB at 320x224 in 256 colours, 287 KB in RGB555), and the
- * chunk being decoded.
+ * ## Showing it
+ *
+ * The frame goes to a VDP2 bitmap of 512x256, a row of width pixels every 512:
+ *
+ *  - 256 colours: the bitmap fits VRAM-A0, with 2 character pattern reads a cycle. With VRAM-A split, VRAM-A1 must have
+ *    no access, not the CPU's, at those two timings: a CPU access there takes A0's read and nothing shows (#136).
+ *    Show the screen with its transparent bit set (VDP2_SCRN_DISP_NBG0, not DISPTP), or dot 0 is a hole. The palette
+ *    goes to colour RAM when a frame carries one, with that frame.
+ *  - RGB555: the bitmap takes VRAM-A0 and A1, with 4 reads a cycle in each. Every pixel has its top bit set.
+ *
+ * ## What it takes
+ *
+ * 12 KB for the decoder, two frames (143 KB at 320x224 in 256 colours, 287 KB in RGB555), and the chunk being decoded.
+ *
+ * At 320x224 and 200 KB/s, on the native emulator and not yet on the console (tests/video_codec.py, #50): a frame
+ * takes one SH-2 3 to 20 ms in the mean and 25 ms at most, or 2 to 13 ms split between the two, 17 ms at most. SCU
+ * DMA copies it to VRAM in 4.6 ms (256 colours) or 5.9 ms (RGB555), memcpy() in 5.9 or 13.5.
  */
 
 #ifndef _JANUS_CODEC_VIDEO_H_
@@ -140,8 +157,8 @@ extern "C" {
 #define CODEC_VIDEO_ALIGN		4
 /// @brief A block's side, in pixels.
 #define CODEC_VIDEO_BLOCK		4
-/// @brief The largest frame a video may have, in pixels: the VDP2's widest and tallest screen (ST-058-R2 2.2). It
-/// bounds the buffers a damaged header can ask a program for.
+/// @brief The largest frame a video may have, in pixels: the VDP2's widest and tallest screen (vdp2/tvmd.h: 704 dots,
+/// and 256 lines doubled by double-density interlace). It bounds the buffers a damaged header can ask a program for.
 #define CODEC_VIDEO_WIDTH_MAX		704
 /** The tallest frame a video may have, in pixels. */
 #define CODEC_VIDEO_HEIGHT_MAX		512
@@ -326,8 +343,9 @@ int32_t codec_video_frame_begin(codec_video_decoder_t *decoder, const void *data
 /// @returns 0, or CODEC_VIDEO_ERROR: the half's blocks are damaged. It never writes outside its half of current, nor
 /// of previous on a key frame, whatever the data holds.
 ///
-/// Cost: it grows with the blocks that change; a block that is the same, with a vector of 0, 0, costs nothing
-/// (docs/decisions.md, #50, has the times).
+/// Cost: it grows with the blocks that change; a block that is the same, with a vector of 0, 0, costs nothing. At
+/// 320x224 a frame's two halves take from 3 ms (a few moving blocks) to 20 ms (the whole picture moving), 25 ms at
+/// most (the file's notes, above).
 ///
 /// ### Example
 /// @code{.c}
