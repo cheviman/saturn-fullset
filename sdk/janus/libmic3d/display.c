@@ -55,7 +55,6 @@
 #define ORTHO_DIVIDEND(width, height)						\
 	FIX16((width) * ((width) / (float)(height)))
 
-
 // The assert's message, its longest and a word in hexadecimal.
 #define BYTE_DOTS_MESSAGE_SIZE	80
 

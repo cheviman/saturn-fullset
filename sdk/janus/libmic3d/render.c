@@ -1694,9 +1694,8 @@ _points_project(const points_job_t *job, bool perspective)
  * the matrix's row at, and is left at row next; point is left at the next
  * point, or at the same one when again. The multiplier is still at the last
  * product after its MAC.L, and STS MACH waits for it (SH7604 hardware manual,
- * section 7), so the pointers are moved meanwhile. The asm names no memory:
- * __declare_asm's is volatile, and what it reads was written before the loop,
- * whose first read of the job is after it */
+ * section 7), so the pointers are moved meanwhile. What it reads is named, so
+ * the compiler keeps the stores to it before */
 static inline fix16_t __always_inline
 _row_point_transform(const fix16_t **row, const fix16_t **point, int32_t at,
     int32_t next, bool again)
@@ -1735,7 +1734,11 @@ _row_point_transform(const fix16_t **row, const fix16_t **point, int32_t at,
                     [row_step] "i" ((next - at - 1) *
                         (int32_t)sizeof(fix16_vec3_t)),
                     [point_step] "i" (again
-                        ? -(int32_t)sizeof(fix16_vec3_t) : 0)
+                        ? -(int32_t)sizeof(fix16_vec3_t) : 0),
+                    "m" (*(const fix16_vec3_t *)*row),
+                    "m" (*(const fix16_vec3_t *)*point),
+                    "m" (*(*row + ((offsetof(fix16_mat43_t, translation) -
+                        (at * sizeof(fix16_vec3_t))) / sizeof(fix16_t)) + at))
                   : "mach", "macl");
 
     return out;

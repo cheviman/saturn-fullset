@@ -217,5 +217,4 @@ typedef struct render {
 void __render_init(void);
 int32_t __render_depth_normalize(fix16_t z);
 
-
 #endif /* _MIC3D_RENDER_H_ */
