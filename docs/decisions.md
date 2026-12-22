@@ -13704,8 +13704,11 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   whole of it compared, by the program and again from the dump. The ring turns once in 32,768 samples, 45 fields. Its
   control is the same program with what `scsp_init()` did before, and must come out changed in 0x30000 to 0x3FFFF and
   nowhere else.
-- `//?` **Not measured:** the test and its control on the native (written and compiled file by file only; the session
-  that joins this runs them), the console, the European and Japanese BIOSes' programs, Linux and macOS.
+- **Measured** (22-12-2026, Windows, chevoz, BIOS 1.01a (U)): the DSP's program has 100 steps before `scsp_init()` and
+  none after, and no byte of the 512 KB changes in 300 fields nor in the dump at frame 1,500. The control, with the DSP
+  left running: 65,310 bytes changed, all in 0x30000 to 0x3FFFF. No other program of the SDK calls `scsp_init()`: its
+  710 discs are the same byte for byte.
+- `//?` **Not measured:** the console and the European and Japanese BIOSes' programs.
 
 ### A sample at the lowest rate that keeps it: satasset's `--rate auto` (#974, 22-12-2026)
 
