@@ -13239,9 +13239,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     their commit, and reading `NO`, the others `ok`.
   - The syncs' absolute fields too: 6, 8, 11, 15, 18, 20, 22, 25, 29, 32, 34, 36, 39, 43, 46 on `vdp1_commit` and 6,
     8, 10, 13, 16, 18, 20, 22, 25, 28, 30, 32, 34, 37, 40 on the control, as the native's records.
-- `//?` **Not measured:** whether VBE written from the check after the callbacks still reaches as many lines of the
-  change's erase on the console (the pages show when the change comes, not what the erase clears); interlace and PAL;
-  Linux and macOS.
+- **Not measured:** interlace and PAL; Linux and macOS. Whether VBE written from the check after the callbacks still
+  erases was left open here (the pages show when the change comes, not what the erase clears): it doesn't, #977 below.
 
 ### Code overlays: one link, the region placed by it, each overlay a file the loader checks (#905, 21-12-2026)
 
@@ -13785,6 +13784,43 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Measured on a PC** (22-12-2026, that run's packages, BIOS 1.01a (U)): `clean_check.py` passes on Windows, in WSL and
   on an Intel Mac (macOS 12.7.6) with `janus check`, and from the archive to `janus new --2d`'s sprite checked takes
   36, 29 and 63 s, the first two with other work on the machine. Not run on Apple silicon with a BIOS.
+
+### VBE before the console looks at it: the change goes first in the V-blank-in handler, or in the display (#977, 22-12-2026)
+
+- **The question:** on the console (US Model 2, 22-12-2026) every sprite of OutRunners left a trail. Janus wrote VBE in
+  the V-blank-in handler after the SMPC's step, 0.6 to 1.2 lines after V-BLANK-IN. Of two builds, one with VBE at a
+  median of 0.67 of a line (13 % of the writes past 0.75) left no trail, and one at 0.81 (94 % past 0.75) erased
+  nothing: the console looks at VBE about 0.75 of a line in, near the first H-blank-in, and not after a whole line as
+  ST-013-R3 p. 35 has it. FCM and FCT it takes from anywhere in the blank (#604), so the change came, without its erase.
+- **Decided:**
+  - **The change's writes are the handler's first work.** Each mode's V-blank-in step writes TVMR and FBCR and returns
+    whether the render callback is due; the SMPC's step comes next, then that callback. The SMPC's window is still
+    counted from the handler's start (#835): the handler reads FRC first and gives it to the step.
+  - **A change held for the commit is asked for in the display,** at the later of the two things it waits for: by
+    `vdp2_sync()` when the list has ended, else by VDP1's sprite draw end, whose vector Janus takes with
+    `VDP1_SYNC_CHANGE_COMMIT` and passes on to the handler that was there. FCM|FCT written in the display is the next
+    blank's change (#604), the one that applies the commit. Only while TVSTAT's VBLANK is 0: in the blank, a commit
+    asked for after the handler's look is the next blank's, and FBCR written there would change a field before it.
+  - **A VBE that would be late waits for the next blank, once,** and `vdp1_sync_change_late_get()` counts it, in either
+    option. The handler latches the counters before the write and takes the place as late from dot 270 of the blank's
+    first line (`VDP1_VBE_DOTS`): the write lands some 30 dots later, at 0.70 of a line. The VBLANK-OUT handler asks for
+    the change in the display that follows. The other choice, the change without its erase and only a count, leaves the
+    old frame's sprites under the new ones until an erase gets them; the wait costs one field.
+  - **Commits asked for in a callback wait a field after the pads' read.** `_vdp1_change_commit_check()` looks after the
+    render callback too, so a short one in a program with no pads read is still in time.
+- **The other modes:**
+  - The fixed mode keeps VBE at 0 and erases with FCM alone a field before the change: no place in the blank matters.
+  - With a cap (-2 and lower) FCM alone erases a field before too, and the change's own VBE is a second erase: a late
+    one isn't waited for, since FCM alone a field more would show the erased buffer. A list that ends when the cap's
+    field has passed had no FCM, and waits as -1 does.
+  - Double-density interlace is not asked for in the display: FBCR carries the field the next drawing is for (#128).
+- **The tests:** `sdk/tests/vdp1_vbe.py` takes VBE's level at the console's place in every blank of ten phases, from the
+  native's events, with the pads read each field; its control is a tree from before this. `sdk/tests/vdp1_commit.py`
+  0.2.0 judges the late changes a pass. saturn-chevoz#329 makes the native take VBE at 0.75 of a line, so that a late
+  one shows as a trail there.
+- `//?` **Not measured:** the exact place, which `sdk/tests/vdp1_vbe_sweep` finds on the console (its run sheet in
+  `sdk/README.md`): `VDP1_VBE_DOTS` is a guess between the two builds until then. PAL, 352 dots and the other line
+  counts; whether FBCR has a place of its own for the erase (the disc's FBCR sweep asks).
 
 ## Hardware on the bench
 
