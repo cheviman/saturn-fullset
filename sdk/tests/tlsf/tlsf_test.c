@@ -24,6 +24,9 @@
 #define SLOTS			200
 #define STEPS			400000
 #define POOL_SIZE		0x50000
+// Where the pool starts: a multiple of the largest alignment the sequence asks for (8 << 7). tlsf_memalign looks at the
+// address itself, so a pool wherever the PC's malloc puts it gives other blocks in each program.
+#define POOL_ALIGN		1024
 // The heap's own check (tlsf_check, tlsf_pool_check) runs every so many steps.
 #define CHECK_STEPS		4096
 
@@ -32,8 +35,8 @@
 // build: the header, and so each address, is another on a 32-bit one).
 #define FNV_BASIS		0x811C9DC5u
 #define FNV_PRIME		0x01000193u
-#define REFERENCE_HASH		0xECB22DA5u
-#define REFERENCE_NULLS		156632u
+#define REFERENCE_HASH		0xE0E1E7D5u
+#define REFERENCE_NULLS		156621u
 
 static uint32_t _random_state = 12345;
 
@@ -169,16 +172,17 @@ main(int argc, char **argv)
 	const uint32_t lists = _lists_check(strcmp(control, "list") == 0);
 	uint32_t nulls = 0;
 	uint32_t broken = 0;
-	uint8_t * const pool = malloc(POOL_SIZE);
+	uint8_t * const memory = malloc(POOL_SIZE + POOL_ALIGN);
 
-	if (pool == NULL) {
+	if (memory == NULL) {
 		printf("FAILED: no memory for the pool\n");
 		return 1;
 	}
 
+	uint8_t * const pool = memory + (POOL_ALIGN - (uintptr_t)memory % POOL_ALIGN) % POOL_ALIGN;
 	const uint32_t hash = _sequence_run(pool, strcmp(control, "address") == 0, &nulls, &broken);
 
-	free(pool);
+	free(memory);
 	printf("lists: %u wrong\nsequence: %u steps, %u with no block, %u broken heaps, addresses %08X (reference %u, %08X)\n",
 	    (unsigned)lists, (unsigned)STEPS, (unsigned)nulls, (unsigned)broken, (unsigned)hash, (unsigned)REFERENCE_NULLS,
 	    (unsigned)REFERENCE_HASH);
