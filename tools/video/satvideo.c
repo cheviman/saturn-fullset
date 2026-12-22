@@ -61,7 +61,7 @@ usage(void)
 		"       satvideo decode <file.svid> [--rgb <frames.rgb24>] [--hashes <hashes.txt>]\n"
 		"       satvideo info <file.svid>\n"
 		"       satvideo fuzz <file.svid> <rounds> <seed>\n"
-		"--rate is the picture's KB a second. --raw: <video> is RGB24 frames of --size, not for ffmpeg; no sound.\n");
+		"Defaults: 320x224, 15 fps, p8, 200 KB, 44100 Hz in 2 channels. --rate is the picture's KB a second. --raw: <video> is RGB24 frames of --size, not for ffmpeg; no sound.\n");
 	return 2;
 }
 
@@ -214,7 +214,7 @@ static int
 encode_main(int argc, char **argv)
 {
 	const char *input = argv[2], *output = argv[3], *filter = NULL;
-	VideoSettings s = { DEFAULT_WIDTH, DEFAULT_HEIGHT, CODEC_VIDEO_RGB555, DEFAULT_FPS, 1, DEFAULT_KB * KB,
+	VideoSettings s = { DEFAULT_WIDTH, DEFAULT_HEIGHT, CODEC_VIDEO_PALETTE_256, DEFAULT_FPS, 1, DEFAULT_KB * KB,
 		DEFAULT_CHUNK, DEFAULT_KEY, DEFAULT_ADAPT };
 	uint32_t sound_rate = DEFAULT_SOUND_RATE;
 	unsigned channels = 2;

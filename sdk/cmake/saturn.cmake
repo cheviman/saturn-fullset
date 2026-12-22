@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.24.1
+# Version:      0.25.0
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -249,6 +249,14 @@
 #   saturn_qoa_file(<variable> <sound>    # a sound to play from the disc (codec/stream.h, #17): <variable> gets
 #   	NAME <file>                       # the QOA file's path, for saturn_add_disc's FILES, whose name on the disc
 #   	[RATE <hz>] [CHANNELS 1|2])       # is <file>. RATE and CHANNELS as FORMAT qoa's. From the same folder.
+#   saturn_video_file(<variable> <movie>  # a video to play from the disc (codec/video.h, #50), from any file
+#   	NAME <file>                       # ffmpeg reads, ffmpeg being on PATH: <variable> gets the video file's
+#   	[SIZE <w>x<h>] [FPS <n>[/<d>]]    # path, for saturn_add_disc's FILES, whose name on the disc is <file>.
+#   	[FORMAT p8|rgb555] [RATE <KB>]    # What isn't given is satvideo's default: 320x224, 15 frames a second,
+#   	[SOUND_RATE <hz>] [CHANNELS 1|2]  # 256 colours, 200 KB a second of picture, its sound in QOA at 44,100 Hz in
+#   	[NO_SOUND] [KEY <frames>]         # stereo. KEY: the most frames from one key frame to the next, 60. FILTER:
+#   	[FILTER <ffmpeg filter>])         # an ffmpeg video filter run before the picture is scaled. From the same
+#                                        # folder.
 #   saturn_add_dsp_program(<name> <source.dsp>   # a program saturn_add_disc or saturn_add_program made, and
 #   	[NAME <symbol>])                  # the SCU DSP program's source; default: the file's name without its extension
 #
@@ -1598,6 +1606,48 @@ function(saturn_qoa_file variable source)
 		COMMENT "Encoding ${arg_NAME}"
 		VERBATIM)
 	set(${variable} "${_qoa}" PARENT_SCOPE)
+endfunction()
+
+# The video file, in the build's folder (#50): satvideo runs ffmpeg for the movie's frames and sound. An option not
+# given is not passed, so satvideo's defaults are the only ones.
+function(saturn_video_file variable source)
+	set(_values RATE SIZE FPS FORMAT SOUND_RATE CHANNELS KEY FILTER)
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_SOUND" "NAME;${_values}" "")
+	if(NOT arg_NAME OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
+		message(FATAL_ERROR "saturn_video_file(${source}): it takes NAME <file>, and ${_values} and NO_SOUND if "
+			"wanted")
+	endif()
+	find_program(SATURN_SATVIDEO satvideo HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATVIDEO)
+		message(FATAL_ERROR "satvideo not found: build the host tools first (tools/README.md) and pass "
+			"-DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+	# satvideo runs ffmpeg by its name: without it on PATH the build would stop at the movie with no word of why.
+	find_program(SATURN_FFMPEG ffmpeg)
+	if(NOT SATURN_FFMPEG)
+		message(FATAL_ERROR "saturn_video_file(${source}): ffmpeg not found: install it and put it on PATH")
+	endif()
+	cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
+	set(_options "")
+	foreach(_option IN LISTS _values)
+		if(DEFINED arg_${_option})
+			string(TOLOWER "--${_option}" _flag)
+			string(REPLACE "_" "-" _flag "${_flag}")
+			list(APPEND _options "${_flag}" "${arg_${_option}}")
+		endif()
+	endforeach()
+	if(arg_NO_SOUND)
+		list(APPEND _options --no-sound)
+	endif()
+	set(_video_dir "${CMAKE_CURRENT_BINARY_DIR}/video")
+	set(_video "${_video_dir}/${arg_NAME}")
+	add_custom_command(OUTPUT "${_video}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_video_dir}"
+		COMMAND "${SATURN_SATVIDEO}" encode "${_src}" "${_video}" ${_options}
+		DEPENDS "${_src}" "${SATURN_SATVIDEO}"
+		COMMENT "Encoding ${arg_NAME}"
+		VERBATIM)
+	set(${variable} "${_video}" PARENT_SCOPE)
 endfunction()
 
 function(saturn_add_dsp_program name source)

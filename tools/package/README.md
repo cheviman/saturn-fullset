@@ -8,7 +8,7 @@ One folder inside, which is a toolchain folder with Janus installed in it (the l
 uses: Janus's toolchain file finds the GCC beside it, so nothing has to be set).
 
 - `bin/`: the sh2eb-elf toolchain's programs (GCC 14.3.0, binutils 2.44, gdb 16.3), the host tools (`janus`,
-  `satdisc`, `satasset`, `satdsp`, `satsym`, `satpack`), `chevoz_headless`, the emulator janus check runs (#658),
+  `satdisc`, `satasset`, `satdsp`, `satsym`, `satpack`, `satvideo`), `chevoz_headless`, the emulator janus check runs (#658),
   and `chevoz`, the emulator with a window, which `janus run --window` opens a disc in (#739; Sebas's choice for 0.1,
   13-12-2026)
 - `bin/cmake` and `bin/ninja`, with `share/cmake-<x.y>/`: CMake and Ninja (#20), the binaries their projects release, so
