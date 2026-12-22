@@ -408,7 +408,9 @@ come on top of this (the SDK milestone's issues).
    channel. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
    from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
    patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
-   frame, exact at whole dots and decided where a fraction can't change a dot, and compares. The palette
+   frame, exact at whole dots and decided where a fraction can't change a dot, and compares. `names.py` (#944)
+   checks the pattern names the streaming writes: random maps in every format, hashed after each move of a path on the
+   disc `planes_names` and worked out again from the maps and the rules. The palette
    control changes one map entry's palette, and the script must fail on that entry's dots and page word only;
    the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
    scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
@@ -417,6 +419,7 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
+   py sdk/tests/planes/names.py build/sdk/tests/planes/planes_names.cue
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control line

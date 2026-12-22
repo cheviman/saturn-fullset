@@ -28,6 +28,13 @@ foreach(_scene RANGE ${_planes_last})
 	target_compile_definitions(planes_${_scene} PRIVATE PLANES_SCENE=${_scene})
 endforeach()
 
+# The pattern names of random maps in every format as the plane scrolls (#944), which names.py checks.
+saturn_add_disc(planes_names
+	SOURCES names.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET PLANES NAMES"
+)
+
 foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5" "cram2_2048=6")
 	string(REPLACE "=" ";" _pair "${_control}")
 	list(GET _pair 0 _control_name)

@@ -149,6 +149,8 @@ with the last release's and fails on one that isn't.
   digits, a character of a font's first run is found with one look, and `drawText`, `drawRectangle`, `drawCircle`,
   `drawSprite` and `drawTileMap` take a quarter to seven tenths of what they took. `clearBackgroundGradient` and a
   rotation floor work out their lines when they change, not each frame. The frames are the same.
+- **liblayer2d: a tile that scrolls into a plane takes about 93 cycles, it took 159** (#944). A column of 64 tiles
+  that comes in takes `drawTileMap` 6,741 cycles, it took 10,965. The names in VRAM are the same.
 - **liblayer2d: `sprite_turn_fine_dots()`** (#929). A turned sprite's corners in whole dots, in 32 bits, for the turns
   that fit them.
 - **libjanus: gamemath in fewer cycles, the same bits** (#927). `fix16_sqrt` 279 cycles to 99, `fix16_vec3_normalize`

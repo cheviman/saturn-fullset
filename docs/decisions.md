@@ -2681,6 +2681,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   devices) and tga samples are written on the layer and their frames pass. `sdk/tests/vdp2`: 27 checks, the six
   new ones failing against Janus before.
 
+- **A tile that scrolls in is named from what the plane fixes** (22-12-2026, #944). `_window_write` works out the
+  colour count's palette bits, the first character and the step once (`pattern_name-internal.h`, which
+  `pattern_name_word` is too, so the rules are written once), runs one copy of the loop for one-word names and one for
+  two, and keeps the word of the tile before while the entry is the same. **Measured** (game2d's `cost.py`, native,
+  the same emulator): "drawTileMap, a column of tiles in" 10,965 to 6,741 cycles for 64 tiles, `drawTileMap` without
+  it 789 to 797. **The names** are `sdk/tests/planes/names.py`'s: random maps in every format (16, 256, 2048 and
+  32,768 colours, 8x8 and 16x16, one and two words), 15 pages a format along a path of moves, jumps and whole periods,
+  worked out from the maps and `planes_rules` alone; the disc passes on the code before and after and leaves the same
+  VRAM byte for byte, and a copy with the flip bits swapped fails on the 16 formats. 16,770,000 colours in cells has no
+  cycle pattern, so the layer refuses it.
+
 - **A cue's FILE is read from its path relative to the cue** (23-11-2026, #178). Native only. `filesOfCue`
   dropped every name's folder and the headless looked the base name up in the cue's folder, as htmlsaturn's
   `cd.js` does with the flat list of files a browser hands it; a cue that names its tracks in a folder beside it
