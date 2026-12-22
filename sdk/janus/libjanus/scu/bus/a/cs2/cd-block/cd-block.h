@@ -69,8 +69,8 @@ extern bool cd_block_initialized(void);
  * Janus uses them for a SAROO's switch to the console's own drive and back (saroo.h).
  */
 /// @brief Returned by cd_block_on() when the block shows no signature, raises no CMOK, its drive doesn't settle or
-/// Auth Device doesn't end, in its bound; and by cd_block_sectors_read() and cd_block_bytes_read() when a sector
-/// doesn't come in its bound (#911).
+/// Auth Device doesn't end, in its bound; and by cd_block_sector_read(), cd_block_sectors_read() and
+/// cd_block_bytes_read() when a sector doesn't come in its bound (#911, #975).
 #define CD_BLOCK_ERROR_TIMEOUT		(-0x110)
 
 /// @brief Holds the CD block: the SMPC's CDOFF.

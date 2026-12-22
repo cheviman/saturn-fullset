@@ -165,6 +165,8 @@ with the last release's and fails on one that isn't.
 
 ### Fixed
 
+- **libjanus: `cd_block_sector_read()` no longer waits forever for a sector** (#975). With an audio CD in the drive
+  `fopen()` hung there; the read now ends in `CD_BLOCK_ERROR_TIMEOUT`, as the reads of several sectors do.
 - **libmic3d: a twisted face cut by the near and guard planes no longer writes past its corners** (#962). A face whose
   four corners aren't in one plane can leave more than the nine corners the arrays held, and wrote them over the stack.
 - **libjanus: `fix16_mat43_inplace_invert`, and C++'s `fix16_mat43_t::invert()`, gave a wrong translation** (#941): y

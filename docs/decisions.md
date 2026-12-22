@@ -13326,6 +13326,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - One sector for each Get Then Delete Sector Data, as #392 has it. A WAIT answer (#821) is asked again, and the
     wait for each sector is bounded at 900 fields, the value of `DRIVE_FIELDS_MAX`. `cd_block_sectors_read()` shares
     both; before, it ended on a WAIT and waited forever for a sector that never came.
+    `cd_block_sector_read()`, which `fopen()` and `cdfs` read the directory with, was left without it and hung with an
+    audio CD in the drive; it has the same bound since 22-12-2026 (#975).
   - An odd destination is written a byte at a time from each DTR word in the transfer itself, not through a bounce
     buffer: `fread` hands `read()` the caller's pointer as it is, and an SH-2 16-bit store to an odd address is an
     address error.

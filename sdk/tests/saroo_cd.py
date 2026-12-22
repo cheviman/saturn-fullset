@@ -4,9 +4,9 @@ Name:         saroo_cd.py
 Description:  Builds sdk/tests/saroo_cd and runs its disc on the emulator (#902): the SAROO's switch to the console's
               own drive and an audio CD's track 1. On the native path it judges the refusals, the file read and the
               CD block's own answers; on the SAROO path it prints every step's words for the run sheet.
-Version:      0.1.4
+Version:      0.1.5
 Created:      20-12-2026
-Modified:     21-12-2026
+Modified:     22-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (#902): the disc is the one source of the run sheet (saroo_cd_test.h), and the console's
@@ -182,6 +182,15 @@ def marks_ordered(h, base, total):
 	return h["SC_NONE"] not in (sig, pause, efls) and sig < pause < efls <= total
 
 
+def marks_audio(h, base, total):
+	"""The marks with an audio CD in the drive: the signature, then the drive settled, and no EFLS rise in a later
+	field. Auth Device has nothing to authenticate there: on the console it ended within a field in every run with a
+	music CD, against 251-260 with a game disc (docs/decisions.md, #903)."""
+	r = h["SC_RECORD"]
+	sig, pause, efls = (r[base + h[slot]] for slot in ("SC_M_SIG", "SC_M_PAUSE", "SC_M_EFLS"))
+	return h["SC_NONE"] not in (sig, pause) and sig < pause <= total and (efls == h["SC_NONE"] or efls <= pause + 1)
+
+
 def print_native(h, drive):
 	"""The native path's checks, as 'ok' and 'FAIL' lines; the failures, as text. drive: the run with --drive-disc,
 	the audio CD in the drive from cd_block_off() on."""
@@ -231,8 +240,10 @@ def print_native(h, drive):
 	ready = (h["CD_STATUS_PAUSE"], h["CD_STATUS_STANDBY"])
 	check(status != h["SC_NONE"] and status_code(h, status) in ready, "Get Status after cd_block_on()",
 		status_text(h, status), f"code {ready[0]} (PAUSE) or {ready[1]} (STANDBY)")
-	check(marks_ordered(h, h["SC_W_E_MARKS"], r[h["SC_W_E_FIELDS"]]), "cd_block_on()'s trace",
-		marks_text(h, h["SC_W_E_MARKS"]), "signature, then PAUSE or STANDBY, then EFLS, inside its fields")
+	marks_ok, marks_want = ((marks_audio, "signature, then PAUSE or STANDBY, with EFLS up within a field of it") if drive
+		else (marks_ordered, "signature, then PAUSE or STANDBY, then EFLS, inside its fields"))
+	check(marks_ok(h, h["SC_W_E_MARKS"], r[h["SC_W_E_FIELDS"]]), "cd_block_on()'s trace",
+		marks_text(h, h["SC_W_E_MARKS"]), marks_want)
 	check(r[h["SC_W_E2_RET"]] == 0, "the second cd_block_on()", ret_text(h, r[h["SC_W_E2_RET"]]), "0")
 	d = h["SC_W_D_T"]
 	d_track1 = r[d + h["SC_W_T_TRACK1"] - h["SC_W_T_RET"]]
