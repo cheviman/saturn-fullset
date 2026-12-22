@@ -79,9 +79,24 @@ fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
     fix16_vec3_dup(from, &result->translation);
 }
 
+/* The product written over its right operand, which every row reads whole: from a copy of it, as fix16_mat33_mul's.
+ * Apart, so the product itself saves no stack for the copy. */
+static void __noinline
+_mat43_copied_mul(const fix16_mat43_t *m0, fix16_mat43_t *result)
+{
+    const fix16_mat43_t copy = *result;
+
+    fix16_mat43_mul(m0, &copy, result);
+}
+
 void
 fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1, fix16_mat43_t *result)
 {
+    if (result == m1) {
+        _mat43_copied_mul(m0, result);
+        return;
+    }
+
     const fix16_t *row = &m0->rotation.row[0].x;
     const fix16_t *column = &m1->translation.x;
     const fix16_t *moved = &m0->translation.x;
@@ -97,10 +112,10 @@ fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1, fix16_mat43_t 
     __register uint32_t z;
     __register uint32_t rows;
 
-    /* A row a turn (#927): its product by m1's translation, plus m0's own, then by m1's three columns, the last of which
-     * ends where the translation starts. Each is written once nothing left to do reads what it lies over when the result
-     * is m0, so the result may be m0; it may not be m1. The loop starts at an odd half, as fix16_mat33-internal.h's
-     * macro needs. */
+    /* A row a turn (#927): its product by m1's translation, plus m0's own, then by m1's three columns, the last of
+     * which ends where the translation starts. Each is written once nothing left to do reads what it lies over when the
+     * result is m0, so the result may be m0. The loop starts at an odd half, as fix16_mat33-internal.h's macro
+     * needs. */
     __declare_asm("\t.align 2\n"
                   "\tmov #3, %[rows]\n"
                   "1:\n"

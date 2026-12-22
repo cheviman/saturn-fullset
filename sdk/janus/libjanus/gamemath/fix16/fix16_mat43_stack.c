@@ -85,15 +85,7 @@ fix16_mat43_stack_pop(fix16_mat43_stack_t *stack)
 void
 fix16_mat43_inplace_mul(fix16_mat43_t *m0, const fix16_mat43_t *m1)
 {
-	/* The product writes over its left operand but not over its right one. */
-	if (m1 == m0) {
-		const fix16_mat43_t copy = *m1;
-
-		fix16_mat43_mul(m0, &copy, m0);
-
-		return;
-	}
-
+	/* The product may write over either operand, and over both when m1 is m0. */
 	fix16_mat43_mul(m0, m1, m0);
 }
 

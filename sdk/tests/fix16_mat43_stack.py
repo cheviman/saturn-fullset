@@ -6,9 +6,10 @@ Description:  gamemath's matrix stack and in-place transforms test (#569) on the
               sdk/tests/fix16_mat43_stack from a reference build of the sdk with it, runs the disc with --sci-out,
               and checks what the disc compared: every result of gamemath's exact, and the control (each sum rounded
               to the nearest step instead) missing.
-Version:      0.3.0
+Version:      0.4.0
 Created:      08-12-2026
-Modified:     21-12-2026 (0.3.0: the inverse in place, #941),
+Modified:     21-12-2026 (0.4.0: the matrix products with the result over an operand, #927),
+              21-12-2026 (0.3.0: the inverse in place, #941),
               16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
@@ -17,10 +18,12 @@ Why on the emulator and not on the PC: the products are the SH-2's own code (mac
 would replace exactly that. The reference is external: each element is the exact sum of its products in Python's
 integers, floored by 2^16 and kept modulo 2^32, a rotation's negated sine the sine negated as a 32-bit word (the
 header's contract); the inverse in place is the rotation transposed and the translation's three sums negated as
-words, all three of the translation it was given (fix16_mat43.h, #941). The disc compares each element with it, and prints per transform the cases, the misses of
-gamemath's function, the misses of the control, the control's misses on the cases of whole steps, and a sum of
-every word gamemath's function gave, which this script works out again from the exact results: a disc that
-compared nothing, or the wrong words, can't print it.
+words, all three of the translation it was given (fix16_mat43.h, #941); and a product with the result over an operand
+is the product of the operands as they came (#927): over the left matrix, over the right one with and without a
+translation, over the one matrix given as both, and over the vector. The disc compares each element with it, and
+prints per transform the cases, the misses of gamemath's function, the misses of the control, the control's misses on
+the cases of whole steps, and a sum of every word gamemath's function gave, which this script works out again from
+the exact results: a disc that compared nothing, or the wrong words, can't print it.
 
 The cases: edge matrices (components 0, one step, -32768.0 and 32767.99998, 1.0 and its negative, half a step's
 neighbours), the named overflows (sum_past_2_63: three products of -32768.0 by -32768.0, whose 64-bit sum wraps;
@@ -67,9 +70,15 @@ MIN = -(1 << 31)
 MAX = (1 << 31) - 1
 
 # main.c's transforms, in its order, and what each takes after the matrix: a matrix, a vector, a sine and cosine, or
-# nothing.
+# nothing. The last ones are the products with the result over an operand (#927).
 OPS = (("mul", "matrix"), ("translate", "vector"), ("scale", "vector"), ("x_rotate", "sincos"),
-	("y_rotate", "sincos"), ("z_rotate", "sincos"), ("invert", "none"))
+	("y_rotate", "sincos"), ("z_rotate", "sincos"), ("invert", "none"),
+	("mat43_mul_over_m0", "matrix"), ("mat43_mul_over_m1", "matrix"), ("mat43_mul_over_unmoved_m1", "matrix"),
+	("mat33_mul_over_m0", "matrix"), ("mat33_mul_over_m1", "matrix"),
+	("mat43_pos3_mul_over_v", "vector"), ("mat33_vec3_mul_over_v", "vector"),
+	("mat43_mul_over_both", "none"), ("mat33_mul_over_both", "none"))
+# The transforms whose argument, a matrix, has no translation.
+UNMOVED = ("mat43_mul_over_unmoved_m1",)
 ARG_WORDS = {"matrix": 12, "vector": 3, "sincos": 2, "none": 0}
 
 # The stack's sequence, main.c's TEST_STACK_STEPS on a stack of three levels: what each call must return.
@@ -102,6 +111,16 @@ def exact(op, m, arg):
 	"""The 12 words of op applied in place to m (rotation rows then translation), exactly."""
 	r = rows(m)
 	t = translation(m)
+	if op.endswith("_mul_over_both"):
+		arg = m
+	if op.startswith("mat43_mul_over"):
+		return exact("mul", m, arg)
+	if op.startswith("mat33_mul_over"):
+		return exact("mul", m, arg)[0:9] + t
+	if op == "mat43_pos3_mul_over_v":
+		return exact("translate", m, arg)
+	if op == "mat33_vec3_mul_over_v":
+		return m[0:9] + [dot(r[i], arg) for i in range(3)]
 	if op == "mul":
 		r1 = rows(arg)
 		columns = [[r1[k][j] for k in range(3)] for j in range(3)]
@@ -173,6 +192,8 @@ def cases_for(op, kind, rng):
 		m = [rng.randrange(-4 * ONE, 4 * ONE) for _ in range(12)]
 		arg = [rng.randrange(-4 * ONE, 4 * ONE) for _ in range(ARG_WORDS[kind])]
 		out.append((f"small_{n}", False, m, arg))
+	if op in UNMOVED:
+		out = [(name, whole, m, arg[0:9] + [0, 0, 0]) for name, whole, m, arg in out]
 	return out
 
 
