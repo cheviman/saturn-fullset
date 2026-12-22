@@ -4,22 +4,25 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.5.0
+Version:      0.6.0
 Created:      13-12-2026
-Modified:     21-12-2026 (0.5.0: #27's check, a game's logic on the PC; 0.4.0: #41's check, every C example of the documentation compiled, and its control;
+Modified:     21-12-2026 (0.6.0: janus_check.py on an installed Janus, --install, #876; 0.5.0: #27's check, a game's
+              logic on the PC; 0.4.0: #41's check, every C example of the documentation compiled, and its control;
               0.3.0: #40's check, the public headers against the last release's, and its control)
               13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
-                                   [--only REGEX] [--timeout SECONDS] [--not-run NAME=REASON]
+                                   [--install DIR] [--only REGEX] [--timeout SECONDS] [--not-run NAME=REASON]
 
     python3 sdk/tests/ci_checks.py --bios-dir ~/bios
     python3 sdk/tests/ci_checks.py --only sgl_system --timeout 600
 
 The BIOS checks boot the disc on the native emulator and need the BIOS files, which are never uploaded to GitHub
 (not in the repository, artifacts or caches): without --bios-dir they are listed as NOT RUN with the reason
-NO_BIOS. --not-run names the extra checks the workflow passes with its own reason. The documentation's check (#44,
+NO_BIOS. janus check on a new project (#658) also needs a Janus installed for this machine, --install's; CI's
+packages are checked without a BIOS (package.yml), so this is the one run on each of the three systems by hand or by
+the join (#876). --not-run names the extra checks the workflow passes with its own reason. The documentation's check (#44,
 sdk/docs/build.py) needs Doxygen: $JANUS_DOXYGEN or doxygen on PATH (the workflow installs 1.18.0). The
 examples' check (#41, sdk/tests/doc_examples.py) needs sh2eb-elf-gcc, found under $SATURN_TOOLCHAIN (the workflow
 sets it) or ~/.local/x-tools/sh2eb-elf, and no build of the SDK. The log of every check goes to
@@ -40,6 +43,9 @@ PY = sys.executable
 NO_BIOS = ("needs a BIOS to boot the disc on the native emulator; BIOS files are never uploaded to GitHub "
 	"(not in the repository, artifacts or caches): run it where a BIOS is, with --bios-dir (#722)")
 
+NO_INSTALL = ("needs a Janus installed for this machine: give its folder with --install (cmake --install of the tools' "
+	"and the sdk's builds, or an unpacked package) (#876)")
+
 # The workflow passes its own with --not-run: the emulator's case files it can't make this way.
 NOT_IN_CI = []
 
@@ -51,15 +57,24 @@ SGL_MATH_KNOWN = {"slInversMatrix", "slLookAt#3", "slLookAt#4", "slInversMatrix#
 class Check:
 	"""One check of the list: what to run, and how its exit code and output are judged."""
 
-	def __init__(self, name, argv, judge=None, needs_bios=False):
+	def __init__(self, name, argv, judge=None, needs_bios=False, needs_install=False):
 		self.name = name
 		self.argv = argv
 		self.judge = judge if judge is not None else (lambda code, out: code == 0)
 		self.needs_bios = needs_bios
+		self.needs_install = needs_install
+
+	def not_run(self, args):
+		"""Why this check can't run with those options, or None."""
+		if self.needs_bios and args.bios_dir is None:
+			return NO_BIOS
+		if self.needs_install and args.install is None:
+			return NO_INSTALL
+		return None
 
 
 def checks(args):
-	"""All 26 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All 27 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
@@ -119,7 +134,15 @@ def checks(args):
 			judge=lambda code, out: code == 1 and "FAIL 7 of 30" in out and
 				{l.split(":")[0][5:].strip() for l in out.splitlines() if l.startswith("DIFF ")} == SGL_MATH_KNOWN,
 			needs_bios=True),
+		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
+		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],
+			needs_bios=True, needs_install=True),
 	]
+
+
+def emulator_ini(args):
+	"""Where main() writes the emulator.ini janus check reads (janus check has no --bios-dir)."""
+	return ROOT / args.build / "ci-logs" / "emulator.ini"
 
 
 def run_check(check, logs, timeout):
@@ -175,6 +198,7 @@ def main():
 	parser.add_argument("--cc", default="gcc", help="host C compiler for the --cc forms (default gcc)")
 	parser.add_argument("--bios-dir", help="a folder with the BIOS files; only when given, the BIOS checks run")
 	parser.add_argument("--emulator", help="the native emulator (default <build>/emu/chevoz_headless)")
+	parser.add_argument("--install", help="an installed Janus of this machine; only when given, janus_check runs (#876)")
 	parser.add_argument("--only", help="run only the checks whose name matches this regex")
 	parser.add_argument("--timeout", type=int, default=7200, help="seconds per check (default 7200)")
 	parser.add_argument("--not-run", action="append", default=[], metavar="NAME=REASON",
@@ -193,20 +217,23 @@ def main():
 
 	logs = ROOT / args.build / "ci-logs"
 	logs.mkdir(parents=True, exist_ok=True)
+	if args.bios_dir is not None:
+		emulator_ini(args).write_text("[emulator]\nuse = native\nnative = %s\n[bios]\ndefault = us\ndir = %s\n" % (
+			Path(args.emulator).resolve().as_posix(), Path(args.bios_dir).resolve().as_posix()), encoding="utf-8")
 
 	start = time.monotonic()
 	rows = []
 	not_run = []
 	for check in all_checks:
-		if check.needs_bios and args.bios_dir is None:
-			not_run.append((check.name, NO_BIOS))
+		if check.not_run(args) is not None:
+			not_run.append((check.name, check.not_run(args)))
 			continue
 		ok, seconds = run_check(check, logs, args.timeout)
 		rows.append((check, ok, seconds))
 
 	for check in all_checks:
-		if check.needs_bios and args.bios_dir is None:
-			print(f"NOT RUN {check.name}: {NO_BIOS}", flush=True)
+		if check.not_run(args) is not None:
+			print(f"NOT RUN {check.name}: {check.not_run(args)}", flush=True)
 	for name, reason in NOT_IN_CI:
 		print(f"NOT RUN {name}: {reason}", flush=True)
 		not_run.append((name, reason))
