@@ -654,8 +654,8 @@ enum GfsSeekMode {
  */
 extern int32_t GFS_ByteToSct(GfsHn, int32_t);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program
- * that calls it doesn't link (libsgl's README, "Where it stands").
+ * Closes a file GFS_Open gave. An SGL exception: a file closed twice counts twice, so that one more can be open after
+ * it.
  *
  * ### Example
  * @code{.c}
@@ -714,8 +714,8 @@ extern int32_t GFS_GetDirInfo(int32_t, GfsDirId *);
  */
 extern void GFS_GetFileInfo(GfsHn, int32_t *, int32_t *, int32_t *, int32_t *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t * and an int32_t *.
- * libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * What an open file measures: its sector's bytes, 2048, how many sectors it has, and the bytes of the last one, 2048
+ * for a whole number of sectors and for an empty file. Any of the three can be NULL.
  *
  * ### Example
  * @code{.c}
@@ -729,10 +729,13 @@ extern void GFS_GetFileInfo(GfsHn, int32_t *, int32_t *, int32_t *, int32_t *);
  */
 extern void GFS_GetFileSize(GfsHn, int32_t *, int32_t *, int32_t *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, a void * and a GfsDirTbl *. libsgl has no
- * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at
+ * 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is
+ * how many files the program may open, 1 to 24; of 4, 3 are open at once. The folder is read by Janus's
+ * cdfs_filelist_walk_all.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24,
+ * GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDRD when the disc can't be read.
  *
  * ### Example
  * @code{.c}
@@ -758,10 +761,12 @@ extern int32_t GFS_Init(int32_t, void *, GfsDirTbl *);
  */
 extern bool GFS_IsEof(GfsHn);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, an int32_t, a void * and an int32_t.
- * libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads a file of the folder in use into memory, whole sectors in one Play, waiting for them: the arguments are the
+ * file's place, the sector of 2048 bytes to start from, where the bytes go and how many at most. Nothing past the
+ * file's end is written. The bytes come through Janus's cd_block_sectors_read.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_OFS
+ * for a sector outside the file, GFS_ERR_CDRD when the disc can't be read.
  *
  * ### Example
  * @code{.c}
@@ -790,10 +795,10 @@ extern int32_t GFS_Load(int32_t, int32_t, void *, int32_t);
  */
 extern int32_t GFS_LoadDir(int32_t, GfsDirTbl *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking an int8_t *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * The place in the folder in use of a file's name, by its first 12 characters, upper and lower case being different.
+ * The table must hold names (GFS_DIR_NAME).
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return Its place in the table, or GFS_ERR_NEXIST for no such name, or GFS_ERR_NONAME when the table holds no names.
  *
  * ### Example
  * @code{.c}
@@ -803,10 +808,9 @@ extern int32_t GFS_LoadDir(int32_t, GfsDirTbl *);
  */
 extern int32_t GFS_NameToId(int8_t *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Opens a file of the folder in use by its place, in the work area GFS_Init was given; nothing is read from the disc.
  *
- * @return A gfshn; nothing in libsgl gives it a meaning yet.
+ * @return The open file, or NULL for no such place or with as many open as GFS_Init's count allows.
  *
  * ### Example
  * @code{.c}
