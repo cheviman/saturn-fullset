@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.21.1
+# Version:      0.22.0
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.21.1: saturn_add_asset in saturn_asset.cmake, #27; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     21-12-2026 (0.22.0: a program's own headers come before its libraries', #669; 0.21.1: saturn_add_asset in saturn_asset.cmake, #27; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -655,6 +655,12 @@ function(_saturn_program caller name)
 	# libgame2d stands on liblayer2d (#46), which a program that takes it needn't name; after it on the link line,
 	# where ld looks for what it leaves undefined. So does libsgl: its list is liblayer2d's draw_list_work (#579) and
 	# slDispSpriteHV's turn is sprite_turn_fine's (#577).
+	# The ones the program named itself, whose headers it includes (below): a libsgl program doesn't include the
+	# headers of the two libraries libsgl stands on (#669), a libgame2d one may (game2d.h, "With the middle layer").
+	set(_named_libraries ${arg_LIBRARIES})
+	if("game2d" IN_LIST arg_LIBRARIES)
+		list(APPEND _named_libraries layer2d)
+	endif()
 	if(("game2d" IN_LIST arg_LIBRARIES) OR ("sgl" IN_LIST arg_LIBRARIES))
 		list(REMOVE_ITEM arg_LIBRARIES layer2d)
 		list(APPEND arg_LIBRARIES layer2d)
@@ -956,7 +962,10 @@ function(_saturn_program caller name)
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_specs})
 
 	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
-	# -I include/<name> when the library installs its headers in a folder of its own (tga, bcl, mic3d).
+	# its folder include/<name> when the library installs its headers in one of its own (tga, bcl, mic3d). Not by -I,
+	# as those .mk give it, but by -idirafter, which GCC searches after every other folder: a header of the program's,
+	# types.h, config.h or text.h, in any folder it adds and in whatever order, is the one its #include finds, and not
+	# a library's of the same name (#669). <mic3d/types.h> names the library's whichever way.
 	# The -l goes on the link line ahead of the -ljanus janus-main.specs adds, which the libraries need.
 	foreach(_lib IN LISTS arg_LIBRARIES)
 		if(TARGET janus_${_lib})
@@ -965,8 +974,8 @@ function(_saturn_program caller name)
 			message(FATAL_ERROR "${caller}(${name}): Janus has no library '${_lib}' "
 				"(no lib${_lib}.a in ${SATURN_JANUS_STAGE}/lib)")
 		endif()
-		if(IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${_lib}")
-			target_include_directories(${name} PRIVATE "${SATURN_JANUS_STAGE}/include/${_lib}")
+		if((_lib IN_LIST _named_libraries) AND (IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${_lib}"))
+			target_compile_options(${name} PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/${_lib}")
 		endif()
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.

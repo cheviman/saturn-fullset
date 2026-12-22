@@ -45,6 +45,10 @@ with the last release's and fails on one that isn't.
 
 ### Changed
 
+- **`saturn_add_program()` and `saturn_add_disc()`: a program's own headers come before the libraries'** (#669). A
+  library's folder (`mic3d`, `layer2d`, `tga`...) is given with `-idirafter`, so a program's `types.h`, `config.h` or
+  `text.h` is the one its `#include` finds. A program that counted on finding the library's in place of its own writes
+  `<mic3d/types.h>`. A program on `sgl` alone no longer sees the headers of the two libraries linked behind it.
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the
