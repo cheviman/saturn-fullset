@@ -35,6 +35,18 @@ with the last release's and fails on one that isn't.
 - **libjanus: `vdp2_tvmd_vblank_get()`** (#911). Whether the VDP2 is in its vertical blank now, read from TVSTAT
   with the display on and from the V counter with it off, as the blank waits read it, so a loop can count fields
   without waiting for one.
+- **libjanus: the SMPC's peripheral ports** (#932). `smpc/port.h` reads and writes a port's pins, their directions, who
+  drives the port and its latch of the VDP2's counters. A port a program takes isn't asked for by the INTBACK.
+- **libjanus: an SMPC command sent before the next INTBACK** (#932). `smpc_smc_queue()` holds up to 4 and the
+  V-blank-in sends one a field, 300 microseconds in, as Sega's SMPC manual asks.
+- **libjanus: the INTBACK's end and its status** (#932). `smpc_peripheral_intback_t` has a `complete` callback;
+  `smpc_peripheral_intback_status_request()` asks for the SMPC's status with the peripherals, and
+  `smpc_peripheral_status_get()` gives it.
+- **libjanus: `cdfs_filelist_walk_all()`** (#932). A folder's records with its own and its parent's.
+- **libsgl: the ports, `slRequestCommand`, `Smpc_Peripheral`, `Smpc_Status` and six GFS functions** (#932): `GFS_Init`,
+  `GFS_NameToId`, `GFS_Load`, `GFS_Open`, `GFS_Close` and `GFS_GetFileSize`.
+- **SaturnRingLib on libsgl** (#932). The target `saturnringlib_sgl` makes the SGL folder SaturnRingLib's makefiles take
+  as `SGLDIR`, from our libraries; 25 of its 39 samples link and run with nothing of theirs changed.
 
 ### Changed
 
