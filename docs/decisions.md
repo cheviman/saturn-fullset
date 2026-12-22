@@ -13856,8 +13856,9 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   jobs of the slave's, three of either SH-2, three of either and one of the slave's, 32 of the slave's, and three of the
   slave's with two posted before it was among the workers. `--control depth` builds `cpu_job.c` with the loop past the
   depth left out, and its slave must have run two jobs in every case.
-- `//?` **Not measured yet:** the test and its control on the native, a batch's cycles beside #931's, the port with its
-  three jobs apart again, and the console.
+- **Measured on the native** (22-12-2026, this change joined with #977's): `jobs.py` passes with the hashes it had, and
+  its controls `depth`, `arg` and `out` fail as they must.
+- `//?` **Not measured yet:** a batch's cycles beside #931's, the port with its three jobs apart again, and the console.
 
 ## Hardware on the bench
 
