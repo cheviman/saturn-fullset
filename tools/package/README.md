@@ -11,6 +11,9 @@ uses: Janus's toolchain file finds the GCC beside it, so nothing has to be set).
   `satdisc`, `satasset`, `satdsp`, `satsym`, `satpack`), `chevoz_headless`, the emulator janus check runs (#658),
   and `chevoz`, the emulator with a window, which `janus run --window` opens a disc in (#739; Sebas's choice for 0.1,
   13-12-2026)
+- `bin/cmake` and `bin/ninja`, with `share/cmake-<x.y>/`: CMake and Ninja (#20), the binaries their projects release, so
+  a project builds on a machine with neither. [`build_tools.py`](build_tools.py) has their versions and the SHA-256 of
+  each download; ctest, cpack, the GUI and the manual are left out
 - `sh2eb-elf/`: picolibc, libstdc++ and Janus's libraries and headers, plus `nosys.specs`
 - `share/janus/`: the CMake files (`find_package(Janus)`, `saturn_add_disc`), janus new's template, the IP.BIN files,
   the sound driver's sources, the VS Code extension, and `licenses/`
@@ -20,8 +23,7 @@ uses: Janus's toolchain file finds the GCC beside it, so nothing has to be set).
   commit it was built from and the files of its source in the release
 - `LICENSES.md`: the same components as a table, with where each source is
 
-What a user installs beside it is CMake (3.21 or later) and Ninja, which the template's presets use, and a BIOS of
-their own for janus check; getting started (#474) says how.
+What a user brings is a BIOS of their own for janus check; getting started (#474) says how.
 
 ## Making one
 
@@ -52,6 +54,9 @@ py tools/package/package.py --toolchain <sh2eb-elf> --m68k-toolchain <m68k-elf> 
 - builds `emu/`'s `chevoz_headless` and `chevoz` with `CHEVOZ_WINDOW=ON`, SDL3 and Dear ImGui built into it from
   their submodules (`--headless` and `--window` take ones already built; on Linux SDL3 needs its X11, Wayland, audio
   and input headers, the list in `.github/workflows/package.yml`, and loads those libraries when chevoz starts);
+- downloads CMake's and Ninja's releases into `<work>/build-tools` ([`fetch.cmake`](fetch.cmake), each checked by its
+  SHA-256; one already there with that hash is not downloaded again) and puts what a build needs in the package, with
+  their licences in `share/licenses/cmake` and `share/licenses/ninja` (OpenSSL's too on Linux, which that `cmake` holds);
 - gathers the license files;
 - writes `MANIFEST.json` and `LICENSES.md`;
 - writes the archive with its entries sorted and every date the commit's.
@@ -84,8 +89,9 @@ py tools/package/clean_check.py <archive> --bios-dir <folder> [--control] [--tre
 
 It unpacks the archive, checks every file against MANIFEST.json, and runs `sdk/tests/janus_check.py` (janus new, the
 build, janus check with the packaged headless, the control of a changed line, `--accept`) in a session that has a home
-folder of its own, no SATURN_ or JANUS_ variable, and a PATH with only the system's folders, CMake's and Ninja's. The
-emulator.ini it writes names the BIOS only. Then it runs that disc in the packaged `chevoz` with no window
+folder of its own, no SATURN_ or JANUS_ variable, and a PATH with only the package's `bin/` and the
+system's folders; the build's CMakeCache.txt must name the package's CMake and Ninja, since a Linux system folder can
+have its own. The emulator.ini it writes names the BIOS only. Then it runs that disc in the packaged `chevoz` with no window
 (`--frame-hashes`, the same core) and in the headless, 1200 frames each, and every frame's hash must be the same: the
 window's program starts on the clean session and runs the headless's machine (the window itself is seen only by
 opening it). Then it builds the SDK 0.1's two demos, `sdk/samples/ember_tide` (#664) and `sdk/samples/demo3d` (#666),
@@ -95,7 +101,8 @@ names a configured build of this tree's `sdk/` (CI gives package.py's own, whose
 turned on there, the demos' discs built, and each A.BIN from the package must be that build's byte for byte. A.BIN is
 the same on every host; the .iso is not, by its ISO 9660 dates. Without `--tree-build` the hashes are printed, not
 compared. `--control` checks the check: one byte of a file changed fails the manifest's check, the package without
-`bin/chevoz_headless` fails janus check, and without `bin/chevoz` fails the window's run. `--no-bios` (CI's) stops
+`bin/chevoz_headless` fails janus check, without `bin/ninja` fails the build, and without `bin/chevoz` fails the
+window's run. `--no-bios` (CI's) stops
 before janus check.
 
 This is not a clean machine, since the system's own folders are this machine's and no other version of the operating

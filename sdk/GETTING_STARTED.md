@@ -7,12 +7,29 @@ disc is in the [guides](README.md).
 
 - A 64-bit PC: Windows 10 or 11, a Linux with glibc 2.35 or later (Ubuntu 22.04 and later, Debian 12 and later), or
   macOS 12 or later.
-- CMake 3.21 or later and Ninja.
+- CMake 3.21 or later and Ninja, only with the 0.1.0 package: later ones have both inside.
 - A Saturn BIOS image dumped from your own console. Janus doesn't come with one; the emulator needs it to start a
   disc.
 - For the console: a Saturn with a SAROO and its SD card.
 
-## 1. CMake and Ninja
+## 1. What to install first
+
+With a package after 0.1.0, nothing on Windows and macOS: CMake and Ninja are in its `bin` folder, beside the compilers.
+On Ubuntu or Debian, `xz` to unpack it and ALSA's library, which `chevoz`, the emulator's window (step 4), needs to
+start; a desktop already has both:
+
+```
+sudo apt update
+sudo apt install xz-utils libasound2t64
+```
+
+On Ubuntu 22.04 and Debian 12 the library's name is `libasound2`. In WSL, `sudo apt install libpulse0` as well for
+sound: without it the window runs with no sound.
+
+The package's CMake is the one a terminal finds once its `bin` is on the PATH (step 2). If other projects of yours need
+another version, put that line only in the terminals where you work with Janus.
+
+### With the 0.1.0 package: CMake and Ninja
 
 Windows (PowerShell):
 
@@ -24,15 +41,11 @@ Ubuntu or Debian:
 
 ```
 sudo apt update
-sudo apt install cmake ninja-build xz-utils
-sudo apt install libasound2t64
+sudo apt install cmake ninja-build
 ```
 
 `apt update` first: on a system just installed, apt's package lists can be missing ones (on a new WSL Ubuntu 24.04,
-`ninja-build` had no installation candidate before it). `libasound2t64` is ALSA's library, which `chevoz`, the
-emulator's window (step 4), needs to start; a desktop already has it, a server or a WSL distribution doesn't. On
-Ubuntu 22.04 and Debian 12 its name is `libasound2`. In WSL, `sudo apt install libpulse0` as well for sound: without
-it the window runs with no sound.
+`ninja-build` had no installation candidate before it).
 
 macOS, with [Homebrew](https://brew.sh) (its installer asks to install Apple's command line tools as well):
 
@@ -60,7 +73,7 @@ source ~/.zprofile
 
 Download the package for your platform from the release: `janus-0.1.0-windows-x64.zip`,
 `janus-0.1.0-linux-x64.tar.xz` or `janus-0.1.0-macos-universal.tar.xz`. It is one folder with everything in it: the
-compilers for the Saturn's SH-2 and 68000, Janus's libraries, the `janus` tool, and the emulator in two programs: the
+compilers for the Saturn's SH-2 and 68000, Janus's libraries, the `janus` tool, CMake and Ninja, and the emulator in two programs: the
 one it checks discs with, which has no window, and `chevoz`, which shows the disc running in a window.
 Unpack it and put its `bin` folder on the PATH.
 

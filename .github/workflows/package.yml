@@ -3,9 +3,10 @@
 #               janus-build-scripts (#19) for Linux x64, Windows x64 and macOS universal, then one package per platform
 #               with tools/package/package.py, its check on a clean runner, and the release's source folder with the
 #               check that every copyleft component has its source (and that check's control).
-# Version:      0.4.0
+# Version:      0.4.1
 # Created:      12-12-2026
-# Modified:     20-12-2026 (0.4.0: on a tag, the release page with the three packages, the sources and docs/releases/<tag>.md as its notes, #668);
+# Modified:     21-12-2026 (0.4.1: the package holds CMake and Ninja, which package.py downloads, #20);
+#               20-12-2026 (0.4.0: on a tag, the release page with the three packages, the sources and docs/releases/<tag>.md as its notes, #668);
 #               20-12-2026 (0.3.2: the universal toolchain keeps arm64's log and mkheaders, the two non-Mach-O files that differ, #19);
 #               19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails; the Homebrew step adds nothing to PATH, build.py orders it, #19;
 #               the package's check builds the two demos from it, #664 #666);
@@ -357,7 +358,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      # What a user installs too (#474's getting started): CMake is on every runner; Ninja from PyPI, a single program.
+      # For the package's own build: CMake is on every runner, Ninja from PyPI. The package has its own two, downloaded
+      # by package.py (tools/package/build_tools.py, #20), and its check uses only those.
       - name: Ninja
         run: python -m pip install ninja
       - name: Package, and its check on this clean runner (manifest, janus new, build, the two demos' A.BIN the tree's; no BIOS for janus check)

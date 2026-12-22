@@ -1,9 +1,9 @@
 # Name:         sh2eb-elf.cmake
 # Description:  CMake toolchain file for the Saturn's SH-2: the sh2eb-elf GCC built from
 #               janus-build-scripts' crosstool-ng configuration (sdk/toolchain/README.md).
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      17-11-2026
-# Modified:     18-11-2026
+# Modified:     21-12-2026 (0.1.1: the Ninja of the package, #20), 18-11-2026
 # Author:       Sebastian Toyos
 
 # Usage: cmake -B build -G Ninja --toolchain sdk/cmake/sh2eb-elf.cmake
@@ -44,6 +44,14 @@ file(TO_CMAKE_PATH "${SATURN_TOOLCHAIN}" SATURN_TOOLCHAIN)
 set(SATURN_TOOLCHAIN "${SATURN_TOOLCHAIN}" CACHE PATH "The sh2eb-elf toolchain's root: its bin/ holds sh2eb-elf-gcc")
 # try_compile runs in its own project: it has to see the same toolchain.
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES SATURN_TOOLCHAIN)
+
+# The package's own Ninja (#20): with the package's cmake run by its full path, as an editor's task does, bin/ may not
+# be on the PATH, and CMake looks for Ninja only there. CMake reads this file before it looks. A CMAKE_MAKE_PROGRAM
+# given, or already in the build folder's cache, stays.
+if(_saturn_janus_prefix AND CMAKE_GENERATOR MATCHES "Ninja" AND NOT CMAKE_MAKE_PROGRAM
+		AND EXISTS "${_saturn_janus_prefix}/bin/ninja${_saturn_exe}")
+	set(CMAKE_MAKE_PROGRAM "${_saturn_janus_prefix}/bin/ninja${_saturn_exe}" CACHE FILEPATH "The Ninja in Janus's package")
+endif()
 
 set(_saturn_prefix "${SATURN_TOOLCHAIN}/bin/sh2eb-elf-")
 

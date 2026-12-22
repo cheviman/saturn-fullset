@@ -12,6 +12,8 @@ with the last release's and fails on one that isn't.
 
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
+- **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new
+  project's VS Code tasks use them even when `bin/` is not on the PATH.
 - **`janus run --input <file.json>`** (#20). The run with the pad's buttons pressed at the frames the file gives.
 - **A game's logic built and run on the PC** (#27). `find_package(Janus COMPONENTS host)` and `saturn_add_host()`
   compile a 2D game's own sources with the PC's GCC or clang, on gamemath's and libgame2d's code, and play it with the

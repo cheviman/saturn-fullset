@@ -3,17 +3,17 @@
 Name:         clean_check.py
 Description:  The package's own check (#657, #19): unpacks it, checks every file against its manifest, and runs
               sdk/tests/janus_check.py (janus new, the build, janus check with the packaged headless, #658) with
-              nothing of this machine's in reach but CMake, Ninja and a BIOS; then runs that disc in the packaged
+              nothing of this machine's in reach but a BIOS: the CMake and Ninja are the package's (#20); then runs that disc in the packaged
               chevoz with no window, which must give the headless's frame hashes (#739); then builds the SDK 0.1's
               two demos from the package alone, each A.BIN the repository's build's byte for byte (#664, #666).
-Version:      0.4.0
+Version:      0.5.0
 Created:      12-12-2026
-Modified:     19-12-2026 (0.4.0: the two demos built from the package, their A.BIN the tree's, #664 #666),
+Modified:     21-12-2026 (0.5.0: the package's own CMake and Ninja, and --2d's project, #20), 19-12-2026 (0.4.0: the two demos built from the package, their A.BIN the tree's, #664 #666),
               17-12-2026 (0.3.0: the new project's agent skill, also with --no-bios, #52), 13-12-2026 (0.2.0: chevoz, the window, run on the same disc, #739), 12-12-2026
 Author:       Sebastian Toyos
 
     py tools/package/clean_check.py <package archive> --bios-dir <folder> [--bios us|eur|jp]
-        [--cmake <cmake>] [--ninja <ninja>] [--keep <folder>] [--control] [--tree-build <sdk build>]
+        [--cmake <cmake>] [--keep <folder>] [--control] [--tree-build <sdk build>]
     py tools/package/clean_check.py <package archive> --no-bios [...]
 
 --no-bios is CI's: a runner has no BIOS (it is Sega's, and no file of it goes in a repository or a runner), so there
@@ -22,8 +22,9 @@ session. Its output says janus check was not run.
 
 What a clean machine is, as close as one machine can make it: the test runs with a home folder of its own (so
 ~/.local/x-tools and anything installed in the user's folders is not found), no SATURN_* or JANUS_* variable, and a
-PATH that holds only the operating system's own folders, CMake's bin/ and a folder with Ninja copied alone, which is
-what getting started (#474) asks a user to install. On Windows that leaves out MSYS2, MinGW and devkitPro, whose
+PATH that holds only the package's bin/, as getting started (#474) puts it, and the operating system's own folders. A
+system folder can have a cmake or a ninja of its own (/usr/bin): each build's CMakeCache.txt must name the package's
+two (own_tools). --cmake is for --tree-build's build alone, this tree's. On Windows that leaves out MSYS2, MinGW and devkitPro, whose
 DLLs (libwinpthread-1.dll first) would hide one the package forgot. The emulator.ini it writes names the BIOS only:
 the headless is the package's bin/chevoz_headless, found by janus beside itself.
 
@@ -46,7 +47,7 @@ changed in its copy ("GAME OVER" to "GAME 0VER") and not in the tree, and the ch
 while demo3d's stayed the tree's.
 
 --control checks the check: the same unpacked package with one byte of a file changed must fail the manifest's
-check, with bin/chevoz_headless taken away must fail janus check, and with bin/chevoz taken away must fail the
+check, with bin/chevoz_headless taken away must fail janus check, with bin/ninja taken away must fail the build, and with bin/chevoz taken away must fail the
 window's run. The exit is 0 only when the package passes and every control fails.
 """
 
@@ -80,7 +81,7 @@ DEMOS = ("ember_tide", "demo3d")
 BIOS_FILES = {"us": "Bios Saturn 1.01a (U) [!].bin", "eur": "Sega Saturn BIOS (EUR).bin", "jp": "Bios Saturn 1.00 (J) [!].bin"}
 
 # The operating system's own folders a program may need on PATH: Windows' (its DLLs and cmd), and the POSIX ones
-# where a distribution's packages put cmake and ninja (a user installs them with the package manager).
+# (where a distribution puts its own cmake and ninja: own_tools says which ones a build used).
 WINDOWS_PATH = ("System32", "", "System32/Wbem")
 POSIX_PATH = ("/usr/local/bin", "/usr/bin", "/bin")
 
@@ -149,15 +150,15 @@ def verify_manifest(root):
 	return manifest, errors
 
 
-def clean_env(home, tools_dir, cmake):
+def clean_env(home, root):
 	env = {}
 	keep = KEEP_ENV_WINDOWS if os.name == "nt" else KEEP_ENV_POSIX
 	for k in keep:
 		if k in os.environ:
 			env[k] = os.environ[k]
 	if os.name == "nt":
-		root = os.environ.get("SystemRoot", r"C:\Windows")
-		system = [str(Path(root) / p) if p else root for p in WINDOWS_PATH]
+		windows = os.environ.get("SystemRoot", r"C:\Windows")
+		system = [str(Path(windows) / p) if p else windows for p in WINDOWS_PATH]
 		env["USERPROFILE"] = str(home)
 		env["HOMEDRIVE"], env["HOMEPATH"] = home.drive, str(home)[len(home.drive):]
 		env["APPDATA"] = str(home / "AppData/Roaming")
@@ -167,9 +168,24 @@ def clean_env(home, tools_dir, cmake):
 	env["HOME"] = str(home)
 	env["TEMP"] = env["TMP"] = env["TMPDIR"] = str(home / "tmp")
 	(home / "tmp").mkdir(parents=True, exist_ok=True)
-	env["PATH"] = os.pathsep.join([str(Path(cmake).parent), str(tools_dir)] + system)
-	env["CMAKE"] = str(cmake)
+	env["PATH"] = os.pathsep.join([str(root / "bin")] + system)
+	env["CMAKE"] = str(root / "bin" / ("cmake.exe" if os.name == "nt" else "cmake"))
 	return env
+
+
+def own_tools(root, build):
+	"""What is wrong with the CMake and the Ninja a build folder was made with: [] when both are the package's."""
+	cache = build / "CMakeCache.txt"
+	if not cache.is_file():
+		return [f"no {cache}"]
+	values = dict(line.split("=", 1) for line in cache.read_text(encoding="utf-8", errors="replace").splitlines()
+		if "=" in line and not line.startswith(("#", "//")))
+	errors = []
+	for key in ("CMAKE_COMMAND:INTERNAL", "CMAKE_MAKE_PROGRAM:FILEPATH"):
+		used = values.get(key)
+		if not used or Path(used).resolve().parent != (root / "bin").resolve():
+			errors.append(f"{build} was made with {key.split(':')[0]} {used}, not the package's (#20)")
+	return errors
 
 
 def run_janus_check(root, ini, env, keep=None):
@@ -216,8 +232,8 @@ def main(argv):
 	ap.add_argument("--bios-dir", type=Path, default=None)
 	ap.add_argument("--no-bios", action="store_true", help="no janus check: the manifest, janus new and the build")
 	ap.add_argument("--bios", default="us", choices=sorted(BIOS_FILES))
-	ap.add_argument("--cmake", default=os.environ.get("CMAKE") or shutil.which("cmake"))
-	ap.add_argument("--ninja", default=shutil.which("ninja"))
+	ap.add_argument("--cmake", default=os.environ.get("CMAKE") or shutil.which("cmake"),
+		help="the cmake --tree-build's build runs with")
 	ap.add_argument("--keep", type=Path, default=None, help="unpack and build here, and leave it")
 	ap.add_argument("--control", action="store_true")
 	ap.add_argument("--tree-build", type=Path, default=None,
@@ -225,10 +241,8 @@ def main(argv):
 	args = ap.parse_args(argv)
 	if bool(args.bios_dir) == args.no_bios:
 		raise SystemExit("clean_check: give --bios-dir, or --no-bios")
-	if not args.cmake or not args.ninja:
-		raise SystemExit("clean_check: CMake and Ninja are what a user installs: give --cmake and --ninja")
-	cmake = Path(args.cmake).resolve()
-	ninja = Path(args.ninja).resolve()
+	if args.tree_build and not args.cmake:
+		raise SystemExit("clean_check: --tree-build needs a cmake: give --cmake")
 
 	base = args.keep.resolve() if args.keep else Path(tempfile.mkdtemp(prefix="janus-clean-"))
 	if args.keep and base.exists() and any(base.iterdir()):
@@ -245,12 +259,9 @@ def main(argv):
 		else:
 			log(f"clean_check: the {len(manifest['files'])} files are the manifest's, size and SHA-256")
 
-		tools_dir = base / "user-tools"
-		tools_dir.mkdir()
-		shutil.copy2(ninja, tools_dir / ninja.name)
 		home = base / "home"
 		home.mkdir()
-		env = clean_env(home, tools_dir, cmake)
+		env = clean_env(home, root)
 		if args.no_bios:
 			failures += build_only(root, base, env)
 			failures += build_only(root, base, env, "newgame2d", ["--2d"])
@@ -266,6 +277,7 @@ def main(argv):
 			failures.append(f"janus_check.py ended with {r.returncode}\n{r.stderr}")
 		else:
 			log(f"clean_check: janus_check.py passed in {took:.1f} s")
+			failures += own_tools(root, base / "project/newgame/build/saturn")
 			bios = args.bios_dir.resolve() / BIOS_FILES[args.bios]
 			cue = base / "project/newgame/build/saturn/newgame.cue"
 			hashes = base / "hashes"
@@ -302,6 +314,18 @@ def main(argv):
 				log(f"clean_check: control (no bin/{HEADLESS}{exe}): fails as it must: {first}")
 			else:
 				failures.append(f"control: janus check passed without the packaged headless")
+			# The build must need the package's Ninja (#20): without it there is none, or a system's that own_tools names.
+			ninja = root / "bin" / f"ninja{exe}"
+			hidden = base / f"ninja{exe}.hidden"
+			ninja.rename(hidden)
+			try:
+				problem = build_only(root, base, env, "noninja")
+			finally:
+				hidden.rename(ninja)
+			if problem:
+				log(f"clean_check: control (no bin/ninja{exe}): fails as it must: {problem[0].splitlines()[0][:120]}")
+			else:
+				failures.append("control: a project was built without the packaged Ninja")
 			# The window's run must need the packaged chevoz.
 			window = root / "bin" / f"{WINDOW}{exe}"
 			hidden = base / f"{WINDOW}{exe}.hidden"
@@ -338,6 +362,9 @@ def build_only(root, base, env, name="newgame", options=()):
 	cue = project / f"build/saturn/{name}.cue"
 	if not cue.is_file():
 		return [f"no {cue} after the build"]
+	errors = own_tools(root, project / "build/saturn")
+	if errors:
+		return errors
 	errors = skill_check.project_errors(project)
 	if errors:
 		return [f"the project's agent skill (#52): {'; '.join(errors[:5])}"]

@@ -2,12 +2,13 @@
 """
 Name:         package.py
 Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-elf toolchains (#19), Janus and its
-              libraries built, the host tools, janus new's template, the emulator's headless and chevoz, the emulator
-              with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
+              libraries built, the host tools, janus new's template, CMake and Ninja (#20), the emulator's headless and
+              chevoz, the emulator with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.2.7
+Version:      0.3.0
 Created:      12-12-2026
-Modified:     21-12-2026 (0.2.7: a toolchain file Windows can't read stops the copy, naming it, #923),
+Modified:     21-12-2026 (0.3.0: CMake and Ninja in bin/, build_tools.py, #20),
+              21-12-2026 (0.2.7: a toolchain file Windows can't read stops the copy, naming it, #923),
               21-12-2026 (0.2.6: emu/third_party/saturn-fullset's licence gathered, chevoz's copies of this tree, #922),
               20-12-2026 (0.2.5: every Mach-O of the macOS stage against the oldest macOS it runs on, macos_floor.py, #19),
               18-12-2026 (0.2.4: the emulator is the submodule emu, saturn-chevoz, with its own submodules; the
@@ -69,6 +70,7 @@ import time
 import zipfile
 from pathlib import Path
 
+import build_tools
 import emu_licenses
 import glibc_ceiling
 import macos_floor
@@ -403,7 +405,10 @@ def gather_licenses(stage):
 
 # ---- the manifest ----
 
-def classify(rel, janus_files, tools_files, nosys_files, headless_rel, window_rel):
+def classify(rel, janus_files, tools_files, nosys_files, headless_rel, window_rel, build_tool_files):
+	for name, theirs in build_tool_files.items():
+		if rel in theirs:
+			return name
 	if rel.startswith("m68k-elf/"):
 		return "toolchain-m68k-elf"
 	if rel in tools_files:
@@ -455,7 +460,8 @@ def write_licenses_md(stage, components):
 	lines += [
 		"",
 		"The license texts: share/licenses/ (the toolchains', as crosstool-ng copied them; m68k-elf/share/licenses/ for",
-		"the 68000's), share/janus/licenses/ (this repository's and the third parties' code in Janus, the host tools and",
+		"the 68000's; cmake/ and ninja/ beside them, whose programs are the ones their projects publish, at the address and",
+		"with the SHA-256 MANIFEST.json gives), share/janus/licenses/ (this repository's and the third parties' code in Janus, the host tools and",
 		"the emulator's two programs). stb_image and stb_truetype (tools/third_party/stb) carry their license, public domain or MIT,",
 		"at the end of their own source.",
 		"",
@@ -636,6 +642,10 @@ def main(argv):
 		shutil.copy2(headless, stage / "bin" / headless_name)
 		shutil.copy2(window, stage / "bin" / window_name)
 
+	with Stage("CMake and Ninja"):
+		# What a project's build runs, so a user installs neither (#20). Before the two checks below, which read them too.
+		build_tool_components, build_tool_files = build_tools.install(stage, plat, work / "build-tools", cmake)
+
 	glibc = None
 	if plat == "linux-x64":
 		with Stage("glibc ceiling"):
@@ -727,12 +737,13 @@ def main(argv):
 				**ours},
 			{"name": "package", "version": version, "license": "MIT", "copyleft": False, **ours},
 		]
+		components += build_tool_components
 		write_licenses_md(stage, components)
 		files = []
 		for rel in walk_files(stage):
 			p = stage / rel
 			files.append({"path": rel, "component": classify(rel, janus_files, tools_files, nosys_files, f"bin/{headless_name}",
-				f"bin/{window_name}"),
+				f"bin/{window_name}", build_tool_files),
 				"size": p.stat().st_size, "sha256": sha256(p),
 				"executable": bool(os.stat(p).st_mode & stat.S_IXUSR) if os.name != "nt" else rel.endswith((".exe", ".dll"))})
 		manifest = {
