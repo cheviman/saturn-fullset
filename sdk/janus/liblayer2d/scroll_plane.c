@@ -5,9 +5,10 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.6
+ *    Version:      0.1.7
  *    Created:      23-11-2026
- *    Modified:     21-12-2026 (0.1.6: the tiles that enter and the lines' table without a division or a test each,
+ *    Modified:     21-12-2026 (0.1.7: a jump of whole periods of the map in its page writes nothing, #861)
+ *                  21-12-2026 (0.1.6: the tiles that enter and the lines' table without a division or a test each,
  *                  #929)
  *                  14-12-2026 (0.1.5: the colour RAM modes by vdp2/cram.h's names, #760)
  *                  02-12-2026 (#388: plane_layer_usage_add)
@@ -232,6 +233,21 @@ _pattern_name(const plane_state_t *state, plane_cell_t cell)
 
 	return pattern_name_word(plane->colours, plane->big, state->two_words, state->first_char, state->tile_chars,
 	    cell);
+}
+
+// #861. What is left of a jump of `jump` tiles, across or down, once the window has moved by whole periods. A map
+// tile is at page tile (tile mod page side) and shows map entry (tile mod map side), so a window moved by a multiple
+// of both sides holds the same entries: nothing is written for it. The period is their least common multiple; the
+// page's side is a power of two, so their greatest common divisor is the lower of it and the map side's lowest set
+// bit. What is left is the shorter way round, -period / 2 to period / 2: a map that scrolls left past its own edge
+// goes on as it came.
+static int32_t
+_jump_rest(int32_t jump, int32_t map_side, int32_t page_side)
+{
+	const int32_t low = map_side & -map_side;
+	const int32_t period = map_side * (page_side / ((low < page_side) ? low : page_side));
+
+	return _mod(jump + (period / 2), period) - (period / 2);
 }
 
 // Writes map tiles [x0, x0 + w) x [y0, y0 + h) into the page, each at its page tile.
@@ -799,20 +815,28 @@ plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	    _floor_div(_dots(x), PLANE_CELL_DOTS)) - state->margin_x;
 	const int32_t ny = (plane->big ? _floor_div(_dots(y), PLANE_TILE_DOTS_BIG) :
 	    _floor_div(_dots(y), PLANE_CELL_DOTS)) - state->margin_y;
-	const int32_t dx = nx - state->window_x;
-	const int32_t dy = ny - state->window_y;
+	int32_t dx = nx - state->window_x;
+	int32_t dy = ny - state->window_y;
 
+	// Only a jump pays for the divisions: a scroll of under a page never gets here.
+	if ((dx >= pt) || (dx <= -pt)) {
+		dx = _jump_rest(dx, plane->map_width, pt);
+	}
+	if ((dy >= pt) || (dy <= -pt)) {
+		dy = _jump_rest(dy, plane->map_height, pt);
+	}
 	if ((dx >= pt) || (dx <= -pt) || (dy >= pt) || (dy <= -pt)) {
 		_window_write(state, nx, ny, pt, pt);
 	} else {
-		// The columns that enter, over the new window's rows; then the rows that enter, over its columns.
+		// The columns that enter, over the new window's rows; then the rows that enter, over its columns. The
+		// window they enter is the one before, moved by whole periods: it starts at nx - dx, ny - dy.
 		if (dx > 0) {
-			_window_write(state, state->window_x + pt, ny, dx, pt);
+			_window_write(state, nx - dx + pt, ny, dx, pt);
 		} else if (dx < 0) {
 			_window_write(state, nx, ny, -dx, pt);
 		}
 		if (dy > 0) {
-			_window_write(state, nx, state->window_y + pt, pt, dy);
+			_window_write(state, nx, ny - dy + pt, pt, dy);
 		} else if (dy < 0) {
 			_window_write(state, nx, ny, pt, -dy);
 		}
