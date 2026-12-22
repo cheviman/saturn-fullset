@@ -4,9 +4,11 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.6.3
+Version:      0.7.0
 Created:      29-11-2026
-Modified:     16-12-2026 (0.6.3: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.7.0: no disc's text has an assertion, its screen shows the lines' FNV-1a, and the control
+              that starts dbgio over the planes, #665),
+              16-12-2026 (0.6.3: frames counted from power on with the console drive's boot, #832),
               30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
               each scenario's FNV-1a printed, a --png of every run)
               02-12-2026 (0.3.0: the open disc and its control, #402)
@@ -91,6 +93,7 @@ from pathlib import Path
 import buildlog
 import buildtree
 import framecheck
+from chipcheck import dbgio_text
 from sci_out import parse_sci_out, read_cache
 
 # SDK discs reach their program near frame 855 with the US BIOS (sgl_math.py); every scenario has printed its
@@ -114,9 +117,16 @@ ZERO_PEEK = "00" * 16
 # font (bank 3 + 0x1C000) and the palette (color RAM's palette 127) are the same bytes in s2 and in the control.
 SCREEN_PAGE = (0x7E000, 0x7F000)
 
-# FNV-1a, 32 bits, of the scenario's SCI bytes: what main.c shows in every page's header (TEST_FNV_OFFSET).
+# FNV-1a, 32 bits, of the scenario's lines: what main.c shows in every page's header (TEST_FNV_OFFSET).
 FNV_OFFSET = 0x811C9DC5
 FNV_PRIME = 0x01000193
+
+# The screen after "end" (#665): the header main.c writes, and the text that stops it when dbgio finds no timings
+# (libjanus's assert.c, dbgio's message in devices/vdp2.c). The control starts dbgio over slInitSystem's planes.
+SCREEN_HEADER = re.compile(r"^#16 \S+ (\w+) p(\d+)/(\d+) fnv ([0-9A-F]{8})$")
+ASSERTION = "Assertion"
+PLANES_CONTROL = "sgl_events_s2_over_planes"
+PLANES_SAID = "Start dbgio before the planes"
 
 # The open disc (#402) and its record.
 OPEN_DISC = "sgl_events_open"
@@ -519,6 +529,27 @@ def scenario_lines(text, name):
 	return [line.rstrip("\r") for line in text.split("\n") if line.startswith(f"{name} ")]
 
 
+def lines_fnv(text, name):
+	"""The FNV-1a of the scenario's lines as the program stored them: each one's bytes and its line end. The SCI may
+	carry more, a crash's text whose addresses move with the program's layout."""
+	return fnv1a("".join(line + "\n" for line in scenario_lines(text, name)).encode("ascii", errors="replace"))
+
+
+def check_screen(name, printed, text, dump, fnv):
+	"""What keeps a disc's screen from being its lines' (#665): an assertion in what it sent, or a page whose header
+	isn't this scenario's with the FNV-1a of the lines read from the SCI."""
+	if ASSERTION in text:
+		at = text.index(ASSERTION)
+		return [f"its text has an assertion: {text[at:at + 160]!r}"]
+	header = dbgio_text((dump / "vdp2-vram.bin").read_bytes())[0]
+	m = SCREEN_HEADER.match(header)
+	if not m:
+		return [f"no screen: the first row is {header!r}"]
+	if m.group(1) != printed or int(m.group(4), 16) != fnv:
+		return [f"the screen says {header!r}, the lines are {printed}'s with fnv {fnv:08X}"]
+	return []
+
+
 def open_record(path):
 	"""The record's results by part, from 1, and its push lines."""
 	parts, pushes = [], []
@@ -715,8 +746,7 @@ def run_disc(run, cue, folder):
 		print(f"FAIL: {e}")
 		return None
 	raw = bytes(byte for (_frame, cpu, _cycle, byte) in lines if cpu == "master")
-	text = raw.decode("ascii", errors="replace")
-	return (text, dump, fnv1a(raw))
+	return (raw.decode("ascii", errors="replace"), dump)
 
 
 def main():
@@ -797,10 +827,8 @@ def main():
 			result = run_disc(run, cue, base / name)
 			if result is None:
 				return 1
-			text, dump, fnv = result
-			texts[name] = text
-			dumps[name] = dump
-			fnvs[name] = fnv
+			texts[name], dumps[name] = result
+			fnvs[name] = lines_fnv(texts[name], name)
 
 		control_dir = base / "control_disc"
 		control_dir.mkdir(parents=True, exist_ok=True)
@@ -825,10 +853,8 @@ def main():
 		result = run_disc(run, control_dir / "sgl_events_s2.cue", base / "control")
 		if result is None:
 			return 1
-		text, dump, fnv = result
-		texts["control"] = text
-		dumps["control"] = dump
-		fnvs["control"] = fnv
+		texts["control"], dumps["control"] = result
+		fnvs["control"] = lines_fnv(texts["control"], CONTROL)
 
 		failed = compare(texts, event_md)
 
@@ -855,7 +881,7 @@ def main():
 			result = run_disc(run, dirs / f"{name}.cue", base / name)
 			if result is None:
 				return 1
-			text, dump, _fnv = result
+			text, dump = result
 			got = scenario_lines(text, S9_SCENARIO)
 			wrong = [f"got {g!r}, want {w!r}" for g, w in zip(got, want) if g != w]
 			if len(got) != len(want):
@@ -918,6 +944,29 @@ def main():
 			else:
 				print("FAIL open control: event.c with no SGL exception gives the record")
 				failed += 1
+
+		# The screen (#665): every disc that ends draws it, with the FNV-1a of its lines; s9 stops before it, in its
+		# address error. The control's text must have dbgio's assertion.
+		shown = 0
+		for name in texts:
+			if name == S9_SCENARIO:
+				continue
+			wrong = check_screen(name, CONTROL if name == "control" else name, texts[name], dumps[name], fnvs[name])
+			for what in wrong:
+				print(f"FAIL {name} screen: {what}")
+			failed += len(wrong)
+			shown += not wrong
+		print(f"ok   screens: {shown} discs show their lines' fnv, no assertion in their text" if shown == len(texts) - 1
+			else f"FAIL screens: {shown} of {len(texts) - 1}")
+		result = run_disc(run, dirs / f"{PLANES_CONTROL}.cue", base / PLANES_CONTROL)
+		if result is None:
+			return 1
+		wrong = check_screen(PLANES_CONTROL, CONTROL, result[0], result[1], lines_fnv(result[0], CONTROL))
+		if wrong and PLANES_SAID in result[0]:
+			print(f"ok   {PLANES_CONTROL} control: {wrong[0]}")
+		else:
+			print(f"FAIL {PLANES_CONTROL} control: no assertion of dbgio's over the planes: {wrong}")
+			failed += 1
 
 		# What every page's header shows on the screen: the console's photo against the native.
 		print("fnv (each page's header on the screen): " + " ".join(f"{name} {fnvs[name]:08X}" for name in fnvs))

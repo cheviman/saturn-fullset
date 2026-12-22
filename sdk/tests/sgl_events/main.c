@@ -4,7 +4,7 @@
  *                  event.md's records, each the records' control program (slInitSystem, 8 frames, the case, more
  *                  frames) around one case, which prints the lists over the master's SCI; sgl_events.py reads
  *                  them from --sci-out and compares them with event.md.
- *    Version:      0.5.1
+ *    Version:      0.6.0
  *    Created:      29-11-2026
  *    Modified:     30-11-2026 (0.2.0: the lines on the screen too, for the console)
  *                  05-12-2026 (0.3.0: the master's vector table before slInitSystem and after the frames, #364)
@@ -12,6 +12,7 @@
  *                  08-12-2026 (0.5.0: TEST_S9_SOUND, slCloseEvent's guard where the console showed a second write,
  *                  #364)
  *                  09-12-2026 (0.5.1: the crash screen through Janus's sys_crash_screen_set, #583)
+ *                  21-12-2026 (0.6.0: the screen is there again, slInitSystem's planes off first, #665)
  *    Author:       Sebastian Toyos
  *
  *    0.2.0: every line still goes out over the SCI as 0.1.0 printed it, and a copy stays in _store: the console
@@ -46,6 +47,11 @@
  *    the 101 partition, which on the console reach no memory (row 13), so s9 can't tell whether the second write
  *    went out. Before closing it prints where the writes aim and what each would write; sgl_events.py reads sound
  *    RAM's dump: the first lands, the second must not.
+ *
+ *    0.6.0 (#665): since #345 dbgio stops on an assertion when the program's planes leave it no two timings of
+ *    VRAM-B1, and slInitSystem's take them, so no disc drew its screen. The case is over by then, so the program
+ *    takes every plane off the display and gives back every timing before it starts dbgio. TEST_SCREEN_OVER_PLANES 1
+ *    starts it over them, the control: its text must have the assertion sgl_events.py looks for in the others.
  *
  *    Written from event.md's description of #306's probe, not from that probe (the spec side's, which this side
  *    doesn't read): before slInitSystem every byte of EventBuf and WorkBuf, the five list variables and every
@@ -96,6 +102,10 @@
 
 #ifndef TEST_S9_SOUND
 #define TEST_S9_SOUND		0
+#endif
+
+#ifndef TEST_SCREEN_OVER_PLANES
+#define TEST_SCREEN_OVER_PLANES	0
 #endif
 
 /* s9_sound (0.5.0): the two longwords the link writes aim at, in sound RAM through the cache-through partition
@@ -151,7 +161,7 @@
  * about 1300 bytes; a store that fills shows how many bytes it lost. TV_320x224 gives 40 cells of 8 dots by 28;
  * the first row is the page's header, the rest the lines, cut every 40 characters. A page stays 8 s at 60 Hz,
  * as compress's pages do. */
-#define TEST_VERSION		"0.2.0"
+#define TEST_VERSION		"0.6.0"
 #define TEST_STORE_BYTES	6144
 #define TEST_SCREEN_COLS	40
 #define TEST_SCREEN_ROWS	28
@@ -850,6 +860,11 @@ _screen_show(void)
 {
 	const uint32_t fnv = _store_fnv();
 
+#if !TEST_SCREEN_OVER_PLANES
+	/* slInitSystem's planes: off the display (BGON, ST-058-R2 p. 49), and every timing of VRAM no access (p. 39). */
+	vdp2_scrn_display_set(VDP2_SCRN_DISP_NONE);
+	vdp2_vram_cycp_clear();
+#endif
 	dbgio_init();
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
