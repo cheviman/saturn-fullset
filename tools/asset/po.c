@@ -19,6 +19,7 @@
 #include <string.h>
 #include "chars.h"
 #include "po.h"
+#include "symbol.h"
 
 // The byte order mark a file may start with (U+FEFF in UTF-8).
 #define BOM_BYTE_0 0xEF
@@ -127,20 +128,6 @@ error_at(const char *path, int line, const char *fmt, ...)
 	vfprintf(stderr, fmt, args);
 	va_end(args);
 	fprintf(stderr, "\n");
-}
-
-static int
-is_c_ident(const char *s)
-{
-	if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_')) {
-		return 0;
-	}
-	for (s++; *s; s++) {
-		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-	}
-	return 1;
 }
 
 static void
@@ -263,7 +250,7 @@ file_check(const char *path, const PoFile *po, const Chars *chars, const char *c
 			}
 			continue;
 		}
-		if (!is_c_ident(e->key)) {
+		if (!symbol_is_c_ident(e->key)) {
 			error_at(path, e->key_line, "msgid \"%s\" is not a C identifier (a string's name)", e->key);
 			return 1;
 		}
@@ -291,8 +278,11 @@ file_check(const char *path, const PoFile *po, const Chars *chars, const char *c
 int
 po_main(int argc, char **argv)
 {
-	if (argc <= ARG_FIRST_PO || !is_c_ident(argv[ARG_SYMBOL])) {
+	if (argc <= ARG_FIRST_PO) {
 		fprintf(stderr, "usage: satasset %s <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n", PO_FORMAT);
+		return 2;
+	}
+	if (symbol_refused(argv[ARG_SYMBOL])) {
 		return 2;
 	}
 	for (int i = ARG_CHARS; i < argc; i++) {

@@ -91,6 +91,7 @@
 #include "gltf.h"
 #include "model.h"
 #include "pixel.h"
+#include "symbol.h"
 #include "stb_image.h"
 
 // The coordinates go to fix16 through sums of products: the C file and satasset_test.py must round the
@@ -1326,20 +1327,6 @@ write_depfile(const Model *m, const char *depfile, const char *out_c)
 	return close_or_fail(f, depfile);
 }
 
-static int
-is_identifier(const char *s)
-{
-	if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || *s == '_')) {
-		return 0;
-	}
-	for (s++; *s != '\0'; s++) {
-		if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-	}
-	return 1;
-}
-
 static void
 model_free(Model *m)
 {
@@ -1372,8 +1359,7 @@ model_main(int argc, char **argv)
 	const char *out_c = argv[3];
 	const char *out_h = argv[4];
 	const char *symbol = argv[5];
-	if (!is_identifier(symbol)) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
 		return 2;
 	}
 	const char *depfile = NULL;
