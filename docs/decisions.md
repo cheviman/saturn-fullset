@@ -5930,9 +5930,59 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   SH-2, would lower it, but 320x224 at 15 needs a decoder 8.5 times faster just to take one whole SH-2. The clip moves
   everywhere, which is worse than most film and better than a cut; a real film is measured with `--movie`, and
   none was. So the next step is the issue's other road, a codec made for the Saturn: cells or paletted bitmaps,
-  vector quantization and repeated blocks, palettes per scene, half a frame to each SH-2. Nothing of it is designed
-  yet. The control: with a byte of the first clip flipped on the disc, its frames aren't ffmpeg's. The console, Linux
-  and macOS not run.
+  vector quantization and repeated blocks, palettes per scene, half a frame to each SH-2 (the entry below). The
+  control: with a byte of the first clip flipped on the disc, its frames aren't ffmpeg's. The console, Linux and
+  macOS not run.
+- **A codec made for the Saturn plays 320x224 at 15 frames a second** (22-12-2026, #50). `satvideo` (`tools/video`)
+  makes the file, `libcodec` decodes it (`codec/video.h` has the format), `saturn_video_file` runs it in a build and
+  `sdk/tests/video_codec.py` checks and measures it. 4x4 blocks: the previous frame's block displaced by the half's
+  vector, or by its own, an entry of a 4x4 codebook, or four of a 2x2 one; codebooks and palette per scene, updated
+  by chunk; each half of a frame for one SH-2; chunks of pictures and QOA sound on sectors.
+  - **Setting chosen for cutscenes: 320x224, 15 frames a second, 256 colours, 200 KB/s of picture** (satvideo's
+    default). On the three clips RGB555 gives the same SSIM, within 0.002, and takes twice the VRAM, 142 to 146 KB
+    more work RAM and about 3 ms more a frame at most. //? A film with many more hues than these clips may favour RGB555.
+  - Measured on Windows' native, not on the console. The clips are generated: a fractal being zoomed into (2 s, all
+    of it moves), flat areas and boxes with 3 cuts (3.2 s), a soft still panned with grain (2 s). SSIM is in yuv420p
+    against the frames satvideo was given; Cinepak is ffmpeg's at the best quality not above the same rate, the
+    yardstick only. Times at 200 KB/s asked, a frame's mean and longest, with the CPU of one SH-2 and of each when
+    split; the work RAM is two frames and the largest chunk:
+
+    | clip | format | KB/s | 1 SH-2 ms | CPU | split ms | CPU each | copy ms: CPU, DMA | RAM KB | VRAM KB | SSIM | Cinepak KB/s | SSIM |
+    |---|---|---|---|---|---|---|---|---|---|---|---|---|
+    | fractal | P8 | 153 | 14.3 / 18.7 | 21% | 9.7 / 12.5 | 15% | 5.9, 4.6 | 184 | 128 | 0.9594 | 153 | 0.8769 |
+    | fractal | RGB555 | 176 | 17.4 / 24.2 | 26% | 12.3 / 16.5 | 18% | 13.5, 5.9 | 330 | 256 | 0.9594 | 165 | 0.8786 |
+    | cuts | P8 | 28 | 3.3 / 18.6 | 5% | 2.1 / 11.7 | 3% | 5.9, 4.6 | 158 | 128 | 0.9980 | 27 | 0.9830 |
+    | cuts | RGB555 | 37 | 4.0 / 24.0 | 6% | 2.7 / 16.3 | 4% | 13.6, 5.9 | 302 | 256 | 0.9981 | 37 | 0.9858 |
+    | film | P8 | 200 | 17.2 / 18.9 | 26% | 10.8 / 12.3 | 16% | 5.9, 4.6 | 212 | 128 | 0.9119 | 198 | 0.8524 |
+    | film | RGB555 | 200 | 19.8 / 24.5 | 30% | 13.1 / 16.8 | 20% | 13.5, 5.9 | 354 | 256 | 0.9137 | 198 | 0.8524 |
+
+  - Lower rates, on the PC alone (`--table`); the cuts take 28 or 37 KB/s at any of them:
+
+    | clip | format | asked | KB/s | SSIM | Cinepak KB/s | SSIM |
+    |---|---|---|---|---|---|---|
+    | fractal | P8 | 150 | 151 | 0.9592 | 151 | 0.8763 |
+    | fractal | P8 | 100 | 100 | 0.9401 | 98 | 0.8462 |
+    | fractal | RGB555 | 150 | 151 | 0.9574 | 151 | 0.8763 |
+    | fractal | RGB555 | 100 | 100 | 0.9396 | 98 | 0.8462 |
+    | film | P8 | 150 | 151 | 0.8994 | 150 | 0.8353 |
+    | film | P8 | 100 | 100 | 0.8765 | 100 | 0.8074 |
+    | film | RGB555 | 150 | 151 | 0.9014 | 150 | 0.8353 |
+    | film | RGB555 | 100 | 100 | 0.8762 | 100 | 0.8074 |
+
+  - Two whole frames in work RAM, so a vector may cross the halves' border and a block that stays costs nothing; a
+    key frame is written into both.
+  - No SH-2 assembly: the C decoder takes at most 30% of one SH-2 in the mean.
+  - The fractal stays under 200 KB/s: its codebooks are the limit, not lambda (it takes 154 in 256 colours with
+    lambda 1).
+  - Smooth gradients band in both formats (5 bits a component). No dithering.
+  - A 256-colour bitmap in VRAM-A0 showed nothing with the CPU's accesses left in A1 at its read timings (#136, the
+    console's rule), and dot 0 is a hole unless the transparent bit is set.
+  - Controls: a byte flipped on the disc gives 7 of 30 frames that aren't the PC's; 200 damaged copies of two files
+    never wrote outside their frames; the same input encoded twice gives the same bytes; the screen halfway through
+    a video is the PC decoder's frame, dot for dot, in both formats.
+  - Not measured: the console; Linux and macOS, so neither is the same bytes across platforms (the pictures' path is
+    integers; the sound is resampled by satasset's resampler); a real film; another size or rate of frames; reading it
+    from the disc while it plays (#400: 200 KB/s and QOA stereo are about 235 KB/s against the drive's 260, #34).
 - **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
   #49). `cpu/job.h` (`cpu_job.c`). The master keeps the table of posted jobs (32) and is the only one that hands
   them out; the slave has a queue of its own that the master fills and the slave empties, and the DSP one job at a
