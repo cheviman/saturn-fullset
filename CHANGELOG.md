@@ -10,6 +10,9 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **satasset: a mesh's face normals** (#618, #869). The mesh format writes `<symbol>_polygon_normals`, one a face, and
+  the `mesh_t` points at them, so a converted model can be drawn with `RENDER_FLAGS_FLAT_LIGHTING` as it is. They take
+  12 bytes a face; a program that worked them out itself can drop that.
 - **A game's logic built and run on the PC** (#27). `find_package(Janus COMPONENTS host)` and `saturn_add_host()`
   compile a 2D game's own sources with the PC's GCC or clang, on gamemath's and libgame2d's code, and play it with the
   buttons of a text file and no window, a line of trace for each call (`sdk/host/README.md`). It iterates on the logic;

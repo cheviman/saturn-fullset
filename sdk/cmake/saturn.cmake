@@ -208,8 +208,9 @@
 # const uint32_t <symbol>_map[] and every bank in <symbol>_palette[<SYMBOL>_PALETTES * <SYMBOL>_COLORS];
 # sprite4, sprite8 and sprite16 the frames, <SYMBOL>_FRAME_SIZE bytes each, and the bank (docs/decisions.md).
 # mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
-# render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons and
-# _attributes, <SYMBOL>_POINTS and <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
+# render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons,
+# _polygon_normals (each face's, for RENDER_FLAGS_FLAT_LIGHTING, #618) and _attributes, <SYMBOL>_POINTS and
+# <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
 # pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
 # play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two).

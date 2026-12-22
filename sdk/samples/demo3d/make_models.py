@@ -5,10 +5,11 @@ Description:  Writes the 3D tech demo's models (#666) as Wavefront OBJ and MTL f
               converts at build time: the ground's sixteen tiles (hills round a flat valley the camera flies along), the
               obelisk, the pyramid, the ring and the crystal. All made for this repository, CC0 (sdk/ASSETS.md). Y is
               up; every face is counter-clockwise seen from outside, so (C - A) x (D - B) points out of it, the rule
-              main.c works the faces' normals out by. The output is the same byte for byte on every run.
-Version:      0.1.0
+              satasset works the faces' normals out by (tools/asset/model.c). The output is the same byte for byte on
+              every run.
+Version:      0.1.1
 Created:      17-12-2026
-Modified:     17-12-2026
+Modified:     21-12-2026 (0.1.1: who works the normals out, #618; the models are the same)
 Author:       Sebastian Toyos
 
     py make_models.py [<folder>]      (default: models/ beside this script)

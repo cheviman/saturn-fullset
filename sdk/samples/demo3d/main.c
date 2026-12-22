@@ -11,9 +11,10 @@
  *                  whole turn of the path (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.7
+ *    Version:      0.2.8
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.2.7: the obelisks' and rings' sort from their assets, _model_sort_set gone, #894; 0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
+ *    Modified:     21-12-2026 (0.2.8: the faces' normals are satasset's, #618, #869);
+ *                  18-12-2026 (0.2.7: the obelisks' and rings' sort from their assets, _model_sort_set gone, #894; 0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
  *                  #891; 0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
  *                  means' row averages a whole turn of the path, #871; 0.2.1: the means' row, a second's mean of each
  *                  SH-2's render time, #871; 0.2.1 on #889's branch: the VDP1's variable interval, a list drawn once
@@ -106,28 +107,18 @@ static workarea_mic3d_t _workarea = {
 
 static sort_list_t _sort_lists[DEMO_SORT_LIST_COUNT];
 
-// One model as the demo draws it: satasset's mesh, copied so it can be given its faces' normals, and the sphere
-// round its points (in its own axes) the cull tests.
+// One model as the demo draws it: satasset's mesh, its faces' normals in it, and the sphere round its points (in its
+// own axes) the cull tests.
 typedef struct {
-	mesh_t mesh;
+	const mesh_t *mesh;
 	fix16_vec3_t centre;
 	fix16_t radius;
 } demo_model_t;
 
-// The models' face normals, one a polygon: satasset's mesh format writes none (polygon_normals is NULL), and flat
-// lighting reads them, so they are worked out here from each face's corners (_normals_make).
-//? satasset's mesh format gives no face normals (#666's notes propose it): a model lit flat needs them in the mesh
-//? (mesh_t polygon_normals), so every program that lights a converted model flat works them out itself, as here.
-// The tiles are all of the same cells (make_models.py), so every one has ground00's count; _model_make asserts it.
-static fix16_vec3_t _ground_normals[DEMO_GROUND_TILES][GROUND00_POLYGONS];
 static const mesh_t * const _ground_sources[DEMO_GROUND_TILES] = {
 	&ground00, &ground01, &ground02, &ground03, &ground10, &ground11, &ground12, &ground13,
 	&ground20, &ground21, &ground22, &ground23, &ground30, &ground31, &ground32, &ground33
 };
-static fix16_vec3_t _obelisk_normals[OBELISK_POLYGONS];
-static fix16_vec3_t _pyramid_normals[PYRAMID_POLYGONS];
-static fix16_vec3_t _ring_normals[RING_POLYGONS];
-static fix16_vec3_t _crystal_normals[CRYSTAL_POLYGONS];
 
 static demo_model_t _ground[DEMO_GROUND_TILES];
 static demo_model_t _obelisk;
@@ -153,7 +144,7 @@ static void _title_print(void);
 #ifndef DEMO_CLOCK_FRAMES
 static void _mean_print(render_cpus_t cpus, uint32_t loop, uint32_t frames, uint32_t master_us, uint32_t slave_us);
 #endif
-static void _model_make(demo_model_t *model, const mesh_t *source, fix16_vec3_t *normals, uint32_t capacity);
+static void _model_make(demo_model_t *model, const mesh_t *source);
 static bool _model_seen(const demo_model_t *model, const fix16_mat43_t *world);
 static void _cue_tables_put(void);
 static void _lights_set(void);
@@ -227,12 +218,12 @@ main(void)
 	render_flags_set(RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE);
 
 	for (uint32_t t = 0; t < DEMO_GROUND_TILES; t++) {
-		_model_make(&_ground[t], _ground_sources[t], _ground_normals[t], GROUND00_POLYGONS);
+		_model_make(&_ground[t], _ground_sources[t]);
 	}
-	_model_make(&_obelisk, &obelisk, _obelisk_normals, OBELISK_POLYGONS);
-	_model_make(&_pyramid, &pyramid, _pyramid_normals, PYRAMID_POLYGONS);
-	_model_make(&_ring, &ring, _ring_normals, RING_POLYGONS);
-	_model_make(&_crystal, &crystal, _crystal_normals, CRYSTAL_POLYGONS);
+	_model_make(&_obelisk, &obelisk);
+	_model_make(&_pyramid, &pyramid);
+	_model_make(&_ring, &ring);
+	_model_make(&_crystal, &crystal);
 
 	// Both SH-2s from the first frame: libmic3d starts the job system on the slave (render_cpus_set). The command
 	// lists' check starts one of its discs on the master alone (CMakeLists.txt's demo3d_lists_master).
@@ -357,7 +348,7 @@ main(void)
 		cpu_perf_clear(&master_time);
 		cpu_perf_start(&master_time);
 		for (uint32_t i = 0; i < DEMO_MESHES; i++) {
-			const mesh_t * const mesh = &_draw_models[i]->mesh;
+			const mesh_t * const mesh = _draw_models[i]->mesh;
 
 			if (!_model_seen(_draw_models[i], &_worlds[i])) {
 				continue;
@@ -599,29 +590,12 @@ _fix16_whole(int32_t units)
 	return fix16_int32_from(units);
 }
 
-// The model as satasset wrote it, with one normal a face: the cross product of its diagonals, (C - A) x (D - B), made a
-// unit vector. For a quad that is the face's normal whether or not its four corners are in one plane, and for a
-// triangle (D = C, satasset's rule) it is (C - A) x (C - B), the triangle's. make_models.py writes every face
-// counter-clockwise seen from outside, so it points out of the solid: the side flat lighting lights.
+// The model as satasset wrote it, a normal a face with it (tools/asset/model.c). make_models.py writes every face
+// counter-clockwise seen from outside, so its normal points out of the solid: the side flat lighting lights.
 static void
-_model_make(demo_model_t *model, const mesh_t *source, fix16_vec3_t *normals, uint32_t capacity)
+_model_make(demo_model_t *model, const mesh_t *source)
 {
-	assert(source->polygons_count <= capacity);
-	(void)capacity;
-
-	for (uint32_t i = 0; i < source->polygons_count; i++) {
-		const uint16_t * const p = source->polygons[i].indices.p;
-		fix16_vec3_t ac;
-		fix16_vec3_t bd;
-
-		fix16_vec3_sub(&source->points[p[2]], &source->points[p[0]], &ac);
-		fix16_vec3_sub(&source->points[p[3]], &source->points[p[1]], &bd);
-		fix16_vec3_cross(&ac, &bd, &normals[i]);
-		fix16_vec3_normalize(&normals[i]);
-	}
-
-	model->mesh = *source;
-	model->mesh.polygon_normals = normals;
+	model->mesh = source;
 
 	// The sphere: the centre of the box round the points, and the farthest point from it.
 	fix16_vec3_t least = source->points[0];
