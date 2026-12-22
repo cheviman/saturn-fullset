@@ -1,3 +1,4 @@
+fix16_round_wrong 00000000
 fix16_mul 08E4170E
 fix16_low_mul B112F577
 fix16_high_mul 2AA3DAD4
@@ -6,7 +7,7 @@ fix16_sqrt 9A825F55
 fix16_lerp A19C7C30
 fix16_lerp8 0477094C
 fix16_overflow FD29FFB4
-fix16_round 798FD854
+fix16_round 655D0306
 fix16_str 8803D0D2
 fix16_sincos 25271E6F
 fix16_tan 0E061834

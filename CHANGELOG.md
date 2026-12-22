@@ -56,6 +56,8 @@ with the last release's and fails on one that isn't.
   and `fread` refilled the buffer with a `read()` of 512 bytes. A 2.8 MB `fread` from the disc is one Play
   (`read()`, #911). Only `fread` and `fwrite` change. Programs pick it up when they are built with the new
   toolchain; the configurations are in `sdk/toolchain/janus-build-scripts/configs/sh2eb-elf`.
+- **gamemath: `fix16_round_int32_to()` is right at both ends of fix16** (#953). From 32767.5 up and from -32767.5 down
+  the sum overflowed and it gave the other sign; now 32768 and -32768.
 - **satasset: `song`'s `--driver` is optional** (#27). Without it the song's size isn't checked against the sound RAM
   the driver leaves.
 

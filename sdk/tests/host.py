@@ -4,9 +4,9 @@ Name:         host.py
 Description:  The PC build of a game's logic (#27) against the Saturn's: gamemath's functions give the same words on
               both, and EMBER TIDE, unmodified, ends a run with the same variables on the PC and in the native emulator's work
               RAM. It says nothing of drawing, sound or pace, which the PC doesn't have.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     21-12-2026 (0.2.0: an answer that isn't the exact one fails, whoever gives it, #953)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/host.py --host-tools build/tools [--cc gcc]                 # the PC's half, no BIOS
@@ -113,6 +113,10 @@ def math_check(what, got, want):
 	bad = [name for name in list(want) + [n for n in got if n not in want] if got.get(name) != want.get(name)]
 	for name in bad:
 		print(f"FAIL {what}: {name} {got.get(name)}, and the SH-2's is {want.get(name)}")
+	for name, count in got.items():
+		if name.endswith("_wrong") and int(count, 16):
+			print(f"FAIL {what}: {name}: {int(count, 16)} answers aren't the exact one")
+			bad.append(name)
 	if not bad:
 		print(f"OK   {what}: {len(want)} functions give the SH-2's words")
 	return bad
@@ -266,7 +270,7 @@ def main():
 				MATH_SH2.write_text("".join(f"{n} {h}\n" for n, h in native.items()) + MATH_LAST_LINE + "\n",
 					encoding="ascii", newline="\n")
 				want = native
-			problems += math_check("host/math_sh2.txt", want, native)
+			problems += math_check("the SH-2 and host/math_sh2.txt", native, want)
 		problems += math_check("gamemath on the PC", math_lines(command([program(built, "host_math")]).splitlines()), want)
 		ember = program(built, "ember_tide_host")
 		problems += ember_host_check(ember, base)

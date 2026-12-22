@@ -288,7 +288,7 @@ fix16_int32_to(fix16_t value)
 ///
 /// @param value The fix16 value to convert.
 ///
-/// @return The nearest integer to the fix16 value.
+/// @return The nearest integer to the fix16 value, -32768 to 32768.
 ///
 /// ### Example
 /// @code{.c}
@@ -297,11 +297,14 @@ fix16_int32_to(fix16_t value)
 static inline int32_t __always_inline
 fix16_round_int32_to(fix16_t value)
 {
+    /* Unsigned: with half added, a size from 32767.5 up is past what a signed 32 bits hold (#953). */
+    const uint32_t half = 0x8000U;
+
     if (value >= 0) {
-        return ((value + (FIX16(1.0) / 2)) / FIX16(1.0));
+        return (int32_t)(((uint32_t)value + half) >> 16);
     }
 
-    return ((value - (FIX16(1.0) / 2)) / FIX16(1.0));
+    return -(int32_t)(((0U - (uint32_t)value) + half) >> 16);
 }
 
 /// @brief Returns the integer part of a fix16 value as raw bits (the high 16 bits shifted into a 32-bit word).

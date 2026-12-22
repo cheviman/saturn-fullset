@@ -2,9 +2,9 @@
  *    Name:         math.c
  *    Description:  gamemath's functions over some thousands of values each, and a line with the hash of what every one
  *                  gave: built for the PC and for the SH-2 by sdk/tests/host.py, which compares the two (#27)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.2.0: fix16_round_int32_to over all of fix16, and against the exact answer, #953)
  *    Author:       Sebastian Toyos
  */
 
@@ -149,9 +149,31 @@ _mat43(fix16_mat43_t *m)
 	printf("%s %08lX\n", name, (unsigned long)_hash);			\
 } while (0)
 
+// How many of fix16_round_int32_to's answers aren't the nearest integer, a half away from zero, worked out in 64 bits
+// where nothing overflows (#953): both ends of fix16, the halves beside them and zero's, and any value.
+static uint32_t
+_round_wrong(void)
+{
+	static const volatile uint32_t ends[] = { 0x7FFFFFFFU, 0x7FFF8000U, 0x7FFF7FFFU, 0x80000000U, 0x80000001U,
+		0x80008000U, 0x80008001U, 0, 0x7FFFU, 0x8000U, 0xFFFF8000U, 0xFFFF8001U };
+	const uint32_t count = sizeof(ends) / sizeof(ends[0]);
+	uint32_t wrong = 0;
+
+	_seed = 27;
+	for (uint32_t i = 0; i < count + ROUNDS; i++) {
+		const fix16_t value = (i < count) ? (fix16_t)ends[i] : _value();
+		const int64_t wide = value;
+		const int64_t nearest = ((wide >= 0) ? (wide + 0x8000) : (wide - 0x8000)) / 0x10000;
+
+		wrong += (fix16_round_int32_to(value) != nearest) ? 1 : 0;
+	}
+	return wrong;
+}
+
 static void
 _scalars(void)
 {
+	printf("fix16_round_wrong %08lX\n", (unsigned long)_round_wrong());
 	CHECK("fix16_mul", { const fix16_t a = _value(); _put((uint32_t)fix16_mul(a, _value())); });
 	CHECK("fix16_low_mul", { const fix16_t a = _value(); _put((uint32_t)fix16_low_mul(a, _value())); });
 	CHECK("fix16_high_mul", { const fix16_t a = _value(); _put((uint32_t)fix16_high_mul(a, _value())); });
@@ -163,8 +185,7 @@ _scalars(void)
 	    _put((uint32_t)fix16_lerp8(a, b, (uint8_t)(_any() >> 24))); });
 	CHECK("fix16_overflow", { const fix16_t a = _value(); const fix16_t b = _value(); fix16_t r = 0;
 	    _put(fix16_overflow_add(a, b, &r)); _put((uint32_t)r); _put(fix16_overflow_sub(a, b, &r)); _put((uint32_t)r); });
-	//? fix16_round_int32_to overflows past 32767.5 each way (#953): half the range here, until it doesn't.
-	CHECK("fix16_round", { const fix16_t a = _value() / 2; _put((uint32_t)fix16_round_int32_to(a));
+	CHECK("fix16_round", { const fix16_t a = _value(); _put((uint32_t)fix16_round_int32_to(a));
 	    _put((uint32_t)fix16_floor(a)); _put((uint32_t)fix16_ceil(a)); _put((uint32_t)fix16_fractional(a)); });
 	CHECK("fix16_str", { char text[TEXT_SIZE]; _put((uint32_t)fix16_str(_value(), text, round % 8)); _put_text(text); });
 	CHECK("fix16_sincos", { fix16_t s; fix16_t c; fix16_sincos(_angle(), &s, &c); _put((uint32_t)s); _put((uint32_t)c); });
