@@ -13285,6 +13285,30 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     archive's LTO code keeps the name. `srl_link.py --control files` takes the whole file out.
   - `//?` **Not measured:** Linux and macOS, the console, and whether the frames equal Sega's SGL's (#934).
 
+### The package brings CMake and Ninja (#20, 22-12-2026)
+
+- **Sebas's choice, 21-12-2026** ("Sí, metelos"): on a machine with neither, installing the two was the longest step
+  of getting started, about ten minutes, most of it downloads, and the ticket asks for a sprite in five.
+- **What goes in** (`tools/package/build_tools.py`): CMake 4.5.2 as Kitware releases it and Ninja 1.13.2 as its project
+  does, each download checked by its SHA-256. Of CMake, the program, its modules and its licences; not ctest, cpack,
+  the GUI nor the manual. OpenSSL 3.6.5's licence goes with the Linux cmake, which holds it and doesn't bring it.
+- **What it costs:** the Windows zip is 206,995,452 bytes (0.1.0's: 195,320,680) and the Linux archive 111,177,480
+  (0.1.0's: 101,981,184). The rest of what changed since 0.1.0 is in the difference too.
+- **What they run on doesn't move the package's floor:** the Linux cmake asks for glibc 2.17 and ninja for 2.15 and
+  GLIBCXX_3.4.21, macOS's two for 11.0.
+- **A project finds them with `bin/` off the PATH:** `janus new` writes the package's cmake in `.vscode/settings.json`
+  and `sh2eb-elf.cmake` names the package's Ninja when nothing else did.
+- **The check:** `clean_check.py` builds with the package's `bin/` and the system's folders alone, and reads in
+  `CMakeCache.txt` that both tools were the package's. Control: without `bin/ninja` it fails.
+- **A path that may name a build's output goes through `cmake_path`, never `get_filename_component(... ABSOLUTE)`:**
+  the second writes a Windows short name long (`RUNNER~1` as `runneradmin`), the rule that makes the file keeps it
+  short, and Ninja, which compares text, finds no rule for it. CMake 4.2.3 and 4.5.2 both do it. It was ours, not the
+  new CMake's: CI's Windows package failed on EMBER TIDE's sound driver. With the change the whole SDK's `build.ninja`,
+  samples and tests, is identical (90,851 lines).
+- **Measured in CI** (run 50986302665, the branch with main in it): the Windows and Linux packages pass, both projects
+  of `janus new` and the two demos, whose `A.BIN` is the tree's. On Windows, 10.7 s to unpack and 5 s for each
+  project from `janus new` to its disc.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
