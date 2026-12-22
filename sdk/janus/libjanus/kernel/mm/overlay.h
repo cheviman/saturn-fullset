@@ -152,7 +152,7 @@ extern int overlay_files_find(void);
 ///
 /// ### Example
 /// @code{.c}
-/// extern void race_run(void);
+/// extern void race_run(void), loading_draw(void); // the overlay's and the program's own
 ///
 /// // The race's code read behind a loading screen that moves.
 /// int race = overlay_load_start("RACE", CD_READ_PRIORITY_NORMAL);

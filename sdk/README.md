@@ -4253,6 +4253,12 @@ if (overlay_load("ALPHA") == 0) {
 The same behind a screen that moves, with `overlay_files_find()` called before:
 
 ```c
+#include <mm/overlay.h>
+#include <cd-block/read.h>
+
+extern void alpha_run(int value); // a function of the overlay's
+extern void loading_draw(void); // the program's own
+
 int alpha = overlay_load_start("ALPHA", CD_READ_PRIORITY_NORMAL);
 
 while (alpha == OVERLAY_BUSY) {

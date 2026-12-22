@@ -258,7 +258,7 @@ extern uint16_t vdp1_sync_erase_rows_get(void);
 /// const int16_vec2_t origin = INT16_VEC2_INITIALIZER(0, 0);
 ///
 /// vdp1_cmdt_system_clip_coord_set(&cmdts[0]);
-/// vdp1_cmdt_vtx_system_clip_coord_set(&cmdts[0], INT16_VEC2_INITIALIZER(319, 223));
+/// vdp1_cmdt_vtx_system_clip_coord_set(&cmdts[0], INT16_VEC2(319, 223));
 /// vdp1_cmdt_local_coord_set(&cmdts[1]);
 /// vdp1_cmdt_vtx_local_coord_set(&cmdts[1], origin);
 /// // Before any sprite: the rows the blank's erase doesn't reach

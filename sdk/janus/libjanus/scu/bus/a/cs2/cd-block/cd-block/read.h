@@ -256,12 +256,12 @@ struct cd_read {
 	/// The CD block's status when a command failed (as cd_block_cmd_* return it) or CD_READ_STATUS_TIMEOUT, else 0.
 	volatile int32_t error;
 
-	/// Janus's own: the next read queued; when it began to wait for the drive, and whether for a read of a lower
-	/// priority under way or for one that went before it.
+	/// Janus's own: the next read queued. The three after it are Janus's too: they time the wait for the drive that
+	/// cd_read_stats_t's figures tell.
 	cd_read_t *next;
-	uint32_t wait_at;
-	bool held;
-	bool passed;
+	uint32_t wait_at; ///< When it began to wait for the drive.
+	bool held; ///< It waits for a read of a lower priority, under way.
+	bool passed; ///< It waits for a read that went before it.
 };
 
 /// @brief How the reads go. cd_read_config_set() before the first read, or with none queued.
@@ -318,9 +318,9 @@ typedef struct cd_read_stats {
 	/// Times the timer's compare was found passed once written (FRC had reached it while it was set) and was set
 	/// again further on: one written late would come a turn of FRC later, 19.5 ms at phi/8 in 320 mode.
 	uint32_t late;
-	/// Sectors the DMAC copied, and sectors the CPU did: together, sectors.
+	/// Sectors the DMAC copied: with cpu's, sectors.
 	uint32_t dma;
-	uint32_t cpu;
+	uint32_t cpu; ///< Sectors the CPU copied.
 	/// A sector's transfer by the DMAC, in the FRT's counts, from its start to the tick that found it ended (0 before the
 	/// first): the longest of the last ones, as cost. On the native it is that tick's own time: it makes the whole
 	/// transfer as it starts.
@@ -371,19 +371,19 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 ///
 /// ### Example
 /// @code{.c}
-/// extern uint8_t buffer[1400 * 2352]; // the program's own, the file's length in whole sectors
+/// extern uint8_t buffer[1400 * 2352], store[64 * 2352]; // the program's own, each file's length in whole sectors
 /// extern void level_ready(cd_read_t *read, void *work); // the program's own, called when it ends
-/// static cd_read_t level;
-/// extern cdfs_path_entry_t entry;	// cdfs_path_find("COURSE1.BIN", &entry) while the game loaded
+/// static cd_read_t level, samples, picture;
+/// extern cdfs_path_entry_t entry, sounds, sky;	// cdfs_path_find("COURSE1.BIN", &entry) while the game loaded
 /// level = (cd_read_t){ .fad = entry.starting_fad, .length = entry.size, .buffer = buffer, .done = level_ready };
 /// if (cd_read_start(&level) != CD_READ_OK) {
 /// 	// CD_READ_ERROR_STREAM: a sound plays from the disc
 /// }
 /// // Samples that can wait, straight into sound RAM; and a picture this frame lacks, which goes before them at once
-/// samples = (cd_read_t){ .fad = sounds_fad, .offset = from, .length = bytes, .buffer = (void *)0x25A40000,
+/// samples = (cd_read_t){ .fad = sounds.starting_fad, .length = sounds.size, .buffer = (void *)0x25A40000,
 /// 	.priority = CD_READ_PRIORITY_LOW };
 /// (void)cd_read_start(&samples);
-/// picture = (cd_read_t){ .fad = pictures_fad, .offset = at, .length = size, .buffer = store, .cut = true };
+/// picture = (cd_read_t){ .fad = sky.starting_fad, .length = sky.size, .buffer = store, .cut = true };
 /// (void)cd_read_start(&picture);
 /// @endcode
 int32_t cd_read_start(cd_read_t *read);

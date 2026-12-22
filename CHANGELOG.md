@@ -127,7 +127,9 @@ with the last release's and fails on one that isn't.
 - **libmic3d: `light_entry_color()`** (#928, `mic3d/shade_rules.h`). A colour moved by a Gouraud entry's three
   channels.
 - **libmic3d: `workarea_mic3d_t`'s `z_values` may be NULL** (#928): nothing uses it (#955). The work area's general part
-  (`workarea_mic3d_work_t`) is 16 bytes, it was 80.
+  (`workarea_mic3d_work_t`) is 16 bytes, it was 80: `workarea_mic3d_work_t.pool` is 15, it was 79.
+- **gamemath: `FIX16_SCREEN_PLANE_SPLIT` is gone** (#927). It was the step of the screen plane's old division, of no use
+  outside it.
 - **liblayer2d and libgame2d: what a frame costs the master SH-2** (#929). `draw_list_sprite_add` and
   `draw_list_shape_add` check and write their table once (445 to 162 cycles for a sprite), the sort goes by the depths'
   digits, a character of a font's first run is found with one look, and `drawText`, `drawRectangle`, `drawCircle`,
