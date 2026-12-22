@@ -20,11 +20,14 @@
 
 /* The address that purges the line holding x: the associative purge area (A31-A29 = 010), table 8.2, p.216 */
 #define CALCULATE_PURGE_ADDRESS(x)                                             \
-    (CPU_CACHE_PURGE | ((uintptr_t)(x) & ~(CPU_CACHE_LINE_SIZE - 1)))
+    (CPU_CACHE_PURGE | ((uintptr_t)(x) & ~CPU_ADDRESS_PARTITION_MASK & ~(CPU_CACHE_LINE_SIZE - 1)))
 
 void
 cpu_cache_line_purge(void *address)
 {
+    // The address goes to the purge area (A31-A29 = 010, SH7604 hardware manual Table 8.2, p.216) without its own
+    // partition (#946): 010 over a cache-through address's 001 is 011, the address array, where the write drops
+    // the line of the way CCR's W1/W0 select (8.4.9, p.225) and leaves the one asked for in the cache.
     volatile uint32_t * const purge_address =
       (volatile uint32_t *)CALCULATE_PURGE_ADDRESS(address);
 

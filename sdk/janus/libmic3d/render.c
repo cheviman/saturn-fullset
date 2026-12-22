@@ -1040,23 +1040,6 @@ _vdp1_init(void)
     const int16_vec2_t local_coord_center =
         INT16_VEC2_INITIALIZER(render->clip_x, render->clip_y);
 
-    static const vdp1_cmdt_draw_mode_t polygon_draw_mode = {
-        .pre_clipping_disable = true
-    };
-
-    /* The clear polygon paints the rows the VDP1's erase isn't sure to reach
-     * (__display_fill), from the first of them to the screen's bottom. Where
-     * there is none render_end skips it, and it is the last row */
-    const int16_t clear_y =
-        min(display->erased_rows, display->height - 1) - render->clip_y;
-
-    const int16_vec2_t polygon_points[] = {
-        INT16_VEC2_INITIALIZER(-render->clip_x    , clear_y),
-        INT16_VEC2_INITIALIZER(render->clip_x - 1 , clear_y),
-        INT16_VEC2_INITIALIZER(render->clip_x - 1 , render->clip_y - 1),
-        INT16_VEC2_INITIALIZER(-render->clip_x    , render->clip_y - 1)
-    };
-
     vdp1_cmdt_t * const cmdts = (vdp1_cmdt_t *)VDP1_CMD_TABLE(0, 0);
 
     vdp1_cmdt_system_clip_coord_set(&cmdts[ORDER_SYSTEM_CLIP_COORDS_INDEX]);
@@ -1067,11 +1050,14 @@ _vdp1_init(void)
     vdp1_cmdt_vtx_local_coord_set(&cmdts[ORDER_LOCAL_COORDS_INDEX],
         local_coord_center);
 
-    vdp1_cmdt_polygon_set(&cmdts[ORDER_CLEAR_POLYGON_INDEX]);
-    vdp1_cmdt_draw_mode_set(&cmdts[ORDER_CLEAR_POLYGON_INDEX],
-        polygon_draw_mode);
-    vdp1_cmdt_color_set(&cmdts[ORDER_CLEAR_POLYGON_INDEX], RGB1555(0, 0, 0, 0));
-    vdp1_cmdt_vtx_set(&cmdts[ORDER_CLEAR_POLYGON_INDEX], polygon_points);
+    /* The clear polygon paints the rows the VDP1's erase isn't sure to reach
+     * (__display_fill), from the first of them to the screen's bottom, in the
+     * erase's colour, 0000H unless the program set another: Janus's polygon
+     * (#924), its corners from the local coordinates above. Where there is
+     * none render_end skips it, and it is the last row. Its link is
+     * render_end's: the call that starts the sorted list */
+    (void)vdp1_sync_erase_cover_set(&cmdts[ORDER_CLEAR_POLYGON_INDEX],
+        local_coord_center);
 
     vdp1_cmdt_end_set(&cmdts[ORDER_DRAW_END_INDEX]);
 }

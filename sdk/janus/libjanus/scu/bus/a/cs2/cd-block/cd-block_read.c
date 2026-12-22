@@ -2,9 +2,16 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.2.0
+ *    Version:      0.5.0
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.2.0: a compare found passed once written is set again, stats.late, #715);
+ *    Modified:     21-12-2026 (0.5.0: the queue goes by priority, and a read under way is set aside for one of a
+ *                  higher priority; sound RAM written in words, with a take's cost of its own, #943);
+ *                  21-12-2026 (0.4.0: the idle's window ends at the V blank the program waits for, whatever the last
+ *                  frames' lengths, and goes on to the next if it still waits; a read with nothing for
+ *                  CD_READ_STARVED_US has a sector with no window, #940);
+ *                  21-12-2026 (0.3.0: a sector's words are moved by the SH-2's DMAC, started by a step and ended by a
+ *                  later one, #925);
+ *                  21-12-2026 (0.2.0: a compare found passed once written is set again, stats.late, #715);
  *                  20-12-2026 (0.2.0: a sector is begun only in the window, the frame's idle, and only if its measured
  *                  cost ends before the next frame, #715);
  *                  10-12-2026
@@ -15,6 +22,10 @@
  *    are those cd-block_cmds.c sends through cd_block_cmd_execute(), which waits for the answer with every interrupt
  *    masked; the difference here is only who waits.
  *
+ *    A sector's 2,048 bytes are moved by the SH-2's own DMAC (#925), started by the step that finds them at the data
+ *    port and ended by a later one: _copy_begin() and _copy_look(). Where it can't take them, the CPU copies them in
+ *    the step.
+ *
  *    Each phase is a command to send (or a flag to wait for) and what its answer means. A step with no command out runs
  *    the phase's action, which sends the same command however many times it's run: a refused command is sent again by
  *    running the action again. What changes the counts is done in the answers and the moves between phases.
@@ -23,6 +34,10 @@
  *    buffered count them: asked of the drive, copied to the buffer, and in the partition at the last look. Only this
  *    code takes sectors out of the partition and no more come than were asked for, so the partition's count says which
  *    sector comes next (codec/stream.c reads its file the same way).
+ *
+ *    A read set aside for one of a higher priority (#943) goes back to the queue with its bytes: they say which sector
+ *    of its sequence comes next when its turn comes again. The partition is emptied between two reads, so nothing of
+ *    it stays there.
  */
 
 #include <stddef.h>
@@ -31,14 +46,23 @@
 #include <cd-block.h>
 #include <cd-block/read.h>
 
+#include <cpu/cache.h>
+#include <cpu/dmac.h>
 #include <cpu/frt.h>
 #include <cpu/intc.h>
 #include <cpu/map.h>
+
+#include <scsp/sound.h>
+
+#include <vdp-internal.h>
 
 #include "cd-block-internal.h"
 
 #define SECTOR_SIZE		CDFS_SECTOR_SIZE
 #define SECTOR_WORDS		(SECTOR_SIZE / 2)
+
+// Sound RAM's first address, without its partition (SCU User's Manual, Figure 1.5, "Sound Region").
+#define SOUND_RAM_FIRST		0x05A00000UL
 
 // The CD block's commands as cd-block_cmds.c writes them: CR1's high byte.
 #define CMD_GET_STATUS		0x00
@@ -63,6 +87,17 @@
 // OCRB share. The bit cpu_frt_ocb_set() writes too.
 #define TOCR_OCRS		0x10
 
+// The DMAC's bits this reads (the same manual, section 9): CHCR's DE, on while the channel is armed, and TE, set when
+// the last word has been written (9.2.4, pp. 240-241); DMAOR's DME, without which no channel runs, and NMIF and AE,
+// with either of which every channel halts (9.2.7, pp. 243-244).
+#define CHCR_DE			0x00000001UL
+#define CHCR_TE			0x00000002UL
+#define DMAOR_DME		0x00000001UL
+#define DMAOR_NMIF		0x00000002UL
+#define DMAOR_AE		0x00000004UL
+// The master's other channel: Janus's own copies and clears (cpu/dmac.h's callers) are all on it.
+#define DMAC_CHANNEL_OTHER	(1 - CD_READ_DMAC_CHANNEL)
+
 // The times between looks, in microseconds, turned to FRT ticks from cpu_frt_count_1ms_get() when a read starts:
 //  - ANSWER_US while a command's answer is awaited. The native answers in 0.05 of a sector at 150 a second, 333 us
 //    (CD_CMD_LATENCY, emu/src/system_bus). //? The console's time isn't measured: #392's SAROO run gives 1.06 ms a
@@ -82,6 +117,18 @@
 #define QUIET_US		200000
 #define ESEL_US			20000
 #define DATA_US			50000
+//  - COPY_FIRST_US for the look at a transfer of the DMAC's before one has been measured: half of what the CPU's copy
+//    took on the console (#715: a take 1,052 us). The later ones are looked at when the last ones were about to end,
+//    and one past its half says by its count left (TCR) when to look again (_copy_look()).
+//  - COPY_MAX_US for a transfer's end: past it the sector is read again. //? Not a time of the hardware: some 50
+//    times the CPU's copy, for a DMAC that only waits for the bus and for the other channel.
+#define COPY_FIRST_US		500
+#define COPY_MAX_US		50000
+//  - FIELD_SLACK_US for how far a frame's length may be from a whole number of fields in a program that waits for the
+//    V blank: what comes between the blank and its cd_read_update(), the V blank's handlers and commits, isn't the
+//    same every frame. A window that goes on past a V blank waits as long for that update. //? Not a time of the
+//    hardware, nor measured in a game: under half of the V blank (2.5 ms with 224 lines), where that work goes.
+#define FIELD_SLACK_US		1000
 // The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
 // isn't measured, but it is often 16 counts or more: #715's bg disc found 274 compares late in 145 frames on the
 // console (the native 1), each set again by _arm() (stats.late), and read 275 sectors a second, against 90 when
@@ -98,9 +145,10 @@
 #define YIELD_STEPS		0x00240000UL
 // The engine's clock is FRC's 16 bits carried into 32 (_clock()), which holds only while FRC is read at least once a
 // turn (65536 counts, 19.5 ms at phi/8 and 26.8 MHz): a parked timer ticks this far ahead, half a turn, and no step
-// asks for more (DRIVE_US is the longest).
+// asks for more (DRIVE_US is the longest, and _copy_look() stops at it).
 #define CLOCK_TICKS		0x8000
-// A take's cost is the longest of the last ones: each new one that is shorter takes this part of it off.
+// A take's cost, and a sector's other figures, are the longest of the last ones: each new one that is shorter takes
+// this part of it off (_longest()).
 #define COST_DECAY		8
 
 // What a step asks for next: another at once, or nothing until cd_read_update() or cd_read_start().
@@ -119,16 +167,19 @@ typedef enum phase {
 	// The partition's count, and the wait before the next count while the drive reads, in the window.
 	PHASE_COUNT,
 	PHASE_DRIVE_WAIT,
-	// A sector taken (Get Then Delete Sector Data), its DRDY and copy, and the transfer ended.
+	// A sector taken (Get Then Delete Sector Data), its DRDY, its words moved by the DMAC (the CPU's copy is made in
+	// PHASE_DATA's step), and the transfer ended.
 	PHASE_GET,
 	PHASE_DATA,
+	PHASE_COPY,
 	PHASE_END,
 	// The drive paused, then asked until it says it stopped; the partition is reset after.
 	PHASE_HALT,
 	PHASE_HALT_STATUS,
 	// The drive asked whether it stopped, after QUIET_US with nothing come.
 	PHASE_QUIET_STATUS,
-	// No sector fits: the window is closed, its time or its sectors are all taken. Nothing until the next window.
+	// No sector fits: the window is closed, its time or its sectors are all taken. Nothing until the next window, or
+	// until this one goes on past a V blank (_park()).
 	PHASE_SLICE
 } phase_t;
 
@@ -160,6 +211,10 @@ static struct {
 	uint32_t requested;
 	uint32_t taken;
 	uint32_t buffered;
+	// What taken was when a read of a higher priority first waited for this one, and whether this one's buffer is in
+	// sound RAM.
+	uint32_t behind_from;
+	bool sound;
 	// The drive was left reading the range and nothing has taken it away.
 	bool ours;
 	// The partition wasn't as it was left: once reset, the sequence goes on from what was taken.
@@ -167,6 +222,10 @@ static struct {
 	// A sector's copy is done and its transfer to end; or it failed, with this status.
 	bool copied;
 	int32_t failing;
+	// Where the sector's words go, the read's buffer or _bounce; and the DMAC was halted in the middle of one, so the
+	// next is the CPU's.
+	uint16_t *words;
+	bool halted;
 	// FRT ticks waited in the phase, since a sector last came, and when each was last added to.
 	uint32_t waited;
 	uint16_t waited_at;
@@ -175,7 +234,12 @@ static struct {
 	uint32_t halt_tries;
 	// Sectors that may still be taken before the next update.
 	uint32_t budget;
-	// The timer's compare B is set, and parked (CLOCK_TICKS away, with nothing to do).
+	// When the read last had a sector, or a window with none in the partition to take; whether it may have one with no
+	// window, for having had neither in CD_READ_STARVED_US; and whether the sector being taken is that one.
+	uint32_t fed_at;
+	bool starved;
+	bool starved_take;
+	// The timer's compare B is set, and parked (nothing to do until it comes, or until the program asks: _park()).
 	bool ticking;
 	bool parked;
 	// The engine's clock in FRT counts (_clock()), and whether it has been carried since the frame's update: the
@@ -189,14 +253,21 @@ static struct {
 	uint32_t periods[CD_READ_PERIODS];
 	uint32_t period_next;
 	bool idle_called;
-	// The window: open until window_end, the next frame's start foretold, and the sectors begun in it.
+	// The window: open until window_end, the next frame's start foretold, and the sectors begun in it. window_field is
+	// a field's ticks in the window of a program that waits for the V blank, which goes on field by field, else 0.
 	bool window;
 	uint32_t window_end;
+	uint32_t window_field;
 	uint32_t window_sectors;
 	// A sector's take, from its Get Then Delete's send to its copy's end: the longest of the last ones (COST_DECAY),
-	// 0 before the first; and when the one being taken was sent.
-	uint32_t cost;
+	// 0 before the first, sound RAM's apart from the others' (sound: its writes are the slowest); and when the one
+	// being taken was sent.
+	uint32_t cost[2];
 	uint32_t take_at;
+	// The ticks' time the sector being taken has had so far, from its Get Then Delete, and the FRC it is counted up to:
+	// stats.master once its End Data Transfer is answered.
+	uint32_t master_sum;
+	uint16_t master_at;
 	// The times, in ticks.
 	uint32_t answer_ticks;
 	uint32_t answer_max_ticks;
@@ -204,14 +275,18 @@ static struct {
 	uint32_t quiet_ticks;
 	uint32_t esel_ticks;
 	uint32_t data_ticks;
+	uint32_t copy_first_ticks;
+	uint32_t copy_max_ticks;
+	uint32_t slack_ticks;
+	uint32_t starved_ticks;
 } _e = {
 	.phase = PHASE_IDLE,
 	.budget = CD_READ_SECTORS_PER_UPDATE_DEFAULT,
 	.parked = true
 };
 
-// A sector only partly the read's, one that goes where the CPU can't write words, or one of a read taken back: its
-// 2,048 bytes come here.
+// A sector only partly the read's, or one that goes to an odd address, where neither the CPU nor the DMAC can write
+// words: its 2,048 bytes come here first.
 static uint16_t _bounce[SECTOR_WORDS] __aligned(4);
 
 static int _hook(fad_t fad, void *output_buffer, uint32_t length);
@@ -295,22 +370,6 @@ _arm(uint32_t ticks)
 	_e.parked = false;
 }
 
-// Nothing to do until something asks: compare B set CLOCK_TICKS ahead. A tick can't turn its own interrupt off
-// (cpu_frt.c's handler turns it back on after the tick), so a parked timer ticks every CLOCK_TICKS, finds nothing and
-// carries the clock; cd_read_update() turns it off once nothing is queued.
-static void
-_park(void)
-{
-	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-	const uint16_t at = (uint16_t)(cpu_frt_count_get() + CLOCK_TICKS);
-
-	regs->tocr |= TOCR_OCRS;
-	regs->ocrbh = (uint8_t)(at >> 8);
-	regs->ocrbl = (uint8_t)(at & 0xFF);
-	_e.parked = true;
-}
-
 // The timer off: from the program's side only. The clock is no longer carried, and the window closes: a time taken
 // from it now could be a turn short.
 static void
@@ -337,12 +396,69 @@ _clock(void)
 	return _e.clock;
 }
 
+static uint32_t
+_us_ticks(uint32_t us, uint32_t ticks_1ms)
+{
+	const uint32_t ticks = (us * ticks_1ms + 999) / 1000;
+
+	return (ticks == 0) ? 1 : ticks;
+}
+
 // ---------- The window ----------
 
-// The window opens until the next frame's start: this frame's update and the shortest of the last frames. Not before
-// a frame has been measured, nor while the clock isn't carried since the update (the time to the end would be a guess).
+// Whether the program waits for the V blank, by its last frames, each from an update to the next: more than half of
+// them a whole number of fields long, give or take the slack. Returns a field's ticks, and in first the time from a
+// frame's start to the first V blank its wait may end at: a field, and what the earliest of those frames was off its
+// own. 0 where the program doesn't wait for it, or the fields' length isn't known (an exclusive monitor's modes).
+//
+// The fields are counted from the frame's start, not read from the VDP2's V counter: a V counter read takes a latch,
+// which drops a Stunner's shot (vdp2/tvmd.h, #36), and the wait of a program with the VDP1's variable mode ends at
+// VBLANK-OUT, 2.5 ms after the blank the counter shows, which the frame's own start has in it.
+static uint32_t
+_wait_field(uint32_t *first)
+{
+	const uint32_t field_us = __vdp2_tvmd_field_us();
+	const uint32_t ticks_1ms = cpu_frt_count_1ms_get();
+
+	if (field_us == 0 || ticks_1ms == 0) {
+		return 0;
+	}
+
+	const uint32_t field = _us_ticks(field_us, ticks_1ms);
+	const uint32_t slack = _e.slack_ticks;
+	uint32_t measured = 0;
+	uint32_t whole = 0;
+	uint32_t earliest = 2 * slack;
+
+	for (uint32_t i = 0; i < CD_READ_PERIODS; i++) {
+		const uint32_t period = _e.periods[i];
+
+		if (period == 0) {
+			continue;
+		}
+		measured++;
+
+		const uint32_t over = (period + slack) % field;
+
+		if (period + slack >= field && over <= 2 * slack) {
+			whole++;
+			if (over < earliest) {
+				earliest = over;
+			}
+		}
+	}
+	if (whole * 2 <= measured) {
+		return 0;
+	}
+	*first = field + earliest - slack;
+	return field;
+}
+
+// The window opens until the next frame's start. With a field, the first V blank from now that the program's wait may
+// end at (_wait_field()); with 0, this frame's update and the shortest of the last frames. Not before a frame has been
+// measured, nor while the clock isn't carried since the update (the time to the end would be a guess).
 static void
-_window_open(void)
+_window_open(uint32_t field, uint32_t first)
 {
 	if (!_e.carried) {
 		return;
@@ -360,34 +476,86 @@ _window_open(void)
 	}
 
 	_e.window = true;
-	_e.window_end = _e.frame_at + period;
+	_e.window_field = field;
 	_e.window_sectors = 0;
 	_stats.windows++;
+
+	if (field == 0) {
+		_e.window_end = _e.frame_at + period;
+		return;
+	}
+
+	const uint32_t now = _clock();
+
+	_e.window_end = _e.frame_at + first;
+	while ((int32_t)(_e.window_end - now) <= 0) {
+		_e.window_end += field;
+	}
 }
 
-// Whether a sector may be begun now: the window is open, the update's sectors aren't all taken, and the take ends
-// before the window does by what the last ones cost. Before a take has been measured, one sector a window.
+// Whether a sector may be begun now: the update's sectors aren't all taken, and the window is open and the take ends
+// before it does by what the last ones cost (before a take has been measured, one sector a window); or the read has
+// starved.
 static bool
 _fits(void)
 {
-	if (!_e.window || _e.budget == 0) {
+	if (_e.budget == 0) {
 		return false;
 	}
-	if (_e.cost == 0) {
-		return _e.window_sectors == 0;
+	if (_e.starved) {
+		return true;
+	}
+	if (!_e.window) {
+		return false;
 	}
 
-	const int32_t left = (int32_t)(_e.window_end - _clock());
+	int32_t left = (int32_t)(_e.window_end - _clock());
 
-	return left >= (int32_t)_e.cost;
+	// The V blank has gone by, and the program would have come for its next frame: it waits for a later one (a game
+	// held at 30 frames a second), and the window goes on to it.
+	if (_e.window_field != 0 && left <= -(int32_t)_e.slack_ticks) {
+		while (left <= 0) {
+			_e.window_end += _e.window_field;
+			left += (int32_t)_e.window_field;
+		}
+		_e.window_sectors = 0;
+	}
+
+	const uint32_t cost = _e.cost[_e.sound];
+
+	if (cost == 0) {
+		return _e.window_sectors == 0;
+	}
+	return left >= (int32_t)cost;
 }
 
-static uint32_t
-_us_ticks(uint32_t us, uint32_t ticks_1ms)
+// Nothing to do until something asks: compare B set CLOCK_TICKS ahead, or where the window goes on past a V blank, if
+// that is sooner. A tick can't turn its own interrupt off (cpu_frt.c's handler turns it back on after the tick), so a
+// parked timer ticks every CLOCK_TICKS, finds nothing and carries the clock; cd_read_update() turns it off once nothing
+// is queued.
+static void
+_park(void)
 {
-	const uint32_t ticks = (us * ticks_1ms + 999) / 1000;
+	uint32_t ticks = CLOCK_TICKS;
 
-	return (ticks == 0) ? 1 : ticks;
+	if (_e.phase == PHASE_SLICE && _e.window && _e.window_field != 0 && _e.budget != 0) {
+		const int32_t on = (int32_t)(_e.window_end + _e.slack_ticks - _clock());
+
+		if (on < CLOCK_TICKS) {
+			ticks = (on > 0) ? (uint32_t)on : 0;
+		}
+	}
+	_arm(ticks);
+	_e.parked = true;
+}
+
+// One of a sector's figures, the longest of the last ones, with a new one: a shorter one takes a part of it off.
+static uint32_t
+_longest(uint32_t longest, uint32_t took)
+{
+	const uint32_t decayed = longest - (longest / COST_DECAY);
+
+	return (took > decayed) ? took : decayed;
 }
 
 // ---------- The queue ----------
@@ -413,6 +581,20 @@ _append(cd_read_t **list, cd_read_t *read)
 		at = &(*at)->next;
 	}
 	read->next = NULL;
+	*at = read;
+}
+
+// Into the queue, the highest priority first: after those of its own, which were started before it, or ahead of them
+// if it has begun already and was set aside.
+static void
+_enqueue(cd_read_t *read, bool begun)
+{
+	cd_read_t **at = &_queue;
+
+	while (*at != NULL && ((*at)->priority > read->priority || (!begun && (*at)->priority == read->priority))) {
+		at = &(*at)->next;
+	}
+	read->next = *at;
 	*at = read;
 }
 
@@ -489,6 +671,51 @@ _fail(int32_t status)
 	return STEP_NOW;
 }
 
+// Whether a read of a higher priority than the one under way waits for it. One taken back has ended already, and is let
+// go at the next step: it is in the list of those to tell, so it can't go back into the queue.
+static bool
+_higher_waits(void)
+{
+	return _queue != NULL && _e.read != NULL && _e.read->state == CD_READ_STATE_READING &&
+	    _queue->priority > _e.read->priority;
+}
+
+// Whether the read under way gives the drive up now to the ones that go before it: what was asked of the drive for it
+// has been taken, it has taken a range since they began to wait (one asked with CD_READ_RANGE_LOW sectors still in the
+// partition is that much more), or one of them asked for the drive at once.
+static bool
+_gives_way(void)
+{
+	if (!_higher_waits()) {
+		return false;
+	}
+	if (_range_left() + _e.buffered == 0 || _e.taken - _e.behind_from >= CD_READ_RANGE_SECTORS) {
+		return true;
+	}
+	for (const cd_read_t *read = _queue; read != NULL && read->priority > _e.read->priority; read = read->next) {
+		if (read->cut) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The read under way set aside: back in the queue, still READING, the first of its priority. The drive is stopped if
+// it still reads for it, and the partition emptied: the sectors in it are read again when the read goes on.
+static uint32_t
+_give_way(void)
+{
+	cd_read_t * const read = _e.read;
+
+	_e.read = NULL;
+	read->wait_at = _clock();
+	read->passed = true;
+	_enqueue(read, true);
+	_stats.aside++;
+	_phase(PHASE_HALT);
+	return STEP_NOW;
+}
+
 // The next range, if the last has come whole and there are sectors after it; then the drive is asked for what hasn't
 // come of it.
 static uint32_t
@@ -512,12 +739,23 @@ _next(void)
 	if (_e.ours && _range_left() == 0) {
 		_e.ours = false;
 	}
-	if (!_e.ours && _e.requested < _e.count && _range_left() == 0 && _e.buffered <= CD_READ_RANGE_LOW) {
-		return _ask();
-	}
-	// The drive stopped before the range's end (another read took it, #682's yield), and is asked for the rest.
-	if (!_e.ours && _range_left() != 0) {
-		return _ask();
+	if (_higher_waits()) {
+		// Another read goes before this one: the drive is asked for nothing more for it, and what it was asked for is
+		// taken first, unless this one gives way at once.
+		if (!_e.ours) {
+			_e.requested = _e.taken + _e.buffered;
+		}
+		if (_gives_way()) {
+			return _give_way();
+		}
+	} else {
+		if (!_e.ours && _e.requested < _e.count && _range_left() == 0 && _e.buffered <= CD_READ_RANGE_LOW) {
+			return _ask();
+		}
+		// The drive stopped before the range's end (another read took it, #682's yield), and is asked for the rest.
+		if (!_e.ours && _range_left() != 0) {
+			return _ask();
+		}
 	}
 	// Outside the window nothing more is done, not even a look at the partition: the program's frame is the CPU's.
 	if (!_fits()) {
@@ -528,6 +766,8 @@ _next(void)
 		_phase(PHASE_GET);
 		return STEP_NOW;
 	}
+	// It is the drive the read waits for, not a window.
+	_e.fed_at = _clock();
 	_phase(PHASE_DRIVE_WAIT);
 	return _e.drive_ticks;
 }
@@ -564,7 +804,10 @@ _counted(void)
 static uint32_t
 _ended_transfer(void)
 {
+	const bool starved = _e.starved_take;
+
 	cd_block_hirq_clear(DRDY);
+	_e.starved_take = false;
 
 	if (_e.failing != 0) {
 		const int32_t status = _e.failing;
@@ -572,8 +815,19 @@ _ended_transfer(void)
 		_e.failing = 0;
 		return _fail(status);
 	}
+	if (_e.again) {
+		// The DMAC was halted in the middle of it (_copy_look()): the partition is emptied and the sector read again.
+		_phase(PHASE_HALT);
+		return STEP_NOW;
+	}
 
 	if (_e.copied) {
+		const uint16_t now = cpu_frt_count_get();
+
+		_e.master_sum += (uint16_t)(now - _e.master_at);
+		_e.master_at = now;
+		_stats.master = _longest(_stats.master, _e.master_sum);
+
 		_e.copied = false;
 		_e.taken++;
 		_e.buffered--;
@@ -581,7 +835,11 @@ _ended_transfer(void)
 			_e.budget--;
 		}
 		_e.quiet = 0;
+		_e.fed_at = _clock();
 		_stats.sectors++;
+		if (starved) {
+			_stats.starved++;
+		}
 	}
 
 	cd_read_t * const read = _e.read;
@@ -607,21 +865,107 @@ _ended_transfer(void)
 	return STEP_NOW;
 }
 
-// Copies the sector the data port holds into its place: every word read out, as cd_block_transfer_data() does. A read
-// taken back meanwhile has its sector read into the bounce and dropped: its buffer is the program's again.
-static void
-_copy(void)
-{
-	cd_read_t * const read = _e.read;
-	const bool keep = (read->state == CD_READ_STATE_READING);
-	const uint32_t head = (_e.taken == 0) ? _e.skip : 0;
-	const uint32_t want = read->length - read->bytes;
-	const uint32_t bytes = (SECTOR_SIZE - head < want) ? SECTOR_SIZE - head : want;
-	uint8_t * const to = (uint8_t *)read->buffer + read->bytes;
-	const bool direct = keep && (head == 0) && (bytes == SECTOR_SIZE) && (((uintptr_t)to & 1) == 0);
-	uint16_t * const words = direct ? (uint16_t *)to : _bounce;
+// ---------- A sector's copy ----------
 
-	// Interrupts above copy_level are taken during the copy, the one long piece of a tick.
+// The bytes of the sector being taken that are the read's, and the first of them in the sector.
+static uint32_t
+_sector_bytes(uint32_t *head)
+{
+	const uint32_t want = _e.read->length - _e.read->bytes;
+
+	*head = (_e.taken == 0) ? _e.skip : 0;
+	return (SECTOR_SIZE - *head < want) ? SECTOR_SIZE - *head : want;
+}
+
+// Whether the DMAC can move a sector to these words now. It reaches the external memories, not the cache used as RAM
+// (SH7604 9.5, p. 285), so an address outside the cached and cache-through partitions is the CPU's; and so is a sector
+// that finds the channel in use by the program, or the DMAC halted (an NMI, an address error, DME off) while the other
+// channel has a transfer to go: turning the DMAC on again would set that one going too (9.3.8, p. 283).
+static bool
+_dma_free(const uint16_t *words)
+{
+	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+	const uint32_t partition = (uintptr_t)words & CPU_ADDRESS_PARTITION_MASK;
+
+	if (_config.copy != CD_READ_COPY_DMA || _e.halted ||
+	    (partition != CPU_CACHE && partition != CPU_CACHE_THROUGH)) {
+		return false;
+	}
+	if ((regs->channels[CD_READ_DMAC_CHANNEL].chcrn & (CHCR_TE | CHCR_DE)) == CHCR_DE) {
+		return false;
+	}
+	if ((regs->dmaor & (DMAOR_AE | DMAOR_NMIF | DMAOR_DME)) != DMAOR_DME) {
+		if ((regs->channels[DMAC_CHANNEL_OTHER].chcrn & (CHCR_TE | CHCR_DE)) == CHCR_DE) {
+			return false;
+		}
+		cpu_dmac_enable();
+	}
+	return true;
+}
+
+// The sector's words from the data port to these, one read and one write each, as the CPU's copy makes them: the same
+// address and the same size, which is what the console has read its files with. Cycle-steal: the bus goes back to the
+// CPU after each word (SH7604 9.3.4, p. 255), and it refreshes the memories, which a burst wouldn't let it (p. 256).
+//? Longwords would halve the bus cycles: a longword read of the data port isn't measured on the console.
+static void
+_dma_start(uint16_t *words)
+{
+	const cpu_dmac_cfg_t cfg = {
+		.channel = CD_READ_DMAC_CHANNEL,
+		.src_mode = CPU_DMAC_SOURCE_FIXED,
+		.src = CD_BLOCK(DTR),
+		.dst_mode = CPU_DMAC_DESTINATION_INCREMENT,
+		.dst = CPU_CACHE_THROUGH | (uintptr_t)words,
+		.len = SECTOR_SIZE,
+		.stride = CPU_DMAC_STRIDE_2_BYTES,
+		.bus_mode = CPU_DMAC_BUS_MODE_CYCLE_STEAL,
+		.ihr = NULL,
+		.ihr_work = NULL
+	};
+
+	// What the compiler still holds of the memory is written before the DMAC writes there.
+	__asm__ volatile ("" : : : "memory");
+	cpu_dmac_channel_config_set(&cfg);
+	cpu_dmac_channel_start(CD_READ_DMAC_CHANNEL);
+}
+
+// The transfer stopped where it is: nothing more is written once this returns. CHCR is read back, so DE is off (SH7604
+// 7.11.2, pp. 210-211), and then a word of memory: the bus comes back to the CPU once the DMAC has ended the word it
+// had begun, its read and its write (9.3.4, p. 255).
+static void
+_dma_stop(void)
+{
+	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	cpu_dmac_channel_stop(CD_READ_DMAC_CHANNEL);
+	(void)regs->channels[CD_READ_DMAC_CHANNEL].chcrn;
+	(void)*(volatile uint16_t *)(CPU_CACHE_THROUGH | (uintptr_t)_bounce);
+}
+
+// The transfer leaves the read's buffer, which is the program's again once this returns: what is left of the sector
+// goes to _bounce, so the data port is read to its end as for any other sector.
+static void
+_dma_aside(void)
+{
+	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	_dma_stop();
+	_e.words = _bounce;
+
+	// Ended already (TE): nothing is left, and a count of 0 would be the longest one (9.2.3, p. 236).
+	if ((regs->channels[CD_READ_DMAC_CHANNEL].chcrn & CHCR_TE) == 0 &&
+	    regs->channels[CD_READ_DMAC_CHANNEL].tcrn != 0) {
+		regs->channels[CD_READ_DMAC_CHANNEL].darn = CPU_CACHE_THROUGH | (uintptr_t)_bounce;
+		cpu_dmac_channel_start(CD_READ_DMAC_CHANNEL);
+	}
+}
+
+// The CPU's copy: every word read out, with the interrupts above copy_level taken meanwhile, the one long piece of a
+// tick.
+static void
+_copy_cpu(void)
+{
+	uint16_t * const words = _e.words;
 	const uint8_t mask = cpu_intc_mask_get();
 
 	if (_config.copy_level < mask) {
@@ -631,22 +975,174 @@ _copy(void)
 	cd_block_words_read(words, SECTOR_WORDS);
 
 	cpu_intc_mask_set(mask);
+}
 
-	// The take's cost, from its command's send to here, the interrupts taken in the copy included: the longest of
-	// the last ones.
-	const uint32_t took = _clock() - _e.take_at;
-	const uint32_t decayed = _e.cost - (_e.cost / COST_DECAY);
+// Whether the address is sound RAM's.
+static bool
+_sound_ram(const void *address)
+{
+	return ((uintptr_t)address & ~CPU_ADDRESS_PARTITION_MASK) - SOUND_RAM_FIRST < SCSP_SOUND_RAM_SIZE;
+}
 
-	_e.cost = (took > decayed) ? took : decayed;
-	_stats.cost = _e.cost;
+// The read's bytes of a sector that went to _bounce, to its buffer. The SH-2 reads and writes sound RAM in 16-bit
+// units (ST-077-R2 3.1, caution (1), p. 19), which memcpy() doesn't keep to: there they go in words, with the
+// interrupts above copy_level taken meanwhile, as in _copy_cpu(), for a sector's writes take the SCSP 0.7 ms. A word
+// only half the read's, at an odd end, is written with the other byte it had, read past the cache.
+static void
+_bounce_out(uint8_t *to, const uint8_t *from, uint32_t bytes)
+{
+	if (!_sound_ram(to)) {
+		memcpy(to, from, bytes);
+		return;
+	}
 
-	if (keep) {
-		if (!direct) {
-			memcpy(to, (const uint8_t *)_bounce + head, bytes);
+	const uint8_t mask = cpu_intc_mask_get();
+
+	if (_config.copy_level < mask) {
+		cpu_intc_mask_set(_config.copy_level);
+	}
+
+	for (uint32_t i = 0; i < bytes; ) {
+		const uintptr_t at = (uintptr_t)to + i;
+		volatile uint16_t * const word = (volatile uint16_t *)(at & ~(uintptr_t)1);
+		const volatile uint16_t * const had = (const volatile uint16_t *)(CPU_CACHE_THROUGH | (uintptr_t)word);
+
+		if ((at & 1) != 0) {
+			*word = (uint16_t)((*had & 0xFF00) | from[i]);
+			i++;
+		} else if (i + 1 == bytes) {
+			*word = (uint16_t)((from[i] << 8) | (*had & 0x00FF));
+			i++;
+		} else {
+			*word = (uint16_t)((from[i] << 8) | from[i + 1]);
+			i += 2;
+		}
+	}
+
+	cpu_intc_mask_set(mask);
+}
+
+// The sector is whole where its words went: the take's cost, from its command's send to here, the interrupts taken in
+// a CPU's copy included, and its bytes in the read's buffer, unless the read was taken back meanwhile. A starved read's
+// take goes beside the program's work, which makes it longer than one in the idle: it may bring the cost down, or a
+// single long take would keep every window too short for good, but not up.
+static void
+_copied(bool dma)
+{
+	cd_read_t * const read = _e.read;
+
+	if (read->state == CD_READ_STATE_READING) {
+		uint32_t head;
+		const uint32_t bytes = _sector_bytes(&head);
+
+		if (_e.words == _bounce) {
+			_bounce_out((uint8_t *)read->buffer + read->bytes, (const uint8_t *)_bounce + head, bytes);
 		}
 		read->bytes += bytes;
 	}
+
+	uint32_t * const kept = &_e.cost[_e.sound];
+	const uint32_t cost = _longest(*kept, _clock() - _e.take_at);
+
+	if (!_e.starved_take || *kept == 0 || cost < *kept) {
+		*kept = cost;
+	}
+	_stats.cost = *kept;
+
+	if (dma) {
+		_stats.dma++;
+	} else {
+		_stats.cpu++;
+		_e.halted = false;
+	}
 	_e.copied = true;
+}
+
+// The data port holds the sector: the DMAC is started on it, or the CPU copies it here. It goes to the read's buffer if
+// all of it is the read's and the words land there, else to _bounce first; one of a read taken back since its command
+// goes no further than _bounce.
+static uint32_t
+_copy_begin(void)
+{
+	cd_read_t * const read = _e.read;
+
+	_e.words = _bounce;
+	if (read->state == CD_READ_STATE_READING) {
+		uint8_t * const to = (uint8_t *)read->buffer + read->bytes;
+		uint32_t head;
+
+		if (_sector_bytes(&head) == SECTOR_SIZE && ((uintptr_t)to & 1) == 0) {
+			_e.words = (uint16_t *)to;
+		}
+	}
+
+	if (_dma_free(_e.words)) {
+		// The phase's wait is the transfer's length, so it begins first.
+		_phase(PHASE_COPY);
+		_dma_start(_e.words);
+		return STEP_NOW;
+	}
+
+	_copy_cpu();
+	_copied(false);
+	_phase(PHASE_END);
+	return STEP_NOW;
+}
+
+// The DMAC's transfer looked at: ended, or the ticks to the next look. A look while it runs reads only the SH-2's own
+// registers. The first is made at once (the native makes the whole transfer as CHCR is written), the next when the last
+// ones were about to end, and from a count past its half the one after comes at the end, so the length is known to a
+// few counts.
+static uint32_t
+_copy_look(void)
+{
+	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	const uint32_t chcr = regs->channels[CD_READ_DMAC_CHANNEL].chcrn;
+	const uint32_t waited = _waited();
+
+	if ((chcr & CHCR_TE) != 0) {
+		_stats.transfer = _longest(_stats.transfer, waited);
+
+		// The DMAC wrote behind the cache: the words' lines are dropped now that they are written, those the program
+		// loaded meanwhile with what it keeps beside the buffer too. The cache writes through, so nothing is lost with
+		// them. The compiler reads the memory again as well.
+		__asm__ volatile ("" : : : "memory");
+		// The sector's words dropped from the master's cache (#925); the purge runs from the cache (#931).
+		cpu_cache_area_purge(_e.words, SECTOR_SIZE);
+		_copied(true);
+		_phase(PHASE_END);
+		return STEP_NOW;
+	}
+
+	if ((chcr & CHCR_DE) == 0 || (regs->dmaor & (DMAOR_AE | DMAOR_NMIF | DMAOR_DME)) != DMAOR_DME ||
+	    waited >= _e.copy_max_ticks) {
+		// Halted: an NMI (the console's reset button), an address error, DME turned off, or the channel taken. The data
+		// port may have given a word that was never written (DME off aborts at the end of a bus cycle, SH7604 9.3.8,
+		// p. 284), so the rest isn't taken from where it is: the sector is read again, and copied by the CPU.
+		_dma_stop();
+		_stats.read_again++;
+		_e.halted = true;
+		_e.again = true;
+		_phase(PHASE_END);
+		return STEP_NOW;
+	}
+
+	const uint32_t left = regs->channels[CD_READ_DMAC_CHANNEL].tcrn;
+	const uint32_t moved = SECTOR_WORDS - left;
+	uint32_t next = _e.answer_ticks;
+
+	if (moved >= SECTOR_WORDS / 2) {
+		next = (left * waited / moved) + ARM_MIN_TICKS;
+	} else {
+		const uint32_t about = (_stats.transfer != 0) ? _stats.transfer - (_stats.transfer / COST_DECAY) :
+		    _e.copy_first_ticks;
+
+		if (about > waited + next) {
+			next = about - waited;
+		}
+	}
+	return (next < CLOCK_TICKS) ? next : CLOCK_TICKS;
 }
 
 // The answer to the command sent, in _e.answer.
@@ -731,7 +1227,7 @@ _answered(void)
 			// It stopped with sectors of the range still to come: they are asked for again.
 			_stats.resumed++;
 			_e.ours = false;
-			return _ask();
+			return _next();
 		}
 		_e.quiet = 0;
 		_phase(PHASE_DRIVE_WAIT);
@@ -740,6 +1236,23 @@ _answered(void)
 	default:
 		return STEP_NOW;
 	}
+}
+
+// The read has the drive, for the first time or again: how long it waited for it, where another read went first.
+static void
+_waited_for(cd_read_t *read)
+{
+	const uint32_t waited = _clock() - read->wait_at;
+
+	if (read->passed) {
+		if (waited > _stats.behind) {
+			_stats.behind = waited;
+		}
+	} else if (read->held && waited > _stats.held) {
+		_stats.held = waited;
+	}
+	read->passed = false;
+	read->held = false;
 }
 
 // One step: an answer read, or the phase's action. Returns the ticks to the next step, STEP_NOW or STEP_PARK.
@@ -771,6 +1284,7 @@ _step(void)
 	// Transfer, nor while the drive is let go.
 	switch (_e.phase) {
 	case PHASE_DATA:
+	case PHASE_COPY:
 	case PHASE_END:
 	case PHASE_HALT:
 	case PHASE_HALT_STATUS:
@@ -792,7 +1306,7 @@ _step(void)
 	case PHASE_IDLE:
 		if (_e.read != NULL) {
 			// After a reset that kept the read (_e.again).
-			return _ask();
+			return _next();
 		}
 		if (_queue == NULL) {
 			return STEP_PARK;
@@ -806,13 +1320,19 @@ _step(void)
 			_e.first = read->offset / SECTOR_SIZE;
 			_e.skip = read->offset % SECTOR_SIZE;
 			_e.count = (_e.skip + read->length + SECTOR_SIZE - 1) / SECTOR_SIZE;
-			_e.requested = 0;
-			_e.taken = 0;
+			// One set aside goes on from its bytes: whole sectors, the first without its skip.
+			_e.taken = (read->bytes == 0) ? 0 : (_e.skip + read->bytes) / SECTOR_SIZE;
+			_e.requested = _e.taken;
+			_e.sound = _sound_ram(read->buffer);
 			_e.buffered = 0;
 			_e.ours = false;
 			_e.again = false;
 			_e.copied = false;
 			_e.failing = 0;
+			_e.fed_at = _clock();
+			_e.starved = false;
+			_e.starved_take = false;
+			_waited_for(read);
 			read->state = CD_READ_STATE_READING;
 		}
 		// The partition may hold what a read taken back left in it.
@@ -839,7 +1359,7 @@ _step(void)
 			_phase(PHASE_IDLE);
 			return STEP_NOW;
 		}
-		return _ask();
+		return _next();
 
 	case PHASE_CONNECT:
 		(void)_send(CMD_CONNECT << 8, 0, partition, 0, ESEL);
@@ -868,25 +1388,39 @@ _step(void)
 		(void)_send(CMD_SECTOR_NUMBER << 8, 0, partition, 0, 0);
 		return _e.answer_ticks;
 
-	case PHASE_GET:
-		// One sector for each command, the partition's oldest (#392). Its take is timed from here.
+	case PHASE_GET: {
+		// One sector for each command, the partition's oldest (#392). Its take is timed from here, and the master's
+		// time.
+		const uint16_t from = cpu_frt_count_get();
+
 		if (_send(CMD_GET_DELETE << 8, 0, partition, 1, EHST | DRDY)) {
 			_e.take_at = _clock();
 			_e.window_sectors++;
+			// The starved read has its sector; a refused command, sent again, is still for that one.
+			if (_e.starved) {
+				_e.starved = false;
+				_e.starved_take = true;
+			}
+			_e.master_sum = 0;
+			_e.master_at = from;
 		}
 		return _e.answer_ticks;
+	}
 
 	case PHASE_DATA:
 		if ((_hirq() & DRDY) != 0) {
-			_copy();
-		} else if (_waited() < _e.data_ticks) {
-			return _e.answer_ticks;
-		} else {
-			// The sector never came: the transfer is ended all the same, and the read fails.
-			_e.failing = CD_READ_STATUS_TIMEOUT;
+			return _copy_begin();
 		}
+		if (_waited() < _e.data_ticks) {
+			return _e.answer_ticks;
+		}
+		// The sector never came: the transfer is ended all the same, and the read fails.
+		_e.failing = CD_READ_STATUS_TIMEOUT;
 		_phase(PHASE_END);
 		return STEP_NOW;
+
+	case PHASE_COPY:
+		return _copy_look();
 
 	case PHASE_END:
 		(void)_send(CMD_END_TRANSFER << 8, 0, 0, 0, 0);
@@ -909,6 +1443,9 @@ _step(void)
 		return _e.answer_ticks;
 
 	case PHASE_SLICE:
+		if (_gives_way()) {
+			return _give_way();
+		}
 		if (!_fits()) {
 			return STEP_PARK;
 		}
@@ -926,6 +1463,7 @@ _tick(void)
 
 	(void)_clock();
 	_stats.ticks++;
+	_e.master_at = from;
 
 	uint32_t next = STEP_NOW;
 
@@ -939,7 +1477,10 @@ _tick(void)
 		_arm(next);
 	}
 	// A tick is far shorter than the FRT's turn (65536 counts, 19.5 ms at phi/8 in 320 mode): 16 bits hold it.
-	_stats.frt += (uint16_t)(cpu_frt_count_get() - from);
+	const uint16_t to = cpu_frt_count_get();
+
+	_stats.frt += (uint16_t)(to - from);
+	_e.master_sum += (uint16_t)(to - _e.master_at);
 }
 
 // ---------- The other reads ----------
@@ -951,9 +1492,11 @@ _hook(fad_t fad, void *output_buffer, uint32_t length)
 {
 	_stop();
 
-	// To a step with no command out, past any sector being taken.
+	// To a step with no command out, past any sector being taken. The master spins here, a transfer of the DMAC's
+	// included, so all of it is its time.
+	_e.master_at = cpu_frt_count_get();
 	for (uint32_t i = 0; i < YIELD_STEPS; i++) {
-		if (!_e.sent && _e.phase != PHASE_DATA && _e.phase != PHASE_END) {
+		if (!_e.sent && _e.phase != PHASE_DATA && _e.phase != PHASE_COPY && _e.phase != PHASE_END) {
 			break;
 		}
 		(void)_step();
@@ -1007,8 +1550,13 @@ cd_read_config_set(const cd_read_config_t *config)
 {
 	if (config == NULL ||
 	    config->sectors_per_update == 0 || config->sectors_per_update > CD_READ_SECTORS_PER_UPDATE_MAX ||
-	    config->copy_level > 15 || cd_read_busy()) {
+	    config->copy_level > 15 || config->copy > CD_READ_COPY_CPU || cd_read_busy()) {
 		return CD_READ_ERROR_ARGUMENT;
+	}
+	if (config->copy != _config.copy) {
+		// What a take costs is measured again: the other copy's says nothing of this one's.
+		_e.cost[0] = 0;
+		_e.cost[1] = 0;
 	}
 	_config = *config;
 	_e.budget = _config.sectors_per_update;
@@ -1047,6 +1595,10 @@ cd_read_start(cd_read_t *read)
 		_e.quiet_ticks = _us_ticks(QUIET_US, ticks_1ms);
 		_e.esel_ticks = _us_ticks(ESEL_US, ticks_1ms);
 		_e.data_ticks = _us_ticks(DATA_US, ticks_1ms);
+		_e.copy_first_ticks = _us_ticks(COPY_FIRST_US, ticks_1ms);
+		_e.copy_max_ticks = _us_ticks(COPY_MAX_US, ticks_1ms);
+		_e.slack_ticks = _us_ticks(FIELD_SLACK_US, ticks_1ms);
+		_e.starved_ticks = _us_ticks(CD_READ_STARVED_US, ticks_1ms);
 		_e.budget = _config.sectors_per_update;
 		cd_block_read_hook_set(_hook);
 	}
@@ -1057,7 +1609,29 @@ cd_read_start(cd_read_t *read)
 	read->bytes = 0;
 	read->error = 0;
 	read->state = CD_READ_STATE_QUEUED;
-	_append(&_queue, read);
+	read->wait_at = _clock();
+	read->passed = false;
+
+	// The reads of a lower priority it goes before: the one under way, which holds it until it gives the drive up, and
+	// those queued. A range is counted from the first read the one under way holds.
+	read->held = _e.read != NULL && _e.read->state == CD_READ_STATE_READING &&
+	    _e.read->priority < read->priority;
+	if (read->held && !_higher_waits()) {
+		_e.behind_from = _e.taken;
+	}
+
+	bool before = read->held;
+
+	for (cd_read_t *other = _queue; other != NULL; other = other->next) {
+		if (other->priority < read->priority) {
+			other->passed = true;
+			before = true;
+		}
+	}
+	if (before) {
+		_stats.before++;
+	}
+	_enqueue(read, false);
 
 	if (_e.parked) {
 		_arm(ARM_MIN_TICKS);
@@ -1079,7 +1653,12 @@ cd_read_cancel(cd_read_t *read)
 	cpu_intc_mask_set(15);
 
 	if (read->state == CD_READ_STATE_QUEUED || read->state == CD_READ_STATE_READING) {
-		// The one being read is out of the queue already: the engine sees its state at its next command.
+		// One set aside is in the queue, though READING, and _end() takes it out. The one being read is out of it
+		// already: the engine sees its state at its next command. Its buffer is the program's again once this returns,
+		// so a transfer into it goes elsewhere from here.
+		if (_e.read == read && _e.phase == PHASE_COPY && _e.words != _bounce) {
+			_dma_aside();
+		}
 		_end(read, CD_READ_STATE_CANCELLED, 0);
 		if (_e.parked && _e.read == read) {
 			_arm(ARM_MIN_TICKS);
@@ -1115,15 +1694,20 @@ cd_read_update(void)
 	_e.frame_at = now;
 	if (_e.phase == PHASE_SLICE && _e.read != NULL) {
 		_stats.slice_full++;
+		// No window has had room for a sector in all this time: one is taken now, with none.
+		if (now - _e.fed_at >= _e.starved_ticks) {
+			_e.starved = true;
+		}
 	}
 	_e.window = false;
 	_e.budget = _config.sectors_per_update;
 
 	if (cd_read_busy()) {
 		_e.carried = _e.ticking;
-		// A program that doesn't say where its idle begins has its window from here, before its frame's work.
+		// A program that doesn't say where its idle begins has its window from here, before its frame's work: a
+		// frame as long as the shortest of the last ones, whatever it waits for.
 		if (!_e.idle_called) {
-			_window_open();
+			_window_open(0, 0);
 		}
 		if (_e.parked) {
 			_arm(ARM_MIN_TICKS);
@@ -1153,6 +1737,9 @@ cd_read_update(void)
 void
 cd_read_idle(void)
 {
+	// Before the mask: only the program's calls change the frames' lengths.
+	uint32_t first = 0;
+	const uint32_t field = cd_read_busy() ? _wait_field(&first) : 0;
 	const uint8_t mask = cpu_intc_mask_get();
 
 	cpu_intc_mask_set(15);
@@ -1160,7 +1747,7 @@ cd_read_idle(void)
 	(void)_clock();
 	_e.idle_called = true;
 	if (cd_read_busy()) {
-		_window_open();
+		_window_open(field, first);
 		if (_e.window && _e.parked) {
 			_arm(ARM_MIN_TICKS);
 		}

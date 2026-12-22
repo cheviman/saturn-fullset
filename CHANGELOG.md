@@ -35,6 +35,18 @@ with the last release's and fails on one that isn't.
   frame's sprites show with its own layers, not a frame ahead of them. A list still drawing at that V-blank-in is
   shown at the first one after it ends, counted by `vdp1_sync_change_late_get()`. The default,
   `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was.
+- **libjanus: an order for the background reads** (`cd-block/read.h`, #943). `cd_read_t` has `priority`
+  (`CD_READ_PRIORITY_LOW`, `_NORMAL`, `_HIGH`): the highest goes first, and those of one priority in the order they were
+  started, as before. A read under way is set aside for one of a higher priority at the end of its range, or after the
+  sector being taken if the other has `cut` set, and goes on later from where it was. A program that sets neither has
+  its reads as they were. `cd_read_t` and `cd_read_stats_t` are longer (`before`, `aside`, `held`, `behind`).
+- **libjanus: an overlay loaded while the program goes on** (`mm/overlay.h`, #908). `overlay_load_start(name,
+  priority)` queues the overlay's file with `cd_read`, and `overlay_load_poll()`, once a frame, gives `OVERLAY_BUSY`
+  until it ends, then 0 or `overlay_load()`'s errors, with the file's CRC taken a few KB a call. `overlay_files_find()`
+  finds every overlay's file once, so no load reads the disc's folders afterwards. `overlay_load()` gives every CD
+  error as a negative value, as its header said: a refused command and a sector that never came were above 0. A program
+  with overlays is linked again with this release's `saturn.cmake`, which writes the array the files' places are kept
+  in.
 - **libjanus: `cd_block_bytes_read()`** (#911). Reads `length` bytes from `offset` bytes past a FAD with one Play:
   the whole sectors go straight into the caller's buffer, and only a partial first sector and the last one through
   a one-sector buffer the caller gives, which holds the last sector afterwards. With a read hook (#17) set, the hook
@@ -54,6 +66,12 @@ with the last release's and fails on one that isn't.
   `GFS_NameToId`, `GFS_Load`, `GFS_Open`, `GFS_Close` and `GFS_GetFileSize`.
 - **SaturnRingLib on libsgl** (#932). The target `saturnringlib_sgl` makes the SGL folder SaturnRingLib's makefiles take
   as `SGLDIR`, from our libraries; 25 of its 39 samples link and run with nothing of theirs changed.
+- **libjanus: `vdp1_sync_erase_rows_get()` and `vdp1_sync_erase_cover_set()`** (#924). In the variable mode
+  (`vdp1_sync_interval_set(-1)`) the erase in the V blank has time for only the top rows of the buffer it changes to,
+  179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50); the rows below keep the sprites drawn there two
+  frames before. The first gives those rows for the display mode in use; the second writes the polygon in the erase
+  colour that covers the rest, for a program that writes its own list for `vdp1_sync()` to put first in it.
+  libgame2d and libmic3d already put one in theirs and now take both from Janus.
 
 ### Changed
 
@@ -117,6 +135,16 @@ with the last release's and fails on one that isn't.
   HIRQ's DCHG itself after a disc change calls `cd_block_init()` before it looks for a file.
 - **libjanus: dbgio's text takes half the cycles** (#942), and a CD sector's copy 15% fewer: 6,392 to 5,464. The same
   screen and the same bytes.
+- **libjanus: a background read's sectors are copied by the SH-2's DMAC** (`cd-block/read.h`, #925), on channel 1,
+  while the program runs. While a read is queued the program leaves that channel alone and doesn't call
+  `cpu_dmac_disable()`; `cd_read_config_t` has a new member, `copy`, and `CD_READ_COPY_CPU` in it asks for the CPU's
+  copy as before. `cd_read_stats_t` is longer: `dma`, `cpu`, `transfer`, `master` and `starved` at its end.
+- **libgame2d: the variable mode's erase area ends at row 178, not 175** (#924). It took 176 rows from 58,812 dots
+  divided by 320; Table 4.5 counts a row as (X3 - X1 + 1) x 8 dots, 328 at 320 dots (X3 = 40), so the blank reaches
+  179 rows, and the covering polygon now starts at row 179. What a frame shows is the same. The rows come from
+  `vdp1_sync_erase_rows_get()`, so libgame2d follows the display mode instead of a number for 320 x 224 on NTSC.
+- **libmic3d: the erase rows and the clear polygon come from libjanus** (#924), its own copies removed. Same rows
+  and the same command table.
 
 ### Fixed
 
@@ -130,6 +158,15 @@ with the last release's and fails on one that isn't.
   on that flag ran to its bound.
 - **libjanus: `cd_block_transfer_data_dmac()` left the cache with what the buffer held before** (#938).
 - **libjanus: a report of the SMPC processed late no longer misreads a Stunner's port** (#931).
+- **libjanus: background reads under frames of one and two fields** (`cd-block/read.h`, #940). `cd_read_idle()`'s
+  window ends at the V blank the program waits for, whatever the last frames' lengths: a frame of two fields after one
+  of one had no window, and a read could stand still for as long as they alternated. And a read with no sector for
+  60 ms (`CD_READ_STARVED_US`) takes one with no window.
+- **libjanus: `cpu_cache_line_purge()` and `cpu_cache_area_purge()` take a cache-through address** (#946). Given one
+  (`0x26...`) they wrote to the cache's address array and left the lines asked for in the cache; now both partitions'
+  addresses purge the same lines.
+- **libjanus: a background read into sound RAM writes it in 16-bit words** (`cd-block/read.h`, #943), as the SCSP asks
+  of the main CPU: the bytes of a sector only partly the read's went there with `memcpy()`.
 
 ## 0.1.0 (20-12-2026)
 

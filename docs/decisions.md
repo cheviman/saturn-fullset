@@ -12998,7 +12998,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **What Janus does now**: `cd_read_update()` at the frame's start closes the window and measures the frame's period
   (the clock carried over it); `cd_read_idle()`, called once the frame's list is committed (after `vdp1_sync()`),
   opens a window to the next frame's predicted start (the last update plus the shortest of the last
-  `CD_READ_PERIODS`, 4, periods). A sector is begun only while its take fits before the window's end: the take's cost
+  `CD_READ_PERIODS`, 4, periods; #940, below, changed the end for a program that waits for the V blank). A sector is
+  begun only while its take fits before the window's end: the take's cost
   is measured from GET THEN DELETE's send to the copy's end, the largest of the last ones decayed by an eighth a take,
   and before any is measured one sector a window. With no `cd_read_idle()` call the window opens at the update, as
   before. A 32-bit clock carries FRC's 16 bits: a parked tick looks every 0x8000 counts so no wrap is missed.
@@ -13048,8 +13049,140 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - sync: 47 fields for its one frame, 872 sectors a second, its stats 0, as before.
   - drive: every check, late 22, the cancel at 202,752 bytes (the native 200,704); the probe as before, HIRQ 619 ns
     and cache-through 263 ns a read past the loop.
-- **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console);
-  `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
+- **Open**: the copy by the SH-2's DMAC, which would free the master during a sector (1.1 ms on the console): done in
+  #925, the next entry; `ARM_MIN_TICKS` from a measure of the console's arm (it stays 16, the late ones set again).
+
+### The background read's sectors are copied by the SH-2's DMAC, on channel 1 (#925, 21-12-2026)
+
+- **The question:** a sector's copy by the CPU holds the master 1.05 to 1.15 ms on the console (#715). OutRunners' port
+  reads during the race at 60 frames a second with no cartridge: a 2x drive's 2.5 sectors a frame are 2.7 ms of its
+  16.7. Which DMA moves the sector from the CD block's data port, and who ends it.
+- **Decided: channel 1 of the master's DMAC**, cycle-steal, a word at a time from the data port's fixed address,
+  started by the timer's tick that finds DRDY and ended by a later tick of the same timer.
+- **Why not the SCU's DMA:**
+  - Of the work RAMs it reaches only the high one (SCU User's Manual fig. 2.2, p. 17; bulletin No. 04), and it can't
+    write the A-bus (No. 01). A game with no cartridge keeps its big data in low work RAM, and one with a cartridge
+    reads into it: both would stay the CPU's.
+  - Its levels are in use: 0 the VDP1's list, 1 the V blank's queue to the VDPs, 2 the debug text and the programs'. A
+    level 2 can't be started while a level 1 runs (No. 35), and no more than two run at once (No. 20): a transfer of
+    about a millisecond would make the V blank's wait, or wait for them.
+  - It could read the port (a fixed address is allowed for CS2: No. 16; table 3.2, p. 43). //? Whether it leaves the
+    SH-2 its bus during the A-bus's wait, which would make it the cheaper of the two for a buffer in high work RAM,
+    isn't measured.
+- **Why the DMAC so:**
+  - It writes both work RAMs and the cartridge, and its bus cycles are the CPU's copy's: the same address and size,
+    which the console has read its files with. //? A longword read of the port would halve them: not measured.
+  - Channel 1: every use Janus and libsgl make of the DMAC is on channel 0. The slave has a DMAC of its own.
+  - Cycle-steal: the bus goes back to the CPU after each word, and the memories are refreshed (SH7604 9.3.4,
+    pp. 255-256). The master isn't free of it: what runs from the cache goes on, a miss or a store waits for the word
+    under way.
+- **Why a tick ends it, not the DMAC's interrupt:** both channels have one level (IPRA), which with their vectors the
+  start's description may leave to the program (#583), and the end's command is the engine's, whose state a second
+  handler would share. A tick looks at the transfer where the last ones ended, and one that finds it running reads the
+  words left (TCR) and comes back when they will be done.
+- **The cache:** the DMAC writes behind it. The sector's 128 lines are purged once its last word is written, not
+  before: the program may load a line in the middle, with what it keeps beside the buffer. The loop is the engine's,
+  run from the cache: `cpu_cache_area_purge()` runs from memory, where an instruction costs 6.38 cycles on the console
+  (`bus_timing`'s NOPS_CT, #124), about 143 us a sector for its five a line; a purge from the cache costs 1.50.
+- **When the CPU copies** (`stats.cpu` counts them, `stats.dma` the others): a buffer in the cache used as RAM, which
+  the DMAC can't reach (9.5, p. 285); channel 1 running something of the program's; the DMAC halted while channel 0 has
+  a transfer to go; the sector after one whose transfer was halted by an NMI or an address error, which is read again;
+  and where the program asks for it, `cd_read_config_t`'s `copy` (`CD_READ_COPY_CPU`), the test's control.
+- **A sector is still read out whole**, one Get Then Delete Sector Data each (#392). A read taken back in the middle of
+  a transfer has its buffer back when `cd_read_cancel()` returns: the channel is stopped and what is left of the sector
+  goes to the engine's own buffer.
+- **The window's rule is the same:** a sector is begun if its take, now mostly the DMAC's, ends before the next frame.
+  A game whose idle is shorter than that doesn't call `cd_read_idle()`: its window is the whole frame, and the
+  transfers go beside its work, where the CPU's copy pushed the work past VBLANK-IN (#715). (Where the next frame
+  starts: #940, the next entry.)
+- **`cpu_dmac_enable()` writes DMAOR once** (it wrote DME 0 and then 1). DME off aborts both channels at the end of the
+  bus cycle (9.3.8, p. 284), between a word's read and its write, and `cpu_dmac_transfer()` and `cpu_dmac_memset()`
+  call it for channel 0: a word of the sector on channel 1 would be lost.
+- **`cd_block_sectors_read()` keeps the CPU's copy** (`fread`, `fs_load()`): its caller waits for the last byte, so
+  nobody has the time the DMAC would free, and at 2x the drive's 6.7 ms a sector is what it waits for. Only a transfer
+  shorter than the CPU's loop would gain, which `stats.transfer` will say on the console. A program that has a channel
+  to give already has `cd_block_transfer_data_dmac()`.
+- **The figures:** `stats.master`, the ticks' time a sector, and `stats.transfer`, the DMAC's, each the longest of the
+  last ones; `cost` is still the take the windows count. The native makes a transfer whole inside the CHCR write, with
+  no time of its own (`sh2.cpp`, `_dmaExecute()`), and charges the A-bus nothing (cheviman/saturn-chevoz#268): its
+  `transfer` is a look's time, and what the DMAC takes from a program beside it doesn't show there.
+- **The check** (`sdk/tests/cd_read` 0.3.0): `cpu`, bg with the CPU's copy, is the control for the master's time; `work`
+  reads with no `cd_read_idle()`; `drive` reads a file into each work RAM and a cartridge while the master keeps loading
+  the lines the next sector goes to, and compares each sector through the cache and past it.
+- **Not measured yet:** this was compiled, not run. The native's run comes with the merge. On the console (the run sheet
+  in `sdk/README.md`): the master's time and the transfer's, a sector. //? The transfer is estimated at 0.8 to 0.95 ms,
+  from HIRQ's 619 ns a read (#715) and a write to work RAM.
+
+### The background read's window ends at the V blank the program waits for, with a floor (#940, 21-12-2026)
+
+- **The question:** `cd_read_idle()`'s window ended at the frame's start plus the shortest of the last four frames
+  (#715). In a program whose frames take one field or two that is one field, over before a frame of two gets to its
+  idle. OutRunners' race (the native, frames of 17 to 19 ms) had reads of 8 sectors standing still for 250 frames,
+  waiting some 10 ms for the V blank in each.
+- **Decided: a whole number of fields after the frame's `cd_read_update()`**, the first after `cd_read_idle()`.
+  - A program that waits for the V blank starts every frame at the same place of a field, so the fields gone by since
+    its start say where its wait can end, with no need of how long the last frames were.
+  - The field's length is the TV standard's, 263 lines or 313 (`__vdp2_tvmd_field_us()`), in the FRT's counts, so one
+    rule does 50 and 60 Hz and both clocks. The last frames correct it: the window ends as early as the earliest of
+    them did in its field, which for frames of one field is the end it had before, to the count.
+  - A program that goes on waiting past that V blank (one held at 30 frames a second) has the window go on to the
+    next, 1 ms after it, once its update hasn't come. No sector is begun that would be under way at any of them. Such a
+    program loses that millisecond and a take's length at each V blank inside its wait; before, it lost nothing.
+- **Not the VDP2's V counter,** which also says where the field is:
+  - Reading it takes a latch (a read of EXTEN), which drops a Stunner's shot not yet taken (ST-058-R2 pp. 19-24, #36).
+  - It gives VBLANK-IN, and the wait of the VDP1's variable mode ends at VBLANK-OUT (#604), 39 lines later with 224
+    displayed: 2.5 ms of the idle, two sectors, would be lost each frame. The frame's own start has that in it.
+- **Who waits for the V blank:** the program with more than half of its last four frames within 1 ms of a whole number
+  of fields. The others keep the shortest of the four. //? The millisecond is a choice, not a measure: what a program's
+  V blank work moves its update by.
+- **The floor: 60 ms** (`CD_READ_STARVED_US`). A read that has had no sector in that time for want of a window has one
+  from the next update, beside the frame's work.
+  - It is every fourth frame at 60 a second: 15 sectors a second, a tenth of a 2x drive's, so 8 sectors in about half a
+    second. Few, because a program that starves its reads has no time to spare: each costs it the ticks of a sector,
+    1.1 ms with the CPU's copy on the console (#715) and a part of that with the DMAC's (//? #925's run).
+  - A time and not a count of updates: four updates of a console program at 8 frames a second are half a second for one
+    sector. With a time, a program under 17 frames a second has one every frame.
+  - A read that waits for the drive (a seek) isn't starved: the time counts from the last window that found nothing in
+    the partition.
+  - Such a sector's take, longer beside the program's work, may lower the cost the windows count but not raise it. It
+    must be able to lower it: the cost came down only with takes, so one long take could have closed every window.
+- **With no `cd_read_idle()`** the window is as before, from the update and as long as the shortest frame.
+- **The check** (`sdk/tests/cd_read` 0.4.0): the disc `alt`, whose frames are timed by the FRT, so they have the same
+  shape on the native and on the console. Its control is the engine of b7a8e023, where the first and third parts must
+  stand still. `bg`, `cpu` and `work` must take no starved sector.
+- **Not measured yet:** this was compiled, not run.
+
+### The background reads go by priority, and one under way is set aside at the end of its range (#943, 21-12-2026)
+
+- **The question:** `cd_read_start()`'s reads went one after another as they were started. In OutRunners' port the
+  sound's reads, up to 128 KB, hold a race's pictures for all their length, and nothing can go before them.
+- **Decided:**
+  - A read has a `priority`, a number: the queue goes from the highest, and in one priority in the order of the starts,
+    so a program that sets none has the order it had. A number and not a "behind the others" flag: a game has more than
+    two kinds (what this frame lacks, what the next seconds need, samples), and the queue is the same code.
+  - The read under way is set aside, not cancelled: it goes back into the queue, before the others of its priority,
+    its bytes kept and its state still READING, and begins again at the sector after them.
+  - It is set aside at the end of the range asked of the drive, or after a range's sectors (64) if more were on their
+    way. Stopping sooner throws away what the drive has read ahead and still pays the seek, so it is the program's to
+    ask for, by `cut` in the read that can't wait. From then on the drive is asked for nothing more for the low read.
+  - A low read has no floor: it waits for as long as higher ones are started. The program knows which of its reads may
+    wait for ever, and `stats.behind` says how long one did.
+- **Sound RAM is the DMAC's to write,** with the 68000 and the sound generator using it meanwhile. From the manuals:
+  - The SCSP orders its memory's accesses one by one, the main CPU's before the 68000's, and holds the main CPU until
+    its own is over (ST-077-R2 3.1 and 3.2, pp. 19-20).
+  - The SH-2's DMAC moves data between any two external addresses by a read cycle and a write cycle of the same bus
+    controller the CPU's go through, with the same waits (SH7604 9.3.4, pp. 254-255; 7.11.2, p. 211). A word it writes
+    is to the SCSP one the CPU writes, and cycle-steal leaves the CPU the bus between two of them.
+  - Nothing in the SCU's bulletins is against it: No. 08 is of the SCU's own DMA, between the A-bus and the B-bus.
+  - The manual asks for 16-bit accesses (3.1, p. 19). A sector only partly the read's went there through `memcpy()`,
+    which writes bytes: it goes in words now.
+  - //? No console has made these writes. `cd_read_config_set()`'s `CD_READ_COPY_CPU` is the way back.
+- **What a sector's take costs is kept apart for sound RAM.** Its writes take 18.54 cycles a word on the console (#117),
+  where work RAM's are a few, so with one figure for both the windows of one kind of read would be measured by the
+  other's: too long for work RAM, or too short for sound RAM, whose sector would end in the next frame.
+- **The check** (`sdk/tests/cd_read` 0.5.0): the disc `order`, two readers, one long, low and into sound RAM with the
+  driver running, the other short and high, and a queue of three priorities. Its control is the engine of 163e1106.
+- **Not measured yet:** this was compiled, not run.
 
 ### The variable mode can hold the VDP1's change for the program's VDP2 commit (#906, 21-12-2026)
 
@@ -13146,7 +13279,39 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   link, with saturn.cmake's message and ld's. The control: the same disc with ALPHA's index, a byte of BETA's code and
   a byte of GAMMA's build id changed, whose loads give -770, -772, -771 and -770 (header, CRC, build id, header).
 - `//?` **Not measured:** the console (#905's run sheet: US Model 2, SAROO); a load's time, which is the CD's
-  (`cd_block_sectors_read`); a load in the background, with `cd_read` (#715, merged since): #908.
+  (`cd_block_sectors_read`). A load in the background, with `cd_read`, is the entry below (#908).
+
+### An overlay loaded in the background: started, polled once a frame, checked behind the read (#908, 21-12-2026)
+
+- **The question:** `overlay_load()` stops the program until the file is read and checked. #908 asks for the same load
+  through `cd_read`, with the frames going on. The OutRunners port had a reader of its own for its overlays, in the
+  belief that `overlay_load()` commanded the CD block across its background reads.
+- **What was already so:** it didn't. `overlay_load()` reads with `cd_block_sector_read()` and
+  `cd_block_sectors_read()`, which go through the read hook `cd_read` sets while a read is queued: that read stops, the
+  blocking one is made, and it goes on. overlay.h says it now and the test has it (`own_read`), so the blocking form
+  stays as it was and needs no second path over `cd_read`.
+- **Decided:**
+  - **Three calls.** `overlay_load_start(name, priority)`, `overlay_load_poll()` and `overlay_files_find()`. One load at
+    a time, as there is one region, so a poll takes no handle. The program's own `cd_read_update()` and
+    `cd_read_idle()` move the read: the poll doesn't call them, since a second update in a frame would shorten the
+    window #940 measures by them.
+  - **The region is empty from the start on.** `overlay_loaded()` gives NULL until the poll gives 0, after a failed load
+    too. A load begun meanwhile, blocking or not, takes the read back with `cd_read_cancel()`, after which nothing of
+    it is written.
+  - **The CRC in pieces, behind the read.** 9.47 cycles a byte on the native (cd_load's BENCH, 01-12-2026) make 36 ms
+    for 100 KB, two frames lost at the end of a load that lost none. A poll takes three sectors at most, 2.2 ms, as
+    many as `cd_read` takes between two updates by default; a program that sets more has the CRC some frames behind.
+    The header, the build id and the cache's purge are at the end, in `overlay_load()`'s order and with its errors.
+  - **The files are found once.** `cdfs_path_find()` reads the volume's descriptors and the root a sector at a time,
+    blocking, at every call. The FADs are kept in an array saturn.cmake writes beside the table, of the program's own
+    count. A disc changed for another is still refused, by the build id.
+  - **Errors are negative.** Of what the CD block's calls give, a refused command (0xFF) and a sector whose data never
+    came (0xAA) are above 0. `overlay_load()` gave them as they came, against its own documentation; with
+    `OVERLAY_BUSY`, 1, a program has to be able to tell an error by its sign. Every form gives them negative now.
+- **The test:** `sdk/tests/overlay`'s program built once more, as overlay_background, with every load through the new
+  calls and DELTA, 64 KB. Its own control is DELTA loaded by `overlay_load()`, whose lost fields the count must see.
+- `//?` **Not measured:** all of it was compiled, not run, in the session that wrote it: the native (`overlay.py`) and
+  the console (#908's run sheet in sdk/README.md), with the CRC's cost there.
 
 ### read() takes a call's sectors with one Play; picolibc's fread reaches it 512 bytes at a time (#911, 21-12-2026)
 
@@ -13466,6 +13631,51 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     bytes for work RAM too.
   - The callback lists' empty slots skipped: under 400 cycles a frame in `files`.
   - `memb` (177 cycles an alloc and a free): a division and byte accesses, some 100 cycles a pair, a few pairs a frame.
+
+### The variable mode's bottom rows: Janus gives the rows and the covering polygon, the program puts it in its list (#924, 21-12-2026)
+
+- **The question:** in the variable mode (`vdp1_sync_interval_set(-1)`) the change in the V blank erases the buffer
+  it changes to, and the blank has time for only part of it: (raster dots - 200) x (field rasters - displayed
+  rasters) dots, a row counted as (X3 - X1 + 1) x 8 dots (ST-013-R3 4.4, Table 4.5, p. 50). At 320 x 224 on NTSC
+  that is 58,812 dots, 179 rows of 328. The OutRunners port draws its sprites with `vdp1_sync()` alone, and on the
+  console (US Model 2 and SAROO, 21-12-2026) the bottom ~15% of every scene kept old sprites; chevoz erases the
+  whole area at once (saturn-chevoz#315) and showed none of it. libgame2d and libmic3d each covered those rows with
+  a polygon of their own, computed twice (176 rows in libgame2d, 179 in libmic3d); a program on `vdp1_sync()` alone
+  had neither.
+- **Decided:**
+  - libjanus gives the rows, `vdp1_sync_erase_rows_get()`, for the display mode in use (libmic3d's computation, moved:
+    PAL reaches every row, an interlaced field one raster less, double density's rows doubled, the HDTV modes none),
+    and the polygon, `vdp1_sync_erase_cover_set(cmdt, origin)`: a polygon in the erase colour (`vdp1_env_t`'s, 0000H
+    by default) from the first row the erase misses to the last, pre-clipping off (CMDPMOD 08C0), corners given in
+    the program's local coordinates. The link is left to the program. When the erase reaches every row it returns
+    false and the polygon is the last row, which the erase covers anyway.
+  - `vdp1_sync()` does not put the polygon in itself. The list is the program's from command table 0, where the VDP1
+    starts; a polygon of Janus's ahead of it would draw before the program's system clip and local coordinates (it
+    has to be inside them), and libmic3d uses that table as its subroutine call. A command table the program places
+    is what libgame2d and libmic3d already do.
+  - libgame2d and libmic3d call both; libgame2d's 176 rows become 179: its erase area ends at row 178 and its
+    polygon starts at 179. 176 was 58,812 / 320, which counts a row of 320 dots; Table 4.5 counts 328.
+  - `vdp1.h`, the Janus skill (hardware.md, traps.md, porting.md, game-structure.md) say a program on `vdp1_sync()`
+    alone in that mode covers those rows, and how.
+- **Measured** (21-12-2026, Windows, chevoz headless; `sdk/tests/vdp1_erase_cover.py`): the test draws with
+  `vdp1_sync()` alone, a square in the top band (rows 16-31) and one in the bottom band (rows 200-215) moving 24 dots
+  a frame, and after each list ends reads the buffer it drew. With the polygon: 60 frames, both bands found 60, stale
+  0. The control (`vdp1_erase_cover_area`, the erase area cut to rows 0-178 so nothing erases the bottom band) is
+  caught: bottom stale 60, 3072 stale dots on the last frame (twelve 16 x 16 squares). Without the polygon
+  (`vdp1_erase_cover_none`) the bottom band is clean on chevoz, which erases the whole area: the script notes it,
+  and `--expect-reach` requires the trail once saturn-chevoz#315 erases at the console's reach.
+- **Measured, libmic3d and libgame2d unchanged** (21-12-2026, Windows, chevoz headless): libmic3d's
+  `clear_probe.py` passes with its controls (the polygon from row 179 at 320 x 224, 175 at 352, CMDPMOD 08C0 and
+  0800 where the probes ask), and `--rows` passes in all 24 NTSC modes, each control failing naming its corners: the
+  command table libjanus writes is the one libmic3d wrote. libgame2d's `primitives.py`
+  passes its controls (rectangle, line, circle, text, sprite, camera, each failing as it must), `pong.py`'s control is
+  caught at frame 147, `sync.py` and `fields.py` pass; libmic3d's `modes.py` passes in modes 0, 2, 26 and 28, seven
+  discs.
+  The documentation check (`sdk/docs/build.py --check`, Doxygen 1.18.0) passes with 0 warnings, both functions on the
+  site; the SDK's ten host ctest projects pass.
+- `//?` **Not measured:** the console (the run sheet is in `sdk/README.md`; `vdp1_erase_cover_none` is the disc that
+  shows the trail there), the polygon's one colour against the erase's two bytes in 8 bpp (EWDR, p. 46), interlace
+  and PAL on the console, Linux and macOS, and the rest of the game2d and mic3d lists (the close of the work session).
 
 ## Hardware on the bench
 

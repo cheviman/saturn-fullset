@@ -344,7 +344,8 @@ cpu_cache_way_mode_set(cpu_cache_mode_t mode)
 /// @details The starting address to purge does not have to be cache-line
 /// aligned.
 ///
-/// @param address The address associated with cache line.
+/// @param address The address associated with cache line, in the cached or in the
+///                cache-through partition: both name the same memory (#946).
 ///
 /// ### Example
 /// @code{.c}
@@ -362,7 +363,8 @@ extern void cpu_cache_line_purge(void *address);
 /// none. The function runs from the cache, about two cycles a line, and what it
 /// loads there is its own code, some eight lines at most.
 ///
-/// @param address The starting address.
+/// @param address The starting address, in the cached or in the cache-through
+///                partition: both name the same memory (#946).
 /// @param len     The area in bytes.
 ///
 /// ### Example

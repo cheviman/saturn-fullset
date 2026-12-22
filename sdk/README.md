@@ -2630,12 +2630,14 @@ An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.
 other one wrote either reads it through the cache-through partition (`CPU_CACHE_THROUGH`, p.216) or purges the lines
 first: `cpu_cache_line_purge` for one line, `cpu_cache_area_purge` for an area, which purges every 16-byte line the
 area touches, from the one that holds its first byte to the one that holds its last, wherever in a line it starts
-(#237), and `cpu_cache_purge` for the whole cache. The check, [`tests/sh2_cache`](tests/sh2_cache): in each case the
+(#237), and `cpu_cache_purge` for the whole cache. The two that take an address take the cached one or the
+cache-through one (#946). The check, [`tests/sh2_cache`](tests/sh2_cache): in each case the
 slave reads X through its cache, the master changes X through the cache-through partition, and the slave reads it
 again after the case's step: none (the old value: the control that the cache held the line), a line purge, the
 cache-through partition, its cache off (the new value), and an area 8 bytes into the line before X's, 16 bytes long,
 purged with libyaul's count (one line, so the old value; kept in the disc as the control) and with Janus's (two
-lines, the new value). The disc shows each case against the console on the screen, green when every case is as the
+lines, the new value); since 0.5.0 the line and the area purged by their cache-through address too (the new value; the
+old one before #946). The disc shows each case against the console on the screen, green when every case is as the
 console must give, red when one is not, yellow when the rest are open. htmlsaturn caches instruction fetches only,
 so there the cases that need the cache to hold the line are open and the two counts show the same; the native's
 cache holds data since #116 and gives every case the console gives, OFF_NEXT's old value included (a CCR write
@@ -2838,6 +2840,44 @@ The console's run sheet (#906), on a US Model 2 with a SAROO:
 5. The photos go to #907, the console run of this sheet. The console's VDP1 draws at its own speed (#428): a LATE
 	row whose end is `+1` is a list that ended before its commit, and the sheet asks for that disc again with more
 	polygons.
+
+What the variable mode's erase leaves under it (#924): the change in the V blank erases the buffer it changes to, and
+the blank has time for only the top rows, 179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50;
+`vdp1_sync_erase_rows_get()`). The rows below keep what was drawn there two frames before unless the list covers them:
+`vdp1_sync_erase_cover_set()` writes that polygon, which libgame2d and libmic3d put in their lists and a program on
+`vdp1_sync` alone puts in its own (`vdp1.h`). [`tests/vdp1_erase_cover`](tests/vdp1_erase_cover) draws with `vdp1_sync`
+alone in the variable mode: a yellow square moving along rows 16 to 31, inside the erase's rows, and a magenta one
+along rows 200 to 215, under them, 24 dots a frame. After each list ends, and before it asks for the change, it reads
+both bands of the buffer it drew: the square must be whole where it was drawn, and a dot of its colour anywhere else is
+stale. Three discs, the same table skipped or not: `vdp1_erase_cover` opens its list with the covering polygon;
+`vdp1_erase_cover_none` skips it (the OutRunners port's list before #924); `vdp1_erase_cover_area` skips it and cuts the
+erase area to the erase's rows, so nothing erases the bottom band on any machine: the control, whose stale dots the
+read must see. `tests/vdp1_erase_cover.py` runs the three and reads their records from the VDP2 VRAM dump. The
+emulators erase the whole area at once (saturn-chevoz#315), so `vdp1_erase_cover_none` shows no trail on them and the
+script only notes it; once chevoz erases at the console's reach, `--expect-reach` requires its trail:
+
+```
+python3 sdk/tests/vdp1_erase_cover.py build/sdk/tests/vdp1_erase_cover
+```
+
+The console's run sheet (#924), on a US Model 2 with a SAROO:
+
+1. Build the three discs (`cmake --build build/sdk --target vdp1_erase_cover_disc vdp1_erase_cover_none_disc
+	vdp1_erase_cover_area_disc`) and copy each disc's `.cue` and `.iso` from `build/sdk/tests/vdp1_erase_cover` into a
+	folder of its own on the SAROO's SD card, the three folders' first letters not used by any other folder there.
+2. Start the `vdp1_erase_cover` folder from the SAROO's menu. For two or three seconds the squares move across the
+	screen and the page says `measuring...`; then it shows the version line `vdp1_erase_cover 0.1.0 (#924)`,
+	`POLYGON  rows 179  covers 1`, `frames 60`, the top and bottom bands' `found 60 stale 0`, `first stale --`,
+	`last frame's stale dots 0`, and `ok`. Under the page, one yellow square near the top and one magenta square near the bottom. Photograph the whole
+	screen.
+3. The same for `vdp1_erase_cover_none`: what #924 is about. The page says `NONE`, and on the console the bottom band
+	should keep the squares of the frames before, a row of magenta squares at the bottom of the screen, its line
+	`bottom found 60 stale` 60 or near it and the verdict `trail`; the top band one yellow square and `stale 0`.
+4. The same for `vdp1_erase_cover_area`, the control: `AREA`, the bottom band's stale count 60, the trail at the
+	bottom, `last frame's stale dots 3072` (the twelve squares of the frames before, 16 x 16 each), and
+	`ok: stale seen`, as on the native.
+5. The photos go to #924. A `NONE` page with no trail says the console's erase reached row 215 in that run, past the
+	~190 the OutRunners port showed.
 
 What a load or a store that hits the cache costs at different spacings (#227): [`tests/cache_timing`](tests/cache_timing)
 times kernels of 8 longword loads or stores on a cached line, each followed by 0 to 3 NOPs, and 8 loads from the data
@@ -3849,21 +3889,40 @@ python3 sdk/tests/cd_hirq.py build/sdk
 Files are read in the background with `cd-block/read.h` (#682): `cd_read_start(&read)` queues a read (a file's
 first FAD, from `cdfs_path_find`, a byte offset, a length and a buffer) and returns at once; the program calls
 `cd_read_update()` once a frame, and each read that has ended since is told through its `done`, in the order they
-ended. Its `bytes` grows as sectors come and its `state` says where it is (queued, reading, done, cancelled or
-failed); `cd_read_cancel` takes one back. The sectors are taken by the master SH-2's free-running timer (its compare
-B): each tick sends a command or reads an answer and returns, never waits, and a sector's copy runs with the mask
-lowered to 7, so the VDPs' interrupts are taken during it. The CD block's own interrupt would be the natural trigger,
-but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the frame's free time (#715): the program
-calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`, before waiting for the next frame),
-which opens a window to the next frame's predicted start, and a sector is begun only while its measured cost fits in
-what is left of it (1.1 ms of the master a sector on the console). A program that never calls it gets the window at
-`cd_read_update()`, as before, so a sector's copy can then delay the frame's work. At most `sectors_per_update`
-sectors (3) are taken between two updates, 180 a second at 60 frames, over a 2x drive's 150 (`cd_read_config_set`;
-`CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide). The drive is
-one: while a sound plays from the disc `cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a read is queued
-`codec_stream_play()` does (`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a read (`fs_load`,
-`fopen`) is made, the read stopping for it and going on after. A packed file read this way is unpacked with
-`fs_unpack(file, file_size, destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
+ended. Reads go one after another, by their `priority` (`CD_READ_PRIORITY_LOW`, `_NORMAL`, which is 0, and `_HIGH`)
+and, in one priority, as they were started (#943). One started while a read of a lower priority is under way goes
+before what is left of that one, which ends the range it asked of the drive first, 64 sectors at most (0.43 s of a 2x
+drive), or, with `cut` set in the new one, only the sector being taken. The read set aside keeps its bytes, is still
+"reading", and goes on once nothing goes before it: a long read that can wait (a sound's samples) is started low, and
+what this frame lacks with `cut`. Each change of read costs the drive's seeks there and back, and a low read ends only
+once the others leave it the drive; `cd_read_stats_get()` counts the reads that went first (`before`) and the times one
+was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). Its `bytes` grows as sectors come and
+its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
+are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
+returns, never waits. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
+(#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
+the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
+words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
+the DMAC can't take a sector the CPU copies it, with the mask lowered to 7, so the VDPs' interrupts are taken during
+it; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
+copied, what a sector costs the master (`master`) and how long the DMAC's transfer takes (`transfer`). The CD block's
+own interrupt would be the natural trigger, but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the
+frame's free time (#715): the program calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`,
+before waiting for the next frame), which opens a window to the end of that wait, and a sector is begun only while its
+measured cost fits in what is left of it (1.1 ms a sector on the console with the CPU's copy). In a program that waits
+for the V blank the wait ends a whole number of fields after the frame's `cd_read_update()`, at 50 or 60 Hz, so the
+window ends at the first of those after `cd_read_idle()`, and goes on to the next if the program still waits (#940); in
+one that doesn't, at the next frame's start as the last four foretell it. A read that has had no sector for 60 ms
+(`CD_READ_STARVED_US`) because no window had room for one takes one from the next update with no window, so it goes on
+in a program with no idle at all; `stats.starved` counts them. A program that never calls `cd_read_idle()` gets the
+window at `cd_read_update()`, the whole frame: the DMAC's transfers then go beside the frame's work, for a game with no
+idle to give, and slow it by the ticks and the bus they take. At most `sectors_per_update` sectors (3) are taken
+between two updates, 180 a second at 60 frames, over a 2x drive's 150 (`cd_read_config_set`;
+`CD_READ_SECTORS_PER_UPDATE_MAX` lets the window alone decide). The drive is one: while a sound plays from the disc
+`cd_read_start()` refuses (`CD_READ_ERROR_STREAM`), and while a read is queued `codec_stream_play()` does
+(`CODEC_STREAM_ERROR_BUSY`); a `cd_block_sectors_read()` in the middle of a read (`fs_load`, `fopen`) is made, the read
+stopping for it and going on after. A packed file read this way is unpacked with `fs_unpack(file, file_size,
+destination, destination_size, &size)` (libbcl's `fs_load.h`, `fs_load`'s checks).
 
 ```c
 extern uint8_t buffer[];                        /* the program's own, the file's length in whole sectors */
@@ -3889,24 +3948,65 @@ void game_run(void)
 }
 ```
 
-The check, [`tests/cd_read`](tests/cd_read), builds three discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
-while a fixed workload draws a frame a field; `sync`, its control, reads the same files with `cd_block_sectors_read()`
-and must lose frames; `drive` reads a byte range, cancels a read halfway and reads another, makes a
+The check, [`tests/cd_read`](tests/cd_read), builds seven discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
+while a fixed workload draws a frame a field; `cpu` is the same with the CPU's copy, the control for what a sector
+costs the master, which must be more than `bg`'s; `work` is `bg` with no `cd_read_idle()` and 3 sectors an update, the
+transfers beside the frame's work; `alt` (#940) reads 300 KB under frames of one and two fields in turn, in 120 frames
+at most, 64 KB under frames held to two fields, and 64 KB under frames with less idle than a sector takes, which must
+come a sector every fourth frame; `order` (#943) reads 260 KB of a file into sound RAM at a low priority, with the sound
+driver running, starts a read of 64 KB in its middle, once with `cut` and once without, which must begin a sector and
+64 sectors later at most, with the low one standing still until it ends, and four short reads of three priorities, which
+must end in their order; `sync`, the reads' control, reads the same files with `cd_block_sectors_read()` and
+must lose frames; `drive` reads a byte range, cancels a read halfway and reads another, makes a
 `cd_block_sectors_read()` in the middle of a read, plays a sound against a read both ways, and reads and unpacks a
-packed file against `fs_load()`, and times 4,096 reads of the CD block's HIRQ against a cached word's and a
-cache-through one's, the A-bus's cost. On the native (20-12-2026): `bg` ran 274 frames in 274 fields while it read
+packed file against `fs_load()`, reads a file into high work RAM, low work RAM and a cartridge (the native's `--cart
+ram-4m`) while the master keeps the lines the sectors go to in its cache, and times 4,096 reads of the CD block's HIRQ
+against a cached word's and a cache-through one's, the A-bus's cost. With the CPU's copy (0.2.0, before #925), on the
+native (20-12-2026): `bg` ran 274 frames in 274 fields while it read
 668 sectors at 146 a second, in 273 windows (`sync`: 149, and 269 fields in its one frame); the ticks took 507 us of
 the master a sector (`cd_read_stats_get`'s `frt`), and the game's free time fell 1.6 ms a frame, 9% of it
 (docs/decisions.md). On the console through a SAROO (21-12-2026), whose reads come faster than a drive's: `bg` 145
 frames in 145 fields, 668 sectors at 275 a second, 4.6 a window, 1.16 ms of the master a sector; `sync` 47 fields
 for its frame; `drive` every check. Each disc's screen names its build (`--tag`) and says PASS or FAIL, for a
-console's photo, with the turn's time, the base frame's work and draw, the windows, a take's cost and `late`, the
-timer's compares found passed once written and set again (a compare written late would tick 19.5 ms later):
+console's photo, with the turn's time, the base frames' and the read frames' work and draw, the windows, a take's cost,
+`late` (the timer's compares found passed once written and set again: a compare written late would tick 19.5 ms later),
+the sectors each copied, the DMAC's time for one and the master's:
 
 ```
 python3 sdk/tests/cd_read.py build/sdk
+python3 sdk/tests/cd_read.py build/sdk --discs bg,cpu
 python3 sdk/tests/cd_read.py build/sdk --build-only --tag <name> --keep <folder>
 ```
+
+`alt`'s control is the engine before #940: with `cd-block_read.c` as it was in b7a8e023 its first and third parts must
+fail, their reads standing still after a sector at most, and its second pass. `order`'s is the engine before #943: with
+`cd-block_read.c` as it was in 163e1106 its high reads must wait for the low one's end and the four short ones end as
+they were started.
+
+The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
+
+1. Build the discs with `--build-only --tag 943-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
+	`cd_read_work`, `cd_read_alt`, `cd_read_order` and `cd_read_drive`, each one's `.cue` and `.iso`, from
+	`<folder>/build` into a folder of its own on the SAROO's SD card, its first character used by no other folder there.
+	No game is deleted.
+2. Start each from the SAROO's menu and wait for its page: `cd_read 0.5.0 (#943)`, the tag and the disc's name on top,
+	`PASS` or `FAIL` and a line at the bottom. Photograph the whole page.
+3. BG: `PASS`, `missed 0`, `by dma 668, <T> us  by cpu 0` and `master <M> us/sector`. **T and M are the figures the run
+	is for**: how long the DMAC takes for a sector, and what the sector costs the master.
+4. CPU, the control: `PASS`, `missed 0`, `by dma 0, 0 us  by cpu 668`, and its `master` near the 1,155 us of #715's run.
+	BG's must be less; what is between them is what the DMAC gives back to the game.
+5. WORK: `PASS`, `missed 0`, `by cpu 0`. `read work` and `draw` less the base frames' `work` and `draw` above them is
+	what the reads take of a frame that works while they go on.
+6. DRIVE: `PASS`. Its words 23, 25 and 27 are 00000000 (what the cache gave otherwise than high work RAM, low work RAM
+	and the cartridge), and 29 the cartridge's bytes, 00400000 for 4 MB; with none in the slot 27, 28 and 29 are 0.
+7. ALT: `PASS`. Its lines are each part's frames, fields and sectors taken with no window: ALTERNATE 120 frames at most
+	and half as many fields again, HELD 40 at most and twice the fields, FULL 124 to 160 with as many fields and 32
+	sectors. In the other discs `starved` is 0.
+8. ORDER: `PASS`. CUT's low read took 2,048 bytes at most and PASS's 131,072, `then 0 st 2` in both, both hashes `ok`,
+	`beside it ok`, CUT's `held` less than PASS's; `QUEUE 3241, bytes ok`; `before 5 aside 2`. Its low read is the
+	DMAC's writes into sound RAM with the 68000 running, which no console has made yet: a `BAD` low hash says it can't,
+	and `dma to sound <T> us` is what a sector takes it there, **the figure this disc is run for**.
+9. The photos go to #925, #940 and #943.
 
 ### Memory zones
 
@@ -4112,8 +4212,20 @@ the rest, its size and the program's build id (ld's `--build-id=sha1`).
 In C, `#include <mm/overlay.h>`, and `overlay_load("NAME")` reads the file into the region and returns 0, or an error:
 `OVERLAY_ERROR_UNKNOWN` (no overlay of that name), `OVERLAY_ERROR_SIZE`, `OVERLAY_ERROR_HEADER`, `OVERLAY_ERROR_BUILD`
 (the file is another build's: a stale disc), `OVERLAY_ERROR_CRC`, or the CD's own error. After an error no overlay is
-loaded. `overlay_loaded()` gives the loaded overlay's name, or NULL. The load blocks until the file is read; one in
-the background, with `cd_read` (#715), is #908.
+loaded. `overlay_loaded()` gives the loaded overlay's name, or NULL. The load blocks until the file is read. It may be
+called with reads of the program's own queued (`cd_read_start()`, `<cd-block/read.h>`): they stop for it and go on.
+
+`overlay_load_start("NAME", priority)` loads one while the program goes on (#908): it queues the file's read with
+`cd_read` and returns `OVERLAY_BUSY`, or 0 when the overlay is in the region already. `overlay_load_poll()`, once a
+frame beside the program's `cd_read_update()` and `cd_read_idle()`, gives `OVERLAY_BUSY` until the load ends, then 0 or
+one of `overlay_load()`'s errors; it takes the file's CRC behind the read, 6 KB a call at most. From the start until
+that 0 the region holds no overlay: `overlay_loaded()` gives NULL, and no overlay's code may be called or be running,
+on either CPU. A load begun meanwhile, by either call, drops the one under way. While a sound plays from the disc
+(`codec/stream.h`) the start gives `OVERLAY_ERROR_STREAM`, as `cd_read` can't share its drive; `overlay_load()` can.
+
+The first load of each overlay looks for its file in the disc's root, which is blocking whichever call makes it. A
+program that loads in the background calls `overlay_files_find()` once, at its start or on a loading screen: it finds
+them all, and no load looks for one afterwards.
 
 Loading the overlay that is already in the region reads nothing, so its data keeps what the calls before left; loading
 it again after another one reads it from the disc again, so its data and zeroed data are the file's again, as at its
@@ -4138,6 +4250,24 @@ if (overlay_load("ALPHA") == 0) {
 }
 ```
 
+The same behind a screen that moves, with `overlay_files_find()` called before:
+
+```c
+int alpha = overlay_load_start("ALPHA", CD_READ_PRIORITY_NORMAL);
+
+while (alpha == OVERLAY_BUSY) {
+	cd_read_update();
+	loading_draw();
+	alpha = overlay_load_poll();
+	vdp1_sync();
+	cd_read_idle();
+	vdp1_sync_wait();
+}
+if (alpha == 0) {
+	alpha_run(1);
+}
+```
+
 The check, [`tests/overlay`](tests/overlay), driven by `overlay.py`: three overlays loaded in turn, each calling back
 into the resident code, on a disc with the region in low work RAM and the same program with it in high work RAM; each
 function's result is what the program computes from the overlays' tables, ALPHA loaded again gives its first result
@@ -4147,6 +4277,14 @@ must not link, and a disc with each `.OVL` damaged in its own way (ALPHA's index
 id) must have each load refused with its own error. On the native (saturn-chevoz 9c0e5bd, US BIOS 1.01a, 21-12-2026)
 all of it holds, in Release and in Debug with `CRASH_SYMBOLS`; the damaged disc is the intact one's control: its four
 loads give -770, -772, -771 and -770 (`OVERLAY_ERROR_HEADER`, `_CRC`, `_BUILD`, `_HEADER`).
+
+overlay_background (#908) is the same program with each load made by `overlay_load_start()` and its frames counted
+until `overlay_load_poll()` ends it: the same loads and checks, and no field lost in any. Then DELTA, 64 KB: its load
+takes 11 frames at least, each in its field, with `overlay_loaded()` NULL in all of them. The control is the same load
+by `overlay_load()`, which must lose fields. A load in the background dropped by a blocking one must write nothing
+more, and a blocking one in the middle of a read of the program's own must leave that read right. Its disc damaged as
+overlay's must have the same loads refused with the same errors. `//?` Written and compiled on 21-12-2026, not run
+yet, on the native or on the console.
 
 ```
 python3 sdk/tests/overlay.py build/sdk
@@ -4172,6 +4310,20 @@ The console's run sheet (#905):
 6. The same with overlay_high: the same lines but the addresses (`addr_*`, `heap_after_region`), which are in high
 	work RAM.
 7. The photos go to #905.
+
+The console's run sheet (#908), after the same build:
+
+1. Copy `overlay_background.cue` and `overlay_background.iso` from `<folder>/build` into a folder of their own on the
+	SAROO's SD card, and start it from the menu, on a US Model 2.
+2. The back screen is blue while it runs. The first sixteen checks show only if one fails, so the page starts with the
+	loads. Photograph it when the back screen is green or red.
+3. What it should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0`, `load ALPHA 0` twice and `load DELTA 0`; then
+	`loaded_delta`, `delta_1 PASS AF83B9BE`, a `time DELTA` line, `delta_frames`, `delta_none`, `block_fields`,
+	`dropped PASS 41FB3C5C`, `own_read` and `overlay: end`, every check `PASS`.
+4. `time DELTA` has the frames the load took, the fields that went by meanwhile, which must be as many, and the longest
+	a frame's `cd_read_update()` and poll took, in microseconds: the CRC's cost on the console, which nobody has
+	measured. `block_fields`' value is the fields the same load takes with the program stopped.
+5. The photo goes to #908.
 
 ### Saving
 

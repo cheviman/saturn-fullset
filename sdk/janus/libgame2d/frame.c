@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.2
+ *    Version:      0.8.3
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.8.2: the back gradient filled when its colours change, #929);
+ *    Modified:     21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
+ *                  are Janus's vdp1_sync_erase_rows_get, #924);
  *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
  *                  12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
@@ -35,16 +36,17 @@
 #define SYNC_INTERVAL		(-1)
 
 // That change erases the buffer to draw in next during the vertical blank (VBE, FCM and FCT 1, ST-013-R3 4.2), which
-// on NTSC takes 58,812 dots of 320 x 224's 71,680 (Table 4.5, p. 50), 183 lines. What the blank doesn't reach is for
-// the list to cover with polygons before it draws anything else (p. 49), so the blank erases ERASE_LINES lines, under
-// those 183, and the list opens with a polygon over the rest. Its colour is 0000H, the word the VDP2 shows nothing
-// for, and the erase's too.
+// on NTSC has time for 58,812 dots (Table 4.5, p. 50): 179 rows of the screen's whole width, Janus's
+// vdp1_sync_erase_rows_get() (#924), which works it out for the mode in use. What the blank doesn't reach is for the
+// list to cover with polygons before it draws anything else (p. 49), so the erase area is those rows and the list
+// opens with a polygon over the rest. Its colour is 0000H, the word the VDP2 shows nothing for, and the erase's too.
+// Until #924 the rows were this file's own figure, 176, under the 183 that 58,812 makes at 320 dots a row; the area
+// Table 4.5 counts is (X3 - X1 + 1) x (Y3 - Y1 + 1) x 8 with EWRR's X3, 40 for the whole 320 dots (p. 47): 328 a row.
 // The console once erased the frame buffer on the screen with it (#46, SD folder L-46 hold 26a6714): Janus kept VBE a
 // field more after each change, because it read CEF at VBLANK-OUT before the console's change, made at VBLANK-OUT
 // (#604, #593, sdk/tests/vdp1_change); libgame2d ran without VBE meanwhile (be16aabb), its list clearing the whole
 // screen with a polygon. Janus clears VBE once the change has come since, and the polygon is back to the lines the
-// blank doesn't erase: 48 lines of dots for the VDP1 to draw a frame, not 224.
-#define ERASE_LINES		176
+// blank doesn't erase: 45 lines of dots for the VDP1 to draw a frame, not 224.
 #define ERASE_COLOR		0x0000
 // Under everything: the largest depth, and the first command of the list at it.
 #define ERASE_DEPTH		UINT16_MAX
@@ -96,6 +98,9 @@ static bool _gradient_shown_on;
 // (#929). A colour has its MSB set (__game2d_color_check), so 0 is none.
 static Color _gradient_filled_top;
 static Color _gradient_filled_bottom;
+// FRAME_SYNC_LIST's erase: the rows from the top the blank's erase reaches (vdp1_sync_erase_rows_get(), #924), its
+// area, and the polygon's first row. Worked out with the environment (_env_set), after initGame's display mode.
+static uint16_t _erase_rows;
 
 // The colour the back screen never had: a clearBackground after a gradient writes its colour again.
 #define BACK_NONE		0x0000
@@ -171,14 +176,16 @@ _field_tables(void *work)
 }
 
 // Opens the frame's list: the preamble, and in FRAME_SYNC_LIST the polygon over the lines the blank didn't erase
-// (FRAME_SYNC_FIELD's clear is the VDP1's erase alone).
+// (FRAME_SYNC_FIELD's clear is the VDP1's erase alone), none where it erases every line (PAL's longer blank). The
+// polygon is draw_list's, at its first command: Janus's vdp1_sync_erase_cover_set() writes the same one for a list a
+// program builds itself.
 static void
 _list_begin(void)
 {
 	draw_list_begin(NULL);
 
-	if (__game2d.sync != FRAME_SYNC_FIELD) {
-		__draw_list_box_add(DRAW_LIST_VERTEX(0, ERASE_LINES), DRAW_LIST_VERTEX(SCREEN_LAST_X, SCREEN_LAST_Y),
+	if ((__game2d.sync != FRAME_SYNC_FIELD) && (_erase_rows < GAME_HEIGHT)) {
+		__draw_list_box_add(DRAW_LIST_VERTEX(0, _erase_rows), DRAW_LIST_VERTEX(SCREEN_LAST_X, SCREEN_LAST_Y),
 		    ERASE_COLOR, ERASE_DEPTH);
 	}
 }
@@ -202,7 +209,8 @@ __game2d_blend_priority_set(uint32_t behind)
 }
 
 // The VDP1's environment for the sync in force: RGB dots beside palette ones (SPCTL SPCLMD 1, p. 207), and the
-// erase's area, lines 0 to ERASE_LINES - 1 in FRAME_SYNC_LIST and the whole screen in FRAME_SYNC_FIELD.
+// erase's area, the lines the blank's erase reaches in FRAME_SYNC_LIST (_erase_rows) and the whole screen in
+// FRAME_SYNC_FIELD.
 // vdp1_env_set writes SPCTL's sprite type too, so sprite_format_set goes after it (sprite_format.h).
 static void
 _env_set(void)
@@ -216,6 +224,7 @@ _env_set(void)
 	static const uint8_t priorities[] = { PRIORITY_SPRITES, PRIORITY_BLEND_UNDER };
 	vdp1_env_t env;
 
+	_erase_rows = vdp1_sync_erase_rows_get();
 	vdp1_env_default_init(&env);
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
 	env.erase_color.raw = ERASE_COLOR;
@@ -228,7 +237,7 @@ _env_set(void)
 		env.erase_points[0].x = 0;
 		env.erase_points[0].y = 0;
 		env.erase_points[1].x = SCREEN_LAST_X;
-		env.erase_points[1].y = ERASE_LINES - 1;
+		env.erase_points[1].y = (int16_t)(_erase_rows - 1);
 	}
 	vdp1_env_set(&env);
 	sprite_format_set(&__game2d.format, &request, priorities, NULL, 0, CRAM_SPRITES_FIRST);

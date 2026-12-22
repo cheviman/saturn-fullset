@@ -4,10 +4,10 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.1
+	Version:      0.2.2
 	Created:      21-12-2026
-	Modified:     21-12-2026 (0.2.1: packed files are LZ4, with the console's own drive's times, #34);
-	              21-12-2026 (0.2.0: the structure first, STRUCTURE.md, #921); 21-12-2026
+	Modified:     21-12-2026 (0.2.2: packed files are LZ4, with the console's own drive's times, #34; 0.2.1: a frame on
+	              vdp1_sync alone covers the bottom rows, #924; 0.2.0: the structure first, STRUCTURE.md, #921)
 	Author:       Sebastian Toyos
 -->
 
@@ -81,8 +81,10 @@ console's logo hides is #915's run.
   converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
 - **Code per mode goes in overlays** (#905, sdk/README.md's "Code overlays"): `saturn_add_overlay(<program> <NAME>
   SOURCES ...)` before the program and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")`
-  from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking (in the background, `//?` #908). An overlay is
-  read when it is loaded, not at boot. The resident core is what the first screen and every mode share.
+  from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking. `overlay_load_start("<NAME>", priority)` and
+  `overlay_load_poll()` once a frame read it while the program draws (#908), after `overlay_files_find()` at its start;
+  no overlay's code may run meanwhile. An overlay is read when it is loaded, not at boot. The resident core is what the
+  first screen and every mode share.
 - **Low work RAM's sections are read before `main()`**: a program with `LOW_WORK_RAM` sections has `LWRAM.BIN`, which
   libjanus reads with one `cd_block_sectors_read()` before the constructors (`kernel/mm/lwram_image.c`, #502). What
   goes there delays the first screen by its read; put there what the game needs, not what a later mode does.
@@ -108,9 +110,23 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   `//?` #915.
 - **Reads in the frame's idle, while the game keeps drawing** (`cd-block/read.h`, #682, #715). `cd_read_start()`
   queues a file's byte range and returns; the program calls `cd_read_update()` once a frame at its start and
-  `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame. Native: 274 frames in
+  `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame, until the V blank the
+  program waits for, whether its frames take one field, two or some of each (#940). Native: 274 frames in
   274 fields at 146 sectors a second; console through a SAROO: 145 frames in 145 fields at 275 a second. A packed
-  file read this way is unpacked with `fs_unpack()` (`fs_load.h`).
+  file read this way is unpacked with `fs_unpack()` (`fs_load.h`). A frame whose list the program builds itself for
+  `vdp1_sync` in the variable mode opens it with `vdp1_sync_erase_cover_set()`'s polygon, or its bottom rows keep
+  old frames on the console ([hardware.md](hardware.md), #924).
+- **The master's DMAC copies each sector while the game runs** (#925), on channel 1: leave that channel alone while
+  a read is queued, and start no SCU DMA from the cartridge to the VDPs or the sound RAM meanwhile. The buffer may
+  be in either work RAM, the cartridge or sound RAM (samples go straight there, #943). A game with less idle than a
+  sector takes (about 1 ms) doesn't call `cd_read_idle()`: the sectors are then taken all through the frame, beside
+  its work. If it does call it, a read with no sector for 60 ms takes one all the same (`stats.starved`), 15 a
+  second at most. `cd_read_stats_get()` gives what a sector costs the master (`master`) and the transfer's length
+  (`transfer`). On the console `//?` #925's run.
+- **What can wait is started low, what this frame lacks with `cut`** (#943). Reads go by `cd_read_t`'s `priority`, and in
+  one priority as they were started. One of a higher priority goes before what is left of a lower one under way, 64
+  sectors later at most (0.43 s of a 2x drive), or after the sector being taken with `cut`; the other keeps its bytes
+  and goes on later. Every change is a seek there and back, and a low read ends only when the others leave the drive.
 - **Not the slave reading the disc.** The CD block's functions hold no lock between the two CPUs (#682's decision in
   docs/decisions.md): one CPU drives the drive.
 
@@ -190,6 +206,8 @@ There is no published commercial norm Janus has a source for; these are the meas
   (the native's figure; the console's is #915).
 - [ ] `main()` shows a screen before the first file read; no black screen at any load.
 - [ ] Every wait over a second moves: V-blank-in callback, or `cd_read` in the idle.
+- [ ] A VDP1 list of the game's own in the variable mode opens with `vdp1_sync_erase_cover_set()`'s polygon; the
+  console shows no trail in the screen's bottom rows.
 - [ ] Big data is read with `cd_block_sectors_read`, `fs_load` or `cd_read`, never `fread` (until #911).
 - [ ] One file per load; files read in sequence sit in one folder, named in reading order; nothing in the root sorts
   before `A.BIN`.

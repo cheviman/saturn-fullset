@@ -1,11 +1,11 @@
 /**
  *    Name:         sh2_cache_test.h
- *    Description:  The SH-2 cache test disc (#237, #242, #243): its cases, its way read, the values X takes and
+ *    Description:  The SH-2 cache test disc (#237, #242, #243, #946): its cases, its way read, the values X takes and
  *                  where it leaves what the slave read. The one source for main.c and sdk/tests/sh2_cache.py, which
  *                  reads it.
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      27-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     21-12-2026 (0.5.0: the purges with a cache-through address, #946); 29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -64,6 +64,11 @@
 //	SH2_CACHE_AREA_OLD	libyaul's count over the area, kept in the disc as the control: it purges the area's
 //				first line only, so the second read hits X's line, the old value.
 //	SH2_CACHE_AREA_PURGE	Janus's cpu_cache_area_purge over the area: both lines, the new value.
+//	SH2_CACHE_LINE_THROUGH	cpu_cache_line_purge of X given by its cache-through address: the new value, as LINE's
+//				(#946). Before that fix the write went to the address array, to the entry of way 0
+//				(8.4.9, p.225; W1/W0 are 0 here), and X's line stayed: after a purge the first line
+//				loaded into an entry goes to way 3 (8.4.5, p.222). The old value.
+//	SH2_CACHE_AREA_THROUGH	cpu_cache_area_purge of the area given the same way: the new value, as AREA_PURGE's.
 // The cache-off cases leave X's line in the cache, purged by the next case's whole purge.
 // SH2_CACHE_<case>_WANTS is the value the console must give at the second read. OFF_NEXT, OFF_NOPS, OFF_READ and
 // ON_NEXT were probes in 0.2.0, shown and not judged; their wants since 0.3.0 are what the console gave then.
@@ -77,7 +82,9 @@
 #define SH2_CACHE_ON_NEXT		7
 #define SH2_CACHE_AREA_OLD		8
 #define SH2_CACHE_AREA_PURGE		9
-#define SH2_CACHE_CASES			10
+#define SH2_CACHE_LINE_THROUGH		10
+#define SH2_CACHE_AREA_THROUGH		11
+#define SH2_CACHE_CASES			12
 #define SH2_CACHE_NONE_WANTS		SH2_CACHE_OLD
 #define SH2_CACHE_LINE_WANTS		SH2_CACHE_NEW
 #define SH2_CACHE_THROUGH_WANTS		SH2_CACHE_NEW
@@ -88,6 +95,8 @@
 #define SH2_CACHE_ON_NEXT_WANTS		SH2_CACHE_NEW
 #define SH2_CACHE_AREA_OLD_WANTS	SH2_CACHE_OLD
 #define SH2_CACHE_AREA_PURGE_WANTS	SH2_CACHE_NEW
+#define SH2_CACHE_LINE_THROUGH_WANTS	SH2_CACHE_NEW
+#define SH2_CACHE_AREA_THROUGH_WANTS	SH2_CACHE_NEW
 
 // OFF_NOPS's count. The manual gives no count for CCR; eight is the one it gives after a write to another on-chip
 // register, the frequency modification register ("at least eight consecutive NOP instructions", 3.2.5, p.56).
