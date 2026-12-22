@@ -5,9 +5,11 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     18-12-2026 (0.2.1: an example for every function, #44);
+ *    Modified:     21-12-2026 (0.3.0: light_entry_color, a colour moved by an entry of three channels, which
+ *                  light_level_color and the faces lit flat go through; the light level in 32 bits, #928);
+ *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  15-12-2026 (0.2.0: light_level_turned_color, the light of a face whose normal is turned as the front
  *                  test turns it, #820);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
@@ -78,7 +80,8 @@
 ///
 /// kept from 0 to 31: a Gouraud entry, 16 for a light at a right angle to the normal, 31 for a normal against it
 /// seen from the front, 0 for one along it. The floor is the arithmetic shift of a 64-bit number, so a negative one
-/// goes down too.
+/// goes down too. It is worked out in 32 bits: what a 64-bit sum would hold and 32 bits don't is past either end, and
+/// d is told against both ends first.
 ///
 /// @param d The light's direction in the face's axes dotted with the face's normal, the 64-bit sum of the three
 /// 	        products floored by 2^16.
@@ -94,14 +97,61 @@
 static inline uint32_t
 light_level_one(int32_t d, bool back)
 {
-	const int64_t lit = (int64_t)SHADE_RULES_FIX16_ONE + (back ? (int64_t)d : -(int64_t)d);
-	const int64_t level = lit >> SHADE_RULES_LEVEL_SHIFT;
+	// From here on the level is 31 or more: 31 * 1000H - 10000H
+	const int32_t top = (SHADE_RULES_CHANNEL_MAX << SHADE_RULES_LEVEL_SHIFT) - SHADE_RULES_FIX16_ONE;
 
-	if (level < 0) {
-		return 0;
+	if (back) {
+		if (d >= top) {
+			return SHADE_RULES_CHANNEL_MAX;
+		}
+
+		return (d < -SHADE_RULES_FIX16_ONE) ? 0 : ((uint32_t)(SHADE_RULES_FIX16_ONE + d) >> SHADE_RULES_LEVEL_SHIFT);
 	}
 
-	return (level > SHADE_RULES_CHANNEL_MAX) ? SHADE_RULES_CHANNEL_MAX : (uint32_t)level;
+	if (d <= -top) {
+		return SHADE_RULES_CHANNEL_MAX;
+	}
+
+	return (d > SHADE_RULES_FIX16_ONE) ? 0 : ((uint32_t)(SHADE_RULES_FIX16_ONE - d) >> SHADE_RULES_LEVEL_SHIFT);
+}
+
+/// A colour moved by a Gouraud entry, as the VDP1 moves a part's colour (Table 5.3): each 5-bit channel c of color
+/// becomes c + entry - 16, kept from 0 to 31, and bit 15 is set, whatever color's is, so the result is an RGB code.
+///
+/// @param color The colour to move, its 5-bit channels.
+/// @param red The entry's red channel, 0 to 31, 16 neutral.
+/// @param green The entry's green channel, 0 to 31, 16 neutral.
+/// @param blue The entry's blue channel, 0 to 31, 16 neutral.
+/// @return The colour with each channel moved by its entry - 16, kept from 0 to 31, and bit 15 set.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t lit = light_entry_color(RGB1555(1, 20, 4, 4).raw, 16, 20, 0); // red 20, green 8, blue 0
+/// @endcode
+static inline uint16_t
+light_entry_color(uint16_t color, uint32_t red, uint32_t green, uint32_t blue)
+{
+	const uint32_t high = (uint32_t)color >> SHADE_RULES_CHANNEL_BITS;
+
+	uint32_t r = (color & SHADE_RULES_CHANNEL_MAX) + red - SHADE_RULES_ENTRY_NEUTRAL;
+	uint32_t g = (high & SHADE_RULES_CHANNEL_MAX) + green - SHADE_RULES_ENTRY_NEUTRAL;
+	uint32_t b = ((high >> SHADE_RULES_CHANNEL_BITS) & SHADE_RULES_CHANNEL_MAX) + blue - SHADE_RULES_ENTRY_NEUTRAL;
+
+	// One test for both ends: a channel below 0 is past 31 as an unsigned number
+	if (r > SHADE_RULES_CHANNEL_MAX) {
+		r = ((int32_t)r < 0) ? 0 : SHADE_RULES_CHANNEL_MAX;
+	}
+
+	if (g > SHADE_RULES_CHANNEL_MAX) {
+		g = ((int32_t)g < 0) ? 0 : SHADE_RULES_CHANNEL_MAX;
+	}
+
+	if (b > SHADE_RULES_CHANNEL_MAX) {
+		b = ((int32_t)b < 0) ? 0 : SHADE_RULES_CHANNEL_MAX;
+	}
+
+	return (uint16_t)(SHADE_RULES_RGB_CODE |
+	    (((b << SHADE_RULES_CHANNEL_BITS) | g) << SHADE_RULES_CHANNEL_BITS) | r);
 }
 
 /// A colour moved by a light level, as the VDP1 moves a part's colour by a Gouraud entry with the level in each
@@ -119,18 +169,7 @@ light_level_one(int32_t d, bool back)
 static inline uint16_t
 light_level_color(uint16_t color, uint32_t level)
 {
-	uint16_t lit = SHADE_RULES_RGB_CODE;
-
-	for (uint32_t c = 0; c < SHADE_RULES_CHANNELS; c++) {
-		const uint32_t shift = c * SHADE_RULES_CHANNEL_BITS;
-		const int32_t channel = (int32_t)((color >> shift) & SHADE_RULES_CHANNEL_MAX);
-		int32_t moved = channel + (int32_t)level - SHADE_RULES_ENTRY_NEUTRAL;
-
-		moved = (moved < 0) ? 0 : ((moved > SHADE_RULES_CHANNEL_MAX) ? SHADE_RULES_CHANNEL_MAX : moved);
-		lit |= (uint16_t)((uint32_t)moved << shift);
-	}
-
-	return lit;
+	return light_entry_color(color, level, level, level);
 }
 
 /// A face's colour lit by one light's level, for a caller that has a face's normal and the light in its own axes

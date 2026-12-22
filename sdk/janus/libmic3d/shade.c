@@ -20,10 +20,6 @@
 #include "internal.h"
 #include "mic3d/shade_rules.h"
 
-// A Gouraud table's entry that leaves a channel as it is: the VDP1 adds the entry less 10H to the part's colour
-// and keeps the sum in 00H..1FH (VDP1 User's Manual ST-013-R3, Gouraud Shading Processing, page 64, Table 5.3).
-#define GOURAUD_ENTRY_NEUTRAL	0x10
-
 // A Gouraud table is 8 bytes on an 8-byte boundary (VDP1 User's Manual ST-013-R3, §3.3, Figure 3.2), and none
 // may be past 80000H, the end of VRAM (§5.4 Command Tables, page 66).
 #define GOURAUD_TABLE_SIZE	8
@@ -136,18 +132,8 @@ __shade_face_color(uint32_t color, uint32_t polygon_index, bool back_seen)
 	// The lights turned into the mesh's axes (__light_transform), so the normal is never turned
 	__light_channels(light->world_light_matrix, &render->mesh->polygon_normals[polygon_index], channels);
 
-	uint32_t lit = COLOR_MSB;
-
-	for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-		const uint32_t shift = c * COLOR_CHANNEL_BITS;
-		const int32_t channel = (color >> shift) & COLOR_CHANNEL_MASK;
-		const int32_t entry = fix16_int32_to(channels[c]);
-		const int32_t moved = channel + entry - GOURAUD_ENTRY_NEUTRAL;
-
-		lit |= clamp(moved, 0, COLOR_CHANNEL_MAX) << shift;
-	}
-
-	return lit;
+	return light_entry_color(color, fix16_int32_to(channels[0]), fix16_int32_to(channels[1]),
+	    fix16_int32_to(channels[2]));
 }
 
 // mic3d.h's depth cue, the CMDGRDA of a face sorted at depth: the level of its sort list, from the near distance's

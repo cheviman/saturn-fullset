@@ -97,7 +97,8 @@ void __light_vertex_channels(const fix16_vec3_t *vertex_normal,
 void __light_channels(const fix16_mat33_t *light_matrix,
     const fix16_vec3_t *normal, fix16_t *channels);
 uint16_t __light_vertex_color(const fix16_mat33_t *world_light_matrix,
-    const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal);
+    const fix16_mat33_t *color_matrix, uint32_t enabled_mask,
+    const fix16_vec3_t *vertex_normal);
 void __light_gst_put(void);
 
 #endif /* _MIC3D_LIGHT_H_ */

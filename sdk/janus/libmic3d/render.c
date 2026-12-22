@@ -1574,6 +1574,7 @@ __points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
     job->view_matrix = render->view_matrix;
     job->world_light_matrix = light->world_light_matrix;
     job->color_matrix = light->color_matrix;
+    job->lights_enabled_mask = light->enabled_mask;
     job->points = mesh->points;
     job->normals = mesh->normals;
     job->screen_points = render->screen_points_pool;
@@ -1624,12 +1625,16 @@ __points_xform(const points_job_t *job)
     }
 
     if (job->lit) {
-        const uint32_t end = job->first + job->count;
+        const fix16_vec3_t *normal = &job->normals[job->first];
 
-        for (uint32_t i = job->first; i < end; i++) {
-            job->colors[i].raw = __light_vertex_color(
-                job->world_light_matrix, job->color_matrix,
-                &job->normals[i]);
+        rgb1555_t *color = &job->colors[job->first];
+
+        for (uint32_t left = job->count; left != 0; left--) {
+            color->raw = __light_vertex_color(job->world_light_matrix,
+                job->color_matrix, job->lights_enabled_mask, normal);
+
+            normal++;
+            color++;
         }
     }
 }

@@ -32,6 +32,8 @@ typedef struct points_job {
 	// The light matrix turned into the mesh's space, and the colour matrix (light.c), when lit.
 	const fix16_mat33_t *world_light_matrix;
 	const fix16_mat33_t *color_matrix;
+	// light.h's enabled_mask, when lit.
+	uint32_t lights_enabled_mask;
 	const fix16_vec3_t *points;
 	const fix16_vec3_t *normals;
 	screen_point_t *screen_points;
