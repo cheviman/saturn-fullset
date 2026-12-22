@@ -306,7 +306,7 @@ def _decide(name, what, outcomes):
 
 
 def _clip_flags(name, corner, x, y, mode=DEFAULT_MODE):
-	"""libmic3d's clip flags of one screen point (render.c _clip_flags_lrtb_calculate), as (left, right,
+	"""libmic3d's clip flags of one screen point (render.c _outcode_sides), as (left, right,
 	top, bottom): x < -W/2, x > W/2, y < -H/2, y > H/2, on the whole pixel libmic3d floors to, W and H the mode's
 	(#111)."""
 	half_w, half_h = mode["width"] // 2, mode["height"] // 2
@@ -316,7 +316,7 @@ def _clip_flags(name, corner, x, y, mode=DEFAULT_MODE):
 
 
 def _back_facing(name, pts):
-	"""libmic3d's back face test (render.c _pipeline_backface_cull_test, #889): the whole quad's side on the
+	"""libmic3d's back face test (render.c _face_backface_cull_test, #889): the whole quad's side on the
 	screen, culled when twice its signed area, (C - A) x (D - B), is >= 0. That is the sum of
 	x_i y_(i+1) - x_(i+1) y_i over its four corners, the test of a cut face, so _back_facing_cut takes it,
 	with its error bound. (Up to #889 it was the triangle A B C's alone, which dropped a quad whose corners are
@@ -325,7 +325,7 @@ def _back_facing(name, pts):
 
 
 def _past_vertex_range(name, pts):
-	"""render.c _pipeline_vertex_range_test (#142): True when a corner's coordinate, on the whole pixel
+	"""render.c _vertex_range_test (#142): True when a corner's coordinate, on the whole pixel
 	libmic3d floors it to, is outside the VDP1's VDP1_VERTEX_MIN..VDP1_VERTEX_MAX. A coordinate past
 	int16_t's range, which libmic3d holds at its end (_screen_coord_calculate), is outside too. One
 	coordinate surely outside decides it; with none, every one must be surely inside."""
@@ -463,7 +463,7 @@ def _table_entry(word):
 
 
 def _orient(sides, ctrl):
-	"""render.c _pipeline_polygon_orient, and render_cmdt_insert's copy of it (#312): corner A off the screen to
+	"""render.c _face_turn, and render_cmdt_insert's copy of it (#312): corner A off the screen to
 	a side swaps A-B and D-C and flips horizontally; off the top or bottom swaps A-D and B-C and flips
 	vertically; both tests read corner A's flags from before either swap. sides is each corner's
 	_clip_flags. Returns (order, ctrl): which of the corners each of A, B, C and D goes out as, and CMDCTRL
@@ -572,7 +572,7 @@ def project(scene):
 		elif poly["sort"] == SORT_MAX:
 			keys = set(max(c) for c in itertools.product(*zb))
 		else:
-			# _depth_center_calculate: (z[A] + z[C]) >> 1, the arithmetic shift a floor.
+			# _face_depth_calculate: (z[A] + z[C]) >> 1, the arithmetic shift a floor.
 			keys = set((a + c) >> 1 for a in zb[0] for c in zb[2])
 		ctrl, pmod = poly["ctrl"], poly["pmod"]
 		order = [0, 1, 2, 3]
@@ -592,7 +592,7 @@ def project(scene):
 			"vertices": [pts[k] for k in order], "order": order, "keys": sorted(keys), "gouraud": None,
 			"light_slot": None, "piece": piece, "cmdt": False, "part": part and part["uv"]}
 		if entries is not None:
-			# _polygon_process, or a cut face's quad: the next table of libmic3d's own, with the colours of
+			# _face_run, or a cut face's quad: the next table of libmic3d's own, with the colours of
 			# the corners as the orientation left them.
 			slot = len(light_slots)
 			light_slots.append(name)

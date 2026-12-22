@@ -29,7 +29,7 @@
 #define STRUCT_MIC3D_LIGHT_MATRICES_BYTE_SIZE  36
 /** Byte size of the colors data, 2 bytes. */
 #define STRUCT_MIC3D_COLORS_BYTE_SIZE          2
-/** Byte size of the work data, 80 bytes. */
-#define STRUCT_MIC3D_WORK_BYTE_SIZE            80
+/** Byte size of the work data, 16 bytes. */
+#define STRUCT_MIC3D_WORK_BYTE_SIZE            16
 
 #endif /* !_MIC3D_SIZES_H_ */

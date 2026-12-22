@@ -2,9 +2,10 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      09-12-2026
- *    Modified:     15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, times the light
+ *    Modified:     21-12-2026 (0.3.1: the divider works while the points' x and y are turned, #928)
+ *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, times the light
  *                  negated, #820)
  *                  15-12-2026 (0.2.0: the limits by model_depth_drawn, the near-clip faces' corners against
  *                  near_clip_window, #543, #545)
@@ -18,8 +19,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <cpu/divu.h>
+
 #include <gamemath/fix16/fix16_mat43.h>
-#include <gamemath/math3d.h>
 
 #include <mic3d/model_draw.h>
 #include <mic3d/shade_rules.h>
@@ -38,27 +40,51 @@ _word(const uint8_t *record, uint32_t at)
 	return *(const uint16_t *)(const void *)(record + at);
 }
 
+// One component of fix16_mat43_pos3_mul's: a row dotted with the point, plus the translation's, which wraps.
+static inline fix16_t __attribute__((always_inline))
+_row_place(const fix16_vec3_t *row, fix16_t translation, const fix16_vec3_t *point)
+{
+	return (fix16_t)((uint32_t)fix16_vec3_inline_dot(row, point) + (uint32_t)translation);
+}
+
 void
 model_points_place(const model_t *model, const model_view_t *view)
 {
-	const fix16_t distance = view->distance_whole ? (fix16_t)(view->distance & ~(fix16_t)MODEL_FIX16_FRACTION) :
-	    view->distance;
+	const fix16_mat43_t * const matrix = view->matrix;
+	const fix16_vec3_t *from = model->points;
+	model_point_t *point = view->placed;
+	const model_point_t * const end = &point[model->points_count];
 
-	for (uint32_t k = 0; k < model->points_count; k++) {
-		model_point_t * const point = &view->placed[k];
-
-		fix16_mat43_pos3_mul(view->matrix, &model->points[k], &point->view);
-
-		if (view->projection == MODEL_PROJECTION_PERSPECTIVE) {
-			xform_t screen;
-
-			math3d_view_point_project(distance, &point->view, &screen);
-			point->x = screen.screen_point.x;
-			point->y = screen.screen_point.y;
-		} else {
+	if (view->projection != MODEL_PROJECTION_PERSPECTIVE) {
+		for (; point != end; point++, from++) {
+			fix16_mat43_pos3_mul(matrix, from, &point->view);
 			point->x = model_shift_coord(point->view.x);
 			point->y = model_shift_coord(point->view.y);
 		}
+		return;
+	}
+
+	const fix16_t distance = view->distance_whole ? (fix16_t)(view->distance & ~(fix16_t)MODEL_FIX16_FRACTION) :
+	    view->distance;
+
+	// math3d_view_point_project's division and products, z first: the divider works the scale out, 39 cycles (SH7604
+	// hardware manual, section 10.3, p. 293), while the CPU turns x and y (#928).
+	for (; point != end; point++, from++) {
+		const fix16_t z = _row_place(&matrix->rotation.row[2], matrix->translation.z, from);
+
+		cpu_divu_fix16_set(distance, z);
+
+		const fix16_t x = _row_place(&matrix->rotation.row[0], matrix->translation.x, from);
+		const fix16_t y = _row_place(&matrix->rotation.row[1], matrix->translation.y, from);
+
+		point->view.x = x;
+		point->view.y = y;
+		point->view.z = z;
+
+		const fix16_t scale = cpu_divu_quotient_get();
+
+		point->x = (int16_t)fix16_high_mul(scale, x);
+		point->y = (int16_t)fix16_high_mul(scale, y);
 	}
 }
 

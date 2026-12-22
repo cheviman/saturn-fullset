@@ -8,9 +8,10 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.3.0
+Version:      0.3.1
 Created:      09-12-2026
-Modified:     15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, negated from the back,
+Modified:     21-12-2026 (0.3.1: the controls' texts of the points and of the depths, #928)
+              15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, negated from the back,
               times the light negated, and its control without the light's sign, #820)
               15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's key with its fraction and its
               corners against a window, run limits_options, #543, #545)
@@ -113,10 +114,12 @@ SEED = 586
 
 # A rule broken in a copy: (what it is, the file in libmic3d's folder, the text, what it becomes).
 CONTROLS = [
-	("the translation", "model_draw.c", "fix16_mat43_pos3_mul(view->matrix, &model->points[k], &point->view);",
-		"fix16_mat43_vec3_mul(view->matrix, &model->points[k], &point->view);"),
-	("the perspective's scale cut to 16.16", "model_draw.c", "\t\t\tpoint->x = screen.screen_point.x;\n",
-		"\t\t\tpoint->x = (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n"),
+	("the translation", "model_draw.c", "_row_place(&matrix->rotation.row[0], matrix->translation.x, from)",
+		"_row_place(&matrix->rotation.row[0], 0, from)"),
+	("the translation with the shift", "model_draw.c", "fix16_mat43_pos3_mul(matrix, from, &point->view);",
+		"fix16_mat43_vec3_mul(matrix, from, &point->view);"),
+	("the perspective's scale cut to 16.16", "model_draw.c", "point->x = (int16_t)fix16_high_mul(scale, x);",
+		"point->x = (int16_t)((int64_t)x * distance / z >> MODEL_FIX16_SHIFT);"),
 	("the distance's fraction cleared", "model_draw.c", "view->distance_whole ? (fix16_t)", "false ? (fix16_t)"),
 	("the shift rounded down", "mic3d/model_draw.h", "return (int16_t)(v >> MODEL_FIX16_SHIFT);",
 		"return (int16_t)((v + 0x8000) >> MODEL_FIX16_SHIFT);"),
@@ -126,11 +129,10 @@ CONTROLS = [
 		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);", "normal = face->normal;"),
 	("corner A", "model_draw.c", "back = model_face_back(view->cull, &normal, &corners[0]->view);",
 		"back = model_face_back(view->cull, &normal, &corners[1]->view);"),
-	("the least", "mic3d/model_draw.h", "\tcase MODEL_DEPTH_LEAST:\n\t\treturn least;", "\tcase MODEL_DEPTH_LEAST:\n\t\treturn depths[0];"),
-	("the greatest", "mic3d/model_draw.h", "\tcase MODEL_DEPTH_GREATEST:\n\t\treturn greatest;",
-		"\tcase MODEL_DEPTH_GREATEST:\n\t\treturn depths[0];"),
+	("the least", "mic3d/model_draw.h", "\t\treturn least;", "\t\treturn depths[0];"),
+	("the greatest", "mic3d/model_draw.h", "\t\treturn greatest;", "\t\treturn depths[0];"),
 	("the mean of the four", "mic3d/model_draw.h", "return (fix16_t)(sum >> 2);",
-		"(void)sum;\n\treturn (fix16_t)(((int64_t)least + greatest) >> 1);"),
+		"(void)sum;\n\t\treturn (fix16_t)(((int64_t)depths[0] + depths[2]) >> 1);"),
 	("the key rounded down", "mic3d/model_draw.h", "return (uint16_t)(depth >> MODEL_FIX16_SHIFT);",
 		"return (uint16_t)((depth + 0x8000) >> MODEL_FIX16_SHIFT);"),
 	("the key before", "model_draw.c", "(rule == MODEL_DEPTH_PREVIOUS) ? depth :",

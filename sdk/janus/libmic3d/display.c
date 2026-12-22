@@ -2,9 +2,9 @@
  *    Name:         display.c
  *    Description:  libmic3d's display mode (#111): the VDP1's screen, its dots' shape, the rows its erase reaches
  *                  and what its frame buffer can draw, in every mode the VDP2 and VDP1 manuals allow.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.1.3: the 8-bit dots' check is display.h's, inline, and its assert here, #928)
  *    Author:       Sebastian Toyos
  */
 
@@ -54,18 +54,6 @@
 // in units, worked out in float as it was when it was 352x224's alone (#145), so there it's the same fix16.
 #define ORTHO_DIVIDEND(width, height)						\
 	FIX16((width) * ((width) / (float)(height)))
-
-// CMDPMOD (VDP1 User's Manual ST-013-R3, section 6.3, pp. 89-97): the colour mode (bits 5-3), 5 the RGB one, and
-// the colour calculation (bits 2-0), whose bit 2 is Gouraud shading. CMDCTRL's command (bits 3-0): up to 3 it has a
-// character. CMDCOLR of a part with none: an RGB colour has its MSB on.
-#define PMOD_COLOR_MODE_SHIFT	3
-#define PMOD_COLOR_MODE_MASK	0x0007
-#define PMOD_COLOR_MODE_RGB	5
-#define PMOD_CALCULATION_MASK	0x0007
-#define PMOD_CALCULATION_GOURAUD 0x0004
-#define CTRL_COMMAND_MASK	0x000F
-#define CTRL_COMMAND_CHARACTER_LAST 3
-#define COLR_RGB		0x8000
 
 // The assert's message, its longest and a word in hexadecimal.
 #define BYTE_DOTS_MESSAGE_SIZE	80
@@ -189,18 +177,12 @@ __display_env_check(const display_t *display)
 	    "libmic3d: 640 and 704 dots take the 8-bit frame buffer, 320 and 352 the 16-bit one (VDP1 Table 4.2)");
 }
 
-// The VDP1 User's Manual ST-013-R3, section 6.3, p. 93, says color calculation cannot be done at 8 bits/pixel,
-// and that 8 bits a dot is only selectable in color modes 0, 1, 2, 3, and 4, where only replace works and, for
-// parts with no character, RGB data is prohibited (chapter 9, p. 157). The 2D layer refuses the same
-// (liblayer2d's draw_list.c, #128).
-//? Chapter 9 also says to set MON to 1 with 8 bits a dot, against section 6.3 (p. 97), where MON draws no colour and
-//? only sets the MSB of what is there. MON stays the program's, as the 2D layer leaves it. Not measured.
+// What __display_byte_dots_check found a command to ask, in the order the manual gives them.
 void
-__display_byte_dots_check(const vdp1_cmdt_t *cmdt)
+__display_byte_dots_refuse(uint32_t control_mode, uint32_t color)
 {
-	const uint32_t calculation = cmdt->cmd_pmod & PMOD_CALCULATION_MASK;
-	const bool character = ((cmdt->cmd_ctrl & CTRL_COMMAND_MASK) <= CTRL_COMMAND_CHARACTER_LAST);
-	const uint32_t color_mode = (cmdt->cmd_pmod >> PMOD_COLOR_MODE_SHIFT) & PMOD_COLOR_MODE_MASK;
+	const uint32_t calculation = control_mode & PMOD_CALCULATION_MASK;
+	const bool character = (((control_mode >> 16) & CTRL_COMMAND_MASK) <= CTRL_COMMAND_CHARACTER_LAST);
 
 	const char *what;
 
@@ -208,18 +190,16 @@ __display_byte_dots_check(const vdp1_cmdt_t *cmdt)
 		what = "Gouraud shading";
 	} else if (calculation != 0) {
 		what = "colour calculation";
-	} else if (character && (color_mode == PMOD_COLOR_MODE_RGB)) {
+	} else if (character) {
 		what = "the RGB colour mode";
-	} else if (!character && ((cmdt->cmd_colr & COLR_RGB) != 0)) {
-		what = "an RGB colour";
 	} else {
-		return;
+		what = "an RGB colour";
 	}
 
 	char message[BYTE_DOTS_MESSAGE_SIZE];
 
 	(void)snprintf(message, sizeof(message), "8-bit frame buffer: %s (CMDPMOD 0x%04X, CMDCOLR 0x%04X)", what,
-	    cmdt->cmd_pmod, cmdt->cmd_colr);
+	    (unsigned int)(control_mode & 0xFFFF), (unsigned int)(color & 0xFFFF));
 
 	// What assert calls, picolibc's name for it (#48).
 	__assert_func(__FILE__, __LINE__, __function_name, message);

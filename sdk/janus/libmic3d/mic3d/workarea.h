@@ -85,12 +85,12 @@ __WORKAREA_MIC3D_DECLARE_STRUCT(sort_singles, SORT_SINGLES);
 __WORKAREA_MIC3D_DECLARE_STRUCT(cmdts, CMDTS);
 /**
  * Byte array of WORKAREA_MIC3D_DEPTH_VALUES_BYTE_SIZE bytes, one slot per point (CONFIG_MIC3D_POINTS_COUNT), aligned to
- * 16 bytes.
+ * 16 bytes. libmic3d keeps a point's sort list in it, and what the point is past.
  */
 __WORKAREA_MIC3D_DECLARE_STRUCT(depth_values, DEPTH_VALUES);
 /**
  * Byte array of WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE bytes, one slot per point (CONFIG_MIC3D_POINTS_COUNT), aligned to 16
- * bytes.
+ * bytes. libmic3d reads and writes none of it: the depths are in depth_values.
  */
 __WORKAREA_MIC3D_DECLARE_STRUCT(z_values, Z_VALUES);
 /**
@@ -116,7 +116,7 @@ __WORKAREA_MIC3D_DECLARE_STRUCT(work, WORK);
 typedef struct workarea_mic3d {
     /** Pointer to the workarea_mic3d_depth_values_t buffer. */
     workarea_mic3d_depth_values_t *depth_values;
-    /** Pointer to the workarea_mic3d_z_values_t buffer. */
+    /** Pointer to the workarea_mic3d_z_values_t buffer, or NULL: libmic3d doesn't use it. */
     workarea_mic3d_z_values_t *z_values;
     /** Pointer to the workarea_mic3d_screen_points_t buffer. */
     workarea_mic3d_screen_points_t *screen_points;
