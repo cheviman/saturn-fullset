@@ -1,15 +1,17 @@
 /*
  *    Name:         lz4_copy.h
  *    Description:  LZ4_memcpy for the SH-2: the copies of a constant 2 to 16 bytes LZ4's decoder is made of, by the
- *                  widest unit both addresses are aligned to.
- *    Version:      0.1.0
+ *                  widest unit both addresses are aligned to. The reference decoder of main.c's measurement is built
+ *                  with it.
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     22-12-2026 (0.2.0: the test's alone, libbcl's decoder is ours, #950)
  *    Author:       Sebastian Toyos
  *
- *    lz4/lz4.c takes LZ4_memcpy from outside, and counts on a memcpy of a constant size being a load and a store. The
- *    SH-2 has no unaligned access, so GCC calls memcpy for each, 34 bytes in three calls for the shortest token. What
- *    each option gives, in cycles a byte of output over 9 files of a game's data (native emulator, 21-12-2026):
+ *    lz4/lz4.c takes LZ4_memcpy from outside (its -include, CMakeLists.txt), and counts on a memcpy of a constant size
+ *    being a load and a store. The SH-2 has no unaligned access, so GCC calls memcpy for each, 34 bytes in three calls
+ *    for the shortest token. What each option gave, in cycles a byte of output over 9 files of a game's data (native
+ *    emulator, 21-12-2026, #942):
  *      as it was                                  18.7
  *      LZ4_FORCE_MEMORY_ACCESS=1                  18.7 (the decoder reads its 16 bits by bytes on a big-endian CPU)
  *      LZ4_FAST_DEC_LOOP=1                        17.0
@@ -17,8 +19,8 @@
  *      LZ4_memcpy the units one after the other   15.6 (this file)
  */
 
-#ifndef _LIBBCL_LZ4_COPY_H_
-#define _LIBBCL_LZ4_COPY_H_
+#ifndef UNPACK_LZ4_COPY_H
+#define UNPACK_LZ4_COPY_H
 
 #include <stdint.h>
 #include <string.h>
@@ -54,4 +56,4 @@ lz4_copy(void *dst, const void *src, size_t size)
 
 #define LZ4_memcpy lz4_copy
 
-#endif /* !_LIBBCL_LZ4_COPY_H_ */
+#endif /* !UNPACK_LZ4_COPY_H */

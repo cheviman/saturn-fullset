@@ -3885,8 +3885,8 @@ a name (`fs_load_status_name`): `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_
 `FS_LOAD_NOT_PACKED` (a file without the header: `fs_load` loads only packed files, so a damaged header can't pass
 for the data), `FS_LOAD_OTHER_FORMAT` (packed by a build with another format), `FS_LOAD_SIZE_MISMATCH` (the file's
 size against its header's, or the bytes unpacked against the header's), `FS_LOAD_BROKEN` (the stream's CRC, or the
-decoder refused it) and `FS_LOAD_DESTINATION_TOO_SMALL`. Into VRAM an LZ decoder is 3.8 to 6 times slower than into
-work RAM: load there and copy. The check, [`tests/fs_load`](tests/fs_load): a disc built with every file of
+decoder refused it) and `FS_LOAD_DESTINATION_TOO_SMALL`. Into VRAM an LZ decoder takes several times what it
+takes into work RAM: load there and copy. The check, [`tests/fs_load`](tests/fs_load): a disc built with every file of
 #34's corpus (`tests/compress`'s) as `COMPRESSED`, whose program loads each with `fs_load` and compares it with the
 same file as it is on the disc, byte for byte and by its CRC, with 64 guard bytes after it, and asks
 `fs_load_size`; the controls are a file whose header says one byte more and one a byte longer than its header says
@@ -4757,7 +4757,9 @@ ctest --test-dir build/mm -C Release --output-on-failure
 ```
 
 The allocator behind `malloc` has a test of its own, its lists and the addresses it gives, and so have libbcl's decoders,
-over streams at random and damaged ones ([`tests/tlsf`](tests/tlsf), [`tests/unpack`](tests/unpack), #930, #942):
+over streams at random and damaged ones ([`tests/tlsf`](tests/tlsf), [`tests/unpack`](tests/unpack), #930, #942).
+libbcl's LZ4 decoder is held to `LZ4_decompress_safe()` run beside it, block by block, the same bytes and count or
+both refusing (#950):
 
 ```
 cmake -S sdk/tests/tlsf -B build/tlsf
@@ -4766,6 +4768,14 @@ ctest --test-dir build/tlsf -C Release --output-on-failure
 cmake -S sdk/tests/unpack -B build/unpack
 cmake --build build/unpack --config Release
 ctest --test-dir build/unpack -C Release --output-on-failure
+```
+
+The LZ4 cases on the SH-2 too, on the native emulator; `--bench` also times the reference beside ours over the
+compression test's corpus into high work RAM, VDP1 VRAM and VDP2 VRAM, and `--control` must find the one case it
+changes:
+
+```
+python3 sdk/tests/unpack.py build/sdk --bench
 ```
 
 The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the

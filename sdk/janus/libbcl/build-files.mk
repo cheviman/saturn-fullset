@@ -6,7 +6,6 @@ LIB_SRCS:= huffman.c \
 	rle.c \
 	bcl_lz4.c \
 	bcl_lzsa2.c \
-	lz4/lz4.c \
 	lzsa/expand_block_v2.c \
 	lzsa/frame.c \
 	fs_load.c

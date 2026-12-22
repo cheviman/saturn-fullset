@@ -86,8 +86,11 @@ extern void bcl_lz_decompress(uint8_t *in, uint8_t *out, uint32_t in_size);
 /// @endcode
 extern void bcl_rle_decompress(uint8_t *in, uint8_t *out, uint32_t in_size);
 
-/// @brief Decompress a block of LZ4 data (the block format, no frame), with the
-/// reference decoder (lz4/lz4.c, LZ4 1.10.0, BSD-2-Clause, #34).
+/// @brief Decompress a block of LZ4 data (the block format, no frame), with a
+/// decoder of ours (#950). The bytes it writes and the blocks it refuses are
+/// those of LZ4 1.10.0's LZ4_decompress_safe(), with -1 wherever that one
+/// returns a negative value; like it, it takes a few blocks the format forbids
+/// (a match with offset 0 gives zeros). Nothing past in_size is read.
 ///
 /// @param[in]  in       The input buffer.
 /// @param[out] out      The output buffer.

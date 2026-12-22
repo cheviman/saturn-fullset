@@ -162,6 +162,9 @@ with the last release's and fails on one that isn't.
   same blocks at the same addresses. A program grows by 1,088 bytes.
 - **libbcl: LZSA2 unpacks in 54% of the cycles, PRS in 80%, LZ77 in 82%, LZ4 in 83% and Huffman in 51%** (#942), into
   high work RAM. The same output.
+- **libbcl: `bcl_lz4_decompress` is a decoder of ours** (#950): the same output and the same blocks refused as LZ4's,
+  in less than half the cycles into high work RAM and VRAM (the compression test's corpus, native emulator), and a
+  program that loads with `fs_load()` is 416 bytes smaller (`sdk/tests/fs_load`).
 - **libcodec: the QOA decoder takes 2% fewer cycles** (#942). The same samples.
 - **libjanus: opening a file whose folder was read before takes 0.4 ms, not 36 to 62** (#942). A program that clears
   HIRQ's DCHG itself after a disc change calls `cd_block_init()` before it looks for a file.

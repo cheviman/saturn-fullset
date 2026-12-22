@@ -36,9 +36,9 @@
 #endif
 
 // While something reads the disc all the time (cd_block_service(), a sound that plays from it), the unpacking calls it
-// each FS_LOAD_SERVICE_BYTES bytes of output, and the CRC each FS_LOAD_CRC_SERVICE_BYTES of the stream (#394). The
-// slowest LZ4 unpacking #34 measured is 126 cycles a byte (MAP4 into VDP1 VRAM, on the console), and cd_load's BIG.BIN
-// takes 152 on the native: 2,048 bytes are 11.6 ms at 26.85 MHz, less than the 20 ms between two of codec/stream.h's
+// each FS_LOAD_SERVICE_BYTES bytes of output, and the CRC each FS_LOAD_CRC_SERVICE_BYTES of the stream (#394). LZ4's
+// own decoder took at the slowest 126 cycles a byte (#34, MAP4 into VDP1 VRAM, console) and 152 on cd_load's BIG.BIN
+// (native), ours less (#950): at 152, 2,048 bytes are 11.6 ms at 26.85 MHz, less than the 20 ms between codec/stream.h's
 // updates at its default 50 a second. Only a literal run and a match both of a step or so make a gap of up to three
 // steps (bcl.h), and those are the cheap bytes, copied and not decoded. The CRC's step takes 5.8 ms: the CRC took 9.47
 // cycles a byte on the native (sdk/tests/cd_load's BENCH, 01-12-2026). With these steps a file of 384 KB unpacked into
