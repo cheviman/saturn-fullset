@@ -13,6 +13,9 @@ with the last release's and fails on one that isn't.
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
 - **`janus run --input <file.json>`** (#20). The run with the pad's buttons pressed at the frames the file gives.
+- **satasset: a mesh's face normals** (#618, #869). The mesh format writes `<symbol>_polygon_normals`, one a face, and
+  the `mesh_t` points at them, so a converted model can be drawn with `RENDER_FLAGS_FLAT_LIGHTING` as it is. They take
+  12 bytes a face; a program that worked them out itself can drop that.
 - **A game's logic built and run on the PC** (#27). `find_package(Janus COMPONENTS host)` and `saturn_add_host()`
   compile a 2D game's own sources with the PC's GCC or clang, on gamemath's and libgame2d's code, and play it with the
   buttons of a text file and no window, a line of trace for each call (`sdk/host/README.md`). It iterates on the logic;
@@ -85,6 +88,10 @@ with the last release's and fails on one that isn't.
   10,351, `memcmp` 1,824 for 13,321 and `memchr` 1,820 for 11,273. Some copies of under 64 bytes, unaligned, take up to
   42 cycles more. With both addresses and the size even, `memcpy` stores no byte, so a palette can go to the color RAM
   with it whatever its length. The approach follows [sh4zam](https://github.com/gyrovorbis/sh4zam)'s (Falco Girgis).
+- **`saturn_add_program()` and `saturn_add_disc()`: a program's own headers come before the libraries'** (#669). A
+  library's folder (`mic3d`, `layer2d`, `tga`...) is given with `-idirafter`, so a program's `types.h`, `config.h` or
+  `text.h` is the one its `#include` finds. A program that counted on finding the library's in place of its own writes
+  `<mic3d/types.h>`. A program on `sgl` alone no longer sees the headers of the two libraries linked behind it.
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the

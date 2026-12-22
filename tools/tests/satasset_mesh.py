@@ -6,9 +6,10 @@
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
                   satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py.
-    Version:      0.4.0
+    Version:      0.5.0
     Created:      21-11-2026
-    Modified:     18-12-2026 (0.4.0: each face's material and expected_files's sorts, for the sort types, #894)
+    Modified:     21-12-2026 (0.5.0: each face's normal, in whole numbers, and the other winding's control, #618)
+                  18-12-2026 (0.4.0: each face's material and expected_files's sorts, for the sort types, #894)
     Author:       Sebastian Toyos
 
     The reference is this module's own reader and writer, from the spec (model.c's header comment and the
@@ -110,6 +111,24 @@ def _normalize(x, y, z):
 	if not length > 0.0:
 		raise Refused("a zero-length normal")
 	return (_fix16(x / length), _fix16(y / length), _fix16(z / length))
+
+
+def polygon_normal(a, b, c, d):
+	"""model.c's header: (C - A) x (D - B) of four points in fix16, one long and each component to the nearest fix16
+	step, in whole numbers from end to end: the step r nearest to FIX16_SCALE * |n| / sqrt(s) is the last one with
+	(2r - 1) ** 2 * s <= (2 * FIX16_SCALE * n) ** 2. All zeros for a face with no area."""
+	ux, uy, uz = (c[k] - a[k] for k in range(3))
+	vx, vy, vz = (d[k] - b[k] for k in range(3))
+	cross = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+	square = sum(n * n for n in cross)
+	if square == 0:
+		return (0, 0, 0)
+	normal = []
+	for n in cross:
+		twice = math.isqrt((2 * FIX16_SCALE * n) ** 2 // square)
+		step = (twice + 1) // 2
+		normal.append(-step if n < 0 else step)
+	return tuple(normal)
 
 
 def _color(r, g, b):
@@ -406,6 +425,11 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol, sorts=None):
 		c.append("\t{ .flags = { .sort_type = %s, .plane_type = PLANE_TYPE_SINGLE, .use_texture = %s }, .indices = { .p = { %d, %d, %d, %d } } }," % ((sort, "true" if textured else "false") + polygon))
 	c.append("};")
 	c.append("")
+	c.append("const fix16_vec3_t %s_polygon_normals[%s_POLYGONS] __attribute__((aligned(4))) = {" % (symbol, upper))
+	for polygon in polygons:
+		c.append("\t{ %d, %d, %d }," % polygon_normal(*(points[p] for p in polygon)))
+	c.append("};")
+	c.append("")
 	c.append("const attribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {" % (symbol, upper))
 	for ctrl, pmod, colr, slot in attributes:
 		c.append("\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = %d }," % (ctrl, pmod, colr, slot, SHADING_SLOT))
@@ -416,6 +440,7 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol, sorts=None):
 	c.append("\t.points_count = %s_POINTS," % upper)
 	c.append("\t.normals = %s," % ("%s_normals" % symbol if normals is not None else "NULL"))
 	c.append("\t.polygons = %s_polygons," % symbol)
+	c.append("\t.polygon_normals = %s_polygon_normals," % symbol)
 	c.append("\t.attributes = %s_attributes," % symbol)
 	c.append("\t.polygons_count = %s_POLYGONS," % upper)
 	c.append("};")
@@ -452,6 +477,7 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol, sorts=None):
 	if normals is not None:
 		h.append("extern const fix16_vec3_t %s_normals[%s_POINTS];" % (symbol, upper))
 	h.append("extern const polygon_t %s_polygons[%s_POLYGONS];" % (symbol, upper))
+	h.append("extern const fix16_vec3_t %s_polygon_normals[%s_POLYGONS];" % (symbol, upper))
 	h.append("extern const attribute_t %s_attributes[%s_POLYGONS];" % (symbol, upper))
 	h.append("extern const mesh_t %s;" % symbol)
 	if characters:
@@ -755,6 +781,43 @@ def _textured_cases(run, tmp, fails):
 		{"tr_vram.mtl": "newmtl tex\nmap_Kd tr_vram.png\n", "tr_vram.png": big}, fails)
 
 
+# The faces' normals (#618): a box from -1 to 1, each face's corners counterclockwise seen from outside, and the
+# normal the geometry gives it, straight out; then a slope, 3-4-5, a triangle of it, and a face with no area.
+NORMALS_OBJ = (
+	"v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\nv -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+	"v 0 0 0\nv 1 0 0\nv 1 4 3\nv 0 4 3\nv 2 0 0\n"
+	"f 5 6 7 8\nf 2 1 4 3\nf 6 2 3 7\nf 1 5 8 4\nf 8 7 3 4\nf 1 2 6 5\n"
+	"f 9 10 11 12\nf 9 10 11\nf 9 10 13\n"
+)
+NORMALS_WANT = ((0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0),
+	(0, -0.6, 0.8), (0, -0.6, 0.8), (0, 0, 0))
+
+
+def _normals_cases(run, tmp, fails):
+	"""The faces' normals (#618): satasset's of NORMALS_OBJ against the ones geometry gives, and a control: the
+	other winding's, of the same corners the other way round, must be none of the faces' that have a side. Then the
+	largest coordinates fix16 holds, whose products pass 64 bits, through the byte for byte comparison."""
+	_convert(run, tmp, "normals", NORMALS_OBJ, {}, fails)
+	c_path = os.path.join(tmp, "normals.c")
+	if not os.path.isfile(c_path):
+		return
+	block = _get(c_path).split("normals_polygon_normals[NORMALS_POLYGONS]", 1)[-1].split("};", 1)[0]
+	got = [tuple(int(v) for v in row) for row in re.findall(r"\{ (-?\d+), (-?\d+), (-?\d+) \}", block)]
+	want = [tuple(_fix16(v) for v in normal) for normal in NORMALS_WANT]
+	if got != want:
+		fails.append(f"mesh polygon normals: got {got}, want {want}")
+	model = read_model(os.path.join(tmp, "normals.obj"), {})
+	other = [polygon_normal(*(model["points"][p] for p in (q[0], q[3], q[2], q[1]))) for q in model["polygons"]]
+	same = [i for i, (a, b) in enumerate(zip(got, other)) if a == b and any(want[i])]
+	if same:
+		fails.append(f"mesh polygon normals control: the other winding gives faces {same} the same normal")
+
+	_convert(run, tmp, "normals_far", (
+		"v -32768 -32768 -32768\nv 32767.99 -32768 -32767.5\nv 32767.99 32767.99 32767.25\n"
+		"v -32768 32767.99 12345.678\nv -32767.99 -32767.99 -32768\nv 0.001 0 0\nv 0 0.001 0.00002\n"
+		"f 1 2 3 4\nf 4 3 2 1\nf 1 5 3\nf 1 5 2 3\nf 5 6 7\nf 6 7 1 3\n"), {}, fails)
+
+
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
 	fails = []
@@ -827,6 +890,7 @@ def check(run, tmp):
 		"f 1/1 2/2 5/1\n"
 	)
 	_convert(run, tmp, "plain", obj_plain, {}, fails)
+	_normals_cases(run, tmp, fails)
 
 	# Refused cases, one file each, LF line ends.
 	_refuse(run, tmp, "r5", "a five-corner face",

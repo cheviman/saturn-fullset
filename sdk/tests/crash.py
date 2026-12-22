@@ -7,9 +7,10 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.2.6
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.2.6: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.3.0: the places by the access's half of its fetch longword, #679),
+              16-12-2026 (0.2.6: frames counted from power on with the console drive's boot, #832),
               14-12-2026 (0.2.5: crash_slave_hold, #778)
               09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
               05-12-2026 (#25: crash_slave_own_entry, the make build's discs)
@@ -248,7 +249,10 @@ PLAIN = ["crash_address", "crash_undefined", "crash_null", "crash_assert", "cras
 	"crash_slave_own_nmi", "crash_slave_abort", "crash_cfi", "crash_cxx", "crash_inline", "crash_slave_hold"]
 JOBS = ["crash_job_%s_%s" % (case, wait) for case in ("assert", "address") for wait in ("all", "job", "poll")]
 SLOW = ["crash_job_slow_%s" % wait for wait in ("all", "job", "poll")]
-PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two"]
+PLACES = ["row", "loaded", "branch", "slot", "call", "call_slot", "ret", "ret_slot", "ret_tail", "not_taken", "two",
+	# #679: by the access's half of its fetch longword, and what the next instruction does.
+	"write", "write_branch", "write_call", "write_ret", "word",
+	"write_second", "slot_second", "call_slot_second", "ret_slot_second"]
 OTHERS = ["crash_registers", "crash_nosymbols", "crash_overwrite", "crash_nested", "crash_default", "crash_slave_both",
 	"crash_slave_master", "crash_slave_clock_master", "crash_slave_late", "crash_slave_stack", "crash_slave_own_nmi_out", "crash_slave_nmi",
 	"crash_oversize", "crash_heap", "crash_slave_entry", "crash_slave_entry_call", "crash_slave_entry_assert",
@@ -485,7 +489,7 @@ def check_place(name, shown, glyphs, tools):
 	symbols = nm(tools, shown.elf)
 	main = mark_main()
 	calls = ["_place_run_call"]
-	if name in ("ret", "ret_slot", "ret_tail"):
+	if name in ("ret", "ret_slot", "ret_tail", "write_ret", "ret_slot_second"):
 		calls = ["_place_do_call"] + calls
 	want = [("near " if name == "two" else "", symbols["_place_near" if name == "two" else "_place_access"])]
 	want += [("", symbols[c]) for c in calls]

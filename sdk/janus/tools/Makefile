@@ -3,8 +3,7 @@ PROJECTS:= \
 	bin2o \
 	make-cue \
 	make-iso \
-	make-ip \
-	satconv
+	make-ip
 
 include ../env.mk
 

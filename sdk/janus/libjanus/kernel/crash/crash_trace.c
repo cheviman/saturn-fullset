@@ -2,9 +2,10 @@
  *    Name:         crash_trace.c
  *    Description:  Where a program failed and through which calls it got there (#25), from the registers, the stack
  *                  and the program's symbol table (jsym.h)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     21-12-2026 (0.2.0: the access by #364's rule, one or two instructions before PC, #679)
+ *                  30-11-2026
  *                  09-12-2026 (#583: main's caller, __sys_main_enter, ends the list; libsgl has no start of its own)
  *    Author:       Sebastian Toyos
  *
@@ -59,13 +60,17 @@
 #define OP_PUSH(op)		(((op) & 0xFF0F) == 0x2F06)	// MOV.L Rm,@-R15
 #define OP_PUSH_R14		0x2FE6
 
-// How long a CPU address error takes to be accepted, in instructions after the one whose access errs: one after a
-// MOV, and one more when it is a delay slot (the console, docs/decisions.md, #161 and #162). A delayed branch and
-// its slot aren't parted, so a branch that is the one instruction takes its slot with it.
-//? A write to the on-chip modules takes one more (#161), and isn't looked for: it shows as `near`. What the console
+// How long a CPU address error takes to be accepted, in instructions after the one whose access errs (the console,
+// docs/decisions.md, #161, #162, #233 and #364): one, and two when the access is the first half of its fetch longword
+// (its PC's A1 is clear) and it is in a delay slot, or the next instruction accesses data too, or it is a word's
+// write (_late). A delayed branch and its slot aren't parted, so a branch that is the one instruction takes its slot
+// with it.
+//? A write to the on-chip modules takes two (#161), and isn't looked for: it shows as `near`. What the console
 //? does with a branch right after the access isn't measured (rows 49 and 50 of sh2_exceptions); this is the native's.
-#define LATE			2UL	// the instruction that still runs, in bytes
-#define LATE_SLOT		4UL
+#define LATE_MAX		2UL
+#define OP_SIZE			2UL
+// The bit of an instruction's address that says which half of its fetch longword it is.
+#define FETCH_SECOND_HALF	2UL
 
 // Every access of any size from here up can be a CPU address error, by its size (table 4.6, p. 71): the on-chip
 // modules'.
@@ -366,12 +371,6 @@ _callee_candidate(best_t *best, const cpu_registers_t *regs, uint32_t address, p
 	}
 }
 
-static void
-_candidate(best_t *best, const cpu_registers_t *regs, uint32_t address, place_t place, uint32_t ran, uint32_t ran_2)
-{
-	_callee_candidate(best, regs, address, place, ran, ran_2, 0);
-}
-
 // The function a call goes to: its displacement, or what the code before it puts in its register, the constant GCC
 // loads (MOV.L @(disp,PC),Rn). The register itself may be something else by now. False when it isn't found.
 static bool
@@ -410,15 +409,85 @@ _call_target(uint32_t call, uint32_t *target)
 	return false;
 }
 
+// Whether the instruction accesses data: what _access_decode reads, and the ones it leaves out because they can't be
+// the access that erred late.
+static bool
+_op_accesses(const cpu_registers_t *regs, uint16_t op)
+{
+	access_t access;
+
+	return (_access_decode(regs, op, &access) ||
+	    ((op >> 12) == 0x9) || ((op >> 12) == 0xD) ||	// MOV.W and MOV.L @(disp,PC),Rn
+	    ((op & 0xFC00) == 0xCC00) ||			// TST.B, AND.B, XOR.B and OR.B #imm,@(R0,GBR)
+	    ((op & 0xF0FF) == 0x401B));				// TAS.B @Rn
+}
+
+// Whether the instruction writes a word.
+static bool
+_op_writes_word(uint16_t op)
+{
+	return (((op & 0xF00F) == 0x0005) ||			// MOV.W Rm,@(R0,Rn)
+	    ((op & 0xF00F) == 0x2001) || ((op & 0xF00F) == 0x2005) ||	// MOV.W Rm,@Rn and Rm,@-Rn
+	    ((op & 0xFF00) == 0x8100) ||			// MOV.W R0,@(disp,Rn)
+	    ((op & 0xFF00) == 0xC100));				// MOV.W R0,@(disp,GBR)
+}
+
+// How many instructions end after the access at the address before its error is taken, 1 or 2.
+//? Measured on the console with a longword's write and a word's read as the access, and a longword's write as the
+//? next one's (#364). The next one a read, PC-relative or not, is taken as any access, as the native takes it; so is
+//? a slot at A1 clear whose target is in its own longword.
+static uint32_t
+_late(const cpu_registers_t *regs, uint32_t address, bool slot)
+{
+	uint16_t op;
+
+	if ((address & FETCH_SECOND_HALF) != 0) {
+		return 1;
+	}
+	if (slot || (_read16(address, &op) && _op_writes_word(op)) ||
+	    (_read16(address + OP_SIZE, &op) && _op_accesses(regs, op))) {
+		return LATE_MAX;
+	}
+
+	return 1;
+}
+
+// The accesses outside a delay slot whose error is taken after the instruction at `last`, which `ran` is too unless
+// it is a branch: then `ran` is its slot. Between a late access and `last` runs one more, which can't be a branch.
+static void
+_before_find(best_t *best, const cpu_registers_t *regs, uint32_t last, place_t place, uint32_t ran, uint32_t call)
+{
+	for (uint32_t late = 1; late <= LATE_MAX; late++) {
+		const uint32_t address = last - (late * OP_SIZE);
+
+		if (_slot(address) || ((late > 1) && _slot(last)) || (_late(regs, address, false) != late)) {
+			continue;
+		}
+		_callee_candidate(best, regs, address, place, ran, (late > 1) ? (last - OP_SIZE) : 0, call);
+	}
+}
+
+// The access in the delay slot at the address, whose branch goes to `target`, when its error is taken at PC.
+static void
+_slot_find(best_t *best, const cpu_registers_t *regs, uint32_t address, uint32_t target, place_t place, uint32_t call)
+{
+	const uint32_t late = _late(regs, address, true);
+
+	if ((target + (late * OP_SIZE)) == regs->pc) {
+		_callee_candidate(best, regs, address, place, target, (late > 1) ? (target + OP_SIZE) : 0, call);
+	}
+}
+
 // The accesses before the returns of the function a call goes to, or in their delay slots.
 static void
-_returns_find(best_t *best, const cpu_registers_t *regs, const jsym_t *sym, uint32_t call, bool slot)
+_returns_find(best_t *best, const cpu_registers_t *regs, const jsym_t *sym, uint32_t call)
 {
 	uint16_t op;
 	uint32_t callee;
 	jsym_where_t where;
 
-	if (!_call_target(call, &callee) || !jsym_where(sym, callee, &where) || (where.function_start != callee)) {
+	if (!_read16(call, &op) || !_op_call(op) ||
+	    !_call_target(call, &callee) || !jsym_where(sym, callee, &where) || (where.function_start != callee)) {
 		return;
 	}
 
@@ -428,11 +497,10 @@ _returns_find(best_t *best, const cpu_registers_t *regs, const jsym_t *sym, uint
 		if (!_read16(ret, &op) || (op != OP_RTS)) {
 			continue;
 		}
-		if (slot) {
-			_callee_candidate(best, regs, ret + 2, PLACE_CALLEE, regs->pc - 4, regs->pc - 2, call);
-		} else if (!_slot(ret - 2)) {
-			_callee_candidate(best, regs, ret - 2, PLACE_CALLEE, ret + 2, 0, call);
+		if ((call + CRASH_CALL_SIZE) == regs->pc) {
+			_before_find(best, regs, ret, PLACE_CALLEE, ret + OP_SIZE, call);
 		}
+		_slot_find(best, regs, ret + OP_SIZE, call + CRASH_CALL_SIZE, PLACE_CALLEE, call);
 	}
 }
 
@@ -452,16 +520,20 @@ _access_find(const cpu_registers_t *regs, const jsym_t *sym, best_t *best)
 	best->call = 0;
 	best->tied = false;
 
-	// In a row: the access, one more instruction, PC.
-	if (_read16(pc - LATE, &op) && !_op_jump(op) && !_slot(pc - LATE - 2)) {
-		_candidate(best, regs, pc - LATE - 2, PLACE_FUNCTION, pc - LATE, 0);
+	// In a row: the access, the instructions that ran, PC.
+	if (_read16(pc - OP_SIZE, &op) && !_op_jump(op) && !_slot(pc - OP_SIZE)) {
+		_before_find(best, regs, pc - OP_SIZE, PLACE_FUNCTION, pc - OP_SIZE, 0);
 	}
 	// The same with a conditional branch that wasn't taken and its slot, or with the access in such a slot.
-	if (_read16(pc - 4, &op) && (OP_BT_S(op) || OP_BF_S(op)) && !_slot(pc - 6)) {
-		_candidate(best, regs, pc - 6, PLACE_FUNCTION, pc - 2, 0);
+	if (_read16(pc - (2 * OP_SIZE), &op) && (OP_BT_S(op) || OP_BF_S(op))) {
+		_before_find(best, regs, pc - (2 * OP_SIZE), PLACE_FUNCTION, pc - OP_SIZE, 0);
 	}
-	if (_read16(pc - 8, &op) && (OP_BT_S(op) || OP_BF_S(op))) {
-		_candidate(best, regs, pc - LATE_SLOT - 2, PLACE_FUNCTION, pc - 4, pc - 2);
+	for (uint32_t late = 1; late <= LATE_MAX; late++) {
+		const uint32_t slot = pc - ((late + 1) * OP_SIZE);
+
+		if (_read16(slot - OP_SIZE, &op) && (OP_BT_S(op) || OP_BF_S(op))) {
+			_slot_find(best, regs, slot, slot + OP_SIZE, PLACE_FUNCTION, 0);
+		}
 	}
 
 	if ((sym == NULL) || !jsym_where(sym, pc, &where)) {
@@ -478,11 +550,11 @@ _access_find(const cpu_registers_t *regs, const jsym_t *sym, best_t *best)
 			continue;
 		}
 
-		if ((target == pc) && !_slot(branch - 2)) {
-			_candidate(best, regs, branch - 2, PLACE_FUNCTION, _op_delayed(op) ? (branch + 2) : 0, 0);
+		if (target == pc) {
+			_before_find(best, regs, branch, PLACE_FUNCTION, _op_delayed(op) ? (branch + OP_SIZE) : 0, 0);
 		}
-		if ((target == (pc - LATE_SLOT)) && _op_delayed(op)) {
-			_candidate(best, regs, branch + 2, PLACE_FUNCTION, pc - 4, pc - 2);
+		if (_op_delayed(op)) {
+			_slot_find(best, regs, branch + OP_SIZE, target, PLACE_FUNCTION, 0);
 		}
 	}
 
@@ -490,21 +562,16 @@ _access_find(const cpu_registers_t *regs, const jsym_t *sym, best_t *best)
 	const uint32_t call = regs->pr - CRASH_CALL_SIZE;
 
 	if (_read16(call, &op) && _op_call(op)) {
-		if ((pc == where.function_start) && !_slot(call - 2)) {
-			_candidate(best, regs, call - 2, PLACE_CALLER, call + 2, 0);
+		if (pc == where.function_start) {
+			_before_find(best, regs, call, PLACE_CALLER, call + OP_SIZE, 0);
 		}
-		if (pc == (where.function_start + LATE_SLOT)) {
-			_candidate(best, regs, call + 2, PLACE_CALLER, pc - 4, pc - 2);
-		}
+		_slot_find(best, regs, call + OP_SIZE, where.function_start, PLACE_CALLER, 0);
 	}
 
-	// Through the return from the call right before PC. PR can't say which, as the two instructions that run
-	// after a return's delay slot may be the ones that take the caller's own PR back.
-	if (_read16(pc - CRASH_CALL_SIZE, &op) && _op_call(op)) {
-		_returns_find(best, regs, sym, pc - CRASH_CALL_SIZE, false);
-	}
-	if (_read16(pc - LATE_SLOT - CRASH_CALL_SIZE, &op) && _op_call(op)) {
-		_returns_find(best, regs, sym, pc - LATE_SLOT - CRASH_CALL_SIZE, true);
+	// Through the return from a call before PC: right before it, or with what ran after a return's slot between. PR
+	// can't say which, as those instructions may be the ones that take the caller's own PR back.
+	for (uint32_t ran = 0; ran <= LATE_MAX; ran++) {
+		_returns_find(best, regs, sym, pc - (ran * OP_SIZE) - CRASH_CALL_SIZE);
 	}
 
 	return ((best->score != SCORE_NONE) && !best->tied);

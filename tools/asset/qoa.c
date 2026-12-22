@@ -40,6 +40,7 @@
 #include "audio.h"
 #include "pcm.h"
 #include "qoa.h"
+#include "symbol.h"
 #include "../third_party/qoa/qoa.h"
 #include "../../sdk/janus/libcodec/qoa.h"
 
@@ -74,20 +75,6 @@ base_name(const char *path)
 		}
 	}
 	return base;
-}
-
-static int
-is_c_identifier(const char *s)
-{
-	if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_')) {
-		return 0;
-	}
-	for (; *s; s++) {
-		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-	}
-	return 1;
 }
 
 // The signal to noise ratio of decoded against source, in decibels, over all the samples and over the worst
@@ -195,8 +182,11 @@ qoa_main(int argc, char **argv)
 			return usage();
 		}
 	}
-	if (!is_c_identifier(symbol) || strlen(symbol) > SYMBOL_MAX) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
+		return 2;
+	}
+	if (strlen(symbol) > SYMBOL_MAX) {
+		fprintf(stderr, "satasset: '%s': symbol too long\n", symbol);
 		return 2;
 	}
 	if (rate_most < AUDIO_RATE_MIN || rate_most > AUDIO_SCSP_RATE) {

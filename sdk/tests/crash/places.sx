@@ -1,11 +1,12 @@
 /*
  *    Name:         places.sx
  *    Description:  Where the access of a CPU address error can be from the saved PC (#25): the console takes the
- *                  error one instruction after the access, or two when it is a delay slot (#161), and those may be
- *                  in another function. One place for each disc, by CRASH_PLACE, the mark's name.
- *    Version:      0.1.0
+ *                  error one instruction after the access, or two when the access is the first half of its fetch
+ *                  longword and it is a delay slot, or the next instruction accesses data too (#161, #364), and those
+ *                  may be in another function. One place for each disc, by CRASH_PLACE, the mark's name.
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     21-12-2026 (0.2.0: the places by the access's half of its fetch longword, #679); 30-11-2026
  *    Author:       Sebastian Toyos
  *
  * place_run(address) always goes through place_do, so each place has the same frames: place_do or the function it
@@ -24,6 +25,21 @@
 #define PLACE_NOT_TAKEN	8	/* the access, then a delayed branch that isn't taken */
 #define PLACE_TWO	9	/* two accesses that can both have erred: neither is said */
 #define PLACE_RET_TAIL	10	/* PLACE_RET_SLOT, with the caller's own PR back before the error is taken */
+/* The first half of the fetch longword, and a write next: two instructions run (sh2_write_error's rows 09 and 21) */
+#define PLACE_WRITE		11	/* the access, a write, one instruction more */
+#define PLACE_WRITE_BRANCH	12	/* the access, a write, then a branch taken */
+#define PLACE_WRITE_CALL	13	/* the access, a write, then a call */
+#define PLACE_WRITE_RET		14	/* the access, a write, then a return */
+#define PLACE_WORD		15	/* a word's write: two whatever comes next (#233) */
+/* The second half: one, whatever comes next (rows 07, 11 and 18) */
+#define PLACE_WRITE_SECOND	16	/* the access, a write */
+#define PLACE_SLOT_SECOND	17	/* the access in a branch's delay slot */
+#define PLACE_CALL_SLOT_SECOND	18	/* the access in a call's delay slot */
+#define PLACE_RET_SLOT_SECOND	19	/* the access in a return's delay slot */
+
+/* The next instruction is the first or the second half of its fetch longword. .align fills with NOPs. */
+#define FIRST_HALF	.align 2
+#define SECOND_HALF	.align 2; nop
 
 #ifndef CRASH_PLACE
 #error "CRASH_PLACE is set by CMakeLists.txt: one of the places above"
@@ -71,6 +87,8 @@ _place_do:
 	sts.l	pr, @-r15
 	.cfi_def_cfa_offset 4
 	.cfi_offset 17, -4
+	mov	r15, r5
+	add	#-16, r5		/* the writes of PLACE_WRITE and the others: below the stack, aligned */
 	mov	#1, r2
 	tst	r2, r2			/* T = 0 */
 #if CRASH_PLACE == PLACE_ROW
@@ -93,7 +111,7 @@ _place_access:
 1:
 	add	#4, r1
 #elif CRASH_PLACE == PLACE_SLOT
-	add	#1, r1
+	SECOND_HALF
 	bra	1f
 .global _place_access
 _place_access:
@@ -102,6 +120,56 @@ _place_access:
 1:
 	add	#3, r1
 	add	#4, r1
+#elif CRASH_PLACE == PLACE_SLOT_SECOND
+	FIRST_HALF
+	bra	1f
+.global _place_access
+_place_access:
+	mov.w	@(r0, r4), r3
+	add	#2, r1
+1:
+	add	#3, r1
+	add	#4, r1
+#elif (CRASH_PLACE == PLACE_WRITE) || (CRASH_PLACE == PLACE_WRITE_SECOND)
+#if CRASH_PLACE == PLACE_WRITE
+	FIRST_HALF
+#else
+	SECOND_HALF
+#endif
+.global _place_access
+_place_access:
+	mov.l	r2, @r4
+	mov.l	r2, @r5
+	add	#1, r1
+	add	#2, r1
+#elif CRASH_PLACE == PLACE_WRITE_BRANCH
+	FIRST_HALF
+.global _place_access
+_place_access:
+	mov.l	r2, @r4
+	mov.l	r2, @r5
+	bra	1f
+	add	#1, r1
+	add	#2, r1
+1:
+	add	#3, r1
+#elif CRASH_PLACE == PLACE_WRITE_CALL
+	mov.l	.Lcallee, r1
+	FIRST_HALF
+.global _place_access
+_place_access:
+	mov.l	r2, @r4
+	mov.l	r2, @r5
+	jsr	@r1
+	nop
+#elif CRASH_PLACE == PLACE_WORD
+	FIRST_HALF
+.global _place_access
+_place_access:
+	mov.w	r2, @r4
+	add	#1, r1
+	add	#2, r1
+	add	#3, r1
 #elif CRASH_PLACE == PLACE_CALL
 	mov.l	.Lcallee, r1
 .global _place_access
@@ -109,19 +177,25 @@ _place_access:
 	mov.l	r0, @r4
 	jsr	@r1
 	nop
-#elif CRASH_PLACE == PLACE_CALL_SLOT
+#elif (CRASH_PLACE == PLACE_CALL_SLOT) || (CRASH_PLACE == PLACE_CALL_SLOT_SECOND)
 	mov.l	.Lcallee, r1
+#if CRASH_PLACE == PLACE_CALL_SLOT
+	SECOND_HALF
+#else
+	FIRST_HALF
+#endif
 	jsr	@r1
 .global _place_access
 _place_access:
 	mov.l	@r4, r4
-#elif (CRASH_PLACE == PLACE_RET) || (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_TAIL)
+#elif (CRASH_PLACE == PLACE_RET) || (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_TAIL) || \
+    (CRASH_PLACE == PLACE_WRITE_RET) || (CRASH_PLACE == PLACE_RET_SLOT_SECOND)
 	mov.l	.Lcallee, r1
 .global _place_do_call
 _place_do_call:
 	jsr	@r1
 	nop
-#if CRASH_PLACE == PLACE_RET_SLOT
+#if (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_SLOT_SECOND)
 	add	#1, r1
 	add	#2, r1
 #endif
@@ -172,7 +246,20 @@ _place_access:
 	mov.l	@r4, r0
 	rts
 	add	#1, r3
-#elif (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_TAIL)
+#elif CRASH_PLACE == PLACE_WRITE_RET
+	FIRST_HALF
+.global _place_access
+_place_access:
+	mov.l	r2, @r4
+	mov.l	r2, @r5
+	rts
+	add	#1, r3
+#elif (CRASH_PLACE == PLACE_RET_SLOT) || (CRASH_PLACE == PLACE_RET_TAIL) || (CRASH_PLACE == PLACE_RET_SLOT_SECOND)
+#if CRASH_PLACE == PLACE_RET_SLOT_SECOND
+	FIRST_HALF
+#else
+	SECOND_HALF
+#endif
 	rts
 .global _place_access
 _place_access:

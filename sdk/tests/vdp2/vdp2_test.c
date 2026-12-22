@@ -20,8 +20,9 @@
  *                  (#671), and that vdp2_scrn_rotation_rp_mode_set writes RPMD's two bits whole (#728) and
  *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729), and that
  *                  the cycle pattern calls take a bank number's two low bits alike (#731), and that
- *                  vdp2_cram_mode_set takes only the colour RAM modes the manual gives and writes CRMD alone (#760).
- *    Version:      0.17.0
+ *                  vdp2_cram_mode_set takes only the colour RAM modes the manual gives and writes CRMD alone (#760), and that
+ *                  vdp2_scrn_sf_set writes each screen's special function fields and no other bit (#939).
+ *    Version:      0.18.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
@@ -34,6 +35,8 @@
  *                  14-12-2026 (0.16.0: vdp2_cram.c built in place of its getter's copy; its mode setter, #760)
  *                  14-12-2026 (0.16.1: the kept start writes RAMCTL's shadow alone since #568, merged with #760)
  *                  15-12-2026 (0.17.0: vdp2_scrn_rotation_matrix_center_set, the translation from a kept center, #825)
+ *                  21-12-2026 (0.18.0: vdp2_scrn_sf_set's fields, screen by screen, #939; RAMCTL's reads and writes
+ *                  by memcpy, which GCC on Linux takes, #842)
  *    Author:       Sebastian Toyos
  */
 
@@ -2155,9 +2158,12 @@ static const uint16_t cram_ramctl_given[] = { 0x0000, 0xFFFF, 0x8F5A, 0x4CE4, 0x
 static const vdp2_cram_mode_t cram_modes_refused[] = { 3, 4, 8, 0x800, 0xFFFFFFFFu };
 #define CRAM_MODES_REFUSED	(sizeof cram_modes_refused / sizeof cram_modes_refused[0])
 
-// The VDP2's RAMCTL as the setter wrote it to the register block.
+// The VDP2's RAMCTL as the setter wrote it to the register block. By memcpy, here and in cram_reset: the block is an
+// array of uint64_t, and GCC refuses it read as a vdp2_ioregs_t (-Wstrict-aliasing, #842).
 static uint16_t cram_ramctl_written(void) {
-	return ((const vdp2_ioregs_t *)(const void *)vdp2_test_ioregs)->ramctl;
+	uint16_t ramctl;
+	memcpy(&ramctl, (const uint8_t *)vdp2_test_ioregs + offsetof(vdp2_ioregs_t, ramctl), sizeof ramctl);
+	return ramctl;
 }
 
 // A register value no case writes: a write the setter leaves out is seen, and so is one a start must not make.
@@ -2167,7 +2173,8 @@ static uint16_t cram_ramctl_written(void) {
 static void cram_reset(uint16_t ramctl) {
 	reset_state();
 	memset(vdp2_test_ioregs, 0, sizeof vdp2_test_ioregs);
-	((vdp2_ioregs_t *)(void *)vdp2_test_ioregs)->ramctl = RAMCTL_UNWRITTEN;
+	const uint16_t unwritten = RAMCTL_UNWRITTEN;
+	memcpy((uint8_t *)vdp2_test_ioregs + offsetof(vdp2_ioregs_t, ramctl), &unwritten, sizeof unwritten);
 	__state_vdp2.shadow_regs.ramctl = ramctl;
 }
 
@@ -2295,6 +2302,117 @@ static void cram_checks(void) {
 }
 #endif /* VDP2_TEST_CRAM */
 
+// ============================================================================
+//   THE SPECIAL FUNCTION (#939)
+// ============================================================================
+// Where ST-058-R2 puts each screen's fields: the special priority and special color calculation bits in the pattern
+// name control registers (NxSPR bit 9, NxSCC bit 8) and in the bitmap palette number ones (18002CH: N0BMPR bit 5,
+// N0BMCC 4, N1BMPR 13, N1BMCC 12; 18002EH: R0BMPR 5, R0BMCC 4), the priority mode in SFPRMD (1800EAH, two bits a
+// screen) and the code's select in SFSEL (a bit a screen). By their offsets in the manual, not by Janus's names.
+#define SF_PNC_SCC		0x0100
+#define SF_PNC_SPR		0x0200
+#define SF_REG_BMPNA	0x2C
+#define SF_REG_BMPNB	0x2E
+#define SF_REG_PNCN0	0x30
+#define SF_REG_SFSEL	0x24
+#define SF_REG_SFPRMD	0xEA
+
+typedef struct {
+	const char *name;
+	vdp2_scrn_t screen;
+	uint32_t index;			// NBG0 to NBG3, RBG0: its bit of SFSEL, its two of SFPRMD, its PNC register
+	uint32_t bmp_offset;	// 0: never a bitmap
+	uint16_t bmcc;
+	uint16_t bmpr;
+} sf_screen_t;
+
+static const sf_screen_t sf_screens[] = {
+	{ "NBG0", VDP2_SCRN_NBG0, 0, SF_REG_BMPNA, 0x0010, 0x0020 },
+	{ "NBG1", VDP2_SCRN_NBG1, 1, SF_REG_BMPNA, 0x1000, 0x2000 },
+	{ "NBG2", VDP2_SCRN_NBG2, 2, 0, 0, 0 },
+	{ "NBG3", VDP2_SCRN_NBG3, 3, 0, 0, 0 },
+	{ "RBG0", VDP2_SCRN_RBG0, 4, SF_REG_BMPNB, 0x0010, 0x0020 }
+};
+#define SF_SCREENS		(sizeof sf_screens / sizeof sf_screens[0])
+
+static uint16_t *sf_reg(uint32_t offset) {
+	return &__state_vdp2.shadow_regs.buffer[offset >> 1];
+}
+
+// One call from registers with every bit clear or set (fill), against the whole register block: the screen's fields
+// change and nothing else does. after is the register that has the special bits.
+static bool sf_case(const sf_screen_t *info, uint16_t fill, uint32_t mode, vdp2_scrn_sf_type_t type,
+    vdp2_scrn_sf_code_t code, uint32_t special_offset, uint16_t special_mask, uint16_t special_bits) {
+	uint16_t want[sizeof(vdp2_ioregs_t) / 2];
+	for (size_t w = 0; w < sizeof want / 2; w++) {
+		want[w] = fill;
+		__state_vdp2.shadow_regs.buffer[w] = fill;
+	}
+	uint16_t *sfsel = &want[SF_REG_SFSEL >> 1];
+	uint16_t *sfprmd = &want[SF_REG_SFPRMD >> 1];
+	uint16_t *special = &want[special_offset >> 1];
+	*sfsel = (uint16_t)((*sfsel & ~(1u << info->index)) | ((unsigned)code << info->index));
+	*sfprmd = (uint16_t)((*sfprmd & ~(3u << (info->index * 2))) | (mode << (info->index * 2)));
+	*special = (uint16_t)((*special & ~special_mask) | special_bits);
+
+	vdp2_scrn_sf_set(info->screen, mode, type, code);
+
+	bool ok = true;
+	for (size_t w = 0; w < sizeof want / 2; w++) {
+		const uint16_t got = *sf_reg((uint32_t)(w * 2));
+		if (got != want[w]) {
+			printf("     %s from %04XH, type %02XH: register %03XH is %04XH, expected %04XH\n", info->name, fill,
+			    (unsigned)type, (unsigned)(w * 2), got, want[w]);
+			ok = false;
+		}
+	}
+	return ok;
+}
+
+static bool sf_format_case(const sf_screen_t *info, bool bitmap) {
+	const uint32_t offset = bitmap ? info->bmp_offset : (SF_REG_PNCN0 + (info->index * 2));
+	const uint16_t cc = bitmap ? info->bmcc : SF_PNC_SCC;
+	const uint16_t priority = bitmap ? info->bmpr : SF_PNC_SPR;
+	const vdp2_scrn_sf_type_t none = bitmap ? (vdp2_scrn_sf_type_t)0x08 : VDP2_SCRN_SF_TYPE_NONE;
+	const vdp2_scrn_sf_type_t type_cc = bitmap ? VDP2_SCRN_SF_TYPE_BITMAP_CC : VDP2_SCRN_SF_TYPE_CELL_CC;
+	const vdp2_scrn_sf_type_t type_priority = bitmap ? VDP2_SCRN_SF_TYPE_BITMAP_PRIORITY : VDP2_SCRN_SF_TYPE_CELL_PRIORITY;
+	const uint16_t mask = (uint16_t)(cc | priority);
+	bool ok = true;
+	// From every bit set, so a second call with fewer bits is seen to clear the first's.
+	for (uint32_t f = 0; f < 2; f++) {
+		const uint16_t fill = (f == 0) ? 0x0000 : 0xFFFF;
+		ok &= sf_case(info, fill, 0, none, VDP2_SCRN_SF_CODE_A, offset, mask, 0);
+		ok &= sf_case(info, fill, 1, type_cc, VDP2_SCRN_SF_CODE_B, offset, mask, cc);
+		ok &= sf_case(info, fill, 2, type_priority, VDP2_SCRN_SF_CODE_A, offset, mask, priority);
+		ok &= sf_case(info, fill, 2, (vdp2_scrn_sf_type_t)(type_cc | type_priority), VDP2_SCRN_SF_CODE_B, offset, mask,
+		    mask);
+	}
+	return ok;
+}
+
+static void sf_nbg2_bitmap(void) {
+	vdp2_scrn_sf_set(VDP2_SCRN_NBG2, 0, VDP2_SCRN_SF_TYPE_BITMAP_CC, VDP2_SCRN_SF_CODE_A);
+}
+
+static void sf_sprite(void) {
+	vdp2_scrn_sf_set(VDP2_SCRN_SPRITE, 0, VDP2_SCRN_SF_TYPE_NONE, VDP2_SCRN_SF_CODE_A);
+}
+
+static void sf_checks(void) {
+	for (size_t s = 0; s < SF_SCREENS; s++) {
+		check(sf_screens[s].name, "vdp2_scrn_sf_set: its fields in cells, and no other bit",
+		    sf_format_case(&sf_screens[s], false));
+		if (sf_screens[s].bmp_offset != 0) {
+			check(sf_screens[s].name, "vdp2_scrn_sf_set: its fields as a bitmap, and no other bit",
+			    sf_format_case(&sf_screens[s], true));
+		}
+	}
+	check("NBG2", "vdp2_scrn_sf_set asserts on a bitmap it can't be", asserts(sf_nbg2_bitmap, "never bitmaps"));
+	check("SPRITE", "vdp2_scrn_sf_set asserts on a screen it doesn't list",
+	    asserts(sf_sprite, "vdp2_scrn_sf_set: a scroll screen it doesn't take"));
+	reset_state();
+}
+
 int main(void) {
 	for (size_t s = 0; s < SCREEN_COUNT; s++) {
 		const screen_info_t *info = &screens[s];
@@ -2341,6 +2459,8 @@ int main(void) {
 			bitmap_field_mismatches(info, true);
 		}
 	}
+
+	sf_checks();
 
 	// What a setter can't do stops with an assert (#122).
 	check("SPRITE", "vdp2_scrn_char_size_set asserts on a screen it doesn't list",

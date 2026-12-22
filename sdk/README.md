@@ -1809,7 +1809,7 @@ for who makes the change to write in the changelog.
 
 Jo Engine (MIT, https://github.com/johannes-fetz/joengine) runs no Sega library: its own startup, linker script, 68k sound driver and CD file system, and only libgcc, libc and libstdc++ from the toolchain (#81). So it asks of us what a program of no SDK asks: a compiler, a linker, a disc and a machine. Its makefile is never run: a reader of the part of GNU make it uses reads what it would compile and with which flags, so the lists are never copied by hand and a sample's makefile says what it says. The makefile is read as on Windows (OS=Windows_NT), whatever the system: that branch takes the headers and libraries of the compiler, where the others take Jo Engine's own newlib from Compiler/WINDOWS/sh-elf, and so the three platforms compile the same program.
 
-Jo Engine's boot area (Compiler/COMMON/IP.BIN and ip.S) is not read: its discs carry the IP.BIN Janus builds, with the sample's title, version, date and peripherals (saturn_make_ip.cmake, as saturn_add_disc runs it). The image is satdisc's, in 2048-byte sectors with full ISO 9660 names; the files' order is satdisc's, not cd.sort's, which only places them for the drive's seeks. Its audio tracks are WAVs, which `satdisc track` doesn't read (it takes the samples alone, #177): they go in without their headers, after a check that they hold CD audio.
+Jo Engine's boot area (Compiler/COMMON/IP.BIN and ip.S) is not read: its discs carry the IP.BIN Janus builds, with the sample's title, version, date and peripherals (saturn_make_ip.cmake, as saturn_add_disc runs it). The image is satdisc's, in 2048-byte sectors with full ISO 9660 names; the files' order is satdisc's, not cd.sort's, which only places them for the drive's seeks. Its audio tracks are WAVs of CD audio, which `satdisc track` reads (#494).
 
 ```
 python3 sdk/tests/jo_engine.py <installed Janus> <joengine> <work folder> [--only <sample>[,<sample>...]] [-j N]
@@ -2126,7 +2126,7 @@ audio) or `= ffmpeg` (the video), and its times are the console's column #50 ask
 A disc's audio tracks play by themselves: the CD block sends their samples straight to the SCSP's external
 input, with no CPU work and no sound RAM (#108). `saturn_add_disc`'s `AUDIO_TRACKS` puts them on the disc, as
 tracks 2 on, in order; each file is the track's audio from its first sample, 16-bit stereo at 44,100 Hz,
-little-endian, left first, with no header (a WAV's data without its RIFF header), and `satdisc track` adds the
+little-endian, left first, alone or in a WAV of that format (another one stops the build, #494), and `satdisc track` adds the
 2-second pregap and pads the last sector (#177). `cd_block_cdda_*` ([`cd-block.h`](janus/libjanus/scu/bus/a/cs2/cd-block/cd-block.h))
 plays a range of tracks, pauses and stops it; the SCSP lets it through only once `scsp_sound_cdda_level_set`
 sets each channel's level and side, through the sound driver above:

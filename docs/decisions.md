@@ -13685,6 +13685,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 
 ## Dead hypotheses
 
+- **`ftcsr &= ~flag` loses a flag the FRT raises between the read and the write** (21-12-2026, #864). The proposal was
+  to write 1 to the other flags. The SH7604 manual (11.2.5, pp. 300-301) gives the condition to clear each of ICF,
+  OCFA, OCFB and OVF as "read as 1, then written with 0": a flag that came up after the read was read as 0, so the 0
+  written to it doesn't clear it, and a 1 written changes nothing. `cpu_frt.c`'s read-modify-writes are already right,
+  and CCLRA, the one bit of the register that isn't a flag, keeps its value only because they write back what they
+  read. chevoz does the same and checks it (`emu/tests/sh2/ftcsr.cpp`). No console measured it. An assembly test that
+  raises a flag between the two can't fail on the native, whose rule is the manual's.
+
 - **A drive held by CDOFF while it plays is what leaves the next hand-over BUSY** (21-12-2026, #903). saroo_cd 0.1.2's
   first console run handed the block back with track 1 playing; the drive kept spinning, and the next
   `saroo_cd_block_console()` read BUSY until its bound. 0.1.3's library stopped the drive and waited for it to rest

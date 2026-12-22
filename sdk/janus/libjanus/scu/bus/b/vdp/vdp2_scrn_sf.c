@@ -5,99 +5,89 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <assert.h>
 #include <vdp2/scrn.h>
 
 #include "vdp-internal.h"
+
+/* vdp2_scrn_sf_type_t: bit 3 says a bitmap screen, bits 4 and 5 are the special color calculation and the special
+ * priority bits, where a bitmap palette number register has NBG0's and RBG0's (BMPNA and BMPNB, ST-058-R2 p. 353). */
+#define SF_TYPE_BITMAP          0x08
+#define SF_TYPE_BITS            0x30
+/* The same two bits in a pattern name control register: NxSCC is bit 8 and NxSPR bit 9 (PNCN0 to PNCR). */
+#define SF_TYPE_PNC_SHIFT       4
+/* NBG1's in BMPNA: bits 12 and 13. */
+#define SF_TYPE_NBG1_BMP_SHIFT  8
+
+/* The screen's place in the registers of one field a screen: NBG0 to NBG3, then RBG0. */
+#define SF_INDEX_RBG0           4
 
 void
 vdp2_scrn_sf_set(vdp2_scrn_t scroll_screen, uint32_t sf_mode,
   vdp2_scrn_sf_type_t sf_type, vdp2_scrn_sf_code_t sf_code)
 {
-    sf_code &= 0x01;
-    sf_mode &= 0x03;
+    vdp2_ioregs_t * const shadow_regs = &_state_vdp2()->shadow_regs;
 
-    const bool is_format_cell = ((sf_type & 0x08) == 0x00);
+    const bool is_format_cell = ((sf_type & SF_TYPE_BITMAP) == 0x00);
+    const uint16_t type_bits = sf_type & SF_TYPE_BITS;
 
-    sf_type &= 0xF7;
-
-    /* Values in vdp2_scrn_sf_type_t are shifted to the left by one. Bit 3
-     * signifies screen display format: cell or bitmap format */
-    uint16_t sf_type_bits;
-    sf_type_bits = sf_type;
-
+    uint32_t index;
     uint16_t *pnc_reg;
-    pnc_reg = (is_format_cell) ? &_state_vdp2()->shadow_regs.pncn0 : NULL;
-
     uint16_t *bmp_reg;
-    bmp_reg = (is_format_cell) ? NULL : &_state_vdp2()->shadow_regs.bmpna;
+    uint32_t bmp_shift;
+
+    bmp_reg = NULL;
+    bmp_shift = 0;
 
     switch (scroll_screen) {
     case VDP2_SCRN_NBG0:
-        _state_vdp2()->shadow_regs.sfsel &= 0xFFFE;
-        _state_vdp2()->shadow_regs.sfsel |= sf_code;
-
-        _state_vdp2()->shadow_regs.sfprmd &= 0xFFFC;
-        _state_vdp2()->shadow_regs.sfprmd |= sf_mode;
+        index = 0;
+        pnc_reg = &shadow_regs->pncn0;
+        bmp_reg = &shadow_regs->bmpna;
         break;
     case VDP2_SCRN_NBG1:
-        _state_vdp2()->shadow_regs.sfsel &= 0xFFFD;
-        _state_vdp2()->shadow_regs.sfsel |= sf_code << 1;
-
-        _state_vdp2()->shadow_regs.sfprmd &= 0xFFF3;
-        _state_vdp2()->shadow_regs.sfprmd |= sf_mode << 2;
-
-        if (is_format_cell) {
-            pnc_reg += 1;
-        } else {
-            /* Special case. SF type bits are shifted by 8 for
-             * NBG1 */
-            sf_type_bits <<= 8;
-        }
+        index = 1;
+        pnc_reg = &shadow_regs->pncn1;
+        bmp_reg = &shadow_regs->bmpna;
+        bmp_shift = SF_TYPE_NBG1_BMP_SHIFT;
         break;
     case VDP2_SCRN_NBG2:
-        _state_vdp2()->shadow_regs.sfsel &= 0xFFFB;
-        _state_vdp2()->shadow_regs.sfsel |= sf_code << 2;
-
-        _state_vdp2()->shadow_regs.sfprmd &= 0xFFCF;
-        _state_vdp2()->shadow_regs.sfprmd |= sf_mode << 4;
-
-        pnc_reg += 2;
+        index = 2;
+        pnc_reg = &shadow_regs->pncn2;
         break;
     case VDP2_SCRN_NBG3:
-        _state_vdp2()->shadow_regs.sfsel &= 0xFFF7;
-        _state_vdp2()->shadow_regs.sfsel |= sf_code << 3;
-
-        _state_vdp2()->shadow_regs.sfprmd &= 0xFF3F;
-        _state_vdp2()->shadow_regs.sfprmd |= sf_mode << 6;
-
-        pnc_reg += 3;
+        index = 3;
+        pnc_reg = &shadow_regs->pncn3;
         break;
     case VDP2_SCRN_RBG0:
     case VDP2_SCRN_RBG0_PA:
     case VDP2_SCRN_RBG0_PB:
-        _state_vdp2()->shadow_regs.sfsel &= 0xFFEF;
-        _state_vdp2()->shadow_regs.sfsel |= sf_code << 4;
-
-        _state_vdp2()->shadow_regs.sfprmd &= 0xFCFF;
-        _state_vdp2()->shadow_regs.sfprmd |= sf_mode << 8;
-
-        if (is_format_cell) {
-            bmp_reg += 1;
-        } else {
-            pnc_reg += 4;
-        }
+        index = SF_INDEX_RBG0;
+        pnc_reg = &shadow_regs->pncr;
+        bmp_reg = &shadow_regs->bmpnb;
         break;
     default:
+        assert(!"vdp2_scrn_sf_set: a scroll screen it doesn't take");
         return;
     }
 
-    if (is_format_cell) {
-        sf_type_bits <<= 8;
+    if (!is_format_cell && (bmp_reg == NULL)) {
+        assert(!"vdp2_scrn_sf_set: NBG2 and NBG3 are never bitmaps");
+        return;
+    }
 
-        *pnc_reg &= 0xFCFF;
-        *pnc_reg |= sf_type_bits;
+    shadow_regs->sfsel &= ~(1 << index);
+    shadow_regs->sfsel |= (sf_code & 0x01) << index;
+
+    shadow_regs->sfprmd &= ~(0x03 << (index * 2));
+    shadow_regs->sfprmd |= (sf_mode & 0x03) << (index * 2);
+
+    if (is_format_cell) {
+        *pnc_reg &= ~(SF_TYPE_BITS << SF_TYPE_PNC_SHIFT);
+        *pnc_reg |= type_bits << SF_TYPE_PNC_SHIFT;
     } else {
-        *bmp_reg |= sf_type_bits;
+        *bmp_reg &= ~(SF_TYPE_BITS << bmp_shift);
+        *bmp_reg |= type_bits << bmp_shift;
     }
 }
 

@@ -1,13 +1,14 @@
 /**
  *    Name:         model.c
  *    Description:  satasset's mesh format (#85): a Wavefront OBJ model, coloured by the materials of its MTL
- *                  files, into the mesh libmic3d draws: its points, polygons, one attribute a polygon and, when
- *                  the model has them, a normal a point; a face whose material has a picture (map_Kd) is
- *                  drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
+ *                  files, into the mesh libmic3d draws: its points, polygons, one attribute and one normal a
+ *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
+ *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      21-11-2026
- *    Modified:     18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
+ *    Modified:     21-12-2026 (0.5.0: <symbol>_polygon_normals, each face's normal, #618, #869)
+ *                  18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset mesh <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]
@@ -57,6 +58,7 @@
  *      const fix16_vec3_t <symbol>_normals[]    only when the model has normals: the vn of each point,
  *                                               normalized;
  *      const polygon_t <symbol>_polygons[]      one a face, in the file's order;
+ *      const fix16_vec3_t <symbol>_polygon_normals[]  one a face, for RENDER_FLAGS_FLAT_LIGHTING (#618): below;
  *      const attribute_t <symbol>_attributes[]  one a face: a VDP1 polygon in its material's colour, or a
  *                                               distorted sprite of its character;
  *      const mesh_t <symbol>                    the mesh render_mesh_xform takes;
@@ -69,6 +71,15 @@
  *                                               <symbol>_characters in CMDSRCA's 8 bytes. The program copies
  *                                               the characters to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of
  *                                               where it put them before tlist_set.
+ *
+ *    A face's normal is (C - A) x (D - B) made one long, from the points as written (fix16): out of the side its
+ *    corners go round counterclockwise seen from, as an OBJ's own vn points. For a flat face, a triangle (D is C)
+ *    included, that is the plane's normal; for four corners out of one plane, the normal of the area they enclose,
+ *    whichever corner comes first. The cross product is exact, and each component is rounded to the nearest fix16
+ *    step (none falls on a half: a length that is a whole number, over its components' common factor, is odd).
+ *    The model's vn is not used even when the four corners share one: it says how the points are lit, and may lean
+ *    from the face. A face with no area (its corners on one line, or crossed so that its halves cancel) has no side
+ *    and its normal is { 0, 0, 0 }, which no light reaches: it is drawn in the ambient light alone.
  *
  *    A glTF 2.0 model (#141, gltf.c reads it): the triangles of its default scene, each corner's position and
  *    normal turned by its node's matrix, each triangle a face with corner D repeating C, as an OBJ triangle.
@@ -91,6 +102,7 @@
 #include "gltf.h"
 #include "model.h"
 #include "pixel.h"
+#include "symbol.h"
 #include "stb_image.h"
 
 // The coordinates go to fix16 through sums of products: the C file and satasset_test.py must round the
@@ -1119,6 +1131,47 @@ points_fix16(const Model *m, const char *path, int32_t *points, int32_t *normals
 	return 0;
 }
 
+// a * b - c * d, exact before its one rounding to a double. The four are differences of two fix16, up to 33 bits, so
+// their products pass 64: a and c go in 16-bit halves, whose products with b and d stay under 50 bits.
+static double
+cross_component(int64_t a, int64_t b, int64_t c, int64_t d)
+{
+	int64_t a_low = a & 0xFFFF;
+	int64_t c_low = c & 0xFFFF;
+	int64_t high = (a - a_low) / 0x10000 * b - (c - c_low) / 0x10000 * d;
+	int64_t low = a_low * b - c_low * d;
+	int64_t rest = low & 0xFFFF;
+	high += (low - rest) / 0x10000;
+	return (double)high * 65536.0 + (double)rest;
+}
+
+// Every face's normal, (C - A) x (D - B) of its points in fix16, one long (the header says why these four corners).
+static void
+polygon_normals_fix16(const Model *m, const int32_t *points, int32_t *normals)
+{
+	for (int i = 0; i < m->face_count; i++) {
+		const uint16_t *c = m->faces[i].corners;
+		int64_t ac[3];
+		int64_t bd[3];
+		for (int k = 0; k < 3; k++) {
+			ac[k] = (int64_t)points[c[2] * 3 + k] - points[c[0] * 3 + k];
+			bd[k] = (int64_t)points[c[3] * 3 + k] - points[c[1] * 3 + k];
+		}
+		double x = cross_component(ac[1], bd[2], ac[2], bd[1]);
+		double y = cross_component(ac[2], bd[0], ac[0], bd[2]);
+		double z = cross_component(ac[0], bd[1], ac[1], bd[0]);
+		double length = sqrt(x * x + y * y + z * z);
+		int32_t *n = &normals[i * 3];
+		n[0] = n[1] = n[2] = 0;
+		if (length > 0.0) {
+			// Each is within -1 to 1, which to_fix16 always holds.
+			(void)to_fix16(x / length, &n[0]);
+			(void)to_fix16(y / length, &n[1]);
+			(void)to_fix16(z / length, &n[2]);
+		}
+	}
+}
+
 static FILE *
 open_or_fail(const char *path)
 {
@@ -1152,9 +1205,10 @@ base_name(const char *path)
 }
 
 static void
-print_vectors(FILE *f, const char *symbol, const char *upper, const char *what, const int32_t *values, int count)
+print_vectors(FILE *f, const char *symbol, const char *upper, const char *what, const char *size,
+	const int32_t *values, int count)
 {
-	fprintf(f, "const fix16_vec3_t %s_%s[%s_POINTS] __attribute__((aligned(4))) = {\n", symbol, what, upper);
+	fprintf(f, "const fix16_vec3_t %s_%s[%s_%s] __attribute__((aligned(4))) = {\n", symbol, what, upper, size);
 	for (int i = 0; i < count; i++) {
 		fprintf(f, "\t{ %ld, %ld, %ld },\n", (long)values[i * 3], (long)values[i * 3 + 1], (long)values[i * 3 + 2]);
 	}
@@ -1183,6 +1237,7 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 		fprintf(f, "extern const fix16_vec3_t %s_normals[%s_POINTS];\n", symbol, upper);
 	}
 	fprintf(f, "extern const polygon_t %s_polygons[%s_POLYGONS];\n", symbol, upper);
+	fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_POLYGONS];\n", symbol, upper);
 	fprintf(f, "extern const attribute_t %s_attributes[%s_POLYGONS];\n", symbol, upper);
 	fprintf(f, "extern const mesh_t %s;\n", symbol);
 	if (m->char_count > 0) {
@@ -1237,7 +1292,7 @@ write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 
 static int
 write_source(const Model *m, const char *out_c, const char *in_base, const char *h_base, const char *symbol,
-	const char *upper, const int32_t *points, const int32_t *normals)
+	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals)
 {
 	FILE *f = open_or_fail(out_c);
 	if (!f) {
@@ -1251,9 +1306,9 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "/* More points than libmic3d transforms in a render call (CONFIG_MIC3D_POINTS_COUNT) fail here. */\n");
 	fprintf(f, "static_assert(%s_POINTS <= CONFIG_MIC3D_POINTS_COUNT);\n", upper);
 	fprintf(f, "\n");
-	print_vectors(f, symbol, upper, "points", points, m->point_count);
+	print_vectors(f, symbol, upper, "points", "POINTS", points, m->point_count);
 	if (normals) {
-		print_vectors(f, symbol, upper, "normals", normals, m->point_count);
+		print_vectors(f, symbol, upper, "normals", "POINTS", normals, m->point_count);
 	}
 	fprintf(f, "const polygon_t %s_polygons[%s_POLYGONS] __attribute__((aligned(4))) = {\n", symbol, upper);
 	for (int i = 0; i < m->face_count; i++) {
@@ -1264,6 +1319,7 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
+	print_vectors(f, symbol, upper, "polygon_normals", "POLYGONS", polygon_normals, m->face_count);
 	fprintf(f, "const attribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {\n", symbol, upper);
 	for (int i = 0; i < m->face_count; i++) {
 		const Face *face = &m->faces[i];
@@ -1281,6 +1337,7 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 		fprintf(f, "\t.normals = NULL,\n");
 	}
 	fprintf(f, "\t.polygons = %s_polygons,\n", symbol);
+	fprintf(f, "\t.polygon_normals = %s_polygon_normals,\n", symbol);
 	fprintf(f, "\t.attributes = %s_attributes,\n", symbol);
 	fprintf(f, "\t.polygons_count = %s_POLYGONS,\n", upper);
 	fprintf(f, "};\n");
@@ -1326,20 +1383,6 @@ write_depfile(const Model *m, const char *depfile, const char *out_c)
 	return close_or_fail(f, depfile);
 }
 
-static int
-is_identifier(const char *s)
-{
-	if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || *s == '_')) {
-		return 0;
-	}
-	for (s++; *s != '\0'; s++) {
-		if (!((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-	}
-	return 1;
-}
-
 static void
 model_free(Model *m)
 {
@@ -1372,8 +1415,7 @@ model_main(int argc, char **argv)
 	const char *out_c = argv[3];
 	const char *out_h = argv[4];
 	const char *symbol = argv[5];
-	if (!is_identifier(symbol)) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
 		return 2;
 	}
 	const char *depfile = NULL;
@@ -1450,15 +1492,20 @@ model_main(int argc, char **argv)
 	}
 	int32_t *points = NULL;
 	int32_t *normals = NULL;
+	int32_t *polygon_normals = NULL;
 	if (!failed) {
 		points = (int32_t *)malloc((size_t)m.point_count * 3 * sizeof(int32_t));
 		if (m.normals == 1) {
 			normals = (int32_t *)malloc((size_t)m.point_count * 3 * sizeof(int32_t));
 		}
-		if (!points || (m.normals == 1 && !normals)) {
+		polygon_normals = (int32_t *)malloc((size_t)m.face_count * 3 * sizeof(int32_t));
+		if (!points || (m.normals == 1 && !normals) || !polygon_normals) {
 			die_memory();
 		}
 		failed = points_fix16(&m, input, points, normals);
+	}
+	if (!failed) {
+		polygon_normals_fix16(&m, points, polygon_normals);
 	}
 	if (!failed && (long)m.char_words * MESH_CHAR_WORD > MESH_VDP1_VRAM_SIZE) {
 		fprintf(stderr, "satasset: %s: the characters take %ld bytes, more than VDP1 VRAM's %d\n", input,
@@ -1467,11 +1514,13 @@ model_main(int argc, char **argv)
 	}
 	if (!failed) {
 		failed = write_header(&m, out_h, base_name(input), symbol, upper)
-			|| write_source(&m, out_c, base_name(input), base_name(out_h), symbol, upper, points, normals)
+			|| write_source(&m, out_c, base_name(input), base_name(out_h), symbol, upper, points, normals,
+				polygon_normals)
 			|| (depfile && write_depfile(&m, depfile, out_c));
 	}
 	free(points);
 	free(normals);
+	free(polygon_normals);
 	free(upper);
 	free(sort_materials);
 	model_free(&m);

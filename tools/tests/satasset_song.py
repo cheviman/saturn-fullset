@@ -260,7 +260,7 @@ def check(run, tmp):
 	d, r = _case(run, tmp, "driver-version", _mid([(60, 0, 480)]), _tone_sf2(), SYMBOL, driver_version=3)
 	if r.returncode != 1 or "version" not in r.stderr:
 		fails.append(f"song driver-version: exit {r.returncode}, stderr {r.stderr!r}")
-	# 8. usage: the command without --driver.
+	# 8. usage: the command without --soundfont. Without --driver it converts since #27 (a PC program has none).
 	d = os.path.join(tmp, "song-usage")
 	os.makedirs(d, exist_ok=True)
 	with open(os.path.join(d, "in.mid"), "wb") as f:
@@ -268,7 +268,7 @@ def check(run, tmp):
 	with open(os.path.join(d, "in.sf2"), "wb") as f:
 		f.write(_tone_sf2())
 	rel = lambda f: os.path.join("song-usage", f)
-	r = run("song", rel("in.mid"), rel("out.c"), rel("out.h"), SYMBOL, "--soundfont", rel("in.sf2"))
+	r = run("song", rel("in.mid"), rel("out.c"), rel("out.h"), SYMBOL)
 	if r.returncode != 2:
 		fails.append(f"song usage: exit {r.returncode}, stderr {r.stderr!r}")
 	# 9-11. The volume envelope (#202): no generator, every generator, a preset's added; none warns any more.

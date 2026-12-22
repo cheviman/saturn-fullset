@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include "pcm.h"
+#include "symbol.h"
 
 // The SCSP's output rate: a slot plays a source sample each output sample at OCT 0, FNS 0 (ST-077-R2 p. 10 and
 // p. 73, Figure 4.51).
@@ -141,26 +142,6 @@ to_upper(char *s)
 		}
 		s++;
 	}
-}
-
-static int
-is_c_ident(const char *s)
-{
-	if (!s || !*s) {
-		return 0;
-	}
-	if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_')) {
-		return 0;
-	}
-	s++;
-	while (*s) {
-		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
-		      (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-		s++;
-	}
-	return 1;
 }
 
 // The little-endian fields of a RIFF chunk, read byte by byte: the host may be any endianness (the RIFF/WAVE
@@ -375,8 +356,7 @@ pcm_main(int argc, char **argv)
 	const char *out_h = argv[4];
 	const char *symbol = argv[5];
 
-	if (!is_c_ident(symbol)) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
 		exit(2);
 	}
 	if (strlen(symbol) >= SYMBOL_MAX) {

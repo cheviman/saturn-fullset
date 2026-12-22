@@ -64,28 +64,30 @@ typedef enum vdp2_scrn_reduction {
     VDP2_SCRN_REDUCTION_QUARTER = 2
 } vdp2_scrn_reduction_t;
 
-/// @brief Sprite flag mode: 0, 1 or 2.
+/// @brief A scroll screen's special priority mode (SFPRMD, ST-058-R2): by screen (0), by tile (1) or by dot (2).
 typedef enum vdp2_scrn_sf_mode {
-    /// @brief Sprite flag mode 0.
+    /// @brief The screen's priority number as it is.
     VDP2_SCRN_SF_MODE_0 = 0,
-    /// @brief Sprite flag mode 1.
+    /// @brief The priority number's bit 0 from each tile's special priority bit.
     VDP2_SCRN_SF_MODE_1 = 1,
-    /// @brief Sprite flag mode 2.
+    /// @brief The same, for the tile's dots whose color code is in the special function code.
     VDP2_SCRN_SF_MODE_2 = 2,
 } __packed vdp2_scrn_sf_mode_t;
 
-/// @brief Sprite flag type: none, cell colour calculation, cell priority, bitmap colour
-/// calculation, or bitmap priority.
+/// @brief A scroll screen's special bits, as its format holds them: the supplementary bits of one-word pattern names
+/// in cells (PNCN0 to PNCR), the bitmap's own as a bitmap (BMPNA, BMPNB). Two of a format can be joined with `|`.
 typedef enum vdp2_scrn_sf_type {
-    /// @brief No sprite flag processing.
+    /// @brief Cells: neither bit.
     VDP2_SCRN_SF_TYPE_NONE            = 0,
-    /// @brief Cell colour calculation sprite flag type.
+    /// @brief Cells: the special color calculation bit (NxSCC).
     VDP2_SCRN_SF_TYPE_CELL_CC         = 0x10,
-    /// @brief Cell priority sprite flag type.
+    /// @brief Cells: the special priority bit (NxSPR).
     VDP2_SCRN_SF_TYPE_CELL_PRIORITY   = 0x20,
-    /// @brief Bitmap colour calculation sprite flag type.
+    /// @brief A bitmap: neither bit.
+    VDP2_SCRN_SF_TYPE_BITMAP_NONE     = 0x08,
+    /// @brief A bitmap: the special color calculation bit (NxBMCC).
     VDP2_SCRN_SF_TYPE_BITMAP_CC       = 0x18,
-    /// @brief Bitmap priority sprite flag type.
+    /// @brief A bitmap: the special priority bit (NxBMPR).
     VDP2_SCRN_SF_TYPE_BITMAP_PRIORITY = 0x28
 } __packed vdp2_scrn_sf_type_t;
 
@@ -525,12 +527,13 @@ extern void vdp2_scrn_reduction_y_set(vdp2_scrn_t scroll_screen, fix16_t scale);
 extern void vdp2_scrn_reduction_xy_set(vdp2_scrn_t scroll_screen,
   const fix16_vec2_t *scale);
 
-/// @brief Sets the scroll format for a scroll screen.
-/// @chip VDP2, writes sfsel, sfprmd, pncn0-pncn3 or bmpna in shadow_regs
-/// @param scroll_screen The scroll screen to configure.
-/// @param sf_mode The scroll format mode, masked to 2 bits.
-/// @param sf_type The scroll format type (cell or bitmap).
-/// @param sf_code The code selector, masked to 1 bit.
+/// @brief Sets a scroll screen's special function: its special priority mode, its special bits and the special
+/// function code it takes.
+/// @chip VDP2, writes sfsel, sfprmd, and pncn0-pncn3 or pncr (cells) or bmpna or bmpnb (a bitmap) in shadow_regs
+/// @param scroll_screen NBG0 to NBG3 or RBG0; NBG2 and NBG3 only in cells. Another one stops with an assert.
+/// @param sf_mode The special priority mode, a vdp2_scrn_sf_mode_t.
+/// @param sf_type The special bits, in the screen's format; the ones of an earlier call are cleared.
+/// @param sf_code The special function code the screen takes, A or B (`vdp2_scrn_sf_codes_set`).
 ///
 /// ### Example
 /// @code{.c}

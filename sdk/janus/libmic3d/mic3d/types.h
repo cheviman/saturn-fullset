@@ -290,7 +290,8 @@ typedef struct mesh {
     /** The number of polygons in the mesh. */
     uint32_t polygons_count;
     /** One normal for each polygon, in the mesh's own axes, a unit vector:
-     * read only with RENDER_FLAGS_FLAT_LIGHTING, NULL otherwise (#574) */
+     * read only with RENDER_FLAGS_FLAT_LIGHTING, NULL otherwise (#574). satasset's
+     * mesh format writes them (#618) */
     const fix16_vec3_t *polygon_normals;
 } __aligned(4) mesh_t;
 

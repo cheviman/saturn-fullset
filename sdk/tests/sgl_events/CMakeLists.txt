@@ -4,7 +4,7 @@
 #               --dump, makes the control from the s2 disc, and compares the lines with event.md. The open disc
 #               (#402) makes each part of spec/sgl/records/event_open.txt again with libsgl, and its control links
 #               a copy of event.c with no SGL exception, which must fail.
-# Version:      0.6.0
+# Version:      0.7.0
 # Created:      29-11-2026
 # Modified:     05-12-2026 (0.3.0: s9's two controls, plain link stores and the crash screen asked for, #364)
 #               07-12-2026 (0.4.0: sgl_events_s2_services, the on-chip vectors' control, #504)
@@ -12,6 +12,7 @@
 #               08-12-2026 (0.5.0: both event.c controls change what event.c hands to libtask, #578)
 #               09-12-2026 (0.5.1: s9_plain writes both unlink links side by side, #578)
 #               09-12-2026 (0.6.0: the merge: s9_sound's control makes #578's plain stores, #364, #578)
+#               21-12-2026 (0.7.0: sgl_events_s2_over_planes, the screen's control, #665)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -137,3 +138,13 @@ saturn_add_disc(sgl_events_s2_services
 	IP_TITLE "SATURN-FULLSET SGL EVENTS"
 )
 target_compile_definitions(sgl_events_s2_services PRIVATE TEST_SCENARIO=2 TEST_SCENARIO_FILL=1 TEST_JANUS_SERVICES=1)
+
+# sgl_events_s2_over_planes (#665): s2 with dbgio started over slInitSystem's planes, which take VRAM-B1's timings: it
+# must stop on dbgio's assertion, the one no other disc's text may have.
+saturn_add_disc(sgl_events_s2_over_planes
+	SOURCES main.c
+	LIBRARIES sgl
+	IP_TITLE "SATURN-FULLSET SGL EVENTS"
+)
+target_compile_definitions(sgl_events_s2_over_planes PRIVATE TEST_SCENARIO=2 TEST_SCENARIO_FILL=1
+	TEST_SCREEN_OVER_PLANES=1)

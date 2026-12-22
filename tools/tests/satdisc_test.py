@@ -45,6 +45,26 @@ def run_satdisc(satdisc_path, *args, env=None):
 	return subprocess.run([satdisc_path, *args], preexec_fn=SATDISC_PREEXEC, env=env, capture_output=True, text=True)
 
 
+# WAVE_FORMAT_EXTENSIBLE's fields past the 16 bytes of the plain format: their size, the valid bits, the speakers
+# and the PCM sub-format's GUID.
+PCM_EXTENSION = struct.pack("<HHI", 22, 16, 3) + bytes.fromhex("0100000000001000800000aa00389b71")
+
+
+def wav_chunk(kind, data):
+	"""A RIFF chunk, with the byte of padding an odd size takes."""
+	return kind + struct.pack("<I", len(data)) + data + bytes(len(data) & 1)
+
+
+def wav_format(tag=1, channels=2, rate=44100, bits=16):
+	"""A fmt chunk's 16 bytes; CD audio's by default."""
+	frame = channels * bits // 8
+	return struct.pack("<HHIIHH", tag, channels, rate, rate * frame, frame, bits)
+
+
+def wav_file(chunks):
+	return b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks
+
+
 def check_tracks(satdisc_path, tmp):
 	"""satdisc track and the cue of its files (#177): no ISO reader needed, so it runs everywhere. The
 	reference is the rule written here: the pregap's silence, the file as it is, the last sector padded
@@ -78,6 +98,43 @@ def check_tracks(satdisc_path, tmp):
 			failures.append(f"satdisc track {name} ({len(data)} bytes) must be refused (exit 1)")
 		if out.exists():
 			failures.append(f"satdisc track {name}: refused, but it left {out.name} behind")
+
+	# A WAV's samples, not its header (#494), whatever its size: every one here is a multiple of 4, the case that was
+	# taken as raw samples. A chunk before the samples and one after, one of an odd size with its byte of padding, and
+	# the extensible format ffmpeg and others write.
+	samples = os.urandom(AUDIO_SECTOR + 100)
+	extra = wav_chunk(b"LIST", b"INFOx")
+	for name, body in [("plain", wav_chunk(b"fmt ", wav_format()) + wav_chunk(b"data", samples)),
+			("chunks", extra + wav_chunk(b"fmt ", wav_format()) + wav_chunk(b"data", samples) + extra),
+			("extensible", wav_chunk(b"fmt ", wav_format(tag=0xFFFE) + PCM_EXTENSION) + wav_chunk(b"data", samples))]:
+		source = tmp / (name + ".wav")
+		source.write_bytes(wav_file(body))
+		if source.stat().st_size % 4:
+			failures.append(f"the test's {name}.wav isn't a multiple of 4 bytes: it doesn't check the case")
+		out = tmp / (name + ".wav.bin")
+		res = run_satdisc(satdisc_path, "track", str(source), str(out))
+		want = bytes(PREGAP_SECTORS * AUDIO_SECTOR) + samples + bytes(-len(samples) % AUDIO_SECTOR)
+		if res.returncode != 0:
+			failures.append(f"satdisc track {name}.wav exited {res.returncode}: {res.stderr.strip()}")
+		elif out.read_bytes() != want:
+			failures.append(f"satdisc track {name}.wav: not the pregap, the WAV's samples and their padding")
+
+	# A WAV that isn't CD audio, one cut short and one with no samples are refused, and say why.
+	for name, body, reason in [
+			("mono", wav_chunk(b"fmt ", wav_format(channels=1)) + wav_chunk(b"data", samples), "CD audio"),
+			("rate", wav_chunk(b"fmt ", wav_format(rate=48000)) + wav_chunk(b"data", samples), "CD audio"),
+			("bits", wav_chunk(b"fmt ", wav_format(bits=24)) + wav_chunk(b"data", samples), "CD audio"),
+			("float", wav_chunk(b"fmt ", wav_format(tag=3)) + wav_chunk(b"data", samples), "CD audio"),
+			("cut", wav_chunk(b"fmt ", wav_format()) + wav_chunk(b"data", samples)[:-4], "cut short"),
+			("nodata", wav_chunk(b"fmt ", wav_format()), "no samples")]:
+		source = tmp / (name + ".wav")
+		source.write_bytes(wav_file(body))
+		out = tmp / (name + ".wav.bin")
+		res = run_satdisc(satdisc_path, "track", str(source), str(out))
+		if res.returncode == 0 or reason not in res.stderr:
+			failures.append(f"satdisc track {name}.wav: exit {res.returncode}, [{res.stderr.strip()}], want a refusal with \"{reason}\"")
+		if out.exists():
+			failures.append(f"satdisc track {name}.wav: refused, but it left {out.name} behind")
 
 	# The cue of the two tracks: the data track, then each file of the folder in order, with its pregap.
 	iso = tmp / "tracks.iso"

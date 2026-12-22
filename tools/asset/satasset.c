@@ -56,6 +56,7 @@
 #include "fontfile.h"
 #include "po.h"
 #include "song.h"
+#include "symbol.h"
 
 // A sanity bound of this tool, not of the hardware: no Saturn screen or VRAM holds more.
 #define MAX_SIDE 4096
@@ -241,26 +242,6 @@ basename_of(const char *path)
 		p++;
 	}
 	return last;
-}
-
-static int
-is_c_ident(const char *s)
-{
-	if (!s || !*s) {
-		return 0;
-	}
-	if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_')) {
-		return 0;
-	}
-	s++;
-	while (*s) {
-		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
-		      (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-		s++;
-	}
-	return 1;
 }
 
 static void
@@ -1277,8 +1258,7 @@ font_main(int argc, char **argv)
 	const char *input = argv[2];
 	const char *chars_path = argv[3];
 	const char *symbol = argv[6];
-	if (!is_c_ident(symbol)) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
 		exit(2);
 	}
 	int bdf = fontfile_is_bdf(input);
@@ -1418,8 +1398,7 @@ main(int argc, char **argv)
 		exit(2);
 	}
 
-	if (!is_c_ident(symbol)) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
 		exit(2);
 	}
 

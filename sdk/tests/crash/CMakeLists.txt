@@ -60,7 +60,8 @@ target_compile_definitions(crash_default PRIVATE DEBUG CRASH_CASE=0)
 
 # Where an address error's access can be (places.sx), in its order. 8 is CASE_PLACE.
 set(_place 0)
-foreach(_name IN ITEMS row loaded branch slot call call_slot ret ret_slot not_taken two ret_tail)
+foreach(_name IN ITEMS row loaded branch slot call call_slot ret ret_slot not_taken two ret_tail
+		write write_branch write_call write_ret word write_second slot_second call_slot_second ret_slot_second)
 	saturn_add_disc(crash_place_${_name} SOURCES main.c places.sx ${_title} ${_symbols})
 	target_compile_definitions(crash_place_${_name} PRIVATE DEBUG CRASH_CASE=8 CRASH_PLACE=${_place})
 	math(EXPR _place "${_place} + 1")

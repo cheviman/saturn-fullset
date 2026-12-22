@@ -30,6 +30,7 @@
 #include <stdarg.h>
 
 #include "song.h"
+#include "symbol.h"
 #include <scsp/song.h>
 #include <scsp/sound.h>
 
@@ -118,24 +119,6 @@ to_upper(char *s)
 		}
 		s++;
 	}
-}
-
-static int
-is_c_ident(const char *s)
-{
-	if (!s || !*s) {
-		return 0;
-	}
-	if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_')) {
-		return 0;
-	}
-	for (s++; *s; s++) {
-		if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
-		      (*s >= '0' && *s <= '9') || *s == '_')) {
-			return 0;
-		}
-	}
-	return 1;
 }
 
 static void
@@ -382,8 +365,7 @@ song_main(int argc, char **argv)
 	if (!sf2_path) {
 		die_usage();
 	}
-	if (!is_c_ident(symbol)) {
-		fprintf(stderr, "satasset: '%s' is not a C identifier\n", symbol);
+	if (symbol_refused(symbol)) {
 		exit(2);
 	}
 	if (strlen(symbol) >= SYMBOL_MAX) {
