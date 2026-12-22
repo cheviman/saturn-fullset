@@ -5,9 +5,9 @@ Description:  Builds sdk/tests/cd_seek and runs its disc on the emulator (#833):
               loader polls it, Get Sector Number at each SCDQ the block raises and Get CD Status between them. Prints
               every case's polls (when, the status byte, the sectors held, whether SCDQ and CSCT came before it) and
               each change of Get CD Status's status and FAD, beside the console's.
-Version:      0.2.1
+Version:      0.3.0
 Created:      16-12-2026
-Modified:     16-12-2026 (0.2.1: FRAMES from power on, DRIVE_BOOT_FRAMES gone, #832)
+Modified:     22-12-2026 (0.3.0: the disc hands SAROO's bus to the console's own drive, and whether it did is printed)
 Author:       Sebastian Toyos
 
 What it judges: CTL, cd_replay 0.2.0's FAR, by the console's answer to it (16-12-2026, a CD-R, SAROO CTRL 3000): BUSY
@@ -19,7 +19,8 @@ had been.
     py sdk/tests/cd_seek.py <repository's build of the sdk> [--emulator native|htmlsaturn|PATH] [--config INI]
         [--bios us|eur|jp|PATH] [--bios-dir DIR] [--drive console|ode] [--keep <folder>] [--build-only]
 
-With --keep the disc stays in <folder>/build (cd_seek.cue), to burn on a CD-R.
+With --keep the disc stays in <folder>/build (cd_seek.cue), for SAROO's SD (it times the disc in the console's drive) or
+a CD-R.
 """
 
 import argparse
@@ -83,6 +84,9 @@ def main():
 	if code or record is None:
 		return code
 
+	switch = record[h["SK_W_SWITCH"]]
+	print("hand-over to the console's own drive: " + ("not needed" if switch == h["SK_SWITCH_NONE"]
+		else str(cd_probe.signed(switch))))
 	failed = False
 	for k, name in enumerate(CASES):
 		base = h["SK_W_CASE"] + k * h["SK_CASE_WORDS"]

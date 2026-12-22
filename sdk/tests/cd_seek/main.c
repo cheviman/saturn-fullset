@@ -6,9 +6,11 @@
  *                  status byte, the count and whether SCDQ came before it; each change of Get CD Status's status or
  *                  FAD is kept with when it came.
  *                  Every wait has a limit. It writes what it read to VDP2 VRAM, which sdk/tests/cd_seek.py reads.
- *    Version:      0.2.0
+ *                  Started from SAROO's SD it first hands the CD block to the console's own drive.
+ *    Version:      0.3.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     22-12-2026 (0.3.0: the hand-over; 0.2.0 only read SAROO's control register, so from the SD it would
+ *                  have timed SAROO's block and not the console's)
  *    Author:       Sebastian Toyos
  *
  *    The cases and the record are in cd_seek_test.h, what the probes share in ../cd_probe. The disc judges nothing:
@@ -24,7 +26,7 @@
 #include "../cd_probe/cd_probe.h"
 #include "cd_seek_test.h"
 
-#define VERSION			"cd_seek 0.2.0 (#833)"
+#define VERSION			"cd_seek 0.3.0 (#833)"
 
 #define REG16(off)		CD_PROBE_REG16(off)
 
@@ -379,6 +381,43 @@ _case_f2813(uint32_t *c)
 	_loader_polls(c, &ticks, SK_F2813_COUNT);
 }
 
+// ------------------------------------------------------------------ the console's own drive
+
+// A program started from SAROO's SD finds SAROO's block on the bus (its control register's bit 15 set): handed to the
+// console's own drive, whose disc is what this probe times. From a CD-R SAROO's menu has done it already, and with no
+// SAROO there is nothing to hand: SK_SWITCH_NONE then, and the block is left alone. True when the cases can run.
+static bool
+_console_drive(void)
+{
+	if (!saroo_detect() || ((MEMORY_READ(16, SAROO_CTRL_ADDR) & SAROO_CTRL_CD_BLOCK) == 0)) {
+		_record[SK_W_SWITCH] = SK_SWITCH_NONE;
+		return true;
+	}
+
+	const int ret = saroo_cd_block_console();
+
+	_record[SK_W_SWITCH] = (uint32_t)ret;
+	return ret == 0;
+}
+
+// The hand-over failed (no disc, or the drive stuck in BUSY after CDON, #909): its return on the screen, nothing timed.
+static void __noreturn
+_console_drive_failed(void)
+{
+	vdp2_sync();
+	vdp2_sync_wait();
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	dbgio_printf("\x1b[2J\x1b[1;1H" VERSION "\x1b[3;1HNOT RUN: the console's drive, %ld"
+	    "\x1b[4;1HPower off, check the disc, try again", (long)(int32_t)_record[SK_W_SWITCH]);
+	dbgio_flush();
+	while (true) {
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+}
+
 // ------------------------------------------------------------------ the page
 
 // Page 1, each case: its Play's answer (CR1-CR4), the commands answered WAIT, the waits that ran out and the SCDQs in
@@ -445,8 +484,8 @@ _page(void)
 	const uint32_t page = (turn++ / PAGE_TURNS) % PAGES;
 
 	dbgio_printf("\x1b[2J\x1b[1;1H" VERSION " page %lu/%lu", (unsigned long)(page + 1), (unsigned long)PAGES);
-	dbgio_printf("\x1b[2;1HSAROO %04lX CTRL %04lX init %ld", _record[CP_W_SAROO_ID], _record[CP_W_SAROO_CTRL],
-	    (long)(int32_t)_record[CP_W_INIT]);
+	dbgio_printf("\x1b[2;1HSAROO %04lX CTRL %04lX init %ld sw %s", _record[CP_W_SAROO_ID], _record[CP_W_SAROO_CTRL],
+	    (long)(int32_t)_record[CP_W_INIT], (_record[SK_W_SWITCH] == SK_SWITCH_NONE) ? "-" : "0");
 	dbgio_printf("\x1b[3;1HPAT.BIN FAD %06lX size %lu", _record[CP_W_FAD], _record[CP_W_SIZE]);
 	if (page == 0) {
 		_page_polls();
@@ -458,6 +497,9 @@ _page(void)
 void
 main(void)
 {
+	if (!_console_drive()) {
+		_console_drive_failed();
+	}
 	cp_start(_record, VERSION);
 
 	// CTL needs this disc's PAT.BIN and fill; B265 and F2813 run on any disc whose data track holds Virtua Cop's FADs.

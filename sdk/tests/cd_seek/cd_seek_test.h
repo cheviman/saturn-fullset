@@ -4,9 +4,9 @@
  *                  the block raises, until the play's sectors are in; its cases, the counts and the record. The one
  *                  source for main.c and sdk/tests/cd_seek.py, which reads it; what the CD block probes share is in
  *                  ../cd_probe/cd_probe.h.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     22-12-2026 (0.3.0: SK_W_SWITCH, the hand-over to the console's own drive)
  *    Author:       Sebastian Toyos
  */
 
@@ -120,9 +120,12 @@
 #define SK_C_CHANGE			(SK_C_CHANGES + 1)
 #define SK_CASE_WORDS			(SK_C_CHANGE + SK_CHANGES * SK_G_WORDS)
 
-// The record (cd_probe.h's): its first CP_W_PROBE words are the start's, the cases after them.
+// The record (cd_probe.h's): its first CP_W_PROBE words are the start's, the cases after them, then what
+// saroo_cd_block_console() returned (SK_SWITCH_NONE: not called, the console's own block already had the bus).
 #define SK_W_CASE			5
-#define SK_W_DONE			(SK_W_CASE + SK_CASES * SK_CASE_WORDS)
+#define SK_W_SWITCH			(SK_W_CASE + SK_CASES * SK_CASE_WORDS)
+#define SK_W_DONE			(SK_W_SWITCH + 1)
 #define SK_RECORD_WORDS			(SK_W_DONE + 1)
+#define SK_SWITCH_NONE			0x7FFFFFFFUL	// no return of saroo_cd_block_console()'s: those are 0 or negative
 
 #endif /* !CD_SEEK_TEST_H */
