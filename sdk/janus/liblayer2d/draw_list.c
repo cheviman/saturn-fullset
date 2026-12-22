@@ -5,9 +5,10 @@
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572).
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      21-11-2026
- *    Modified:     21-12-2026 (0.3.0: an add writes its table once, a longword at a time, and the sort goes by the
+ *    Modified:     21-12-2026 (0.3.1: built without asserts, an add refuses, counts and writes as it did, #929),
+ *                  21-12-2026 (0.3.0: an add writes its table once, a longword at a time, and the sort goes by the
  *                  depths' digits, #929),
  *                  08-12-2026 (0.2.0: windows, each sorted alone with a far limit, and the refusing mode, #572)
  *    Author:       Sebastian Toyos
@@ -801,17 +802,98 @@ _sprite_check(const draw_list_sprite_t *sprite, uint16_t depth)
 	return _room_check(1);
 }
 
-// What an add's short path refuses, _sprite_check or _shape_check names or refuses: they hold the same rules, so one
-// that found none broken would leave a table out in silence.
-#define _CHECK_REFUSED(passed)	assert(!(passed) && "draw_list: an add's short path refused what its rules allow")
+// A sprite's table a field at a time, whatever the fields hold: for one that breaks a rule only an assert names, in a
+// program built without them (LIBJANUS_DEBUG_RELEASE 0), where an add has always written it as it is.
+static void
+_sprite_write(const draw_list_sprite_t *sprite, uint16_t depth)
+{
+	const uint32_t count = _list.count;
+	vdp1_cmdt_t * const cmdt = &_list.tables[count];
 
-// The end of the short path for a sprite that isn't added; a tail call, so the path saves no register for it.
+	memset(cmdt, 0, sizeof(*cmdt));
+
+	switch (sprite->form) {
+	case DRAW_LIST_FORM_NORMAL:
+		vdp1_cmdt_normal_sprite_set(cmdt);
+		break;
+	case DRAW_LIST_FORM_SCALED_ZOOM:
+	case DRAW_LIST_FORM_SCALED_CORNERS:
+		vdp1_cmdt_scaled_sprite_set(cmdt);
+		break;
+	case DRAW_LIST_FORM_DISTORTED:
+		vdp1_cmdt_distorted_sprite_set(cmdt);
+		break;
+	default:
+		break;
+	}
+
+	if (sprite->form == DRAW_LIST_FORM_SCALED_ZOOM) {
+		vdp1_cmdt_zoom_set(cmdt, sprite->zoom_point);
+	}
+
+	vdp1_cmdt_char_flip_set(cmdt, sprite->flip);
+	vdp1_cmdt_draw_mode_set(cmdt, sprite->draw_mode);
+
+	switch (sprite->draw_mode.color_mode) {
+	case VDP1_CMDT_CM_CLUT_16:
+		cmdt->cmd_colr = (uint16_t)((sprite->lut_base - VDP1_VRAM(0)) >> 3);
+		break;
+	case VDP1_CMDT_CM_RGB_32768:
+		cmdt->cmd_colr = 0;
+		break;
+	default:
+		cmdt->cmd_colr = sprite->color_bank;
+		break;
+	}
+
+	vdp1_cmdt_char_base_set(cmdt, sprite->char_base - VDP1_VRAM(0));
+
+	if ((sprite->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD) ||
+	    (sprite->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_LUMINANCE) ||
+	    (sprite->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_TRANSPARENT)) {
+		vdp1_cmdt_gouraud_base_set(cmdt, sprite->gouraud_base - VDP1_VRAM(0));
+	}
+
+	vdp1_cmdt_char_size_set(cmdt, sprite->width, sprite->height);
+
+	switch (sprite->form) {
+	case DRAW_LIST_FORM_NORMAL:
+		cmdt->cmd_xa = sprite->points[0].x;
+		cmdt->cmd_ya = sprite->points[0].y;
+		break;
+	case DRAW_LIST_FORM_SCALED_ZOOM:
+		vdp1_cmdt_vtx_zoom_point_set(cmdt, sprite->points[0]);
+		vdp1_cmdt_vtx_zoom_display_set(cmdt, sprite->points[1]);
+		break;
+	case DRAW_LIST_FORM_SCALED_CORNERS:
+		vdp1_cmdt_vtx_scale_set(cmdt, sprite->points[0], sprite->points[1]);
+		break;
+	case DRAW_LIST_FORM_DISTORTED:
+		vdp1_cmdt_vtx_set(cmdt, sprite->points);
+		break;
+	default:
+		break;
+	}
+
+	_table_commit(count, depth);
+}
+
+// The end of the short path for a sprite it didn't take; a tail call, so the path saves no register for it. The check
+// is worked out outside the assert: without asserts it still refuses, and counts what it refuses. With them a rule
+// broken has stopped the program or refused the sprite by the time it returns, so one that passes is one the short path
+// left out by mistake.
 static bool __noinline
 _sprite_refuse(const draw_list_sprite_t *sprite, uint16_t depth)
 {
-	_CHECK_REFUSED(_sprite_check(sprite, depth));
+	const bool passed = _sprite_check(sprite, depth);
 
-	return false;
+	assert(!passed && "draw_list: an add's short path refused what its rules allow");
+
+	if (passed) {
+		_sprite_write(sprite, depth);
+	}
+
+	return passed;
 }
 
 bool
@@ -1022,12 +1104,68 @@ _shape_check(const draw_list_shape_t *shape, uint16_t depth)
 	return _room_check(1);
 }
 
+// As _sprite_write.
+static void
+_shape_write(const draw_list_shape_t *shape, uint16_t depth)
+{
+	const uint32_t count = _list.count;
+	vdp1_cmdt_t * const cmdt = &_list.tables[count];
+
+	memset(cmdt, 0, sizeof(*cmdt));
+
+	switch (shape->kind) {
+	case DRAW_LIST_SHAPE_POLYGON:
+		vdp1_cmdt_polygon_set(cmdt);
+		break;
+	case DRAW_LIST_SHAPE_POLYLINE:
+		vdp1_cmdt_polyline_set(cmdt);
+		break;
+	case DRAW_LIST_SHAPE_LINE:
+		vdp1_cmdt_line_set(cmdt);
+		break;
+	default:
+		break;
+	}
+
+	// vdp1_cmdt_draw_mode_set sets ECD and SPD itself for these commands, as §7.7's table shows them 1.
+	vdp1_cmdt_draw_mode_set(cmdt, shape->draw_mode);
+	cmdt->cmd_colr = shape->color;
+
+	if ((shape->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD) ||
+	    (shape->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_LUMINANCE) ||
+	    (shape->draw_mode.cc_mode == VDP1_CMDT_CC_GOURAUD_HALF_TRANSPARENT)) {
+		vdp1_cmdt_gouraud_base_set(cmdt, shape->gouraud_base - VDP1_VRAM(0));
+	}
+
+	switch (shape->kind) {
+	case DRAW_LIST_SHAPE_POLYGON:
+	case DRAW_LIST_SHAPE_POLYLINE:
+		vdp1_cmdt_vtx_set(cmdt, shape->points);
+		break;
+	case DRAW_LIST_SHAPE_LINE:
+		cmdt->cmd_vertices[0] = shape->points[0];
+		cmdt->cmd_vertices[1] = shape->points[1];
+		break;
+	default:
+		break;
+	}
+
+	_table_commit(count, depth);
+}
+
+// As _sprite_refuse.
 static bool __noinline
 _shape_refuse(const draw_list_shape_t *shape, uint16_t depth)
 {
-	_CHECK_REFUSED(_shape_check(shape, depth));
+	const bool passed = _shape_check(shape, depth);
 
-	return false;
+	assert(!passed && "draw_list: an add's short path refused what its rules allow");
+
+	if (passed) {
+		_shape_write(shape, depth);
+	}
+
+	return passed;
 }
 
 bool
