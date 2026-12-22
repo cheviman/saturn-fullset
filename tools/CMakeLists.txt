@@ -178,17 +178,28 @@ if(NOT WIN32)
 	target_link_libraries(satpack PRIVATE m)
 endif()
 
+# satvideo encodes a video into the codec libcodec decodes (#50, sdk/janus/libcodec/video.h): video/encode.c, its
+# codebooks in video/vq.c, the sound read and resampled by satasset's asset/audio.c and encoded by QOA's reference
+# encoder, and libcodec's decoder as it is, which checks every chunk written.
+add_executable(satvideo video/satvideo.c video/encode.c video/vq.c asset/audio.c
+	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/video.c"
+	$<TARGET_OBJECTS:qoa>)
+target_include_directories(satvideo PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec")
+if(NOT WIN32)
+	target_link_libraries(satvideo PRIVATE m)
+endif()
+
 # The sources stamp (#736): host_tools.sources beside the tools, every file they were built from with its SHA-256, and
 # the SDK version janus prints. sdk/CMakeLists.txt checks it against its own tree at configure, so an SDK built with
 # another tree's tools (a fresh worktree pointed at an older build) stops there and names the file that differs,
 # instead of failing later on an asset the old satasset doesn't know.
 include(cmake/sources_stamp.cmake)
 saturn_sources_stamp(host_tools.sources ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.."
-	TARGETS satasset satdisc satdsp satsym janus satpack VALUES "sdk-version=${JANUS_SDK_VERSION}")
+	TARGETS satasset satdisc satdsp satsym janus satpack satvideo VALUES "sdk-version=${JANUS_SDK_VERSION}")
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
-install(TARGETS satdisc satasset satdsp satsym janus satpack RUNTIME DESTINATION bin)
+install(TARGETS satdisc satasset satdsp satsym janus satpack satvideo RUNTIME DESTINATION bin)
 # The disc image's builder as sources, for a host program that makes a game's image on the player's computer (a disc
 # maker, #918): the program is one executable on each system, which can't link satdisc (MSVC doesn't take MinGW's
 # objects), so it compiles them in. find_package(Janus COMPONENTS disc) names the folder (SATURN_DISC_SOURCES).
