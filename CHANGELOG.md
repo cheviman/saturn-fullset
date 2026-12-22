@@ -178,6 +178,10 @@ with the last release's and fails on one that isn't.
   `vdp1_sync_erase_rows_get()`, so libgame2d follows the display mode instead of a number for 320 x 224 on NTSC.
 - **libmic3d: the erase rows and the clear polygon come from libjanus** (#924), its own copies removed. Same rows
   and the same command table.
+- **libjanus: the slave is handed every job only it may run when it is posted** (`cpu/job.h`, #976). It held two jobs at
+  most, and a third with `.where = CPU_JOB_SLAVE` waited for the master's next `cpu_jobs_*` call with the slave idle. A
+  job the master may run too still goes to the slave only while it holds fewer than two, so one posted later for the
+  slave alone can run before it.
 
 ### Fixed
 
@@ -210,6 +214,8 @@ with the last release's and fails on one that isn't.
   addresses purge the same lines.
 - **libjanus: a background read into sound RAM writes it in 16-bit words** (`cd-block/read.h`, #943), as the SCSP asks
   of the main CPU: the bytes of a sector only partly the read's went there with `memcpy()`.
+- **libmic3d: a mesh drawn split no longer waits forever when the slave holds two of the program's jobs** (#976). Its
+  half stayed in the master's table while the master waited for it without calling the job system.
 
 ## 0.1.0 (20-12-2026)
 
