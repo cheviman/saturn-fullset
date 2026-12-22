@@ -5607,8 +5607,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     | effect | 16-bit PCM in sound RAM, mono (`FORMAT pcm`) | a slot plays it from sound RAM as often as it's asked, with no SH-2 time: no codec. QOA would only shrink it on the disc, decoded once when it's loaded |
     | voice | QOA 22.05 kHz mono: 71 kbps, 5.3% | the cheapest stream, beside the music. `//?` The table's quality is music's (99.9% disturbed at 22.05 kHz, 59% at 32): how much of speech's narrower band it disturbs wasn't measured, and the listening decides between it and 32 kHz mono (104 kbps, 7.6%) |
 
-    Music and a voice streamed at once is the issue proposed in #17 (the entry on more than one streamed sound,
-    below). An effect's rate is what its band needs: not measured.
+    Music and a voice streamed at once is `codec/stream.h`'s two sounds (#487, below). An effect's rate is what its
+    band needs: not measured.
   - **The listening (ABX) is Sebas's.** `audio_codecs.py <build> --music <wav>... --disc qoa --disc vorbis --keep
     <folder>` leaves each setting's sound of each track decoded by the host's decoder, as the table measured it, in
     `<folder>/sound<i>/<setting>.wav` (the tracks in `--music`'s order), beside the 10 s originals. In foobar2000 with
@@ -5617,7 +5617,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     its own rate (39.6, 32, 22.05 kHz), which the player resamples for the output, as the SCSP's slots do to 44.1 kHz.
     Not done: the listening, and a voice track to measure and listen to.
 - **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026,
-  #17). `codec/stream.h` plays one sound at a time, looped to the sample; under it, `scsp_sound_feed_*`
+  #17). `codec/stream.h` plays up to two sounds (#487), looped to the sample; under it, `scsp_sound_feed_*`
   (`scsp.h`) plays what a program writes. The costs are the native's (Windows, BIOS 1.01a (U)), at 26.8 MHz and for
   44.1 kHz stereo; nothing is measured on the console yet.
   - **What each part costs** (a scratch disc that timed each one 16 times, not kept): decoding takes 20.7% of an SH-2
@@ -5905,10 +5905,51 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   39,999 Hz (the kernel worked out at each sample), 96 kHz to mono and 48 kHz to 22,050 Hz mono. The time of a whole
   `satasset qoa` (Windows, MSVC, the emulator running beside it): 1.55 to 1.0 s, 2.43 to 1.25 s and 4.6 to 2.0 s, the
   new one faster in every pair. `satasset_test.py` passes.
-- **More than one streamed sound at a time is its own issue** (05-12-2026, #17): `codec/stream.h` plays one sound
-  through one partition of the CD block and one read ahead, and the drive reads one place at a time. Two sounds from
-  the disc need either the read ahead to take turns between two files, with a seek each time, or the two interleaved
-  in one file at build time, with none. Proposed as an issue with its Done when, not built.
+- **Two streamed sounds are two files read in turns** (22-12-2026, #487): music and a voice the game fires at any
+  moment. Each sound has its own slots, CD block partition (23 and 21), read ahead and decoder
+  (`codec_stream_sound_*(1, ...)`); the calls for one sound (`codec_stream_play()` and the rest) are sound 0's and
+  didn't change. The other way, the two interleaved in one file at build time, has no seeks but fixes the voice to the
+  music: not built.
+  - **The margin, from the console's drive** (#34, 21-12-2026: a read with a seek is about 113 ms and 7.7 ms a sector,
+    and after a long pause sometimes most of a second more). Music QOA 39.6 kHz stereo takes 15.6 sectors a second and
+    a voice 32 kHz mono 6.3. A turn reads at most `CODEC_STREAM_SECTORS_LOW` (32) sectors when the other sound is
+    playing, some 0.36 s; with 22 sectors a second that is 0.69 turns a second, and the drive is busy 25% (27% with the
+    music at 44.1 kHz, 17.4 sectors a second). A sound asks again with 32 sectors left, 2.05 s of the music (1.84 s at
+    44.1 kHz): the worst wait is the long pause (1.03 s), the other's turn (0.36 s) and a seek (0.12 s), some 1.5 s,
+    under that and the feed's time on top. Two 44.1 kHz stereo sounds take 35 sectors a second, 39% of the drive, with
+    1.84 s at 32 sectors. So (b) holds by these figures. `//?` Two streams haven't run on a real drive, and the native's
+    drive seeks in 7 ms (#634): the margin isn't measured.
+  - **A voice fired while the music reads** waits for the turn that is being read, at most 32 sectors, then a seek.
+    Not measured.
+  - **What it costs** (`audio_stream.py`'s `cost_two`, native, Windows, BIOS 1.01a (U), 600 updates, the master
+    decoding): for 44.1 kHz stereo music and a voice, 41.3% of the master with the voice at 32 kHz mono
+    (6.9 ms an update, 11.2 the longest), the setting for speech (22-12-2026), and 37.9% with it at 22.05 kHz (6.3
+    and 10.4 ms); no underrun in either. For the music alone 30.5% (5.1 and 8.2 ms), and 10.2% (1.7 and 6.0 ms) with
+    the slave decoding it.
+  - **What checks it**: `audio_stream.py`'s disc `two` finds both sounds in the output, output by output, with the
+    voice (32 kHz) to its end, stopped while it plays, and looping while every other read goes on (`fopen`,
+    `fs_load`, sectors and `cd_block_init()`), with no underrun; `--control onevoice` leaves the voice out and fails
+    for it. A 32 kHz sound falls between its samples, so this check models the interpolation: linear (ST-077-R2
+    p. 11), with the native's fraction and rounding, which the manual doesn't give (`//?`).
+  - **For a video player** (#400), one file with video and sound interleaved would be one sound's read ahead with two
+    decoders after it: the reading and the decoding would have to come apart. Not built.
+- **A sound's update posts its CD block commands and reads the answers after** (22-12-2026, #951). It waited for each
+  command (0.38 ms on the native) with the decoder stopped. Now one command is out at a time
+  (`cd_block_cmd_post()`, `cd_block_cmd_collect()`), the master looks for its answer between chunks of 8 slices while
+  one is out, and nothing is out when the update returns. A take that would start with less than two such chunks left
+  waits for the next update.
+  - **A program's own command from an interrupt handler is safe**: `cd_block_cmd_execute()` reads a posted command's
+    answer before it sends its own and keeps it for the collect; while a posted transfer is open it refuses the
+    commands that move data (`CD_BLOCK_ERROR_POSTED`). `audio_stream.py`'s `two` sends Get Status from HBlank-IN every
+    32 lines (10,489 of 22,939 calls inside `codec_stream_update()`, none failed), and `--control handler`, without
+    that read, fails.
+  - **#821's lessons kept**: 0x63 clears DRDY with EHST, the transfer waits for DRDY alone, and a WAIT answer is asked
+    again. `//?` The answer is read later than before; `cd_block_read.c` (#682) already reads them 100 us or more
+    later on the console (#715), but not this stream's commands.
+  - **Measured** (native, `music`, master cycles a frame over frames 1201-1440): `cd_block_cmd_execute()` took
+    5,084, 1.13% of the frame's cycles. Now reading the posted answers and posting take 1,920 (1,087 waiting for an
+    answer at the update's end, 833 the step), and the master's time outside the idle loop went from 83,151 to 81,434.
+    The update's time on the screen: 2,696 to 2,647 us a frame, 9,318 to 8,071 us the longest.
 - **A modern video decoder doesn't fit in two SH-2 at a size worth playing** (30-11-2026, #50). `sdk/tests/video.py`
   encodes a clip with x264 as H.264 baseline (one I frame, then P frames with one reference), decodes it on the
   native with h264bsd (Android's decoder, 42bcb5d, Apache 2.0, cloned by `--fetch` and only measured) and checks the

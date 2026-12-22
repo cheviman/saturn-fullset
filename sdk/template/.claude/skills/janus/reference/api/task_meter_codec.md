@@ -126,7 +126,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Streamed Sound — Constants
 
-- `CODEC_STREAM_PARTITION` — CD block filter/partition 23.
+- `CODEC_STREAM_SOUNDS` — 2: the sounds that play at once, indices 0 and 1.
+- `CODEC_STREAM_PARTITION` / `CODEC_STREAM_PARTITION_SECOND` — CD block filter/partition 23 (sound 0) and 21 (sound 1).
 - `CODEC_STREAM_SECTORS_AHEAD` — 64 sectors read ahead.
 - `CODEC_STREAM_SECTORS_LOW` — 32 sectors left before reading again (~1.8 s).
 - `CODEC_STREAM_WINDOW_SECTORS` — 8 sectors in the decode window.
@@ -149,7 +150,36 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `codec_stream_file_open(path, file)` — finds a sound on the disc and reads its first sector; waits for the drive. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_NOT_FOUND`, `CODEC_STREAM_ERROR_READ` or `CODEC_STREAM_ERROR_FORMAT`.
 - `codec_stream_play(file, play)` — starts a sound after stopping the current one; doesn't wait for the drive. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_ARGUMENT` or `CODEC_STREAM_ERROR_SOUND`.
 - `codec_stream_stop()` — stops the sound; waits for the decode job and the drive.
-- `codec_stream_update()` — keeps the sound going; call once per game loop turn. 5.0 ms typical, 8.2 ms max on master; 1.7 / 5.2 ms on slave.
+- `codec_stream_update()` — keeps the sounds going; call once per game loop turn, never from an interrupt handler. One 44.1 kHz stereo sound: 5.1 ms typical, 8.2 ms max on master; 1.7 / 6.0 ms on slave. With a 32 kHz mono voice over it, master: 6.9 ms, 11.2 ms max.
 - `codec_stream_state_get()` — returns the current state.
 - `codec_stream_stats_get(stats)` — copies the play's figures (136 bytes).
 - `codec_stream_feed_get()` — returns the feed for read-only access to samples in sound RAM.
+
+## Streamed Sound — Two at once
+
+The calls above are sound 0's; sound 1 (a voice over the music) has the same ones with its index. Each sound has its own slots, partition and read ahead; the drive reads one file at a time, so it goes back and forth, with a seek each time. Open both files before playing (`codec_stream_file_open` waits for the drive).
+
+- `codec_stream_sound_init(sound, config)` — sets how one sound plays; its slots must not overlap the other's.
+- `codec_stream_sound_play(sound, file, play)` — starts a sound at that index, without stopping the other.
+- `codec_stream_sound_stop(sound)` — stops it.
+- `codec_stream_sound_state_get(sound)`, `codec_stream_sound_stats_get(sound, stats)`, `codec_stream_sound_feed_get(sound)`.
+
+```c
+codec_stream_config_t voice = CODEC_STREAM_CONFIG_DEFAULT;
+
+voice.slot = 28;       // music on 30 and 31
+voice.channels = 1;
+voice.blocks = 6;
+codec_stream_sound_init(1, &voice);
+codec_stream_file_open("VOICE.QOA", &line);
+// later, at any moment
+codec_stream_sound_play(1, &line, &(codec_stream_play_t){ .level = 0 });
+```
+
+The update posts its CD block commands before decoding and reads the answers after. A program's own `cd_block_*` command from an interrupt handler meanwhile is safe; one that moves data while the update's sector transfer is open is refused with `CD_BLOCK_ERROR_POSTED`.
+
+## CD block — posted sector transfer
+
+- `cd_block_transfer_data_post(offset, buffer_number)` — sends Get Then Delete Sector Data and returns without waiting.
+- `cd_block_transfer_data_take(output, length)` — waits for its data, moves it and posts End Data Transfer.
+- `cd_block_transfer_data_end()` — reads that answer. Until then, commands that move data return `CD_BLOCK_ERROR_POSTED`.
