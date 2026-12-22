@@ -247,10 +247,11 @@ endforeach()
 
 # The rotation map (rotmap.c, #720), which rotmap.py reads: turned in both syncs, as a floor, and its controls, VRAM-B1
 # marked RBG0's (for --vdp2-reads) and the map turned 2 degrees more (for the frame); and the map drawn only at first, in
-# both syncs, whose frame must have no RBG0. The definitions of a disc are separated by commas.
+# both syncs, whose frame must have no RBG0; and its point drifting past 8192 dots (#862). The
+# definitions of a disc are separated by commas.
 foreach(_control IN ITEMS "game2d_rotmap|CONTROL=0" "game2d_rotmap_field|FIELD=1" "game2d_rotmap_floor|FLOOR=1"
 		"game2d_rotmap_reads|CONTROL=1" "game2d_rotmap_turn|CONTROL=2" "game2d_rotmap_hide|HIDE=1"
-		"game2d_rotmap_hide_field|FIELD=1,HIDE=1")
+		"game2d_rotmap_hide_field|FIELD=1,HIDE=1" "game2d_rotmap_far|FAR=1" "game2d_rotmap_far_floor|FAR=1,FLOOR=1")
 	string(REPLACE "|" ";" _pair "${_control}")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)

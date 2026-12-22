@@ -1684,9 +1684,10 @@ extern void unloadRotationMap(void);
 /**
  * Shows the rotation map turned and scaled, this frame (#720).
  *
- * (x, y): the map's dot shown at the screen's centre, the camera taken. angle: clockwise on the screen, GAME_TURN a
+ * (x, y): the map's dot shown at the screen's centre, the camera taken, any int: past the map's sides it is taken
+ * inside them, as the map repeats across the plane (#862). angle: clockwise on the screen, GAME_TURN a
  * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
- * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154). The map repeats across the plane.
+ * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154).
  * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
  * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
  *
@@ -1708,8 +1709,9 @@ extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
 /**
  * Lays the rotation map as a floor in perspective under a horizon, this frame (#720).
  *
- * (x, y): the map point under the eye. heading: the way the eye looks along the map, GAME_TURN a turn. height: the
- * eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line, 0 to GAME_HEIGHT - 2: the lines
+ * (x, y): the map point under the eye, any int, as drawRotationMap's. heading: the way the eye looks along the map,
+ * GAME_TURN a turn. height: the eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line,
+ * 0 to GAME_HEIGHT - 2: the lines
  * on and above it are transparent (a sky map or the back screen shows there). The eye is GAME_FLOOR_FOCAL dots
  * from the screen on its middle column; line V under the horizon shows the map at depth height * GAME_FLOOR_FOCAL /
  * (V - horizon) (rotation_floor_t). Written into VRAM in the blank where the frame's registers are committed; a

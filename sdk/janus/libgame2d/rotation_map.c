@@ -3,9 +3,10 @@
  *    Description:  libgame2d's rotation screen (#720): one map on RBG0, turned and scaled (drawRotationMap) or laid
  *                  as a floor in perspective (drawRotationFloor), beside the tile maps. liblayer2d's rotation layer
  *                  does the work (rotation_plane.h); this file gives it its banks, its colour RAM and its priority.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      12-12-2026
- *    Modified:     12-12-2026
+ *    Modified:     21-12-2026 (0.1.1: the map's point taken inside the map, #862);
+ *                  12-12-2026
  *    Author:       Sebastian Toyos
  *
  *    RBG0 takes VRAM-A0 (its pattern names) and A1 (its tiles) whole: a bank the rotation screen reads is its own
@@ -61,6 +62,16 @@ _check(RotationMap map)
 {
 	assert(_loaded && (map.unloads == _unloads) && "game2d: a rotation map that isn't loaded (loadRotationMap)");
 	(void)map;
+}
+
+// A coordinate of the map's point, inside the map (#862). The map repeats over the whole plane (ROTATION_OVER_REPEAT),
+// so the picture is the same, and the table's shift, which holds -8192 to 8191 dots (Figure 6.2, p. 154), is never
+// passed. A side is 512, 1024 or 2048 dots (rotation_image_t: one, two or four pages), so the remainder is a mask, a
+// negative coordinate's too.
+static int
+_inside(int at, int side)
+{
+	return at & (side - 1);
 }
 
 // RBG0's BGON bit in Janus's shadow, the other screens' kept.
@@ -232,8 +243,8 @@ drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
 		.view_x = VIEW_X,
 		.view_y = VIEW_Y,
 		// The plane point under the screen's centre is C + M (rotation_plane.h).
-		.shift_x = fix16_int32_from(x - __game2d.camera.x - VIEW_X),
-		.shift_y = fix16_int32_from(y - __game2d.camera.y - VIEW_Y)
+		.shift_x = fix16_int32_from(_inside(x - __game2d.camera.x, map.width) - VIEW_X),
+		.shift_y = fix16_int32_from(_inside(y - __game2d.camera.y, map.height) - VIEW_Y)
 	};
 }
 
@@ -253,7 +264,7 @@ drawRotationFloor(RotationMap map, int x, int y, int heading, int height, int ho
 		.horizon = (int16_t)horizon,
 		.focal = GAME_FLOOR_FOCAL,
 		.centre_x = VIEW_X,
-		.x = fix16_int32_from(x),
-		.y = fix16_int32_from(y)
+		.x = fix16_int32_from(_inside(x, map.width)),
+		.y = fix16_int32_from(_inside(y, map.height))
 	};
 }

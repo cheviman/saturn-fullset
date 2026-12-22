@@ -7,10 +7,12 @@ Description:  Checks libgame2d's rotation map (#720) on rotmap.c's discs: each d
               aren't judged. The native's --vdp2-reads must name no screen left without its reads. The controls:
               game2d_rotmap_reads (VRAM-B1 marked RBG0's) must be reported by --vdp2-reads, game2d_rotmap_turn (2
               degrees more) must fail the frame. game2d_rotmap_hide and _hide_field stop drawing the map: their frame
-              must have the band and the back colour, no RBG0.
-Version:      0.1.1
+              must have the band and the back colour, no RBG0. game2d_rotmap_far and _far_floor drift past 8192 dots by
+              whole maps (#862): their frame must be the formula's and, dot by dot, the one of the disc that stays.
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.2.0: the point past 8192 dots, #862),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               12-12-2026
 Author:       Sebastian Toyos
 
@@ -55,11 +57,16 @@ FLOOR_FOCAL = 160  # libgame2d's GAME_FLOOR_FOCAL
 
 MIN_JUDGED = 5000  # fewer judged RBG0 dots than this fails: the check would prove nothing
 
+# The discs whose point drifts by whole maps, and the one each must match (#862).
+SAME = {"game2d_rotmap_far": "game2d_rotmap", "game2d_rotmap_far_floor": "game2d_rotmap_floor"}
+
 # (name, kind, control): the model always uses ANGLE, angle_more is documentation only
 DISCS = [
 	("game2d_rotmap", "view", None),
 	("game2d_rotmap_field", "view", None),
 	("game2d_rotmap_floor", "floor", None),
+	("game2d_rotmap_far", "view", None),
+	("game2d_rotmap_far_floor", "floor", None),
 	("game2d_rotmap_reads", "view", "reads"),
 	("game2d_rotmap_turn", "view", "frame"),
 	("game2d_rotmap_hide", "hidden", None),
@@ -202,6 +209,9 @@ def main(argv=None):
 			failed += 1
 			continue
 		faults, judged = check_frame(png, kind)
+		if name in SAME:
+			if framecheck.read_rgba(png) != framecheck.read_rgba(out_dir / (SAME[name] + ".png")):
+				faults.append("the frame isn't %s's" % SAME[name])
 		gaps = left_out(reads) if run.kind == "native" else []
 		if control is None:
 			if not faults and not gaps:
