@@ -36,8 +36,16 @@ __shade_side_wanted(void)
 	return (RENDER_FLAG_TEST(FLAT_LIGHTING) && (__state.light->flat_rule == LIGHT_FLAT_RULE_ONE_LEVEL));
 }
 
+// Whether an untextured face's CMDCOLR can be lit: an RGB code (bit 15), which is all the VDP1 calculates colour on
+// (VDP1 User's Manual ST-013-R3, §6.4 Color Calculation, page 93).
+static inline bool __always_inline
+__shade_color_lit(uint32_t color)
+{
+	return ((color & COLOR_MSB) != 0);
+}
+
 void __shade_mesh_begin(void);
-uint32_t __shade_face_color(uint32_t color, bool textured, uint32_t polygon_index, bool back_seen);
+uint32_t __shade_face_color(uint32_t color, uint32_t polygon_index, bool back_seen);
 uint32_t __shade_face_slot(int32_t depth);
 
 #endif /* _MIC3D_SHADE_H_ */

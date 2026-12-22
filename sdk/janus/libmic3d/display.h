@@ -67,8 +67,39 @@ void __display_fill(display_t *display);
 #ifdef DEBUG
 // Stops on an assert when the frame buffer the program set (vdp1_env_set) isn't the mode's.
 void __display_env_check(const display_t *display);
+
+// CMDPMOD (VDP1 User's Manual ST-013-R3, section 6.3, pp. 89-97): the colour mode (bits 5-3), 5 the RGB one, and
+// the colour calculation (bits 2-0), whose bit 2 is Gouraud shading. CMDCTRL's command (bits 3-0): up to 3 it has a
+// character, so bit 2 is clear. CMDCOLR of a part with none: an RGB colour has its MSB on.
+#define PMOD_COLOR_MODE_MASK	0x0038
+#define PMOD_COLOR_MODE_RGB	0x0028
+#define PMOD_CALCULATION_MASK	0x0007
+#define PMOD_CALCULATION_GOURAUD 0x0004
+#define CTRL_COMMAND_MASK	0x000F
+#define CTRL_COMMAND_CHARACTER_LAST 3
+#define COLR_RGB		0x8000
+
 // Stops on an assert that names what a command asks of an 8-bit frame buffer that it can't draw.
-void __display_byte_dots_check(const vdp1_cmdt_t *cmdt);
+void __display_byte_dots_refuse(uint32_t control_mode, uint32_t color) __noreturn;
+
+// The VDP1 User's Manual ST-013-R3, section 6.3, p. 93, says color calculation cannot be done at 8 bits/pixel,
+// and that 8 bits a dot is only selectable in color modes 0, 1, 2, 3, and 4, where only replace works and, for
+// parts with no character, RGB data is prohibited (chapter 9, p. 157). The 2D layer refuses the same
+// (liblayer2d's draw_list.c, #128). control_mode is CMDCTRL over CMDPMOD, and color CMDCOLR. In line, since every
+// face of a mesh is tested.
+//? Chapter 9 also says to set MON to 1 with 8 bits a dot, against section 6.3 (p. 97), where MON draws no colour and
+//? only sets the MSB of what is there. MON stays the program's, as the 2D layer leaves it. Not measured.
+static inline void __always_inline
+__display_byte_dots_check(uint32_t control_mode, uint32_t color)
+{
+	const bool character = (((control_mode >> 16) & CTRL_COMMAND_MASK) <= CTRL_COMMAND_CHARACTER_LAST);
+
+	if (((control_mode & PMOD_CALCULATION_MASK) != 0) || (character
+	    ? ((control_mode & PMOD_COLOR_MODE_MASK) == PMOD_COLOR_MODE_RGB)
+	    : ((color & COLR_RGB) != 0))) {
+		__display_byte_dots_refuse(control_mode, color);
+	}
+}
 #endif /* DEBUG */
 
 #endif /* !_MIC3D_DISPLAY_H_ */

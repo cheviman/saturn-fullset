@@ -112,16 +112,12 @@ __shade_mesh_begin(void)
 
 // mic3d.h's flat lighting: the face's normal lit as a vertex's is (light.c), and the entry it gets moves each
 // channel of the face's colour as the VDP1 would move it (Table 5.3). color is the face's CMDCOLR, and what is
-// returned the one it goes out with. Only an untextured face with an RGB code (bit 15) has its colour in CMDCOLR, and
-// the VDP1 calculates colour only on an RGB code (VDP1 User's Manual ST-013-R3, §6.4 Color Calculation, page 93): any
-// other face is left as the mesh has it. Called while __light_flat_enabled.
+// returned the one it goes out with. Only an untextured face with an RGB code has its colour in CMDCOLR
+// (__shade_color_lit): any other face is left as the mesh has it, and doesn't come here. Called while
+// __light_flat_enabled.
 uint32_t
-__shade_face_color(uint32_t color, bool textured, uint32_t polygon_index, bool back_seen)
+__shade_face_color(uint32_t color, uint32_t polygon_index, bool back_seen)
 {
-	if (textured || ((color & COLOR_MSB) == 0)) {
-		return color;
-	}
-
 	const render_t * const render = __state.render;
 	const light_t * const light = __state.light;
 

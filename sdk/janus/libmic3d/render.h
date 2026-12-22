@@ -67,7 +67,7 @@ typedef enum clip_flags {
 } clip_flags_t;
 
 /* Where a point of a mesh is against what a face is tested for, worked out once
- * with the point (render.c, _outcode_calculate) and not again for each face
+ * with the point (render.c, _point_past) and not again for each face
  * that has it (#928). Bits 0 to 3 are clip_flags_t's */
 typedef enum outcode {
     OUTCODE_NONE      = 0,

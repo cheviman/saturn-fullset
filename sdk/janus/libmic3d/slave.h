@@ -20,6 +20,17 @@
 #include "points.h"
 #include "render.h"
 
+// The lights give each face a table of light_gst_set's pool (__light_enabled).
+#define FACES_LIT	0x01
+// Flat lighting and the depth cue (shade.c), and with the first the side a face is seen from (#580).
+#define FACES_FLAT	0x02
+#define FACES_CUED	0x04
+#define FACES_SIDED	0x08
+// render_subdivide_set's distance is set: a textured face may be drawn as pieces (#147).
+#define FACES_SUBDIVIDE	0x10
+// An 8-bit frame buffer, whose commands are checked (display.h), under DEBUG.
+#define FACES_BYTE_DOTS	0x20
+
 // What a mesh's faces share, worked out once by the master (render_mesh_xform) and run by both CPUs.
 typedef struct faces {
 	// The mesh's faces and the points' results they read: each loop (_faces_master, __faces_split_xform) keeps
@@ -32,16 +43,8 @@ typedef struct faces {
 	const rgb1555_t *colors;
 	const texture_t *textures;
 	uint32_t gst_slot_base;
-	// The lights give each face a table of light_gst_set's pool (__light_enabled).
-	bool lit;
-	// Flat lighting and the depth cue (shade.c), and with the first the side a face is seen from (#580).
-	bool flat;
-	bool cued;
-	bool sided;
-	// render_subdivide_set's distance is set: a textured face may be drawn as pieces (#147).
-	bool subdivide;
-	// An 8-bit frame buffer, whose commands are checked (display.h).
-	bool byte_dots;
+	// FACES_*, what a face goes through besides: a bit each, so a plain mesh's faces test them together (#928).
+	uint32_t modes;
 } faces_t;
 
 // A face of the slave's: the master works it out itself, in its place (render.c's _face_run says which).

@@ -9,28 +9,6 @@
 
 #include "internal.h"
 
-static inline void __always_inline
-_singles_reset(void)
-{
-    sort_t * const sort = __state.sort;
-
-    sort->singles_top = sort->singles_pool + 1;
-    sort->singles_index = 0;
-}
-
-static inline sort_single_t * __always_inline
-_singles_alloc(void)
-{
-    sort_t * const sort = __state.sort;
-
-    sort_single_t * const single = sort->singles_top;
-
-    sort->singles_top++;
-    sort->singles_index++;
-
-    return single;
-}
-
 void
 __sort_init(void)
 {
@@ -48,29 +26,16 @@ __sort_reset(void)
 {
     sort_t * const sort = __state.sort;
 
-    _singles_reset();
-
+    sort->singles_index = 0;
     sort->max_depth = 0;
 }
 
 void
 __sort_insert(uint32_t z)
 {
-    sort_t * const sort = __state.sort;
+    assert(__state.sort->sort_lists_pool != NULL);
 
-    assert(sort->sort_lists_pool != NULL);
-
-    /* Keep track of the max depth used to save time when iterating */
-    sort->max_depth = max(z, sort->max_depth);
-
-    sort_list_t * const list_head = &sort->sort_lists_pool[z];
-
-    sort_single_t * const new_single = _singles_alloc();
-    const uint32_t new_index = sort->singles_index;
-
-    new_single->next_single = list_head->head;
-
-    list_head->head = new_index;
+    __sort_face_insert(z);
 }
 
 void
