@@ -4,9 +4,10 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.22.3
+Version:      0.22.4
 Created:      30-11-2026
-Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
+Modified:     22-12-2026 (0.22.4: three controls follow libmic3d's text since #928),
+              02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
               06-12-2026 (0.4.0: polygon.c is in libsgl.a with sl_def.h's Single_Plane and Dual_Plane, #386)
@@ -2842,9 +2843,9 @@ BROKEN = (
 	# The broken projection divides by view.z, which is 0 at some points: there it keeps the right value, since a
 	# division by 0 is undefined in C and its outcome was the compiler's (MinGW gcc went on to list_models' DIFF, Apple
 	# clang 14's program took SIGFPE before any DIFF, 16-12-2026).
-	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\t\tpoint->x = screen.screen_point.x;\n",
-		"\t\t\tpoint->x = (point->view.z == 0) ? screen.screen_point.x :\n"
-		"\t\t\t    (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n",
+	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\tpoint->x = (int16_t)fix16_high_mul(scale, x);\n",
+		"\t\tpoint->x = (z == 0) ? (int16_t)fix16_high_mul(scale, x) :\n"
+		"\t\t    (int16_t)((int64_t)x * distance / z >> MODEL_FIX16_SHIFT);\n",
 		"list_models"),
 	# Near and far by the key alone (#507, #543, polygon.md): the rule before it left out a face with any corner at
 	# the near plane or nearer, or past the far limit; and UseNearClip's half of the near plane. And the levels (#545):
@@ -2885,10 +2886,11 @@ BROKEN = (
 		"\t\tcommand[MODEL_WORD_COLR] = lit ? light_level_one_color(&turn, view->light, &face->normal, back, color)"
 		" : color;", "list_light_turned"),
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
-	("the light's sign", "mic3d/mic3d/shade_rules.h", "(back ? (int64_t)d : -(int64_t)d)",
-		"(back ? -(int64_t)d : (int64_t)d)", "list_models"),
-	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "+ (int32_t)level - SHADE_RULES_ENTRY_NEUTRAL;",
-		"+ (int32_t)level;", "list_models"),
+	("the light's sign", "mic3d/mic3d/shade_rules.h", "\tif (back) {\n\t\tif (d >= top) {",
+		"\tif (!back) {\n\t\tif (d >= top) {", "list_models"),
+	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "light_entry_color(color, level, level, level);",
+		"light_entry_color(color, level + SHADE_RULES_ENTRY_NEUTRAL, level + SHADE_RULES_ENTRY_NEUTRAL,\n"
+		"\t    level + SHADE_RULES_ENTRY_NEUTRAL);", "list_models"),
 	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(over >> shift)", "over", "list_models"),
 	("Gouraud's bit with UseDepth", "mic3d/model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", "", "list_models"),
 	("the texture's words", "mic3d/model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", "",
