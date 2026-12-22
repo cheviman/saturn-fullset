@@ -48,6 +48,14 @@ typedef struct cd_block_regs {
 
 extern int cd_block_cmd_execute(struct cd_block_regs *, struct cd_block_regs *);
 
+/* Clears flags in HIRQ: writing 0 clears a bit and 1 leaves it. One write, with no read before: a flag that goes up
+ * between a read and the write of what was read would be written 0, and lost unseen (#956). */
+static inline void __always_inline
+cd_block_hirq_clear(uint16_t flags)
+{
+    MEMORY_WRITE(16, CD_BLOCK(HIRQ), (uint16_t)~flags);
+}
+
 /* What marks the disc in the drive, for a caller that keeps something it read from it (cdfs_path.c, #942): the same
  * number while the disc can't have changed, and 0 when nothing says so and nothing may be kept. */
 extern uint32_t __cd_block_disc_mark_get(void);

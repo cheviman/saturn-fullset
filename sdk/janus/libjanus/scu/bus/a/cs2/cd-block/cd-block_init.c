@@ -114,7 +114,7 @@ cd_sector_data_cd_auth_move(uint8_t dst_filter, uint16_t sector_pos,
 
     /* Clear hirq flags */
     _disc_mark++;
-    MEMORY_WRITE(16, CD_BLOCK(HIRQ), ~(DCHG | EFLS));
+    cd_block_hirq_clear(DCHG | EFLS);
 
     /* Authenticate disc */
     if ((ret = cd_block_cmd_disk_auth()) != 0) {
@@ -696,7 +696,7 @@ _cd_block_auth(void)
     uint8_t flags;
 
     _disc_mark++;
-    MEMORY_WRITE(16, CD_BLOCK(HIRQ), ~(DCHG | EFLS));
+    cd_block_hirq_clear(DCHG | EFLS);
 
     /* Auth */
     regs.hirq_mask = EFLS;

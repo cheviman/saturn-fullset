@@ -223,8 +223,7 @@ cd_block_cmd_data_transfer_end(void)
         return ret;
     }
 
-    MEMORY_WRITE_AND(16, CD_BLOCK(HIRQ), ~DRDY);
-    MEMORY_WRITE_OR(16, CD_BLOCK(HIRQ), CMOK);
+    cd_block_hirq_clear(DRDY);
 
     return 0;
 }
@@ -233,8 +232,7 @@ int
 cd_block_cmd_disk_play(int32_t mode, fad_t start_fad, int32_t num_sectors)
 {
     /* Clear flags */
-    MEMORY_WRITE_AND(16, CD_BLOCK(HIRQ), ~(PEND | CSCT));
-    MEMORY_WRITE_OR(16, CD_BLOCK(HIRQ), CMOK);
+    cd_block_hirq_clear(PEND | CSCT);
 
     cd_block_regs_t status;
     cd_block_regs_t regs;

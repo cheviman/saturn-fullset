@@ -23,7 +23,6 @@ cd_block_busy(void) {
 int
 cd_block_cmd_execute(struct cd_block_regs *regs, struct cd_block_regs *status)
 {
-    uint16_t hirq;
     uint16_t cd_status;
     int error;
 
@@ -40,10 +39,7 @@ cd_block_cmd_execute(struct cd_block_regs *regs, struct cd_block_regs *status)
         goto busy;
     }
 
-    hirq = MEMORY_READ(16, CD_BLOCK(HIRQ));
-    hirq &= 0xFFFE;
-    hirq &= ~regs->hirq_mask;
-    MEMORY_WRITE(16, CD_BLOCK(HIRQ), hirq);
+    cd_block_hirq_clear(CMOK | regs->hirq_mask);
 
     MEMORY_WRITE(16, CD_BLOCK(CR1), regs->cr1);
     MEMORY_WRITE(16, CD_BLOCK(CR2), regs->cr2);
