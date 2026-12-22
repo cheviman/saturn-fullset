@@ -13,7 +13,6 @@
 #include <stdlib.h>
 
 #include <cpu/cache.h>
-#include <cpu/dmac.h>
 #include <cpu/intc.h>
 
 #include <dbgio/dbgio.h>
@@ -174,8 +173,11 @@ typedef enum reads_fault {
     READS_FAULT_REMOVED
 } reads_fault_t;
 
-/* CPU-DMAC channel used for _flush() and _buffer_clear() */
-#define DEV_DMAC_CHANNEL 0
+/* What a turn of _cells_fill's loop fills: 8 longwords, 16 cells */
+#define FILL_TURN_CELLS          16
+
+/* Two cells in one store: the page's own type is uint16_t */
+typedef uint32_t __attribute__ ((may_alias)) cell_pair_t;
 
 struct dev_state {
     state_flags_t state;
@@ -189,6 +191,10 @@ struct dev_state {
     uint16_t *page_ptr;
     uint16_t page_size; /* Size of split page */
     uint16_t page_stride;
+
+    /* The page's cells from page_used on hold page_blank, two blank pattern names, since the last clear (#942) */
+    uint32_t page_used;
+    uint32_t page_blank;
 
     uint16_vec2_t tv_resolution;
 
@@ -706,15 +712,64 @@ _cons_dimensions_calculate(uint16_t *cols, uint16_t *rows)
 static inline void __always_inline
 _pnd_write(int16_t col, int16_t row, uint16_t value)
 {
-    const uint32_t offset = col + (row * _dev_state->page_stride);
+    struct dev_state * const dev_state = _dev_state;
+    const uint32_t offset = col + (row * dev_state->page_stride);
 
-    _dev_state->page_ptr[offset] = value;
+    dev_state->page_ptr[offset] = value;
+
+    if (offset >= dev_state->page_used) {
+        dev_state->page_used = offset + 1;
+    }
 }
 
-static inline void __always_inline
-_pnd_clear(int16_t col, int16_t row)
+/* Fills cells with two blank pattern names, from any cell: by longwords, 8 a turn while there are, and a cell alone at
+ * either end (#942). A cell at a time, the compiler read the page's address, its stride and the blank again at each
+ * one, since the store of a cell could have changed them */
+static void
+_cells_fill(uint16_t *cell, int32_t count, uint32_t blank)
 {
-    _pnd_write(col, row, _dev_state->font_charmap['\0'].pnd);
+    if ((((uintptr_t)cell & 2) != 0) && (count > 0)) {
+        *cell++ = blank;
+        count--;
+    }
+
+    cell_pair_t *p = (cell_pair_t *)cell;
+
+    for (; count >= FILL_TURN_CELLS; count -= FILL_TURN_CELLS) {
+        p[0] = blank;
+        p[1] = blank;
+        p[2] = blank;
+        p[3] = blank;
+        p[4] = blank;
+        p[5] = blank;
+        p[6] = blank;
+        p[7] = blank;
+        p += FILL_TURN_CELLS / 2;
+    }
+
+    for (; count >= 2; count -= 2) {
+        *p++ = blank;
+    }
+
+    if (count > 0) {
+        *(uint16_t *)p = blank;
+    }
+}
+
+/* The page's empty cell, twice */
+static inline uint32_t __always_inline
+_blank_get(void)
+{
+    const uint32_t pnd_value = _dev_state->font_charmap['\0'].pnd;
+
+    return (pnd_value << 16) | pnd_value;
+}
+
+/* Cells col_start to col_end - 1 of a row */
+static void
+_pnd_row_clear(int16_t col_start, int16_t col_end, int16_t row)
+{
+    _cells_fill(&_dev_state->page_ptr[col_start + (row * _dev_state->page_stride)], col_end - col_start, _blank_get());
 }
 
 static void
@@ -727,10 +782,16 @@ _buffer_clear(void)
 
     _dev_state->state |= STATE_BUFFER_DIRTY;
 
-    const uint16_t pnd_value = _dev_state->font_charmap['\0'].pnd;
-    uint32_t clear_value = (pnd_value << 16) | pnd_value;
+    /* Only the cells written since the last clear, unless the blank is another (#942). And by the CPU, a store a
+     * longword: the CPU-DMAC, which filled the whole page with the CPU waiting for it, reads the value from memory for
+     * each longword it writes (cpu_dmac_memset()'s source is fixed and uncached) */
+    const uint32_t blank = _blank_get();
 
-    cpu_dmac_memset(DEV_DMAC_CHANNEL, _dev_state->page_ptr, clear_value, _dev_state->page_size);
+    _cells_fill(_dev_state->page_ptr, (_dev_state->page_blank == blank) ?
+      _dev_state->page_used : (_dev_state->page_size / sizeof(*_dev_state->page_ptr)), blank);
+
+    _dev_state->page_used = 0;
+    _dev_state->page_blank = blank;
 
     _dev_state->state |= STATE_BUFFER_CLEARED;
 }
@@ -742,9 +803,7 @@ _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_start,
     _dev_state->state |= STATE_BUFFER_DIRTY;
 
     for (int16_t row = row_start; row < row_end; row++) {
-        for (int16_t col = col_start; col < col_end; col++) {
-            _pnd_clear(col, row);
-        }
+        _pnd_row_clear(col_start, col_end, row);
     }
 }
 
@@ -753,9 +812,7 @@ _buffer_line_clear(int16_t row)
 {
     _dev_state->state |= STATE_BUFFER_DIRTY;
 
-    for (int16_t col = 0; col < _dev_state->page_stride; col++) {
-        _pnd_clear(col, row);
-    }
+    _pnd_row_clear(0, _dev_state->page_stride, row);
 }
 
 static void
@@ -763,9 +820,7 @@ _buffer_line_partial_clear(int16_t col_start, int16_t col_end, int16_t row)
 {
     _dev_state->state |= STATE_BUFFER_DIRTY;
 
-    for (int16_t col = col_start; col < col_end; col++) {
-        _pnd_clear(col, row);
-    }
+    _pnd_row_clear(col_start, col_end, row);
 }
 
 static void
@@ -827,6 +882,7 @@ _dev_state_init(const dbgio_vdp2_t *params)
 
     _dev_state->page_ptr = __malloc(_dev_state->page_size);
     assert(_dev_state->page_ptr != NULL);
+    _dev_state->page_used = _dev_state->page_size / sizeof(*_dev_state->page_ptr);
 
     _dev_state->tv_resolution = _state_vdp2()->tv.resolution;
 }
@@ -1025,7 +1081,8 @@ _shared_puts(const char *buffer)
 
     _shared_test();
 
-    (void)fputs(buffer, &_dev_state->file);
+    /* Straight to the console: fputs() gave it the same characters, one call through the FILE each (#942) */
+    __cons_puts(buffer);
 }
 
 static void

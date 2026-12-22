@@ -127,9 +127,8 @@ cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat)
 	}
 
 	/* PEND is the end of the range: cleared before the play, so a program can wait for it. As
-	 * cd_block_cmd_disk_play() clears it (writing 0 clears a HIRQ bit, 1 leaves it). */
-	MEMORY_WRITE_AND(16, CD_BLOCK(HIRQ), ~PEND);
-	MEMORY_WRITE_OR(16, CD_BLOCK(HIRQ), CMOK);
+	 * cd_block_cmd_disk_play() clears it. */
+	cd_block_hirq_clear(PEND);
 
 	/* By track and index, not by FAD: the range starts at the first track's index 1 and ends when the last
 	 * track ends, which is where the disc's subcode says the next track starts (its pregap, index 0). A FAD

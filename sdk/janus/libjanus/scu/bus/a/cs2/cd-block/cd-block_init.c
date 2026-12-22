@@ -11,6 +11,7 @@
 
 #include <cd-block.h>
 
+#include <cpu/cache.h>
 #include <cpu/instructions.h>
 
 #include <smpc/smc.h>
@@ -37,6 +38,10 @@ static cd_block_service_hook_t _service_hook = NULL;
 /* Whether cd_block_init() has run to its end since the program started (cd-block.h, #394). */
 static bool _initialized = false;
 
+/* __cd_block_disc_mark_get()'s mark, another one from each point where the block is started again or its DCHG is
+ * cleared. */
+static uint32_t _disc_mark = 1;
+
 static int _status_flags_get(uint8_t *flags);
 static int _hirq_flag_wait(uint16_t flag);
 static int _cd_block_auth(void);
@@ -45,6 +50,8 @@ int
 cd_block_init(void)
 {
     int ret;
+
+    _disc_mark++;
 
     /* Wait for ESEL */
     while ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & CMOK) == 0) {
@@ -81,6 +88,19 @@ cd_block_initialized(void)
     return _initialized;
 }
 
+/* HIRQ's DCHG goes up when the tray opens or the disc changes, and stays up until something writes 0 to it: here only
+ * the two authentications do. The console's programs read HIRQ with it down (0FC1, 0DC1 and 0D45 in docs/decisions.md).
+ * With a hook the sectors are the program's to give, and may be others the next time. */
+uint32_t
+__cd_block_disc_mark_get(void)
+{
+    if ((_read_hook != NULL) || ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & DCHG) != 0)) {
+        return 0;
+    }
+
+    return _disc_mark;
+}
+
 int
 cd_sector_data_cd_auth_move(uint8_t dst_filter, uint16_t sector_pos,
   uint8_t sel_num, uint16_t num_sectors)
@@ -94,7 +114,8 @@ cd_sector_data_cd_auth_move(uint8_t dst_filter, uint16_t sector_pos,
       num_sectors);
 
     /* Clear hirq flags */
-    MEMORY_WRITE(16, CD_BLOCK(HIRQ), ~(DCHG | EFLS));
+    _disc_mark++;
+    cd_block_hirq_clear(DCHG | EFLS);
 
     /* Authenticate disc */
     if ((ret = cd_block_cmd_disk_auth()) != 0) {
@@ -272,13 +293,7 @@ _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer
      * takes each read as two bytes (#911, Sebastian Toyos, 21-12-2026). read() hands the caller's buffer, wherever
      * fread() was given it. The reads of DTR are the same either way. */
     if (((uintptr_t)output_buffer & 1) == 0) {
-        uint16_t *read_buffer;
-        read_buffer = (uint16_t *)output_buffer;
-
-        for (uint32_t i = 0; i < to_read; i += 2) {
-            *read_buffer = MEMORY_READ(16, CD_BLOCK(DTR));
-            read_buffer++;
-        }
+        cd_block_words_read((uint16_t *)output_buffer, to_read / sizeof(uint16_t));
     } else {
         for (uint32_t i = 0; i < to_read; i += 2) {
             const uint16_t word = MEMORY_READ(16, CD_BLOCK(DTR));
@@ -342,6 +357,12 @@ _sector_transfer_dmac(uint16_t offset, uint16_t buffer_number,
     cpu_dmac_channel_config_set(&cfg);
     cpu_dmac_channel_start(ch);
     cpu_dmac_channel_wait(ch);
+
+    /* The DMAC writes memory and not the cache (SH7604 manual 8.5.2): what the cache held of the buffer is old. Until
+     * 21-12-2026 nothing purged it here, and a put to the VDP1, which purges the whole cache, hid it (#938) */
+    if (((uintptr_t)output_buffer & CPU_ADDRESS_PARTITION_MASK) == 0) {
+        cpu_cache_area_purge(output_buffer, to_read);
+    }
 
     /* If odd number of bytes, read the last one separated */
     if (to_read < buffer_length) {
@@ -681,7 +702,8 @@ _cd_block_auth(void)
     cd_block_regs_t status;
     uint8_t flags;
 
-    MEMORY_WRITE(16, CD_BLOCK(HIRQ), ~(DCHG | EFLS));
+    _disc_mark++;
+    cd_block_hirq_clear(DCHG | EFLS);
 
     /* Auth */
     regs.hirq_mask = EFLS;

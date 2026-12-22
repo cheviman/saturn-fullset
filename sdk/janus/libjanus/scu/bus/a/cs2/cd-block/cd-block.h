@@ -180,6 +180,8 @@ extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8
  */
 /// @return 0 on success, or a negative CD block status on failure.
 ///
+/// @note The buffer's lines are purged from the calling CPU's cache, not from the other's.
+///
 /// ### Example
 /// @code{.c}
 /// uint8_t sector[CDFS_SECTOR_SIZE];

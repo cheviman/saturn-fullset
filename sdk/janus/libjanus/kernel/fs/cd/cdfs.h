@@ -275,13 +275,17 @@ typedef struct {
  * through the disc's Joliet tree when it has one, by the names as they were in the build's folder, exactly; else
  * through the ISO 9660 primary tree, by its Level 1 names without ";1" (and without the '.' of a name with no
  * extension). Returns 0 and fills entry, or -ENOENT, -ENOTDIR, -ENAMETOOLONG or -EIO. Reads the sectors it needs
- * with cd_block_sector_read(), into a buffer of its own. */
+ * with cd_block_sector_read(), into a buffer of its own, and keeps the root, the last folder and the last sector for
+ * the next look-ups (#942): files of one folder looked up in a row read it once. */
 /// @brief Finds a file or folder by its path on the disc.
 /// @chip CD block, reading sectors through cd_block_sector_read().
 /// @details Reads the volume descriptors to find the root directory, then walks
 /// each path component through the directory sectors. It uses the Joliet tree
 /// when a Joliet supplementary volume descriptor is present, else the ISO 9660
 /// primary tree. It reads into a buffer of its own, not the configured pool.
+/// The root, the last folder and the last sector read serve the next calls, until cd_block_init(), an
+/// authentication, a disc change or an open tray (HIRQ's DCHG). While a read hook is set nothing is kept.
+/// A program that clears DCHG itself after a disc change calls cd_block_init() before it looks for a file.
 /// @param path Slash-separated path; "", "/" and "." name the root, ".." is not followed.
 /// @param entry On success, filled with the found entry's type, starting_fad and size.
 /// @return 0 on success, -ENOENT when not found, -ENOTDIR when a component is not
