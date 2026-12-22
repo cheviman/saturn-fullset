@@ -4,9 +4,9 @@
 #               binary inside an SH-2 program, which copies it into sound RAM; saturn_add_sound_driver():
 #               Janus's 68000 sound driver (sdk/sound) inside an SH-2 program, for libjanus's scsp_sound_*
 #               API (#106). No shell.
-# Version:      0.6.0
+# Version:      0.6.1
 # Created:      21-11-2026
-# Modified:     12-12-2026 (0.6.0: the package's m68k-elf, #657), 02-12-2026
+# Modified:     22-12-2026 (0.6.1: paths keep a Windows short name, #20), 12-12-2026 (0.6.0: the package's m68k-elf, #657), 02-12-2026
 # Author:       Sebastian Toyos
 
 #   saturn_add_m68k_program(<name>
@@ -133,7 +133,7 @@ function(saturn_add_m68k_program name)
 	if(NOT arg_LINKER_SCRIPT)
 		set(arg_LINKER_SCRIPT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/m68k-sound-ram.ld")
 	endif()
-	get_filename_component(_ld "${arg_LINKER_SCRIPT}" ABSOLUTE)
+	cmake_path(ABSOLUTE_PATH arg_LINKER_SCRIPT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _ld)
 	_saturn_m68k_tools()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}/${name}.m68k")
@@ -150,7 +150,7 @@ function(saturn_add_m68k_program name)
 	set(_objects "")
 	set(_index 0)
 	foreach(_src IN LISTS arg_SOURCES)
-		get_filename_component(_src "${_src}" ABSOLUTE)
+		cmake_path(ABSOLUTE_PATH _src BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 		get_filename_component(_src_name "${_src}" NAME)
 		# The index keeps two sources of the same name in different folders apart.
 		set(_obj "${_out}/${_index}-${_src_name}.o")

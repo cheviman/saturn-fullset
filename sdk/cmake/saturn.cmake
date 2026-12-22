@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.21.1
+# Version:      0.21.2
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.21.1: saturn_add_asset in saturn_asset.cmake, #27; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     22-12-2026 (0.21.2: paths keep a Windows short name, #20), 21-12-2026 (0.21.1: saturn_add_asset in saturn_asset.cmake, #27; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -409,7 +409,10 @@ function(_saturn_builtin_asset caller program file symbol)
 	# bin2o's. file(CONFIGURE) rewrites it only when it changes, so the objects aren't rebuilt at every configure.
 	file(CONFIGURE OUTPUT "${_builtin}/align.s"
 		CONTENT ".SECTION \".${_bin2o_section}\"\n.ALIGN 2\n" @ONLY)
-	get_filename_component(_abs "${file}" ABSOLUTE BASE_DIR "${_source_dir}")
+	# cmake_path and not get_filename_component(... ABSOLUTE), here and in every path of this file that can be a build's
+	# output: that one writes a Windows short name long (C:/Users/RUNNER~1 as C:/Users/runneradmin), and Ninja, which
+	# compares the text, then finds no rule that makes the file (#20: a build under such a folder stopped).
+	cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY "${_source_dir}" NORMALIZE OUTPUT_VARIABLE _abs)
 	# bin2o's own linker script text.
 	file(CONFIGURE OUTPUT "${_builtin}/${symbol}.x"
 		CONTENT "SECTIONS\n{\n  .${_bin2o_section} :\n  {\n     _${symbol} = .;\n     *(.data);\n     _${symbol}_end = .;\n  }\n}\n" @ONLY)
@@ -487,7 +490,7 @@ function(saturn_add_overlay program overlay)
 			message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): ${_src}: an overlay's sources are C or "
 				"assembly; C++'s COMDAT groups could take the resident code's calls into the overlay")
 		endif()
-		get_filename_component(_src "${_src}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH _src BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 		list(APPEND _sources "${_src}")
 	endforeach()
 	set_property(GLOBAL APPEND PROPERTY SATURN_OVERLAYS_${program} "${overlay}")
@@ -696,7 +699,7 @@ function(_saturn_program caller name)
 	set(_specs "")
 	set(_spec_files "")
 	foreach(_spec IN LISTS arg_SPECS)
-		get_filename_component(_abs "${_spec}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH _spec BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _abs)
 		if(EXISTS "${_abs}" AND NOT IS_DIRECTORY "${_abs}")
 			set(_spec "${_abs}")
 			list(APPEND _spec_files "${_abs}")
@@ -863,7 +866,7 @@ function(_saturn_program caller name)
 		# configure, before this reads it).
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_janus_x}")
 	elseif(arg_LINKER_SCRIPT)
-		get_filename_component(_ld "${arg_LINKER_SCRIPT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH arg_LINKER_SCRIPT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _ld)
 		if(NOT EXISTS "${_ld}" OR IS_DIRECTORY "${_ld}")
 			message(FATAL_ERROR "${caller}(${name}): LINKER_SCRIPT: no file ${_ld}")
 		endif()
@@ -1309,7 +1312,7 @@ function(saturn_add_disc name)
 	set(_files "")
 	set(_names "")
 	foreach(_file IN LISTS arg_FILES)
-		get_filename_component(_file "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH _file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _file)
 		get_filename_component(_fname "${_file}" NAME)
 		list(APPEND _files "${_file}")
 		list(APPEND _names "${_fname}")
@@ -1360,7 +1363,7 @@ function(saturn_add_disc name)
 		endif()
 	endif()
 	foreach(_file IN LISTS arg_COMPRESSED)
-		get_filename_component(_file "${_file}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH _file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _file)
 		get_filename_component(_fname "${_file}" NAME)
 		if(_fname IN_LIST _names)
 			message(FATAL_ERROR "saturn_add_disc(${name}): COMPRESSED: '${_fname}' twice in the disc's root")
@@ -1444,7 +1447,7 @@ function(saturn_add_disc name)
 	set(_kit_tracks)
 	set(_n 1)
 	foreach(_track IN LISTS arg_AUDIO_TRACKS)
-		get_filename_component(_track "${_track}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		cmake_path(ABSOLUTE_PATH _track BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _track)
 		if(_n LESS 10)
 			set(_nn "0${_n}")
 		else()
@@ -1557,7 +1560,7 @@ function(saturn_qoa_file variable source)
 		message(FATAL_ERROR "satasset not found: build the host tools first (tools/README.md) and pass "
 			"-DSATURN_HOST_TOOLS=<their build folder>")
 	endif()
-	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 	set(_options "")
 	foreach(_option IN ITEMS RATE CHANNELS)
 		if(arg_${_option})
@@ -1584,7 +1587,7 @@ function(saturn_add_dsp_program name source)
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_dsp_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
-	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+	cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 	if(NOT arg_NAME)
 		get_filename_component(arg_NAME "${_src}" NAME_WE)
 	endif()
