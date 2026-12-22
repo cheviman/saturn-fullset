@@ -15885,3 +15885,12 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   start again from row 01 with no BIOS logo, and that second run hung at row 47 (0.6.1's and 0.6.2's step discs). Row
   44 had passed in 0.2.0. `//?` What restarts it is not known (chevoz#325). Row 41 was blamed on a screen drawn late: in
   0.7.0 it runs last and takes vector 9 with R6 = 0, as the native.
+
+### libsgl's `sl_def.h` names the TV modes `spec/` names (#937, 22-12-2026)
+
+- `gen_interface.py` writes twelve `TV_WxH` names, each the horizontal mode's bits (320, 352, 640, 704: 0, 4, 8, CH)
+  with the vertical's (224, 240, 256, 448, 480, 512: 0, 1, 2, 10H, 11H, 12H), the values `slInitSystem`'s argument
+  already takes (VDP2 TVMD's HRESO, VRESO and LSMD, `sgl_internal.h`'s bits). The list is the modes `spec/sgl` names:
+  `system.md`, `scroll.md` and `polygon.md`. `sgl_internal.h` keeps no `SGL_TV_*` copy of them.
+- `scroll.md` counts 22 resolutions, `TV_320x224` to `TV_704x512`, and doesn't name the other ten. They aren't added:
+  a name libsgl gives must be one SGL has. The spec side is asked to list them with their values.

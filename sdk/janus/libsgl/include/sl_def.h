@@ -319,6 +319,116 @@ extern "C" {
 /** The value 0x40022 (262178): a sprite flip constant in sl_def.h; libsgl's code doesn't use it. */
 #define sprVflip 0x40022
 
+/* slInitSystem's TV modes, by the bits of its first argument (spec/sgl/system.md, the sweep). */
+/**
+ * slInitSystem's TV mode of 320 dots by 224 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_320x224, NULL, 1);
+ * @endcode
+ */
+#define TV_320x224 0x00
+/**
+ * slInitSystem's TV mode of 320 dots by 240 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_320x240, NULL, 1);
+ * @endcode
+ */
+#define TV_320x240 0x01
+/**
+ * slInitSystem's TV mode of 320 dots by 256 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_320x256, NULL, 1);
+ * @endcode
+ */
+#define TV_320x256 0x02
+/**
+ * slInitSystem's TV mode of 320 dots by 448 lines, double interlace.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_320x448, NULL, 1);
+ * @endcode
+ */
+#define TV_320x448 0x10
+/**
+ * slInitSystem's TV mode of 352 dots by 224 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_352x224, NULL, 1);
+ * @endcode
+ */
+#define TV_352x224 0x04
+/**
+ * slInitSystem's TV mode of 352 dots by 240 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_352x240, NULL, 1);
+ * @endcode
+ */
+#define TV_352x240 0x05
+/**
+ * slInitSystem's TV mode of 640 dots by 224 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_640x224, NULL, 1);
+ * @endcode
+ */
+#define TV_640x224 0x08
+/**
+ * slInitSystem's TV mode of 640 dots by 480 lines, double interlace.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_640x480, NULL, 1);
+ * @endcode
+ */
+#define TV_640x480 0x19
+/**
+ * slInitSystem's TV mode of 704 dots by 224 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_704x224, NULL, 1);
+ * @endcode
+ */
+#define TV_704x224 0x0C
+/**
+ * slInitSystem's TV mode of 704 dots by 240 lines.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_704x240, NULL, 1);
+ * @endcode
+ */
+#define TV_704x240 0x0D
+/**
+ * slInitSystem's TV mode of 704 dots by 480 lines, double interlace.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_704x480, NULL, 1);
+ * @endcode
+ */
+#define TV_704x480 0x1D
+/**
+ * slInitSystem's TV mode of 704 dots by 512 lines, double interlace.
+ *
+ * ### Example
+ * @code{.c}
+ * slInitSystem(TV_704x512, NULL, 1);
+ * @endcode
+ */
+#define TV_704x512 0x1E
+
 struct evnt;
 struct rdat;
 struct work;
@@ -1770,7 +1880,7 @@ extern void slInitSound(uint8_t *, uint32_t, uint8_t *, uint32_t);
  * ### Example
  * @code{.c}
  * extern TEXTURE textures[]; // the program's own
- * slInitSystem(0x001D, textures, 2); // 704x480, a frame every 2 fields
+ * slInitSystem(TV_704x480, textures, 2); // a frame every 2 fields
  * @endcode
  */
 extern void slInitSystem(uint16_t, TEXTURE *, int8_t);

@@ -419,19 +419,19 @@ _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 	}
 
 	switch (tv) {
-	case SGL_TV_320X240:
+	case TV_320x240:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_320x240, first_state_base_vdp2_vram_320x240_count }
 		};
 		break;
-	case SGL_TV_320X256:
+	case TV_320x256:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_320x256, first_state_base_vdp2_vram_320x256_count }
 		};
 		break;
-	case SGL_TV_704X480:
+	case TV_704x480:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_704x480, first_state_base_vdp2_vram_704x480_count }
