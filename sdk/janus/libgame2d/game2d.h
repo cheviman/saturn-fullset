@@ -4,7 +4,7 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.8.5
+ *    Version:      0.9.0
  *    Created:      30-11-2026
  *    Modified:     21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
  *                  every map's that has one, #859; the rotation map's point anywhere, #862);
@@ -68,6 +68,29 @@
  *    vdp1_sync_render_set, as endFrame is their caller, nor plane_layer_set beside this layer's tile maps. The
  *    memories are shared through the same allocators (sprite_vram, scsp.h's sound RAM), but for what each part of
  *    this header says it takes.
+ *
+ *    What a game keeps when the power goes, a high score or its progress, goes to the console's backup memory
+ *    through libjanus's save.h, beside this layer: no chip a game draws or sounds with is touched (#858). save_init
+ *    once after initGame, save_read before the first frame, save_write when there is something new, which takes the
+ *    CPU for several frames, so between two scenes and not in play:
+ *
+ *        #include <save.h>
+ *
+ *        static save_work_t save_work; // the BIOS library's memory: a static, it stays its own
+ *        static uint32_t high_score;
+ *
+ *        save_init(&save_work);
+ *        if (save_read(SAVE_DEVICE_INTERNAL, "MYGAME_HI", &high_score, sizeof(high_score), NULL) != SAVE_OK) {
+ *            high_score = 0; // none yet, or a memory nobody formatted
+ *        }
+ *        ...
+ *        if (score > high_score) {
+ *            high_score = score;
+ *            save_write(SAVE_DEVICE_INTERNAL, "MYGAME_HI", "HIGH SCORE", BUP_LANG_ENGLISH, &high_score,
+ *                sizeof(high_score), true);
+ *        }
+ *
+ *    A game that can't save goes on: save_write's status says why (save.h), and save_status_string its words.
  *
  *    With libmeter (perf_meter.h, LIBRARIES game2d meter): its text on dbgio takes NBG3, the fourth tile map's
  *    plane, and dbgio's 16 colours, colour RAM's entries 2032 to 2047, the last of the fourth 256-colour sprite
@@ -438,29 +461,6 @@ extern void drawRectangle(int x, int y, int width, int height, Color color);
 extern void drawLine(int x0, int y0, int x1, int y1, Color color);
 
 /**
- * A filled circle.
- *
- * (x, y): its centre's dot. radius: 0 (one dot) to GAME_RADIUS_MAX; it is 2 x radius + 1 dots across. color: its
- * colour. The dots at (dx, dy) from the centre with dx^2 + dy^2 <= radius^2 + radius, exactly, and each once.
- *
- * The VDP1 draws no circles, only quadrangles and lines. The rows of the same width are one box: the middle's, and
- * one above and one below for every other width, each a VDP1 polygon with level and upright edges. No edge is
- * slanted, so no dot depends on how the VDP1 steps one, and the shape is the same on every console. A polygon of
- * slanted sides would take fewer commands and leave its edge to that stepping.
- *
- * Cost, when all of it is on the screen:
- *
- *     radius          0      4      8     16      30      64     111
- *     commands        1      5      9     19      35      75     131
- *     dots            1     69    225    861   2,933  13,085  39,061
- *     cycles        300  1,000  1,700  3,300   5,900  12,500  21,800
- *
- * A radius r takes about 1.17 x r commands; the boxes off the screen take none.
- *
- * ### Example
- * @code{.c}
- * drawCircle(160, 112, 30, COLOR_BLUE);
-/**
  * A filled triangle.
  *
  * (x0, y0), (x1, y1), (x2, y2): its corners, all three drawn, in any order. color: its colour. A VDP1 polygon, which
@@ -515,6 +515,29 @@ extern void drawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Color c
  */
 extern void drawQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Color color);
 
+/**
+ * A filled circle.
+ *
+ * (x, y): its centre's dot. radius: 0 (one dot) to GAME_RADIUS_MAX; it is 2 x radius + 1 dots across. color: its
+ * colour. The dots at (dx, dy) from the centre with dx^2 + dy^2 <= radius^2 + radius, exactly, and each once.
+ *
+ * The VDP1 draws no circles, only quadrangles and lines. The rows of the same width are one box: the middle's, and
+ * one above and one below for every other width, each a VDP1 polygon with level and upright edges. No edge is
+ * slanted, so no dot depends on how the VDP1 steps one, and the shape is the same on every console. A polygon of
+ * slanted sides would take fewer commands and leave its edge to that stepping.
+ *
+ * Cost, when all of it is on the screen:
+ *
+ *     radius          0      4      8     16      30      64     111
+ *     commands        1      5      9     19      35      75     131
+ *     dots            1     69    225    861   2,933  13,085  39,061
+ *     cycles        300  1,000  1,700  3,300   5,900  12,500  21,800
+ *
+ * A radius r takes about 1.17 x r commands; the boxes off the screen take none.
+ *
+ * ### Example
+ * @code{.c}
+ * drawCircle(160, 112, 30, COLOR_BLUE);
  * @endcode
  *
  * @param x The x of the centre's dot.

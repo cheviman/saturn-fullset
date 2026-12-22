@@ -7,7 +7,7 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.10
+# Version:      0.4.0
 # Created:      30-11-2026
 # Modified:     21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
