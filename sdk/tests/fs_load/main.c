@@ -5,9 +5,9 @@
  *                  CRC), the guard after it and fs_load_size(), runs the controls, each of which must give its named
  *                  status, writes it all to VDP2 VRAM for sdk/tests/fs_load.py and shows it on the screen for a
  *                  console with no link.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     21-12-2026 (0.2.0: the OTHER control, a file packed in the other format, #34); 29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -141,16 +141,20 @@ _controls(uint8_t *out)
 	_control(FSLOAD_CTL_PLAIN, fs_load(path, out, room, &size), FS_LOAD_NOT_PACKED);
 
 	_control(FSLOAD_CTL_MISSING, fs_load(MISSING_PATH, out, room, &size), FS_LOAD_NOT_FOUND);
+
+	(void)snprintf(path, sizeof(path), "%s/%s", CTL_FOLDER, "OTHER.BIN");
+	_control(FSLOAD_CTL_OTHER, fs_load(path, out, room, &size), FS_LOAD_OTHER_FORMAT);
 }
 
 // ---------- The screen, for a console ----------
 
-#define VERSION			"fs_load 0.1.0 (#34)"
+#define VERSION			"fs_load 0.2.0 (#34)"
 #define PAGE_FIELDS		60	// the page is drawn again every second; it all fits in one
 #define ROW_CONTROLS		3
 #define ROW_FILES		(ROW_CONTROLS + FSLOAD_CTLS + 1)
 
-static const char * const _ctl_names[FSLOAD_CTLS] = { "SIZE", "LONG", "FLIP", "SMALL", "PLAIN", "MISSING" };
+static const char * const _ctl_names[FSLOAD_CTLS] = { "SIZE", "LONG", "FLIP", "SMALL", "PLAIN", "MISSING",
+    "OTHER" };
 
 static void
 _page(void)

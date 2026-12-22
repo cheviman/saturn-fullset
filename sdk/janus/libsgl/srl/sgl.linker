@@ -1,0 +1,46 @@
+/*
+ * Name:         sgl.linker
+ * Description:  The linker script SaturnRingLib links with (#932): janus.x, with SGL's system area and SaturnRingLib's
+ *               heap above the program
+ * Version:      0.1.0
+ * Created:      21-12-2026
+ * Modified:     21-12-2026
+ * Author:       Sebastian Toyos
+ *
+ * SaturnRingLib's saturnringlib/shared.mk gives ld this file by name (-T), with no start files (-nostartfiles) and
+ * the entry ___Start. So what sgl-main.specs gives a program of saturn_add_disc is given here: the start files before
+ * the program's objects, and SGL's system area's check. crtend.o and crtn.o, which close what crtbegin.o and crti.o
+ * open, come after the program's objects: LIBSGL.A's (libsgl.ld).
+ */
+
+STARTUP (janus/janus-crt0.o)
+INPUT (crti.o crtbegin.o janus/init.o)
+
+/* The boot stacks, those the folder's IP.BIN gives the BIOS (sdk/cmake/saturnringlib.cmake) and saturn_add_disc's
+ * defaults (sdk/cmake/saturn.cmake, #194): the master's from janus-crt0 to main, which starts on MasterStack. */
+___master_stack = 0x06004000;
+___master_stack_end = ___master_stack - 0x2200;
+___slave_stack = 0x06001E00;
+___slave_stack_end = ___slave_stack - 0x1000;
+
+INCLUDE ldscripts/janus.x
+
+/* SGL's system area (spec/sgl/system.md, "The memory map": SYSTEM_START): libsgl's sgl-layout.o's symbol. */
+INPUT (janus/sgl-layout.o)
+
+/* Two heaps share the room from the program's end to the system area. Janus's malloc comes first (sys_start's heap_end,
+ * libsgl/start.c): what libsgl and Janus ask of it, not the program, whose new and malloc are SaturnRingLib's. No call
+ * libsgl's functions make allocates from it: 4 KB hold its control block and leave room for picolibc's own. */
+___janus_sgl_heap_size = 0x1000;
+___janus_sgl_heap_end = ALIGN (___end, 16) + ___janus_sgl_heap_size;
+
+/* SaturnRingLib's own heap, the two symbols its srl_memory.hpp declares (_heap_start and _heap_end in C): up to the
+ * system area, as in system.md's link maps (HEAP). */
+__heap_start = ___janus_sgl_heap_end;
+__heap_end = ___janus_sgl_system_start;
+
+ASSERT (__heap_start < __heap_end,
+  "sgl.linker: the program and Janus's heap run into SGL's system area at 060FB800H (TransList, the master's stack)")
+
+/* The entry shared.mk names. The BIOS jumps to the first byte loaded, _start, whatever the ELF file says. */
+___Start = _start;

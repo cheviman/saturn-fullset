@@ -250,6 +250,7 @@ LIB_SRCS+= \
 	scu/bus/cpu/smpc/smpc_init.c \
 	scu/bus/cpu/smpc/smpc_peripheral.c \
 	scu/bus/cpu/smpc/smpc_peripherals.c \
+	scu/bus/cpu/smpc/smpc_port.c \
 	scu/bus/cpu/smpc/smpc_rtc.c \
 	scu/bus/cpu/smpc/smpc_smc.c \
 	scu/bus/cpu/smpc/smpc_smem.c \
@@ -468,6 +469,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/cpu/smpc/:smpc.h:janus/ \
 	./scu/bus/cpu/smpc/smpc/:peripheral.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:map.h:janus/smpc/ \
+	./scu/bus/cpu/smpc/smpc/:port.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:rtc.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:smem.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:smc.h:janus/smpc/

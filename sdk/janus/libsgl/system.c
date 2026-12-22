@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.14.0
+ *    Version:      0.15.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -21,6 +21,7 @@
  *                  14-12-2026 (0.13.0: the transfer list's room, transfer.c's slTransferEntry, #788)
  *                  15-12-2026 (0.13.1: DMA_ScuMemCopy's write step is Janus's, the destination's, #795)
  *                  16-12-2026 (0.14.0: with slIntFunction's function, the INTBACK after it, as SGL does, #835)
+ *                  21-12-2026 (0.15.0: each INTBACK fills Smpc_Peripheral and Smpc_Status, #932)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -142,6 +143,10 @@ static const vdp2_tvmd_vert_t _sgl_tv_verticals[] = {
 #define SGL_CELLS_REGION_BYTES	9664
 _Static_assert(FIRST_STATE_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "the cell set must fill a region exactly");
 
+/* Smpc_Peripheral and Smpc_Status filled from each INTBACK (peripheral.c, #932): named weakly, so a program that reads
+ * neither links nothing of it and its INTBACKs stay as they were. */
+extern void _sgl_peripheral_complete(void) __weak;
+
 /* SGL's INTBACK at every frame (system.md, "One frame with nothing drawn": IREG0 00, IREG1 08, IREG2 F0, #486): no
  * SMPC status (IREG0's bit 0 at 0), and IREG1 08, PEN with OPE 0, the acquisition time optimized, and both ports in
  * 15-byte mode (P1MD and P2MD 00; ST-169-R1 figure 3.8, Janus's smpc_peripheral.c's IREG1 layout). */
@@ -149,7 +154,8 @@ static const smpc_peripheral_intback_t _sgl_intback = {
 	.status = false,
 	.optimized = true,
 	.ports_15byte = true,
-	.deferred = false
+	.deferred = false,
+	.complete = _sgl_peripheral_complete
 };
 
 /* With slIntFunction's function, SGL's INTBACK goes after it, from its V-blank-in work (#835): Janus's
@@ -165,7 +171,8 @@ static const smpc_peripheral_intback_t _sgl_intback_after_function = {
 	.ports_15byte = true,
 	.deferred = false,
 	.after_callbacks = true,
-	.missed = smpc_peripheral_intback_issue
+	.missed = smpc_peripheral_intback_issue,
+	.complete = _sgl_peripheral_complete
 };
 
 static const first_state_bytes_t _sgl_cells[] = {
@@ -541,6 +548,12 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	 * the call's first VDP2 write before its next V-blank-in in m704 too (#568). */
 	smpc_peripheral_init();
 	smpc_peripheral_intback_set((_sgl_int_function != NULL) ? &_sgl_intback_after_function : &_sgl_intback);
+
+	/* The first one with the status, as SGL's first is, for Smpc_Status (#932). A program without it keeps its
+	 * INTBACKs as they were. */
+	if (_sgl_peripheral_complete != NULL) {
+		smpc_peripheral_intback_status_request();
+	}
 
 	/* Half the screen's width: 160.0 with 320 dots, 352.0 with 704 (system.md, MsScreenDist), the distance of a
 	 * field of view of 90 degrees, whose half's tangent is 1. //? The other widths are not measured (#257): half of

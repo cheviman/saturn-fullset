@@ -2,9 +2,9 @@
  *    Name:         cd_load_test.h
  *    Description:  The CD block and loading test's numbers (#392, #393, #394, #409): what each disc does, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_load.py. Only numbers: the script reads it too.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      01-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     21-12-2026 (0.2.1: BENCH's decoder is the packed file's, #34); 03-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -22,8 +22,8 @@
 //  - NOINIT (#394): no cd_block_init(): fopen() and fs_load() as the program's first reads;
 //  - REINIT (#409): a sound plays, scsp_sound_init(), a sample loaded, the stream updated and read through;
 //  - INITS (#409): codec_stream_init() many times, and the sound RAM it takes;
-//  - BENCH (#394): LZSA2 with and without the service, into high work RAM and VDP1 VRAM, and the CRC; only with the
-//    functions #394 added (CDL_BENCH_BUILT).
+//  - BENCH (#394): the packed file's decoder (LZ4, #34) with and without the service, into high work RAM and VDP1
+//    VRAM, and the CRC; only with the functions #394 added (CDL_BENCH_BUILT).
 #define CDL_FILTER		1
 #define CDL_SECTORS		2
 #define CDL_LOAD		3
@@ -44,8 +44,9 @@
 // What fread() takes of SECT.BIN in LOAD and NOINIT.
 #define CDL_FREAD_SIZE		10000
 
-// BIG.BIN, packed by the build (COMPRESSED): bytes of a small alphabet with short repeats, so LZSA2 unpacks it slowly,
-// as it does a game's pictures and programs (#34: 20 cycles a byte and more into high work RAM, 60 and more into VRAM).
+// BIG.BIN, packed by the build (COMPRESSED): bytes of a small alphabet with short repeats, so an LZ decoder unpacks
+// it slowly, as it does a game's pictures and programs (#34: LZ4 15 cycles a byte and more into high work RAM, 56 and
+// more into VRAM).
 // Unpacked into VDP1 VRAM it takes longer than the sound's feed lasts (464 ms) with fs_load() 0.1.0.
 #define CDL_BIG_SIZE		393216
 

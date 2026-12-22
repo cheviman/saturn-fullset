@@ -44,9 +44,26 @@ with the last release's and fails on one that isn't.
 - **libjanus: `vdp2_tvmd_vblank_get()`** (#911). Whether the VDP2 is in its vertical blank now, read from TVSTAT
   with the display on and from the V counter with it off, as the blank waits read it, so a loop can count fields
   without waiting for one.
+- **libjanus: the SMPC's peripheral ports** (#932). `smpc/port.h` reads and writes a port's pins, their directions, who
+  drives the port and its latch of the VDP2's counters. A port a program takes isn't asked for by the INTBACK.
+- **libjanus: an SMPC command sent before the next INTBACK** (#932). `smpc_smc_queue()` holds up to 4 and the
+  V-blank-in sends one a field, 300 microseconds in, as Sega's SMPC manual asks.
+- **libjanus: the INTBACK's end and its status** (#932). `smpc_peripheral_intback_t` has a `complete` callback;
+  `smpc_peripheral_intback_status_request()` asks for the SMPC's status with the peripherals, and
+  `smpc_peripheral_status_get()` gives it.
+- **libjanus: `cdfs_filelist_walk_all()`** (#932). A folder's records with its own and its parent's.
+- **libsgl: the ports, `slRequestCommand`, `Smpc_Peripheral`, `Smpc_Status` and six GFS functions** (#932): `GFS_Init`,
+  `GFS_NameToId`, `GFS_Load`, `GFS_Open`, `GFS_Close` and `GFS_GetFileSize`.
+- **SaturnRingLib on libsgl** (#932). The target `saturnringlib_sgl` makes the SGL folder SaturnRingLib's makefiles take
+  as `SGLDIR`, from our libraries; 25 of its 39 samples link and run with nothing of theirs changed.
 
 ### Changed
 
+- **The disc's `COMPRESSED` files are LZ4, no longer LZSA2** (#34), because the console's own drive loads a program
+  file fastest with it (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file is). A project's next build
+  packs its files again; a file packed by 0.1 and kept is refused by `fs_load()` and `fs_unpack()`
+  (`FS_LOAD_OTHER_FORMAT`). LZ4's files are larger (13% on a program). `bcl_lz4_decompress_service()` (`bcl/bcl.h`) is
+  `bcl_lz4_decompress()` with a call every few kilobytes, with which `fs_load()` keeps a streamed sound going as before.
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the

@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.27.1
+	Version:      0.28.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -34,6 +34,8 @@
 	              counts as interface.json has them now, DEGtoANG and CL16Look among them, #546)
 	              15-12-2026 (0.27.1: slScrMatSet's ramp in 32 bits, #541, and its center by Janus's
 	              vdp2_scrn_rotation_matrix_center_set, #825)
+	              21-12-2026 (0.28.0: the ports, slRequestCommand, the peripherals and six GFS functions, and
+	              SaturnRingLib's samples linked and booted, #932)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -52,6 +54,7 @@ hardware manuals and Janus, never from Sega's material.
 | `interface_check.c` | every structure's size and member offsets, every enumeration and every constant's value, size and signedness, asserted at compile time | `gen_interface.py`; built into the library, so every build checks the layouts |
 | `sgl_names.txt` | the SGL face's headers and its functions' and variables' names, which the build keeps out of every other library (#484) | `gen_interface.py`; read by `sdk/cmake/sgl_names_check.cmake` |
 | `include/libsgl.h` | libsgl's own notes, which SGL doesn't have: what the drawing calls wait for (#18), and Janus's `sys_crash_screen_set` for its crash screen (#364, #583) | by hand; `gen_interface.py` doesn't write or check it |
+| `srl/` | what SaturnRingLib's makefiles take from Sega's SGL folder, made of our libraries (#932): the linker script, LIBSGL.A as an ld script and the file the CPUs start in | by hand; `sdk/cmake/saturnringlib.cmake` puts the folder together |
 | `macro_check.cpp` | which field each accessor names and what the computed macros give, asserted at compile time | by hand, from `interface.json`'s sentences |
 
 A program asks for it as `LIBRARIES sgl` (`saturn_add_disc`), which adds `include/sgl/` to its include
@@ -271,6 +274,9 @@ py sdk/tests/sgl_list.py <reference>            (and --wrong)
 py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Janus; one control)
 py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers for; one control)
 py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
+py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
+py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
+py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
 The first replays scroll.md's records on the PC, register by register. The others replay
@@ -283,20 +289,46 @@ setter in slScrPosNbg2) must miss. `sgl_handover.py` runs system.md's hand-over 
 of the frame after V-blank-in, each run's registers at its end, and slTVOff and slTVOn by #250's steps. On Windows, gcc is
 WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`).
 
-## Where it stands (30-11-2026; scroll 08-12-2026)
+## SaturnRingLib on libsgl (#82, #932)
+
+SaturnRingLib's makefiles name the folder of Sega's SGL in one variable, `SGLDIR`. The target `saturnringlib_sgl` makes
+that folder from our libraries, so its sources, its flags and its makefiles stay as they are:
+
+```
+cmake --build <build> --target saturnringlib_sgl
+make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_binary
+```
+
+- `LIBSGL.A` is an ld script that names our libraries, not an archive. SaturnRingLib links with `-bcoff-sh`, SGL's own
+  format, and with it GNU ld (2.44) opens an ELF archive and takes no member of it, without a word: every name stays
+  undefined. The script sets the target back to `elf32-sh` for its libraries. They are in `LIB/janus/`, since
+  `libsgl.a` beside `LIBSGL.A` would be the same file on Windows and macOS.
+- `sdk/tests/srl_link.py` links the 25 samples whose functions are all here, each with its own makefile, and with
+  `--boot` runs their discs: 25 of 25 link and reach their main loop (Windows, 21-12-2026). Its frames are to be looked
+  at; whether they equal Sega's SGL's is #934.
+- `VDP2 - RBG0 Rotation Parameters` runs and shows only its back screen: with `K_FIX` the plane reads its coefficients
+  from the start of slMakeKtable's table, the transparent ones, and not around its middle (#947).
+- The other 14 wait for #933, #935 and #936. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
+  test makes its discs with `satdisc`.
+
+## Where it stands (21-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
-| system | 14 | 14 | slSynch's own `//?` are #257's; the frame's INTBACK is SGL's, slInitSystem's own SMPC sequence and the level-1 DMA aren't yet (#486) |
+| system | 15 | 15 | slSynch's own `//?` are #257's; the frame's INTBACK is SGL's, slInitSystem's own SMPC sequence and the level-1 DMA aren't yet (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 10 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
-| peripheral, print, sound, cd, cinepak | 67 | 0 | not written: most have no record (#250, #251, #252) |
+| peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
+| cd | 20 | 6 (GFS_Init, GFS_NameToId, GFS_Load, GFS_Open, GFS_Close, GFS_GetFileSize) | the rest is measured (cd.md, #251) and not written: #933 has the ones SaturnRingLib's samples call |
+| print | 2 | 0 | measured (print.md) and not written |
+| sound | 15 | 0 | measured (sound.md, #252) and not written (#935) |
+| cinepak | 19 | 0 | measured (cinepak.md) and not written (#936) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
-  them. SaturnRingLib's 38 samples compile against it; the 39th needs its own pre-build step.
+  them. SaturnRingLib's 39 samples compile against it, and 25 link and reach their main loop (below).
 - The functions come module by module, from `spec/sgl/<module>.md`:
   - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. On the native, `py
     sdk/tests/sgl_math.py <reference>` gives 23 of math.md's 30 cases word for word (the stack, get, load,
@@ -507,5 +539,17 @@ WSL's, or `--cc` takes Visual Studio's clang (`VC/Tools/Llvm/x64/bin/clang.exe`)
     model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
     buffers (21 lines).
-  - The other modules aren't written: peripheral, print, sound, cd and cinepak. Most of their functions have no
-    record (#250, #251, #252).
+  - **peripheral** (`smpc.c`, `peripheral.c`, #932): the ten port functions are Janus's `smpc/port.h`, and
+    slRequestCommand its `smpc_smc_queue` (before the next frame's INTBACK) or `smpc_smc_send` (after
+    slIntBackCancel). What is SGL's here is when a call is refused: the directions and the selects while the INTBACK
+    goes on, SMPC_WAIT too. `Smpc_Peripheral` and `Smpc_Status` are filled at the end of each INTBACK
+    (`smpc_peripheral_intback_t`'s `complete`), and only a program that reads one links the code. `py
+    sdk/tests/sgl_smpc.py <reference>` makes records/smpc_ports.txt's calls on the native and finds each one's
+    register accesses, return and following COMREG writes as the record has them, 330 of 330, then reads two pads, a
+    multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
+    must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
+  - **cd** (`gfs.c`, #932): the folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come by
+    its `cd_block_sectors_read`; the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
+    <reference>` prints records/gfs.txt's and gfs2.txt's lines for these six functions on a disc of the same files, 103 of
+    103 equal; its six controls must fail. SGL's exception: a file closed twice counts twice.
+  - print, sound and cinepak aren't written.

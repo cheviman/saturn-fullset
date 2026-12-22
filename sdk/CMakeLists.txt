@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.5
+# Version:      0.2.6
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
+# Modified:     21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
+#               21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
 #               17-12-2026 (0.2.4: the 3D tech demo, #666, and EMBER TIDE, #664),
 #               16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
 #               15-12-2026 (0.2.2: an install before the build says what to build, #816),
@@ -104,6 +105,7 @@ endif()
 set(SATURN_IP_SX "${LIBJANUS_DIR}/libjanus/ip/ip.sx")
 set(SATURN_IP_DIR "${LIBYAUL_IP_DIR}")
 include(cmake/saturn.cmake)
+include(cmake/saturnringlib.cmake)
 
 option(SATURN_BUILD_SAMPLES "Build the samples" ON)
 if(SATURN_BUILD_SAMPLES)

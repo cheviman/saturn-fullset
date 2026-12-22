@@ -2013,14 +2013,38 @@ read_variable_length(const BYTE** ip, const BYTE* ilimit,
     return length;
 }
 
-/*! LZ4_decompress_generic() :
+/*
+ * ALTERED for Janus (Sebastian Toyos, 21-12-2026, #34): LZ4_decompress_generic()'s body, as it was, is
+ * LZ4_decompress_generic_service()'s, which also takes a service and a step, as LZSA2's block decoder does (#394), so
+ * a program can keep a sound that plays from the disc going while a block is unpacked (fs_load()). The service is
+ * called before a sequence once the output is step bytes or more past the last call, and every step bytes inside a
+ * longer copy: LZ4 sets no limit to a match's or a literal run's length, and a file of zeros is one match. With a
+ * service the safe loop decodes the whole block. LZ4_decompress_generic() passes none, the checks are compiled out,
+ * and every function of LZ4's is the reference's code.
+ */
+
+/* LZ4_wildCopy8() in pieces of nStep bytes, a multiple of 8, with the service between them. */
+LZ4_FORCE_INLINE void
+LZ4_wildCopy8_service(BYTE* d, const BYTE* s, BYTE* const e, void (*pService)(void), size_t const nStep)
+{
+    if (pService != NULL) {
+        while (d < e && (size_t)(e - d) > nStep) {
+            LZ4_wildCopy8(d, s, d + nStep);
+            d += nStep; s += nStep;
+            pService();
+        }
+    }
+    LZ4_wildCopy8(d, s, e);
+}
+
+/*! LZ4_decompress_generic_service() :
  *  This generic decompression function covers all use cases.
  *  It shall be instantiated several times, using different sets of directives.
  *  Note that it is important for performance that this function really get inlined,
  *  in order to remove useless branches during compilation optimization.
  */
 LZ4_FORCE_INLINE int
-LZ4_decompress_generic(
+LZ4_decompress_generic_service(
                  const char* const src,
                  char* const dst,
                  int srcSize,
@@ -2030,7 +2054,9 @@ LZ4_decompress_generic(
                  dict_directive dict,                 /* noDict, withPrefix64k, usingExtDict */
                  const BYTE* const lowPrefix,  /* always <= dst, == dst when no prefix */
                  const BYTE* const dictStart,  /* only if dict==usingExtDict */
-                 const size_t dictSize         /* note : = 0 if noDict */
+                 const size_t dictSize,        /* note : = 0 if noDict */
+                 void (*pService)(void),       /* called as it unpacks, or NULL (#34) */
+                 const size_t nServiceStep     /* the output between two calls: a multiple of 8, not 0 */
                  )
 {
     if ((src == NULL) || (outputSize < 0)) { return -1; }
@@ -2041,6 +2067,7 @@ LZ4_decompress_generic(
         BYTE* op = (BYTE*) dst;
         BYTE* const oend = op + outputSize;
         BYTE* cpy;
+        const BYTE* serviced = op;   /* the output at the service's last call */
 
         const BYTE* const dictEnd = (dictStart == NULL) ? NULL : dictStart + dictSize;
 
@@ -2073,7 +2100,7 @@ LZ4_decompress_generic(
      * where copying reliably 32-bytes is preferable to an unpredictable branch.
      * note : fast loop may show a regression for some client arm chips. */
 #if LZ4_FAST_DEC_LOOP
-        if ((oend - op) < FASTLOOP_SAFE_DISTANCE) {
+        if ((pService != NULL) || ((oend - op) < FASTLOOP_SAFE_DISTANCE)) {
             DEBUGLOG(6, "move to safe decode loop");
             goto safe_decode;
         }
@@ -2213,6 +2240,10 @@ LZ4_decompress_generic(
         /* Main Loop : decode remaining sequences where output < FASTLOOP_SAFE_DISTANCE */
         DEBUGLOG(6, "using safe decode loop");
         while (1) {
+            if ((pService != NULL) && ((size_t)(op - serviced) >= nServiceStep)) {
+                pService();
+                serviced = op;
+            }
             assert(ip < iend);
             token = *ip++;
             length = token >> ML_BITS;  /* literal length */
@@ -2317,6 +2348,15 @@ LZ4_decompress_generic(
                         goto _output_error;
                     }
                 }
+                if (pService != NULL) {
+                    /* A file that doesn't compress is this one run. In pieces from the start: right in place too, where
+                     * the input is past the output. */
+                    while (length > nServiceStep) {
+                        LZ4_memmove(op, ip, nServiceStep);
+                        ip += nServiceStep; op += nServiceStep; length -= nServiceStep;
+                        pService();
+                    }
+                }
                 LZ4_memmove(op, ip, length);  /* supports overlapping memory regions, for in-place decompression scenarios */
                 ip += length;
                 op += length;
@@ -2329,7 +2369,7 @@ LZ4_decompress_generic(
                     break;
                 }
             } else {
-                LZ4_wildCopy8(op, ip, cpy);   /* can overwrite up to 8 bytes beyond cpy */
+                LZ4_wildCopy8_service(op, ip, cpy, pService, nServiceStep);   /* can overwrite up to 8 bytes beyond cpy */
                 ip += length; op = cpy;
             }
 
@@ -2422,14 +2462,14 @@ LZ4_decompress_generic(
                 BYTE* const oCopyLimit = oend - (WILDCOPYLENGTH-1);
                 if (cpy > oend-LASTLITERALS) { goto _output_error; } /* Error : last LASTLITERALS bytes must be literals (uncompressed) */
                 if (op < oCopyLimit) {
-                    LZ4_wildCopy8(op, match, oCopyLimit);
+                    LZ4_wildCopy8_service(op, match, oCopyLimit, pService, nServiceStep);
                     match += oCopyLimit - op;
                     op = oCopyLimit;
                 }
                 while (op < cpy) { *op++ = *match++; }
             } else {
                 LZ4_memcpy(op, match, 8);
-                if (length > 16) { LZ4_wildCopy8(op+8, match+8, cpy); }
+                if (length > 16) { LZ4_wildCopy8_service(op+8, match+8, cpy, pService, nServiceStep); }
             }
             op = cpy;   /* wildcopy correction */
         }
@@ -2444,8 +2484,31 @@ LZ4_decompress_generic(
     }
 }
 
+/* The reference's function, for the API functions below: no service. */
+LZ4_FORCE_INLINE int
+LZ4_decompress_generic(const char* const src, char* const dst, int srcSize, int outputSize,
+                 earlyEnd_directive partialDecoding, dict_directive dict,
+                 const BYTE* const lowPrefix, const BYTE* const dictStart, const size_t dictSize)
+{
+    return LZ4_decompress_generic_service(src, dst, srcSize, outputSize, partialDecoding, dict, lowPrefix, dictStart,
+                                  dictSize, NULL, 8);
+}
+
 
 /*===== Instantiate the API decoding functions. =====*/
+
+/* Janus's (#34): LZ4_decompress_safe() with a service called every serviceStep bytes of output or so. The step is
+ * rounded down to a multiple of 8, the copies' unit, and to no less than 8. */
+LZ4_FORCE_O2
+int LZ4_decompress_safe_service(const char* source, char* dest, int compressedSize, int maxDecompressedSize,
+                                void (*service)(void), unsigned int serviceStep)
+{
+    size_t const step = (serviceStep < 8) ? 8 : (size_t)(serviceStep & ~7U);
+
+    return LZ4_decompress_generic_service(source, dest, compressedSize, maxDecompressedSize,
+                                  decode_full_block, noDict,
+                                  (BYTE*)dest, NULL, 0, service, step);
+}
 
 LZ4_FORCE_O2
 int LZ4_decompress_safe(const char* source, char* dest, int compressedSize, int maxDecompressedSize)

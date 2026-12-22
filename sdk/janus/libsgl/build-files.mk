@@ -2,12 +2,15 @@
 
 LIB_SRCS:= \
 	event.c \
+	gfs.c \
 	interface_check.c \
 	list.c \
 	math.c \
+	peripheral.c \
 	perspective.c \
 	polygon.c \
 	scroll.c \
+	smpc.c \
 	sprite.c \
 	start.c \
 	system.c \

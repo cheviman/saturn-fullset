@@ -1,9 +1,10 @@
 /*
  *    Name:         sgl-layout.sx
  *    Description:  SGL's system area's start as a link-time symbol (#552), from sgl_layout.h, for sgl.x's check
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      14-12-2026
  *    Modified:     14-12-2026
+ *                  21-12-2026 (0.2.0: Janus's heap's end, #932)
  *    Author:       Sebastian Toyos
  *
  *    060FB800H is written once, in sgl_layout.h (SGL_SYSTEM_START, spec/sgl/system.md, "The memory map"). Its other
@@ -18,3 +19,8 @@
 
 .global ___janus_sgl_system_start
 .set ___janus_sgl_system_start, SGL_SYSTEM_START
+
+/* Where Janus's heap ends, start.c's heap_end: the system area's start. Weak, for a link that keeps part of the room
+ * for a heap of its own to give a lower one (SaturnRingLib's, srl/sgl.linker, #932). */
+.weak ___janus_sgl_heap_end
+.set ___janus_sgl_heap_end, SGL_SYSTEM_START

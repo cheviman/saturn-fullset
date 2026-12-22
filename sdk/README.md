@@ -3591,6 +3591,18 @@ ask for the option. libsgl asks for it with slIntFunction's function set, and se
 python3 sdk/tests/intback_after.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+A program that wants a command sent in the INTBACK's own order asks for it with `smpc_smc_queue` (`smpc/smc.h`, #932): up
+to 4 wait, and the VBLANK-IN handler sends one a field, 300 us in, and then that field's INTBACK (ST-169-R1 pp. 17 and
+18). The ports are `smpc/port.h` (#932): a port's seven pins, their directions, who drives it and its latch of the
+VDP2's counters. A port the program took is asked for in 0-byte mode, so the INTBACK leaves it alone. What an INTBACK
+brought is whole when `smpc_peripheral_intback_t`'s `complete` is called, with the SMPC's status too after
+`smpc_peripheral_intback_status_request`. libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are
+these, and [`tests/sgl_smpc`](tests/sgl_smpc) checks them through it, each register access against the record.
+
+```
+python3 sdk/tests/sgl_smpc.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+```
+
 A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
 and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF busy and skips that field's INTBACK.
 The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept
@@ -3691,9 +3703,10 @@ loads it with one call, `fs_load(path, destination, destination_size, &size)` (l
 `COMPRESSED` files links libbcl by itself). It finds the file with `cdfs_path_find`, reads it whole with
 `cd_block_sectors_read` (the CD block initialized first, `cd_block_init()`) into a buffer of `malloc`'s, checks it
 and unpacks it into the destination, writing nothing past `destination_size`; `fs_load_size(path, &size)` reads
-only the header, so a program can allocate the destination first. The format is LZSA2, provisionally (the
-console's run decides, `docs/decisions.md`), and it is named in one line, `FS_PACK_FORMAT` in libbcl's
-`fs_pack.h`, which satpack and `fs_load` both follow. A packed file is a 16-byte header (`fs_pack.h`: "SPK", the
+only the header, so a program can allocate the destination first. The format is LZ4, which loads
+a program file fastest on the console's own drive (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file
+is; `docs/decisions.md`), and it is named in one line, `FS_PACK_FORMAT` in libbcl's `fs_pack.h`, which satpack and
+`fs_load` both follow. A packed file is a 16-byte header (`fs_pack.h`: "SPK", the
 version, the format, the stream's CRC-8, the size unpacked and the stream's size) and the stream. Every status has
 a name (`fs_load_status_name`): `FS_LOAD_NOT_FOUND`, `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY`,
 `FS_LOAD_NOT_PACKED` (a file without the header: `fs_load` loads only packed files, so a damaged header can't pass
@@ -3705,7 +3718,8 @@ work RAM: load there and copy. The check, [`tests/fs_load`](tests/fs_load): a di
 same file as it is on the disc, byte for byte and by its CRC, with 64 guard bytes after it, and asks
 `fs_load_size`; the controls are a file whose header says one byte more and one a byte longer than its header says
 (`FS_LOAD_SIZE_MISMATCH`), one byte of the stream inverted (`FS_LOAD_BROKEN`), a destination one byte short, a file
-not packed and a path the disc doesn't have, each of which must give its named status:
+not packed, a path the disc doesn't have and a file packed as LZSA2 (`FS_LOAD_OTHER_FORMAT`), each of which must give
+its named status; and every packed file on the disc must say LZ4 in its header:
 
 ```
 python3 sdk/tests/fs_load.py build/sdk
