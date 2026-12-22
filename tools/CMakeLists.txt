@@ -1,12 +1,12 @@
 # Name:         CMakeLists.txt
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
-#               program's symbol table for its crash screen), janus (the SDK's command line) and
-#               satpack (a file compressed for the disc); and the disc image's sources installed for a
+#               program's symbol table for its crash screen), janus (the SDK's command line),
+#               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
 #               host program (#918).
-# Version:      0.6.1
+# Version:      0.7.0
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.6.1: satasset's rate.c, #974);
+# Modified:     22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
 #               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
 #               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
 #               29-11-2026

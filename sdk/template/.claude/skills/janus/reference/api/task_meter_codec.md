@@ -2,15 +2,15 @@
 	Name:         task_meter_codec.md
 	Description:  libtask, libmeter and libcodec's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     22-12-2026
 	Author:       Sebastian Toyos
 -->
 
 # libtask, libmeter and libcodec: the calls
 
-From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/stream.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/stream.h`, `codec/video.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Task List — Storage & Setup
@@ -153,3 +153,20 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `codec_stream_state_get()` — returns the current state.
 - `codec_stream_stats_get(stats)` — copies the play's figures (136 bytes).
 - `codec_stream_feed_get()` — returns the feed for read-only access to samples in sound RAM.
+
+## Video — the Saturn's own codec (`codec/video.h`, #50)
+
+A file `satvideo` makes (`saturn_video_file` in the build): chunks of frames and their QOA sound, each on a sector.
+
+- `codec_video_info_t`, `codec_video_chunk_t`, `codec_video_decoder_t` (12 KB), `codec_video_frame_t`.
+- `codec_video_info_get(header, size, info)` — reads the file's first sector; 0 or `CODEC_VIDEO_ERROR`.
+- `codec_video_chunk_get(data, size, chunk)` — a chunk's frames, sound and the next chunk's sectors.
+- `codec_video_decoder_init(decoder, info)` — once, before the first frame, a key frame.
+- `codec_video_frame_begin(decoder, data, size, frame)` — a frame's codebooks and palette; returns its bytes.
+- `codec_video_half_decode(decoder, frame, half, current, previous)` — a half of the frame: one for each SH-2.
+- `CODEC_VIDEO_BUFFER_SIZE(width, height, format)`, `CODEC_VIDEO_PIXEL_SIZE(format)` — the two frames' room.
+- `CODEC_VIDEO_PALETTE_256`, `CODEC_VIDEO_RGB555`, `CODEC_VIDEO_FLAG_KEY`, `CODEC_VIDEO_FLAG_PALETTE`.
+- `CODEC_VIDEO_SECTOR`, `CODEC_VIDEO_ALIGN`, `CODEC_VIDEO_BLOCK`, `CODEC_VIDEO_ENTRIES`, `CODEC_VIDEO_HALVES`,
+  `CODEC_VIDEO_WIDTH_MAX`, `CODEC_VIDEO_HEIGHT_MAX`, `CODEC_VIDEO_VERSION`, `CODEC_VIDEO_HEADER_SIZE`,
+  `CODEC_VIDEO_CHUNK_SIZE`, `CODEC_VIDEO_FRAME_SIZE`, `CODEC_VIDEO_ERROR`.
+

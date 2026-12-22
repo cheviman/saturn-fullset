@@ -96,7 +96,7 @@ The short version; [reference/debugging.md](reference/debugging.md) has every to
   `drawSprite`, `drawText`), input by button or action, sounds, music, tile maps, cameras, scenes. Start here.
 - **Middle: liblayer2d** (2D: VDP1 lists, sprites, scroll and rotation planes, fades, windows, text),
   **libmic3d** (3D: models, camera, lights, both SH-2s), **gamemath** (fixed point, vectors, matrices, trig, in
-  libjanus), **libtask** (a frame's task list), **libcodec** (QOA sound, streams), **libmeter** (frame time).
+  libjanus), **libtask** (a frame's task list), **libcodec** (QOA sound, streams, video), **libmeter** (frame time).
 - **Low: libjanus** (`#include <janus.h>`): each chip's registers and the system — VDP1, VDP2, SCU and its DMA
   and DSP, SMPC and the pads, SCSP and the sound driver, the CD block and files, both SH-2s and their jobs,
   memory zones, saving, the log, the crash screen.
