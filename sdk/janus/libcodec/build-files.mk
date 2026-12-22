@@ -3,11 +3,13 @@
 LIB_SRCS:= \
 	qoa.c \
 	qoa_sh2.sx \
-	stream.c
+	stream.c \
+	video.c
 
 INSTALL_HEADER_FILES:= \
 	./:qoa.h:./codec/ \
-	./:stream.h:./codec/
+	./:stream.h:./codec/ \
+	./:video.h:./codec/
 
 USER_FILES:= \
 	build/build.codec.mk
