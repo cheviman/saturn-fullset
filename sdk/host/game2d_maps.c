@@ -3,9 +3,9 @@
  *    Description:  libgame2d's tile maps, windows and rotation map on the PC (#27): each call checks its arguments
  *                  as the Saturn's does (libgame2d's tile_map.c, screen_window.c and rotation_map.c) and writes its
  *                  line of the trace; getTile reads the map, and nothing is drawn
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.1.1: a mosaic's size is every map's that has one, #859)
  *    Author:       Sebastian Toyos
  */
 
@@ -143,9 +143,11 @@ setTileMapMosaic(TileMap map, int size)
 	GAME2D_READY("setTileMapMosaic");
 	_check(map);
 	assert((size >= 1) && (size <= MOSAIC_MAX) && "setTileMapMosaic: a size past 1..16 (MZCTL)");
-	for (int i = 0; i < _count; i++) {
-		assert(((i == map.index) || (size == 1) || (_mosaic[i] <= 1) || (_mosaic[i] == size)) &&
-		    "setTileMapMosaic: another map has a mosaic of another size, and the VDP2 has one for all (MZCTL)");
+	// The size is every map's that has one (#859), as the Saturn's.
+	for (int i = 0; (size > 1) && (i < (int)_count); i++) {
+		if (_mosaic[i] > 1) {
+			_mosaic[i] = size;
+		}
 	}
 
 	_mosaic[map.index] = size;

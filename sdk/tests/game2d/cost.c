@@ -2,9 +2,9 @@
  *    Name:         cost.c
  *    Description:  What libgame2d's calls cost the master SH-2 (#46): each one timed with the free-running timer, for
  *                  game2d.h. cost.py reads the results. The first row is a loop whose cycles are known, the control.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     04-12-2026
+ *    Modified:     21-12-2026 (0.2.2: drawTriangle and drawQuad, #872), 04-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -89,6 +89,8 @@ static void _nothing(void) { __asm__ volatile (""); }
 static void _rectangle(void) { drawRectangle(10, 10, 100, 50, COLOR_RED); }
 static void _rectangle_off(void) { drawRectangle(400, 10, 100, 50, COLOR_RED); }
 static void _line(void) { drawLine(0, 0, 100, 90, COLOR_RED); }
+static void _triangle(void) { drawTriangle(40, 20, 20, 60, 60, 60, COLOR_RED); }
+static void _quad(void) { drawQuad(100, 90, 130, 115, 100, 140, 70, 115, COLOR_RED); }
 static void _circle_0(void) { drawCircle(160, 112, 0, COLOR_RED); }
 static void _circle_4(void) { drawCircle(160, 112, 4, COLOR_RED); }
 static void _circle_8(void) { drawCircle(160, 112, 8, COLOR_RED); }
@@ -177,7 +179,9 @@ static const row_t _rows[] = {
 	{ _sound, 4 },
 	{ _sound_playing, 32 },
 	{ _text_left, 8 },
-	{ _text_right, 8 }
+	{ _text_right, 8 },
+	{ _triangle, 32 },
+	{ _quad, 32 },
 };
 
 #define ROWS (sizeof(_rows) / sizeof(_rows[0]))

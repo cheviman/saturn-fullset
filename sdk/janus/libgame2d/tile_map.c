@@ -2,9 +2,10 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.7.1
+ *    Version:      0.7.2
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.7.1: getTile by shifts, #929);
+ *    Modified:     21-12-2026 (0.7.2: a mosaic's size is every map's that has one, #859);
+ *                  21-12-2026 (0.7.1: getTile by shifts, #929);
  *                  12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
  *
@@ -445,11 +446,13 @@ setTileMapMosaic(TileMap map, int size)
 	_check(map);
 	assert((size >= 1) && (size <= MOSAIC_MAX) && "setTileMapMosaic: a size past 1..16 (MZCTL)");
 
-	for (uint32_t i = 0; i < _count; i++) {
-		assert(((i == (uint32_t)map.index) || (size == 1) || (_mosaic[i] <= 1) || (_mosaic[i] == size)) &&
-		    "setTileMapMosaic: another map has a mosaic of another size, and the VDP2 has one for all (MZCTL)");
-	}
 	_mosaic[map.index] = (uint8_t)size;
+	// The VDP2 has one size for all its screens (MZCTL, p. 118): the new one is the other maps' too (#859).
+	for (uint32_t i = 0; (size > 1) && (i < _count); i++) {
+		if (_mosaic[i] > 1) {
+			_mosaic[i] = (uint8_t)size;
+		}
+	}
 	_mosaic_set();
 }
 

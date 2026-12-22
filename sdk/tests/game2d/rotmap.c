@@ -4,15 +4,18 @@
  *                  floor (drawRotationFloor), under a tile map whose top band covers it, which libgame2d places in
  *                  VRAM-B beside it. rotmap.py works each dot out from rotation_plane.h's formula and reads the
  *                  frame, and the native's --vdp2-reads for a screen left without its reads.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      12-12-2026
- *    Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+ *    Modified:     21-12-2026 (0.2.0: FAR, #862);
+ *                  16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
  *                  12-12-2026
  *    Author:       Sebastian Toyos
  *
  *    FIELD 1 runs it with setFrameSync(FRAME_SYNC_FIELD); FLOOR 1 draws the floor. The controls: CONTROL 1 marks
  *    VRAM-B1 as RBG0's pattern names behind the library's back (RAMCTL RDBS1B, p. 149), the bank of the band's pattern
  *    names, which --vdp2-reads must report; CONTROL 2 turns the map 2 degrees more, which the frame check must see.
+ *    FAR 1 starts the map's point past the 8192 dots the table's shift holds (Figure 6.2, p. 154) and lets it drift one
+ *    whole map a frame, across and up (#862): the picture is the same in every frame.
  *    HIDE 1 draws the map only in the first HIDE_AFTER frames: RBG0 must then leave the screen, as a tile map does.
  */
 
@@ -40,6 +43,10 @@
 #define CONTROL		0
 #endif
 
+#ifndef FAR
+#define FAR		0
+#endif
+
 // rotmap.py names the same numbers.
 #define BACK		COLOR_RGB(2, 4, 6)
 #define VIEW_X		256
@@ -51,6 +58,8 @@
 // HIDE's frames with the map: the disc's program starts near frame 855 of the emulator's 1580 (an SDK disc's boot),
 // so 120 game frames, two fields each at most, end well before the frame rotmap.py reads.
 #define HIDE_AFTER	120U
+// FAR's point: these many whole maps past the one the others show, and one more a frame.
+#define FAR_MAPS	17
 #define FLOOR_X		256
 #define FLOOR_Y		256
 #define FLOOR_HEADING	(GAME_TURN / 8)
@@ -82,12 +91,18 @@ main(void)
 	}
 
 	for (;;) {
+		const int maps = FAR ? (FAR_MAPS + (int)getFrameCount()) : 0;
+		const int far_x = maps * checker_screen.width;
+		const int far_y = -maps * checker_screen.height;
+
 		if (HIDE && (getFrameCount() >= HIDE_AFTER)) {
 			// The map is not drawn: RBG0 must be off in this frame.
 		} else if (FLOOR) {
-			drawRotationFloor(checker_screen, FLOOR_X, FLOOR_Y, FLOOR_HEADING, FLOOR_HEIGHT, FLOOR_HORIZON);
+			drawRotationFloor(checker_screen, FLOOR_X + far_x, FLOOR_Y + far_y, FLOOR_HEADING, FLOOR_HEIGHT,
+			    FLOOR_HORIZON);
 		} else {
-			drawRotationMap(checker_screen, VIEW_X, VIEW_Y, ANGLE + ((CONTROL == 2) ? ANGLE_MORE : 0), SCALE);
+			drawRotationMap(checker_screen, VIEW_X + far_x, VIEW_Y + far_y,
+			    ANGLE + ((CONTROL == 2) ? ANGLE_MORE : 0), SCALE);
 		}
 		drawTileMap(band_layer, 0, 0);
 		endFrame();

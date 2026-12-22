@@ -32,6 +32,8 @@ with the last release's and fails on one that isn't.
   `cd_block_on()` hold and start the block, and `cd_block_cdda_play()` takes an audio CD's track 1.
 - **liblayer2d: a cache of VDP1 textures of any size** (#904). `texture_cache.h` keeps the textures a game streams in
   a region of VDP1 VRAM, by the program's own key, and evicts the oldest that no frame in flight uses.
+- **libgame2d: `drawTriangle()` and `drawQuad()`** (#872). A filled triangle or quadrangle for one VDP1 command, in
+  the camera and cut by the screen as `drawLine()`.
 - **libjanus: the VDP1's frame buffer change held for the VDP2 commit** (#906).
   `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)` makes the variable mode (`vdp1_sync_interval_set(-1)`) show a
   synced list from the V-blank-in that applies the program's next `vdp2_sync()`, so below 60 frames a second a
@@ -92,6 +94,14 @@ with the last release's and fails on one that isn't.
   library's folder (`mic3d`, `layer2d`, `tga`...) is given with `-idirafter`, so a program's `types.h`, `config.h` or
   `text.h` is the one its `#include` finds. A program that counted on finding the library's in place of its own writes
   `<mic3d/types.h>`. A program on `sgl` alone no longer sees the headers of the two libraries linked behind it.
+- **libgame2d: `setTileMapMosaic()` over 1 is the size of every map that has a mosaic** (#859). A second size stopped
+  the program while another map had one, so two maps couldn't shrink theirs together. 1 takes it off its map alone.
+- **libgame2d: `drawRotationMap()` and `drawRotationFloor()` take any point** (#862). One past 8191 dots stopped the
+  program; it is now taken inside the map, which repeats.
+- **liblayer2d: a scroll plane jumps by whole maps without writing it again** (#861). `plane_scroll_set()` writes only
+  the tiles that differ from those the page holds.
+- **libjanus: `bup_init()` and `save_init()` leave the SCI as the program had it** (#967). The BIOS's library took it, and
+  no `printf`, log or crash text came out afterwards.
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the

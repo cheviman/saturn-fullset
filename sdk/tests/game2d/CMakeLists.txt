@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.3.10
+# Version:      0.4.0
 # Created:      30-11-2026
-# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -207,7 +207,9 @@ foreach(_control IN ITEMS "game2d_lines|FIELD=1" "game2d_lines_list|FIELD=0" "ga
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/lines_map.png" FORMAT tile4)
 endforeach()
-foreach(_control IN ITEMS "game2d_mosaic|SIZE=4" "game2d_mosaic_control|SIZE=3")
+# game2d_mosaic_first and _second shrink one over two maps (#859).
+foreach(_control IN ITEMS "game2d_mosaic|SIZE=4" "game2d_mosaic_control|SIZE=3" "game2d_mosaic_first|SHOWN=0"
+		"game2d_mosaic_second|SHOWN=1")
 	string(REPLACE "|" ";" _pair "${_control}")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)
@@ -245,10 +247,11 @@ endforeach()
 
 # The rotation map (rotmap.c, #720), which rotmap.py reads: turned in both syncs, as a floor, and its controls, VRAM-B1
 # marked RBG0's (for --vdp2-reads) and the map turned 2 degrees more (for the frame); and the map drawn only at first, in
-# both syncs, whose frame must have no RBG0. The definitions of a disc are separated by commas.
+# both syncs, whose frame must have no RBG0; and its point drifting past 8192 dots (#862). The
+# definitions of a disc are separated by commas.
 foreach(_control IN ITEMS "game2d_rotmap|CONTROL=0" "game2d_rotmap_field|FIELD=1" "game2d_rotmap_floor|FLOOR=1"
 		"game2d_rotmap_reads|CONTROL=1" "game2d_rotmap_turn|CONTROL=2" "game2d_rotmap_hide|HIDE=1"
-		"game2d_rotmap_hide_field|FIELD=1,HIDE=1")
+		"game2d_rotmap_hide_field|FIELD=1,HIDE=1" "game2d_rotmap_far|FAR=1" "game2d_rotmap_far_floor|FAR=1,FLOOR=1")
 	string(REPLACE "|" ";" _pair "${_control}")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)
@@ -258,3 +261,16 @@ foreach(_control IN ITEMS "game2d_rotmap|CONTROL=0" "game2d_rotmap_field|FIELD=1
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/checker.png" FORMAT tile4)
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/band.png" FORMAT tile4)
 endforeach()
+
+# drawTriangle and drawQuad (polygon.c, #872), which polygon.py reads; the same corners through liblayer2d, whose frame
+# must be the same, and the control, a corner moved 4 dots.
+foreach(_control IN ITEMS "game2d_polygon|CONTROL=0" "game2d_polygon_direct|DIRECT=1" "game2d_polygon_control|CONTROL=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES polygon.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D POLYGON")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+
+# A high score kept in backup memory as game2d.h says a game saves (save.c, #858), which save_game.py runs three times.
+saturn_add_disc(game2d_save SOURCES save.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D SAVE")

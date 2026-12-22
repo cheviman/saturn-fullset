@@ -2,9 +2,9 @@
  *    Name:         game2d_draw.c
  *    Description:  libgame2d's drawing on the PC (#27): each call checks its arguments as the Saturn's does
  *                  (libgame2d's shapes.c, text.c and sprite.c) and writes its line of the trace; nothing is drawn
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.1.1: drawTriangle and drawQuad, #872)
  *    Author:       Sebastian Toyos
  */
 
@@ -127,6 +127,57 @@ drawLine(int x0, int y0, int x1, int y1, Color color)
 	    ((left >= VERTEX_MIN) && (right <= VERTEX_MAX) && (top >= VERTEX_MIN) && (bottom <= VERTEX_MAX))) &&
 	    "drawLine: an end outside -1024..1023 of the screen");
 	host_trace("drawLine %d %d %d %d %04x", x0, y0, x1, y1, color);
+}
+
+// drawTriangle's and drawQuad's corners, as shapes.c's _polygon_add checks them.
+static void
+_polygon_check(const int *corners, int count)
+{
+	int left = corners[0] - __game2d.camera.x;
+	int top = corners[1] - __game2d.camera.y;
+	int right = left;
+	int bottom = top;
+
+	for (int i = 1; i < count; i++) {
+		const int x = corners[2 * i] - __game2d.camera.x;
+		const int y = corners[(2 * i) + 1] - __game2d.camera.y;
+
+		left = _min(left, x);
+		top = _min(top, y);
+		right = _max(right, x);
+		bottom = _max(bottom, y);
+	}
+
+	assert((!_visible(left, top, right - left + 1, bottom - top + 1) ||
+	    ((left >= VERTEX_MIN) && (right <= VERTEX_MAX) && (top >= VERTEX_MIN) && (bottom <= VERTEX_MAX))) &&
+	    "drawTriangle, drawQuad: a corner outside -1024..1023 of the screen");
+}
+
+void
+drawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Color color)
+{
+	GAME2D_READY("drawTriangle");
+	_color_check(color);
+
+	const int corners[] = { x0, y0, x1, y1, x2, y2 };
+
+	_polygon_check(corners, 3);
+	host_trace("drawTriangle %d %d %d %d %d %d %04x", x0 - __game2d.camera.x, y0 - __game2d.camera.y,
+	    x1 - __game2d.camera.x, y1 - __game2d.camera.y, x2 - __game2d.camera.x, y2 - __game2d.camera.y, color);
+}
+
+void
+drawQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Color color)
+{
+	GAME2D_READY("drawQuad");
+	_color_check(color);
+
+	const int corners[] = { x0, y0, x1, y1, x2, y2, x3, y3 };
+
+	_polygon_check(corners, 4);
+	host_trace("drawQuad %d %d %d %d %d %d %d %d %04x", x0 - __game2d.camera.x, y0 - __game2d.camera.y,
+	    x1 - __game2d.camera.x, y1 - __game2d.camera.y, x2 - __game2d.camera.x, y2 - __game2d.camera.y,
+	    x3 - __game2d.camera.x, y3 - __game2d.camera.y, color);
 }
 
 void

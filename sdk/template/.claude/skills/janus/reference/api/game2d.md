@@ -48,6 +48,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Shapes
 - `drawRectangle(int x, int y, int width, int height, Color color)` — filled rectangle; VDP1 polygon. 1 command, w×h dots, ~500 cycles. 0 width/height draws nothing.
 - `drawLine(int x0, int y0, int x1, int y1, Color color)` — 1-dot line; VDP1 line. 1 command, ~500 cycles. Ends outside −1024..1023 assert unless fully off-screen.
+- `drawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Color color)`, `drawQuad(…, int x3, int y3, Color color)` — filled; VDP1 polygon, corners in order round it. 1 command, ~360 cycles. Corners outside −1024..1023 assert unless fully off-screen.
 - `drawCircle(int x, int y, int radius, Color color)` — filled circle; VDP1 polygons (level/upright edges). 1–131 commands, ~600–61,300 cycles. Radius > `GAME_RADIUS_MAX` asserts.
 
 ## Text

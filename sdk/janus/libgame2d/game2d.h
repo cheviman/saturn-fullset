@@ -4,9 +4,11 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.8.6
+ *    Version:      0.9.0
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.8.6: the costs of the calls that draw, #929; 0.8.5: the erase's rows are Janus's
+ *    Modified:     21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
+ *                  every map's that has one, #859; the rotation map's point anywhere, #862);
+ *                  21-12-2026 (0.8.6: the costs of the calls that draw, #929; 0.8.5: the erase's rows are Janus's
  *                  vdp1_sync_erase_rows_get, 179 on NTSC, #924);
  *                  18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
  *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867; an example for
@@ -67,6 +69,29 @@
  *    vdp1_sync_render_set, as endFrame is their caller, nor plane_layer_set beside this layer's tile maps. The
  *    memories are shared through the same allocators (sprite_vram, scsp.h's sound RAM), but for what each part of
  *    this header says it takes.
+ *
+ *    What a game keeps when the power goes, a high score or its progress, goes to the console's backup memory
+ *    through libjanus's save.h, beside this layer: no chip a game draws or sounds with is touched (#858). save_init
+ *    once after initGame, save_read before the first frame, save_write when there is something new, which takes the
+ *    CPU for several frames, so between two scenes and not in play:
+ *
+ *        #include <save.h>
+ *
+ *        static save_work_t save_work; // the BIOS library's memory: a static, it stays its own
+ *        static uint32_t high_score;
+ *
+ *        save_init(&save_work);
+ *        if (save_read(SAVE_DEVICE_INTERNAL, "MYGAME_HI", &high_score, sizeof(high_score), NULL) != SAVE_OK) {
+ *            high_score = 0; // none yet, or a memory nobody formatted
+ *        }
+ *        ...
+ *        if (score > high_score) {
+ *            high_score = score;
+ *            save_write(SAVE_DEVICE_INTERNAL, "MYGAME_HI", "HIGH SCORE", BUP_LANG_ENGLISH, &high_score,
+ *                sizeof(high_score), true);
+ *        }
+ *
+ *    A game that can't save goes on: save_write's status says why (save.h), and save_status_string its words.
  *
  *    With libmeter (perf_meter.h, LIBRARIES game2d meter): its text on dbgio takes NBG3, the fourth tile map's
  *    plane, and dbgio's 16 colours, colour RAM's entries 2032 to 2047, the last of the fourth 256-colour sprite
@@ -440,6 +465,61 @@ extern void drawRectangle(int x, int y, int width, int height, Color color);
  * @param color The line's colour.
  */
 extern void drawLine(int x0, int y0, int x1, int y1, Color color);
+
+/**
+ * A filled triangle.
+ *
+ * (x0, y0), (x1, y1), (x2, y2): its corners, all three drawn, in any order. color: its colour. A VDP1 polygon, which
+ * has four corners, with the last two at one point. Its edges are lines of the VDP1's, drawn with its inside
+ * (ST-013-R3, 7.7, p. 126), so on a slope a dot may be off the straight line: a dot and a half at most, as the VDP1
+ * fills beside a slanted line so that the inside has no holes (1.3, p. 9). The screen cuts what is past it; a corner
+ * outside -1024..1023 on the screen stops the program unless the whole triangle is past one side of the screen.
+ *
+ * Cost: 1 command and about 400 cycles. The VDP1 writes more dots than
+ * the triangle has: it fills a polygon with lines from one side to the opposite one, and here those meet in a corner,
+ * so the dots near it are written again and again.
+ *
+ * ### Example
+ * @code{.c}
+ * drawTriangle(160, 100, 150, 120, 170, 120, COLOR_GREEN); // a ship's nose
+ * @endcode
+ *
+ * @param x0 The x of the first corner.
+ * @param y0 The y of the first corner.
+ * @param x1 The x of the second corner.
+ * @param y1 The y of the second corner.
+ * @param x2 The x of the third corner.
+ * @param y2 The y of the third corner.
+ * @param color The triangle's colour.
+ */
+extern void drawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Color color);
+
+/**
+ * A filled quadrangle.
+ *
+ * (x0, y0) to (x3, y3): its corners in the order they are joined, going round it either way; in another order its
+ * sides cross and it is drawn as a bow tie. color: its colour. A VDP1 polygon: its edges, the screen's cut and the
+ * corners' range are drawTriangle's. drawRectangle is for a box with level and upright sides, exact and larger than
+ * the screen if it has to be.
+ *
+ * Cost: drawTriangle's; the VDP1 writes a dot more than once where the sides aren't parallel.
+ *
+ * ### Example
+ * @code{.c}
+ * drawQuad(160, 92, 180, 112, 160, 132, 140, 112, COLOR_YELLOW); // a diamond
+ * @endcode
+ *
+ * @param x0 The x of the first corner.
+ * @param y0 The y of the first corner.
+ * @param x1 The x of the second corner.
+ * @param y1 The y of the second corner.
+ * @param x2 The x of the third corner.
+ * @param y2 The y of the third corner.
+ * @param x3 The x of the fourth corner.
+ * @param y3 The y of the fourth corner.
+ * @param color The quadrangle's colour.
+ */
+extern void drawQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Color color);
 
 /**
  * A filled circle.
@@ -1547,8 +1627,9 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  * transition, a hit, a dream (#717).
  *
  * map: any map loaded. size: 1 (none) to 16. The VDP2 has one mosaic size for all its screens (MZCTL, p. 118):
- * maps with a mosaic share it, and an assert stops a second size while another map has one. Its VDP2 register goes
- * with the frame's, from this frame on. The blocks lie on the screen's grid, from its top-left dot.
+ * maps with a mosaic share it, so a new size over 1 is at once that of every map that has a mosaic (#859), and 1
+ * takes the mosaic off this map alone. Its VDP2 register goes with the frame's, from this frame on. The blocks lie on
+ * the screen's grid, from its top-left dot.
  *
  * Cost: about 200 cycles. No command and no dots.
  *
@@ -1560,7 +1641,7 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  * @endcode
  *
  * @param map Any map loaded.
- * @param size The block size in dots, 1 (none) to 16; the VDP2 has one mosaic size for all its screens.
+ * @param size The block size in dots, 1 (none) to 16; over 1, the size of every map that has a mosaic.
  */
 extern void setTileMapMosaic(TileMap map, int size);
 
@@ -1740,9 +1821,10 @@ extern void unloadRotationMap(void);
 /**
  * Shows the rotation map turned and scaled, this frame (#720).
  *
- * (x, y): the map's dot shown at the screen's centre, the camera taken. angle: clockwise on the screen, GAME_TURN a
+ * (x, y): the map's dot shown at the screen's centre, the camera taken, any int: past the map's sides it is taken
+ * inside them, as the map repeats across the plane (#862). angle: clockwise on the screen, GAME_TURN a
  * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
- * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154). The map repeats across the plane.
+ * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154).
  * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
  * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
  *
@@ -1765,8 +1847,9 @@ extern void drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
 /**
  * Lays the rotation map as a floor in perspective under a horizon, this frame (#720).
  *
- * (x, y): the map point under the eye. heading: the way the eye looks along the map, GAME_TURN a turn. height: the
- * eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line, 0 to GAME_HEIGHT - 2: the lines
+ * (x, y): the map point under the eye, any int, as drawRotationMap's. heading: the way the eye looks along the map,
+ * GAME_TURN a turn. height: the eye's height over the map, 1 to 127 map dots. horizon: the horizon's screen line,
+ * 0 to GAME_HEIGHT - 2: the lines
  * on and above it are transparent (a sky map or the back screen shows there). The eye is GAME_FLOOR_FOCAL dots
  * from the screen on its middle column; line V under the horizon shows the map at depth height * GAME_FLOOR_FOCAL /
  * (V - horizon) (rotation_floor_t). Written into VRAM in the blank where the frame's registers are committed; a
