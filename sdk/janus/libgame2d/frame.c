@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.3
+ *    Version:      0.8.4
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
+ *    Modified:     22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
+ *                  21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
  *                  are Janus's vdp1_sync_erase_rows_get, #924);
  *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
  *                  12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a

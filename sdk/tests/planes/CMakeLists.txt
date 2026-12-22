@@ -9,9 +9,9 @@
 #               planes_control_zoom_past and planes_control_screen_off ask a reduction the layer must refuse.
 #               #309's: planes_control_cram2_2048 gives NBG0 2048 colours in colour RAM mode 2, which the layer
 #               must refuse.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      23-11-2026
-# Modified:     29-11-2026
+# Modified:     22-12-2026 (0.2.0: planes_names, #944); 29-11-2026
 # Author:       Sebastian Toyos
 
 # scenes.h's SCENE_COUNT, read here so a scene added there gets its disc.
