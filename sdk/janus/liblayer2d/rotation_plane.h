@@ -388,12 +388,12 @@ typedef struct rotation_floor {
 /// @code{.c}
 /// extern const uint8_t tiles[]; // the program's tiles
 /// extern const uint16_t palette[16];
-/// static const plane_cell_t map[8 * 8];
+/// static const plane_cell_t map[64 * 64]; // a side is one, two or four pages: 64, 128 or 256 tiles of 8x8 dots
 /// static const rotation_plane_t planes[] = {
 /// 	{ .screen = ROTATION_SCREEN_RBG0, .colours = PLANE_BANKS_COLOURS_16,
 /// 	  .tiles = tiles, .tile_count = 8, .priority = 3, .mode = ROTATION_MODE_A,
 /// 	  .palettes = palette, .palette_count = 1,
-/// 	  .image = { { .map = map, .map_width = 8, .map_height = 8, .over = ROTATION_OVER_REPEAT } } }
+/// 	  .image = { { .map = map, .map_width = 64, .map_height = 64, .over = ROTATION_OVER_REPEAT } } }
 /// };
 /// rotation_layer_t layer;
 /// rotation_layer_set(&layer, planes, 1, &ROTATION_LAYER_CONFIG_DEFAULT);
