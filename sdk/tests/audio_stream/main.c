@@ -191,11 +191,11 @@ _show(void)
 	    (unsigned long)RECORD[AST_W_STATS + 28], (unsigned long)RECORD[AST_W_STATS + 29],
 	    (unsigned long)RECORD[AST_W_STATS + 30], (unsigned long)RECORD[AST_W_STATS + 31]);
 #if AST_TWO_SOUNDS
-	// Sound 1's, the underruns of its plays that ended and of the one that plays, for a console; these discs read no
-	// block back.
-	dbgio_printf("sound 1 underruns %lu+%lu, again %lu\n\nresults\n",
+	// For a console, in place of the blocks these discs don't read back: sound 1's underruns, of its plays that ended
+	// and of the one that plays, its reads again, and the handler's commands that failed.
+	dbgio_printf("snd 1 under %lu+%lu again %lu irq err %lu\n\nresults\n",
 	    (unsigned long)RECORD[AST_W_SECOND_UNDERRUNS], (unsigned long)RECORD[AST_W_SECOND],
-	    (unsigned long)RECORD[AST_W_SECOND + 9]);
+	    (unsigned long)RECORD[AST_W_SECOND + 9], (unsigned long)RECORD[AST_W_HANDLER_FAILED]);
 #else
 	dbgio_printf("blocks seen %lu, missed %lu\n\nresults\n", (unsigned long)RECORD[AST_W_SEEN],
 	    (unsigned long)RECORD[AST_W_MISSED]);
