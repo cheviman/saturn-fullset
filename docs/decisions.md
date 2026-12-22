@@ -13860,6 +13860,20 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   its controls `depth`, `arg` and `out` fail as they must.
 - `//?` **Not measured yet:** a batch's cycles beside #931's, the port with its three jobs apart again, and the console.
 
+### The line fills outside high work RAM and the 4 MB cartridge, on the native as on the console (cheviman/saturn-chevoz#189, 22-12-2026)
+
+- **Since saturn-chevoz 35f69522 the native charges them.** A measuring disc's memory page on a US Model 2 with a SAROO
+  as the 4 MB RAM cartridge (21-12-2026; the table is in the issue): a line costs 57 cycles in low work RAM (55.6 on the
+  bus in srg320's capture), 105.6 in the cartridge, 179 in VDP1 VRAM and 162 in VDP2 VRAM with the display off, each the
+  same by byte, word and longword loads; the cartridge 27.5 a read of any size and 8.0 / 8.0 / 16.2 a write in a row.
+  The native charged none of it.
+- **The cartridge's costs are the SAROO's and the default of `--cart ram-4m`, not an option:** the only one measured,
+  and a run without the option would be wrong in silence.
+- `//?` **Not measured, so still nothing:** the fills of the frame buffer, colour RAM, sound RAM, the BIOS ROM and the
+  CD block; the fetches with the cache off outside high work RAM; the 1 MB cartridge, the Action Replay's and Sega's
+  4 MB; a cartridge read that jumps; a fill from VDP2 VRAM with the display on (it waits for no timing of the bank's);
+  the other SH-2 against a fill.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
