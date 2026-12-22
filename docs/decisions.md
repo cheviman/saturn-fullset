@@ -10007,6 +10007,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   closed itself (`run inside1: A`), and its program differs from the copy's. `py sdk/tests/sgl_names.py <build>`
   passes with libtask in it. **Not measured:** the cycles of each call (task_list.h says so); Linux and macOS (the
   join's).
+- **The calls' cycles** (#620, 22-12-2026, `sdk/tests/task_list_cost.py`, game2d's `cost.py` method, round-av's
+  native, the control loop 16,024 cycles for its 15,998): an add 96, after a task 113, a close 259 (429 with one
+  block), a step of the run 17, a block's take 83 and its give 210. An add looks past a taken entry for 16.5 cycles
+  and a give past a block for 9. `//?` Not run on the console (#439).
 
 ### A list over the caller's memory in libtask, and SGL's events over it (#578, #484, 08-12-2026)
 

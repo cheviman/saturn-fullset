@@ -4113,6 +4113,16 @@ The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB
 	and `dma to sound <T> us` is what a sector takes it there, **the figure this disc is run for**.
 9. The photos go to #925, #940 and #943.
 
+### What libtask's calls cost
+
+The disc [`tests/task_list_cost`](tests/task_list_cost) times each of libtask's calls on the master SH-2 with the
+free-running timer, the least of 8 passes less an empty call's (#620); its control, a loop whose cycles the SH7604's
+manual gives, must come out right. The native's figures are in `task_list.h`.
+
+```
+py sdk/tests/task_list_cost.py build/sdk
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it
