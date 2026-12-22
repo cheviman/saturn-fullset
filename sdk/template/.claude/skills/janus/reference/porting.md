@@ -2,9 +2,9 @@
 	Name:         porting.md
 	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
 	              assets, the files on the disc and how a port is checked (#52)
-	Version:      0.1.3
+	Version:      0.1.4
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
+	Modified:     22-12-2026 (0.1.4: a sound's rate, RATE auto, and the song format, #974); 21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
 	              and the loads as a Saturn game's; fs_load reads packed files only, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -71,7 +71,8 @@ sprites on the console while the emulator shows it right ([hardware.md](hardware
 | `pal4`, `pal8` | PNG | 16- or 256-colour indices and the palette for colour RAM, index 0 transparent |
 | `tile4`, `tile8` (`CELL 16`, `NO_FLIP`) | PNG | a tile set and its map as pattern names |
 | `sprite4`, `sprite8`, `sprite16` (`FRAME <w>x<h>`) | a sprite sheet | VDP1 characters, padded as the VDP1 needs |
-| `pcm` | mono WAV, 8 or 16 bits, up to 44.1 kHz | samples as the SCSP reads them, with their pitch |
+| `pcm` (`RATE auto`, `LOSS`, `SILENCE`, `LOOP`) | mono WAV, 8 or 16 bits, up to 44.1 kHz (faster with `RATE`) | samples as the SCSP reads them, with their pitch |
+| `song` (`SOUNDFONT <file.sf2>`, `RATE auto`) | a `.mid` and its instruments | music Janus's sound driver plays from sound RAM |
 | `qoa` | WAV, OGG | QOA sound for libcodec |
 | `font` (`GLYPH 8x16`, `CHARS`, `WIDTHS`) | a glyph sheet and its characters | a font for liblayer2d's `text.h` and libgame2d |
 | `strings` (`LANGUAGES es.po`) | PO files | the strings, checked against the font |
@@ -83,6 +84,19 @@ files only). How and when to read them: [game-structure.md](game-structure.md).
 
 **Sound**: `saturn_add_sound_driver(<name>)` builds Janus's 68000 driver into the program; libgame2d's
 `loadSound`/`playSound` and `loadMusic`/`playMusic` use it.
+
+Every sound of a mode fits in sound RAM's 512 KB with the driver, so **give `pcm` and `song` `RATE auto`**: it writes
+each sample at the lowest of its rate, a half and a quarter that keeps it, cuts its silent end and leaves its pitch as it
+was. Never lower a sound by hand without its loss measured. The build prints a line for each one, with its rate in and
+out, what was lost in dB and its bytes before and after:
+
+- `LOSS <dB>` is what a lower rate may lose, -34 unless it says. A sound that came out dull takes a stricter one (`LOSS
+  -45`); a noisy one that may lose more to fit, a looser one (`LOSS -24`). The figure is what the rate can't hold, not
+  what is heard: have the user listen on the console to those that went down.
+- `SILENCE <dB>` is the level its end is cut under, -60 unless it says.
+- **A looped sound says its loop**: the WAV's own loop (its `smpl` chunk) or `LOOP <first>`. The header then has
+  `<SYMBOL>_LOOP_START`, which goes in `scsp_sound_play_t`'s `loop_start`: the loop isn't where it was. Without it the
+  sound counts as one that plays once, and its end is cut.
 
 ## Checking a port
 

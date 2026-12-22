@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.23.0
+# Version:      0.24.0
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -195,6 +195,12 @@
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
 #   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
 #   	[RATE <hz>] [CHANNELS 1|2]        # qoa: the most its rate and its channels may be (default 44100 and 2)
+#   	[RATE <hz>|auto] [LOSS <dB>]      # pcm, song: the most a sample's rate may be, or the lowest of it, a half and a
+#   	                                  # quarter that loses less than LOSS, under 0 (default -34) (#974)
+#   	[SILENCE <dB>]                    # pcm, song: the end of a sample that plays once, cut under this level, in dB
+#   	                                  # under full scale (default -60 with RATE; without the two nothing is cut)
+#   	[LOOP <first>]                    # pcm, with RATE or SILENCE: the first sample of the loop the program plays, up
+#   	                                  # to the last (default the WAV's own loop, its smpl chunk's)
 #   	[SORT <type>]                     # mesh: every face's sort type, a libmic3d sort_type_t name: SORT_TYPE_MIN
 #   	                                  # (its nearest corner), SORT_TYPE_MAX (its farthest), SORT_TYPE_CENTER (the
 #   	                                  # default, corners A and C) or SORT_TYPE_BFR (render.c sorts it as CENTER)
@@ -213,7 +219,9 @@
 # <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
 # pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
-# play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two).
+# play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two). RATE auto (#974) writes them at the
+# lowest rate that keeps them, with the _OCT and _FNS that play them at the pitch they had, and <SYMBOL>_LOOP_START when
+# the sample loops; the build's output says each one's rate, what it lost and its bytes, before and after.
 # font (#38) takes a sheet of glyphs, a BDF bitmap font or a TrueType/OpenType font (#695, rasterized at SIZE by
 # stb_truetype), and its characters file (CHARS), and gives the glyphs in
 # const uint8_t <symbol>[<SYMBOL>_GLYPHS * <SYMBOL>_GLYPH_SIZE], their bank in <symbol>_palette, the code points
@@ -228,7 +236,8 @@
 # song (#107) takes a Standard MIDI File and its instruments in a SoundFont 2 (SOUNDFONT), after
 # saturn_add_sound_driver(<name>), and gives the song image Janus's sound driver plays (scsp/song.h) in
 # const uint8_t <symbol>[<SYMBOL>_SIZE], with <SYMBOL>_VOICES, _TRACKS and _LENGTH (samples at 44,100 Hz); the program
-# loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). satasset warns, and the build goes
+# loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). RATE auto does with each of the
+# instruments' samples what pcm's does, its notes at the pitch they had (#974). satasset warns, and the build goes
 # on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
 # qoa (#50) takes any sound, a WAV or whatever ffmpeg reads (MP3, Ogg, FLAC, the sound of an MP4), and links the QOA
 # file it encodes into the program, between the symbols <symbol> and <symbol>_end, with <SYMBOL>_RATE, _CHANNELS,

@@ -4,9 +4,9 @@
  *                  into the key ons and key offs the 68000's driver plays, each note's zone, pitch, level and place
  *                  worked out, and each a voice (song_build.c). song.c lays the result out as the song image
  *                  (scsp/song.h).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     22-12-2026 (song_lower: the zones' points at a lower rate, #974)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "rate.h"
 #include "smf.h"
 #include "sf2.h"
 
@@ -26,7 +27,10 @@
 // points the same way share one.
 typedef struct {
 	uint32_t start;		// the first point, in sf2->data
-	uint32_t count;		// points: the zone's data is sf2->data[start .. start + count)
+	uint32_t count;		// points: the zone's data is sf2->data[start .. start + count), or points when it has them
+	int16_t *points;	// the zone's points at a lower rate (song_lower), the loop's copy among them, one block for
+				// every zone that had the same ones; NULL for the .sf2's
+	uint32_t sample;	// the .sf2's sample they are from
 	uint32_t loop_copy;	// with the loop, the index in sf2->data of the loop start: the zone's last point is
 				// that one, so the data at LEA is the data at LSA (ST-077-R2 p. 38); else
 				// SONG_NO_LOOP_COPY
@@ -45,6 +49,7 @@ typedef struct {
 	uint16_t track;		// the .mid's track
 	uint16_t zone;		// KEY_ON: the index in Song.zones
 	uint16_t pitch;		// KEY_ON and PITCH: the slot's $10 word, OCT and FNS
+	double step;		// KEY_ON and PITCH: what that word rounds, the zone's points an output sample
 	uint16_t level;		// KEY_ON and LEVEL: TL << SCSP_SONG_TL_SHIFT | DIPAN
 } SongEvent;
 
@@ -75,6 +80,18 @@ typedef struct {
 // more tracks than SCSP_SONG_TRACKS_MAX, or a zone longer than a slot reaches (65,536 points: LSA and LEA are 16-bit,
 // ST-077-R2 p. 37).
 int song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song);
+
+// Lowers the points the song's zones play as the options say (rate.h, #974), each zone's pitches with them, so every note
+// sounds at the pitch it had; a zone stays as it was when that is no smaller, or when its lowest note would go under the
+// slowest a slot steps. A line for each on stdout: the sample, its rate out and in, what it lost and its bytes. Returns
+// 0, or 1 with the reason on stderr.
+int song_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Song *song);
+
+// The zone whose points zone i shares: the first with the same ones, i itself when none before it has them.
+size_t song_points_owner(const Song *song, size_t i);
+
+// The bytes of sound RAM the song's points take, each shared block once.
+uint32_t song_points_bytes(const Song *song);
 
 void song_free(Song *song);
 

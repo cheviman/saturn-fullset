@@ -1,14 +1,14 @@
 # Name:         saturn_asset.cmake
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27)
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     21-12-2026
+# Modified:     22-12-2026 (0.2.0: LOSS, SILENCE and LOOP, #974)
 # Author:       Sebastian Toyos
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;CHANNELS;SORT" "LANGUAGES;SORT_MATERIAL")
+		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT" "LANGUAGES;SORT_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -64,6 +64,13 @@ function(saturn_add_asset name source)
 	if(arg_RATE)
 		list(APPEND _options --rate ${arg_RATE})
 	endif()
+	# DEFINED: a loop from sample 0 is LOOP 0, false to if(). A level of 0 goes too, for satasset to refuse.
+	foreach(_option IN ITEMS LOSS SILENCE LOOP)
+		if(DEFINED arg_${_option})
+			string(TOLOWER ${_option} _flag)
+			list(APPEND _options --${_flag} ${arg_${_option}})
+		endif()
+	endforeach()
 	if(arg_CHANNELS)
 		list(APPEND _options --channels ${arg_CHANNELS})
 	endif()

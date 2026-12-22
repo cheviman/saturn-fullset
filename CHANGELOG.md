@@ -80,6 +80,12 @@ with the last release's and fails on one that isn't.
 - **libjanus: `scsp_dsp_stop()`** (`scsp.h`, #973). Clears the SCSP's DSP program, so the DSP no longer writes sound
   RAM. `scsp_sound_init()` and `scsp_init()` call it; a program that loads a DSP program of its own calls it to take that
   one out again.
+- **satasset: a sample at the lowest rate that keeps it** (#974). `satasset pcm` and `satasset song` take `--rate <hz>`
+  and `--rate auto`: the lowest of the sample's rate, a half and a quarter whose loss, the energy that rate can't hold
+  beside the whole, is under `--loss` (-34 dB). A loop stays a whole number of samples at the pitch it had (`--loop`, or
+  the WAV's own), and a sample that plays once loses its silent end (`--silence`, -60 dB). A line for each sample says its
+  rate in and out, the loss and the bytes before and after. `saturn_add_asset` passes them as `RATE`, `LOSS`, `SILENCE`
+  and `LOOP`. Without them the output is what it was. With `--rate`, `pcm` also takes a WAV above 44.1 kHz.
 
 ### Changed
 

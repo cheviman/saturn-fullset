@@ -5,9 +5,9 @@
  *                  zone) a voice; and what changes a note while it sounds (#203): pitch bends, volume, expression
  *                  and pan as PITCH and LEVEL events, the sustain pedal as a later key off, each change reaching a
  *                  note's release too (#208). song.c lays the result out as the song image (scsp/song.h).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      25-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     22-12-2026 (song_lower: the zones' points at a lower rate, #974); 27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The rules are the song format's (docs/decisions.md), and sdk/tests/song_reference.py states them again from the
@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio.h"
 #include "song_build.h"
 #include <scsp/song.h>
 
@@ -83,6 +84,9 @@
 #define DIPAN_LEFT			0x10
 // LPCTL's normal loop, in the control word's bits 6-5 (ST-077-R2 p. 38, Table 4.14).
 #define CONTROL_LOOP			(1 << 5)
+// The .sf2's points are 16-bit.
+#define POINT_SCALE			32768.0f
+#define POINT_BYTES			2
 // A slot reaches LEA, a 16-bit count of samples from SA (ST-077-R2 p. 37).
 #define SLOT_POINTS_MAX			0x10000
 
@@ -126,6 +130,7 @@ typedef struct {
 	uint8_t channel;
 	uint16_t zone;
 	uint16_t pitch, level;	// at the key on
+	double step;		// what pitch rounds (pitch_step)
 	uint16_t pitch_now, level_now;	// after the changes so far (#203)
 	Sf2Zone src;		// the .sf2's zone, which a change works the pitch and level out from again
 	uint32_t note;		// the note it belongs to
@@ -147,6 +152,7 @@ typedef struct {
 	uint32_t entry;
 	uint8_t op;		// SCSP_SONG_OP_PITCH or SCSP_SONG_OP_LEVEL
 	uint16_t value;
+	double step;		// what a PITCH's value rounds (pitch_step)
 } Change;
 
 // An edge's kind, in the order edges at the same time are taken: the key offs, then the key ons, then the changes,
@@ -194,13 +200,19 @@ tick_time(const Segment *map, size_t segments, uint32_t ppq, uint32_t tick)
 	return (uint32_t)((elapsed * SCSP_RATE + den / 2) / den);
 }
 
-// The slot's $10 word for a zone and a key, bent by bend cents: the rate is 2^OCT * (1024 + FNS) / 1024 of the
-// sample's own at 44,100 Hz (ST-077-R2 p. 73).
-static uint16_t
-pitch_word(const Sf2Zone *z, double bend, uint32_t *clamped)
+// The points of a zone a slot goes through in an output sample, for its key, bent by bend cents.
+static double
+pitch_step(const Sf2Zone *z, double bend)
 {
 	const double cents = (double)z->scale_tuning * (z->key - z->root_key) + z->tune + bend;
-	const double ratio = pow(2.0, cents / CENTS_OCTAVE) * z->rate / SCSP_RATE;
+	return pow(2.0, cents / CENTS_OCTAVE) * z->rate / SCSP_RATE;
+}
+
+// The slot's $10 word for a step of that many points: 2^OCT * (1024 + FNS) / 1024 of them, at 44,100 Hz (ST-077-R2
+// p. 73).
+static uint16_t
+pitch_word(double ratio, uint32_t *clamped)
+{
 	int oct = (int)floor(log2(ratio));
 	int fns = (int)rint((ratio / ldexp(1.0, oct) - 1.0) * FNS_ONE);
 	if (fns >= FNS_ONE) {
@@ -313,6 +325,8 @@ zone_index(const char *mid_path, const Sf2 *sf2, const Sf2Zone *z, Song *song, s
 	SongZone n;
 	const int loop = (z->sample_modes == 1 || z->sample_modes == 3) && z->loop_end > z->loop_start;
 	n.start = z->start;
+	n.points = NULL;
+	n.sample = z->sample;
 	if (loop) {
 		n.count = z->loop_end - z->start + 1;
 		n.loop_copy = z->loop_start;
@@ -383,7 +397,8 @@ changes_add(Entry *entries, size_t entry_n, uint8_t channel, uint32_t t, uint8_t
 		if (en->channel != channel || (en->ended && (double)t >= en->off + en->release)) {
 			continue;
 		}
-		const uint16_t now = (op == SCSP_SONG_OP_PITCH) ? pitch_word(&en->src, bend, &clamped)
+		const double step = (op == SCSP_SONG_OP_PITCH) ? pitch_step(&en->src, bend) : 0.0;
+		const uint16_t now = (op == SCSP_SONG_OP_PITCH) ? pitch_word(step, &clamped)
 			: level_word(&en->src, volume, expression, pan);
 		uint16_t *mine = (op == SCSP_SONG_OP_PITCH) ? &en->pitch_now : &en->level_now;
 		if (now == *mine) {
@@ -396,6 +411,7 @@ changes_add(Entry *entries, size_t entry_n, uint8_t channel, uint32_t t, uint8_t
 		(*changes)[*change_n].entry = (uint32_t)i;
 		(*changes)[*change_n].op = op;
 		(*changes)[*change_n].value = now;
+		(*changes)[*change_n].step = step;
 		(*change_n)++;
 		*mine = now;
 	}
@@ -591,8 +607,8 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 				en->zone = (uint16_t)zi;
 				en->note = (uint32_t)note_n;
 				en->src = zones[z];
-				en->pitch = pitch_word(&zones[z], bend_cents(bend[c], bend_semitones[c], bend_cents_[c]),
-					&song->pitch_clamped);
+				en->step = pitch_step(&zones[z], bend_cents(bend[c], bend_semitones[c], bend_cents_[c]));
+				en->pitch = pitch_word(en->step, &song->pitch_clamped);
 				en->level = level_word(&zones[z], volume[c], expression[c], pan[c]);
 				en->pitch_now = en->pitch;
 				en->level_now = en->level;
@@ -690,6 +706,7 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 			ev->track = entries[chg->entry].track;
 			ev->zone = 0;
 			ev->pitch = (chg->op == SCSP_SONG_OP_PITCH) ? chg->value : 0;
+			ev->step = chg->step;
 			ev->level = (chg->op == SCSP_SONG_OP_LEVEL) ? chg->value : 0;
 			song->event_count++;
 			song->changes++;
@@ -710,6 +727,7 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 			ev->track = en->track;
 			ev->zone = 0;
 			ev->pitch = 0;
+			ev->step = 0.0;
 			ev->level = 0;
 			song->event_count++;
 			continue;
@@ -748,6 +766,7 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 		ev->track = en->track;
 		ev->zone = en->zone;
 		ev->pitch = en->pitch;
+		ev->step = en->step;
 		ev->level = en->level;
 		song->event_count++;
 	}
@@ -767,9 +786,163 @@ out:
 	return failed;
 }
 
+size_t
+song_points_owner(const Song *song, size_t i)
+{
+	const SongZone *z = &song->zones[i];
+	for (size_t j = 0; j < i; j++) {
+		const SongZone *w = &song->zones[j];
+		if (w->start == z->start && w->count == z->count && w->loop_copy == z->loop_copy && w->points == z->points) {
+			return j;
+		}
+	}
+	return i;
+}
+
+uint32_t
+song_points_bytes(const Song *song)
+{
+	uint32_t bytes = 0;
+	for (size_t i = 0; i < song->zone_count; i++) {
+		if (song_points_owner(song, i) == i) {
+			bytes += song->zones[i].count * POINT_BYTES;
+		}
+	}
+	return bytes;
+}
+
+// What song_lower keeps of each zone.
+typedef struct {
+	size_t owner;		// song_points_owner's, before anything is lowered
+	double slowest;		// the least step of its owner's notes, their bends among them
+	double part;		// its new rate, as a part of the one it had
+} ZoneRate;
+
+// Zone i's points, and those of the zones that share them, at the rate the options give; its line on stdout. *clipped
+// gains the points held at full scale. Returns 0, or 1 with the reason on stderr.
+static int
+zone_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Song *song, size_t i, ZoneRate *rates,
+	unsigned long *clipped)
+{
+	const SongZone old = song->zones[i];
+	const int loops = (old.loop_copy != SONG_NO_LOOP_COPY);
+	const Sf2Sample *from = &sf2->samples[old.sample];
+	RateSample sample;
+	RateResult result;
+	char text[RATE_TEXT_MAX];
+	float *values = malloc((size_t)old.count * sizeof(float));
+
+	if (!values) {
+		fprintf(stderr, "satasset: out of memory\n");
+		return 1;
+	}
+	for (uint32_t k = 0; k < old.count; k++) {
+		values[k] = sf2->data[old.start + k] / POINT_SCALE;
+	}
+	sample.samples = values;
+	// The zone's last point with a loop is the loop's first again, which rate_lower puts itself.
+	sample.count = loops ? old.count - 1 : old.count;
+	sample.loop = loops ? old.lsa : RATE_NO_LOOP;
+	sample.rate = from->rate;
+	// No bound: OCT goes up to 7, so a slot plays any rate a .sf2 has.
+	sample.ceiling = UINT32_MAX;
+	sample.slowest = ldexp(1.0, OCT_MIN) / rates[i].slowest;
+	if (rate_lower(mid_path, options, &sample, &result) != 0) {
+		free(values);
+		return 1;
+	}
+	rate_describe(options, &sample, &result, text);
+	free(values);
+
+	const Audio audio = { 1, 1, result.count, result.samples };
+	unsigned long held = 0;
+	int16_t *points = audio_to_pcm16(&audio, &held);
+	free(result.samples);
+	if (!points) {
+		fprintf(stderr, "satasset: out of memory\n");
+		return 1;
+	}
+	*clipped += held;
+	for (size_t j = i; j < song->zone_count; j++) {
+		SongZone *z = &song->zones[j];
+		if (rates[j].owner != i) {
+			continue;
+		}
+		z->points = points;
+		z->count = result.count;
+		z->lsa = (uint16_t)(loops ? result.loop : 0);
+		z->lea = (uint16_t)(result.count - 1);
+		rates[j].part = (double)result.up / result.down;
+	}
+	printf("satasset: %s: %s: %s, %lu bytes (from %lu)\n", mid_path, from->name, text,
+		(unsigned long)result.count * POINT_BYTES, (unsigned long)old.count * POINT_BYTES);
+	return 0;
+}
+
+int
+song_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Song *song)
+{
+	ZoneRate *rates = malloc((song->zone_count ? song->zone_count : 1) * sizeof(ZoneRate));
+	uint16_t sounding[SCSP_SONG_VOICES_MAX] = { 0 };	// the zone each voice was last keyed on with
+	unsigned long clipped = 0;
+
+	if (!rates) {
+		fprintf(stderr, "satasset: out of memory\n");
+		return 1;
+	}
+	for (size_t i = 0; i < song->zone_count; i++) {
+		rates[i].owner = song_points_owner(song, i);
+		rates[i].slowest = HUGE_VAL;
+		rates[i].part = 1.0;
+	}
+	for (size_t e = 0; e < song->event_count; e++) {
+		const SongEvent *ev = &song->events[e];
+		if (ev->op == SCSP_SONG_OP_KEY_ON) {
+			sounding[ev->voice] = ev->zone;
+		} else if (ev->op != SCSP_SONG_OP_PITCH) {
+			continue;
+		}
+		ZoneRate *owner = &rates[rates[sounding[ev->voice]].owner];
+		if (ev->step < owner->slowest) {
+			owner->slowest = ev->step;
+		}
+	}
+	for (size_t i = 0; i < song->zone_count; i++) {
+		if (rates[i].owner == i && zone_lower(mid_path, options, sf2, song, i, rates, &clipped) != 0) {
+			free(rates);
+			return 1;
+		}
+	}
+	// The pitches: a point is up / down of an old one, so a slot goes through that many fewer. Worked out from the step
+	// again, not from the word, which is already rounded: at a half the word is the same, an octave down.
+	song->pitch_clamped = 0;
+	for (size_t e = 0; e < song->event_count; e++) {
+		SongEvent *ev = &song->events[e];
+		uint32_t bends = 0;	// a bend past OCT's range isn't counted, as changes_add doesn't
+		if (ev->op == SCSP_SONG_OP_KEY_ON) {
+			sounding[ev->voice] = ev->zone;
+		} else if (ev->op != SCSP_SONG_OP_PITCH) {
+			continue;
+		}
+		ev->step *= rates[sounding[ev->voice]].part;
+		ev->pitch = pitch_word(ev->step, (ev->op == SCSP_SONG_OP_KEY_ON) ? &song->pitch_clamped : &bends);
+	}
+	free(rates);
+	if (clipped != 0) {
+		fprintf(stderr, "satasset: %s: warning: %lu points past full scale were held at it\n", mid_path, clipped);
+	}
+	return 0;
+}
+
 void
 song_free(Song *song)
 {
+	// A block of lowered points is one for every zone that shares it, the first of them its owner.
+	for (size_t i = song->zone_count; i-- > 0;) {
+		if (song->zones[i].points != NULL && song_points_owner(song, i) == i) {
+			free(song->zones[i].points);
+		}
+	}
 	free(song->zones);
 	free(song->events);
 	memset(song, 0, sizeof(*song));

@@ -2,9 +2,9 @@
  *    Name:         pcm.h
  *    Description:  satasset's pcm format (#84): a WAV into the PCM samples an SCSP slot reads from sound
  *                  memory (pcm.c).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     22-12-2026 (--rate, --loss, --silence and --loop, #974)
  *    Author:       Sebastian Toyos
  */
 

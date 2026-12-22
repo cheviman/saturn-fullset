@@ -2,9 +2,9 @@
  *    Name:         audio.c
  *    Description:  satasset's audio input (#50): see audio.h. The WAV reader, the hand-off to ffmpeg for every
  *                  other format, the resampler and the conversion to 16-bit PCM.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     05-12-2026
+ *    Modified:     22-12-2026 (the kernel's reach named in audio.h, #974); 05-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Written from the RIFF/WAVE format and from the Kaiser window's design formulas (J. F. Kaiser, "Nonrecursive
@@ -52,7 +52,7 @@ static const uint8_t SUBFORMAT_GUID_TAIL[14] = {
 // has few enough of them (48000 to 44100 has 147), and no more than the samples that come out: a table with phases
 // that no sample uses only takes memory and time. The taps are the same numbers either way. audio.h's
 // AUDIO_RATE_MAX says how large the table can be.
-#define RESAMPLE_ZERO_CROSSINGS		96
+#define RESAMPLE_ZERO_CROSSINGS		AUDIO_RESAMPLE_REACH
 #define RESAMPLE_ATTENUATION_DB		90.0
 #define RESAMPLE_PHASES_MAX		4096
 // Kaiser's formulas: the window's shape for an attenuation over 50 dB, and the edge's width in radians a sample
