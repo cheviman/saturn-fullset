@@ -1,0 +1,26 @@
+# @JANUS_PROJECT@: a 2D game for the Saturn, built with Janus.
+#   cmake --preset saturn
+#   cmake --build --preset saturn
+# The disc is build/saturn/@JANUS_PROJECT@.cue.
+#
+#   janus run --window     plays it in the emulator
+#   janus check            compares its frame with check/expected.png; once you have changed the game and looked at
+#                          build/check/frame.png, janus check --accept makes that the expected frame
+# Both need your BIOS, named in an emulator.ini beside this file (git ignores it):
+#   [bios]
+#   default = <your BIOS file>
+
+cmake_minimum_required(VERSION 3.21)
+project(@JANUS_PROJECT@ LANGUAGES C CXX ASM)
+
+find_package(Janus 0.1 REQUIRED)
+
+saturn_add_disc(@JANUS_PROJECT@
+	SOURCES main.c
+	LIBRARIES game2d
+	IP_TITLE "@JANUS_TITLE@"
+)
+
+# A picture of 16 colours, 4 frames of 32x24 dots side by side: main.c includes player.h, which the build makes from
+# it. Draw over player.png and build again.
+saturn_add_asset(@JANUS_PROJECT@ player.png FORMAT sprite4 FRAME 32x24)

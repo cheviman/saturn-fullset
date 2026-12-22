@@ -17,6 +17,7 @@ come on top of this (the SDK milestone's issues).
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
+| `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
 | `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
@@ -1429,6 +1430,10 @@ machine's Janus is (git ignores it). `STRUCTURE.md` (#921), its title the projec
 in before the code that loads: its scenes, its disc in reading order, its memory with no cartridge, the cartridge as a
 cache, its rules, where it stands and the order of the work; the skill below says when and how it is written.
 
+`janus new mygame --2d` makes a 2D game's project (#20): the same files with [`template-2d/`](template-2d/)'s over them,
+a `main.c` on libgame2d that shows a sprite and moves it with the pad, its `player.png`, which the build converts
+(`saturn_add_asset`), and its own expected frame.
+
 The project carries its check (#658): `check/expected.json` and `check/expected.png`, hello's frame after 1380
 frames (the program leaves the BIOS near frame 855). `janus check` runs the built disc in the headless and compares
 the last frame with it, with the same code `tests/framecheck.py` judges with (`janus framecheck`,
@@ -1449,7 +1454,8 @@ cd mygame
 ```
 
 `janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
-`build/run/frame.png`; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
+`build/run/frame.png`, with `--input <file.json>` pressing the pad's buttons at given frames (the headless's own file:
+`[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300); `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
 serves the headless's MCP tools (#447) on stdin and stdout; `--window` opens the disc in `chevoz`, the emulator with a
 window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one

@@ -5,9 +5,9 @@
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739).
- *    Version:      0.4.3
+ *    Version:      0.5.0
  *    Created:      18-11-2026
- *    Modified:     18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -54,7 +54,7 @@ extern char **environ;
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.4.2"
+#define JANUS_TOOL_VERSION "0.5.0"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
@@ -545,20 +545,6 @@ static int collect_cb(const char *name, int is_dir, void *user)
 		dsize = fsize;
 	}
 
-	if (ctx->nfiles == ctx->capfiles) {
-		size_t nc = ctx->capfiles ? ctx->capfiles * 2 : 16;
-		tpl_entry *nf = (tpl_entry *)realloc(ctx->files, nc * sizeof(tpl_entry));
-		if (!nf) {
-			fprintf(stderr, "janus: memory error\n");
-			free(data);
-			free(full);
-			ctx->error = 1;
-			return 1;
-		}
-		ctx->files = nf;
-		ctx->capfiles = nc;
-	}
-
 	/* build the relative path for the output, dropping .in */
 	char *rel_out;
 	if (ctx->rel_dir && ctx->rel_dir[0]) {
@@ -578,6 +564,33 @@ static int collect_cb(const char *name, int is_dir, void *user)
 		if (rl >= 3 && strcmp(rel_out + rl - 3, ".in") == 0) {
 			rel_out[rl - 3] = '\0';
 		}
+	}
+
+	/* a file of a second template (--2d) takes the place of the first one's */
+	for (size_t i = 0; i < ctx->nfiles; i++) {
+		if (strcmp(ctx->files[i].rel_path, rel_out) == 0) {
+			free(ctx->files[i].data);
+			ctx->files[i].data = data;
+			ctx->files[i].size = dsize;
+			free(rel_out);
+			free(full);
+			return 0;
+		}
+	}
+
+	if (ctx->nfiles == ctx->capfiles) {
+		size_t nc = ctx->capfiles ? ctx->capfiles * 2 : 16;
+		tpl_entry *nf = (tpl_entry *)realloc(ctx->files, nc * sizeof(tpl_entry));
+		if (!nf) {
+			fprintf(stderr, "janus: memory error\n");
+			free(rel_out);
+			free(data);
+			free(full);
+			ctx->error = 1;
+			return 1;
+		}
+		ctx->files = nf;
+		ctx->capfiles = nc;
 	}
 
 	ctx->files[ctx->nfiles].rel_path = rel_out;
@@ -1843,9 +1856,11 @@ static int run_attached(char *const *argv, child_end *end)
 }
 #endif
 
-/* janus run [<project folder>] [--config <ini>] [--preset <name>] [--disc <disc>] [--frames <n>] [--png <file>] |
+/* janus run [<project folder>] [--config <ini>] [--preset <name>] [--disc <disc>] [--frames <n>] [--png <file>]
+   [--input <file.json>] |
    [--gdb <port>] | [--mcp]: the headless with the emulator.ini's BIOS. The disc: --disc, or the one .cue in the
-   preset's build folder (saturn by default; VS Code's launch.json asks for saturn-debug). Plain: the disc for n frames, its last frame written to the png.
+   preset's build folder (saturn by default; VS Code's launch.json asks for saturn-debug). Plain: the disc for n frames, its last frame written to the png;
+   --input: the pad's buttons by frame, the headless's own file, [{"frame": n, "set": {"peripheral1": "pad", "pad1a": v}}].
    --gdb: the disc held before its first frame for gdb on 127.0.0.1:<port> (0: the system picks one; the headless says
    which on stderr, "GDB: listening on 127.0.0.1:<port>"). --mcp: the headless's MCP server on stdin and stdout, the
    machine loaded by its tools. --window: the disc in chevoz's window, with the same BIOS, until the window is closed
@@ -1853,6 +1868,7 @@ static int run_attached(char *const *argv, child_end *end)
 static int cmd_run(const char *root, int argc, char **argv)
 {
 	const char *project = ".", *config = NULL, *disc = NULL, *frames = RUN_FRAMES_DEFAULT, *png = NULL, *gdb = NULL;
+	const char *input = NULL;
 	const char *preset = RUN_PRESET_DEFAULT;
 	int mcp = 0, window = 0, have_project = 0, frames_given = 0;
 	for (int i = 2; i < argc; i++) {
@@ -1862,7 +1878,8 @@ static int cmd_run(const char *root, int argc, char **argv)
 		} else if (strcmp(a, "--window") == 0) {
 			window = 1;
 		} else if (strcmp(a, "--config") == 0 || strcmp(a, "--disc") == 0 || strcmp(a, "--frames") == 0
-			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0) {
+			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0
+			|| strcmp(a, "--input") == 0) {
 			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a value\n", a); return 2; }
 			const char *v = argv[++i];
 			if (strcmp(a, "--config") == 0) config = v;
@@ -1870,6 +1887,7 @@ static int cmd_run(const char *root, int argc, char **argv)
 			else if (strcmp(a, "--frames") == 0) { frames = v; frames_given = 1; }
 			else if (strcmp(a, "--png") == 0) png = v;
 			else if (strcmp(a, "--preset") == 0) preset = v;
+			else if (strcmp(a, "--input") == 0) input = v;
 			else gdb = v;
 		} else if (a[0] == '-' && a[1] != '\0') {
 			fprintf(stderr, "janus: unknown option %s\n", a);
@@ -1889,6 +1907,10 @@ static int cmd_run(const char *root, int argc, char **argv)
 	/* The window runs until it is closed and shows every frame: a count of frames and a png are the plain run's. */
 	if (window && (frames_given || png)) {
 		fprintf(stderr, "janus: --window takes no --frames or --png\n");
+		return 2;
+	}
+	if (input && (window || gdb || mcp)) {
+		fprintf(stderr, "janus: --input is the plain run's: not with --gdb, --mcp or --window\n");
 		return 2;
 	}
 	for (const char *c = gdb ? gdb : "0"; *c; c++) {
@@ -1969,6 +1991,7 @@ static int cmd_run(const char *root, int argc, char **argv)
 			args[na++] = emu.bios;
 			args[na++] = "--png";
 			args[na++] = frame;
+			if (input) { args[na++] = "--input"; args[na++] = (char *)input; }
 			if (emu.firmware) { args[na++] = "--cdblock-firmware"; args[na++] = emu.firmware; }
 		}
 	}
@@ -1998,12 +2021,12 @@ out:
 
 static void print_usage(FILE *f)
 {
-	fprintf(f, "usage: janus new <folder> [--title <text>]\n");
+	fprintf(f, "usage: janus new <folder> [--2d] [--title <text>]\n");
 	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
-	fprintf(f, "                 [--frames <n>] [--png <file>] | [--gdb <port>] | [--mcp] | [--window]\n");
+	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
 	fprintf(f, "       janus --version\n");
 	fprintf(f, "       janus --help\n");
 }
@@ -2066,9 +2089,10 @@ int main(int c_argc, char **c_argv)
 	}
 
 	if (strcmp(cmd, "new") == 0) {
-		/* parse: new <folder> [--title <text>] */
+		/* parse: new <folder> [--2d] [--title <text>] */
 		const char *folder = NULL;
 		const char *title_arg = NULL;
+		int with_2d = 0;
 
 		for (int i = 2; i < argc; i++) {
 			if (strcmp(argv[i], "--title") == 0) {
@@ -2078,6 +2102,8 @@ int main(int c_argc, char **c_argv)
 					goto done;
 				}
 				title_arg = argv[++i];
+			} else if (strcmp(argv[i], "--2d") == 0) {
+				with_2d = 1;
 			} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
 				fprintf(stderr, "janus: unknown option %s\n", argv[i]);
 				rc = 2;
@@ -2178,6 +2204,23 @@ int main(int c_argc, char **c_argv)
 				fprintf(stderr, "janus: error reading template\n");
 			free_entries(&ctx);
 			goto done;
+		}
+
+		/* --2d (#20): the same project with template-2d's files over it, a sprite moved with the pad */
+		if (with_2d) {
+			char *tpl_2d = str_join(root, "share/janus/template-2d");
+			if (!tpl_2d) {
+				free_entries(&ctx);
+				goto done;
+			}
+			ctx.template_root = tpl_2d;
+			int listed = path_is_dir(tpl_2d) && list_dir(tpl_2d, collect_cb, &ctx) == 0 && !ctx.error;
+			if (!listed) fprintf(stderr, "janus: error reading the template in %s\n", tpl_2d);
+			free(tpl_2d);
+			if (!listed) {
+				free_entries(&ctx);
+				goto done;
+			}
 		}
 
 		if (!path_exists(folder_copy)) {

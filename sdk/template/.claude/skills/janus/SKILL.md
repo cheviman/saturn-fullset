@@ -44,6 +44,7 @@ fact here comes from Janus's headers and guides, and **what you don't know you d
 | file | what |
 |---|---|
 | `main.c` | the program; more sources go in `SOURCES` of `saturn_add_disc` in `CMakeLists.txt` |
+| `player.png` | in a project made with `janus new --2d`: its sprite, which `saturn_add_asset` converts at every build |
 | `CMakeLists.txt` | `find_package(Janus)` and `saturn_add_disc(<name> SOURCES ... LIBRARIES ...)` |
 | `CMakePresets.json`, `CMakeUserPresets.json` | presets `saturn` (Release, -O2) and `saturn-debug` (Debug, -Og, crash symbols) |
 | `emulator.ini` | where the BIOS is: `[bios]` `default = <file>` (the user's dump of their own console; Janus has none, and none is ever downloaded) |
@@ -62,6 +63,7 @@ what happens past its limits. Read it before calling.
 cmake --preset saturn-debug                 # once; then after CMakeLists.txt changes
 cmake --build --preset saturn-debug         # the disc: build/saturn-debug/<name>.cue, the program <name>.elf
 janus run --preset saturn-debug             # 1200 frames headless, last frame in build/run/frame.png
+janus run --input steps.json                # the same with the pad: [{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}] holds left (a button down is a 0 bit)
 cmake --preset saturn && cmake --build --preset saturn
 janus check                                 # build/saturn's disc against check/expected.png: PASS or FAIL
 janus add <library>                         # writes LIBRARIES <library> into saturn_add_disc

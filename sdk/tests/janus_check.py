@@ -7,9 +7,9 @@ Description:  janus check on a project made by an installed Janus's janus new (#
               Before the check, the project must hold the template's agent skill, byte for byte (#52). With its
               check/expected.png taken away, the check must still run, write the frame and fail with "no expected
               frame yet", and --accept must take that frame, the template's dot for dot (#860).
-Version:      0.3.0
+Version:      0.4.0
 Created:      12-12-2026
-Modified:     17-12-2026 (0.3.0: a project with no expected frame yet, #860; 0.2.0: the project's agent skill, #52), 16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.4.0: janus new --2d's project, its sprite against its PNG, #20), 17-12-2026 (0.3.0: a project with no expected frame yet, #860; 0.2.0: the project's agent skill, #52), 16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               12-12-2026
 Author:       Sebastian Toyos
 
@@ -17,18 +17,25 @@ The reference is the template's check/expected.png, hello's frame after 1380 fra
 control changes hello's first line, "Hello, world!", to "Hello, Saturn!": the pixels that differ are those of the
 text's row, and the written diff.png has them in magenta and nothing else.
 
+janus new --2d's project (#20) is checked too: it passes janus check, and since its expected.png is a frame of the
+emulator's, its sprite is compared with player.png itself: the first picture's dots at the screen's middle, where
+main.c puts it. With the pad's left held, one of the four pictures must be there turned over, as many dots to the left
+as fields it was held. The control, main.c's sprite a dot to the right, fails both.
+
     py sdk/tests/janus_check.py <installed Janus> <emulator.ini> [--keep <folder>]
 
 The emulator.ini is janus check's (the template's CMakeLists.txt): [emulator] native and [bios], absolute paths or
 relative to the file. CMAKE in the environment picks the cmake to run (default: the one on PATH).
 """
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import buildlog
@@ -43,9 +50,96 @@ NEW_LINE = '"Hello, Saturn!"'
 # fc_diff_picture's mark (tools/frame/framecheck.c).
 DIFF_MARK = (255, 0, 255)
 
+# main.c of janus new --2d (sdk/template-2d): its screen, its sheet's pictures and the dots it moves a frame.
+SCREEN_2D = (320, 224)
+PICTURE_2D = (32, 24)
+SPEED_2D = 2
+X_2D = "int x = (GAME_WIDTH - moth.width) / 2;"
+X_2D_CONTROL = "int x = (GAME_WIDTH - moth.width) / 2 + 1;"
+# The input run: left held from this frame to the end. pad1a is the pad's first byte, 0 where a button is down, and
+# left its bit 6 (SMPC User's Manual, ST-169-R1, the standard pad's data).
+HELD_FROM = 1300
+HELD_FRAMES = 40
+PAD_LEFT = 0xFF & ~(1 << 6)
+# Frames between a step of the input and the frame that shows it: the pad's read, the draw and the frame's change.
+LATENCY_MAX = 4
+
 
 def run(cmd, cwd):
 	return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
+
+
+def sprite_at(frame, sheet, picture, x, y, mirrored):
+	"""Whether the frame has the sheet's picture with its top left dot at (x, y): each of its solid dots, in the
+	Saturn's 5 bits a colour."""
+	(fw, _fh, dots), (sw, _sh, source) = frame, sheet
+	pw, ph = PICTURE_2D
+	for row in range(ph):
+		for col in range(pw):
+			s = (row * sw + picture * pw + (pw - 1 - col if mirrored else col)) * 4
+			f = ((y + row) * fw + x + col) * 4
+			if source[s + 3] and any(source[s + c] >> 3 != dots[f + c] >> 3 for c in range(3)):
+				return False
+	return True
+
+
+def check_2d(janus, ini, cmake, base):
+	"""janus new --2d's project: what is wrong with it, or None."""
+	project = base / "newgame2d"
+	check = [str(janus), "check", "--config", str(ini)]
+	build = [cmake, "--build", "--preset", "saturn"]
+	for cmd, cwd in (([str(janus), "new", str(project), "--2d"], base), ([cmake, "--preset", "saturn"], project),
+			(build, project)):
+		r = run(cmd, cwd)
+		if r.returncode:
+			return buildlog.command_failure(cmd, r)
+	errors = skill_check.project_errors(project)
+	if errors:
+		return f"the 2D project's agent skill: {'; '.join(errors[:5])}"
+	r = run(check, project)
+	if r.returncode != 0 or "PASS" not in r.stdout:
+		return "a fresh 2D project does not pass janus check\n" + buildlog.command_failure(check, r)
+
+	sheet = framecheck.read_rgba(project / "player.png")
+	middle = tuple((SCREEN_2D[i] - PICTURE_2D[i]) // 2 for i in range(2))
+	shown = project / "build" / "check" / "frame.png"
+	frame = framecheck.read_rgba(shown)
+	if frame[:2] != SCREEN_2D or not sprite_at(frame, sheet, 0, *middle, False):
+		return f"the 2D project's frame doesn't have player.png's first picture at {middle}"
+	print(f"janus_check: --2d's fresh project passes, and shows player.png's first picture at {middle}")
+
+	# The pad.
+	steps = project / "build" / "left.json"
+	steps.write_text(json.dumps([{"frame": HELD_FROM, "set": {"peripheral1": "pad", "pad1a": PAD_LEFT, "pad1b": 0xFF}}]))
+	moved = project / "build" / "left.png"
+	cmd = [str(janus), "run", "--config", str(ini), "--frames", str(HELD_FROM + HELD_FRAMES), "--png", str(moved),
+		"--input", str(steps)]
+	r = run(cmd, project)
+	if r.returncode:
+		return buildlog.command_failure(cmd, r)
+	frame = framecheck.read_rgba(moved)
+	found = [middle[0] - x for x in range(middle[0] + 1) for picture in range(sheet[0] // PICTURE_2D[0])
+		if sprite_at(frame, sheet, picture, x, middle[1], True)]
+	least, most = (HELD_FRAMES - LATENCY_MAX) * SPEED_2D, HELD_FRAMES * SPEED_2D
+	if len(set(found)) != 1 or not least <= found[0] <= most:
+		return f"with left held {HELD_FRAMES} frames the sprite is turned over {found} dots left, not {least} to {most}"
+	print(f"janus_check: left held {HELD_FRAMES} frames moves it {found[0]} dots, turned over")
+
+	# The control.
+	main_c = project / "main.c"
+	text = main_c.read_text(encoding="utf-8")
+	if text.count(X_2D) != 1:
+		return f"--2d's main.c has no single {X_2D}: the template changed, change this test with it"
+	main_c.write_text(text.replace(X_2D, X_2D_CONTROL), encoding="utf-8", newline="\n")
+	r = run(build, project)
+	if r.returncode:
+		return buildlog.command_failure(build, r)
+	r = run(check, project)
+	if r.returncode != 1 or sprite_at(framecheck.read_rgba(shown), sheet, 0, *middle, False):
+		return "control: the sprite a dot to the right passes\n" + buildlog.command_failure(check, r)
+	print("janus_check: control, the sprite a dot to the right: janus check and the comparison with player.png fail")
+	return None
 
 
 def main():
@@ -78,6 +172,9 @@ def main():
 		print(f"{project} already exists")
 		return 1
 	check = [str(janus), "check", "--config", str(ini)]
+	# --2d's project beside the other: they share nothing but the installed Janus, which both only read.
+	pool = ThreadPoolExecutor(1)
+	second = pool.submit(check_2d, janus, ini, cmake, base)
 	try:
 		for cmd, cwd in (([str(janus), "new", str(project)], base),
 				([cmake, "--preset", "saturn"], project),
@@ -188,8 +285,14 @@ def main():
 			print("FAIL: --accept did not write the checked frame as check/expected.png")
 			return 1
 		print("janus_check: janus check --accept, and the changed project passes")
+
+		problem = second.result()
+		if problem:
+			print(f"FAIL: {problem}")
+			return 1
 		return 0
 	finally:
+		pool.shutdown()
 		if not keep:
 			shutil.rmtree(base, ignore_errors=True)
 

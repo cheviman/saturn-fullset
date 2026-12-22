@@ -253,6 +253,7 @@ def main(argv):
 		env = clean_env(home, tools_dir, cmake)
 		if args.no_bios:
 			failures += build_only(root, base, env)
+			failures += build_only(root, base, env, "newgame2d", ["--2d"])
 			failures += demos(args, root, base, env)
 			args.control = False
 			return finish(failures, base, args.keep, "janus check not run: no BIOS (--no-bios)")
@@ -321,26 +322,27 @@ def main(argv):
 	return finish(failures, base, True, "")
 
 
-def build_only(root, base, env):
+def build_only(root, base, env, name="newgame", options=()):
 	"""janus_check.py's first three steps, as it runs them: janus new, the configure, the build; the disc must be
 	there."""
 	exe = ".exe" if os.name == "nt" else ""
-	project = base / "project" / "newgame"
+	project = base / "project" / name
 	project.parent.mkdir(parents=True, exist_ok=True)
-	steps = (([str(root / "bin" / f"janus{exe}"), "new", str(project)], project.parent),
+	steps = (([str(root / "bin" / f"janus{exe}"), "new", str(project), *options], project.parent),
 		([env["CMAKE"], "--preset", "saturn"], project), ([env["CMAKE"], "--build", "--preset", "saturn"], project))
 	start = time.monotonic()
 	for cmd, cwd in steps:
 		r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
 		if r.returncode:
 			return [f"{' '.join(cmd)} ended with {r.returncode}\n{r.stdout[-3000:]}{r.stderr[-3000:]}"]
-	cue = project / "build/saturn/newgame.cue"
+	cue = project / f"build/saturn/{name}.cue"
 	if not cue.is_file():
 		return [f"no {cue} after the build"]
 	errors = skill_check.project_errors(project)
 	if errors:
 		return [f"the project's agent skill (#52): {'; '.join(errors[:5])}"]
-	log(f"clean_check: janus new, configure and build to {cue.name} in {time.monotonic() - start:.1f} s")
+	log(f"clean_check: janus new{' --2d' if options else ''}, configure and build to {cue.name} in "
+		f"{time.monotonic() - start:.1f} s")
 	return []
 
 

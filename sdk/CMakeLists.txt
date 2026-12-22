@@ -217,6 +217,7 @@ endif()
 #   share/janus/ip                     ip.sx and the blobs of build-files.mk's IP_FILES
 #   share/janus/cmake                  the toolchain file, saturn_add_disc and find_package(Janus)
 #   share/janus/template               what janus new copies
+#   share/janus/template-2d            what janus new --2d puts over it (#20)
 #   share/janus/vscode                 the VS Code extension (janus.vsix) and its files
 # The host tools (satdisc, janus) install from tools/ into bin/ of the same folder.
 include(CMakePackageConfigHelpers)
@@ -305,6 +306,9 @@ endforeach()
 # already checks.
 install(DIRECTORY template/ DESTINATION share/janus/template)
 install(FILES samples/hello/main.c DESTINATION share/janus/template)
+# janus new --2d's (#20): the files that go over the template's, and EMBER TIDE's player for its sprite.
+install(DIRECTORY template-2d/ DESTINATION share/janus/template-2d)
+install(FILES samples/ember_tide/player.png DESTINATION share/janus/template-2d)
 # The VS Code extension a new project's hover comes from (#45), packed as a VSIX by CMake alone, and its files
 # as they are, so a test runs its hover with node: code --install-extension share/janus/vscode/janus.vsix
 set(_vsix_sources package.json extension.js docs.js hover_check.js extension.vsixmanifest "[Content_Types].xml")

@@ -67,7 +67,8 @@ Unpack it and put its `bin` folder on the PATH.
 Windows (PowerShell):
 
 ```
-Expand-Archive janus-0.1.0-windows-x64.zip -DestinationPath $HOME\janus
+mkdir $HOME\janus
+tar -xf janus-0.1.0-windows-x64.zip -C $HOME\janus
 $env:PATH = "$HOME\janus\janus-0.1.0-windows-x64\bin;$env:PATH"
 ```
 
@@ -106,6 +107,18 @@ cmake --build --preset saturn
 
 The disc is `build/saturn/mygame.cue` with its `mygame.iso`. The program is `main.c`, which writes "Hello, world!"
 on the screen; `cmake --build --preset saturn` builds it again after every change.
+
+To start from a sprite instead, `--2d` (in packages after 0.1.0) makes the same project with a 2D game's first frame:
+
+```
+janus new mygame --2d
+```
+
+![janus new --2d's first frame: a mechanical moth on a night sky](docs/img/new-2d.png)
+
+The pad moves the moth. Its picture is `player.png`, four frames of 32x24 dots and 16 colours side by side: draw over
+it, build again, and it is in the game. `main.c` is some 70 lines on [libgame2d](janus/libgame2d/game2d.h): it loads
+the sprite, reads the pad, draws and ends the frame. Steps 4 and 5 are the same for both.
 
 ## 4. In the emulator
 
@@ -178,6 +191,22 @@ On macOS (16-12-2026, #740) the steps were followed as written, with a home fold
 its `Downloads`), the `xattr` line included. `janus run --window` opened chevoz's window on Metal with "Hello, world!".
 That package's compilers are x86_64 only, built on that Mac: the arm64 half of the universal folder is #19's, so an
 Apple silicon Mac has not run this page.
+
+### From the package to a sprite (#20)
+
+Steps 2 to 4 with `janus new mygame --2d`, one after the other in one session, CMake and Ninja already there, on
+21-12-2026 (Ryzen 9 5900XT, shared with other work). The packages were made for this from the work tree, not by CI:
+the toolchains, an installed Janus and the emulator, at the published ones' size (188 MB the zip, 116 MB the tar.xz).
+`janus check`'s PASS is the sprite on the screen.
+
+| platform | unpack | `janus new --2d` | configure | build | `janus check` PASS | in all |
+| --- | --- | --- | --- | --- | --- | --- |
+| Windows 11 Pro (PowerShell 5.1) | 4 s | 0.3 s | 9 s | 14 s | 16 s | 43 s |
+| Ubuntu in WSL | 12 s | 0.03 s | 1 s | 7 s | 24 s | 44 s |
+
+On Windows the page said `Expand-Archive`, which took 118 of that path's 168 s. `tar`, which Windows 10 and 11 have,
+took 2.4, 4.1, 8.3 and 12.9 s on the same zip and leaves the same files. The download and step 1 are not in these
+times: they are the connection's, and the clean machines below took about ten minutes in step 1.
 
 ### From a clean machine (#740)
 
