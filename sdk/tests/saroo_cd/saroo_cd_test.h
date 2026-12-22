@@ -3,7 +3,7 @@
  *    Description:  The SAROO's switch to the console's own drive and an audio CD's track 1 (#902): the paths, the
  *                  steps, the waits, the file the disc reads and the record it leaves. The one source for main.c and
  *                  sdk/tests/saroo_cd.py, which reads it.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      20-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
@@ -61,6 +61,11 @@
 //	E	cd_block_on(): its return, the fields it took, Get Status after; a second cd_block_on() with the block up
 //		(no CDON: one would wait for a signature that never comes, #280)
 //	F1	the same file read again, after cd_block_on()
+//	D	the disc in the drive after O and E (0.1.4, chevoz#299): its TOC, both CD channels' level up,
+//		cd_block_cdda_play(1, 1, 0), Get Status every field for SC_D_PLAY_FIELDS (the field it first reads PLAY),
+//		then cd_block_cdda_stop(). With the native's --drive-disc an audio CD is in the drive from cd_block_off() on,
+//		as the console's drive holds one while a SAROO boots the program: its track 1 plays. Without it the drive
+//		still holds this disc, whose track 1 is data: the control.
 #define SC_PLAY_FIELDS			900	// 15 s of track 1 at 60 Hz: long enough to hear it and photograph it
 #define SC_STOP_FIELDS			60
 #define SC_LISTEN_FIELDS		300	// 5 s to hear whether the drive still spins after B's CDOFF
@@ -74,6 +79,7 @@
 #define SC_STATUS_PAUSE			0x01UL
 #define SC_STATUS_STANDBY		0x02UL
 #define SC_PLAY_WAIT_FIELDS		600	// the native's control: a bound on the first PLAY after cd_block_cdda_play()
+#define SC_D_PLAY_FIELDS		360	// D: 6 s, the drive's audio CD's 4 s track 1 (saroo_cd.py) and its start
 // While P plays, the CD audio is in stereo at its loudest: each channel at SCSP_SOUND_CDDA_LEVEL_MAX on its own
 // side (scsp.h, as sdk/README.md's "The CD's audio" sets it).
 
@@ -186,7 +192,14 @@
 #define SC_W_C_WATCH_STATUS		70
 #define SC_W_C2_WATCH_FIELDS		71
 #define SC_W_C2_WATCH_STATUS		72
-#define SC_W_DONE			73
+// D (0.1.4): the drive's TOC as T's six words (the return, track 1, track 2, the first, the last, the lead-out), the
+// play's return, the fields to the first PLAY (SC_TIMEOUT if it never came), the stop's return.
+#define SC_TOC_WORDS			6
+#define SC_W_D_T			73
+#define SC_W_D_PLAY_RET			79
+#define SC_W_D_PLAY_FIELDS		80
+#define SC_W_D_STOP_RET			81
+#define SC_W_DONE			82
 #define SC_RECORD_WORDS			(SC_W_DONE + 1)
 #define SC_DONE				0x53524344UL	/* "SRCD" */
 

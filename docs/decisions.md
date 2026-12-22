@@ -7172,6 +7172,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     it falls in, up to a line (53 ticks) late, as every SMPC command's end does (#454). A line after the switch
     overwrote the batch's time with `SMPC_LATENCY_CMD` once the only batch had closed the phase; it now asks IREG1's
     PEN. The save state is version 19 (the time from V-BLANK-OUT to the first batch).
+  - **The end at its own cycle (cheviman/saturn-chevoz#171, 21-12-2026)** left every case counted from the command 5
+    ticks late: the disc reads the FRT in its interrupt handler, a path of 162-164 cycles on the native, which the
+    console's figures hold too. The native's times are the console's less it (`SMPC_PERIPH_AT_ONCE_US` 435.1,
+    `SMPC_PERIPH_OPTIMIZED_AT_ONCE_US` 447.0, `SMPC_PERIPH_COLLECT_US` 304.2, centred on 1484-1491 from COMREG), and
+    intback_display reads 370-371 at lines 16 and 112, 381 at 222, 1487-1488 16 lines into V-BLANK (OPE 1), the OPE 0
+    cases inside their ranges but 16 lines into V-BLANK (12348-12350, the `//?` above). The path is the native's
+    SH-2 and bus: not measured apart on the console.
   - `//?` (#826's console run did see one, after an unanswered INTBACK: its entry below, and #839):
     the manual's optimization measures a first collection unoptimized and places the next ones (p.56); every
     INTBACK of the disc, its first included, answered at the optimized point, so the native has no first
@@ -8549,7 +8556,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   on a read and the host's command on a write, sent whole at CR4's write (the library takes the four words at once:
   `//?` the SH-1 can't see CR1-CR3 before it), the data register and the data port at 25818000H the interface chip's
   FIFO (`CDBLOCK_DEVICE_TIMING`). `//?` An empty FIFO gives 0 and a full one drops the word: the A-bus wait is not
-  modelled. The interface chip's other host registers are plain storage (`//?`).
+  modelled. (Since cheviman/saturn-chevoz#308 a data port access waits for the word DREQ1's unit brings: see that
+  entry, at the end.) The interface chip's other host registers are plain storage (`//?`).
 - **The interrupt**: SCU external 0 while (flags & mask), raised at the high-level block's moments: a host write to
   HIRQ or its mask, and after a run in which the SH-1 wrote HIRQ (the library's `CDBLOCK_LOG_HOST_FLAGS` log).
 - **Time**: the board runs its share of each scheduler segment (`advancePeripherals`, beside `cdTick`) at
@@ -8633,7 +8641,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 - `//?` Not modelled: how soon the DMAC takes the bus after an auto-request or a DREQ (p. 208: a DREQ's cycle two
   states later at the earliest); the silent cycle of a short-pitch write after an access in its row (p. 154),
   which the CPU's writes don't count either; the decoder's sector moves its DREQ units at one instant, as the
-  drive model hands it the sector.
+  drive model hands it the sector. Since round emu-r17 a DREQ0 unit takes the bus 5 states after its request,
+  the silent cycle is counted and the sector's units were already spread by #645 (cheviman/saturn-chevoz#246): see "a DREQ0 unit's start"
+  below.
 - **A save state changes**: the bus's hold is saved. `STATE_VERSION` 32.
 
 ### The CD block board's DRAM is refreshed, and the CPU waits (#470, 09-12-2026)
@@ -12501,6 +12511,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   control's day of the week reads 5, the one sent, while the date it reads, 06-12-2026, is a Sunday (0): the SMPC
   keeps the day of the week it is given, it doesn't count it from the date. The native counts it (it reads 0): an emulator issue.
   Not run on Linux or macOS.
+- **The native keeps it** since cheviman/saturn-chevoz#269 (21-12-2026), and `smpc_settime.py` 0.1.3 checks the
+  control's day of the week is 5: 8 of 8 on chevoz's branch `claude/r16-smpc-60fb3c`, 1 of 8 wrong (0) on chevoz 1d14c11.
 
 ### INTBACK may go out at V-BLANK-IN: ST-169-R1 p. 56 holds, p. 17's 300 us hold doesn't (#744, 13-12-2026)
 
@@ -12516,6 +12528,11 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   about 36 us later when the command lands on its V-BLANK-IN. The native takes 911-987 ticks wherever it lands:
   an emulator issue. Only these three points were measured, not the rest of the field. `time.c` keeps its 300 us
   wait after a V-BLANK-IN seen: not needed, not wrong.
+- **The native since cheviman/saturn-chevoz#270 (21-12-2026, with #171's end at its own cycle):** the status 259.6
+  us (the console's middle less the disc's own poll path, 31 cycles on the native), and the SMPC busy 44.8 us from
+  V-BLANK-IN, an INTBACK landing in that span starting its status when it ends (the console's 16-tick spread there
+  follows where the write lands). The disc reads -300us 873-880, VBI 998-1012, +600us 873-880: VBI inside, the others
+  within 3 ticks, the native's poll of IST taking about 4 ticks a pass where the console's spread says 2 at most.
 
 ### A 3D pad answers as a standard pad in digital mode, ID 16H with 6 bytes in analog mode (#747, 13-12-2026)
 
@@ -15167,3 +15184,89 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   - **Decided in the session:** issues are transferred before the filter, so the messages' `#N` are rewritten by split_cite with the real numbers; `git filter-repo` needs `--no-ff`, or the history loses one side of merge 09c63057; a closing keyword whose target was open would have become "for" (none was); the 22 citations of fullset commits that chevoz doesn't keep stay until #661's commit map rewrites them. 296 issues went to chevoz, 13 to recomp, 5 to bios, 8 to saroo-clone and 3 to link; the old URLs redirect.
   - **Measured:** the fullset side builds 689 programs on Windows and on Linux, identical on both and to 37543d05's own 689 (the 695 of round s16 counted six stale A.BIN files, corrected above); chevoz's ctest 85 of 85; the window build, `sources_test.py` and `emu_licenses_test.py` pass on Windows. Outside emu/ the two commits change only what moving the two folders asks for (`.gitmodules`, the workflows' submodules, the packaging's paths, the docs' links).
   - **Not run:** CI (Actions are out of minutes until the repository is public, #664; the workflows check out the emu submodule, which needs saturn-chevoz public or a token); macOS; the console. saturn-chevoz holds another session's branch `claude/vdp1-timing-207` (49a953ab), on chevoz's first history; main already has #524's committed work.
+
+### The VDP1's manual erase is the display bank's, in the next field (cheviman/saturn-chevoz#161, 21-12-2026)
+
+- **What was wrong.** The native took FBCR written with FCM 1, FCT 0 (manual erase) as a flag that the next drawing's
+  start (a PTMR write, or the change's PTM 10B start) spent erasing the bank about to be drawn. ST-013-R3 4.2: p.38's
+  table "Manual mode (erase): Erase in next field"; p.39 Erase (Manual Mode): "Erase/write of the display frame buffer
+  is performed in the next specified field", no change; Table 4.3(a) shows the bank displayed in that field as "Display
+  and erase/write", the other "Draw". So a list started between the erase's write and the change wiped what the CPU had
+  written into the bank drawn.
+- **How it showed.** sdk/samples/blend (#79) writes into the bank drawn from the render callback; it waited one extra
+  field (vdp2_tvmd_vblank_in_next_wait) marked //? with this issue. Since #554/#212 moved the change past V-Blank-OUT,
+  the sample without that wait already passes `blend_sample.py` on the native before #161 too (start, down, down-right):
+  the wait no longer hid anything there, the erase's bank was right by luck of order (the next list started after the
+  change).
+- **What changed.** The FBCR write hook arms vdp1EraseDisplayManual, not vdp1EraseManual (which stays VBE's);
+  latchChange at V-Blank-OUT takes it with FCM 1 and FCT 0 still in FBCR (_eraseDue); plot() at the change makes it
+  _eraseField; the next field change erases the display bank (_eraseDisplay -> _eraseFill on _fbDisplay) before any bank
+  change. The field shows the bank as it was; the next one shows it erased, or gets it handed to drawing erased. Save
+  state 43. _plotWhole (rigs without the system clock) does the same by frames.
+  - `//?` FCM 1 FCT 0 left in FBCR without a new write is read as not erasing again (Table 4.3(a)'s 20 frames/sec rows
+    leave the setting blank in the field between change and erase): not measured. EWDR/EWLR/EWRR read when the field
+    ends: not measured. Double-density interlace not looked at.
+- **Checked:** chevoz `tests/vdp1/manual_erase.cpp` (14 checks: erase shows the old bank in the next field and the
+  erased bank in the one after, the area only; a drawing started in the erase's blank keeps the CPU's bank; erase then
+  change hands the erased bank to drawing; change alone erases nothing). Control: the same test on 1d14c11's core fails
+  4 (the display bank's erase, both checks of the drawing started in the erase's blank, the bank handed back after erase
+  and change). chevoz ctest 81 of 81 on Windows. `blend_sample.py` with the sample without the wait: PASS on both
+  headlesses; `vdp1_change.py`, `clock_change.py` and their controls give the same on both.
+- **The SDK discs:** every disc of the reference tree (691, 1200 frames, US BIOS 1.01a), chevoz 1d14c11 against
+  ead5fbff: 691 of 691 frame-hash lists identical. Janus's fixed and capped variable modes write FCM alone, the change
+  in the next V blank, and start the next list after it, so the bank erased is the same one either way.
+- **Not run:** the console (pp.38-39 are the reference), Linux, macOS, the games A/B.
+
+### The CD block board: a DREQ0 unit's start, a short pitch write's silent cycle, a sector's units spread (cheviman/saturn-chevoz#236, #237 and #238, 21-12-2026, round emu-r17)
+
+- **A DREQ's unit takes the bus 5 states after the request** (cheviman/saturn-chevoz#236). srg320's captures of a console's CD block
+  (`docs/srg320-captures.md` in saturn-chevoz, "The CD drive's words"): DACK0 10 to 12 samples at 40 MHz after DREQ0
+  falls, 5 to 6 states at the SH-1's 20 MHz, and SDACK1 13 after SDREQ1. The SH7032/SH7034 manual gives two states at
+  the earliest (section 9.3.5, p. 208). Chosen: the console's least, 5 (`Sh7034::dreq_states`), the rest of the spread
+  taken as the CPU's bus cycle under way, which the unit already waits for (cheviman/saturn-chevoz#246's second fix). A sector word's unit
+  moves by them; the count, the word in the DRAM and the count end's event with it.
+  - `//?` Where DACK falls in the unit's cycle (taken as its first state), and how the 5 split into the sampling and
+    the arbitration.
+  - **DREQ1's units still move at the request** (cheviman/saturn-chevoz#308): delayed alone, the six-word FIFO would run
+    empty before them, and the host side gives 0 for an empty FIFO where a console's A-bus waits on AWAIT.
+- **A short pitch DRAM write in its row takes the silent cycle** (cheviman/saturn-chevoz#238; manual p. 154, Figures 8.24 and 8.25): at short
+  pitch in burst operation, the CPU's and a dual address DMA's writes after a read or a write in the same row take one
+  state more, as a single address DMA write did each time already. From the buffer DRAM a store in the code's row
+  takes 3 cycles where a load takes 2; a dual address burst within a row 3 a word. At long pitch nothing changes: the
+  firmware's BSC (WCR1 `0xffff`) is long pitch, so the console figures of cheviman/saturn-chevoz#242 keep their cells.
+- **A sector's units spread over the sector** (cheviman/saturn-chevoz#237): cheviman/saturn-chevoz#246 already sent the 1,170 words at the drive's rate. The test
+  cheviman/saturn-chevoz#237 asked for: a loop in the DRAM loses alike in each of eight windows of 16,000 cycles of a double speed sector,
+  against a copy whose channel takes no word; with the words at one instant it fails.
+- **Measured** (saturn-chevoz 12041b96, 072de5df, 3c975025): Windows, MSVC 19.50, Release. `test_cdblock_board` 20,330
+  assertions, 0 failed; ctest 85 of 85, `cd_host_board` among them. Controls: each test fails with its change taken
+  out (the old silent rule: 2 checks; `dreq_states` out of the word's time: 6; the sector's words at one instant: the
+  new test and the pace and cost tests). No save state field changes. Not measured: a console, Linux, macOS, any disc
+  with `--cdblock-firmware` (the games run the high-level CD block).
+
+### The CD block board's DREQ1 units take the bus 5 states after the request, and the data port waits for them (cheviman/saturn-chevoz#308, 21-12-2026)
+
+- **What was wrong.** With device timing the board moved DMA channel 1's units at the interface chip's request: the
+  words reached the transfer FIFO, and the units took the SH-1's bus, at once. srg320's captures show SDACK1 13
+  samples at 40 MHz (6.5 states at 20 MHz) after SDREQ1, then words 4 samples apart (`emu`'s
+  `docs/srg320-captures.md`, "Data transfer to the host"). DREQ0's units were moved by 5 states in round emu-r17
+  (cheviman/saturn-chevoz#236); DREQ1's were left, because delayed alone they empty the 6-word FIFO and the host read
+  0 there instead of waiting as the A-bus does on AWAIT.
+- **What changed.** With the clock, a DREQ1 request's unit takes the bus `Sh7034::dreq_states` (5) after it: one DMAC
+  samples both DREQs, and the one SDREQ1 capture lies inside DREQ0's spread, the rest taken as the CPU's bus cycle
+  under way (#236's choice). While the request holds, the next unit follows on the bus; a word toward the host
+  enters the FIFO as its unit ends and counts in it while on its way. The library gives `cdblock_host_fifo_due`, the
+  cycle the FIFO next changes, and `CdBoard` runs the board to it while a data port read finds the FIFO empty or a
+  write finds it full. With nothing on its way a read still gives 0. A unit in the model is 2 states, as the
+  captures' 4 samples a word.
+  - `//?` The SH-2 is not held for that wait: a host access does not know the board's cycle it falls at
+    (cheviman/saturn-chevoz#313).
+  - `//?` In cycle-steal mode the CPU's bus cycle between two units of a held request is not modelled.
+- **A save state changes**: the interface's next unit, the end of the unit in flight and its word. chevoz's
+  `STATE_VERSION` 46.
+- **Checked:** `third_party/cdblock/tests/emulator/timing.cpp`'s "FIFO's DREQ1 units on the clock" fails with the 5
+  states taken out (20 checks); `tests/cd/host_board.cpp` 0.1.1 reads two words from an empty FIFO with channel 1
+  armed (1234 5678), fails without the wait (0 0), and has the read with nothing on its way giving 0 as its control.
+  Windows, MSVC 19.50, Release: ctest 89 of 89, `test_cdblock_board` 20,394 assertions, 0 failed. The SDK's
+  `samples/asset` disc, 1,300 frames (BIOS 1.01a U), gives the same 1,300 frame hashes as round emu-r17's headless,
+  with the high-level CD block and with `--cdblock-firmware` (a CDB105 image).
+  - **Not measured:** a console; Linux; macOS; the games with `--cdblock-firmware`.

@@ -5,9 +5,9 @@
  *                  saturation, where the pad puts it; libyaul-examples' vdp1-software-blending (Israel Jacquez)
  *                  ported to Janus (#79). The pad moves the second flare; sdk/tests/blend_sample.py checks the
  *                  frame dot by dot.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     21-12-2026 (0.1.2: no extra field after the sync, cheviman/saturn-chevoz#161)
  *    Author:       Sebastian Toyos
  */
 
@@ -36,8 +36,6 @@
 #define CHANNEL_MAX   (31)
 /* The pad's move per loop */
 #define FLARE_STEP    (5)
-/* The VBLANK-INs the loop waits after a frame buffer change before it syncs the next list: see main() */
-#define CHANGE_WAIT_FIELDS (1)
 /* The grey of the box: RGB555 15, 15, 15 with the MSB set */
 #define GREY_BOX      (0xBDEF)
 
@@ -152,12 +150,6 @@ main(void)
 
 		vdp1_sync();
 		vdp1_sync_wait();
-		/* //? The native emulator changes the frame buffers at the end of the frame, after drawing a list written
-		 * to PTMR since the VBLANK-OUT, and its manual erase falls on the buffer being drawn: the next list would
-		 * wipe what the render callback blended before it is shown (proposed issue, #79). One more field lets the
-		 * change go first. ST-013-R3 p.38-39 erases the buffer being displayed and changes in the next field, so the
-		 * console needs no wait; not measured on one */
-		vdp2_tvmd_vblank_in_next_wait(CHANGE_WAIT_FIELDS);
 		frame_count++;
 	}
 

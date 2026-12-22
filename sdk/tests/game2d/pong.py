@@ -3,9 +3,10 @@
 Name:         pong.py
 Description:  Plays the Pong sample (#46) with a script of buttons and checks it frame by frame: the paddle, the
               bounces on the paddles and the walls, the score, the end of the match and its sounds.
-Version:      0.2.1
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.3.0: --replay, the match played from a recording, chevoz #261),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               30-11-2026
 Author:       Sebastian Toyos
 
@@ -23,8 +24,13 @@ Every frame's hash is checked until the match's second point, and one of every S
 scores and the end: a hash takes Python a few hundredths of a second. The sounds are checked all along, in the
 SCSP's keys (--scsp-keys): one key on for each bounce and each point, when its frame shows. Native only.
 
-    py sdk/tests/game2d/pong.py <build of the sdk>/samples/pong/pong.cue [--expect-fail TEXT]... [--out DIR]
-        [the emulator's options, framecheck.py's]
+With --replay the buttons come from a chevoz input recording (chevoz #261) instead of the script: the emulator
+plays the recording's input (chevoz_headless --replay), and the match by the rules is played with the buttons the
+recording gives pad 1, so a recorded match is judged by the same rules as the scripted one. pong_replay.jsonl is the
+script's match recorded (chevoz_headless --record with the script's --input, 21-12-2026).
+
+    py sdk/tests/game2d/pong.py <build of the sdk>/samples/pong/pong.cue [--replay RECORDING] [--expect-fail TEXT]...
+        [--out DIR] [the emulator's options, framecheck.py's]
 """
 
 import argparse
@@ -38,6 +44,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import reference
 import framecheck
+import replay_check
 
 PROGRAM = pathlib.Path(reference.SDK) / "samples" / "pong" / "main.c"
 
@@ -161,18 +168,19 @@ def centered(screen, text, y, color):
 	screen.drawText(text, (reference.WIDTH - reference.GLYPH_SIDE * len(text)) // 2, y, reference.COLORS[color])
 
 
-def held(field):
-	"""Player 1's buttons in a field of the script."""
+def held(field, steps=STEPS):
+	"""Player 1's buttons in a field of the script, or of a recording's (frame, buttons) steps."""
 	buttons = 0
-	for start, value in STEPS:
+	for start, value in steps:
 		if field >= start:
 			buttons = value
 	return buttons
 
 
 class Check:
-	def __init__(self, constants, fields, keys):
+	def __init__(self, constants, fields, keys, steps=STEPS):
 		self.c = constants
+		self.steps = steps
 		self.font = reference.read_font()
 		self.hashes = {}
 		# The frames the run showed: each one's hash and its first field.
@@ -197,9 +205,11 @@ class Check:
 			self.hashes[key] = reference.frame_hash(screen)
 		return self.hashes[key]
 
-	def play(self, delay, buttons=held):
+	def play(self, delay, buttons=None):
 		"""The match with the buttons `delay` fields before each frame's first one. Returns (frame that differs or
 		None, the frames compared, what happened before it, as (frame, what))."""
+		if buttons is None:
+			buttons = lambda field: held(field, self.steps)
 		match, happened, compared, whole = Match(self.c), [], 0, True
 		for index, (shown, first) in enumerate(self.frames):
 			events = match.step(buttons(first - delay))
@@ -276,6 +286,8 @@ def main(argv):
 	parser = argparse.ArgumentParser(description="Play the Pong sample and check every frame.")
 	parser.add_argument("cue", help="the disc image (.cue)")
 	parser.add_argument("--out", help="output directory (default: <disc folder>/<disc>.check)")
+	parser.add_argument("--replay", metavar="RECORDING", help="play a chevoz input recording instead of the script "
+		"(chevoz #261), its pad 1 buttons the rules' match's")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
 		help="a control disc: the check must fail, and a FAIL line have TEXT")
 	framecheck.add_emulator_args(parser)
@@ -297,10 +309,26 @@ def main(argv):
 	# What an earlier run left goes first: a run that writes nothing can't be judged by it (#374).
 	for old in (out / "frame.png", hashes, keys):
 		old.unlink(missing_ok=True)
-	steps.write_text(json.dumps([{"frame": frame, "set": {"peripheral1": "pad", "peripheral2": "none",
-		"pad1a": PAD_NONE & ~buttons, "pad1b": PAD_NONE}} for frame, buttons in STEPS]))
-	code, lines, stderr = framecheck.run_emulator(run, cue, FIELDS, out / "frame.png", steps, None,
-		["--frame-hashes", hashes, "--scsp-keys", keys])
+	if args.replay:
+		# The recording's pad 1 buttons, each step's first data byte (0 pressed), for the rules' match; the run
+		# goes to the frame the recording ended at.
+		try:
+			_, recorded, end = replay_check.read_recording(args.replay)
+		except ValueError as e:
+			sys.stderr.write("pong: %s\n" % e)
+			return 2
+		if end is None:
+			sys.stderr.write("pong: %s: the recording has no end\n" % args.replay)
+			return 2
+		buttons = [(frame, PAD_NONE & ~fields["pad1a"]) for frame, fields in recorded if "pad1a" in fields]
+		code, lines, stderr = framecheck.run_emulator(run, cue, end, out / "frame.png", None, None,
+			["--replay", pathlib.Path(args.replay).resolve(), "--frame-hashes", hashes, "--scsp-keys", keys])
+	else:
+		buttons = STEPS
+		steps.write_text(json.dumps([{"frame": frame, "set": {"peripheral1": "pad", "peripheral2": "none",
+			"pad1a": PAD_NONE & ~pressed, "pad1b": PAD_NONE}} for frame, pressed in STEPS]))
+		code, lines, stderr = framecheck.run_emulator(run, cue, FIELDS, out / "frame.png", steps, None,
+			["--frame-hashes", hashes, "--scsp-keys", keys])
 	if code != 0:
 		sys.stderr.write("\n".join(lines) + "\n" + stderr)
 		return 2
@@ -308,7 +336,7 @@ def main(argv):
 	with open(PROGRAM, "r", encoding="utf-8") as f:
 		constants = {m.group(1): int(m.group(2)) for m in re.finditer(r"^#define\s+(\w+)\s+(\d+)\s*$", f.read(), re.M)}
 	on = [int(line.split()[0]) for line in keys.read_text().splitlines() if line.split()[2] == "on"]
-	fails = Check(constants, reference.read_hashes(hashes), on).run()
+	fails = Check(constants, reference.read_hashes(hashes), on, buttons).run()
 	for line in fails:
 		print(line)
 

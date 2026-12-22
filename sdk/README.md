@@ -334,12 +334,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/game2d/primitives.py build/sdk/tests/game2d/primitives_camera.cue --expect-fail "from (7, 171) to (138, 190)"
    py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue
    py sdk/tests/game2d/pong.py build/sdk/tests/game2d/pong_control.cue --expect-fail "frame 147 of the match differs"
+   py sdk/tests/game2d/pong.py build/sdk/samples/pong/pong.cue --replay sdk/tests/game2d/pong_replay.jsonl
+   py sdk/tests/replay_check.py build/sdk/samples/pong/pong.cue sdk/tests/game2d/pong_replay.jsonl sdk/tests/game2d/pong_replay.hashes
+   py sdk/tests/replay_check.py build/sdk/samples/pong/pong.cue sdk/tests/game2d/pong_replay_moved.jsonl sdk/tests/game2d/pong_replay.hashes --expect-fail "frame 1084:"
    py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide.cue
    py sdk/tests/game2d/ember_tide.py build/sdk/samples/ember_tide/ember_tide_control.cue --expect-fail pace
    py sdk/tests/game2d/features.py build/sdk/tests/game2d
    py sdk/tests/game2d/limits.py build/sdk/tests/game2d
    py sdk/tests/game2d/cost.py build/sdk/tests/game2d/game2d_cost.cue
    ```
+
+   A game's test can come from a recording of its input (cheviman/saturn-chevoz#261): `chevoz_headless --record
+   <file>` writes what the pads set each frame and what the SMPC hands the program for it, and `--replay <file>`
+   plays it back, checking those bytes every frame. `replay_check.py` is a project's test from one: the disc, the
+   recording, and the hashes at the frames the project chose (`--write F1,F2,...` writes them from a run, once the
+   frames are judged right). `pong.py --replay` plays the Pong match from `pong_replay.jsonl`, its script's match
+   recorded, and judges it by its rules as it does the script; `pong_replay_moved.jsonl`, with START one frame later,
+   is `replay_check.py`'s control.
 
    `tile_map_example.py` compiles each of `game2d.h`'s load examples (`loadTileMap`, `loadSprite`, `loadSound`,
    `loadMusic`, `loadFont`) as written, at file scope, beside an asset satasset converted with the symbol its
@@ -2409,6 +2420,14 @@ fixed run's up to there; its control, a line the program never sends, must run t
 python3 sdk/tests/sci_until.py build/sdk
 ```
 
+A last line that isn't one exact text is still a wait (cheviman/saturn-chevoz#257): `until_args` takes
+`sci_project.Prefix(start)` for a line that ends on the values the program measured (`--sci-until-prefix`), a tuple
+for lines that come in a row on one CPU (`--sci-until-then`: Unity's summary and then its verdict, as `cjson.py`
+waits for, since `json_patch_tests` prints `OK` for each case), and several waits for a program whose CPUs race to
+their ends, the run stopping when every one has come (`cxx_runtime.py`, `stack.py`'s `stack_slave`).
+`field_length.py`, `stack.py`'s eleven discs, `cxx_runtime.py` and all of `cjson.py`'s discs stop on their last
+lines this way.
+
 ### The SH-2's exceptions, on the console
 
 [`tests/sh2_exceptions`](tests/sh2_exceptions) is a disc for the console as much as for the emulator (#161): it runs
@@ -2808,6 +2827,20 @@ ticks (in the script); stores with one or two NOPs after each are known (#325). 
 ```
 python3 sdk/tests/cache_timing.py build/sdk
 python3 sdk/tests/cache_timing.py build/sdk --control flat
+```
+
+The native emulator's per-CPU counts and profile against the SH7604 manual (cheviman/saturn-chevoz#229 and #292):
+[`tests/cpu_profile`](tests/cpu_profile) masks the interrupts and runs three kernels forever on the master: A (DT,
+four NOPs, BF/S and its slot), B (A with one NOP more, the control) and a thrash kernel whose five blocks, 1024 bytes
+apart, are five lines for one cache entry's four ways. `tests/cpu_profile.py` builds it from the SDK's build and runs
+it twice on the native, once with `--counts` and `--profile 1250:<file>`: every PC of A and B must read its runs times
+its states (table 2.17), B's iteration one NOP's state more at that NOP, every run of a thrash block's first
+instruction a miss, the master's cycles over ten frames ten fields of 320 mode as `field_length` measured them, the
+profile's rows the `--counts` line, chevoz's `tools/profile_symbols.py` the kernel's rows under its symbol, and every
+frame hash the same with the options and without them. Native only: the options are chevoz_headless's.
+
+```
+python3 sdk/tests/cpu_profile.py build/sdk --emulator <chevoz>/build/chevoz_headless
 ```
 
 A field's length in master SH-2 cycles, for the console (#197): [`tests/field_length`](tests/field_length) sums the

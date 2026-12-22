@@ -2,10 +2,13 @@
 Name:         sci_project.py
 Description:  Builds a test project of sdk/tests as the repository's build of the sdk was built, runs its discs on the
               native emulator with --sci-out and gives back the lines each disc's master printed; until_args()
-              stops a run on its program's last line (#621); the project links the reference tree's Janus (#622)
-Version:      0.2.1
+              stops a run on its program's last lines (#621, saturn-chevoz#257); the project links the reference tree's
+              Janus (#622)
+Version:      0.3.0
 Created:      08-12-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.3.0: until_args() takes a line's start, lines in a row and several waits,
+              cheviman/saturn-chevoz#257),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: until_args() and run_disc's until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -19,6 +22,11 @@ frame count only a cap. Most of a run's frames came after the program had finish
 1380). The emulated machine runs the same frames up to there, so the output the check reads is the same. With
 SATURN_SCI_UNTIL=off in the environment every run goes to its frame count, as before #621: the side of the
 comparison that shows a check's output is the same both ways.
+
+A last line that isn't one exact text is still a wait (cheviman/saturn-chevoz#257): Prefix(start) for a line that ends on
+the values the program measured, a tuple for lines that must come in a row on one CPU (Unity's summary and then its
+verdict, where the cases print the verdict alone too), and several waits for a program whose CPUs race to their
+ends, the run stopping when every one has come.
 """
 
 import os
@@ -36,12 +44,27 @@ UNTIL_ENV = "SATURN_SCI_UNTIL"
 UNTIL_OFF = "off"
 
 
-def until_args(run, line):
-	"""The headless's arguments that stop a run at the end of the frame in which either CPU's SCI sends line whole
-	(#621): [] with framecheck's other emulator kind, which has no such option, or with SATURN_SCI_UNTIL=off."""
+class Prefix(str):
+	"""A line known by its start, the rest the values the program measured (--sci-until-prefix,
+	cheviman/saturn-chevoz#257)."""
+
+
+def until_args(run, *waits):
+	"""The headless's arguments that stop a run at the end of the frame in which the last of waits came (#621,
+	cheviman/saturn-chevoz#257). A wait is a line (a str: either CPU's SCI sends it whole), a Prefix, or a tuple of them,
+	lines that come in a row on one CPU, the first of which may be a Prefix. [] with framecheck's other emulator kind,
+	which has no such option, or with SATURN_SCI_UNTIL=off."""
 	if run.kind != "native" or os.environ.get(UNTIL_ENV, "").lower() == UNTIL_OFF:
 		return []
-	return ["--sci-until", line]
+	args = []
+	for wait in waits:
+		lines = wait if isinstance(wait, tuple) else (wait,)
+		if not lines or any(isinstance(line, Prefix) for line in lines[1:]):
+			raise ValueError(f"until_args: {wait!r}: a wait is one line or more, only its first a Prefix")
+		args += ["--sci-until-prefix" if isinstance(lines[0], Prefix) else "--sci-until", lines[0]]
+		for line in lines[1:]:
+			args += ["--sci-until-then", line]
+	return args
 
 
 class ProjectError(Exception):
@@ -86,7 +109,7 @@ def build(entries, project, base, extra=()):
 
 def run_disc(run, base, disc, frames, extra=(), until=None):
 	"""Runs base/build/<disc>.cue for frames frames and returns the master's text split into lines. With until, the
-	run stops at the end of the frame that line went out in (until_args). Raises ProjectError."""
+	run stops at the end of the frame that wait came in (until_args). Raises ProjectError."""
 	return [line for (_, line) in run_disc_frames(run, base, disc, frames, extra, until)]
 
 

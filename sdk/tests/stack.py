@@ -9,9 +9,10 @@ Description:  The stack guard's test (#194) on the native emulator: runs the ele
               TransList and MasterStack, and as controls without that end and with the guard at TransList, #746)
               with --sci-out and checks the bytes each CPU wrote. The guard's report comes from cpu_ubc.c's __exception_user_break; the stacks'
               bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
-Version:      0.5.1
+Version:      0.6.0
 Created:      27-11-2026
-Modified:     16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.6.0: every disc's run stops on its last line, cheviman/saturn-chevoz#257),
+              16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
               13-12-2026 (0.4.0: stack_given and stack_given_ip, #663)
               14-12-2026 (0.5.0: the SGL face's four, #746)
@@ -97,8 +98,13 @@ START = b"stack test start\n"
 DEPTH = 100
 SUM = sum(range(DEPTH))
 # stack_within's last line, the recursion's end: its run stops at the end of the frame it went out in, FRAMES only
-# the cap (#621). The other discs end on the guard's report, whose values are measured: they run their frames.
+# the cap (#621).
 WITHIN_LAST = f"stack test done depth={DEPTH} sum={SUM}"
+# The other discs' last lines (cheviman/saturn-chevoz#257). The guard's report ends on its list of calls, and these discs
+# carry no symbols, so the list ends on crash.c's line for that, after the report's measured values. The discs that
+# go past the stack's end end on check_past's line, its start the text before its values.
+NO_SYMBOLS_LAST = "? (this program has no symbols)"
+PAST_START = "stack test past the end: "
 
 # The stacks' bounds are the defaults of saturn_add_disc (sdk/cmake/saturn.cmake, docs/decisions.md).
 MASTER_STACK_END = 0x06001E00
@@ -165,6 +171,22 @@ LIMITS = {
 	"stack_sgl_no_end": 240,
 	"stack_sgl_list": 240,
 }
+# Each disc's waits (sci_project.until_args): its run stops at the end of the frame the last one came in, at frame 881
+# or 882 for the guard's reports and 854 or 855 for the runs past the end, of FRAMES (21-12-2026). stack_slave's slave
+# sends the guard's report and the master the same after it (#368): the line twice, one each.
+UNTIL = {
+	"stack_overflow": (NO_SYMBOLS_LAST,),
+	"stack_within": (WITHIN_LAST,),
+	"stack_slave": (NO_SYMBOLS_LAST, NO_SYMBOLS_LAST),
+	"stack_past": (NO_SYMBOLS_LAST,),
+	"stack_unguarded": (sci_project.Prefix(PAST_START),),
+	"stack_given": (NO_SYMBOLS_LAST,),
+	"stack_given_ip": (sci_project.Prefix(PAST_START),),
+	"stack_sgl": (NO_SYMBOLS_LAST,),
+	"stack_sgl_moved": (NO_SYMBOLS_LAST,),
+	"stack_sgl_no_end": (sci_project.Prefix(PAST_START),),
+	"stack_sgl_list": (NO_SYMBOLS_LAST,),
+}
 # How the failure of a disc that took longer starts.
 LIMIT_FAILURE = "did not end in"
 # --control limit's: FRAMES take many times longer (LIMITS), so no disc can end in it.
@@ -208,7 +230,7 @@ def check_past(disc, text, end=MASTER_STACK_END, floor=None):
 	"""stack_unguarded's text (and stack_given_ip's, whose stack ends at end, and stack_sgl_no_end's, which main.c
 	stops below floor and not PAST_BYTES below end): it started, its lowest frame was past the stack's end, where main.c
 	stops it, and every level came back with its frame as it left it. True when something failed."""
-	m = re.fullmatch(re.escape(START) + rb"stack test past the end: lowest=([0-9A-F]{8}) levels=(\d+) kept=(\d+)\n", text)
+	m = re.fullmatch(re.escape(START) + re.escape(PAST_START.encode("ascii")) + rb"lowest=([0-9A-F]{8}) levels=(\d+) kept=(\d+)\n", text)
 	if not m:
 		print(f"FAIL {disc}: master did not come back from past the stack's end: {text!r}")
 		return True
@@ -349,8 +371,7 @@ def main():
 			# A file of an earlier run (--keep) would be read as this one's.
 			out_file.unlink(missing_ok=True)
 			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file)]
-			if name == "stack_within":
-				cmd += sci_project.until_args(run, WITHIN_LAST)
+			cmd += sci_project.until_args(run, *UNTIL[name])
 			why = run_disc(name, cmd, CONTROL_LIMIT_S if args.control else LIMITS[name])
 			if why:
 				print(f"FAIL {name}: {why}")
