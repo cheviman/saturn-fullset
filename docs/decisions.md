@@ -13770,12 +13770,12 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   short, and Ninja, which compares text, finds no rule for it. CMake 4.2.3 and 4.5.2 both do it. It was ours, not the
   new CMake's: CI's Windows package failed on EMBER TIDE's sound driver. With the change the whole SDK's `build.ninja`,
   samples and tests, is identical (90,851 lines).
-- **Measured in CI** (run 50986302665, the branch with main in it): the Windows and Linux packages pass, both projects
-  of `janus new` and the two demos, whose `A.BIN` is the tree's. On Windows, 10.7 s to unpack and 5 s for each
+- **Measured in CI** (run 50986302665, the branch with main in it): the three packages pass, both projects of
+  `janus new` and the two demos, whose `A.BIN` is the tree's. On Windows, 10.7 s to unpack and 5 s for each
   project from `janus new` to its disc.
-- **Measured on a PC** (22-12-2026, that run's packages, BIOS 1.01a (U)): `clean_check.py` passes on Windows and in WSL
-  with `janus check`, and from the archive to `janus new --2d`'s sprite checked takes 36 s and 29 s, with other work
-  on the machine. The macOS package has not run `janus check` with a BIOS.
+- **Measured on a PC** (22-12-2026, that run's packages, BIOS 1.01a (U)): `clean_check.py` passes on Windows, in WSL and
+  on an Intel Mac (macOS 12.7.6) with `janus check`, and from the archive to `janus new --2d`'s sprite checked takes
+  36, 29 and 63 s, the first two with other work on the machine. Not run on Apple silicon with a BIOS.
 
 ## Hardware on the bench
 
