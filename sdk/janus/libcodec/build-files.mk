@@ -2,6 +2,7 @@
 
 LIB_SRCS:= \
 	drive.c \
+	qoa_feed.c \
 	qoa.c \
 	qoa_sh2.sx \
 	stream.c \

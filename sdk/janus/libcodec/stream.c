@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.5.0: the drive's side moved to drive.c, the same behaviour; a play is refused while a
+ *    Modified:     22-12-2026 (0.6.0: the decoding into a feed moved to qoa_feed.c, the same behaviour, #400);
+ *                  22-12-2026 (0.5.0: the drive's side moved to drive.c, the same behaviour; a play is refused while a
  *                  video plays, #400);
  *                  22-12-2026 (0.4.0: two sounds at a time, #487; an update sends its CD commands before decoding and
  *                  reads their answers after, #951);
@@ -20,19 +21,19 @@
  *    A sound's sectors in the order they are played make a sequence: the file's from its first to its last, then,
  *    with a loop, from the one with loop_start's frame to the last again, over and over. drive.c asks the drive for it
  *    and takes it from the CD block, a sector at a time, into the window: the part of the sequence in work RAM, where
- *    the frames are found by the same order. Its commands are posted, and their answers read between two chunks of the
- *    decoding (drive.h).
+ *    the frames are found by the same order. qoa_feed.c decodes them into the sound's feed. drive.c's commands are
+ *    posted, and their answers read between two chunks of the decoding (drive.h).
  */
 
 #include <errno.h>
 #include <stddef.h>
 #include <string.h>
 
-#include <cpu/cache.h>
 #include <cd-block/read.h>
 #include <fs/cd/cdfs.h>
 
 #include "drive.h"
+#include "qoa_feed.h"
 #include "stream.h"
 
 #define SECTOR_SIZE		CDFS_SECTOR_SIZE
@@ -56,11 +57,6 @@
 // The file's sector in a window slot's record, and a frame's number in bad_where: 16 bits each.
 #define COUNT_MASK		0xFFFFUL
 
-// The most slices of each channel decoded in one piece: 3,000 samples, less than a block of the feed.
-#define PIECE_SLICES		150
-// The slices of each channel decoded between two looks for a command's answer, while the master decodes: 160 samples
-// of each channel, 0.75 ms for stereo (2.35 us a sample, #50), twice the native's answer time (0.38 ms).
-#define ANSWER_SLICES		8
 // The feed has had a delay when it has this much room: the next pieces are twice as large.
 #define BEHIND_SAMPLES		(2 * BLOCK_SAMPLES)
 // What is decoded before the sound starts: half the feed, and at least the two blocks its slots need clear of the
@@ -77,19 +73,6 @@
 #define FNS_ONE			1024
 #define PAN_MAX			31
 #define SLOT_COUNT		32
-
-// The SH-2's cache line (SH7604 hardware manual 8.2, p. 212).
-#define CACHE_LINE		16
-
-// A piece being decoded, on whichever SH-2: what goes to the other CPU and comes back from it, and nothing else in
-// its cache lines. The second channel's samples are after the first's slices * CODEC_QOA_SLICE_SAMPLES.
-typedef struct piece {
-	codec_qoa_channel_t qoa[CHANNELS_MAX];
-	uint32_t channels;
-	uint32_t slices;
-	uint32_t count;
-	int16_t samples[CHANNELS_MAX * PIECE_SLICES * CODEC_QOA_SLICE_SAMPLES];
-} __aligned(CACHE_LINE) piece_t;
 
 // A sound: its configuration and feed, what plays, and the drive's and the decoding's sides of it.
 typedef struct sound {
@@ -111,40 +94,33 @@ typedef struct sound {
 	uint32_t loop_skip;
 
 	// The decoding's side. put and get are positions in the sequence, in bytes, as far as each has got: the window
-	// holds what is between them. frame is the one at get, and its left samples once it's open. skip are the samples
-	// still to be decoded and not heard, before a loop's first. done is how many of the piece's are in the feed
-	// already.
+	// holds what is between them. frame is the one at get.
 	struct {
 		uint32_t put;
 		uint32_t get;
 		uint32_t frame;
-		uint32_t left;
-		uint32_t skip;
 		uint32_t tries;
-		uint32_t done;
-		cpu_job_id_t job;
 		bool ended;
 	} decoder;
+	qoa_feed_t qoa;
 
-	// The window, and room after it for what a frame that reaches its end goes on with at its start; each window
-	// slot's record of the transfer that filled it (SLOT_*_SHIFT), for the first bad header (#821); and the piece.
+	// The window, and room after it for what a frame that reaches its end goes on with at its start; and each window
+	// slot's record of the transfer that filled it (SLOT_*_SHIFT), for the first bad header (#821).
 	uint8_t *window;
 	uint32_t *slot_info;
-	piece_t *piece;
 } sound_t;
 
 // Each sound's buffers. The second's are only in a program that calls codec_stream_sound_init(): each is a section of
 // its own, and --gc-sections drops what nothing refers to.
-static uint8_t _window_0[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(CACHE_LINE);
+static uint8_t _window_0[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(QOA_FEED_CACHE_LINE);
 static uint32_t _slot_info_0[CODEC_STREAM_WINDOW_SECTORS];
-static piece_t _piece_0;
-static uint8_t _window_1[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(CACHE_LINE);
+static qoa_feed_piece_t _piece_0;
+static uint8_t _window_1[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(QOA_FEED_CACHE_LINE);
 static uint32_t _slot_info_1[CODEC_STREAM_WINDOW_SECTORS];
-static piece_t _piece_1;
+static qoa_feed_piece_t _piece_1;
 
 _Static_assert((WINDOW_SIZE & (WINDOW_SIZE - 1)) == 0, "a position in the window is its low bits");
 _Static_assert(CODEC_STREAM_SECTORS_AHEAD > CODEC_STREAM_SECTORS_LOW, "a range has at least a sector");
-_Static_assert(PIECE_SLICES * CODEC_QOA_SLICE_SAMPLES < BLOCK_SAMPLES, "a piece is less than a block");
 _Static_assert(CODEC_STREAM_SOUNDS == 2, "a buffer for each sound");
 _Static_assert(CODEC_STREAM_SOUNDS == DRIVE_CLIENTS, "a client of the drive for each sound");
 _Static_assert(CODEC_STREAM_SOUNDS * CODEC_STREAM_SECTORS_AHEAD + CODEC_STREAM_READ_SECTORS <= 200,
@@ -156,8 +132,11 @@ static sound_t _sounds[CODEC_STREAM_SOUNDS] = {
 };
 
 static void _work(void);
+static uint32_t _frame_open(void *owner, qoa_feed_piece_t *piece);
+static void _frame_close(void *owner);
 
 static const drive_owner_t _stream = { .work = _work, .service = codec_stream_update };
+static const qoa_feed_source_t _source = { .open = _frame_open, .close = _frame_close };
 
 static bool
 _active(const sound_t *s)
@@ -297,58 +276,18 @@ _window_begin(sound_t *s, uint32_t offset)
 
 // ---------- The decoding ----------
 
-// With answers, the commands' answers are looked for between two chunks of ANSWER_SLICES while one is out: the
-// master's decoding. With none out, the rest is decoded at once: a chunk's calls cost what they save.
-static void
-_piece_decode(piece_t *piece, bool answers)
-{
-	uint32_t counts[CHANNELS_MAX] = { 0 };
-	uint32_t slices;
-
-	for (uint32_t at = 0; at < piece->slices; at += slices) {
-		slices = piece->slices - at;
-
-		if (answers) {
-			// A take is two answers, a chunk each; one started later would be waited for at the update's end.
-			__drive_take_allow(piece->slices - at >= 2 * ANSWER_SLICES);
-			__drive_step(false);
-			if (!__drive_pending()) {
-				// The piece's last look: a take from now on would be waited for.
-				__drive_take_allow(false);
-			} else if (slices > ANSWER_SLICES) {
-				slices = ANSWER_SLICES;
-			}
-		}
-		for (uint32_t c = 0; c < piece->channels; c++) {
-			counts[c] += codec_qoa_slices_decode(&piece->qoa[c],
-			    &piece->samples[(c * piece->slices + at) * CODEC_QOA_SLICE_SAMPLES], slices);
-		}
-	}
-	piece->count = counts[0];
-}
-
-// The job. The job system purges the piece's own fields from this CPU's cache; the slices, which the master wrote into
-// the window, are for the job to purge (cpu/job.h). The channels' are together, the first's first.
-static void
-_piece_job(void *arg)
-{
-	piece_t * const piece = arg;
-
-	cpu_cache_area_purge((void *)(uintptr_t)piece->qoa[0].slice, piece->slices * piece->qoa[0].stride);
-	_piece_decode(piece, false);
-}
-
 // The frame at get, if all of it is in the window: opens it. One that isn't the frame the file must have there is read
 // again some times, since it may have been read wrong, and then the sound fails.
-static bool
-_frame_open(sound_t *s)
+static uint32_t
+_frame_open(void *owner, qoa_feed_piece_t *piece)
 {
+	sound_t * const s = owner;
 	const codec_qoa_info_t * const info = &s->file.info;
 	const uint32_t size = _frame_size(info, s->decoder.frame);
 	const uint32_t samples = _frame_samples(info, s->decoder.frame);
 
 	if (s->decoder.ended || (int32_t)(s->decoder.put - s->decoder.get) < (int32_t)size) {
-		return false;
+		return 0;
 	}
 
 	const uint32_t at = s->decoder.get & (WINDOW_SIZE - 1);
@@ -363,12 +302,12 @@ _frame_open(sound_t *s)
 	    header[1] == ((samples << HEADER_SAMPLES_SHIFT) | size);
 
 	for (uint32_t c = 0; good && c < info->channels; c++) {
-		good = codec_qoa_frame_begin(&s->piece->qoa[c], header, size, c) == (int32_t)size;
+		good = codec_qoa_frame_begin(&piece->qoa[c], header, size, c) == (int32_t)size;
 	}
 	if (good) {
 		s->decoder.tries = 0;
-		s->decoder.left = samples;
-		return true;
+		piece->channels = info->channels;
+		return samples;
 	}
 
 	s->stats.again_frame++;
@@ -389,7 +328,7 @@ _frame_open(sound_t *s)
 	if (s->decoder.tries > FRAME_TRIES) {
 		codec_stream_sound_stop((uint32_t)(s - _sounds));
 		s->state = CODEC_STREAM_FAILED;
-		return false;
+		return 0;
 	}
 	s->stats.read_again++;
 	// A sector of the old sequence on its way ends first, and nothing more of it is taken this update.
@@ -398,13 +337,15 @@ _frame_open(sound_t *s)
 
 	_window_begin(s, offset);
 	__drive_client_seek(&s->drive, offset / SECTOR_SIZE);
-	return false;
+	return 0;
 }
 
 // The open frame is all decoded: goes on to the next one, which after the last is the loop's.
 static void
-_frame_close(sound_t *s)
+_frame_close(void *owner)
 {
+	sound_t * const s = owner;
+
 	s->decoder.get += _frame_size(&s->file.info, s->decoder.frame);
 	s->decoder.frame++;
 	if (s->decoder.frame < s->frames) {
@@ -420,96 +361,8 @@ _frame_close(sound_t *s)
 
 	s->decoder.get = ((s->decoder.get + SECTOR_MASK) & ~(uint32_t)SECTOR_MASK) + (offset & SECTOR_MASK);
 	s->decoder.frame = s->loop_frame;
-	s->decoder.skip = s->loop_skip;
+	s->qoa.skip = s->loop_skip;
 	s->stats.loops++;
-}
-
-// Writes what is left of the decoded piece to the feed. False when there is no room for all of it yet.
-static bool
-_piece_write(sound_t *s)
-{
-	const piece_t * const piece = s->piece;
-	const uint32_t left = piece->count - s->decoder.done;
-
-	if (left == 0) {
-		return true;
-	}
-
-	const int16_t * const samples[CHANNELS_MAX] = {
-		&piece->samples[s->decoder.done],
-		&piece->samples[piece->slices * CODEC_QOA_SLICE_SAMPLES + s->decoder.done]
-	};
-
-	s->decoder.done += scsp_sound_feed_write(&s->feed, samples, left);
-	return s->decoder.done == piece->count;
-}
-
-// A piece was decoded.
-static void
-_piece_decoded(sound_t *s)
-{
-	// What comes before the loop's first sample isn't heard.
-	s->decoder.done = (s->decoder.skip < s->piece->count) ? s->decoder.skip : s->piece->count;
-	s->decoder.skip -= s->decoder.done;
-	s->decoder.left -= s->piece->count;
-	if (s->decoder.left == 0) {
-		_frame_close(s);
-	}
-}
-
-// Decodes up to slices slices of each channel into the feed, or with a job: the piece that was being decoded goes to
-// the feed, and another is given out.
-static void
-_decode(sound_t *s, uint32_t slices)
-{
-	piece_t * const piece = s->piece;
-
-	if (s->decoder.job != CPU_JOB_NONE) {
-		if (!cpu_jobs_done(s->decoder.job)) {
-			return;
-		}
-		s->decoder.job = CPU_JOB_NONE;
-		_piece_decoded(s);
-	}
-
-	while (_piece_write(s) && slices != 0) {
-		const uint32_t room = scsp_sound_feed_room_get(&s->feed) / CODEC_QOA_SLICE_SAMPLES;
-
-		if (room == 0 || (s->decoder.left == 0 && !_frame_open(s))) {
-			return;
-		}
-
-		uint32_t count = (s->decoder.left + CODEC_QOA_SLICE_SAMPLES - 1) / CODEC_QOA_SLICE_SAMPLES;
-
-		count = (slices < count) ? slices : count;
-		count = (room < count) ? room : count;
-		count = (count < PIECE_SLICES) ? count : PIECE_SLICES;
-		slices -= count;
-		piece->channels = s->file.info.channels;
-		piece->slices = count;
-
-		if (s->config.workers == CPU_JOB_MASTER) {
-			_piece_decode(piece, true);
-			_piece_decoded(s);
-			continue;
-		}
-
-		const uint32_t fields = offsetof(piece_t, samples);
-		const cpu_job_t job = {
-			.run = _piece_job,
-			.arg = piece,
-			.arg_size = fields,
-			.out = piece,
-			.out_size = fields + piece->channels * count * CODEC_QOA_SLICE_SAMPLES * sizeof(int16_t),
-			.where = s->config.workers
-		};
-
-		// Nothing of the piece before is left: until this one is done there is nothing to write.
-		piece->count = 0;
-		s->decoder.done = 0;
-		s->decoder.job = cpu_jobs_post(&job);
-		return;
-	}
 }
 
 // The slices of each channel to decode now: what the sound plays between two updates, or twice that when it's behind
@@ -517,20 +370,17 @@ _decode(sound_t *s, uint32_t slices)
 static uint32_t
 _slices_wanted(sound_t *s)
 {
-	const uint32_t samples = (s->file.info.rate + s->config.updates - 1) / s->config.updates;
-	const uint32_t slices = (samples + CODEC_QOA_SLICE_SAMPLES - 1) / CODEC_QOA_SLICE_SAMPLES;
 	const bool more = s->state == CODEC_STREAM_STARTING || s->config.workers != CPU_JOB_MASTER ||
 	    scsp_sound_feed_room_get(&s->feed) >= BEHIND_SAMPLES;
-	const uint32_t wanted = more ? 2 * slices : slices;
 
-	return (wanted < PIECE_SLICES) ? wanted : PIECE_SLICES;
+	return __qoa_feed_slices(s->file.info.rate, s->config.updates, more);
 }
 
 // Whether all of the sound is in the feed.
 static bool
 _all_written(const sound_t *s)
 {
-	return s->decoder.ended && s->decoder.job == CPU_JOB_NONE && s->decoder.done == s->piece->count;
+	return s->decoder.ended && __qoa_feed_idle(&s->qoa);
 }
 
 // Keeps the least there was ahead, looked at before more is put there.
@@ -571,7 +421,7 @@ _work(void)
 		sound_t * const s = &_sounds[i];
 
 		if (_active(s) && !_all_written(s)) {
-			_decode(s, _slices_wanted(s));
+			__qoa_feed_decode(&s->qoa, _slices_wanted(s));
 		}
 	}
 	__drive_finish();
@@ -592,7 +442,8 @@ _sound_lost(void)
 }
 
 static int32_t
-_init(uint32_t sound, const codec_stream_config_t *config, uint8_t *window, uint32_t *slot_info, piece_t *piece)
+_init(uint32_t sound, const codec_stream_config_t *config, uint8_t *window, uint32_t *slot_info,
+    qoa_feed_piece_t *piece)
 {
 	sound_t * const s = &_sounds[sound];
 
@@ -629,7 +480,13 @@ _init(uint32_t sound, const codec_stream_config_t *config, uint8_t *window, uint
 	s->config = *config;
 	s->window = window;
 	s->slot_info = slot_info;
-	s->piece = piece;
+	s->qoa = (qoa_feed_t) {
+		.feed = &s->feed,
+		.piece = piece,
+		.workers = config->workers,
+		.source = &_source,
+		.owner = s
+	};
 	if (config->workers != CPU_JOB_MASTER && !cpu_jobs_started()) {
 		cpu_jobs_init();
 	}
@@ -738,8 +595,7 @@ codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const c
 	s->stats.samples_ahead_min = UINT32_MAX;
 	s->stats.sectors_ahead_min = UINT32_MAX;
 	(void)memset(&s->decoder, 0, sizeof(s->decoder));
-	s->decoder.job = CPU_JOB_NONE;
-	s->piece->count = 0;
+	__qoa_feed_reset(&s->qoa);
 
 	const uint32_t offset = _frame_offset(&file->info, 0);
 
@@ -778,10 +634,7 @@ codec_stream_sound_stop(uint32_t sound)
 
 	// A sector on its way ends first, and nothing more is asked for this sound.
 	__drive_client_hold(&s->drive);
-	if (s->decoder.job != CPU_JOB_NONE) {
-		cpu_jobs_job_wait(s->decoder.job);
-		s->decoder.job = CPU_JOB_NONE;
-	}
+	__qoa_feed_wait(&s->qoa);
 	// As in codec_stream_sound_play().
 	while (scsp_sound_feed_stop(&s->feed) == SCSP_SOUND_ERROR_QUEUE_FULL) {
 		scsp_sound_sync();
