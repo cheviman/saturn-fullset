@@ -2,10 +2,10 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      29-11-2026
- *    Modified:     21-12-2026 (0.4.0: the master's bookkeeping in two lines of its cache, no scan for a worker with
- *                  nothing to take, #931), 08-12-2026
+ *    Modified:     21-12-2026 (0.4.1: the DSP is a job's until its collect is back, #949; 0.4.0: the master's
+ *                  bookkeeping in two lines of its cache, no scan for a worker with nothing to take, #931), 08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -76,6 +76,8 @@ static struct {
 	uint8_t slave_jobs[SLAVE_DEPTH];
 	uint8_t dsp_job;
 	bool started;
+	// The DSP's job has ended and its collect is running: what it calls here gives the DSP nothing.
+	bool dsp_collecting;
 } _own __aligned(CPU_CACHE_LINE_SIZE);
 
 static_assert(sizeof(_own) <= (2 * CPU_CACHE_LINE_SIZE));
@@ -175,9 +177,12 @@ _finished_mark(uint32_t done)
 			cpu_perf_stop(&_perfs[CPU_JOBS_WORKER_DSP]);
 		}
 		_own.dsp_running = false;
-		// Before the DSP gets another job: its data RAM is this job's until then.
+		// Before the DSP gets another job: its data RAM is this job's until then, and so is dsp_job. collect may
+		// post, or ask for a job, and _dispatch would give the DSP the next one from there (#949).
 		if (e->job.dsp->collect != NULL) {
+			_own.dsp_collecting = true;
 			e->job.dsp->collect(e->job.arg);
+			_own.dsp_collecting = false;
 		}
 		_job_finish(_own.dsp_job, CPU_JOBS_WORKER_DSP);
 	}
@@ -279,7 +284,8 @@ _slave_hand(uint32_t number)
 static void __noinline
 _pending_give(void)
 {
-	if (_own.dsp_pending != 0 && (_own.workers & CPU_JOB_DSP) != 0 && !_own.dsp_running) {
+	if (_own.dsp_pending != 0 && (_own.workers & CPU_JOB_DSP) != 0 && !_own.dsp_running &&
+	    !_own.dsp_collecting) {
 		_dsp_start(_take(CPU_JOB_DSP));
 	}
 
@@ -383,6 +389,7 @@ cpu_jobs_init(void)
 	_own.slave_seen = 0;
 	_own.dsp_pending = 0;
 	_own.dsp_running = false;
+	_own.dsp_collecting = false;
 	_own.perf = false;
 
 	_shared.head = 0;
