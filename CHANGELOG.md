@@ -8,6 +8,8 @@ may still change between them, and each change is listed here. A stable interfac
 
 ### Added
 
+- **libgame2d: `drawTriangle()` and `drawQuad()`** (#872). A filled triangle or quadrangle for one VDP1 command, in
+  the camera and cut by the screen as `drawLine()`.
 - **libjanus: the VDP1's frame buffer change held for the VDP2 commit** (#906).
   `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)` makes the variable mode (`vdp1_sync_interval_set(-1)`) show a
   synced list from the V-blank-in that applies the program's next `vdp2_sync()`, so below 60 frames a second a
@@ -24,6 +26,14 @@ may still change between them, and each change is listed here. A stable interfac
 
 ### Changed
 
+- **libgame2d: `setTileMapMosaic()` over 1 is the size of every map that has a mosaic** (#859). A second size stopped
+  the program while another map had one, so two maps couldn't shrink theirs together. 1 takes it off its map alone.
+- **libgame2d: `drawRotationMap()` and `drawRotationFloor()` take any point** (#862). One past 8191 dots stopped the
+  program; it is now taken inside the map, which repeats.
+- **liblayer2d: a scroll plane jumps by whole maps without writing it again** (#861). `plane_scroll_set()` writes only
+  the tiles that differ from those the page holds.
+- **libjanus: `bup_init()` and `save_init()` leave the SCI as the program had it** (#967). The BIOS's library took it, and
+  no `printf`, log or crash text came out afterwards.
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the
