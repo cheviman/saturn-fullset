@@ -4,9 +4,9 @@
  *                  texture keyed by three words of the program's, found or placed once a frame, and the oldest
  *                  ones no frame in flight uses evicted to make room. The cache keeps its books in work RAM the
  *                  program gives and never writes VRAM: the program writes each texture where the cache places it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
  */
 
@@ -32,6 +32,10 @@
  * the placement fails at once, is counted, and evicts nothing: the program draws that texture another way or skips
  * it this frame. The kept textures are never moved: the VDP1 may be reading them, and their addresses are in the
  * command tables.
+ *
+ * An add doesn't walk the textures held to find its place: the gaps between them are kept in lists by size, and the
+ * next texture to evict is the first of the list by age. Only an add that fails walks them all, once a frame for a
+ * size, and one whose oldest textures are shut in by kept ones may walk some. texture_cache_add() has the costs.
  *
  * Nothing here is the master's alone, so either SH-2 can run the cache, one at a time: its books are ordinary work
  * RAM, so a cache handed from one CPU to the other is read through the cache-through addresses or with the reader's
@@ -98,33 +102,41 @@ __BEGIN_DECLS
 /// The words of a key.
 #define TEXTURE_CACHE_KEY_WORDS 3
 
+/// The lists the gaps between the textures are kept in, by size: one for each of 1 to 31 units of
+/// TEXTURE_CACHE_UNIT, then sixteen for each doubling (32 and 33 units, 34 and 35, up to 1920 to 1983), so the sizes
+/// in one list are at most 1/16 apart, and the last for every gap of 1984 units (62 KB) or more. List 0 is unused.
+#define TEXTURE_CACHE_GAP_LISTS 128
+
 /// One texture in the cache: the key, the place and the last frame that used it, read by the program, and the
-/// cache's links. The program writes only user.
+/// cache's links. The program writes only user. 44 bytes on the SH-2, in the order the cache reads them: a find's
+/// words first, then the place and the age, which an add reads of the textures beside a gap, then the lists' links.
 typedef struct texture_cache_entry {
 	/** The program's key, as texture_cache_add() was given it. */
 	uint32_t key[TEXTURE_CACHE_KEY_WORDS];
+	/** The cache's: the next record in the same hash bucket, or in the list of free records. */
+	uint16_t hash_next;
+	/** The cache's: the first record of hash bucket number (this record's index), when it is below the bucket count. */
+	uint16_t bucket;
 	/** Where the texture is in VDP1 VRAM: the region's base plus a multiple of TEXTURE_CACHE_UNIT. */
 	void *vram;
 	/** The bytes placed: the size asked, rounded up to TEXTURE_CACHE_UNIT. */
 	uint32_t size;
 	/** The last frame (texture_cache_frame_get()) that found or added it. */
 	uint32_t used_at;
-	/** The program's own word, 0 when the texture is added: a flag for "loaded", an index of its own. */
-	uint32_t user;
-	/** The cache's: the texture's offset from the region's base, in units of TEXTURE_CACHE_UNIT. */
-	uint32_t unit;
-	/** The cache's: the next record in the same hash bucket, or in the list of free records. */
-	uint16_t hash_next;
-	/** The cache's: the first record of hash bucket number (this record's index), when it is below the bucket count. */
-	uint16_t bucket;
 	/** The cache's: the record placed just below in VRAM. */
 	uint16_t lower;
 	/** The cache's: the record placed just above in VRAM. */
 	uint16_t higher;
+	/** The program's own word, 0 when the texture is added: a flag for "loaded", an index of its own. */
+	uint32_t user;
 	/** The cache's: the record used just before. */
 	uint16_t older;
 	/** The cache's: the record used just after. */
 	uint16_t newer;
+	/** The cache's: the next record in the list of the gap just above this texture, while there is a gap there. */
+	uint16_t gap_next;
+	/** The cache's: the record before in that list. */
+	uint16_t gap_prev;
 } texture_cache_entry_t;
 
 /// What the cache did since texture_cache_init(), and what it holds now.
@@ -151,8 +163,8 @@ typedef struct texture_cache_stats {
 typedef struct texture_cache {
 	/** The region's first byte in VDP1 VRAM. */
 	uint8_t *base;
-	/** The region's size in units of TEXTURE_CACHE_UNIT. */
-	uint32_t units;
+	/** The region's bytes, a multiple of TEXTURE_CACHE_UNIT. */
+	uint32_t size;
 	/** The records, in work RAM, as the program gave them. */
 	texture_cache_entry_t *records;
 	/** How many records there are. */
@@ -163,10 +175,14 @@ typedef struct texture_cache {
 	uint32_t kept_frames;
 	/** The current frame. */
 	uint32_t frame;
-	/** The units the textures held take. */
-	uint32_t units_used;
+	/** The bytes the textures held take. */
+	uint32_t bytes_used;
 	/** The textures held. */
 	uint32_t entries;
+	/** The bytes of the gap at the region's start, below every texture: the one gap no record holds. */
+	uint32_t start_gap;
+	/** No gap that evicting could leave is larger than this: what the frame's last failed walk found, or size. */
+	uint32_t reachable;
 	/** The first free record. */
 	uint16_t free;
 	/** The texture lowest in VRAM. */
@@ -185,6 +201,10 @@ typedef struct texture_cache {
 	uint32_t failures;
 	/** Of the failures, those for want of a record. */
 	uint32_t record_failures;
+	/** A bit for each of the gap lists, set while the list has a gap. */
+	uint32_t gap_map[TEXTURE_CACHE_GAP_LISTS / 32];
+	/** Each gap list's first gap, as the record of the texture just below it; read only while the list's bit is set. */
+	uint16_t gap_first[TEXTURE_CACHE_GAP_LISTS];
 } texture_cache_t;
 
 /// Sets a cache over [base, base + size) of VDP1 VRAM, with record_count records the program gives in work RAM:
@@ -275,16 +295,28 @@ uint32_t texture_cache_frame_get(const texture_cache_t *cache);
 texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2);
 
 /// Places a texture of size bytes, rounded up to TEXTURE_CACHE_UNIT, under this key, marked as used by the current
-/// frame. The smallest gap that fits takes it, at the gap's start. When none fits, the oldest evictable textures
-/// (last used before the kept frames) are evicted one by one until the room one leaves, with the gaps beside it,
-/// fits. When every record holds a texture, the oldest evictable one is evicted for its record. The add fails, and
-/// is counted, only when evicting every evictable texture would leave no gap that fits or no record: then nothing is
-/// evicted. The cache writes nothing to VRAM: the program writes the texture at vram.
+/// frame. A gap that fits takes it, at the gap's start: one of the smallest sizes that fit (TEXTURE_CACHE_GAP_LISTS),
+/// not always the smallest. When none fits, the oldest evictable textures (last used before the kept frames) are
+/// evicted one by one until the room one leaves, with the gaps beside it, fits. When every record holds a texture, the
+/// oldest evictable one is evicted for its record. The add fails, and is counted, only when evicting every evictable
+/// texture would leave no gap that fits or no record: then nothing is evicted. The cache writes nothing to VRAM: the
+/// program writes the texture at vram.
 ///
-/// Its cost: one step for each texture held, walked in VRAM order to find the gap and whether evicting can make
-/// room, and one more for each texture evicted (with a second walk when a record had to be freed first).
-/// //? Not measured on the SH-2: a full cache of a few hundred textures walked by each miss is the figure to take
-/// on the console or the native before a game leans on many misses a frame.
+/// Its cost, by what it has to do (#968):
+/// - A gap fits: the same whatever the cache holds. The list to take from is read off a bitmap, and at most two gaps
+///   of the size's own list are tried before a larger one is taken.
+/// - No gap fits, and it evicts: the same work again for each texture evicted, after two looks. One is at every gap
+///   of the size's own list, all shorter than it by less than 1/16: none for a size under 32 units (1 KB), and the
+///   only part that more textures held can make longer. The other is at the textures beside the oldest one, as many as
+///   it takes to see that evicting makes the room; when kept textures shut the oldest one in on both sides, it goes
+///   on along the region to the first run of evictable textures and gaps that is large enough.
+/// - It fails: that second look, over every texture held, once. Until the next frame or texture_cache_remove(), the
+///   adds of a size known not to fit fail at once; so does every add while every texture is kept.
+///
+/// //? Still to be measured (sdk/tests/texture_cache_cost.py gives them on the native): microseconds an add with 1400
+/// textures held, the records in high work RAM: ____ with a gap that fits, ____ evicting, ____ for a frame's first
+/// failure; in low work RAM: ____, ____ and ____. Before #968 an add walked every texture held: 1.4 to 4.3 ms each on
+/// the native with 1400 records in low work RAM (OutRunners' port).
 ///
 /// The key must not be in the cache already (find it first): a debug build asserts it.
 ///
