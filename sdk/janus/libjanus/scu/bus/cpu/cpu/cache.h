@@ -341,8 +341,8 @@ cpu_cache_way_mode_set(cpu_cache_mode_t mode)
 
 /// @brief Purges the cache line that holds the given address.
 ///
-/// @details The starting address to purge does not to be cache-line aligned.
-/// Calling this function will not pollute the cache.
+/// @details The starting address to purge does not have to be cache-line
+/// aligned.
 ///
 /// @param address The address associated with cache line.
 ///
@@ -351,7 +351,7 @@ cpu_cache_way_mode_set(cpu_cache_mode_t mode)
 /// extern uint8_t sprite_table[256]; // program's data in work RAM
 /// cpu_cache_line_purge(&sprite_table[100]); // unaligned: the line holding it is purged
 /// @endcode
-extern void cpu_cache_line_purge(void *address) __uncached_function;
+extern void cpu_cache_line_purge(void *address);
 
 /// @brief Cache lines of the specified address are purged.
 ///
@@ -359,7 +359,8 @@ extern void cpu_cache_line_purge(void *address) __uncached_function;
 /// aligned, and the area does not have to be in multiples of the cache line
 /// size: every line the area touches is purged, from the one that holds its
 /// first byte to the one that holds its last (#237). An area of 0 bytes purges
-/// none. Calling this function will not pollute the cache.
+/// none. The function runs from the cache, about two cycles a line, and what it
+/// loads there is its own code, some eight lines at most.
 ///
 /// @param address The starting address.
 /// @param len     The area in bytes.
@@ -369,7 +370,7 @@ extern void cpu_cache_line_purge(void *address) __uncached_function;
 /// static uint8_t buffer[1024]; // written behind the cache, by a DMA
 /// cpu_cache_area_purge(buffer, sizeof buffer);
 /// @endcode
-extern void cpu_cache_area_purge(void *address, uint32_t len) __uncached_function;
+extern void cpu_cache_area_purge(void *address, uint32_t len);
 
 /// @brief Purge the entire cache.
 ///
