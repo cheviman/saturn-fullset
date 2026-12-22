@@ -11,6 +11,7 @@
 
 #include <cd-block.h>
 
+#include <cpu/cache.h>
 #include <cpu/instructions.h>
 
 #include <smpc/smc.h>
@@ -356,6 +357,12 @@ _sector_transfer_dmac(uint16_t offset, uint16_t buffer_number,
     cpu_dmac_channel_config_set(&cfg);
     cpu_dmac_channel_start(ch);
     cpu_dmac_channel_wait(ch);
+
+    /* The DMAC writes memory and not the cache (SH7604 manual 8.5.2): what the cache held of the buffer is old. Until
+     * 21-12-2026 nothing purged it here, and a put to the VDP1, which purges the whole cache, hid it (#938) */
+    if (((uintptr_t)output_buffer & CPU_ADDRESS_PARTITION_MASK) == 0) {
+        cpu_cache_area_purge(output_buffer, to_read);
+    }
 
     /* If odd number of bytes, read the last one separated */
     if (to_read < buffer_length) {
