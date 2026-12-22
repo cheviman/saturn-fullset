@@ -3,9 +3,10 @@
  *    Description:  The job system (#49): work posted by the master and run by whichever worker is free, the master
  *                  itself, the slave SH-2 and the SCU DSP, with the caches' coherence between the two SH-2 taken
  *                  care of at the hand-off.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      29-11-2026
- *    Modified:     21-12-2026 (0.2.2: what a DSP job's collect may call, #949);
+ *    Modified:     22-12-2026 (0.2.3: how many jobs the slave holds, and which, #976);
+ *                  21-12-2026 (0.2.2: what a DSP job's collect may call, #949);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
@@ -33,12 +34,23 @@ __BEGIN_DECLS
 /// @defgroup CPU_JOB CPU jobs
 /// @{
 
-// How it works. The master posts jobs and is the only one that hands them out: the slave has a short queue of its
-// own that only the master fills and only the slave empties, and the DSP runs one job at a time, started and
+// How it works. The master posts jobs and is the only one that hands them out: the slave has a queue of its own
+// that only the master fills and only the slave empties, and the DSP runs one job at a time, started and
 // collected by the master. Nothing is written by two CPUs, so no lock is needed and none is used: the SH-2's
 // TAS.B is not relied on between the two CPUs. The slave is told there is work through cpu_dual's notification
 // (the FRT's input capture, cpu/dual.h), and tells the master a job is done the same way, so a waiting master
 // watches a flag on its own chip and puts no traffic on the bus the slave is working through.
+//
+// What the slave holds. The master hands jobs out only inside a call to cpu_jobs_post, cpu_jobs_done,
+// cpu_jobs_job_wait or cpu_jobs_wait, so what the slave does while the program is away from them is what it was
+// handed before (#976):
+//  - a job only the slave may run (where is CPU_JOB_SLAVE) is handed to it when it is posted, however many it holds:
+//    a program can post all of the slave's work for the frame, go on with its own and find it done;
+//  - a job another worker may run too is handed to the slave while it holds fewer than two, the one it runs and the
+//    next. The third waits in the master's table for the master's next call here, which gives it to whichever is
+//    free then: once in the slave's queue the master couldn't take it back at the end of a batch.
+// Each kind goes in the order it was posted. Between the two there is no order: a job only the slave may run goes
+// ahead of one that waits for either SH-2.
 //
 // The caches. Each SH-2 has its own, and neither sees what the other CPU or the DSP writes to memory (the SH-2's
 // cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3, p.227). The job system's own state is in
@@ -124,7 +136,9 @@ typedef struct cpu_job {
 	uint32_t out_size;
 	/// How the DSP runs it, or NULL for a job only an SH-2 runs.
 	const cpu_job_dsp_t *dsp;
-	/// The workers that may run it (CPU_JOB_*): the first free one of them takes it.
+	/// The workers that may run it (CPU_JOB_*): the first free one of them takes it. CPU_JOB_SLAVE alone hands it to
+	/// the slave at its post, behind what the slave already has; with another worker in it, the slave is handed it
+	/// only while it holds fewer than two jobs, and otherwise it waits for the master's next call here.
 	uint8_t where;
 } cpu_job_t;
 
@@ -168,6 +182,11 @@ bool cpu_jobs_started(void);
 void cpu_jobs_workers_set(uint8_t workers);
 
 /// @brief Posts a job, and hands out what can be handed out.
+///
+/// @details A job only the slave may run (where is CPU_JOB_SLAVE) is the slave's when this returns, if the slave is
+/// among the workers in use (cpu_jobs_workers_set): the slave runs its jobs one after another, in the order they were
+/// posted, with no other call from the master. One that another worker may run too can wait for the master's next
+/// call.
 ///
 /// @returns The job's number, or CPU_JOB_NONE when CPU_JOBS_MAX jobs wait: cpu_jobs_wait first.
 /// @param job The job to post; copied, so it need not outlive the call.

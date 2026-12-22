@@ -5942,7 +5942,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   chip and leaves the bus to the slave. The flag only says "look": what the slave has done is a count in memory, and
   the master reads that count again after it clears the flag, so two notifications that become one lose no job.
   Two jobs deep is enough for the slave to go from one to the next while the master runs its own; deeper leaves
-  the slave with work an idle master can't take back at the end of a batch.
+  the slave with work an idle master can't take back at the end of a batch. Since 22-12-2026 that is the rule for the
+  jobs the master may run too; those only the slave may run are all handed to it (#976, its own entry below).
   - Coherence at the hand-off (the SH-2's cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3,
     p.227): the slave purges the job's argument block before it runs it, and the master what a job says it writes
     when it sees it done. Two coherence probes run before the steps and are what the controls fail; the workload
@@ -13785,6 +13786,42 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Measured on a PC** (22-12-2026, that run's packages, BIOS 1.01a (U)): `clean_check.py` passes on Windows, in WSL and
   on an Intel Mac (macOS 12.7.6) with `janus check`, and from the archive to `janus new --2d`'s sprite checked takes
   36, 29 and 63 s, the first two with other work on the machine. Not run on Apple silicon with a BIOS.
+
+### The slave has at once what only it may run; the depth of two is for the others (#976, 22-12-2026)
+
+- **The question:** the slave's queue held two jobs, and only a call of the master's to `cpu_jobs_*` handed it another.
+  The OutRunners port posts three at its frame's start, all `CPU_JOB_SLAVE` (the sound program's run, the disc's reads
+  and the picture), and then runs the game's logic with no such call: the slave stood idle some 16 ms of every two
+  frames. The three put in one job took the pair of frames from 37.9 to 36.2 ms (the issue's figures, one player's
+  race).
+- **Decided:** the depth's reason (#49) is that the master, idle at the end of a batch, can't take back what is in the
+  slave's queue. It never could take a job only the slave may run, so those are handed at their post, past the depth, in
+  the order they were posted. A job another worker may run too, the DSP among them, keeps the depth of two.
+  - **The order between the two kinds isn't kept:** the slave's own goes ahead of one waiting for either SH-2. Holding
+    it behind that one would bring the idle slave back, and there was no such order to keep: the master could already
+    run the waiting one at the same time, or after. The API has no dependencies between jobs. What needs an order is
+    posted for the slave alone, as `slSlaveFunc` does.
+  - **Who may run it is read from the job** (`where`, `run` and `dsp`), not from the workers in use:
+    `cpu_jobs_workers_set` can give the master back while the jobs wait.
+  - **The queue has a place for every job of the table (32), so it is never full** and no case of a full one exists. It
+    holds the job's place in the table, a byte, and the slave reads the job from there through the cache-through
+    partition; before, the master wrote the job's three words again in a slot. 32 slots of three words would take 384
+    bytes; this takes 8 more than the two slots did.
+- **What it costs a batch**, read in the machine code (GCC 14.3.0, `-O2`), not timed: with no job only the slave may
+  run, a call that finds jobs pending tests one more byte, in a line of the cache it has already read (#931's two lines
+  still hold the bookkeeping); a post tests the job's `where` once more; a hand-off tests it again, and writes one byte
+  to the bus where it wrote three longwords and one. The table is walked for such a job only when one is pending, over
+  what was posted before it and still waits. `cpu_job.o` grows by 236 bytes of code.
+- **libmic3d could hang on the depth.** A mesh drawn split posts the slave's half and, when the slave has faces of it
+  too, waits for its points in a loop that calls nothing of the job system (`__slave_points_wait`). With two jobs of the
+  program's still in the slave's queue, that half was never handed over. Found by reading, not seen in a program; now it
+  is handed at its post.
+- **The test:** `jobs.py`'s master away, five cases, each against `cpu/job.h`'s rule worked out in the script: three
+  jobs of the slave's, three of either SH-2, three of either and one of the slave's, 32 of the slave's, and three of the
+  slave's with two posted before it was among the workers. `--control depth` builds `cpu_job.c` with the loop past the
+  depth left out, and its slave must have run two jobs in every case.
+- `//?` **Not measured yet:** the test and its control on the native, a batch's cycles beside #931's, the port with its
+  three jobs apart again, and the console.
 
 ## Hardware on the bench
 

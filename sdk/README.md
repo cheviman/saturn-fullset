@@ -3048,6 +3048,9 @@ python3 sdk/tests/profile_zones.py build/sdk --control length
 `cpu/job.h` shares work between the master, the slave and the SCU DSP (#49). The master posts jobs
 (`cpu_jobs_post`: a function, its argument, what it writes, and the workers that may run it) and the first free one
 takes each; `cpu_jobs_wait` runs jobs on the master too until all are done, and `cpu_jobs_job_wait` waits for one.
+A job only the slave may run (`CPU_JOB_SLAVE`) is handed to it when it is posted, so the slave does all of them, in
+order, while the master is busy with something else; one the master may run too is handed to the slave while it holds
+fewer than two, and otherwise waits for the master's next call to the job system (#976).
 The job system takes care of the caches at the hand-off: the slave purges a job's argument block, and the master what
 the slave or the DSP wrote; anything else a job reads that another CPU wrote, the job purges itself. It takes
 cpu_dual's two entries, so a program that uses it sets neither, and `cpu_jobs_perf_set` times each worker. A job may
@@ -3065,18 +3068,22 @@ master alone, with the slave, with the slave and the DSP) in every order. `jobs.
 runs it on the native, and checks every result against its own model of the arithmetic, each worker's jobs, that the
 slave's way is the faster one, and the DSP's program, trace and breakpoints against `satdsp`'s words. On the native
 a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50). Its figure with the DSP (3.38) is not
-the console's: the native runs a whole DSP program in no time. Each control leaves one of the job system's two
-purges out, and its coherence probes must read stale data:
+the console's: the native runs a whole DSP program in no time. After the steps the master posts jobs and stays away from
+the job system for three fields, five times: what the slave has run when it comes back must be what `cpu/job.h` says it
+was handed (#976). The controls `arg` and `out` leave one of the job system's two purges out, and its coherence probes
+must read stale data; `depth` never hands the slave more than two jobs, as before #976, and the rest must be waiting:
 
 ```
 python3 sdk/tests/jobs.py build/sdk
 python3 sdk/tests/jobs.py build/sdk --control arg
 python3 sdk/tests/jobs.py build/sdk --control out
+python3 sdk/tests/jobs.py build/sdk --control depth
 ```
 
 `--keep <folder>` leaves `jobs.cue` in `<folder>/build` for a console. Its first page must say `results equal: 24 of
-24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
-two speedups there are what #49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
+24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA, the fold hash 38C9E27C and
+`away: 3/3 2/3 3/4 32/32 3/3` (`jobs_depth.cue`, the control: `2/3 2/3 2/4 2/32 2/3`); the two speedups there are what
+#49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
 1.59 with the slave and 2.02 with the DSP, which takes 14 of a step's 32 jobs there (`docs/decisions.md`).
 
 A DSP job's `collect` that posts a job, or asks for one while another waits for the DSP, must read its own job's result,

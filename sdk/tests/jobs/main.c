@@ -4,10 +4,11 @@
  *                  (the master alone, the master and the slave, the two and the SCU DSP) in the order jobs.h's
  *                  rows give, through Janus's job system (cpu/job.h), and writes each way's time, each worker's
  *                  jobs and time, and the hash of what was left to VDP2 VRAM, which jobs.py reads; the pages show
- *                  the same for a console.
- *    Version:      0.1.1
+ *                  the same for a console. After the steps, what the slave runs while the master is away from the
+ *                  job system (#976).
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     17-12-2026
+ *    Modified:     22-12-2026 (0.2.0: what the slave does with the master away, #976), 17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,9 +34,9 @@
 // A speedup's two decimals, in integers.
 #define SPEEDUP_SCALE		100
 #ifdef JOBS_CONTROL
-#define TITLE			"jobs 0.1.0 (#49) CONTROL: " JOBS_CONTROL
+#define TITLE			"jobs 0.2.0 (#49) CONTROL: " JOBS_CONTROL
 #else
-#define TITLE			"jobs 0.1.0 (#49)"
+#define TITLE			"jobs 0.2.0 (#49)"
 #endif
 
 // The DSP's parameters, in its data RAM 3 from word 0 (transform.dsp).
@@ -77,6 +78,15 @@ static cpu_job_dsp_t _dsp_forms[JOBS_JOBS];
 static uint32_t _runs;
 
 static cpu_perf_t _wall;
+
+// The cases of the master away (jobs.h), and the jobs a case has run, in order: written by the CPU that runs each and
+// read by the master with no purge, as it asks the job system nothing before it reads them. One CPU writes at a time:
+// what the slave wasn't handed at the posts goes to it when the master comes back, whose cpu_jobs_wait finds none left.
+static const uint32_t _away_cases[JOBS_AWAY_CASES][JOBS_AWAY_COLUMNS] = JOBS_AWAY_LIST;
+static volatile struct {
+	uint32_t ran;
+	uint8_t order[JOBS_JOBS];
+} _away __uncached;
 
 // The SH-2's cache line (SH7604 hardware manual 8.2, p.212): the probe's block and its cell start on one, so the
 // two share none and purging one says nothing of the other.
@@ -317,6 +327,67 @@ _way_run(uint32_t step, uint32_t way, volatile uint32_t *record)
 	}
 }
 
+// A job of the master away: JOBS_AWAY_JOB_TICKS on its CPU's own FRT, then its number, its argument, in the order.
+static void
+_away_job(void *arg)
+{
+	const uint16_t start = cpu_frt_count_get();
+
+	while ((uint16_t)(cpu_frt_count_get() - start) < JOBS_AWAY_JOB_TICKS) {
+	}
+
+	const uint32_t ran = _away.ran;
+
+	_away.order[ran % JOBS_JOBS] = (uint8_t)(uintptr_t)arg;
+	_away.ran = ran + 1;
+}
+
+// The cases of the master away, each into the record (jobs.h).
+static void
+_away_run(void)
+{
+	for (uint32_t c = 0; c < JOBS_AWAY_CASES; c++) {
+		const uint32_t jobs = _away_cases[c][0];
+		const uint32_t either = _away_cases[c][1];
+		const uint32_t early = _away_cases[c][2];
+		volatile uint32_t * const record = &RECORD[JOBS_W_AWAY + c * JOBS_AWAY_WORDS];
+		cpu_job_id_t last = CPU_JOB_NONE;
+
+		_away.ran = 0;
+		for (uint32_t j = 0; j < JOBS_JOBS; j++) {
+			_away.order[j] = JOBS_AWAY_NONE;
+		}
+
+		for (uint32_t j = 0; j < jobs; j++) {
+			const cpu_job_t job = {
+				.run = _away_job,
+				.arg = (void *)(uintptr_t)j,
+				.where = ((either & (1UL << j)) != 0) ? CPU_JOB_CPUS : CPU_JOB_SLAVE
+			};
+
+			cpu_jobs_workers_set((j < early) ? CPU_JOB_MASTER : CPU_JOB_ANY);
+			last = cpu_jobs_post(&job);
+		}
+
+		vdp2_tvmd_vblank_in_next_wait(JOBS_AWAY_FIELDS);
+
+		record[JOBS_A_RAN] = _away.ran;
+		record[JOBS_A_LAST] = cpu_jobs_done(last) ? 1 : 0;
+
+		cpu_jobs_wait();
+
+		record[JOBS_A_ALL] = _away.ran;
+		for (uint32_t w = 0; w < JOBS_A_ORDER_WORDS; w++) {
+			uint32_t word = 0;
+
+			for (uint32_t b = 0; b < 4; b++) {
+				word = (word << 8) | _away.order[w * 4 + b];
+			}
+			record[JOBS_A_ORDER + w] = word;
+		}
+	}
+}
+
 // The page dbgio holds, on the screen for PAGE_FIELDS.
 static void
 _page_show(void)
@@ -404,6 +475,12 @@ _page_summary(void)
 	    (unsigned long)probes_dsp, (unsigned long)JOBS_PROBE_REPS);
 	dbgio_printf("\x1b[20;1Hfirst hash: %08lX", (unsigned long)RECORD[JOBS_W_STEP + JOBS_S_HASH + JOBS_WAY_MASTER]);
 	dbgio_printf("\x1b[21;1Hfold hash:  %08lX", (unsigned long)fold);
+	// The jobs the slave had run of each case's when the master came back.
+	dbgio_printf("\x1b[22;1Haway:");
+	for (uint32_t c = 0; c < JOBS_AWAY_CASES; c++) {
+		dbgio_printf(" %lu/%lu", (unsigned long)RECORD[JOBS_W_AWAY + c * JOBS_AWAY_WORDS + JOBS_A_RAN],
+		    (unsigned long)_away_cases[c][0]);
+	}
 	dbgio_printf("\x1b[27;1Hcomplete! page 1 of %lu", (unsigned long)PAGES);
 }
 
@@ -505,6 +582,8 @@ main(void)
 		}
 		record[JOBS_S_ORDER] = order;
 	}
+
+	_away_run();
 
 	RECORD[JOBS_W_CLOCK] = cpu_perf_clock_get();
 	RECORD[JOBS_W_CLOCK_DIV] = _wall.clock_div;

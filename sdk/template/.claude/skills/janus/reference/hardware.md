@@ -25,6 +25,9 @@ Master and slave, the same CPU, sharing the bus. The program runs on the master;
 `cpu/job.h` (`cpu_jobs_post`, `cpu_jobs_wait`), which also lets the SCU DSP take a job. `cpu/dual.h` is the raw
 master/slave entry pair, which the job system takes for itself.
 
+- **Work the slave does while the master runs the game** is posted with `.where = CPU_JOB_SLAVE`: the slave has every
+  such job at its post and runs them in order. A job the master may run too (`CPU_JOB_CPUS`) is handed to the slave
+  only while it holds fewer than two; the third waits for the master's next `cpu_jobs_*` call.
 - **Neither cache sees the other CPU's writes** (SH7604 Hardware Manual p. 219). A CPU reading what the other
   wrote reads it through the cache-through partition (`CPU_CACHE_THROUGH`, p. 216) or purges first
   (`cpu_cache_line_purge`, `cpu_cache_area_purge`, `cpu_cache_purge`, `cpu/cache.h`). The job system purges at
