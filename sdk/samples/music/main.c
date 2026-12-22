@@ -3,10 +3,13 @@
  *    Description:  The music sample (#17): music.wav, encoded as QOA by the build and put on the disc, plays from there
  *                  (codec/stream.h) while the program's screen moves. It has an introduction and loops to the sample
  *                  after it. B reads a file meanwhile, as a game that loads does, and A stops the music and starts it
- *                  again. The screen has the stream's figures, and the time its update takes each frame.
- *    Version:      0.1.6
+ *                  again. The screen has the stream's figures, and the time its update takes each frame. The disc
+ *                  music_voice also plays voice.wav over it, on the stream's second sound, every few seconds and when C
+ *                  is pressed (#487).
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     16-12-2026 (0.1.6: the flags before each sector's transfer, #821);
+ *    Modified:     22-12-2026 (0.2.0: a voice over the music, #487);
+ *                  16-12-2026 (0.1.6: the flags before each sector's transfer, #821);
  *                  15-12-2026 (0.1.5: where the first bad header was; 0.1.4: the transfers answered WAIT;
  *                  0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
  *                  03-12-2026 (#424 the MAC control)
@@ -33,6 +36,9 @@
 // The music's two slots, at full level (TL 0).
 #define SLOT		30
 #define LEVEL_FULL	0
+// The voice's slot (#487), and its feed's blocks, mono: 6 of 4,096 samples are 768 ms at 32 kHz.
+#define VOICE_SLOT	28
+#define VOICE_BLOCKS	6
 
 // The file B reads: the program itself, some 100 KB.
 #define OTHER_FILE	"A.BIN"
@@ -81,13 +87,32 @@ _file_read(const char *path)
 	return total;
 }
 
+#ifdef MUSIC_VOICE
+// The voice's figures, and the plays that ended: each play's underruns and reads again are added up.
+static uint32_t _voice_plays;
+static uint32_t _voice_underruns;
+static uint32_t _voice_read_again;
+static uint32_t _voice_ahead_min = UINT32_MAX;
+
+static void
+_voice_figures_add(void)
+{
+	codec_stream_stats_t stats;
+
+	codec_stream_sound_stats_get(1, &stats);
+	_voice_underruns += stats.underruns;
+	_voice_read_again += stats.read_again;
+	_voice_ahead_min = (stats.samples_ahead_min < _voice_ahead_min) ? stats.samples_ahead_min : _voice_ahead_min;
+}
+#endif
+
 static void
 _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 {
 	codec_stream_stats_t stats;
 
 	codec_stream_stats_get(&stats);
-	dbgio_printf("\x1b[2J\x1b[1;1Hmusic from the disc 0.1.6 (#17)\n\n");
+	dbgio_printf("\x1b[2J\x1b[1;1Hmusic from the disc 0.2.0 (#17)\n\n");
 	dbgio_printf("%s, %lu loops\n\n", _state_names[codec_stream_state_get()], (unsigned long)stats.loops);
 	dbgio_printf("underruns      %lu\n", (unsigned long)stats.underruns);
 	// The least is UINT32_MAX until there is one, which %ld shows as -1.
@@ -100,6 +125,7 @@ _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 	    (unsigned long)stats.again_more, (unsigned long)stats.again_transfer, (unsigned long)stats.again_frame);
 	dbgio_printf(" count %08lX\n hdr %08lX %08lX\n", (unsigned long)stats.again_count,
 	    (unsigned long)stats.bad_header[0], (unsigned long)stats.bad_header[1]);
+#ifndef MUSIC_VOICE
 	// The last transfer that failed: its return, HIRQ and CR1-CR4 after it (#821).
 	dbgio_printf(" xfer %08lX hirq %04lX\n cr %04lX %04lX %04lX %04lX\n", (unsigned long)stats.xfer_error,
 	    (unsigned long)stats.xfer_hirq, (unsigned long)stats.xfer_cr[0], (unsigned long)stats.xfer_cr[1],
@@ -117,6 +143,20 @@ _show(uint32_t time, uint32_t longest, uint32_t bytes_read)
 	    (unsigned long)stats.xfer_drdy_up);
 	dbgio_printf("update: %lu us a frame\n", (unsigned long)(time / SHOW_FRAMES));
 	dbgio_printf("        %lu us the longest\n\n", (unsigned long)longest);
+#else
+	// The voice over the music (#487): the music's WAITs as above, and the voice's figures, of the plays that ended.
+	dbgio_printf(" waits %lu, most %lu in a row\n\n", (unsigned long)stats.xfer_waits,
+	    (unsigned long)stats.xfer_waits_most);
+	dbgio_printf("voice %s, played %lu\n", _state_names[codec_stream_sound_state_get(1)],
+	    (unsigned long)_voice_plays);
+	dbgio_printf(" underruns %lu, read again %lu\n", (unsigned long)_voice_underruns,
+	    (unsigned long)_voice_read_again);
+	// The voice's file is all read before it starts, so it has no least of sectors.
+	dbgio_printf(" least samples ahead %ld\n\n", (long)_voice_ahead_min);
+	dbgio_printf("update: %lu us a frame\n", (unsigned long)(time / SHOW_FRAMES));
+	dbgio_printf("        %lu us the longest\n\n", (unsigned long)longest);
+	dbgio_printf("C: the voice now\n");
+#endif
 	dbgio_printf("A: stop, or play from the start\n");
 	dbgio_printf("B: read %s meanwhile\n   (%lu bytes the last time)\n", OTHER_FILE, (unsigned long)bytes_read);
 	dbgio_flush();
@@ -136,6 +176,11 @@ main(void)
 	codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
 	const codec_stream_play_t play = { .level = LEVEL_FULL, .loop = true, .loop_start = LOOP_START };
 	codec_stream_file_t music;
+#ifdef MUSIC_VOICE
+	const codec_stream_play_t voice_play = { .level = LEVEL_FULL };
+	codec_stream_file_t voice;
+	bool voice_on = false;
+#endif
 	cpu_perf_t call;
 	uint32_t time = 0;
 	uint32_t longest = 0;
@@ -161,6 +206,15 @@ main(void)
 	failed = cd_block_init() != 0 || codec_stream_init(&config) != CODEC_STREAM_OK ||
 	    codec_stream_file_open("MUSIC.QOA", &music) != CODEC_STREAM_OK ||
 	    codec_stream_play(&music, &play) != CODEC_STREAM_OK;
+#ifdef MUSIC_VOICE
+	codec_stream_config_t voice_config = CODEC_STREAM_CONFIG_DEFAULT;
+
+	voice_config.slot = VOICE_SLOT;
+	voice_config.channels = 1;
+	voice_config.blocks = VOICE_BLOCKS;
+	failed = failed || codec_stream_sound_init(1, &voice_config) != CODEC_STREAM_OK ||
+	    codec_stream_file_open("VOICE.QOA", &voice) != CODEC_STREAM_OK;
+#endif
 
 	for (uint32_t frame = 0;; frame++) {
 		input_update();
@@ -177,6 +231,19 @@ main(void)
 		if (!failed && (pressed & INPUT_B) != 0) {
 			bytes_read = _file_read(OTHER_FILE);
 		}
+
+#ifdef MUSIC_VOICE
+		// The voice every MUSIC_VOICE_EVERY frames, and on C; over the music, which goes on.
+		if (voice_on && codec_stream_sound_state_get(1) == CODEC_STREAM_STOPPED) {
+			voice_on = false;
+			_voice_figures_add();
+		}
+		if (!failed && !voice_on &&
+		    ((pressed & INPUT_C) != 0 || (frame != 0 && frame % MUSIC_VOICE_EVERY == 0))) {
+			voice_on = codec_stream_sound_play(1, &voice, &voice_play) == CODEC_STREAM_OK;
+			_voice_plays += voice_on ? 1 : 0;
+		}
+#endif
 
 		// Once a frame, the rest is the stream's.
 		cpu_perf_clear(&call);

@@ -2,19 +2,22 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.2
+# Version:      0.1.3
 # Created:      30-11-2026
-# Modified:     05-12-2026
+# Modified:     22-12-2026 (0.1.3: two sounds, and its controls, #487)
+#               05-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/audio_stream -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
-#   	-DAST_FILES=<the folder audio_stream.py wrote: LONG.QOA, VOICE.QOA, BROKEN.QOA, DATA.BIN and PACK.BIN>
+#   	-DAST_FILES=<the folder audio_stream.py wrote: LONG.QOA, VOICE.QOA, VOICE32.QOA, BROKEN.QOA, DATA.BIN and PACK.BIN>
 #   	-DAST_DISCS=<the discs to build, of the names below>
 #   	[-DAST_DRIVER=<a folder with a driver's sources in the place of sdk/sound: a control's>]
 #   	[-DAST_FEED=<a scsp_feed.c in the place of libjanus's: a control's, #408>]
 #   	[-DAST_LEVEL=<the play's TL: a control's, #17>]
+#   	[-DAST_VOICE_LEFT_OUT=1: a control's, #487, the second sound never played]
+#   	[-DAST_EXECUTE=<a cd-block_execute.c in the place of libjanus's: a control's, #951>]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -40,6 +43,19 @@ if(AST_FEED)
 	set_property(TARGET janus PROPERTY SOURCES ${_janus_sources} "${AST_FEED}")
 endif()
 
+if(AST_EXECUTE)
+	# A control's libjanus (#951): cd-block_execute.c in the place of the SDK's, and nothing else.
+	get_target_property(_janus_sources janus SOURCES)
+	list(LENGTH _janus_sources _before)
+	list(FILTER _janus_sources EXCLUDE REGEX "/cd-block_execute\\.c$")
+	list(LENGTH _janus_sources _after)
+	math(EXPR _after "${_after} + 1")
+	if(NOT _before EQUAL _after)
+		message(FATAL_ERROR "AST_EXECUTE: libjanus has no cd-block_execute.c, or more than one")
+	endif()
+	set_property(TARGET janus PROPERTY SOURCES ${_janus_sources} "${AST_EXECUTE}")
+endif()
+
 if(AST_DRIVER)
 	# The symbols scsp_sound_init() copies the driver from are this target's name and _m68k.
 	saturn_add_m68k_program(janus_sound_driver
@@ -51,7 +67,10 @@ endif()
 foreach(_disc IN LISTS AST_DISCS)
 	set(_files "${AST_FILES}/LONG.QOA" "${AST_FILES}/VOICE.QOA" "${AST_FILES}/BROKEN.QOA")
 	set(_packed "")
-	if(_disc STREQUAL "reads")
+	if(_disc STREQUAL "two" OR _disc STREQUAL "cost_two")
+		list(APPEND _files "${AST_FILES}/VOICE32.QOA")
+	endif()
+	if(_disc STREQUAL "reads" OR _disc STREQUAL "two")
 		list(APPEND _files "${AST_FILES}/DATA.BIN")
 		set(_packed COMPRESSED "${AST_FILES}/PACK.BIN")
 	endif()
@@ -66,6 +85,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	target_compile_definitions(audio_stream_${_disc} PRIVATE AST_DISC=${_name})
 	if(DEFINED AST_LEVEL)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_LEVEL=${AST_LEVEL})
+	endif()
+	if(DEFINED AST_VOICE_LEFT_OUT)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_VOICE_LEFT_OUT=${AST_VOICE_LEFT_OUT})
 	endif()
 	if(AST_DRIVER)
 		saturn_embed_m68k_program(audio_stream_${_disc} janus_sound_driver)

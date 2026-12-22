@@ -11,6 +11,7 @@
 #define _CD_BLOCK_INTERNAL_H_
 
 #include <scu-internal.h>
+#include <stdbool.h>
 
 #define CMOK (0x0001) /* Command dispatch possible */
 #define DRDY (0x0002) /* Data transfer preparations complete */
@@ -47,6 +48,13 @@ typedef struct cd_block_regs {
 #define CR4       0x0024UL
 
 extern int cd_block_cmd_execute(struct cd_block_regs *, struct cd_block_regs *);
+
+/* cd_block_cmd_execute() in two calls (#951, cd-block_execute.c): post sends the command and returns, -1 while the
+ * block is busy or a posted command wasn't collected; collect waits for its answer and returns as execute does. */
+extern int cd_block_cmd_post(struct cd_block_regs *);
+extern int cd_block_cmd_collect(struct cd_block_regs *);
+/* A posted data transfer is open: data commands of others are refused (CD_BLOCK_ERROR_POSTED). */
+extern void __cd_block_transfer_open_set(bool open);
 
 /* Clears flags in HIRQ: writing 0 clears a bit and 1 leaves it. One write, with no read before: a flag that goes up
  * between a read and the write of what was read would be written 0, and lost unseen (#956). */

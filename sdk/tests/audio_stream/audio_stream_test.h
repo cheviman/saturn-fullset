@@ -2,9 +2,10 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.4
+ *    Version:      0.1.5
  *    Created:      30-11-2026
- *    Modified:     16-12-2026 (0.1.4: the flags found before each sector's transfer, #821);
+ *    Modified:     22-12-2026 (0.1.5: two sounds at once, #487);
+ *                  16-12-2026 (0.1.4: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.1.3: where the first bad header was; 0.1.2: the transfers answered WAIT;
  *                  0.1.1: read_again by its reason, #821);
  *                  30-11-2026
@@ -16,7 +17,8 @@
 
 // The discs (AST_DISC): a sound that loops, decoded by the master, by the slave, and from a wrong loop point (the
 // control); a voice that ends, then a play that is stopped, then the voice again; the other ways to read the disc
-// while a sound plays; delays of the program and of the drive; a file with a broken frame; and what it all costs.
+// while a sound plays; delays of the program and of the drive; a file with a broken frame; what it all costs; and two
+// sounds at once, with a CD command from an interrupt handler between the stream's own (#487, #951), and its cost.
 #define AST_LOOP		1
 #define AST_SLAVE		2
 #define AST_WRONG_LOOP		3
@@ -26,12 +28,16 @@
 #define AST_BROKEN		7
 #define AST_COST_MASTER		8
 #define AST_COST_SLAVE		9
+#define AST_TWO			10
+#define AST_COST_TWO		11
 
 // LONG.QOA, stereo at 44.1 kHz, and where it loops from: not a frame's start, nor a slice's, nor a block's.
 #define AST_LONG_SAMPLES	250007
 #define AST_LOOP_START		41237
 // VOICE.QOA, mono at 22,050 Hz.
 #define AST_VOICE_SAMPLES	30011
+// VOICE32.QOA, mono at 32 kHz, the SDK's setting for speech (docs/decisions.md): sound 1's in AST_TWO and AST_COST_TWO.
+#define AST_VOICE32_SAMPLES	43543
 // BROKEN.QOA is LONG.QOA with another rate in this frame's header.
 #define AST_BROKEN_FRAME	7
 // DATA.BIN, which the reads take, and PACK.BIN, which fs_load() does, unpacked: their bytes.
@@ -60,6 +66,15 @@
 #define AST_LATE_STALL_LONG	90
 #define AST_LATE_HOLD_SHORT	100
 #define AST_LATE_HOLD_LONG	420
+
+// AST_TWO: sound 0 plays LONG.QOA alone for AST_TWO_BEFORE frames; then VOICE32.QOA on sound 1 to its end, again and
+// stopped after AST_TWO_STOP_FRAMES, and then looping while the other reads are done. Sound 1's slot and blocks.
+#define AST_TWO_BEFORE		60
+#define AST_TWO_STOP_FRAMES	40
+#define AST_TWO_SLOT		6
+#define AST_TWO_BLOCKS		6
+// The HBlank-IN handler sends Get Status every this many lines: some 8 times a frame.
+#define AST_HANDLER_LINES	32
 
 // The frames BROKEN.QOA has to fail in.
 #define AST_BROKEN_FRAMES	400
@@ -96,7 +111,14 @@
 // Each block's hash as it is in sound RAM, the channels in turn.
 #define AST_W_HASHES		(AST_W_RESULTS + AST_RESULTS)
 #define AST_HASHES_MAX		512
-#define AST_RECORD_WORDS	(AST_W_HASHES + AST_HASHES_MAX)
+// Sound 1's codec_stream_stats_t, the underruns of its plays that ended, and the handler's calls, the ones that came
+// inside codec_stream_update(), and the commands of its that failed.
+#define AST_W_SECOND		(AST_W_HASHES + AST_HASHES_MAX)
+#define AST_W_SECOND_UNDERRUNS	(AST_W_SECOND + AST_STATS_WORDS)
+#define AST_W_HANDLER		(AST_W_SECOND_UNDERRUNS + 1)
+#define AST_W_HANDLER_INSIDE	(AST_W_HANDLER + 1)
+#define AST_W_HANDLER_FAILED	(AST_W_HANDLER + 2)
+#define AST_RECORD_WORDS	(AST_W_HANDLER + 3)
 
 // AST_READS's results, in order.
 #define AST_READ_SECTORS	0

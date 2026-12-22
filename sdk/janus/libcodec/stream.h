@@ -1,10 +1,13 @@
 /**
  *    Name:         stream.h
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
- *                  in work RAM or in sound RAM, and loops to the sample. The file system's reads go on working.
- *    Version:      0.3.0
+ *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
+ *                  (#487). The file system's reads go on working.
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     20-12-2026 (0.3.0: CODEC_STREAM_ERROR_BUSY, #682);
+ *    Modified:     22-12-2026 (0.4.0: two sounds at a time, by index, #487; the update sends its CD commands before
+ *                  decoding, #951);
+ *                  20-12-2026 (0.3.0: CODEC_STREAM_ERROR_BUSY, #682);
  *                  18-12-2026 (0.2.6: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  16-12-2026 (0.2.5: the flags found before each sector's transfer, #821);
@@ -38,14 +41,30 @@
 extern "C" {
 #endif
 
-// How it works. One sound at a time goes through three buffers:
+// How it works. Each sound goes through three buffers:
 //  - the CD block's own RAM (its 200 sectors): the drive reads up to CODEC_STREAM_SECTORS_AHEAD sectors of the file
 //    into a partition of it, then stops and is free until CODEC_STREAM_SECTORS_LOW are left;
 //  - work RAM: the program takes sectors from there, one for each Get Then Delete Sector Data (a SAROO corrupts more
 //    than one, docs/research.md), into a window of CODEC_STREAM_WINDOW_SECTORS, and decodes QOA from it;
 //  - sound RAM: the decoded samples go to a feed (scsp.h), which the slots play. What isn't there in time is
 //    silence and never what played before; it's counted (codec_stream_stats_t), and the sound goes on after it.
-// All of it is done by codec_stream_update(), which the program calls in its loop. Nothing runs in an interrupt.
+// All of it is done by codec_stream_update(), which the program calls in its loop. Nothing runs in an interrupt. Its
+// commands to the CD block are sent before the decoding and their answers read after (#951), and none is out when it
+// returns. A CD command of the program's that comes meanwhile from an interrupt handler is safe: it reads the stream's
+// answer first and keeps it. One that moves data or takes sectors while the stream takes a sector is refused with
+// CD_BLOCK_ERROR_POSTED (cd-block.h).
+//
+// Two sounds (#487): codec_stream_sound_*() take a sound's index, 0 or 1, and codec_stream_*() are sound 0's. Each
+// has its own partition, feed, slots, window and figures, and codec_stream_update() keeps both going. There is one
+// pickup, so the drive reads a range of one of them at a time, at most CODEC_STREAM_SECTORS_LOW when the other plays,
+// and then gives it to the sound with the least time left of what it has; each switch is a seek. The console's own
+// drive takes about 113 ms and 7.7 ms a sector for a read with a seek, and 0.7 to 1 s more after 1.5 s or more paused
+// (#34, inferred from compress's medians). Music at 39.6 kHz stereo (15.6 sectors a second) has 2 s when it asks again,
+// with CODEC_STREAM_SECTORS_LOW left, and the feed's 0.7 s on top; at worst it waits a long pause (1 s), the voice's 32
+// sectors (0.36 s) and its own seek, 1.5 s in all. //? Two streams weren't run on a real drive; docs/decisions.md has
+// the sums.
+// A sound started while the other plays waits for the range under way (0.25 s at most, 0.5 the other's first) and a
+// seek before its first sector comes.
 //
 // The time each buffer gives, for 44.1 kHz stereo (285 kbps, 17.4 sectors a second; a 2x drive reads 150):
 //  - the program may go without calling codec_stream_update() for blocks - 3 blocks of the feed, 464 ms with 8;
@@ -71,13 +90,19 @@ extern "C" {
 // it lost again, and a silence is heard only if that takes too long. fopen() calls cd_block_init() only when nothing
 // has (cd_block_initialized()), so after codec_stream_file_open() it never does (#394).
 //
-// Cost at 26.8 MHz, for 44.1 kHz stereo, measured on the native (docs/decisions.md, #17): 30% of the master when it
-// decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound RAM, and 4% to
-// ask the CD block and take its sectors; and 21% of the slave, as QOA takes (#50). Half the rate or one channel takes
-// about half. Work RAM: 33 KB, only in a program that calls this. Sound RAM: 128 KB for 8 blocks of stereo.
+// Cost at 26.8 MHz, measured on the native (docs/decisions.md, #17, #487). One sound of 44.1 kHz stereo: 30% of the
+// master when it decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound
+// RAM, and 4% to ask the CD block and take its sectors; and 21% of the slave, as QOA takes (#50). Half the rate or one
+// channel takes about half. With a 32 kHz mono voice over it, the master decoding both: 41% of the master. Work
+// RAM: 33 KB, and 33 more for the second sound, only in a program that calls codec_stream_sound_*(). Sound RAM: 128 KB
+// for 8 blocks of stereo, and 48 KB for a mono voice with 6.
 
-/// @brief The CD block's filter and partition the file is read into: the last of its 24, and the stream's own.
+/// @brief The sounds that may play at once, and so the indices codec_stream_sound_*() take: 0 and 1.
+#define CODEC_STREAM_SOUNDS		2
+/// @brief The CD block's filter and partition sound 0 is read into: the last of its 24, and the stream's own.
 #define CODEC_STREAM_PARTITION		23
+/// @brief Sound 1's filter and partition (cd-block/read.h's reads, which refuse a stream, have 22).
+#define CODEC_STREAM_PARTITION_SECOND	21
 /// @brief The sectors of the file read ahead into the CD block at most, and the ones left when it reads again.
 #define CODEC_STREAM_SECTORS_AHEAD	64
 /**
@@ -271,6 +296,7 @@ typedef struct codec_stream_stats {
 /// Called again with no scsp_sound_init() between, it keeps the feed it took: the same sound RAM, so it may be
 /// called any number of times. A configuration with other channels or blocks than that feed's is refused then
 /// (CODEC_STREAM_ERROR_SOUND, and the feed is kept as it was): sound RAM is given back only by scsp_sound_init().
+/// This is sound 0's; codec_stream_sound_init() is each sound's.
 ///
 /// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT or CODEC_STREAM_ERROR_SOUND.
 ///
@@ -304,7 +330,7 @@ int32_t codec_stream_init(const codec_stream_config_t *config);
 /// @endcode
 int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 
-/// @brief Starts a sound, after stopping the one that plays. It doesn't wait for the drive: the sound is heard once
+/// @brief Starts a sound, after stopping the one that plays at its index (0). It doesn't wait for the drive: the sound is heard once
 /// half the feed is decoded, at twice the speed it plays (with 8 blocks and an update each 60th of a second, some 160
 /// ms at 44.1 kHz and 310 at 22), and the drive has come to the file.
 ///
@@ -324,7 +350,7 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 /// @endcode
 int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *play);
 
-/// @brief Stops the sound. It waits for the job being decoded, if any (up to 14 ms of the slave, and what the slave
+/// @brief Stops the sound at index 0. It waits for the job being decoded, if any (up to 14 ms of the slave, and what the slave
 /// had before it), and for the drive to stop. Other reads are then done without this code.
 ///
 /// ### Example
@@ -333,9 +359,10 @@ int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_pl
 /// @endcode
 void codec_stream_stop(void);
 
-/// @brief Keeps the sound going: call it once in each turn of the game's loop, and never from an interrupt handler.
-/// For 44.1 kHz stereo on the native, at 60 calls a second, 5.0 ms a call and 8.2 ms at most with the master decoding;
-/// with the slave, 1.7 and 5.2. With nothing playing it does nothing.
+/// @brief Keeps the sounds going: call it once in each turn of the game's loop, and never from an interrupt handler.
+/// For 44.1 kHz stereo on the native, at 60 calls a second, 5.1 ms a call and 8.2 ms at most with the master decoding;
+/// with the slave, 1.7 and 6.0; with a 32 kHz mono voice over it, the master decoding, 6.9 and 11.2. With nothing
+/// playing it does nothing.
 ///
 /// ### Example
 /// @code{.c}
@@ -384,6 +411,93 @@ void codec_stream_stats_get(codec_stream_stats_t *stats);
 /// uint32_t address = feed->address;	// the first channel's samples: a byte address in sound RAM
 /// @endcode
 const scsp_sound_feed_t *codec_stream_feed_get(void);
+
+/// @brief codec_stream_init() for the sound at index sound: its slots, channels, blocks and workers, apart from the
+/// other's. Its slots can't be the other's. Both sounds are stopped by scsp_sound_init() (#409).
+///
+/// @returns CODEC_STREAM_OK, CODEC_STREAM_ERROR_ARGUMENT (an index of CODEC_STREAM_SOUNDS or more, slots the other
+/// sound has, or a value out of its range) or CODEC_STREAM_ERROR_SOUND.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+/// @param config As codec_stream_init()'s.
+///
+/// ### Example
+/// @code{.c}
+/// // music on slots 30 and 31, and a voice on slot 29
+/// codec_stream_config_t music = CODEC_STREAM_CONFIG_DEFAULT;
+/// codec_stream_config_t voice = CODEC_STREAM_CONFIG_DEFAULT;
+/// music.slot = 30;
+/// voice.slot = 29;
+/// voice.channels = 1;
+/// voice.blocks = 6;
+/// (void)codec_stream_sound_init(0, &music);
+/// (void)codec_stream_sound_init(1, &voice);
+/// @endcode
+int32_t codec_stream_sound_init(uint32_t sound, const codec_stream_config_t *config);
+
+/// @brief codec_stream_play() for the sound at index sound, without stopping the other.
+///
+/// @returns As codec_stream_play(), and CODEC_STREAM_ERROR_ARGUMENT for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+/// @param file The opened sound to play.
+/// @param play The level, pan, loop and loop_start for the sound.
+///
+/// ### Example
+/// @code{.c}
+/// // while the music plays at index 0
+/// const codec_stream_play_t play = { .level = 0, .pan = 0, .loop = false };
+/// (void)codec_stream_sound_play(1, &voice_file, &play);
+/// @endcode
+int32_t codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play);
+
+/// @brief codec_stream_stop() for the sound at index sound.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+///
+/// ### Example
+/// @code{.c}
+/// codec_stream_sound_stop(1);	// the voice; the music goes on
+/// @endcode
+void codec_stream_sound_stop(uint32_t sound);
+
+/// @brief codec_stream_state_get() for the sound at index sound.
+///
+/// @return The state, CODEC_STREAM_STOPPED for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+///
+/// ### Example
+/// @code{.c}
+/// if (codec_stream_sound_state_get(1) == CODEC_STREAM_STOPPED) {
+/// 	// the voice ended
+/// }
+/// @endcode
+codec_stream_state_t codec_stream_sound_state_get(uint32_t sound);
+
+/// @brief codec_stream_stats_get() for the sound at index sound: zeros for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+/// @param stats Where the figures are written.
+///
+/// ### Example
+/// @code{.c}
+/// codec_stream_stats_t stats;
+/// codec_stream_sound_stats_get(1, &stats);
+/// @endcode
+void codec_stream_sound_stats_get(uint32_t sound, codec_stream_stats_t *stats);
+
+/// @brief codec_stream_feed_get() for the sound at index sound.
+///
+/// @return The feed, or NULL for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+///
+/// ### Example
+/// @code{.c}
+/// const scsp_sound_feed_t *voice = codec_stream_sound_feed_get(1);
+/// @endcode
+const scsp_sound_feed_t *codec_stream_sound_feed_get(uint32_t sound);
 
 #ifdef __cplusplus
 }
