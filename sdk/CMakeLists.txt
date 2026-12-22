@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.4
+# Version:      0.2.5
 # Created:      17-11-2026
-# Modified:     17-12-2026 (0.2.4: the 3D tech demo, #666, and EMBER TIDE, #664),
+# Modified:     21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
+#               17-12-2026 (0.2.4: the 3D tech demo, #666, and EMBER TIDE, #664),
 #               16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
 #               15-12-2026 (0.2.2: an install before the build says what to build, #816),
 #               13-12-2026 (0.2.1: the fiber and menu samples, #738; the host tools checked against this tree,
@@ -270,6 +271,8 @@ install(FILES
 	"${CMAKE_CURRENT_BINARY_DIR}/JanusConfigVersion.cmake"
 	cmake/sh2eb-elf.cmake
 	cmake/saturn.cmake
+	cmake/saturn_asset.cmake
+	cmake/saturn_host.cmake
 	cmake/saturn_make_ip.cmake
 	cmake/saturn_m68k.cmake
 	cmake/m68k-sound-ram.ld
@@ -280,6 +283,24 @@ install(FILES
 # Janus's 68000 sound driver's sources, beside cmake/ as in the repository, so saturn_add_sound_driver
 # finds them the same way in both (#106).
 install(FILES sound/vectors.sx sound/driver.c sound/slot.h DESTINATION share/janus/sound)
+# The PC's side of a game's logic (#27): its own files, and what it takes of Janus, laid out as in the repository, since
+# the sources include each other's internal headers by their place. Its headers are these and not the installed
+# Janus's: there every chip's are, and a game that writes a register would build and stop only when it runs.
+install(DIRECTORY host/ DESTINATION share/janus/host)
+file(GLOB _host_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/janus" CONFIGURE_DEPENDS
+	janus/libjanus/gamemath/*.[ch] janus/libjanus/gamemath/gamemath/*.h janus/libjanus/gamemath/gamemath/color/*.h
+	janus/libjanus/gamemath/gamemath/fix16/*.h janus/libjanus/gamemath/color/*.c
+	janus/libjanus/gamemath/fix16/*.c janus/libjanus/gamemath/fix16/*.inc janus/libjanus/gamemath/fix16/*-internal.h
+	janus/libjanus/kernel/input/*.h janus/libjanus/scu/bus/cpu/smpc/*.h janus/libjanus/scu/bus/cpu/smpc/smpc/*.h
+	janus/libjanus/scu/bus/b/scsp/*.h janus/libjanus/scu/bus/b/scsp/scsp/*.h janus/libjanus/scu/scu/map.h
+	janus/libgame2d/*-internal.h janus/libgame2d/game2d.h)
+foreach(_file IN ITEMS actions animation buttons collision music scene sound)
+	list(APPEND _host_files "libgame2d/${_file}.c")
+endforeach()
+foreach(_file IN LISTS _host_files)
+	get_filename_component(_dir "${_file}" DIRECTORY)
+	install(FILES "janus/${_file}" DESTINATION "share/janus/host/janus/${_dir}")
+endforeach()
 # The template's program is the hello sample itself, so a new project starts from what framecheck.py
 # already checks.
 install(DIRECTORY template/ DESTINATION share/janus/template)

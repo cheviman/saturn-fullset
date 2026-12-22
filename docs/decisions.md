@@ -13189,6 +13189,27 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   work session runs it on the three, against a Janus built with #918). Until #912 is decided the kit carries no file
   order, and the order is satdisc's, the same for the build and the maker.
 
+### A game's logic on the PC: the libraries' own code, and nothing that draws (21-12-2026, #27)
+
+- **What the PC runs is the Saturn's code wherever it touches no chip:** gamemath whole, and libgame2d's actions,
+  animations, buttons, collisions, scenes, sound slots and music, compiled as they are. A second version of them would
+  be what the game is iterated against. `sdk/host` holds the rest of libgame2d: each call checks its arguments as the
+  Saturn's does and writes a line of trace.
+- **It draws nothing, and says so.** A window with sprites would look like a judge of the picture, and the emulator is
+  that. What Janus has beyond gamemath and libgame2d isn't there: the build stops at the `#include`, with no function
+  that does nothing in its place.
+- **gamemath's headers got a C side** (`#if defined(__sh__)`), not copies for the PC: clang refuses the SH-2's
+  assembly where it is only parsed. For the SH-2 they preprocess to the same text, in C and C++, and EMBER TIDE's
+  binary is the same byte for byte.
+- **Measured** (21-12-2026, `sdk/tests/host.py`, the native emulator): 512 calls of each of 38 groups of gamemath's
+  functions give the SH-2's words, and EMBER TIDE, unmodified, has the same 1463 values in its variables after 1669
+  frames of its stage and after 969 at its boss. The PC half passes on Windows (MinGW's GCC), Linux (GCC, clang) and
+  macOS (clang). Controls: the buttons a frame late change 95 and 97 values; fix16_mul rounded changes its line alone.
+- **What the comparison found:** `fix16_vec3_cross` took a `long` for 32 bits, wrong on Linux and macOS (now
+  `UINT32_C`, the same on the SH-2), and `fix16_round_int32_to` overflows at both ends of its range (#953).
+- `//?` The sound RAM the driver takes and VDP1's and VDP2's memory aren't counted, so a game can load there what
+  doesn't fit on the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

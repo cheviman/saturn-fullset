@@ -24,6 +24,7 @@
 /// @brief A 24-bit color in a 32-bit word: the cc bit on top (bit 31), then a byte each of blue, green and red.
 union rgb888 {
     struct {
+#if defined(__sh__)
         /// @brief The cc bit, the word's bit 31.
         unsigned int cc:1;
         unsigned int :7;
@@ -33,10 +34,20 @@ union rgb888 {
         unsigned int g:8;
         /// @brief The red component, 0 to 255.
         unsigned int r:8;
+#else
+        /* A game's logic built for the PC (sdk/host, #27): the fields the other way round, as rgb1555_t's. */
+        unsigned int r:8;
+        unsigned int g:8;
+        unsigned int b:8;
+        unsigned int :7;
+        unsigned int cc:1;
+#endif /* __sh__ */
     } __packed;
 
+#if defined(__sh__)
     /// @brief The word's first three bytes: comp[0] holds the cc bit, comp[1] is blue, comp[2] green; red is not in it.
     uint8_t comp[3];
+#endif /* __sh__: the word's first bytes are its last ones on a little-endian PC, so comp isn't there */
     /// @brief The color as a single 32-bit word.
     uint32_t raw;
 } __aligned(4);
@@ -47,6 +58,7 @@ union rgb888 {
 /// @param _r The red component, 0 to 255.
 /// @param _g The green component, 0 to 255.
 /// @param _b The blue component, 0 to 255.
+#if defined(__sh__)
 #define RGB888_INITIALIZER(_cc, _r, _g, _b)                                    \
 {                                                                              \
     {                                                                          \
@@ -56,6 +68,9 @@ union rgb888 {
         _r                                                                     \
     }                                                                          \
 }
+#else
+#define RGB888_INITIALIZER(_cc, _r, _g, _b)     { { _r, _g, _b, _cc } }
+#endif /* __sh__ */
 
 /// @brief Builds an rgb888 value from the cc bit and 8-bit red, green, blue values.
 ///

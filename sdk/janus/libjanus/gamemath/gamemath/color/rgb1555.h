@@ -24,6 +24,7 @@
 /// @brief A 16-bit color: the MSB, then 5 bits each of blue, green and red, from the top bit down.
 union rgb1555 {
     struct {
+#if defined(__sh__)
         /// @brief The MSB, bit 15, above the three channels.
         unsigned int msb:1;
         /// @brief The blue component, 5 bits.
@@ -32,6 +33,14 @@ union rgb1555 {
         unsigned int g:5;
         /// @brief The red component, 5 bits.
         unsigned int r:5;
+#else
+        /* A game's logic built for the PC (sdk/host, #27): a little-endian compiler gives the first field the low
+         * bits, so the same word takes them the other way round. */
+        unsigned int r:5;
+        unsigned int g:5;
+        unsigned int b:5;
+        unsigned int msb:1;
+#endif /* __sh__ */
     } __packed;
 
     /// @brief The raw 16-bit value of the color.
@@ -44,6 +53,7 @@ union rgb1555 {
 /// @param _r The red component, 5 bits.
 /// @param _g The green component, 5 bits.
 /// @param _b The blue component, 5 bits.
+#if defined(__sh__)
 #define RGB1555_INITIALIZER(_msb, _r, _g, _b)                                  \
 {                                                                              \
     {                                                                          \
@@ -53,6 +63,9 @@ union rgb1555 {
         _r                                                                     \
     }                                                                          \
 }
+#else
+#define RGB1555_INITIALIZER(_msb, _r, _g, _b)   { { _r, _g, _b, _msb } }
+#endif /* __sh__ */
 
 /// @brief Creates a cast rgb1555_t value from separate component values.
 ///

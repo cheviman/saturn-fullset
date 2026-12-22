@@ -1,10 +1,12 @@
 # Name:         JanusConfig.cmake
 # Description:  find_package(Janus) for an installed Janus: libjanus, saturn_add_disc and the host tools,
 #               found from where this file sits; find_package(Janus COMPONENTS disc) for a host program, the
-#               disc image's sources it compiles in (#918).
-# Version:      0.2.0
+#               disc image's sources it compiles in (#918); find_package(Janus COMPONENTS host) for a game's logic
+#               built and run on the PC (#27).
+# Version:      0.3.0
 # Created:      18-11-2026
-# Modified:     21-12-2026 (0.2.0: SATURN_DISC_SOURCES and the disc component, #918); 18-11-2026
+# Modified:     21-12-2026 (0.3.0: the host component, #27; 0.2.0: SATURN_DISC_SOURCES and the disc component,
+#               #918); 18-11-2026
 # Author:       Sebastian Toyos
 
 # Installed as <prefix>/share/janus/cmake/JanusConfig.cmake, in libyaul's install layout (its env.mk and
@@ -22,6 +24,11 @@
 #   find_package(Janus REQUIRED COMPONENTS disc)
 #   add_executable(maker maker.c "${SATURN_DISC_SOURCES}/satdisc_iso.c")
 #   target_include_directories(maker PRIVATE "${SATURN_DISC_SOURCES}")
+#
+# A game's logic built and run on the PC (#27) asks for the host component: saturn_add_host, saturn_host.cmake's:
+#
+#   find_package(Janus REQUIRED COMPONENTS host)
+#   saturn_add_host(mygame_host SOURCES main.c LIBRARIES game2d)
 
 include_guard(GLOBAL)
 
@@ -32,20 +39,37 @@ set(SATURN_DISC_SOURCES "${_janus_prefix}/share/janus/disc")
 
 if(Janus_FIND_COMPONENTS)
 	foreach(_janus_component IN LISTS Janus_FIND_COMPONENTS)
-		if(NOT _janus_component STREQUAL "disc")
+		if(NOT _janus_component MATCHES "^(disc|host)$")
 			set(Janus_FOUND FALSE)
-			set(Janus_NOT_FOUND_MESSAGE "Janus has one component, disc (the disc image's sources for a host program); "
-				"'${_janus_component}' isn't one. A Saturn program asks for none.")
+			set(Janus_NOT_FOUND_MESSAGE "Janus's components are disc (the disc image's sources for a host program) and "
+				"host (a game's logic on the PC); '${_janus_component}' isn't one. A Saturn program asks for none.")
 			return()
 		endif()
 	endforeach()
-	if(NOT EXISTS "${SATURN_DISC_SOURCES}/satdisc_iso.c" OR NOT EXISTS "${SATURN_DISC_SOURCES}/satdisc_iso.h")
-		set(Janus_FOUND FALSE)
-		set(Janus_NOT_FOUND_MESSAGE "no satdisc_iso.c and satdisc_iso.h in ${SATURN_DISC_SOURCES}: "
-			"this Janus's host tools weren't installed (cmake --install <tools build> --prefix ${_janus_prefix})")
-		return()
+	if("disc" IN_LIST Janus_FIND_COMPONENTS)
+		if(NOT EXISTS "${SATURN_DISC_SOURCES}/satdisc_iso.c" OR NOT EXISTS "${SATURN_DISC_SOURCES}/satdisc_iso.h")
+			set(Janus_FOUND FALSE)
+			set(Janus_NOT_FOUND_MESSAGE "no satdisc_iso.c and satdisc_iso.h in ${SATURN_DISC_SOURCES}: "
+				"this Janus's host tools weren't installed (cmake --install <tools build> --prefix ${_janus_prefix})")
+			return()
+		endif()
+		set(Janus_disc_FOUND TRUE)
 	endif()
-	set(Janus_disc_FOUND TRUE)
+	if("host" IN_LIST Janus_FIND_COMPONENTS)
+		if(CMAKE_SYSTEM_PROCESSOR STREQUAL "sh2")
+			set(Janus_FOUND FALSE)
+			set(Janus_NOT_FOUND_MESSAGE "the host component is built with the PC's compiler: configure without the "
+				"Saturn's toolchain file")
+			return()
+		endif()
+		set(SATURN_HOST_DIR "${_janus_prefix}/share/janus/host")
+		set(SATURN_HOST_JANUS_DIR "${SATURN_HOST_DIR}/janus")
+		if(NOT SATURN_HOST_TOOLS)
+			set(SATURN_HOST_TOOLS "${_janus_prefix}/bin")
+		endif()
+		include("${CMAKE_CURRENT_LIST_DIR}/saturn_host.cmake")
+		set(Janus_host_FOUND TRUE)
+	endif()
 	return()
 endif()
 
@@ -53,7 +77,7 @@ if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "sh2" OR NOT CMAKE_C_COMPILER_ID STREQUAL
 	set(Janus_FOUND FALSE)
 	set(Janus_NOT_FOUND_MESSAGE "Janus builds for the Saturn's SH-2: configure with its toolchain file, "
 		"${CMAKE_CURRENT_LIST_DIR}/sh2eb-elf.cmake, and call find_package(Janus) after project(). "
-		"A program of the PC asks for find_package(Janus COMPONENTS disc).")
+		"A program of the PC asks for find_package(Janus COMPONENTS disc) or COMPONENTS host.")
 	return()
 endif()
 

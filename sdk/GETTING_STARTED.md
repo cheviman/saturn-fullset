@@ -155,6 +155,7 @@ towards white and lightens the dark blue (#658).
 
 - [A project of your own](README.md#installing-and-a-project-of-your-own): debugging with gdb, VS Code, more
   libraries (`janus add`), assets and the IP.BIN.
+- [A 2D game's logic on the PC](host/README.md), with no emulator, to iterate on it fast.
 - The libraries, one guide each, and every function's reference: [the documentation](README.md).
 
 ## How this page was checked

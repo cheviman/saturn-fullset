@@ -194,6 +194,7 @@ __BEGIN_ASM
 static inline fix16_t __always_inline
 fix16_vec2_inline_dot(const fix16_vec2_t *a, const fix16_vec2_t *b)
 {
+#if defined(__sh__)
     __register uint32_t aux0;
     __register uint32_t aux1;
 
@@ -212,6 +213,12 @@ fix16_vec2_inline_dot(const fix16_vec2_t *a, const fix16_vec2_t *b)
                   : "mach", "macl", "memory");
 
     return aux1;
+#else
+    /* A game's logic built for the PC (sdk/host, #27): MAC wraps at 64 bits, so the sum is unsigned. */
+    const uint64_t mac = (uint64_t)((int64_t)a->x * b->x) + (uint64_t)((int64_t)a->y * b->y);
+
+    return (fix16_t)(uint32_t)(mac >> 16);
+#endif /* __sh__ */
 }
 __END_ASM
 #endif /* !__cplusplus */

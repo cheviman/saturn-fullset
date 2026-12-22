@@ -19,7 +19,7 @@
  *           satasset font <sheet.png|font.bdf|font.ttf|font.otf> <chars.txt> <output.c> <output.h> <symbol>
  *           [--glyph WxH] [--widths] [--size <dots>] [--levels 2|16] [--threshold <1-255>]
  *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
- *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
+ *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>]
  *           (song.c)
  *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
  *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
@@ -199,7 +199,7 @@ die_usage(void)
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
-	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>\n");
+	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>]\n");
 	exit(2);
 }
 

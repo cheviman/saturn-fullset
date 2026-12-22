@@ -1558,6 +1558,15 @@ python3 sdk/tests/disc_kit.py --janus <folder> --control missing
 python3 sdk/tests/disc_kit.py --janus <folder> --control changed
 ```
 
+A 2D game's logic builds with the PC's compiler too and plays there with no window, the buttons from a text file:
+`find_package(Janus COMPONENTS host)` and `saturn_add_host` ([`host/README.md`](host/README.md), #27). It is for
+iterating on the logic, not for judging it. Its check compares gamemath and EMBER TIDE's variables with the Saturn's:
+
+```
+python3 sdk/tests/host.py --host-tools build/tools
+python3 sdk/tests/host.py --host-tools build/tools --sdk build/sdk --control
+```
+
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
 layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders

@@ -225,9 +225,9 @@ fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1)
  *
  * The result must not be v0 or v1, as the __restrict says: libyaul's, as GCC built it (-O2, 30-11-2026), wrote
  * result->x before it read v0->x and v1->x, so a shared result never worked, and #338 does not start promising it. */
-#define VEC3_CROSS_ROUND                0x00008000UL
-#define VEC3_CROSS_FIT_BIAS             0x00008000UL
-#define VEC3_CROSS_FIT_LIMIT            0x00010000UL
+#define VEC3_CROSS_ROUND                UINT32_C(0x00008000)
+#define VEC3_CROSS_FIT_BIAS             UINT32_C(0x00008000)
+#define VEC3_CROSS_FIT_LIMIT            UINT32_C(0x00010000)
 #define VEC3_CROSS_COMPONENT_MAX        ((fix16_t)INT32_MAX)
 #define VEC3_CROSS_COMPONENT_MIN        ((fix16_t)INT32_MIN)
 

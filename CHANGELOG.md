@@ -10,6 +10,10 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **A game's logic built and run on the PC** (#27). `find_package(Janus COMPONENTS host)` and `saturn_add_host()`
+  compile a 2D game's own sources with the PC's GCC or clang, on gamemath's and libgame2d's code, and play it with the
+  buttons of a text file and no window, a line of trace for each call (`sdk/host/README.md`). It iterates on the logic;
+  it doesn't judge how the console draws, sounds or paces. gamemath's headers compile outside the SH-2 for it.
 - **Code overlays** (#905). `saturn_add_overlay()` and `saturn_add_disc`'s `OVERLAY_REGION HIGH|LOW <size>` link a
   program's overlays at one region of work RAM, in one link with the program, and write each as a file of the disc;
   `overlay_load()` (`mm/overlay.h`) reads one into the region and checks it, and `overlay_loaded()` says which is in.
@@ -52,6 +56,8 @@ with the last release's and fails on one that isn't.
   and `fread` refilled the buffer with a `read()` of 512 bytes. A 2.8 MB `fread` from the disc is one Play
   (`read()`, #911). Only `fread` and `fwrite` change. Programs pick it up when they are built with the new
   toolchain; the configurations are in `sdk/toolchain/janus-build-scripts/configs/sh2eb-elf`.
+- **satasset: `song`'s `--driver` is optional** (#27). Without it the song's size isn't checked against the sound RAM
+  the driver leaves.
 
 ## 0.1.0 (20-12-2026)
 

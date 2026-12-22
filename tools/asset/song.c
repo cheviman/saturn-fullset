@@ -3,12 +3,12 @@
  *    Description:  satasset's song format (#107): a .mid and its .sf2 into a song image for Janus's 68000 sound
  *                  driver (scsp/song.h), as a C array a program loads with scsp_sound_song_load(); song_build.c
  *                  works the notes out, smf.c and sf2.c read the files.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     21-12-2026 (0.3.0: --driver is optional, #27); 26-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
+ *    Usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>]
  *           The .mid must have at most SCSP_SONG_TRACKS_MAX tracks; the .sf2's zones a note plays must fit a slot
  *           (65,536 points).
  *    Exit: 0 written (warnings or not), 1 an input could not be converted, 2 a usage error.
@@ -62,7 +62,7 @@ static void
 die_usage(void)
 {
 	fprintf(stderr, "usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> "
-		"--driver <driver.bin>\n");
+		"[--driver <driver.bin>]\n");
 	exit(2);
 }
 
@@ -379,7 +379,7 @@ song_main(int argc, char **argv)
 			die_usage();
 		}
 	}
-	if (!sf2_path || !driver_path) {
+	if (!sf2_path) {
 		die_usage();
 	}
 	if (!is_c_ident(symbol)) {
@@ -392,8 +392,8 @@ song_main(int argc, char **argv)
 	}
 
 	// The three files, the .mid first.
-	uint8_t *mid_buf, *sf2_buf, *drv_buf;
-	unsigned long mid_size, sf2_size, drv_size;
+	uint8_t *mid_buf, *sf2_buf, *drv_buf = NULL;
+	unsigned long mid_size, sf2_size, drv_size = 0;
 	if (read_file(mid_path, &mid_buf, &mid_size) != 0) {
 		return 1;
 	}
@@ -401,7 +401,7 @@ song_main(int argc, char **argv)
 		free(mid_buf);
 		return 1;
 	}
-	if (read_file(driver_path, &drv_buf, &drv_size) != 0) {
+	if (driver_path && read_file(driver_path, &drv_buf, &drv_size) != 0) {
 		free(mid_buf);
 		free(sf2_buf);
 		return 1;
@@ -417,7 +417,7 @@ song_main(int argc, char **argv)
 	int failed = smf_read(mid_path, mid_buf, mid_size, &smf) != 0 || sf2_read(sf2_path, sf2_buf, sf2_size, &sf2) != 0
 		|| song_build(mid_path, &smf, &sf2, &song) != 0;
 	free(mid_buf);
-	if (!failed && drv_size < SCSP_SOUND_MAILBOX + SCSP_SOUND_MAILBOX_SIZE) {
+	if (!failed && driver_path && drv_size < SCSP_SOUND_MAILBOX + SCSP_SOUND_MAILBOX_SIZE) {
 		fail_input(driver_path, "not a sound driver image (shorter than its mailbox)");
 		failed = 1;
 	}
@@ -430,20 +430,24 @@ song_main(int argc, char **argv)
 		return 1;
 	}
 
-	uint32_t drv_end = be32_read(drv_buf + SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_DRIVER_END);
-	uint16_t drv_ver = be16_read(drv_buf + SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_VERSION);
-	free(drv_buf);
+	// Without a driver (a build for the PC, #27) nothing says how much sound RAM is left, so the size isn't checked.
+	uint32_t free_ram = SCSP_SOUND_RAM_SIZE;
+	if (driver_path) {
+		uint32_t drv_end = be32_read(drv_buf + SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_DRIVER_END);
+		uint16_t drv_ver = be16_read(drv_buf + SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_VERSION);
 
-	if (drv_ver != SCSP_SOUND_VERSION) {
-		fprintf(stderr, "satasset: %s: a driver of mailbox version %u; this satasset writes songs for "
-			"version %u\n", driver_path, (unsigned)drv_ver, (unsigned)SCSP_SOUND_VERSION);
-		song_free(&song);
-		sf2_free(&sf2);
-		free(sf2_buf);
-		smf_free(&smf);
-		return 1;
+		free(drv_buf);
+		if (drv_ver != SCSP_SOUND_VERSION) {
+			fprintf(stderr, "satasset: %s: a driver of mailbox version %u; this satasset writes songs for "
+				"version %u\n", driver_path, (unsigned)drv_ver, (unsigned)SCSP_SOUND_VERSION);
+			song_free(&song);
+			sf2_free(&sf2);
+			free(sf2_buf);
+			smf_free(&smf);
+			return 1;
+		}
+		free_ram = SCSP_SOUND_RAM_SIZE - ((drv_end + 3) & ~3u);
 	}
-	uint32_t free_ram = SCSP_SOUND_RAM_SIZE - ((drv_end + 3) & ~3u);
 
 	// The song image.
 	uint8_t *image = NULL;
@@ -462,7 +466,7 @@ song_main(int argc, char **argv)
 			"%u notes took the voice of an older one\n", mid_path, (unsigned)song.voices_needed,
 			(double)song.voices_needed_at / (double)SCSP_RATE, (unsigned)song.stolen);
 	}
-	if (size > free_ram) {
+	if (driver_path && size > free_ram) {
 		fprintf(stderr, "satasset: %s: warning: the song takes %u bytes of sound RAM; %u are free after "
 			"the driver (%s): %u bytes over\n", mid_path, (unsigned)size, (unsigned)free_ram,
 			driver_path, (unsigned)(size - free_ram));

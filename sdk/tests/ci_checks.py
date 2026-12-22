@@ -4,9 +4,9 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.4.0
+Version:      0.5.0
 Created:      13-12-2026
-Modified:     21-12-2026 (0.4.0: #41's check, every C example of the documentation compiled, and its control;
+Modified:     21-12-2026 (0.5.0: #27's check, a game's logic on the PC; 0.4.0: #41's check, every C example of the documentation compiled, and its control;
               0.3.0: #40's check, the public headers against the last release's, and its control)
               13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
 Author:       Sebastian Toyos
@@ -59,7 +59,7 @@ class Check:
 
 
 def checks(args):
-	"""All 24 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All 26 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
@@ -80,6 +80,11 @@ def checks(args):
 		Check("doc_examples (#41)", [PY, "sdk/tests/doc_examples.py", "--out", f"{B}/doc-examples"]),
 		Check("doc_examples --control (#41)", [PY, "sdk/tests/doc_examples.py", "--control", "--out",
 			f"{B}/doc-examples"]),
+		# #27: gamemath on this machine gives the SH-2's words, and EMBER TIDE plays; its control: a rounded fix16_mul.
+		# The comparison with the emulator's work RAM (--sdk) is the next one, with a BIOS.
+		Check("host (#27)", [PY, "sdk/tests/host.py", "--host-tools", f"{B}/tools", "--cc", CC, "--control"]),
+		Check("host --sdk (#27)", [PY, "sdk/tests/host.py", "--host-tools", f"{B}/tools", "--cc", CC,
+			"--sdk", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.21.0
+# Version:      0.21.1
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     21-12-2026 (0.21.1: saturn_add_asset in saturn_asset.cmake, #27; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -1542,171 +1542,8 @@ function(saturn_target_compile)
 	endforeach()
 endfunction()
 
-function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;CHANNELS;SORT" "LANGUAGES;SORT_MATERIAL")
-	if(NOT TARGET ${name})
-		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
-	endif()
-	if(NOT arg_FORMAT)
-		message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT is required")
-	endif()
-	if(arg_UNPARSED_ARGUMENTS)
-		message(FATAL_ERROR "saturn_add_asset(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
-	endif()
-	get_filename_component(_src "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-	if(NOT arg_NAME)
-		get_filename_component(arg_NAME "${_src}" NAME_WE)
-	endif()
-	if(NOT arg_NAME MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
-		message(FATAL_ERROR "saturn_add_asset(${name}): '${arg_NAME}' is not a C identifier; pass NAME")
-	endif()
-
-	find_program(SATURN_SATASSET satasset HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
-	if(NOT SATURN_SATASSET)
-		message(FATAL_ERROR "satasset not found: build the host tools first (tools/README.md) and pass "
-			"-DSATURN_HOST_TOOLS=<their build folder>")
-	endif()
-
-	# satasset's options; it refuses one its format doesn't take, so a wrong pairing fails the build.
-	set(_options "")
-	if(arg_CELL)
-		list(APPEND _options --cell ${arg_CELL})
-	endif()
-	if(arg_NO_FLIP)
-		list(APPEND _options --no-flip)
-	endif()
-	if(arg_FRAME)
-		list(APPEND _options --frame ${arg_FRAME})
-	endif()
-	if(arg_GLYPH)
-		list(APPEND _options --glyph ${arg_GLYPH})
-	endif()
-	if(arg_WIDTHS)
-		list(APPEND _options --widths)
-	endif()
-	if(arg_SIZE)
-		list(APPEND _options --size ${arg_SIZE})
-	endif()
-	if(arg_LEVELS)
-		list(APPEND _options --levels ${arg_LEVELS})
-	endif()
-	if(arg_THRESHOLD)
-		list(APPEND _options --threshold ${arg_THRESHOLD})
-	endif()
-	if(arg_RATE)
-		list(APPEND _options --rate ${arg_RATE})
-	endif()
-	if(arg_CHANNELS)
-		list(APPEND _options --channels ${arg_CHANNELS})
-	endif()
-	if(arg_SORT)
-		list(APPEND _options --sort ${arg_SORT})
-	endif()
-	# SORT_MATERIAL's pairs, each a material and its type: satasset checks the names, the pairs are counted here.
-	list(LENGTH arg_SORT_MATERIAL _count)
-	math(EXPR _odd "${_count} % 2")
-	if(_odd)
-		message(FATAL_ERROR "saturn_add_asset(${name}): SORT_MATERIAL takes pairs, a material and its sort type")
-	endif()
-	# By index, not while(list): a material named OFF or 0 would end a while.
-	if(_count GREATER 0)
-		math(EXPR _last "${_count} - 2")
-		foreach(_i RANGE 0 ${_last} 2)
-			math(EXPR _j "${_i} + 1")
-			list(GET arg_SORT_MATERIAL ${_i} _material)
-			list(GET arg_SORT_MATERIAL ${_j} _sort)
-			list(APPEND _options --sort-material ${_material} ${_sort})
-		endforeach()
-	endif()
-	# A font and strings read the font's characters too; strings, every language's PO file. satasset refuses an
-	# option its format doesn't take, but not a file, so these are checked here.
-	set(_chars "")
-	if(arg_FORMAT STREQUAL "font" OR arg_FORMAT STREQUAL "strings")
-		if(NOT arg_CHARS)
-			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT ${arg_FORMAT} needs CHARS <characters file>")
-		endif()
-		get_filename_component(_chars "${arg_CHARS}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-	elseif(arg_CHARS)
-		message(FATAL_ERROR "saturn_add_asset(${name}): CHARS is for FORMAT font and strings")
-	endif()
-	set(_languages "")
-	foreach(_po IN LISTS arg_LANGUAGES)
-		get_filename_component(_po "${_po}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-		list(APPEND _languages "${_po}")
-	endforeach()
-	if(_languages AND NOT arg_FORMAT STREQUAL "strings")
-		message(FATAL_ERROR "saturn_add_asset(${name}): LANGUAGES is for FORMAT strings")
-	endif()
-	# A song reads its instruments from a SoundFont, and the program's sound driver's image: the tool warns when the
-	# song doesn't fit in the sound RAM the driver leaves (#107), so the driver is made first.
-	set(_soundfont "")
-	set(_driver_bin "")
-	set(_driver_target "")
-	if(arg_FORMAT STREQUAL "song")
-		if(NOT arg_SOUNDFONT)
-			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs SOUNDFONT <file.sf2>")
-		endif()
-		if(NOT TARGET ${name}_sound_driver)
-			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs the program's sound driver: call "
-				"saturn_add_sound_driver(${name}) first")
-		endif()
-		get_filename_component(_soundfont "${arg_SOUNDFONT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-		set(_driver_target ${name}_sound_driver)
-		get_target_property(_driver_bin ${_driver_target} SATURN_M68K_BINARY)
-		list(APPEND _options --soundfont "${_soundfont}" --driver "${_driver_bin}")
-	elseif(arg_SOUNDFONT)
-		message(FATAL_ERROR "saturn_add_asset(${name}): SOUNDFONT is for FORMAT song")
-	endif()
-
-	# The generated files live in the program's own folder of the build, never beside the source.
-	set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${name}.assets")
-
-	# A sound is a file of its own, linked as it is: no C source.
-	if(arg_FORMAT STREQUAL "qoa")
-		add_custom_command(OUTPUT "${_dir}/${arg_NAME}.qoa" "${_dir}/${arg_NAME}.h"
-			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
-			COMMAND "${SATURN_SATASSET}" qoa "${_src}" "${_dir}/${arg_NAME}.qoa" "${_dir}/${arg_NAME}.h" ${arg_NAME}
-				${_options}
-			DEPENDS "${_src}" "${SATURN_SATASSET}"
-			COMMENT "Asset ${arg_NAME} (qoa) of ${name}"
-			VERBATIM)
-		# The header is a source, so it is there before the program's own files are compiled.
-		target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.h")
-		target_include_directories(${name} PRIVATE "${_dir}")
-		_saturn_builtin_asset("saturn_add_asset" ${name} "${_dir}/${arg_NAME}.qoa" ${arg_NAME})
-		return()
-	endif()
-
-	# A model reads files its OBJ names (mtllib): satasset lists them in a depfile, so changing a material
-	# converts the model again, as changing the OBJ does.
-	set(_depfile "")
-	if(arg_FORMAT STREQUAL "mesh")
-		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
-		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
-	endif()
-	# satasset's command: font has the characters file after the sheet; strings has it first and the PO files
-	# after the symbol, the source among them first.
-	if(arg_FORMAT STREQUAL "font")
-		set(_command "${SATURN_SATASSET}" font "${_src}" "${_chars}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
-			${arg_NAME} ${_options})
-	elseif(arg_FORMAT STREQUAL "strings")
-		set(_command "${SATURN_SATASSET}" strings "${_chars}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
-			${arg_NAME} "${_src}" ${_languages} ${_options})
-	else()
-		set(_command "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
-			${arg_NAME} ${_options})
-	endif()
-	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
-		COMMAND ${_command}
-		DEPENDS "${_src}" ${_chars} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
-		${_depfile}
-		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
-		VERBATIM)
-	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
-	target_include_directories(${name} PRIVATE "${_dir}")
-endfunction()
+# saturn_add_asset(), above: a program of the PC takes it too (saturn_host.cmake, #27).
+include(${CMAKE_CURRENT_LIST_DIR}/saturn_asset.cmake)
 
 # The QOA file alone, in the build's folder (#17): satasset's C header goes beside it and isn't used, since the
 # program reads the rate and the rest from the file.

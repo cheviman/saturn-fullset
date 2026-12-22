@@ -158,6 +158,7 @@ __BEGIN_ASM
 static inline int32_t __always_inline
 fix16_low_mul(fix16_t a, fix16_t b)
 {
+#if defined(__sh__)
     __register int32_t out;
 
     __declare_asm("\tdmuls.l %[a], %[b]\n"
@@ -170,6 +171,10 @@ fix16_low_mul(fix16_t a, fix16_t b)
                   : "macl");
 
     return out;
+#else
+    /* A game's logic built for the PC (sdk/host, #27), here and below. */
+    return (int32_t)(uint32_t)((int64_t)a * b);
+#endif /* __sh__ */
 }
 __END_ASM
 
@@ -188,6 +193,7 @@ __BEGIN_ASM
 static inline int32_t __always_inline
 fix16_high_mul(fix16_t a, fix16_t b)
 {
+#if defined(__sh__)
     __register int32_t out;
 
     __declare_asm("\tdmuls.l %[a], %[b]\n"
@@ -200,6 +206,9 @@ fix16_high_mul(fix16_t a, fix16_t b)
                   : "mach");
 
     return out;
+#else
+    return (int32_t)(((int64_t)a * b) >> 32);
+#endif /* __sh__ */
 }
 __END_ASM
 
@@ -219,6 +228,7 @@ __BEGIN_ASM
 static inline fix16_t __always_inline
 fix16_mul(fix16_t a, fix16_t b)
 {
+#if defined(__sh__)
     __register uint32_t mach;
     __register fix16_t out;
 
@@ -235,6 +245,9 @@ fix16_mul(fix16_t a, fix16_t b)
                   : "mach", "macl");
 
     return out;
+#else
+    return (fix16_t)(uint32_t)(((int64_t)a * b) >> 16);
+#endif /* __sh__ */
 }
 __END_ASM
 
