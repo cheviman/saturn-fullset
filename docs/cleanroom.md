@@ -5,8 +5,8 @@ before the first function is written**: a clean room that gets its rules after t
 
 ## Why
 
-SGL and SBL belong to Sega. Jo Engine and SaturnRingLib run on top of SGL, and a large share of the
-commercial library links it. An SGL-compatible layer of our own, on top of Janus (libyaul renamed),
+SGL and SBL belong to Sega. SaturnRingLib runs on top of SGL (Jo Engine no longer does, #81), and a
+large share of the commercial library links it. An SGL-compatible layer of our own, on top of Janus (libyaul renamed),
 makes the homebrew stack open end to end and lets the recompiler replace recognized SGL functions
 with ours.
 

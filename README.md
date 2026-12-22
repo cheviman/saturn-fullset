@@ -68,14 +68,14 @@ for development only: the SDK's checks run on it.
 
 ## The key: leave SGL and reimplement it ourselves
 
-SGL and SBL belong to Sega. Jo Engine and SaturnRingLib, the most used homebrew stacks, **run on top
-of SGL**, and a large share of the commercial games link it. As long as that holds, nothing is open
-for real.
+SGL and SBL belong to Sega. SaturnRingLib, one of the most used homebrew stacks, **runs on top of
+SGL**, and a large share of the commercial games link it. As long as that holds, nothing built on it
+is open for real. Jo Engine ran on SGL too and no longer does: it is MIT and links no Sega library (#81).
 
 The way out is a **clean-room SGL on top of Janus**, our library, which is libyaul renamed:
 
 ```
-game / Jo Engine / SRL / recompilation runtime
+game / SRL / recompilation runtime
         │  (SGL's API: slInitSystem, slPutPolygon, slPushMatrix...)
   clean SGL       ← ours
         │
