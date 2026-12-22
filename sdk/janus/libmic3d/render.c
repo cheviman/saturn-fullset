@@ -820,26 +820,6 @@ render_end(void)
     _render_reset();
 }
 
-void
-__render_single(const sort_single_t *single)
-{
-    render_t * const render = __state.render;
-    sort_t * const sort = __state.sort;
-
-    /* We can calculate the index (link) just from the element index of the
-     * single in the single pool because we always allocate command tables and
-     * singles linearly, from their respective pools.
-     *
-     * This implementation will be an issue should we implement the ability for
-     * users to insert their command tables into the sort */
-    const vdp1_link_t link = single - (sort->singles_pool + 1);
-
-    vdp1_cmdt_link_set(render->sort_cmdt, link + render->sort_link);
-
-    /* Point to the next command table */
-    render->sort_cmdt = &render->cmdts_pool[link];
-}
-
 static void
 _render_reset(void)
 {
@@ -2440,9 +2420,21 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     for (uint32_t plane = 0; plane < plane_count; plane++) {
         fix16_t distances[CLIP_CORNERS_MAX];
 
+        /* Negative when any is */
+        fix16_t any;
+        any = 0;
+
         for (uint32_t i = 0; i < count; i++) {
-            distances[i] = _clip_distance(plane, &in[i].point, perspective,
-                guard);
+            const fix16_t distance = _clip_distance(plane, &in[i].point,
+                perspective, guard);
+
+            distances[i] = distance;
+            any |= distance;
+        }
+
+        /* Nothing to cut: the corners stay where they are (#928) */
+        if (any >= 0) {
+            continue;
         }
 
         uint32_t out_count = 0;

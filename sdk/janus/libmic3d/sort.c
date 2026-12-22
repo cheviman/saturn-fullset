@@ -41,31 +41,48 @@ __sort_insert(uint32_t z)
 void
 __sort_iterate(void)
 {
+    render_t * const render = __state.render;
     sort_t * const sort = __state.sort;
 
     assert(sort->sort_lists_pool != NULL);
 
-    sort_list_t *list_head;
-    list_head = &sort->sort_lists_pool[sort->max_depth];
+    const sort_single_t * const singles = sort->singles_pool;
+    vdp1_cmdt_t * const cmdts = render->cmdts_pool;
+    const uint32_t link_base = render->sort_link;
 
-    for (; list_head >= sort->sort_lists_pool; list_head--) {
-        if (list_head->head == 0) {
+    sort_list_t * const first_list = sort->sort_lists_pool;
+
+    sort_list_t *list_head;
+    list_head = &first_list[sort->max_depth];
+
+    vdp1_cmdt_t *last_cmdt;
+    last_cmdt = render->sort_cmdt;
+
+    for (; list_head >= first_list; list_head--) {
+        uint32_t index = list_head->head;
+
+        if (index == 0) {
             continue;
         }
 
-        const sort_single_t *single;
-        single = &sort->singles_pool[list_head->head];
-
         list_head->head = 0;
 
-        while (true) {
-            __render_single(single);
+        do {
+            /* A single's command table is the one of its own index, from 0:
+             * command tables and singles are always allocated together, one
+             * after another, each from its pool, whose single 0 is the end of
+             * a list. This implementation will be an issue should we implement
+             * the ability for users to insert their command tables into the
+             * sort */
+            const uint32_t link = index - 1;
 
-            if (single->next_single == 0) {
-                break;
-            }
+            vdp1_cmdt_link_set(last_cmdt, link + link_base);
 
-            single = &sort->singles_pool[single->next_single];
-        }
+            last_cmdt = &cmdts[link];
+
+            index = singles[index].next_single;
+        } while (index != 0);
     }
+
+    render->sort_cmdt = last_cmdt;
 }
