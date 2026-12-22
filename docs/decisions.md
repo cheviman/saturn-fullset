@@ -9115,6 +9115,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1800, 2700 and 3600 and Daytona's race: 45 of 45 frames the same as r10-base's (whether any of them makes such a
   transfer wasn't counted). Not run: Linux and macOS, and the console with the native's figures.
 
+### The pads' driver with no multitap: the program's own storage, by one line (#919, 22-12-2026)
+
+- **A line at file scope, not a call or a build option.** libjanus is built once for every program, so a limit can't
+  be a define of the program's. `SMPC_PERIPHERAL_NO_MULTITAP()` defines the driver's storage config, which is weak in
+  libjanus; the program's definition takes its place and the linker drops the full buffers. `input_init()`,
+  libgame2d and libsgl then run on the small ones as they are. An init call of its own would have left out libgame2d
+  and libsgl, which make the call themselves, and allocating at init would have needed a heap the pads never needed.
+- **`previous_data` became a pointer.** With both 256-byte arrays in `smpc_peripheral_t` the two ports' entries alone
+  were over 1 KB. `data` is last, so the driver stores a struct cut after its first 15 bytes, with the previous 15
+  behind.
+- **15 bytes a peripheral**, the SMPC's 15-byte mode, which the line also asks IREG1 for. A multitap plugged in all
+  the same is stepped over, and what falls past the 64 bytes of peripheral data kept reads as nothing connected.
+- **Data:** 11,374 bytes to 550 (nm, the driver's and input.c's variables). `sdk/tests/smpc_no_multitap` checks both
+  and what each port reads; `sdk/tests/smpc`, which had not linked since #932, checks the default storage again.
+  `//?` Not run on the console.
+
 ### A pad keeps its own previous bytes: behind a multitap, per connector (#467, 08-12-2026)
 
 - **The rule** (ST-169-R1 figure 3.14 and table 3.7, pp.67-68; figures 3.19 and 3.20, p.73; table 3.17, p.82): a

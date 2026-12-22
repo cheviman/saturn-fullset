@@ -4128,6 +4128,18 @@ needs and never places it by address:
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
+The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
+bytes. A program that needs one controller a port and no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();` once, at
+file scope (`<smpc/peripheral.h>`, #919): the driver and `input.h` then take 0.55 KB, a port with a multitap reads as
+nothing connected, and a peripheral gives its first 15 data bytes. Nothing else changes. `tests/smpc_no_multitap.py`
+builds [`tests/smpc_no_multitap`](tests/smpc_no_multitap), adds up the driver's data with `nm` and reads pads, 3D pads,
+a wheel and both ports' multitaps on the native emulator; its control, the same program without the line, must fail:
+
+```
+py sdk/tests/smpc_no_multitap.py build/sdk
+py sdk/tests/smpc_no_multitap.py build/sdk --control
+```
+
 What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
 as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
 0 when it is full and before the driver, so `scsp_sound_loaded` tells the two apart. The VDP2 keeps no record of what

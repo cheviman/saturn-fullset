@@ -105,6 +105,9 @@ the dot clock change (352/320, ST-169-R1 pp. 30-31) and NMIREQ (table 2.5, p. 20
 - **A pad's `held` is a level**: the buttons down in this read and the one before. A program that acts once a
   press reads the edge, `pad.pressed.button.a && !pad.previous.pressed.button.a` (libgame2d's `isButtonPressed`
   does it).
+- **A program with no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();`** once, at file scope (`smpc/peripheral.h`):
+  the pads' driver takes 0.55 KB of high work RAM instead of 11 KB. A port with a multitap then reads as nothing
+  connected.
 - The console's backup memory is 256 Kbit of battery-backed RAM (ST-169-R1 p. 29): save through `save.h`.
 
 ## The SCSP and the 68000: sound (`scsp.h`, `scsp/*.h`)

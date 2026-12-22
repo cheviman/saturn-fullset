@@ -743,24 +743,27 @@ struct smpc_peripheral {
         uint8_t type;
         /// @brief Number of data bytes of this peripheral, the low nibble of its ID.
         uint8_t size;
-        // Peripheral data table, as the SMPC reports it: a pad button is 0 when pressed, a mouse button
-        // or a keyboard flag 1 when set, and an axis is an unsigned value (ST-169 section 3.3). The
-        // *_get functions below turn the buttons around; libyaul inverted every byte here, axes included
-        // (#36).
-        /// @brief Peripheral data as the SMPC reports it: a pad button is 0 when pressed,
-        /// a mouse button or a keyboard flag 1 when set, an axis an unsigned value.
-        uint8_t data[MAX_PERIPHERAL_DATA_SIZE + 1];
-        // Previous frame peripheral data table: this port's, or this connector's of its multitap (#467). A
-        // peripheral with no bytes of its own the INTBACK before (nothing there, or a multitap's own entry)
-        // has its two button bytes released and its other bytes as data's.
-        /// @brief Previous frame's data for this port or connector, for held and released.
-        uint8_t previous_data[MAX_PERIPHERAL_DATA_SIZE + 1];
         /* NULL if this peripheral is directly connected */
         /// @brief The port this peripheral is on, or NULL when it is connected directly.
         smpc_peripheral_port_t *parent;
 
         /// @brief The links of the port's list of peripherals (its multitap's connectors).
         TAILQ_ENTRY(smpc_peripheral) peripherals;
+
+        // Previous frame peripheral data table: this port's, or this connector's of its multitap (#467). A
+        // peripheral with no bytes of its own the INTBACK before (nothing there, or a multitap's own entry)
+        // has its two button bytes released and its other bytes as data's. A pointer (#919): the driver stores
+        // it behind data, as many bytes as it keeps of data.
+        /// @brief Previous frame's data for this port or connector, for held and released.
+        uint8_t *previous_data;
+        // Peripheral data table, as the SMPC reports it: a pad button is 0 when pressed, a mouse button
+        // or a keyboard flag 1 when set, and an axis is an unsigned value (ST-169 section 3.3). The
+        // *_get functions below turn the buttons around; libyaul inverted every byte here, axes included
+        // (#36). Last (#919): with SMPC_PERIPHERAL_NO_MULTITAP() the driver stores only the first 15 bytes.
+        /// @brief Peripheral data as the SMPC reports it: a pad button is 0 when pressed,
+        /// a mouse button or a keyboard flag 1 when set, an axis an unsigned value. `size` bytes of it are the
+        /// peripheral's.
+        uint8_t data[MAX_PERIPHERAL_DATA_SIZE + 1];
 };
 
 /// @brief State of one SMPC controller port: its peripheral, connected peripherals, and status.
@@ -786,6 +789,63 @@ struct smpc_peripheral_port {
 /// smpc_peripheral_init();
 /// @endcode
 extern void smpc_peripheral_init(void);
+
+/* What the driver and input.h's list are stored in (#919): the SDK's own, weak, holds the most the two ports can
+ * take, and SMPC_PERIPHERAL_NO_MULTITAP() gives a program its own, smaller */
+struct __smpc_peripheral_config {
+        uint8_t *oregs;                     /* two buffers of oregs_size bytes, one after the other */
+        uint8_t *blocks;                    /* each peripheral's, block_size bytes */
+        smpc_peripheral_t **connectors;     /* MAX_PORTS * MAX_PERIPHERALS, or NULL with no multitap */
+        uint16_t oregs_size;
+        uint16_t block_size;
+        uint16_t previous_offset;           /* previous_data's place in a block */
+        uint8_t data_size;                  /* the data bytes kept of a peripheral */
+        bool ports_15byte;                  /* smpc_peripheral_intback_t's, from smpc_peripheral_init() on */
+};
+
+struct __input_devices_config {
+        void *devices;                      /* input_device_t's */
+        uint8_t count;
+};
+
+extern const struct __smpc_peripheral_config __smpc_peripheral_config;
+extern const struct __input_devices_config __input_devices_config;
+
+/* IREG1's 15-byte mode (ST-169-R1 figure 3.8) */
+#define __SMPC_NO_MULTITAP_DATA_SIZE 15
+/* The SMPC's status, then two batches of the 32 OREGs (ST-169-R1 p.38): two ports' status byte, ID and 15 bytes are 34 */
+#define __SMPC_NO_MULTITAP_OREGS_SIZE (3 * 32)
+/* A peripheral with 15 data bytes and, after them, the 15 of the INTBACK before, a byte spare each, on 4 bytes */
+#define __SMPC_NO_MULTITAP_BLOCK_SIZE \
+        ((offsetof(smpc_peripheral_t, data) + (2 * (__SMPC_NO_MULTITAP_DATA_SIZE + 1)) + 3) & ~3)
+/* sizeof(input_device_t) in longwords, which input.c asserts */
+#define __INPUT_DEVICE_LONGWORDS 11
+
+/// @brief Sizes the pads' buffers for a program with no multitap: each port's own peripheral, and nothing behind one.
+/// @details Written once, at file scope, in one of the program's C or C++ files. smpc_peripheral_init() and
+/// input.h's input_init() then work in about 0.7 KB of the program's RAM instead of 11 KB. A port with a multitap
+/// reads as nothing connected, and each port is read in the SMPC's 15-byte mode, so a peripheral gives its first
+/// 15 data bytes at most.
+///
+/// ### Example
+/// @code{.c}
+/// SMPC_PERIPHERAL_NO_MULTITAP();
+///
+/// int main(void) {
+///     input_init();
+/// }
+/// @endcode
+#define SMPC_PERIPHERAL_NO_MULTITAP()                                                                           \
+        static uint8_t __smpc_no_multitap_oregs[2][__SMPC_NO_MULTITAP_OREGS_SIZE];                              \
+        static uint32_t __smpc_no_multitap_blocks[MAX_PORTS][__SMPC_NO_MULTITAP_BLOCK_SIZE / 4];                \
+        static uint32_t __smpc_no_multitap_devices[MAX_PORTS * __INPUT_DEVICE_LONGWORDS];                       \
+        const struct __smpc_peripheral_config __smpc_peripheral_config = {                                      \
+                &__smpc_no_multitap_oregs[0][0], (uint8_t *)__smpc_no_multitap_blocks, NULL,                    \
+                __SMPC_NO_MULTITAP_OREGS_SIZE, __SMPC_NO_MULTITAP_BLOCK_SIZE,                                   \
+                offsetof(smpc_peripheral_t, data) + __SMPC_NO_MULTITAP_DATA_SIZE + 1,                           \
+                __SMPC_NO_MULTITAP_DATA_SIZE, true                                                              \
+        };                                                                                                      \
+        const struct __input_devices_config __input_devices_config = { __smpc_no_multitap_devices, MAX_PORTS }
 
 // The INTBACK each VBLANK-IN issues once smpc_peripheral_init() has run (#486): its parameters, and whether it goes
 // out at all. Janus's own: the SMPC's status too, acquisition time not optimized, and 255-byte mode on a port with

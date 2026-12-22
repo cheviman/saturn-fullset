@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <stddef.h>
 #include <string.h>
 
 #include <sys/queue.h>
@@ -21,8 +22,6 @@
 #include <smpc/peripheral.h>
 #include <smpc/rtc.h>
 #include <smpc/smc.h>
-
-#include <mm/memb.h>
 
 #include <vdp2/tvmd.h>
 #include <vdp-internal.h>
@@ -110,9 +109,7 @@ static volatile uint8_t _intback_issue = 0;
 static volatile uint8_t _continue_toggle = 0;
 static bool _initialized = false;
 
-/* OREG buffer that can hold a maximum of 6 peripherals with a data size
- * of 255-bytes (+1 for alignment) as well as an entire buffer for SMPC
- * status (time, cartridge code, area code, etc.)
+/* The OREG buffers: an INTBACK's status (time, cartridge code, area code, etc.) and then the peripheral data.
  *
  * Two of them (#423). The collection starts at VBLANK-OUT (ST-169, without acquisition time optimization), so its
  * result comes in during the display, and a program that runs at 60 frames a second processes it after the next
@@ -121,18 +118,21 @@ static bool _initialized = false;
  * fields late by the field's parity). The handler fills _oreg_fill, the other one than the last complete
  * (_oreg_ready); smpc_peripheral_process() reads _oreg_read, the complete one it took. A collection that completes
  * before the program processed the one before replaces it: the newest pads win. */
-static uint8_t _oreg_buf[2][(MAX_PERIPHERALS * (MAX_PERIPHERAL_DATA_SIZE + 1)) + SMPC_OREGS];
+static uint8_t *_oreg_buf[2];
+/* Each one's bytes, and the data bytes kept of a peripheral (#919): the config's, taken by smpc_peripheral_init() */
+static uint16_t _oreg_size = 0;
+static uint8_t _data_size = 0;
 static volatile uint8_t _oreg_fill = 0;
 static volatile uint8_t _oreg_ready = 0;
 static uint8_t _oreg_read = 0;
 
 static void _connectors_empty(uint32_t port_idx, uint32_t first);
 static void _intback_vblank(void);
-static smpc_peripheral_t *_peripheral_alloc(void);
+static smpc_peripheral_t *_peripheral_at(uint8_t **block);
 static bool _port_0byte(uint8_t ireg1, uint32_t port_idx);
 static uint32_t _port_peripherals(uint8_t status);
 static const uint8_t *_peripheral_update(smpc_peripheral_port_t *per_port_parent,
-    smpc_peripheral_t *peripheral, uint8_t port, const uint8_t *report);
+    smpc_peripheral_t *peripheral, uint8_t port, const uint8_t *report, const uint8_t *end);
 
 static void _system_manager_handler(void);
 
@@ -191,37 +191,62 @@ static volatile uint8_t _oreg_ireg1[2] = { 0, 0 };
 
 static void _guns_vblank_in(void);
 
-/* A memory pool that holds two peripherals directly connected to each port that
- * also hold MAX_PERIPHERALS (6) each making a total of 14 possible peripherals
- * connected at one time */
-MEMB(_peripherals_memb, smpc_peripheral_t, (2 * MAX_PERIPHERALS) + MAX_PORTS, 4);
+/* The driver's storage for the most the two ports can take: a multitap of MAX_PERIPHERALS on each, with
+ * peripherals of 255 bytes, and each port's own entry, 14 peripherals in all. SMPC_PERIPHERAL_NO_MULTITAP()
+ * (smpc/peripheral.h) gives the program's own config instead of this weak one, and the linker drops these (#919) */
+typedef struct {
+        smpc_peripheral_t peripheral;
+        uint8_t previous_data[MAX_PERIPHERAL_DATA_SIZE + 1];
+} peripheral_block_t;
+
+/* Named as the buffers before #919 began, so that a program that places .bss._oreg_buf* and .bss._peripherals_memb*
+ * elsewhere still does */
+static uint8_t _oreg_buf_full[2][(MAX_PERIPHERALS * (MAX_PERIPHERAL_DATA_SIZE + 1)) + SMPC_OREGS];
+static peripheral_block_t _peripherals_memb_full[MAX_PORTS * (MAX_PERIPHERALS + 1)];
+static smpc_peripheral_t *_full_connectors[MAX_PORTS * MAX_PERIPHERALS];
+
+const __weak struct __smpc_peripheral_config __smpc_peripheral_config = {
+        &_oreg_buf_full[0][0], (uint8_t *)_peripherals_memb_full, _full_connectors, sizeof(_oreg_buf_full[0]), sizeof(peripheral_block_t),
+        offsetof(peripheral_block_t, previous_data), MAX_PERIPHERAL_DATA_SIZE, false
+};
 
 //ok, 08-12-2026
-/* The peripheral of each connector of a port's multitap, the same one INTBACK after INTBACK, so its previous bytes
+/* The peripheral of each connector of a port's multitap, port 1's MAX_PERIPHERALS first (NULL with no multitap, the
+ * config's), the same one INTBACK after INTBACK, so its previous bytes
  * are its own (#467). A multitap's port status gives its connectors, and each one's SATURN peripheral ID and data
  * follow in connector order, an empty connector's ID FFH with no data (ST-169-R1 figure 3.14 and table 3.7, pp.67-68;
  * figures 3.19 and 3.20, p.73; table 3.17, p.82): a connector is the place a pad's bytes belong to. Before, the
  * peripherals behind a multitap were freed and allocated again at every INTBACK, and a pad took as its previous bytes
  * those of whatever connector had last used its pool block (connector 4's on connector 1, measured by smpc_test).
  * Allocated once by smpc_peripheral_init(); the port's list holds the connected ones, in connector order. */
-static smpc_peripheral_t *_connectors[MAX_PORTS][MAX_PERIPHERALS];
+static smpc_peripheral_t **_connectors = NULL;
 
 void
 smpc_peripheral_init(void)
 {
-        memb_init(&_peripherals_memb);
+        const struct __smpc_peripheral_config * const config = &__smpc_peripheral_config;
 
-        __smpc_peripheral_ports[0].peripheral = _peripheral_alloc();
-        TAILQ_INIT(&__smpc_peripheral_ports[0].peripherals);
-        __smpc_peripheral_ports[0].status = PORT_STATUS_NOTHING;
+        _oreg_buf[0] = config->oregs;
+        _oreg_buf[1] = config->oregs + config->oregs_size;
+        _oreg_size = config->oregs_size;
+        _data_size = config->data_size;
+        _connectors = config->connectors;
 
-        __smpc_peripheral_ports[1].peripheral = _peripheral_alloc();
-        TAILQ_INIT(&__smpc_peripheral_ports[1].peripherals);
-        __smpc_peripheral_ports[1].status = PORT_STATUS_NOTHING;
+        if (config->ports_15byte) {
+                _ports_15byte = true;
+        }
+
+        uint8_t *block = config->blocks;
 
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
-                for (uint32_t connector = 0; connector < MAX_PERIPHERALS; connector++) {
-                        _connectors[port_idx][connector] = _peripheral_alloc();
+                __smpc_peripheral_ports[port_idx].peripheral = _peripheral_at(&block);
+                TAILQ_INIT(&__smpc_peripheral_ports[port_idx].peripherals);
+                __smpc_peripheral_ports[port_idx].status = PORT_STATUS_NOTHING;
+        }
+
+        if (_connectors != NULL) {
+                for (uint32_t connector = 0; connector < (MAX_PORTS * MAX_PERIPHERALS); connector++) {
+                        _connectors[connector] = _peripheral_at(&block);
                 }
         }
 
@@ -530,6 +555,8 @@ smpc_peripheral_process(void)
          * an index in a static, volatile until 21-12-2026, was read back and scaled at every byte. */
         const uint8_t *report = &OREG_GET(SMPC_OREGS);
         const uint8_t ireg1 = _oreg_ireg1[_oreg_read];
+        /* Past it a port reads as nothing connected: only a buffer sized for no multitap (#919) can be too short */
+        const uint8_t * const end = &_oreg_buf[_oreg_read][_oreg_size];
 
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
                 smpc_peripheral_port_t * const per_port =
@@ -543,7 +570,7 @@ smpc_peripheral_process(void)
                         continue;
                 }
 
-                const uint8_t status = *report++;
+                const uint8_t status = (report < end) ? *report++ : PORT_STATUS_NOTHING;
 
                 per_port->status = status;
 
@@ -551,13 +578,22 @@ smpc_peripheral_process(void)
                         _guns_found |= 1 << port_idx;
                 }
 
-                const uint32_t peripherals = _port_peripherals(status);
+                uint32_t peripherals = _port_peripherals(status);
+
+                if ((peripherals > 1) && (_connectors == NULL)) {
+                        /* A multitap with no room for its connectors (#919): their data is stepped over, and the port
+                         * reads as nothing connected */
+                        for (; peripherals > 0; peripherals--) {
+                                report = _peripheral_update(/* parent = */ NULL, per_port->peripheral, port_idx + 1,
+                                    report, end);
+                        }
+                }
 
                 if (peripherals <= 1) {
                         if (peripherals == 1) {
                                 /* Update peripheral connected directly to the port */
                                 report = _peripheral_update(/* parent = */ NULL, per_port->peripheral, port_idx + 1,
-                                    report);
+                                    report, end);
                         } else {
                                 per_port->peripheral->connected = 0;
                         }
@@ -578,9 +614,10 @@ smpc_peripheral_process(void)
 
                 per_port->peripheral->connected = 0;
                 for (uint32_t sub_port = 1; sub_port <= peripherals; sub_port++) {
-                        smpc_peripheral_t * const peripheral = _connectors[port_idx][sub_port - 1];
+                        smpc_peripheral_t * const peripheral =
+                            _connectors[(port_idx * MAX_PERIPHERALS) + sub_port - 1];
 
-                        report = _peripheral_update(/* parent = */ per_port, peripheral, sub_port, report);
+                        report = _peripheral_update(/* parent = */ per_port, peripheral, sub_port, report, end);
 
                         if (peripheral->connected == 0) {
                                 /* Empty, or a device the SMPC doesn't know: no bytes of its own this time */
@@ -617,20 +654,21 @@ _connectors_empty(uint32_t port_idx, uint32_t first)
         }
 
         for (uint32_t connector = first; connector < MAX_PERIPHERALS; connector++) {
-                _connectors[port_idx][connector]->connected = 0;
+                _connectors[(port_idx * MAX_PERIPHERALS) + connector]->connected = 0;
         }
 }
 
+/* The peripheral of the next block of the config's, cleared */
 static smpc_peripheral_t *
-_peripheral_alloc(void)
+_peripheral_at(uint8_t **block)
 {
-        smpc_peripheral_t *peripheral;
+        smpc_peripheral_t * const peripheral = (smpc_peripheral_t *)*block;
 
-        peripheral = memb_alloc(&_peripherals_memb);
-        assert(peripheral != NULL);
+        (void)memset(*block, 0, __smpc_peripheral_config.block_size);
 
-        /* Ignore all other fields if peripheral is not connected */
-        peripheral->connected = 0;
+        peripheral->previous_data = *block + __smpc_peripheral_config.previous_offset;
+
+        *block += __smpc_peripheral_config.block_size;
 
         return peripheral;
 }
@@ -675,8 +713,13 @@ _id_has_data(uint8_t id)
  * had any. */
 static const uint8_t *
 _peripheral_update(smpc_peripheral_port_t *per_port_parent,
-    smpc_peripheral_t *peripheral, uint8_t port, const uint8_t *report)
+    smpc_peripheral_t *peripheral, uint8_t port, const uint8_t *report, const uint8_t *end)
 {
+        if (report >= end) {
+                peripheral->connected = 0;
+                return end;
+        }
+
         const uint8_t id = *report++;
 
         if (!_id_has_data(id)) {
@@ -688,8 +731,16 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
 
         if (size == 0) {
                 /* A size nibble of 0 means an extension size byte follows (ST-169 section 3.3). */
-                size = *report++;
+                size = (report < end) ? *report++ : 0;
         }
+
+        /* Data the buffer's end cuts short reads as nothing connected */
+        if (size > (uint32_t)(end - report)) {
+                peripheral->connected = 0;
+                return end;
+        }
+
+        const uint32_t kept = (size < _data_size) ? size : _data_size;
 
         //ok, 08-12-2026
         /* Whether the peripheral had bytes of its own the INTBACK before, on this port or this connector of its
@@ -710,7 +761,7 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
          * to 6, and its axes' previous bytes were the ones of the last time it was in analog mode. */
         const uint32_t previous_size = had_data ? peripheral->size : 0;
 
-        for (uint32_t i = 0; i < size; i++) {
+        for (uint32_t i = 0; i < kept; i++) {
                 const uint8_t byte = *report++;
 
                 if (i < previous_size) {
@@ -726,10 +777,10 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
         peripheral->capacity = 0;
         peripheral->port = port;
         peripheral->type = id;
-        peripheral->size = (uint8_t)size;
+        peripheral->size = (uint8_t)kept;
         peripheral->parent = per_port_parent;
 
-        return report;
+        return report + (size - kept);
 }
 
 //ok, 21-12-2026
@@ -800,8 +851,6 @@ _system_manager_handler(void)
         uint32_t offset = _oreg_fill_offset;
 
         /* A complete result the program hasn't processed is in the other buffer (#423) */
-        assert(offset < sizeof(_oreg_buf[0]));
-
         uint8_t * const to = &_oreg_buf[_oreg_fill][offset];
         const uint8_t sr = MEMORY_READ(8, SMPC(SR));
         const bool last = ((sr & SR_PERIPHERAL_DATA) != 0) && ((sr & NPE) == 0);
@@ -809,13 +858,17 @@ _system_manager_handler(void)
         /* We don't have much time in the critical section. Just buffer the
          * registers: the ones that will be read, where which ones is known. Data in several batches is taken whole,
          * since only the last one, which says it is, tells where the data ends. */
-        if ((offset == 0) && _oreg_status[_oreg_fill]) {
-                _oregs_status_read(to);
-        } else if (last && (offset == SMPC_OREGS)) {
-                _oregs_peripherals_read(to, _oreg_ireg1[_oreg_fill]);
-        } else {
-                for (uint32_t oreg = 0; oreg < SMPC_OREGS; oreg++) {
-                        to[oreg] = MEMORY_READ(8, OREG(oreg));
+        /* A batch past the buffer's end is left unread: only with a buffer sized for no multitap, and more on the ports
+         * than it takes (#919) */
+        if ((offset + SMPC_OREGS) <= _oreg_size) {
+                if ((offset == 0) && _oreg_status[_oreg_fill]) {
+                        _oregs_status_read(to);
+                } else if (last && (offset == SMPC_OREGS)) {
+                        _oregs_peripherals_read(to, _oreg_ireg1[_oreg_fill]);
+                } else {
+                        for (uint32_t oreg = 0; oreg < SMPC_OREGS; oreg++) {
+                                to[oreg] = MEMORY_READ(8, OREG(oreg));
+                        }
                 }
         }
         offset += SMPC_OREGS;
@@ -1022,8 +1075,8 @@ __smpc_rtc_latest_get(smpc_time_t *time)
                 return SMPC_RTC_LATEST_PENDING;
         }
 
-        const volatile uint8_t * const oreg =
-            (const volatile uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)_oreg_buf[ready]);
+        const volatile uint8_t * const oreg = (const volatile uint8_t *)(CPU_CACHE_THROUGH |
+            (uintptr_t)*(uint8_t * volatile *)(CPU_CACHE_THROUGH | (uintptr_t)&_oreg_buf[ready]));
 
         time->year = (oreg[1] << 8) | oreg[2];
         time->week_day = oreg[3] >> 4;

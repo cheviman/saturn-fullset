@@ -10,6 +10,9 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **libjanus: `SMPC_PERIPHERAL_NO_MULTITAP()`** (`smpc/peripheral.h`, #919). Written once at file scope by a program
+  that needs one controller a port, it makes the pads' driver and `input.h` take 0.55 KB of high work RAM instead of
+  11 KB; a port with a multitap then reads as nothing connected.
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
 - **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new
@@ -186,6 +189,11 @@ with the last release's and fails on one that isn't.
   The SCU only reads work RAM there, which the cache writes through. A program that writes work RAM behind the cache
   (a DMA, the other CPU) purges its own lines (`cpu_cache_area_purge()`) or reads them through `CPU_CACHE_THROUGH`:
   the put no longer does it by accident. `usb_cart_dma_read()` purges what it wrote.
+- **libjanus: `smpc_peripheral_t`'s `previous_data` is a pointer, not an array** (#919), and `parent`, `peripherals`
+  and `previous_data` come before `data`. A program that reads them compiles as before; one that builds the struct
+  itself points `previous_data` at bytes of its own, and one that copies a whole struct gets a copy whose
+  `previous_data` still points at the driver's. A program that places the driver's buffers by section still
+  finds them as `.bss._oreg_buf*`, `.bss._peripherals_memb*` and `.bss._devices*`.
 - **libjanus: dbgio's flush sends only the rows that changed** (`dbgio_flush()`, both VDP2 devices, #952), not the
   whole page of 64 x 32 cells. What a program writes itself into dbgio's page in VRAM stays in the rows dbgio hasn't
   written since the last flush; before, the flush put the whole page back. Text printed between the flush and the V
