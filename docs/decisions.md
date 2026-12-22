@@ -6570,6 +6570,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before and still does. The scripts' controls name their failure: an asserting control and one that doesn't
     boot passed `features.py` before, and an emulator that wrote nothing passed `features.py` and `limits.py` on
     the last run's files; each output is deleted before its run now.
+  - **A load leaves the display off until its frame is shown** (#920, 22-12-2026). Each placement turned the display
+    off, synced, wrote and turned it on again, so a scene's enter with several loads blinked: the frame before showed
+    between them, without the maps it had lost. Chosen over a call that groups the placements, which every program
+    would have to make: every load and unload of maps turns the display off and `endFrame` turns it on
+    (`__game2d_display_hold`, `game2d-internal.h`), with no new public name, at the price of a program that loads and
+    then takes long to reach `endFrame` staying dark meanwhile. In `FRAME_SYNC_FIELD` it comes on with the first
+    `endFrame` too: the frame shown in the first lit field already is the new one (measured with a frame number drawn
+    in each, so no extra field is waited). **Measured** (native, `--frame-hashes`, EMBER TIDE's START at field 1100):
+    before, 6 dark spans of 15 fields in all between fields of the old title without its emblem (1105-1126), the
+    field before the first already without it; after, one span of 23 fields (1104-1126), and the stage in at the same
+    field 1127. `ember_tide.py` now asks for one dark span from START. `features.py`, `sync.py`, `lines.py`,
+    `mosaic.py`, `effects.py`, `rotmap.py`, `blend.py`, `save_game.py` and `meter.py` pass. `//?` The console hasn't
+    run it: EMBER TIDE's START there is what #920 saw flicker.
   - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
     length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
     slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,

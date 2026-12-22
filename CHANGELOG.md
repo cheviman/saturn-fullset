@@ -192,6 +192,9 @@ with the last release's and fails on one that isn't.
   lines in, and the console looks for it at about 0.75. It is asked for first now, and with `VDP1_SYNC_CHANGE_COMMIT` in
   the display, before the blank starts. A handler held so long that the erase would miss leaves the change for the next
   blank, and `vdp1_sync_change_late_get()` counts it, in either option.
+- **libgame2d: a scene change that loads maps goes dark once** (#920). Each load turned the screen off and on again,
+  and the old frame showed between them. Now `loadTileMap`, `loadRotationMap`, `unloadTileMaps`, `unloadRotationMap`
+  and the first `setTileMapLineScroll` leave the screen off until the frame's `endFrame` shows it.
 - **libjanus: `cd_block_sector_read()` no longer waits forever for a sector** (#975). With an audio CD in the drive
   `fopen()` hung there; the read now ends in `CD_BLOCK_ERROR_TIMEOUT`, as the reads of several sectors do.
 - **libmic3d: a twisted face cut by the near and guard planes no longer writes past its corners** (#962). A face whose

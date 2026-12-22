@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.9.0
+ *    Version:      0.9.1
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
+ *    Modified:     22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
+ *                  21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
  *                  every map's that has one, #859; the rotation map's point anywhere, #862);
  *                  21-12-2026 (0.8.6: the costs of the calls that draw, #929; 0.8.5: the erase's rows are Janus's
  *                  vdp1_sync_erase_rows_get, 179 on NTSC, #924);
@@ -1529,10 +1530,12 @@ typedef struct TileMap {
  * liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the colours.
  *
  * It can be called anywhere in a frame, a scene's enter too: the maps the frame drew before it stay on, where they
- * were drawn, as the frame's calls say (#374).
+ * were drawn, as the frame's calls say (#374). The screen goes off with the load and comes back with the frame's
+ * endFrame, so the loads of a scene's enter make one dark span, not one each (#920); a program that loads and then
+ * takes long to reach endFrame stays dark meanwhile.
  *
- * Cost: at load, and not before: the screen is off for two fields and as long as it takes to write every loaded
- * map again, and the maps the frame drew before it once more, at their places.
+ * Cost: at load, and not before: two fields and as long as it takes to write every loaded map again, and the maps the
+ * frame drew before it once more, at their places. The screen is off until endFrame.
  *
  * ### Example
  * @code{.c}
@@ -1552,7 +1555,8 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
  *
  * A map loaded before isn't valid any more, nor shown, though this frame drew it before: drawTileMap, setTileMapFront
  * and getTile stop it with an assert, "game2d: a tile map from before unloadTileMaps", even once a new map takes its
- * plane (#385). The VDP2's registers.
+ * plane (#385). The VDP2's registers. With maps loaded, the screen goes off until the frame's endFrame, as with a load
+ * (#920).
  *
  * Cost: up to a field.
  *
@@ -1600,8 +1604,8 @@ extern void setTileMapFront(TileMap map, bool front);
  *
  * The frame's table goes in with its VDP2 registers, in the vertical blank where they are committed (both
  * syncs, setFrameSync), so the lines change with the sprites and never in the middle of a field. The first call
- * for a map places the maps again (the table's VRAM is planned with theirs), with the display off a field, as a load
- * does: call it first where a load would go, then every frame as needed.
+ * for a map places the maps again (the table's VRAM is planned with theirs), with the display off until endFrame, as
+ * a load does (#920): call it first where a load would go, then every frame as needed.
  *
  * Cost: GAME_LINE_SCROLL_LINES words copied, about 2,000 cycles, and as many written into VRAM in the blank.
  * //? The cycles are an estimate (a word a few cycles); cost.py hasn't measured it.
@@ -1793,7 +1797,7 @@ typedef struct RotationMap {
  * placed again in VRAM-B0 and B1, and the last 256 colours of theirs; its tables go at VRAM-B1's end, under
  * libgame2d's. It is behind every tile map, and the sprites over it. It shows in the frames that draw it.
  *
- * Cost: its tiles and map written into VRAM, the display off for two fields, as loadTileMap's.
+ * Cost: its tiles and map written into VRAM and two fields, the display off until endFrame, as loadTileMap's.
  *
  * ### Example
  * @code{.c}
@@ -1809,7 +1813,7 @@ extern RotationMap loadRotationMap(const TileMapAsset *asset);
 /**
  * Takes the rotation map off the screen and frees it; the tile maps may take VRAM-A again at their next load (#720).
  *
- * Cost: a field, the screen off before its map goes.
+ * Cost: a field, the screen off before its map goes and until the frame's endFrame (#920).
  *
  * ### Example
  * @code{.c}

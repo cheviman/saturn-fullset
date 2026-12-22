@@ -363,6 +363,18 @@ __game2d_regs_fresh(void)
 }
 
 void
+__game2d_display_hold(void)
+{
+	__game2d.display_held = true;
+	// The registers this commits are the program's as they are now, not FRAME_SYNC_FIELD's copy of the frame before's,
+	// which would turn the screens it hid on again.
+	__game2d_regs_fresh();
+	vdp2_tvmd_display_clear();
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
+void
 endFrame(void)
 {
 	GAME2D_READY("endFrame");
@@ -376,6 +388,11 @@ endFrame(void)
 		__game2d.frame_end();
 	}
 	__game2d_rotation_frame_end();
+	// A load's display off ends here (__game2d_display_hold): the registers of this frame are committed with it on.
+	if (__game2d.display_held) {
+		__game2d.display_held = false;
+		vdp2_tvmd_display_set();
+	}
 
 	if (_gradient_wanted) {
 		// The back table's registers at the gradient, a colour a line (BKCLMD, p. 175), in Janus's shadow; its colours

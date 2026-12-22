@@ -321,7 +321,8 @@ come on top of this (the SDK milestone's issues).
    control. `ember_tide.py` plays EMBER TIDE, the SDK's small game (#664, `samples/ember_tide`), with two scripts of
    buttons: the stage to its game over, and the practice that starts at the lighthouse-machine. Every field the
    native shows during play must be a new frame (`--frame-hashes`: 60 frames a second), the title's music and the
-   bolts must key on, and the stage must end on GAME OVER; its control waits a field more each frame. In the
+   bolts must key on, the screen must go dark once from START to the stage (#920), and the stage must end on GAME OVER;
+   its control waits a field more each frame. In the
    controls below, one value changes and the check must fail on what it moves. The music, the Pong, EMBER TIDE and
    the sounds are checked on the native only:
 

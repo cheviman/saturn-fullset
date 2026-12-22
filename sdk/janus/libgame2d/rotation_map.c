@@ -3,9 +3,10 @@
  *    Description:  libgame2d's rotation screen (#720): one map on RBG0, turned and scaled (drawRotationMap) or laid
  *                  as a floor in perspective (drawRotationFloor), beside the tile maps. liblayer2d's rotation layer
  *                  does the work (rotation_plane.h); this file gives it its banks, its colour RAM and its priority.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      12-12-2026
- *    Modified:     21-12-2026 (0.1.1: the map's point taken inside the map, #862);
+ *    Modified:     22-12-2026 (0.1.2: the display stays off from a load to its frame, #920);
+ *                  21-12-2026 (0.1.1: the map's point taken inside the map, #862);
  *                  12-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -123,7 +124,8 @@ __game2d_rotation_frame_next(void)
 	_want.on = false;
 }
 
-// Places RBG0 with its banks and colour RAM, the display off while the VRAM is written, as tile_map.c does.
+// Places RBG0 with its banks and colour RAM, the display off while the VRAM is written and until the frame is shown,
+// as tile_map.c does.
 static void
 _layer_set(void)
 {
@@ -138,13 +140,10 @@ _layer_set(void)
 	// dbgio's, the back screen's and libgame2d's own tables stay under it.
 	config.reserved[GAME_TABLES_BANK] += GAME_TABLES_BYTES;
 
-	vdp2_tvmd_display_clear();
-	vdp2_sync();
-	vdp2_sync_wait();
+	__game2d_display_hold();
 	rotation_layer_set(&_layer, &_plane, 1, &config);
 	// rotation_layer_set turned RBG0 on; its table is zero until a frame draws it.
 	_r0_display(false);
-	vdp2_tvmd_display_set();
 	__game2d_regs_fresh();
 	vdp2_sync();
 	vdp2_sync_wait();
@@ -213,8 +212,7 @@ unloadRotationMap(void)
 	_r0_display(false);
 	__game2d.rotation_write = NULL;
 	__game2d.rotation_keep = NULL;
-	vdp2_sync();
-	vdp2_sync_wait();
+	__game2d_display_hold();
 	free(_cells);
 	_cells = NULL;
 	_loaded = false;
