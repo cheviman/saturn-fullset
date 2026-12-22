@@ -59,7 +59,9 @@ static const uint8_t WEIGHTS[3] = { 4, 2, 2 };
 #define R_ONE			(4 + 16)
 #define R_FOUR			(4 + 64)
 // lambda(i) = (8 + i % 8) << (i / 8) >> 3, so each step is under 2^(1/8) apart. In distance units for 1/16 byte.
-#define LAMBDA_FIRST		40
+// The search starts at lambda 8 (24): from 32 (40) a cuts clip spent 31 of 200 KB/s and left a box's trail (SSIM
+// 0.9953 in RGB555; 0.9981 at 37 KB/s from 8). Under 8 nothing changes: the codebooks are the limit then.
+#define LAMBDA_FIRST		24
 #define LAMBDA_LAST		199
 // A key frame's chunk may spend half its budget more, repaid by the ones after it; no chunk more than twice.
 #define KEY_BORROW_DIVISOR	2
