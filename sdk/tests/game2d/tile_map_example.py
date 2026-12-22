@@ -4,14 +4,15 @@ Name:         tile_map_example.py
 Description:  game2d.h's load examples compile as written, at file scope, each beside a satasset asset of the name it
               includes (#855 the tile map's, #875 the sprite's, the sound's, the song's and the font's): satasset
               converts a small asset of each format with the example's symbol (level, car, jump, stage1, letters),
-              each example (the indented lines after its function's "Example:") goes into a file of its own with
+              each example (the "@code" block of its function's comment) goes into a file of its own with
               game2d.h, and the SDK's compiler checks it with every warning an error and the include folders a
               program with LIBRARIES game2d gets. Every name the tile map's satasset header declares must be listed
               in TileMapAsset's comment, as <symbol> and <SYMBOL>, and no tile map example of game2d.h may hand a
               tile map call one of those names.
-Version:      0.2.0
+Version:      0.2.1
 Created:      17-12-2026
-Modified:     18-12-2026 (0.2.0: #875 every load example, not only loadTileMap's; the Janus stage and a sound
+Modified:     22-12-2026 (0.2.1: the examples between @code and @endcode, as #41 left them)
+              18-12-2026 (0.2.0: #875 every load example, not only loadTileMap's; the Janus stage and a sound
               driver's image as arguments, for the font's <text.h> and the song)
 Author:       Sebastian Toyos
 
@@ -169,8 +170,13 @@ def doc_block_before(text, declaration):
 
 
 def example_of(text, declaration):
-	"""The indented lines after "Example:" in the declaration's doc comment, without the comment's " *     "."""
-	after = doc_block_before(text, declaration).split("Example:", 1)
+	"""The lines of the "@code" block in the declaration's doc comment, without the comment's " * "; in a header from
+	before #41 (the controls'), the indented lines after "Example:", without its " *     "."""
+	block = doc_block_before(text, declaration)
+	code = re.search(r"^ \* @code\S*\n(.*?)^ \* @endcode", block, re.M | re.S)
+	if code:
+		return [re.sub(r"^ \* ?", "", line) for line in code.group(1).splitlines()]
+	after = block.split("Example:", 1)
 	example = []
 	if len(after) == 2:
 		for line in after[1].split("\n")[1:]:
@@ -276,7 +282,7 @@ def run(satasset, cc, stage, driver, header):
 			# The example, at file scope, beside the asset.
 			example = example_of(text, declaration)
 			if not example:
-				failures.append(f"{name}'s comment has no indented example")
+				failures.append(f"{name}'s comment has no example")
 				continue
 			source = work / f"{name}.c"
 			source.write_text("#include <game2d.h>\n" + "\n".join(example) + "\n", encoding="utf-8", newline="\n")
