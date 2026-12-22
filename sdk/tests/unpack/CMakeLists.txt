@@ -1,5 +1,5 @@
 # Name:         CMakeLists.txt
-# Description:  unpack_test: libbcl's LZSA2, PRS and LZ77 decompressors built for the PC, over streams at random and
+# Description:  unpack_test: libbcl's LZSA2, PRS, LZ77 and Huffman decompressors built for the PC, over streams at random and
 #               damaged blocks, against what they gave before #942.
 # Version:      0.1.0
 # Created:      21-12-2026
@@ -22,7 +22,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(LIBBCL "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libbcl" CACHE PATH "libbcl folder the test builds")
 
 add_executable(unpack_test unpack_test.c
-	"${LIBBCL}/lz.c" "${LIBBCL}/prs.c" "${LIBBCL}/lzsa/expand_block_v2.c")
+	"${LIBBCL}/huffman.c" "${LIBBCL}/lz.c" "${LIBBCL}/prs.c" "${LIBBCL}/lzsa/expand_block_v2.c")
 target_include_directories(unpack_test PRIVATE "${LIBBCL}" "${LIBBCL}/lzsa")
 if(MSVC)
 	target_compile_options(unpack_test PRIVATE /W3 /WX /utf-8)

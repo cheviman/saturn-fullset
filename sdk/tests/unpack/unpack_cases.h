@@ -1,7 +1,7 @@
 /**
  *    Name:         unpack_cases.h
- *    Description:  Streams at random for libbcl's LZ decompressors, and the hash of what each gives (#942): the same
- *                  cases, in the same order, on the PC and on the SH-2.
+ *    Description:  Streams at random for libbcl's LZ and Huffman decompressors, and the hash of what each gives (#942):
+ *                  the same cases, in the same order, on the PC and on the SH-2.
  *    Version:      0.1.0
  *    Created:      21-12-2026
  *    Modified:     21-12-2026
@@ -12,6 +12,7 @@
  *      gives is judged too: -1 or not, how many bytes, which, and how many times the service was called.
  *    - PRS and LZ77 streams check nothing as they are read, so theirs are written whole, from literals and matches at
  *      random.
+ *    - A Huffman stream is a tree at random, of 1 to 256 leaves, and bits at random behind it: any of them decodes.
  *    The lengths and the offsets lean to what the copies choose by: short ones, multiples of 4, patterns of 1, 2 and 3
  *    bytes; the output starts at each alignment.
  */
@@ -40,6 +41,7 @@ typedef int (*unpack_lzsa2_service_t)(const unsigned char *in, const int in_size
     const int out_offset, const int out_size, void (*service)(void), const unsigned int step);
 typedef void (*unpack_prs_t)(void *in, void *out);
 typedef void (*unpack_lz77_t)(uint8_t *in, uint8_t *out, uint32_t in_size);
+typedef void (*unpack_huffman_t)(uint8_t *in, uint8_t *out, uint32_t in_size, uint32_t out_size);
 
 typedef struct {
 	uint32_t hash;
@@ -343,6 +345,62 @@ unpack_lz77_cases(unpack_work_t *work, unpack_result_t *result, uint32_t seed, u
 
 		_unpack_clear(work, start, size);
 		unpack(in, &work->out[start], at);
+		_unpack_end(result, &work->out[start], size, size);
+	}
+}
+
+// The deepest leaf: with it a byte takes 12 bits at most, and UNPACK_OUT_MAX of them and the tree fit in the input.
+#define UNPACK_TREE_DEPTH	12
+#define UNPACK_TREE_LEAVES	256
+
+// Writes the low count bits of value at bit at of the input, the high one first, and gives the bit after them.
+static uint32_t
+_unpack_bits(uint32_t at, uint32_t value, uint32_t count)
+{
+	while (count-- != 0) {
+		const uint8_t mask = (uint8_t)(0x80 >> (at & 7));
+		uint8_t * const byte = &_unpack_work->in[at >> 3];
+
+		*byte = (uint8_t)((((value >> count) & 1) != 0) ? (*byte | mask) : (*byte & ~mask));
+		at++;
+	}
+	return at;
+}
+
+// A tree of that many leaves, none deeper than depth: a 1 and the symbol for a leaf, a 0 and its two branches for a node.
+static uint32_t
+_unpack_tree(uint32_t at, uint32_t depth, uint32_t leaves)
+{
+	if (leaves == 1) {
+		return _unpack_bits(_unpack_bits(at, 1, 1), _unpack_random() >> 24, 8);
+	}
+
+	const uint32_t most = 1u << (depth - 1);
+	const uint32_t low = (leaves > most) ? (leaves - most) : 1;
+	const uint32_t high = ((leaves - 1) < most) ? (leaves - 1) : most;
+	const uint32_t first = low + (_unpack_random() % (high - low + 1));
+
+	at = _unpack_tree(_unpack_bits(at, 0, 1), depth - 1, first);
+	return _unpack_tree(at, depth - 1, leaves - first);
+}
+
+static void
+unpack_huffman_cases(unpack_work_t *work, unpack_result_t *result, uint32_t seed, uint32_t cases,
+    unpack_huffman_t unpack)
+{
+	_unpack_begin(work, result, seed);
+	for (uint32_t n = 0; n < cases; n++) {
+		const uint32_t r = _unpack_random();
+		const uint32_t start = UNPACK_WINDOW + (r & 3);
+		const uint32_t size = (r >> 4) % UNPACK_OUT_MAX;
+
+		for (uint32_t i = 0; i < UNPACK_IN_MAX; i++) {
+			work->in[i] = (uint8_t)(_unpack_random() >> 24);
+		}
+		(void)_unpack_tree(0, UNPACK_TREE_DEPTH, 1 + (_unpack_random() % UNPACK_TREE_LEAVES));
+
+		_unpack_clear(work, start, size);
+		unpack(work->in, &work->out[start], UNPACK_IN_MAX, size);
 		_unpack_end(result, &work->out[start], size, size);
 	}
 }

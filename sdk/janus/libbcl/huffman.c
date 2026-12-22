@@ -18,8 +18,16 @@
  *
  * 3. This notice may not be removed or altered from any source distribution. */
 
+/* ALTERED for Janus (Sebastian Toyos, 21-12-2026, #942): the loop that decodes the symbols keeps the stream's state in
+ * registers and takes each bit off the top of a word, where it called _bit_read(), a shift by a count on a CPU that has
+ * none. It gives the same bytes, and reads the same ones of the stream. */
+
 #include <stddef.h>
 #include <stdint.h>
+
+/* What is left of a byte of the stream sits at the top of a word, the next bit first, with a 1 after its last bit: this
+ * is a byte with none left */
+#define BITS_NONE 0x80000000UL
 
 /* The maximum number of nodes in the Huffman tree is 2^(8+1)-1 = 511 */
 #define MAX_TREE_NODES 511
@@ -59,8 +67,10 @@ bcl_huffman_decompress(uint8_t *in, uint8_t *out, uint32_t in_size,
     huff_decodenode_t *root;
     huff_decodenode_t *node;
     huff_bitstream_t stream;
-    uint32_t k;
     uint32_t node_count;
+    uint32_t bits;
+    const uint8_t *next;
+    const uint8_t *end;
     uint8_t *buffer;
 
     /* Do we have anything to decompress? */
@@ -78,17 +88,26 @@ bcl_huffman_decompress(uint8_t *in, uint8_t *out, uint32_t in_size,
     /* Decode input stream */
     buffer = out;
 
-    for (k = 0; k < out_size; ++k) {
+    end = out + out_size;
+    next = stream.byte_ptr;
+    bits = BITS_NONE;
+
+    if (stream.bit_pos != 0) {
+        bits = (((uint32_t)*next++ << 24) | (BITS_NONE >> 8)) << stream.bit_pos;
+    }
+
+    while (buffer != end) {
         /* Traverse tree until we find a matching leaf node */
         node = root;
 
         while (node->symbol < 0) {
-            /* Get next node */
-            if (_bit_read(&stream)) {
-                node = node->child_b;
-            } else {
-                node = node->child_a;
+            if (bits == BITS_NONE) {
+                bits = ((uint32_t)*next++ << 24) | (BITS_NONE >> 8);
             }
+
+            /* Get next node */
+            node = ((bits & BITS_NONE) != 0) ? node->child_b : node->child_a;
+            bits <<= 1;
         }
 
         /* We found the matching leaf node and have the symbol */
