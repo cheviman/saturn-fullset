@@ -141,6 +141,13 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	common/c++-string.cxx
 
+# In place of picolibc's (#926): common/janus-crt0.sx asks for them, so that ld takes these
+LIB_SRCS+= \
+	libc/string/memchr.sx \
+	libc/string/memcmp.sx \
+	libc/string/memcpy.sx \
+	libc/string/memmove.sx
+
 LIB_SRCS+= \
 	libc/crc/crc.c
 

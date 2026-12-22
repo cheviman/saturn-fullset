@@ -20,6 +20,10 @@
 #include "vt_parse.inc"
 #include "utf8.inc"
 
+/* ASCII from the space to 0x7F, what the VT100 parser prints as it is in its "ground" state */
+#define PRINTABLE_FIRST 0x20
+#define PRINTABLE_COUNT 0x60
+
 static void _action_character_print(char ch);
 static void _action_escape_character_print(char ch);
 static void _action_csi_dispatch_print(char ch, const uint8_t *params,
@@ -117,10 +121,25 @@ _utf8_glyph(uint8_t glyph)
     _action_character_print((char)glyph);
 }
 
+// A printable character (0x20 to 0x7F) outside a UTF-8 sequence and an escape sequence is drawn at once (#942).
+// The two machines draw it too: _vt_parse_state_table has nothing for it in "anywhere" and PRINT, with no change of
+// state, in "ground". They are most of what a program prints, and going through both took 100 of a character's cycles.
+static inline void __always_inline
+_byte_put(uint8_t byte)
+{
+    if (((uint8_t)(byte - PRINTABLE_FIRST) < PRINTABLE_COUNT) && (_cons.utf8.cont_left == 0) &&
+        (_cons.vt_parser.state == VT_PARSE_STATE_GROUND)) {
+        _action_character_print((char)byte);
+        return;
+    }
+
+    _utf8_byte(&_cons.utf8, byte, _utf8_ascii, _utf8_glyph);
+}
+
 void
 __cons_putc(char ch)
 {
-    _utf8_byte(&_cons.utf8, (uint8_t)ch, _utf8_ascii, _utf8_glyph);
+    _byte_put((uint8_t)ch);
 }
 
 void
@@ -129,7 +148,7 @@ __cons_puts(const char *buffer)
     assert(buffer != NULL);
 
     for (const char *p = buffer; *p != '\0'; p++) {
-        _utf8_byte(&_cons.utf8, (uint8_t)*p, _utf8_ascii, _utf8_glyph);
+        _byte_put((uint8_t)*p);
     }
 }
 
@@ -137,7 +156,7 @@ void
 __cons_write(const char *buffer, size_t len)
 {
     for (uint32_t i = 0; i < len; i++) {
-        _utf8_byte(&_cons.utf8, (uint8_t)buffer[i], _utf8_ascii, _utf8_glyph);
+        _byte_put((uint8_t)buffer[i]);
     }
 }
 

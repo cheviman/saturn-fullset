@@ -5,9 +5,10 @@
  *                  resolution, the shadow written to the VDP2, the VDP1's command tables and registers, a program's
  *                  own function), run in the order given; and the data any program can take for it: a base state
  *                  and a cell set
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      09-12-2026
- *    Modified:     18-12-2026 (0.2.1: examples under ### Example, which clangd's hover shows as a title, #867);
+ *    Modified:     21-12-2026 (0.2.2: what the manual says of color RAM's bytes, #926);
+ *                  18-12-2026 (0.2.1: examples under ### Example, which clangd's hover shows as a title, #867);
  *                  09-12-2026
  *                  14-12-2026 (0.2.0: the TV mode's step may write TVMD at once with the display off, #568)
  *    Author:       Sebastian Toyos
@@ -69,8 +70,9 @@ typedef enum first_state_kind {
 	/// @brief Clears VDP2 VRAM (512 KB at 25E00000H) with memset.
 	FIRST_STATE_VDP2_VRAM_CLEAR,
 	/* Bytes copied to bus addresses, a list of blocks in order, each by the C library's memcpy: VDP2 VRAM takes the
-	 * CPU's byte, word and longword writes (ST-058-R2 1.2, p. 3). //? Color RAM's byte writes are not stated in
-	 * ST-058-R2: a block there is word-aligned and a whole number of words, as the base state's. */
+	 * CPU's byte, word and longword writes (ST-058-R2 1.2, p. 3). Color RAM takes no bytes (the same page):
+	 * a block there is word-aligned and a whole number of words, as the base state's, and Janus's memcpy then stores
+	 * none (libc/string/memcpy.sx, #926). */
 	/// @brief Copies blocks of bytes to bus addresses by memcpy, in order.
 	FIRST_STATE_BYTES,
 	/* 16-bit words written to a bus address one after another, a write each: VDP1 VRAM and its tables (ST-013-R3

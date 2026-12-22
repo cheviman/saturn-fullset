@@ -2,9 +2,9 @@
  *    Name:         points.h
  *    Description:  What one CPU needs to work out a range of a mesh's points (#115): their screen points, their
  *                  depths and, lit, their colours. The master fills one for its own part and one for the slave's.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     21-12-2026 (0.2.0: what a point's outcode is told by, #928)
  *    Author:       Sebastian Toyos
  */
 
@@ -19,6 +19,8 @@
 
 #include "mic3d/types.h"
 
+#include "render.h"
+
 // Everything a range of points is worked out from, taken by the master from libmic3d's state when it fills the
 // job, so both CPUs run the same code on the same values. The master's own job points at libmic3d's matrices; the
 // slave's points at copies of them in the job (__points_job_own), so the slave reads none of libmic3d's state,
@@ -30,10 +32,12 @@ typedef struct points_job {
 	// The light matrix turned into the mesh's space, and the colour matrix (light.c), when lit.
 	const fix16_mat33_t *world_light_matrix;
 	const fix16_mat33_t *color_matrix;
+	// light.h's enabled_mask, when lit.
+	uint32_t lights_enabled_mask;
 	const fix16_vec3_t *points;
 	const fix16_vec3_t *normals;
-	int16_vec2_t *screen_points;
-	int16_t *z_values;
+	screen_point_t *screen_points;
+	depth_value_t *depth_values;
 	rgb1555_t *colors;
 	// The range: points first to first + count - 1 of the mesh.
 	uint32_t first;
@@ -43,6 +47,14 @@ typedef struct points_job {
 	fix16_t depth_scale;
 	fix16_t depth_offset;
 	int32_t sort_scale;
+	// What a point's outcode is told by (#928): half the screen, the last sort list, the near plane, and the slopes
+	// of render.h's OUTCODE_OFF.
+	int32_t clip_x;
+	int32_t clip_y;
+	int32_t sort_last;
+	fix16_t near;
+	fix16_t off_slope_x;
+	fix16_t off_slope_y;
 	camera_type_t camera_type;
 	// The colours too: lighting on and a light on (__light_enabled).
 	bool lit;

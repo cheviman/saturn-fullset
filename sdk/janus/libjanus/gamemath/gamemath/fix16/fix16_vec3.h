@@ -291,6 +291,8 @@ fix16_vec3_inline_dot(const fix16_vec3_t *a, const fix16_vec3_t *b)
     __register uint32_t aux0;
     __register uint32_t aux1;
 
+    /* Each "m" operand is its vector whole, all 12 bytes, so GCC writes what it holds before the asm reads it, with LTO
+     * too, and keeps everything else in registers, which "memory" didn't let it (#927). */
     __declare_asm("\tclrmac\n"
                   "\tmac.l @%[a]+, @%[b]+\n"
                   "\tmac.l @%[a]+, @%[b]+\n"
@@ -304,7 +306,7 @@ fix16_vec3_inline_dot(const fix16_vec3_t *a, const fix16_vec3_t *b)
                     [aux1] "=&r" (aux1)
                   : "m" (*a),
                     "m" (*b)
-                  : "mach", "macl", "memory");
+                  : "mach", "macl");
 
     return aux1;
 #else
@@ -446,7 +448,7 @@ extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 /// #136), and 1 / length comes from a table of 88 guesses of 2^42 / sqrt(S), indexed by the top bits of the scaled
 /// vector's squared length S (a raw fix16, in [2^24, 3 * 2^26)): S >> 21, 8 to 95, each entry the guess whose
 /// relative error is the same at both ends of its range (gen_vec_newton.py). Two Newton steps on 1 / sqrt refine
-/// it, with multiplications only (dmuls.l): no square root loop and no DIVU division, so nothing to start and end
+/// it, with multiplications only (dmuls.l): no square root and no DIVU division, so nothing to start and end
 /// apart. Each component is then the scaled one times the reciprocal, rounded, as the exact one.
 ///
 /// Its error against the exact unit vector (worked out in Python with exact integers, sdk/tests/fix16_vec_newton.py,
@@ -456,10 +458,11 @@ extern void fix16_vec3_normalize_end(fix16_vec3_t *v0);
 /// other cuts; the unit vector's length within 1.04 steps of 1.0. Measured over the test's 439 vectors: 0.53 steps
 /// and 0.70, the exact one's the same 0.53 and 0.69.
 ///
-/// Its cost on the native (fix16_vec_newton.py, 10-12-2026, passes of the exact and the option interleaved, the
-/// option faster in every pair): 181 cycles a unit vector against the exact one's 443 for vectors already in
-/// [16.0, 32.0), 251 against 512 over every scale of fix16, the call taken out. Both pay the same scale, products
-/// by powers of two since #627 (290 and 555, 350 and 615 before it, when the scale called libgcc's shifts).
+/// Its cost on the native (fix16_vec_newton.py, 21-12-2026, passes of the exact and the option interleaved, the
+/// option faster in every pair): 163 cycles a unit vector against the exact one's 189 for vectors already in
+/// [16.0, 32.0), 206 against 230 over every scale of fix16, the call taken out. The native doesn't charge the
+/// DIVU's 39 cycles, which the exact one pays and this one doesn't. Before #927 the exact one took its root in a
+/// loop, 443 and 512 cycles against 181 and 251.
 ///
 /// @param v0 The vector, made unit in place; the zero vector stays the zero vector.
 ///

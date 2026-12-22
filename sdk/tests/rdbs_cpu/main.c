@@ -6,10 +6,11 @@
  *                  record goes to VDP2 VRAM for sdk/tests/rdbs_cpu.py, and a page shows it for a photo. Built
  *                  with RDBS_CONTROL the disc never writes RAMCTL: every arm reads back Janus's, which the script
  *                  must fail on.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.2.0: the memcpy windows at SR mask 15, so the FRT's overflow handler never runs
- *                  inside one, and the wrap control that proves it, #865), 08-12-2026
+ *    Modified:     21-12-2026 (0.2.1: the copy is compress's control_copy, the loop measured until now, #926; 0.2.0: the
+ *                  memcpy windows at SR mask 15, so the FRT's overflow handler never runs inside one, and the wrap
+ *                  control that proves it, #865), 08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -112,23 +113,23 @@ _ticks(uint32_t a, uint32_t d, uint32_t rep)
 	return &RECORD[RDBS_W_TICKS + ((a * RDBS_DESTS + d) * RDBS_REPS + rep) * 2];
 }
 
-// compress's _control_memcpy for one destination: twice before so the source's lines and memcpy's are in the
+// compress's _control_memcpy for one destination: twice before so the source's lines and the copy's are in the
 // cache, then COMPRESS_CTL_COPIES whole copies and as many half copies.
 static void
 _memcpy_timed(uint8_t *dst, const uint8_t *src, volatile uint32_t *out)
 {
-	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
-	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+	control_copy(dst, src, COMPRESS_CTL_SIZE);
+	control_copy(dst, src, COMPRESS_CTL_SIZE);
 
 	_quiet_begin(COMPRESS_CTL_MASK);
 	for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
-		(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+		control_copy(dst, src, COMPRESS_CTL_SIZE);
 	}
 	out[0] = _quiet_end();
 
 	_quiet_begin(COMPRESS_CTL_MASK);
 	for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
-		(void)memcpy(dst, src, COMPRESS_CTL_SIZE / 2);
+		control_copy(dst, src, COMPRESS_CTL_SIZE / 2);
 	}
 	out[1] = _quiet_end();
 
@@ -177,9 +178,9 @@ _control_wrap(uint8_t *dst, const uint8_t *src)
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #if RDBS_CONTROL
-#define VERSION			"rdbs_cpu 0.2.0 CONTROL (#34 #865)"
+#define VERSION			"rdbs_cpu 0.2.1 CONTROL (#34 #865)"
 #else
-#define VERSION			"rdbs_cpu 0.2.0 (#34 #865)"
+#define VERSION			"rdbs_cpu 0.2.1 (#34 #865)"
 #endif
 #define X100			100
 

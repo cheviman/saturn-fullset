@@ -5,23 +5,27 @@
  *                  reciprocal 2^48 / length, each unit component rounded from it, and the length scaled back and
  *                  saturated at fix16's largest. Private to gamemath: not installed.
  *                  Also the fast unit vector's reciprocal (#588): a table's guess of 1 / length and Newton steps,
- *                  multiplications only, instead of the square root's loop and the DIVU.
+ *                  multiplications only, instead of the exact root and the DIVU.
  *                  The scale as products by powers of two, without libgcc's shifts by a count (#627).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      29-11-2026
- *    Modified:     10-12-2026
+ *    Modified:     21-12-2026 (0.4.0: the length's root without fix16_sqrt's scale, the scale from the OR of the
+ *                  components' magnitudes, #927), 10-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #ifndef _JANUS_GAMEMATH_FIX16_VEC_INTERNAL_H_
 #define _JANUS_GAMEMATH_FIX16_VEC_INTERNAL_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <cpu/divu.h>
 #include <cpu/instructions.h>
 
 #include <gamemath/fix16.h>
+
+#include "fix16_sqrt-internal.h"
 
 /* #136: the length and the unit vector are worked out on a copy of the vector scaled by a power of two, so its
  * largest component is in [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT), 16.0 to 32.0. libyaul's took them from
@@ -94,9 +98,17 @@ typedef struct {
 	uint32_t complement;
 } __fix16_vec_scale_t;
 
-/* The power of two that brings a vector whose largest component's magnitude is largest (not 0) into
- * [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT). A caller that uses one multiplier only leaves GCC to drop the
- * other one's shifts. */
+/* A small vector is first scaled up by 2^4 at a time (#927): a unit vector's largest component, 0.58 to 1.0, is up to 5
+ * doublings away and takes one step of each size, and the farthest, 20 doublings, 5 steps instead of 20. Scaled down
+ * there are 11 halvings at most, and the same step there cost the vectors from 32.0 to 256.0 more than it gave the
+ * larger ones (10 cycles a call on fix16_vec3_length, native emulator, 21-12-2026). */
+#define FIX16_VEC_SCALE_STEP            4
+#define FIX16_VEC_SCALED_FAR_MIN        (FIX16_VEC_SCALED_MIN >> FIX16_VEC_SCALE_STEP)
+
+/* The power of two that brings a vector into [FIX16_VEC_SCALED_MIN, FIX16_VEC_SCALED_LIMIT). `largest` is the OR of its
+ * components' magnitudes, not 0: only its highest bit counts, since both ends are powers of two, and an OR's highest
+ * bit is the largest one's (#927: the comparisons that picked the largest cost more than the two ORs). A caller that
+ * uses one multiplier only leaves GCC to drop the other one's shifts. */
 static inline __fix16_vec_scale_t __always_inline
 __fix16_vec_scale_get(uint32_t largest)
 {
@@ -120,11 +132,17 @@ __fix16_vec_scale_get(uint32_t largest)
 		scale.direction = FIX16_VEC_SCALE_UP;
 		scale.complement = FIX16_VEC_SCALE_UP_ONE;
 
-		do {
+		while (largest < FIX16_VEC_SCALED_FAR_MIN) {
+			largest <<= FIX16_VEC_SCALE_STEP;
+			scale.power <<= FIX16_VEC_SCALE_STEP;
+			scale.complement >>= FIX16_VEC_SCALE_STEP;
+		}
+
+		while (largest < FIX16_VEC_SCALED_MIN) {
 			largest <<= 1;
 			scale.power <<= 1;
 			scale.complement >>= 1;
-		} while (largest < FIX16_VEC_SCALED_MIN);
+		}
 	}
 
 	return scale;
@@ -146,6 +164,22 @@ static inline fix16_t __always_inline
 __fix16_vec_scaled_up(fix16_t value, uint32_t power)
 {
 	return (fix16_t)((uint32_t)value * power);
+}
+
+/* The scaled vector's length from its squared length S, the bits fix16_sqrt(S) gives, without its search for the scale
+ * (#927): S is in [2^24, 3 * 2^26) (a component of 16.0 alone, to three under 32.0), so S * 2^4 or S * 2^6 is in the
+ * [2^30, 2^32) that __fix16_sqrt_scaled takes, and its root is the length times 2^2 or 2^3. */
+#define FIX16_VEC_SQRT_SHIFT            4
+#define FIX16_VEC_SQRT_MIN              0x40000000UL
+
+static inline fix16_t __always_inline
+__fix16_vec_sqrt(fix16_t sqr_length)
+{
+	const uint32_t v = (uint32_t)sqr_length << FIX16_VEC_SQRT_SHIFT;
+	const bool low = (v < FIX16_VEC_SQRT_MIN);
+	const uint32_t root = __fix16_sqrt_scaled(low ? (v << 2) : v) >> 2;
+
+	return (fix16_t)(low ? (root >> 1) : root);
 }
 
 /* Starts the DIVU on 2^48 / length for the scaled vector's length; __fix16_vec_reciprocal_get reads the quotient.
@@ -181,7 +215,7 @@ __fix16_vec_unit_component(fix16_t scaled, int32_t reciprocal)
 }
 
 /* #588: the fast unit vector's reciprocal, 2^40 / sqrt(S) for the scaled vector's squared length S (a raw fix16),
- * which is 2^48 / length as __fix16_vec_reciprocal gives it, without fix16_sqrt's loop and without the DIVU. It is
+ * which is 2^48 / length as __fix16_vec_reciprocal gives it, without the exact root and without the DIVU. It is
  * Quake III's fast inverse square root without its float trick, which the SH-2 has no floats for: the trick reads
  * a float's exponent, and the scale of #136 already is the exponent here, S being in [2^24, 3 * 2^26) for a
  * 3-vector (a component of 16.0 alone to three under 32.0) and [2^24, 2^27) for a 2-vector. A guess of

@@ -1,0 +1,43 @@
+/*
+ *    Name:         control_copy.sx
+ *    Description:  The copy the memcpy control times (#34): the loop the console was measured with, kept in the test
+ *                  so that its references stay true whatever memcpy the library has (#926)
+ *    Version:      0.1.0
+ *    Created:      21-12-2026
+ *    Modified:     21-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void control_copy(void *to, const void *from, uint32_t size): from the end down, both on longwords and size a
+ *    multiple of 4, not 0.
+ *
+ *    The loop's four instructions, their registers and their place in a 16-byte line (4 bytes in) are those of the
+ *    memcpy the toolchain's picolibc has (newlib's, its loop for two aligned addresses), which every reference of
+ *    compress_test.h was taken with. What is around the loop cancels: the control takes the time of half the copy
+ *    from the whole one's.
+ */
+
+.text
+
+.align 4
+.global _control_copy
+.type _control_copy, @function
+
+_control_copy:
+	mov r4, r0
+	add r6, r0				! The end
+	sub r4, r5
+	add #-4, r5				! r0 + r5 is the longword before r0's in the source
+	mov r4, r7
+	add #8, r7
+	nop					! The loop at 20 bytes, 4 past a line, as in memcpy (at 84)
+	nop
+	nop
+	nop
+1:	mov.l @(r0, r5), r1
+	cmp/hs r7, r0
+	bt/s 1b
+	mov.l r1, @-r0
+	rts
+	nop
+
+.size _control_copy, .-_control_copy

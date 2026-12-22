@@ -3,9 +3,9 @@
 Name:         screen_plane.py
 Description:  gamemath's fix16_screen_plane.h against the exact arithmetic (#484, #615): the plane's depth ramp over
               the screen, each value exact and rounded to the nearest fix16, and the matrix's z column turned
-Version:      0.1.0
+Version:      0.1.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     21-12-2026 (0.1.1: the rounding control follows the quotient by products, #927)
 Author:       Sebastian Toyos
 
     py sdk/tests/screen_plane.py [--cc gcc]
@@ -52,7 +52,7 @@ M32 = 0xFFFFFFFF
 
 # (name, text in the header, broken text): each must make the check fail.
 CONTROLS = [
-	("the rounding taken out", "+ n * low + s / 2) / s)", "+ n * low) / s)"),
+	("the rounding taken out", "(n * a) + (s / 2) - (q * s)", "(n * a) - (q * s)"),
 	("the plane's side from z at 0 too", "if (plane->translation.z > 0) {", "if (plane->translation.z >= 0) {"),
 	("the translation's z turned too", "\t\tm->rotation.row[i].z = (fix16_t)((uint32_t)0 - (uint32_t)m->rotation.row[i].z);\n\t}\n",
 	 "\t\tm->rotation.row[i].z = (fix16_t)((uint32_t)0 - (uint32_t)m->rotation.row[i].z);\n\t}\n"

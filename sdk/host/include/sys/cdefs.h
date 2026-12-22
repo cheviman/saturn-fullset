@@ -36,6 +36,9 @@
  * own. */
 #undef __always_inline
 #define __always_inline		__attribute__ ((__always_inline__))
+#ifndef __noinline
+#define __noinline		__attribute__ ((__noinline__))
+#endif
 
 #ifndef __aligned
 #define __aligned(x)		__attribute__ ((__aligned__(x)))

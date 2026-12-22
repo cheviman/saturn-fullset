@@ -103,7 +103,7 @@ def expected_commands(s):
 		name = "command %d (%s%s, CMDCOLR 0x%04X)" % (n, NAMES[command], ", zoom point %X" % zoom if zoom else "",
 			row[COLR])
 		box = drawn_box(s, command, zoom, v)
-		# render.c's clip flags (_clip_flags_lrtb_calculate) of the box's corners: it is culled when all are
+		# render.c's clip flags (_outcode_sides) of the box's corners: it is culled when all are
 		# past one side, and its pre-clipping goes off when none is past any.
 		sides = [(x < -HALF_W, x > HALF_W, y < -HALF_H, y > HALF_H)
 			for x, y in ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))]

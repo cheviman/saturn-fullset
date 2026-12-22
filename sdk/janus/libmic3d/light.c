@@ -25,20 +25,24 @@
 #define COLOR_GREEN_SHIFT   5
 #define COLOR_BLUE_SHIFT    10
 
+/* From a light's colour in one row of the colour matrix to its colour in the
+ * next, in fix16 */
+#define COLOR_ROW           (sizeof(fix16_vec3_t) / sizeof(fix16_t))
+
 /* The pool's assert's message (#144): "light_gst_set's pool: N Gouraud
  * tables asked, M held", 50 characters and two counts of up to 10 digits
  * (a uint32_t), and the terminator */
 #define GST_POOL_MESSAGE_SIZE 72
 
-static void _polygon_process(pipeline_t *pipeline);
-static void _polygon_passthrough_process(pipeline_t *pipeline);
-
 static void _light_row_update(light_id_t id);
 static fix16_t *_vec3_component(fix16_vec3_t *v, light_id_t id);
-static fix16_t _channel_saturate(fix16_t intensity);
+static inline fix16_t _channel_saturate(fix16_t intensity);
+static inline fix16_t _light_reach(const fix16_mat33_t *world_light_matrix,
+    uint32_t enabled_mask, light_id_t id, const fix16_vec3_t *vertex_normal);
 static inline void __always_inline _vertex_channels(
     const fix16_mat33_t *world_light_matrix, const fix16_mat33_t *color_matrix,
-    const fix16_vec3_t *vertex_normal, fix16_t *channels);
+    uint32_t enabled_mask, const fix16_vec3_t *vertex_normal,
+    fix16_t *channels);
 
 void
 __light_init(void)
@@ -171,15 +175,13 @@ _vec3_component(fix16_vec3_t *v, light_id_t id)
 
 /* A channel in fix16 kept in 0..31 instead of wrapping around the 5 bits:
  * its whole part is the entry's channel */
-static fix16_t
+static inline fix16_t __always_inline
 _channel_saturate(fix16_t intensity)
 {
-    if (intensity < 0) {
-        return 0;
-    }
-
-    if (intensity > fix16_int32_from(COLOR_CHANNEL_MAX)) {
-        return fix16_int32_from(COLOR_CHANNEL_MAX);
+    /* One test for both ends: a negative one is past the top as an unsigned
+     * number */
+    if ((uint32_t)intensity > (uint32_t)fix16_int32_from(COLOR_CHANNEL_MAX)) {
+        return ((intensity < 0) ? 0 : fix16_int32_from(COLOR_CHANNEL_MAX));
     }
 
     return intensity;
@@ -221,13 +223,9 @@ __light_flat_enabled(void)
 }
 
 void
-__light_transform(light_polygon_processor_t *processor)
+__light_transform(void)
 {
     light_t * const light = __state.light;
-
-    *processor = __light_enabled()
-        ? _polygon_process
-        : _polygon_passthrough_process;
 
     /* The vertices' lighting and the faces' (#574) both read the lights in
      * the mesh's axes */
@@ -257,12 +255,13 @@ __light_transform(light_polygon_processor_t *processor)
  * none of libmic3d's state (#115) */
 uint16_t
 __light_vertex_color(const fix16_mat33_t *world_light_matrix,
-    const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal)
+    const fix16_mat33_t *color_matrix, uint32_t enabled_mask,
+    const fix16_vec3_t *vertex_normal)
 {
     fix16_t channels[COLOR_CHANNELS];
 
-    _vertex_channels(world_light_matrix, color_matrix, vertex_normal,
-        channels);
+    _vertex_channels(world_light_matrix, color_matrix, enabled_mask,
+        vertex_normal, channels);
 
     /* Each channel's whole part, the 5 bits of the entry */
     uint16_t color;
@@ -286,7 +285,7 @@ __light_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
     const light_t * const light = __state.light;
 
     _vertex_channels(light->world_light_matrix, light->color_matrix,
-        vertex_normal, channels);
+        light->enabled_mask, vertex_normal, channels);
 }
 
 /* A normal's colour before its channels are cut to whole numbers, from the
@@ -299,28 +298,64 @@ __light_channels(const fix16_mat33_t *light_matrix, const fix16_vec3_t *normal,
 {
     const light_t * const light = __state.light;
 
-    _vertex_channels(light_matrix, light->color_matrix, normal, channels);
+    _vertex_channels(light_matrix, light->color_matrix, light->enabled_mask,
+        normal, channels);
 }
 
 static inline void __always_inline
 _vertex_channels(const fix16_mat33_t *world_light_matrix,
-    const fix16_mat33_t *color_matrix, const fix16_vec3_t *vertex_normal,
-    fix16_t *channels)
+    const fix16_mat33_t *color_matrix, uint32_t enabled_mask,
+    const fix16_vec3_t *vertex_normal, fix16_t *channels)
 {
+    const fix16_vec3_t *row = &world_light_matrix->row[0];
+    const fix16_t *color = &color_matrix->row[0].x;
+
+    /* One light on: the others' reach is zero, so each channel is this one's
+     * colour times its reach, the same 64 bits floored (#928) */
+    if ((enabled_mask & (enabled_mask - 1)) == 0) {
+        if (enabled_mask == (1U << 1)) {
+            row++;
+            color++;
+        } else if (enabled_mask == (1U << 2)) {
+            row += 2;
+            color += 2;
+        }
+
+        const fix16_t one = -fix16_vec3_dot(row, vertex_normal);
+
+        /* Turned away from it, which is what the products below would say */
+        if (one <= 0) {
+            channels[0] = 0;
+            channels[1] = 0;
+            channels[2] = 0;
+
+            return;
+        }
+
+        channels[0] = _channel_saturate(fix16_mul(color[0], one));
+        channels[1] = _channel_saturate(fix16_mul(color[COLOR_ROW], one));
+        channels[2] = _channel_saturate(fix16_mul(color[2 * COLOR_ROW], one));
+
+        return;
+    }
 
     /* Each light on its own (Lambert): how much of it reaches the vertex,
      * kept at 0 when the vertex is turned away from it, so a light behind
-     * the vertex takes nothing away from the others. An off light's row is
-     * zero, so it gives 0 */
+     * the vertex takes nothing away from the others */
     fix16_vec3_t reach;
 
-    reach.x = -fix16_vec3_dot(&world_light_matrix->row[0], vertex_normal);
-    reach.y = -fix16_vec3_dot(&world_light_matrix->row[1], vertex_normal);
-    reach.z = -fix16_vec3_dot(&world_light_matrix->row[2], vertex_normal);
+    reach.x = _light_reach(world_light_matrix, enabled_mask, 0, vertex_normal);
+    reach.y = _light_reach(world_light_matrix, enabled_mask, 1, vertex_normal);
+    reach.z = _light_reach(world_light_matrix, enabled_mask, 2, vertex_normal);
 
-    reach.x = (reach.x < 0) ? 0 : reach.x;
-    reach.y = (reach.y < 0) ? 0 : reach.y;
-    reach.z = (reach.z < 0) ? 0 : reach.z;
+    /* No light reaches it, which is what the products below would say */
+    if ((reach.x | reach.y | reach.z) == 0) {
+        channels[0] = 0;
+        channels[1] = 0;
+        channels[2] = 0;
+
+        return;
+    }
 
     /* Each channel: the lights' colours in that channel, each times its
      * reach, kept at 0..31 */
@@ -329,38 +364,20 @@ _vertex_channels(const fix16_mat33_t *world_light_matrix,
     channels[2] = _channel_saturate(fix16_vec3_dot(&color_matrix->row[2], &reach));
 }
 
-static void
-_polygon_process(pipeline_t *pipeline)
+/* An off light's row is zero (_light_row_update), so it reaches nothing: the
+ * mask says so before its dot product does (#928) */
+static inline fix16_t __always_inline
+_light_reach(const fix16_mat33_t *world_light_matrix, uint32_t enabled_mask,
+    light_id_t id, const fix16_vec3_t *vertex_normal)
 {
-    const gst_slot_t gst_slot = __light_gst_alloc();
-    vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
+    if ((enabled_mask & (1U << id)) == 0) {
+        return 0;
+    }
 
-    pipeline->attribute.shading_slot =
-      __light_shading_slot_calculate(gst_slot);
+    const fix16_t reach =
+        -fix16_vec3_dot(&world_light_matrix->row[id], vertex_normal);
 
-    __light_polygon_colors(pipeline, gst->colors);
-}
-
-/* A lit face's table's entries: its corners' colours, in the order its
- * corners go out. The slave's faces keep them for the master to put in a
- * table of the pool (#871) */
-void
-__light_polygon_colors(const pipeline_t *pipeline, rgb1555_t *colors)
-{
-    const light_t * const light = __state.light;
-    const rgb1555_t * const pool = light->colors_pool;
-
-    colors[0] = pool[pipeline->polygon.indices.p[0]];
-    colors[1] = pool[pipeline->polygon.indices.p[1]];
-    colors[2] = pool[pipeline->polygon.indices.p[2]];
-    colors[3] = pool[pipeline->polygon.indices.p[3]];
-}
-
-static void
-_polygon_passthrough_process(pipeline_t *pipeline)
-{
-    pipeline->attribute.shading_slot =
-      __gst_slot_calculate(pipeline->attribute.shading_slot);
+    return ((reach < 0) ? 0 : reach);
 }
 
 void

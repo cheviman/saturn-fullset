@@ -32,6 +32,12 @@
     - LZ4 source repository : https://github.com/lz4/lz4
 */
 
+/* ALTERED for Janus (Sebastian Toyos, 21-12-2026, #942): this include, which defines LZ4_memcpy for the SH-2. The
+ * file's other alteration is LZ4_decompress_generic_service (#34), below; the host tools build it without the include. */
+#ifdef __sh__
+#include "../lz4_copy.h"
+#endif
+
 /*-************************************
 *  Tuning parameters
 **************************************/

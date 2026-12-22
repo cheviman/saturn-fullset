@@ -3,9 +3,12 @@
  *    Description:  gamemath's functions that libsgl's math.c and fix16_mat43_stack.c call, for building them on the
  *                  PC (#569): the same arithmetic as fix16_mat43.c, fix16_mat33.c and fix16_vec3.c, over this
  *                  folder's fix16_mat43.h; fix16_div as the division unit gives it
- *    Version:      0.3.0
+ *    Version:      0.5.0
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
+ *    Modified:     21-12-2026 (0.5.0: the divider on its own, cpu/divu.h, for model_draw.c, #928);
+ *                  21-12-2026 (0.4.0: a product's result may be its left matrix, and the 3x3 one's its right one too,
+ *                  as gamemath's, #927);
+ *                  09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
  *                  the SH-2's divider as C's, for libmic3d's model_draw.c, #586)
  *    Author:       Sebastian Toyos
  */
@@ -117,6 +120,7 @@ fix16_mat33_inplace_transpose(fix16_mat33_t *m0)
 void
 fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1, fix16_mat33_t *result)
 {
+	fix16_mat33_t product;
 	fix16_vec3_t column;
 	int i;
 	int j;
@@ -126,9 +130,11 @@ fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1, fix16_mat33_t 
 			column.x = vec3_get(&m1->row[0], j);
 			column.y = vec3_get(&m1->row[1], j);
 			column.z = vec3_get(&m1->row[2], j);
-			vec3_set(&result->row[i], j, fix16_vec3_inline_dot(&m0->row[i], &column));
+			vec3_set(&product.row[i], j, fix16_vec3_inline_dot(&m0->row[i], &column));
 		}
 	}
+
+	*result = product;
 }
 
 void
@@ -161,35 +167,56 @@ fix16_mat43_vec3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v, fix16_vec3_
 void
 fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v, fix16_vec3_t *result)
 {
-	fix16_mat43_vec3_mul(m0, v, result);
+	fix16_vec3_t turned;
+
+	fix16_mat43_vec3_mul(m0, v, &turned);
 
 	/* The SH-2's add wraps; C's int32_t overflow is undefined. */
-	result->x = (fix16_t)((uint32_t)result->x + (uint32_t)m0->translation.x);
-	result->y = (fix16_t)((uint32_t)result->y + (uint32_t)m0->translation.y);
-	result->z = (fix16_t)((uint32_t)result->z + (uint32_t)m0->translation.z);
+	result->x = (fix16_t)((uint32_t)turned.x + (uint32_t)m0->translation.x);
+	result->y = (fix16_t)((uint32_t)turned.y + (uint32_t)m0->translation.y);
+	result->z = (fix16_t)((uint32_t)turned.z + (uint32_t)m0->translation.z);
 }
 
 void
 fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1, fix16_mat43_t *result)
 {
-	fix16_mat33_mul(&m0->rotation, &m1->rotation, &result->rotation);
-	fix16_mat43_pos3_mul(m0, &m1->translation, &result->translation);
+	fix16_mat43_t product;
+
+	fix16_mat33_mul(&m0->rotation, &m1->rotation, &product.rotation);
+	fix16_mat43_pos3_mul(m0, &m1->translation, &product.translation);
+	*result = product;
+}
+
+/* The SH-2's divider (cpu/divu.h): (dividend << 16) / divisor cut towards zero, as C's. //? Its overflow, a divisor of
+ * 0 or a quotient past 32 bits, isn't measured on the console (#519): here it is held at the end the quotient's sign
+ * gives, as libsgl's polygon.c held it on the PC before #586. */
+static int32_t _quotient;
+
+void
+cpu_divu_fix16_set(int32_t dividend, int32_t divisor)
+{
+	const int64_t whole = (int64_t)dividend * 65536;
+	const int64_t scale = (divisor == 0) ? ((whole < 0) ? INT32_MIN : INT32_MAX) : (whole / divisor);
+
+	_quotient = (int32_t)((scale > INT32_MAX) ? INT32_MAX : ((scale < INT32_MIN) ? INT32_MIN : scale));
+}
+
+uint32_t
+cpu_divu_quotient_get(void)
+{
+	return (uint32_t)_quotient;
 }
 
 /* math3d_view_point_project (math3d.c, #507): the scale the distance times 65536 over z, and each coordinate times
- * the scale, its high 32 bits, of which the screen point keeps the low 16 (dmuls.l's MACH). The SH-2's divider cuts
- * its quotient towards zero, as C's does. //? The divider's overflow, z 0 or a quotient past 32 bits, isn't measured
- * on the console (#519): here it is held at the end the quotient's sign gives, as libsgl's polygon.c held it on the
- * PC before #586. */
+ * the scale, its high 32 bits, of which the screen point keeps the low 16 (dmuls.l's MACH). */
 void
 math3d_view_point_project(fix16_t view_distance, const fix16_vec3_t *view_point, xform_t *result)
 {
-	const fix16_t z = view_point->z;
-	const int64_t dividend = (int64_t)view_distance * 65536;
-	int64_t scale = (z == 0) ? ((dividend < 0) ? INT32_MIN : INT32_MAX) : (dividend / z);
+	cpu_divu_fix16_set(view_distance, view_point->z);
 
-	scale = (scale > INT32_MAX) ? INT32_MAX : ((scale < INT32_MIN) ? INT32_MIN : scale);
-	result->depth_value = (fix16_t)scale;
-	result->screen_point.x = (int16_t)(((int64_t)view_point->x * scale) >> 32);
-	result->screen_point.y = (int16_t)(((int64_t)view_point->y * scale) >> 32);
+	const fix16_t scale = (fix16_t)cpu_divu_quotient_get();
+
+	result->depth_value = scale;
+	result->screen_point.x = (int16_t)fix16_high_mul(view_point->x, scale);
+	result->screen_point.y = (int16_t)fix16_high_mul(view_point->y, scale);
 }

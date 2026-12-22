@@ -1,0 +1,93 @@
+/*
+ *    Name:         memcmp.sx
+ *    Description:  memcmp for the SH-2 (#926), in place of picolibc's, which built for size compares byte by byte
+ *    Version:      0.1.0
+ *    Created:      21-12-2026
+ *    Modified:     21-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    int memcmp(const void *a, const void *b, size_t n)
+ *
+ *    Two addresses the same distance from a longword are compared by longwords. The SH-2 is big endian, so the first
+ *    two longwords that differ order as their first two bytes that differ do, compared unsigned.
+ *
+ *    Gives back -1, 0 or 1. Registers: r4 and r5 the addresses; r6 the bytes left; r7 the turns; r0 to r3 the data.
+ */
+
+/* Under this many bytes, the longwords' set-up costs more than it saves */
+#define LONGS_MIN	8
+
+.text
+
+.align 4
+.global _memcmp
+.type _memcmp, @function
+
+_memcmp:
+	mov #LONGS_MIN, r0
+	cmp/hs r0, r6
+	bf .Lbytes
+	mov r4, r0
+	xor r5, r0
+	tst #3, r0
+	bf .Lbytes
+	mov r4, r0
+1:	tst #3, r0				! Both to a longword
+	bt 2f
+	mov.b @r4+, r0
+	mov.b @r5+, r1
+	add #-1, r6
+	cmp/eq r0, r1
+	bf .Lbytes_differ
+	bra 1b
+	mov r4, r0
+
+2:	mov r6, r7				! Two longwords a turn
+	shlr2 r7
+	shlr r7
+	tst r7, r7
+	bt/s .Lbytes
+	mov #7, r1
+	and r1, r6
+.align 4
+3:	mov.l @r4+, r0
+	mov.l @r5+, r1
+	mov.l @r4+, r2
+	cmp/eq r0, r1
+	bf/s .Ldiffer
+	mov.l @r5+, r3
+	cmp/eq r2, r3
+	bf .Lsecond_differ
+	dt r7
+	bf 3b
+
+.Lbytes:
+	tst r6, r6
+	bt .Lequal
+4:	mov.b @r4+, r0
+	mov.b @r5+, r1
+	cmp/eq r0, r1
+	bf .Lbytes_differ
+	dt r6
+	bf 4b
+.Lequal:
+	rts
+	mov #0, r0
+
+.Lbytes_differ:
+	extu.b r0, r0
+	bra .Ldiffer
+	extu.b r1, r1
+.Lsecond_differ:
+	mov r2, r0
+	mov r3, r1
+.Ldiffer:
+	cmp/hi r1, r0
+	bt .Labove
+	rts
+	mov #-1, r0
+.Labove:
+	rts
+	mov #1, r0
+
+.size _memcmp, .-_memcmp

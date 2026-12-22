@@ -18,7 +18,13 @@
  *
  * 3. This notice may not be removed or altered from any source distribution. */
 
+/* Altered for saturn-fullset (Sebastian Toyos, 21-12-2026, #942): the loop moves pointers, not indexes, and a match is
+ * copied by match_copy.h, by longwords where it can be; it copied one byte at a time from two sums each. The output is
+ * the same. */
+
 #include <stdint.h>
+
+#include "match_copy.h"
 
 /* Read uint32_teger with variable number of bytes depending on value */
 static int _var_size_read(uint32_t *x, uint8_t *buffer);
@@ -26,8 +32,8 @@ static int _var_size_read(uint32_t *x, uint8_t *buffer);
 void
 bcl_lz_decompress(uint8_t *in, uint8_t *out, uint32_t in_size)
 {
-    uint8_t marker, symbol;
-    uint32_t i, inpos, outpos, length, offset;
+    const uint8_t * const in_end = in + in_size;
+    uint32_t marker, symbol, length, offset;
 
     /* Do we have anything to uncompress? */
     if (in_size < 1) {
@@ -35,37 +41,35 @@ bcl_lz_decompress(uint8_t *in, uint8_t *out, uint32_t in_size)
     }
 
     /* Get marker symbol from input stream */
-    marker = in[0];
-    inpos = 1;
+    marker = *in++;
 
     /* Main decompression loop */
-    outpos = 0;
-
     do {
-        symbol = in[inpos++];
+        symbol = *in++;
 
         if (symbol == marker) {
             /* We had a marker byte */
-            if (in[inpos] == 0) {
+            if (*in == 0) {
                 /* It was a single occurrence of the marker byte */
-                out[outpos++] = marker;
-                ++inpos;
+                *out++ = (uint8_t)marker;
+                ++in;
             } else {
                 /* Extract true length and offset */
-                inpos += _var_size_read(&length, &in[inpos]);
-                inpos += _var_size_read(&offset, &in[inpos]);
+                in += _var_size_read(&length, in);
+                in += _var_size_read(&offset, in);
 
                 /* Copy corresponding data from history window */
-                for (i = 0; i < length; ++i) {
-                    out[outpos] = out[outpos - offset];
-                    ++outpos;
+                if (length >= MATCH_LONG_MIN) {
+                    out = match_long_copy(out, offset, length);
+                } else if (length != 0) {
+                    out = match_bytes_copy(out, out - offset, length);
                 }
             }
         } else {
             /* No marker, plain copy */
-            out[outpos++] = symbol;
+            *out++ = (uint8_t)symbol;
         }
-    } while (inpos < in_size);
+    } while (in < in_end);
 }
 
 static int

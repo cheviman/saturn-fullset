@@ -2,9 +2,10 @@
  *    Name:         cdfs_path.c
  *    Description:  A file or folder of the disc by its path (#195): through the Joliet tree when the disc has
  *                  one (the names as they were in the build's folder), else through the ISO 9660 primary tree.
- *    Version:      0.1.0
+ *                  What a look-up read of the disc's folders serves the next ones while the disc is the same.
+ *    Version:      0.2.0
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     21-12-2026 (0.2.0: the root, the last folder and the last sector read are kept, #942)
  *    Author:       Sebastian Toyos
  */
 
@@ -17,6 +18,8 @@
 #include <cd-block.h>
 
 #include "cdfs.h"
+
+#include <cd-block-internal.h>
 
 /* ECMA-119 6.2.1: the volume descriptor set starts at sector 16 */
 #define ISO_VD_FIRST_LBA 16
@@ -63,15 +66,44 @@
    packed, so a plain one can land on an odd address (an address error, #195's first run). */
 static _Alignas(4) sector_buffer_t _sector;
 
+/* The longest path of a folder that is kept: ours, for the folders games have */
+#define KEPT_FOLDER_LENGTH 31
+
+/* What the look-ups found, good while the disc's mark is the one it was found with (__cd_block_disc_mark_get(), #942):
+   the tree's root, the last folder a path went into, and which sector _sector holds. Each look-up used to read the
+   volume descriptors, three sectors on satdisc's discs, and every folder of its path again, away from the files. */
+static struct {
+	uint32_t mark;                   /* 0: nothing is kept */
+	uint32_t root_extent;
+	uint32_t root_data_length;
+	uint32_t sector_lba;             /* 0: _sector holds none (0 is the disc's first sector, no folder's) */
+	uint32_t folder_extent;
+	uint32_t folder_data_length;
+	uint8_t folder_length;           /* 0: no folder is kept */
+	char folder[KEPT_FOLDER_LENGTH]; /* Its path, as it was given */
+	bool joliet;
+} _kept;
+
+/* Whether this look-up has read a sector */
+static bool _sector_read;
+
+/* A sector into _sector, unless it is there */
 static int
-_read_sector(uint32_t lba, uint8_t *out)
+_read_sector(uint32_t lba)
 {
 	int ret;
 
-	ret = cd_block_sector_read(LBA2FAD(lba), out);
+	if ((_kept.mark != 0) && (_kept.sector_lba == lba)) {
+		return 0;
+	}
+
+	_sector_read = true;
+	_kept.sector_lba = 0;
+	ret = cd_block_sector_read(LBA2FAD(lba), _sector.buffer8);
 	if (ret != 0) {
 		return -EIO;
 	}
+	_kept.sector_lba = lba;
 	return 0;
 }
 
@@ -240,22 +272,18 @@ _record_matches(const uint8_t *record, const char *component, size_t component_l
 	}
 }
 
-int
-cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
+/* The root of the disc's tree, from its volume descriptors, into _kept */
+static int
+_root_find(void)
 {
-	uint32_t root_extent;
-	uint32_t root_data_length;
-	bool joliet = false;
+	bool found_primary = false;
 	int ret;
 	uint32_t lba;
 
-	/* Step 1: Read volume descriptors */
-	root_extent = 0;
-	root_data_length = 0;
-	bool found_primary = false;
+	_kept.joliet = false;
 
 	for (lba = ISO_VD_FIRST_LBA; lba <= ISO_VD_LAST_LBA; lba++) {
-		ret = _read_sector(lba, _sector.buffer8);
+		ret = _read_sector(lba);
 		if (ret != 0) {
 			return ret;
 		}
@@ -279,13 +307,13 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 
 		if (type == ISO_VD_TYPE_PRIMARY) {
 			found_primary = true;
-			root_extent = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_EXTENT_OFFSET]);
-			root_data_length = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_DATA_LENGTH_OFFSET]);
+			_kept.root_extent = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_EXTENT_OFFSET]);
+			_kept.root_data_length = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_DATA_LENGTH_OFFSET]);
 		} else if (type == ISO_VD_TYPE_SUPPLEMENTARY) {
 			if (_is_joliet_vd(_sector.buffer8)) {
-				joliet = true;
-				root_extent = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_EXTENT_OFFSET]);
-				root_data_length = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_DATA_LENGTH_OFFSET]);
+				_kept.joliet = true;
+				_kept.root_extent = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_EXTENT_OFFSET]);
+				_kept.root_data_length = _read_le32(&_sector.buffer8[ISO_VD_ROOT_RECORD_OFFSET + ISO_DIR_RECORD_DATA_LENGTH_OFFSET]);
 			}
 		}
 	}
@@ -294,12 +322,40 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 		return -EIO;
 	}
 
+	return 0;
+}
+
+static int
+_path_find(const char *path, cdfs_path_entry_t *entry)
+{
+	int ret;
+
+	/* Step 1: the root, kept or from the volume descriptors */
+	const uint32_t mark = __cd_block_disc_mark_get();
+
+	if ((mark == 0) || (_kept.mark != mark)) {
+		_kept.mark = 0;
+		_kept.folder_length = 0;
+		ret = _root_find();
+		if (ret != 0) {
+			return ret;
+		}
+		_kept.mark = mark;
+	}
+
 	/* Step 2 and 3: Walk the path */
-	uint32_t current_extent = root_extent;
-	uint32_t current_data_length = root_data_length;
-	bool found_any_component = false;
+	uint32_t current_extent = _kept.root_extent;
+	uint32_t current_data_length = _kept.root_data_length;
 
 	const char *start = path;
+
+	/* From the last folder, when the path goes through it */
+	if (_kept.folder_length != 0 && strncmp(path, _kept.folder, _kept.folder_length) == 0 &&
+	    path[_kept.folder_length] == '/') {
+		current_extent = _kept.folder_extent;
+		current_data_length = _kept.folder_data_length;
+		start = &path[_kept.folder_length];
+	}
 
 	while (true) {
 		/* Skip '/' */
@@ -333,8 +389,6 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 			return -ENAMETOOLONG;
 		}
 
-		found_any_component = true;
-
 		/* Read directory sectors and find the component */
 		bool found = false;
 		uint32_t sector_count = (current_data_length + CDFS_SECTOR_SIZE - 1) / CDFS_SECTOR_SIZE;
@@ -343,7 +397,7 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 
 		for (s = 0; s < sector_count && !found; s++) {
 			uint32_t sector_lba = current_extent + s;
-			ret = _read_sector(sector_lba, _sector.buffer8);
+			ret = _read_sector(sector_lba);
 			if (ret != 0) {
 				return ret;
 			}
@@ -356,7 +410,7 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 				}
 
 				/* Check if this record matches */
-				if (_record_matches(&_sector.buffer8[offset], start, component_len, joliet)) {
+				if (_record_matches(&_sector.buffer8[offset], start, component_len, _kept.joliet)) {
 					found = true;
 					match_offset = offset;
 					break;
@@ -395,6 +449,15 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 			}
 			current_extent = new_extent;
 			current_data_length = new_data_length;
+
+			const size_t folder_length = (size_t)(end - path);
+
+			if (folder_length <= KEPT_FOLDER_LENGTH) {
+				(void)memcpy(_kept.folder, path, folder_length);
+				_kept.folder_length = (uint8_t)folder_length;
+				_kept.folder_extent = new_extent;
+				_kept.folder_data_length = new_data_length;
+			}
 		}
 
 		start = end;
@@ -402,9 +465,23 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 
 	/* The path ended on a folder: the root when it named none ("", "/", "."), or the last one it went into when
 	   only "." and '/' came after it ("data/."). */
-	(void)found_any_component;
 	entry->type = CDFS_ENTRY_TYPE_DIRECTORY;
 	entry->starting_fad = LBA2FAD(current_extent);
 	entry->size = current_data_length;
 	return 0;
+}
+
+int
+cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
+{
+	_sector_read = false;
+
+	const int ret = _path_find(path, entry);
+
+	/* cd_block_sector_read() leaves the CD block giving 2048-byte sectors, and fs_load() and the others read the file
+	   counting on it: a look-up that read nothing asks for them itself, and so sees a CD block that doesn't answer */
+	if (!_sector_read && cd_block_cmd_sector_length_set(SECTOR_LENGTH_2048) != 0) {
+		return -EIO;
+	}
+	return ret;
 }

@@ -3,10 +3,12 @@
  *    Description:  Text in a game's own font (#38): a UTF-8 string drawn with the glyphs satasset's font format
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122).
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      25-11-2026
  *    Modified:     12-12-2026 (#695: glyphs wider than a cell go to the VDP1 only)
  *                  16-12-2026 (0.3.1: text_vdp1_load queues both its loads or neither, #824)
+ *                  21-12-2026 (0.4.0: a character of the font's first run found with one look, a string's sprite
+ *                  set once and its glyphs added from the one before, #929)
  *    Author:       Sebastian Toyos
  */
 
@@ -17,6 +19,7 @@
 #include <vdp.h>
 
 #include "text.h"
+#include "draw_list-internal.h"
 #include "sprite_vram.h"
 
 // The copies text_vdp1_load queues: the glyphs' and the palette's, one of the frame's list each, both under
@@ -87,19 +90,12 @@ static const _utf8_row_t _utf8_rows[] = {
 	{ _UTF8_4BYTE_F4_FIRST, _UTF8_4BYTE_F4_FIRST, 4, _UTF8_4BYTE_F4_SECOND_MIN, _UTF8_4BYTE_F4_SECOND_MAX },
 };
 
-const char *
-text_utf8_next(const char *s, uint32_t *point)
+// The sequence at s, whose lead byte isn't a character of its own.
+static const char * __noinline
+_utf8_sequence(const char *s, uint32_t *point)
 {
-	assert((s != NULL) && (point != NULL));
-
 	const unsigned char *u8 = (const unsigned char *)s;
 	const unsigned char b0 = u8[0];
-
-	// 1-byte sequence: 0000 0000-0000 007F
-	if (b0 <= _UTF8_1BYTE_MAX) {
-		*point = b0;
-		return s + 1;
-	}
 
 	// Find the row matching the lead byte.
 	const _utf8_row_t *row = NULL;
@@ -156,11 +152,32 @@ text_utf8_next(const char *s, uint32_t *point)
 	return s + row->length;
 }
 
-int32_t
-text_glyph_find(const text_font_t *font, uint32_t point)
+// The commonest character, of one byte (0000 0000-0000 007F), in line, and the rest in a call of their own: what they
+// need saved costs an ASCII string nothing (#929).
+static inline const char * __always_inline
+_next(const char *s, uint32_t *point)
 {
-	assert(font != NULL);
+	const unsigned char b0 = (unsigned char)*s;
 
+	if (b0 <= _UTF8_1BYTE_MAX) {
+		*point = b0;
+		return s + 1;
+	}
+	return _utf8_sequence(s, point);
+}
+
+const char *
+text_utf8_next(const char *s, uint32_t *point)
+{
+	assert((s != NULL) && (point != NULL));
+
+	return _next(s, point);
+}
+
+// A character by halves, wherever it is in the font.
+static int32_t __noinline
+_glyph_search(const text_font_t *font, uint32_t point)
+{
 	int32_t lo = 0;
 	int32_t hi = (int32_t)font->glyph_count - 1;
 
@@ -179,16 +196,46 @@ text_glyph_find(const text_font_t *font, uint32_t point)
 	return TEXT_NO_GLYPH;
 }
 
+// The characters ascend and none is twice (text.h), so those that follow the first with none missing between, 20H to
+// 7EH in a font of ASCII, are each as far into the table as from the first: one look finds them (#929), and any other
+// is searched for.
+static inline int32_t __always_inline
+_glyph_find(const text_font_t *font, uint32_t point)
+{
+	const uint32_t count = font->glyph_count;
+
+	if (count != 0) {
+		const uint32_t at = point - font->chars[0];
+
+		if ((at < count) && (font->chars[at] == point)) {
+			return font->char_glyphs[at];
+		}
+	}
+	return _glyph_search(font, point);
+}
+
+static inline int32_t __always_inline
+_glyph_get(const text_font_t *font, uint32_t point)
+{
+	const int32_t g = _glyph_find(font, point);
+
+	return (g != TEXT_NO_GLYPH) ? g : text_glyph_find(font, TEXT_MISSING_CHARACTER);
+}
+
+int32_t
+text_glyph_find(const text_font_t *font, uint32_t point)
+{
+	assert(font != NULL);
+
+	return _glyph_find(font, point);
+}
+
 int32_t
 text_glyph_get(const text_font_t *font, uint32_t point)
 {
 	assert(font != NULL);
 
-	const int32_t g = text_glyph_find(font, point);
-	if (g != TEXT_NO_GLYPH) {
-		return g;
-	}
-	return text_glyph_find(font, TEXT_MISSING_CHARACTER);
+	return _glyph_get(font, point);
 }
 
 uint16_t
@@ -244,6 +291,47 @@ text_vdp1_load(text_vdp1_t *text, const text_font_t *font, const uint16_t *palet
 	return true;
 }
 
+// A string's glyphs as sprites: what they all share, and whether the last one was added, so the next is that one again
+// with its own corner and character (__draw_list_sprite_again).
+typedef struct _run {
+	draw_list_sprite_t sprite;
+	draw_list_again_t again;
+	bool added;
+} _run_t;
+
+static void
+_run_begin(_run_t *run, const text_vdp1_t *text)
+{
+	const text_font_t * const font = text->font;
+	draw_list_sprite_t * const sprite = &run->sprite;
+
+	memset(sprite, 0, sizeof(*sprite));
+	sprite->form = DRAW_LIST_FORM_NORMAL;
+	sprite->width = font->glyph_width;
+	sprite->height = font->glyph_height;
+	sprite->flip = VDP1_CMDT_CHAR_FLIP_NONE;
+	sprite->draw_mode.color_mode = VDP1_CMDT_CM_CLUT_16;
+	sprite->draw_mode.end_code_disable = 1;
+	sprite->lut_base = text->lut_base;
+	run->added = false;
+}
+
+static inline void __always_inline
+_run_add(_run_t *run, vdp1_vram_t char_base, int16_t x, int16_t y, uint16_t depth)
+{
+	if (run->added && __draw_list_sprite_again(&run->again, char_base, DRAW_LIST_VERTEX(x, y), depth)) {
+		return;
+	}
+
+	run->sprite.points[0].x = x;
+	run->sprite.points[0].y = y;
+	run->sprite.char_base = char_base;
+	run->added = draw_list_sprite_add(&run->sprite, depth);
+	if (run->added) {
+		__draw_list_again_get(&run->again);
+	}
+}
+
 uint16_t
 text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, uint16_t depth)
 {
@@ -253,10 +341,13 @@ text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, 
 	int16_t px = x;
 	int16_t py = y;
 	uint16_t count = 0;
+	_run_t run;
+
+	_run_begin(&run, text);
 
 	while (*utf8 != '\0') {
 		uint32_t point;
-		utf8 = text_utf8_next(utf8, &point);
+		utf8 = _next(utf8, &point);
 
 		if (point == _TEXT_LF) {
 			px = x;
@@ -264,21 +355,9 @@ text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, 
 			continue;
 		}
 
-		const int32_t g = text_glyph_get(font, point);
+		const int32_t g = _glyph_get(font, point);
 		if (g != TEXT_NO_GLYPH) {
-			draw_list_sprite_t sprite;
-			memset(&sprite, 0, sizeof(sprite));
-			sprite.form = DRAW_LIST_FORM_NORMAL;
-			sprite.points[0].x = px;
-			sprite.points[0].y = py;
-			sprite.char_base = text->glyph_base + (vdp1_vram_t)g * (vdp1_vram_t)font->glyph_size;
-			sprite.width = font->glyph_width;
-			sprite.height = font->glyph_height;
-			sprite.flip = VDP1_CMDT_CHAR_FLIP_NONE;
-			sprite.draw_mode.color_mode = VDP1_CMDT_CM_CLUT_16;
-			sprite.draw_mode.end_code_disable = 1;
-			sprite.lut_base = text->lut_base;
-			draw_list_sprite_add(&sprite, depth);
+			_run_add(&run, text->glyph_base + (vdp1_vram_t)g * (vdp1_vram_t)font->glyph_size, px, py, depth);
 			count++;
 		}
 		px += (int16_t)text_glyph_advance(font, g, text->spacing);
@@ -312,17 +391,9 @@ text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t
 	int32_t px = x;
 	int32_t py = y;
 	uint16_t count = 0;
-	draw_list_sprite_t sprite;
+	_run_t run;
 
-	// What every glyph's sprite shares, as text_vdp1_draw sets it; only the corner and the character change.
-	memset(&sprite, 0, sizeof(sprite));
-	sprite.form = DRAW_LIST_FORM_NORMAL;
-	sprite.width = font->glyph_width;
-	sprite.height = font->glyph_height;
-	sprite.flip = VDP1_CMDT_CHAR_FLIP_NONE;
-	sprite.draw_mode.color_mode = VDP1_CMDT_CM_CLUT_16;
-	sprite.draw_mode.end_code_disable = 1;
-	sprite.lut_base = text->lut_base;
+	_run_begin(&run, text);
 
 	// The pen goes right along a line and down from one line to the next: past the bottom nothing is left to draw,
 	// and past the right side or above the top nothing of that line.
@@ -336,7 +407,7 @@ text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t
 
 		uint32_t point;
 
-		utf8 = text_utf8_next(utf8, &point);
+		utf8 = _next(utf8, &point);
 		if (point == _TEXT_LF) {
 			px = x;
 			py += font->glyph_height;
@@ -348,16 +419,14 @@ text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t
 		int32_t g = TEXT_NO_GLYPH;
 
 		if (px > left) {
-			g = text_glyph_get(font, point);
+			g = _glyph_get(font, point);
 			if (g != TEXT_NO_GLYPH) {
-				sprite.points[0].x = (int16_t)px;
-				sprite.points[0].y = (int16_t)py;
-				sprite.char_base = text->glyph_base + (vdp1_vram_t)g * (vdp1_vram_t)font->glyph_size;
-				draw_list_sprite_add(&sprite, depth);
+				_run_add(&run, text->glyph_base + (vdp1_vram_t)g * (vdp1_vram_t)font->glyph_size, (int16_t)px,
+				    (int16_t)py, depth);
 				count++;
 			}
 		} else if (font->widths != NULL) {
-			g = text_glyph_get(font, point);
+			g = _glyph_get(font, point);
 		}
 		px += text_glyph_advance(font, g, text->spacing);
 	}
@@ -381,7 +450,7 @@ text_vdp2_write(const text_font_t *font, plane_cell_t *map, uint16_t map_width, 
 
 	while (*utf8 != '\0') {
 		uint32_t point;
-		utf8 = text_utf8_next(utf8, &point);
+		utf8 = _next(utf8, &point);
 
 		if (point == _TEXT_LF) {
 			c = column;
@@ -389,7 +458,7 @@ text_vdp2_write(const text_font_t *font, plane_cell_t *map, uint16_t map_width, 
 			continue;
 		}
 
-		const int32_t g = text_glyph_get(font, point);
+		const int32_t g = _glyph_get(font, point);
 		if (g != TEXT_NO_GLYPH && c < map_width && (uint32_t)r + h <= map_height) {
 			for (uint16_t k = 0; k < h; k++) {
 				map[(uint32_t)(r + k) * map_width + c] = PLANE_CELL((uint16_t)(g * h + k), palette, 0);

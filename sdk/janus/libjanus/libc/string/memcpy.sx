@@ -1,0 +1,320 @@
+/*
+ *    Name:         memcpy.sx
+ *    Description:  memcpy for the SH-2 (#926), in place of picolibc's: one loop for each distance between the two
+ *                  addresses modulo 4, at the pace the bus allows
+ *    Version:      0.2.0
+ *    Created:      21-12-2026
+ *    Modified:     21-12-2026 (0.2.0: unaligned copies of 11 bytes or more by longwords, #926)
+ *    Author:       Sebastian Toyos
+ *
+ *    void *memcpy(void *restrict to, const void *restrict from, size_t n)
+ *
+ *    The approach, a path for each alignment with its loop unrolled to the bus's pace, is what the sh4zam library
+ *    measures its own memcpy's gain with (Falco Girgis, https://github.com/gyrovorbis/sh4zam, MIT;
+ *    https://sh4zam.com/benchmarks/memcpy/). The code is ours: sh4zam's is the SH-4's (movca.l, pref, fmov.d), and
+ *    the SH-2 has none of those.
+ *
+ *    The aligned loop pairs each load with its store, 32 bytes a turn: on the native, 4.10 cycles a longword against
+ *    6.09 of picolibc's (newlib's) loop, which the console measures at 6.12 to 6.16. Four loads and then four stores
+ *    took 4.48, and 21% longer than the pairs with the source out of the cache.
+ *
+ *    Two bytes off, the loop goes from the end to the start: xtrct Rm, Rn leaves the middle of Rm:Rn in Rn, so going
+ *    down the longword just loaded is Rm and stays whole for the next turn, where going up it would be Rn, which
+ *    xtrct writes, and each longword would need a copy (newlib's loop goes down for the same reason).
+ *
+ *    With both addresses and n even, every store is a word or a longword: the VDP2's color RAM takes no bytes
+ *    (ST-058-R2 1.2, p. 3), and programs copy palettes with memcpy. picolibc's stores bytes in some of those copies,
+ *    but not in one between longwords of 11 bytes or more, which a palette's usually is.
+ *
+ *    The bytes read are never past the aligned longword that holds the source's last one.
+ *
+ *    memmove jumps here when a copy that goes up is right, the two overlapping or not: every loop here goes up but
+ *    the one two bytes off, which is taken only when they don't overlap.
+ *
+ *    Registers: r3 to, given back; r4 and r5 the addresses; r6 the bytes left; r7 the turns; r0 to r2 the data.
+ */
+
+/* From here on an unaligned copy is made of longwords. A store costs nearly the same whatever its size (on the native,
+ * a byte or a word 10.5 cycles into VDP1 VRAM and 5.2 into the VDP2's, a longword 11.6 and 5.8), so the fewest stores
+ * win; under this many bytes the set-up costs more. //? The console's cost of each is not measured */
+#define UNALIGNED_LONGS_MIN	11
+/* What the rows of bytes and of words take: anything shorter */
+#define BYTES_MAX		(UNALIGNED_LONGS_MIN - 1)
+#define WORDS_BYTES_MAX		(UNALIGNED_LONGS_MIN - 1)
+
+.text
+
+.align 4
+.global _memcpy
+.type _memcpy, @function
+
+_memcpy:
+	mov r5, r0
+	or r4, r0
+	tst #3, r0
+	bf/s .Lunaligned
+	mov r4, r3
+
+.Laligned:				! Both on a longword
+	mov #32, r1
+	cmp/hs r1, r6
+	bf/s .Llongs
+	mov r6, r7
+	shlr2 r7
+	shlr2 r7
+	shlr r7
+	mov #31, r0
+	and r0, r6
+
+.align 4
+.Lturn:
+	.irp offset, 0, 4, 8, 12, 16, 20, 24
+	mov.l @r5+, r0
+	mov.l r0, @(\offset, r4)
+	.endr
+	mov.l @r5+, r0
+	dt r7
+	mov.l r0, @(28, r4)
+	bf/s .Lturn
+	add #32, r4
+
+.Llongs:				! Under 32 bytes
+	mov r6, r1
+	shlr2 r1
+	tst r1, r1
+	bt .Llongs_end
+1:	mov.l @r5+, r0
+	dt r1
+	mov.l r0, @r4
+	bf/s 1b
+	add #4, r4
+.Llongs_end:
+	mov r6, r0
+	tst #3, r0
+	bt .Laligned_end
+	tst #2, r0
+	bt 2f
+	mov.w @r5+, r1
+	mov.w r1, @r4
+	add #2, r4
+2:	tst #1, r0
+	bt .Laligned_end
+	mov.b @r5, r1
+	mov.b r1, @r4
+.Laligned_end:
+	rts
+	mov r3, r0
+
+.Lunaligned:				! r0 is to | from
+	or r6, r0
+	mov #UNALIGNED_LONGS_MIN, r1
+	cmp/hs r1, r6
+	bt/s .Lunaligned_longs
+	tst #1, r0
+	bt .Lwords
+
+.Lbytes:				! BYTES_MAX or fewer: into the row at the first one's place
+	mov #BYTES_MAX, r0
+	sub r6, r0
+	sub r0, r4
+	shll2 r0
+	braf r0
+	nop
+	.irp offset, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+	mov.b @r5+, r0
+	mov.b r0, @(\offset, r4)
+	.endr
+	rts
+	mov r3, r0
+
+.Lwords:				! The same by words, with both addresses and n even
+	mov #WORDS_BYTES_MAX, r0
+	sub r6, r0
+	sub r0, r4
+	shll r0
+	braf r0
+	nop
+	.irp offset, 0, 2, 4, 6, 8
+	mov.w @r5+, r0
+	mov.w r0, @(\offset, r4)
+	.endr
+	rts
+	mov r3, r0
+
+.Lunaligned_longs:			! The destination to a longword: a byte, then a word if the source allows it
+	mov r4, r0
+	tst #1, r0
+	bt 1f
+	mov.b @r5+, r1
+	add #-1, r6
+	mov.b r1, @r4
+	add #1, r4
+	mov r4, r0
+1:	tst #2, r0
+	bt 3f
+	mov r5, r0
+	tst #1, r0
+	bf/s 2f
+	add #-2, r6
+	mov.w @r5+, r1
+	mov.w r1, @r4
+	bra 3f
+	add #2, r4
+2:	mov.b @r5+, r0
+	mov.b r0, @r4
+	mov.b @r5+, r0
+	mov.b r0, @(1, r4)
+	add #2, r4
+3:	mov r5, r0
+	tst #3, r0
+	bf 4f
+	bra .Laligned			! Too far for a bt
+	nop
+4:
+
+	/* r7 longwords, 2 or more, and r6 bytes after them. An odd longword goes first, then 16 bytes a turn in two
+	 * halves alike: with an odd number of halves the first turn starts at the second */
+	and #3, r0
+	mov r6, r7
+	shlr2 r7
+	mov #3, r1
+	cmp/eq #2, r0
+	bt/s .Loff_2
+	and r1, r6
+	cmp/eq #1, r0
+	bf .Loff_3
+
+.macro OFF_1_LONG out, in, offset		/* One byte off: 24 bits of a longword and 8 of the next */
+	mov.l @r5+, \in
+	shll8 \out
+	mov \in, r2
+	shlr16 r2
+	shlr8 r2
+	or r2, \out
+	mov.l \out, @(\offset, r4)
+.endm
+
+	add #-1, r5
+	shlr r7
+	bf/s 4f
+	mov.l @r5+, r0
+	OFF_1_LONG r0, r1, 0
+	add #4, r4
+	mov r1, r0
+4:	shlr r7
+	bf 5f
+	add #1, r7
+	bra 6f
+	add #-8, r4
+.align 4
+5:	OFF_1_LONG r0, r1, 0
+	OFF_1_LONG r1, r0, 4
+6:	OFF_1_LONG r0, r1, 8
+	OFF_1_LONG r1, r0, 12
+	dt r7
+	bf/s 5b
+	add #16, r4
+	add #-3, r5
+.Lodd_end:				! The source is odd: up to 3 bytes
+	tst r6, r6
+	bt .Lodd_done
+7:	mov.b @r5+, r1
+	dt r6
+	mov.b r1, @r4
+	bf/s 7b
+	add #1, r4
+.Lodd_done:
+	rts
+	mov r3, r0
+
+.macro OFF_3_LONG out, in, offset		/* Three bytes off: 8 bits and 24 */
+	mov.l @r5+, \in
+	shll16 \out
+	shll8 \out
+	mov \in, r2
+	shlr8 r2
+	or r2, \out
+	mov.l \out, @(\offset, r4)
+.endm
+
+.Loff_3:
+	add #-3, r5
+	shlr r7
+	bf/s 8f
+	mov.l @r5+, r0
+	OFF_3_LONG r0, r1, 0
+	add #4, r4
+	mov r1, r0
+8:	shlr r7
+	bf 9f
+	add #1, r7
+	bra 10f
+	add #-8, r4
+.align 4
+9:	OFF_3_LONG r0, r1, 0
+	OFF_3_LONG r1, r0, 4
+10:	OFF_3_LONG r0, r1, 8
+	OFF_3_LONG r1, r0, 12
+	dt r7
+	bf/s 9b
+	add #16, r4
+	bra .Lodd_end
+	add #-1, r5
+
+.Loff_2:
+	mov r7, r0
+	shll2 r0
+	sub r4, r5
+	cmp/hs r0, r5				! memmove's copy to a lower address that overlaps goes up
+	bf .Loff_2_up
+	add r0, r4				! r4 stays at the end, for the bytes after
+	mov r4, r0				! r0 goes down, and r0 + r5 is the source
+	add #-2, r5
+	mov.l @(r0, r5), r1
+	add #-4, r5
+	shlr r7
+	bf 11f
+	mov.l @(r0, r5), r2
+	xtrct r2, r1
+	mov.l r1, @-r0
+	mov r2, r1
+.align 4
+11:	mov.l @(r0, r5), r2
+	xtrct r2, r1
+	mov.l r1, @-r0
+	dt r7
+	mov.l @(r0, r5), r1
+	xtrct r1, r2
+	bf/s 11b
+	mov.l r2, @-r0
+	add r4, r5
+	bra .Llongs_end
+	add #6, r5
+
+.Loff_2_up:
+	add r4, r5
+	shlr r7
+	bf/s 12f
+	mov.w @r5+, r0
+	mov.l @r5+, r1
+	mov r1, r2
+	xtrct r0, r1
+	mov.l r1, @r4
+	add #4, r4
+	mov r2, r0
+.align 4
+12:	mov.l @r5+, r1
+	mov r1, r2
+	xtrct r0, r1
+	mov.l r1, @r4
+	mov.l @r5+, r1
+	mov r1, r0
+	xtrct r2, r1
+	dt r7
+	mov.l r1, @(4, r4)
+	bf/s 12b
+	add #8, r4
+	bra .Llongs_end
+	add #-2, r5
+
+.size _memcpy, .-_memcpy

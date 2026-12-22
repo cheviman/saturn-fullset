@@ -106,7 +106,7 @@ divider, which an interrupt handler must not).
 - `fix16_mat33_transpose(m0, *result)` — transpose into result (must differ).
 - `fix16_mat33_inplace_transpose(m0)` — transpose in place.
 - `fix16_mat33_lookat(from, to, up, *result)` — view matrix from eye to target with up.
-- `fix16_mat33_mul(m0, m1, *result)` — matrix multiply.
+- `fix16_mat33_mul(m0, m1, *result)` — matrix multiply; result may be m0 or m1 (as m1 it costs a copy, 55 cycles more than over m0).
 - `fix16_mat33_vec3_mul(m0, v, *result)` — transform vector by matrix.
 - `fix16_mat33_x_rotate(m0, angle, *result)` — rotate about X by angle (1024-step table).
 - `fix16_mat33_x_sincos_rotate(m0, sin_value, cos_value, *result)` — rotate about X by given sine/cosine; may alias `m0`.
@@ -132,7 +132,7 @@ divider, which an interrupt handler must not).
 - `fix16_mat43_invert(m0, *result)` — invert (assumes orthogonal rotation: transposes, negates translation).
 - `fix16_mat43_inplace_invert(m0)` — invert in place.
 - `fix16_mat43_lookat(from, to, up, *result)` — view matrix.
-- `fix16_mat43_mul(m0, m1, *result)` — multiply: rotations composed, m1's translation transformed by m0.
+- `fix16_mat43_mul(m0, m1, *result)` — multiply: rotations composed, m1's translation transformed by m0; result may be m0 or m1 (as m1 it costs a copy, 71 cycles more than over m0).
 - `fix16_mat43_pos3_mul(m0, v, *result)` — transform position (rotation + translation).
 - `fix16_mat43_vec3_mul(m0, v, *result)` — transform direction (rotation only).
 - `fix16_mat43_x_rotate(m0, angle, *result)` — rotate about X.
@@ -212,6 +212,7 @@ divider, which an interrupt handler must not).
 
 - `fix16_screen_ramp_t` — depth ramp: `start`, `line` step, `dot` step (all fix16).
 - `fix16_screen_plane_muldiv(n, a, s)` — `n × a / s` rounded to nearest, for n ≤ s < 2^43, a < 2^26.
+- `fix16_screen_plane_high_mul(a, b)` — high word of a product of two words.
 - `fix16_screen_plane_abs(value)` — magnitude as unsigned; −2^31 gives 2^31.
 - `fix16_screen_plane_ramp_calc(ramp, plane, width, height, span)` — depth ramp over screen; width/height 2–2048, span ≤ 1023.
 - `fix16_screen_plane_mirror_z(m)` — negate matrix's z column (times diag(1,1,−1)).
@@ -254,7 +255,7 @@ divider, which an interrupt handler must not).
 - `clamp(x, y, z)` — restrict to [y, z].
 - `abs(a)` — magnitude, type-dispatched.
 - `uint32_log2(value)` — base-2 log by binary search; 0 for 0.
-- `uint32_loop_log2(value)` — base-2 log by shifting.
+- `uint32_loop_log2(value)` — the same as `uint32_log2`, libyaul's other name for it.
 - `uint32_pow2_round_next(value)` — next power of two ≥ value.
 - `uint32_pow2_round(value, pow)` — round up to multiple of 2^pow.
 - `uint64_sqrt(value)` — integer square root, floor(sqrt(v)), 0 to 2^32−1.

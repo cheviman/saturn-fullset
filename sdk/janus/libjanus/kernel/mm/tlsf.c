@@ -8,211 +8,12 @@
 
 #include <mm/tlsf.h>
 
-#if defined(__cplusplus)
-#define tlsf_decl inline
-#else
-#define tlsf_decl static
-#endif
-
-/* Architecture-specific bit manipulation routines.
- *
- * TLSF achieves O(1) cost for malloc and free operations by limiting the search
- * for a free block to a free list of guaranteed size adequate to fulfill the
- * request, combined with efficient free list queries using bitmasks and
- * architecture-specific bit-manipulation routines.
- *
- * Most modern processors provide instructions to count leading zeroes in a
- * word, find the lowest and highest set bit, etc. These specific
- * implementations will be used when available, falling back to a reasonably
- * efficient generic implementation.
- *
- * NOTE: TLSF spec relies on ffs/fls returning value 0..31. ffs/fls return 1-32
- *       by default, returning 0 for error.
- */
-
 /* Detect whether or not we are building for a 32- or 64-bit (LP/LLP)
  * architecture. There is no reliable portable method at compile-time */
 #if defined (__alpha__) || defined (__ia64__) || defined (__x86_64__) ||       \
     defined (_WIN64) || defined (__LP64__) || defined (__LLP64__)
 #define TLSF_64BIT
 #endif
-
-/* gcc 3.4 and above have builtin support, specialized for architecture. Some
- * compilers masquerade as gcc; patchlevel test filters them out. */
-#if defined (__GNUC__) && (__GNUC__ > 3 ||                                     \
-            (__GNUC__ == 3 && __GNUC_MINOR__ >= 4)) &&                         \
-    defined (__GNUC_PATCHLEVEL__)
-
-#if defined (__SNC__)
-/* SNC for PlayStation 3 */
-
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    const uint32_t reverse = word & (~word + 1);
-    const int bit = 32 - __builtin_clz(reverse);
-    return bit - 1;
-}
-
-#else
-
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    return __builtin_ffs(word) - 1;
-}
-
-#endif
-
-tlsf_decl int tlsf_fls(uint32_t word)
-{
-    const int bit = word ? 32 - __builtin_clz(word) : 0;
-    return bit - 1;
-}
-
-#elif defined (_MSC_VER) && (_MSC_VER >= 1400) && (defined (_M_IX86) || defined (_M_X64))
-/* Microsoft Visual C++ support on x86/X64 architectures. */
-
-#include <intrin.h>
-
-#pragma intrinsic(_BitScanReverse)
-#pragma intrinsic(_BitScanForward)
-
-tlsf_decl int tlsf_fls(uint32_t word)
-{
-    uint32_t index;
-    return _BitScanReverse(&index, word) ? index : -1;
-}
-
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    uint32_t index;
-    return _BitScanForward(&index, word) ? index : -1;
-}
-
-#elif defined (_MSC_VER) && defined (_M_PPC)
-/* Microsoft Visual C++ support on PowerPC architectures. */
-
-#include <ppcintrinsics.h>
-
-tlsf_decl int tlsf_fls(uint32_t word)
-{
-    const int bit = 32 - _CountLeadingZeros(word);
-    return bit - 1;
-}
-
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    const uint32_t reverse = word & (~word + 1);
-    const int bit = 32 - _CountLeadingZeros(reverse);
-    return bit - 1;
-}
-
-#elif defined (__ARMCC_VERSION)
-/* RealView Compilation Tools for ARM */
-
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    const uint32_t reverse = word & (~word + 1);
-    const int bit = 32 - __clz(reverse);
-    return bit - 1;
-}
-
-tlsf_decl int tlsf_fls(uint32_t word)
-{
-    const int bit = word ? 32 - __clz(word) : 0;
-    return bit - 1;
-}
-
-#elif defined (__ghs__)
-/* Green Hills support for PowerPC */
-
-#include <ppc_ghs.h>
-
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    const uint32_t reverse = word & (~word + 1);
-    const int bit = 32 - __CLZ32(reverse);
-    return bit - 1;
-}
-
-tlsf_decl int tlsf_fls(uint32_t word)
-{
-    const int bit = word ? 32 - __CLZ32(word) : 0;
-    return bit - 1;
-}
-
-#else
-/* Fall back to generic implementation. */
-
-tlsf_decl int tlsf_fls_generic(uint32_t word)
-{
-    int bit = 32;
-
-    if (!word) {
-        bit -= 1;
-    }
-
-    if (!(word & 0xffff0000)) {
-        word <<= 16;
-        bit -= 16;
-    }
-
-    if (!(word & 0xff000000)) {
-        word <<= 8;
-        bit -= 8;
-    }
-
-    if (!(word & 0xf0000000)) {
-        word <<= 4;
-        bit -= 4;
-    }
-
-    if (!(word & 0xc0000000)) {
-        word <<= 2;
-        bit -= 2;
-    }
-
-    if (!(word & 0x80000000)) {
-        word <<= 1;
-        bit -= 1;
-    }
-
-    return bit;
-}
-
-/* Implement ffs in terms of fls. */
-tlsf_decl int tlsf_ffs(uint32_t word)
-{
-    return tlsf_fls_generic(word & (~word + 1)) - 1;
-}
-
-tlsf_decl int tlsf_fls(uint32_t word)
-{
-    return tlsf_fls_generic(word) - 1;
-}
-
-#endif
-
-/* Possibly 64-bit version of tlsf_fls. */
-#if defined (TLSF_64BIT)
-tlsf_decl int tlsf_fls_sizet(size_t size)
-{
-    int high = (int)(size >> 32);
-    int bits = 0;
-
-    if (high) {
-        bits = 32 + tlsf_fls(high);
-    } else {
-        bits = tlsf_fls((int)size & 0xffffffff);
-
-    }
-
-    return bits;
-}
-#else
-#define tlsf_fls_sizet tlsf_fls
-#endif
-
-#undef tlsf_decl
 
 /*
  * Constants.
@@ -350,12 +151,47 @@ typedef struct control_t {
     uint32_t fl_bitmap;
     uint32_t sl_bitmap[FL_INDEX_COUNT];
 
-    /* Head of free lists. */
-    block_header_t *blocks[FL_INDEX_COUNT][SL_INDEX_COUNT];
+    /* Head of free lists: the list of (fl, sl) is fl * SL_INDEX_COUNT + sl. */
+    block_header_t *blocks[FL_INDEX_COUNT * SL_INDEX_COUNT];
 } control_t;
 
 /* A type used for casting when doing pointer arithmetic. */
 typedef ptrdiff_t tlsfptr_t;
+
+/*
+ * Bits. ALTERED for Janus (Sebastian Toyos, 21-12-2026, #930): the reference finds a word's highest and lowest bit
+ * with the compiler's builtins and shifts by a count. The SH-2 has no instruction for either: each is a call to
+ * libgcc of about 30 cycles, and a malloc and its free made some 25 of them. The lists, their order and the block
+ * each request gets are the reference's.
+ */
+
+/* 1 << n, and its negative, ~0 << n: a load where the shift is a call. */
+static const uint32_t _bit[32] = {
+    0x00000001, 0x00000002, 0x00000004, 0x00000008,
+    0x00000010, 0x00000020, 0x00000040, 0x00000080,
+    0x00000100, 0x00000200, 0x00000400, 0x00000800,
+    0x00001000, 0x00002000, 0x00004000, 0x00008000,
+    0x00010000, 0x00020000, 0x00040000, 0x00080000,
+    0x00100000, 0x00200000, 0x00400000, 0x00800000,
+    0x01000000, 0x02000000, 0x04000000, 0x08000000,
+    0x10000000, 0x20000000, 0x40000000, 0x80000000
+};
+
+/* The place of a word's lowest bit; the word isn't 0. The bit alone times a de Bruijn sequence (each of the 32
+ * values of 5 bits is once in it) has its place's own 5 bits at the top. */
+#define DE_BRUIJN 0x077CB531UL
+#define DE_BRUIJN_SHIFT 27
+
+static const uint8_t _de_bruijn_place[32] = {
+    0, 1, 28, 2, 29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4, 8,
+    31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6, 11, 5, 10, 9
+};
+
+static inline uint32_t
+lowest_bit_get(uint32_t word)
+{
+    return _de_bruijn_place[(uint32_t)((word & -word) * DE_BRUIJN) >> DE_BRUIJN_SHIFT];
+}
 
 /*
  * block_header_t member functions.
@@ -526,72 +362,110 @@ adjust_request_size(size_t size, size_t align)
 /* TLSF utility functions. In most cases, these are direct translations of the
  * documentation found in the white paper. */
 
-static void
-mapping_insert(size_t size, int *fli, int *sli)
-{
-    int fl, sl;
-
-    if (size < SMALL_BLOCK_SIZE) {
-        /* Store small blocks in first list. */
-        fl = 0;
-        sl = tlsf_cast(int, size) / (SMALL_BLOCK_SIZE / SL_INDEX_COUNT);
-    } else {
-        fl = tlsf_fls_sizet(size);
-        sl = tlsf_cast(int, size >> (fl - SL_INDEX_COUNT_LOG2)) ^ (1 << SL_INDEX_COUNT_LOG2);
-        fl -= (FL_INDEX_SHIFT - 1);
+/* The list a block of this size goes in, first and second level in one number: fl * SL_INDEX_COUNT + sl.
+ *
+ * units is the size in ALIGN_SIZE. Below SMALL_BLOCK_SIZE the list is units. Above it, the size's highest bit gives fl
+ * and the SL_INDEX_COUNT_LOG2 bits under it sl: units moved right by k places until it is in [SL_INDEX_COUNT,
+ * 2 * SL_INDEX_COUNT) is SL_INDEX_COUNT + sl, and fl is k + 1, so the list is k * SL_INDEX_COUNT + (units >> k), which
+ * is units too when k is 0. k is found by halves, moving units at each: shifts by 16, 8, 4, 2 and 1, one instruction
+ * or two each (#930). */
+#define MAPPING_STEP(k)                                                        \
+    if (units >= ((size_t)SL_INDEX_COUNT << (k))) {                            \
+        units >>= (k);                                                         \
+        list += (k) * SL_INDEX_COUNT;                                          \
     }
 
-    *fli = fl;
-    *sli = sl;
-}
-
-/* This version rounds up to the next block size (for allocations) */
-static void
-mapping_search(size_t size, int *fli, int *sli)
+static inline uint32_t
+mapping_units(size_t units)
 {
-    if (size >= SMALL_BLOCK_SIZE) {
-        const size_t round = (1 << (tlsf_fls_sizet(size) - SL_INDEX_COUNT_LOG2)) - 1;
-        size += round;
+    uint32_t list = 0;
+
+    if (units >= ((size_t)SL_INDEX_COUNT << 4)) {
+        if (units >= ((size_t)SL_INDEX_COUNT << 8)) {
+            MAPPING_STEP(16)
+            MAPPING_STEP(8)
+        }
+
+        MAPPING_STEP(4)
     }
 
-    mapping_insert(size, fli, sli);
+    MAPPING_STEP(2)
+    MAPPING_STEP(1)
+
+    return list + (uint32_t)units;
 }
 
-static block_header_t *
-search_suitable_block(control_t *control, int *fli, int *sli)
+#undef MAPPING_STEP
+
+static inline uint32_t
+mapping_insert(size_t size)
 {
-    int fl = *fli;
-    int sl = *sli;
+    return mapping_units(size >> ALIGN_SIZE_LOG2);
+}
+
+/* This version rounds up to the next block size (for allocations): the list after the one of the size less 1, which
+ * is the size's own when no bit is lost, and the next first level's first one after a last one. size is a multiple of
+ * ALIGN_SIZE and not 0. */
+static inline uint32_t
+mapping_search(size_t size)
+{
+    return mapping_units((size - 1) >> ALIGN_SIZE_LOG2) + 1;
+}
+
+static inline block_header_t *
+search_suitable_block(control_t *control, uint32_t *listi)
+{
+    const uint32_t list = *listi;
+    uint32_t fl = list / SL_INDEX_COUNT;
 
     /* First, search for a block in the list associated with the given fl/sl
      * index. */
-    uint32_t sl_map = control->sl_bitmap[fl] & (~0U << sl);
+    uint32_t sl_map = control->sl_bitmap[fl] & -_bit[list % SL_INDEX_COUNT];
 
     if (!sl_map) {
         /* No block exists. Search in the next largest first-level list. */
-        const uint32_t fl_map = control->fl_bitmap & (~0U << (fl + 1));
+        const uint32_t fl_map = control->fl_bitmap & -_bit[fl + 1];
 
         if (!fl_map) {
             /* No free blocks available, memory has been exhausted. */
             return 0;
         }
 
-        fl = tlsf_ffs(fl_map);
-        *fli = fl;
+        fl = lowest_bit_get(fl_map);
         sl_map = control->sl_bitmap[fl];
     }
 
     tlsf_assert(sl_map && "internal error - second level bitmap is null");
-    sl = tlsf_ffs(sl_map);
-    *sli = sl;
+    *listi = fl * SL_INDEX_COUNT + lowest_bit_get(sl_map);
 
     /* Return the first block in the free list. */
-    return control->blocks[fl][sl];
+    return control->blocks[*listi];
 }
 
-/* Remove a free block from the free list.*/
-static void
-remove_free_block(control_t *control, block_header_t *block, int fl, int sl)
+/* The bits of a list that has blocks, and of one that no longer has any. */
+static inline void
+list_bits_set(control_t *control, uint32_t list)
+{
+    const uint32_t fl = list / SL_INDEX_COUNT;
+
+    control->fl_bitmap |= _bit[fl];
+    control->sl_bitmap[fl] |= _bit[list % SL_INDEX_COUNT];
+}
+
+static inline void
+list_bits_clear(control_t *control, uint32_t list)
+{
+    const uint32_t fl = list / SL_INDEX_COUNT;
+
+    /* If the second bitmap is now empty, clear the fl bitmap. */
+    if (!(control->sl_bitmap[fl] &= ~_bit[list % SL_INDEX_COUNT])) {
+        control->fl_bitmap &= ~_bit[fl];
+    }
+}
+
+/* Take a free block out of its list, whose bits stay as they are: whether the list is now empty. */
+static inline int
+list_block_remove(control_t *control, block_header_t *block, uint32_t list)
 {
     block_header_t *prev = block->prev_free;
     block_header_t *next = block->next_free;
@@ -601,57 +475,73 @@ remove_free_block(control_t *control, block_header_t *block, int fl, int sl)
     prev->next_free = next;
 
     /* If this block is the head of the free list, set new head. */
-    if (control->blocks[fl][sl] == block) {
-        control->blocks[fl][sl] = next;
+    if (control->blocks[list] == block) {
+        control->blocks[list] = next;
 
-        /* If the new head is null, clear the bitmap. */
-        if (next == &control->block_null) {
-            control->sl_bitmap[fl] &= ~(1 << sl);
-
-            /* If the second bitmap is now empty, clear the fl bitmap. */
-            if (!control->sl_bitmap[fl]) {
-                control->fl_bitmap &= ~(1 << fl);
-            }
-        }
+        return next == &control->block_null;
     }
+
+    return 0;
 }
 
-/* Insert a free block into the free block list. */
-static void
-insert_free_block(control_t *control, block_header_t *block, int fl, int sl)
+/* Put a free block at the head of a list, whose bits stay as they are. */
+static inline void
+list_block_insert(control_t *control, block_header_t *block, uint32_t list)
 {
-    block_header_t *current = control->blocks[fl][sl];
+    block_header_t *current = control->blocks[list];
     tlsf_assert(current && "free list cannot have a null entry");
-    tlsf_assert(block && "cannot insert a null entry into the free list");
     block->next_free = current;
     block->prev_free = &control->block_null;
     current->prev_free = block;
 
-    tlsf_assert((block_to_ptr(block) == align_ptr(block_to_ptr(block), ALIGN_SIZE)) &&
+    tlsf_assert((tlsf_cast(tlsfptr_t, block_to_ptr(block)) % ALIGN_SIZE) == 0 &&
       "block not aligned properly");
-    /* Insert the new block at the head of the list, and mark the first- and
-     * second-level bitmaps appropriately. */
-    control->blocks[fl][sl] = block;
-    control->fl_bitmap |= (1 << fl);
-    control->sl_bitmap[fl] |= (1 << sl);
+    control->blocks[list] = block;
+}
+
+/* Remove a free block from the free list.*/
+static void
+remove_free_block(control_t *control, block_header_t *block, uint32_t list)
+{
+    if (list_block_remove(control, block, list)) {
+        list_bits_clear(control, list);
+    }
+}
+
+/* Insert a given block into the free list, the last step after list_block_remove() took one out of the list removed
+ * and left it empty or not: when both are the same list, as when a small block is split off a large one or joined to
+ * it, its bits don't change. */
+static inline void
+block_insert_after(control_t *control, block_header_t *block, uint32_t removed, int emptied)
+{
+    const uint32_t list = mapping_insert(block_size(block));
+
+    list_block_insert(control, block, list);
+
+    if (list != removed) {
+        if (emptied) {
+            list_bits_clear(control, removed);
+        }
+
+        list_bits_set(control, list);
+    }
 }
 
 /* Remove a given block from the free list. */
 static void
 block_remove(control_t *control, block_header_t *block)
 {
-    int fl, sl;
-    mapping_insert(block_size(block), &fl, &sl);
-    remove_free_block(control, block, fl, sl);
+    remove_free_block(control, block, mapping_insert(block_size(block)));
 }
 
 /* Insert a given block into the free list. */
 static void
 block_insert(control_t *control, block_header_t *block)
 {
-    int fl, sl;
-    mapping_insert(block_size(block), &fl, &sl);
-    insert_free_block(control, block, fl, sl);
+    const uint32_t list = mapping_insert(block_size(block));
+
+    list_block_insert(control, block, list);
+    list_bits_set(control, list);
 }
 
 static int
@@ -693,21 +583,6 @@ block_absorb(block_header_t *prev, block_header_t *block)
     prev->size += block_size(block) + block_header_overhead;
     block_link_next(prev);
     return prev;
-}
-
-/* Merge a just-freed block with an adjacent previous free block. */
-static block_header_t *
-block_merge_prev(control_t *control, block_header_t *block)
-{
-    if (block_is_prev_free(block)) {
-        block_header_t *prev = block_prev(block);
-        tlsf_assert(prev && "prev physical block can't be null");
-        tlsf_assert(block_is_free(prev) && "prev block is not free though marked as such");
-        block_remove(control, prev);
-        block = block_absorb(prev, block);
-    }
-
-    return block;
 }
 
 /* Merge a just-freed block with an adjacent free block. */
@@ -773,29 +648,40 @@ block_trim_free_leading(control_t *control, block_header_t *block, size_t size)
     return remaining_block;
 }
 
-static block_header_t *
-block_locate_free(control_t *control, size_t size)
+/* The first block of the first list whose blocks all hold size, still in its list, and that list; NULL when there is
+ * none. */
+static inline block_header_t *
+block_search(control_t *control, size_t size, uint32_t *list)
 {
-    int fl = 0, sl = 0;
     block_header_t *block = NULL;
 
     if (size) {
-        mapping_search(size, &fl, &sl);
+        *list = mapping_search(size);
 
         /* mapping_search can futz with the size, so for excessively
-         * large sizes it can sometimes wind up with indices that are
+         * large sizes it can sometimes wind up with an index that is
          * off the end of the block array. So, we protect against that
-         * here, since this is the only callsite of mapping_search. Note
-         * that we don't need to check sl, since it comes from a modulo
-         * operation that guarantees it's always in range. */
-        if (fl < FL_INDEX_COUNT) {
-            block = search_suitable_block(control, &fl, &sl);
+         * here, since this is the only callsite of mapping_search. */
+        if (*list < FL_INDEX_COUNT * SL_INDEX_COUNT) {
+            block = search_suitable_block(control, list);
         }
     }
 
     if (block) {
         tlsf_assert(block_size(block) >= size);
-        remove_free_block(control, block, fl, sl);
+    }
+
+    return block;
+}
+
+static block_header_t *
+block_locate_free(control_t *control, size_t size)
+{
+    uint32_t list = 0;
+    block_header_t *block = block_search(control, size, &list);
+
+    if (block) {
+        remove_free_block(control, block, list);
     }
 
     return block;
@@ -831,7 +717,7 @@ control_construct(control_t *control)
         control->sl_bitmap[i] = 0;
 
         for (j = 0; j < SL_INDEX_COUNT; ++j) {
-            control->blocks[i][j] = &control->block_null;
+            control->blocks[i * SL_INDEX_COUNT + j] = &control->block_null;
         }
     }
 }
@@ -876,10 +762,11 @@ tlsf_check(tlsf_t tlsf)
     /* Check that the free lists and bitmaps are accurate. */
     for (i = 0; i < FL_INDEX_COUNT; ++i) {
         for (j = 0; j < SL_INDEX_COUNT; ++j) {
-            const int fl_map = control->fl_bitmap & (1 << i);
-            const int sl_list = control->sl_bitmap[i];
-            const int sl_map = sl_list & (1 << j);
-            const block_header_t *block = control->blocks[i][j];
+            const uint32_t fl_map = control->fl_bitmap & _bit[i];
+            const uint32_t sl_list = control->sl_bitmap[i];
+            const uint32_t sl_map = sl_list & _bit[j];
+            const uint32_t list = i * SL_INDEX_COUNT + j;
+            const block_header_t *block = control->blocks[list];
 
             /* Check that first- and second-level lists agree. */
             if (!fl_map) {
@@ -896,15 +783,13 @@ tlsf_check(tlsf_t tlsf)
             tlsf_insist(block != &control->block_null && "block should not be null");
 
             while (block != &control->block_null) {
-                int fli, sli;
                 tlsf_insist(block_is_free(block) && "block should be free");
                 tlsf_insist(!block_is_prev_free(block) && "blocks should have coalesced");
                 tlsf_insist(!block_is_free(block_next(block)) && "blocks should have coalesced");
                 tlsf_insist(block_is_prev_free(block_next(block)) && "block should be free");
                 tlsf_insist((block_size(block) >= block_size_min) && "block not minimum size");
 
-                mapping_insert(block_size(block), &fli, &sli);
-                tlsf_insist((fli == i) && (sli == j) && "block size indexed in wrong list");
+                tlsf_insist((mapping_insert(block_size(block)) == list) && "block size indexed in wrong list");
                 block = block->next_free;
             }
         }
@@ -1054,57 +939,20 @@ tlsf_pool_remove(tlsf_t tlsf, tlsf_pool_t pool)
     control_t *control = tlsf_cast(control_t *, tlsf);
     block_header_t *block = offset_to_block(pool, -(int)block_header_overhead);
 
-    int fl = 0, sl = 0;
-
     tlsf_assert(block_is_free(block) && "block should be free");
     tlsf_assert(!block_is_free(block_next(block)) && "next block should not be free");
     tlsf_assert(block_size(block_next(block)) == 0 && "next block size should be zero");
 
-    mapping_insert(block_size(block), &fl, &sl);
-    remove_free_block(control, block, fl, sl);
+    block_remove(control, block);
 }
 
 /*
  * TLSF main interface.
  */
 
-#if _DEBUG
-int test_ffs_fls()
-{
-    /* Verify ffs/fls work properly. */
-    int rv = 0;
-    rv += (tlsf_ffs(0) == -1) ? 0 : 0x1;
-    rv += (tlsf_fls(0) == -1) ? 0 : 0x2;
-    rv += (tlsf_ffs(1) == 0) ? 0 : 0x4;
-    rv += (tlsf_fls(1) == 0) ? 0 : 0x8;
-    rv += (tlsf_ffs(0x80000000) == 31) ? 0 : 0x10;
-    rv += (tlsf_ffs(0x80008000) == 15) ? 0 : 0x20;
-    rv += (tlsf_fls(0x80000008) == 31) ? 0 : 0x40;
-    rv += (tlsf_fls(0x7FFFFFFF) == 30) ? 0 : 0x80;
-
-#if defined (TLSF_64BIT)
-    rv += (tlsf_fls_sizet(0x80000000) == 31) ? 0 : 0x100;
-    rv += (tlsf_fls_sizet(0x100000000) == 32) ? 0 : 0x200;
-    rv += (tlsf_fls_sizet(0xffffffffffffffff) == 63) ? 0 : 0x400;
-#endif
-
-    if (rv) {
-        /* printf("test_ffs_fls: %x ffs/fls tests failed.\n", rv); */
-    }
-
-    return rv;
-}
-#endif
-
 tlsf_t
 tlsf_create(void *mem)
 {
-#if _DEBUG
-    if (test_ffs_fls()) {
-        return 0;
-    }
-#endif
-
     if (((tlsfptr_t)mem % ALIGN_SIZE) != 0) {
         /* printf("tlsf_create: Memory must be aligned to %u bytes.\n", */
         /*      (uint32_t)ALIGN_SIZE); */
@@ -1142,8 +990,36 @@ tlsf_malloc(tlsf_t tlsf, size_t size)
 {
     control_t *control = tlsf_cast(control_t *, tlsf);
     const size_t adjust = adjust_request_size(size, ALIGN_SIZE);
-    block_header_t *block = block_locate_free(control, adjust);
-    return block_prepare_used(control, block, adjust);
+    uint32_t list = 0;
+    block_header_t *block = block_search(control, adjust, &list);
+
+    if (!block) {
+        return 0;
+    }
+
+    /* What block_locate_free and block_prepare_used do, each field written once (#930). */
+    const int emptied = list_block_remove(control, block, list);
+    const size_t left = block_size(block) - adjust;
+
+    if (left >= sizeof(block_header_t)) {
+        /* The rest is a free block between this one, now used, and the next, which already has a free one before it. */
+        block_header_t *remaining =
+          offset_to_block(block_to_ptr(block), adjust - block_header_overhead);
+
+        remaining->prev_phys_block = block;
+        remaining->size = (left - block_header_overhead) | block_header_free_bit;
+        block_link_next(remaining);
+        block->size = adjust | (block->size & block_header_prev_free_bit);
+        block_insert_after(control, remaining, list, emptied);
+    } else {
+        if (emptied) {
+            list_bits_clear(control, list);
+        }
+
+        block_mark_as_used(block);
+    }
+
+    return block_to_ptr(block);
 }
 
 void *
@@ -1209,10 +1085,34 @@ tlsf_free(tlsf_t tlsf, void *ptr)
         control_t *control = tlsf_cast(control_t *, tlsf);
         block_header_t *block = block_from_ptr(ptr);
         tlsf_assert(!block_is_free(block) && "block already marked as free");
-        block_mark_as_free(block);
-        block = block_merge_prev(control, block);
-        block = block_merge_next(control, block);
-        block_insert(control, block);
+
+        /* What block_mark_as_free, block_merge_prev and block_merge_next do, each field written once (#930). */
+        block_header_t *next = block_next(block);
+        size_t size = block_size(block);
+        uint32_t removed = FL_INDEX_COUNT * SL_INDEX_COUNT; /* No list */
+        int emptied = 0;
+
+        if (block_is_prev_free(block)) {
+            block = block_prev(block);
+            tlsf_assert(block && "prev physical block can't be null");
+            tlsf_assert(block_is_free(block) && "prev block is not free though marked as such");
+            block_remove(control, block);
+            size += block_size(block) + block_header_overhead;
+        }
+
+        if (block_is_free(next)) {
+            const size_t next_size = block_size(next);
+
+            removed = mapping_insert(next_size);
+            emptied = list_block_remove(control, next, removed);
+            size += next_size + block_header_overhead;
+            next = block_next(next);
+        }
+
+        block->size = size | block_header_free_bit | (block->size & block_header_prev_free_bit);
+        next->prev_phys_block = block;
+        block_set_prev_free(next);
+        block_insert_after(control, block, removed, emptied);
     }
 }
 

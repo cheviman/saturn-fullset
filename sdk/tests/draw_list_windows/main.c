@@ -2,12 +2,13 @@
  *    Name:         main.c
  *    Description:  The draw_list windows test's program (#572). Every frame, in DRAW_LIST_MODE_REFUSE: opens
  *                  scene.h's first window over the preamble's, adds its sprites (one past its far limit), tries a
- *                  sprite and a window that must be refused, opens the second window, adds its sprites, and fills
+ *                  sprite, a line and a window that must be refused, opens the second window, adds its sprites, and fills
  *                  the list until it refuses; then leaves the calls' results in VDP1 VRAM. draw_list_windows.py
  *                  reads the tables, the results and the frame.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.1.1: a refused shape, #929);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -115,11 +116,20 @@ _frame(void)
 
 	_window_sprites_add(0, &mask, &bit);
 
-	// Refused: a vertex past 1023, and a clip past the system clip.
+	// Refused: a vertex past 1023, a sprite's and a line's, and a clip past the system clip.
 	{
 		const draw_list_sprite_t bad = _sprite_make(SCENE_BAD_X, 0, 0);
 
 		if (draw_list_sprite_add(&bad, SCENE_BAD_DEPTH)) {
+			mask |= (uint16_t)(1U << bit);
+		}
+		bit++;
+
+		draw_list_shape_t bad_line = { .kind = DRAW_LIST_SHAPE_LINE };
+
+		bad_line.points[1].x = SCENE_BAD_X;
+
+		if (draw_list_shape_add(&bad_line, SCENE_BAD_DEPTH)) {
 			mask |= (uint16_t)(1U << bit);
 		}
 		bit++;

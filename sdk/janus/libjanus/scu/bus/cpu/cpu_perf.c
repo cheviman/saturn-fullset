@@ -1,9 +1,10 @@
 /**
  *    Name:         cpu_perf.c
  *    Description:  Time counters for either SH-2 on its own FRT (#114): see cpu/perf.h.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      23-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.2.1: one interrupt mask a count, #931),
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,7 +16,6 @@
 #include <cpu/cache.h>
 #include <cpu/dual.h>
 #include <cpu/frt.h>
-#include <cpu/intc.h>
 #include <cpu/map.h>
 #include <cpu/perf.h>
 
@@ -73,33 +73,44 @@ cpu_perf_counting(void)
 	return (cpu_frt_ovi_get() == wrap);
 }
 
+// FRC's two bytes, through TEMP (cpu/frt.h): only for a caller that already has the interrupts masked.
+static inline uint16_t __always_inline
+_frc_read(volatile cpu_ioregs_t *cpu_ioregs)
+{
+	const uint16_t high = cpu_ioregs->frch;
+	const uint16_t low = cpu_ioregs->frcl;
+
+	return (uint16_t)((high << 8) | low);
+}
+
 // The wraps and FRC as one read gives them, which cpu_perf_count_get puts together in 32 bits and
 // __cpu_perf_count_wide_get in 48.
+// One mask over both: cpu_frt_count_get would take its own inside this one, and what the counter costs is in every
+// interval it times (#931).
+//ok, 21-12-2026
 static inline void __always_inline
 _count_read(uint32_t *wraps_out, uint16_t *count_out)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-	// At mask 15 the OVI can't run between reading the wraps and reading FRC.
-	const uint8_t sr_mask = cpu_intc_mask_get();
-
-	cpu_intc_mask_set(15);
-
 	const cpu_which_t which = cpu_dual_executor_get();
 
+	// At mask 15 the OVI can't run between reading the wraps and reading FRC, nor a handler that reads FRC between
+	// its two bytes.
+	const uint32_t i_bits = __cpu_frt_temp_lock();
+
 	uint32_t wraps = _wraps[which];
-	uint16_t count = cpu_frt_count_get();
+	uint16_t count = _frc_read(cpu_ioregs);
 
 	// A wrap whose OVI has not run yet (this CPU was at mask 15, here or before) is in FRC but not in
 	// the wraps: OVF says so. FRC is read again after seeing the flag, since the first read may have
 	// been the H'FFFF before it. The flag is left set: the OVI handler clears it when it counts the wrap, and until
 	// then every read adds the same one.
 	if ((cpu_ioregs->ftcsr & FTCSR_OVF) != 0) {
-		count = cpu_frt_count_get();
+		count = _frc_read(cpu_ioregs);
 		wraps++;
 	}
 
-	cpu_intc_mask_set(sr_mask);
+	__cpu_frt_temp_unlock(i_bits);
 
 	*wraps_out = wraps;
 	*count_out = count;

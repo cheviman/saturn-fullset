@@ -1,8 +1,8 @@
 /**
  *    Name:         bcl_lz4.c
  *    Description:  bcl_lz4_decompress: an LZ4 block (lz4_Block_format.md, no frame) into memory, with LZ4
- *                  1.10.0's own decoder (lz4/lz4.c, BSD-2-Clause) as it is; and bcl_lz4_decompress_service, the
- *                  same with a call every few kilobytes, through the decoder's one alteration.
+ *                  1.10.0's own decoder (lz4/lz4.c, BSD-2-Clause), with its LZ4_memcpy for the SH-2 (lz4_copy.h, #942);
+ *                  and bcl_lz4_decompress_service, the same with a call every few kilobytes (#34).
  *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     21-12-2026 (0.2.0: bcl_lz4_decompress_service, for fs_load(), #34); 29-11-2026

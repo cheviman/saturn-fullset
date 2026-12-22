@@ -5,6 +5,7 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -62,7 +63,7 @@
  * x and y (render_near_level_set), 256 at the default level, or twice that
  * where the mode's dots are half as wide or as tall (#111), so a floor four
  * units from the eye's axis would already be past them. What is left, three
- * to nine corners, goes out as a fan of quads from its first corner. A face
+ * to nine corners of a flat face, goes out as a fan of quads from its first. A face
  * entirely in front with a corner past those coordinates, close to the eye
  * and off to the side, is cut the same way, the near plane leaving it whole
  * (#142) */
@@ -89,6 +90,20 @@
 #define VDP1_VERTEX_BIAS   (VDP1_VERTEX_MAX + 1)
 #define VDP1_VERTEX_MASK   ((2 * VDP1_VERTEX_BIAS) - 1)
 
+/* OUTCODE_OFF's dots past a side of the screen (render.h, #928). A face whose
+ * corners are all that far past the same side is dropped before the cut, whose
+ * quads would all be: the cut makes a corner between two others, so past the
+ * side as they are but for its rounding, one of fix16's steps a coordinate a
+ * plane (under a tenth of a dot at the near plane, 512 dots a unit at most),
+ * and the projection's, a quotient's step times the coordinate (half a dot at
+ * 32768 units), and a screen point is floored to a whole dot. That is under two
+ * dots, so the list is the same with the test and without it */
+#define OFF_MARGIN         3
+
+/* Under this distance to the screen, in raw fix16, its slopes can be past
+ * fix16's 32768: no point before the near plane is told off then */
+#define OFF_DISTANCE_MIN   (VDP1_VERTEX_MAX + 1)
+
 /* The orthographic guard planes' G / s is the fix16 quotient (G << 32) / s
  * of the CPU's divider, past int32_t when s, as its raw fix16, is 2 G or
  * less: there no point fix16 holds projects past G (|s x| < 2 G / 65536 *
@@ -98,16 +113,23 @@
 /* The planes in the order the face is cut by them; the projection of the
  * test (sdk/tests/projection.py, view_planes) cuts in the same order, so its
  * corners come out in the same order */
-#define CLIP_PLANE_NEAR    0
-#define CLIP_PLANE_X_MAX   1 /* x <= k w */
-#define CLIP_PLANE_X_MIN   2 /* x >= -k w */
-#define CLIP_PLANE_Y_MAX   3 /* y <= k w */
-#define CLIP_PLANE_Y_MIN   4 /* y >= -k w */
-#define CLIP_PLANE_COUNT   5
+#define CLIP_GUARD_X_MAX   (1U << 3) /* x <= k w */
+#define CLIP_GUARD_X_MIN   (1U << 2) /* x >= -k w */
+#define CLIP_GUARD_Y_MAX   (1U << 1) /* y <= k w */
+#define CLIP_GUARD_Y_MIN   (1U << 0) /* y >= -k w */
+
+/* render->guard_reach when no point fix16 holds reaches the guard planes: a
+ * guard of theirs is never 0, G over 32768 at least */
+#define CLIP_GUARD_NONE    0
 
 #define POLYGON_CORNERS    4
-/* Each plane adds at most one corner to a convex polygon */
-#define CLIP_CORNERS_MAX   (POLYGON_CORNERS + CLIP_PLANE_COUNT)
+/* The corners a cut can make. A flat face crosses each of the five planes
+ * twice at most, 10; one whose corners aren't in one plane, more: 20 at most
+ * in 120 million faces at random (#962) */
+#define CLIP_MADE_MAX      24
+/* Two corners made leave out one or more, so a plane adds half of what it makes
+ * at most */
+#define CLIP_CORNERS_MAX   (POLYGON_CORNERS + (CLIP_MADE_MAX / 2))
 
 /* CMDCTRL bits 11-8, a scaled sprite's zoom point, 0 when it is given by two
  * vertices: the number of the column it is at (1 left, 2 centre, 3 right)
@@ -120,8 +142,8 @@
 #define ZOOM_NEAR_END          1
 #define ZOOM_CENTER            2
 
-/* What _pipeline_polygon_orient did to a face, as the corner each vertex it
- * sends holds: vertex k is corner k ^ turn. A-B and D-C swapped is k ^ 1, A-D
+/* What _face_turn does to a face, as the corner each vertex it sends holds:
+ * vertex k is corner k ^ turn. A-B and D-C swapped is k ^ 1, A-D
  * and B-C k ^ 3, and both, one after the other, k ^ 2 (#143) */
 #define ORIENT_TURN_NONE   0
 #define ORIENT_TURN_LR     1
@@ -183,29 +205,42 @@ static void _view_matrix_calculate(const fix16_mat43_t *world_matrix,
 static void _view_matrix_halve(fix16_mat43_t *view_matrix,
     display_halved_t halved);
 
+static uint32_t _faces_modes_get(void);
 static uint32_t _points_xform(const faces_t *faces);
-static inline bool _face_run(pipeline_t *pipeline, uint32_t i,
-    const faces_t *faces, split_face_t *record);
-static inline bool _face_defer(split_face_t *record, uint32_t i);
-static inline void _faces_master(pipeline_t *pipeline, const faces_t *faces,
-    uint32_t first, uint32_t end);
+static inline bool _face_run(pipeline_t *pipeline, const faces_t *faces,
+    uint32_t modes, const polygon_t *polygon, const attribute_t *attribute,
+    split_face_t *record);
+static inline uint32_t _words_read(const void *words);
+static inline void _words_write(void *words, uint32_t pair);
+static inline bool _face_defer(const faces_t *faces, const polygon_t *polygon,
+    split_face_t *record);
+static void _faces_master(pipeline_t *pipeline, const faces_t *faces,
+    uint32_t first, uint32_t end) __noinline;
 static void _faces_join(pipeline_t *pipeline, const faces_t *faces);
+static inline void _points_project(const points_job_t *job, bool perspective);
+static inline fix16_t _row_point_transform(const fix16_t **row,
+    const fix16_t **point, int32_t at, int32_t next, bool again);
+static void _point_past(const points_job_t *job, const fix16_vec3_t *p,
+    int32_t x, int32_t y, int32_t list, screen_point_t *screen_point,
+    depth_value_t *depth_value) __noinline;
+static inline uint32_t _outcode_sides(int32_t x, int32_t y, int32_t clip_x,
+    int32_t clip_y);
+static inline fix16_t _off_reach_calculate(fix16_t slope, fix16_t w);
 static inline int32_t _job_depth_normalize(const points_job_t *job,
     fix16_t z);
 static inline int16_t _screen_coord_calculate(fix16_t depth_value,
     fix16_t coord);
+static inline int32_t _screen_coord_clamp(int32_t coord);
 
 static inline int32_t _depth_normalize(fix16_t z);
 static inline int32_t _sort_last_list(void);
 static int16_t _depth_min_calculate(const int16_t *z_values);
-static int16_t _depth_max_calculate(const int16_t *z_values);
-static int16_t _depth_center_calculate(const int16_t *z_values);
 
-static bool _pipeline_backface_cull_test(const pipeline_t *pipeline);
-static inline bool _pipeline_vertex_range_test(const pipeline_t *pipeline);
-static int32_t _pipeline_depth_calculate(const pipeline_t *pipeline,
-    int16_t min_depth_z,
-    int16_t max_depth_z);
+static inline bool _face_backface_cull_test(uint32_t a, uint32_t b, uint32_t c,
+    uint32_t d);
+static inline uint32_t _face_depth_calculate(sort_type_t sort_type,
+    uint32_t a, uint32_t b, uint32_t c, uint32_t d);
+static bool _vertex_range_test(const int16_vec2_t *screen_points);
 
 static const texture_pieces_t *_pipeline_pieces_get(
     const pipeline_t *pipeline, uint32_t polygon_index);
@@ -217,41 +252,41 @@ static void _subdivide_piece_emit(uint32_t polygon_index,
     const subdivide_point_t *upper, const subdivide_point_t *lower);
 
 static void _pipeline_near_clip(uint32_t polygon_index);
-static uint32_t _clip_corners_project(clip_corner_t *corners,
-    int16_vec2_t *screen_points, int16_t *z_values);
+static uint32_t _clip_corners_project(const clip_corner_t **corners,
+    clip_corner_t *made, int16_vec2_t *screen_points, int16_t *z_values);
 static bool _clip_backface_cull_test(const int16_vec2_t *screen_points,
     uint32_t count);
 static void _clip_fan_emit(uint32_t polygon_index,
-    const clip_corner_t *corners, const int16_vec2_t *screen_points,
+    const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
     const int16_t *z_values, uint32_t count);
 static void _clip_corners_load(uint32_t polygon_index,
     clip_corner_t *corners);
-static uint32_t _clip_corners_cut(clip_corner_t *corners, uint32_t count,
-    clip_corner_t *buffer);
-static fix16_t _clip_distance(uint32_t plane, const fix16_vec3_t *point,
-    bool perspective, fix16_t guard);
+static uint32_t _clip_corners_cut(const clip_corner_t **corners,
+    clip_corner_t *made);
+static uint32_t _clip_plane_cut(const clip_corner_t * const *in,
+    uint32_t count, const fix16_t *distances, const clip_corner_t **out,
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored);
+static inline uint32_t _clip_guards_past(const clip_corner_t * const *corners,
+    uint32_t count, bool perspective, fix16_t guard, fix16_t *reaches);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
-    fix16_t t, clip_corner_t *out);
+    fix16_t t, clip_corner_t *out, bool colored);
+static inline void _clip_corner_colors_lerp(const clip_corner_t *a,
+    const clip_corner_t *b, fix16_t t, clip_corner_t *out);
+static inline uint16_t _clip_corner_entry(const clip_corner_t *corner);
 static void _clip_piece_emit(uint32_t polygon_index,
-    const clip_corner_t *corners, const int16_vec2_t *screen_points,
+    const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
     const int16_t *z_values, const uint32_t *piece);
 
 static const int16_vec2_t *_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
     int16_vec2_t *box);
 static int16_t _zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size);
 
-static void _clip_flags_calculate(const int16_vec2_t *screen_point,
-    clip_flags_t *clip_flags, clip_flags_t *and_flags, clip_flags_t *or_flags);
-static inline void _clip_flags_lrtb_calculate(const int16_vec2_t screen_point,
-    int32_t clip_x, int32_t clip_y, clip_flags_t *clip_flag);
+static uint32_t _clip_flags_calculate(const int16_vec2_t *screen_points,
+    uint32_t *and_flags, uint32_t *or_flags);
 
-static void _screen_points_swap(int16_vec2_t *screen_points, uint32_t i,
-    uint32_t j);
-
-static uint32_t _pipeline_polygon_orient(pipeline_t *pipeline);
+static inline uint32_t _face_turn(uint32_t clip_flags);
+static inline uint32_t _face_turn_flips(uint32_t clip_flags);
 static inline bool _face_gouraud(const attribute_t *attribute);
-static void _pipeline_gouraud_turn(pipeline_t *pipeline,
-    const attribute_t *attribute, uint32_t turn);
 static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
 static uint16_t _gouraud_table_turn(const volatile uint16_t *table,
     uint32_t turn);
@@ -265,12 +300,10 @@ static void _cmdts_end_update(void) __noinline;
 #ifdef DEBUG
 static void _cmdts_limit_overrun(uint32_t count) __noreturn;
 #endif /* DEBUG */
-static inline void _cmdts_room_check(void);
-static vdp1_cmdt_t *_cmdts_alloc(void);
+static inline vdp1_cmdt_t *_cmdts_alloc(void);
 static void _cmdts_reset(void);
-static inline void _cmdt_byte_dots_check(const vdp1_cmdt_t *cmdt);
-static void _cmdt_process(const pipeline_t *pipeline,
-    const texture_t *piece_texture, vdp1_cmdt_t *cmdt);
+static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
+    uint32_t color);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
 
 static void _cpu_divu_ovfi_handler(void);
@@ -281,7 +314,6 @@ __render_init(void)
     workarea_mic3d_t * const workarea = __state.workarea;
     render_t * const render = __state.render;
 
-    render->z_values_pool = (void *)workarea->z_values;
     render->screen_points_pool = (void *)workarea->screen_points;
     render->depth_values_pool = (void *)workarea->depth_values;
     render->cmdts_pool = (void *)workarea->cmdts;
@@ -547,34 +579,31 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     _display_check();
 
+    /* A face goes to the sort without this test of its own (sort.h) */
+    assert(__state.sort->sort_lists_pool != NULL);
+
     render->mesh = mesh;
     render->world_matrix = world_matrix;
 
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
-    __light_transform(&faces.processor);
+    __light_transform();
 
     /* Flat lighting and the depth cue (#574): what a mesh's faces share is
      * worked out once, before _points_xform takes the master's divider */
-    faces.shaded = __shade_enabled();
-
-    if (faces.shaded) {
+    if (__shade_enabled()) {
         __shade_mesh_begin();
     }
 
-    /* Whether a face's side seen is read (one light's level, #580) */
-    faces.sided = faces.shaded && __shade_side_wanted();
-
-    faces.subdivide =
-        (render->subdivide_distance != RENDER_SUBDIVIDE_NEVER);
-
-    /* The faces' tables are the lights' own, one a face (light.c) */
-    faces.lit = __light_enabled();
+    faces.modes = _faces_modes_get();
 
     faces.polygons = mesh->polygons;
     faces.attributes = mesh->attributes;
-    faces.z_values = render->z_values_pool;
+    faces.depth_values = render->depth_values_pool;
     faces.screen_points = render->screen_points_pool;
+    faces.colors = __state.light->colors_pool;
+    faces.textures = tlist_get();
+    faces.gst_slot_base = __state.gst->slot_base;
 
     /* The slave's part of the faces, if any, is the mesh's last faces: the
      * master works out the first ones meanwhile and then joins the slave's
@@ -586,6 +615,44 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     if (master_end < mesh->polygons_count) {
         _faces_join(pipeline, &faces);
     }
+}
+
+/* What a mesh's faces go through besides the mesh's own attributes (slave.h) */
+static uint32_t
+_faces_modes_get(void)
+{
+    const render_t * const render = __state.render;
+
+    uint32_t modes;
+    modes = 0;
+
+    if (__light_enabled()) {
+        modes |= FACES_LIT;
+    }
+
+    if (__light_flat_enabled()) {
+        modes |= FACES_FLAT;
+    }
+
+    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
+        modes |= FACES_CUED;
+    }
+
+    if (__shade_side_wanted()) {
+        modes |= FACES_SIDED;
+    }
+
+    if (render->subdivide_distance != RENDER_SUBDIVIDE_NEVER) {
+        modes |= FACES_SUBDIVIDE;
+    }
+
+#ifdef DEBUG
+    if (render->display.byte_dots) {
+        modes |= FACES_BYTE_DOTS;
+    }
+#endif /* DEBUG */
+
+    return modes;
 }
 
 void
@@ -611,11 +678,9 @@ render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
         return;
     }
 
-    _cmdts_room_check();
-
     vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
 
-    _cmdt_byte_dots_check(cmdt);
+    _byte_dots_check(cmdt->cmd_ctrl, cmdt->cmd_pmod, cmdt->cmd_colr);
 
     /* Copy command table. Compiler will probably stick a memcpy() here */
     *to_cmdt = *cmdt;
@@ -652,22 +717,20 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
     int16_vec2_t box[POLYGON_CORNERS];
     const int16_vec2_t * const corners = _cmdt_corners_get(cmdt, box);
 
-    clip_flags_t clip_flags[4];
-    clip_flags_t and_flags;
-    clip_flags_t or_flags;
+    uint32_t and_flags;
+    uint32_t or_flags;
 
-    _clip_flags_calculate(corners, clip_flags, &and_flags, &or_flags);
+    const uint32_t clip_flags =
+        _clip_flags_calculate(corners, &and_flags, &or_flags);
 
     /* Cull if what the command draws is entirely off screen */
     if (and_flags != CLIP_FLAGS_NONE) {
         return;
     }
 
-    _cmdts_room_check();
-
     vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
 
-    _cmdt_byte_dots_check(cmdt);
+    _byte_dots_check(cmdt->cmd_ctrl, cmdt->cmd_pmod, cmdt->cmd_colr);
 
     /* Copy command table. Compiler will probably stick a memcpy() here */
     *to_cmdt = *cmdt;
@@ -683,43 +746,14 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
          * have no four vertices to swap, and the words of the ones they don't
          * have are whatever the program left there (#335).
          *
-         * What it does to the command, as _pipeline_polygon_orient's turn:
-         * vertex k goes out as the program's corner k ^ turn */
-        uint32_t turn = ORIENT_TURN_NONE;
+         * Vertex k goes out as the program's corner k ^ turn, as a face's */
+        const uint32_t turn = _face_turn(clip_flags);
 
-        if ((clip_flags[0] & CLIP_FLAGS_LR) != CLIP_FLAGS_NONE) {
-            /* B-|-A
-             * | | |
-             * C-|-D
-             *   |
-             *   | Outside
-             *
-             * Swap A & B
-             * Swap D & C */
-
-            _screen_points_swap(to_cmdt->cmd_vertices, 0, 1);
-            _screen_points_swap(to_cmdt->cmd_vertices, 2, 3);
-
-            to_cmdt->cmd_ctrl ^= VDP1_CMDT_CHAR_FLIP_H;
-
-            turn ^= ORIENT_TURN_LR;
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            to_cmdt->cmd_vertices[k] = cmdt->cmd_vertices[k ^ turn];
         }
 
-        if ((clip_flags[0] & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
-            /*   B---A Outside
-             * --|---|--
-             *   C---D
-             *
-             *   Swap A & D
-             *   Swap B & C */
-
-            _screen_points_swap(to_cmdt->cmd_vertices, 0, 3);
-            _screen_points_swap(to_cmdt->cmd_vertices, 1, 2);
-
-            to_cmdt->cmd_ctrl ^= VDP1_CMDT_CHAR_FLIP_V;
-
-            turn ^= ORIENT_TURN_TB;
-        }
+        to_cmdt->cmd_ctrl ^= _face_turn_flips(clip_flags);
 
         _cmdt_gouraud_turn(to_cmdt, turn);
     }
@@ -799,26 +833,6 @@ render_end(void)
     _render_reset();
 }
 
-void
-__render_single(const sort_single_t *single)
-{
-    render_t * const render = __state.render;
-    sort_t * const sort = __state.sort;
-
-    /* We can calculate the index (link) just from the element index of the
-     * single in the single pool because we always allocate command tables and
-     * singles linearly, from their respective pools.
-     *
-     * This implementation will be an issue should we implement the ability for
-     * users to insert their command tables into the sort */
-    const vdp1_link_t link = single - (sort->singles_pool + 1);
-
-    vdp1_cmdt_link_set(render->sort_cmdt, link + render->sort_link);
-
-    /* Point to the next command table */
-    render->sort_cmdt = &render->cmdts_pool[link];
-}
-
 static void
 _render_reset(void)
 {
@@ -884,6 +898,25 @@ _perspective_update(void)
     if (render->display.dots_shift != 0) {
         render->screen_distance *= 2;
     }
+
+    /* A point at w projects at d x / w, inside the guard while
+     * |x| <= (G / d) w: the slope G / d. Both ways have the same one, the
+     * points in view space having the mode's halved way halved
+     * (_view_matrix_calculate, #111) */
+    render->guard_slope = fix16_div(fix16_int32_from(CLIP_GUARD),
+        render->screen_distance);
+
+    if (render->screen_distance < OFF_DISTANCE_MIN) {
+        render->off_slope_x = 0;
+        render->off_slope_y = 0;
+
+        return;
+    }
+
+    render->off_slope_x = fix16_div(
+        fix16_int32_from(render->clip_x + OFF_MARGIN), render->screen_distance);
+    render->off_slope_y = fix16_div(
+        fix16_int32_from(render->clip_y + OFF_MARGIN), render->screen_distance);
 }
 
 static void
@@ -893,6 +926,12 @@ _orthographic_update(void)
 
     render->ortho_size = fix16_div(render->display.ortho_dividend,
         render->ortho_scale);
+
+    /* A point projects at s x, inside the guard while |x| <= G / s: the
+     * distance G / s from the eye's axis (#145) */
+    render->guard_reach = (render->ortho_size > ORTHO_SIZE_UNGUARDED)
+        ? fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size)
+        : CLIP_GUARD_NONE;
 }
 
 static void
@@ -1104,9 +1143,9 @@ _points_xform(const faces_t *faces)
     const uint32_t slave_count = count - master_count;
 
     cpu_cache_area_purge(&render->screen_points_pool[master_count],
-        slave_count * sizeof(int16_vec2_t));
-    cpu_cache_area_purge(&render->z_values_pool[master_count],
-        slave_count * sizeof(int16_t));
+        slave_count * sizeof(screen_point_t));
+    cpu_cache_area_purge(&render->depth_values_pool[master_count],
+        slave_count * sizeof(depth_value_t));
 
     if (job.lit) {
         cpu_cache_area_purge(&__state.light->colors_pool[master_count],
@@ -1116,212 +1155,319 @@ _points_xform(const faces_t *faces)
     return (faces_count - slave_faces);
 }
 
-/* Face i of the mesh, in the pipeline, from its corners to its command table
- * (#871): what render_mesh_xform did for each face, on whichever CPU runs it.
- * On the master (record NULL) it goes to the sort and the command tables as
- * it is worked out. On the slave nothing it writes is libmic3d's: the face
- * goes to record, for the master to join in face order, and a face whose
+/* A face of the mesh, polygon and attribute, from its corners to its command
+ * table (#871): what render_mesh_xform did for each face, on whichever CPU
+ * runs it. On the master (record NULL) it goes to the sort and the command
+ * tables as it is worked out. On the slave nothing it writes is libmic3d's: the
+ * face goes to record, for the master to join in face order, and a face whose
  * way writes what only the master may write (the near and guard planes' cut,
  * pieces, a table of libmic3d's own for a turned Gouraud face) is left to the
  * master whole (SPLIT_FACE_DEFER), as it was before it was looked at. Returns
- * whether record was written */
+ * whether record was written.
+ *
+ * What a corner is past is its point's outcode, so a face is tested for all of
+ * it by the OR of four words and their AND (#928): before, each face compared
+ * its corners' depths, then their coordinates with the VDP1's and then with
+ * each side of the screen, and went through the pipeline's memory in between.
+ *
+ * modes is faces', in line: a loop over a plain mesh's faces gives the bits it
+ * has already told aren't there, and the compiler leaves out what they ask */
 static inline bool __always_inline
-_face_run(pipeline_t *pipeline, uint32_t i, const faces_t *faces,
+_face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
+    const polygon_t *polygon, const attribute_t *attribute,
     split_face_t *record)
 {
     const bool on_slave = (record != NULL);
 
-    const int16_t * const z_values = faces->z_values;
-    const int16_vec2_t * const screen_points = faces->screen_points;
+    const depth_value_t * const depth_values = faces->depth_values;
+    const screen_point_t * const screen_points = faces->screen_points;
 
-    pipeline->polygon = faces->polygons[i];
+    const uint32_t index_a = polygon->indices.p0;
+    const uint32_t index_b = polygon->indices.p1;
+    const uint32_t index_c = polygon->indices.p2;
+    const uint32_t index_d = polygon->indices.p3;
 
-    pipeline->z_values[0] = z_values[pipeline->polygon.indices.p0];
-    pipeline->z_values[1] = z_values[pipeline->polygon.indices.p1];
-    pipeline->z_values[2] = z_values[pipeline->polygon.indices.p2];
-    pipeline->z_values[3] = z_values[pipeline->polygon.indices.p3];
+    const uint32_t depth_a = depth_values[index_a].raw;
+    const uint32_t depth_b = depth_values[index_b].raw;
+    const uint32_t depth_c = depth_values[index_c].raw;
+    const uint32_t depth_d = depth_values[index_d].raw;
 
-    const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
+    /* What any corner is past. None, as for most faces, answers every test
+     * there is of where the corners are */
+    const uint32_t any_past =
+        (uint16_t)(depth_a | depth_b | depth_c | depth_d);
 
-    /* A face with a corner before the near plane is cut there, before
-     * its back face test: a corner behind the eye has no screen point
-     * (#112) */
-    if (min_depth_z < 0) {
-        if (on_slave) {
-            return _face_defer(record, i);
+    if (__builtin_expect(any_past != OUTCODE_NONE, 0)) {
+        const uint32_t all_past = depth_a & depth_b & depth_c & depth_d;
+
+        /* A face with a corner before the near plane is cut there, before
+         * its back face test: a corner behind the eye has no screen point
+         * (#112). A face entirely in front with a corner past the coordinates
+         * the VDP1 takes is cut by the guard planes, as one across the near
+         * plane is: a corner held at the end of int16_t (_screen_coord_clamp)
+         * is not where the face puts it (#142). The orthographic camera's by
+         * its own guard planes (#145). The cut leaves nothing of a face wholly
+         * before the near plane, and nothing on the screen of one wholly off a
+         * side (OUTCODE_OFF) */
+        if ((any_past & OUTCODE_CUT) != 0) {
+            if ((all_past & (OUTCODE_NEAR | OUTCODE_OFF)) != 0) {
+                return false;
+            }
+
+            if (on_slave) {
+                return _face_defer(faces, polygon, record);
+            }
+
+            pipeline->polygon = *polygon;
+
+            _pipeline_near_clip(polygon - faces->polygons);
+
+            return false;
         }
 
-        _pipeline_near_clip(i);
-
-        return false;
-    }
-
-    pipeline->screen_points[0] = screen_points[pipeline->polygon.indices.p0];
-    pipeline->screen_points[1] = screen_points[pipeline->polygon.indices.p1];
-    pipeline->screen_points[2] = screen_points[pipeline->polygon.indices.p2];
-    pipeline->screen_points[3] = screen_points[pipeline->polygon.indices.p3];
-
-    /* A face entirely in front with a corner past the coordinates the
-     * VDP1 takes is cut by the guard planes, as one across the near plane
-     * is, before its back face test: a corner held at the end of int16_t
-     * (_screen_coord_calculate) is not where the face puts it (#142). The
-     * orthographic camera's by its own guard planes (#145) */
-    if (_pipeline_vertex_range_test(pipeline)) {
-        if (on_slave) {
-            return _face_defer(record, i);
+        /* Cull if the polygon is entirely off screen, which culls every piece
+         * of it too */
+        if ((all_past & OUTCODE_SIDES) != 0) {
+            return false;
         }
 
-        _pipeline_near_clip(i);
-
-        return false;
-    }
-
-    if (pipeline->polygon.flags.plane_type != PLANE_TYPE_DOUBLE) {
-        if ((_pipeline_backface_cull_test(pipeline))) {
+        /* Cull polygons past the far level. A face drawn as pieces (#147)
+         * isn't: the far level culls each on its own */
+        if (((any_past & OUTCODE_FAR) != 0) &&
+            ((modes & FACES_SUBDIVIDE) == 0)) {
             return false;
         }
     }
 
-    /* The side seen, for one light's level (#580): here, before
-     * _pipeline_polygon_orient's swaps turn the corners around */
-    if (faces->sided) {
-        pipeline->back_seen =
-            (pipeline->polygon.flags.plane_type == PLANE_TYPE_DOUBLE) &&
-            _pipeline_backface_cull_test(pipeline);
+    const uint32_t point_a = screen_points[index_a].raw;
+    const uint32_t point_b = screen_points[index_b].raw;
+    const uint32_t point_c = screen_points[index_c].raw;
+    const uint32_t point_d = screen_points[index_d].raw;
+
+    /* The side seen, for one light's level (#580), by the corners as the face
+     * has them, not as they are turned to go out */
+    bool back_seen;
+    back_seen = false;
+
+    if (polygon->flags.plane_type != PLANE_TYPE_DOUBLE) {
+        if (_face_backface_cull_test(point_a, point_b, point_c, point_d)) {
+            return false;
+        }
+    } else if ((modes & FACES_SIDED) != 0) {
+        back_seen =
+            _face_backface_cull_test(point_a, point_b, point_c, point_d);
     }
 
-    /* A face drawn as pieces (#147) is culled whole by its back, and by a
-     * side of the screen, which culls every piece of it too; the far
-     * level culls each on its own */
-    const texture_pieces_t * const pieces =
-        faces->subdivide ? _pipeline_pieces_get(pipeline, i) : NULL;
+    if ((modes & FACES_SUBDIVIDE) != 0) {
+        const uint32_t i = polygon - faces->polygons;
 
-    if (pieces != NULL) {
-        if (on_slave) {
-            return _face_defer(record, i);
-        }
+        pipeline->polygon = *polygon;
+        pipeline->back_seen = back_seen;
 
-        _clip_flags_calculate(pipeline->screen_points,
-            pipeline->clip_flags, &pipeline->and_flags,
-            &pipeline->or_flags);
+        const texture_pieces_t * const pieces =
+            _pipeline_pieces_get(pipeline, i);
 
-        if (pipeline->and_flags == CLIP_FLAGS_NONE) {
+        if (pieces != NULL) {
+            if (on_slave) {
+                return _face_defer(faces, polygon, record);
+            }
+
             _pipeline_subdivide(i, pieces);
+
+            return false;
         }
 
-        return false;
+        if ((any_past & OUTCODE_FAR) != 0) {
+            return false;
+        }
     }
 
-    const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
-
-    /* Cull polygons past the far level */
-    if (max_depth_z > _sort_last_list()) {
-        return false;
-    }
-
-    _clip_flags_calculate(pipeline->screen_points, pipeline->clip_flags,
-        &pipeline->and_flags, &pipeline->or_flags);
-
-    /* Cull if the polygon is entirely off screen */
-    if (pipeline->and_flags != CLIP_FLAGS_NONE) {
-        return false;
-    }
+    const uint32_t depth = _face_depth_calculate(polygon->flags.sort_type,
+        depth_a, depth_b, depth_c, depth_d);
 
     /* The command tables' room and the sort are the master's: the join
      * takes them for the slave's faces, in the same order */
-    if (!on_slave) {
-        _cmdts_room_check();
-    }
+    vdp1_cmdt_t * const cmdt = on_slave ? &record->cmdt : _cmdts_alloc();
 
-    const int32_t depth =
-        _pipeline_depth_calculate(pipeline, min_depth_z, max_depth_z);
+    /* The attribute's words two at a time: CMDCTRL over CMDPMOD, and CMDCOLR
+     * over the texture's slot */
+    uint32_t control_mode = _words_read(&attribute->control);
 
-    if (!on_slave) {
-        __sort_insert(depth);
-    }
-
-    const attribute_t * const attribute = &faces->attributes[i];
-
-    pipeline->attribute = *attribute;
-
+    uint32_t shading_slot = faces->gst_slot_base + attribute->shading_slot;
     uint32_t turn = ORIENT_TURN_NONE;
 
-    if (pipeline->or_flags == CLIP_FLAGS_NONE) {
+    /* The corners before the sort, which leaves their registers to it */
+    if (__builtin_expect((any_past & OUTCODE_SIDES) == 0, 1)) {
         /* If no clip flags are set, disable pre-clipping. This
          * should help with performance */
-        pipeline->attribute.draw_mode.pre_clipping_disable = true;
+        control_mode |= PMOD_PRE_CLIPPING_DISABLE;
+
+        cmdt->cmd_vertices[0] = ((screen_point_t){ .raw = point_a }).point;
+        cmdt->cmd_vertices[1] = ((screen_point_t){ .raw = point_b }).point;
+        cmdt->cmd_vertices[2] = ((screen_point_t){ .raw = point_c }).point;
+        cmdt->cmd_vertices[3] = ((screen_point_t){ .raw = point_d }).point;
     } else {
-        turn = _pipeline_polygon_orient(pipeline);
+        /* Vertex k is corner k ^ turn, so corner k is vertex k ^ turn */
+        turn = _face_turn(depth_a);
+        control_mode ^= _face_turn_flips(depth_a) << 16;
+
+        cmdt->cmd_vertices[turn] = ((screen_point_t){ .raw = point_a }).point;
+        cmdt->cmd_vertices[1 ^ turn] = ((screen_point_t){ .raw = point_b }).point;
+        cmdt->cmd_vertices[2 ^ turn] = ((screen_point_t){ .raw = point_c }).point;
+        cmdt->cmd_vertices[3 ^ turn] = ((screen_point_t){ .raw = point_d }).point;
+
+        /* The VDP1 gives a Gouraud table's entry N to the vertex it is handed
+         * as N (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table 8.2): the
+         * flip bits a turn turns turn a sprite's character, not its table, and
+         * a polygon has none. An unlit Gouraud face's table is the program's,
+         * which other faces share, so a turned one gets a table of libmic3d's
+         * own, light_gst_set's, with the program's entries in the order its
+         * corners go out, as a cut face's quad does (#112). Without it each
+         * colour lands on another corner (#143). The depth cue gives the face
+         * its level's table instead (_face_gouraud). The pool is the
+         * master's */
+        if ((turn != ORIENT_TURN_NONE) &&
+            ((control_mode & PMOD_GOURAUD) != 0) &&
+            ((modes & (FACES_LIT | FACES_CUED)) == 0)) {
+            if (on_slave) {
+                return _face_defer(faces, polygon, record);
+            }
+
+            shading_slot = _gouraud_table_turn(
+                _gouraud_table_read(attribute->shading_slot), turn);
+        }
     }
 
-    if (on_slave) {
-        /* A turned unlit Gouraud face takes a table of light_gst_set's pool,
-         * which is the master's (_pipeline_gouraud_turn) */
-        if ((turn != ORIENT_TURN_NONE) && !faces->lit &&
-            _face_gouraud(attribute)) {
-            return _face_defer(record, i);
+    if (!on_slave) {
+        __sort_face_insert(depth);
+    }
+
+    uint32_t color_slot = _words_read(&attribute->palette_data);
+
+    if ((modes & (FACES_LIT | FACES_FLAT | FACES_CUED | FACES_BYTE_DOTS)) != 0) {
+        if ((modes & FACES_LIT) != 0) {
+            /* A lit face's table is of light_gst_set's pool: the slave keeps
+             * its entries, and the join takes the table */
+            rgb1555_t *colors;
+
+            if (on_slave) {
+                colors = record->colors;
+            } else {
+                const gst_slot_t gst_slot = __light_gst_alloc();
+
+                shading_slot = __light_shading_slot_calculate(gst_slot);
+                colors = __light_gst_get(gst_slot)->colors;
+            }
+
+            const rgb1555_t * const point_colors = faces->colors;
+
+            colors[turn] = point_colors[polygon->indices.p0];
+            colors[1 ^ turn] = point_colors[polygon->indices.p1];
+            colors[2 ^ turn] = point_colors[polygon->indices.p2];
+            colors[3 ^ turn] = point_colors[polygon->indices.p3];
         }
 
-        /* A lit face's table is the pool's too: the slave keeps its
-         * entries, and the join takes the table */
-        if (faces->lit) {
-            __light_polygon_colors(pipeline, record->colors);
-        } else {
-            faces->processor(pipeline);
+        if (((modes & FACES_FLAT) != 0) && !polygon->flags.use_texture &&
+            __shade_color_lit(color_slot >> 16)) {
+            /* A face with no texture has no slot of one to keep */
+            color_slot = __shade_face_color(color_slot >> 16,
+                polygon - faces->polygons, back_seen) << 16;
         }
-    } else {
-        faces->processor(pipeline);
 
-        _pipeline_gouraud_turn(pipeline, attribute, turn);
+        if ((modes & FACES_CUED) != 0) {
+            control_mode |= PMOD_GOURAUD;
+            shading_slot = __shade_face_slot(depth);
+        }
+
+#ifdef DEBUG
+        if ((modes & FACES_BYTE_DOTS) != 0) {
+            __display_byte_dots_check(control_mode, color_slot >> 16);
+        }
+#endif /* DEBUG */
     }
 
-    if (faces->shaded) {
-        __shade_face(pipeline, i, depth);
+    /* The words a command doesn't have stay as they were */
+    cmdt->cmd_ctrl = control_mode >> 16;
+    _words_write(&cmdt->cmd_pmod, (control_mode << 16) | (color_slot >> 16));
+
+    if (polygon->flags.use_texture) {
+        const texture_t * const texture =
+            &faces->textures[(uint16_t)color_slot];
+
+        cmdt->cmd_srca = texture->vram_index;
+        cmdt->cmd_size = texture->size;
     }
+
+    cmdt->cmd_grda = shading_slot;
 
     if (on_slave) {
-        _cmdt_process(pipeline, NULL, &record->cmdt);
-
         record->depth = depth;
-        record->face = i;
+        record->face = polygon - faces->polygons;
         record->flags =
-            (faces->lit ? SPLIT_FACE_LIT : 0) |
-            (pipeline->polygon.flags.use_texture ? SPLIT_FACE_TEXTURED : 0);
+            (((modes & FACES_LIT) != 0) ? SPLIT_FACE_LIT : 0) |
+            (polygon->flags.use_texture ? SPLIT_FACE_TEXTURED : 0);
 
         return true;
     }
 
-    vdp1_cmdt_t * const cmdt = _cmdts_alloc();
-
-    _cmdt_process(pipeline, __state.render->piece_texture, cmdt);
-
     return false;
 }
 
-/* The slave leaves face i to the master (#871) */
-static inline bool __always_inline
-_face_defer(split_face_t *record, uint32_t i)
+/* Two 16-bit words of a structure at once, the first in the upper half (the
+ * SH-2 is big-endian): words is on a 4-byte boundary, which the compiler can't
+ * tell from the word's own type */
+static inline uint32_t __always_inline
+_words_read(const void *words)
 {
-    record->face = i;
+    uint32_t pair;
+
+    __builtin_memcpy(&pair, __builtin_assume_aligned(words, sizeof(pair)),
+        sizeof(pair));
+
+    return pair;
+}
+
+static inline void __always_inline
+_words_write(void *words, uint32_t pair)
+{
+    __builtin_memcpy(__builtin_assume_aligned(words, sizeof(pair)), &pair,
+        sizeof(pair));
+}
+
+/* The slave leaves a face to the master (#871) */
+static inline bool __always_inline
+_face_defer(const faces_t *faces, const polygon_t *polygon,
+    split_face_t *record)
+{
+    record->face = polygon - faces->polygons;
     record->flags = SPLIT_FACE_DEFER;
 
     return true;
 }
 
-/* Faces first to end - 1 of the mesh, on the master. Inline, as the loop
- * was in render_mesh_xform before #871, and reading the mesh's pointers from
- * a copy of its own, not again through libmic3d's state for every face: a
- * called loop reading them face by face cost the master alone 3% more a
- * frame on the native (demo3d's 120 frames: 15.49 ms against 15.06 before
- * #871; inline with the copy, 15.30 ms) */
-static inline void __always_inline
+/* Faces first to end - 1 of the mesh, on the master. What a face reads of
+ * libmic3d's state is in faces, once a mesh: a loop that read it face by face
+ * cost the master alone 3% more a frame on the native (#871) */
+static void __noinline
 _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
     uint32_t end)
 {
-    const faces_t mesh_faces = *faces;
+    const polygon_t * const polygons_end = &faces->polygons[end];
 
-    for (uint32_t i = first; i < end; i++) {
-        (void)_face_run(pipeline, i, &mesh_faces, NULL);
+    const polygon_t *polygon = &faces->polygons[first];
+    const attribute_t *attribute = &faces->attributes[first];
+
+    const uint32_t modes = faces->modes;
+
+    if ((modes & ~FACES_BYTE_DOTS) == 0) {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            (void)_face_run(pipeline, faces, modes & FACES_BYTE_DOTS, polygon,
+                attribute, NULL);
+        }
+    } else {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            (void)_face_run(pipeline, faces, modes, polygon, attribute, NULL);
+        }
     }
 }
 
@@ -1332,19 +1478,35 @@ uint32_t
 __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
     split_face_t *records)
 {
-    const uint32_t end = job->faces_first + job->faces_count;
-    const faces_t mesh_faces = job->faces;
+    const faces_t * const faces = &job->faces;
 
-    uint32_t count;
-    count = 0;
+    const polygon_t *polygon = &faces->polygons[job->faces_first];
+    const attribute_t *attribute = &faces->attributes[job->faces_first];
 
-    for (uint32_t i = job->faces_first; i < end; i++) {
-        if (_face_run(pipeline, i, &mesh_faces, &records[count])) {
-            count++;
+    const polygon_t * const polygons_end = &polygon[job->faces_count];
+
+    split_face_t *record;
+    record = records;
+
+    const uint32_t modes = faces->modes;
+
+    if ((modes & ~FACES_BYTE_DOTS) == 0) {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            if (_face_run(pipeline, faces, modes & FACES_BYTE_DOTS, polygon,
+                    attribute, record)) {
+                record++;
+            }
+        }
+    } else {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            if (_face_run(pipeline, faces, modes, polygon, attribute,
+                    record)) {
+                record++;
+            }
         }
     }
 
-    return count;
+    return (record - records);
 }
 
 /* The slave's faces after the master's, in face order (#871): each goes
@@ -1352,7 +1514,7 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
  * check, the sort and the command table, and, lit, the table of the pool,
  * so the sort's lists, the command tables and the pool's tables are the ones
  * the master alone would have left. A command table takes the words
- * _cmdt_process writes and no others, so each of the pool's keeps what the
+ * _face_run writes and no others, so each of the pool's keeps what the
  * master alone would have kept in the rest. A face the slave left is worked
  * out here, in its place */
 static void
@@ -1372,11 +1534,9 @@ _faces_join(pipeline_t *pipeline, const faces_t *faces)
             continue;
         }
 
-        _cmdts_room_check();
+        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
         __sort_insert(record->depth);
-
-        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
         cmdt->cmd_ctrl = record->cmdt.cmd_ctrl;
         cmdt->cmd_pmod = record->cmdt.cmd_pmod;
@@ -1420,10 +1580,11 @@ __points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
     job->view_matrix = render->view_matrix;
     job->world_light_matrix = light->world_light_matrix;
     job->color_matrix = light->color_matrix;
+    job->lights_enabled_mask = light->enabled_mask;
     job->points = mesh->points;
     job->normals = mesh->normals;
     job->screen_points = render->screen_points_pool;
-    job->z_values = render->z_values_pool;
+    job->depth_values = render->depth_values_pool;
     job->colors = light->colors_pool;
     job->first = first;
     job->count = count;
@@ -1432,6 +1593,12 @@ __points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
     job->depth_scale = render->depth_scale;
     job->depth_offset = render->depth_offset;
     job->sort_scale = render->sort_scale;
+    job->clip_x = render->clip_x;
+    job->clip_y = render->clip_y;
+    job->sort_last = _sort_last_list();
+    job->near = render->near;
+    job->off_slope_x = render->off_slope_x;
+    job->off_slope_y = render->off_slope_y;
     job->camera_type = render->camera_type;
     job->lit = __light_enabled();
 }
@@ -1457,61 +1624,261 @@ __points_job_own(points_job_t *job)
 void
 __points_xform(const points_job_t *job)
 {
-    const fix16_mat43_t * const view_matrix = job->view_matrix;
-
-    const fix16_vec3_t * const points = job->points;
-    int16_vec2_t * const screen_points = job->screen_points;
-    int16_t * const z_values = job->z_values;
-    /* fix16_t * const depth_values = render->depth_values_pool; */
-
-    const uint32_t end = job->first + job->count;
-
     if (job->camera_type == CAMERA_TYPE_PERSPECTIVE) {
-        const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
-        const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
-        const fix16_vec3_t * const m2 = &view_matrix->rotation.row[2];
-
-        for (uint32_t i = job->first; i < end; i++) {
-            fix16_vec3_t p;
-
-            p.z = fix16_vec3_dot(m2, &points[i]) + view_matrix->translation.z;
-
-            cpu_divu_fix16_set(job->screen_distance, p.z);
-
-            p.x = fix16_vec3_dot(m0, &points[i]) + view_matrix->translation.x;
-            p.y = fix16_vec3_dot(m1, &points[i]) + view_matrix->translation.y;
-
-            const fix16_t depth_value = cpu_divu_quotient_get();
-
-            screen_points[i].x = _screen_coord_calculate( depth_value, p.x);
-            screen_points[i].y = _screen_coord_calculate(-depth_value, p.y);
-            z_values[i] = _job_depth_normalize(job, p.z);
-            /* depth_values[i] = depth_value; */
-        }
+        _points_project(job, true);
     } else if (job->camera_type == CAMERA_TYPE_ORTHOGRAPHIC) {
-        for (uint32_t i = job->first; i < end; i++) {
-            fix16_vec3_t p;
-            fix16_mat43_pos3_mul(view_matrix, &points[i], &p);
-
-            /* TODO: Combine screen_points and z_values pool */
-            /* As fix16_high_mul, but held at the end of int16_t past it, as
-             * the perspective camera's, so a corner far past the VDP1's
-             * coordinates can't wrap back inside them (#145) */
-            screen_points[i].x = _screen_coord_calculate( job->ortho_size, p.x);
-            screen_points[i].y = _screen_coord_calculate(-job->ortho_size, p.y);
-
-            z_values[i] = _job_depth_normalize(job, p.z);
-            /* depth_values[i] = depth_value; */
-        }
+        _points_project(job, false);
     }
 
     if (job->lit) {
-        for (uint32_t i = job->first; i < end; i++) {
-            job->colors[i].raw = __light_vertex_color(
-                job->world_light_matrix, job->color_matrix,
-                &job->normals[i]);
+        const fix16_vec3_t *normal = &job->normals[job->first];
+
+        rgb1555_t *color = &job->colors[job->first];
+
+        for (uint32_t left = job->count; left != 0; left--) {
+            color->raw = __light_vertex_color(job->world_light_matrix,
+                job->color_matrix, job->lights_enabled_mask, normal);
+
+            normal++;
+            color++;
         }
     }
+}
+
+/* The points' screen points and depths, with one camera or the other: with
+ * the perspective one x = (d / z) * x and y = -(d / z) * y, with the
+ * orthographic one x = s * x and y = -s * y (_point_xform).
+ *
+ * The matrix's rows and the point are walked by their dot products
+ * (_row_point_transform): the last row, the first and the second, so three of
+ * them leave the point at the next one and the row at the last again. The depth
+ * goes first, and the divider works out d / z while the CPU does x, y and the
+ * sort list: its 39 cycles (SH7604 hardware manual, section 10.3, p. 293) */
+static inline void __always_inline
+_points_project(const points_job_t *job, bool perspective)
+{
+    const fix16_t *row = &job->view_matrix->rotation.row[2].x;
+    const fix16_t *point = &job->points[job->first].x;
+
+    screen_point_t *screen_point = &job->screen_points[job->first];
+    depth_value_t *depth_value = &job->depth_values[job->first];
+
+    /* On the screen, a coordinate plus half the screen is no more than the
+     * whole of it as an unsigned number, one past int32_t's half too */
+    const uint32_t clip_x = job->clip_x;
+    const uint32_t clip_y = job->clip_y;
+    const uint32_t clip_width = 2 * clip_x;
+    const uint32_t clip_height = 2 * clip_y;
+    const uint32_t sort_last = job->sort_last;
+
+    uint32_t distance_high;
+    uint32_t distance_low;
+
+    cpu_divu_fix16_split(job->screen_distance, &distance_high, &distance_low);
+
+    for (uint32_t left = job->count; left != 0; left--) {
+        const fix16_t z = _row_point_transform(&row, &point, 2, 0, true);
+
+        if (perspective) {
+            cpu_divu_64_32_set(distance_high, distance_low, z);
+        }
+
+        const fix16_t x = _row_point_transform(&row, &point, 0, 1, true);
+        const fix16_t y = _row_point_transform(&row, &point, 1, 2, false);
+
+        const int32_t list = (int16_t)_job_depth_normalize(job, z);
+
+        const fix16_t scale =
+            perspective ? (fix16_t)cpu_divu_quotient_get() : job->ortho_size;
+
+        /* All 32 bits of MACH (_screen_coord_clamp) */
+        const int32_t screen_x = fix16_high_mul(scale, x);
+        const int32_t screen_y = fix16_high_mul(-scale, y);
+
+        /* On the screen and in a sort list, as most points are */
+        if (__builtin_expect((((uint32_t)screen_x + clip_x) <= clip_width) &&
+                             (((uint32_t)screen_y + clip_y) <= clip_height) &&
+                             ((uint32_t)list <= sort_last), 1)) {
+            screen_point->raw =
+                ((uint32_t)screen_x << 16) | (uint16_t)screen_y;
+            depth_value->raw = (uint32_t)list << 16;
+        } else {
+            const fix16_vec3_t view_point = { x, y, z };
+
+            _point_past(job, &view_point, _screen_coord_clamp(screen_x),
+                _screen_coord_clamp(screen_y), list, screen_point,
+                depth_value);
+        }
+
+        screen_point++;
+        depth_value++;
+    }
+}
+
+/* A point times row number at of a matrix's rotation, plus its translation:
+ * fix16_vec3_dot's, the 64-bit sum of three products floored by 2^16. row is at
+ * the matrix's row at, and is left at row next; point is left at the next
+ * point, or at the same one when again. The multiplier is still at the last
+ * product after its MAC.L, and STS MACH waits for it (SH7604 hardware manual,
+ * section 7), so the pointers are moved meanwhile. What it reads is named, so
+ * the compiler keeps the stores to it before */
+static inline fix16_t __always_inline
+_row_point_transform(const fix16_t **row, const fix16_t **point, int32_t at,
+    int32_t next, bool again)
+{
+    fix16_t translation;
+    uint32_t mach;
+    fix16_t out;
+
+    __declare_asm("\tclrmac\n"
+                  "\tmac.l @%[row]+, @%[point]+\n"
+                  "\tmac.l @%[row]+, @%[point]+\n"
+                  "\tmac.l @%[row]+, @%[point]+\n"
+                  "\tmov.l @(%O[offset],%[row]), %[translation]\n"
+                  /* No instruction for a step of none */
+                  "\t.if %O[row_step]\n"
+                  "\tadd %[row_step], %[row]\n"
+                  "\t.endif\n"
+                  "\t.if %O[point_step]\n"
+                  "\tadd %[point_step], %[point]\n"
+                  "\t.endif\n"
+                  "\tsts mach, %[mach]\n"
+                  "\tsts macl, %[out]\n"
+                  "\txtrct %[mach], %[out]\n"
+                  "\tadd %[translation], %[out]\n"
+                  /* Output */
+                  : [row] "+r" (*row),
+                    [point] "+r" (*point),
+                    [translation] "=&r" (translation),
+                    [mach] "=&r" (mach),
+                    [out] "=&r" (out)
+                  /* Input: from the end of row at to the translation's
+                   * component at, and to row next */
+                  : [offset] "i" (offsetof(fix16_mat43_t, translation) +
+                        (at * sizeof(fix16_t)) -
+                        ((at + 1) * sizeof(fix16_vec3_t))),
+                    [row_step] "i" ((next - at - 1) *
+                        (int32_t)sizeof(fix16_vec3_t)),
+                    [point_step] "i" (again
+                        ? -(int32_t)sizeof(fix16_vec3_t) : 0),
+                    "m" (*(const fix16_vec3_t *)*row),
+                    "m" (*(const fix16_vec3_t *)*point),
+                    "m" (*(*row + ((offsetof(fix16_mat43_t, translation) -
+                        (at * sizeof(fix16_vec3_t))) / sizeof(fix16_t)) + at))
+                  : "mach", "macl");
+
+    return out;
+}
+
+/* A point that is past something, and its outcode (render.h, #928): p is its
+ * view space point, x and y its screen point, held in int16_t, and list its
+ * sort list. A point before the first sort list with the perspective camera may
+ * be behind the eye, where its screen point says nothing: whether it is off a
+ * side is told in view space, by the plane through the eye and that side, which
+ * a point behind the eye can be past too, past two opposite ones even. The
+ * camera's x grows to the screen's left: d / z is negative in front of the eye.
+ * Out of the loop's way, which most points stay in */
+static void __noinline
+_point_past(const points_job_t *job, const fix16_vec3_t *p, int32_t x,
+    int32_t y, int32_t list, screen_point_t *screen_point,
+    depth_value_t *depth_value)
+{
+    uint32_t outcode = OUTCODE_NONE;
+
+    screen_point->raw = ((uint32_t)x << 16) | (uint16_t)y;
+
+    if (list < 0) {
+        const fix16_t w = -p->z;
+
+        outcode = OUTCODE_CUT;
+
+        /* _clip_distance's, exactly */
+        if ((w - job->near) < 0) {
+            outcode |= OUTCODE_NEAR;
+        }
+
+        if (job->camera_type == CAMERA_TYPE_PERSPECTIVE) {
+            if (job->off_slope_x != 0) {
+                const fix16_t reach_x =
+                    _off_reach_calculate(job->off_slope_x, w);
+                const fix16_t reach_y =
+                    _off_reach_calculate(job->off_slope_y, w);
+
+                uint32_t off = CLIP_FLAGS_NONE;
+
+                off |= (p->x > reach_x) ? CLIP_FLAGS_LEFT : 0;
+                off |= (p->x < -reach_x) ? CLIP_FLAGS_RIGHT : 0;
+                off |= (p->y < -reach_y) ? CLIP_FLAGS_TOP : 0;
+                off |= (p->y > reach_y) ? CLIP_FLAGS_BOTTOM : 0;
+
+                outcode |= off << OUTCODE_OFF_SHIFT;
+            }
+
+            depth_value->raw = ((uint32_t)list << 16) | outcode;
+
+            return;
+        }
+    } else if (list > job->sort_last) {
+        outcode = OUTCODE_FAR;
+    }
+
+    const uint32_t sides = _outcode_sides(x, y, job->clip_x, job->clip_y);
+
+    if (sides != CLIP_FLAGS_NONE) {
+        outcode |= sides;
+
+        outcode |= _outcode_sides(x, y, job->clip_x + OFF_MARGIN,
+            job->clip_y + OFF_MARGIN) << OUTCODE_OFF_SHIFT;
+
+        /* Past the coordinates the VDP1 takes, -1024..1023 (#142): each plus
+         * VDP1_VERTEX_BIAS is then past VDP1_VERTEX_MASK as an unsigned
+         * number, a negative one too, and so is the OR of both, the mask being
+         * all eleven low bits. The screen is inside them */
+        if (((uint32_t)(x + VDP1_VERTEX_BIAS) |
+             (uint32_t)(y + VDP1_VERTEX_BIAS)) > VDP1_VERTEX_MASK) {
+            outcode |= OUTCODE_CUT;
+        }
+    }
+
+    depth_value->raw = ((uint32_t)list << 16) | outcode;
+}
+
+/* The sides of the screen, or of a wider one, a screen point is past: a point
+ * on the side isn't. Remember, -Y up so this is why the top is the least y */
+static inline uint32_t __always_inline
+_outcode_sides(int32_t x, int32_t y, int32_t clip_x, int32_t clip_y)
+{
+    uint32_t sides = CLIP_FLAGS_NONE;
+
+    if (x < -clip_x) {
+        sides = CLIP_FLAGS_LEFT;
+    } else if (x > clip_x) {
+        sides = CLIP_FLAGS_RIGHT;
+    }
+
+    if (y < -clip_y) {
+        sides |= CLIP_FLAGS_TOP;
+    } else if (y > clip_y) {
+        sides |= CLIP_FLAGS_BOTTOM;
+    }
+
+    return sides;
+}
+
+/* How far from the eye's axis a point w in front of the eye is off a side, w
+ * negative behind it: slope * w, held at fix16's ends past them, where every
+ * coordinate is past the lower one and none past the upper one */
+static inline fix16_t __always_inline
+_off_reach_calculate(fix16_t slope, fix16_t w)
+{
+    const int64_t product = (int64_t)slope * w;
+    const int32_t whole = product >> 32;
+
+    if (whole != (int16_t)whole) {
+        return ((whole < 0) ? -INT32_MAX : INT32_MAX);
+    }
+
+    return (((uint32_t)whole << 16) | ((uint32_t)product >> 16));
 }
 
 /* _depth_normalize's, from the job's copy of the depth settings */
@@ -1524,33 +1891,27 @@ _job_depth_normalize(const points_job_t *job, fix16_t z)
     return fix16_high_mul(job->sort_scale, scaled_z);
 }
 
-/* A point's screen coordinate, the integer part of depth_value * coord, as
- * fix16_high_mul works it out but from all 32 bits of MACH: a coordinate past
- * int16_t's -32768..32767 is held at the end it is past, where the low 16 bits
- * alone could wrap it back inside the VDP1's -1024..1023 and hide it from
- * _pipeline_vertex_range_test (#142). gamemath's fix16_high_mul keeps MACH in
- * an int16_t, so it says nothing of a value past that range. A coordinate
- * inside it is stored as before, so every face inside the VDP1's coordinates
- * comes out as before */
+/* A point's screen coordinate, the integer part of depth_value * coord, held
+ * in int16_t (_screen_coord_clamp) */
 static inline int16_t __always_inline
 _screen_coord_calculate(fix16_t depth_value, fix16_t coord)
 {
-    int32_t out;
+    return _screen_coord_clamp(fix16_high_mul(depth_value, coord));
+}
 
-    __declare_asm("\tdmuls.l %[a], %[b]\n"
-                  "\tsts mach, %[out]\n"
-                  /* Output */
-                  : [out] "=&r" (out)
-                  /* Input */
-                  : [a] "r" (depth_value),
-                    [b] "r" (coord)
-                  : "mach");
-
-    if (out != (int16_t)out) {
-        return ((out < 0) ? INT16_MIN : INT16_MAX);
+/* All 32 bits of MACH: a coordinate past int16_t's -32768..32767 is held at the
+ * end it is past, where the low 16 bits alone could wrap it back inside the
+ * VDP1's -1024..1023 and hide that it is past them (#142). A coordinate inside
+ * it is stored as before, so every face inside the VDP1's coordinates comes out
+ * as before */
+static inline int32_t __always_inline
+_screen_coord_clamp(int32_t coord)
+{
+    if (coord != (int16_t)coord) {
+        return ((coord < 0) ? INT16_MIN : INT16_MAX);
     }
 
-    return out;
+    return coord;
 }
 
 static inline int32_t
@@ -1590,31 +1951,6 @@ _depth_min_calculate(const int16_t *z_values)
                min(z_values[2], z_values[3]));
 }
 
-static int16_t
-_depth_max_calculate(const int16_t *z_values)
-{
-    return max(max(z_values[0], z_values[1]),
-               max(z_values[2], z_values[3]));
-}
-
-static int16_t
-_depth_center_calculate(const int16_t *z_values)
-{
-    return ((z_values[0] + z_values[2]) >> 1);
-}
-
-static inline void __always_inline
-_clip_flags_lrtb_calculate(const int16_vec2_t screen_point, int32_t clip_x,
-    int32_t clip_y, clip_flags_t *clip_flag)
-{
-    *clip_flag  = (screen_point.x < -clip_x) << CLIP_BIT_LEFT;
-    *clip_flag |= (screen_point.x >  clip_x) << CLIP_BIT_RIGHT;
-    /* Remember, -Y up so this is why the top and bottom clip flags are
-     * reversed */
-    *clip_flag |= (screen_point.y < -clip_y) << CLIP_BIT_TOP;
-    *clip_flag |= (screen_point.y >  clip_y) << CLIP_BIT_BOTTOM;
-}
-
 /* The side the whole quad shows, by twice its signed area on the screen: the
  * sum of x_i y_(i+1) - x_(i+1) y_i over its four corners, which is the cross
  * product of its diagonals, (p2 - p0) x (p3 - p1), culled when it is >= 0 as
@@ -1627,57 +1963,51 @@ _clip_flags_lrtb_calculate(const int16_vec2_t screen_point, int32_t clip_x,
  * gone for one frame, the face behind showing). A triangle, p3 on p2 or on
  * p0, gives -z, the same test as before. The diagonals are at most 2 x 1023
  * dots long here (a corner past +-1023 goes to _pipeline_near_clip), so the
- * products fit in 32 bits */
-static bool
-_pipeline_backface_cull_test(const pipeline_t *pipeline)
+ * products fit in 32 bits, and each side of a diagonal in 16: y is a screen
+ * point's low half and x the low half of its halves swapped, so neither is
+ * taken out of the word before the subtraction (#928) */
+static inline bool __always_inline
+_face_backface_cull_test(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
 {
-    const int32_vec2_t a = {
-        .x = pipeline->screen_points[2].x - pipeline->screen_points[0].x,
-        .y = pipeline->screen_points[2].y - pipeline->screen_points[0].y
-    };
+    const int16_t ac_x = cpu_instr_swapw(c) - cpu_instr_swapw(a);
+    const int16_t ac_y = c - a;
+    const int16_t bd_x = cpu_instr_swapw(d) - cpu_instr_swapw(b);
+    const int16_t bd_y = d - b;
 
-    const int32_vec2_t b = {
-        .x = pipeline->screen_points[3].x - pipeline->screen_points[1].x,
-        .y = pipeline->screen_points[3].y - pipeline->screen_points[1].y
-    };
-
-    const int32_t area = (a.x * b.y) - (a.y * b.x);
-
-    return (area >= 0);
+    return ((ac_x * bd_y) >= (ac_y * bd_x));
 }
 
-/* True when a corner of the face in the pipeline is past the coordinates the
- * VDP1 takes, -1024..1023 (#142). Each coordinate plus VDP1_VERTEX_BIAS is
- * then past VDP1_VERTEX_MASK as an unsigned number, a negative one too, and
- * so is the OR of all eight: the mask is all eleven low bits, and an OR is
- * past it exactly when one of its terms is */
-static inline bool
-_pipeline_vertex_range_test(const pipeline_t *pipeline)
+/* True when a corner of a piece is past the coordinates the VDP1 takes,
+ * -1024..1023, as a mesh's point is told (_point_past, #142) */
+static bool
+_vertex_range_test(const int16_vec2_t *screen_points)
 {
     uint32_t biased = 0;
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        biased |= (uint32_t)(pipeline->screen_points[k].x + VDP1_VERTEX_BIAS);
-        biased |= (uint32_t)(pipeline->screen_points[k].y + VDP1_VERTEX_BIAS);
+        biased |= (uint32_t)(screen_points[k].x + VDP1_VERTEX_BIAS);
+        biased |= (uint32_t)(screen_points[k].y + VDP1_VERTEX_BIAS);
     }
 
     return (biased > VDP1_VERTEX_MASK);
 }
 
-/* The depth the face in the pipeline is sorted by, by its sort type, from
- * the depths of its corners in pipeline->z_values */
-static int32_t
-_pipeline_depth_calculate(const pipeline_t *pipeline, int16_t min_depth_z,
-    int16_t max_depth_z)
+/* The depth a face is sorted by, by its sort type, from its corners' depths as
+ * depth_value_t holds them, the sort list over the outcode: none is before the
+ * first list or past the last, so the words order as their lists, and the sum
+ * of two has the sum of their lists over 2^16, the outcodes making no carry */
+static inline uint32_t __always_inline
+_face_depth_calculate(sort_type_t sort_type, uint32_t a, uint32_t b,
+    uint32_t c, uint32_t d)
 {
-    switch (pipeline->polygon.flags.sort_type) {
+    switch (sort_type) {
     default:
     case SORT_TYPE_CENTER:
-        return _depth_center_calculate(pipeline->z_values);
+        return ((a + c) >> 17);
     case SORT_TYPE_MIN:
-        return min_depth_z;
+        return (min(min(a, b), min(c, d)) >> 16);
     case SORT_TYPE_MAX:
-        return max_depth_z;
+        return (max(max(a, b), max(c, d)) >> 16);
     }
 }
 
@@ -1810,11 +2140,13 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
 
+    const bool colored = render->pipeline->corners_colored;
+
     clip_corner_t left;
     clip_corner_t right;
 
-    _clip_corner_lerp(&corners[0], &corners[3], v, &left);
-    _clip_corner_lerp(&corners[1], &corners[2], v, &right);
+    _clip_corner_lerp(&corners[0], &corners[3], v, &left, colored);
+    _clip_corner_lerp(&corners[1], &corners[2], v, &right, colored);
 
     const fix16_t step = SUBDIVIDE_END / columns;
 
@@ -1824,7 +2156,7 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
 
         const fix16_t u = (i == columns) ? SUBDIVIDE_END : (i * step);
 
-        _clip_corner_lerp(&left, &right, u, &out->corner);
+        _clip_corner_lerp(&left, &right, u, &out->corner, colored);
 
         out->z_value = _depth_normalize(point->z);
 
@@ -1860,20 +2192,17 @@ _subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
         0, 1, 2, 3
     };
 
-    render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
-
     const subdivide_point_t * const points[POLYGON_CORNERS] = {
         &upper[0], &upper[1], &lower[1], &lower[0]
     };
 
     /* Room for what a cut can leave of a piece */
-    clip_corner_t corners[CLIP_CORNERS_MAX];
+    const clip_corner_t *corners[CLIP_CORNERS_MAX];
     int16_vec2_t screen_points[CLIP_CORNERS_MAX];
     int16_t z_values[CLIP_CORNERS_MAX];
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        corners[k] = points[k]->corner;
+        corners[k] = &points[k]->corner;
         z_values[k] = points[k]->z_value;
     }
 
@@ -1883,15 +2212,16 @@ _subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
     if (!cut) {
         for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
             screen_points[k] = points[k]->screen_point;
-            pipeline->screen_points[k] = screen_points[k];
         }
 
-        cut = _pipeline_vertex_range_test(pipeline);
+        cut = _vertex_range_test(screen_points);
     }
 
     if (cut) {
+        clip_corner_t made[CLIP_MADE_MAX];
+
         const uint32_t count =
-            _clip_corners_project(corners, screen_points, z_values);
+            _clip_corners_project(corners, made, screen_points, z_values);
 
         _clip_fan_emit(polygon_index, corners, screen_points, z_values,
             count);
@@ -1914,14 +2244,18 @@ _pipeline_near_clip(uint32_t polygon_index)
     render_t * const render = __state.render;
     const pipeline_t * const pipeline = render->pipeline;
 
-    clip_corner_t corners[CLIP_CORNERS_MAX];
+    clip_corner_t face[POLYGON_CORNERS];
+    clip_corner_t made[CLIP_MADE_MAX];
+    const clip_corner_t *corners[CLIP_CORNERS_MAX] = {
+        &face[0], &face[1], &face[2], &face[3]
+    };
     int16_vec2_t screen_points[CLIP_CORNERS_MAX];
     int16_t z_values[CLIP_CORNERS_MAX];
 
-    _clip_corners_load(polygon_index, corners);
+    _clip_corners_load(polygon_index, face);
 
     const uint32_t count =
-        _clip_corners_project(corners, screen_points, z_values);
+        _clip_corners_project(corners, made, screen_points, z_values);
 
     /* Nothing is left: the face is entirely before the near plane, or past
      * a guard plane, so off screen */
@@ -1956,46 +2290,45 @@ _pipeline_near_clip(uint32_t polygon_index)
 
 /* The four corners of a face, or of a piece of one (#147), cut by the clip
  * planes, with their screen points and depths. Returns how many are left, 0
- * when none. The three have room for CLIP_CORNERS_MAX */
+ * when none, in corners: the ones given and, in made, the ones the cut makes.
+ * made has room for CLIP_MADE_MAX, and the others for CLIP_CORNERS_MAX */
 static uint32_t
-_clip_corners_project(clip_corner_t *corners, int16_vec2_t *screen_points,
-    int16_t *z_values)
+_clip_corners_project(const clip_corner_t **corners, clip_corner_t *made,
+    int16_vec2_t *screen_points, int16_t *z_values)
 {
     render_t * const render = __state.render;
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
 
-    clip_corner_t buffer[CLIP_CORNERS_MAX];
-
-    const uint32_t count = _clip_corners_cut(corners, POLYGON_CORNERS, buffer);
+    const uint32_t count = _clip_corners_cut(corners, made);
 
     for (uint32_t i = 0; i < count; i++) {
-        const fix16_vec3_t * const point = &corners[i].point;
+        const fix16_vec3_t * const point = &corners[i]->point;
+        const fix16_t z = point->z;
 
+        /* As _points_project projects a point, the depth worked out while the
+         * divider divides */
         if (perspective) {
-            /* As _perspective_transform projects a point */
-            cpu_divu_fix16_set(render->screen_distance, point->z);
-
-            const fix16_t depth_value = cpu_divu_quotient_get();
-
-            screen_points[i].x = fix16_high_mul( depth_value, point->x);
-            screen_points[i].y = fix16_high_mul(-depth_value, point->y);
-        } else {
-            /* As __points_xform's orthographic camera projects a point */
-            screen_points[i].x = fix16_high_mul( render->ortho_size, point->x);
-            screen_points[i].y = fix16_high_mul(-render->ortho_size, point->y);
+            cpu_divu_fix16_set(render->screen_distance, z);
         }
 
         /* A corner the cut put on the near plane is at the first sort list,
          * (-z - near) / (far - near) = 0, which the fix16 rounding of the
          * depth scale can floor to -1 */
-        z_values[i] = max(_depth_normalize(point->z), 0);
+        z_values[i] = max(_depth_normalize(z), 0);
+
+        /* As __points_xform's orthographic camera projects a point */
+        const fix16_t scale =
+            perspective ? (fix16_t)cpu_divu_quotient_get() : render->ortho_size;
+
+        screen_points[i].x = fix16_high_mul( scale, point->x);
+        screen_points[i].y = fix16_high_mul(-scale, point->y);
     }
 
     return count;
 }
 
-/* _pipeline_backface_cull_test on what is left of a cut face, which lies in
+/* _face_backface_cull_test on what is left of a cut face, which lies in
  * its plane and so faces the way it does: twice its signed area, the sum of
  * x_i y_(i+1) - x_(i+1) y_i, is (B - A) x (C - A) for a triangle, -z of that
  * test, so the face is culled when the sum is >= 0 */
@@ -2018,7 +2351,7 @@ _clip_backface_cull_test(const int16_vec2_t *screen_points, uint32_t count)
  * from corner 0, each two triangles of it; the last is a triangle that repeats
  * its last corner when the count is odd */
 static void
-_clip_fan_emit(uint32_t polygon_index, const clip_corner_t *corners,
+_clip_fan_emit(uint32_t polygon_index, const clip_corner_t * const *corners,
     const int16_vec2_t *screen_points, const int16_t *z_values,
     uint32_t count)
 {
@@ -2032,10 +2365,11 @@ _clip_fan_emit(uint32_t polygon_index, const clip_corner_t *corners,
     }
 }
 
-/* The corners of face polygon_index in view space, as _perspective_transform
+/* The corners of face polygon_index in view space, as _points_project
  * works them out, each with the colour libmic3d gives it: with lighting, its
  * vertex's light before the floor; without, the face's own Gouraud table
- * when its draw mode shades it */
+ * when its draw mode shades it. Otherwise nothing reads their channels, and
+ * they are left as they were (corners_colored) */
 static void
 _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
 {
@@ -2060,104 +2394,120 @@ _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
         table = _gouraud_table_read(attribute->shading_slot);
     }
 
+    pipeline->corners_colored = lit || gouraud;
+
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
         const uint16_t index = pipeline->polygon.indices.p[k];
         const fix16_vec3_t * const point = &mesh->points[index];
 
-        corners[k].point.x = fix16_vec3_dot(m0, point) + view_matrix->translation.x;
-        corners[k].point.y = fix16_vec3_dot(m1, point) + view_matrix->translation.y;
-        corners[k].point.z = fix16_vec3_dot(m2, point) + view_matrix->translation.z;
+        corners[k].point.x =
+            fix16_vec3_inline_dot(m0, point) + view_matrix->translation.x;
+        corners[k].point.y =
+            fix16_vec3_inline_dot(m1, point) + view_matrix->translation.y;
+        corners[k].point.z =
+            fix16_vec3_inline_dot(m2, point) + view_matrix->translation.z;
 
         if (lit) {
             __light_vertex_channels(&mesh->normals[index], corners[k].channels);
         } else if (gouraud) {
-            const uint16_t color = table[k];
+            const uint32_t red = table[k];
+            const uint32_t green = red >> COLOR_CHANNEL_BITS;
+            const uint32_t blue = green >> COLOR_CHANNEL_BITS;
 
-            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-                corners[k].channels[c] = fix16_int32_from(
-                    (color >> (c * COLOR_CHANNEL_BITS)) & COLOR_CHANNEL_MASK);
-            }
-        } else {
-            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-                corners[k].channels[c] = 0;
-            }
+            corners[k].channels[0] = fix16_int32_from(red & COLOR_CHANNEL_MASK);
+            corners[k].channels[1] = fix16_int32_from(green & COLOR_CHANNEL_MASK);
+            corners[k].channels[2] = fix16_int32_from(blue & COLOR_CHANNEL_MASK);
         }
     }
 }
 
-/* Sutherland-Hodgman: the convex polygon of count corners is cut by each
- * clip plane in turn, keeping a corner inside it (distance >= 0) and making
- * one where an edge crosses it. Returns how many corners are left, 0 when
- * none, in corners; buffer holds the corners between planes */
+/* Sutherland-Hodgman: the polygon of the four corners is cut by each clip plane
+ * in turn, the near plane w >= near first, w = -z, keeping a corner inside it
+ * (distance >= 0) and making one, in made, where an edge crosses it. Returns
+ * how many corners are left, 0 when none, in corners. The guard planes are at
+ * |x| = guard w and |y| = guard w for the perspective camera, guard its slope
+ * G / d, and at |x| = guard and |y| = guard for the orthographic camera, guard
+ * its G / s (#145) */
 static uint32_t
-_clip_corners_cut(clip_corner_t *corners, uint32_t count,
-    clip_corner_t *buffer)
+_clip_corners_cut(const clip_corner_t **corners, clip_corner_t *made)
 {
-    render_t * const render = __state.render;
+    const render_t * const render = __state.render;
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+    const bool colored = render->pipeline->corners_colored;
+    const fix16_t near = render->near;
+    const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
 
-    uint32_t plane_count = CLIP_PLANE_COUNT;
-    fix16_t guard;
+    const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
 
-    if (perspective) {
-        /* A point at w projects at d x / w, inside the guard while
-         * |x| <= (G / d) w: guard is the slope G / d. Both ways have the same
-         * one, the points in view space having the mode's halved way halved
-         * (_view_matrix_calculate, #111) */
-        guard = fix16_div(fix16_int32_from(CLIP_GUARD),
-            render->screen_distance);
-    } else if (render->ortho_size > ORTHO_SIZE_UNGUARDED) {
-        /* A point projects at s x, inside the guard while |x| <= G / s:
-         * guard is the distance G / s from the eye's axis (#145) */
-        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size);
-    } else {
-        /* No point fix16 holds reaches the guard planes */
-        guard = 0;
-        plane_count = CLIP_PLANE_NEAR + 1;
+    const clip_corner_t *buffer[CLIP_CORNERS_MAX];
+    fix16_t distances[CLIP_CORNERS_MAX];
+
+    const clip_corner_t **in = corners;
+    const clip_corner_t **out = buffer;
+
+    uint32_t count = POLYGON_CORNERS;
+
+    /* Negative when any is */
+    fix16_t any;
+    any = 0;
+
+    for (uint32_t i = 0; i < POLYGON_CORNERS; i++) {
+        const fix16_t distance = -corners[i]->point.z - near;
+
+        distances[i] = distance;
+        any |= distance;
     }
 
-    clip_corner_t *in = corners;
-    clip_corner_t *out = buffer;
-
-    for (uint32_t plane = 0; plane < plane_count; plane++) {
-        fix16_t distances[CLIP_CORNERS_MAX];
-
-        for (uint32_t i = 0; i < count; i++) {
-            distances[i] = _clip_distance(plane, &in[i].point, perspective,
-                guard);
-        }
-
-        uint32_t out_count = 0;
-
-        for (uint32_t i = 0; i < count; i++) {
-            const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
-
-            const fix16_t dc = distances[i];
-            const fix16_t dn = distances[next];
-
-            if (dc >= 0) {
-                out[out_count] = in[i];
-                out_count++;
-            }
-
-            if ((dc >= 0) != (dn >= 0)) {
-                _clip_corner_lerp(&in[i], &in[next], fix16_div(dc, dc - dn),
-                    &out[out_count]);
-                out_count++;
-            }
-        }
-
-        count = out_count;
+    if (any < 0) {
+        count = _clip_plane_cut(in, count, distances, out, &made, made_end,
+            colored);
 
         if (count == 0) {
             return 0;
         }
 
-        clip_corner_t * const swap = in;
+        in = buffer;
+        out = corners;
+    }
 
-        in = out;
-        out = swap;
+    if (guard != CLIP_GUARD_NONE) {
+        fix16_t reaches[CLIP_CORNERS_MAX];
+
+        /* The corners a plane's cut makes are tested against the ones after
+         * it. A plane nothing is past leaves the corners as they are (#928) */
+        uint32_t past = _clip_guards_past(in, count, perspective, guard, reaches);
+
+        for (uint32_t plane = CLIP_GUARD_X_MAX; (plane != 0) && (past != 0);
+             plane >>= 1) {
+            if ((past & plane) == 0) {
+                continue;
+            }
+
+            const bool on_x = (plane & (CLIP_GUARD_X_MAX | CLIP_GUARD_X_MIN)) != 0;
+            const bool is_max = (plane & (CLIP_GUARD_X_MAX | CLIP_GUARD_Y_MAX)) != 0;
+
+            for (uint32_t i = 0; i < count; i++) {
+                const fix16_vec3_t * const point = &in[i]->point;
+                const fix16_t coord = on_x ? point->x : point->y;
+
+                distances[i] = is_max ? (reaches[i] - coord) : (reaches[i] + coord);
+            }
+
+            count = _clip_plane_cut(in, count, distances, out, &made, made_end,
+                colored);
+
+            if (count == 0) {
+                return 0;
+            }
+
+            const clip_corner_t ** const swap = in;
+
+            in = out;
+            out = swap;
+
+            past = _clip_guards_past(in, count, perspective, guard, reaches);
+        }
     }
 
     if (in != corners) {
@@ -2169,50 +2519,138 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     return count;
 }
 
-/* A point's signed distance to a clip plane, >= 0 inside; w = -z. The guard
- * planes are at |x| = guard w and |y| = guard w for the perspective camera,
- * guard its slope G / d, and at |x| = guard and |y| = guard for the
- * orthographic camera, guard its G / s (#145) */
-static fix16_t
-_clip_distance(uint32_t plane, const fix16_vec3_t *point, bool perspective,
-    fix16_t guard)
+/* The guard planes a corner is past, CLIP_GUARD_*, and how far from the eye's
+ * axis they are at each corner */
+static inline uint32_t __always_inline
+_clip_guards_past(const clip_corner_t * const *corners, uint32_t count,
+    bool perspective, fix16_t guard, fix16_t *reaches)
 {
-    render_t * const render = __state.render;
+    uint32_t past = 0;
 
-    const fix16_t w = -point->z;
+    for (uint32_t i = 0; i < count; i++) {
+        const fix16_vec3_t * const point = &corners[i]->point;
 
-    if (plane == CLIP_PLANE_NEAR) {
-        return (w - render->near);
+        const uint32_t reach =
+            (uint32_t)(perspective ? fix16_mul(guard, -point->z) : guard);
+        const uint32_t x = point->x;
+        const uint32_t y = point->y;
+
+        reaches[i] = reach;
+
+        /* Each distance's sign */
+        uint32_t signs;
+        signs = (reach - x) >> 31;
+        signs = (signs << 1) | ((reach + x) >> 31);
+        signs = (signs << 1) | ((reach - y) >> 31);
+        signs = (signs << 1) | ((reach + y) >> 31);
+
+        past |= signs;
     }
 
-    const fix16_t reach = perspective ? fix16_mul(guard, w) : guard;
-
-    switch (plane) {
-    default:
-    case CLIP_PLANE_X_MAX:
-        return (reach - point->x);
-    case CLIP_PLANE_X_MIN:
-        return (reach + point->x);
-    case CLIP_PLANE_Y_MAX:
-        return (reach - point->y);
-    case CLIP_PLANE_Y_MIN:
-        return (reach + point->y);
-    }
+    return past;
 }
 
-/* The corner at t along the edge from a to b, its colour too */
+/* The count corners of in cut by one plane, each at its distance from it, >= 0
+ * inside: what is left goes to out, the corners made to *made, which moves past
+ * them. Returns how many are left, and 0, the face dropped, when made has no
+ * room for one more (CLIP_MADE_MAX) */
+static uint32_t
+_clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
+    const fix16_t *distances, const clip_corner_t **out, clip_corner_t **made,
+    const clip_corner_t *made_end, bool colored)
+{
+    clip_corner_t *corner = *made;
+    uint32_t out_count = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+
+        const fix16_t dc = distances[i];
+        const fix16_t dn = distances[next];
+
+        if (dc >= 0) {
+            out[out_count] = in[i];
+            out_count++;
+        }
+
+        /* An edge from one side to the other */
+        if ((dc ^ dn) < 0) {
+            if (corner == made_end) {
+                return 0;
+            }
+
+            const clip_corner_t * const a = in[i];
+            const clip_corner_t * const b = in[next];
+
+            /* The corner is at dc / (dc - dn) of the edge, which the divider
+             * works out meanwhile */
+            cpu_divu_fix16_set(dc, dc - dn);
+
+            const fix16_t x = b->point.x - a->point.x;
+            const fix16_t y = b->point.y - a->point.y;
+            const fix16_t z = b->point.z - a->point.z;
+
+            out[out_count] = corner;
+            out_count++;
+
+            const fix16_t t = cpu_divu_quotient_get();
+
+            corner->point.x = a->point.x + fix16_mul(t, x);
+            corner->point.y = a->point.y + fix16_mul(t, y);
+            corner->point.z = a->point.z + fix16_mul(t, z);
+
+            if (colored) {
+                _clip_corner_colors_lerp(a, b, t, corner);
+            }
+
+            corner++;
+        }
+    }
+
+    *made = corner;
+
+    return out_count;
+}
+
+/* The corner at t along the edge from a to b, its colour too when something
+ * reads it (corners_colored) */
 static void
 _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
-    clip_corner_t *out)
+    clip_corner_t *out, bool colored)
 {
     out->point.x = a->point.x + fix16_mul(t, b->point.x - a->point.x);
     out->point.y = a->point.y + fix16_mul(t, b->point.y - a->point.y);
     out->point.z = a->point.z + fix16_mul(t, b->point.z - a->point.z);
 
-    for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-        out->channels[c] =
-            a->channels[c] + fix16_mul(t, b->channels[c] - a->channels[c]);
+    if (colored) {
+        _clip_corner_colors_lerp(a, b, t, out);
     }
+}
+
+static inline void __always_inline
+_clip_corner_colors_lerp(const clip_corner_t *a, const clip_corner_t *b,
+    fix16_t t, clip_corner_t *out)
+{
+    out->channels[0] =
+        a->channels[0] + fix16_mul(t, b->channels[0] - a->channels[0]);
+    out->channels[1] =
+        a->channels[1] + fix16_mul(t, b->channels[1] - a->channels[1]);
+    out->channels[2] =
+        a->channels[2] + fix16_mul(t, b->channels[2] - a->channels[2]);
+}
+
+/* A corner's colour as a Gouraud table's entry. The cut of two channels in
+ * 0..31 is in 0..31, but for the rounding of fix16_mul, which can leave it a
+ * step below 0 */
+static inline uint16_t __always_inline
+_clip_corner_entry(const clip_corner_t *corner)
+{
+    const uint32_t red = max(fix16_int32_to(corner->channels[0]), 0);
+    const uint32_t green = max(fix16_int32_to(corner->channels[1]), 0);
+    const uint32_t blue = max(fix16_int32_to(corner->channels[2]), 0);
+
+    return (COLOR_MSB | red | (green << COLOR_CHANNEL_BITS) |
+        (blue << (2 * COLOR_CHANNEL_BITS)));
 }
 
 /* One quad of a cut face: corners piece[0..3] of what is left, with their
@@ -2220,49 +2658,62 @@ _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
  * after the near test: the far and off screen culls, the sort, the
  * orientation, its Gouraud table and its command table */
 static void
-_clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
+_clip_piece_emit(uint32_t polygon_index, const clip_corner_t * const *corners,
     const int16_vec2_t *screen_points, const int16_t *z_values,
     const uint32_t *piece)
 {
     render_t * const render = __state.render;
-    pipeline_t * const pipeline = render->pipeline;
+    const pipeline_t * const pipeline = render->pipeline;
+
+    int16_vec2_t points[POLYGON_CORNERS];
+    depth_value_t depths[POLYGON_CORNERS];
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        pipeline->screen_points[k] = screen_points[piece[k]];
-        pipeline->z_values[k] = z_values[piece[k]];
-        /* Which corner of what is left each corner of the quad is:
-         * _pipeline_polygon_orient swaps these as it swaps the corners, so
-         * the colours follow */
-        pipeline->polygon.indices.p[k] = piece[k];
+        points[k] = screen_points[piece[k]];
+        depths[k].z = z_values[piece[k]];
+        depths[k].outcode = OUTCODE_NONE;
+
+        if (depths[k].z > _sort_last_list()) {
+            return;
+        }
     }
 
-    const int16_t min_depth_z = _depth_min_calculate(pipeline->z_values);
-    const int16_t max_depth_z = _depth_max_calculate(pipeline->z_values);
+    uint32_t and_flags;
+    uint32_t or_flags;
 
-    if (max_depth_z > _sort_last_list()) {
+    const uint32_t clip_flags =
+        _clip_flags_calculate(points, &and_flags, &or_flags);
+
+    if (and_flags != CLIP_FLAGS_NONE) {
         return;
     }
 
-    _clip_flags_calculate(pipeline->screen_points, pipeline->clip_flags,
-        &pipeline->and_flags, &pipeline->or_flags);
+    vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
-    if (pipeline->and_flags != CLIP_FLAGS_NONE) {
-        return;
-    }
-
-    _cmdts_room_check();
-
-    const int32_t depth =
-        _pipeline_depth_calculate(pipeline, min_depth_z, max_depth_z);
+    const int32_t depth = _face_depth_calculate(pipeline->polygon.flags.sort_type,
+        depths[0].raw, depths[1].raw, depths[2].raw, depths[3].raw);
 
     __sort_insert(depth);
 
-    pipeline->attribute = render->mesh->attributes[polygon_index];
+    const attribute_t * const attribute =
+        &render->mesh->attributes[polygon_index];
 
-    if (pipeline->or_flags == CLIP_FLAGS_NONE) {
-        pipeline->attribute.draw_mode.pre_clipping_disable = true;
+    uint32_t control = attribute->control.raw;
+    uint32_t draw_mode = attribute->draw_mode.raw;
+    uint32_t color = attribute->palette_data.raw;
+    uint32_t shading_slot;
+
+    uint32_t turn = ORIENT_TURN_NONE;
+
+    if (or_flags == CLIP_FLAGS_NONE) {
+        draw_mode |= PMOD_PRE_CLIPPING_DISABLE;
     } else {
-        (void)_pipeline_polygon_orient(pipeline);
+        turn = _face_turn(clip_flags);
+        control ^= _face_turn_flips(clip_flags);
+    }
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        cmdt->cmd_vertices[k] = points[k ^ turn];
     }
 
     /* A quad whose colours are not its face's corners' needs a table of its
@@ -2270,38 +2721,30 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
      * table holds its whole corners' colours. The tables are libmic3d's
      * own, light_gst_set's, put with the lit ones; __light_gst_alloc stops
      * on the pool's assert past its count (#144) */
-    if (__light_enabled() || _face_gouraud(&pipeline->attribute)) {
+    if (__light_enabled() || _face_gouraud(attribute)) {
         const gst_slot_t gst_slot = __light_gst_alloc();
         vdp1_gouraud_table_t * const gst = __light_gst_get(gst_slot);
 
         for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-            const clip_corner_t * const corner =
-                &corners[pipeline->polygon.indices.p[k]];
-
-            uint16_t color = COLOR_MSB;
-
-            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-                /* The cut of two channels in 0..31 is in 0..31, but for
-                 * the rounding of fix16_mul, which can leave it a step
-                 * below 0 */
-                const int32_t channel =
-                    max(fix16_int32_to(corner->channels[c]), 0);
-
-                color |= channel << (c * COLOR_CHANNEL_BITS);
-            }
-
-            gst->colors[k].raw = color;
+            /* The corner vertex k is of what is left, so the colours follow
+             * the corners as they are turned */
+            gst->colors[k].raw = _clip_corner_entry(corners[piece[k ^ turn]]);
         }
 
-        pipeline->attribute.shading_slot =
-            __light_shading_slot_calculate(gst_slot);
+        shading_slot = __light_shading_slot_calculate(gst_slot);
     } else {
-        pipeline->attribute.shading_slot =
-            __gst_slot_calculate(pipeline->attribute.shading_slot);
+        shading_slot = __gst_slot_calculate(attribute->shading_slot);
     }
 
-    if (__shade_enabled()) {
-        __shade_face(pipeline, polygon_index, depth);
+    const bool textured = pipeline->polygon.flags.use_texture;
+
+    if (__light_flat_enabled() && !textured && __shade_color_lit(color)) {
+        color = __shade_face_color(color, polygon_index, pipeline->back_seen);
+    }
+
+    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
+        draw_mode |= PMOD_GOURAUD;
+        shading_slot = __shade_face_slot(depth);
     }
 
     /* A textured face's quads each take the whole character, as the VDP1
@@ -2310,9 +2753,28 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
      * character is as far from the perspective-correct picture on the whole
      * face (docs/decisions.md, #112's measurement,
      * sdk/tests/mic3d/near_texture.py) */
-    vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+    const texture_t *texture;
+    texture = NULL;
 
-    _cmdt_process(pipeline, render->piece_texture, cmdt);
+    if (textured) {
+        texture = (render->piece_texture != NULL)
+            ? render->piece_texture
+            : &tlist_get()[attribute->texture_slot];
+    }
+
+    _byte_dots_check(control, draw_mode, color);
+
+    /* The words a command doesn't have stay as they were */
+    cmdt->cmd_ctrl = control;
+    cmdt->cmd_pmod = draw_mode;
+    cmdt->cmd_colr = color;
+
+    if (texture != NULL) {
+        cmdt->cmd_srca = texture->vram_index;
+        cmdt->cmd_size = texture->size;
+    }
+
+    cmdt->cmd_grda = shading_slot;
 }
 
 /* The corners of what a program's command draws (#335): its own four vertices
@@ -2397,133 +2859,102 @@ _zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size)
     }
 }
 
-static void
-_clip_flags_calculate(const int16_vec2_t *screen_points,
-    clip_flags_t *clip_flags, clip_flags_t *and_flags, clip_flags_t *or_flags)
+/* The sides of the screen the four corners of a quad are past: corner 0's
+ * clip_flags_t, which is all its turn reads (_face_turn), and the AND and the
+ * OR of the four */
+static uint32_t
+_clip_flags_calculate(const int16_vec2_t *screen_points, uint32_t *and_flags,
+    uint32_t *or_flags)
 {
     const render_t * const render = __state.render;
 
     const int32_t clip_x = render->clip_x;
     const int32_t clip_y = render->clip_y;
 
-    _clip_flags_lrtb_calculate(screen_points[0], clip_x, clip_y, &clip_flags[0]);
-    _clip_flags_lrtb_calculate(screen_points[1], clip_x, clip_y, &clip_flags[1]);
-    _clip_flags_lrtb_calculate(screen_points[2], clip_x, clip_y, &clip_flags[2]);
-    _clip_flags_lrtb_calculate(screen_points[3], clip_x, clip_y, &clip_flags[3]);
+    const uint32_t first = _outcode_sides(screen_points[0].x,
+        screen_points[0].y, clip_x, clip_y);
 
-    *and_flags = clip_flags[0] & clip_flags[1] & clip_flags[2] & clip_flags[3];
-    *or_flags  = clip_flags[0] | clip_flags[1] | clip_flags[2] | clip_flags[3];
+    uint32_t all_past = first;
+    uint32_t any_past = first;
+
+    for (uint32_t k = 1; k < POLYGON_CORNERS; k++) {
+        const uint32_t sides = _outcode_sides(screen_points[k].x,
+            screen_points[k].y, clip_x, clip_y);
+
+        all_past &= sides;
+        any_past |= sides;
+    }
+
+    *and_flags = all_past;
+    *or_flags = any_past;
+
+    return first;
 }
 
-static void
-_indices_swap(pipeline_t *pipeline, uint32_t i, uint32_t j)
-{
-    const uint16_t tmp = pipeline->polygon.indices.p[i];
-
-    pipeline->polygon.indices.p[i] = pipeline->polygon.indices.p[j];
-    pipeline->polygon.indices.p[j] = tmp;
-}
-
-static void
-_screen_points_swap(int16_vec2_t *screen_points, uint32_t i, uint32_t j)
-{
-    const int16_vec2_t tmp = screen_points[i];
-
-    screen_points[i] = screen_points[j];
-    screen_points[j] = tmp;
-}
-
-/* Returns what it did, ORIENT_TURN_LR and ORIENT_TURN_TB xor'ed: vertex k of
- * the face goes out as corner k ^ turn of it */
-static uint32_t
-_pipeline_polygon_orient(pipeline_t *pipeline)
+/* The turn of a quad with a corner past a side of the screen, from its corner
+ * A's clip_flags_t: ORIENT_TURN_LR and ORIENT_TURN_TB xor'ed. Vertex k of it
+ * goes out as corner k ^ turn, so that vertex A is always on the screen. Doing
+ * this is for performance purposes.
+ *
+ * Past the left or the right, A and B are swapped, and D and C:
+ *
+ *   B-|-A
+ *   | | |
+ *   C-|-D
+ *     |
+ *     | Outside
+ *
+ * Past the top or the bottom, A and D are, and B and C:
+ *
+ *     B---A Outside
+ *   --|---|--
+ *     C---D */
+static inline uint32_t __always_inline
+_face_turn(uint32_t clip_flags)
 {
     uint32_t turn = ORIENT_TURN_NONE;
 
-    /* Orient the vertices such that vertex A is always on-screen. Doing this is
-     * for performance purposes */
-
-    if ((pipeline->clip_flags[0] & CLIP_FLAGS_LR) != CLIP_FLAGS_NONE) {
-        /* B-|-A
-         * | | |
-         * C-|-D
-         *   |
-         *   | Outside
-         *
-         * Swap A & B
-         * Swap D & C */
-
-        _indices_swap(pipeline, 0, 1);
-        _indices_swap(pipeline, 3, 2);
-
-        _screen_points_swap(pipeline->screen_points, 0, 1);
-        _screen_points_swap(pipeline->screen_points, 2, 3);
-
-        pipeline->attribute.control.raw ^= VDP1_CMDT_CHAR_FLIP_H;
-
-        turn ^= ORIENT_TURN_LR;
+    if ((clip_flags & CLIP_FLAGS_LR) != CLIP_FLAGS_NONE) {
+        turn = ORIENT_TURN_LR;
     }
 
-    if ((pipeline->clip_flags[0] & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
-        /*   B---A Outside
-         * --|---|--
-         *   C---D
-         *
-         *   Swap A & D
-         *   Swap B & C */
-
-        _indices_swap(pipeline, 0, 3);
-        _indices_swap(pipeline, 1, 2);
-
-        _screen_points_swap(pipeline->screen_points, 0, 3);
-        _screen_points_swap(pipeline->screen_points, 1, 2);
-
-        pipeline->attribute.control.raw ^= VDP1_CMDT_CHAR_FLIP_V;
-
+    if ((clip_flags & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
         turn ^= ORIENT_TURN_TB;
     }
 
     return turn;
 }
 
-/* The VDP1 gives a Gouraud table's entry N to the vertex it is handed as N
- * (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table 8.2): the flip bits
- * _pipeline_polygon_orient turns turn a sprite's character, not its table, and
- * a polygon has none. A lit face's table is worked out after the turn, from
- * the corners as they go out (light.c _polygon_process); an unlit Gouraud
- * face's is the program's, which other faces share, so a turned one gets a
- * table of libmic3d's own, light_gst_set's, with the program's entries in the
- * order its corners went out, as a cut face's quad does (#112). Without it
- * each colour lands on another corner (#143). attribute is the face's own, its
- * shading slot the program's */
+/* The flip bits (Dir) that _face_turn's turn turns, so a sprite's character
+ * stays where it is */
+static inline uint32_t __always_inline
+_face_turn_flips(uint32_t clip_flags)
+{
+    uint32_t flips = 0;
+
+    if ((clip_flags & CLIP_FLAGS_LR) != CLIP_FLAGS_NONE) {
+        flips = VDP1_CMDT_CHAR_FLIP_H;
+    }
+
+    if ((clip_flags & CLIP_FLAGS_TB) != CLIP_FLAGS_NONE) {
+        flips |= VDP1_CMDT_CHAR_FLIP_V;
+    }
+
+    return flips;
+}
+
+/* Whether a face goes out with a table of its own Gouraud colours: one the mesh
+ * shades (CMDPMOD's Gouraud bit), unless the depth cue gives it its level's
+ * table instead (#574), which nothing turns or cuts. attribute is the face's
+ * own */
 static inline bool __always_inline
 _face_gouraud(const attribute_t *attribute)
 {
-    /* Whether a face goes out with a table of its own Gouraud colours: one
-     * the mesh shades (CMDPMOD's Gouraud bit), unless the depth cue gives it
-     * its level's table instead (#574), which nothing turns or cuts */
     return (((attribute->draw_mode.raw & PMOD_GOURAUD) != 0) &&
         !RENDER_FLAG_TEST(DEPTH_CUE));
 }
 
-static void
-_pipeline_gouraud_turn(pipeline_t *pipeline, const attribute_t *attribute,
-    uint32_t turn)
-{
-    if (turn == ORIENT_TURN_NONE) {
-        return;
-    }
-
-    if (__light_enabled() || !_face_gouraud(attribute)) {
-        return;
-    }
-
-    pipeline->attribute.shading_slot = _gouraud_table_turn(
-        _gouraud_table_read(attribute->shading_slot), turn);
-}
-
-/* render_cmdt_insert turns a program's command as _pipeline_polygon_orient
- * turns a face, and the VDP1 gives a Gouraud table's entry N to the vertex it
+/* render_cmdt_insert turns a program's command as _face_turn turns a face, and the VDP1 gives a Gouraud table's entry N to the vertex it
  * is handed as N, a sprite's, a polygon's and a polyline's, and entries 0 and
  * 1 to a line's two ends (VDP1 User's Manual ST-013-R3, §8.2, page 141, Table
  * 8.2): a turned Gouraud command gets a table of libmic3d's own,
@@ -2669,7 +3100,7 @@ _cmdts_limit_overrun(uint32_t count)
  * start), or one past the last that fits: the limit is worked out, and the
  * frame buffer checked against the display mode (#111), since the program may
  * have set its regions or its environment since the last frame. Out of
- * _cmdts_room_check's way, which every command goes through */
+ * _cmdts_alloc's way, which every command goes through */
 static void
 _cmdts_end_update(void)
 {
@@ -2686,26 +3117,21 @@ _cmdts_end_update(void)
 #endif /* DEBUG */
 }
 
-/* Whether one more command fits, before anything of it is written: its entry
- * in the sort goes first, and one too many would be past that pool (#372) */
-static inline void __always_inline
-_cmdts_room_check(void)
-{
-    const render_t * const render = __state.render;
-
-    if (render->cmdts == render->cmdts_end) {
-        _cmdts_end_update();
-    }
-}
-
-static vdp1_cmdt_t *
+/* The next command, once it is known to fit, before anything of it is written:
+ * its entry in the sort comes after, and one too many would be past that pool
+ * (#372) */
+static inline vdp1_cmdt_t * __always_inline
 _cmdts_alloc(void)
 {
     render_t * const render = __state.render;
 
+    if (render->cmdts == render->cmdts_end) {
+        _cmdts_end_update();
+    }
+
     vdp1_cmdt_t * const cmdt = render->cmdts;
 
-    render->cmdts++;
+    render->cmdts = cmdt + 1;
 
     return cmdt;
 }
@@ -2722,46 +3148,16 @@ _cmdts_reset(void)
 /* A command in an 8-bit frame buffer that it can't draw stops here (#111),
  * a face's and one the program inserts. An assert's, as the pool's (#144) */
 static inline void __always_inline
-_cmdt_byte_dots_check(const vdp1_cmdt_t *cmdt __unused)
+_byte_dots_check(uint32_t control __unused, uint32_t draw_mode __unused,
+    uint32_t color __unused)
 {
 #ifdef DEBUG
     const render_t * const render = __state.render;
 
     if (render->display.byte_dots) {
-        __display_byte_dots_check(cmdt);
+        __display_byte_dots_check((control << 16) | draw_mode, color);
     }
 #endif /* DEBUG */
-}
-
-/* The face in pipeline as command table cmdt; piece_texture is the character
- * of the piece being drawn (#147), NULL for a whole face */
-static void
-_cmdt_process(const pipeline_t *pipeline, const texture_t *piece_texture,
-    vdp1_cmdt_t *cmdt)
-{
-    cmdt->cmd_ctrl = pipeline->attribute.control.raw;
-    cmdt->cmd_pmod = pipeline->attribute.draw_mode.raw;
-
-    if (pipeline->polygon.flags.use_texture) {
-        const texture_t * const textures = tlist_get();
-        const texture_t * const texture = (piece_texture != NULL)
-            ? piece_texture
-            : &textures[pipeline->attribute.texture_slot];
-
-        cmdt->cmd_srca = texture->vram_index;
-        cmdt->cmd_size = texture->size;
-    }
-
-    cmdt->cmd_colr = pipeline->attribute.palette_data.raw;
-
-    cmdt->cmd_vertices[0] = pipeline->screen_points[0];
-    cmdt->cmd_vertices[1] = pipeline->screen_points[1];
-    cmdt->cmd_vertices[2] = pipeline->screen_points[2];
-    cmdt->cmd_vertices[3] = pipeline->screen_points[3];
-
-    cmdt->cmd_grda = pipeline->attribute.shading_slot;
-
-    _cmdt_byte_dots_check(cmdt);
 }
 
 static void

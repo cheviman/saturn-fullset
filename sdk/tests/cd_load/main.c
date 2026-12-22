@@ -3,11 +3,11 @@
  *    Description:  The CD block and loading test's discs (#392, #393, #394, #409): each does what CDL_DISC says
  *                  (cd_load_test.h) and leaves its results in the record, which sdk/tests/cd_load.py checks; a console
  *                  has the screen.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      01-12-2026
- *    Modified:     21-12-2026 (0.2.2: BENCH times the decoder of the SDK's own FS_PACK_FORMAT, #34),
- *                  16-12-2026 (0.2.1: the record takes codec_stream_stats_t's first ten figures, which #821's added
- *                  after, #821), 03-12-2026
+ *    Modified:     21-12-2026 (0.2.3: BENCH times the decoder of the SDK's own FS_PACK_FORMAT, #34; 0.2.2: the DMAC's
+ *                  read into a buffer the cache holds, #938), 16-12-2026 (0.2.1: the record takes
+ *                  codec_stream_stats_t's first ten figures, which #821's added after, #821), 03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Built against today's SDK and against the one before #392-#409 (the controls): CDL_NEW is 1 when the SDK has the
@@ -326,22 +326,23 @@ _transfer_play(const cdfs_path_entry_t *entry)
 }
 
 // Those sectors with one cd_block_transfer_data() call, and with one cd_block_transfer_data_dmac() call: the DMAC
-// writes memory behind the cache, so it writes and the hash reads cache-through (SCU User's Manual, Figure 1.5).
+// writes memory behind the cache, so the buffer's first sector is left in the cache as zeros first, and the hash reads
+// through the cache: a line the call didn't purge gives zeros (#938). One sector, since the hash reads the buffer from
+// its start and the four are twice the cache: the later lines would be out of it before the hash came to them.
 static void
 _transfer(const cdfs_path_entry_t *entry, uint8_t *data)
 {
-	uint8_t * const through = (uint8_t *)(CPU_CACHE_THROUGH | (uintptr_t)data);
-
 	_transfer_play(entry);
 	CHECK(cd_block_transfer_data(0, 0, data, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE) == 0);
 	RECORD[CDL_W_RESULTS + CDL_S_TRANSFER_HASH] = _bytes_hash(data, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE);
 	for (uint32_t i = 0; i < CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE; i++) {
-		through[i] = 0;
+		data[i] = 0;
 	}
 	_transfer_play(entry);
-	CHECK(cd_block_transfer_data_dmac(0, 0, through, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE,
+	(void)_bytes_hash(data, CDFS_SECTOR_SIZE);
+	CHECK(cd_block_transfer_data_dmac(0, 0, data, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE,
 	    CDL_DMAC_CHANNEL) == 0);
-	RECORD[CDL_W_RESULTS + CDL_S_DMAC_HASH] = _bytes_hash(through, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE);
+	RECORD[CDL_W_RESULTS + CDL_S_DMAC_HASH] = _bytes_hash(data, CDL_TRANSFER_SECTORS * CDFS_SECTOR_SIZE);
 }
 #endif
 

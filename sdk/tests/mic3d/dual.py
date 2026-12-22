@@ -49,6 +49,8 @@ from frt_perf import CLOCK_HZ
 # 904837a" and "R-49 dualstale 904837a", docs/decisions.md), by disc: mic3d_dual and, with --stale,
 # mic3d_dual_stale, both built at 904837ad (#49, #328). The first run's, at 932bde8 (28-11-2026), were 37700DFE
 # 3CFD5AAC and 32D4AE93 324F82F0, before #136, #137, #142 and #381 changed the lists.
+# //? mic3d_dual_stale's pair is that build's: since #928 and #931 (21-12-2026) the native gives A6174C1A AC6E7D26 for the
+# disc of today, still different in 32 of 32 steps, and the console hasn't run it.
 CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}
 
 # A Janus disc reaches its program near frame 855 with the US BIOS; on the native the steps with their hashes

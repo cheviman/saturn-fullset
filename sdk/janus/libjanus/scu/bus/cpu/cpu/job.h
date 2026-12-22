@@ -3,9 +3,10 @@
  *    Description:  The job system (#49): work posted by the master and run by whichever worker is free, the master
  *                  itself, the slave SH-2 and the SCU DSP, with the caches' coherence between the two SH-2 taken
  *                  care of at the hand-off.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.2.1: an example for every function, #44);
+ *    Modified:     21-12-2026 (0.2.2: what a DSP job's collect may call, #949);
+ *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -100,7 +101,9 @@ typedef struct cpu_job_dsp {
 	/// @brief The parameters written to data RAM, count words, or NULL when count is 0.
 	const uint32_t *params;
 	/// Called by the master, with the job's arg, once the program has ended and before the DSP gets another
-	/// job, to read what it left in data RAM (scu_dsp_data_read); NULL for nothing.
+	/// job, to read what it left in data RAM (scu_dsp_data_read); NULL for nothing. It may post jobs, the
+	/// DSP's next among them, and ask for them (cpu_jobs_done): the DSP starts none until it returns. So it
+	/// can't wait for its own job, for a job only the DSP runs or for every job (cpu_jobs_wait): an assert.
 	cpu_job_run_t collect;
 } cpu_job_dsp_t;
 

@@ -40,6 +40,10 @@
  * ST-013-R3, §6.4 Color Calculation, page 93) */
 #define PMOD_GOURAUD       0x0004
 
+/* CMDPMOD bit 11, Pclp: the VDP1 doesn't work out whether the part needs
+ * clipping (VDP1 User's Manual ST-013-R3, §6.3 CMDPMOD) */
+#define PMOD_PRE_CLIPPING_DISABLE 0x0800
+
 /* CMDGRDA holds its Gouraud table's address in VDP1 VRAM over 8 (VDP1 User's
  * Manual ST-013-R3, §8.3, Figure 8.3, page 142: "Gouraud shading table/8H") */
 #define CMDT_ADDRESS_UNIT  8
@@ -62,27 +66,67 @@ typedef enum clip_flags {
     CLIP_FLAGS_TB     = CLIP_FLAGS_TOP  | CLIP_FLAGS_BOTTOM
 } clip_flags_t;
 
+/* Where a point of a mesh is against what a face is tested for, worked out once
+ * with the point (render.c, _point_past) and not again for each face
+ * that has it (#928). Bits 0 to 3 are clip_flags_t's */
+typedef enum outcode {
+    OUTCODE_NONE      = 0,
+    /* Past a side of the screen: clip_flags_t's four */
+    OUTCODE_SIDES     = CLIP_FLAGS_LR | CLIP_FLAGS_TB,
+    /* Past the last sort list */
+    OUTCODE_FAR       = 1 << 4,
+    /* Its face is cut before anything else: the point is before the first sort
+     * list, so it may have no screen point, or past the coordinates the VDP1
+     * takes (#112, #142) */
+    OUTCODE_CUT       = 1 << 5,
+    /* Before the near plane as the cut tells it (_clip_distance), which rounds
+     * apart from the sort list */
+    OUTCODE_NEAR      = 1 << 6,
+    /* Far enough past a side of the screen that nothing the cut makes between
+     * points past the same side can be on it, a point behind the eye too */
+    OUTCODE_OFF_SHIFT = 8,
+    OUTCODE_OFF       = OUTCODE_SIDES << OUTCODE_OFF_SHIFT
+} outcode_t;
+
+/* A point's depth, in the work area's depth_values: the sort list its depth
+ * goes to, which orders raw as it orders z, and its outcode_t. The OR of a
+ * face's four raws tells whether any corner is past something, and the AND
+ * whether all are */
+typedef union depth_value {
+    struct {
+        int16_t z;
+        uint16_t outcode;
+    };
+
+    uint32_t raw;
+} __aligned(4) depth_value_t;
+
+/* A point on the screen, whole: a face moves its corners to the command table
+ * without taking x from y */
+typedef union screen_point {
+    int16_vec2_t point;
+    uint32_t raw;
+} __aligned(4) screen_point_t;
+
+/* The face that is being cut, or drawn as pieces: what _face_run hands to
+ * _pipeline_near_clip and _pipeline_subdivide. The rest of a face goes from the
+ * points to its command table in registers (#928) */
 typedef struct pipeline {
-    attribute_t attribute;
     polygon_t polygon;
-    int16_vec2_t screen_points[4];
-    int16_t z_values[4];
-    clip_flags_t clip_flags[4];
-    clip_flags_t and_flags;
-    clip_flags_t or_flags;
     /* The face is seen from its back (a PLANE_TYPE_DOUBLE face whose corners
-     * the back face test would cull), set before its corners are turned and
-     * read by one light's level (shade.c, #580): only while a mesh is shaded
-     * and that rule is on */
+     * the back face test would cull), read by one light's level (shade.c,
+     * #580): only while a mesh is shaded and that rule is on */
     bool back_seen;
+    /* The corners being cut have a colour each: the lights' or the face's own
+     * Gouraud table's */
+    bool corners_colored;
 } __aligned(16) pipeline_t;
 
 typedef struct render {
     /* Pools */
     struct {
-        int16_vec2_t *screen_points_pool;
-        int16_t *z_values_pool;
-        fix16_t *depth_values_pool;
+        screen_point_t *screen_points_pool;
+        depth_value_t *depth_values_pool;
         vdp1_cmdt_t *cmdts_pool;
     };
 
@@ -99,6 +143,15 @@ typedef struct render {
         fix16_t near;
         fix16_t far;
         fix16_t ortho_size;
+        /* How far from the eye's axis a point is off a side of the screen for
+         * OUTCODE_OFF, a unit in front of the eye: x's and y's (#928) */
+        fix16_t off_slope_x;
+        fix16_t off_slope_y;
+        /* The guard planes a cut face is cut by (render.c, CLIP_GUARD): the
+         * perspective camera's slope, and how far from the eye's axis the
+         * orthographic camera's are, CLIP_GUARD_NONE without them */
+        fix16_t guard_slope;
+        fix16_t guard_reach;
         fix16_t subdivide_distance;
         int32_t sort_scale;
         fix16_t depth_scale;
@@ -171,7 +224,5 @@ typedef struct render {
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
 void __render_init(void);
 int32_t __render_depth_normalize(fix16_t z);
-
-extern void __render_single(const sort_single_t *single);
 
 #endif /* _MIC3D_RENDER_H_ */

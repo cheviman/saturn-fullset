@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.1
+ *    Version:      0.8.2
  *    Created:      30-11-2026
- *    Modified:     14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
+ *    Modified:     21-12-2026 (0.8.2: the back gradient filled when its colours change, #929);
+ *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
  *                  12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
  *                  frame; 08-12: #46 the list clears the whole screen,
  *                  no VDP1 erase; 01-12: #406)
@@ -23,6 +24,7 @@
 #include <vdp-internal.h>
 
 #include "../liblayer2d/back_lines.h"
+#include "../liblayer2d/draw_list-internal.h"
 #include "../liblayer2d/sprite_vram.h"
 
 #include "game2d-internal.h"
@@ -90,6 +92,10 @@ static Color _gradient_bottom;
 static rgb1555_t _gradient[GAME_HEIGHT];
 static rgb1555_t _gradient_shown[GAME_HEIGHT];
 static bool _gradient_shown_on;
+// The colours _gradient holds, which a game keeps from one frame to the next: it is filled again when they change
+// (#929). A colour has its MSB set (__game2d_color_check), so 0 is none.
+static Color _gradient_filled_top;
+static Color _gradient_filled_bottom;
 
 // The colour the back screen never had: a clearBackground after a gradient writes its colour again.
 #define BACK_NONE		0x0000
@@ -169,27 +175,12 @@ _field_tables(void *work)
 static void
 _list_begin(void)
 {
-	draw_list_shape_t shape;
-
-	if (__game2d.sync == FRAME_SYNC_FIELD) {
-		draw_list_begin(NULL);
-		return;
-	}
-
-	memset(&shape, 0, sizeof(shape));
-	shape.kind = DRAW_LIST_SHAPE_POLYGON;
-	shape.points[0].x = 0;
-	shape.points[0].y = ERASE_LINES;
-	shape.points[1].x = SCREEN_LAST_X;
-	shape.points[1].y = ERASE_LINES;
-	shape.points[2].x = SCREEN_LAST_X;
-	shape.points[2].y = SCREEN_LAST_Y;
-	shape.points[3].x = 0;
-	shape.points[3].y = SCREEN_LAST_Y;
-	shape.color = ERASE_COLOR;
-
 	draw_list_begin(NULL);
-	draw_list_shape_add(&shape, ERASE_DEPTH);
+
+	if (__game2d.sync != FRAME_SYNC_FIELD) {
+		__draw_list_box_add(DRAW_LIST_VERTEX(0, ERASE_LINES), DRAW_LIST_VERTEX(SCREEN_LAST_X, SCREEN_LAST_Y),
+		    ERASE_COLOR, ERASE_DEPTH);
+	}
 }
 
 // drawSpriteBlend's priority number (#721), for the maps behind there are, and its two registers in Janus's shadow:
@@ -383,7 +374,11 @@ endFrame(void)
 		const rgb1555_t top = { .raw = _gradient_top };
 		const rgb1555_t bottom = { .raw = _gradient_bottom };
 
-		back_gradient_fill(_gradient, GAME_HEIGHT, top, bottom);
+		if ((_gradient_filled_top != _gradient_top) || (_gradient_filled_bottom != _gradient_bottom)) {
+			back_gradient_fill(_gradient, GAME_HEIGHT, top, bottom);
+			_gradient_filled_top = _gradient_top;
+			_gradient_filled_bottom = _gradient_bottom;
+		}
 		if (!_gradient_on) {
 			vdp2_scrn_back_buffer_set(GAME_GRADIENT_VRAM, _gradient, GAME_HEIGHT);
 			_gradient_on = true;

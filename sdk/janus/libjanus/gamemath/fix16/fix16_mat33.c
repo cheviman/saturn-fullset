@@ -15,6 +15,9 @@
 #include <gamemath/fix16/fix16_trig.h>
 #include <gamemath/math3d.h>
 
+#include "fix16_mat33-internal.h"
+#include "fix16_products-internal.h"
+
 void
 fix16_mat33_zero(fix16_mat33_t *m0)
 {
@@ -128,34 +131,104 @@ fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
     math3d_lookat(&lookat);
 }
 
+/* A result that is m1 reads it from a copy: every row of the result needs all of m1. Apart, so the product itself has
+ * no frame on the stack. */
+static void __noinline
+_mat33_copied_mul(const fix16_mat33_t *m0, fix16_mat33_t *result)
+{
+    const fix16_mat33_t copy = *result;
+
+    fix16_mat33_mul(m0, &copy, result);
+}
+
 void
 fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
   fix16_mat33_t *result)
 {
-    fix16_mat33_t transpose;
+    if (result == m1) {
+        _mat33_copied_mul(m0, result);
+        return;
+    }
 
-    fix16_mat33_transpose(m1, &transpose);
+#if defined(__sh__)
+    const fix16_t *row = &m0->row[0].x;
+    const fix16_t *column = &m1->row[0].x;
+    fix16_t *out = &result->row[0].x;
 
-    result->row[0].x = fix16_vec3_dot(&m0->row[0], &transpose.row[0]);
-    result->row[0].y = fix16_vec3_dot(&m0->row[0], &transpose.row[1]);
-    result->row[0].z = fix16_vec3_dot(&m0->row[0], &transpose.row[2]);
+    __register uint32_t high;
+    __register uint32_t x;
+    __register uint32_t y;
+    __register uint32_t z;
+    __register uint32_t rows;
 
-    result->row[1].x = fix16_vec3_dot(&m0->row[1], &transpose.row[0]);
-    result->row[1].y = fix16_vec3_dot(&m0->row[1], &transpose.row[1]);
-    result->row[1].z = fix16_vec3_dot(&m0->row[1], &transpose.row[2]);
+    /* A row a turn (#927), its three elements written once the row is read, so the result may be m0. The loop starts at
+     * an odd half, where the macro's first instruction has to be. */
+    __declare_asm("\t.align 2\n"
+                  "\tmov #3, %[rows]\n"
+                  "1:\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[x]\n"
+                  "\txtrct %[high], %[x]\n"
+                  "\tdt %[rows]\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[y]\n"
+                  "\txtrct %[high], %[y]\n"
+                  "\tnop\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  "\tadd #-36, %[column]\n"
+                  "\tmov.l %[x], @%[out]\n"
+                  "\tsts mach, %[high]\n"
+                  "\tmov.l %[y], @(4, %[out])\n"
+                  "\tsts macl, %[z]\n"
+                  "\txtrct %[high], %[z]\n"
+                  "\tmov.l %[z], @(8, %[out])\n"
+                  "\tbf.s 1b\n"
+                  "\tadd #12, %[out]\n"
+                  : [row] "+&r" (row),
+                    [column] "+&r" (column),
+                    [out] "+&r" (out),
+                    [high] "=&r" (high),
+                    [x] "=&r" (x),
+                    [y] "=&r" (y),
+                    [z] "=&r" (z),
+                    [rows] "=&r" (rows)
+                  : /* The three matrices through "memory": an operand each would keep its address in a register. */
+                  : "mach", "macl", "t", "memory");
+#else
+    /* The PC's (#27): a row's three elements are written once the row is read, so the result may be m0 here too. */
+    fix16_mat33_t columns;
 
-    result->row[2].x = fix16_vec3_dot(&m0->row[2], &transpose.row[0]);
-    result->row[2].y = fix16_vec3_dot(&m0->row[2], &transpose.row[1]);
-    result->row[2].z = fix16_vec3_dot(&m0->row[2], &transpose.row[2]);
+    fix16_mat33_transpose(m1, &columns);
+
+    for (uint32_t i = 0; i < 3; i++) {
+        const fix16_t x = fix16_vec3_inline_dot(&m0->row[i], &columns.row[0]);
+        const fix16_t y = fix16_vec3_inline_dot(&m0->row[i], &columns.row[1]);
+        const fix16_t z = fix16_vec3_inline_dot(&m0->row[i], &columns.row[2]);
+
+        result->row[i].x = x;
+        result->row[i].y = y;
+        result->row[i].z = z;
+    }
+#endif /* __sh__ */
 }
 
 void
 fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result)
 {
-    result->x = fix16_vec3_dot(&m0->row[0], v);
-    result->y = fix16_vec3_dot(&m0->row[1], v);
-    result->z = fix16_vec3_dot(&m0->row[2], v);
+    const fix16_t x = fix16_vec3_inline_dot(&m0->row[0], v);
+    const fix16_t y = fix16_vec3_inline_dot(&m0->row[1], v);
+    const fix16_t z = fix16_vec3_inline_dot(&m0->row[2], v);
+
+    result->x = x;
+    result->y = y;
+    result->z = z;
 }
 
 void
@@ -380,19 +453,27 @@ void
 fix16_mat33_rotation_sincos_create(fix16_t sin_x, fix16_t cos_x, fix16_t sin_y,
     fix16_t cos_y, fix16_t sin_z, fix16_t cos_z, fix16_mat33_t *result)
 {
-    fix16_mat33_t mat_a;
-    fix16_mat33_x_rotation_sincos_create(sin_x, cos_x, &mat_a);
+    /* The x turn times the y turn times the z turn, each product by a 0 or a 1.0 of theirs left out (#927). What is
+     * left is what the two matrix products computed, to the bit: the first one's elements are each one product
+     * floored, and the second one's, but for its first row and its last column, the exact sum of two products floored
+     * once. The two sines are negated as words, as the x and z turns hold them, so -32768.0 stays itself. */
+    const fix16_t sin_x_minus = (fix16_t)(0U - (uint32_t)sin_x);
+    const fix16_t sin_z_minus = (fix16_t)(0U - (uint32_t)sin_z);
 
-    fix16_mat33_t mat_b;
-    fix16_mat33_y_rotation_sincos_create(sin_y, cos_y, &mat_b);
+    const fix16_t x1 = fix16_mul(sin_x, sin_y);
+    const fix16_t x2 = fix16_mul(cos_x, sin_y);
 
-    fix16_mat33_t mat_c;
-    fix16_mat33_z_rotation_sincos_create(sin_z, cos_z, &mat_c);
+    result->row[0].x = fix16_mul(cos_y, cos_z);
+    result->row[0].y = fix16_mul(cos_y, sin_z);
+    result->row[0].z = -sin_y;
 
-    fix16_mat33_t mat_tmp;
-    fix16_mat33_mul(&mat_a, &mat_b, &mat_tmp);
+    result->row[1].x = __fix16_products_sum(x1, cos_z, cos_x, sin_z_minus);
+    result->row[1].y = __fix16_products_sum(x1, sin_z, cos_x, cos_z);
+    result->row[1].z = fix16_mul(sin_x, cos_y);
 
-    fix16_mat33_mul(&mat_tmp, &mat_c, result);
+    result->row[2].x = __fix16_products_sum(x2, cos_z, sin_x_minus, sin_z_minus);
+    result->row[2].y = __fix16_products_sum(x2, sin_z, sin_x_minus, cos_z);
+    result->row[2].z = fix16_mul(cos_x, cos_y);
 }
 
 size_t

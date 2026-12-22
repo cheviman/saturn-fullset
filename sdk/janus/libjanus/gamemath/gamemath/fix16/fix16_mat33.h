@@ -179,7 +179,7 @@ extern void fix16_mat33_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 ///
 /// @param m0 The left operand.
 /// @param m1 The right operand.
-/// @param[out] result The product matrix.
+/// @param[out] result The product matrix. It may be m0 or m1 (#927); as m1 it costs a copy of it.
 ///
 /// ### Example
 /// @code{.c}
@@ -195,7 +195,7 @@ extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
 ///
 /// @param m0 The matrix.
 /// @param v The vector to transform.
-/// @param[out] result The transformed vector.
+/// @param[out] result The transformed vector. It may be v (#927).
 ///
 /// ### Example
 /// @code{.c}

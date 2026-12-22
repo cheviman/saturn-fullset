@@ -225,13 +225,6 @@ _hirq(void)
 	return MEMORY_READ(16, CD_BLOCK(HIRQ));
 }
 
-// Clears the flags given: a write keeps the HIRQ bits written as 1 and clears those written as 0.
-static void
-_hirq_clear(uint16_t flags)
-{
-	MEMORY_WRITE(16, CD_BLOCK(HIRQ), (uint16_t)~flags);
-}
-
 // Sends a command and returns, as cd_block_cmd_execute() does before it waits: CMOK and the flags given cleared
 // first (each command's, as cd-block_cmds.c gives them). False, and nothing sent, while the CD block is busy.
 static bool
@@ -241,7 +234,7 @@ _send(uint16_t cr1, uint16_t cr2, uint16_t cr3, uint16_t cr4, uint16_t flags)
 		return false;
 	}
 
-	_hirq_clear(CMOK | flags);
+	cd_block_hirq_clear(CMOK | flags);
 	MEMORY_WRITE(16, CD_BLOCK(CR1), cr1);
 	MEMORY_WRITE(16, CD_BLOCK(CR2), cr2);
 	MEMORY_WRITE(16, CD_BLOCK(CR3), cr3);
@@ -571,7 +564,7 @@ _counted(void)
 static uint32_t
 _ended_transfer(void)
 {
-	_hirq_clear(DRDY);
+	cd_block_hirq_clear(DRDY);
 
 	if (_e.failing != 0) {
 		const int32_t status = _e.failing;
@@ -635,9 +628,7 @@ _copy(void)
 		cpu_intc_mask_set(_config.copy_level);
 	}
 
-	for (uint32_t i = 0; i < SECTOR_WORDS; i++) {
-		words[i] = MEMORY_READ(16, CD_BLOCK(DTR));
-	}
+	cd_block_words_read(words, SECTOR_WORDS);
 
 	cpu_intc_mask_set(mask);
 

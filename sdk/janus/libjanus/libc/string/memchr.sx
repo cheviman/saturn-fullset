@@ -1,0 +1,78 @@
+/*
+ *    Name:         memchr.sx
+ *    Description:  memchr for the SH-2 (#926), in place of picolibc's, which built for size looks byte by byte
+ *    Version:      0.1.0
+ *    Created:      21-12-2026
+ *    Modified:     21-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void *memchr(const void *from, int c, size_t n)
+ *
+ *    cmp/str sets T when any of the four bytes of two longwords are equal, as picolibc's SH strlen uses it.
+ *
+ *    Registers: r4 the address; r5 the byte, then the byte four times; r6 the bytes left; r7 the turns; r0, r1 the data.
+ */
+
+/* Under this many bytes, the longwords' set-up costs more than it saves */
+#define LONGS_MIN	12
+
+.text
+
+.align 4
+.global _memchr
+.type _memchr, @function
+
+_memchr:
+	mov #LONGS_MIN, r0
+	cmp/hs r0, r6
+	bf/s .Lbytes
+	exts.b r5, r5				! As mov.b loads each byte
+	mov r4, r0
+1:	tst #3, r0				! The address to a longword
+	bt 2f
+	mov.b @r4+, r0
+	add #-1, r6
+	cmp/eq r0, r5
+	bt .Lfound
+	bra 1b
+	mov r4, r0
+
+2:	mov r6, r7
+	shlr2 r7
+	mov #3, r1
+	and r1, r6
+	extu.b r5, r1				! The byte four times
+	swap.b r1, r0
+	or r0, r1
+	swap.w r1, r0
+	or r0, r1
+.align 4
+3:	mov.l @r4+, r0
+	dt r7
+	bt/s .Llast
+	cmp/str r0, r1
+	bf 3b
+.Lin_longword:
+	mov #4, r6
+	bra .Lbytes
+	add #-4, r4
+.Llast:					! T is cmp/str's here too, from the branch's slot
+	bt .Lin_longword
+
+.Lbytes:
+	tst r6, r6
+	bt .Lnone
+4:	mov.b @r4+, r0
+	cmp/eq r0, r5
+	bt .Lfound
+	dt r6
+	bf 4b
+.Lnone:
+	rts
+	mov #0, r0
+.Lfound:
+	mov r4, r0
+	rts
+	add #-1, r0
+
+.size _memchr, .-_memchr

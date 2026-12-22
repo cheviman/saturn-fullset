@@ -28,6 +28,12 @@
 #define EXCLUSIVE_WIDTH_352  352
 #define EXCLUSIVE_HEIGHT     240
 
+/* The vertices the clipping and local coordinate commands take (ST-013-R3, their CMDXA to CMDYC) and CMDCTRL's end bit,
+ * bit 15 (p. 72) */
+#define CMDT_VTX_A  0
+#define CMDT_VTX_C  2
+#define CMDCTRL_END 0x8000
+
 static vdp1_env_t _default_env = {
     .erase_color     = RGB1555_INITIALIZER(0, 0, 0, 0),
     .erase_points[0] = INT16_VEC2_INITIALIZER(0, 0),
@@ -171,26 +177,25 @@ vdp1_env_preamble_populate(vdp1_cmdt_t *cmdts, const vdp1_env_coords_t *env_coor
      * the table is what the memory held. A heap block that was used before
      * leaves CTRL's jump bits (14-12) and CMDLINK there, which send the VDP1
      * to another table or skip one (ST-013-R3, CMDCTRL's jump mode, p. 72,
-     * and CMDLINK, p. 78). draw_list's tables come from malloc (#356) */
-    (void)memset(cmdts, 0x00, VDP1_ENV_CMDT_PREAMBLE_COUNT * sizeof(vdp1_cmdt_t));
-
-    vdp1_cmdt_t *cmdt;
-    cmdt = cmdts;
-
-    vdp1_cmdt_system_clip_coord_set(cmdt);
-    vdp1_cmdt_vtx_system_clip_coord_set(cmdt, env_coords->system_clip);
-    cmdt++;
-
-    vdp1_cmdt_user_clip_coord_set(cmdt);
-    vdp1_cmdt_vtx_user_clip_coord_set(cmdt, env_coords->user_clip_ul,
-      env_coords->user_clip_lr);
-    cmdt++;
-
-    vdp1_cmdt_local_coord_set(cmdt);
-    vdp1_cmdt_vtx_local_coord_set(cmdt, env_coords->local);
-    cmdt++;
-
-    vdp1_cmdt_end_set(cmdt);
+     * and CMDLINK, p. 78). draw_list's tables come from malloc (#356).
+     * Written once each, as whole tables whose other words are 0: until
+     * 21-12-2026 a memset cleared them and the helpers read and wrote CTRL
+     * again (#931) */
+    cmdts[0] = (vdp1_cmdt_t) {
+        .cmd_ctrl     = VDP1_CMDT_SYSTEM_CLIP_COORD,
+        .cmd_vertices = { [CMDT_VTX_C] = env_coords->system_clip }
+    };
+    cmdts[1] = (vdp1_cmdt_t) {
+        .cmd_ctrl     = VDP1_CMDT_USER_CLIP_COORD,
+        .cmd_vertices = { [CMDT_VTX_A] = env_coords->user_clip_ul, [CMDT_VTX_C] = env_coords->user_clip_lr }
+    };
+    cmdts[2] = (vdp1_cmdt_t) {
+        .cmd_ctrl     = VDP1_CMDT_LOCAL_COORD,
+        .cmd_vertices = { [CMDT_VTX_A] = env_coords->local }
+    };
+    cmdts[3] = (vdp1_cmdt_t) {
+        .cmd_ctrl     = CMDCTRL_END
+    };
 }
 
 static inline void __always_inline

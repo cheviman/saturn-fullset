@@ -71,7 +71,7 @@ __BEGIN_DECLS
 typedef struct text_font {
 	/// glyph_count glyphs of glyph_size bytes, in the sheet's order.
 	const uint8_t *glyphs;
-	/// The code points ascending, and the glyph of each: glyph_count entries.
+	/// The code points ascending, none twice, and the glyph of each: glyph_count entries.
 	const uint32_t *chars;
 	/** The glyph index of each code point in chars, in the same order; glyph_count entries. */
 	const uint16_t *char_glyphs;
@@ -119,7 +119,8 @@ typedef struct text_font {
 /// @endcode
 const char *text_utf8_next(const char *s, uint32_t *point);
 
-/// The character's glyph (a binary search of font->chars), or TEXT_NO_GLYPH.
+/// The character's glyph, or TEXT_NO_GLYPH: one look for a character of the font's first run, those that follow its first
+/// character with none missing between, and a binary search of font->chars for any other.
 ///
 /// @param font The font whose glyphs to search.
 /// @param point The character's code point.

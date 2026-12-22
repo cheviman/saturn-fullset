@@ -1,0 +1,137 @@
+/*
+ *    Name:         memmove.sx
+ *    Description:  memmove for the SH-2 (#926), in place of picolibc's, which built for size copies byte by byte
+ *    Version:      0.1.0
+ *    Created:      21-12-2026
+ *    Modified:     21-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void *memmove(void *to, const void *from, size_t n)
+ *
+ *    A copy that goes up is wrong only when to is inside the source, past its start: to - from, unsigned, is then
+ *    under n. Every other one is memcpy's. Taking the direction from the overlap and leaving the rest to memcpy is
+ *    how sh4zam's memmove does it (https://github.com/gyrovorbis/sh4zam, MIT); the code is ours.
+ *
+ *    The copies that go down have a loop for the longwords and one for two bytes off; one or three bytes off they
+ *    go byte by byte, four a turn.
+ *
+ *    Registers: r3 to, given back; r4 and r5 the ends, going down; r6 the bytes left; r7 the turns; r0 to r2 the data.
+ */
+
+/* Under this many bytes, the loops' set-up costs more than it saves */
+#define LONGS_MIN	16
+
+.text
+
+.align 4
+.global _memmove
+.type _memmove, @function
+
+_memmove:
+	mov r4, r0
+	sub r5, r0
+	cmp/hs r6, r0
+	bf 1f
+	mov.l .Lmemcpy, r1
+	jmp @r1
+	nop
+1:	mov r4, r3
+	add r6, r4
+	add r6, r5
+	mov #LONGS_MIN, r0
+	cmp/hs r0, r6
+	bf .Lbytes
+	mov r4, r0
+2:	tst #3, r0				! The destination's end to a longword
+	bt 3f
+	add #-1, r5
+	mov.b @r5, r1
+	add #-1, r6
+	mov.b r1, @-r4
+	bra 2b
+	mov r4, r0
+3:	mov r6, r7				! 16 bytes a turn, 4 of the byte loop
+	shlr2 r7
+	shlr2 r7
+	tst r7, r7
+	bt .Lbytes
+	mov r5, r0
+	and #3, r0
+	mov #15, r1
+	cmp/eq #2, r0
+	bt/s .Loff_2
+	and r1, r6
+	tst r0, r0
+	bf .Loff_odd
+
+	add #-16, r5
+.align 4
+4:	mov.l @(12, r5), r0
+	mov.l r0, @-r4
+	mov.l @(8, r5), r0
+	mov.l r0, @-r4
+	mov.l @(4, r5), r0
+	mov.l r0, @-r4
+	mov.l @r5, r0
+	dt r7
+	mov.l r0, @-r4
+	bf/s 4b
+	add #-16, r5
+	bra .Lbytes
+	add #16, r5
+
+.Loff_2:					! memcpy.sx says why xtrct's loop goes down
+	add #-2, r5
+	mov.l @r5, r0
+	add #-16, r5
+.align 4
+5:	mov.l @(12, r5), r1
+	xtrct r1, r0
+	mov.l r0, @-r4
+	mov.l @(8, r5), r0
+	xtrct r0, r1
+	mov.l r1, @-r4
+	mov.l @(4, r5), r1
+	xtrct r1, r0
+	mov.l r0, @-r4
+	mov.l @r5, r0
+	xtrct r0, r1
+	dt r7
+	mov.l r1, @-r4
+	bf/s 5b
+	add #-16, r5
+	bra .Lbytes
+	add #18, r5
+
+.Loff_odd:
+	shll2 r7
+.align 4
+6:	add #-4, r5
+	mov.b @(3, r5), r0
+	mov.b r0, @-r4
+	mov.b @(2, r5), r0
+	mov.b r0, @-r4
+	mov.b @(1, r5), r0
+	mov.b r0, @-r4
+	mov.b @r5, r0
+	dt r7
+	bf/s 6b
+	mov.b r0, @-r4
+
+.Lbytes:
+	tst r6, r6
+	bt .Lbytes_end
+7:	add #-1, r5
+	mov.b @r5, r1
+	dt r6
+	bf/s 7b
+	mov.b r1, @-r4
+.Lbytes_end:
+	rts
+	mov r3, r0
+
+.align 2
+.Lmemcpy:
+	.long _memcpy
+
+.size _memmove, .-_memmove

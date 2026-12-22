@@ -3,9 +3,10 @@
  *    Description:  libmic3d's hand-off to the slave SH-2 (#115): the slave's job, posting it and waiting for it,
  *                  and the end of a frame for the slave's time. Since #871 the job takes the mesh's last faces too,
  *                  each left for the master to join in face order.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-11-2026
- *    Modified:     17-12-2026 (0.2.0: the slave's faces, #871)
+ *    Modified:     21-12-2026 (0.3.0: what a face reads, once a mesh, #928)
+ *                  17-12-2026 (0.2.0: the slave's faces, #871)
  *    Author:       Sebastian Toyos
  */
 
@@ -19,23 +20,31 @@
 #include "points.h"
 #include "render.h"
 
+// The lights give each face a table of light_gst_set's pool (__light_enabled).
+#define FACES_LIT	0x01
+// Flat lighting and the depth cue (shade.c), and with the first the side a face is seen from (#580).
+#define FACES_FLAT	0x02
+#define FACES_CUED	0x04
+#define FACES_SIDED	0x08
+// render_subdivide_set's distance is set: a textured face may be drawn as pieces (#147).
+#define FACES_SUBDIVIDE	0x10
+// An 8-bit frame buffer, whose commands are checked (display.h), under DEBUG.
+#define FACES_BYTE_DOTS	0x20
+
 // What a mesh's faces share, worked out once by the master (render_mesh_xform) and run by both CPUs.
 typedef struct faces {
 	// The mesh's faces and the points' results they read: each loop (_faces_master, __faces_split_xform) keeps
 	// them in a copy of its own, so a face doesn't load them again through libmic3d's state (#871).
 	const polygon_t *polygons;
 	const attribute_t *attributes;
-	const int16_t *z_values;
-	const int16_vec2_t *screen_points;
-	// A face's Gouraud table: the lights' own (light.c's _polygon_process) or the mesh's (the passthrough).
-	light_polygon_processor_t processor;
-	// The lights give each face a table of light_gst_set's pool (__light_enabled).
-	bool lit;
-	// Flat lighting or the depth cue (shade.c), and with them the side a face is seen from (#580).
-	bool shaded;
-	bool sided;
-	// render_subdivide_set's distance is set: a textured face may be drawn as pieces (#147).
-	bool subdivide;
+	const depth_value_t *depth_values;
+	const screen_point_t *screen_points;
+	// The lights' colours of the points, tlist_set's textures, and what gst_set's address adds to a face's slot.
+	const rgb1555_t *colors;
+	const texture_t *textures;
+	uint32_t gst_slot_base;
+	// FACES_*, what a face goes through besides: a bit each, so a plain mesh's faces test them together (#928).
+	uint32_t modes;
 } faces_t;
 
 // A face of the slave's: the master works it out itself, in its place (render.c's _face_run says which).
@@ -47,7 +56,7 @@ typedef struct faces {
 
 // A face the slave worked out, for the master to join (render.c's _faces_join).
 typedef struct split_face {
-	// The words _cmdt_process writes: the master copies those and no others.
+	// The words _face_run writes: the master copies those and no others.
 	vdp1_cmdt_t cmdt;
 	// Its sort list.
 	int32_t depth;

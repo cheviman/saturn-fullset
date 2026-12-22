@@ -77,9 +77,13 @@
 
 // ---------- The memcpy control (#34's Done when) ----------
 
-// newlib's memcpy (libc_machine_sh_memcpy.S, what the toolchain links) copies from the end down; with source and
-// destination on longwords its loop is four instructions (L_al4both_loop):
+// The control's copy, control_copy (control_copy.sx), is the loop of newlib's memcpy (libc_machine_sh_memcpy.S, what
+// the discs linked until #926) for source and destination on longwords, from the end down, four instructions
+// (L_al4both_loop):
 //	mov.l @(r0,r5),r1 / cmp/hs r7,r0 / bt.s loop / mov.l r1,@-r0
+// It is the test's own since Janus has its memcpy (#926): the console measured that loop, not the library's.
+void control_copy(void *to, const void *from, uint32_t size);
+
 // The first reference was the console's run of this disc (0.2.0, `N-34 compress a75929a6`, SAROO 0.9, 29-11-2026, the
 // controls page): 6.16, 12.16 and 6.22 cycles an iteration to high work RAM, VDP1 VRAM and VDP2 VRAM (display
 // off), in hundredths below. 0.1.0 predicted them from the manual and #117 instead: the SH7604's 1 + 1 + 2

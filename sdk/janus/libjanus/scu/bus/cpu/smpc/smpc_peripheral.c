@@ -49,6 +49,7 @@
 /* SR */
 #define NPE               0x20 /* Remaining Peripheral Existence */
 #define PDL               0x40 /* Peripheral Data Location */
+#define SR_PERIPHERAL_DATA 0x80 /* The batch is peripheral data, not the SMPC's status */
 
 /* IREG0 for INTBACK */
 #define BR                0x40
@@ -77,10 +78,6 @@
 #define INTBACK_SEND_US 50UL
 #define US_PER_MS 1000UL
 
-#define OREG_SET(x, y) do {                                                    \
-        _oreg_buf[_oreg_fill][(x)] = (y);                                      \
-} while(0)
-
 #define OREG_GET(x)     (_oreg_buf[_oreg_read][(x)])
 /* SMEM1 in INTBACK's status (ST-169-R1 p.41) */
 #define OREG_SMEM1      12
@@ -88,18 +85,9 @@
 #define OREG_STATUS_COUNT 16
 #define OREG_OFFSET(x)  (&_oreg_buf[_oreg_read][(x)])
 
-/* 1st data byte */
-#define PC_GET_MULTITAP_ID(x)   ((OREG_GET((x)) >> 4) & 0x0F)
-#define PC_GET_NUM_CONNECTIONS(x) (OREG_GET((x)) & 0x0F)
-/* 2nd data byte */
-#define PC_GET_ID(x)            (OREG_GET((x)) & 0xFF)
-#define PC_GET_TYPE(x)          ((OREG_GET((x)) >> 4) & 0x0F)
-#define PC_GET_SIZE(x)          (OREG_GET((x)) & 0x0F)
-/* 3rd data byte */
-#define PC_GET_EXT_SIZE(x)      (OREG_GET((x)) & 0xFF)
-/* 3rd (or 4th) data byte */
-#define PC_GET_DATA(x)          (OREG_OFFSET((x)))
-#define PC_GET_DATA_BYTE(x, y)  (((uint8_t *)OREG_OFFSET((x)))[(y)])
+/* 1st data byte of a peripheral's: its SATURN peripheral ID, the type and the data size */
+#define PC_GET_TYPE(id)         (((id) >> 4) & 0x0F)
+#define PC_GET_SIZE(id)         ((id) & 0x0F)
 
 smpc_time_t __smpc_time;
 
@@ -119,7 +107,6 @@ static volatile uint32_t _oreg_fill_offset = 0;
  * SMPC's (level 8, SCU User's Manual Table 2.1, p.27): the SMPC's handler that sees it changed leaves the new one's
  * offset and IREG0 alone (#443) */
 static volatile uint8_t _intback_issue = 0;
-static volatile uint32_t _oreg_offset = 0;
 static volatile uint8_t _continue_toggle = 0;
 static bool _initialized = false;
 
@@ -142,8 +129,10 @@ static uint8_t _oreg_read = 0;
 static void _connectors_empty(uint32_t port_idx, uint32_t first);
 static void _intback_vblank(void);
 static smpc_peripheral_t *_peripheral_alloc(void);
-static int32_t _peripheral_update(smpc_peripheral_port_t *per_port_parent,
-    smpc_peripheral_t *peripheral, uint8_t port);
+static bool _port_0byte(uint8_t ireg1, uint32_t port_idx);
+static uint32_t _port_peripherals(uint8_t status);
+static const uint8_t *_peripheral_update(smpc_peripheral_port_t *per_port_parent,
+    smpc_peripheral_t *peripheral, uint8_t port, const uint8_t *report);
 
 static void _system_manager_handler(void);
 
@@ -174,8 +163,6 @@ static uint8_t _exle = 0;
 static volatile uint8_t _guns_found = 0;
 /* The port whose EXLE is on this frame (one at a time with a gun on each port) */
 static uint8_t _gun_turn = 0;
-/* IREG1 of the INTBACK in progress: a port in 0-byte mode has no data in its result */
-static uint8_t _ireg1 = 0;
 /* The INTBACK's parameters and its stop (smpc_peripheral_intback_set and _enable, #486): Janus's own by default. */
 static uint8_t _ireg0 = IREG0_STATUS;
 static uint8_t _ireg1_base = IREG1_PEN | IREG1_OPE_OFF;
@@ -197,6 +184,10 @@ static uint16_t _vblank_in_frc = 0;
  * peripheral data's first batch is written from SMPC_OREGS on, where it goes after the status, and the status's
  * place keeps nothing to read. */
 static volatile bool _oreg_status[2] = { true, true };
+/* IREG1 of the INTBACK each buffer's collection answers: a port in 0-byte mode has no data in its result. One for each
+ * (21-12-2026): with one for both, a result the program processed after the next VBLANK-IN had switched a Stunner's
+ * port to 0-byte mode was read as if that port weren't in it, and port 2 took port 1's status. */
+static volatile uint8_t _oreg_ireg1[2] = { 0, 0 };
 
 static void _guns_vblank_in(void);
 
@@ -481,7 +472,6 @@ _intback_vblank(void)
                         }
                 }
         }
-        _ireg1 = ireg1;
 
         // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_send does).
         const uint8_t ireg0 = _ireg0 | (_status_wanted ? IREG0_STATUS : 0);
@@ -498,6 +488,7 @@ _intback_vblank(void)
         // under it, but the SMPC's data comes after VBLANK-OUT, a whole blank later than the process at VBLANK-IN.
         _oreg_fill = _oreg_ready ^ 1;
         _oreg_status[_oreg_fill] = ((ireg0 & IREG0_STATUS) != 0);
+        _oreg_ireg1[_oreg_fill] = ireg1;
         _oreg_fill_offset = _oreg_status[_oreg_fill] ? 0 : SMPC_OREGS;
         _intback_fields = 0;
         _intback_issue++;
@@ -534,17 +525,16 @@ smpc_peripheral_process(void)
                 __smpc_smem_read = true;
         }
 
-        /* Peripheral data starts at offset 32 (OREG0) in the OREG buffer */
-        _oreg_offset = SMPC_OREGS;
+        /* Peripheral data starts at offset 32 (OREG0) in the OREG buffer. Walked with a pointer of this function's own:
+         * an index in a static, volatile until 21-12-2026, was read back and scaled at every byte. */
+        const uint8_t *report = &OREG_GET(SMPC_OREGS);
+        const uint8_t ireg1 = _oreg_ireg1[_oreg_read];
 
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
                 smpc_peripheral_port_t * const per_port =
                     &__smpc_peripheral_ports[port_idx];
 
-                int32_t capacity;
-
-                const uint8_t port_0byte = (port_idx == 0) ? IREG1_P1_0BYTE : IREG1_P2_0BYTE;
-                if ((_ireg1 & port_0byte) == port_0byte) {
+                if (_port_0byte(ireg1, port_idx)) {
                         /* Left out of the result (ST-169 figure 3.11): its Stunner is read at VBLANK-IN */
                         per_port->peripheral->connected = 0;
                         per_port->peripheral->capacity = 0;
@@ -552,48 +542,58 @@ smpc_peripheral_process(void)
                         continue;
                 }
 
-                per_port->status = OREG_GET(_oreg_offset);
+                const uint8_t status = *report++;
 
-                if (per_port->status == PORT_STATUS_STUNNER) {
+                per_port->status = status;
+
+                if (status == PORT_STATUS_STUNNER) {
                         _guns_found |= 1 << port_idx;
                 }
 
-                /* Update peripheral connected directly to the port */
-                if ((capacity = _peripheral_update(/* parent = */ NULL,
-                            per_port->peripheral, port_idx + 1)) < 0) {
-                        /* Couldn't parse data; invalid peripheral */
-                        per_port->peripheral->connected = 0;
+                const uint32_t peripherals = _port_peripherals(status);
+
+                if (peripherals <= 1) {
+                        if (peripherals == 1) {
+                                /* Update peripheral connected directly to the port */
+                                report = _peripheral_update(/* parent = */ NULL, per_port->peripheral, port_idx + 1,
+                                    report);
+                        } else {
+                                per_port->peripheral->connected = 0;
+                        }
                         per_port->peripheral->capacity = 0;
                         _connectors_empty(port_idx, 0);
                         continue;
                 }
 
-                if (capacity > 1) {
-                        /* The list is built again; each connector's peripheral still holds last INTBACK's bytes and
-                         * whether it had any, which _peripheral_update() takes as its previous ones (#467). */
-                        TAILQ_INIT(&per_port->peripherals);
+                per_port->peripheral->capacity = peripherals;
+                per_port->peripheral->port = port_idx + 1;
+                per_port->peripheral->type = PORT_STATUS_MULTITAP_ID(status);
+                per_port->peripheral->size = 0x00;
+                per_port->peripheral->parent = NULL;
 
-                        per_port->peripheral->connected = 0;
-                        for (int32_t sub_port = 1; sub_port <= capacity; sub_port++) {
-                                smpc_peripheral_t * const peripheral = _connectors[port_idx][sub_port - 1];
+                /* The list is built again; each connector's peripheral still holds last INTBACK's bytes and
+                 * whether it had any, which _peripheral_update() takes as its previous ones (#467). */
+                TAILQ_INIT(&per_port->peripherals);
 
-                                if ((_peripheral_update(/* parent = */ per_port, peripheral, sub_port)) < 0) {
-                                        /* Empty, or a device the SMPC doesn't know: no bytes of its own this time */
-                                        peripheral->connected = 0;
-                                        continue;
-                                }
+                per_port->peripheral->connected = 0;
+                for (uint32_t sub_port = 1; sub_port <= peripherals; sub_port++) {
+                        smpc_peripheral_t * const peripheral = _connectors[port_idx][sub_port - 1];
 
-                                /* Add peripheral */
-                                TAILQ_INSERT_TAIL(&per_port->peripherals, peripheral, peripherals);
+                        report = _peripheral_update(/* parent = */ per_port, peripheral, sub_port, report);
 
-                                per_port->peripheral->connected++;
+                        if (peripheral->connected == 0) {
+                                /* Empty, or a device the SMPC doesn't know: no bytes of its own this time */
+                                continue;
                         }
 
-                        /* A multitap with fewer connectors than the one before (a SEGA Tap after a 6P) */
-                        _connectors_empty(port_idx, (uint32_t)capacity);
-                } else {
-                        _connectors_empty(port_idx, 0);
+                        /* Add peripheral */
+                        TAILQ_INSERT_TAIL(&per_port->peripherals, peripheral, peripherals);
+
+                        per_port->peripheral->connected++;
                 }
+
+                /* A multitap with fewer connectors than the one before (a SEGA Tap after a 6P) */
+                _connectors_empty(port_idx, peripherals);
         }
 
         return true;
@@ -607,6 +607,11 @@ _connectors_empty(uint32_t port_idx, uint32_t first)
         assert(port_idx < MAX_PORTS);
 
         if (first == 0) {
+                /* The port had no multitap the INTBACK before either, or one with nothing on it: the list holds every
+                 * connector whose `connected` is set, so there is none to clear. */
+                if (TAILQ_EMPTY(&__smpc_peripheral_ports[port_idx].peripherals)) {
+                        return;
+                }
                 TAILQ_INIT(&__smpc_peripheral_ports[port_idx].peripherals);
         }
 
@@ -629,77 +634,60 @@ _peripheral_alloc(void)
         return peripheral;
 }
 
-static int32_t
-_peripheral_update(smpc_peripheral_port_t *per_port_parent,
-    smpc_peripheral_t *peripheral, uint8_t port)
+/* Whether an INTBACK issued with this IREG1 has the port in 0-byte mode: not accessed, and left out of the result
+ * (ST-169 figure 3.11). */
+static bool
+_port_0byte(uint8_t ireg1, uint32_t port_idx)
 {
-        uint8_t multitap_id;
-        uint8_t connectors;
-        uint32_t capacity = 0;
+        const uint8_t port_0byte = (port_idx == 0) ? IREG1_P1_0BYTE : IREG1_P2_0BYTE;
 
-        if (per_port_parent == NULL) {
-                /* The port status byte: the multitap ID in the high nibble, the number of
-                 * connectors in the low one (ST-169 figure 3.14, tables 3.5 to 3.7). */
-                multitap_id = PC_GET_MULTITAP_ID(_oreg_offset);
-                connectors = PC_GET_NUM_CONNECTIONS(_oreg_offset);
-                _oreg_offset++;
+        return ((ireg1 & port_0byte) == port_0byte);
+}
 
-                if (multitap_id == MULTITAP_ID_NONE) {
-                        if (connectors == 0) {
-                                /* Nothing connected */
-                                return -1;
-                        }
-                        if (connectors == 1) {
-                                /* A peripheral follows directly */
-                                capacity = 1;
-                        } else {
-                                return -1;
-                        }
-                } else {
-                        if (connectors == 0) {
-                                /* A device the SMPC does not recognize puts its Mega Drive peripheral
-                                 * ID where the multitap ID goes, with no connectors (ST-169 figure 3.14),
-                                 * such as the Stunner's PORT_STATUS_STUNNER. Nothing follows. */
-                                return -1;
-                        }
-                        if ((connectors < 2) || (connectors > MAX_PERIPHERALS)) {
-                                /* A multitap has 2 to 6 connectors (ST-169 table 3.7) */
-                                return -1;
-                        }
-                        capacity = connectors;
-                }
+/* How many peripherals' IDs follow a port's status byte: the multitap ID in its high nibble, the number of connectors
+ * in the low one (ST-169 figure 3.14, tables 3.5 to 3.7). 0 for a port whose data can't be told, which nothing
+ * follows. */
+static uint32_t
+_port_peripherals(uint8_t status)
+{
+        const uint32_t connectors = PORT_STATUS_CONNECTORS(status);
+
+        if (PORT_STATUS_MULTITAP_ID(status) == MULTITAP_ID_NONE) {
+                /* Nothing connected, or a peripheral that follows directly */
+                return (connectors == 1) ? 1 : 0;
         }
 
-        if (capacity > 1) {
-                peripheral->capacity = capacity;
-                peripheral->port = port;
-                peripheral->type = multitap_id;
-                peripheral->size = 0x00;
-                peripheral->parent = per_port_parent;
+        /* A device the SMPC does not recognize puts its Mega Drive peripheral ID where the multitap ID goes, with no
+         * connectors (ST-169 figure 3.14), such as the Stunner's PORT_STATUS_STUNNER. A multitap has 2 to 6 (ST-169
+         * table 3.7). */
+        return ((connectors >= 2) && (connectors <= MAX_PERIPHERALS)) ? connectors : 0;
+}
 
-                return capacity;
+/* A connector with nothing on it, or a device the SMPC doesn't know (ST-169 figure 3.20): its ID has no data after. */
+static bool
+_id_has_data(uint8_t id)
+{
+        return (id != ID_UNCONNECTED) && (PC_GET_TYPE(id) != TYPE_UNKNOWN);
+}
+
+/* Takes a peripheral's ID and data from the report, and gives where the next one's are. `connected` says whether it
+ * had any. */
+static const uint8_t *
+_peripheral_update(smpc_peripheral_port_t *per_port_parent,
+    smpc_peripheral_t *peripheral, uint8_t port, const uint8_t *report)
+{
+        const uint8_t id = *report++;
+
+        if (!_id_has_data(id)) {
+                peripheral->connected = 0;
+                return report;
         }
 
-        uint8_t type;
-        uint32_t size;
-        uint8_t id;
-
-        type = PC_GET_TYPE(_oreg_offset);
-        id = PC_GET_ID(_oreg_offset);
-
-        if (id == ID_UNCONNECTED || type == TYPE_UNKNOWN) {
-                /* A connector with an unknown device or nothing on it (ST-169 figure 3.20). */
-                _oreg_offset++;
-                return -1;
-        }
-
-        size = PC_GET_SIZE(_oreg_offset);
-        _oreg_offset++;
+        uint32_t size = PC_GET_SIZE(id);
 
         if (size == 0) {
                 /* A size nibble of 0 means an extension size byte follows (ST-169 section 3.3). */
-                size = PC_GET_EXT_SIZE(_oreg_offset);
-                _oreg_offset++;
+                size = *report++;
         }
 
         //ok, 08-12-2026
@@ -719,10 +707,12 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
          * The same for a byte past the size the peripheral had the INTBACK before (peripheral->size, still that
          * one's here): it had no reading then (#557). A 3D pad going from digital mode to analog grows from 2 bytes
          * to 6, and its axes' previous bytes were the ones of the last time it was in analog mode. */
-        for (uint32_t i = 0; i < size; i++) {
-                const uint8_t byte = PC_GET_DATA_BYTE(_oreg_offset, i);
+        const uint32_t previous_size = had_data ? peripheral->size : 0;
 
-                if (had_data && (i < peripheral->size)) {
+        for (uint32_t i = 0; i < size; i++) {
+                const uint8_t byte = *report++;
+
+                if (i < previous_size) {
                         peripheral->previous_data[i] = peripheral->data[i];
                 } else {
                         peripheral->previous_data[i] = (i < SMPC_PAD_BUTTON_BYTES) ?
@@ -738,9 +728,68 @@ _peripheral_update(smpc_peripheral_port_t *per_port_parent,
         peripheral->size = (uint8_t)size;
         peripheral->parent = per_port_parent;
 
-        _oreg_offset += size;
+        return report;
+}
 
-        return capacity;
+//ok, 21-12-2026
+/* The status batch: OREG0 to OREG15, the ones smpc_peripheral_status_get() gives (#932). Each is a byte read of its own
+ * over the bus the SMPC is on: the 32 were 825 cycles, at each of the two interrupts of an INTBACK (native, 21-12-2026,
+ * #931). The SMPC has written the registers when it asks for the interrupt, and only IREG0's CONTINUE makes it write
+ * them again (ST-169-R1 table 3.2 and figures 3.3 and 3.4, pp.50-52): it doesn't wait for any to be read. */
+static void
+_oregs_status_read(uint8_t *to)
+{
+        for (uint32_t oreg = 0; oreg < OREG_STATUS_COUNT; oreg++) {
+                to[oreg] = MEMORY_READ(8, OREG(oreg));
+        }
+}
+
+/* One register to its place in the buffer. Past the last one, which only data that breaks the format can ask for,
+ * nothing is read: a 0, a port with nothing on it or a peripheral with no data. */
+static inline uint8_t __always_inline
+_oreg_buffer(uint8_t *to, uint32_t oreg)
+{
+        if (oreg >= SMPC_OREGS) {
+                return 0x00;
+        }
+
+        const uint8_t byte = MEMORY_READ(8, OREG(oreg));
+
+        to[oreg] = byte;
+
+        return byte;
+}
+
+/* Peripheral data that fits in one batch: only the registers the two ports' data takes, 5 with one pad, found by
+ * walking it as smpc_peripheral_process() does. */
+static void
+_oregs_peripherals_read(uint8_t *to, uint8_t ireg1)
+{
+        uint32_t oreg = 0;
+
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                if (_port_0byte(ireg1, port_idx)) {
+                        continue;
+                }
+
+                for (uint32_t left = _port_peripherals(_oreg_buffer(to, oreg++)); left != 0; left--) {
+                        const uint8_t id = _oreg_buffer(to, oreg++);
+
+                        if (!_id_has_data(id)) {
+                                continue;
+                        }
+
+                        uint32_t size = PC_GET_SIZE(id);
+
+                        if (size == 0) {
+                                size = _oreg_buffer(to, oreg++);
+                        }
+
+                        for (; size != 0; size--) {
+                                (void)_oreg_buffer(to, oreg++);
+                        }
+                }
+        }
 }
 
 static void
@@ -752,13 +801,23 @@ _system_manager_handler(void)
         /* A complete result the program hasn't processed is in the other buffer (#423) */
         assert(offset < sizeof(_oreg_buf[0]));
 
-        /* We don't have much time in the critical section. Just buffer the
-         * registers */
-        for (uint32_t oreg = 0; oreg < SMPC_OREGS; oreg++, offset++) {
-                OREG_SET(offset, MEMORY_READ(8, OREG(oreg)));
-        }
-
+        uint8_t * const to = &_oreg_buf[_oreg_fill][offset];
         const uint8_t sr = MEMORY_READ(8, SMPC(SR));
+        const bool last = ((sr & SR_PERIPHERAL_DATA) != 0) && ((sr & NPE) == 0);
+
+        /* We don't have much time in the critical section. Just buffer the
+         * registers: the ones that will be read, where which ones is known. Data in several batches is taken whole,
+         * since only the last one, which says it is, tells where the data ends. */
+        if ((offset == 0) && _oreg_status[_oreg_fill]) {
+                _oregs_status_read(to);
+        } else if (last && (offset == SMPC_OREGS)) {
+                _oregs_peripherals_read(to, _oreg_ireg1[_oreg_fill]);
+        } else {
+                for (uint32_t oreg = 0; oreg < SMPC_OREGS; oreg++) {
+                        to[oreg] = MEMORY_READ(8, OREG(oreg));
+                }
+        }
+        offset += SMPC_OREGS;
 
         /* What follows answers the INTBACK these OREGs belong to: with the VBLANK-IN handler held off, one it dropped
          * and issued again meanwhile (#443) is left to the new one's own interrupt. Copied in the new one's buffer,
@@ -769,7 +828,7 @@ _system_manager_handler(void)
         cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
 
         if (issue == _intback_issue) {
-                if (((sr & 0x80) == 0x80) && ((sr & NPE) == 0x00)) {
+                if (last) {
                         /* Mark that SMPC status and peripheral data collection
                          * is complete */
                         _oreg_ready = _oreg_fill;

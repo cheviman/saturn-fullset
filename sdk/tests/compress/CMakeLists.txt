@@ -26,7 +26,7 @@ endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
 saturn_add_disc(compress
-	SOURCES main.c
+	SOURCES main.c control_copy.sx
 	LIBRARIES bcl
 	FOLDERS "${COMPRESS_CORPUS}/CORPUS"
 	IP_TITLE "SATURN-FULLSET COMPRESS"

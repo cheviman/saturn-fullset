@@ -3,9 +3,10 @@
  *    Description:  What the draw_list windows test (#572) draws: main.c's constants and tables, which
  *                  draw_list_windows.py reads with chipcheck.read_scene to work out the command tables, the frame
  *                  and the calls' results the disc must leave, from the VDP1 User's Manual (ST-013-R3) alone.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.1.1: a refused shape, #929);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -66,8 +67,8 @@ static const int32_t scene_sprites[] = {
 };
 
 // The calls that must be refused (DRAW_LIST_MODE_REFUSE), between window 0's sprites and window 1's opening: a
-// sprite with X 1024, one past the vertex's -1024..1023 (§6.7, p. 105), and a window whose clip ends at X 320,
-// outside the system clip (§7.2, p. 113).
+// sprite with X 1024, one past the vertex's -1024..1023 (§6.7, p. 105), a line whose second end has it, and a window
+// whose clip ends at X 320, outside the system clip (§7.2, p. 113).
 #define SCENE_BAD_X		1024
 #define SCENE_BAD_DEPTH		1
 #define SCENE_BAD_CLIP_X	320
@@ -83,7 +84,7 @@ static const int32_t scene_sprites[] = {
 
 // Where the program leaves the calls' results each frame, in VDP1 VRAM after the characters, a word each:
 // SCENE_RESULT_MAGIC, the calls' returns as bits (bit n the n-th call: window 0's opening, its sprites, the
-// refused sprite, the refused window, window 1's opening, its sprites), the fill's sprites added, the calls
+// refused sprite, the refused line, the refused window, window 1's opening, its sprites), the fill's sprites added, the calls
 // refused (draw_list_refused_get), the tables in the list (draw_list_count_get) and its capacity.
 #define SCENE_RESULT_VRAM	0x2400
 #define SCENE_RESULT_MAGIC	0x5752
