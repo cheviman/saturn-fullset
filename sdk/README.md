@@ -3989,7 +3989,7 @@ The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB
 	`cd_read_work`, `cd_read_alt`, `cd_read_order` and `cd_read_drive`, each one's `.cue` and `.iso`, from
 	`<folder>/build` into a folder of its own on the SAROO's SD card, its first character used by no other folder there.
 	No game is deleted.
-2. Start each from the SAROO's menu and wait for its page: `cd_read 0.5.0 (#943)`, the tag and the disc's name on top,
+2. Start each from the SAROO's menu and wait for its page: `cd_read 0.5.1 (#943)`, the tag and the disc's name on top,
 	`PASS` or `FAIL` and a line at the bottom. Photograph the whole page.
 3. BG: `PASS`, `missed 0`, `by dma 668, <T> us  by cpu 0` and `master <M> us/sector`. **T and M are the figures the run
 	is for**: how long the DMAC takes for a sector, and what the sector costs the master.

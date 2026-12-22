@@ -13150,7 +13150,10 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **The check** (`sdk/tests/cd_read` 0.4.0): the disc `alt`, whose frames are timed by the FRT, so they have the same
   shape on the native and on the console. Its control is the engine of b7a8e023, where the first and third parts must
   stand still. `bg`, `cpu` and `work` must take no starved sector.
-- **Not measured yet:** this was compiled, not run.
+- **Measured on the native** (22-12-2026, the join): ALTERNATE 300001 bytes in 42 frames, HELD 65536 in 7, FULL's 32
+  sectors in 129 frames, one every fourth, all with no window. The first run gave FULL 31: the test ended each part with
+  an update and no `cd_read_idle()`, so the next one's first frame had the whole-frame window of a program that gives no
+  idle. Each part begins after a frame with its idle now, as a game's reads do. Its control wasn't run, nor the console.
 
 ### The background reads go by priority, and one under way is set aside at the end of its range (#943, 21-12-2026)
 
@@ -13182,7 +13185,7 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   other's: too long for work RAM, or too short for sound RAM, whose sector would end in the next frame.
 - **The check** (`sdk/tests/cd_read` 0.5.0): the disc `order`, two readers, one long, low and into sound RAM with the
   driver running, the other short and high, and a queue of three priorities. Its control is the engine of 163e1106.
-- **Not measured yet:** this was compiled, not run.
+- **Measured on the native** (22-12-2026, the join): the disc `order` passes. Its control wasn't run, nor the console.
 
 ### The variable mode can hold the VDP1's change for the program's VDP2 commit (#906, 21-12-2026)
 

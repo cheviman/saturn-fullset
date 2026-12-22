@@ -8,9 +8,10 @@
  *                  cd_read_test.h says what each disc does; the record
  *                  in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console photo: it names the build
  *                  (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.5.0: the disc ORDER, #943);
+ *    Modified:     22-12-2026 (0.5.1: each of ALT's parts begins after a frame with its idle, #940);
+ *                  21-12-2026 (0.5.0: the disc ORDER, #943);
  *                  21-12-2026 (0.4.0: the disc ALT; the screen shows the stats' starved, #940);
  *                  21-12-2026 (0.3.0: the discs CPU and WORK, the read frames' work and draw, who copied the sectors
  *                  and what a sector costs the master, DRIVE's reads into each memory, #925);
@@ -66,7 +67,7 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 #ifndef CDR_TAG
 #define CDR_TAG			"?"
 #endif
-#define TITLE			"cd_read 0.5.0 (#943) " CDR_TAG
+#define TITLE			"cd_read 0.5.1 (#943) " CDR_TAG
 #ifndef CDR_EXPECT_F64
 #define CDR_EXPECT_F64		0
 #endif
@@ -565,6 +566,10 @@ _part(uint32_t part, uint32_t file, const uint32_t works[2], uint32_t vblanks, u
 	};
 	cd_read_stats_get(&before);
 
+	// A frame with no read first, as a game has: the part before ended with an update and no cd_read_idle(), so this
+	// one's first update would open its window for the whole frame, as for a program that gives no idle, and FULL's
+	// first sector went in it.
+	_timed_frame(works[1], vblanks);
 	_field_wait();
 
 	const uint32_t from = _fields;
