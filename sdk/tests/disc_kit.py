@@ -6,9 +6,9 @@ Description:  The disc kit's two halves (#918): saturn_add_disc builds the kit w
               the kit with the player's files in it. The maker's output is compared byte for byte with the build's.
               Control: --control missing drops player_long_name.dat from the maker's kit; --control changed XORs a
               byte of PLAYER.BIN. Either must make the test fail.
-Version:      0.1.0
+Version:      0.1.1
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     22-12-2026 (0.1.1: a relative --janus), 21-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/disc_kit.py --janus PREFIX [--toolchain DIR] [--cmake PATH] [--generator NAME]
@@ -93,7 +93,7 @@ def main():
 	parser.add_argument("--control", default=None, choices=["missing", "changed"], help="Control to run")
 	args = parser.parse_args()
 
-	janus = Path(args.janus)
+	janus = Path(args.janus).resolve()		# CMake reads a relative path from the build folder, not from here
 	janus_dir = janus / "share" / "janus" / "cmake"
 	toolchain_file = janus_dir / "sh2eb-elf.cmake"
 	cmake = args.cmake
