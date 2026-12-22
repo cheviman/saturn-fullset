@@ -188,6 +188,10 @@ with the last release's and fails on one that isn't.
 
 ### Fixed
 
+- **libmic3d: a cut face with a corner thousands of units away is cut right** (#964). Past a distance that depends on
+  the view (about 5,100 units with a 90 degree view in 320 dots) the guard planes' reach did not fit 32 bits, and a face
+  across the near plane or past the screen kept a sliver of itself or nothing. Such a face is cut in 64 bits now; the
+  others give the same command list as before.
 - **libjanus: sprites no longer leave a trail when the pads are read each frame** (#977). In the variable mode
   (`vdp1_sync_interval_set(-1)`) the V-blank-in handler asked for the V blank's erase after the SMPC's step, 0.6 to 1.2
   lines in, and the console looks for it at about 0.75. It is asked for first now, and with `VDP1_SYNC_CHANGE_COMMIT` in

@@ -15894,3 +15894,19 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   `system.md`, `scroll.md` and `polygon.md`. `sgl_internal.h` keeps no `SGL_TV_*` copy of them.
 - `scroll.md` counts 22 resolutions, `TV_320x224` to `TV_704x512`, and doesn't name the other ten. They aren't added:
   a name libsgl gives must be one SGL has. The spec side is asked to list them with their values.
+
+### libmic3d cuts a face with a far corner in 64 bits (#964, 22-12-2026)
+
+- The reach (guard times -z) and a corner's distance to a plane are fix16 sums that pass 32 bits when a corner is
+  thousands of units away, and so does an edge's span, so a wider product alone isn't enough. A face whose near and
+  corners are within a limit L (a power of two, from the camera: `guard_slope_limit`, `guard_reach_limit`) is cut in
+  32 bits as before; any other goes to `_clip_corners_cut_far`, with 64-bit distances. Within L both give the same
+  corners bit for bit. `mic3d_clip.py` compares them with an exact integer model on random faces, and its control,
+  without the far test, is wrong on 1783 faces.
+- Cost, mic3d's frame on the native (master FRT ticks at phi/8, the data moved by 0 and 384 bytes, mean): near0
+  4043 before and 4218 after, near4 (no cut face) 2603 and 2750. A face not cut runs the same instructions as before.
+  With the far path never taken and its functions not linked, both are the old figures (4038, 2598); with only the
+  test in the cut's code, 4188 and 2710: where the code lands moves a frame by 100 to 250 ticks. The far functions are
+  `cold` and their branch unlikely, which took near4 from 2823 to 2750.
+- A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
+  with corners more than 32768 apart.
