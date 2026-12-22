@@ -41,8 +41,9 @@ _Static_assert(CLIPS <= VC_CLIPS_MAX, "the record has room for every video");
 #define MASK_FRT_ONLY	14
 #define DMA_LEVEL	0
 
-#define CLIP_ROW	2
-#define CLIP_ROWS	3
+#define CLIP_ROW	3
+// Three lines a clip and a blank one, for a photo of the screen.
+#define CLIP_ROWS	4
 #define NOTES_ROW	27
 #define US_MS		1000
 #define US_SECOND	1000000
