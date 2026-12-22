@@ -11800,6 +11800,15 @@ one step of seek, about a second to come up). The console's own drive, measured 
   on the console. The photos of cd_auth 0.1.0 and 0.1.1 give another point: the Play after Auth Device, from the same
   pause at FAD 96, took 66 and 65 fields for 16 sectors. A Play's wait depends on where the pickup is, and the probe
   that measures it is #833. `//?` N2's PEND (the second read with no Auth Device) is not legible on the photo.
+- **Since saturn-chevoz 4a3f79ee (22-12-2026, saturn-chevoz#284, #253) every seek of the console's drive takes its time
+  by the distance**, and what the entry above blames is not what hung those games. It was not the length of the seek:
+  the native reported the FAD the pickup had left while it lasted, and the console reports the seek's own FAD from the
+  second answer after the Play, within 1 ms (`sdk/tests/cd_seek` 0.3.0, US Model 2, Daytona USA's pressed disc). With
+  that FAD, 131 to 185 ms seeks and a Play of the same start seeking back (`sdk/tests/cd_replay`'s rule), Virtua Cop,
+  Virtua Fighter 2 and Daytona USA (attract and race) run on `--drive console`. `CD_AUTH_WAIT_CONSOLE_MS` is 4463 since,
+  the auth's own seek taking the rest. Not modelled: the waits of up to a second after a long pause, after Auth Device
+  and from the data track's end (saturn-chevoz#330), and SCDQ once a sector (saturn-chevoz#331). `emu/` doesn't have it
+  yet: the submodule moves with a join, since the discs' frames move with the reads.
 - **Not chosen:** raising every test's frames in this change (a batch replace moved counts made inside the program and
   left the samples' generators writing the old ones: #832 does it by reading each); the ODE as the default (the hardware
   is the reference, and a program timed on the ODE meets the console's waits only on the console).
