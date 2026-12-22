@@ -162,7 +162,7 @@ _record(void)
 static void
 _show(void)
 {
-	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.6 (#17), disc %d\n\n", AST_DISC);
+	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.7 (#17), disc %d\n\n", AST_DISC);
 	dbgio_printf("state %lu  frame %lu  failed %lu\n", (unsigned long)RECORD[AST_W_STATE],
 	    (unsigned long)_frames, (unsigned long)RECORD[AST_W_FAILED]);
 	dbgio_printf("underruns %lu, silent blocks %lu\n", (unsigned long)RECORD[AST_W_STATS],
@@ -190,8 +190,16 @@ _show(void)
 	    (unsigned long)RECORD[AST_W_STATS + 26], (unsigned long)RECORD[AST_W_STATS + 27],
 	    (unsigned long)RECORD[AST_W_STATS + 28], (unsigned long)RECORD[AST_W_STATS + 29],
 	    (unsigned long)RECORD[AST_W_STATS + 30], (unsigned long)RECORD[AST_W_STATS + 31]);
+#if AST_TWO_SOUNDS
+	// Sound 1's, the underruns of its plays that ended and of the one that plays, for a console; these discs read no
+	// block back.
+	dbgio_printf("sound 1 underruns %lu+%lu, again %lu\n\nresults\n",
+	    (unsigned long)RECORD[AST_W_SECOND_UNDERRUNS], (unsigned long)RECORD[AST_W_SECOND],
+	    (unsigned long)RECORD[AST_W_SECOND + 9]);
+#else
 	dbgio_printf("blocks seen %lu, missed %lu\n\nresults\n", (unsigned long)RECORD[AST_W_SEEN],
 	    (unsigned long)RECORD[AST_W_MISSED]);
+#endif
 	for (uint32_t i = 0; i < AST_RESULTS; i++) {
 		dbgio_printf("%lu: %08lX\n", (unsigned long)i, (unsigned long)RECORD[AST_W_RESULTS + i]);
 	}
