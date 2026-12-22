@@ -310,6 +310,14 @@ _pair(uint8_t *to, const uint32_t *left, const uint32_t *right, uint32_t pitch, 
 		((long_t *)(to + pitch))[0] = left[1];
 		((long_t *)(to + pitch))[1] = right[1];
 	} else {
+#if defined(__sh__)
+		// Big-endian, so an entry's first row is its top half: two longwords written where four words would be.
+		const uint32_t l = left[0];
+		const uint32_t r = right[0];
+
+		((long_t *)to)[0] = (l & 0xFFFF0000UL) | (r >> 16);
+		((long_t *)(to + pitch))[0] = (l << 16) | (r & 0xFFFFUL);
+#else
 		const word_t * const l = (const word_t *)left;
 		const word_t * const r = (const word_t *)right;
 
@@ -317,6 +325,7 @@ _pair(uint8_t *to, const uint32_t *left, const uint32_t *right, uint32_t pitch, 
 		((word_t *)to)[1] = r[0];
 		((word_t *)(to + pitch))[0] = l[1];
 		((word_t *)(to + pitch))[1] = r[1];
+#endif
 	}
 }
 
@@ -365,8 +374,10 @@ _half_decode(const codec_video_decoder_t *decoder, const codec_video_frame_t *fr
 		if (control == 0 && shift == 0) {
 			at += BLOCKS_PER_GROUP * block_bytes;
 		} else {
-			for (uint32_t bits = 8; bits != 0; bits -= TYPE_BITS, at += block_bytes) {
-				const uint32_t type = (control >> (bits - TYPE_BITS)) & TYPE_MASK;
+			// The next block's type is always in the top two bits: a shift by a constant, never by a count.
+			for (uint32_t bits = control << (32 - 8), n = BLOCKS_PER_GROUP; n != 0; n--, bits <<= TYPE_BITS,
+			    at += block_bytes) {
+				const uint32_t type = bits >> (32 - TYPE_BITS);
 				uint8_t * const to = current + at;
 
 				if (type == TYPE_FOUR) {
