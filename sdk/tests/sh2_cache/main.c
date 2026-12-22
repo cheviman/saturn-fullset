@@ -99,7 +99,7 @@ static uint32_t _record_second[SH2_CACHE_CASES];
 
 // libyaul's cpu_cache_area_purge as it was before #237, kept as the control: its count is the length rounded up
 // to lines (2^4 = 16 bytes), from the line that holds the area's start, so an area that doesn't start on a line
-// misses its last line. Uncached, as Janus's is, so that running it doesn't load lines into the cache.
+// misses its last line. Uncached, as Janus's was until 21-12-2026 (#931), so that running it loads no lines into the cache.
 static void __uncached_function
 _area_purge_old(void *address, uint32_t len)
 {

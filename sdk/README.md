@@ -566,7 +566,7 @@ come on top of this (the SDK milestone's issues).
 
    `draw_list`'s windows and its refusing mode (#572), [`tests/draw_list_windows`](tests/draw_list_windows): two
    windows in a frame, each with its own user clip and local coordinates, sprites across each clip, each window
-   sorted alone, one sprite past the first window's far limit, a sprite and a window that must be refused, and the
+   sorted alone, one sprite past the first window's far limit, a sprite, a line and a window that must be refused, and the
    list filled until it refuses. The script works out every table, the calls' results and every dot of the frame
    from `scene.h` and the VDP1 manual. The control's `draw_list.c` writes no user clip for the second window, which
    is then clipped by the first one's:
@@ -574,6 +574,26 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --control
+   ```
+
+   `--ndebug` runs the program over a `draw_list.c` without its asserts (`LIBJANUS_DEBUG_RELEASE=0`'s build), which must
+   refuse and count the same; its control leaves out the check of a refused sprite (#929):
+
+   ```
+   py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug
+   py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug --control
+   ```
+
+   A string's glyphs (#929), [`tests/text_run`](tests/text_run): the same strings through `text_vdp1_draw` and a
+   sprite at a time, with a character the font hasn't, two lines, glyphs past the vertices' range on either side, a
+   string past the far limit and a list without room for a whole one. The script works out every table and the calls
+   refused from `scene.h` and the VDP1 manual. A control's `draw_list.c` takes the next character, the other's doesn't
+   look at the corner's range:
+
+   ```
+   py sdk/tests/text_run/text_run.py build/sdk/tests/text_run
+   py sdk/tests/text_run/text_run.py build/sdk/tests/text_run --control character
+   py sdk/tests/text_run/text_run.py build/sdk/tests/text_run --control range
    ```
 
    `draw_list_work`, the list in the program's memory (#579), [`tests/draw_list_work`](tests/draw_list_work), on
@@ -2911,6 +2931,22 @@ python3 sdk/tests/jobs.py build/sdk --control out
 two speedups there are what #49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
 1.59 with the slave and 2.02 with the DSP, which takes 14 of a step's 32 jobs there (`docs/decisions.md`).
 
+A DSP job's `collect` that posts a job, or asks for one while another waits for the DSP, must read its own job's result,
+and every job must be done (#949, [`tests/jobs_collect`](tests/jobs_collect)); the control, a second disc of the same
+run, is the code of before:
+
+```
+python3 sdk/tests/jobs_collect.py build/sdk
+```
+
+The driver paths written again for speed (#931: the cache's purges, the SMPC's report, the VDP1's preamble) are run beside
+the code they replaced over every case, against what the manual says each must leave, with the cycles of a call of each
+([`tests/driver_paths`](tests/driver_paths)); the control's new paths are broken copies, and every one must fail:
+
+```
+python3 sdk/tests/driver_paths.py build/sdk
+```
+
 `cpu_jobs_perf_set(true)` starts the FRT's counting (`cpu_perf_init`) only on a CPU where it isn't counting yet
 (`cpu_perf_counting`), so a program's `cpu_perf` interval on the master across the call keeps its wraps (#390), and
 `cpu_jobs_perf_enabled` says whether the job counters are on (libmeter reads it). The check,
@@ -3713,6 +3749,14 @@ python3 sdk/tests/cd_load.py build/sdk
 python3 sdk/tests/cd_load.py <build of the SDK before #392> --control --disc sectors
 ```
 
+`cd_block_transfer_data_dmac()`'s buffer starts in the cache as zeros, so a line the call doesn't purge fails its hash
+(#938). [`tests/cd_hirq`](tests/cd_hirq) counts a flag of HIRQ that rises by itself while the library clears its own
+(#956); its control, the read and write of before, must lose some:
+
+```
+python3 sdk/tests/cd_hirq.py build/sdk
+```
+
 Files are read in the background with `cd-block/read.h` (#682): `cd_read_start(&read)` queues a read (a file's
 first FAD, from `cdfs_path_find`, a byte offset, a length and a buffer) and returns at once; the program calls
 `cd_read_update()` once a frame, and each read that has ended since is told through its `done`, in the order they
@@ -4423,6 +4467,18 @@ cmake --build build/mm --config Release
 ctest --test-dir build/mm -C Release --output-on-failure
 ```
 
+The allocator behind `malloc` has a test of its own, its lists and the addresses it gives, and so have libbcl's decoders,
+over streams at random and damaged ones ([`tests/tlsf`](tests/tlsf), [`tests/unpack`](tests/unpack), #930, #942):
+
+```
+cmake -S sdk/tests/tlsf -B build/tlsf
+cmake --build build/tlsf --config Release
+ctest --test-dir build/tlsf -C Release --output-on-failure
+cmake -S sdk/tests/unpack -B build/unpack
+cmake --build build/unpack --config Release
+ctest --test-dir build/unpack -C Release --output-on-failure
+```
+
 The check of libjanus's SMPC peripheral parser, built the same way: INTBACK results laid out as the
 SMPC manual gives them go through the parser's own interrupt handler, and every pad straight on a port
 or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors included
@@ -4500,6 +4556,8 @@ cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
 py sdk/tests/vdp2/regs_controls.py              (61 controls of the register-level calls and the colour RAM mode, #581, #613 to #615, #760)
 py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
+py sdk/tests/fix16_sqrt_all.py --cc gcc         (fix16_sqrt for all 2^32 values, and three broken copies, #927)
+py sdk/tests/uint64_sqrt_all.py --cc gcc        (uint64_sqrt for every 64-bit value, and four broken copies, #927)
 py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)
 ```
 

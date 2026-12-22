@@ -5545,8 +5545,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **The SH-2's loop is in assembly** (`qoa_sh2.sx`) because it takes 11% less time than GCC's C (209 ms against
     235 ms a second of 44.1 kHz stereo) and gives the same samples and state. It shifts by 13 once, after clamping,
     and turns the predictor's four samples among four registers (`qoa.c` says why each number comes out the same).
-    The host's decoder is the same C. One of the clamp's two constants is in the stack and not in MACH, which costs
-    0.8%: the SH7604 hardware manual says a MULS.W writes MAC and not whether it leaves MACH (table 2.13, p. 36).
+    The host's decoder is the same C. The clamp's two constants are in the stack and in MACH (since #942): a MULS.W
+    leaves MACH as it was (SH-1/SH-2/SH-DSP Software Manual, REJ09B0171-0500O, 6.1.40, p. 217), and Janus's interrupt
+    entries keep it (#424).
   - **The weights are 16 bits in each product**, which is what a frame's header stores; the reference keeps 32. The
     encoder holds them under that by a penalty, not by a bound, so satasset decodes each file with both and refuses
     one they don't agree on. No file measured here was refused.
@@ -10029,6 +10030,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   far limit's compare and one more register saved. The first version cost +86 an add, a call per vertex for the
   check: every vertex of an add is now one OR and one branch (a coordinate minus -1024 is below 2048 only in range),
   with the assert or the refusal out of line.
+- **Since #929 (21-12-2026) an add costs a third** (`cost.py`, native): drawRectangle 424 to 127 cycles, drawCircle of
+  radius 111 61,637 to 21,797, drawText of 10 characters 7,884 to 2,125. The rules #572 measured are still all checked:
+  the short path takes only what passes them by masks, two coordinates in one test, and the rest goes to the rules as
+  they were, out of line. The far limit is one compare, as before.
 - **Measured** (Windows, the native, 08-12-2026): `draw_list_windows.py` passes (32 tables, the six result words,
   every dot of the frame), and its control fails on table 6 and on 2560 dots, the four regions the first window's
   clip changes (its `draw_list_window_open` is 0x2C0 bytes against 0x2C8: the rule reached the binary). layer2d with
@@ -13189,6 +13194,40 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   work session runs it on the three, against a Janus built with #918). Until #912 is decided the kit carries no file
   order, and the order is satdisc's, the same for the build and the maker.
 
+### Cutting cycles over the whole SDK: what it gave, whole programs (#926 to #931, 21-12-2026)
+
+- **Where it came from:** sh4zam (Falco Girgis, MIT, https://github.com/gyrovorbis/sh4zam) roughly doubles its
+  toolchain's speed on the SH-4. Its code is that CPU's; the idea, looking at every hot path for what the CPU does for
+  nothing, was taken to the whole SDK. No code of it is here.
+- **The rule:** a cut makes it faster and leaves the result as it was, bit by bit, or it isn't one. What was wrong was
+  fixed apart (#938, #941, #949, #956, #962).
+- **The work of the master a frame** (native emulator, frames 1000 to 1240, main at 5d5a4109 against the five branches
+  joined; the loop that waits for the frame left out):
+
+  | Sample | Before | After | |
+  |---|---|---|---|
+  | primitives | 158,403 | 68,257 | -56.9 % |
+  | ember_tide | 61,209 | 27,342 | -55.3 % |
+  | demo3d, its title | 232,473 | 128,311 | -44.8 % |
+  | pong | 29,545 | 18,714 | -36.7 % |
+  | hires | 387,234 | 257,494 | -33.5 %, and 30 frames a second for 20 |
+  | fade | 10,992 | 8,742 | -20.5 % |
+  | viewer | 19,576 | 16,300 | -16.7 % |
+  | files | 45,070 | 38,035 | -15.6 % |
+  | menu | 19,513 | 16,762 | -14.1 % |
+  | music | 86,438 | 81,924 | -5.2 % |
+
+  asset, fiber, hello, palette, pcm, stream, tga, tiles and timing do almost nothing a frame and stay as they were;
+  blend and input spend theirs in the program's own code and in waits.
+- **The frames are the same**: 19 of the 22 samples' frame 1240 has the reference's hash. hires and hires_low differ
+  in the 6 dots of the frames a second they print, 20 and 30, and music in the microseconds it prints, 2,717 and
+  2,627.
+- **On the console** (US Model 2 with the SAROO, photos, 21-12-2026), with an earlier join of the same branches: hires
+  at 1,096 polygons draws 30 frames in 60 fields where it drew 20. demo3d's two turns: only the one before was
+  photographed whole. `//?` Everything else is the native's.
+- **What a wait is has to be looked at**: music's loop is three instructions 0x58 bytes apart in one build and
+  together in the other, and counting the hottest one alone gave a cut of 71 % that was 5 %.
+
 ### memcpy, memmove, memcmp and memchr are Janus's (#926, 21-12-2026)
 
 - **The question:** sh4zam's memcpy for the SH-4 (Falco Girgis, MIT, https://sh4zam.com/benchmarks/memcpy/) nearly
@@ -13225,6 +13264,92 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   the function timed alone, or the means of several paddings.
 - `//?` **Not measured:** the console. The native charges newlib's loop what the console does (6.09 against 6.12 to
   6.16 cycles a longword); ours it has only on the native.
+
+### gamemath's roots, matrices and quotients in fewer cycles, the same bits (#927, 21-12-2026)
+
+- **A root or a reciprocal is a guess and Newton's steps, and a last correction with what is left of the value.**
+  `fix16_sqrt` takes the guess from a table; `uint64_sqrt` and `fix16_screen_plane_muldiv` from a parabola, the
+  least-error one for the range (2.41 % of 1 / sqrt over 1/4 to 1; 1.02 % of 1 / d over 1/2 to 1), which needs no table
+  and two products. None uses the DIVU, so an interrupt handler may call them.
+- **Why the bits are the same is worked out, not sampled:** `fix16_sqrt` for the 2^32 values; `uint64_sqrt` at both ends
+  of the 5,368,709,119 stretches of values with one high word and one root, between which it can't change; the quotient
+  from the reciprocal's error over the 2^31 divisors.
+- **The matrix products read m1's columns where they are**, every `mac.l` at a multiple of 4: at 4n + 2 its access meets
+  the instruction fetch and costs one more (#75).
+- **Dead: `mac.l` in the turns, the quaternion product and the Euler angles.** Each of their products is cut to a fix16
+  on its own and the sum of the cut ones isn't the cut sum.
+- **The inline dots have no `"memory"`**: each `"m"` operand is its vector whole, which keeps the stores before the asm.
+  Checked with LTO over 58 functions and 186 dots (every public function of gamemath, libmic3d and libsgl in one
+  program, demo3d, viewer, hires), built with the clobber and without; the same asm without operands is the control, and
+  it loses all 12 bytes in the eight callers written for it. Words written as `int16_t` are lost: C's own aliasing rule.
+- **Dead: `"m"` operands for the matrices in the products' asm.** GCC keeps an address in a register for each: 248
+  cycles a `fix16_mat33_mul` against 223 with `"memory"`.
+
+### libmic3d: what a point is past goes with the point (#928, #962, 21-12-2026)
+
+- **An outcode a point, not a test a face.** `depth_values` holds a point's sort list in its high half and, in the low
+  one, what it is past: the screen's sides, the last list, the near plane, the VDP1's coordinates (`render.h`,
+  `outcode_t`). A face reads the OR and the AND of its four. A point is in three or four faces, so what was tested once
+  a face for each of its corners is tested once a point: demo3d's master, 381,682 to 204,609 cycles a drawn frame in
+  libmic3d, and 174,162 with what came after it.
+- **A face wholly off the screen is dropped before the cut only when it is off by 3 dots or more.** The cut works in
+  view space and rounds otherwise than the projection, so a face nearer to the side goes through it as before and
+  comes out the same.
+- **A face goes from the mesh to its command table in registers.** The pipeline structure keeps only what the cut and
+  the pieces read.
+- **A cut moves pointers, not corners** (24 bytes each), and the guard's slope is worked out with the projection. The
+  room is 24 corners made and 16 left: a flat face leaves 9 at most, a twisted one left 14 in 120 million random faces,
+  which the 9 the arrays held wrote over the stack (#962).
+- **Dead: the translation loaded with `lds.l`** in the points' loop: 215,061 cycles against 215,661.
+- **Open: other work in the multiplier's time** (#954). The native charges `mac.l` 4 cycles whatever comes after, so it
+  can't say.
+- **The split pays little in demo3d as it is**: it takes 61,000 cycles a frame off the master and costs it 35,000
+  (purges and the job system). To measure again with #931 in (#883).
+
+### An associative purge runs from the cache; the job system's DSP is a job's until its collect is back (#931, #949, 21-12-2026)
+
+- **`cpu_cache_area_purge` and `cpu_cache_line_purge` ran from the cache-through area**, as libyaul's, so every
+  instruction was fetched from high work RAM: about 116 cycles a call and 26 a line, where the purging write is 1.50
+  from the cache on the console (#124). Only CCR's whole purge has to be made with the cache off (SH7604 manual 8.4.6
+  and 8.5.5); an associative purge is a write the cache takes itself, and the manual's example makes two in a row from
+  any code (8.5.2, figure 8.13). Now about 50 cycles a call and 2.1 a line; demo3d's master 9,323 to 1,421 cycles a
+  frame, its slave 9,129 to 1,042. `cpu_cache_purge` stays as it was. `//?` The console hasn't run it: `sh2_cache`'s
+  LINE and AREA_PURGE and `driver_paths` are for its next session.
+- **The DSP is given nothing until a job's `collect` returns** (#949). It was marked free before, so a job the `collect`
+  posted could start over the results it hadn't read, and its own job was never done.
+- **Two code layouts 1,024 bytes apart are one**: the cache's four ways are 1 KB each. A cut is timed over paddings that
+  differ modulo 1,024 (256, 512, 768, 1,104).
+
+### What the disc's libraries keep, and what they purge (#930, #938, #942, #956, 21-12-2026)
+
+- **`cdfs_path_find()` keeps the root, the last folder and the last sector** (#942). A file in a folder already read
+  opens in 0.4 ms where it took 36 to 62 (native). What is kept is dropped by `cd_block_init()`, an authentication,
+  and HIRQ's DCHG (a disc change or an open tray), and nothing is kept while a read hook is set. DCHG was clear in
+  every HIRQ the console printed with a program running (0FC1, 0DC1, 0D45). `//?` A disc changed with a program
+  running wasn't tried.
+- **HIRQ is written once to clear a flag, never read and written back** (#956). A flag the CD block raised between the
+  read and the write was lost: 29 of 200 with the library clearing flags without a pause (native), 1 at most since. Bits
+  15 and 14 are written 1 now, as `cd-block_read.c` did already.
+- **`cd_block_transfer_data_dmac()` purges what its DMAC wrote** (#938), so the purge before a put to the VDP1
+  (`vdp_sync.c`) no longer hides this read. That purge and the frame's transfer list's stay: taking the first out is
+  #938's, worth 921 cycles a frame in tiles and 335 in pong.
+- **dbgio's clear writes the cells with the CPU, not with the CPU-DMAC** (#942). Only the cells written are blanked.
+  The native charges the DMAC nothing, so there a clear reads slower (2,384 to 3,976 cycles); on the console the DMAC
+  has the bus for the whole page. `//?` Not measured on the console.
+- **libbcl's figures of #34's console table are from before #942.** Native, high work RAM, cycles a byte over nine
+  files: LZSA2 19.5 to 10.5, PRS 13.7 to 10.9, LZ77 12.7 to 10.4, LZ4 18.7 to 15.5; into VDP1 VRAM 58.1 to 32.8, 53.2
+  to 34.1, 48.9 to 29.8, 74.8 to 55.0. LZSA2 is now faster than LZ4 and packs smaller. Huffman 138.4 to 71.0 into
+  both. A console run gives the table's new figures.
+- **Cuts that didn't pay** (native, #942), so they aren't proposed again:
+  - LZSA2's nibble kept in a register with a state bit instead of a flag: 10.6 cycles a byte against 10.4.
+  - `LZ4_FORCE_MEMORY_ACCESS=1`: nothing (18.7, 18.7). `LZ4_FAST_DEC_LOOP=1` with `lz4_copy.h`'s copies: 16.9 against
+    15.5 without it.
+  - The frame's transfer list emptying the cache only when a transfer writes work RAM (`__dma_queue_transfer`): cycles a
+    frame freed, the mean of three layouts: menu 349, files 266 (-164 to 636), pong 25, tiles 19, ember_tide -60, demo3d
+    inside the noise. If it is tried again, the test is the destination, not the write step, which libsgl sets to 2
+    bytes for work RAM too.
+  - The callback lists' empty slots skipped: under 400 cycles a frame in `files`.
+  - `memb` (177 cycles an alloc and a free): a division and byte accesses, some 100 cycles a pair, a few pairs a frame.
 
 ## Hardware on the bench
 
