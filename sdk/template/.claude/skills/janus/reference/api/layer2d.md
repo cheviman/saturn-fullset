@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.2
+	Version:      0.1.3
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -123,6 +123,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `rotation_view_set(layer, param, view)` — writes parameter table for a view; turns coef off.
 - `rotation_floor_set(layer, param, floor)` — writes table + coefficient table for a floor; turns coef on.
 - `rotation_reread_set(param, xst, yst, kast)` — per-line re-read flags for Xst/Yst/KAst.
+- `rotation_over_set(param, over)` — changes the screen-over process after `rotation_layer_set` (not PATTERN).
 - `rotation_start_set(layer, param, xst, yst)` — writes screen start mid-frame from interrupt.
 - `rotation_vram_get(layer, screen)` — VRAM address of characters or bit map.
 - `rotation_layer_usage_add(layer)` — registers VRAM usage; false when no room.

@@ -6583,6 +6583,16 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     field 1127. `ember_tide.py` now asks for one dark span from START. `features.py`, `sync.py`, `lines.py`,
     `mosaic.py`, `effects.py`, `rotmap.py`, `blend.py`, `save_game.py` and `meter.py` pass. `//?` The console hasn't
     run it: EMBER TIDE's START there is what #920 saw flicker.
+  - **A rotation map transparent past its sides is a setter, for the two sides the VDP2 cuts at** (#857,
+    22-12-2026). `setRotationMapOutside` rather than an argument, so a program that exists builds and draws as before.
+    The VDP2 cuts at its display area, 4 x 4 planes of one page (2048 x 2048), or at 512 x 512 from the origin (RxOVR
+    11B, 4.10, p. 115): a map of another side would show its repeats inside, so it stops the program; those sides
+    would need the planes outside the map pointed at a blank page, which nobody has asked for. A transparent map
+    keeps its point instead of taking it inside itself (#862), held within 7,936 dots, the most the table's shift
+    holds (Figure 6.2, p. 154). **Measured** (native): `rotmap.py` 16 of 16, its repeating control caught on 29,189
+    back dots, and the nine discs there before write the same frames byte for byte. `//?` p. 81 gives RxOVR 11B's
+    area as 0 <= X <= 512 and p. 115 as X < 512: the native shows the dot at 512, `rotmap.py` judges neither, and the
+    console hasn't run `game2d_rotmap_out`.
   - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
     length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
     slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,

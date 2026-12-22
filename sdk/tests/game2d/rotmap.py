@@ -9,9 +9,14 @@ Description:  Checks libgame2d's rotation map (#720) on rotmap.c's discs: each d
               degrees more) must fail the frame. game2d_rotmap_hide and _hide_field stop drawing the map: their frame
               must have the band and the back colour, no RBG0. game2d_rotmap_far and _far_floor drift past 8192 dots by
               whole maps (#862): their frame must be the formula's and, dot by dot, the one of the disc that stays.
-Version:      0.2.0
+              The game2d_rotmap_out discs pass the map's sides (#857): transparent past them, the back colour must show
+              there (both syncs, a floor, a 2048 x 2048 map), with no RBG0 at all when the point drifts far; the
+              control game2d_rotmap_out_repeat repeats and must fail that; and game2d_rotmap_out_back, transparent
+              and then repeating again, must end as the control.
+Version:      0.3.0
 Created:      12-12-2026
-Modified:     21-12-2026 (0.2.0: the point past 8192 dots, #862),
+Modified:     22-12-2026 (0.3.0: the map transparent past its sides, #857),
+              21-12-2026 (0.2.0: the point past 8192 dots, #862),
               16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               12-12-2026
 Author:       Sebastian Toyos
@@ -55,10 +60,26 @@ FLOOR_HEIGHT = 24  # the eye's height over the floor, map dots
 FLOOR_HORIZON = 80  # the floor's horizon line
 FLOOR_FOCAL = 160  # libgame2d's GAME_FLOOR_FOCAL
 
+OVR_512_SIDE = 512  # the area RxOVR 11B cuts at
+OUT_INSET = 64  # the OUTSIDE discs' point, inside the map's bottom-right corner; their scale is SCALE_ONE
+
 MIN_JUDGED = 5000  # fewer judged RBG0 dots than this fails: the check would prove nothing
 
-# The discs whose point drifts by whole maps, and the one each must match (#862).
-SAME = {"game2d_rotmap_far": "game2d_rotmap", "game2d_rotmap_far_floor": "game2d_rotmap_floor"}
+# The discs whose frame must be another's: the point drifted by whole maps (#862), and transparent then repeating
+# again (#857).
+SAME = {"game2d_rotmap_far": "game2d_rotmap", "game2d_rotmap_far_floor": "game2d_rotmap_floor",
+	"game2d_rotmap_out_back": "game2d_rotmap_out_repeat"}
+
+# The discs that pass the map's sides (#857): (the map's side, whether it is transparent past it).
+OUTSIDE = {
+	"game2d_rotmap_out": (assets.CHECKER_SIDE, True),
+	"game2d_rotmap_out_field": (assets.CHECKER_SIDE, True),
+	"game2d_rotmap_out_floor": (assets.CHECKER_SIDE, True),
+	"game2d_rotmap_out_big": (assets.CHECKER_BIG_SIDE, True),
+	"game2d_rotmap_out_back": (assets.CHECKER_SIDE, False),
+	# The control's model is the transparent one: its repeats must fail it.
+	"game2d_rotmap_out_repeat": (assets.CHECKER_SIDE, True),
+}
 
 # (name, kind, control): the model always uses ANGLE, angle_more is documentation only
 DISCS = [
@@ -71,6 +92,13 @@ DISCS = [
 	("game2d_rotmap_turn", "view", "frame"),
 	("game2d_rotmap_hide", "hidden", None),
 	("game2d_rotmap_hide_field", "hidden", None),
+	("game2d_rotmap_out", "view", None),
+	("game2d_rotmap_out_field", "view", None),
+	("game2d_rotmap_out_floor", "floor", None),
+	("game2d_rotmap_out_big", "view", None),
+	("game2d_rotmap_out_far", "hidden", None),
+	("game2d_rotmap_out_repeat", "view", "outside"),
+	("game2d_rotmap_out_back", "view", "same"),
 ]
 
 
@@ -87,13 +115,13 @@ def cut(f):
 	return f
 
 
-def view_fields():
+def view_fields(view_x=VIEW_X, view_y=VIEW_Y, scale=SCALE):
 	"""The view's table fields, cut as the hardware would hold them."""
 	m = rules.matrix(0, 0, (-ANGLE) & 0xFFFF)
 	f = {"Xst": 0.0, "Yst": 0.0, "Zst": 0.0, "dXst": 0.0, "dYst": 1.0, "dX": 1.0, "dY": 0.0,
 		"A": m[0], "B": m[1], "C": m[2], "D": m[3], "E": m[4], "F": m[5],
-		"Mx": float(VIEW_X - CENTRE_X), "My": float(VIEW_Y - CENTRE_Y),
-		"kx": SCALE_ONE / SCALE, "ky": SCALE_ONE / SCALE, "KAst": 0.0, "dKAst": 0.0, "dKAx": 0.0}
+		"Mx": float(view_x - CENTRE_X), "My": float(view_y - CENTRE_Y),
+		"kx": SCALE_ONE / scale, "ky": SCALE_ONE / scale, "KAst": 0.0, "dKAst": 0.0, "dKAx": 0.0}
 	cut(f)
 	f.update(Px=CENTRE_X, Py=CENTRE_Y, Pz=0, Cx=CENTRE_X, Cy=CENTRE_Y, Cz=0)
 	return f
@@ -117,8 +145,8 @@ def floor_k(V):
 	return rules._signed(w, rules.COEF_K_MASK) / rules.ONE
 
 
-def expected(kind, f, H, V):
-	"""What the map must put at (H, V), or None when the dot isn't judged."""
+def expected(kind, f, H, V, side=assets.CHECKER_SIDE, clear=False):
+	"""What a map of side dots must put at (H, V), transparent past it when clear; None when the dot isn't judged."""
 	if V < assets.BAND_LINES:
 		return ("band", five(assets.BAND), 0)
 	if kind == "hidden" or (kind == "floor" and V <= FLOOR_HORIZON):
@@ -127,20 +155,33 @@ def expected(kind, f, H, V):
 	X, Y, err = rules._plane_point(f, k, k, H, V)
 	if rules._edge_distance(X, assets.BLOCK) <= err or rules._edge_distance(Y, assets.BLOCK) <= err:
 		return None
-	bx = int(X // assets.BLOCK) % (assets.CHECKER_SIDE // assets.BLOCK)
-	by = int(Y // assets.BLOCK) % (assets.CHECKER_SIDE // assets.BLOCK)
+	# //? RxOVR 11B's area: 0 <= X < 512 (4.10, p. 115), but the register's description (p. 81) says <= 512, and the
+	# //? native follows that one: a dot whose X or Y is past 512 by less than 1 isn't judged until a console says.
+	if (clear and side == OVR_512_SIDE and max(X, Y) >= side - err and max(X, Y) < side + 1 + err
+			and min(X, Y) > -err):
+		return None
+	if clear and not (0 <= X < side and 0 <= Y < side):
+		return ("back", BACK, 0)
+	bx = int(X // assets.BLOCK) % (side // assets.BLOCK)
+	by = int(Y // assets.BLOCK) % (side // assets.BLOCK)
 	return ("rbg0", five(assets.block_colour(bx, by)), 0)
 
 
-def check_frame(path, kind):
-	"""Judge every dot of the frame against the formula. Returns (faults, judged)."""
-	f = floor_fields() if kind == "floor" else view_fields()
+def check_frame(path, kind, outside=None):
+	"""Judge every dot of the frame against the formula; outside is OUTSIDE's entry. Returns (faults, judged)."""
+	side, clear = outside if outside is not None else (assets.CHECKER_SIDE, False)
+	if kind == "floor":
+		f = floor_fields()
+	elif outside is not None:
+		f = view_fields(side - OUT_INSET, side - OUT_INSET, SCALE_ONE)
+	else:
+		f = view_fields()
 	w, h, rgba = framecheck.read_rgba(path)
 	judged = {"band": 0, "back": 0, "rbg0": 0}
 	differ = {}
 	for V in range(h):
 		for H in range(w):
-			e = expected(kind, f, H, V)
+			e = expected(kind, f, H, V, side, clear)
 			if e is None:
 				continue
 			part, value, _ = e
@@ -208,7 +249,7 @@ def main(argv=None):
 			print("FAIL %s: the emulator ended with %d: %s" % (name, code, stderr[-300:]))
 			failed += 1
 			continue
-		faults, judged = check_frame(png, kind)
+		faults, judged = check_frame(png, kind, OUTSIDE.get(name))
 		if name in SAME:
 			if framecheck.read_rgba(png) != framecheck.read_rgba(out_dir / (SAME[name] + ".png")):
 				faults.append("the frame isn't %s's" % SAME[name])
@@ -216,7 +257,7 @@ def main(argv=None):
 		if control is None:
 			if not faults and not gaps:
 				if kind == "hidden":
-					print("ok %s: no RBG0 once the map isn't drawn (%d back dots), no screen left without its reads"
+					print("ok %s: no RBG0 on the screen (%d back dots), no screen left without its reads"
 						% (name, judged["back"]))
 				else:
 					print("ok %s: every judged dot as the formula makes it (%d RBG0 dots), no screen left without its reads"
@@ -226,6 +267,19 @@ def main(argv=None):
 					print("FAIL %s: %s" % (name, fault))
 				for gap in gaps[:3]:
 					print("FAIL %s: --vdp2-reads: %s" % (name, gap))
+				failed += 1
+		elif control == "same":
+			if name in SAME and not [fault for fault in faults if fault.startswith("the frame isn't")]:
+				print("ok %s: %s's frame" % (name, SAME[name]))
+			else:
+				print("FAIL %s: %s" % (name, faults[-1]))
+				failed += 1
+		elif control == "outside":
+			caught = [fault for fault in faults if fault.startswith("back:")]
+			if caught:
+				print("ok %s: caught (%s)" % (name, caught[0]))
+			else:
+				print("FAIL %s: the control passed the frame" % name)
 				failed += 1
 		elif control == "reads":
 			if gaps:

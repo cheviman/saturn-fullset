@@ -5,9 +5,10 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.2.4
+ *    Version:      0.2.5
  *    Created:      24-11-2026
- *    Modified:     21-12-2026 (0.2.4: a floor's coefficients written when its height or horizon change, #929)
+ *    Modified:     22-12-2026 (0.2.5: rotation_over_set, the screen-over process after the load, #857)
+ *                  21-12-2026 (0.2.4: a floor's coefficients written when its height or horizon change, #929)
  *                  14-12-2026 (#724: the RBG1 exclusive-monitor comment in our own words)
  *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
  *                  13-12-2026 (0.2.2: the supplement through Janus's vdp2_fields_pnc_supplement, #671)
@@ -92,6 +93,7 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _PLSZ_B_SHIFT		12
 #define _PLSZ_PARAM_MASK	0xFU
 #define _PLSZ_OVR_SHIFT		2
+#define _PLSZ_OVR_MASK		0x3U
 // MPOFR (p. 87): RAMP bits 2-0, RBMP bits 6-4; the map registers' upper three bits.
 #define _MPOFR_A_SHIFT		0
 #define _MPOFR_B_SHIFT		4
@@ -963,6 +965,19 @@ rotation_reread_set(rotation_param_t param, bool xst, bool yst, bool kast)
 	const uint32_t bits = (xst ? _RPRCTL_XSTRE : 0) | (yst ? _RPRCTL_YSTRE : 0) | (kast ? _RPRCTL_KASTRE : 0);
 
 	regs->rprctl = (uint16_t)((regs->rprctl & ~(_RPRCTL_FIELD_MASK << shift)) | (bits << shift));
+}
+
+void
+rotation_over_set(rotation_param_t param, rotation_over_t over)
+{
+	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
+	assert(((over == ROTATION_OVER_REPEAT) || (over == ROTATION_OVER_CLEAR) || (over == ROTATION_OVER_CLEAR_512)) ||
+	    !"rotation: rotation_over_set takes REPEAT, CLEAR or CLEAR_512");
+
+	vdp2_ioregs_t * const regs = vdp2_regs_get();
+	const uint32_t shift = ((param == ROTATION_PARAM_A) ? _PLSZ_A_SHIFT : _PLSZ_B_SHIFT) + _PLSZ_OVR_SHIFT;
+
+	regs->plsz = (uint16_t)((regs->plsz & ~(_PLSZ_OVR_MASK << shift)) | ((uint32_t)over << shift));
 }
 
 void

@@ -3,9 +3,10 @@
  *    Description:  libgame2d's rotation screen (#720): one map on RBG0, turned and scaled (drawRotationMap) or laid
  *                  as a floor in perspective (drawRotationFloor), beside the tile maps. liblayer2d's rotation layer
  *                  does the work (rotation_plane.h); this file gives it its banks, its colour RAM and its priority.
- *    Version:      0.1.2
+ *    Version:      0.2.0
  *    Created:      12-12-2026
- *    Modified:     22-12-2026 (0.1.2: the display stays off from a load to its frame, #920);
+ *    Modified:     22-12-2026 (0.2.0: setRotationMapOutside, the map transparent past its sides, #857);
+ *                  22-12-2026 (0.1.2: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.1.1: the map's point taken inside the map, #862);
  *                  12-12-2026
  *    Author:       Sebastian Toyos
@@ -39,6 +40,15 @@
 #define FLOOR_HEIGHT_MAX	127
 // BGON R0ON (p. 49): RBG0 on, its transparent code transparent (R0TPON 0).
 #define BGON_R0ON		0x0010U
+// The sides a map can be transparent past: RBG0's display area is its 4 x 4 planes of one page, 2048 x 2048 dots
+// (PLSZ, p. 81; Table 4.13, p. 114), or with RxOVR 11B the 512 x 512 from its origin (4.10, p. 115). A map of
+// another side would show its repeats inside the area.
+#define OUTSIDE_SIDE_SMALL	512
+#define OUTSIDE_SIDE_AREA	2048
+// The farthest the map's point is taken from its origin when it doesn't repeat: the shift it goes into holds under
+// 8192 dots (Figure 6.2, p. 154), and the view point (160, 112) or the floor's centre and horizon come off it, 256
+// dots at most.
+#define POINT_FAR		7936
 
 // What a frame asked of RBG0: a view or a floor. The tables go into VRAM in the blank where the frame's registers
 // are committed (the tile maps' line tables' way, #717), so the screen turns with the sprites; _shown is
@@ -46,6 +56,10 @@
 typedef struct rotation_want {
 	bool on;
 	bool floor;
+	// The map's point: what the screen's centre shows, the camera taken, or what is under a floor's eye. It goes into
+	// view or ground at the frame's end (_point_set), when setRotationMapOutside's say is the frame's.
+	int x;
+	int y;
 	rotation_view_t view;
 	rotation_floor_t ground;
 } rotation_want_t;
@@ -57,6 +71,10 @@ static bool _loaded;
 static uint32_t _unloads;
 static rotation_want_t _want;
 static rotation_want_t _shown;
+static MapOutside _outside;
+// The loaded map's dots.
+static int _width;
+static int _height;
 
 static void
 _check(RotationMap map)
@@ -65,14 +83,37 @@ _check(RotationMap map)
 	(void)map;
 }
 
-// A coordinate of the map's point, inside the map (#862). The map repeats over the whole plane (ROTATION_OVER_REPEAT),
-// so the picture is the same, and the table's shift, which holds -8192 to 8191 dots (Figure 6.2, p. 154), is never
-// passed. A side is 512, 1024 or 2048 dots (rotation_image_t: one, two or four pages), so the remainder is a mask, a
-// negative coordinate's too.
+// A coordinate of the map's point, as the table's shift takes it (-8192 to 8191 dots, Figure 6.2, p. 154). A map that
+// repeats takes it inside the map (#862): the picture is the same and the shift is never passed. A side is 512, 1024
+// or 2048 dots (rotation_image_t: one, two or four pages), so the remainder is a mask, a negative coordinate's too.
+// A map that doesn't repeat keeps its place, held within POINT_FAR: a map that far from the point is past the
+// screen's corners at a scale of 9 or more, as it would be at the point itself.
 static int
-_inside(int at, int side)
+_taken(int at, int side)
 {
-	return at & (side - 1);
+	if (_outside == MAP_OUTSIDE_REPEAT) {
+		return at & (side - 1);
+	}
+	if (at > POINT_FAR) {
+		return POINT_FAR;
+	}
+	return (at < -POINT_FAR) ? -POINT_FAR : at;
+}
+
+static void
+_point_set(void)
+{
+	const int x = _taken(_want.x, _width);
+	const int y = _taken(_want.y, _height);
+
+	if (_want.floor) {
+		_want.ground.x = fix16_int32_from(x);
+		_want.ground.y = fix16_int32_from(y);
+	} else {
+		// The plane point under the screen's centre is C + M (rotation_plane.h).
+		_want.view.shift_x = fix16_int32_from(x - VIEW_X);
+		_want.view.shift_y = fix16_int32_from(y - VIEW_Y);
+	}
 }
 
 // RBG0's BGON bit in Janus's shadow, the other screens' kept.
@@ -113,6 +154,9 @@ __game2d_rotation_frame_end(void)
 {
 	if (!_loaded) {
 		return;
+	}
+	if (_want.on) {
+		_point_set();
 	}
 	// RBG0 is shown in the frames that drew it, as a tile map is; its bit goes with the frame's registers.
 	_r0_display(_want.on);
@@ -185,6 +229,10 @@ loadRotationMap(const TileMapAsset *asset)
 		.priority = PRIORITY_MAP_FIRST,
 		.mode = ROTATION_MODE_A
 	};
+	_width = asset->mapWidth * asset->tileSide;
+	_height = asset->mapHeight * asset->tileSide;
+	// rotation_layer_set writes the image's ROTATION_OVER_REPEAT.
+	_outside = MAP_OUTSIDE_REPEAT;
 	_loaded = true;
 	_want.on = false;
 	_shown.on = false;
@@ -195,8 +243,8 @@ loadRotationMap(const TileMapAsset *asset)
 	_layer_set();
 
 	return (RotationMap){
-		.width = asset->mapWidth * asset->tileSide,
-		.height = asset->mapHeight * asset->tileSide,
+		.width = _width,
+		.height = _height,
 		.unloads = _unloads
 	};
 }
@@ -221,6 +269,27 @@ unloadRotationMap(void)
 }
 
 void
+setRotationMapOutside(RotationMap map, MapOutside outside)
+{
+	GAME2D_READY("setRotationMapOutside");
+	_check(map);
+	assert(((outside == MAP_OUTSIDE_REPEAT) || (outside == MAP_OUTSIDE_TRANSPARENT)) &&
+	    "setRotationMapOutside: MAP_OUTSIDE_REPEAT or MAP_OUTSIDE_TRANSPARENT");
+	assert(((outside == MAP_OUTSIDE_REPEAT) || ((_width == _height) &&
+	    ((_width == OUTSIDE_SIDE_SMALL) || (_width == OUTSIDE_SIDE_AREA)))) &&
+	    "setRotationMapOutside: transparent past a map of 512 x 512 or 2048 x 2048 dots only");
+
+	rotation_over_t over = ROTATION_OVER_REPEAT;
+
+	if (outside == MAP_OUTSIDE_TRANSPARENT) {
+		over = (_width == OUTSIDE_SIDE_SMALL) ? ROTATION_OVER_CLEAR_512 : ROTATION_OVER_CLEAR;
+	}
+	_outside = outside;
+	// Into the register shadow: it goes with the frame's registers.
+	rotation_over_set(ROTATION_PARAM_A, over);
+}
+
+void
 drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
 {
 	GAME2D_READY("drawRotationMap");
@@ -239,11 +308,10 @@ drawRotationMap(RotationMap map, int x, int y, int angle, int scale)
 		.centre_x = VIEW_X,
 		.centre_y = VIEW_Y,
 		.view_x = VIEW_X,
-		.view_y = VIEW_Y,
-		// The plane point under the screen's centre is C + M (rotation_plane.h).
-		.shift_x = fix16_int32_from(_inside(x - __game2d.camera.x, map.width) - VIEW_X),
-		.shift_y = fix16_int32_from(_inside(y - __game2d.camera.y, map.height) - VIEW_Y)
+		.view_y = VIEW_Y
 	};
+	_want.x = x - __game2d.camera.x;
+	_want.y = y - __game2d.camera.y;
 }
 
 void
@@ -261,8 +329,8 @@ drawRotationFloor(RotationMap map, int x, int y, int heading, int height, int ho
 		.height = fix16_int32_from(height),
 		.horizon = (int16_t)horizon,
 		.focal = GAME_FLOOR_FOCAL,
-		.centre_x = VIEW_X,
-		.x = fix16_int32_from(_inside(x, map.width)),
-		.y = fix16_int32_from(_inside(y, map.height))
+		.centre_x = VIEW_X
 	};
+	_want.x = x;
+	_want.y = y;
 }

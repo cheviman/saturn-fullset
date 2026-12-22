@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.9.1
+ *    Version:      0.10.0
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
+ *    Modified:     22-12-2026 (0.10.0: setRotationMapOutside, #857);
+ *                  22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
  *                  every map's that has one, #859; the rotation map's point anywhere, #862);
  *                  21-12-2026 (0.8.6: the costs of the calls that draw, #929; 0.8.5: the erase's rows are Janus's
@@ -1810,6 +1811,40 @@ typedef struct RotationMap {
  */
 extern RotationMap loadRotationMap(const TileMapAsset *asset);
 
+/// What the rotation map shows past its sides (setRotationMapOutside, #857).
+typedef enum MapOutside {
+	/// The map again, every way, as a tile map does.
+	MAP_OUTSIDE_REPEAT,
+	/// Nothing: what is behind the map shows.
+	MAP_OUTSIDE_TRANSPARENT
+} MapOutside;
+
+/**
+ * Chooses what the rotation map shows past its sides: the map again (as it is loaded) or nothing (#857).
+ *
+ * It holds until the next call or unloadRotationMap, and it is the frame's: drawRotationMap and drawRotationFloor of
+ * the frame show it, whether they come before or after this call. It is the VDP2's screen-over process (PLSZ RxOVR,
+ * p. 81). Transparent needs a map of 512 x 512 or 2048 x 2048 dots, the two areas the VDP2 can cut at (4.10, p. 115;
+ * an assert stops the others). A smaller picture goes into the middle of such a map, with colour 0 around it.
+ *
+ * With MAP_OUTSIDE_TRANSPARENT the point drawRotationMap and drawRotationFloor take is held within 7,936 dots of the
+ * map's origin, the most the parameter table holds: a map farther than that is off the screen at a scale of 9 or more,
+ * as it would be at the point itself; below that scale, or on a floor's far lines, it shows where that limit puts it.
+ *
+ * Cost: a register, written with the frame's.
+ *
+ * ### Example
+ * @code{.c}
+ * extern RotationMap emblem; // the program's own, loaded before
+ * setRotationMapOutside(emblem, MAP_OUTSIDE_TRANSPARENT);
+ * drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ * @endcode
+ *
+ * @param map The loaded rotation map.
+ * @param outside MAP_OUTSIDE_REPEAT or MAP_OUTSIDE_TRANSPARENT.
+ */
+extern void setRotationMapOutside(RotationMap map, MapOutside outside);
+
 /**
  * Takes the rotation map off the screen and frees it; the tile maps may take VRAM-A again at their next load (#720).
  *
@@ -1826,9 +1861,10 @@ extern void unloadRotationMap(void);
  * Shows the rotation map turned and scaled, this frame (#720).
  *
  * (x, y): the map's dot shown at the screen's centre, the camera taken, any int: past the map's sides it is taken
- * inside them, as the map repeats across the plane (#862). angle: clockwise on the screen, GAME_TURN a
- * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
- * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154).
+ * inside them, as the map repeats across the plane (#862), unless setRotationMapOutside made it transparent past them.
+ * angle: clockwise on the screen, GAME_TURN a turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn.
+ * scale: GAME_SCALE_ONE its size, 512 twice it, 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2,
+ * p. 154).
  * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
  * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
  *

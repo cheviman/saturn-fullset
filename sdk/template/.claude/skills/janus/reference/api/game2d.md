@@ -2,9 +2,9 @@
 	Name:         game2d.md
 	Description:  libgame2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.0
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     22-12-2026 (0.1.1: setRotationMapOutside, #857), 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -137,6 +137,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `GAME_FLOOR_FOCAL` — `GAME_WIDTH / 2`; focal distance for floor perspective.
 - `RotationMap` — struct from `loadRotationMap`; holds width, height, unloads counter.
 - `loadRotationMap(const TileMapAsset *asset)` — loads map onto RBG0 rotation screen. One at a time; assert on second. Display off 2 fields.
+- `MapOutside` — `MAP_OUTSIDE_REPEAT`, `MAP_OUTSIDE_TRANSPARENT`: what the rotation map shows past its sides.
+- `setRotationMapOutside(RotationMap map, MapOutside outside)` — the map repeats (as loaded) or is transparent past its sides; transparent only for a map of 512×512 or 2048×2048 dots (assert). One register.
 - `unloadRotationMap(void)` — frees rotation map; tile maps may reclaim VRAM-A. 1 field.
 - `drawRotationMap(RotationMap map, int x, int y, int angle, int scale)` — draws rotated/scaled map on rotation screen. ~2,000 cycles in blank. Scale <3 asserts.
 - `drawRotationFloor(RotationMap map, int x, int y, int heading, int height, int horizon)` — draws map as perspective floor. ~20,000 cycles in blank. Height 1–127, horizon 0–222.

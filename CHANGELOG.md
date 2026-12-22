@@ -89,6 +89,10 @@ with the last release's and fails on one that isn't.
   the WAV's own), and a sample that plays once loses its silent end (`--silence`, -60 dB). A line for each sample says its
   rate in and out, the loss and the bytes before and after. `saturn_add_asset` passes them as `RATE`, `LOSS`, `SILENCE`
   and `LOOP`. Without them the output is what it was. With `--rate`, `pcm` also takes a WAV above 44.1 kHz.
+- **libgame2d: the rotation map transparent past its sides** (#857). `setRotationMapOutside(map,
+  MAP_OUTSIDE_TRANSPARENT)` shows nothing past a map of 512 x 512 or 2048 x 2048 dots, so a turned picture doesn't show
+  its repeats at the screen's corners; without it a map repeats, as before. liblayer2d's `rotation_over_set()` changes
+  the same register after `rotation_layer_set`.
 
 ### Changed
 
