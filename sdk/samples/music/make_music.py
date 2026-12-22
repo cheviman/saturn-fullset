@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
 Name:         make_music.py
-Description:  Writes the music sample's sound (#17) with Python's own wave module, music.wav: 8 bits, stereo, 22,050
-              Hz, an introduction and a part that loops. Decoded, its 16-bit samples are twice what sound RAM holds.
-Version:      0.1.0
+Description:  Writes the music sample's sounds (#17) with Python's own wave module: music.wav, 8 bits, stereo,
+              22,050 Hz, an introduction and a part that loops, whose decoded 16-bit samples are twice what sound RAM
+              holds; and voice.wav, mono, the voice music_voice plays over it (#487).
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     30-11-2026
+Modified:     22-12-2026 (0.2.0: voice.wav, #487)
+              30-11-2026
 Author:       Sebastian Toyos
 
 Integer arithmetic only, so the file is the same bytes on every platform; it is committed, and this script says where
@@ -39,6 +41,16 @@ TUNE = ("E4 . G4 . C5 . G4 . A4 . E4 . C4 . E4 . F4 . A4 . C5 . A4 . G4 . D4 . B
 
 PEAK_TUNE = 42
 PEAK_CHORD = 18
+# The voice (#487): mono at 32 kHz, the SDK's setting for speech (docs/decisions.md), in syllables of 3,200 samples
+# (0.1 s) with a gap, each a note that falls, so it's told from the music by ear. Its peak and the music's (PEAK_TUNE and
+# two PEAK_CHORD) stay under 128 together: the SCSP sums them.
+VOICE_RATE = 32000
+PEAK_VOICE = 45
+SYLLABLES = 12
+SYLLABLE = 3200
+# The samples of a period at a syllable's start, and how far it grows.
+VOICE_PERIOD = 58
+VOICE_FALL = 70
 
 
 def triangle(n, period, peak):
@@ -76,6 +88,22 @@ def main():
 		w.setframerate(RATE)
 		w.writeframes(bytes(data))
 	print(f"music.wav: {len(data) // 2} samples, the loop from sample {INTRO_STEPS * STEP}")
+
+	voice = bytearray()
+	for s in range(SYLLABLES):
+		phase = 0
+		for i in range(SYLLABLE):
+			# The period grows as the syllable goes on, and every other syllable starts lower; the last quarter is silent.
+			period = VOICE_PERIOD + (s % 2) * 23 + i * VOICE_FALL // SYLLABLE
+			phase = (phase + 4 * PEAK_VOICE) % (4 * PEAK_VOICE * period)
+			level = triangle(phase // period, 4 * PEAK_VOICE, PEAK_VOICE) if i < SYLLABLE * 3 // 4 else 0
+			voice.append(MID8 + level)
+	with wave.open(os.path.join(here, "voice.wav"), "wb") as w:
+		w.setnchannels(1)
+		w.setsampwidth(1)
+		w.setframerate(VOICE_RATE)
+		w.writeframes(bytes(voice))
+	print(f"voice.wav: {len(voice)} samples")
 
 
 if __name__ == "__main__":
