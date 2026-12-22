@@ -73,6 +73,10 @@ extern bool cd_block_initialized(void);
 /// cd_block_bytes_read() when a sector doesn't come in its bound (#911, #975).
 #define CD_BLOCK_ERROR_TIMEOUT		(-0x110)
 
+/// @brief Returned by a command that moves data or takes sectors while a posted sector's transfer is open
+/// (cd_block_transfer_data_post()): it wasn't sent (#951).
+#define CD_BLOCK_ERROR_POSTED		(-0x111)
+
 /// @brief Holds the CD block: the SMPC's CDOFF.
 /// @details The block's state goes, what cd_block_init() set up and any sector it kept included, and it takes no
 /// command until cd_block_on(): reads, the file system's and fopen()'s too, fail meanwhile.
@@ -191,6 +195,55 @@ extern int cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8
 /// }
 /// @endcode
 extern int cd_block_transfer_data_dmac(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length, cpu_dmac_channel_t ch);
+
+/**
+ * A sector's transfer in three calls (#951), so the program works while the CD block answers:
+ * cd_block_transfer_data_post() sends Get Then Delete Sector Data for one sector, cd_block_transfer_data_take()
+ * reads its answer, waits for DRDY, moves the words and sends End Data Transfer, and cd_block_transfer_data_end()
+ * reads that one's. The wait for DRDY alone, as cd_block_transfer_data() (#821). Meanwhile other commands may be sent,
+ * from an interrupt handler too (cd_block_cmd_sector_number_post()); those that move data or take sectors return
+ * CD_BLOCK_ERROR_POSTED until the transfer is ended. One posted command at a time, and not for the slave SH-2.
+ *
+ * @param offset        Offset from current FAD.
+ * @param buffer_number The partition whose sector is taken.
+ */
+/// @return 0 when sent, -1 when the block is busy or a posted command wasn't collected.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t sector[CDFS_SECTOR_SIZE];
+/// if (cd_block_transfer_data_post(0, 0) == 0) {
+/// 	// ... work
+/// 	if (cd_block_transfer_data_take(sector, CDFS_SECTOR_SIZE) == 0) {
+/// 		// ... work
+/// 		int ret = cd_block_transfer_data_end();	// 0: the sector is out of the partition
+/// 	}
+/// }
+/// @endcode
+extern int cd_block_transfer_data_post(uint16_t offset, uint16_t buffer_number);
+
+/// @brief The posted sector's words into output_buffer, and End Data Transfer sent: the second call of a transfer in
+/// three (cd_block_transfer_data_post()). On a failure the transfer is over.
+/// @param output_buffer Where the sector's bytes go.
+/// @param length Its bytes to move, 1 to CDFS_SECTOR_SIZE.
+/// @return 0, or the posted command's failure as cd_block_transfer_data() returns it: -1, a status with WAIT or
+/// REJECT, or 0xAA when DRDY never came.
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_transfer_data_take(sector, CDFS_SECTOR_SIZE);
+/// @endcode
+extern int cd_block_transfer_data_take(uint8_t *output_buffer, uint32_t length);
+
+/// @brief Reads End Data Transfer's answer and clears DRDY: the third call of a transfer in three
+/// (cd_block_transfer_data_post()).
+/// @return 0, or -1 or a status with WAIT or REJECT: the sector may still be in the partition.
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_transfer_data_end();
+/// @endcode
+extern int cd_block_transfer_data_end(void);
 
 /**
  * Read a sector to a memory location. This function initialize and spins the

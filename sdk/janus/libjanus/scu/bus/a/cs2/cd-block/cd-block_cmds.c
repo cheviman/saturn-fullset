@@ -663,6 +663,35 @@ cd_block_cmd_sector_number_get(uint8_t buffer_number)
     return status.cr4;
 }
 
+int
+cd_block_cmd_sector_number_post(uint8_t buffer_number)
+{
+    cd_block_regs_t regs;
+
+    regs.hirq_mask = 0;
+    regs.cr1 = 0x5100;
+    regs.cr2 = 0x0000;
+    regs.cr3 = (buffer_number << 8);
+    regs.cr4 = 0x0000;
+
+    return cd_block_cmd_post(&regs);
+}
+
+int
+cd_block_cmd_sector_number_collect(void)
+{
+    cd_block_regs_t status;
+
+    /* An answer with PERI is a periodic report that took the answer's place, not a count. //? The console's block is
+     * taken to hold a command's answer until CR4 is read, as the native does and as cd-block_read.c's answers read
+     * 100 us or more later rely on (#682, run on the console, #715). */
+    if ((cd_block_cmd_collect(&status) != 0) || (((status.cr1 >> STATUS_SHIFT) & CD_STATUS_PERI) != 0)) {
+        return -1;
+    }
+
+    return status.cr4;
+}
+
 /* TODO:
  * Calculate Actual Size  0x52
  * Get Actual Size        0x53

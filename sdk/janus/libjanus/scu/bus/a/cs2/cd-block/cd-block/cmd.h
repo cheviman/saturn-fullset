@@ -12,6 +12,7 @@
 /// @file
 /// @brief CD block command constants, types, and function declarations for the Saturn's CD hardware.
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -517,6 +518,54 @@ extern int cd_block_cmd_disk_auth(void);
 /// int ret = cd_block_cmd_auth_check(&disc_type);
 /// @endcode
 extern int cd_block_cmd_auth_check(uint16_t *disk_type_auth);
+
+/**
+ * Get Sector Number in two calls (#951): sends the command for partition buffer_number and returns without waiting
+ * for the CD block's answer, so the program works meanwhile. One posted command at a time, a sector's transfer
+ * (cd_block_transfer_data_post()) included. Its answer is read by cd_block_cmd_sector_number_collect(). Meanwhile
+ * any cd_block_cmd_*() call, from an interrupt handler too, waits for the posted command's answer and keeps it for
+ * the collect, so it's safe; while a posted sector's transfer is open (from its post to its end), the commands that
+ * move data or take sectors (TOC, subcode, file info, Get, Delete, Get Then Delete, Put and End Data Transfer) return
+ * CD_BLOCK_ERROR_POSTED and aren't sent. Not for the slave SH-2: the CD block's calls hold no lock between the CPUs.
+ */
+/// @chip CD block, CR1=0x5100, CR3=buffer_number<<8
+/// @param buffer_number The partition whose sectors are counted.
+/// @return 0 when sent, -1 when the block is busy or a posted command wasn't collected.
+///
+/// ### Example
+/// @code{.c}
+/// if (cd_block_cmd_sector_number_post(0) == 0) {
+/// 	// ... work, and later:
+/// 	int sectors = cd_block_cmd_sector_number_collect();
+/// }
+/// @endcode
+extern int cd_block_cmd_sector_number_post(uint8_t buffer_number);
+
+/// @brief Reads the answer of cd_block_cmd_sector_number_post(), waiting for it if it isn't there.
+/// @return The partition's sectors, or -1 when nothing was posted, no answer came, or it was REJECT or WAIT, or a
+/// periodic report instead of an answer (CD_STATUS_PERI).
+///
+/// ### Example
+/// @code{.c}
+/// int sectors = cd_block_cmd_sector_number_collect();
+/// if (sectors < 0) {
+/// 	// asked again with cd_block_cmd_sector_number_get()
+/// }
+/// @endcode
+extern int cd_block_cmd_sector_number_collect(void);
+
+/// @brief Whether a posted command's answer can be read with no wait: there is none posted, its answer was kept, or
+/// HIRQ's CMOK is up.
+/// @chip CD block, HIRQ
+/// @return true when the collect won't wait for CMOK.
+///
+/// ### Example
+/// @code{.c}
+/// if (cd_block_cmd_answered()) {
+/// 	int sectors = cd_block_cmd_sector_number_collect();
+/// }
+/// @endcode
+extern bool cd_block_cmd_answered(void);
 
 __END_DECLS
 

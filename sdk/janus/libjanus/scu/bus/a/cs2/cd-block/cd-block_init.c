@@ -216,6 +216,7 @@ cd_block_security_bypass(void)
 static int _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t length);
 static int _sector_transfer_dmac(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t length,
   cpu_dmac_channel_t ch);
+static void _words_move(uint8_t *output_buffer, uint32_t buffer_length);
 
 int
 cd_block_transfer_data(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer, uint32_t buffer_length)
@@ -285,6 +286,19 @@ _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer
         return CD_STATUS_TIMEOUT;
     }
 
+    _words_move(output_buffer, buffer_length);
+
+    if ((ret = cd_block_cmd_data_transfer_end()) != 0) {
+        return ret;
+    }
+
+    return 0;
+}
+
+/* The transfer's words from DTR to output_buffer, buffer_length bytes of them. */
+static void
+_words_move(uint8_t *output_buffer, uint32_t buffer_length)
+{
     /* Transfer from register to user space */
     uint32_t to_read;
     to_read = (buffer_length % 2) ? buffer_length - 1 : buffer_length;
@@ -309,12 +323,78 @@ _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer
 
         output_buffer[buffer_length - 1] = (tmp >> 8) & 0xFF;
     }
+}
 
-    if ((ret = cd_block_cmd_data_transfer_end()) != 0) {
-        return ret;
+int
+cd_block_transfer_data_post(uint16_t offset, uint16_t buffer_number)
+{
+    cd_block_regs_t regs;
+
+    /* As cd_block_cmd_sector_data_get_delete() sends it: DRDY cleared with EHST (#821). */
+    regs.hirq_mask = EHST | DRDY;
+    regs.cr1 = 0x6300;
+    regs.cr2 = offset;
+    regs.cr3 = (buffer_number << 8);
+    regs.cr4 = GET_DELETE_SECTORS;
+
+    const int ret = cd_block_cmd_post(&regs);
+
+    if (ret == 0) {
+        __cd_block_transfer_open_set(true);
     }
 
-    return 0;
+    return ret;
+}
+
+int
+cd_block_transfer_data_take(uint8_t *output_buffer, uint32_t length)
+{
+    assert(output_buffer != NULL);
+    assert((length > 0) && (length <= CDFS_SECTOR_SIZE));
+
+    cd_block_regs_t status;
+    int ret = cd_block_cmd_collect(&status);
+
+    if (ret == 0) {
+        /* DRDY alone, as _sector_transfer() (#821). */
+        if ((_hirq_flag_wait(DRDY)) != 0) {
+            ret = CD_STATUS_TIMEOUT;
+        } else {
+            _words_move(output_buffer, length);
+
+            /* End Data Transfer, as cd_block_cmd_data_transfer_end() sends it */
+            cd_block_regs_t regs;
+
+            regs.hirq_mask = 0;
+            regs.cr1 = 0x0600;
+            regs.cr2 = 0x0000;
+            regs.cr3 = 0x0000;
+            regs.cr4 = 0x0000;
+
+            ret = cd_block_cmd_post(&regs);
+        }
+    }
+
+    if (ret != 0) {
+        __cd_block_transfer_open_set(false);
+    }
+
+    return ret;
+}
+
+int
+cd_block_transfer_data_end(void)
+{
+    cd_block_regs_t status;
+    const int ret = cd_block_cmd_collect(&status);
+
+    __cd_block_transfer_open_set(false);
+
+    if (ret == 0) {
+        cd_block_hirq_clear(DRDY);
+    }
+
+    return ret;
 }
 
 /* The same with the SH-2's DMAC. */
