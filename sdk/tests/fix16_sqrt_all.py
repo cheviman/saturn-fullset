@@ -49,7 +49,8 @@ CONTROLS = (
 	("the Newton step on the guess", "fix16_sqrt-internal.h",
 		"FIX16_SQRT_THREE - h,", "(h & 0) + 0x20000000UL,"),
 	("the table's entry", "fix16_sqrt-internal.h",
-		"(v >> FIX16_SQRT_TABLE_SHIFT) - FIX16_SQRT_TABLE_FIRST]", "((v >> FIX16_SQRT_TABLE_SHIFT) - FIX16_SQRT_TABLE_FIRST) ^ 1U]"),
+		"(v >> FIX16_SQRT_TABLE_SHIFT) - FIX16_SQRT_TABLE_FIRST]",
+		"((v >> FIX16_SQRT_TABLE_SHIFT) - FIX16_SQRT_TABLE_FIRST) ^ 1U]"),
 )
 
 

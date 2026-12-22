@@ -189,6 +189,8 @@ fix16_vec2_inline_dot(const fix16_vec2_t *a, const fix16_vec2_t *b)
     __register uint32_t aux0;
     __register uint32_t aux1;
 
+    /* Each "m" operand is its vector whole, all 8 bytes, so GCC writes what it holds before the asm reads it, with LTO
+     * too, and keeps everything else in registers, which "memory" didn't let it (#927). */
     __declare_asm("\tclrmac\n"
                   "\tmac.l @%[a]+, @%[b]+\n"
                   "\tmac.l @%[a]+, @%[b]+\n"

@@ -1,15 +1,16 @@
 /**
  *    Name:         fix16_products-internal.h
- *    Description:  The exact sum of two fix16 products, floored once (#927): what a matrix product's element is when its
- *                  third product is by 0. Private to gamemath: not installed.
+ *    Description:  The exact sum of two fix16 products, floored once (#927): what a matrix product's element is when
+ *                  its third product is by 0. Private to gamemath: not installed.
  *    Version:      0.1.0
  *    Created:      21-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
  *
- *    Plain C, and fix16_t the includer's, from gamemath's own header or from the PC's stand-in (sdk/tests/gamemath_host),
- *    since files that build on the PC as they are use it, where Janus's sys/cdefs.h isn't either. GCC makes it two dmuls.l, clrt, two addc and one xtrct: 16
- *    cycles from registers, where three mac.l from memory take 16 besides the words' way there.
+ *    Plain C, and fix16_t the includer's, from gamemath's own header or from the PC's stand-in
+ *    (sdk/tests/gamemath_host): files that build on the PC as they are use it, where Janus's sys/cdefs.h isn't either.
+ *    GCC makes it two dmuls.l, clrt, two addc and one xtrct: 16 cycles from registers, where three mac.l from memory
+ *    take 16 besides the words' way there.
  */
 
 #ifndef _JANUS_GAMEMATH_FIX16_PRODUCTS_INTERNAL_H_

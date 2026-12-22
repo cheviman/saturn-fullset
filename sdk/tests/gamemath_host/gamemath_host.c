@@ -6,7 +6,8 @@
  *    Version:      0.4.0
  *    Created:      08-12-2026
  *    Modified:     21-12-2026 (0.4.0: a product's result may be its left matrix, and the 3x3 one's its right one too,
- *                  as gamemath's, #927); 09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
+ *                  as gamemath's, #927);
+ *                  09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
  *                  the SH-2's divider as C's, for libmic3d's model_draw.c, #586)
  *    Author:       Sebastian Toyos
  */

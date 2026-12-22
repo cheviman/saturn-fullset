@@ -25,10 +25,10 @@
 
 #include <gamemath/fix16.h>
 
-/* The digits come from the highest down, each the whole part of a fraction of 2^32 times ten, which is one dmulu.l: MACH
- * the digit, MACL what is left (#927). libfixmath's took each by a division by a power of ten, and the rest and the
- * next power by two more, in software: 751 cycles a call with four decimals where this takes 190 (native emulator,
- * 21-12-2026). */
+/* The digits come from the highest down, each the whole part of a fraction of 2^32 times ten, which is one dmulu.l:
+ * MACH the digit, MACL what is left (#927). libfixmath's took each by a division by a power of ten, and the rest and
+ * the next power by two more, in software: 751 cycles a call with four decimals where this takes 190 (native
+ * emulator, 21-12-2026). */
 #define STR_BASE                10U
 #define STR_WORD_SHIFT          32
 

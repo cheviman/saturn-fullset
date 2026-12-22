@@ -1,7 +1,7 @@
 /**
  *    Name:         main.c
- *    Description:  gamemath's fix16_sqrt on the PC (#927): the library's own file, built for the PC, against the integer
- *                  root for a range of 32-bit values: fix16_sqrt_all.py runs the ranges that cover all of them
+ *    Description:  gamemath's fix16_sqrt on the PC (#927): the library's own file, built for the PC, against the
+ *                  integer root for a range of 32-bit values: fix16_sqrt_all.py runs the ranges that cover all of them
  *    Version:      0.1.0
  *    Created:      21-12-2026
  *    Modified:     21-12-2026

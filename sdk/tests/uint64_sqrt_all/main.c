@@ -1,15 +1,15 @@
 /**
  *    Name:         main.c
- *    Description:  gamemath's uint64_sqrt on the PC (#927): the library's own file, built for the PC, against the integer
- *                  root at the ends of every stretch of 64-bit values: uint64_sqrt_all.py runs the ranges
+ *    Description:  gamemath's uint64_sqrt on the PC (#927): the library's own file, built for the PC, against the
+ *                  integer root at the ends of every stretch of 64-bit values: uint64_sqrt_all.py runs the ranges
  *    Version:      0.1.0
  *    Created:      21-12-2026
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
  *
  *    uint64_sqrt_all <first> <count>, both decimal: the values whose high word is first to first + count - 1. It cuts
- *    them in stretches where neither the high word nor the right root changes, and compares the first and the last value
- *    of each. uint64_sqrt_all.py says why the two ends are enough.
+ *    them in stretches where neither the high word nor the right root changes, and compares the first and the last
+ *    value of each. uint64_sqrt_all.py says why the two ends are enough.
  *
  *    uint64_sqrt_all widths <count>: for each width of the value, 0 to 64 bits, count values of it from a fixed
  *    sequence, and for each the square of its root and the value before that square.

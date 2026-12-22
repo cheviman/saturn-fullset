@@ -24,7 +24,7 @@
 
 /* The root R of N = V << 16, floored, for V in [2^30, 2^32), so R is in [2^23, 2^24). With e the relative error of
  * a value, every step's result is at most the exact one, so nothing below needs a sign but the last test:
- * - the table, indexed by V's top byte (64 to 255), gives g ~ 2^30 / sqrt(V), under 2^15, |e| under 0.40% (gen_sqrt.py);
+ * - the table, indexed by V's top byte (64 to 255), gives g ~ 2^30 / sqrt(V), under 2^15, |e| < 0.40% (gen_sqrt.py);
  * - V * g^2 / 2^32 is h = 2^28 * (1 + e)^2, and one Newton step on 1 / sqrt, y' = y * (3 - y^2 V) / 2, is the product
  *   g * (3 * 2^28 - h): over 2^19 it is y ~ 2^40 / sqrt(V), in (2^24, 2^25], with an error of -3/2 e^2, under 2.4e-5,
  *   and always low. FIX16_SQRT_THREE is one unit under 3 * 2^28, so that h's floor can't leave y over: with 3 * 2^28
