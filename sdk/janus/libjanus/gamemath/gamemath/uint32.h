@@ -54,7 +54,9 @@ __BEGIN_DECLS
 /// @endcode
 extern uint32_t uint32_log2(uint32_t value);
 
-/// @brief Returns the base-2 logarithm of a 32-bit unsigned integer by counting right-shifts until the value reaches 1.
+/// @brief Returns the base-2 logarithm of a 32-bit unsigned integer: @ref uint32_log2 by libyaul's other name, 0 for 0.
+///
+/// @details libyaul's counted right shifts until the value reached 1; it gave the same for every value (#927).
 ///
 /// @param value The number to take the logarithm of.
 ///

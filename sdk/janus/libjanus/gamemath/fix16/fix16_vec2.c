@@ -27,12 +27,8 @@
 static inline bool __always_inline
 _vec2_scale(const fix16_vec2_t *v0, fix16_vec2_t *scaled, __fix16_vec_scale_t *scale)
 {
-    uint32_t largest = __fix16_vec_magnitude(v0->x);
-    const uint32_t y = __fix16_vec_magnitude(v0->y);
-
-    if (y > largest) {
-        largest = y;
-    }
+    /* The OR has the largest magnitude's highest bit, all the scale needs (#927, __fix16_vec_scale_get). */
+    const uint32_t largest = __fix16_vec_magnitude(v0->x) | __fix16_vec_magnitude(v0->y);
 
     if (largest == 0) {
         return false;
@@ -67,7 +63,7 @@ _vec2_unit(const fix16_vec2_t *v0, fix16_vec2_t *result)
         return;
     }
 
-    const fix16_t length = fix16_sqrt(fix16_vec2_sqr_length(&scaled));
+    const fix16_t length = __fix16_vec_sqrt(fix16_vec2_sqr_length(&scaled));
     const int32_t reciprocal = __fix16_vec_reciprocal(length);
 
     result->x = __fix16_vec_unit_component(scaled.x, reciprocal);
@@ -88,7 +84,7 @@ fix16_vec2_normalized(const fix16_vec2_t * __restrict v0,
 }
 
 /* #588: the option beside the exact unit vector, as _vec2_unit with the reciprocal from fix16_vec-internal.h's table
- * and two Newton steps instead of fix16_sqrt's loop and the DIVU; result may be v0, as there. */
+ * and two Newton steps instead of the exact root and the DIVU; result may be v0, as there. */
 static void
 _vec2_unit_table_newton2(const fix16_vec2_t *v0, fix16_vec2_t *result)
 {
@@ -134,7 +130,7 @@ fix16_vec2_length(const fix16_vec2_t *v0)
     }
 
     /* Under 2^21.5: the scaled vector's largest component is under 32.0, so its length under 32 * sqrt(2). */
-    const fix16_t length = fix16_sqrt(fix16_vec2_sqr_length(&scaled));
+    const fix16_t length = __fix16_vec_sqrt(fix16_vec2_sqr_length(&scaled));
 
     return __fix16_vec_length_unscaled(length, &scale);
 }

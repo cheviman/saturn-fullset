@@ -200,7 +200,7 @@ extern void fix16_mat43_lookat(const fix16_vec3_t *from, const fix16_vec3_t *to,
 ///
 /// @param m0 The left matrix.
 /// @param m1 The right matrix.
-/// @param[out] result The product matrix.
+/// @param[out] result The product matrix. It may be m0 or m1 (#927); as m1 it costs a copy of it.
 ///
 /// ### Example
 /// @code{.c}
@@ -213,7 +213,7 @@ extern void fix16_mat43_mul(const fix16_mat43_t *m0, const fix16_mat43_t *m1,
 ///
 /// @param m0 The matrix.
 /// @param v The position vector.
-/// @param[out] result The transformed position.
+/// @param[out] result The transformed position. It may be v or m0's translation (#927).
 ///
 /// ### Example
 /// @code{.c}
@@ -226,7 +226,7 @@ extern void fix16_mat43_pos3_mul(const fix16_mat43_t *m0, const fix16_vec3_t *v,
 ///
 /// @param m0 The matrix.
 /// @param v The vector.
-/// @param[out] result The rotated vector.
+/// @param[out] result The rotated vector. It may be v (#927).
 ///
 /// ### Example
 /// @code{.c}

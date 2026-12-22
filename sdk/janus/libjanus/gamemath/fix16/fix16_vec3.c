@@ -27,17 +27,9 @@
 static inline bool __always_inline
 _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, __fix16_vec_scale_t *scale)
 {
-    uint32_t largest = __fix16_vec_magnitude(v0->x);
-    const uint32_t y = __fix16_vec_magnitude(v0->y);
-    const uint32_t z = __fix16_vec_magnitude(v0->z);
-
-    if (y > largest) {
-        largest = y;
-    }
-
-    if (z > largest) {
-        largest = z;
-    }
+    /* The OR has the largest magnitude's highest bit, all the scale needs (#927, __fix16_vec_scale_get). */
+    const uint32_t largest = __fix16_vec_magnitude(v0->x) | __fix16_vec_magnitude(v0->y) |
+        __fix16_vec_magnitude(v0->z);
 
     if (largest == 0) {
         return false;
@@ -67,28 +59,29 @@ _vec3_scale(const fix16_vec3_t *v0, fix16_vec3_t *scaled, __fix16_vec_scale_t *s
  * place: the end needs the scaled components, and a copy of itself scaled by a power of two has the same
  * direction. The zero vector stays the zero vector and starts no division; any other one comes out of the first
  * half with its largest component at 16.0 or more, so the second half tells them apart by the vector alone. */
-static inline void __always_inline
-_vec3_unit_start(fix16_vec3_t *v0)
+static inline bool __always_inline
+_vec3_unit_start(const fix16_vec3_t *v0, fix16_vec3_t *result)
 {
     __fix16_vec_scale_t scale;
 
-    /* In place: _vec3_scale reads each component before it writes it. */
-    if (!_vec3_scale(v0, v0, &scale)) {
-        return;
+    /* In place too: _vec3_scale reads each component before it writes it. */
+    if (!_vec3_scale(v0, result, &scale)) {
+        fix16_vec3_zero(result);
+
+        return false;
     }
 
-    const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(v0));
+    const fix16_t length = __fix16_vec_sqrt(fix16_vec3_inline_dot(result, result));
 
     __fix16_vec_reciprocal_start(length);
+
+    return true;
 }
 
+/* The second half, for a vector the first one started a division for. */
 static inline void __always_inline
 _vec3_unit_end(fix16_vec3_t *v0)
 {
-    if ((v0->x == 0) && (v0->y == 0) && (v0->z == 0)) {
-        return;
-    }
-
     const int32_t reciprocal = __fix16_vec_reciprocal_get();
 
     v0->x = __fix16_vec_unit_component(v0->x, reciprocal);
@@ -99,57 +92,61 @@ _vec3_unit_end(fix16_vec3_t *v0)
 void
 fix16_vec3_normalize(fix16_vec3_t *v0)
 {
-    _vec3_unit_start(v0);
-    _vec3_unit_end(v0);
+    if (_vec3_unit_start(v0, v0)) {
+        _vec3_unit_end(v0);
+    }
 }
 
 void
 fix16_vec3_normalized(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result)
 {
-    *result = *v0;
-
-    _vec3_unit_start(result);
-    _vec3_unit_end(result);
+    if (_vec3_unit_start(v0, result)) {
+        _vec3_unit_end(result);
+    }
 }
 
 void
 fix16_vec3_normalize_start(fix16_vec3_t *v0)
 {
-    _vec3_unit_start(v0);
+    (void)_vec3_unit_start(v0, v0);
 }
 
 void
 fix16_vec3_normalize_end(fix16_vec3_t *v0)
 {
-    _vec3_unit_end(v0);
+    if ((v0->x | v0->y | v0->z) != 0) {
+        _vec3_unit_end(v0);
+    }
 }
 
 /* #588: the option beside the exact unit vector, the same scale and components with the reciprocal from
- * fix16_vec-internal.h's table and two Newton steps instead of fix16_sqrt's loop and the DIVU. In place, as
+ * fix16_vec-internal.h's table and two Newton steps instead of the exact root and the DIVU. In place, as
  * _vec3_unit_start: _vec3_scale reads each component before it writes it. The zero vector stays the zero vector. */
 static inline void __always_inline
-_vec3_unit_table_newton2(fix16_vec3_t *v0)
+_vec3_unit_table_newton2(const fix16_vec3_t *v0, fix16_vec3_t *result)
 {
     __fix16_vec_scale_t scale;
 
-    if (!_vec3_scale(v0, v0, &scale)) {
+    if (!_vec3_scale(v0, result, &scale)) {
+        fix16_vec3_zero(result);
+
         return;
     }
 
-    const int32_t reciprocal = __fix16_vec_reciprocal_newton(fix16_vec3_sqr_length(v0),
+    const int32_t reciprocal = __fix16_vec_reciprocal_newton(fix16_vec3_inline_dot(result, result),
         __fix16_vec_newton_table, FIX16_VEC_NEWTON_STEPS);
 
-    v0->x = __fix16_vec_unit_component(v0->x, reciprocal);
-    v0->y = __fix16_vec_unit_component(v0->y, reciprocal);
-    v0->z = __fix16_vec_unit_component(v0->z, reciprocal);
+    result->x = __fix16_vec_unit_component(result->x, reciprocal);
+    result->y = __fix16_vec_unit_component(result->y, reciprocal);
+    result->z = __fix16_vec_unit_component(result->z, reciprocal);
 }
 
 //ok, 09-12-2026
 void
 fix16_vec3_normalize_table_newton2(fix16_vec3_t *v0)
 {
-    _vec3_unit_table_newton2(v0);
+    _vec3_unit_table_newton2(v0, v0);
 }
 
 //ok, 09-12-2026
@@ -157,9 +154,7 @@ void
 fix16_vec3_normalized_table_newton2(const fix16_vec3_t * __restrict v0,
   fix16_vec3_t * __restrict result)
 {
-    *result = *v0;
-
-    _vec3_unit_table_newton2(result);
+    _vec3_unit_table_newton2(v0, result);
 }
 
 fix16_t
@@ -173,7 +168,7 @@ fix16_vec3_length(const fix16_vec3_t *v0)
     }
 
     /* Under 2^21.8: the scaled vector's largest component is under 32.0, so its length under 32 * sqrt(3). */
-    const fix16_t length = fix16_sqrt(fix16_vec3_sqr_length(&scaled));
+    const fix16_t length = __fix16_vec_sqrt(fix16_vec3_inline_dot(&scaled, &scaled));
 
     return __fix16_vec_length_unscaled(length, &scale);
 }
@@ -181,26 +176,8 @@ fix16_vec3_length(const fix16_vec3_t *v0)
 fix16_t
 fix16_vec3_sqr_length(const fix16_vec3_t *v0)
 {
-    const fix16_vec3_t v0_shifted = {
-        .x = v0->x,
-        .y = v0->y,
-        .z = v0->z
-    };
-
-    const fix16_vec3_t *v0_p1 = &v0_shifted;
-    const fix16_vec3_t *v0_p2 = &v0_shifted;
-
-    cpu_instr_clrmac();
-    cpu_instr_macl(&v0_p1, &v0_p2);
-    cpu_instr_macl(&v0_p1, &v0_p2);
-    cpu_instr_macl(&v0_p1, &v0_p2);
-
-    const fix16_t mach = cpu_instr_sts_mach();
-    const fix16_t macl = cpu_instr_sts_macl();
-
-    const fix16_t length = cpu_instr_xtrct(mach, macl);
-
-    return length;
+    /* mac.l reads both its operands through v0 (#927: libyaul's took them from a copy on the stack). */
+    return fix16_vec3_inline_dot(v0, v0);
 }
 
 fix16_t
@@ -219,36 +196,61 @@ fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1)
  * over 2^16, which the high word's low half and the low word's high half give (xtrct), after adding the rounding:
  * VEC3_CROSS_ROUND, half a step, less one unit for a negative difference, so that a tie at -k.5 goes to -(k + 1)
  * as k.5 goes to k + 1 and the cross product stays antisymmetric, v1 x v0 = -(v0 x v1), to the step. The result
- * fits fix16 when the rounded high word is in [-2^15, 2^15), which one add and one unsigned compare tell (a shift
+ * fits fix16 when the rounded high word is in [-2^15, 2^15), its low half's sign extended being itself (exts.w; a shift
  * of 15 is a libgcc call on the SH-2, which shifts only by 1, 2, 8 and 16); past it the component is fix16's
  * largest or its most negative, so a cross product too large keeps each component's sign.
  *
  * The result must not be v0 or v1, as the __restrict says: libyaul's, as GCC built it (-O2, 30-11-2026), wrote
  * result->x before it read v0->x and v1->x, so a shared result never worked, and #338 does not start promising it. */
 #define VEC3_CROSS_ROUND                0x00008000UL
-#define VEC3_CROSS_FIT_BIAS             0x00008000UL
-#define VEC3_CROSS_FIT_LIMIT            0x00010000UL
+/* -VEC3_CROSS_ROUND in 64 bits, for subc to take away. */
+#define VEC3_CROSS_ROUND_MINUS_LOW      (0UL - VEC3_CROSS_ROUND)
+#define VEC3_CROSS_ROUND_MINUS_HIGH     0xFFFFFFFFUL
 #define VEC3_CROSS_COMPONENT_MAX        ((fix16_t)INT32_MAX)
 #define VEC3_CROSS_COMPONENT_MIN        ((fix16_t)INT32_MIN)
 
 static inline fix16_t __always_inline
 _vec3_cross_rounded(fix16_t a, fix16_t d, fix16_t b, fix16_t c)
 {
-    /* Two 32 x 32 signed products, dmuls.l on the SH-2, and their exact 64-bit difference (clrt, subc). */
-    const int64_t difference = ((int64_t)a * (int64_t)d) - ((int64_t)b * (int64_t)c);
+    __register uint32_t high;
+    __register uint32_t low;
+    __register uint32_t other;
 
-    /* The difference's sign word is 0 or -1, so the bias is half a step, or half a step less one unit. */
-    const int64_t rounded = difference + (int64_t)(VEC3_CROSS_ROUND + (uint32_t)(difference >> 63));
+    /* The two 32 x 32 signed products and their exact 64-bit difference (clrt, subc). Then the rounding (#927):
+     * shll puts the difference's sign in T, and taking away -VEC3_CROSS_ROUND, as 64 bits, and T adds half a step, or
+     * half a step less one unit, in the two subc that carry it. GCC's own way there was a mask of the sign, an add and
+     * two addc, 8 instructions for 4. */
+    __declare_asm("\tdmuls.l %[a], %[d]\n"
+                  "\tclrt\n"
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[low]\n"
+                  "\tdmuls.l %[b], %[c]\n"
+                  "\tsts macl, %[other]\n"
+                  "\tsubc %[other], %[low]\n"
+                  "\tsts mach, %[other]\n"
+                  "\tsubc %[other], %[high]\n"
+                  "\tmov %[high], %[other]\n"
+                  "\tshll %[other]\n"
+                  "\tsubc %[round_low], %[low]\n"
+                  "\tsubc %[round_high], %[high]\n"
+                  : [high] "=&r" (high),
+                    [low] "=&r" (low),
+                    [other] "=&r" (other)
+                  : [a] "r" (a),
+                    [d] "r" (d),
+                    [b] "r" (b),
+                    [c] "r" (c),
+                    [round_low] "r" (VEC3_CROSS_ROUND_MINUS_LOW),
+                    [round_high] "r" (VEC3_CROSS_ROUND_MINUS_HIGH)
+                  : "mach", "macl", "t");
 
-    const int32_t high = (int32_t)(rounded >> 32);
-    const uint32_t low = (uint32_t)rounded;
-
-    if (((uint32_t)high + VEC3_CROSS_FIT_BIAS) >= VEC3_CROSS_FIT_LIMIT) {
-        return ((high < 0) ? VEC3_CROSS_COMPONENT_MIN : VEC3_CROSS_COMPONENT_MAX);
+    /* Seldom, so the component that fits is the one without a branch taken. */
+    if (__builtin_expect((int32_t)high != (int32_t)(int16_t)high, 0)) {
+        return (((int32_t)high < 0) ? VEC3_CROSS_COMPONENT_MIN : VEC3_CROSS_COMPONENT_MAX);
     }
 
     /* rounded >> 16: the high word's low half over the low word's high half. */
-    return (fix16_t)cpu_instr_xtrct((uint32_t)high, low);
+    return (fix16_t)cpu_instr_xtrct(high, low);
 }
 
 void

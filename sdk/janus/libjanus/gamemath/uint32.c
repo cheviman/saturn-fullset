@@ -72,14 +72,9 @@ uint32_log2(uint32_t value)
 uint32_t
 uint32_loop_log2(uint32_t value)
 {
-    uint32_t l;
-    l = 0;
-
-    while ((value >> l) > 1) {
-        l++;
-    }
-
-    return l;
+    /* libyaul's counted shifts one at a time, and each by a count, which the SH-2 has no instruction for: 445 cycles a
+     * call for the 31 of the search by halves, which gives the same for every value (#927). */
+    return uint32_log2(value);
 }
 
 uint32_t

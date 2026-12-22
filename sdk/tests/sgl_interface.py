@@ -4,10 +4,12 @@
 #	              spec/sgl/interface.json, their layouts and values hold (interface_check.c, C), their macros do
 #	              what interface.json says (macro_check.cpp, C++), every header compiles from C and from C++,
 #	              and, given a SaturnRingLib checkout, every one of its samples compiles against them.
-#	Version:      0.1.4
+#	Version:      0.1.5
 #	Created:      28-11-2026
 #	Modified:     07-12-2026
 #	              09-12-2026 (0.1.4: the base state's and the cells' generators are Janus's, #584)
+#	              21-12-2026 (0.1.5: a sample's own flags and tlsf.c as shared.mk compiles them, the C library's
+#	              headers past libsgl's folder, and the samples in threads, #82)
 #	Author:       Sebastian Toyos
 #
 #	    py sdk/tests/sgl_interface.py [--toolchain <dir with bin/sh2eb-elf-gcc>] [--srl <SaturnRingLib checkout>]
@@ -29,11 +31,12 @@
 #	A pattern with a slash inside is anchored to the root anyway (gitignore's rules), so the two mean the same;
 #	"*" for "/*" would not do, since a pattern with no slash matches every file at any depth and brings the folder
 #	back. Measured on a repository of its own with that layout, from Git Bash, PowerShell and Linux.
-#	modules/tlsf is for the samples that set SRL_MALLOC_METHOD to TLSF (sample_flags).
+#	modules/tlsf is for the samples whose SRL_MALLOC_METHOD is TLSF, shared.mk's default: its tlsf.c is compiled
+#	with each one's flags.
 #
 #	A sample is compiled, not linked: the link needs the library's functions, which libsgl gives one module at
-#	a time. The flags are SaturnRingLib's own for a C++ file (saturnringlib/shared.mk, 796552f), with
-#	libsgl's include folder where it puts Sega's.
+#	a time. The flags are SaturnRingLib's own (saturnringlib/shared.mk, 796552f), with libsgl's include folder
+#	where it puts Sega's.
 
 import argparse
 import glob
@@ -43,17 +46,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
 INCLUDE = os.path.join(LIBSGL, "include")
 
-# SaturnRingLib's C++ flags (shared.mk's CCFLAGS and its .cxx rule) and its defaults for what a sample's
-# makefile leaves unset: SRL_MODE NTSC, SRL_MAX_TEXTURES 100, one CD job, 255 files, 5 retries, 45 and 80
+# SaturnRingLib's C and C++ flags (shared.mk's CCFLAGS and its .c and .cxx rules) and its defaults for what a
+# sample's makefile leaves unset: SRL_MODE NTSC, SRL_MAX_TEXTURES 100, one CD job, 255 files, 5 retries, 45 and 80
 # characters for the debug print and log lines, and SGL's
 # work area sizes (SGL_MAX_VERTICES 2500, SGL_MAX_POLYGONS 1700, SGL_MAX_EVENTS 64, SGL_MAX_WORKS 256,
 # SGL_SLAVE_BUF_SIZE 71680).
+SRL_C_FLAGS = ["-m2", "-O2", "-W", "-Wno-strict-aliasing", "-std=c2x"]
 SRL_CXX_FLAGS = ["-m2", "-O2", "-W", "-Wno-strict-aliasing", "-std=c++23", "-fpermissive", "-fno-exceptions",
 	"-fno-rtti", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-threadsafe-statics",
 	"-fno-use-cxa-atexit"]
@@ -61,6 +66,25 @@ SRL_DEFINES = ["SRL_MODE_NTSC", "SRL_MAX_TEXTURES=100", "SRL_MAX_CD_BACKGROUND_J
 	"SRL_MAX_CD_RETRIES=5", "SRL_DEBUG_MAX_PRINT_LENGTH=45", "SRL_DEBUG_MAX_LOG_LENGTH=80", "SGL_MAX_VERTICES=2500", "SGL_MAX_POLYGONS=1700", "SGL_MAX_EVENTS=64",
 	"SGL_MAX_WORKS=256", "SGL_SLAVE_BUF_SIZE=71680", "SRL_FRAMERATE=1"]
 SRL_SOURCE_GLOBS = ["*.cxx", "*.cpp"]
+
+# The C library's headers stay the toolchain's with libsgl's folder first in the search, as shared.mk puts SGL's
+# (#82): SaturnRingLib's STL sample passes -DNO_SGL_STDLIB, and modules/tlsf/tlsf.c takes memcpy from <string.h>
+# and nowhere else, so a <string.h> of ours that left it out under that name would stop it (GCC 14 makes an
+# implicit declaration an error). Each function's address is taken, which needs its declaration.
+C_LIBRARY_UNIT = """#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sgl.h>
+void *(*const check_memcpy)(void *, const void *, size_t) = memcpy;
+void *(*const check_memmove)(void *, const void *, size_t) = memmove;
+void *(*const check_memset)(void *, int, size_t) = memset;
+size_t (*const check_strlen)(const char *) = strlen;
+void *(*const check_malloc)(size_t) = malloc;
+"""
+
+# Compilers at a time: each is a process of its own, so half of a large machine and never more than 16.
+JOBS = max(1, min(16, (os.cpu_count() or 2) // 2))
 
 # The samples whose sources need a build step of their own before they compile: shown as skipped, with why.
 SRL_SKIPPED = {
@@ -132,6 +156,12 @@ def check_self(toolchain, scratch):
 			with open(unit, "w") as f:
 				f.write(f'#include "{header}"\n')
 			results.append((f"{header} alone, {lang}",) + run([compiler, std] + common + [unit]))
+	unit = os.path.join(scratch, "c_library.c")
+	with open(unit, "w") as f:
+		f.write(C_LIBRARY_UNIT)
+	for define in ([], ["-DNO_SGL_STDLIB"]):
+		results.append((" ".join(["the C library's headers are the toolchain's"] + define),) +
+			run([cc, "-fsyntax-only"] + SRL_C_FLAGS + define + ["-I", INCLUDE, unit]))
 	return results
 
 
@@ -160,40 +190,54 @@ def sample_settings(folder):
 
 
 def sample_flags(srl, folder):
-	"""What shared.mk adds for a sample's own settings: the SGL sound driver (SRL_USE_SGL_SOUND_DRIVER), its
-	extra modules (MODULES_EXTRA, -I modules_extra/<name>/INC), TLSF (SRL_MALLOC_METHOD) and SGL's sizes."""
+	"""What shared.mk adds for a sample's own settings: the SGL sound driver (SRL_USE_SGL_SOUND_DRIVER) and its
+	frequency analysis, its extra modules (MODULES_EXTRA, -I modules_extra/<name>/INC), TLSF (SRL_MALLOC_METHOD,
+	the default when it is unset), the log level, SGL's sizes and the sample's own flags (SRL_CUSTOM_CCFLAGS).
+	Returns the flags and the C sources they bring."""
 	settings = sample_settings(folder)
 	defines = dict(d.split("=", 1) if "=" in d else (d, None) for d in SRL_DEFINES)
 	for key in ("SGL_MAX_VERTICES", "SGL_MAX_POLYGONS", "SGL_MAX_EVENTS", "SGL_MAX_WORKS", "SRL_MAX_TEXTURES",
-			"SRL_FRAMERATE", "SRL_MAX_CD_BACKGROUND_JOBS", "SRL_MAX_CD_FILES", "SRL_MAX_CD_RETRIES"):
+			"SRL_FRAMERATE", "SRL_MAX_CD_BACKGROUND_JOBS", "SRL_MAX_CD_FILES", "SRL_MAX_CD_RETRIES", "SRL_LOG_LEVEL"):
 		if settings.get(key):
 			defines[key] = settings[key]
 	if settings.get("SRL_USE_SGL_SOUND_DRIVER") == "1":
 		defines["SRL_USE_SGL_SOUND_DRIVER"] = "1"
+		if settings.get("SRL_ENABLE_FREQ_ANALYSIS") == "1":
+			defines["SRL_ENABLE_FREQ_ANALYSIS"] = "1"
 	includes = []
-	if settings.get("SRL_MALLOC_METHOD") == "TLSF":
+	c_sources = []
+	if (settings.get("SRL_MALLOC_METHOD") or "TLSF") == "TLSF":
 		defines["USE_TLSF_ALLOCATOR"] = None
 		includes += ["-I", os.path.join(srl, "modules", "tlsf")]
+		c_sources.append(os.path.join(srl, "modules", "tlsf", "tlsf.c"))
 	for module in settings.get("MODULES_EXTRA", "").split():
 		includes += ["-I", os.path.join(srl, "modules_extra", module, "INC")]
 	flags = [f"-D{k}" if v is None else f"-D{k}={v}" for k, v in defines.items()]
-	return flags + includes
+	return settings.get("SRL_CUSTOM_CCFLAGS", "").split() + flags + includes, c_sources
 
 
 def check_srl(toolchain, srl):
-	cxx = tool(toolchain, "g++")
+	cc, cxx = tool(toolchain, "gcc"), tool(toolchain, "g++")
 	includes = ["-I", os.path.join(srl, "modules", "dummy"), "-I", os.path.join(srl, "modules", "SaturnMathPP"),
 		"-I", INCLUDE, "-I", os.path.join(srl, "saturnringlib")]
+	samples = []
+	with ThreadPoolExecutor(JOBS) as pool:
+		for name, sources in srl_samples(srl):
+			if name in SRL_SKIPPED:
+				print(f"skip SaturnRingLib sample {name}: {SRL_SKIPPED[name]}")
+				continue
+			# No -I for the sample's own folder: shared.mk gives none, and STL's string.h would be <string.h>.
+			flags, c_sources = sample_flags(srl, os.path.join(srl, "Samples", name))
+			runs = [(src, pool.submit(run, [cc, "-fsyntax-only"] + SRL_C_FLAGS + flags + includes + [src]))
+				for src in c_sources]
+			runs += [(src, pool.submit(run, [cxx, "-fsyntax-only"] + SRL_CXX_FLAGS + flags + includes + [src]))
+				for src in sources]
+			samples.append((name, runs))
 	results = []
-	for name, sources in srl_samples(srl):
-		if name in SRL_SKIPPED:
-			print(f"skip SaturnRingLib sample {name}: {SRL_SKIPPED[name]}")
-			continue
+	for name, runs in samples:
 		failed = []
-		flags = sample_flags(srl, os.path.join(srl, "Samples", name))
-		for src in sources:
-			src_includes = ["-I", os.path.dirname(src)]
-			code, out = run([cxx, "-fsyntax-only"] + SRL_CXX_FLAGS + flags + includes + src_includes + [src])
+		for src, future in runs:
+			code, out = future.result()
 			if code:
 				failed.append((os.path.relpath(src, srl), out))
 		results.append((name, failed))

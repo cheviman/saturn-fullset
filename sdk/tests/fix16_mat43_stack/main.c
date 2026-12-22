@@ -4,9 +4,10 @@
  *                  fix16_mat43_stack.py writes with the exact results, goes through gamemath's function and through
  *                  the control, the same sums rounded to the nearest step, and the program compares both with the
  *                  exact words and prints what it found over the master's SCI
- *    Version:      0.1.0
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.3.0: the matrix products with the result over an operand, #927);
+ *                  21-12-2026 (0.2.0: the inverse in place, #941)
  *    Author:       Sebastian Toyos
  *
  *    A matrix is 12 words: the rotation's rows (x, y, z each) and then the translation, fix16_mat43_t's order. A
@@ -128,6 +129,80 @@ static void
 _sdk_z_rotate(fix16_mat43_t *m, const uint32_t *arg)
 {
 	fix16_mat43_inplace_z_sincos_rotate(m, (fix16_t)arg[0], (fix16_t)arg[1]);
+}
+
+static void
+_sdk_invert(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	fix16_mat43_inplace_invert(m);
+}
+
+/* The matrix products with the result over an operand (#927): the left matrix, the right one, or the vector. */
+static void
+_sdk_mat43_mul_over_m0(fix16_mat43_t *m, const uint32_t *arg)
+{
+	fix16_mat43_t m1;
+
+	_load(&m1, arg);
+	fix16_mat43_mul(m, &m1, m);
+}
+
+static void
+_sdk_mat43_mul_over_m1(fix16_mat43_t *m, const uint32_t *arg)
+{
+	const fix16_mat43_t m0 = *m;
+
+	_load(m, arg);
+	fix16_mat43_mul(&m0, m, m);
+}
+
+static void
+_sdk_mat33_mul_over_m0(fix16_mat43_t *m, const uint32_t *arg)
+{
+	fix16_mat43_t m1;
+
+	_load(&m1, arg);
+	fix16_mat33_mul(&m->rotation, &m1.rotation, &m->rotation);
+}
+
+static void
+_sdk_mat33_mul_over_m1(fix16_mat43_t *m, const uint32_t *arg)
+{
+	const fix16_mat43_t m0 = *m;
+
+	_load(m, arg);
+	fix16_mat33_mul(&m0.rotation, &m->rotation, &m->rotation);
+	m->translation = m0.translation;
+}
+
+static void
+_sdk_mat43_pos3_mul_over_v(fix16_mat43_t *m, const uint32_t *arg)
+{
+	fix16_vec3_t v = _vec3(arg);
+
+	fix16_mat43_pos3_mul(m, &v, &v);
+	m->translation = v;
+}
+
+static void
+_sdk_mat33_vec3_mul_over_v(fix16_mat43_t *m, const uint32_t *arg)
+{
+	fix16_vec3_t v = _vec3(arg);
+
+	fix16_mat33_vec3_mul(&m->rotation, &v, &v);
+	m->translation = v;
+}
+
+static void
+_sdk_mat43_mul_over_both(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	fix16_mat43_mul(m, m, m);
+}
+
+static void
+_sdk_mat33_mul_over_both(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	fix16_mat33_mul(&m->rotation, &m->rotation, &m->rotation);
 }
 
 /* The control: the same sums, rounded to the nearest step. */
@@ -255,6 +330,52 @@ _control_z_rotate(fix16_mat43_t *m, const uint32_t *arg)
 	}
 }
 
+static void
+_control_invert(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	const fix16_mat43_t from = *m;
+
+	fix16_mat33_transpose(&from.rotation, &m->rotation);
+	m->translation.x = _word_negate(_control_dot(&from.rotation.row[0], &from.translation));
+	m->translation.y = _word_negate(_control_dot(&from.rotation.row[1], &from.translation));
+	m->translation.z = _word_negate(_control_dot(&from.rotation.row[2], &from.translation));
+}
+
+static void
+_control_mat33_mul(fix16_mat43_t *m, const uint32_t *arg)
+{
+	const fix16_vec3_t t = m->translation;
+
+	_control_mul(m, arg);
+	m->translation = t;
+}
+
+static void
+_control_mat33_vec3_mul(fix16_mat43_t *m, const uint32_t *arg)
+{
+	fix16_vec3_zero(&m->translation);
+	_control_translate(m, arg);
+}
+
+/* The matrix by itself: the control reads its right matrix as a case's words. */
+static void
+_control_mat43_square(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	uint32_t words[sizeof(*m) / sizeof(uint32_t)];
+
+	memcpy(words, m, sizeof(words));
+	_control_mul(m, words);
+}
+
+static void
+_control_mat33_square(fix16_mat43_t *m, const uint32_t *arg __unused)
+{
+	uint32_t words[sizeof(*m) / sizeof(uint32_t)];
+
+	memcpy(words, m, sizeof(words));
+	_control_mat33_mul(m, words);
+}
+
 typedef struct {
 	const char *name;
 	const test_case_t *cases;
@@ -263,7 +384,8 @@ typedef struct {
 	test_op_t control;
 } test_op_entry_t;
 
-#define TEST_OP(n)	{ #n, _cases_##n, sizeof(_cases_##n) / sizeof(_cases_##n[0]), _sdk_##n, _control_##n }
+#define TEST_OP_AS(n, sdk, control)	{ #n, _cases_##n, sizeof(_cases_##n) / sizeof(_cases_##n[0]), sdk, control }
+#define TEST_OP(n)	TEST_OP_AS(n, _sdk_##n, _control_##n)
 
 /* Called through a volatile table, so LTO doesn't fold a function into its loop. */
 static test_op_entry_t volatile _ops[] = {
@@ -273,6 +395,16 @@ static test_op_entry_t volatile _ops[] = {
 	TEST_OP(x_rotate),
 	TEST_OP(y_rotate),
 	TEST_OP(z_rotate),
+	TEST_OP(invert),
+	TEST_OP_AS(mat43_mul_over_m0, _sdk_mat43_mul_over_m0, _control_mul),
+	TEST_OP_AS(mat43_mul_over_m1, _sdk_mat43_mul_over_m1, _control_mul),
+	TEST_OP_AS(mat43_mul_over_unmoved_m1, _sdk_mat43_mul_over_m1, _control_mul),
+	TEST_OP_AS(mat33_mul_over_m0, _sdk_mat33_mul_over_m0, _control_mat33_mul),
+	TEST_OP_AS(mat33_mul_over_m1, _sdk_mat33_mul_over_m1, _control_mat33_mul),
+	TEST_OP_AS(mat43_pos3_mul_over_v, _sdk_mat43_pos3_mul_over_v, _control_translate),
+	TEST_OP_AS(mat33_vec3_mul_over_v, _sdk_mat33_vec3_mul_over_v, _control_mat33_vec3_mul),
+	TEST_OP_AS(mat43_mul_over_both, _sdk_mat43_mul_over_both, _control_mat43_square),
+	TEST_OP_AS(mat33_mul_over_both, _sdk_mat33_mul_over_both, _control_mat33_square),
 };
 
 #define TEST_OP_COUNT	(sizeof(_ops) / sizeof(_ops[0]))

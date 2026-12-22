@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.5
+	Version:      0.2.6
 	Created:      28-11-2026
-	Modified:     14-12-2026
+	Modified:     21-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -236,10 +236,16 @@ and a measurement taken only on the native says so.
   `//?` in each section, and `py spec/check.py` lists the sections with one in three kinds: open
   (the native can still answer something), console only, and generic (only the sweep's edge, which
   no measurement closes). The one thing measured on the console is #399 (06-12-2026).
-- **The judge's reference**: 35 of SaturnRingLib's 39 samples build with Sega's SGL and our
-  toolchain and run 1500 frames on the native, and each gives the same per-frame hashes in two
-  runs. Of the other four, one needs #248 and three need build steps the spec side's script
-  doesn't run yet. Building them took a stand-in `_exit` (#247).
+- **The judge's reference**: SaturnRingLib's 39 samples build with Sega's SGL and our toolchain
+  and run 1500 frames on the native, and each gives the same per-frame hashes in two runs. 35 are
+  of 28-11-2026, linked with a stand-in `_exit` (#247). The last four are of 21-12-2026, linked
+  with SaturnRingLib's own link line and full ISO 9660 names on the disc (#248): `Makefile - pre
+  and post build`, `SRL - Modules`, `STL` and `VDP2 - RBG0 Rotation Parameters`. `STL` needs one
+  flag SaturnRingLib doesn't pass: with its `-DNO_SGL_STDLIB` nothing declares `memcpy` in `tlsf.c`,
+  an error in GCC 14; as a warning, the code is the same as with the declaration.
+  A reference is its disc, not only its program: `VDP1 - Sprites` built again gives the same
+  program, but the disc's dates differ, and so does work RAM-H's hash from frame 691 on (nothing
+  else in the trace); the disc of 28-11-2026 still gives its own trace.
 
 ## Asking for a verdict (#259)
 
