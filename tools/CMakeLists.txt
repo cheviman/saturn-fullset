@@ -4,9 +4,10 @@
 #               program's symbol table for its crash screen), janus (the SDK's command line) and
 #               satpack (a file compressed for the disc); and the disc image's sources installed for a
 #               host program (#918).
-# Version:      0.6.0
+# Version:      0.6.1
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
+# Modified:     22-12-2026 (0.6.1: satasset's rate.c, #974);
+#               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
 #               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
 #               29-11-2026
 # Author:       Sebastian Toyos
@@ -77,9 +78,10 @@ endif()
 add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
-# pcm.c its sounds (#84), chars.c the characters file of a font and po.c a game's strings (#38).
+# pcm.c its sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a
+# game's strings (#38).
 add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c
-	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/qoa.c
+	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/rate.c asset/qoa.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
 	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:stb_truetype> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)

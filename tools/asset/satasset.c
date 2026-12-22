@@ -10,9 +10,10 @@
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
  *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
  *                  file, in qoa.c (#50).
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      18-11-2026
- *    Modified:     12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
+ *    Modified:     22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
+ *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
@@ -20,11 +21,12 @@
  *           [--glyph WxH] [--widths] [--size <dots>] [--levels 2|16] [--threshold <1-255>]
  *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
  *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
- *           (song.c)
+ *           [--rate <hz>|auto] [--loss <dB>] [--silence <dB>] (song.c)
  *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
  *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
- *           model as the input (model.c), or pcm with a WAV as the input (pcm.c).
+ *           model as the input (model.c), or pcm with a WAV as the input and [--rate <hz>|auto] [--loss <dB>]
+ *           [--silence <dB>] [--loop <first>] (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
  *                          --no-flip     equal tiles only, never equal under a flip
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
@@ -51,6 +53,7 @@
 #include "model.h"
 #include "pcm.h"
 #include "qoa.h"
+#include "rate.h"
 #include "chars.h"
 #include "fontfile.h"
 #include "po.h"
@@ -199,7 +202,8 @@ die_usage(void)
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
-	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>\n");
+	fprintf(stderr, "       satasset pcm <input.wav> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>]\n");
+	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin> " RATE_USAGE "\n");
 	exit(2);
 }
 

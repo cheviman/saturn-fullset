@@ -21,6 +21,12 @@ may still change between them, and each change is listed here. A stable interfac
 - **libjanus: `vdp2_tvmd_vblank_get()`** (#911). Whether the VDP2 is in its vertical blank now, read from TVSTAT
   with the display on and from the V counter with it off, as the blank waits read it, so a loop can count fields
   without waiting for one.
+- **satasset: a sample at the lowest rate that keeps it** (#974). `satasset pcm` and `satasset song` take `--rate <hz>`
+  and `--rate auto`: the lowest of the sample's rate, a half and a quarter whose loss, the energy that rate can't hold
+  beside the whole, is under `--loss` (-34 dB). A loop stays a whole number of samples at the pitch it had (`--loop`, or
+  the WAV's own), and a sample that plays once loses its silent end (`--silence`, -60 dB). A line for each sample says its
+  rate in and out, the loss and the bytes before and after. `saturn_add_asset` passes them as `RATE`, `LOSS`, `SILENCE`
+  and `LOOP`. Without them the output is what it was. With `--rate`, `pcm` also takes a WAV above 44.1 kHz.
 
 ### Changed
 

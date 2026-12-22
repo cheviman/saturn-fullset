@@ -1624,7 +1624,9 @@ pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAM
 each padded to the 8-dot width step and to 20H bytes, where a VDP1 character starts, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
-copies them into sound RAM (the pcm sample). `FORMAT font` takes a sheet of 8x8 or 8x16 glyphs (`GLYPH
+copies them into sound RAM (the pcm sample). `RATE auto` writes them at the lowest rate that keeps them, a half or a
+quarter of the WAV's when what is lost is under `LOSS` (-34 dB), and cuts the silent end, with their pitch as it was
+(#974, `tools/README.md`). `FORMAT font` takes a sheet of 8x8 or 8x16 glyphs (`GLYPH
 8x16`) and the UTF-8 file of its characters (`CHARS font.txt`), and gives the glyphs, their bank, the code points
 with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` takes the first language's PO file
 and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
@@ -1911,6 +1913,9 @@ scsp_sound_song_tempo_set(0x0180);                   // 1.5 times as fast (8.8; 
 scsp_sound_song_tracks_set(1 << 2);                  // the .mid's track 2 off
 scsp_sound_song_stop();
 ```
+
+`RATE auto` in that `saturn_add_asset` puts each instrument's sample at the lowest rate that keeps it, its notes at the
+pitch they had, and the build's output says what each one lost and its bytes (#974, `tools/README.md`).
 
 What changes a note while it sounds is worked out by satasset too (#203): a pitch bend (its range set by RPN 0,
 General MIDI's 2 semitones until then) bends every note of its channel then sounding, and volume, expression and pan

@@ -3,14 +3,16 @@
  *    Description:  satasset's song format (#107): a .mid and its .sf2 into a song image for Janus's 68000 sound
  *                  driver (scsp/song.h), as a C array a program loads with scsp_sound_song_load(); song_build.c
  *                  works the notes out, smf.c and sf2.c read the files.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      25-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     22-12-2026 (--rate, --loss and --silence, #974); 26-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> --driver <driver.bin>
+ *                         [--rate <hz>|auto] [--loss <dB>] [--silence <dB>]
  *           The .mid must have at most SCSP_SONG_TRACKS_MAX tracks; the .sf2's zones a note plays must fit a slot
- *           (65,536 points).
+ *           (65,536 points). The three options are the pcm format's, for the instruments' samples (rate.h, #974):
+ *           each at the lowest rate that keeps it, a line for each on stdout, and the notes at the pitch they had.
  *    Exit: 0 written (warnings or not), 1 an input could not be converted, 2 a usage error.
  *
  *    What it reads: the .mid by smf_read, the .sf2 by sf2_read, and the driver's image (its mailbox's driver end
@@ -62,7 +64,7 @@ static void
 die_usage(void)
 {
 	fprintf(stderr, "usage: satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> "
-		"--driver <driver.bin>\n");
+		"--driver <driver.bin> " RATE_USAGE "\n");
 	exit(2);
 }
 
@@ -195,21 +197,6 @@ event_put(uint8_t *ep, uint32_t delta, uint16_t op_word)
 	return ep;
 }
 
-// The zone whose points zone i shares: the first with the same (start, count, loop_copy), i itself when none before
-// it has them.
-static size_t
-zone_points_owner(const Song *song, size_t i)
-{
-	const SongZone *z = &song->zones[i];
-	for (size_t j = 0; j < i; j++) {
-		const SongZone *w = &song->zones[j];
-		if (w->start == z->start && w->count == z->count && w->loop_copy == z->loop_copy) {
-			return j;
-		}
-	}
-	return i;
-}
-
 int
 song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 {
@@ -230,7 +217,7 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 	}
 	uint32_t total = events_off + events_size;
 	for (size_t i = 0; i < song->zone_count; i++) {
-		const size_t owner = zone_points_owner(song, i);
+		const size_t owner = song_points_owner(song, i);
 		if (owner == i) {
 			offsets[i] = total;
 			total += song->zones[i].count * 2;
@@ -290,13 +277,14 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 	// p. 38: the data at LSA and at LEA are the same).
 	for (size_t i = 0; i < song->zone_count; i++) {
 		const SongZone *z = &song->zones[i];
-		if (zone_points_owner(song, i) != i) {
+		if (song_points_owner(song, i) != i) {
 			continue;
 		}
 		uint8_t *pp = img + offsets[i];
 		for (uint32_t k = 0; k < z->count; k++) {
-			int16_t v = sf2->data[z->start + k];
-			if (z->loop_copy != SONG_NO_LOOP_COPY && k == z->count - 1) {
+			// Lowered points come with the loop's first at the end.
+			int16_t v = z->points ? z->points[k] : sf2->data[z->start + k];
+			if (!z->points && z->loop_copy != SONG_NO_LOOP_COPY && k == z->count - 1) {
 				v = sf2->data[z->loop_copy];
 			}
 			be16(pp + 2 * k, (uint16_t)v);
@@ -362,8 +350,17 @@ song_main(int argc, char **argv)
 	}
 	const char *mid_path = argv[2], *out_c = argv[3], *out_h = argv[4], *symbol = argv[5];
 	const char *sf2_path = NULL, *driver_path = NULL;
+	RateOptions options;
 
+	rate_options_init(&options);
 	for (int i = 6; i < argc; i++) {
+		const int taken = rate_option_take(argc, argv, &i, &options);
+		if (taken < 0) {
+			die_usage();
+		}
+		if (taken) {
+			continue;
+		}
 		if (strcmp(argv[i], "--soundfont") == 0) {
 			if (i + 1 >= argc) {
 				die_usage();
@@ -379,7 +376,7 @@ song_main(int argc, char **argv)
 			die_usage();
 		}
 	}
-	if (!sf2_path || !driver_path) {
+	if (!sf2_path || !driver_path || rate_options_check(&options) != 0) {
 		die_usage();
 	}
 	if (!is_c_ident(symbol)) {
@@ -417,6 +414,11 @@ song_main(int argc, char **argv)
 	int failed = smf_read(mid_path, mid_buf, mid_size, &smf) != 0 || sf2_read(sf2_path, sf2_buf, sf2_size, &sf2) != 0
 		|| song_build(mid_path, &smf, &sf2, &song) != 0;
 	free(mid_buf);
+	const int lowering = options.lowers || options.cuts;
+	const uint32_t points_before = failed ? 0 : song_points_bytes(&song);
+	if (!failed && lowering) {
+		failed = song_lower(mid_path, &options, &sf2, &song);
+	}
 	if (!failed && drv_size < SCSP_SOUND_MAILBOX + SCSP_SOUND_MAILBOX_SIZE) {
 		fail_input(driver_path, "not a sound driver image (shorter than its mailbox)");
 		failed = 1;
@@ -544,6 +546,10 @@ song_main(int argc, char **argv)
 	fprintf(fc, "};\n");
 	close_or_die(fc, out_c);
 
+	if (lowering) {
+		printf("satasset: %s: song, its samples %lu bytes (from %lu), %lu in all\n", mid_path,
+			(unsigned long)song_points_bytes(&song), (unsigned long)points_before, (unsigned long)size);
+	}
 	free(image);
 	song_free(&song);
 	sf2_free(&sf2);

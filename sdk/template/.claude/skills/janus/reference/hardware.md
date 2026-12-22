@@ -2,9 +2,9 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.2
+	Version:      0.1.3
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
+	Modified:     22-12-2026 (0.1.3: a sample's rate, #974); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
 	              texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -99,6 +99,11 @@ the dot clock change (352/320, ST-169-R1 pp. 30-31) and NMIREQ (table 2.5, p. 20
 SH-2 loads (`saturn_add_sound_driver(<name>)` in `CMakeLists.txt`, then `scsp_sound_init`) and commands through a
 mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn_add_asset(... FORMAT pcm)`), up to
 65,536 samples a play; longer ones stream through a ring. libgame2d's `loadSound`/`playSound` sit on it.
+
+A slot plays a sample at any rate from 44100 / 256 Hz to its own 44,100 Hz (OCT and FNS, ST-077-R2 p. 73), so a sample
+needs only the rate its content uses: half the rate is half the sound RAM. `RATE auto` finds it at build time
+([porting.md](porting.md), Sound; #974). A loop's length is its pitch, and the sample at its end is its first one again
+(p. 38): a looped sample is never cut or resampled apart from its loop.
 
 ## The CD block and files (`cd-block.h`, `fs/cd/cdfs.h`, `bcl/`)
 

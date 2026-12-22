@@ -1090,12 +1090,12 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   21-11-2026, #84). A slot plays 8- or 16-bit two's complement (SCSP User's Manual ST-077-R2 p. 37, Table
   4.13), so `pcm` keeps the WAV's depth, flipping the top bit of 8-bit samples (unsigned around 128 in a WAV)
   and giving 16-bit ones as words. A slot plays one channel, so a stereo WAV is refused: two mono files, one
-  slot each, panned by the program. Nothing is resampled: the slot steps the samples at the source's own rate
-  with OCT and FNS (p. 73-74), which satasset works out (`<SYMBOL>_OCT`, `_FNS`, rounded half up, integers
-  only), and that reaches 44100 / 256 Hz to 44.1 kHz, the source rates the manual gives (p. 10); outside it
-  the WAV is refused, for the sound tool to resample. A WAV larger than sound memory (4 Mbit, p. 4) is
-  refused; a longer sound than one slot's 16-bit LEA reaches converts, for the driver to play in parts
-  (#106). The byte order of a 16-bit sample in sound memory is not in the manual's words: the word goes
+  slot each, panned by the program. Nothing is resampled unless it is asked for (`--rate`, #974, in its own section
+  below): the slot steps the samples at the source's own rate with OCT and FNS (p. 73-74), which satasset works out
+  (`<SYMBOL>_OCT`, `_FNS`, rounded half up, integers only), and that reaches 44100 / 256 Hz to 44.1 kHz, the source
+  rates the manual gives (p. 10); outside it the WAV is refused, for `--rate` or the sound tool to resample. A WAV
+  larger than sound memory (4 Mbit, p. 4) is refused; a longer sound than one slot's 16-bit LEA reaches converts, for the
+  driver to play in parts (#106). The byte order of a 16-bit sample in sound memory is not in the manual's words: the word goes
   through the big-endian SH-2's compiler, high byte first, the order the 68000 and htmlsaturn's engine read
   it (`//?` in `tools/asset/pcm.c`). The pcm sample writes the SCSP's registers from the SH-2 with bit
   positions from htmlsaturn's scsp.js, since the manual's Figure 4.2 is a drawing whose columns don't
@@ -13188,6 +13188,46 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - `//?` **Not measured:** macOS, and the whole test on Linux, which needs a Janus installed there (the close of the
   work session runs it on the three, against a Janus built with #918). Until #912 is decided the kit carries no file
   order, and the order is satdisc's, the same for the build and the maker.
+
+### A sample at the lowest rate that keeps it: satasset's `--rate auto` (#974, 22-12-2026)
+
+- **The question:** sound RAM is 512 KB with the driver in it, and a game's samples come at the rate they were recorded
+  at, whatever is in them. OutRunners's Saturn port measured each sound before lowering it: 96 of its 235 went down and
+  the samples from 3.67 to 2.93 MB. That is every game's work, so it belongs in the tool.
+- **Decided:**
+  - `satasset pcm` and `satasset song` take `--rate <hz>` (the most a sample's rate may be) and `--rate auto`: the lowest of
+    its rate, a half and a quarter that loses less than `--loss`. The code is one file, `tools/asset/rate.c`, for both.
+    Halves and quarters only: the pitch then moves by whole octaves, OCT by one or two with FNS as it was, so a lowered
+    sample has no rounding of its pitch that it didn't have.
+  - **The measure is the port's**: the sample is taken down and up again, and the energy of what didn't come back is set
+    beside the energy of the whole, its mean left out, in dB. The resampler is the tool's (`audio.c`, a sinc of 96 samples
+    each side), not the port's shorter low-pass, so what is counted is the rate's and not the filter's.
+  - **-34 dB by default for both rates.** The port let a half lose up to -24 and a quarter up to -34. The tool has one
+    figure to say and its default is the stricter: it lowers nothing the port would have kept. `--loss -24` is the port's
+    half, for a game that has to fit.
+  - **A loop's length is its pitch**, so it is kept to the sample. The loop at the new rate is the fewest of its turns that
+    make a whole number of samples (two turns of an odd loop at a half); a sample that comes out no smaller for it stays at
+    its rate, and the line says so. The resampler is given the loop as it plays, round and round, and the loop starts at
+    the first sample from which one turn later is the same to a 16-bit step, so the seam is as smooth as the source's. Its
+    last sample is its first again (ST-077-R2 p. 38). A loop that is the whole sample still starts at sample 0, where
+    libgame2d's `playSoundEx` takes every loop to start.
+  - `pcm` is told the loop, by the WAV's `smpl` chunk or by `--loop`: a WAV without either plays once as far as the tool
+    knows, and its end is cut. `<SYMBOL>_LOOP_START` is where it went, for `scsp_sound_play_t`'s `loop_start`.
+  - **The silent end is cut under -60 dB of full scale** by default, the level the qoa format already takes for silence. It
+    comes with `--rate`, and `--silence` alone cuts at the sample's own rate. With no option nothing changes: a build made
+    before this gives the same bytes.
+  - One line for each sample on stdout: its rate in and out, the loss, what the rates it didn't take would have lost, the
+    silence cut and the bytes. A figure can't say how it sounds, so the author has to be able to see what was done.
+- **Measured** (22-12-2026, Windows, MSVC, the tool run by hand on made sounds): a sine at a tenth of 22,050 Hz goes to a
+  quarter at -43.0 dB and one at a fifth to a half at -43.2, each within half a 16-bit step of the sine worked out at that
+  rate; white noise stays (-1.2 dB lost at a quarter, -2.9 at a half, what the bands left out hold); two sines, the higher
+  one 40 dB under the lower, lose -40.0. Loops of 100, 101 and 102 samples come out of 25, 101 and 51 (1, 4 and 2 turns)
+  with no step at the seam. The song test's samples go from 15,208 to 7,114 bytes, every lowered note exactly two octaves
+  down with its FNS. With no option, 7 WAVs, the test song and a qoa give the files of the tool before this, byte for byte.
+- `//?` **Not measured:** nothing was listened to, on the native or on the console, and the default is the port's figure,
+  not a listening test's. A slot goes from one sample to the next in a line (p. 11), which dulls what is near the lower
+  rate's half, and the loss doesn't count it. On Linux the files changed only compile (gcc 13.3, `-Wall -Wextra
+  -pedantic -Werror`); the tool wasn't run there, nor on macOS.
 
 ## Hardware on the bench
 
