@@ -52,4 +52,29 @@ extern int cd_block_cmd_execute(struct cd_block_regs *, struct cd_block_regs *);
  * number while the disc can't have changed, and 0 when nothing says so and nothing may be kept. */
 extern uint32_t __cd_block_disc_mark_get(void);
 
+/* What a turn of cd_block_words_read's loop takes, in words */
+#define CD_BLOCK_WORDS_TURN 8
+
+/* Reads count words out of the data port, 16 bits a read: 8 a turn while there are, since a turn's own instructions
+ * are not the bus's time (#942). */
+static inline void __always_inline
+cd_block_words_read(uint16_t *words, uint32_t count)
+{
+    for (; count >= CD_BLOCK_WORDS_TURN; count -= CD_BLOCK_WORDS_TURN) {
+        words[0] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[1] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[2] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[3] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[4] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[5] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[6] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words[7] = MEMORY_READ(16, CD_BLOCK(DTR));
+        words += CD_BLOCK_WORDS_TURN;
+    }
+
+    for (; count > 0; count--) {
+        *words++ = MEMORY_READ(16, CD_BLOCK(DTR));
+    }
+}
+
 #endif /* !_CD_BLOCK_INTERNAL_H_ */

@@ -635,9 +635,7 @@ _copy(void)
 		cpu_intc_mask_set(_config.copy_level);
 	}
 
-	for (uint32_t i = 0; i < SECTOR_WORDS; i++) {
-		words[i] = MEMORY_READ(16, CD_BLOCK(DTR));
-	}
+	cd_block_words_read(words, SECTOR_WORDS);
 
 	cpu_intc_mask_set(mask);
 

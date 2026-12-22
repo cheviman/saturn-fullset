@@ -292,13 +292,7 @@ _sector_transfer(uint16_t offset, uint16_t buffer_number, uint8_t *output_buffer
      * takes each read as two bytes (#911, Sebastian Toyos, 21-12-2026). read() hands the caller's buffer, wherever
      * fread() was given it. The reads of DTR are the same either way. */
     if (((uintptr_t)output_buffer & 1) == 0) {
-        uint16_t *read_buffer;
-        read_buffer = (uint16_t *)output_buffer;
-
-        for (uint32_t i = 0; i < to_read; i += 2) {
-            *read_buffer = MEMORY_READ(16, CD_BLOCK(DTR));
-            read_buffer++;
-        }
+        cd_block_words_read((uint16_t *)output_buffer, to_read / sizeof(uint16_t));
     } else {
         for (uint32_t i = 0; i < to_read; i += 2) {
             const uint16_t word = MEMORY_READ(16, CD_BLOCK(DTR));
