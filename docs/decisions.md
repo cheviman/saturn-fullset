@@ -6123,14 +6123,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   `SetKeyboardFocusHere` is cancelled when the row that still has it is drawn after the request. `app_settings_page`
   checks the ten sections, in both directions; each rule taken out fails it.
 
-- **The disc's compressed files are LZSA2, provisionally: the unpacking is the console's, the load time waits for
-  a real drive** (29-11-2026 and 30-11-2026, #34). Seven ways of putting a file on the disc were measured with
-  `sdk/tests/compress.py`, on the native emulator and on the console: the file as it is (`copy`, memcpy), libbcl's
-  four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib licence; PRS by fuzziqer, no licence
-  written, only his word that it may be used with credit), LZ4 1.10.0's block format (BSD-2-Clause, its HC
-  compressor at level 12) and LZSA 1.4.1's LZSA2 (zlib; its compressor's match finder CC0 and libdivsufsort MIT,
-  host side only). The host tool is `satpack <format> <in> <out>` (`tools/pack`), which decodes every stream with
-  the decoder the SH-2 runs before it writes it.
+- **The disc's compressed files are LZ4: it loads a program file fastest on the console's own drive** (29-11-2026 to
+  21-12-2026, #34; LZSA2 provisionally until that drive was measured, the decision of 21-12 below). Seven ways of
+  putting a file on the disc were measured with `sdk/tests/compress.py`, on the native emulator and on the console: the
+  file as it is (`copy`, memcpy), libbcl's four decoders as they were (RLE, LZ77 and Huffman by Marcus Geelnard, zlib
+  licence; PRS by fuzziqer, no licence written, only his word that it may be used with credit), LZ4 1.10.0's block
+  format (BSD-2-Clause, its HC compressor at level 12) and LZSA 1.4.1's LZSA2 (zlib; its compressor's match finder CC0
+  and libdivsufsort MIT, host side only). The host tool is `satpack <format> <in> <out>` (`tools/pack`), which decodes
+  every stream with the decoder the SH-2 runs before it writes it.
   - **The corpus** is what the SDK's tools write, from the samples' sources: satasset's sprite4, sprite8 and
     sprite16, tile4 and tile8 with their maps, two PCM files, a mesh and its texture, and `hello`'s A.BIN (12
     files, 195,945 bytes). PCM8 (a generated tone) and MTEX (a flat texture) are synthetic and compress as no game
@@ -6149,13 +6149,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
 
     | candidate | bytes | of the file | HWRAM emu | console | VDP1 emu | console | VDP2 emu | console | load ms emu (2x) | console |
     |---|---|---|---|---|---|---|---|---|---|---|
-    | copy | 88,248 | 100.0% | 2.02 | 2.2 | 3.69 | 3.0 | 2.16 | 2.2 | 295.7 | `//?` #324 |
-    | RLE | 41,456 | 47.0% | 8.44 | 8.4 | 9.69 | 9.5 | 8.71 | 8.7 | 175.2 | `//?` #324 |
-    | LZ77 | 33,114 | 37.5% | 11.27 | 11.3 | 47.56 | 52.8 | 39.88 | 41.2 | 157.1 | `//?` #324 |
-    | Huffman | 47,965 | 54.4% | 197.58 | 205.3 | 197.58 | 205.3 | 197.58 | 205.3 | 814.8 | `//?` #324 |
-    | PRS | 32,016 | 36.3% | 12.66 | 12.7 | 52.21 | 56.2 | 43.97 | 45.3 | 155.9 | `//?` #324 |
-    | LZ4 | 31,769 | 36.0% | 15.32 | 15.3 | 68.83 | 71.6 | 56.55 | 58.3 | 163.8 | `//?` #324 |
-    | **LZSA2** | 27,826 | 31.5% | 20.10 | 20.7 | 72.09 | 75.1 | 60.94 | 61.9 | 162.0 | `//?` #324 |
+    | copy | 88,248 | 100.0% | 2.02 | 2.2 | 3.69 | 3.0 | 2.16 | 2.2 | 295.7 | 21-12, below |
+    | RLE | 41,456 | 47.0% | 8.44 | 8.4 | 9.69 | 9.5 | 8.71 | 8.7 | 175.2 | 21-12, below |
+    | LZ77 | 33,114 | 37.5% | 11.27 | 11.3 | 47.56 | 52.8 | 39.88 | 41.2 | 157.1 | 21-12, below |
+    | Huffman | 47,965 | 54.4% | 197.58 | 205.3 | 197.58 | 205.3 | 197.58 | 205.3 | 814.8 | 21-12, below |
+    | PRS | 32,016 | 36.3% | 12.66 | 12.7 | 52.21 | 56.2 | 43.97 | 45.3 | 155.9 | 21-12, below |
+    | LZ4 | 31,769 | 36.0% | 15.32 | 15.3 | 68.83 | 71.6 | 56.55 | 58.3 | 163.8 | 21-12, below |
+    | **LZSA2** | 27,826 | 31.5% | 20.10 | 20.7 | 72.09 | 75.1 | 60.94 | 61.9 | 162.0 | 21-12, below |
 
     Into high work RAM the decoders agree within 3% (Huffman 3.9%; the copies are read off the screen to one
     decimal, 2.2 against 2.02); into VRAM the console is 1.6 to 11% slower for the LZ decoders (their back
@@ -6163,7 +6163,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     **The load time can't be read from the console's run**: the SAROO is not a drive. It reads A.BIN as it is in
     41.9 ms (the emulator's 2x drive 296.1; ~1,050 sectors a second against 150), so on the SAROO the loads (read +
     unpack to high work RAM) are copy ~49 ms, RLE ~49, LZ77 ~55, PRS ~59, LZ4 ~68, LZSA2 ~84, Huffman ~700: there
-    no LZ pays for A.BIN, where on a 2x drive every one does. The column waits for a real drive (#324).
+    no LZ pays for A.BIN, where on a 2x drive every one does. The console's own drive ran it on 21-12-2026, with a newer
+    A.BIN (below).
   - **The whole corpus on the emulator** (0.1.0's run, each file's median summed; load = read + unpack to high work
     RAM): copy 100.0%, 750.9 ms; RLE 75.6%, 701.7; LZ77 18.1%, 317.9; Huffman 67.0%, 2,282.3; PRS 18.3%, 313.7;
     LZ4 17.4%, 335.6; LZSA2 15.1%, 303.9. The sums favour LZSA2 in time through the synthetic PCM8 and MTEX (LZSA2
@@ -6294,6 +6295,40 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     memcpy, LZ4 in 68, LZSA2 in 84) and every LZ pays on the four compressible files (SPR16, PCM8, PCM16, MTEX; LZSA2
     loads fastest on three, 0.7 ms behind LZ77 and PRS on PCM16); the one-sector files cost 0.2 ms either way. A load
     during play, where the CPU time is the cost, is LZ4's case whatever the drive.
+  - **The console's own drive, and the decision: LZ4** (21-12-2026, US Model 2, a CD-R of compress 0.2.4 built from
+    19f84898, ISO SHA-256 `460ded79b672...`; three photos of its pages; Sebas's decision, the same day). `files 12
+    failures 0`, every status on the two pages `00`; the memcpy control 6.12, 12.15 and 6.19 cycles a longword, 0.00%
+    from its reference in the three destinations; the flipped byte LZ4 1, LZSA2 2. Medians of 7 reps; the load is the
+    read's median plus the unpacking into high work RAM at 26.85 MHz:
+
+    | | ABIN bytes | read ms | spread % | hw c/B | load ms | PCM8 bytes | read ms | spread % | hw c/B | load ms |
+    |---|---|---|---|---|---|---|---|---|---|---|
+    | copy | 110,644 | 514.5 | 5.5 | 2.2 | 523.6 | 80,641 | 384.4 | 4.8 | 2.2 | 391.0 |
+    | RLE | 61,168 | 309.5 | 4.9 | 9.7 | 349.5 | 80,642 | 398.8 | 12.0 | 16.5 | 448.4 |
+    | LZ77 | 49,362 | 319.5 | 5.3 | 12.2 | 369.8 | 499 | 122.8 | 27.6 | 6.6 | 142.6 |
+    | Huffman | 68,074 | 315.3 | 11.5 | 227 | 1,250.7 | 70,396 | 342.3 | 11.5 | 315 | 1,288.4 |
+    | PRS | 47,525 | 1,013 | 75.9 | 13.8 | 1,069.9 | 2,026 | 853.6 | 95.3 | 7.0 | 874.6 |
+    | **LZ4** | 47,050 | 271.6 | 259.4 | 16.7 | **340.4** | 758 | 142.4 | 566.0 | 9.4 | 170.6 |
+    | LZSA2 | 41,643 | 282.0 | 18.0 | 23.2 | 377.6 | 495 | 141.9 | 35.4 | 5.3 | 157.8 |
+
+    - **The rule written on 30-11 decides it**: LZ4 if the real drive loads A.BIN faster, and it does, by 37 ms (10%).
+      The unpacking gives 27 of them. The other 10 are in the read, though LZ4's file is two sectors longer, so where
+      the files lie on the disc has a part in it: by the drive's rate alone LZ4 leads by about 7 to 11 ms.
+    - **What it costs**: LZ4's files are larger (ABIN 13%), and it is slower on what compresses most: PCM8, one sector
+      either way, loads 13 ms later than as LZSA2, and unpacks into VDP1 VRAM at 66.0 c/B against 24.0. Both formats
+      are far ahead of the file as it is, on both files.
+    - **PRS's reads are the drive's, not the format's**: it is read after Huffman's three long unpackings, and a read
+      that follows more than about a second with the drive paused takes most of a second longer
+      (cheviman/saturn-chevoz#284). LZ4's wide spread is likely the one rep that also follows Huffman's.
+    - **LZSA2 stays as the measured alternative**, with its decoder and its number in `fs_pack.h`: a game whose files
+      are mostly long runs unpacked straight into VRAM is the case for it. Going back needs a run on the console's own
+      drive that says otherwise, not the ratio, which was known.
+    - **The sound that plays from the disc meanwhile** (#394) needed LZ4's decoder to have LZSA2's service: with the
+      format's line changed alone, `sdk/tests/cd_load`'s LOAD (384 KB into VDP1 VRAM while a sound plays, native) ran
+      the sound out once, 20 silent blocks. `bcl_lz4_decompress_service` calls it every step of output, inside a long
+      match or literal run too, since LZ4 sets those no limit: no underrun, no silent block. It costs 2.6% into high
+      work RAM and 0.6% into VDP1 VRAM (BENCH, 4 reps, every sign the same), only while something streams: without a
+      service `LZ4_decompress_safe` is the same SH-2 code, instruction for instruction, as before the change.
   - **Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM** (the console 3.6 to 4.7 times on
     A.BIN's VDP1 column): its back references read what it wrote, and a VRAM read costs 40 to 46 cycles (#117).
     So an LZ file meant for VRAM is better unpacked to high work RAM and copied (by the CPU or the SCU's DMA),
@@ -6416,22 +6451,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
       all three console runs, at LBA 240 then and 299 now). The same code makes the 453 other reads of the 65
       one-sector streams without it, and the native spreads 2.5-5.5% on MAP8: the SAROO's (`//?` its SD or its
       firmware).
-  - Not measured: the load time on a real drive (#324); macOS; the slave SH-2 or the SCU's DMA beside the unpack;
-    LZSA2 and LZ4 with other settings (LZSA's favour-speed flag, LZ4's levels); files over 88 KB; ZX0 (LZSA2 was
-    taken for the "LZSA2 or ZX0" slot); the native's run to the second (compress.py runs 6,000 frames and doubles
-    them, so its ~2 minutes is between 100 and 200 s).
+  - Not measured: the slave SH-2 or the SCU's DMA beside the unpack; LZSA2 and LZ4 with other settings (LZSA's
+    favour-speed flag, LZ4's levels); files over 110 KB; ZX0 (LZSA2 was taken for the "LZSA2 or ZX0" slot); the
+    native's run to the second (compress.py runs 6,000 frames and doubles them, so its ~2 minutes is between 100 and
+    200 s).
 - **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
-  #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h`
-  header and then the stream as `satpack lzsa2` writes it alone; `fs_load(path, destination, destination_size,
-  &size)` (libbcl's `fs_load.h`) reads the file whole with cdfs and unpacks it.
+  #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h` header
+  and then the stream as `satpack lz4` writes it alone (`satpack lzsa2` until 21-12-2026); `fs_load(path, destination,
+  destination_size, &size)` (libbcl's `fs_load.h`) reads the file whole with cdfs and unpacks it.
   - **The header**, big-endian: "SPK" (bytes 0-2), the version 1 (3), the format (4: 1 LZSA2, 2 LZ4), the stream's
     CRC-8 (5), two zero bytes (6-7), the size unpacked (8-11), the stream's size (12-15). The format is named in one
     place, `FS_PACK_FORMAT` in `fs_pack.h`: satpack packs in it and `fs_load` compiles in its decoder, so the
     console's verdict is that line. Only formats whose decoder takes the output's size can be named (LZSA2, LZ4):
     libbcl's RLE, LZ77, Huffman and PRS take none, and a damaged stream would write past the destination.
-  - **Why a header and not a table from the build**: an LZSA2 stream doesn't say how many bytes it gives, and
-    `fs_load` must know it before writing one, to refuse a destination too small; a file that says it by itself
-    needs nothing linked into the program, so the data's build and the program's don't tie each other. Its cost:
+  - **Why a header and not a table from the build**: neither an LZ4 block nor an LZSA2 stream says how many bytes
+    it gives, and `fs_load` must know it before writing one, to refuse a destination too small; a file that says it by
+    itself needs nothing linked into the program, so the data's build and the program's don't tie each other. Its cost:
     16 bytes, a sector more only when the stream ends within 16 bytes of a sector's end.
   - **Why the stream's CRC**: the LZSA2 decoder refuses a stream whose frames don't add up, not one whose literals
     changed (a literal is copied as it is, so a changed one gives another byte and no error). Janus's CRC-8 (polynomial 0x07)
@@ -6459,9 +6494,13 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the check above; read from a photo of its screen): `files 12 failures 0`, every control's status the
     emulator's, and every file `FS_LOAD_OK` with no failed check. The photo is skewed and A.BIN's bits (`00`)
     can't be read in it for certain; the failure count, which counts any file with a bit set, is clear, and 0.
-  - Not run: macOS; `FS_LOAD_READ_FAILED`, `FS_LOAD_NO_MEMORY` and `FS_LOAD_OTHER_FORMAT`, which no control
-    reaches. A real drive (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says
-    `fs_load` is right there, not what a load costs.
+  - **With LZ4** (21-12-2026, the native, BIOS 1.01a (U), Windows): the 12 files load, their streams the ones the console
+    timed in size (ABIN 47,050 bytes, PCM8 758), every packed file on the disc says LZ4 in its header, and the controls
+    give their statuses, with a new one: the first file packed whole as LZSA2 gives `FS_LOAD_OTHER_FORMAT`.
+  - Not run: `FS_LOAD_READ_FAILED` and `FS_LOAD_NO_MEMORY`, which no control reaches; `fs_load` with LZ4 on the
+    console, Linux and macOS (`satpack`'s LZ4 streams were the same bytes on the three, 16-12-2026, #34). A real drive
+    (#324): the SAROO reads about 7 times faster than a 2x drive, so the console's run says `fs_load` is right there,
+    not what a load costs.
 - **The high-level API is `libgame2d`, over liblayer2d, with raylib's shape** (30-11-2026, #46; its names are
   camelCase by Sebas's decision, in the issue). `game2d` and not `game`, so `<game2d.h>` can't hide a game's own
   `game.h`. `LIBRARIES game2d` adds liblayer2d after it on the link line (`saturn.cmake`). It uses liblayer2d's

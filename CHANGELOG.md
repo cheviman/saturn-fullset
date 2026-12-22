@@ -45,6 +45,11 @@ with the last release's and fails on one that isn't.
 
 ### Changed
 
+- **The disc's `COMPRESSED` files are LZ4, no longer LZSA2** (#34), because the console's own drive loads a program
+  file fastest with it (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file is). A project's next build
+  packs its files again; a file packed by 0.1 and kept is refused by `fs_load()` and `fs_unpack()`
+  (`FS_LOAD_OTHER_FORMAT`). LZ4's files are larger (13% on a program). `bcl_lz4_decompress_service()` (`bcl/bcl.h`) is
+  `bcl_lz4_decompress()` with a call every few kilobytes, with which `fs_load()` keeps a streamed sound going as before.
 - **libjanus: `read()` on a disc file takes a call's sectors with one Play** (#911). It sent one Play a sector.
   Now the bytes in the file's buffered sector are copied with no command and the rest come from
   `cd_block_bytes_read()`; the position, `lseek()` and the buffered sector are as before. picolibc's `fread`, as the

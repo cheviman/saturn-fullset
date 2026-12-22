@@ -4,9 +4,10 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      21-12-2026
-	Modified:     21-12-2026 (0.2.0: the structure first, STRUCTURE.md, #921); 21-12-2026
+	Modified:     21-12-2026 (0.2.1: packed files are LZ4, with the console's own drive's times, #34);
+	              21-12-2026 (0.2.0: the structure first, STRUCTURE.md, #921); 21-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -139,10 +140,10 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   layout the SH-2 reads (big-endian, aligned); at load the program at most fixes offsets up in one pass. No text to
   parse, no tables rebuilt at load.
 - **Packed only where unpacking costs less than reading what it saves.** `saturn_add_disc(... COMPRESSED <file>)` and
-  `fs_load(path, destination, size, &got)` (LZSA2, libbcl). On a 2x drive (native) an 88 KB program file loads in
-  296 ms as it is and 162 ms packed to 31.5%; on a SAROO (console) in ~49 ms as it is and ~84 ms packed
-  (docs/decisions.md, #34): packing pays on a drive, not on a SAROO. `//?` On the console's own drive it isn't
-  measured (#34).
+  `fs_load(path, destination, size, &got)` (LZ4, libbcl). On the console's own drive a 110 KB program file loads
+  in 524 ms as it is and 340 ms packed to 42.5%, and an 81 KB one that packs to a sector in 391 and 171 ms; on a SAROO
+  (console) an 88 KB program file takes ~49 ms as it is and ~68 ms packed (docs/decisions.md, #34): packing pays on a
+  drive, not on a SAROO, and a file already in one sector gains nothing.
   `fs_load` needs a `malloc` buffer of the packed size; unpack into work RAM and copy to VRAM, since an LZ decoder is
   3.8 to 6 times slower into VRAM (`fs_load.h`).
 
