@@ -143,7 +143,8 @@ void sprite_turn_fine_corners(const sprite_turn_fine_t *turn, uint16_t width, ui
 /// The four corners in whole dots, as sprite_turn_fine_dot gives them from sprite_turn_fine_corners, in 32 bits
 /// (#929): for the turns whose every value fits them, which are a game's.
 ///
-/// @param turn What is turned: SPRITE_TURN_CORNERS_EXACT, a position in whole dots and scales under 16 times.
+/// @param turn What is turned: SPRITE_TURN_CORNERS_EXACT, a position in whole dots and scales from -16 to 16
+/// times, both included.
 /// @param width The character's width in dots, up to 512.
 /// @param height The character's height in dots, up to 512.
 /// @param sine The angle's sine, 16.16, from -1 to 1.

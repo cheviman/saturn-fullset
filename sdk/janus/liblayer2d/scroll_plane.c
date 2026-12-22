@@ -904,6 +904,7 @@ plane_lines_set(plane_layer_t *layer, vdp2_scrn_t screen, const plane_lines_t *l
 	if (lines->zoom != NULL) {
 		const fix16_t limit = _zoom_x_limit(plane);
 
+		(void)limit;	// only the assert reads it
 		for (uint32_t i = 0; i < count; i++) {
 			assert(((lines->zoom[i] >= _ZOOM_STEP) && (lines->zoom[i] <= limit)) ||
 			    !"plane: a line's horizontal increment under 1/256 or past the ZMCTL designation (p. 129)");

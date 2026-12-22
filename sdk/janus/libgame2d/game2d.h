@@ -792,7 +792,7 @@ extern void drawSpriteScaled(Sprite sprite, int frame, int x, int y, int width, 
  * -1024..1023 on the screen, which the draw list checks. A frame whose turned box has no dot on the screen adds
  * no command.
  *
- * Cost: 1 command, the dots of the turned box, and about 800 cycles (722 at a scale under 16 and a frame up to 512
+ * Cost: 1 command, the dots of the turned box, and about 800 cycles (722 at a scale up to 16 and a frame up to 512
  * dots a side, whose corners fit 32 bits; measured apart from cost.py, #929).
  *
  * ### Example
