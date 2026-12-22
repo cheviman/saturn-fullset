@@ -631,7 +631,7 @@ come on top of this (the SDK milestone's issues).
    its place, the limits a corner must be inside (the window's edges and the program's margins, both ends in), a
    table copied with its 16th word left, and the four-corner, scaled and turned sprites, the turned one with each
    start, against what the script works out from `sprite_command.h`'s arithmetic, 13995 lines. `--controls` breaks
-   one rule at a time in a copy of liblayer2d: each of the 28 runs must differ, and its objects must not be the
+   one rule at a time in a copy of liblayer2d: each of the 29 runs must differ, and its objects must not be the
    original's. libsgl's sprite.c runs over it (`sgl_list.py`):
 
    ```

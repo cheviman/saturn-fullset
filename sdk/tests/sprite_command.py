@@ -5,9 +5,10 @@ Description:  liblayer2d's sprite_command (#587) on the PC: a sprite's character
               texture table, a 16.16 position's dot, a scaled size, the limits a corner must be inside, and the
               table, four-corner, scaled and turned sprites' words, each compared with what this script works out
               from sprite_command.h's arithmetic, line by line; each control must differ.
-Version:      0.1.0
+Version:      0.1.1
 Created:      09-12-2026
-Modified:     09-12-2026
+Modified:     22-12-2026 (0.1.1: the four corners' controls follow #929's limits, with one of their own; the
+              controls run in threads), 09-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/sprite_command.py [--cc gcc] [--keep DIR]
@@ -46,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -289,9 +291,10 @@ CONTROLS = (
 		"(int64_t)limits->top - limits->margin_y;"),
 	("every corner inside", "sprite_command.c",
 		"\tfor (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT; k++) {\n"
-		"\t\tif (!sprite_command_inside(limits, corners[k * VDP1_CORNERS_WORDS]",
+		"\t\tconst int32_t x = corners[k * VDP1_CORNERS_WORDS];",
 		"\tfor (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT - 1; k++) {\n"
-		"\t\tif (!sprite_command_inside(limits, corners[k * VDP1_CORNERS_WORDS]"),
+		"\t\tconst int32_t x = corners[k * VDP1_CORNERS_WORDS];"),
+	("the four corners' far edge", "sprite_command.c", "= to + 1 - local + margin;", "= to - local + margin;"),
 	("every turned corner inside", "sprite_command.c",
 		"\tfor (uint32_t k = VDP1_CORNERS_A; k < VDP1_CORNERS_COUNT; k++) {\n"
 		"\t\tif (!sprite_command_inside(limits, corners[k].x, corners[k].y)) {",
@@ -393,33 +396,30 @@ def main():
 				f"ok sprite_command: {sum(counts.values())} lines")
 			return 1 if found else 0
 
-		failed = 0
-		for i, (name, file, old, new) in enumerate(CONTROLS):
+		# Each control in its own folder and thread; the lines come out in CONTROLS' order.
+		def control(i):
+			name, file, old, new = CONTROLS[i]
 			source = (Path(args.layer2d) / file).read_text(encoding="utf-8")
 			if source.count(old) != 1:
-				print(f"FAIL control {name}: its text is in {file} {source.count(old)} times")
-				failed += 1
-				continue
+				return False, f"FAIL control {name}: its text is in {file} {source.count(old)} times"
 			copy = Path(folder) / f"control{i}"
 			shutil.copytree(args.layer2d, copy, dirs_exist_ok=True)
 			(copy / file).write_text(source.replace(old, new), encoding="utf-8", newline="\n")
 			exe_c, objects_c, log = build(args.cc, str(copy), copy, "c")
 			if exe_c is None:
-				print(log)
-				print(f"FAIL control {name}: doesn't build")
-				failed += 1
-				continue
+				return False, f"{log}\nFAIL control {name}: doesn't build"
 			if objects_c == objects:
-				print(f"FAIL control {name}: its objects are the original's, it changed nothing")
-				failed += 1
-				continue
+				return False, f"FAIL control {name}: its objects are the original's, it changed nothing"
 			found, _counts = check(exe_c, lines, errors=0)
-			if found:
-				ops = sorted({f[1] for f in found})
-				print(f"ok control {name}: {len(found)} differences ({', '.join(ops)})")
-			else:
-				print(f"FAIL control {name}: no difference")
-				failed += 1
+			if not found:
+				return False, f"FAIL control {name}: no difference"
+			return True, f"ok control {name}: {len(found)} differences ({', '.join(sorted({f[1] for f in found}))})"
+
+		failed = 0
+		with ThreadPoolExecutor(min(16, os.cpu_count() or 1)) as pool:
+			for ok, text in pool.map(control, range(len(CONTROLS))):
+				print(text, flush=True)
+				failed += not ok
 		print("FAIL sprite_command controls" if failed else f"ok sprite_command controls: {len(CONTROLS)}")
 		return 1 if failed else 0
 	finally:
