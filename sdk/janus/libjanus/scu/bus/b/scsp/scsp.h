@@ -574,6 +574,22 @@ int32_t scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *
 /// @endcode
 uint32_t scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed);
 
+/* The driver's count of the blocks the slot has entered: a position in the sound, to the block. */
+/// @brief The blocks of 4,096 samples the slot has entered since the feed started, modulo 65,536.
+///
+/// @details The slot plays in the block of this number, counted from the sound's first, the silence of an underrun
+/// counted too. With the CPU's timer it places the slot within the block (codec/video_play.h). The driver updates it in
+/// its loop, about once a millisecond.
+/// @param feed A feed.
+/// @return The count; 0 before the slot leaves the first block, and for a feed that isn't open.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_feed_t feed; // from scsp_sound_feed_open
+/// uint32_t at_least = (uint32_t)scsp_sound_feed_entered_get(&feed) * SCSP_SOUND_RING_BLOCK;
+/// @endcode
+uint16_t scsp_sound_feed_entered_get(const scsp_sound_feed_t *feed);
+
 /* Whether the slots have played all that was written: the end of a sound to which nothing more is written. */
 /// @brief Whether the slots have played all that was written.
 /// @param feed A feed.
