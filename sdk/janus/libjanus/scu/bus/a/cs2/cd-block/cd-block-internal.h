@@ -48,4 +48,8 @@ typedef struct cd_block_regs {
 
 extern int cd_block_cmd_execute(struct cd_block_regs *, struct cd_block_regs *);
 
+/* What marks the disc in the drive, for a caller that keeps something it read from it (cdfs_path.c, #942): the same
+ * number while the disc can't have changed, and 0 when nothing says so and nothing may be kept. */
+extern uint32_t __cd_block_disc_mark_get(void);
+
 #endif /* !_CD_BLOCK_INTERNAL_H_ */
