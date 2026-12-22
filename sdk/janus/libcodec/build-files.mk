@@ -1,6 +1,7 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
+	drive.c \
 	qoa.c \
 	qoa_sh2.sx \
 	stream.c \
