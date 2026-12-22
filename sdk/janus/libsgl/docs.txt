@@ -3,9 +3,10 @@
 #	              from libsgl's own code and README: what each is, which of our calls it goes to, its SGL
 #	              exceptions. Nothing here comes from Sega's material (docs/cleanroom.md); a name libsgl has no
 #	              body for says only what its prototype shows.
-#	Version:      0.1.4
+#	Version:      0.1.5
 #	Created:      13-12-2026
-#	Modified:     21-12-2026 (0.1.4: the ports, slRequestCommand, Smpc_Peripheral, Smpc_Status and six GFS
+#	Modified:     22-12-2026 (0.1.5: the examples declare what they use, as the headers' do since #41);
+#	              21-12-2026 (0.1.4: the ports, slRequestCommand, Smpc_Peripheral, Smpc_Status and six GFS
 #	              functions, which libsgl has now, #932); 18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867; an
 #	              example for every function, #44);
 #	              15-12-2026 (0.1.2: slTransferEntry's @return); 14-12-2026 (0.1.1: slTransferEntry's block, #788)
@@ -3145,6 +3146,7 @@ Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and
 
 ### Example
 @code{.c}
+extern uint8_t dest[256], source[256]; // the program's own
 DMA_ScuMemCopy(dest, source, 256);
 @endcode
 
@@ -3153,6 +3155,7 @@ Maps a 16-bytes-per-unit rotation map for RBG0 plane A. The layout argument poin
 
 ### Example
 @code{.c}
+extern uint8_t map_layout[16]; // the program's own, a plane a byte
 sl16MapRA(map_layout);
 @endcode
 
@@ -3163,6 +3166,7 @@ SGL exception: the first byte of layout is taken as a signed number for the map 
 
 ### Example
 @code{.c}
+extern uint8_t map_layout[16]; // the program's own, a plane a byte
 sl16MapRB(map_layout);
 @endcode
 
@@ -3171,6 +3175,7 @@ Maps a 1-bytes-per-unit rotation map for RBG0 plane A. The map argument points t
 
 ### Example
 @code{.c}
+void *map_data = (void *)VDP2_VRAM_A1;
 sl1MapRA(map_data);
 @endcode
 
@@ -3179,6 +3184,7 @@ Maps a 1-bytes-per-unit rotation map for RBG0 plane B. The map argument points t
 
 ### Example
 @code{.c}
+void *map_data = (void *)VDP2_VRAM_A1;
 sl1MapRB(map_data);
 @endcode
 
@@ -3207,6 +3213,7 @@ SGL exception: the arguments' bits past the normal field range are ORed into CHC
 
 ### Example
 @code{.c}
+void *bitmap_vram = (void *)VDP2_VRAM_A0;
 slBitMapNbg0(3, 2, bitmap_vram);
 @endcode
 
@@ -3217,6 +3224,7 @@ SGL exception: the arguments shifted to the high byte have their bits past the n
 
 ### Example
 @code{.c}
+void *bitmap_vram = (void *)VDP2_VRAM_A0;
 slBitMapNbg1(3, 2, bitmap_vram);
 @endcode
 
@@ -3227,6 +3235,7 @@ SGL exception: the arguments shifted to the high byte have their bits past RBG0'
 
 ### Example
 @code{.c}
+void *bitmap_vram = (void *)VDP2_VRAM_A0;
 slBitMapRbg0(3, 2, bitmap_vram);
 @endcode
 
@@ -3237,6 +3246,7 @@ Applies the current matrix to the point (x, y, z) and writes the result into out
 
 ### Example
 @code{.c}
+FIXED result[3];
 slCalcPoint(0x10000, 0x20000, 0x30000, result); // 1.0, 2.0, 3.0
 @endcode
 
@@ -3247,6 +3257,7 @@ Applies the current matrix's rotation to the vector src (no translation) and wri
 
 ### Example
 @code{.c}
+FIXED src[3] = { 0x10000, 0, 0 }, dst[3]; // 1.0, 0.0, 0.0
 slCalcVector(src, dst);
 @endcode
 
@@ -3334,7 +3345,8 @@ SGL exception: works given back past MaxWorks are stored at RemainWork[WorkCount
 
 ### Example
 @code{.c}
-slCloseEvent(&my_event);
+extern EVENT *my_event; // from slSetEvent
+slCloseEvent(my_event);
 @endcode
 
 @@ slColOffsetA
@@ -3462,6 +3474,7 @@ Copies a block of memory with a DMA channel. The first argument is the source ad
 
 ### Example
 @code{.c}
+extern uint8_t src[256], dst[256]; // the program's own
 slDMACopy(src, dst, 256);
 @endcode
 
@@ -3470,6 +3483,7 @@ Waits for the DMA transfer to finish. Goes to Janus's cpu_dmac_transfer_wait() o
 
 ### Example
 @code{.c}
+extern uint8_t src[256], dst[256]; // the program's own
 slDMACopy(src, dst, 256); slDMAWait();
 @endcode
 
@@ -3493,6 +3507,7 @@ Goes to libsgl's internal _sgl_model_add(), which places the model in the list; 
 
 ### Example
 @code{.c}
+extern PDATA model; // the program's own, loaded before
 slDispPolygon(&model, 0);
 @endcode
 
@@ -3507,6 +3522,10 @@ Goes to libsgl's internal sprite command list: it checks the corners against the
 
 ### Example
 @code{.c}
+extern SPR_ATTR attr; // the program's own
+FIXED corners[8] = { -0x200000, -0x200000, 0x200000, -0x200000,
+	0x200000, 0x200000, -0x200000, 0x200000 };
+FIXED z = 0x640000; // 100.0; the corners, x and y each, at 32.0 from the centre
 slDispSprite4P(corners, z, &attr);
 @endcode
 
@@ -3521,6 +3540,8 @@ Goes to libsgl's internal sprite command list and, for a non-zero angle, to _sgl
 
 ### Example
 @code{.c}
+extern SPR_ATTR attr; // the program's own
+FIXED pos[5] = { 0, 0, 0x640000, 0x10000, 0x10000 }; // x, y, z, and the scale across and down
 slDispSpriteHV(pos, &attr, 0);
 @endcode
 
@@ -3649,7 +3670,8 @@ Initializes the entire SGL system: sets the clock, stores the TV mode, texture p
 
 ### Example
 @code{.c}
-slInitSystem(TV_704x480, textures, 2);
+extern TEXTURE textures[]; // the program's own
+slInitSystem(0x001D, textures, 2); // 704x480, a frame every 2 fields
 @endcode
 
 @@ slIntBackCancel
@@ -3669,6 +3691,7 @@ Sets the function to call during the interrupt handler. Passing NULL leaves no f
 
 ### Example
 @code{.c}
+extern void my_handler(void); // the program's own
 slIntFunction(my_handler);
 @endcode
 
@@ -3677,6 +3700,7 @@ Inverts the current 4×3 matrix in place. Takes no arguments. Goes to gamemath's
 
 ### Example
 @code{.c}
+FIXED m[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
 slLoadMatrix(m); slInversMatrix();
 @endcode
 
@@ -3703,6 +3727,7 @@ Sets the light direction vector for UseLight polygon faces. The direction argume
 
 ### Example
 @code{.c}
+FIXED light_dir[3] = { 0, -65536, 0 };
 slLight(light_dir);
 @endcode
 
@@ -3711,6 +3736,7 @@ Copies a 4×3 matrix into the current matrix on the matrix stack. The m argument
 
 ### Example
 @code{.c}
+FIXED my_matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
 slLoadMatrix(my_matrix);
 @endcode
 
@@ -3719,6 +3745,7 @@ Sets the current matrix to a view looking from a camera position toward a target
 
 ### Example
 @code{.c}
+FIXED cam_pos[3] = { 0, 0, -0x640000 }, target_pos[3] = { 0, 0, 0 }; // from z = -100.0 to the origin
 slLookAt(cam_pos, target_pos, 0);
 @endcode
 
@@ -3735,7 +3762,8 @@ Maps character data for NBG0 across four VRAM regions. Goes to the internal help
 
 ### Example
 @code{.c}
-slMapNbg0(cell_map, char_pat, h_scroll, v_scroll);
+void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+slMapNbg0(map, map, map, map);
 @endcode
 
 @@ slMapNbg1
@@ -3743,7 +3771,8 @@ Maps character data for NBG1 across four VRAM regions. Goes to the internal help
 
 ### Example
 @code{.c}
-slMapNbg1(cell_map, char_pat, h_scroll, v_scroll);
+void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+slMapNbg1(map, map, map, map);
 @endcode
 
 @@ slMapNbg2
@@ -3751,7 +3780,8 @@ Maps character data for NBG2 across four VRAM regions. Goes to the internal help
 
 ### Example
 @code{.c}
-slMapNbg2(cell_map, char_pat, h_scroll, v_scroll);
+void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+slMapNbg2(map, map, map, map);
 @endcode
 
 @@ slMapNbg3
@@ -3759,7 +3789,8 @@ Maps character data for NBG3 across four VRAM regions. Goes to the internal help
 
 ### Example
 @code{.c}
-slMapNbg3(cell_map, char_pat, h_scroll, v_scroll);
+void *map = (void *)VDP2_VRAM_A1; // one plane, shown on the four
+slMapNbg3(map, map, map, map);
 @endcode
 
 @@ slMultiMatrix
@@ -3767,6 +3798,7 @@ Multiplies a 4×3 matrix into the current matrix on the matrix stack. The m argu
 
 ### Example
 @code{.c}
+FIXED extra_matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
 slMultiMatrix(extra_matrix);
 @endcode
 
@@ -3863,6 +3895,7 @@ Pages character and color data for NBG0. Goes to the internal helper _sgl_page()
 
 ### Example
 @code{.c}
+void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
 slPageNbg0(cells_addr, colors_addr, 0x0100);
 @endcode
 
@@ -3871,6 +3904,7 @@ Pages character and color data for NBG1. Goes to the internal helper _sgl_page()
 
 ### Example
 @code{.c}
+void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
 slPageNbg1(cells_addr, colors_addr, 0x0100);
 @endcode
 
@@ -3879,6 +3913,7 @@ Pages character and color data for NBG2. Goes to the internal helper _sgl_page()
 
 ### Example
 @code{.c}
+void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
 slPageNbg2(cells_addr, colors_addr, 0x0100);
 @endcode
 
@@ -3887,6 +3922,7 @@ Pages character and color data for NBG3. Goes to the internal helper _sgl_page()
 
 ### Example
 @code{.c}
+void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
 slPageNbg3(cells_addr, colors_addr, 0x0100);
 @endcode
 
@@ -3895,6 +3931,7 @@ Pages character and color data for RBG0. Goes to the internal helper _sgl_page()
 
 ### Example
 @code{.c}
+void *cells_addr = (void *)VDP2_VRAM_B0, *colors_addr = (void *)VDP2_COLRAM;
 slPageRbg0(cells_addr, colors_addr, 0x0100);
 @endcode
 
@@ -3962,6 +3999,7 @@ Pops the current matrix off the matrix stack. Returns true when there was one to
 
 ### Example
 @code{.c}
+FIXED x = 0x10000, y = 0x20000, z = 0x30000; // 1.0, 2.0, 3.0
 slPushMatrix(); slTranslate(x, y, z); slPopMatrix();
 @endcode
 
@@ -3999,6 +4037,8 @@ Adds a polygon model to the display list. Returns true on success. Goes to libsg
 
 ### Example
 @code{.c}
+extern PDATA model; // the program's own, loaded before
+
 slPutPolygon(&model);
 @endcode
 
@@ -4008,6 +4048,7 @@ Adds a polygon model to the display list with shading. Returns true on success. 
 
 ### Example
 @code{.c}
+extern PDATA model; // the program's own, loaded before
 slPutPolygonS(&model);
 @endcode
 
@@ -4016,6 +4057,8 @@ Adds a flat polygon model to the display list. Goes to libsgl's internal _sgl_mo
 
 ### Example
 @code{.c}
+extern XPDATA xmodel; // the program's own
+FIXED light[3] = { 0, -0x10000, 0 };
 slPutPolygonX(&xmodel, light);
 @endcode
 
@@ -4037,7 +4080,8 @@ Returns an event to the event system. Goes to libsgl's internal _sgl_event_give(
 
 ### Example
 @code{.c}
-slReturnEvent(&ev);
+extern EVENT *ev; // from slGetEvent
+slReturnEvent(ev);
 @endcode
 
 @@ slReturnWork
@@ -4047,7 +4091,8 @@ SGL exception: a work given back past MaxWorks writes past RemainWork and increm
 
 ### Example
 @code{.c}
-slReturnWork(&wk);
+extern WORK *wk; // from slGetWork
+slReturnWork(wk);
 @endcode
 
 @@ slRotAX
@@ -4071,6 +4116,7 @@ Rotates the current matrix around the X axis using pre-computed sine and cosine.
 
 ### Example
 @code{.c}
+FIXED s = 46341, c = 46341; // the sine and the cosine of 45 degrees
 slRotXSC(s, c);
 @endcode
 
@@ -4087,6 +4133,7 @@ Rotates the current matrix around the Y axis using pre-computed sine and cosine.
 
 ### Example
 @code{.c}
+FIXED s = 46341, c = 46341; // the sine and the cosine of 45 degrees
 slRotYSC(s, c);
 @endcode
 
@@ -4103,6 +4150,7 @@ Rotates the current matrix around the Z axis using pre-computed sine and cosine.
 
 ### Example
 @code{.c}
+FIXED s = 46341, c = 46341; // the sine and the cosine of 45 degrees
 slRotZSC(s, c);
 @endcode
 
@@ -4111,6 +4159,7 @@ Initializes a rotation scroll table at the given address. Sets the VDP2 rotation
 
 ### Example
 @code{.c}
+ROTSCROLL rpara;
 slRparaInitSet(&rpara);
 @endcode
 
@@ -4266,6 +4315,7 @@ task_list_memory_link() after taking a past event.
 
 ### Example
 @code{.c}
+extern void myHandler(void); // the program's own
 EVENT *ev = slSetEvent(myHandler);
 @endcode
 
@@ -4282,6 +4332,8 @@ exist.
 
 ### Example
 @code{.c}
+extern void myHandler(void); // the program's own
+extern EVENT *afterEvent; // from slSetEvent
 EVENT *ev = slSetEventNext(afterEvent, myHandler);
 @endcode
 
@@ -4410,6 +4462,7 @@ it; the 16th word, which the VDP1 doesn't read, is not written.
 
 ### Example
 @code{.c}
+extern SPRITE mySprite; // the program's own
 slSetSprite(&mySprite, 0x640000);
 @endcode
 
@@ -4490,6 +4543,7 @@ B-bus: on the console a copy of more than 4 bytes into work RAM-H doesn't arrive
 
 ### Example
 @code{.c}
+extern uint8_t src_buffer[64], dst_buffer[64]; // the program's own
 bool queued = slTransferEntry(src_buffer, dst_buffer, sizeof(src_buffer));
 @endcode
 
@@ -4535,6 +4589,7 @@ Clears the translation row of a 3×4 matrix while keeping its rotation. When the
 
 ### Example
 @code{.c}
+FIXED matrix[4][3] = { { 0x10000, 0, 0 }, { 0, 0x10000, 0 }, { 0, 0, 0x10000 }, { 0, 0, 0 } }; // the identity
 slUnitTranslate(matrix);
 @endcode
 
