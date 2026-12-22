@@ -3,9 +3,10 @@
  *    Description:  A turned sprite's corners to 1/65536 of a dot (#577, #484): the implementation of
  *                  sprite_turn_fine.h, whose header has the rules. Only <stdint.h>, <stdbool.h>, <stddef.h>,
  *                  <assert.h> and vdp1/corners.h (itself <stdint.h> and <stdbool.h> only) are included.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.1.1: <stddef.h> for NULL, which glibc's <assert.h> doesn't give)
+ *    Modified:     21-12-2026 (0.2.0: sprite_turn_fine_dots, #929);
+ *                  09-12-2026 (0.1.1: <stddef.h> for NULL, which glibc's <assert.h> doesn't give)
  *    Author:       Sebastian Toyos
  */
 
@@ -39,6 +40,12 @@
 
 // [a]: a product taken back to fine units, rounded down (the arithmetic >> of GCC and Clang).
 #define SPRITE_TURN_FLOOR(product)	((product) >> SPRITE_TURN_FINE_SHIFT)
+
+// sprite_turn_fine_dots' limits: a scaled side is under 2^29 fine units, so an offset fits int32_t, and two products of
+// one and a sine of 2^16 at the most are under 2^46, 2^14 dots.
+#define SPRITE_TURN_SHORT_SCALE		(INT32_C(1) << 20)
+#define SPRITE_TURN_SHORT_SIZE		512
+#define SPRITE_TURN_SHORT_SINE		(INT32_C(1) << 16)
 
 // One axis of size dots at place (near, middle or far) scaled by scale: its side S and zoom offset Z, in fine
 // units (sprite_turn_fine.h).
@@ -127,6 +134,74 @@ _walk(int64_t px, int64_t py, int64_t zoom_x, int64_t zoom_y, int64_t side_x, in
 	corners[VDP1_CORNERS_C].y = a_y + across_y + down_y;
 	corners[VDP1_CORNERS_D].x = a_x + down_x;
 	corners[VDP1_CORNERS_D].y = a_y + down_y;
+}
+
+// Whether value is from -limit to limit, both ends in, by one comparison; limit is up to 2^30.
+static inline bool
+_short(int32_t value, int32_t limit)
+{
+	return ((uint32_t)value + (uint32_t)limit) <= (2 * (uint32_t)limit);
+}
+
+// A zoom point's offset along an axis: last is the size's last dot.
+static inline int32_t
+_short_zoom(uint32_t place, int32_t last, int32_t scale)
+{
+	return (place == SPRITE_TURN_ZOOM_NEAR) ? 0 :
+	    (((place == SPRITE_TURN_ZOOM_MIDDLE) ? (last / 2) : last) * scale);
+}
+
+// Two products' sum or difference (2^-32 of a dot) in whole dots, a half up. It is SPRITE_TURN_CORNERS_EXACT's
+// floor(floor(sum / 2^16) / 2^16 + 1/2), as the position's whole dots don't take part in it, and the sum's upper
+// longword on the SH-2.
+#define SPRITE_TURN_SHORT_DOT(products)	((int32_t)(((products) + (INT64_C(1) << 31)) >> 32))
+
+bool
+sprite_turn_fine_dots(const sprite_turn_fine_t *turn, uint16_t width, uint16_t height, int32_t sine,
+    int32_t cosine, int32_t *dots)
+{
+	const int32_t scale_x = turn->scale_x;
+	const int32_t scale_y = turn->scale_y;
+	const uint32_t column = turn->zoom_point & SPRITE_TURN_ZOOM_PLACE_MASK;
+	const uint32_t row = turn->zoom_point >> SPRITE_TURN_ZOOM_ROW_SHIFT;
+
+	if ((turn->rule != SPRITE_TURN_CORNERS_EXACT) || !_short(scale_x, SPRITE_TURN_SHORT_SCALE) ||
+	    !_short(scale_y, SPRITE_TURN_SHORT_SCALE) || !_short(sine, SPRITE_TURN_SHORT_SINE) ||
+	    !_short(cosine, SPRITE_TURN_SHORT_SINE) || (width == 0) || (width > SPRITE_TURN_SHORT_SIZE) ||
+	    (height == 0) || (height > SPRITE_TURN_SHORT_SIZE) || (column == 0) || (row == 0) ||
+	    (row > SPRITE_TURN_ZOOM_PLACE_MASK) ||
+	    ((((uint32_t)turn->x | (uint32_t)turn->y) & ((UINT32_C(1) << SPRITE_TURN_FINE_SHIFT) - 1)) != 0)) {
+		return false;
+	}
+
+	const int32_t last_x = (int32_t)width - 1;
+	const int32_t last_y = (int32_t)height - 1;
+	const int32_t left = -_short_zoom(column, last_x, scale_x);
+	const int32_t right = left + (last_x * scale_x);
+	const int32_t top = -_short_zoom(row, last_y, scale_y);
+	const int32_t bottom = top + (last_y * scale_y);
+	const int32_t x = turn->x >> SPRITE_TURN_FINE_SHIFT;
+	const int32_t y = turn->y >> SPRITE_TURN_FINE_SHIFT;
+
+	const int64_t left_cos = (int64_t)left * cosine;
+	const int64_t left_sin = (int64_t)left * sine;
+	const int64_t right_cos = (int64_t)right * cosine;
+	const int64_t right_sin = (int64_t)right * sine;
+	const int64_t top_cos = (int64_t)top * cosine;
+	const int64_t top_sin = (int64_t)top * sine;
+	const int64_t bottom_cos = (int64_t)bottom * cosine;
+	const int64_t bottom_sin = (int64_t)bottom * sine;
+
+	dots[VDP1_CORNERS_A * 2] = x + SPRITE_TURN_SHORT_DOT(left_cos - top_sin);
+	dots[(VDP1_CORNERS_A * 2) + 1] = y + SPRITE_TURN_SHORT_DOT(left_sin + top_cos);
+	dots[VDP1_CORNERS_B * 2] = x + SPRITE_TURN_SHORT_DOT(right_cos - top_sin);
+	dots[(VDP1_CORNERS_B * 2) + 1] = y + SPRITE_TURN_SHORT_DOT(right_sin + top_cos);
+	dots[VDP1_CORNERS_C * 2] = x + SPRITE_TURN_SHORT_DOT(right_cos - bottom_sin);
+	dots[(VDP1_CORNERS_C * 2) + 1] = y + SPRITE_TURN_SHORT_DOT(right_sin + bottom_cos);
+	dots[VDP1_CORNERS_D * 2] = x + SPRITE_TURN_SHORT_DOT(left_cos - bottom_sin);
+	dots[(VDP1_CORNERS_D * 2) + 1] = y + SPRITE_TURN_SHORT_DOT(left_sin + bottom_cos);
+
+	return true;
 }
 
 void

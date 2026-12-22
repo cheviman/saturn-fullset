@@ -2,9 +2,10 @@
  *    Name:         text.c
  *    Description:  libgame2d's text (#46): the built-in font, Janus's dbgio one, in any colour, and a game's own
  *                  fonts (satasset's font format), all drawn by liblayer2d's text.h.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      30-11-2026
- *    Modified:     01-12-2026 (#379: liblayer2d cuts the text to the screen, one walk)
+ *    Modified:     21-12-2026 (0.3.1: a font of one width is measured without its glyphs, #929);
+ *                  01-12-2026 (#379: liblayer2d cuts the text to the screen, one walk)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -156,7 +157,9 @@ _measure(const text_font_t *font, uint8_t spacing, const char *text, int *width,
 			*height += font->glyph_height;
 			continue;
 		}
-		line += text_glyph_advance(font, text_glyph_get(font, point), spacing);
+		// Without widths every glyph moves the pen by the font's whole width, whichever it is (text_glyph_advance), so
+		// it isn't looked for (#929).
+		line += text_glyph_advance(font, (font->widths != NULL) ? text_glyph_get(font, point) : TEXT_NO_GLYPH, spacing);
 		if (line > *width) {
 			*width = line;
 		}

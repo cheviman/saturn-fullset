@@ -4,9 +4,10 @@ Name:         draw_list_windows.py
 Description:  Checks the draw_list windows test (#572): it runs draw_list_windows, reads the command tables the
               list wrote and the calls' results from VDP1 VRAM and the frame from the png, and checks all three
               against what scene.h and the VDP1 User's Manual (ST-013-R3) say the disc must leave.
-Version:      0.1.1
+Version:      0.1.2
 Created:      08-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.1.2: a refused shape, and the discs without asserts, --ndebug, #929),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
 Author:       Sebastian Toyos
 
@@ -20,7 +21,12 @@ dot. The control disc is the same program over a draw_list.c whose second window
 where its user clip goes (CMakeLists.txt), so its sprites are clipped by the first window's clip: the run must
 fail on table 6 and on the frame.
 
-    py sdk/tests/draw_list_windows/draw_list_windows.py <build>/tests/draw_list_windows [--control] [--emulator ...]
+--ndebug runs the same program over a draw_list.c compiled without its asserts (LIBJANUS_DEBUG_RELEASE 0's build),
+which must refuse and count the same: the refusing mode is no assert's. Its control leaves the refused sprites'
+check out, as one written inside an assert was, and must fail on the calls refused.
+
+    py sdk/tests/draw_list_windows/draw_list_windows.py <build>/tests/draw_list_windows [--ndebug] [--control]
+        [--emulator ...]
 """
 
 import argparse
@@ -43,10 +49,10 @@ WORD_NAMES = ("CTRL", "LINK", "PMOD", "COLR", "SRCA", "SIZE",
 # The result words at RESULT_VRAM, by index.
 RESULT_NAMES = ("magic", "mask", "fill", "refused", "count", "capacity")
 
-# The calls the scene must refuse: the sprite past the vertex's -1024..1023, the window whose clip ends outside
-# the system clip, and the fill's last call, when the list is full (scene.h's SCENE_BAD_X, SCENE_BAD_CLIP_X and
-# the fill).
-REFUSED_CALLS = 3
+# The calls the scene must refuse: the sprite and the line past the vertex's -1024..1023, the window whose clip ends
+# outside the system clip, and the fill's last call, when the list is full (scene.h's SCENE_BAD_X, SCENE_BAD_CLIP_X
+# and the fill).
+REFUSED_CALLS = 4
 
 
 def rgb_of(word):
@@ -222,6 +228,7 @@ def expected_results(scene, fill):
 				call(s[4] <= row[6])  # the sprite, refused when it is past the far limit
 		if index != len(windows) - 1:
 			call(False)  # the sprite past the vertex's range
+			call(False)  # the line past it
 			call(False)  # the window outside the system clip
 
 	capacity = 1 + scene["CMDT_COUNT"]
@@ -320,6 +327,7 @@ def main(argv=None):
 	parser.add_argument("build", nargs="?", default=None, help="the folder with the discs")
 	parser.add_argument("--scene-h", default=None, help="scene.h path (default: beside the script)")
 	parser.add_argument("--control", action="store_true", help="run the control disc")
+	parser.add_argument("--ndebug", action="store_true", help="run the disc whose draw_list.c has no asserts")
 	parser.add_argument("--out", default=None, help="output directory (default: <build>/draw_list_windows_out)")
 	parser.add_argument("--list", action="store_true", help="list the expected tables and exit")
 	framecheck.add_emulator_args(parser)
@@ -341,7 +349,7 @@ def main(argv=None):
 		parser.error("build is required unless --list")
 
 	build = pathlib.Path(args.build)
-	disc = "draw_list_windows_control" if args.control else "draw_list_windows"
+	disc = "draw_list_windows" + ("_ndebug" if args.ndebug else "") + ("_control" if args.control else "")
 	out_dir = pathlib.Path(args.out) if args.out else build / "draw_list_windows_out"
 	out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -377,6 +385,13 @@ def main(argv=None):
 	fail_lines.extend(check_results(disc, vram, scene, fill_count(scene)))
 
 	if args.control:
+		if args.ndebug:
+			# The sprites refused, not counted.
+			if not any("result refused" in line for line in fail_lines):
+				print("draw_list_windows: CONTROL: no FAIL line names the calls refused")
+				return 1
+			print("draw_list_windows: control failed as it must")
+			return 0
 		# The control disc leaves window 1's clip wrong, so it must fail on that table and on the frame.
 		if not fail_lines:
 			print("draw_list_windows: CONTROL: no failures, expected failures")

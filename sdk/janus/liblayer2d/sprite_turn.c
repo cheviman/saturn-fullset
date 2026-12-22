@@ -3,9 +3,10 @@
  *    Description:  A sprite scaled, flipped and turned about its zoom point (#573, #484): the implementation of
  *                  sprite_turn.h, whose header has the corners and their rule: the arithmetic is
  *                  sprite_turn_fine.c's, here in whole dots.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (0.2.0: over sprite_turn_fine.c, with the turn's rule, #577)
+ *    Modified:     21-12-2026 (0.2.1: a game's turns in 32 bits, sprite_turn_fine_dots, #929);
+ *                  08-12-2026 (0.2.0: over sprite_turn_fine.c, with the turn's rule, #577)
  *    Author:       Sebastian Toyos
  */
 
@@ -46,6 +47,21 @@ sprite_turn_corners_sincos(const sprite_turn_t *turn, uint16_t width, uint16_t h
 		.scale_y = turn->scale_y,
 		.rule = turn->rule
 	};
+	int32_t dots[VDP1_CORNERS_COUNT * 2];
+
+	if (sprite_turn_fine_dots(&fine, width, height, sine, cosine, dots)) {
+		for (uint32_t k = 0; k < VDP1_CORNERS_COUNT; k++) {
+			const int32_t x = dots[k * 2];
+			const int32_t y = dots[(k * 2) + 1];
+
+			assert((x == (int16_t)x) && (y == (int16_t)y) && "sprite_turn: a corner is outside int16_t");
+			corners[k].x = (int16_t)x;
+			corners[k].y = (int16_t)y;
+		}
+
+		return;
+	}
+
 	sprite_turn_fine_corner_t fine_corners[VDP1_CORNERS_COUNT];
 
 	sprite_turn_fine_corners(&fine, width, height, sine, cosine, fine_corners);

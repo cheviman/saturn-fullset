@@ -5,9 +5,10 @@
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
  *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      24-11-2026
- *    Modified:     14-12-2026 (#724: the RBG1 exclusive-monitor comment in our own words)
+ *    Modified:     21-12-2026 (0.2.4: a floor's coefficients written when its height or horizon change, #929)
+ *                  14-12-2026 (#724: the RBG1 exclusive-monitor comment in our own words)
  *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
  *                  13-12-2026 (0.2.2: the supplement through Janus's vdp2_fields_pnc_supplement, #671)
  *                  14-12-2026 (0.2.3: the colour RAM modes by vdp2/cram.h's names, #760)
@@ -448,6 +449,19 @@ _maps_set(const rotation_state_t *state, const rotation_image_t *image, uint8_t 
 	regs->mpofr = (uint16_t)((regs->mpofr & ~(_MPOFR_FIELD_MASK << shift)) | (offset << shift));
 }
 
+// The coefficients in VRAM without line colours, a record for each parameter: the table's address and what its words
+// come from (rotation_floor_set). A floor whose height and horizon are the ones there leaves them, as a camera that
+// moves and turns over it changes only the parameter table; a division and a write a line were most of what a floor
+// cost, all in the vertical blank (#929). rotation_layer_set, which places the tables, forgets them.
+typedef struct {
+	uint32_t coef;
+	fix16_t height;		// 0: none, as no floor has it
+	int16_t horizon;
+	uint16_t lines;
+} _floor_written_t;
+
+static _floor_written_t _floor_written[ROTATION_PARAMS];
+
 void
 rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint8_t count,
     const rotation_layer_config_t *config)
@@ -457,6 +471,7 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	assert(config != NULL);
 	assert((count <= ROTATION_SCREENS) || !"rotation: more planes than RBG0 and RBG1");
 	memset(layer, 0, sizeof(*layer));
+	memset(_floor_written, 0, sizeof(_floor_written));
 	vdp2_tvmd_display_res_get(&layer->width, &layer->height);
 
 	bool rbg1_on = false;
@@ -852,6 +867,33 @@ rotation_view_set(rotation_layer_t *layer, rotation_param_t param, const rotatio
 	regs->ktctl = (uint16_t)(regs->ktctl & ~(_KTCTL_FIELD_MASK << shift));
 }
 
+// Whether the coefficients at coef are already the floor's; when they aren't, the record is as if they were, since
+// the caller writes them now.
+static bool
+_floor_kept(const rotation_layer_t *layer, rotation_param_t param, const rotation_floor_t *floor)
+{
+	_floor_written_t * const written = &_floor_written[param];
+	const uint32_t coef = layer->coef_vram[param];
+
+	if ((written->height == floor->height) && (written->horizon == floor->horizon) && (written->coef == coef) &&
+	    (written->lines == layer->height) && (floor->line_colours == NULL)) {
+		return true;
+	}
+
+	// Another layer's table can be over the other parameter's.
+	for (uint32_t p = 0; p < ROTATION_PARAMS; p++) {
+		if ((_floor_written[p].coef < (coef + ROTATION_COEF_BYTES)) &&
+		    (coef < (_floor_written[p].coef + ROTATION_COEF_BYTES))) {
+			_floor_written[p].height = 0;
+		}
+	}
+
+	*written = (_floor_written_t){ .coef = coef, .height = (floor->line_colours == NULL) ? floor->height : 0,
+	    .horizon = floor->horizon, .lines = layer->height };
+
+	return false;
+}
+
 void
 rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotation_floor_t *floor)
 {
@@ -879,7 +921,10 @@ rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotati
 	const uint32_t number = coef / _COEF_BYTES;
 
 	_table_write(layer, param, &view, (number & 0xFFFFU) << 16, _FIX16_ONE);
-	for (int32_t v = 0; v < (int32_t)layer->height; v++) {
+	// The lines, unless the ones there are this floor's.
+	const int32_t lines = _floor_kept(layer, param, floor) ? 0 : (int32_t)layer->height;
+
+	for (int32_t v = 0; v < lines; v++) {
 		uint32_t word;
 
 		if (v <= floor->horizon) {
