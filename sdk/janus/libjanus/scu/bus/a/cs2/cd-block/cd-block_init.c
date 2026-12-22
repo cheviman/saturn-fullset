@@ -389,46 +389,6 @@ cd_block_service(void)
     }
 }
 
-int
-cd_block_sector_read(fad_t fad, void *output_buffer)
-{
-    assert(fad >= 150);
-    assert(output_buffer != NULL);
-
-    if (_read_hook != NULL) {
-        return _read_hook(fad, output_buffer, CDFS_SECTOR_SIZE);
-    }
-
-    int ret;
-
-    if ((ret = cd_block_cmd_sector_length_set(SECTOR_LENGTH_2048)) != 0) {
-        return ret;
-    }
-
-    if ((ret = cd_block_cmd_selector_reset(0, 0)) != 0) {
-        return ret;
-    }
-
-    if ((ret = cd_block_cmd_cd_dev_connection_set(0)) != 0) {
-        return ret;
-    }
-
-    /* Start reading */
-    if ((ret = cd_block_cmd_disk_play(0, fad, /* num_sectors */ 1)) != 0) {
-        return ret;
-    }
-
-    /* If at least one sector has transferred, we copy it */
-    while ((cd_block_cmd_sector_number_get(0)) == 0) {
-    }
-
-    if ((ret = cd_block_transfer_data(0, 0, output_buffer, CDFS_SECTOR_SIZE)) != 0) {
-        return ret;
-    }
-
-    return 0;
-}
-
 /* The bound of the wait for each sector of a read, in fields, counted again from each sector taken: a guard against a
  * drive that never gives it, so the read returns instead of hanging (#911, Sebastian Toyos, 21-12-2026), not a time
  * of the hardware. The value and the reason are cd-block_power.c's DRIVE_FIELDS_MAX's: the console's drive settled
@@ -505,6 +465,39 @@ _sector_take(uint8_t *output_buffer, uint32_t length)
             return CD_BLOCK_ERROR_TIMEOUT;
         }
     }
+}
+
+int
+cd_block_sector_read(fad_t fad, void *output_buffer)
+{
+    assert(fad >= 150);
+    assert(output_buffer != NULL);
+
+    if (_read_hook != NULL) {
+        return _read_hook(fad, output_buffer, CDFS_SECTOR_SIZE);
+    }
+
+    int ret;
+
+    if ((ret = cd_block_cmd_sector_length_set(SECTOR_LENGTH_2048)) != 0) {
+        return ret;
+    }
+
+    if ((ret = cd_block_cmd_selector_reset(0, 0)) != 0) {
+        return ret;
+    }
+
+    if ((ret = cd_block_cmd_cd_dev_connection_set(0)) != 0) {
+        return ret;
+    }
+
+    /* Start reading */
+    if ((ret = cd_block_cmd_disk_play(0, fad, /* num_sectors */ 1)) != 0) {
+        return ret;
+    }
+
+    /* The sector, its wait bounded as the reads' of several (#975, Sebastian Toyos, 22-12-2026) */
+    return _sector_take(output_buffer, CDFS_SECTOR_SIZE);
 }
 
 /* Bytes offset to offset + length of the sectors from fad, offset less than a sector, with one Play for all the
