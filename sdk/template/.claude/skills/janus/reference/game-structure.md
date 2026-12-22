@@ -4,9 +4,10 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      21-12-2026
-	Modified:     21-12-2026 (0.2.0: the structure first, STRUCTURE.md, #921); 21-12-2026
+	Modified:     21-12-2026 (0.2.1: a frame on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.2.0: the
+	              structure first, STRUCTURE.md, #921); 21-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -112,7 +113,9 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame, until the V blank the
   program waits for, whether its frames take one field, two or some of each (#940). Native: 274 frames in
   274 fields at 146 sectors a second; console through a SAROO: 145 frames in 145 fields at 275 a second. A packed
-  file read this way is unpacked with `fs_unpack()` (`fs_load.h`).
+  file read this way is unpacked with `fs_unpack()` (`fs_load.h`). A frame whose list the program builds itself for
+  `vdp1_sync` in the variable mode opens it with `vdp1_sync_erase_cover_set()`'s polygon, or its bottom rows keep
+  old frames on the console ([hardware.md](hardware.md), #924).
 - **The master's DMAC copies each sector while the game runs** (#925), on channel 1: leave that channel alone while
   a read is queued, and start no SCU DMA from the cartridge to the VDPs or the sound RAM meanwhile. The buffer may
   be in either work RAM, the cartridge or sound RAM (samples go straight there, #943). A game with less idle than a
@@ -203,6 +206,8 @@ There is no published commercial norm Janus has a source for; these are the meas
   (the native's figure; the console's is #915).
 - [ ] `main()` shows a screen before the first file read; no black screen at any load.
 - [ ] Every wait over a second moves: V-blank-in callback, or `cd_read` in the idle.
+- [ ] A VDP1 list of the game's own in the variable mode opens with `vdp1_sync_erase_cover_set()`'s polygon; the
+  console shows no trail in the screen's bottom rows.
 - [ ] Big data is read with `cd_block_sectors_read`, `fs_load` or `cd_read`, never `fread` (until #911).
 - [ ] One file per load; files read in sequence sit in one folder, named in reading order; nothing in the root sorts
   before `A.BIN`.

@@ -2,9 +2,9 @@
  *    Name:         display.c
  *    Description:  libmic3d's display mode (#111): the VDP1's screen, its dots' shape, the rows its erase reaches
  *                  and what its frame buffer can draw, in every mode the VDP2 and VDP1 manuals allow.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.1.3: the erase's rows are Janus's vdp1_sync_erase_rows_get, #924)
  *    Author:       Sebastian Toyos
  */
 
@@ -35,21 +35,6 @@
 #define LINES_240		240
 #define LINES_256		256
 
-// The V-blank erase's time (VDP1 User's Manual ST-013-R3, section 4.4, pp. 49-50). It has time for (the raster's
-// dots - 200) x (the field's rasters - the rasters displayed) dots, from Table 4.4; an area takes (X3 - X1 + 1) x
-// (Y3 - Y1 + 1) x 8, where X1 and X3 are EWLR's and EWRR's values: 8 dots each with 16 bits a dot, and 16 with 8
-// bits (p. 47), so 640 and 704 dots take what 320 and 352 do, their width in units.
-#define ERASE_RASTER_DOTS_320	1708
-#define ERASE_RASTER_DOTS_352	1820
-#define ERASE_RASTER_OVERHEAD	200
-#define ERASE_RASTERS_NTSC	263
-#define ERASE_RASTERS_PAL	313
-#define ERASE_AREA_UNIT		8
-//? Table 4.5's figures are "in Non-Interlace Display" (p. 50); with interlace a whole raster is taken off. On the
-//? console (#111, #381, 08-12-2026) single-density interlace's erase fit 262 rasters in four modes (one in 263), as
-//? NTSC's fields alternate; every reach was past these figures' rows, which stay as the time the manual guarantees.
-#define ERASE_INTERLACED_RASTERS 1
-
 // What render_orthographic_set divides by its scale (render.c): the screen's width times its width over its height,
 // in units, worked out in float as it was when it was 352x224's alone (#145), so there it's the same fix16.
 #define ORTHO_DIVIDEND(width, height)						\
@@ -79,8 +64,6 @@ static const fix16_t _ortho_dividends[VRESO_COUNT][2] = {
 	{ ORTHO_DIVIDEND(WIDTH_320, LINES_240), ORTHO_DIVIDEND(WIDTH_352, LINES_240) },
 	{ ORTHO_DIVIDEND(WIDTH_320, LINES_256), ORTHO_DIVIDEND(WIDTH_352, LINES_256) }
 };
-
-static uint16_t _erased_rows_get(const display_t *display, bool interlaced);
 
 void
 __display_fill(display_t *display)
@@ -132,42 +115,17 @@ __display_fill(display_t *display)
 		display->halved = high ? DISPLAY_HALVED_Y : DISPLAY_HALVED_X;
 	}
 
-	const uint16_t erased_rows = _erased_rows_get(display, (tvmd & TVMD_LSMD_MASK) != 0);
-
-	display->erased_rows = double_density ? (erased_rows * 2) : erased_rows;
+	// Janus's, for the mode the program set (#924): Table 4.5's time for the V-blank erase, in the list's rows,
+	// doubled in double-density interlace, and none in the exclusive monitor's HDTV mode, where the VDP1 blocks the
+	// erase while the display is active (ST-013-R3 section 4.4, p. 48) and Janus enables the blank's in one of three
+	// sync modes, the variable interval, which libmic3d can't tell: so the polygon paints every row there.
+	display->erased_rows = vdp1_sync_erase_rows_get();
 
 	display->ortho_dividend = _ortho_dividends[vreso][is_352];
 
 	if (display->dots_shift != 0) {
 		display->ortho_dividend *= 2;
 	}
-}
-
-// The rows of the frame buffer, from the top, that its erase is sure to reach.
-static uint16_t
-_erased_rows_get(const display_t *display, bool interlaced)
-{
-	// The VDP1 User's Manual (section 4.4, p. 48) says HDTV mode blocks frame buffer erase/write while
-	// the display is active, so only the V-blank erase is left. Janus enables it in one of three sync modes, the
-	// variable interval, and libmic3d can't tell which one the program runs, so the polygon paints every row.
-	if (display->hdtv) {
-		return 0;
-	}
-
-	const uint32_t raster_dots =
-	    (display->unit_width == WIDTH_352) ? ERASE_RASTER_DOTS_352 : ERASE_RASTER_DOTS_320;
-
-	uint32_t rasters;
-	rasters = (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? ERASE_RASTERS_PAL : ERASE_RASTERS_NTSC;
-
-	if (interlaced) {
-		rasters -= ERASE_INTERLACED_RASTERS;
-	}
-
-	const uint32_t dots = (raster_dots - ERASE_RASTER_OVERHEAD) * (rasters - display->unit_height);
-	const uint32_t rows = dots / (display->unit_width + ERASE_AREA_UNIT);
-
-	return min(rows, (uint32_t)display->unit_height);
 }
 
 #ifdef DEBUG

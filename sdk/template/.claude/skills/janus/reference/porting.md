@@ -2,9 +2,9 @@
 	Name:         porting.md
 	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
 	              assets, the files on the disc and how a port is checked (#52)
-	Version:      0.1.2
+	Version:      0.1.3
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
+	Modified:     21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
 	              and the loads as a Saturn game's; fs_load reads packed files only, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -56,6 +56,11 @@ pad's `held` is a level (this read and the one before), where libyaul's was the 
 Map the game's pieces onto the layers ([layers.md](layers.md)): its 2D drawing onto libgame2d (or liblayer2d),
 its 3D onto libmic3d, its fixed-point math onto gamemath, its per-frame update onto a main loop ending in
 `endFrame` (or libtask's list).
+
+A port that draws with its own VDP1 list and `vdp1_sync` (no libgame2d, liblayer2d's list or libmic3d), in the
+variable mode (`vdp1_sync_interval_set(-1)`), puts `vdp1_sync_erase_cover_set()`'s polygon in each list before its
+sprites: the V blank's erase reaches only the screen's top rows, and without it the bottom ~15% keeps old frames'
+sprites on the console while the emulator shows it right ([hardware.md](hardware.md), [traps.md](traps.md)).
 
 **Assets** are converted at build time by `saturn_add_asset(<name> <file> FORMAT <format>)`, which writes a
 `<file>.h` the program includes and converts again when the file changes:

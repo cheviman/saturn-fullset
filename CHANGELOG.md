@@ -33,6 +33,12 @@ may still change between them, and each change is listed here. A stable interfac
 - **libjanus: `vdp2_tvmd_vblank_get()`** (#911). Whether the VDP2 is in its vertical blank now, read from TVSTAT
   with the display on and from the V counter with it off, as the blank waits read it, so a loop can count fields
   without waiting for one.
+- **libjanus: `vdp1_sync_erase_rows_get()` and `vdp1_sync_erase_cover_set()`** (#924). In the variable mode
+  (`vdp1_sync_interval_set(-1)`) the erase in the V blank has time for only the top rows of the buffer it changes to,
+  179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50); the rows below keep the sprites drawn there two
+  frames before. The first gives those rows for the display mode in use; the second writes the polygon in the erase
+  colour that covers the rest, for a program that writes its own list for `vdp1_sync()` to put first in it.
+  libgame2d and libmic3d already put one in theirs and now take both from Janus.
 
 ### Changed
 
@@ -54,6 +60,12 @@ may still change between them, and each change is listed here. A stable interfac
   while the program runs. While a read is queued the program leaves that channel alone and doesn't call
   `cpu_dmac_disable()`; `cd_read_config_t` has a new member, `copy`, and `CD_READ_COPY_CPU` in it asks for the CPU's
   copy as before. `cd_read_stats_t` is longer: `dma`, `cpu`, `transfer`, `master` and `starved` at its end.
+- **libgame2d: the variable mode's erase area ends at row 178, not 175** (#924). It took 176 rows from 58,812 dots
+  divided by 320; Table 4.5 counts a row as (X3 - X1 + 1) x 8 dots, 328 at 320 dots (X3 = 40), so the blank reaches
+  179 rows, and the covering polygon now starts at row 179. What a frame shows is the same. The rows come from
+  `vdp1_sync_erase_rows_get()`, so libgame2d follows the display mode instead of a number for 320 x 224 on NTSC.
+- **libmic3d: the erase rows and the clear polygon come from libjanus** (#924), its own copies removed. Same rows
+  and the same command table.
 
 ### Fixed
 
