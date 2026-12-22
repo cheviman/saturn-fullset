@@ -9,9 +9,9 @@ Description:  Builds sdk/tests/flash_ids and runs its disc on the native emulato
               the AT29C010A datasheet's codes (Atmel 0394F, p. 5 note 4 and p. 12 note 5: manufacturer 1F, device
               D5; one byte per chip, both chips on the word) and MacDonald's notes (ID 0x5C, STATUS's seven high bits
               at 1 and bit 0 clear with no PC).
-Version:      0.1.0
+Version:      0.1.1
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     22-12-2026
 Author:       Sebastian Toyos
 
 Why it is built this way (cheviman/saturn-chevoz#295): the getters were only tested on a host model (sdk/tests/flash)
@@ -166,7 +166,7 @@ def check_record(name, record, case, done_marker):
 				"the slot empty")
 
 	shown = (f"{name}: vendor=0x{vendor:04X} device=0x{device:04X} control=0x{first:04X}/0x{second:04X} "
-		"id=0x{id_byte:02X} status=0x{status:02X}")
+		f"id=0x{id_byte:02X} status=0x{status:02X}")
 	return fails, shown
 
 
