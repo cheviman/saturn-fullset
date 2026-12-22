@@ -7,9 +7,10 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.3.2
+ *    Version:      0.4.0
  *    Created:      09-12-2026
- *    Modified:     21-12-2026 (0.3.2: model_face_depth goes through the corners once, for its rule alone, #928);
+ *    Modified:     22-12-2026 (0.4.0: the matrix's rotation given transposed, rotation_transposed, #670);
+ *                  21-12-2026 (0.3.2: model_face_depth goes through the corners once, for its rule alone, #928);
  *                  18-12-2026 (0.3.1: an example for every function, #44);
  *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, #820)
  *                  15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's depth with its fraction and its
@@ -295,6 +296,7 @@ typedef struct model_window {
 typedef struct model_view {
 	/// The model's axes into the view's: a point p becomes R p + t, R the matrix's rotation and t its translation,
 	/// each component the 64-bit sum of a row's three products floored by 2^16, plus t's (fix16_mat43_pos3_mul).
+	/// With rotation_transposed, the matrix's rotation is R's transpose: R's rows are the matrix's columns.
 	const fix16_mat43_t *matrix;
 	/** How the points after the matrix are put on the screen, by perspective or by a shift. */
 	model_projection_t projection;
@@ -334,6 +336,10 @@ typedef struct model_view {
 	const model_depth_cue_t *depth_cue;
 	/// The caller's memory for the model's points after the matrix, points_count of them.
 	model_point_t *placed;
+	/// The matrix's rotation is given transposed, as a program that keeps row vectors holds it: a point's component
+	/// k is column k of the given rotation dotted with the point, plus the translation's component k, and a face's
+	/// normal turns the same way. It is turned back once a model, into a copy of the model's own.
+	bool rotation_transposed;
 } model_view_t;
 
 /// Where the faces' commands go: take gives the words of the next command for a face of that key, in the order the

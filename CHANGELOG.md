@@ -13,6 +13,9 @@ with the last release's and fails on one that isn't.
 - **libsgl: `sl_def.h` names `slInitSystem`'s TV modes** (#937): `TV_320x224`, `TV_320x240`, `TV_320x256`,
   `TV_320x448`, `TV_352x224`, `TV_352x240`, `TV_640x224`, `TV_640x480`, `TV_704x224`, `TV_704x240`, `TV_704x480` and
   `TV_704x512`. A program started on SGL that says `slInitSystem(TV_320x224, ...)` compiles with these headers alone.
+- **libmic3d: `model_draw` takes a matrix given with its rotation transposed** (#670): `model_view_t`'s
+  `rotation_transposed`, for a program that keeps row-vector matrices, as SGL does. libsgl's `slPutPolygon` no longer
+  turns its matrix to SGL's layout and back: a cube's call went from 665 to 552 cycles on the native.
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
 - **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new

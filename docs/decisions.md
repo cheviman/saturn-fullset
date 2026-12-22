@@ -15901,6 +15901,17 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   render and the sort's own `depth_values`. It goes in 0.2, with its type and its sizes. A program made for 0.1 takes
   out the variable and the field; it then has 2 bytes a point of work RAM more.
 
+### `model_draw` takes a rotation given transposed, and libsgl copies its matrix (#670, 22-12-2026)
+
+- `model_view_t`'s `rotation_transposed`: a point's component k is column k of the given rotation dotted with the
+  point, plus the translation's; normals turn the same way. `model_draw` turns it back once a model into a copy, so the
+  points' loop is the one without the option. `mic3d_model.py` runs it (perspective and shift) with two controls.
+- The issue's premise, that libsgl holds SGL's transposed layout, is no longer so since #569: libsgl's current matrix
+  is gamemath's, by rows, and `slGetMatrix` turns it to SGL's. `_sgl_model_add` turned it back, so the option alone
+  left one turn at the call. libsgl now copies the current matrix as held (`_sgl_matrix_current`): no turn at the call
+  or at the draw, and it needs no option. `sgl_list_cost.py`, slPutPolygon of a cube on the native: 665 cycles
+  before, 619 with the option, 552 copied as held.
+
 ### libmic3d cuts a face with a far corner in 64 bits (#964, 22-12-2026)
 
 - The reach (guard times -z) and a corner's distance to a plane are fix16 sums that pass 32 bits when a corner is

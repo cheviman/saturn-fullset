@@ -27,6 +27,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <gamemath/fix16/fix16_mat43.h>
+
 #include "include/sl_def.h"
 
 /* The matrix's shape: three rows of rotation and scale and one of translation, three columns. */
@@ -51,6 +53,10 @@ typedef FIXED sgl_matrix_t[SGL_MATRIX_ROWS][SGL_MATRIX_COLS];
 /* The stack as a program starts with it: SGL_MATRIX_START_LEVEL unit matrices above a unit one at level 0.
  * slInitSystem puts it back (system.md, "The matrix stack"). */
 void _sgl_matrix_reset(void);
+
+/* The current matrix as the stack holds it, gamemath's layout, rows: what model_draw takes without
+ * slGetMatrix's turn to SGL's layout (#670). */
+const fix16_mat43_t *_sgl_matrix_current(void);
 
 /* A sum of products is one 64-bit sum shifted right by 16, rounding towards minus infinity: math.md's
  * slMultiMatrix and slCalcPoint (#256), and gamemath's fix16_mat43_stack.h rounding, through which the stack's
