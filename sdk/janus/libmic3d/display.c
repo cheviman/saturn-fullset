@@ -2,9 +2,9 @@
  *    Name:         display.c
  *    Description:  libmic3d's display mode (#111): the VDP1's screen, its dots' shape, the rows its erase reaches
  *                  and what its frame buffer can draw, in every mode the VDP2 and VDP1 manuals allow.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     21-12-2026 (0.1.3: the 8-bit dots' check is display.h's, inline, and its assert here, #928)
  *    Author:       Sebastian Toyos
  */
 

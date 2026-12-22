@@ -7,9 +7,10 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      09-12-2026
- *    Modified:     18-12-2026 (0.3.1: an example for every function, #44);
+ *    Modified:     21-12-2026 (0.3.2: model_face_depth goes through the corners once, for its rule alone, #928);
+ *                  18-12-2026 (0.3.1: an example for every function, #44);
  *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, #820)
  *                  15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's depth with its fraction and its
  *                  corners against a window, model_depth_drawn for model_key_drawn, #543, #545; a depth cue's table
@@ -376,22 +377,26 @@ typedef struct model_list {
 static inline fix16_t
 model_face_depth(model_depth_t rule, const fix16_t depths[MODEL_CORNERS])
 {
-	int64_t sum = 0;
 	fix16_t least = depths[0];
 	fix16_t greatest = depths[0];
+	int64_t sum = depths[0];
 
-	for (uint32_t c = 0; c < MODEL_CORNERS; c++) {
-		sum += depths[c];
-		least = (depths[c] < least) ? depths[c] : least;
-		greatest = (depths[c] > greatest) ? depths[c] : greatest;
-	}
-
+	// Each rule goes through the corners for its own number alone (#928).
 	switch (rule) {
 	case MODEL_DEPTH_LEAST:
+		for (uint32_t c = 1; c < MODEL_CORNERS; c++) {
+			least = (depths[c] < least) ? depths[c] : least;
+		}
 		return least;
 	case MODEL_DEPTH_GREATEST:
+		for (uint32_t c = 1; c < MODEL_CORNERS; c++) {
+			greatest = (depths[c] > greatest) ? depths[c] : greatest;
+		}
 		return greatest;
 	default:
+		for (uint32_t c = 1; c < MODEL_CORNERS; c++) {
+			sum += depths[c];
+		}
 		return (fix16_t)(sum >> 2);
 	}
 }

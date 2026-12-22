@@ -2,9 +2,10 @@
  *    Name:         fix16_mat43.h
  *    Description:  What libsgl's math.c and gamemath's fix16_mat43_stack.c take from gamemath, for building them on
  *                  the PC (sgl_list.py, sgl_registers.py and sgl_math_records.py with --cc, #569)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     09-12-2026 (0.2.0: fix16_div, the division unit's quotient, for fix16_mat43_affine.c, #585)
+ *    Modified:     21-12-2026 (0.3.0: fix16_high_mul, for libmic3d's model_draw.c, #928);
+ *                  09-12-2026 (0.2.0: fix16_div, the division unit's quotient, for fix16_mat43_affine.c, #585)
  *    Author:       Sebastian Toyos
  *
  *    gamemath's headers are written for GCC on the SH-2: fix16_mul and fix16_vec3_inline_dot are dmuls.l and mac.l
@@ -58,6 +59,13 @@ static inline fix16_t
 fix16_mul(fix16_t a, fix16_t b)
 {
 	return _gamemath_host_middle((uint64_t)((int64_t)a * (int64_t)b));
+}
+
+/* dmuls.l's MACH: the exact 64-bit product's high 32 bits. */
+static inline int32_t
+fix16_high_mul(fix16_t a, fix16_t b)
+{
+	return (int32_t)(uint32_t)((uint64_t)((int64_t)a * (int64_t)b) >> 32);
 }
 
 /* clrmac and three mac.l: the products summed modulo 2^64 (SR's S bit clear). */

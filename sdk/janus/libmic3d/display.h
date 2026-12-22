@@ -2,9 +2,9 @@
  *    Name:         display.h
  *    Description:  libmic3d's display mode (#111): what it draws with in the mode the VDP2 has set, and what that
  *                  mode's frame buffer can't draw.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     21-12-2026 (0.2.0: __display_byte_dots_check inline, #928)
  *    Author:       Sebastian Toyos
  */
 
