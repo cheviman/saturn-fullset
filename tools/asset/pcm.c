@@ -2,13 +2,14 @@
  *    Name:         pcm.c
  *    Description:  satasset's pcm format (#84): a WAV into the samples an SCSP slot reads, at its own rate or at the
  *                  lowest that keeps it (#974).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-11-2026
- *    Modified:     22-12-2026 (--rate, --loss, --silence and --loop, #974)
+ *    Modified:     22-12-2026 (--channels 1, any sound converted, #50); 22-12-2026 (--rate, --loss, --silence and
+ *                  --loop, #974)
  *    Author:       Sebastian Toyos
  *
- *    Usage: satasset pcm <input.wav> <output.c> <output.h> <symbol> [--rate <hz>|auto] [--loss <dB>] [--silence <dB>]
- *                        [--loop <first>]
+ *    Usage: satasset pcm <input> <output.c> <output.h> <symbol> [--rate <hz>|auto] [--loss <dB>] [--silence <dB>]
+ *                        [--loop <first>] [--channels 1]
  *           The WAV must be mono, 8 or 16 bits, 44100 Hz or less (down to 44100 / 256 Hz) and no larger than
  *           sound memory. With --rate it may be faster and larger: what is written is what has to fit.
  *           --rate      the most the samples' rate may be: a WAV above it is resampled down to it. auto takes the
@@ -16,6 +17,10 @@
  *           --loss      what --rate auto may lose, in dB beside the whole sample (rate.h: -34).
  *           --silence   a sample that plays once ends at the last sample that isn't under this level, in dB under
  *                       full scale. -60 with --rate; without --rate or --silence nothing is cut.
+ *           --channels  1: the input may be any sound satasset reads (audio.h: a WAV of any kind, or what ffmpeg
+ *                       decodes). A WAV pcm takes as it is stays as it is; anything else is mixed to one channel of
+ *                       16 bits, resampled to 44100 Hz if faster and no --rate says otherwise. The loop of a WAV
+ *                       that has to be converted isn't kept: it is refused.
  *           --loop      the program loops the samples from this one to the last, which is that one again
  *                       (scsp_sound_play_t's loop_start). Without it, the loop is the WAV's own (its smpl chunk's
  *                       first), if it has one.
@@ -99,6 +104,8 @@ static const uint8_t PCM_GUID[16] = {
 #define RIFF_HEADER_SIZE 12
 // The most a symbol may hold, this tool's bound.
 #define SYMBOL_MAX 256
+// The longest path of the converted WAV, this tool's bound, qoa.c's too.
+#define PATH_MAX_LENGTH 4096
 
 // What a parsed WAV gives the converter: where its samples start in the file's bytes, how many, and the rate
 // and width they are.
@@ -115,7 +122,8 @@ typedef struct {
 static void
 die_usage(void)
 {
-	fprintf(stderr, "usage: satasset pcm <input.wav> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>]\n");
+	fprintf(stderr, "usage: satasset pcm <input> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>]"
+		" [--channels 1]\n");
 	exit(2);
 }
 
@@ -334,6 +342,109 @@ parse_wav(const char *path, const uint8_t *buf, unsigned long size, int lowers, 
 	return 0;
 }
 
+// Whether buf is a WAV that pcm takes as it is, by its fmt chunk: PCM, one channel, 8 or 16 bits, no faster than a
+// slot plays unless lowers. *loops: it has a smpl chunk with a loop. Says nothing: what isn't one is converted, and
+// parse_wav names what is wrong with one that is.
+static int
+wav_as_it_is(const uint8_t *buf, unsigned long size, int lowers, int *loops)
+{
+	int ready = 0;
+
+	*loops = 0;
+	if (size < RIFF_HEADER_SIZE || memcmp(buf, "RIFF", 4) != 0 || memcmp(buf + 8, "WAVE", 4) != 0) {
+		return 0;
+	}
+	unsigned long off = RIFF_HEADER_SIZE;
+	while (off <= size && size - off >= CHUNK_HEADER_SIZE) {
+		const uint8_t *id = buf + off;
+		const unsigned long csize = le32(buf + off + 4);
+		off += CHUNK_HEADER_SIZE;
+		if (csize > size - off) {
+			break;
+		}
+		if (memcmp(id, "fmt ", 4) == 0 && csize >= FMT_MIN_SIZE) {
+			uint16_t tag = le16(buf + off);
+			if (tag == WAVE_FORMAT_EXTENSIBLE && csize >= FMT_EXT_SIZE
+				&& memcmp(buf + off + FMT_GUID_OFFSET, PCM_GUID, sizeof(PCM_GUID)) == 0) {
+				tag = WAVE_FORMAT_PCM;
+			}
+			const uint16_t bits = le16(buf + off + 14);
+			ready = tag == WAVE_FORMAT_PCM && le16(buf + off + 2) == 1 && (bits == 8 || bits == 16)
+				&& (lowers || le32(buf + off + 4) <= SCSP_RATE);
+		} else if (memcmp(id, "smpl", 4) == 0 && csize >= SMPL_HEADER_SIZE + SMPL_LOOP_SIZE
+			&& le32(buf + off + SMPL_LOOPS_OFFSET) > 0) {
+			*loops = 1;
+		}
+		off += csize + (csize & 1);
+	}
+	return ready;
+}
+
+// The whole of path in memory, or NULL with the reason on stderr.
+static uint8_t *
+input_read(const char *path, unsigned long *size)
+{
+	FILE *f = fopen(path, "rb");
+	if (!f) {
+		fail_input(path, "cannot read");
+		return NULL;
+	}
+	long end = -1;
+	if (fseek(f, 0, SEEK_END) != 0 || (end = ftell(f)) < 0 || fseek(f, 0, SEEK_SET) != 0) {
+		fclose(f);
+		fail_input(path, "cannot read");
+		return NULL;
+	}
+	*size = (unsigned long)end;
+	uint8_t *buf = alloc_or_die(*size ? *size : 1, 1);
+	if (*size > 0 && fread(buf, 1, *size, f) != *size) {
+		free(buf);
+		buf = NULL;
+		fail_input(path, "cannot read");
+	}
+	fclose(f);
+	return buf;
+}
+
+// --channels 1 (#50): path as a mono 16-bit WAV written at work_path, at its own rate, or at the SCSP's when it is
+// faster and nothing else (lowers) brings it down. Returns 0, or 1 with the reason on stderr.
+static int
+wav_convert(const char *path, const char *work_path, int lowers)
+{
+	Audio audio;
+
+	if (audio_read(path, work_path, &audio) != 0) {
+		return 1;
+	}
+	if (audio.frames == 0) {
+		audio_free(&audio);
+		return fail_input(path, "no sound in it");
+	}
+	const uint32_t source_rate = audio.rate;
+	const unsigned source_channels = audio.channels;
+	audio_to_mono(&audio);
+	if (!lowers && audio.rate > SCSP_RATE && audio_resample(&audio, SCSP_RATE) != 0) {
+		audio_free(&audio);
+		return 1;
+	}
+	unsigned long clipped = 0;
+	int16_t *pcm = audio_to_pcm16(&audio, &clipped);
+	if (!pcm) {
+		die_memory();
+	}
+	if (clipped != 0) {
+		fprintf(stderr, "satasset: %s: warning: %lu samples past full scale were held at it\n", path, clipped);
+	}
+	const int failed = audio_wav_write(work_path, pcm, audio.frames, 1, audio.rate);
+	if (!failed) {
+		printf("satasset: %s: converted to mono 16 bits at %lu Hz (from %lu Hz, %u channel%s)\n", basename_of(path),
+			(unsigned long)audio.rate, (unsigned long)source_rate, source_channels, (source_channels == 1) ? "" : "s");
+	}
+	free(pcm);
+	audio_free(&audio);
+	return failed ? fail_input(path, "cannot write %s", work_path) : 0;
+}
+
 // The body of the generated array: 8 values a line, each line starting with a tab, ", " between them. 16-bit
 // samples are the WAV's little-endian two's complement as a word: the SCSP reads 16-bit two's complement
 // (ST-077-R2 p. 37, Table 4.13, PCM8B = 0), and the word goes to the target's compiler, whose SH-2 is
@@ -506,6 +617,7 @@ pcm_main(int argc, char **argv)
 	}
 	RateOptions options;
 	uint32_t loop = RATE_NO_LOOP;
+	int any_sound = 0;
 	rate_options_init(&options);
 	for (int i = 6; i < argc; i++) {
 		const int taken = rate_option_take(argc, argv, &i, &options);
@@ -513,6 +625,14 @@ pcm_main(int argc, char **argv)
 			die_usage();
 		}
 		if (taken) {
+			continue;
+		}
+		if (strcmp(argv[i], "--channels") == 0) {
+			if (i + 1 >= argc || strcmp(argv[++i], "1") != 0) {
+				fprintf(stderr, "satasset: --channels: pcm takes 1, an SCSP slot plays one (docs/decisions.md, #84)\n");
+				die_usage();
+			}
+			any_sound = 1;
 			continue;
 		}
 		if (strcmp(argv[i], "--loop") != 0) {
@@ -545,27 +665,32 @@ pcm_main(int argc, char **argv)
 		return 1;
 	}
 
-	FILE *f = fopen(in_path, "rb");
-	if (!f) {
-		return fail_input(in_path, "cannot read");
+	unsigned long size = 0;
+	uint8_t *buf = input_read(in_path, &size);
+	if (!buf) {
+		return 1;
 	}
-	if (fseek(f, 0, SEEK_END) != 0) {
-		fclose(f);
-		return fail_input(in_path, "cannot read");
-	}
-	long end = ftell(f);
-	if (end < 0 || fseek(f, 0, SEEK_SET) != 0) {
-		fclose(f);
-		return fail_input(in_path, "cannot read");
-	}
-	unsigned long size = (unsigned long)end;
-	uint8_t *buf = alloc_or_die(size ? size : 1, 1);
-	if (size > 0 && fread(buf, 1, size, f) != size) {
+	int loops = 0;
+	if (any_sound && !wav_as_it_is(buf, size, options.lowers, &loops)) {
 		free(buf);
-		fclose(f);
-		return fail_input(in_path, "cannot read");
+		if (loops) {
+			return fail_input(in_path, "its loop (smpl chunk) would be lost converting it: save it as a mono 8- or 16-bit "
+				"WAV of 44100 Hz or less");
+		}
+		// What is converted goes beside the output, in the build's folder, and is removed once read.
+		char work_path[PATH_MAX_LENGTH];
+		if (snprintf(work_path, sizeof(work_path), "%s.converted.wav", out_c) >= (int)sizeof(work_path)) {
+			return fail_input(in_path, "the path is too long");
+		}
+		if (wav_convert(in_path, work_path, options.lowers) != 0) {
+			return 1;
+		}
+		buf = input_read(work_path, &size);
+		remove(work_path);
+		if (!buf) {
+			return 1;
+		}
 	}
-	fclose(f);
 
 	// Zeroed: parse_wav fills it whenever it returns 0, which GCC's -Wmaybe-uninitialized can't follow.
 	Wav wav;

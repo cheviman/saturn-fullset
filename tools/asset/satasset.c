@@ -27,7 +27,7 @@
  *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input and [--rate <hz>|auto] [--loss <dB>]
- *           [--silence <dB>] [--loop <first>] (pcm.c).
+ *           [--silence <dB>] [--loop <first>] [--channels 1] (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
  *                          --no-flip     equal tiles only, never equal under a flip
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
@@ -205,7 +205,7 @@ die_usage(void)
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
-	fprintf(stderr, "       satasset pcm <input.wav> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>]\n");
+	fprintf(stderr, "       satasset pcm <input> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>] [--channels 1]\n");
 	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>] " RATE_USAGE "\n");
 	exit(2);
 }

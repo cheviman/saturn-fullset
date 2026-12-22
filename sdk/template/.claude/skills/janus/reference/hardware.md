@@ -111,6 +111,11 @@ SH-2 loads (`saturn_add_sound_driver(<name>)` in `CMakeLists.txt`, then `scsp_so
 mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn_add_asset(... FORMAT pcm)`), up to
 65,536 samples a play; longer ones stream through a ring. libgame2d's `loadSound`/`playSound` sit on it.
 
+Say what a sound is for and the build picks its format: `saturn_add_asset(<name> <file> USE menu|game|voice|effect)`,
+from a WAV or, with ffmpeg, an MP3, Ogg, FLAC or MP4. `menu` is QOA 44.1 kHz stereo (20.9% of an SH-2), `game` QOA
+39.6 kHz stereo (18.8%), `voice` QOA 32 kHz mono (7.6%), `effect` 16-bit PCM mono for a slot (no SH-2 time, sound
+RAM). QOA is decoded by libcodec (`LIBRARIES codec`); `RATE` and `CHANNELS` override.
+
 - **The BIOS leaves its effects program running in the SCSP's DSP**, and stopping the 68000 (SNDOFF) doesn't stop it. At
   every sample it writes its ring buffer, 64 KB at `0x30000` of sound RAM (`0x25A30000` from the SH-2), over whatever is
   there. `scsp_sound_init` stops it, and so does `scsp_init`, the start for a program with a 68000 program of its own

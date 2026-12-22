@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.24.1
+# Version:      0.25.0
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     22-12-2026 (0.25.0: a sound's use, USE, #50; 0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -194,7 +194,11 @@
 #   	[THRESHOLD <1-255>]               # font from a TTF/OTF at LEVELS 2: the coverage from which a dot is on (128)
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
 #   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
+#   	[USE menu|game|voice|effect]      # a sound: what it is for. It gives FORMAT (which may then be left out), RATE
+#   	                                  # and CHANNELS; RATE and CHANNELS given win (#50, the table below)
 #   	[RATE <hz>] [CHANNELS 1|2]        # qoa: the most its rate and its channels may be (default 44100 and 2)
+#   	[CHANNELS 1]                      # pcm: any sound, mixed to one channel of 16 bits (the WAV pcm takes as it is,
+#   	                                  # mono and 8 or 16 bits, stays as it is)
 #   	[RATE <hz>|auto] [LOSS <dB>]      # pcm, song: the most a sample's rate may be, or the lowest of it, a half and a
 #   	                                  # quarter that loses less than LOSS, under 0 (default -34) (#974)
 #   	[SILENCE <dB>]                    # pcm, song: the end of a sample that plays once, cut under this level, in dB
@@ -217,7 +221,8 @@
 # render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons,
 # _polygon_normals (each face's, for RENDER_FLAGS_FLAT_LIGHTING, #618) and _attributes, <SYMBOL>_POINTS and
 # <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
-# pcm (#84) takes a mono 8- or 16-bit WAV and gives the samples as the SCSP reads them from sound RAM, in
+# pcm (#84) takes a mono 8- or 16-bit WAV, or with CHANNELS 1 any sound (converted to 16 bits, 44100 Hz at most),
+# and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
 # play them at their rate (tools/asset/pcm.c; the pcm sample copies and plays two). RATE auto (#974) writes them at the
 # lowest rate that keeps them, with the _OCT and _FNS that play them at the pitch they had, and <SYMBOL>_LOOP_START when
@@ -239,6 +244,12 @@
 # loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). RATE auto does with each of the
 # instruments' samples what pcm's does, its notes at the pitch they had (#974). satasset warns, and the build goes
 # on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
+# USE (#50) picks a sound's setting from what it is for (docs/decisions.md has the measurements):
+#   menu     FORMAT qoa, 44100 Hz stereo: menu music
+#   game     FORMAT qoa, 39600 Hz stereo (256 kbps): music while the game runs
+#   voice    FORMAT qoa, 32000 Hz mono
+#   effect   FORMAT pcm, mono, at the source's own rate, 44100 Hz at most: PCM in sound RAM, played by a slot
+# There is no cutscene: a video's sound is the video codec's.
 # qoa (#50) takes any sound, a WAV or whatever ffmpeg reads (MP3, Ogg, FLAC, the sound of an MP4), and links the QOA
 # file it encodes into the program, between the symbols <symbol> and <symbol>_end, with <SYMBOL>_RATE, _CHANNELS,
 # _SAMPLES, _SIZE, _OCT and _FNS (tools/asset/qoa.c): libcodec decodes it (LIBRARIES codec, codec/qoa.h). It is
@@ -248,7 +259,8 @@
 #
 #   saturn_qoa_file(<variable> <sound>    # a sound to play from the disc (codec/stream.h, #17): <variable> gets
 #   	NAME <file>                       # the QOA file's path, for saturn_add_disc's FILES, whose name on the disc
-#   	[RATE <hz>] [CHANNELS 1|2])       # is <file>. RATE and CHANNELS as FORMAT qoa's. From the same folder.
+#   	[USE menu|game|voice]             # is <file>. USE, RATE and CHANNELS as FORMAT qoa's. From the same folder.
+#   	[RATE <hz>] [CHANNELS 1|2])
 #   saturn_add_dsp_program(<name> <source.dsp>   # a program saturn_add_disc or saturn_add_program made, and
 #   	[NAME <symbol>])                  # the SCU DSP program's source; default: the file's name without its extension
 #
@@ -1572,9 +1584,22 @@ include(${CMAKE_CURRENT_LIST_DIR}/saturn_asset.cmake)
 # The QOA file alone, in the build's folder (#17): satasset's C header goes beside it and isn't used, since the
 # program reads the rate and the rest from the file.
 function(saturn_qoa_file variable source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME;RATE;CHANNELS" "")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME;USE;RATE;CHANNELS" "")
 	if(NOT arg_NAME OR arg_UNPARSED_ARGUMENTS)
-		message(FATAL_ERROR "saturn_qoa_file(${source}): it takes NAME <file>, and RATE and CHANNELS if wanted")
+		message(FATAL_ERROR "saturn_qoa_file(${source}): it takes NAME <file>, and USE, RATE and CHANNELS if wanted")
+	endif()
+	if(DEFINED arg_USE)
+		_saturn_audio_use("saturn_qoa_file(${source})" "${arg_USE}" _use)
+		if(NOT _use_format STREQUAL "qoa")
+			message(FATAL_ERROR "saturn_qoa_file(${source}): USE ${arg_USE} is PCM in sound RAM, not a file to stream: "
+				"saturn_add_asset(<program> <sound> USE ${arg_USE})")
+		endif()
+		if(NOT DEFINED arg_RATE)
+			set(arg_RATE ${_use_rate})
+		endif()
+		if(NOT DEFINED arg_CHANNELS)
+			set(arg_CHANNELS ${_use_channels})
+		endif()
 	endif()
 	find_program(SATURN_SATASSET satasset HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
 	if(NOT SATURN_SATASSET)
