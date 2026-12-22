@@ -1358,7 +1358,10 @@ come on top of this (the SDK milestone's issues).
    the split master's remaining step is #328. Since #381 moved the clear polygon's first row, which the hashes
    include, the native gives 8495AA7A and E476C468, and so did the console on 08-12-2026 (19,368 us alone, 17,307
    split, the slave 4,610, 1.11), with `mic3d_dual_stale`'s 4F578417 and C73AA111, equal in 0 of 32, as the
-   native's; `--console` checks those two pairs. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
+   native's; `--console` checks those two pairs. Since #928 and #931 (21-12-2026) `mic3d_dual` still gives its pair, and
+   `mic3d_dual_stale` another one (A6174C1A and AC6E7D26, equal in 0 of 32), which changes with the build (libmic3d's
+   change without the job system's gives 98F96FEB and 79D923CA): what the slave reads stale is what its cache happened
+   to keep. `//?` The console hasn't run that disc, so `--stale --console` fails until it does. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
    the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
    notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
    `mic3d_dual_costs_pad`, its control, spins the slave 20,000 FRT ticks after each job, so the master's wait must
