@@ -20,7 +20,7 @@ GNU make it uses (conditionals, assignments, include and a few functions), so th
 a sample's makefile says what it says. The makefile is read as on Windows (OS=Windows_NT), whatever the system: that
 branch takes the headers and libraries of the compiler, where the others take Jo Engine's own newlib from
 Compiler/WINDOWS/sh-elf, and so the three platforms compile the same program. The commands of its rules are then
-done here: the compiles, the link, objcopy to cd/0.bin, the image and the audio tracks. The tracks' WAVs go to satdisc without their headers (cdda_samples).
+done here: the compiles, the link, objcopy to cd/0.bin, the image and the audio tracks.
 
 Jo Engine's boot area (Compiler/COMMON/IP.BIN and ip.S) is not read: its discs carry the IP.BIN Janus builds, with
 the sample's title, version, date and peripherals (saturn_make_ip.cmake, as saturn_add_disc runs it). The image is
@@ -98,9 +98,6 @@ AUDIO_MAX_BLOCKS_PERCENT = 5.0
 # The shifts tried, in blocks either way: the boot's difference and Jo's max_shift_frames (WINDOW_AFTER, 3.5 s).
 AUDIO_SHIFT_BLOCKS = 35
 FRAMES_PER_SECOND = 60
-# A CD audio sector's samples (the Red Book's: sdk/README.md, #177): PCM (a WAV's format 1), 2 channels,
-# 44,100 Hz, 16 bits. The format Jo Engine's makefile asks of its WAVs too.
-CDDA_FORMAT = (1, 2, 44100, 16)
 ASSIGNMENT = re.compile(r"^([A-Za-z0-9_.\-]+)\s*(::=|:=|\?=|\+=|=)\s*(.*)$", re.S)
 DIRECTIVE = re.compile(r"^(ifeq|ifneq|ifdef|ifndef|else|endif)(?:\s+(.*))?$", re.S)
 INCLUDE = re.compile(r"^(-?include)\s+(.*)$", re.S)
@@ -375,31 +372,6 @@ def step(log, command, cwd):
 		raise MakeError(first.strip()[:200])
 
 
-def cdda_samples(wav):
-	"""The samples of a WAV that a CD's audio sectors can hold, which is what satdisc track takes (#177: the data
-	without the RIFF header). Jo's cue maker leaves the WAV as it is and says FILE ... WAVE, which the emulator
-	reads past the header; the same samples reach the disc this way."""
-	data = Path(wav).read_bytes()
-	if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-		raise MakeError("not a WAV: %s" % Path(wav).name)
-	form, at = None, 12
-	while at + 8 <= len(data):
-		kind, size = data[at:at + 4], int.from_bytes(data[at + 4:at + 8], "little")
-		body = data[at + 8:at + 8 + size]
-		if kind == b"fmt " and len(body) >= 16:
-			fields = [int.from_bytes(body[a:b], "little") for a, b in ((0, 2), (2, 4), (4, 8), (14, 16))]
-			form = tuple(fields)
-		elif kind == b"data":
-			if form != CDDA_FORMAT:
-				raise MakeError("%s is not CD audio (PCM, 2 channels, 44100 Hz, 16 bits): %s" % (Path(wav).name, form))
-			if len(body) != size:
-				raise MakeError("%s is cut short" % Path(wav).name)
-			return body
-		# A chunk of odd size is followed by a byte of padding (RIFF).
-		at += 8 + size + (size & 1)
-	raise MakeError("no audio data: %s" % Path(wav).name)
-
-
 def build(tools, engine, sample, out):
 	"""One sample down to game.cue in out/; returns (bytes of game.raw, count of warnings)."""
 	folder = engine / SAMPLES_DIR / sample
@@ -457,9 +429,7 @@ def build(tools, engine, sample, out):
 		for number, track in enumerate(tracks, 1):
 			if track.suffix.lower() != ".wav":
 				raise MakeError("%s: a CD can't hold an MP3" % track.name)
-			samples = out / ("track%02d.raw" % number)
-			samples.write_bytes(cdda_samples(track))
-			step(log, [tools.satdisc, "track", samples, audio / ("%02d.bin" % number)], out)
+			step(log, [tools.satdisc, "track", track, audio / ("%02d.bin" % number)], out)
 		step(log, [tools.satdisc, "cue", audio, out / "game.iso"], out)
 	warnings = len(re.findall(r"\bwarning:", (out / "build.log").read_text(encoding="utf-8")))
 	return size, warnings

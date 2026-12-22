@@ -58,8 +58,8 @@
 # Writes <name>.elf, <name>.bin, <name>.map, <name>.iso and <name>.cue in the current binary folder.
 #
 # An audio track's file is its audio from the track's first sample (INDEX 01): 16-bit stereo samples at
-# 44,100 Hz, little-endian, left first, as a CD's audio sector holds them, with no header (a WAV's data
-# without its RIFF header). satdisc track adds the 2-second pregap of silence and pads the last sector,
+# 44,100 Hz, little-endian, left first, as a CD's audio sector holds them, alone or in a WAV of that format
+# (#494; a WAV of another one stops the build). satdisc track adds the 2-second pregap of silence and pads the last sector,
 # into <name>.audio/NN.bin beside the cue, which names them (#177).
 #
 # PLAYER_FILES (#918) are for a game whose disc can't ship whole: a port of an arcade game carries none of the ROM's
