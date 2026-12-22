@@ -63,7 +63,7 @@
  * x and y (render_near_level_set), 256 at the default level, or twice that
  * where the mode's dots are half as wide or as tall (#111), so a floor four
  * units from the eye's axis would already be past them. What is left, three
- * to nine corners, goes out as a fan of quads from its first corner. A face
+ * to nine corners of a flat face, goes out as a fan of quads from its first. A face
  * entirely in front with a corner past those coordinates, close to the eye
  * and off to the side, is cut the same way, the near plane leaving it whole
  * (#142) */
@@ -113,16 +113,23 @@
 /* The planes in the order the face is cut by them; the projection of the
  * test (sdk/tests/projection.py, view_planes) cuts in the same order, so its
  * corners come out in the same order */
-#define CLIP_PLANE_NEAR    0
-#define CLIP_PLANE_X_MAX   1 /* x <= k w */
-#define CLIP_PLANE_X_MIN   2 /* x >= -k w */
-#define CLIP_PLANE_Y_MAX   3 /* y <= k w */
-#define CLIP_PLANE_Y_MIN   4 /* y >= -k w */
-#define CLIP_PLANE_COUNT   5
+#define CLIP_GUARD_X_MAX   (1U << 3) /* x <= k w */
+#define CLIP_GUARD_X_MIN   (1U << 2) /* x >= -k w */
+#define CLIP_GUARD_Y_MAX   (1U << 1) /* y <= k w */
+#define CLIP_GUARD_Y_MIN   (1U << 0) /* y >= -k w */
+
+/* render->guard_reach when no point fix16 holds reaches the guard planes: a
+ * guard of theirs is never 0, G over 32768 at least */
+#define CLIP_GUARD_NONE    0
 
 #define POLYGON_CORNERS    4
-/* Each plane adds at most one corner to a convex polygon */
-#define CLIP_CORNERS_MAX   (POLYGON_CORNERS + CLIP_PLANE_COUNT)
+/* The corners a cut can make. A flat face crosses each of the five planes
+ * twice at most, 10; one whose corners aren't in one plane, more: 20 at most
+ * in 120 million faces at random (#962) */
+#define CLIP_MADE_MAX      24
+/* Two corners made leave out one or more, so a plane adds half of what it makes
+ * at most */
+#define CLIP_CORNERS_MAX   (POLYGON_CORNERS + (CLIP_MADE_MAX / 2))
 
 /* CMDCTRL bits 11-8, a scaled sprite's zoom point, 0 when it is given by two
  * vertices: the number of the column it is at (1 left, 2 centre, 3 right)
@@ -245,23 +252,29 @@ static void _subdivide_piece_emit(uint32_t polygon_index,
     const subdivide_point_t *upper, const subdivide_point_t *lower);
 
 static void _pipeline_near_clip(uint32_t polygon_index);
-static uint32_t _clip_corners_project(clip_corner_t *corners,
-    int16_vec2_t *screen_points, int16_t *z_values);
+static uint32_t _clip_corners_project(const clip_corner_t **corners,
+    clip_corner_t *made, int16_vec2_t *screen_points, int16_t *z_values);
 static bool _clip_backface_cull_test(const int16_vec2_t *screen_points,
     uint32_t count);
 static void _clip_fan_emit(uint32_t polygon_index,
-    const clip_corner_t *corners, const int16_vec2_t *screen_points,
+    const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
     const int16_t *z_values, uint32_t count);
 static void _clip_corners_load(uint32_t polygon_index,
     clip_corner_t *corners);
-static uint32_t _clip_corners_cut(clip_corner_t *corners, uint32_t count,
-    clip_corner_t *buffer);
-static fix16_t _clip_distance(uint32_t plane, const fix16_vec3_t *point,
-    bool perspective, fix16_t guard);
+static uint32_t _clip_corners_cut(const clip_corner_t **corners,
+    clip_corner_t *made);
+static uint32_t _clip_plane_cut(const clip_corner_t * const *in,
+    uint32_t count, const fix16_t *distances, const clip_corner_t **out,
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored);
+static inline uint32_t _clip_guards_past(const clip_corner_t * const *corners,
+    uint32_t count, bool perspective, fix16_t guard, fix16_t *reaches);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
-    fix16_t t, clip_corner_t *out);
+    fix16_t t, clip_corner_t *out, bool colored);
+static inline void _clip_corner_colors_lerp(const clip_corner_t *a,
+    const clip_corner_t *b, fix16_t t, clip_corner_t *out);
+static inline uint16_t _clip_corner_entry(const clip_corner_t *corner);
 static void _clip_piece_emit(uint32_t polygon_index,
-    const clip_corner_t *corners, const int16_vec2_t *screen_points,
+    const clip_corner_t * const *corners, const int16_vec2_t *screen_points,
     const int16_t *z_values, const uint32_t *piece);
 
 static const int16_vec2_t *_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
@@ -886,6 +899,13 @@ _perspective_update(void)
         render->screen_distance *= 2;
     }
 
+    /* A point at w projects at d x / w, inside the guard while
+     * |x| <= (G / d) w: the slope G / d. Both ways have the same one, the
+     * points in view space having the mode's halved way halved
+     * (_view_matrix_calculate, #111) */
+    render->guard_slope = fix16_div(fix16_int32_from(CLIP_GUARD),
+        render->screen_distance);
+
     if (render->screen_distance < OFF_DISTANCE_MIN) {
         render->off_slope_x = 0;
         render->off_slope_y = 0;
@@ -906,6 +926,12 @@ _orthographic_update(void)
 
     render->ortho_size = fix16_div(render->display.ortho_dividend,
         render->ortho_scale);
+
+    /* A point projects at s x, inside the guard while |x| <= G / s: the
+     * distance G / s from the eye's axis (#145) */
+    render->guard_reach = (render->ortho_size > ORTHO_SIZE_UNGUARDED)
+        ? fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size)
+        : CLIP_GUARD_NONE;
 }
 
 static void
@@ -2114,11 +2140,13 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
 
+    const bool colored = render->pipeline->corners_colored;
+
     clip_corner_t left;
     clip_corner_t right;
 
-    _clip_corner_lerp(&corners[0], &corners[3], v, &left);
-    _clip_corner_lerp(&corners[1], &corners[2], v, &right);
+    _clip_corner_lerp(&corners[0], &corners[3], v, &left, colored);
+    _clip_corner_lerp(&corners[1], &corners[2], v, &right, colored);
 
     const fix16_t step = SUBDIVIDE_END / columns;
 
@@ -2128,7 +2156,7 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
 
         const fix16_t u = (i == columns) ? SUBDIVIDE_END : (i * step);
 
-        _clip_corner_lerp(&left, &right, u, &out->corner);
+        _clip_corner_lerp(&left, &right, u, &out->corner, colored);
 
         out->z_value = _depth_normalize(point->z);
 
@@ -2169,12 +2197,12 @@ _subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
     };
 
     /* Room for what a cut can leave of a piece */
-    clip_corner_t corners[CLIP_CORNERS_MAX];
+    const clip_corner_t *corners[CLIP_CORNERS_MAX];
     int16_vec2_t screen_points[CLIP_CORNERS_MAX];
     int16_t z_values[CLIP_CORNERS_MAX];
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        corners[k] = points[k]->corner;
+        corners[k] = &points[k]->corner;
         z_values[k] = points[k]->z_value;
     }
 
@@ -2190,8 +2218,10 @@ _subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
     }
 
     if (cut) {
+        clip_corner_t made[CLIP_MADE_MAX];
+
         const uint32_t count =
-            _clip_corners_project(corners, screen_points, z_values);
+            _clip_corners_project(corners, made, screen_points, z_values);
 
         _clip_fan_emit(polygon_index, corners, screen_points, z_values,
             count);
@@ -2214,14 +2244,18 @@ _pipeline_near_clip(uint32_t polygon_index)
     render_t * const render = __state.render;
     const pipeline_t * const pipeline = render->pipeline;
 
-    clip_corner_t corners[CLIP_CORNERS_MAX];
+    clip_corner_t face[POLYGON_CORNERS];
+    clip_corner_t made[CLIP_MADE_MAX];
+    const clip_corner_t *corners[CLIP_CORNERS_MAX] = {
+        &face[0], &face[1], &face[2], &face[3]
+    };
     int16_vec2_t screen_points[CLIP_CORNERS_MAX];
     int16_t z_values[CLIP_CORNERS_MAX];
 
-    _clip_corners_load(polygon_index, corners);
+    _clip_corners_load(polygon_index, face);
 
     const uint32_t count =
-        _clip_corners_project(corners, screen_points, z_values);
+        _clip_corners_project(corners, made, screen_points, z_values);
 
     /* Nothing is left: the face is entirely before the near plane, or past
      * a guard plane, so off screen */
@@ -2256,40 +2290,39 @@ _pipeline_near_clip(uint32_t polygon_index)
 
 /* The four corners of a face, or of a piece of one (#147), cut by the clip
  * planes, with their screen points and depths. Returns how many are left, 0
- * when none. The three have room for CLIP_CORNERS_MAX */
+ * when none, in corners: the ones given and, in made, the ones the cut makes.
+ * made has room for CLIP_MADE_MAX, and the others for CLIP_CORNERS_MAX */
 static uint32_t
-_clip_corners_project(clip_corner_t *corners, int16_vec2_t *screen_points,
-    int16_t *z_values)
+_clip_corners_project(const clip_corner_t **corners, clip_corner_t *made,
+    int16_vec2_t *screen_points, int16_t *z_values)
 {
     render_t * const render = __state.render;
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
 
-    clip_corner_t buffer[CLIP_CORNERS_MAX];
-
-    const uint32_t count = _clip_corners_cut(corners, POLYGON_CORNERS, buffer);
+    const uint32_t count = _clip_corners_cut(corners, made);
 
     for (uint32_t i = 0; i < count; i++) {
-        const fix16_vec3_t * const point = &corners[i].point;
+        const fix16_vec3_t * const point = &corners[i]->point;
+        const fix16_t z = point->z;
 
+        /* As _points_project projects a point, the depth worked out while the
+         * divider divides */
         if (perspective) {
-            /* As _points_project projects a point */
-            cpu_divu_fix16_set(render->screen_distance, point->z);
-
-            const fix16_t depth_value = cpu_divu_quotient_get();
-
-            screen_points[i].x = fix16_high_mul( depth_value, point->x);
-            screen_points[i].y = fix16_high_mul(-depth_value, point->y);
-        } else {
-            /* As __points_xform's orthographic camera projects a point */
-            screen_points[i].x = fix16_high_mul( render->ortho_size, point->x);
-            screen_points[i].y = fix16_high_mul(-render->ortho_size, point->y);
+            cpu_divu_fix16_set(render->screen_distance, z);
         }
 
         /* A corner the cut put on the near plane is at the first sort list,
          * (-z - near) / (far - near) = 0, which the fix16 rounding of the
          * depth scale can floor to -1 */
-        z_values[i] = max(_depth_normalize(point->z), 0);
+        z_values[i] = max(_depth_normalize(z), 0);
+
+        /* As __points_xform's orthographic camera projects a point */
+        const fix16_t scale =
+            perspective ? (fix16_t)cpu_divu_quotient_get() : render->ortho_size;
+
+        screen_points[i].x = fix16_high_mul( scale, point->x);
+        screen_points[i].y = fix16_high_mul(-scale, point->y);
     }
 
     return count;
@@ -2318,7 +2351,7 @@ _clip_backface_cull_test(const int16_vec2_t *screen_points, uint32_t count)
  * from corner 0, each two triangles of it; the last is a triangle that repeats
  * its last corner when the count is odd */
 static void
-_clip_fan_emit(uint32_t polygon_index, const clip_corner_t *corners,
+_clip_fan_emit(uint32_t polygon_index, const clip_corner_t * const *corners,
     const int16_vec2_t *screen_points, const int16_t *z_values,
     uint32_t count)
 {
@@ -2335,7 +2368,8 @@ _clip_fan_emit(uint32_t polygon_index, const clip_corner_t *corners,
 /* The corners of face polygon_index in view space, as _points_project
  * works them out, each with the colour libmic3d gives it: with lighting, its
  * vertex's light before the floor; without, the face's own Gouraud table
- * when its draw mode shades it */
+ * when its draw mode shades it. Otherwise nothing reads their channels, and
+ * they are left as they were (corners_colored) */
 static void
 _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
 {
@@ -2360,116 +2394,120 @@ _clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
         table = _gouraud_table_read(attribute->shading_slot);
     }
 
+    pipeline->corners_colored = lit || gouraud;
+
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
         const uint16_t index = pipeline->polygon.indices.p[k];
         const fix16_vec3_t * const point = &mesh->points[index];
 
-        corners[k].point.x = fix16_vec3_dot(m0, point) + view_matrix->translation.x;
-        corners[k].point.y = fix16_vec3_dot(m1, point) + view_matrix->translation.y;
-        corners[k].point.z = fix16_vec3_dot(m2, point) + view_matrix->translation.z;
+        corners[k].point.x =
+            fix16_vec3_inline_dot(m0, point) + view_matrix->translation.x;
+        corners[k].point.y =
+            fix16_vec3_inline_dot(m1, point) + view_matrix->translation.y;
+        corners[k].point.z =
+            fix16_vec3_inline_dot(m2, point) + view_matrix->translation.z;
 
         if (lit) {
             __light_vertex_channels(&mesh->normals[index], corners[k].channels);
         } else if (gouraud) {
-            const uint16_t color = table[k];
+            const uint32_t red = table[k];
+            const uint32_t green = red >> COLOR_CHANNEL_BITS;
+            const uint32_t blue = green >> COLOR_CHANNEL_BITS;
 
-            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-                corners[k].channels[c] = fix16_int32_from(
-                    (color >> (c * COLOR_CHANNEL_BITS)) & COLOR_CHANNEL_MASK);
-            }
-        } else {
-            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-                corners[k].channels[c] = 0;
-            }
+            corners[k].channels[0] = fix16_int32_from(red & COLOR_CHANNEL_MASK);
+            corners[k].channels[1] = fix16_int32_from(green & COLOR_CHANNEL_MASK);
+            corners[k].channels[2] = fix16_int32_from(blue & COLOR_CHANNEL_MASK);
         }
     }
 }
 
-/* Sutherland-Hodgman: the convex polygon of count corners is cut by each
- * clip plane in turn, keeping a corner inside it (distance >= 0) and making
- * one where an edge crosses it. Returns how many corners are left, 0 when
- * none, in corners; buffer holds the corners between planes */
+/* Sutherland-Hodgman: the polygon of the four corners is cut by each clip plane
+ * in turn, the near plane w >= near first, w = -z, keeping a corner inside it
+ * (distance >= 0) and making one, in made, where an edge crosses it. Returns
+ * how many corners are left, 0 when none, in corners. The guard planes are at
+ * |x| = guard w and |y| = guard w for the perspective camera, guard its slope
+ * G / d, and at |x| = guard and |y| = guard for the orthographic camera, guard
+ * its G / s (#145) */
 static uint32_t
-_clip_corners_cut(clip_corner_t *corners, uint32_t count,
-    clip_corner_t *buffer)
+_clip_corners_cut(const clip_corner_t **corners, clip_corner_t *made)
 {
-    render_t * const render = __state.render;
+    const render_t * const render = __state.render;
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+    const bool colored = render->pipeline->corners_colored;
+    const fix16_t near = render->near;
+    const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
 
-    uint32_t plane_count = CLIP_PLANE_COUNT;
-    fix16_t guard;
+    const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
 
-    if (perspective) {
-        /* A point at w projects at d x / w, inside the guard while
-         * |x| <= (G / d) w: guard is the slope G / d. Both ways have the same
-         * one, the points in view space having the mode's halved way halved
-         * (_view_matrix_calculate, #111) */
-        guard = fix16_div(fix16_int32_from(CLIP_GUARD),
-            render->screen_distance);
-    } else if (render->ortho_size > ORTHO_SIZE_UNGUARDED) {
-        /* A point projects at s x, inside the guard while |x| <= G / s:
-         * guard is the distance G / s from the eye's axis (#145) */
-        guard = fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size);
-    } else {
-        /* No point fix16 holds reaches the guard planes */
-        guard = 0;
-        plane_count = CLIP_PLANE_NEAR + 1;
+    const clip_corner_t *buffer[CLIP_CORNERS_MAX];
+    fix16_t distances[CLIP_CORNERS_MAX];
+
+    const clip_corner_t **in = corners;
+    const clip_corner_t **out = buffer;
+
+    uint32_t count = POLYGON_CORNERS;
+
+    /* Negative when any is */
+    fix16_t any;
+    any = 0;
+
+    for (uint32_t i = 0; i < POLYGON_CORNERS; i++) {
+        const fix16_t distance = -corners[i]->point.z - near;
+
+        distances[i] = distance;
+        any |= distance;
     }
 
-    clip_corner_t *in = corners;
-    clip_corner_t *out = buffer;
-
-    for (uint32_t plane = 0; plane < plane_count; plane++) {
-        fix16_t distances[CLIP_CORNERS_MAX];
-
-        /* Negative when any is */
-        fix16_t any;
-        any = 0;
-
-        for (uint32_t i = 0; i < count; i++) {
-            const fix16_t distance = _clip_distance(plane, &in[i].point,
-                perspective, guard);
-
-            distances[i] = distance;
-            any |= distance;
-        }
-
-        /* Nothing to cut: the corners stay where they are (#928) */
-        if (any >= 0) {
-            continue;
-        }
-
-        uint32_t out_count = 0;
-
-        for (uint32_t i = 0; i < count; i++) {
-            const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
-
-            const fix16_t dc = distances[i];
-            const fix16_t dn = distances[next];
-
-            if (dc >= 0) {
-                out[out_count] = in[i];
-                out_count++;
-            }
-
-            if ((dc >= 0) != (dn >= 0)) {
-                _clip_corner_lerp(&in[i], &in[next], fix16_div(dc, dc - dn),
-                    &out[out_count]);
-                out_count++;
-            }
-        }
-
-        count = out_count;
+    if (any < 0) {
+        count = _clip_plane_cut(in, count, distances, out, &made, made_end,
+            colored);
 
         if (count == 0) {
             return 0;
         }
 
-        clip_corner_t * const swap = in;
+        in = buffer;
+        out = corners;
+    }
 
-        in = out;
-        out = swap;
+    if (guard != CLIP_GUARD_NONE) {
+        fix16_t reaches[CLIP_CORNERS_MAX];
+
+        /* The corners a plane's cut makes are tested against the ones after
+         * it. A plane nothing is past leaves the corners as they are (#928) */
+        uint32_t past = _clip_guards_past(in, count, perspective, guard, reaches);
+
+        for (uint32_t plane = CLIP_GUARD_X_MAX; (plane != 0) && (past != 0);
+             plane >>= 1) {
+            if ((past & plane) == 0) {
+                continue;
+            }
+
+            const bool on_x = (plane & (CLIP_GUARD_X_MAX | CLIP_GUARD_X_MIN)) != 0;
+            const bool is_max = (plane & (CLIP_GUARD_X_MAX | CLIP_GUARD_Y_MAX)) != 0;
+
+            for (uint32_t i = 0; i < count; i++) {
+                const fix16_vec3_t * const point = &in[i]->point;
+                const fix16_t coord = on_x ? point->x : point->y;
+
+                distances[i] = is_max ? (reaches[i] - coord) : (reaches[i] + coord);
+            }
+
+            count = _clip_plane_cut(in, count, distances, out, &made, made_end,
+                colored);
+
+            if (count == 0) {
+                return 0;
+            }
+
+            const clip_corner_t ** const swap = in;
+
+            in = out;
+            out = swap;
+
+            past = _clip_guards_past(in, count, perspective, guard, reaches);
+        }
     }
 
     if (in != corners) {
@@ -2481,50 +2519,138 @@ _clip_corners_cut(clip_corner_t *corners, uint32_t count,
     return count;
 }
 
-/* A point's signed distance to a clip plane, >= 0 inside; w = -z. The guard
- * planes are at |x| = guard w and |y| = guard w for the perspective camera,
- * guard its slope G / d, and at |x| = guard and |y| = guard for the
- * orthographic camera, guard its G / s (#145) */
-static fix16_t
-_clip_distance(uint32_t plane, const fix16_vec3_t *point, bool perspective,
-    fix16_t guard)
+/* The guard planes a corner is past, CLIP_GUARD_*, and how far from the eye's
+ * axis they are at each corner */
+static inline uint32_t __always_inline
+_clip_guards_past(const clip_corner_t * const *corners, uint32_t count,
+    bool perspective, fix16_t guard, fix16_t *reaches)
 {
-    render_t * const render = __state.render;
+    uint32_t past = 0;
 
-    const fix16_t w = -point->z;
+    for (uint32_t i = 0; i < count; i++) {
+        const fix16_vec3_t * const point = &corners[i]->point;
 
-    if (plane == CLIP_PLANE_NEAR) {
-        return (w - render->near);
+        const uint32_t reach =
+            (uint32_t)(perspective ? fix16_mul(guard, -point->z) : guard);
+        const uint32_t x = point->x;
+        const uint32_t y = point->y;
+
+        reaches[i] = reach;
+
+        /* Each distance's sign */
+        uint32_t signs;
+        signs = (reach - x) >> 31;
+        signs = (signs << 1) | ((reach + x) >> 31);
+        signs = (signs << 1) | ((reach - y) >> 31);
+        signs = (signs << 1) | ((reach + y) >> 31);
+
+        past |= signs;
     }
 
-    const fix16_t reach = perspective ? fix16_mul(guard, w) : guard;
-
-    switch (plane) {
-    default:
-    case CLIP_PLANE_X_MAX:
-        return (reach - point->x);
-    case CLIP_PLANE_X_MIN:
-        return (reach + point->x);
-    case CLIP_PLANE_Y_MAX:
-        return (reach - point->y);
-    case CLIP_PLANE_Y_MIN:
-        return (reach + point->y);
-    }
+    return past;
 }
 
-/* The corner at t along the edge from a to b, its colour too */
+/* The count corners of in cut by one plane, each at its distance from it, >= 0
+ * inside: what is left goes to out, the corners made to *made, which moves past
+ * them. Returns how many are left, and 0, the face dropped, when made has no
+ * room for one more (CLIP_MADE_MAX) */
+static uint32_t
+_clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
+    const fix16_t *distances, const clip_corner_t **out, clip_corner_t **made,
+    const clip_corner_t *made_end, bool colored)
+{
+    clip_corner_t *corner = *made;
+    uint32_t out_count = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+
+        const fix16_t dc = distances[i];
+        const fix16_t dn = distances[next];
+
+        if (dc >= 0) {
+            out[out_count] = in[i];
+            out_count++;
+        }
+
+        /* An edge from one side to the other */
+        if ((dc ^ dn) < 0) {
+            if (corner == made_end) {
+                return 0;
+            }
+
+            const clip_corner_t * const a = in[i];
+            const clip_corner_t * const b = in[next];
+
+            /* The corner is at dc / (dc - dn) of the edge, which the divider
+             * works out meanwhile */
+            cpu_divu_fix16_set(dc, dc - dn);
+
+            const fix16_t x = b->point.x - a->point.x;
+            const fix16_t y = b->point.y - a->point.y;
+            const fix16_t z = b->point.z - a->point.z;
+
+            out[out_count] = corner;
+            out_count++;
+
+            const fix16_t t = cpu_divu_quotient_get();
+
+            corner->point.x = a->point.x + fix16_mul(t, x);
+            corner->point.y = a->point.y + fix16_mul(t, y);
+            corner->point.z = a->point.z + fix16_mul(t, z);
+
+            if (colored) {
+                _clip_corner_colors_lerp(a, b, t, corner);
+            }
+
+            corner++;
+        }
+    }
+
+    *made = corner;
+
+    return out_count;
+}
+
+/* The corner at t along the edge from a to b, its colour too when something
+ * reads it (corners_colored) */
 static void
 _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
-    clip_corner_t *out)
+    clip_corner_t *out, bool colored)
 {
     out->point.x = a->point.x + fix16_mul(t, b->point.x - a->point.x);
     out->point.y = a->point.y + fix16_mul(t, b->point.y - a->point.y);
     out->point.z = a->point.z + fix16_mul(t, b->point.z - a->point.z);
 
-    for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-        out->channels[c] =
-            a->channels[c] + fix16_mul(t, b->channels[c] - a->channels[c]);
+    if (colored) {
+        _clip_corner_colors_lerp(a, b, t, out);
     }
+}
+
+static inline void __always_inline
+_clip_corner_colors_lerp(const clip_corner_t *a, const clip_corner_t *b,
+    fix16_t t, clip_corner_t *out)
+{
+    out->channels[0] =
+        a->channels[0] + fix16_mul(t, b->channels[0] - a->channels[0]);
+    out->channels[1] =
+        a->channels[1] + fix16_mul(t, b->channels[1] - a->channels[1]);
+    out->channels[2] =
+        a->channels[2] + fix16_mul(t, b->channels[2] - a->channels[2]);
+}
+
+/* A corner's colour as a Gouraud table's entry. The cut of two channels in
+ * 0..31 is in 0..31, but for the rounding of fix16_mul, which can leave it a
+ * step below 0 */
+static inline uint16_t __always_inline
+_clip_corner_entry(const clip_corner_t *corner)
+{
+    const uint32_t red = max(fix16_int32_to(corner->channels[0]), 0);
+    const uint32_t green = max(fix16_int32_to(corner->channels[1]), 0);
+    const uint32_t blue = max(fix16_int32_to(corner->channels[2]), 0);
+
+    return (COLOR_MSB | red | (green << COLOR_CHANNEL_BITS) |
+        (blue << (2 * COLOR_CHANNEL_BITS)));
 }
 
 /* One quad of a cut face: corners piece[0..3] of what is left, with their
@@ -2532,7 +2658,7 @@ _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
  * after the near test: the far and off screen culls, the sort, the
  * orientation, its Gouraud table and its command table */
 static void
-_clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
+_clip_piece_emit(uint32_t polygon_index, const clip_corner_t * const *corners,
     const int16_vec2_t *screen_points, const int16_t *z_values,
     const uint32_t *piece)
 {
@@ -2602,21 +2728,7 @@ _clip_piece_emit(uint32_t polygon_index, const clip_corner_t *corners,
         for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
             /* The corner vertex k is of what is left, so the colours follow
              * the corners as they are turned */
-            const clip_corner_t * const corner = &corners[piece[k ^ turn]];
-
-            uint16_t entry = COLOR_MSB;
-
-            for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-                /* The cut of two channels in 0..31 is in 0..31, but for
-                 * the rounding of fix16_mul, which can leave it a step
-                 * below 0 */
-                const int32_t channel =
-                    max(fix16_int32_to(corner->channels[c]), 0);
-
-                entry |= channel << (c * COLOR_CHANNEL_BITS);
-            }
-
-            gst->colors[k].raw = entry;
+            gst->colors[k].raw = _clip_corner_entry(corners[piece[k ^ turn]]);
         }
 
         shading_slot = __light_shading_slot_calculate(gst_slot);

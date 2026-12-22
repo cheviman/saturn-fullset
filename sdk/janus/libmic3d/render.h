@@ -117,6 +117,9 @@ typedef struct pipeline {
      * the back face test would cull), read by one light's level (shade.c,
      * #580): only while a mesh is shaded and that rule is on */
     bool back_seen;
+    /* The corners being cut have a colour each: the lights' or the face's own
+     * Gouraud table's */
+    bool corners_colored;
 } __aligned(16) pipeline_t;
 
 typedef struct render {
@@ -144,6 +147,11 @@ typedef struct render {
          * OUTCODE_OFF, a unit in front of the eye: x's and y's (#928) */
         fix16_t off_slope_x;
         fix16_t off_slope_y;
+        /* The guard planes a cut face is cut by (render.c, CLIP_GUARD): the
+         * perspective camera's slope, and how far from the eye's axis the
+         * orthographic camera's are, CLIP_GUARD_NONE without them */
+        fix16_t guard_slope;
+        fix16_t guard_reach;
         fix16_t subdivide_distance;
         int32_t sort_scale;
         fix16_t depth_scale;
