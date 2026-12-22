@@ -6,9 +6,10 @@
  *                  record goes to VDP2 VRAM for sdk/tests/rdbs_cpu.py, and a page shows it for a photo. Built
  *                  with RDBS_CONTROL the disc never writes RAMCTL: every arm reads back Janus's, which the script
  *                  must fail on.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.2.1: the copy is compress's control_copy, the loop measured until now, #926; 0.2.0: the
+ *    Modified:     22-12-2026 (0.2.2: the wrap control times control_copy too, the loop its tolerance was measured
+ *                  with, #865, #926); 21-12-2026 (0.2.1: the copy is compress's control_copy, the loop measured until now, #926; 0.2.0: the
  *                  memcpy windows at SR mask 15, so the FRT's overflow handler never runs inside one, and the wrap
  *                  control that proves it, #865), 08-12-2026
  *    Author:       Sebastian Toyos
@@ -148,8 +149,8 @@ _memcpy_timed(uint8_t *dst, const uint8_t *src, volatile uint32_t *out)
 static void
 _control_wrap(uint8_t *dst, const uint8_t *src)
 {
-	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
-	(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+	control_copy(dst, src, COMPRESS_CTL_SIZE);
+	control_copy(dst, src, COMPRESS_CTL_SIZE);
 
 	uint32_t ticks[2] = { 0, 0 };
 
@@ -159,7 +160,7 @@ _control_wrap(uint8_t *dst, const uint8_t *src)
 
 		_quiet_begin(COMPRESS_CTL_MASK);
 		for (uint32_t k = 0; k < COMPRESS_CTL_COPIES; k++) {
-			(void)memcpy(dst, src, COMPRESS_CTL_SIZE);
+			control_copy(dst, src, COMPRESS_CTL_SIZE);
 		}
 		ticks[w] = _quiet_end();
 	}
@@ -178,9 +179,9 @@ _control_wrap(uint8_t *dst, const uint8_t *src)
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #if RDBS_CONTROL
-#define VERSION			"rdbs_cpu 0.2.1 CONTROL (#34 #865)"
+#define VERSION			"rdbs_cpu 0.2.2 CONTROL (#34 #865)"
 #else
-#define VERSION			"rdbs_cpu 0.2.1 (#34 #865)"
+#define VERSION			"rdbs_cpu 0.2.2 (#34 #865)"
 #endif
 #define X100			100
 

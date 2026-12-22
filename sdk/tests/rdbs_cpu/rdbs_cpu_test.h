@@ -2,9 +2,9 @@
  *    Name:         rdbs_cpu_test.h
  *    Description:  What the RDBS disc (#34's memcpy control into VDP2 VRAM) and sdk/tests/rdbs_cpu.py share: the
  *                  RAMCTL arms, the destinations, the reps and the record's layout in VDP2 VRAM.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.2.1: the wrap control's own tolerance, from the console; 0.2.0: the failures and the
+ *    Modified:     22-12-2026 (0.2.2: the tolerance under what the handler costs since #931); 21-12-2026 (0.2.1: the wrap control's own tolerance, from the console; 0.2.0: the failures and the
  *                  wrap control, #865), 08-12-2026 (the console's answer)
  *    Author:       Sebastian Toyos
  *
@@ -88,8 +88,9 @@
 // The wrap control's tolerance, in FRT ticks: this disc's own, not compress's 12. A wrap in the window costs it ticks
 // at mask 15 too, on the console as on the native: cpu_perf's stop with the overflow pending, not the handler. US
 // Model 2, 21-12-2026: 30 at mask 15 (12712 and 12742) and 53 at mask 14 (12713 and 12766); the native (d56cf4d7):
-// 21 and 37. 33 passes both at 15 and fails both at 14, 3 ticks over the console's pass and 4 under the native's
-// fail.
-#define RDBS_WRAP_TOLERANCE_TICKS	33
+// 21 and 37. Since #931 took an interrupt mask out of cpu_perf_count_get the native gives 9 and 32 (22-12-2026, emulator
+// 0433f25a). 30, the console's own pass, passes at 15 and fails at 14 in all four.
+//? The console hasn't run the disc since #931: its two figures are the library's of before, and should come down too.
+#define RDBS_WRAP_TOLERANCE_TICKS	30
 
 #endif /* RDBS_CPU_TEST_H */
