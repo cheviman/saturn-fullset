@@ -1680,8 +1680,9 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without them the link
   fails, ld naming them (`janus.x`'s low work RAM checks read all four, `cpu_ubc.c` the two ends). A program with
-  no stack of its own, which runs on the stacks of the program that loads it (libyaul-gdbstub), gives that
-  program's four (#321).
+  a script and specs of its own that links nothing of libjanus that reads them gives none: libyaul-gdbstub, which
+  runs on the stack of the program that loads it, has its own `__assert_func`, because libjanus's reports to the
+  screen and brings `cpu_dual.c` (#321).
 
 `tests/examples.py` ports libyaul-examples' netlink-template and overlay this way.
 [`tests/cxx_runtime.py`](tests/cxx_runtime.py) links its C++ program with a script of its own too, `janus.x`'s
@@ -1690,27 +1691,14 @@ text with its fragments, which must write what `janus.x`'s program writes (its d
 after `main returns` (#206).
 The check, [`tests/program_specs.py`](tests/program_specs.py), reads each map against its script, the
 thread-local blocks of a script of the program's own inside its `.bss`, and links a control without the two
-INCLUDEs, which must fail naming those symbols; with `--gdbstub` it also builds libyaul-gdbstub to its
-`gdbstub.bin`, with the stacks of its host, `--gdbstub-host`, libyaul-examples' gdb (#321). They are read from the
-host's build: the two tops from its Makefile (`IP_MASTER_STACK_ADDR`, `IP_SLAVE_STACK_ADDR`) and the sizes from the
-installed Janus's `saturn_add_disc` defaults, which its port takes. For that host it writes:
-
-```cmake
-saturn_add_program(gdbstub SOURCES gdbstub.c sh2.c helpers.c exceptions.sx
-	SPECS gdbstub.specs LINKER_SCRIPT gdbstub.x)
-target_link_options(gdbstub PRIVATE -Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___slave_stack=0x06001e00
-	-Wl,--defsym=___master_stack_end=0x06001e00 -Wl,--defsym=___slave_stack_end=0x06000e00)
-```
-
-It does not link yet: the stub's own specs and script lack picolibc, the thread-local fragments above and
-`.uncached`, and linked with them it outgrows the 8 KB of its `gdbstub.x` (#91 ports it). The check expects that
-failure and prints `fails: #91`, as long as ld names none of the four stack symbols; once the stub links it fails
-with `builds now` until the test stops expecting it. `--gdbstub-control` links the stub with no stack symbols, as
-before #321, which must fail naming all four:
+INCLUDEs, which must fail naming those symbols. With `--gdbstub` it also builds the gdb stub for the console (#91),
+the `janus` branch of [libyaul-gdbstub](https://github.com/cheviman/libyaul-gdbstub/tree/janus), with the branch's own
+`CMakeLists.txt`: `gdbstub.bin`, about 4 KB, must start with its script's version and fit, with its `.bss`, in the
+8 KB of its `gdbstub.x` (#321). `--gdbstub-control` links it without its own `__assert_func`, which must fail naming
+the four stack symbols:
 
 ```
-python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb
-python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-host <libyaul-examples>/gdb --gdbstub-control
+python3 sdk/tests/program_specs.py <installed Janus> --gdbstub <libyaul-gdbstub> --gdbstub-control
 ```
 
 A program ported from libyaul reads a digital pad as it did, with one difference by decision (#36): `held` is a

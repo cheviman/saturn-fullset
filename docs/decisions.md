@@ -7340,21 +7340,25 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     same wait holding the SMPC's interrupt, not measured; #423 changes that collection and was not tried. In the
     automatic mode a list synced inside the V blank completes at the VBLANK-OUT without the callback (19 for 20).
   - **Not measured:** the console, for all of it.
-- **#321, libyaul-gdbstub's stack symbols are its host's, read from the host's build (03-12-2026).** The stub has
-  no stack of its own (`gdbstub.x` places none in its 8 KB; it runs on the R15 of the program that loads it), and
-  the four symbols reach its link only through libjanus's `cpu_dual.c` (assert, `__reset`, the slave's restart).
-  - **Decided:** `program_specs.py --gdbstub` takes `--gdbstub-host`, the host's folder (libyaul-examples' gdb),
-    and reads the two tops from its Makefile and the sizes from the installed Janus's `saturn_add_disc` defaults,
-    which the host's port takes; nothing is written as a constant. A host Makefile with its slave at 0x06001C00
-    gave `___slave_stack=0x06001c00` and `___slave_stack_end=0x06000c00`.
-  - **The stub still doesn't link, and that is #91's (its port), not this check's:** the step expects the failure
-    and prints `fails: #91` while ld names none of the four; the day it links, it fails with `builds now`.
-  - **Measured, Windows, Janus of this tree installed into a copy of the toolchain, the fork at 84cfb4e:** the
-    check passes (`fails: #91`); ld still names `___end`, `___slave_tls`, `__init_tls`, `__set_tls`, `_memcpy` and
-    `_memset`, and `.uncached.function` overlaps `.header` at 0x202FE000. Control (`--gdbstub-control`, the stub with
-    no stack symbols): ld names all four. The previous `program_specs.py` (constants) fails the run at
-    `gdbstub.elf` (exit 1) on the same link.
-  - **Not measured:** Linux and macOS; the stub on the console (#91, the link).
+- **#321, libyaul-gdbstub builds on Janus and links none of its stack symbols (21-12-2026).** The stub has no stack of
+  its own (it runs on the R15 of the program that loads it), and the four symbols reached its link only through
+  libjanus's assert, whose report to the screen brings VDP2, `cpu_dual.c` and stdio. This replaces 03-12-2026's
+  decision, the four symbols read from the host's build (`--gdbstub-host`), which made ld name nothing of them and
+  still left a stub of about 37 KB for 8 KB.
+  - **Decided:** the port is the `janus` branch of cheviman/libyaul-gdbstub (11169af): its specs, script and
+    `CMakeLists.txt` are Janus's, with no `rebrand.py` step, and it has its own `__assert_func`, which masks the
+    interrupts and stops there: what failed may be the device, so it can't tell gdb. `program_specs.py --gdbstub`
+    builds that branch as it is.
+  - **Two errors #91 had read in the source, fixed on the branch:** the illegal slot handler was set on the CPU
+    address error's vector and replaced on the next line; and vector 12 was set to a bare `rte`, which took the stack
+    guard (#194) from the program. The stub never programs the UBC, so it leaves the vector alone.
+  - **Measured:** `program_specs.py --gdbstub --gdbstub-control` against an installed Janus of this tree on Windows and
+    Linux: `gdbstub.bin` is 3888 bytes, 6265 with its `.bss`, of 8192; without its own `__assert_func`, ld names the
+    four. In the native emulator, a program that loads the stub and gives it gdb's packets from an array: it reads the
+    registers, reads and writes a word, stops at a breakpoint and at the next instruction after a step, and the
+    function then gives its right result. An illegal slot instruction gives signal 4, where the stub before the fix
+    left it to Janus's crash screen, and vector 12 is kept, where it was changed.
+  - **Not measured:** gdb itself over a transport, and the console, both #91's; macOS.
 - **#433, the SDK builds under a generator with several configurations (Ninja Multi-Config, 03-12-2026).** libjanus
   and the libraries of its tree are compiled with each configuration's flags (Debug's, or Release's with `-DDEBUG`),
   so a Debug program must link a Debug libjanus. CMake put each configuration's archive in `janus/lib/<config>/`
