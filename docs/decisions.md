@@ -11622,6 +11622,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   candidates and the control are the base's line for line, and the change reaches nothing else, so the whole list isn't
   run again.
 
+### The placement refuses what the VDP2 wouldn't show; libsgl keeps placing it (#673, 22-12-2026)
+
+`vdp2_access_place` returns false, writing nothing, for a color count a screen's reduction doesn't allow (up to 1/2:
+16 or 256 colors; up to 1/4: 16; ST-058-R2 p. 129) and for a screen another's reduction hides (Table 5.2, p. 130:
+NBG0 up to 1/4, or up to 1/2 at 256 colors, hides NBG2; NBG1 NBG3). Refusing, not leaving the hidden screen's reads
+out: a placement that silently drops a screen asked for would answer "placed" for a screen that doesn't show.
+`access.h` gives both rules as functions of values (`vdp2_access_reduction_allows`, `vdp2_access_hidden_nbgs`). The
+steps (`vdp2_access_row_place` and the rest) don't check: libsgl places through them, as SGL places those screens, so
+it needs no exception. A reduction set on an NBG0 or NBG1 that isn't placed doesn't count (`//?`: whether the VDP2
+hides a screen for one that is off isn't known). **Measured** (`access_place.py`, host): of 3239 cases, the 3228 of
+slScrAutoDisp's records and 11 by hand, 585 are refused by a reduction; records only, 1936 were placed before. Its two
+new controls (Table 5.2 left out; p. 129's left out) place what must be refused.
+
 ### A program's first state is Janus's first_state_set and its description; slInitSystem is one with SGL's (#584, #484, 09-12-2026)
 
 - **What Janus gains** (`kernel/sys/first-state.h`, `first-state.c`, installed as `<sys/first-state.h>`):

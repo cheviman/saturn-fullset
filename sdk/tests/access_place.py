@@ -3,9 +3,10 @@
 Name:         access_place.py
 Description:  Janus's placement of the cycle patterns (vdp2/access.h, vdp2_access.c, #484, #616) on every case of
               slScrAutoDisp's records, each pattern checked against access.h's limits, with controls that break one
-Version:      0.1.2
+Version:      0.2.0
 Created:      09-12-2026
-Modified:     09-12-2026 (0.1.1: the base state is Janus's first-state-base.inc, #584's, at the join)
+Modified:     22-12-2026 (0.2.0: reductions the VDP2 wouldn't show have no pattern, #673)
+              09-12-2026 (0.1.1: the base state is Janus's first-state-base.inc, #584's, at the join)
               13-12-2026 (0.1.2: the comment on -mno-ms-bitfields, #742)
 Author:       Sebastian Toyos
 
@@ -13,17 +14,20 @@ Author:       Sebastian Toyos
 
 The cases: every line of spec/sgl/records/slScrAutoDisp.txt and slScrAutoDisp_banks.txt, the state slInitSystem
 leaves (Janus's first-state-base.inc since #584, as sgl_registers.py replays it) with the line's resolution and
-registers over it, and the line's argument as the screens; the same state twice is one case. The driver (access_place/
+registers over it, and the line's argument as the screens; the same state twice is one case. MANUAL's cases are added: one for each
+reduction and color count the VDP2 doesn't show (p. 129; Table 5.2, p. 130), and beside them ones it does. The driver (access_place/
 access_place_driver.c) sets TVMD, RAMCTL, CHCTLA, CHCTLB and ZMCTL in Janus's copy of the registers, calls
 vdp2_access_place and checks the pattern it writes against access.h's limits: the reads each screen needs (Tables
 3.2 and 3.3), the timings a character read may take after its pattern name read (Table 3.4), the timings the
-resolution has (Figure 3.3) and the registers the VDP2 reads (p. 33). What each case says of its screens is read here
+resolution has (Figure 3.3) and the registers the VDP2 reads (p. 33); a case the VDP2 wouldn't show as set must
+have no pattern. What each case says of its screens is read here
 from the registers by ST-058-R2's bits (4.5, Character Control Register; 5, Reduction Enable Register, p. 129; 3.1,
 RAM Control Register; 2.4, TV Screen Mode Register), not by Janus's code, which is what is checked. The include
 path is sdk/tests/vdp2's host stubs and sdk/tests/mm's sys/cdefs.h, then Janus's VDP folder, as vdp2_test builds.
 
 The controls: copies of vdp2_access.c with Table 3.4 left out, with eight timings at every resolution, with the
-reduction bit for 1/2 winning over the one for 1/4, and with CYCB0L and CYCB1L swapped must each break a limit;
+reduction bit for 1/2 winning over the one for 1/4, with CYCB0L and CYCB1L swapped, with Table 5.2 left out (a
+hidden screen is placed) and with p. 129's color counts left out must each break a limit;
 the copy itself, run as a control would be, must pass. The exit code is 0 when everything passes.
 """
 
@@ -72,6 +76,28 @@ CONTROLS = [
 	 "screen->reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
 	 "screen->reduction = half ? VDP2_ACCESS_REDUCTION_HALF : (quarter ? VDP2_ACCESS_REDUCTION_QUARTER :"),
 	("CYCB0L and CYCB1L swapped", "{ CYCA0L, CYCA1L, CYCB0L, CYCB1L }", "{ CYCA0L, CYCA1L, CYCB1L, CYCB0L }"),
+	("Table 5.2 left out: a hidden screen is placed",
+	 "hidden |= vdp2_access_hidden_nbgs(nbg, screen->chcn, screen->reduction);", "hidden |= 0;"),
+	("p. 129's color counts left out",
+	 "if (!vdp2_access_reduction_allows(screen->chcn, screen->reduction)) {",
+	 "if (!vdp2_access_reduction_allows(VDP2_ACCESS_CHCN_16, screen->reduction)) {"),
+]
+
+# MANUAL's cases, NBG0's and NBG1's settings and the screens asked, at 320 dots with no split VRAM: (what, CHCTLA,
+# ZMCTL, screens). NBG0's color count is CHCTLA bits 6 to 4, NBG1's bits 13 and 12; ZMCTL's bit 0 is NBG0 up to 1/2,
+# bit 1 up to 1/4, bits 8 and 9 NBG1's.
+MANUAL = [
+	("NBG0 16 colors 1/4, NBG2 hidden", 0x0000, 0x0002, 0x5),
+	("NBG0 256 colors 1/2, NBG2 hidden", 0x0010, 0x0001, 0x5),
+	("NBG0 16 colors 1/2 beside NBG2", 0x0000, 0x0001, 0x5),
+	("NBG0 16 colors 1/4 beside NBG1", 0x0000, 0x0002, 0x3),
+	("NBG1 16 colors 1/4, NBG3 hidden", 0x0000, 0x0200, 0xA),
+	("NBG1 256 colors 1/2, NBG3 hidden", 0x1000, 0x0100, 0xA),
+	("NBG1 16 colors 1/2 beside NBG3", 0x0000, 0x0100, 0xA),
+	("NBG0 256 colors 1/4", 0x0010, 0x0002, 0x1),
+	("NBG0 2048 colors 1/2", 0x0020, 0x0001, 0x1),
+	("NBG1 256 colors 1/4", 0x1000, 0x0200, 0x2),
+	("NBG0 256 colors 1/2 alone", 0x0010, 0x0001, 0x1),
 ]
 
 
@@ -123,6 +149,8 @@ def cases():
 			state = tuple(words[regs[r] >> 1] for r in ("TVMD", "RAMCTL", "CHCTLA", "CHCTLB", "ZMCTL"))
 			state += (int(call.group(1), 16),)
 			seen.setdefault(state, f"records/{name}.txt:{number}")
+	for what, chctla, zmctl, arg in MANUAL:
+		seen.setdefault((base[regs["TVMD"] >> 1] & ~TVMD_HRESO, 0, chctla, 0, zmctl, arg), f"manual: {what}")
 	return [(where,) + state for state, where in seen.items()], lines
 
 
@@ -174,16 +202,16 @@ def main():
 	folder = tempfile.mkdtemp(prefix="access-place-")
 	try:
 		code, out = run(args.cc, folder, os.path.join(JANUS_VDP, "vdp2_access.c"), header)
-		summary = re.search(r"^CASES (\d+) PLACED (\d+) NONE (\d+) (\d+) BAD (\d+)$", out, re.M)
+		summary = re.search(r"^CASES (\d+) PLACED (\d+) NONE (\d+) (\d+) (\d+) BAD (\d+)$", out, re.M)
 		if code != 0 or not summary:
 			print(out.rstrip())
 			print(f"FAIL the placement: exit {code}")
 			bad += 1
 		else:
-			n, placed, by_count, by_table, _ = summary.groups()
+			n, placed, by_count, by_table, by_reduction, _ = summary.groups()
 			print(f"ok   the placement: {lines} lines of the records, {n} distinct cases; {placed} patterns within "
 				f"access.h's limits; {by_count} without a pattern by their reads' count or a reserved color count, "
-				f"{by_table} by Table 3.4, none written")
+				f"{by_table} by Table 3.4, {by_reduction} by a reduction (p. 129, Table 5.2), none written")
 		text = open(os.path.join(JANUS_VDP, "vdp2_access.c"), encoding="utf-8").read()
 		for name, old, new in [("the copy itself", "", "")] + CONTROLS:
 			if old and text.count(old) != 1:

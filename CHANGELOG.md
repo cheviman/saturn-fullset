@@ -188,6 +188,10 @@ with the last release's and fails on one that isn't.
   most, and a third with `.where = CPU_JOB_SLAVE` waited for the master's next `cpu_jobs_*` call with the slave idle. A
   job the master may run too still goes to the slave only while it holds fewer than two, so one posted later for the
   slave alone can run before it.
+- **libjanus: `vdp2_access_place` refuses what the VDP2 wouldn't show** (#673). It returns false, writing nothing,
+  for a color count a screen's reduction doesn't allow (ST-058-R2 p. 129) and for NBG2 or NBG3 when NBG0's or
+  NBG1's reduction hides it (Table 5.2, p. 130); before, it placed them. `vdp2_access_reduction_allows()` and
+  `vdp2_access_hidden_nbgs()` give the rules.
 
 ### Fixed
 

@@ -3,9 +3,10 @@
  *    Description:  Janus's placement of the cycle patterns (vdp2_access_place, #616) on every case of slScrAutoDisp's
  *                  records, each pattern checked against vdp2/access.h's limits; built and run by
  *                  sdk/tests/access_place.py, which writes the cases (access_place_cases.h)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     22-12-2026 (0.2.0: no pattern for a color count a reduction doesn't allow or a hidden screen, #673);
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Each case sets TVMD, RAMCTL, CHCTLA, CHCTLB and ZMCTL in Janus's copy of the registers, the eight cycle pattern
@@ -21,7 +22,9 @@
  *      (Table 3.3), counted over the registers the VDP2 reads;
  *    - each character read of a cell screen in a timing Table 3.4 allows after one of its screen's pattern name reads.
  *
- *    A case without a pattern must leave the cycle pattern registers as they were. It prints a line for each limit a
+ *    A case whose screens the VDP2 wouldn't show as set, a color count their reduction doesn't allow (p. 129) or a
+ *    screen another's reduction hides (Table 5.2, p. 130), read here apart from access.h's functions, must have no
+ *    pattern. A case without a pattern must leave the cycle pattern registers as they were. It prints a line for each limit a
  *    pattern breaks ("BAD"), then how many cases were placed and how many have no pattern, by why.
  */
 
@@ -46,7 +49,8 @@
 #define WORDS_PER_HALF	2	/* a register's L and U words */
 #define NONE_BY_COUNT	1
 #define NONE_BY_TABLE	2
-#define NONE_KINDS	3
+#define NONE_BY_REDUCTION	3
+#define NONE_KINDS	4
 
 typedef struct {
 	bool on;
@@ -192,11 +196,40 @@ check(const access_case_t *c, uint8_t codes[VDP2_ACCESS_HALVES][VDP2_ACCESS_TIMI
 	}
 }
 
-/* Why a case has no pattern: a reserved color count or more reads than timings in a VRAM (1), or none in the
- * timings Table 3.4 leaves (2). */
+/* Whether the VDP2 wouldn't show a case's screens as set: the reductions' color counts (p. 129: up to 1/2, 16 or
+ * 256 colors; up to 1/4, 16) and Table 5.2's hidden screens (p. 130: NBG0 up to 1/4, or 1/2 at 256 colors, hides
+ * NBG2; NBG1 NBG3). */
+static bool
+refused(const access_case_t *c)
+{
+	for (uint32_t nbg = 0; nbg < VDP2_ACCESS_NBG_COUNT; nbg++) {
+		const ref_screen_t * const s = &c->screen[nbg];
+
+		if (!s->on || (s->reduction == VDP2_ACCESS_REDUCTION_NONE)) {
+			continue;
+		}
+		if ((s->chcn != VDP2_ACCESS_CHCN_16) &&
+		    ((s->reduction == VDP2_ACCESS_REDUCTION_QUARTER) || (s->chcn != VDP2_ACCESS_CHCN_256))) {
+			return true;
+		}
+		/* Only NBG0 and NBG1 have a reduction: NBG0 takes NBG2, NBG1 NBG3. */
+		if (((s->reduction == VDP2_ACCESS_REDUCTION_QUARTER) || (s->chcn == VDP2_ACCESS_CHCN_256)) &&
+		    c->screen[nbg + 2].on) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Why a case has no pattern: a reserved color count or more reads than timings in a VRAM (1), none in the timings
+ * Table 3.4 leaves (2), or screens the VDP2 wouldn't show (3). */
 static uint32_t
 why_none(const access_case_t *c)
 {
+	if (refused(c)) {
+		return NONE_BY_REDUCTION;
+	}
 	for (uint32_t v = 0; v < VDP2_ACCESS_VRAM_COUNT; v++) {
 		const uint32_t first = (v == VDP2_ACCESS_VRAM_A) ? VDP2_ACCESS_FIRST_NBG_A : VDP2_ACCESS_FIRST_NBG_B;
 		uint32_t reads = 0;
@@ -254,6 +287,9 @@ main(void)
 		}
 
 		placed++;
+		if (refused(c)) {
+			report(c, "a pattern for screens the VDP2 wouldn't show as set", 0, 0);
+		}
 		for (uint32_t w = 0; w < CYC_WORDS; w++) {
 			const uint16_t word = vdp2_regs_word_get(cyc[w]);
 
@@ -267,8 +303,9 @@ main(void)
 		check(c, codes);
 	}
 
-	printf("CASES %lu PLACED %lu NONE %lu %lu BAD %lu\n", (unsigned long)count, (unsigned long)placed,
-	    (unsigned long)none[NONE_BY_COUNT], (unsigned long)none[NONE_BY_TABLE], (unsigned long)bad);
+	printf("CASES %lu PLACED %lu NONE %lu %lu %lu BAD %lu\n", (unsigned long)count, (unsigned long)placed,
+	    (unsigned long)none[NONE_BY_COUNT], (unsigned long)none[NONE_BY_TABLE],
+	    (unsigned long)none[NONE_BY_REDUCTION], (unsigned long)bad);
 
 	return (bad == 0) ? 0 : 1;
 }
