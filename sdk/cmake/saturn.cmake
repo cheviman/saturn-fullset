@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.21.0
+# Version:      0.22.0
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     21-12-2026 (0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -133,19 +133,19 @@
 #   saturn_add_overlay(<program> <NAME>
 #   	SOURCES <files>...)               # C or assembly; before saturn_add_disc or saturn_add_program (#905)
 #
-# An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay
-# of the program shares: <mm/overlay.h>'s overlay_load("NAME") reads it, and one is in the region at a time. NAME is
-# 1-8 of A-Z, 0-9 and _ (the disc's file names, ISO 9660 level 1), 255 overlays a program at most; the program then
-# takes OVERLAY_REGION HIGH|LOW <size>, the region's bytes (a multiple of 4), which the link places: HIGH after the
-# program, the heap after it; LOW after the program's sections in low work RAM, lwram_malloc's heap after it. An
-# overlay's sources compile as the program's do, with what the program target has. All of them are linked with the
-# program, at the region, in one link: an overlay calls the resident code and reads its data as any code does, and the
-# link stops when one is bigger than the region or refers to another overlay (NOCROSSREFS). The program's binary leaves
-# them out, and each one is written as <NAME>.OVL, its header with the program's build id and a CRC-8 of the rest
-# (kernel/mm/overlay_file.h), which saturn_add_disc puts in the disc's root (saturn_add_program leaves them in
-# <name>.overlays/). C++ is refused: its inline functions and templates are COMDAT groups, of which ld keeps one copy,
-# and the overlay's could be the one the resident code's calls go to. OVERLAY_REGION links the program with its own
-# copy of janus.x, so it doesn't go with LINKER_SCRIPT or SPECS.
+# An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay of
+# the program shares: <mm/overlay.h>'s overlay_load("NAME") reads it, or overlay_load_start() while the program goes on
+# (#908), and one is in the region at a time. NAME is 1-8 of A-Z, 0-9 and _ (the disc's file names, ISO 9660 level 1),
+# 255 overlays a program at most; the program then takes OVERLAY_REGION HIGH|LOW <size>, the region's bytes (a multiple
+# of 4), which the link places: HIGH after the program, the heap after it; LOW after the program's sections in low work
+# RAM, lwram_malloc's heap after it. An overlay's sources compile as the program's do, with what the program target
+# has. All of them are linked with the program, at the region, in one link: an overlay calls the resident code and
+# reads its data as any code does, and the link stops when one is bigger than the region or refers to another overlay
+# (NOCROSSREFS). The program's binary leaves them out, and each one is written as <NAME>.OVL, its header with the
+# program's build id and a CRC-8 of the rest (kernel/mm/overlay_file.h), which saturn_add_disc puts in the disc's root
+# (saturn_add_program leaves them in <name>.overlays/). C++ is refused: its inline functions and templates are COMDAT
+# groups, of which ld keeps one copy, and the overlay's could be the one the resident code's calls go to.
+# OVERLAY_REGION links the program with its own copy of janus.x, so it doesn't go with LINKER_SCRIPT or SPECS.
 #
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
@@ -629,7 +629,8 @@ function(_saturn_program caller name)
 			message(FATAL_ERROR "${caller}(${name}): overlays place their region in janus.x's copy: a program with its own "
 				"LINKER_SCRIPT or SPECS has no copy of janus.x to place them in")
 		endif()
-		# The table overlay_load() reads (overlay.h): each overlay's name, file and size, the link's symbol.
+		# The table overlay_load() reads (overlay.h): each overlay's name, file and size, the link's symbol. And a word
+		# for each, where overlay.c keeps its file's first sector once it has found it (#908).
 		string(CONCAT _table
 			"/* Written by saturn.cmake for ${name}: its overlays, the table overlay_load() reads (#905). */\n\n"
 			"#include <stdint.h>\n\n#include <mm/overlay.h>\n\n")
@@ -641,7 +642,8 @@ function(_saturn_program caller name)
 			string(APPEND _table "\t{ \"${_ovl}\", \"${_ovl}.OVL\", __janus_overlay_${_ovl}_size },\n")
 		endforeach()
 		list(LENGTH _overlays _count)
-		string(APPEND _table "};\n\nconst uint32_t __janus_overlay_count = ${_count};\n")
+		string(APPEND _table "};\n\nconst uint32_t __janus_overlay_count = ${_count};\n"
+			"\nfad_t __janus_overlay_fads[${_count}];\n")
 		set(_table_file "${CMAKE_CURRENT_BINARY_DIR}/${name}.overlays.c")
 		file(CONFIGURE OUTPUT "${_table_file}" CONTENT "${_table}" @ONLY NEWLINE_STYLE UNIX)
 		list(APPEND arg_SOURCES "${_table_file}")

@@ -19,6 +19,13 @@ may still change between them, and each change is listed here. A stable interfac
   started, as before. A read under way is set aside for one of a higher priority at the end of its range, or after the
   sector being taken if the other has `cut` set, and goes on later from where it was. A program that sets neither has
   its reads as they were. `cd_read_t` and `cd_read_stats_t` are longer (`before`, `aside`, `held`, `behind`).
+- **libjanus: an overlay loaded while the program goes on** (`mm/overlay.h`, #908). `overlay_load_start(name,
+  priority)` queues the overlay's file with `cd_read`, and `overlay_load_poll()`, once a frame, gives `OVERLAY_BUSY`
+  until it ends, then 0 or `overlay_load()`'s errors, with the file's CRC taken a few KB a call. `overlay_files_find()`
+  finds every overlay's file once, so no load reads the disc's folders afterwards. `overlay_load()` gives every CD
+  error as a negative value, as its header said: a refused command and a sector that never came were above 0. A program
+  with overlays is linked again with this release's `saturn.cmake`, which writes the array the files' places are kept
+  in.
 - **libjanus: `cd_block_bytes_read()`** (#911). Reads `length` bytes from `offset` bytes past a FAD with one Play:
   the whole sectors go straight into the caller's buffer, and only a partial first sector and the last one through
   a one-sector buffer the caller gives, which holds the last sector afterwards. With a read hook (#17) set, the hook

@@ -80,8 +80,10 @@ console's logo hides is #915's run.
   converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
 - **Code per mode goes in overlays** (#905, sdk/README.md's "Code overlays"): `saturn_add_overlay(<program> <NAME>
   SOURCES ...)` before the program and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")`
-  from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking (in the background, `//?` #908). An overlay is
-  read when it is loaded, not at boot. The resident core is what the first screen and every mode share.
+  from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking. `overlay_load_start("<NAME>", priority)` and
+  `overlay_load_poll()` once a frame read it while the program draws (#908), after `overlay_files_find()` at its start;
+  no overlay's code may run meanwhile. An overlay is read when it is loaded, not at boot. The resident core is what the
+  first screen and every mode share.
 - **Low work RAM's sections are read before `main()`**: a program with `LOW_WORK_RAM` sections has `LWRAM.BIN`, which
   libjanus reads with one `cd_block_sectors_read()` before the constructors (`kernel/mm/lwram_image.c`, #502). What
   goes there delays the first screen by its read; put there what the game needs, not what a later mode does.

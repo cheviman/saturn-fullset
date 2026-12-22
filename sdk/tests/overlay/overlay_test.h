@@ -1,11 +1,11 @@
 /**
  *    Name:         overlay_test.h
- *    Description:  What the overlay test's resident code and its three overlays share (#905): each overlay's
- *                  constants, which the resident code computes the expected results from, and the resident function
- *                  every overlay calls.
- *    Version:      0.1.0
+ *    Description:  What the overlay test's resident code and its overlays share (#905): each overlay's constants,
+ *                  which the resident code computes the expected results from, and the resident function every overlay
+ *                  calls.
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.2.0: DELTA, #908); 21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -24,6 +24,11 @@
 #define OVERLAY_TEST_GAMMA_TABLE	{ 0xC1C1C1C1UL, 0xC2C2C2C2UL, 0xC3C3C3C3UL, 0xC4C4C4C4UL }
 #define OVERLAY_TEST_GAMMA_COUNT	0x0300UL
 
+// DELTA, overlay_background's alone: 16384 words, each its own, so its file is 33 sectors.
+#define OVERLAY_TEST_DELTA_WORDS	16384UL
+#define OVERLAY_TEST_DELTA_WORD(i)	((uint32_t)(i) * 0x9E3779B1UL + 0x0BADF00DUL)
+#define OVERLAY_TEST_DELTA_COUNT	0x0400UL
+
 // The resident code's, which every overlay calls: an overlay's call into the program.
 extern uint32_t overlay_test_mix(uint32_t a, uint32_t b);
 
@@ -32,5 +37,7 @@ extern uint32_t overlay_test_mix(uint32_t a, uint32_t b);
 extern uint32_t alpha_run(uint32_t x);
 extern uint32_t beta_run(uint32_t x);
 extern uint32_t gamma_run(uint32_t x);
+// DELTA's: the sum of its whole table where the others' have one word of theirs.
+extern uint32_t delta_run(uint32_t x);
 
 #endif /* OVERLAY_TEST_H */

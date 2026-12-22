@@ -4011,8 +4011,20 @@ the rest, its size and the program's build id (ld's `--build-id=sha1`).
 In C, `#include <mm/overlay.h>`, and `overlay_load("NAME")` reads the file into the region and returns 0, or an error:
 `OVERLAY_ERROR_UNKNOWN` (no overlay of that name), `OVERLAY_ERROR_SIZE`, `OVERLAY_ERROR_HEADER`, `OVERLAY_ERROR_BUILD`
 (the file is another build's: a stale disc), `OVERLAY_ERROR_CRC`, or the CD's own error. After an error no overlay is
-loaded. `overlay_loaded()` gives the loaded overlay's name, or NULL. The load blocks until the file is read; one in
-the background, with `cd_read` (#715), is #908.
+loaded. `overlay_loaded()` gives the loaded overlay's name, or NULL. The load blocks until the file is read. It may be
+called with reads of the program's own queued (`cd_read_start()`, `<cd-block/read.h>`): they stop for it and go on.
+
+`overlay_load_start("NAME", priority)` loads one while the program goes on (#908): it queues the file's read with
+`cd_read` and returns `OVERLAY_BUSY`, or 0 when the overlay is in the region already. `overlay_load_poll()`, once a
+frame beside the program's `cd_read_update()` and `cd_read_idle()`, gives `OVERLAY_BUSY` until the load ends, then 0 or
+one of `overlay_load()`'s errors; it takes the file's CRC behind the read, 6 KB a call at most. From the start until
+that 0 the region holds no overlay: `overlay_loaded()` gives NULL, and no overlay's code may be called or be running,
+on either CPU. A load begun meanwhile, by either call, drops the one under way. While a sound plays from the disc
+(`codec/stream.h`) the start gives `OVERLAY_ERROR_STREAM`, as `cd_read` can't share its drive; `overlay_load()` can.
+
+The first load of each overlay looks for its file in the disc's root, which is blocking whichever call makes it. A
+program that loads in the background calls `overlay_files_find()` once, at its start or on a loading screen: it finds
+them all, and no load looks for one afterwards.
 
 Loading the overlay that is already in the region reads nothing, so its data keeps what the calls before left; loading
 it again after another one reads it from the disc again, so its data and zeroed data are the file's again, as at its
@@ -4035,6 +4047,24 @@ if (overlay_load("ALPHA") == 0) {
 }
 ```
 
+The same behind a screen that moves, with `overlay_files_find()` called before:
+
+```c
+int alpha = overlay_load_start("ALPHA", CD_READ_PRIORITY_NORMAL);
+
+while (alpha == OVERLAY_BUSY) {
+	cd_read_update();
+	loading_draw();
+	alpha = overlay_load_poll();
+	vdp1_sync();
+	cd_read_idle();
+	vdp1_sync_wait();
+}
+if (alpha == 0) {
+	alpha_run(1);
+}
+```
+
 The check, [`tests/overlay`](tests/overlay), driven by `overlay.py`: three overlays loaded in turn, each calling back
 into the resident code, on a disc with the region in low work RAM and the same program with it in high work RAM; each
 function's result is what the program computes from the overlays' tables, ALPHA loaded again gives its first result
@@ -4044,6 +4074,14 @@ must not link, and a disc with each `.OVL` damaged in its own way (ALPHA's index
 id) must have each load refused with its own error. On the native (saturn-chevoz 9c0e5bd, US BIOS 1.01a, 21-12-2026)
 all of it holds, in Release and in Debug with `CRASH_SYMBOLS`; the damaged disc is the intact one's control: its four
 loads give -770, -772, -771 and -770 (`OVERLAY_ERROR_HEADER`, `_CRC`, `_BUILD`, `_HEADER`).
+
+overlay_background (#908) is the same program with each load made by `overlay_load_start()` and its frames counted
+until `overlay_load_poll()` ends it: the same loads and checks, and no field lost in any. Then DELTA, 64 KB: its load
+takes 11 frames at least, each in its field, with `overlay_loaded()` NULL in all of them. The control is the same load
+by `overlay_load()`, which must lose fields. A load in the background dropped by a blocking one must write nothing
+more, and a blocking one in the middle of a read of the program's own must leave that read right. Its disc damaged as
+overlay's must have the same loads refused with the same errors. `//?` Written and compiled on 21-12-2026, not run
+yet, on the native or on the console.
 
 ```
 python3 sdk/tests/overlay.py build/sdk
@@ -4069,6 +4107,20 @@ The console's run sheet (#905):
 6. The same with overlay_high: the same lines but the addresses (`addr_*`, `heap_after_region`), which are in high
 	work RAM.
 7. The photos go to #905.
+
+The console's run sheet (#908), after the same build:
+
+1. Copy `overlay_background.cue` and `overlay_background.iso` from `<folder>/build` into a folder of their own on the
+	SAROO's SD card, and start it from the menu, on a US Model 2.
+2. The back screen is blue while it runs. The first sixteen checks show only if one fails, so the page starts with the
+	loads. Photograph it when the back screen is green or red.
+3. What it should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0`, `load ALPHA 0` twice and `load DELTA 0`; then
+	`loaded_delta`, `delta_1 PASS AF83B9BE`, a `time DELTA` line, `delta_frames`, `delta_none`, `block_fields`,
+	`dropped PASS 41FB3C5C`, `own_read` and `overlay: end`, every check `PASS`.
+4. `time DELTA` has the frames the load took, the fields that went by meanwhile, which must be as many, and the longest
+	a frame's `cd_read_update()` and poll took, in microseconds: the CRC's cost on the console, which nobody has
+	measured. `block_fields`' value is the fields the same load takes with the program stopped.
+5. The photo goes to #908.
 
 ### Saving
 

@@ -366,7 +366,8 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 /// as it was.
 ///
 /// @param read The read: its fad, offset, length, buffer, done, work, priority and cut set, the rest Janus's. It stays
-/// the program's to keep, untouched, until it has ended.
+/// the program's to keep, untouched, until it has ended and the next cd_read_update() has told it: until then it is in
+/// Janus's lists by its next, a cancelled one too. One started again before that has its own members set one by one.
 ///
 /// ### Example
 /// @code{.c}

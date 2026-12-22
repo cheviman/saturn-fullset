@@ -1,10 +1,12 @@
 /**
  *    Name:         overlay.h
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
- *                  one region of memory, each a file of the disc that overlay_load() reads into the region.
- *    Version:      0.1.0
+ *                  one region of memory, each a file of the disc that overlay_load() reads into the region, or
+ *                  overlay_load_start() while the program goes on (#908).
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -12,11 +14,14 @@
 #define _JANUS_KERNEL_MM_OVERLAY_H_
 
 /// @file
-/// @brief Code overlays: overlay_load() reads one of the program's overlays from the disc into the overlays' region.
+/// @brief Code overlays: overlay_load() reads one of the program's overlays from the disc into the overlays' region, and
+/// overlay_load_start() does it in the background.
 
 #include <stdint.h>
 
 #include <sys/cdefs.h>
+
+#include <cd-block/read.h>
 
 __BEGIN_DECLS
 
@@ -37,6 +42,20 @@ __BEGIN_DECLS
 // starts as the file has it at every load (its .bss as zeros), so nothing an overlay writes in its own data outlives
 // the next load of another one; what has to, lives in the resident part.
 //
+// The program may go on while an overlay is read (#908): overlay_load_start("<NAME>", priority) queues its read with
+// cd_read (cd-block/read.h), and overlay_load_poll(), called once a frame beside the program's cd_read_update() and
+// cd_read_idle(), says whether it has ended, and how. The region is the overlays' one region, so from the start on it
+// holds none: overlay_loaded() gives NULL and no overlay's code may be called or be running, on either CPU, until the
+// poll gives 0. A load begun meanwhile, by either call, drops the one under way. The poll also takes the file's CRC, a
+// few KB a call, behind the read. What isn't in the background is finding the file: the first load of each overlay
+// looks for it on the disc, some sectors read one at a time with the program waiting, so a program that can't stop
+// calls overlay_files_find() once, at its start or on a loading screen. The files' places are kept from then on: a
+// program that has the disc changed for another finds its overlays refused by their build id, not read.
+//
+// overlay_load() may be called while the program's own reads are queued (cd_read_start()) or a sound plays from the disc
+// (codec/stream.h): it reads with cd_block_sectors_read(), which they give the drive up to and then go on
+// (cd_block_read_hook_set(), cd-block.h).
+//
 // An overlay has no constructors (C++'s static objects, __attribute__((constructor))): nothing would run them at the
 // load, and the build stops a link that has them, as it stops thread-local variables and cache-through data in an
 // overlay. Its sources are C or assembly: C++'s inline functions and templates are COMDAT groups, which ld may keep
@@ -56,6 +75,14 @@ __BEGIN_DECLS
 #define OVERLAY_ERROR_BUILD		(-0x303)
 /// @brief The file read doesn't match its own CRC: it was damaged on the disc or on the way.
 #define OVERLAY_ERROR_CRC		(-0x304)
+/// @brief overlay_load_start()'s: a sound plays from the disc (codec/stream.h), whose drive no background read takes.
+#define OVERLAY_ERROR_STREAM		(-0x305)
+/// @brief overlay_load_start()'s: the FRT, which the background reads go by, doesn't count the CPU's clock.
+#define OVERLAY_ERROR_STATE		(-0x306)
+
+/// @brief The load in the background is under way: what overlay_load_start() gives for one it has begun, and
+/// overlay_load_poll() until it ends. The one value above 0.
+#define OVERLAY_BUSY			1
 
 /// @brief An overlay of the program's, as the build lists them (saturn.cmake writes the table, `<program>.overlays.c`).
 typedef struct overlay_entry {
@@ -68,12 +95,15 @@ typedef struct overlay_entry {
 } overlay_entry_t;
 
 /// @brief Reads one of the program's overlays from the disc into the overlays' region, and checks it.
-/// @chip CD block, reading the file's sectors through cd_block_sectors_read().
-/// @details Finds `<name>.OVL` in the disc's root, refuses a file whose size isn't the overlay's, reads it whole into
-/// the region, then checks its header (magic, version, index, size), the link's build id against the program's own
-/// and the CRC-8 of the rest, and purges the calling CPU's cache. An overlay already in the region is not read again:
-/// its data keeps what the program wrote in it. Any error leaves the region holding no overlay (overlay_loaded()
-/// gives NULL), whatever was read into it. Starts the CD block when nothing has (as open() does).
+/// @chip CD block, reading the file's sectors through cd_block_sectors_read(), which the program's background reads
+/// (cd-block/read.h) and a sound from the disc stop for.
+/// @details Finds `<name>.OVL` in the disc's root (the first time only: overlay_files_find()), refuses a file whose
+/// size isn't the overlay's, reads it whole into the region, then checks its header (magic, version, index, size), the
+/// link's build id against the program's own and the CRC-8 of the rest, and purges the calling CPU's cache. A load in
+/// the background (overlay_load_start()) is dropped for it, one of the same overlay too. An overlay already in the
+/// region is not read again: its data keeps what the program wrote in it. Any error but OVERLAY_ERROR_UNKNOWN, which
+/// changes nothing, leaves the region holding no overlay (overlay_loaded() gives NULL), whatever was read into it.
+/// Starts the CD block when nothing has (as open() does).
 /// @param name The overlay's name, as saturn_add_overlay gave it ("TITLE"), not its file's.
 /// @return 0 when the overlay is in the region; OVERLAY_ERROR_UNKNOWN, OVERLAY_ERROR_SIZE, OVERLAY_ERROR_HEADER,
 ///  OVERLAY_ERROR_BUILD or OVERLAY_ERROR_CRC; a negative errno of cdfs_path_find() (-ENOENT when the file isn't
@@ -90,9 +120,79 @@ typedef struct overlay_entry {
 /// @endcode
 extern int overlay_load(const char *name);
 
+/// @brief Finds every overlay's file on the disc, so no load looks for one afterwards.
+/// @chip CD block: some sectors for each file (the volume's descriptors and the root's records), read one at a time by
+/// cdfs_path_find(), with the program waiting.
+/// @details For a program that will load an overlay in the background while it draws: called once before, at its start
+/// or on a loading screen, it leaves overlay_load_start() nothing to wait for. A program that doesn't call it has each
+/// overlay's file found by its first load. Starts the CD block when nothing has, as overlay_load() does.
+/// @return 0 when every file is on the disc with its overlay's size; else the first one's error: OVERLAY_ERROR_SIZE, a
+///  negative errno of cdfs_path_find(), or a negative CD block status.
+///
+/// ### Example
+/// @code{.c}
+/// // Before the first screen moves.
+/// if (overlay_files_find() != 0) {
+/// 	// The disc isn't this program's, or can't be read.
+/// }
+/// @endcode
+extern int overlay_files_find(void);
+
+/// @brief Starts reading one of the program's overlays into the overlays' region while the program goes on.
+/// @chip CD block and the master's FRT and DMAC, as cd_read_start() (cd-block/read.h) uses them.
+/// @details Queues the read of `<name>.OVL` with cd_read and returns; overlay_load_poll() ends the load. The region
+/// holds no overlay from here on. The program calls cd_read_update() once a frame, and cd_read_idle() if it has an
+/// idle, as for any read of its own. A load of the same overlay already under way goes on; one of another is dropped
+/// for this one. The master's, as cd_read's calls.
+/// @param name The overlay's name, as saturn_add_overlay gave it.
+/// @param priority The read's place among the program's others: CD_READ_PRIORITY_NORMAL, or another (cd_read_t).
+/// @return OVERLAY_BUSY when the load is under way; 0 when the overlay is in the region already, which is then not read;
+///  or an error: OVERLAY_ERROR_UNKNOWN, which changes nothing, OVERLAY_ERROR_STREAM, OVERLAY_ERROR_STATE, or one of
+///  overlay_files_find()'s if the file hadn't been found before.
+///
+/// ### Example
+/// @code{.c}
+/// extern void race_run(void);
+///
+/// // The race's code read behind a loading screen that moves.
+/// int race = overlay_load_start("RACE", CD_READ_PRIORITY_NORMAL);
+///
+/// while (race == OVERLAY_BUSY) {
+/// 	cd_read_update();
+/// 	loading_draw();
+/// 	race = overlay_load_poll();
+/// 	vdp1_sync();
+/// 	cd_read_idle();
+/// 	vdp1_sync_wait();
+/// }
+/// if (race == 0) {
+/// 	race_run();
+/// }
+/// @endcode
+extern int overlay_load_start(const char *name, int8_t priority);
+
+/// @brief Whether the load overlay_load_start() began has ended, and how.
+/// @chip none: it takes the CRC-8 of the bytes that have come, 6 KB of them a call at most, and once they are all in
+/// checks the header and purges the calling CPU's cache.
+/// @details Called once a frame until it gives something else than OVERLAY_BUSY. The checks are overlay_load()'s, and so
+/// is what an error leaves: no overlay in the region.
+/// @return OVERLAY_BUSY while the load is under way; 0 once the overlay is in the region; OVERLAY_ERROR_HEADER,
+///  OVERLAY_ERROR_BUILD or OVERLAY_ERROR_CRC; or a negative CD block status, CD_BLOCK_ERROR_TIMEOUT among them. With no
+///  load under way, how the last one ended, overlay_load()'s too, and 0 before the first.
+///
+/// ### Example
+/// @code{.c}
+/// const int ended = overlay_load_poll();
+/// if (ended < 0) {
+/// 	// OVERLAY_ERROR_CRC: the file was damaged on the way. Once more, or a screen that says so.
+/// 	(void)overlay_load_start("RACE", CD_READ_PRIORITY_NORMAL);
+/// }
+/// @endcode
+extern int overlay_load_poll(void);
+
 /// @brief The overlay in the region.
-/// @return The name of the overlay the last overlay_load() put in the region, or NULL when there is none: before the
-///  first load, and after a load that failed.
+/// @return The name of the overlay the last load put in the region, or NULL when there is none: before the first load,
+///  while one is under way in the background, and after one that failed.
 ///
 /// ### Example
 /// @code{.c}

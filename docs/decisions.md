@@ -13211,7 +13211,39 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   link, with saturn.cmake's message and ld's. The control: the same disc with ALPHA's index, a byte of BETA's code and
   a byte of GAMMA's build id changed, whose loads give -770, -772, -771 and -770 (header, CRC, build id, header).
 - `//?` **Not measured:** the console (#905's run sheet: US Model 2, SAROO); a load's time, which is the CD's
-  (`cd_block_sectors_read`); a load in the background, with `cd_read` (#715, merged since): #908.
+  (`cd_block_sectors_read`). A load in the background, with `cd_read`, is the entry below (#908).
+
+### An overlay loaded in the background: started, polled once a frame, checked behind the read (#908, 21-12-2026)
+
+- **The question:** `overlay_load()` stops the program until the file is read and checked. #908 asks for the same load
+  through `cd_read`, with the frames going on. The OutRunners port had a reader of its own for its overlays, in the
+  belief that `overlay_load()` commanded the CD block across its background reads.
+- **What was already so:** it didn't. `overlay_load()` reads with `cd_block_sector_read()` and
+  `cd_block_sectors_read()`, which go through the read hook `cd_read` sets while a read is queued: that read stops, the
+  blocking one is made, and it goes on. overlay.h says it now and the test has it (`own_read`), so the blocking form
+  stays as it was and needs no second path over `cd_read`.
+- **Decided:**
+  - **Three calls.** `overlay_load_start(name, priority)`, `overlay_load_poll()` and `overlay_files_find()`. One load at
+    a time, as there is one region, so a poll takes no handle. The program's own `cd_read_update()` and
+    `cd_read_idle()` move the read: the poll doesn't call them, since a second update in a frame would shorten the
+    window #940 measures by them.
+  - **The region is empty from the start on.** `overlay_loaded()` gives NULL until the poll gives 0, after a failed load
+    too. A load begun meanwhile, blocking or not, takes the read back with `cd_read_cancel()`, after which nothing of
+    it is written.
+  - **The CRC in pieces, behind the read.** 9.47 cycles a byte on the native (cd_load's BENCH, 01-12-2026) make 36 ms
+    for 100 KB, two frames lost at the end of a load that lost none. A poll takes three sectors at most, 2.2 ms, as
+    many as `cd_read` takes between two updates by default; a program that sets more has the CRC some frames behind.
+    The header, the build id and the cache's purge are at the end, in `overlay_load()`'s order and with its errors.
+  - **The files are found once.** `cdfs_path_find()` reads the volume's descriptors and the root a sector at a time,
+    blocking, at every call. The FADs are kept in an array saturn.cmake writes beside the table, of the program's own
+    count. A disc changed for another is still refused, by the build id.
+  - **Errors are negative.** Of what the CD block's calls give, a refused command (0xFF) and a sector whose data never
+    came (0xAA) are above 0. `overlay_load()` gave them as they came, against its own documentation; with
+    `OVERLAY_BUSY`, 1, a program has to be able to tell an error by its sign. Every form gives them negative now.
+- **The test:** `sdk/tests/overlay`'s program built once more, as overlay_background, with every load through the new
+  calls and DELTA, 64 KB. Its own control is DELTA loaded by `overlay_load()`, whose lost fields the count must see.
+- `//?` **Not measured:** all of it was compiled, not run, in the session that wrote it: the native (`overlay.py`) and
+  the console (#908's run sheet in sdk/README.md), with the CRC's cost there.
 
 ### read() takes a call's sectors with one Play; picolibc's fread reaches it 512 bytes at a time (#911, 21-12-2026)
 
