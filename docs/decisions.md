@@ -13773,6 +13773,9 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Measured in CI** (run 50986302665, the branch with main in it): the Windows and Linux packages pass, both projects
   of `janus new` and the two demos, whose `A.BIN` is the tree's. On Windows, 10.7 s to unpack and 5 s for each
   project from `janus new` to its disc.
+- **Measured on a PC** (22-12-2026, that run's packages, BIOS 1.01a (U)): `clean_check.py` passes on Windows and in WSL
+  with `janus check`, and from the archive to `janus new --2d`'s sprite checked takes 36 s and 29 s, with other work
+  on the machine. The macOS package has not run `janus check` with a BIOS.
 
 ## Hardware on the bench
 

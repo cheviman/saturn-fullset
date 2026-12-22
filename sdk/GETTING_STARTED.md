@@ -207,19 +207,19 @@ Apple silicon Mac has not run this page.
 
 ### From the package to a sprite (#20)
 
-Steps 2 to 4 with `janus new mygame --2d`, one after the other in one session, CMake and Ninja already there, on
-21-12-2026 (Ryzen 9 5900XT, shared with other work). The packages were made for this from the work tree, not by CI:
-the toolchains, an installed Janus and the emulator, at the published ones' size (188 MB the zip, 116 MB the tar.xz).
-`janus check`'s PASS is the sprite on the screen.
+Steps 2 to 4 with `janus new mygame --2d`, one after the other in one session, with CI's packages of 309924ce
+(run 50986302665), on 22-12-2026 (Ryzen 9 5900XT, shared with other work). The PATH was the package's `bin/` and the
+system's folders, and the CMake and Ninja that ran were the package's. `janus check`'s PASS is the sprite on the screen.
 
 | platform | unpack | `janus new --2d` | configure | build | `janus check` PASS | in all |
 | --- | --- | --- | --- | --- | --- | --- |
-| Windows 11 Pro (PowerShell 5.1) | 4 s | 0.3 s | 9 s | 14 s | 16 s | 43 s |
-| Ubuntu in WSL | 12 s | 0.03 s | 1 s | 7 s | 24 s | 44 s |
+| Windows 11 Pro (PowerShell 5.1) | 9 s | 0.6 s | 8 s | 8 s | 11 s | 36 s |
+| Ubuntu in WSL | 13 s | 0.01 s | 0.4 s | 4 s | 12 s | 29 s |
 
-On Windows the page said `Expand-Archive`, which took 118 of that path's 168 s. `tar`, which Windows 10 and 11 have,
-took 2.4, 4.1, 8.3 and 12.9 s on the same zip and leaves the same files. The download and step 1 are not in these
-times: they are the connection's, and the clean machines below took about ten minutes in step 1.
+On Windows the page said `Expand-Archive`, which took 118 s on a zip of this size (21-12-2026). `tar`, which Windows
+10 and 11 have, took 2.4, 4.1, 8.3 and 12.9 s on the same zip and leaves the same files. The download is not in these
+times: it is the connection's. The clean machines below, with 0.1.0's packages, took about ten minutes in step 1 to
+install CMake and Ninja.
 
 ### From a clean machine (#740)
 
