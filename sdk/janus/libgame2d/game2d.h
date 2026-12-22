@@ -323,7 +323,7 @@ extern void clearBackground(Color color);
  * where the frame's registers are committed.
  *
  * Cost: GAME_HEIGHT colours written into VRAM in the blank each frame, and worked out in endFrame when they aren't
- * the frame before's, about 5,100 cycles (measured apart from cost.py, #929).
+ * the frame before's, about 6,300 cycles (measured apart from cost.py, #929).
  *
  * ### Example
  * @code{.c}
