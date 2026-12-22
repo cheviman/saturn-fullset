@@ -6475,8 +6475,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - **While a sound plays from the disc** (`bcl_lz4_decompress_service`, a call each 2,048 bytes) `sdk/tests/cd_load`'s
     BIG.BIN takes 11.0% more into high work RAM (15.33 to 17.01 c/B) and 2.0% more into VDP1 VRAM, 4 reps, every sign
     the same (#34's figures for the reference's were 2.6% and 0.6%, of a slower decoder); LOAD has no underrun and no
-    silent block. The service check is a comparison with the output it is due at: comparing what was written since the
-    last one against the step cost 21% and 4.7%.
+    silent block, and with `fs_load` unpacking without the service it still runs out once (5 silent blocks), so ours
+    doesn't make the service needless. The service check is a comparison with the output it is due at: comparing what
+    was written since the last one against the step cost 21% and 4.7%.
   - A program that loads with `fs_load()` no longer carries LZ4's two decoders and tables: `sdk/tests/fs_load`'s binary
     goes from 123,760 to 123,344 bytes.
   - **The load on the console's drive, computed, not measured**: 21-12's read of A.BIN as LZ4 (271.6 ms, 47,050 bytes)
