@@ -2089,7 +2089,7 @@ Each channel is decoded on its own, as many slices at a time as the program want
 starts from nothing, so a sound can be streamed, entered or looped at any frame.
 
 The tests measure what a Saturn can decode, on the native emulator until a console's run, and leave the discs for one
-with `--build-only`. [`audio_codecs.py`](tests/audio_codecs.py) runs QOA on the SH-2 (assembly and C) and on the
+with `--build-only`; `--setting` keeps a disc to the settings named (`--disc vorbis --setting V236`). [`audio_codecs.py`](tests/audio_codecs.py) runs QOA on the SH-2 (assembly and C) and on the
 68000, Vorbis (Tremor) and FLAC (dr_flac), each at lower and lower settings, checks every sample against the host's
 decoder, and prints CPU, RAM and quality; without `--music` it makes its own sound, and real music gives the figures
 that matter. [`video.py`](tests/video.py) runs H.264 baseline (h264bsd) the same way, every frame checked against
