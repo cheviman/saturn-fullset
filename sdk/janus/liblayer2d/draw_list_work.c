@@ -3,7 +3,8 @@
  *    Description:  draw_list in the program's memory (#579): the implementation of draw_list_work.h
  *    Version:      0.3.1
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.3.1: the sort without a shift by a count, and none for one command, #929);
+ *    Modified:     21-12-2026 (0.3.1: the sort without a shift by a count, and only the passes the keys need; the near
+ *                  limit worked out when the distance changes, #929);
  *                  14-12-2026 (0.3.0: draw_list_work_window_tables_get, #509);
  *                  10-12-2026 (0.2.1: a table's words without a shift by a count, in one copy of the loop, #624;
  *                  0.2.0: draw_list_work.h's 0.2.0, #579)
@@ -36,7 +37,6 @@
 
 // The key sorted a byte at a time.
 #define _SORT_BUCKETS	256
-#define _SORT_PASSES	2
 #define _SORT_BITS	8
 
 // draw_list_work_words_write kept as one function: the send calls it for the head, the clear and END, and inlined at
@@ -72,6 +72,8 @@ static struct {
 	const draw_list_work_t *work;
 	const int32_t *distance;
 	uint32_t shift;
+	int32_t near_distance;		// the distance near comes from
+	int32_t near;
 	uint32_t half;			// the one this frame builds in
 	uintptr_t half_base;		// its first byte
 	// From draw_list_work_t's sizes at each frame's first call: the SH-2 has no divide instruction (its DIVU unit or
@@ -209,6 +211,8 @@ draw_list_work_init(const draw_list_work_t *work)
 	_work.work = work;
 	_work.distance = &_distance_none;
 	_work.shift = 0;
+	_work.near = 0;
+	_work.near_distance = 0;
 	_work.half = 0;
 	_work.open = false;
 	_work.transfers = 0;
@@ -228,6 +232,9 @@ draw_list_work_near_set(const int32_t *distance, uint32_t shift)
 	}
 	_work.distance = distance;
 	_work.shift = shift;
+	// 0 by any shift is 0: the near limit is worked out again unless the distance is that.
+	_work.near_distance = 0;
+	_work.near = 0;
 
 	return true;
 }
@@ -241,7 +248,15 @@ draw_list_work_near_shift_set(uint32_t shift)
 int32_t
 draw_list_work_near_get(void)
 {
-	return *_work.distance >> _work.shift;
+	const int32_t distance = *_work.distance;
+
+	// Every command taken asks for it, and a shift by a count read at run time is libgcc's loop (#929).
+	if (distance != _work.near_distance) {
+		_work.near_distance = distance;
+		_work.near = distance >> _work.shift;
+	}
+
+	return _work.near;
 }
 
 int64_t
@@ -386,55 +401,76 @@ draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t key)
 // _ENTRY_NONE twice in a longword.
 #define _PAIR_NONE	(((uint32_t)(uint16_t)_ENTRY_NONE << _LONG_UPPER_SHIFT) | (uint16_t)_ENTRY_NONE)
 
+// One of _sort's passes, over the order from entry number first on: by the keys' lower bits (pass 0) or their upper ones.
+// Expanded in each, so that the shift is a constant: by a count read at run time it was libgcc's __lshrsi3 for every
+// entry of every pass, as #624's (#929). differ gets, in the first pass, the bits that aren't the same in every key.
+static inline int16_t __attribute__((always_inline))
+_sort_pass(int16_t first, uint32_t pass, uint32_t *differ)
+{
+	uint32_t some = 0;
+	uint32_t all = UINT32_MAX;
+
+	for (uint32_t k = 0; k < (_SORT_BUCKETS / 2); k++) {
+		_sort_heads.pairs[k] = _PAIR_NONE;
+	}
+	for (int16_t number = first; number != _ENTRY_NONE;) {
+		uint16_t * const entry = _entry(number);
+		const int16_t next = (int16_t)entry[DRAW_LIST_WORK_LINK_WORD];
+		const uint32_t key = entry[DRAW_LIST_WORK_KEY_WORD];
+		const uint32_t bucket = (pass == 0) ? (key & (_SORT_BUCKETS - 1)) : (key >> _SORT_BITS);
+
+		if (pass == 0) {
+			some |= key;
+			all &= key;
+		}
+		entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)_ENTRY_NONE;
+		if (_sort_heads.numbers[bucket] == _ENTRY_NONE) {
+			_sort_heads.numbers[bucket] = number;
+		} else {
+			*_entry_link(_sort_tails[bucket]) = number;
+		}
+		_sort_tails[bucket] = number;
+		number = next;
+	}
+
+	first = _ENTRY_NONE;
+	int16_t last = _ENTRY_NONE;
+
+	for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {
+		const int16_t head = _sort_heads.numbers[k - 1];
+
+		if (head == _ENTRY_NONE) {
+			continue;
+		}
+		if (first == _ENTRY_NONE) {
+			first = head;
+		} else {
+			*_entry_link(last) = head;
+		}
+		last = _sort_tails[k - 1];
+	}
+	*differ = some ^ all;
+
+	return first;
+}
+
 // A window's order from the greatest key to the least, equal keys in the order they were linked.
 static int16_t
 _sort(uint32_t slot)
 {
 	int16_t first = _work.work->slots[slot].first;
+	uint32_t differ;
 
 	// None or one is in order (#929).
 	if ((first == _ENTRY_NONE) || (first == _work.work->slots[slot].last)) {
 		return first;
 	}
 
-	for (uint32_t pass = 0; pass < _SORT_PASSES; pass++) {
-		for (uint32_t k = 0; k < (_SORT_BUCKETS / 2); k++) {
-			_sort_heads.pairs[k] = _PAIR_NONE;
-		}
-		for (int16_t number = first; number != _ENTRY_NONE;) {
-			uint16_t * const entry = _entry(number);
-			const int16_t next = (int16_t)entry[DRAW_LIST_WORK_LINK_WORD];
-			const uint32_t key = entry[DRAW_LIST_WORK_KEY_WORD];
-			// Each pass's shift a constant: by a count read at run time it was libgcc's __lshrsi3 for every
-			// entry of every pass, as #624's (#929).
-			const uint32_t bucket = (pass == 0) ? (key & (_SORT_BUCKETS - 1)) : (key >> _SORT_BITS);
-
-			entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)_ENTRY_NONE;
-			if (_sort_heads.numbers[bucket] == _ENTRY_NONE) {
-				_sort_heads.numbers[bucket] = number;
-			} else {
-				*_entry_link(_sort_tails[bucket]) = number;
-			}
-			_sort_tails[bucket] = number;
-			number = next;
-		}
-
-		first = _ENTRY_NONE;
-		int16_t last = _ENTRY_NONE;
-
-		for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {
-			const int16_t head = _sort_heads.numbers[k - 1];
-
-			if (head == _ENTRY_NONE) {
-				continue;
-			}
-			if (first == _ENTRY_NONE) {
-				first = head;
-			} else {
-				*_entry_link(last) = head;
-			}
-			last = _sort_tails[k - 1];
-		}
+	first = _sort_pass(first, 0, &differ);
+	// The same upper bits in every key, as a flat game's near depths have: the second pass would link them all again in
+	// the order they are in (#929).
+	if ((differ >> _SORT_BITS) != 0) {
+		first = _sort_pass(first, 1, &differ);
 	}
 
 	return first;

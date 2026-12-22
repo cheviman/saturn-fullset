@@ -9,7 +9,8 @@ Description:  liblayer2d's draw_list_work (#579), each of its options on the PC:
               out from the options, line by line.
 Version:      0.1.2
 Created:      08-12-2026
-Modified:     21-12-2026 (0.1.2: the transfers' controls follow their two rules' functions, #929),
+Modified:     21-12-2026 (0.1.2: keys of more than 8 bits; the transfers' controls follow their two rules'
+              functions, #929),
               10-12-2026 (0.1.1: the head words control follows the loop that shifts the mask, #624)
 Author:       Sebastian Toyos
 
@@ -121,6 +122,26 @@ RUNS = {
 		"close 2 32767 32767",
 		"send",
 		"words 9 4369",
+	],
+	# Keys of more than 8 bits, which the sort takes in two passes: the lower bits' order is the other way from the
+	# upper ones'. Then a frame whose keys share their upper bits, which needs the first pass alone (#929).
+	"depths": [
+		"init 1440 2 36 15 480 30 100 2 0 31 4 0 0 0 320 224 0 -1",
+		"near 0 0",
+		("take", 0x01020000, FULL),
+		("take", 0x02010000, FULL),
+		("take", 0x00030000, FULL),
+		("take", 0x02000000, FULL),
+		("take", 0x01020000, FULL),	# the same key as the first: after it
+		("take", 0x7F000000, FULL),
+		"close 1 32767",
+		"send",
+		("take", 0x03050000, FULL),
+		("take", 0x03010000, FULL),
+		("take", 0x03090000, FULL),
+		("take", 0x03010000, FULL),
+		"close 1 32767",
+		"send",
 	],
 	# 10 entries of 40 bytes a half, 13 words sent, 3 transfers, 4 commands and one window.
 	"limits": [
@@ -263,7 +284,9 @@ CONTROLS = [
 		"_work.first_table = DRAW_LIST_WORK_HEAD_TABLE + 2 + ("),
 	("entry words kept", "\tcommand[DRAW_LIST_WORK_KEY_WORD] = key;\n",
 		"\tcommand[DRAW_LIST_WORK_KEY_WORD] = key;\n\tcommand[1] = 0;\n"),
-	("near shift", "return *_work.distance >> _work.shift;", "return *_work.distance >> 1;"),
+	("near shift", "_work.near = distance >> _work.shift;", "_work.near = distance >> 1;"),
+	("near kept past a new shift", "	_work.near_distance = 0;\n	_work.near = 0;\n", ""),
+	("one pass for keys whose upper bits differ", "if ((differ >> _SORT_BITS) != 0) {", "if (differ == 0) {"),
 	("near distance kept", "return draw_list_work_near_set(_work.distance, shift);",
 		"return draw_list_work_near_set(&_distance_none, shift);"),
 	("command limit", "return count <= (_work.work->command_limit - _work.commands);",
