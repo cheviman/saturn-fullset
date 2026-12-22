@@ -7,16 +7,18 @@ Description:  The VDP1 commit disc's script (#906): runs sdk/tests/vdp1_commit's
               method, #604). It checks:
               - vdp1_commit (vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)): every change comes in its commit's blank,
                 or in the first after the draw ends when that is later, one change a pass, and Janus's late count is
-                the passes whose list still drew at the commit;
+                the passes whose list still drew at the commit. A commit asked for in the render callback comes after
+                the pads' read, which can be too late for the blank's erase (#977): its change comes in the blank after
+                then, and is one more late;
               - vdp1_commit_drawn, the control (Janus's default, VDP1_SYNC_CHANGE_DRAWN): every change comes in the
                 first blank after the draw ends, the known answer, and so the D1 and D2 passes' change comes before
                 their commit, which the check of the other disc must catch;
               - on both, that each pass is what it says: a short list ends in its sync's field, a late one after its
                 commit's V-blank-in, a commit asked for k fields after the sync comes k + 1 after it, and one asked
                 for in the render callback comes in the blank that called it.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     22-12-2026 (#977: the late changes judged a pass, and the callback's commit a blank later when it's late)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_commit.py build/sdk/tests/vdp1_commit [--disc commit|drawn] [emulator options]
@@ -91,15 +93,15 @@ def check_disc(run, build, out, disc, change, d, types):
 		fails.append("the mark saw %d changes for %d passes" % (changes, passes))
 
 	print("%s: %s" % (disc, "VDP1_SYNC_CHANGE_COMMIT" if change else "VDP1_SYNC_CHANGE_DRAWN, the control"))
-	print("pass type  commit  end  change  (fields from the sync)")
-	late_passes = 0
+	print("pass type  commit  end  change late  (fields from the sync)")
+	late_passes = want_late = 0
 	for p in range(passes):
 		base = d["CM_W_PASS"] + d["CM_PASS_WORDS"] * p
 		w = words[base:base + d["CM_PASS_WORDS"]]
 		kind = w[d["CM_P_TYPE"]]
 		name, delay, list_kind, ask = types[kind]
 		sync, commit, end = w[d["CM_P_SYNC"]], w[d["CM_P_COMMIT"]], w[d["CM_P_END"]]
-		got, count = w[d["CM_P_CHANGE"]], w[d["CM_P_CHANGES"]]
+		got, count, waited = w[d["CM_P_CHANGE"]], w[d["CM_P_CHANGES"]], w[d["CM_P_LATE"]]
 		notes = []
 		if kind != p % len(types):
 			notes.append("type %d, not %d" % (kind, p % len(types)))
@@ -119,6 +121,13 @@ def check_disc(run, build, out, disc, change, d, types):
 			if end > commit:
 				late_passes += 1
 			want = max(commit, end) if change else end
+			want_waited = 1 if change and end > commit else 0
+			if change and ask == "CM_ASK_CALLBACK" and waited:
+				# Too late for its own blank's erase: the next blank, once (#977)
+				want, want_waited = want + 1, 1
+			want_late += want_waited
+			if waited != want_waited:
+				notes.append("%d late changes, not %d" % (waited, want_waited))
 			if got == none:
 				notes.append("no change")
 			elif got != want:
@@ -131,10 +140,9 @@ def check_disc(run, build, out, disc, change, d, types):
 		if none not in (commit, got) and got < commit:
 			# The page judges every disc by the commit, so the control's early rows read NO there
 			shown += " (before its commit: NO on the page)"
-		print("%4d %-5s %6s %4s %7s  %s" % (p, name, field(commit, sync, d), field(end, sync, d), field(got, sync, d),
-			shown))
+		print("%4d %-5s %6s %4s %7s %4d  %s" % (p, name, field(commit, sync, d), field(end, sync, d),
+			field(got, sync, d), waited, shown))
 		fails += ["pass %d %s: %s" % (p, name, n) for n in notes]
-	want_late = late_passes if change else 0
 	print("late changes: %d (Janus's count), %d passes whose list still drew at the commit" % (late, late_passes))
 	if late != want_late:
 		fails.append("Janus counted %d late changes, not %d" % (late, want_late))
@@ -191,7 +199,8 @@ def main(argv=None):
 		print("vdp1_commit: FAIL: " + line)
 	if failures:
 		return 1
-	print("vdp1_commit: passed (every change with its commit or the first after its draw ends; the control caught)")
+	print("vdp1_commit: passed (every change with its commit or the first after its draw ends that can erase; the "
+		"control caught)")
 	return 0
 
 

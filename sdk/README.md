@@ -2821,10 +2821,12 @@ A VDP1 list shown with its frame's VDP2 commit (#906): in the variable mode (`vd
 buffers change at the first V-blank-in that finds the synced list ended. A program whose frames take a field or more,
 and whose VDP2 registers belong to the same frame as its list, shows the list a frame ahead of the layers when it
 commits them a field after the list ends. `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)`
-([`vdp1.h`](janus/libjanus/scu/bus/b/vdp/vdp1.h)) holds the change for the V-blank-in that applies the program's next
-`vdp2_sync()` (also one asked for in the render callback or the V-blank-in callback, #617), and when the list still
-draws there, for the first V-blank-in after it ends, counted by `vdp1_sync_change_late_get()`. The next list's put
-waits for the change, so a program commits a frame's registers before it puts the next frame's list:
+([`vdp1.h`](janus/libjanus/scu/bus/b/vdp/vdp1.h)) holds the change for the V blank that applies the program's next
+`vdp2_sync()`, and when the list still draws there, for the first V blank after it ends, counted by
+`vdp1_sync_change_late_get()`. A `vdp2_sync()` asked for in the render callback or the V-blank-in callback is applied
+in that same V blank (#617), but after the pads' read it comes too late for the blank's erase, and the change waits for
+the next one (#977, below). The next list's put waits for the change, so a program commits a frame's registers before
+it puts the next frame's list:
 
 ```c
 extern vdp1_cmdt_t cmdts[64]; // the program's own, built each frame
@@ -2850,7 +2852,8 @@ in the frame buffer being drawn (`vdp1_change`'s method) and keeps, a pass, the 
 the first V-blank-in after its draw ended (the sprite draw end interrupt) and of the change. `tests/vdp1_commit.py`
 runs both discs and reads their records from the VDP2 VRAM dump: on `vdp1_commit` every change comes in its commit's
 blank, or in the first after the draw ends when that is later, once a pass, and Janus's late count is the LATE
-passes'; `vdp1_commit_drawn`, the control, runs the same passes in the default, where every change comes in the first
+passes'. A CB pass may take a blank more, counted as late too, when its commit comes too late for the blank's erase
+(#977). `vdp1_commit_drawn`, the control, runs the same passes in the default, where every change comes in the first
 blank after the draw ends, so D1's and D2's come before their commit, and the script must say so:
 
 ```
@@ -2863,17 +2866,67 @@ The console's run sheet (#906), on a US Model 2 with a SAROO:
 	`.cue` and `.iso` from `build/sdk/tests/vdp1_commit` into a folder of its own on the SAROO's SD card, the two
 	folders' first letters not used by any other folder there (for example `C-906 commit` and `K-906 drawn`).
 2. Start `C-906 commit` from the SAROO's menu. The page says `measuring...` for about a second (the 15 passes take
-	about 50 fields), then shows the version line `vdp1_commit 0.1.0 (#906)`, a line with the disc's change
+	about 50 fields), then shows the version line `vdp1_commit 0.2.0 (#906)`, a line with the disc's change
 	(`COMMIT`), the passes and the late changes, a line with the changes and the callbacks, and one row a pass ending
 	in `ok` or `NO`. Photograph the whole page.
 3. What the page should read: `COMMIT passes 15 late 3` and `changes 15 callbacks 15`; the D0 rows `+1 +1 +1`, D1
 	`+2 +1 +2`, D2 `+3 +1 +3`, CB `+1 +1 +1` (commit, end, change, in fields from the sync), and the LATE rows a commit
-	of `+1`, an end of `+2` or later and the change equal to the end; every row `ok`.
+	of `+1`, an end of `+2` or later and the change equal to the end; every row `ok`. The last number of a row is its
+	late changes, 1 in the LATE rows and 0 in the others; a CB row may read a change of `+2` and 1 (#977), and the first
+	line's `late` counts it too.
 4. The same for `K-906 drawn`: `DRAWN (control)` and `late 0`; every change equal to its end, so the D1 and D2 rows
 	read a change of `+1` before their commit and `NO`, the others `ok`.
 5. The photos go to #907, the console run of this sheet. The console's VDP1 draws at its own speed (#428): a LATE
 	row whose end is `+1` is a list that ended before its commit, and the sheet asks for that disc again with more
 	polygons.
+
+Where the V blank's erase is asked for (#977): the console looks at TVMR's VBE once, about three quarters of a line
+into the V blank, and a change whose VBE comes later brings back a buffer with an old frame in it: every sprite leaves a
+trail. So Janus writes the variable mode's change before anything else the V-blank-in handler does, the pads' read
+included, and one held for the commit in the display, before the blank starts. When the handler itself starts too late,
+as with interrupts masked over the V-blank-in, the change waits for the next blank and `vdp1_sync_change_late_get()`
+counts it. [`tests/vdp1_vbe`](tests/vdp1_vbe) runs ten phases of twelve frames, each a small polygon that moves, with the
+pads read each field: both changes, with the V-blank-in on time and held, a late list, a commit asked for in the
+V-blank-in callback, a cap of two fields and the fixed mode. `tests/vdp1_vbe.py` builds it against a reference build,
+reads each write of TVMR and FBCR from the native's events with its cycle, and checks that every blank with a change has
+its erase where the console looks, that no other blank has one, and each phase's fields and late count; it prints where
+each phase's VBE goes to 1, in lines from V-blank-in. `--control` runs it on a tree from before #977, whose held phases
+must fail:
+
+```
+python3 sdk/tests/vdp1_vbe.py build/sdk
+python3 sdk/tests/vdp1_vbe.py build/sdk --sdk <a tree at 41d235146>/sdk --control
+```
+
+[`tests/vdp1_vbe_sweep`](tests/vdp1_vbe_sweep) finds the place on the console: with interrupts off and FBCR written well
+before, it sets VBE a sixtieth of a line later each field, from line 216 to four lines into the blank, and reads whether
+the buffer that comes back was erased. Two more sweeps move FBCR instead, and a VBE cleared instead of set; two controls
+never set VBE, or set it early. `tests/vdp1_vbe_sweep.py` runs it on an emulator and checks its controls, that each write
+fell where it was asked for, and that Janus's bound (`VDP1_VBE_DOTS`, `vdp_sync.c`) isn't past the place; `--look 0.75`
+also asks for that place, which chevoz takes since saturn-chevoz#329:
+
+```
+python3 sdk/tests/vdp1_vbe_sweep.py build/sdk/tests/vdp1_vbe_sweep --look 0.75
+```
+
+The console's run sheet (#977), on a US Model 2 with a SAROO, nothing in the cartridge slot but the SAROO and a pad in
+port 1:
+
+1. Build both discs (`cmake --build build/sdk --target vdp1_vbe_sweep_disc vdp1_vbe_disc`) and copy each disc's `.cue`
+	and `.iso` from `build/sdk/tests/vdp1_vbe_sweep` and `build/sdk/tests/vdp1_vbe` into a folder of its own on the
+	SAROO's SD card, the two folders' first letters not used by any other folder there.
+2. Start the `vdp1_vbe_sweep` folder. The page says `measuring, about 30 seconds...`, and then shows the version line
+	`vdp1_vbe_sweep 0.1.0 (#977)`, the controls, where the blank and its first H blank start, a chart and three lines
+	`SET`, `FBCR` and `CLEAR`. Photograph the whole page once it says `complete!`.
+3. What the page should read: `never 0/12  early 12/12  bad 0`, or the run doesn't count. In the chart, a row a display
+	line and a mark a tenth of it, SET is `#` (erased) from the top to a place in line 224, and `.` (kept) from there
+	on: that place is the answer, near the seventh or eighth mark, and the `SET` line gives it in hundredths of a line,
+	between the last write that erased and the first that didn't. CLEAR is the other way round and should turn at the
+	same place. FBCR isn't known: `#` to the end if only VBE has a place to be in time for.
+4. Start the disc again and photograph it again: the same place, to a few hundredths.
+5. Start the `vdp1_vbe` folder. After about five seconds the page lists ten phases with their fields, late changes and
+	frames that kept the one before, each `ok`, and `ALL OK`. Photograph it.
+6. The photos go to #977. The place goes to `VDP1_VBE_DOTS` and to chevoz's `VDP1_VBE_TAKEN_AT`.
 
 What the variable mode's erase leaves under it (#924): the change in the V blank erases the buffer it changes to, and
 the blank has time for only the top rows, 179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50;

@@ -293,7 +293,7 @@ smpc_peripheral_status_get(smpc_peripheral_status_t *status)
 /* The INTBACK of this VBLANK-IN, or, where it goes after the callbacks (smpc_peripheral_intback_t's after_callbacks),
  * the number to give __smpc_peripheral_vblank_in_after() once they end; 0 for none to give. */
 uint32_t
-__smpc_peripheral_vblank_in(void)
+__smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
 {
         // Without acquisition time optimization the INTBACK must go out between 300 us before
         // VBLANK-IN and VBLANK-OUT (ST-169); the VBLANK-IN handler is inside that window.
@@ -304,10 +304,11 @@ __smpc_peripheral_vblank_in(void)
         /* A queued command goes at the handler's end, 300 us from here, and this field's INTBACK after it (#932) */
         const bool queued = __smpc_smc_queued();
 
-        /* First: the window after the callbacks is counted from here (#835). Read only then: nothing else wants it,
-         * and cpu_frt_count_get's mask keeps this read off one the program was in the middle of (#837) */
+        /* The window after the callbacks is counted from the handler's start (#835), where the handler reads FRC: the
+         * VDP1's change goes before this step (#977). Kept only then: nothing else wants it. cpu_frt_count_get's mask
+         * keeps that read off one the program was in the middle of (#837) */
         if (_intback_after || queued) {
-                _vblank_in_frc = cpu_frt_count_get();
+                _vblank_in_frc = vblank_in_frc;
         }
 
         /* 0 is "none to give": skipped when the count wraps */

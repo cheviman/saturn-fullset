@@ -41,7 +41,8 @@ with the last release's and fails on one that isn't.
   synced list from the V-blank-in that applies the program's next `vdp2_sync()`, so below 60 frames a second a
   frame's sprites show with its own layers, not a frame ahead of them. A list still drawing at that V-blank-in is
   shown at the first one after it ends, counted by `vdp1_sync_change_late_get()`. The default,
-  `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was.
+  `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was. With the option set, VDP1's sprite draw end interrupt is
+  Janus's, and it calls the handler the program had set before (#977).
 - **libjanus: an order for the background reads** (`cd-block/read.h`, #943). `cd_read_t` has `priority`
   (`CD_READ_PRIORITY_LOW`, `_NORMAL`, `_HIGH`): the highest goes first, and those of one priority in the order they were
   started, as before. A read under way is set aside for one of a higher priority at the end of its range, or after the
@@ -180,6 +181,11 @@ with the last release's and fails on one that isn't.
 
 ### Fixed
 
+- **libjanus: sprites no longer leave a trail when the pads are read each frame** (#977). In the variable mode
+  (`vdp1_sync_interval_set(-1)`) the V-blank-in handler asked for the V blank's erase after the SMPC's step, 0.6 to 1.2
+  lines in, and the console looks for it at about 0.75. It is asked for first now, and with `VDP1_SYNC_CHANGE_COMMIT` in
+  the display, before the blank starts. A handler held so long that the erase would miss leaves the change for the next
+  blank, and `vdp1_sync_change_late_get()` counts it, in either option.
 - **libjanus: `cd_block_sector_read()` no longer waits forever for a sector** (#975). With an audio CD in the drive
   `fopen()` hung there; the read now ends in `CD_BLOCK_ERROR_TIMEOUT`, as the reads of several sectors do.
 - **libmic3d: a twisted face cut by the near and guard planes no longer writes past its corners** (#962). A face whose

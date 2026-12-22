@@ -5,9 +5,9 @@
  *                  in the render callback; the V blank whose VBLANK-OUT changed the frame buffers, seen by a mark in
  *                  the frame buffer being drawn (sdk/tests/vdp1_change's method, #604). Shared by main.c and
  *                  sdk/tests/vdp1_commit.py, which parses this file.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     22-12-2026 (#977: the late changes a pass; the render callback's commit may wait a blank)
  *    Author:       Sebastian Toyos
  *
  *    Fields are counted in V-blank-ins from the first pass's: V-blank-in n begins blank n, the V blank whose VBLANK-OUT
@@ -27,8 +27,9 @@
 //		next field, after the commit's V-blank-in
 //	ask	CM_ASK_PROGRAM: the program asks for the commit; CM_ASK_CALLBACK: the render callback does
 // D1 and D2 are what #906 is about: the list has ended a field or two before its commit, and Janus's default
-// (VDP1_SYNC_CHANGE_DRAWN) changes the buffers before the commit. D0 and CB agree in both modes, LATE's change comes
-// at the first V-blank-in after its draw ends in both.
+// (VDP1_SYNC_CHANGE_DRAWN) changes the buffers before the commit. D0 agrees in both modes, LATE's change comes at the
+// first V-blank-in after its draw ends in both. CB's commit is asked for in the V blank, after the pads' read: where
+// that is too late for the blank's erase, its change waits for the next blank and Janus counts it as late (#977).
 #define CM_LIST_SHORT		0
 #define CM_LIST_LATE		1
 #define CM_ASK_PROGRAM		0
@@ -95,13 +96,15 @@
 //	P_END		the first V-blank-in after its draw ended (the sprite draw end interrupt's field + 1; CM_NONE if none)
 //	P_CHANGE	the blank whose VBLANK-OUT changed the frame buffers, the first the mark saw (CM_NONE if none)
 //	P_CHANGES	the changes the mark saw from its sync to the next pass's
+//	P_LATE		the changes Janus counted as late in the pass (vdp1_sync_change_late_get())
 #define CM_P_TYPE		0
 #define CM_P_SYNC		1
 #define CM_P_COMMIT		2
 #define CM_P_END		3
 #define CM_P_CHANGE		4
 #define CM_P_CHANGES		5
-#define CM_PASS_WORDS		6
+#define CM_P_LATE		6
+#define CM_PASS_WORDS		7
 
 #define CM_W_DONE		(CM_W_PASS + (CM_PASS_WORDS * CM_PASS_COUNT))
 #define CM_RECORD_WORDS		(CM_W_DONE + 1)
