@@ -2,9 +2,10 @@
  *    Name:         rdbs_cpu_test.h
  *    Description:  What the RDBS disc (#34's memcpy control into VDP2 VRAM) and sdk/tests/rdbs_cpu.py share: the
  *                  RAMCTL arms, the destinations, the reps and the record's layout in VDP2 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (the console's answer)
+ *    Modified:     21-12-2026 (0.2.1: the wrap control's own tolerance, from the console; 0.2.0: the failures and the
+ *                  wrap control, #865), 08-12-2026 (the console's answer)
  *    Author:       Sebastian Toyos
  *
  *    rdbs_cpu.py reads every RDBS_ define here with compress.py's reader, so each is one integer, an expression of
@@ -75,7 +76,20 @@
 #define RDBS_W_RAMCTL			2
 // Per arm, destination and rep: the ticks of COMPRESS_CTL_COPIES whole copies, then of as many half copies.
 #define RDBS_W_TICKS			(RDBS_W_RAMCTL + RDBS_ARMS)
-#define RDBS_W_DONE			(RDBS_W_TICKS + RDBS_ARMS * RDBS_DESTS * RDBS_REPS * 2)
+// The windows that read one FRT wrap or more: at COMPRESS_CTL_MASK 15 a window counts one wrap at most, so a longer
+// one reads wrong, not slow (compress_test.h, #865). Must be 0.
+#define RDBS_W_FAILURES		(RDBS_W_TICKS + RDBS_ARMS * RDBS_DESTS * RDBS_REPS * 2)
+// The wrap control (#865, compress's #850): the whole copies to high work RAM with the wrap past the window, then with
+// the wrap in its middle; within RDBS_WRAP_TOLERANCE_TICKS of each other when the overflow handler is out.
+#define RDBS_W_WRAP			(RDBS_W_FAILURES + 1)
+#define RDBS_W_DONE			(RDBS_W_WRAP + 2)
 #define RDBS_RECORD_WORDS		(RDBS_W_DONE + 1)
+
+// The wrap control's tolerance, in FRT ticks: this disc's own, not compress's 12. A wrap in the window costs it ticks
+// at mask 15 too, on the console as on the native: cpu_perf's stop with the overflow pending, not the handler. US
+// Model 2, 21-12-2026: 30 at mask 15 (12712 and 12742) and 53 at mask 14 (12713 and 12766); the native (d56cf4d7):
+// 21 and 37. 33 passes both at 15 and fails both at 14, 3 ticks over the console's pass and 4 under the native's
+// fail.
+#define RDBS_WRAP_TOLERANCE_TICKS	33
 
 #endif /* RDBS_CPU_TEST_H */

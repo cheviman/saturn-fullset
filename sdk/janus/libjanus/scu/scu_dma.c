@@ -29,6 +29,8 @@
 
 static struct level_state {
     volatile uint32_t flags[3];
+    /* A transfer started whose end hasn't called the callback yet (#863): _scu_dma_level_end */
+    volatile uint32_t armed[3];
     callback_t callbacks[3];
 } _level_state __uncached;
 
@@ -49,6 +51,7 @@ __scu_dma_init(void)
 
     for (scu_dma_level_t level = 0; level <= 2; level++) {
         _level_state.flags[level] = LEVEL_STATE_IDLING;
+        _level_state.armed[level] = 0;
 
         callback_init(&_level_state.callbacks[level]);
     }
@@ -60,6 +63,10 @@ void
 scu_dma_level_fast_start(scu_dma_level_t level)
 {
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
+
+    /* Before the start: its end can't come first. An end request held from the transfer before is taken in between
+     * only with SR's mask down, and SR's mask down took it already, so none comes in between (#863) */
+    _level_state.armed[level] = 1;
 
     scu_ioregs->levels[level].dnen = SCU_DMA_DNEN_EN | SCU_DMA_DNEN_GO;
 }
@@ -86,6 +93,7 @@ scu_dma_level_stop(scu_dma_level_t level)
     scu_ioregs->levels[level].dnen = 0x00000000;
 
     _level_state.flags[level] = LEVEL_STATE_IDLING;
+    _level_state.armed[level] = 0;
 }
 
 void
@@ -185,6 +193,8 @@ scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
     scu_ioregs->levels[level].dnmd = handle->dnmd | start_factor;
 
     if (start_factor != SCU_DMA_START_FACTOR_ENABLE) {
+        _level_state.armed[level] = 1;
+
         scu_ioregs->levels[level].dnen = SCU_DMA_DNEN_EN;
     }
 }
@@ -293,9 +303,15 @@ scu_dma_level_unused_get(void)
 // is taken. Measured on the native (sdk/tests/dma_list, dma_stale: 200 passes a level, the stale request standing in
 // IST in all 600): 0 wrong with the check; with da3bd122's handlers (dma_stale_old) all 600 wrong, the wait back
 // before the copy's end and the callback run with the level busy and then again at its end.
-//? That a level reads stopped in DSTA by the time its own end is taken is the native's (a transfer is stopped once
-//? its last write is made, system_bus.cpp's _scuDsta); the console isn't measured. If it read busy there, its end
-//? would be ignored here: scu_dma_level_wait still returns by DSTA, but the callback would be lost.
+// A level reads stopped in DSTA by the time its own end is taken, on the native and on the console: a 2 KB copy alone
+// on each level, 20 with SR as it is and 20 with SR 15 until the copy has stopped, its end taken once every time and
+// never with the level busy (US Model 2, sdk/tests/dma_list dma_stale 0.4.0's raw probe, 21-12-2026).
+// And one end called back once (#863). On the console the stale request is not taken while the next transfer runs:
+// both requests are taken after it has stopped, so DSTA can't tell them apart and the callback ran twice, at every
+// pass on every level, with these handlers and with da3bd122's alike, IST never showing the held request (dma_stale
+// 0.3.0 and 0.4.0, 21-12-2026). A start arms the level and the first end taken with the level stopped disarms it:
+// the callback and the idle flag go with that one, and a second end before the next start does nothing.
+//? Why the console holds the stale request past the next transfer's end is not known.
 //? A level set up with a start factor other than "enable" may read standby between its transfers; if it does, its
 //? ends are ignored here too, and its flag and callback no longer follow them. Not measured: no library caller does
 //? that, and scu_dma_level_wait already waits on standby.
@@ -306,6 +322,11 @@ _scu_dma_level_end(scu_dma_level_t level, uint32_t busy)
         return;
     }
 
+    if (_level_state.armed[level] == 0) {
+        return;
+    }
+
+    _level_state.armed[level] = 0;
     _level_state.flags[level] = LEVEL_STATE_IDLING;
 
     callback_call(&_level_state.callbacks[level]);

@@ -889,12 +889,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   whose frame isn't a multiple of 32 bytes (12x10 at 4 bits: 80) couldn't be copied as it was and drawn through the
   draw list, which asks for the 20H the same page gives: frame 1 stopped on its assert. The page is the one
   description, so 20H is the boundary; the font's glyphs (32 and 64 bytes) don't change, and `loadSprite` copies a
-  sheet in one go. `//?` What the VDP1 does with a CMDSRCA whose low two bits aren't 0 isn't measured on the
-  console. Its probe is `sdk/tests/vdp1_srca` (03-12-2026): a staircase character drawn with CMDSRCA at its
+  sheet in one go. What the VDP1 does with a CMDSRCA whose low two bits aren't 0 was measured on the console
+  on 21-12-2026 with `sdk/tests/vdp1_srca` (03-12-2026): a staircase character drawn with CMDSRCA at its
   address / 8 plus 0, 1, 2, 3, 4 and 8, as normal and scaled sprites, whose top bar has one dot more for each 8
   bytes the VDP1 started further on. On the native (0831f007) the top bars have 1, 2, 3, 4, 5 and 9 dots: it
-  reads from the address as written (`vdp1.cpp`'s `srca << 3`), which no manual page says and no console run
-  has shown. One bank serves the whole sheet, numbered by first
+  reads from the address as written (`vdp1.cpp`'s `srca << 3`), which no manual page says. A US Model 2 (SAROO,
+  disc built from 2e56720a) gives the same: on a photo of the scaled sprites the top bars are 12, 26, 40, 52, 74
+  and about 130 pixels at a dot of about 14, so 1, 2, 3, 4, 5 and 9 dots, and the console ignores the manual's
+  low bits as the native does. The 20H stays: it is the manual's rule, it costs at most 24 bytes a frame, and
+  one console revision measured isn't every one; relaxing it to 8 bytes is a separate decision. One bank serves the whole sheet, numbered by first
   appearance frame by frame; at 4 bits the same 16 words are the colour bank and the lookup table, as an
   opaque word carries bit 15, which the VDP1's lookup table mode passes on as an RGB pixel (htmlsaturn
   vdp1.js). The end codes (dot 15 at 4 bits, 255 at 8) are colours like any other: a program that draws a
@@ -15270,3 +15273,38 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   `samples/asset` disc, 1,300 frames (BIOS 1.01a U), gives the same 1,300 frame hashes as round emu-r17's headless,
   with the high-level CD block and with `--cdblock-firmware` (a CDB105 image).
   - **Not measured:** a console; Linux; macOS; the games with `--cdblock-firmware`.
+
+### The console finishes the SH-2 exceptions disc (chevoz#43, 21-12-2026)
+
+- **The run.** `sdk/tests/sh2_exceptions` 0.6.3's step disc (folder `K-161 sh2step63 db0e579`, US Model 2, SAROO 0.9),
+  rows 40, 41, 44 and 52 not run: photos of the five pages, OK 66 BAD 00 OPEN 12, SUM AE41F0D7. The native, chevoz
+  d56cf4d7, gives the same counts and AF58A329.
+- **Four rows differ, and only those.** The sum is a rotate and an exclusive or, so the two sums' difference is each
+  differing word's, rotated: rows 45, 47 and 51 as read leave one PC for row 36 that closes it, the photo's.
+
+  | Row | Case | Console PC, R6 | Native PC, R6 |
+  |---|---|---|---|
+  | 36 | the DMAC's address error | 0600463E, 0 | 06004638, 0 |
+  | 45 | MOV.W to SAR0 + 1 | 0600474E, 1 | 06004750, 2 |
+  | 47 | MOV.L to H'FFFFFE00 | 060047A0, 3 | 0600479E, 2 |
+  | 51 | MOV.B to H'FFFFFFF0 in BRA's slot | 0600481C, 3 | 0600481A, 2 |
+
+- **What 0.3.0 asked (rows 45-51).** 46: another module's byte write is two late, as row 15's. 48: a second error right
+  after the first is one exception, R6 = 0. 49 and 50: a branch after the faulting instruction runs with its slot, the
+  two counting as two, and the PC stacked is the target. 45, 47 and 51 change the rule.
+- **The rule, the native's since chevoz 3f815a2e (chevoz#323, local until the session's close).** A module write is two
+  late with its PC's A1 set (15, 46, 50) and three with A1 clear (47, 51), in a slot or not; a word at an odd address of
+  the modules is as one in RAM (45 as 09). With it the native's sum is AE59F0D7, the console's but for row 36's PC.
+  `//?` Why, not known; a byte at A1 clear outside a slot and a longword at A1 set are not measured.
+- **Row 36: the DMAC's address error comes several instructions after the transfer starts** (0.7.0's step disc,
+  `L-161 sh2step70 0227290`, the same day: OK 66 BAD 00 OPEN 13, SUM 01CD9B80; the native with chevoz#323's fix
+  00059B80, and row 36's PC is the whole difference between the sums). DMAOR is 1 as the program finds it, on both. In
+  0.6.3 DME stayed at 1, so the CHCR0 store (H'06004636) started the transfer, and three instructions ran after it
+  (two PC-relative loads and the DMAOR store: PC H'0600463E). In 0.7.0 DME is 0 before the case, so the DMAOR store
+  (H'0600463C) starts it, and seven NOPs ran (PC H'0600464C). The native runs the transfer inside the store that starts
+  it and takes vector 10 at the next instruction both times. `//?` Two rows give no cycle count, so the native keeps its
+  rule until a disc times it (chevoz#324).
+- **What kills the console.** Rows 44 (TAS.B to the SCI's TDR) and 52 (a byte read at H'E0003000) each made the program
+  start again from row 01 with no BIOS logo, and that second run hung at row 47 (0.6.1's and 0.6.2's step discs). Row
+  44 had passed in 0.2.0. `//?` What restarts it is not known (chevoz#325). Row 41 was blamed on a screen drawn late: in
+  0.7.0 it runs last and takes vector 9 with R6 = 0, as the native.

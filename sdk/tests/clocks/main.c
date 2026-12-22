@@ -161,8 +161,8 @@ main(void)
 	cpu_perf_init();
 
 	// The display is off until a program turns it on, and with DISP 0 TVSTAT's VBLANK reads 1 all the time (ST-058-R2,
-	// TVSTAT, p. 21): time() with no pads' INTBACK finds no V-BLANK-IN to ask the SMPC after, and must say so soon
-	// (libc/sys/time.c's VBLANK_LONGEST_US), not wait.
+	// TVSTAT, p. 21): time() with no pads' INTBACK finds the window on the V counter (libc/sys/time.c, #566) and gives
+	// the time within a field or so.
 	const uint32_t off_start = cpu_perf_count_get();
 	errno = 0;
 	const time_t off = time(NULL);
@@ -172,7 +172,8 @@ main(void)
 	printf("display off %ld %d %lu\n", (long)off, off_errno, (unsigned long)off_us);
 
 	// The display on, as a program that shows anything has it. Between vdp2_tvmd_display_set and the vdp2_sync that
-	// writes it, Janus's shadow says on and TVMD off: time() tells only by the length of the blanking.
+	// writes it, Janus's shadow says on and TVMD off: time() tells only by the length of the blanking, and goes on
+	// on the V counter.
 	vdp2_tvmd_display_set();
 
 	const uint32_t unsynced_start = cpu_perf_count_get();

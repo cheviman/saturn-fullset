@@ -142,7 +142,8 @@ come on top of this (the SDK milestone's issues).
    `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
    one staircase character with CMDSRCA at its address / 8 plus 0, 1, 2, 3, 4 and 8. The top bar of each sprite has
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
-   and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103).
+   and +1 to +3 are the question (the manual fixes those two bits at 0, ST-013-R3 6.5, p. 103). A US Model 2 gave
+   1, 2, 3, 4, 5 and 9 dots on 21-12-2026, as the native does: it reads from CMDSRCA * 8 whatever its low bits.
 
    `tests/vdp1_transp` is a console probe too (#282): the target `vdp1_transp_disc` builds a disc that fills
    every case's dots with 0123H, draws polygons in colour mode 000 with CMDCOLR 8000H, FC00H and 0000H, MSB-on
@@ -2885,8 +2886,9 @@ TVSTAT, p.21), so `vdp2_tvmd_vblank_in_next_wait` counts them by the V counter t
 the lines VRESO says the display has. `vdp2_tvmd_vblank_in_wait` returns at once with the display off, and
 `vdp2_tvmd_vblank_out_wait` never returns. The check, [`tests/field_wait`](tests/field_wait), samples the flag and
 the V counter with the display on and off and times the same fields counted by the wait in both states, by the FRT,
-which must agree within 1 %; its control, the wait as it was, waits for no field with the display off. //? That the V
-counter runs with the display off is not measured on a console: the disc shows its numbers on the screen for that.
+which must agree within 1 %; its control, the wait as it was, waits for no field with the display off. A US Model 2
+agrees: its V counter reads 0 to 511 with the display off and six fields take 100,038 us in both states
+([`tests/tvstat_dispoff`](tests/tvstat_dispoff), 21-12-2026).
 
 ```
 python3 sdk/tests/field_wait.py build/sdk
@@ -3365,12 +3367,13 @@ as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. `clock()` is tha
 (`CLOCKS_PER_SEC` 1,000,000, picolibc's), through Janus's `times()` (#564). A program that reads the pads has the RTC from every
 frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
 (300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
-frame. With the display off there is no V-BLANK-IN to see: `time()` gives -1 with `EAGAIN`. `CLOCK_MONOTONIC` needs
+frame. With the display off TVSTAT shows no V-BLANK-IN, so `time()` finds the window on the V counter, as
+`vdp2_tvmd_vblank_in_next_wait` does; the console's SMPC answers that INTBACK (#566). `CLOCK_MONOTONIC` needs
 no feature macro: Janus's `sys/cdefs.h` defines `_POSIX_MONOTONIC_CLOCK`, which picolibc's `time.h` shows it for
 (#565); a strict C11 program asks for POSIX with `_POSIX_C_SOURCE`, as on any system. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
-display off's `EAGAIN` within 12 ms, the monotonic time between two of the RTC's seconds five apart within three
+display off's time within 40 ms, the monotonic time between two of the RTC's seconds five apart within three
 frames of 5 s (`--span` times another span), `clock()` between two monotonic reads at each end of that span, and
 `CLOCK_MONOTONIC` read from a file built as strict C11 (and compiled alone: without Janus's `sys/cdefs.h` it must not
 build), on a disc that asks the SMPC and one that reads the pads; the control,

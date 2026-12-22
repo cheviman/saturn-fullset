@@ -270,8 +270,10 @@ __BEGIN_DECLS
 #define ID_MOUSE                0xE3 /* SATURN mouse in SMPC control mode (ST-169 table 3.16) */
 /// @brief A multitap connector with nothing on it (ST-169 figure 3.19).
 #define ID_UNCONNECTED          0xFF /* A multitap connector with nothing on it (ST-169 figure 3.19) */
-//? ID_ANALOG: the 3D Control Pad is in neither ST-169 nor Sattechs. 0x16 and its six bytes (two of
-//? buttons, X, Y, right trigger, left trigger) are libyaul's and htmlsaturn's, not a manual's.
+// ID_ANALOG: the 3D Control Pad is in neither ST-169 nor Sattechs; its format is the console's (#683, a US Model 2
+// with a 3D pad in analog mode, 16-12-2026 and 21-12-2026): ID 16H and six bytes, two of buttons, X, Y, the right
+// trigger, the left trigger. The stick rests at 80H 80H, left and up are 00H and down FEH; the triggers rest at 00H
+// and give FFH at their whole throw, where they also clear the R and L bits of the second byte (7FH, F7H).
 // libyaul's ID_MDMOUSE was 0xE3, which the manual gives to the SATURN mouse, and its ID_GUN (0xFA) is in
 // no manual: the Stunner has no INTBACK data, see PORT_STATUS_STUNNER.
 

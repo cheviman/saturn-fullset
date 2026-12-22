@@ -147,9 +147,9 @@ vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t hori
 // display's lines from 0 (VCNT, p.24), and the lines from the display's count on (VRESO: 224, 240 or 256, TVMD,
 // p.17) are the V blank's. Asked at every poll, so a display turned on or off by an interrupt during a wait is
 // followed.
-//? That the V counter runs on with DISP 0 as it does with 1 is not said by the manual and not measured on a console
-//? (sdk/tests/field_wait is the disc, #416); the native counts it so. Janus's own start-up already waits for the V
-//? counter's line 0 with the display off (vdp_init.c, _vdp1_init), which a console passes.
+// The V counter runs on with DISP 0 as it does with 1, which the manual doesn't say: on a US Model 2 it reads 0 to
+// 511 with DISP 0, and a wait of 6 fields takes 100,038 us with DISP 0 and with 1 (sdk/tests/tvstat_dispoff, rows V,
+// C and D, 21-12-2026, #416).
 //? The exclusive monitor modes (HRESO 1xx) ignore VRESO: a line past the threshold still comes once a field, so
 //? the count of fields holds, but the wait may end at another line than the blank's first.
 static bool

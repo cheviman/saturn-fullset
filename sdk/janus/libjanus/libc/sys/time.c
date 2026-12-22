@@ -3,12 +3,13 @@
  *    Description:  The clocks picolibc asks the system for (#498): gettimeofday and CLOCK_REALTIME read the SMPC's
  *                  RTC, CLOCK_MONOTONIC the FRT of the CPU that asks; clock_getres says what each one resolves;
  *                  times, which clock() calls, counts that same FRT
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (no _GNU_SOURCE: Janus has _POSIX_MONOTONIC_CLOCK, #565)
  *                  13-12-2026 (0.2.0: times, so picolibc's clock() links and has a time, #564)
  *                  13-12-2026 (the console's INTBACK timing in the comments, #744)
+ *                  21-12-2026 (0.3.0: with the display off the window is found on VCNT, not EAGAIN, #566)
  *    Author:       Sebastian Toyos
  *
  *    picolibc's time() calls gettimeofday, its timespec_get() and timespec_getres() call clock_gettime and
@@ -20,7 +21,8 @@
  *    and these calls take the newest one, at most a frame or two old; one that doesn't has no INTBACK going out, so
  *    these calls ask the SMPC for its status themselves, in the window ST-169-R1 gives an INTBACK, which costs up to
  *    a frame's wait, and give that answer again for the rest of the frame by CLOCK_MONOTONIC (which then takes the
- *    FRT's overflow interrupt, as below). With the display off there is no window to see: EAGAIN. It moves a second
+ *    FRT's overflow interrupt, as below). With the display off the window is found on the V counter, which counts on
+ *    with DISP 0 (#416, #566: the console answers that INTBACK). It moves a second
  *    at a time: tv_usec and tv_nsec are 0. The RTC has no time zone: its date and time are taken as UTC, as a
  *    system with no TZ takes its clock (picolibc's localtime and gmtime then give back the RTC's own fields).
  *
@@ -110,7 +112,8 @@
 
 // The longest vertical blanking: a PAL field of 313 lines with the fewest lines displayed, 224 (ST-058-R2, TVMD's
 // VRESO), is 89 lines of 64 us. TVSTAT's VBLANK at 1 for longer is the display off, DISP 0, whose VBLANK reads 1 all
-// the time (ST-058-R2, TVSTAT, p. 21): no V-BLANK-IN will be seen, so the wait for one ends there.
+// the time (ST-058-R2, TVSTAT, p. 21): the wait goes on on the V counter. The V counter in the blank for longer is
+// a counter that doesn't count, and the wait ends there: EAGAIN.
 #define VBLANK_LONGEST_US	6000UL
 
 // TVMD's DISP (ST-058-R2, TVMD, bit 15): 1 displays, 0 doesn't.
@@ -196,10 +199,12 @@ _frt_count(uint32_t *waited, uint16_t *last)
 // result: SF tells when it is complete (ST-169-R1, figure 2.4's note, p. 16), and the SMPC's interrupt request it
 // leaves in the SCU's IST is withdrawn, so a collection started later never takes it for one of its own (a 0 in IST
 // resets it, SCU User's Manual Table 3.8, p. 59). 0, or EAGAIN with no window found within RTC_WAIT_MS, or EIO.
-//? With the display off TVSTAT's VBLANK stays 1 (ST-058-R2, TVSTAT, p. 21): no V-BLANK-IN is seen and this gives
-//? EAGAIN after VBLANK_LONGEST_US; whether the SMPC still has its V-BLANK-IN then is not known. The blanking is timed
-//? between two reads of TVSTAT, so an interrupt handler of this CPU that runs from one blanking into the next makes
-//? it look as long as the handler: the same EAGAIN with the display on.
+// With the display off TVSTAT's VBLANK stays 1 (ST-058-R2, TVSTAT, p. 21), so the blank is the V counter's, as
+// vdp2_tvmd_vblank_in_next_wait counts it (#416): it counts on with DISP 0, and the SMPC answers a status INTBACK
+// then, in 261-264 us (US Model 2, sdk/tests/tvstat_dispoff, 21-12-2026, #566). Off is Janus's shadow of TVMD, or
+// TVSTAT's VBLANK at 1 for longer than VBLANK_LONGEST_US: a display set and not yet committed by vdp2_sync.
+//? The blanking is timed between two reads, so an interrupt handler of this CPU that runs from one blanking into the
+//? next makes it look as long as the handler: TVSTAT's taken for the display off, and the V counter's for EAGAIN.
 //? A program's own SMPC commands from the other CPU or from an interrupt handler raised past the window's mask meet
 //? this one only through SF, as any two of its commands do.
 static int
@@ -219,18 +224,14 @@ _rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
 	uint32_t blank_for = 0;
 
 	// The display off as Janus last set it (TVMD's DISP in its shadow, read through the cache-through partition for the
-	// slave; vdp2_tvmd_display_set) with VBLANK at 1 now: no V-BLANK-IN is coming, and libGimbal's logger, which asks
-	// the time for every line, needn't wait VBLANK_LONGEST_US for each. A display set and not yet committed by
-	// vdp2_sync falls to that wait.
+	// slave; vdp2_tvmd_display_set): the blank is the V counter's from the start.
 	const volatile uint16_t * const tvmd =
 	    (const volatile uint16_t *)(CPU_CACHE_THROUGH | (uintptr_t)&_state_vdp2()->shadow_regs.tvmd);
 
-	if (((*tvmd & VDP2_TVMD_DISP) == 0) && vdp2_tvmd_vblank_in()) {
-		return EAGAIN;
-	}
+	bool vcount = ((*tvmd & VDP2_TVMD_DISP) == 0);
 
 	while (waited < limit) {
-		const bool now_blank = vdp2_tvmd_vblank_in();
+		const bool now_blank = vcount ? __vdp2_tvmd_vcount_blank() : vdp2_tvmd_vblank_in();
 		const uint32_t before = waited;
 
 		_frt_count(&waited, &last);
@@ -238,7 +239,17 @@ _rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
 		blank_for = now_blank ? (blank_for + (waited - before)) : 0;
 
 		if (blank_for > longest_blank) {
-			return EAGAIN;
+			if (vcount) {
+				return EAGAIN;
+			}
+
+			// TVSTAT in the blank for longer than any: the display is off in TVMD. A window starts at the V
+			// counter's next blank seen happen.
+			vcount = true;
+			blank_for = 0;
+			blank = true;
+
+			continue;
 		}
 
 		if (now_blank && !blank) {
@@ -253,7 +264,7 @@ _rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
 				_frt_count(&held, &hold_last);
 			}
 
-			if (vdp2_tvmd_vblank_in() && ((*sf & SMPC_SF_BUSY) == 0)) {
+			if ((vcount ? __vdp2_tvmd_vcount_blank() : vdp2_tvmd_vblank_in()) && ((*sf & SMPC_SF_BUSY) == 0)) {
 				smpc_smc_intback_call(INTBACK_IREG0_STATUS, INTBACK_IREG1_STATUS);
 
 				uint32_t ran = 0;

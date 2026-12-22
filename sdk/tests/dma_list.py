@@ -8,9 +8,11 @@ Description:  The test of Janus's frame transfer list and libsgl's slTransferEnt
               taken after its next transfer started (#851): builds sdk/tests/dma_list's
               discs against a reference build of the SDK, runs them on the native emulator and
               reads their debug log.
-Version:      0.6.0
+Version:      0.6.2
 Created:      14-12-2026
-Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.6.2: dma_stale's pending shown, not judged, #863),
+              21-12-2026 (0.6.1: dma_stale's frames for stale.c 0.3.0, #863),
+              16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               15-12-2026 (0.2.1: NATIVE_GAPS gone, the native writes the 2-byte step into work RAM-H as the
               console since #785; 0.2.0: the dma_direct discs, #795-#797, #800)
               15-12-2026 (0.3.0: vdp_dma_enqueue's answer for a list without room, dma_direct_enqueue_old, #809)
@@ -73,7 +75,7 @@ The discs (dma_list/CMakeLists.txt):
     run once, after it (#851) (stale.c). Every check must pass.
     dma_stale_old, a control: the level handlers as they were at da3bd122 (old_scu_dma_stale.c), which take the
     short copy's end as the long one's: "stale level 0", "stale level 1" and "stale level 2" must fail, and only
-    those (the "pending" ones, the race set up, pass on both).
+    those. Whether IST showed the first end is shown ("info ... pending"), not judged: the console never shows it (#863).
 
 Each disc writes "start <disc>", then "ok <check>" or "bad <check> <field>=<value>..." for each check, then
 "end <bad lines>".
@@ -107,8 +109,9 @@ DISCS = ("dma_list", "dma_list_stride4", "dma_list_stride2", "sgl_transfer", "sg
 # The discs that run longer than FRAMES: race.c's two waits of 60 fields and four races of 600 took 3002 fields after
 # its main started, near frame 900 on the ODE's boot (its "info" lines, sdk01-r10, 16-12-2026); #832's console drive
 # starts the discs 180 frames later, so they end near frame 4080
-# stale.c's 600 passes take one field each: its main starts near frame 1035 with #832's boot, so it ends near 1640
-FRAMES_OF = {"dma_race": 4400, "dma_race_old": 4400, "dma_stale": 2000, "dma_stale_old": 2000}
+# stale.c's 600 passes take two fields each since 0.3.0 (the callback read again a field later, #863) and its 60
+# control passes one: its main starts near frame 1035 with #832's boot, so it ends near 2300
+FRAMES_OF = {"dma_race": 4400, "dma_race_old": 4400, "dma_stale": 3200, "dma_stale_old": 3200}
 COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12)
 # direct.c's counts, each copied once into VDP2 VRAM ("v2 <count>") and once into work RAM-H ("wh <count>")
 DIRECT_COUNTS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 16)
