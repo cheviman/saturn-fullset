@@ -186,6 +186,10 @@ with the last release's and fails on one that isn't.
   The SCU only reads work RAM there, which the cache writes through. A program that writes work RAM behind the cache
   (a DMA, the other CPU) purges its own lines (`cpu_cache_area_purge()`) or reads them through `CPU_CACHE_THROUGH`:
   the put no longer does it by accident. `usb_cart_dma_read()` purges what it wrote.
+- **libjanus: dbgio's flush sends only the rows that changed** (`dbgio_flush()`, both VDP2 devices, #952), not the
+  whole page of 64 x 32 cells. What a program writes itself into dbgio's page in VRAM stays in the rows dbgio hasn't
+  written since the last flush; before, the flush put the whole page back. Text printed between the flush and the V
+  blank still shows in that V blank.
 
 ### Fixed
 

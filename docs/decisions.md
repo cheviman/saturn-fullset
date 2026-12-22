@@ -13637,6 +13637,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **dbgio's clear writes the cells with the CPU, not with the CPU-DMAC** (#942). Only the cells written are blanked.
   The native charges the DMAC nothing, so there a clear reads slower (2,384 to 3,976 cycles); on the console the DMAC
   has the bus for the whole page. `//?` Not measured on the console.
+- **dbgio's flush sends only the rows that changed** (#952). A write marks its row of the shadow page, a clear marks
+  them all, and the flush sends from the first marked row to the last in one DMA. The async device's callback, at
+  the V blank, copies by the CPU the rows marked after the flush was queued, so text printed in between still shows
+  in that V blank (`sdk/tests/dbgio_rows`). Native, frames 1100 to 1102: the V-blank-in handler goes from 3,412 to
+  2,518 cycles in `files` and from 3,454 to 1,606 in `menu`; a frame's cycles outside the main loop's wait, 1,052
+  fewer in `menu` and 29 fewer in `files`, which rewrites most of its rows every frame and pays the marks. Those are
+  counted with the CPU's waits for the DMA's bus: `--counts`' idle counts them as idle and says the opposite.
+  `//?` Not measured on the console.
 - **libbcl's figures of #34's console table are from before #942.** Native, high work RAM, cycles a byte over nine
   files: LZSA2 19.5 to 10.5, PRS 13.7 to 10.9, LZ77 12.7 to 10.4, LZ4 18.7 to 15.5; into VDP1 VRAM 58.1 to 32.8, 53.2
   to 34.1, 48.9 to 29.8, 74.8 to 55.0. LZSA2 is now faster than LZ4 and packs smaller. Huffman 138.4 to 71.0 into

@@ -326,7 +326,8 @@ extern void dbgio_puts(const char *buffer);
 /// @endcode
 extern void dbgio_printf(const char *format, ...) __printflike(1, 2);
 /// @brief Flushes the current device's pending output.
-/// @details Requires dbgio_init and a selected device.
+/// @details Requires dbgio_init and a selected device. The VDP2 devices send the
+/// rows written since the last flush, not the whole page (#952).
 ///
 /// ### Example
 /// @code{.c}

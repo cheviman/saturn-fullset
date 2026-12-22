@@ -556,6 +556,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background --control
    ```
 
+   dbgio's flush of the changed rows (#952), [`tests/dbgio_rows`](tests/dbgio_rows): on both devices, the flush
+   must send the rows written since the last one and no other, and text printed after the flush must show in the
+   same V blank. The program writes sentinels into the page in VRAM and reads them back. `dbgio_rows.py` builds it
+   from a build of the SDK; `--control`, with a build of a libjanus that sends the whole page, checks that the
+   sentinel cases fail there:
+
+   ```
+   py sdk/tests/dbgio_rows.py build/sdk
+   py sdk/tests/dbgio_rows.py <build of the old libjanus> --control
+   ```
+
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
    NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
    the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames

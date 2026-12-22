@@ -30,8 +30,6 @@
 typedef enum state_flags {
     STATE_IDLE                  = 0x00,
     STATE_INITIALIZED           = 0x01,
-    STATE_BUFFER_DIRTY          = 0x02,
-    STATE_BUFFER_CLEARED        = 0x04,
     STATE_BUFFER_FLUSHING       = 0x08,
     STATE_BUFFER_FORCE_FLUSHING = 0x10
 } state_flags_t;
@@ -179,8 +177,18 @@ typedef enum reads_fault {
 /* Two cells in one store: the page's own type is uint16_t */
 typedef uint32_t __attribute__ ((may_alias)) cell_pair_t;
 
+/* The page's rows at most: 64x32 cells of one-dot characters, 32x16 of 2x2 (#952) */
+#define DBGIO_ROWS_MAX 32
+/* Their marks read a longword at a time, 4 rows each */
+#define DBGIO_ROW_QUADS (DBGIO_ROWS_MAX / 4)
+
 struct dev_state {
-    state_flags_t state;
+    /* state_flags_t in a byte, so that cleared sits beside it and the fields below keep their short displacements */
+    uint8_t state;
+
+    /* The buffer's cells are all blank since the last clear: a clear does nothing then. Not a flag of state: the
+     * V-blank-in's callback clears state's flags, and a write's read and store of it could put one back */
+    bool cleared;
 
     dbgio_vdp2_t params;
     bool default_params;
@@ -201,6 +209,18 @@ struct dev_state {
     /* The colour RAM mode the colours and the pattern names were worked out
      * for (#355) */
     vdp2_cram_mode_t cram_mode;
+
+    /* What is new goes last: the SH-2's short displacements reach the fields above */
+
+    /* #952. The rows written since they were last sent, a byte each, set after the row's cells are written: the
+     * V-blank-in's callback, which clears them, can't come between a byte's read and its write, so no row is lost.
+     * A longword boundary, so that the scans read 4 rows at once */
+    uint8_t row_dirty[DBGIO_ROWS_MAX] __aligned(4);
+    uint16_t page_rows;
+
+    /* The first and the last row of the async flush on its way: what its callback doesn't send again */
+    uint8_t sent_first;
+    uint8_t sent_last;
 };
 
 /* XXX: Move this comment to documentation */
@@ -702,11 +722,56 @@ _cons_dimensions_calculate(uint16_t *cols, uint16_t *rows)
     // __cons_resize on its assert. More than 256 lines are more than the 32 rows page_ptr has, so a row past
     // them was written past its end.
     //ok, 30-11-2026
-    const uint16_t page_rows =
-      _dev_state->page_size / (_dev_state->page_stride * sizeof(*_dev_state->page_ptr));
-
     *cols = min(*cols, _dev_state->page_stride);
-    *rows = min(*rows, page_rows);
+    *rows = min(*rows, _dev_state->page_rows);
+}
+
+/* The first and the last row written since they were last sent; false with none */
+static bool
+_rows_dirty_get(uint32_t *first, uint32_t *last)
+{
+    /* The marks past page_rows are never set */
+    const cell_pair_t * const quads = (const cell_pair_t *)_dev_state->row_dirty;
+
+    uint32_t quad = 0;
+
+    while ((quad < DBGIO_ROW_QUADS) && (quads[quad] == 0)) {
+        quad++;
+    }
+
+    if (quad == DBGIO_ROW_QUADS) {
+        return false;
+    }
+
+    uint32_t row = quad * 4;
+
+    while (_dev_state->row_dirty[row] == 0) {
+        row++;
+    }
+
+    *first = row;
+
+    quad = DBGIO_ROW_QUADS - 1;
+
+    while (quads[quad] == 0) {
+        quad--;
+    }
+
+    row = (quad * 4) + 3;
+
+    while (_dev_state->row_dirty[row] == 0) {
+        row--;
+    }
+
+    *last = row;
+
+    return true;
+}
+
+static void
+_rows_clean(uint32_t first, uint32_t last)
+{
+    (void)memset(&_dev_state->row_dirty[first], 0, last - first + 1);
 }
 
 static inline void __always_inline
@@ -720,6 +785,9 @@ _pnd_write(int16_t col, int16_t row, uint16_t value)
     if (offset >= dev_state->page_used) {
         dev_state->page_used = offset + 1;
     }
+
+    /* After the cell: a V-blank-in between the two leaves the row marked for the next flush */
+    dev_state->row_dirty[row] = 1;
 }
 
 /* Fills cells with two blank pattern names, from any cell: by longwords, 8 a turn while there are, and a cell alone at
@@ -770,38 +838,44 @@ static void
 _pnd_row_clear(int16_t col_start, int16_t col_end, int16_t row)
 {
     _cells_fill(&_dev_state->page_ptr[col_start + (row * _dev_state->page_stride)], col_end - col_start, _blank_get());
+
+    _dev_state->row_dirty[row] = 1;
 }
 
 static void
 _buffer_clear(void)
 {
     /* Don't try to clear the buffer again if it's already been cleared */
-    if ((_dev_state->state & STATE_BUFFER_CLEARED) == STATE_BUFFER_CLEARED) {
+    if (_dev_state->cleared) {
         return;
     }
-
-    _dev_state->state |= STATE_BUFFER_DIRTY;
 
     /* Only the cells written since the last clear, unless the blank is another (#942). And by the CPU, a store a
      * longword: the CPU-DMAC, which filled the whole page with the CPU waiting for it, reads the value from memory for
      * each longword it writes (cpu_dmac_memset()'s source is fixed and uncached) */
     const uint32_t blank = _blank_get();
 
-    _cells_fill(_dev_state->page_ptr, (_dev_state->page_blank == blank) ?
-      _dev_state->page_used : (_dev_state->page_size / sizeof(*_dev_state->page_ptr)), blank);
+    const uint32_t cells = (_dev_state->page_blank == blank) ?
+      _dev_state->page_used : (_dev_state->page_size / sizeof(*_dev_state->page_ptr));
+
+    _cells_fill(_dev_state->page_ptr, cells, blank);
+
+    /* The rows of the cells filled (#952): the rest were blank. The stride is 64 cells or 32, and each branch divides
+     * by a shift */
+    const uint32_t rows = (_dev_state->page_stride == 64) ? ((cells + 63) / 64) : ((cells + 31) / 32);
+
+    (void)memset(_dev_state->row_dirty, 1, rows);
 
     _dev_state->page_used = 0;
     _dev_state->page_blank = blank;
 
-    _dev_state->state |= STATE_BUFFER_CLEARED;
+    _dev_state->cleared = true;
 }
 
 static void
 _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_start,
   int16_t row_end)
 {
-    _dev_state->state |= STATE_BUFFER_DIRTY;
-
     for (int16_t row = row_start; row < row_end; row++) {
         _pnd_row_clear(col_start, col_end, row);
     }
@@ -810,24 +884,19 @@ _buffer_area_clear(int16_t col_start, int16_t col_end, int16_t row_start,
 static void
 _buffer_line_clear(int16_t row)
 {
-    _dev_state->state |= STATE_BUFFER_DIRTY;
-
     _pnd_row_clear(0, _dev_state->page_stride, row);
 }
 
 static void
 _buffer_line_partial_clear(int16_t col_start, int16_t col_end, int16_t row)
 {
-    _dev_state->state |= STATE_BUFFER_DIRTY;
-
     _pnd_row_clear(col_start, col_end, row);
 }
 
 static void
 _buffer_write(int16_t col, int16_t row, uint8_t ch)
 {
-    _dev_state->state |= STATE_BUFFER_DIRTY;
-    _dev_state->state &= ~STATE_BUFFER_CLEARED;
+    _dev_state->cleared = false;
 
     _pnd_write(col, row, _dev_state->font_charmap[ch].pnd);
 }
@@ -883,6 +952,12 @@ _dev_state_init(const dbgio_vdp2_t *params)
     _dev_state->page_ptr = __malloc(_dev_state->page_size);
     assert(_dev_state->page_ptr != NULL);
     _dev_state->page_used = _dev_state->page_size / sizeof(*_dev_state->page_ptr);
+
+    _dev_state->page_rows = _dev_state->page_size / (_dev_state->page_stride * sizeof(*_dev_state->page_ptr));
+    assert((_dev_state->page_rows > 0) && (_dev_state->page_rows <= DBGIO_ROWS_MAX));
+
+    /* The first flush sends the whole page: VRAM holds nothing of it yet */
+    (void)memset(_dev_state->row_dirty, 1, _dev_state->page_rows);
 
     _dev_state->tv_resolution = _state_vdp2()->tv.resolution;
 }
