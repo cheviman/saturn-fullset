@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.6
+ *    Version:      0.1.7
  *    Created:      30-11-2026
- *    Modified:     16-12-2026 (0.1.6: the flags found before each sector's transfer, #821);
+ *    Modified:     22-12-2026 (0.1.7: two sounds at once and a CD command from a handler, #487, #951);
+ *                  16-12-2026 (0.1.6: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.1.5: where the first bad header was; 0.1.4: the transfers answered WAIT;
  *                  0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
  *                  05-12-2026
@@ -30,7 +31,14 @@
 #define AST_LEVEL 0
 #endif
 
-#if AST_DISC == AST_READS
+// sdk/tests/audio_stream.py's --control onevoice: sound 1 is never played.
+#ifndef AST_VOICE_LEFT_OUT
+#define AST_VOICE_LEFT_OUT 0
+#endif
+
+#define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
+
+#if AST_DISC == AST_READS || AST_DISC == AST_TWO
 #include <fs_load.h>
 #include <mm/lwram.h>
 #endif
@@ -70,6 +78,7 @@ static uint32_t _longest;
 static bool _timing;
 static uint8_t _clock_div;
 static bool _held;
+static volatile bool _in_update __unused;
 
 static void
 _check(bool good, uint32_t line)
@@ -141,6 +150,12 @@ _record(void)
 	RECORD[AST_W_BLOCK] = feed->block;
 	RECORD[AST_W_OFFSET] = feed->offset;
 	RECORD[AST_W_ENTERED] = *(volatile uint16_t *)SOUND_RAM(feed->address + SCSP_SOUND_FEED_S_ENTERED);
+#if AST_TWO_SOUNDS
+	codec_stream_sound_stats_get(1, &stats);
+	for (uint32_t i = 0; i < AST_STATS_WORDS; i++) {
+		RECORD[AST_W_SECOND + i] = words[i];
+	}
+#endif
 }
 
 // The whole screen is cleared first, and not the rest of each line (#383).
@@ -209,7 +224,9 @@ _update(void)
 {
 	const uint32_t start = _timing ? _ticks() : 0;
 
+	_in_update = true;
 	codec_stream_update();
+	_in_update = false;
 	if (_timing) {
 		const uint32_t us = cpu_perf_ticks_us(_ticks() - start, _clock_div, cpu_perf_clock_get());
 
@@ -270,7 +287,77 @@ _play(const char *path, bool loop, uint32_t loop_start)
 	_seen_place = 0;
 }
 
-#if AST_DISC == AST_READS
+#if AST_TWO_SOUNDS
+static codec_stream_file_t _voice;
+static uint32_t _line __unused;
+
+// The program's own CD command from an interrupt handler, while the stream may have a command out (#951).
+static void __unused
+_hblank_in(void)
+{
+	cd_block_status_t status;
+
+	if (++_line % AST_HANDLER_LINES != 0) {
+		return;
+	}
+	RECORD[AST_W_HANDLER]++;
+	if (_in_update) {
+		RECORD[AST_W_HANDLER_INSIDE]++;
+	}
+	if (cd_block_cmd_status_get(&status) != 0) {
+		RECORD[AST_W_HANDLER_FAILED]++;
+	}
+}
+
+static void
+_voice_play(bool loop)
+{
+	const codec_stream_play_t play = { .level = AST_LEVEL, .pan = 0, .loop = loop, .loop_start = 0 };
+
+	if (!AST_VOICE_LEFT_OUT) {
+		CHECK(codec_stream_sound_play(1, &_voice, &play) == CODEC_STREAM_OK);
+	}
+}
+
+// The underruns of a play of sound 1 that is over: the next play's figures begin at 0.
+static void __unused
+_voice_ended(void)
+{
+	codec_stream_stats_t stats;
+
+	codec_stream_sound_stats_get(1, &stats);
+	RECORD[AST_W_SECOND_UNDERRUNS] += stats.underruns;
+}
+
+static void
+_voice_init(void)
+{
+	codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
+
+	config.slot = AST_TWO_SLOT;
+	config.channels = 1;
+	config.blocks = AST_TWO_BLOCKS;
+	CHECK(codec_stream_sound_init(1, &config) == CODEC_STREAM_OK);
+	CHECK(codec_stream_file_open("VOICE32.QOA", &_voice) == CODEC_STREAM_OK);
+}
+#endif
+
+#if AST_DISC == AST_TWO
+// A posted transfer (cd_block_transfer_data_post()) refuses the commands that move data until it ends (#951): here of
+// an empty partition, which the take then reports.
+static void
+_refused(void)
+{
+	static uint8_t sector[CDFS_SECTOR_SIZE];
+
+	CHECK(cd_block_transfer_data_post(0, 0) == 0);
+	CHECK(cd_block_transfer_data(0, 0, sector, sizeof(sector)) == CD_BLOCK_ERROR_POSTED);
+	CHECK(cd_block_transfer_data_take(sector, sizeof(sector)) != 0);
+	CHECK(cd_block_transfer_data(0, 0, sector, sizeof(sector)) != CD_BLOCK_ERROR_POSTED);
+}
+#endif
+
+#if AST_DISC == AST_READS || AST_DISC == AST_TWO
 // What a file's bytes hash to: whole words, the last one with zeros after the file's end.
 static uint32_t
 _file_hash(uint32_t *words, uint32_t size)
@@ -383,6 +470,26 @@ _late(void)
 }
 #endif
 
+#if AST_DISC == AST_COST_MASTER || AST_DISC == AST_COST_SLAVE || AST_DISC == AST_COST_TWO
+// The time codec_stream_update() takes over AST_COST_FRAMES frames.
+static void
+_cost(void)
+{
+	_timing = true;
+	cpu_perf_clear(&_wall);
+	cpu_perf_start(&_wall);
+	// cpu_perf_start() writes the counter past the cache (cpu/perf.h), so it's read the same way.
+	_clock_div = ((volatile cpu_perf_t *)((uintptr_t)&_wall | CPU_CACHE_THROUGH))->clock_div;
+	_run(AST_COST_FRAMES);
+	cpu_perf_stop(&_wall);
+	_timing = false;
+	RECORD[AST_W_CALLS] = _calls;
+	RECORD[AST_W_TIME] = _time;
+	RECORD[AST_W_LONGEST] = _longest;
+	RECORD[AST_W_WALL] = cpu_perf_us_get(&_wall);
+}
+#endif
+
 void
 user_init(void)
 {
@@ -444,6 +551,37 @@ main(void)
 	_play("LONG.QOA", true, AST_LOOP_START);
 	_state_wait(CODEC_STREAM_PLAYING, 120);
 	_reads();
+#elif AST_DISC == AST_TWO
+	_refused();
+	_voice_init();
+	scu_ic_ihr_set(SCU_IC_INTERRUPT_HBLANK_IN, _hblank_in);
+	scu_ic_mask_chg(~SCU_IC_MASK_HBLANK_IN, SCU_IC_MASK_NONE);
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_run(AST_TWO_BEFORE);
+	// To its end.
+	_voice_play(false);
+	for (uint32_t i = 0; codec_stream_sound_state_get(1) != CODEC_STREAM_STOPPED && i < 60 * 5; i++) {
+		_frame(true);
+	}
+	_voice_ended();
+	_run(AST_GAP_FRAMES);
+	// Stopped while it plays.
+	_voice_play(false);
+	_run(AST_TWO_STOP_FRAMES);
+	codec_stream_sound_stop(1);
+	_voice_ended();
+	_run(AST_GAP_FRAMES);
+	// Looping while the other reads take the drive.
+	_voice_play(true);
+	_reads();
+#elif AST_DISC == AST_COST_TWO
+	_voice_init();
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_voice_play(true);
+	_run(60);
+	_cost();
 #elif AST_DISC == AST_LATE
 	_play("LONG.QOA", true, AST_LOOP_START);
 	_late();
@@ -454,18 +592,7 @@ main(void)
 	_play("LONG.QOA", true, AST_LOOP_START);
 	_state_wait(CODEC_STREAM_PLAYING, 120);
 	_run(60);
-	_timing = true;
-	cpu_perf_clear(&_wall);
-	cpu_perf_start(&_wall);
-	// cpu_perf_start() writes the counter past the cache (cpu/perf.h), so it's read the same way.
-	_clock_div = ((volatile cpu_perf_t *)((uintptr_t)&_wall | CPU_CACHE_THROUGH))->clock_div;
-	_run(AST_COST_FRAMES);
-	cpu_perf_stop(&_wall);
-	_timing = false;
-	RECORD[AST_W_CALLS] = _calls;
-	RECORD[AST_W_TIME] = _time;
-	RECORD[AST_W_LONGEST] = _longest;
-	RECORD[AST_W_WALL] = cpu_perf_us_get(&_wall);
+	_cost();
 #else
 #error "AST_DISC is none of audio_stream_test.h's"
 #endif

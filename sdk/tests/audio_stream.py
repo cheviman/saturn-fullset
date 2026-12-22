@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.3.6
+Version:      0.4.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.3.6: frames counted from power on with the console drive's boot, #832;
+Modified:     22-12-2026 (0.4.0: two sounds at once, and a CD command from an interrupt handler, #487, #951);
+              16-12-2026 (0.3.6: frames counted from power on with the console drive's boot, #832;
               0.3.5: the flags found before each sector's transfer, #821)
               15-12-2026 (0.3.4: where the first bad header was; 0.3.3: the transfers answered WAIT;
               0.3.2: read_again by its reason, #821)
@@ -35,6 +36,13 @@ the end, over and over. It's checked in this order:
    interpolated with the sample at LEA ("primary interpolation", p. 11). Every output halfway must be its two samples'
    mean.
 
+The disc two (#487) plays LONG.QOA on sound 0 with VOICE32.QOA (mono, 32 kHz) over it on sound 1, three times, while
+an HBlank-IN handler sends Get Status (#951) and the disc is read every other way. Sound 0 is found and followed as
+above; what the output has over it must be nothing, or VOICE32.QOA output by output, so both sounds are checked and
+sound 0 is checked unbroken. cost_two is the time of codec_stream_update() for the two. A 32 kHz sound is between two of
+its samples in almost every output, so this check does model the interpolation: linear (ST-077-R2 p. 11) at the slot's
+step (p. 73), with the fraction's 10 bits and the rounding down that the native has. //? The manual gives neither.
+
 The controls, each of which passes only when the check it's for fails for its own reason:
     --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
                        the sample where the second pass begins, and the sound exactly at that sample.
@@ -47,12 +55,15 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control lea_ram  the loop with that libjanus: the dump's sample at LEA must fail.
     --control level    the loop played at TL 0x10, 6 dB down (ST-077-R2 p. 72, Figure 4.50: half the wave), checked as
                        one played at TL 0: the gain must fail, and the same sound held to its own TL must pass.
+    --control onevoice  the disc two with sound 1 never played: it must fail for the voice that isn't heard.
+    --control handler  the disc two with a libjanus whose cd_block_cmd_execute() doesn't read a posted command's
+                     answer first (cd-block_execute.c, made here), as before #951: it must fail.
 
 The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level]
+        [--control loop|late|noclear|lea|lea_ram|level|onevoice|handler]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
@@ -95,6 +106,8 @@ DISCS = {
 	"broken": 1380,
 	"cost_master": 1780,
 	"cost_slave": 1780,
+	"two": 4200,
+	"cost_two": 1900,
 }
 # The control's disc, built and run only for it.
 WRONG_LOOP = ("wrong_loop", 1680)
@@ -108,6 +121,7 @@ RING_BLOCK = 4096
 
 LONG_RATE = 44100
 VOICE_RATE = 22050
+VOICE32_RATE = 32000
 SEED = 17
 
 # The emulator's state names in codec_stream_state_t's order, and codec_stream_stats_t's fields in theirs.
@@ -186,7 +200,7 @@ def triangle(n, period, peak):
 
 
 def sounds_make(folder, satasset, h):
-	"""LONG.QOA, VOICE.QOA and BROKEN.QOA in folder: ({name: samples}, the channels in turn)."""
+	"""LONG.QOA, VOICE.QOA, VOICE32.QOA and BROKEN.QOA in folder: ({name: samples}, the channels in turn)."""
 	out = {}
 	rng = Lcg(SEED)
 	folder.mkdir(parents=True, exist_ok=True)
@@ -219,6 +233,7 @@ def sounds_make(folder, satasset, h):
 
 	make("LONG", LONG_RATE, 2, h["LONG_SAMPLES"])
 	make("VOICE", VOICE_RATE, 1, h["VOICE_SAMPLES"])
+	make("VOICE32", VOICE32_RATE, 1, h["VOICE32_SAMPLES"])
 
 	# BROKEN.QOA: one frame's header says another rate. Its bytes are a good frame's, so only a check of the header
 	# against the file's can find it.
@@ -543,7 +558,7 @@ def check_plays(disc):
 
 def long_sequence(h, sounds, extra=0):
 	# As much as any of these discs plays.
-	return sequence(sounds["LONG"], 2, LONG_RATE * 42, h["LOOP_START"] + extra)
+	return sequence(sounds["LONG"], 2, LONG_RATE * 60, h["LOOP_START"] + extra)
 
 
 def check_loop(disc, h, sounds, _):
@@ -593,16 +608,23 @@ def check_voice(disc, h, sounds, _):
 	return fails
 
 
-def check_reads(disc, h, sounds, files):
+def check_reads_bytes(disc, h, files):
+	"""What every way of reading the disc gave while a sound played."""
 	data, pack = files
-	sides = long_sequence(h, sounds)
-	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, sides)[0]
+	fails = []
 	small = b"".join(data[i * h["SMALL_STEP"] * 2048:][:2048] for i in range(h["SMALL_READS"]))
 	for at, what, want in (("READ_SECTORS", "cd_block_sectors_read()", data), ("READ_SMALL", "cd_block_sector_read()", small),
 			("READ_FOPEN", "fopen() and fread()", data), ("READ_FS_LOAD", "fs_load()", pack)):
 		got = disc.word("W_RESULTS", h[at])
 		if got != fnv(h, want):
 			fails.append(f"{what} gave other bytes than the file's: {got:08X}, not {fnv(h, want):08X}")
+	return fails
+
+
+def check_reads(disc, h, sounds, files):
+	sides = long_sequence(h, sounds)
+	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, sides)[0]
+	fails += check_reads_bytes(disc, h, files)
 	if disc.word("W_RESULTS", h["READ_EMPTIED"]) != 1:
 		fails.append(f"the emptied partition was read again {disc.word('W_RESULTS', h['READ_EMPTIED'])} times, not once")
 	print(f"  the other reads' bytes are the files'; resumed {disc.stats['resumed']}, read again {disc.stats['read_again']}, "
@@ -649,13 +671,123 @@ def check_broken(disc, h, sounds, _):
 
 def check_cost(disc, h, sounds, _):
 	fails = disc.check_record("playing") + check_plays(disc) + check_loop_sound(disc, long_sequence(h, sounds))[0]
+	return fails + check_times(disc, h, "")
+
+
+def check_times(disc, h, what):
+	fails = []
 	calls, time, longest, wall = (disc.word(w) for w in ("W_CALLS", "W_TIME", "W_LONGEST", "W_WALL"))
 	if calls != h["COST_FRAMES"] or not 0 < longest <= time < wall:
 		return fails + [f"times that can't be: {calls} calls of {time} us in all, {longest} us the longest, in {wall} us"]
-	print(f"  codec_stream_update(): {100 * time / wall:.1f}% of the master, {time / calls:.0f} us a call, {longest} us the "
+	print(f"  codec_stream_update(){what}: {100 * time / wall:.1f}% of the master, {time / calls:.0f} us a call, {longest} us the "
 		f"longest, {calls} calls in {wall / 1e6:.2f} s; least ahead {disc.stats['samples_ahead_min']} samples and "
 		f"{disc.stats['sectors_ahead_min']} sectors")
 	return fails
+
+
+def slot_step(rate):
+	"""The slot's step for a sound of rate, in 1/1024 of a sample an output, from 22,050 to 44,099 Hz: OCT -1, and FNS by
+	the manual's pitch (ST-077-R2 p. 73)."""
+	return (1024 + round((2 * rate / 44100 - 1) * 1024)) // 2
+
+
+def check_mix(disc, h, sounds):
+	"""Two sounds in the output (#487): sound 0, LONG.QOA looping, from its start to the end, and over it sound 1's
+	plays of VOICE32.QOA, found in what the output has over sound 0. Returns (fails, plays as (output after sound 0's
+	start, outputs that matched), the outputs from sound 0's start to the recording's end)."""
+	music = long_sequence(h, sounds)
+	player = Player(disc)
+	fail = player.begin(music)
+	if fail:
+		return [fail], [], 0
+	start, gain = player.at, player.gain
+	over = [[o - gain * m for o, m in zip(disc.sides[c][start:], music[c])] for c in range(2)]
+	end = len(over[0])
+	if end < len(disc.sides[0]) - start:
+		return [f"sound: sound 0 plays past the {len(music[0])} samples this test works out"], [], end
+	voice = sounds["VOICE32"]
+	count = len(voice)
+	step = slot_step(VOICE32_RATE)
+	# Each slot rounds on its own, so their sum may be twice as far.
+	near = 2 * NEAR
+	left, right = over
+
+	def is_voice(at, m):
+		i, frac = divmod(m * step, 1024)
+		a = voice[i % count]
+		want = gain * (a + (((voice[(i + 1) % count] - a) * frac) >> 10))
+		return abs(left[at] - want) < near and abs(right[at] - want) < near
+
+	def quiet(at):
+		return abs(left[at]) < near and abs(right[at]) < near
+
+	plays, k = [], ATTACK
+	while k < end:
+		if quiet(k):
+			k += 1
+			continue
+		s = next((s for s in range(max(0, k - ATTACK - 8), k + 3)
+			if s + ATTACK + 2048 <= end and all(is_voice(s + m, m) for m in range(ATTACK, ATTACK + 2048))), None)
+		if s is None:
+			return [f"sound: at output {k} after sound 0's start, it has ({left[k] / gain:.1f}, {right[k] / gain:.1f}) over "
+				f"sound 0, which is no start of the voice"], plays, end
+		# The voice looping repeats; a play that doesn't ends at its last sample, and after it goes to 0.
+		m = ATTACK
+		while s + m < end and is_voice(s + m, m):
+			m += 1
+		plays.append((s, m))
+		# Its end, or the key off's release, and then sound 0 alone again.
+		k = s + m
+		k = max((j + 1 for j in range(k, min(end, k + TAIL)) if not quiet(j)), default=k)
+	print(f"  sound: sound 0 from output {start}, gain {gain / STEP:.6f}, {end} outputs to the end; over it the voice "
+		f"at (output, outputs) {plays}, and nothing else")
+	return [], plays, end
+
+
+def check_second(disc):
+	"""Sound 1 goes without a delay too."""
+	stats = dict(zip(STATS, disc.words[disc.h["W_SECOND"]:]))
+	ended = disc.word("W_SECOND_UNDERRUNS")
+	print(f"  sound 1: least ahead {stats['samples_ahead_min']} samples and {stats['sectors_ahead_min']} sectors, "
+		f"read again {stats['read_again']}")
+	if ended or stats["underruns"]:
+		return [f"sound 1: underruns: {ended} in the plays that ended, {stats['underruns']} in the last"]
+	return []
+
+
+def check_two(disc, h, sounds, files):
+	fails = disc.check_record("playing") + check_plays(disc) + check_second(disc) + check_reads_bytes(disc, h, files)
+	calls, inside, failed = (disc.word(w) for w in ("W_HANDLER", "W_HANDLER_INSIDE", "W_HANDLER_FAILED"))
+	print(f"  the handler's Get Status: {calls} calls, {inside} inside codec_stream_update(), {failed} failed; sound 0 "
+		f"read again {disc.stats['read_again']}, least ahead {disc.stats['samples_ahead_min']} samples and "
+		f"{disc.stats['sectors_ahead_min']} sectors")
+	if not inside or failed:
+		fails.append(f"the handler's Get Status: {calls} calls, {inside} inside codec_stream_update(), {failed} failed")
+	mix, plays, end = check_mix(disc, h, sounds)
+	fails += mix
+	if mix:
+		return fails
+	if len(plays) != 3:
+		return fails + [f"sound: the voice heard {len(plays)} times, not 3"]
+	# The outputs up to the last sample, and the ones from it to the silence after it.
+	step = slot_step(VOICE32_RATE)
+	whole = (h["VOICE32_SAMPLES"] - 1) * 1024 // step
+	if not whole <= plays[0][1] <= whole + 1024 // step + 2:
+		fails.append(f"sound: the voice's first play, {plays[0][1]} outputs, not its {whole}")
+	if not 0.5 < plays[1][1] / (h["TWO_STOP_FRAMES"] * LONG_RATE / 60) < 1:
+		fails.append(f"sound: the voice stopped after {h['TWO_STOP_FRAMES']} frames played {plays[1][1]} outputs")
+	if plays[2][1] <= whole or sum(plays[2]) < end - TAIL:
+		fails.append(f"sound: the voice looping, {plays[2]}, doesn't go on to the end at {end}")
+	return fails
+
+
+def check_cost_two(disc, h, sounds, _):
+	fails = disc.check_record("playing") + check_plays(disc) + check_second(disc)
+	mix, plays, end = check_mix(disc, h, sounds)
+	fails += mix
+	if not mix and len(plays) != 1:
+		fails.append(f"sound: the voice heard {len(plays)} times, not once")
+	return fails + check_times(disc, h, " for two sounds")
 
 
 CHECKS = {
@@ -667,6 +799,8 @@ CHECKS = {
 	"broken": check_broken,
 	"cost_master": check_cost,
 	"cost_slave": check_cost,
+	"two": check_two,
+	"cost_two": check_cost_two,
 }
 
 
@@ -757,9 +891,26 @@ def control_level(disc, h, sounds):
 	return fails
 
 
+def control_onevoice(disc, h, sounds, files):
+	fails = check_two(disc, h, sounds, files)
+	if not any(f.startswith("sound: the voice heard 0 times") for f in fails) or len(fails) != 1:
+		return [f"control: sound 1 never played must fail for that alone: {fails}"]
+	print(f"ok: with sound 1 never played, {fails[0]}")
+	return []
+
+
+def control_handler(disc, h, sounds, files):
+	fails = check_two(disc, h, sounds, files)
+	if not fails:
+		return ["control: with the posted command's answer not read first, the disc passes"]
+	print(f"ok: with the posted command's answer not read first, {len(fails)} checks fail: {fails[0]}")
+	return []
+
+
 # Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
-# "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL), and its
-# check.
+# "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL, "onevoice":
+# sound 1 left out, "execute": cd_block_cmd_execute() as before #951), and its check, which takes the files too for the
+# last two.
 CONTROLS = {
 	"loop": (*WRONG_LOOP, None, control_loop),
 	"late": ("late", DISCS["late"], None, control_late),
@@ -767,6 +918,8 @@ CONTROLS = {
 	"lea": ("voice", DISCS["voice"], "feed", control_lea),
 	"lea_ram": ("loop", DISCS["loop"], "feed", control_lea_ram),
 	"level": ("loop", DISCS["loop"], "level", control_level),
+	"onevoice": ("two", DISCS["two"], "onevoice", control_onevoice),
+	"handler": ("two", DISCS["two"], "execute", control_handler),
 }
 
 # What --control lea and lea_ram add to the sample the SH-2 writes at LEA (scsp_feed.c): a quarter of the full scale,
@@ -788,6 +941,21 @@ def feed_wrong_lea(sdk, folder):
 	folder.mkdir(parents=True, exist_ok=True)
 	(folder / "scsp_feed.c").write_text(text, encoding="utf-8", newline="\n")
 	return folder / "scsp_feed.c"
+
+
+def execute_without_answer(sdk, folder):
+	"""libjanus's cd-block_execute.c without cd_block_cmd_execute()'s read of a posted command's answer (#951)."""
+	source = sdk / "janus" / "libjanus" / "scu" / "bus" / "a" / "cs2" / "cd-block" / "cd-block_execute.c"
+	text = source.read_text(encoding="utf-8")
+	read = "    _posted_answer();\n\n    /* A data command"
+	if text.count(read) != 1:
+		raise RuntimeError("cd_block_cmd_execute()'s read of the posted answer isn't there once to take out")
+	text = text.replace(read, "    /* A data command")
+	for name in ("cd-block-internal.h", "cd-block/cmd.h"):
+		text = text.replace(f'#include "{name}"', f'#include "{(source.parent / name).as_posix()}"')
+	folder.mkdir(parents=True, exist_ok=True)
+	(folder / "cd-block_execute.c").write_text(text, encoding="utf-8", newline="\n")
+	return folder / "cd-block_execute.c"
 
 
 def driver_without_clear(sdk, folder):
@@ -864,6 +1032,10 @@ def main():
 			configure.append(f"-DAST_FEED={feed_wrong_lea(sdk, base / 'feed').as_posix()}")
 		elif replaced == "level":
 			configure.append(f"-DAST_LEVEL={CONTROL_LEVEL}")
+		elif replaced == "onevoice":
+			configure.append("-DAST_VOICE_LEFT_OUT=1")
+		elif replaced == "execute":
+			configure.append(f"-DAST_EXECUTE={execute_without_answer(sdk, base / 'execute').as_posix()}")
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
@@ -871,7 +1043,7 @@ def main():
 		# The reference tree's Janus, built once per tree, unless these options change it (#622); never for the
 		# controls that put their own code in Janus's place, which no option says to janus_args: AST_FEED changes the
 		# janus target's sources and AST_DRIVER's driver waits on janus_stage, targets only a Janus of its own has.
-		if replaced not in ("driver", "feed"):
+		if replaced not in ("driver", "feed", "execute"):
 			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
@@ -889,7 +1061,8 @@ def main():
 				print(f"{name}:")
 				disc = future.result()
 				if args.control:
-					fails = CONTROLS[args.control][3](disc, h, sounds)
+					extra = (files,) if args.control in ("onevoice", "handler") else ()
+					fails = CONTROLS[args.control][3](disc, h, sounds, *extra)
 				else:
 					fails = CHECKS[name](disc, h, sounds, files)
 				failures += [f"{name}: {f}" for f in fails]
