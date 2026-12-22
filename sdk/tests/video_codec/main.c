@@ -155,7 +155,8 @@ _frame_hash(const uint8_t *frame, uint32_t bytes)
 }
 
 // The bitmap screen of the video's format, its cycle patterns in VRAM-A: 2 reads a cycle for 256 colours, 4 for
-// 32,768, in each bank the bitmap is in (ST-058-R2 table 3.3); the rest for the CPU.
+// 32,768, in each bank the bitmap is in (ST-058-R2 table 3.3); the rest for the CPU. A 256-colour bitmap is in A0
+// alone, but A1 takes no CPU access at A0's read timings: a CPU access there takes A0's read (#136, the console).
 static void
 _screen_set(const codec_video_info_t *info)
 {
@@ -176,16 +177,17 @@ _screen_set(const codec_video_info_t *info)
 	reads.t3 = rgb ? VDP2_VRAM_CYCP_CHPNDR_NBG0 : VDP2_VRAM_CYCP_CPU_RW;
 	reads.t4 = reads.t5 = reads.t6 = reads.t7 = VDP2_VRAM_CYCP_CPU_RW;
 
-	vdp2_vram_cycp_bank_t none = reads;
+	vdp2_vram_cycp_bank_t beside = reads;
 
-	none.t0 = none.t1 = none.t2 = none.t3 = VDP2_VRAM_CYCP_CPU_RW;
+	beside.t0 = beside.t1 = VDP2_VRAM_CYCP_NO_ACCESS;
 
 	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NONE);
 	vdp2_scrn_bitmap_format_set(&format);
 	vdp2_scrn_priority_set(VDP2_SCRN_NBG0, 7);
 	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A0, &reads);
-	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A1, rgb ? &reads : &none);
-	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0);
+	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A1, rgb ? &reads : &beside);
+	// The display bit with its transparent one (BGON N0TPON): a 256-colour frame's dot 0 is a colour like the rest.
+	vdp2_scrn_display_set(VDP2_SCRN_DISP_NBG0);
 	vdp2_sync();
 	vdp2_sync_wait();
 }
