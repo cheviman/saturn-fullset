@@ -1,10 +1,11 @@
 <!--
 	Name:         debugging.md
 	Description:  Debugging a Janus program: the emulator's MCP tools, finding addresses with the toolchain, a worked
-	              session with a watchpoint and a breakpoint, gdb, the crash screen and the log (#52)
-	Version:      0.1.0
+	              session with a watchpoint and a breakpoint, sound RAM that changes by itself, gdb, the crash screen
+	              and the log (#52)
+	Version:      0.1.1
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     22-12-2026 (0.1.1: sound RAM written by the DSP, #973); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -82,6 +83,21 @@ The symptom: a variable (here `lives`) takes a value no code you read should giv
    writes, and a `screenshot` shows the right value on screen.
 
 Say what each step showed (the frame, the PC, the registers, the bytes); a cause without that evidence is a guess.
+
+## Samples right at first, then noise: sound RAM the DSP writes
+
+The symptom: samples and sequences are right in the first 192 KB of sound RAM, and what is loaded from `0x30000` to
+`0x3FFFF` turns into noise or silence. It starts only once sound RAM is full enough to reach there (the menus sound
+right and the game doesn't), so it looks like a fault of the disc's reads or of the program's own cache. The writer is
+neither CPU: it is the effects program the BIOS left in the SCSP's DSP ([hardware.md](hardware.md)). A watchpoint
+watches the two SH-2s, so it never stops on it.
+
+1. Compare the block with what was loaded: `read_memory` at `25A00000` plus its address in sound RAM, against the file.
+   Wrong bytes that start at `25A30000` exactly, or end at `25A3FFFF`, are the DSP's ring buffer.
+2. `read_memory` of `25A30000` twice with a `run` of 60 frames between: it changes with nobody loading anything there.
+3. `read_memory` of `25B00800`, 1024 bytes, is the DSP's program (ST-077-R2 p. 32): all zeros when it is stopped.
+4. The fix: `scsp_init` (or `scsp_sound_init`, with Janus's driver) before anything goes into sound RAM, or
+   `scsp_dsp_stop` right after an SNDOFF of the program's own.
 
 ## Other tools
 

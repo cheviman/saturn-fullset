@@ -77,6 +77,9 @@ with the last release's and fails on one that isn't.
   frames before. The first gives those rows for the display mode in use; the second writes the polygon in the erase
   colour that covers the rest, for a program that writes its own list for `vdp1_sync()` to put first in it.
   libgame2d and libmic3d already put one in theirs and now take both from Janus.
+- **libjanus: `scsp_dsp_stop()`** (`scsp.h`, #973). Clears the SCSP's DSP program, so the DSP no longer writes sound
+  RAM. `scsp_sound_init()` and `scsp_init()` call it; a program that loads a DSP program of its own calls it to take that
+  one out again.
 
 ### Changed
 
@@ -179,6 +182,9 @@ with the last release's and fails on one that isn't.
   on that flag ran to its bound.
 - **libjanus: `cd_block_transfer_data_dmac()` left the cache with what the buffer held before** (#938).
 - **libjanus: a report of the SMPC processed late no longer misreads a Stunner's port** (#931).
+- **libjanus: `scsp_init()` stops the SCSP's DSP** (#973). The BIOS leaves its effects program running there, and it
+  writes 64 KB of sound RAM at `0x30000` at every sample: a program that started the sound with `scsp_init()` and put
+  its own samples there played noise. `scsp_sound_init()` already stopped it.
 - **libjanus: background reads under frames of one and two fields** (`cd-block/read.h`, #940). `cd_read_idle()`'s
   window ends at the V blank the program waits for, whatever the last frames' lengths: a frame of two fields after one
   of one had no window, and a read could stand still for as long as they alternated. And a read with no sector for

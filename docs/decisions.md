@@ -13682,6 +13682,31 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   shows the trail there), the polygon's one colour against the erase's two bytes in 8 bpp (EWDR, p. 46), interlace
   and PAL on the console, Linux and macOS, and the rest of the game2d and mic3d lists (the close of the work session).
 
+### Both starts of the SCSP stop its DSP, by one call: scsp_dsp_stop() (#973, 22-12-2026)
+
+- **The question:** the BIOS leaves its effects program running in the SCSP's DSP. SNDOFF stops the 68000 and not the
+  DSP, and the program writes a ring buffer of 64 KB at 0x30000 of sound RAM at every sample. `scsp_sound_init()` has
+  cleared it since #106; `scsp_init()` (#496, libyaul's) stopped the 68000 and left the DSP, and nothing said so. The
+  OutRunners port starts with `scsp_init()`, its 68000 program being its own, and keeps samples and sequences read from
+  the disc in sound RAM. Its race played noise: a sample at 0x295F0 was right up to its byte 27,151 and wrong from
+  27,152 on, which is 0x30000, and the last wrong block ended at 0x3FFFF (libjanus 46342632, chevoz, BIOS 1.01a (U)).
+- **Decided:**
+  - `scsp_dsp_stop()`, public in `scsp.h`, clears MPRO (128 steps of 4 words, ST-077-R2 p. 32). `scsp_sound_init()` and
+    `scsp_init()` call it after SNDOFF; it is `scsp_sound_init()`'s own loop, moved, so neither has a copy.
+  - It is in a file of its own, `scsp_dsp.c`: `scsp_sound.o` doesn't link without the driver's image, which a program on
+    `scsp_init()` doesn't have.
+  - Only MPRO is cleared. RBL, RBP, COEF, MADRS and EFREG stay as they were, as they did in `scsp_sound_init()`. `//?`
+    What a slot's EFSDL plays from EFREG afterwards isn't measured.
+  - `__scsp_init()`, the interrupts' half, doesn't stop the DSP. Only `scsp_init()` calls it, and no start file reaches
+    the SCSP: Janus's doesn't start it, and libsgl's accesses no chip before main, as SGL's (#260). A program on either
+    starts with the BIOS's DSP program running until it calls one of the three.
+- **The check:** `sdk/tests/scsp_dsp`, `scsp_init()`, the 512 KB of sound RAM filled with a pattern, 300 fields and the
+  whole of it compared, by the program and again from the dump. The ring turns once in 32,768 samples, 45 fields. Its
+  control is the same program with what `scsp_init()` did before, and must come out changed in 0x30000 to 0x3FFFF and
+  nowhere else.
+- `//?` **Not measured:** the test and its control on the native (written and compiled file by file only; the session
+  that joins this runs them), the console, the European and Japanese BIOSes' programs, Linux and macOS.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
