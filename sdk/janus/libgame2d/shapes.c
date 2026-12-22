@@ -1,9 +1,11 @@
 /**
  *    Name:         shapes.c
- *    Description:  libgame2d's shapes (#46): the rectangle, the line and the circle as VDP1 commands.
- *    Version:      0.2.0
+ *    Description:  libgame2d's shapes (#46): the rectangle, the line, the triangle, the quadrangle and the circle as
+ *                  VDP1 commands.
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (a box's table written by draw_list.c in one call, #929)
+ *    Modified:     21-12-2026 (0.3.0: drawTriangle and drawQuad, #872);
+ *                  21-12-2026 (a box's table written by draw_list.c in one call, #929)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3).
@@ -93,6 +95,64 @@ drawLine(int x0, int y0, int x1, int y1, Color color)
 	shape.color = color;
 	shape.draw_mode.raw = 0;
 	draw_list_shape_add(&shape, GAME_DEPTH);
+}
+
+// A polygon of the four corners, x and y one after the other, in the world: the camera is taken off here. The VDP1
+// joins them in order, and draws a triangle as four corners with the last two at one point (7.7, p. 126).
+static void
+_polygon_add(const int *corners, Color color)
+{
+	draw_list_shape_t shape;
+	int left = INT32_MAX;
+	int top = INT32_MAX;
+	int right = INT32_MIN;
+	int bottom = INT32_MIN;
+
+	shape.kind = DRAW_LIST_SHAPE_POLYGON;
+	shape.color = color;
+	shape.draw_mode.raw = 0;
+	for (uint32_t i = 0; i < 4; i++) {
+		const int x = corners[2 * i] - __game2d.camera.x;
+		const int y = corners[(2 * i) + 1] - __game2d.camera.y;
+
+		left = _min(left, x);
+		top = _min(top, y);
+		right = _max(right, x);
+		bottom = _max(bottom, y);
+		shape.points[i].x = (int16_t)x;
+		shape.points[i].y = (int16_t)y;
+	}
+
+	if (!__game2d_visible(left, top, right - left + 1, bottom - top + 1)) {
+		return;
+	}
+
+	// As drawLine's: a slanted edge cut where the range ends would move.
+	assert((left >= VERTEX_MIN) && (right <= VERTEX_MAX) && (top >= VERTEX_MIN) && (bottom <= VERTEX_MAX) &&
+	    "drawTriangle, drawQuad: a corner outside -1024..1023 of the screen");
+	draw_list_shape_add(&shape, GAME_DEPTH);
+}
+
+void
+drawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Color color)
+{
+	GAME2D_READY("drawTriangle");
+	__game2d_color_check(color);
+
+	const int corners[] = { x0, y0, x1, y1, x2, y2, x2, y2 };
+
+	_polygon_add(corners, color);
+}
+
+void
+drawQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Color color)
+{
+	GAME2D_READY("drawQuad");
+	__game2d_color_check(color);
+
+	const int corners[] = { x0, y0, x1, y1, x2, y2, x3, y3 };
+
+	_polygon_add(corners, color);
 }
 
 void

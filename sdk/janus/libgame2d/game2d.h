@@ -460,6 +460,61 @@ extern void drawLine(int x0, int y0, int x1, int y1, Color color);
  * ### Example
  * @code{.c}
  * drawCircle(160, 112, 30, COLOR_BLUE);
+/**
+ * A filled triangle.
+ *
+ * (x0, y0), (x1, y1), (x2, y2): its corners, all three drawn, in any order. color: its colour. A VDP1 polygon, which
+ * has four corners, with the last two at one point. Its edges are lines of the VDP1's, drawn with its inside
+ * (ST-013-R3, 7.7, p. 126), so on a slope a dot may be off the straight line: a dot and a half at most, as the VDP1
+ * fills beside a slanted line so that the inside has no holes (1.3, p. 9). The screen cuts what is past it; a corner
+ * outside -1024..1023 on the screen stops the program unless the whole triangle is past one side of the screen.
+ *
+ * Cost: 1 command and about 400 cycles. The VDP1 writes more dots than
+ * the triangle has: it fills a polygon with lines from one side to the opposite one, and here those meet in a corner,
+ * so the dots near it are written again and again.
+ *
+ * ### Example
+ * @code{.c}
+ * drawTriangle(160, 100, 150, 120, 170, 120, COLOR_GREEN); // a ship's nose
+ * @endcode
+ *
+ * @param x0 The x of the first corner.
+ * @param y0 The y of the first corner.
+ * @param x1 The x of the second corner.
+ * @param y1 The y of the second corner.
+ * @param x2 The x of the third corner.
+ * @param y2 The y of the third corner.
+ * @param color The triangle's colour.
+ */
+extern void drawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, Color color);
+
+/**
+ * A filled quadrangle.
+ *
+ * (x0, y0) to (x3, y3): its corners in the order they are joined, going round it either way; in another order its
+ * sides cross and it is drawn as a bow tie. color: its colour. A VDP1 polygon: its edges, the screen's cut and the
+ * corners' range are drawTriangle's. drawRectangle is for a box with level and upright sides, exact and larger than
+ * the screen if it has to be.
+ *
+ * Cost: drawTriangle's; the VDP1 writes a dot more than once where the sides aren't parallel.
+ *
+ * ### Example
+ * @code{.c}
+ * drawQuad(160, 92, 180, 112, 160, 132, 140, 112, COLOR_YELLOW); // a diamond
+ * @endcode
+ *
+ * @param x0 The x of the first corner.
+ * @param y0 The y of the first corner.
+ * @param x1 The x of the second corner.
+ * @param y1 The y of the second corner.
+ * @param x2 The x of the third corner.
+ * @param y2 The y of the third corner.
+ * @param x3 The x of the fourth corner.
+ * @param y3 The y of the fourth corner.
+ * @param color The quadrangle's colour.
+ */
+extern void drawQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, Color color);
+
  * @endcode
  *
  * @param x The x of the centre's dot.

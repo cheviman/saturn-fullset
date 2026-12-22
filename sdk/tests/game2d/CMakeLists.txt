@@ -261,3 +261,16 @@ foreach(_control IN ITEMS "game2d_rotmap|CONTROL=0" "game2d_rotmap_field|FIELD=1
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/checker.png" FORMAT tile4)
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/band.png" FORMAT tile4)
 endforeach()
+
+# drawTriangle and drawQuad (polygon.c, #872), which polygon.py reads; the same corners through liblayer2d, whose frame
+# must be the same, and the control, a corner moved 4 dots.
+foreach(_control IN ITEMS "game2d_polygon|CONTROL=0" "game2d_polygon_direct|DIRECT=1" "game2d_polygon_control|CONTROL=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES polygon.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D POLYGON")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+
+# A high score kept in backup memory as game2d.h says a game saves (save.c, #858), which save_game.py runs three times.
+saturn_add_disc(game2d_save SOURCES save.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D SAVE")
