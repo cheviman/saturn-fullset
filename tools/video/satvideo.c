@@ -39,7 +39,7 @@
 #define DEFAULT_KB		200
 #define DEFAULT_CHUNK		4
 #define DEFAULT_KEY		60
-#define DEFAULT_PASSES		2
+#define DEFAULT_ADAPT		1
 #define DEFAULT_SOUND_RATE	44100
 #define KB			1024
 #define SOUND_RATE_MAX		44100
@@ -56,7 +56,7 @@ usage(void)
 {
 	fprintf(stderr,
 		"usage: satvideo encode <video> <out.svid> [--size WxH] [--fps N[/D]] [--format p8|rgb555] [--rate KB]\n"
-		"           [--chunk FRAMES] [--key FRAMES] [--passes 1|2] [--sound-rate HZ] [--channels 1|2] [--no-sound]\n"
+		"           [--chunk FRAMES] [--key FRAMES] [--adapt 0|1] [--sound-rate HZ] [--channels 1|2] [--no-sound]\n"
 		"           [--filter FFMPEG_FILTER] [--raw]\n"
 		"       satvideo decode <file.svid> [--rgb <frames.rgb24>] [--hashes <hashes.txt>]\n"
 		"       satvideo info <file.svid>\n"
@@ -215,7 +215,7 @@ encode_main(int argc, char **argv)
 {
 	const char *input = argv[2], *output = argv[3], *filter = NULL;
 	VideoSettings s = { DEFAULT_WIDTH, DEFAULT_HEIGHT, CODEC_VIDEO_RGB555, DEFAULT_FPS, 1, DEFAULT_KB * KB,
-		DEFAULT_CHUNK, DEFAULT_KEY, DEFAULT_PASSES };
+		DEFAULT_CHUNK, DEFAULT_KEY, DEFAULT_ADAPT };
 	uint32_t sound_rate = DEFAULT_SOUND_RATE;
 	unsigned channels = 2;
 	int raw = 0, no_sound = 0;
@@ -259,8 +259,8 @@ encode_main(int argc, char **argv)
 			s.chunk_frames = (unsigned)strtoul(v, NULL, 10);
 		} else if (strcmp(a, "--key") == 0) {
 			s.key_frames = (unsigned)strtoul(v, NULL, 10);
-		} else if (strcmp(a, "--passes") == 0) {
-			s.passes = (unsigned)strtoul(v, NULL, 10);
+		} else if (strcmp(a, "--adapt") == 0) {
+			s.adapt = strtoul(v, NULL, 10) != 0;
 		} else if (strcmp(a, "--sound-rate") == 0) {
 			sound_rate = (uint32_t)strtoul(v, NULL, 10);
 		} else if (strcmp(a, "--channels") == 0) {
@@ -271,11 +271,12 @@ encode_main(int argc, char **argv)
 			return usage();
 		}
 	}
-	if (s.width == 0 || s.width % 16 || s.width > 704 || s.height == 0 || s.height % 8 || s.height > 512 ||
+	if (s.width == 0 || s.width % 16 || s.width > CODEC_VIDEO_WIDTH_MAX || s.height == 0 || s.height % 8 ||
+		s.height > CODEC_VIDEO_HEIGHT_MAX ||
 		s.rate_num == 0 || s.rate_num > 0xFFFF || s.rate_den == 0 || s.rate_den > 0xFFFF || s.bytes_a_second == 0 ||
-		s.chunk_frames == 0 || s.chunk_frames > 255 || s.key_frames == 0 || s.key_frames > 1000 || s.passes < 1 ||
-		s.passes > 2 || sound_rate < AUDIO_RATE_MIN || sound_rate > SOUND_RATE_MAX || channels < 1 || channels > 2) {
-		fprintf(stderr, "satvideo: a size in multiples of 16x8 up to 704x512, and every number in its range\n");
+		s.chunk_frames == 0 || s.chunk_frames > 255 || s.key_frames == 0 || s.key_frames > 1000 || sound_rate < AUDIO_RATE_MIN || sound_rate > SOUND_RATE_MAX || channels < 1 || channels > 2) {
+		fprintf(stderr, "satvideo: a size in multiples of 16x8 up to %dx%d, and every number in its range\n",
+			CODEC_VIDEO_WIDTH_MAX, CODEC_VIDEO_HEIGHT_MAX);
 		return 2;
 	}
 
@@ -365,7 +366,9 @@ video_open(const char *path, Video *v)
 		fprintf(stderr, "satvideo: %s: cannot read\n", path);
 		return 1;
 	}
-	if (codec_video_info_get(v->file, (uint32_t)v->size, &v->info) == CODEC_VIDEO_ERROR) {
+	// A header and no chunk is no video, and every offset after the header's sector counts on there being one.
+	if (v->size <= CODEC_VIDEO_SECTOR ||
+		codec_video_info_get(v->file, (uint32_t)v->size, &v->info) == CODEC_VIDEO_ERROR) {
 		fprintf(stderr, "satvideo: %s: not a video satvideo wrote\n", path);
 		return 1;
 	}

@@ -31,4 +31,9 @@ unsigned vq_nearest(const int16_t *vector, const int16_t *centroids, unsigned co
 unsigned vq_train(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_t *weights,
 	unsigned entries, unsigned iterations, int16_t *centroids);
 
+// Moves *used centroids already there toward count new vectors, with iterations of Lloyd's; an entry no vector takes,
+// and one past *used up to entries, takes the vector coded worst. *used grows by the ones added.
+void vq_refine(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_t *weights, unsigned entries,
+	unsigned iterations, int16_t *centroids, unsigned *used);
+
 #endif

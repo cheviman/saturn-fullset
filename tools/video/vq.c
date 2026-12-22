@@ -216,3 +216,74 @@ vq_train(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_
 	free(owner);
 	return used;
 }
+
+void
+vq_refine(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_t *weights, unsigned entries,
+	unsigned iterations, int16_t *centroids, unsigned *used)
+{
+	unsigned n = *used;
+	uint16_t *owner = malloc((count + 1) * sizeof(*owner));
+	uint32_t *distance = malloc((count + 1) * sizeof(*distance));
+	int64_t *sum = malloc((size_t)VQ_ENTRIES_MAX * dim * sizeof(*sum));
+
+	if (!owner || !distance || !sum) {
+		free(owner);
+		free(distance);
+		free(sum);
+		return;
+	}
+	for (unsigned pass = 0; pass < iterations; pass++) {
+		unsigned long members[VQ_ENTRIES_MAX] = { 0 };
+
+		for (unsigned long i = 0; i < count; i++) {
+			owner[i] = (uint16_t)vq_nearest(vectors + (size_t)i * dim, centroids, n, weights, dim, &distance[i]);
+			members[owner[i]]++;
+		}
+		// An entry nothing uses, or one still free, goes to the vector coded worst.
+		for (unsigned e = 0; e < entries; e++) {
+			if (e < n && members[e] != 0) {
+				continue;
+			}
+
+			unsigned long worst = 0;
+
+			for (unsigned long i = 1; i < count; i++) {
+				if (distance[i] > distance[worst]) {
+					worst = i;
+				}
+			}
+			if (count == 0 || distance[worst] == 0) {
+				break;
+			}
+			if (e >= n) {
+				n = e + 1;
+			}
+			memcpy(centroids + (size_t)e * dim, vectors + (size_t)worst * dim, dim * sizeof(*centroids));
+			members[owner[worst]]--;
+			owner[worst] = (uint16_t)e;
+			members[e] = 1;
+			distance[worst] = 0;
+		}
+		memset(sum, 0, (size_t)VQ_ENTRIES_MAX * dim * sizeof(*sum));
+		for (unsigned long i = 0; i < count; i++) {
+			for (unsigned c = 0; c < dim; c++) {
+				sum[(size_t)owner[i] * dim + c] += vectors[(size_t)i * dim + c];
+			}
+		}
+		for (unsigned e = 0; e < n; e++) {
+			if (members[e] == 0) {
+				continue;
+			}
+			for (unsigned c = 0; c < dim; c++) {
+				const int64_t s = sum[(size_t)e * dim + c];
+				const int64_t m = (int64_t)members[e];
+
+				centroids[(size_t)e * dim + c] = (int16_t)((s >= 0) ? (s + m / 2) / m : -((-s + m / 2) / m));
+			}
+		}
+	}
+	*used = n;
+	free(owner);
+	free(distance);
+	free(sum);
+}

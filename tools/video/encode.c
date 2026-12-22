@@ -61,8 +61,13 @@ static const uint8_t WEIGHTS[3] = { 4, 2, 2 };
 // lambda(i) = (8 + i % 8) << (i / 8) >> 3, so each step is under 2^(1/8) apart. In distance units for 1/16 byte.
 #define LAMBDA_FIRST		40
 #define LAMBDA_LAST		199
-// A key frame's chunk may spend this many of its halves of budget more, repaid by the ones after it.
-#define KEY_BORROW_HALVES	1
+// A key frame's chunk may spend half its budget more, repaid by the ones after it; no chunk more than twice.
+#define KEY_BORROW_DIVISOR	2
+#define TARGET_MOST		2
+// A chunk's codebook entries are refined this many times, and one is sent when what it gains over the chunk's blocks
+// is past lambda times its bytes over this: it stays for the chunks after it.
+#define ADAPT_ITERATIONS	4
+#define ADAPT_WORTH_DIVISOR	2
 
 typedef int16_t Yuv[3];
 
@@ -95,10 +100,18 @@ typedef struct {
 	unsigned palette_count;
 	Book one, four;
 	uint16_t *recon[2];			// frame n goes into recon[n & 1]
-	Analysis *analysis;			// of the segment's frames
-	int8_t (*global)[2][2];			// of the segment's frames, per half
-	uint8_t *types;				// of the segment's frames' blocks, as last encoded
+	Analysis *analysis;			// of the chunk's frames
+	int8_t (*global)[2][2];			// of the chunk's frames, per half
+	uint8_t *types;				// of the chunk's frames' blocks, as last encoded
+	uint32_t *distortion;			// of each of them
+	uint64_t distortion_sum;		// of the blocks of the last encoding
 } Encoder;
+
+// The entries a chunk writes into each codebook: 0 is the 2x2 one, 1 the 4x4.
+typedef struct {
+	uint8_t numbers[2][ENTRIES];
+	unsigned count[2];
+} Update;
 
 static int
 buffer_put(Buffer *b, const void *data, unsigned long size)
@@ -347,13 +360,10 @@ palette_train(Encoder *e, unsigned long first, unsigned long length)
 	return 0;
 }
 
-// Whether a block of a scene is in the training: every block of its first frame, then the ones that change.
+// Whether a block is in a training from scratch: every block of the first frame, then the ones that change.
 static int
-trains(const Encoder *e, unsigned long first, unsigned long k, unsigned block, const uint8_t *coded, unsigned type)
+trains(const Encoder *e, unsigned long first, unsigned long k, unsigned block)
 {
-	if (coded) {
-		return coded[(size_t)k * e->blocks + block] == type;
-	}
 	if (k == 0) {
 		return 1;
 	}
@@ -363,52 +373,75 @@ trains(const Encoder *e, unsigned long first, unsigned long k, unsigned block, c
 	return luma_sad(e, frame_yuv(e, first + k), x, y, frame_yuv(e, first + k - 1), x, y, UINT32_MAX) > CHANGED_SAD;
 }
 
-// Trains both codebooks of a scene: from the blocks that change, or, with coded, from the blocks coded with each.
-static int
-books_train(Encoder *e, unsigned long first, unsigned long length, const uint8_t *coded)
+// The vectors of a book's size from the blocks of length frames that want() says, at most "most" of them, taken
+// evenly. NULL with *n 0 when there are none; *failed when out of memory.
+static int16_t *
+vectors_take(const Encoder *e, unsigned long first, unsigned long length, int four,
+	int (*want)(const Encoder *, unsigned long, unsigned long, unsigned, const void *), const void *work,
+	unsigned long most, unsigned long *n, int *failed)
 {
-	for (unsigned four = 0; four < 2; four++) {
-		Book * const book = four ? &e->four : &e->one;
-		const unsigned type = four ? TYPE_FOUR : TYPE_ONE;
-		const unsigned size = four ? BLOCK / 2 : BLOCK;
-		const unsigned parts = four ? 4 : 1;
-		const unsigned dim = book->pixels * 3;
-		const unsigned long most = four ? TRAIN_FOUR : TRAIN_ONE;
-		unsigned long total = 0, n = 0, seen = 0;
+	const unsigned size = four ? BLOCK / 2 : BLOCK;
+	const unsigned parts = four ? 4 : 1;
+	const unsigned dim = size * size * 3;
+	unsigned long total = 0, seen = 0;
 
-		for (unsigned long k = 0; k < length; k++) {
-			for (unsigned b = 0; b < e->blocks; b++) {
-				total += trains(e, first, k, b, coded, type) ? parts : 0;
+	*n = 0;
+	*failed = 0;
+	for (unsigned long k = 0; k < length; k++) {
+		for (unsigned b = 0; b < e->blocks; b++) {
+			total += want(e, first, k, b, work) ? parts : 0;
+		}
+	}
+	if (total == 0) {
+		return NULL;
+	}
+
+	const unsigned long step = total / most + 1;
+	int16_t *vectors = malloc((total / step + 1) * dim * sizeof(*vectors));
+
+	if (!vectors) {
+		fprintf(stderr, "satvideo: out of memory\n");
+		*failed = 1;
+		return NULL;
+	}
+	for (unsigned long k = 0; k < length; k++) {
+		for (unsigned b = 0; b < e->blocks; b++) {
+			if (!want(e, first, k, b, work)) {
+				continue;
+			}
+			for (unsigned part = 0; part < parts; part++) {
+				if (seen++ % step == 0) {
+					source_vector(e, first + k, (b % e->bw) * BLOCK + (part & 1) * size,
+						(b / e->bw) * BLOCK + (part >> 1) * size, size, vectors + (size_t)(*n)++ * dim);
+				}
 			}
 		}
-		// A scene that never used a book keeps what it had.
-		if (total == 0) {
-			continue;
-		}
+	}
+	return vectors;
+}
 
-		const unsigned long step = total / most + 1;
-		int16_t *vectors = malloc((total / step + 1) * dim * sizeof(*vectors));
+static int
+want_changed(const Encoder *e, unsigned long first, unsigned long k, unsigned block, const void *work)
+{
+	(void)work;
+	return trains(e, first, k, block);
+}
 
-		if (!vectors) {
-			fprintf(stderr, "satvideo: out of memory\n");
+// Trains both codebooks from scratch on the frames from first.
+static int
+books_train(Encoder *e, unsigned long first, unsigned long length)
+{
+	for (int four = 0; four < 2; four++) {
+		Book * const book = four ? &e->four : &e->one;
+		unsigned long n;
+		int failed;
+		int16_t *vectors = vectors_take(e, first, length, four, want_changed, NULL, four ? TRAIN_FOUR : TRAIN_ONE, &n,
+			&failed);
+
+		if (failed) {
 			return 1;
 		}
-		for (unsigned long k = 0; k < length; k++) {
-			for (unsigned b = 0; b < e->blocks; b++) {
-				if (!trains(e, first, k, b, coded, type)) {
-					continue;
-				}
-				for (unsigned part = 0; part < parts; part++) {
-					if (seen++ % step == 0) {
-						source_vector(e, first + k, (b % e->bw) * BLOCK + (part & 1) * size,
-							(b / e->bw) * BLOCK + (part >> 1) * size, size, vectors + (size_t)n++ * dim);
-					}
-				}
-			}
-		}
-
-		const int failed = book_train(e, book, vectors, n);
-
+		failed = book_train(e, book, vectors, n);
 		free(vectors);
 		if (failed) {
 			return 1;
@@ -417,9 +450,90 @@ books_train(Encoder *e, unsigned long first, unsigned long length, const uint8_t
 	return 0;
 }
 
+// The blocks the last encoding of a chunk coded with the book, or coded worse than most.
+typedef struct {
+	unsigned type;
+	uint32_t threshold;
+} Wanted;
+
+static int
+want_coded(const Encoder *e, unsigned long first, unsigned long k, unsigned block, const void *work)
+{
+	const Wanted * const w = work;
+	const size_t at = (size_t)k * e->blocks + block;
+
+	(void)first;
+	return e->types[at] == w->type || e->distortion[at] > w->threshold;
+}
+
+// Moves both codebooks toward what a chunk's last encoding needed, and lists the entries worth sending: the ones whose
+// gain over the chunk is past what their bytes cost at lambda.
+static int
+books_adapt(Encoder *e, unsigned long first, unsigned frames, uint64_t lambda, Update *update)
+{
+	const uint32_t mean = (uint32_t)(e->distortion_sum / ((uint64_t)frames * e->blocks));
+
+	for (int four = 0; four < 2; four++) {
+		Book * const book = four ? &e->four : &e->one;
+		const Wanted wanted = { four ? TYPE_FOUR : TYPE_ONE, mean };
+		const unsigned dim = book->pixels * 3;
+		static int16_t centroids[ENTRIES * VQ_DIM_MAX];
+		static int64_t gain[ENTRIES];
+		unsigned long n;
+		int failed;
+		int16_t *vectors = vectors_take(e, first, frames, four, want_coded, &wanted, four ? TRAIN_FOUR : TRAIN_ONE, &n,
+			&failed);
+
+		update->count[four ? 0 : 1] = 0;
+		if (failed) {
+			return 1;
+		}
+		if (!vectors) {
+			continue;
+		}
+
+		unsigned used = book->count;
+		static Book before;
+
+		before = *book;
+		memcpy(centroids, book->yuv, (size_t)used * dim * sizeof(*centroids));
+		vq_refine(vectors, n, dim, WEIGHTS, ENTRIES, ADAPT_ITERATIONS, centroids, &used);
+		book_set(e, book, centroids, used);
+
+		memset(gain, 0, sizeof(gain));
+		for (unsigned long i = 0; i < n; i++) {
+			const int16_t * const v = vectors + (size_t)i * dim;
+			uint32_t now, then;
+			const unsigned at = vq_nearest(v, book->yuv, book->count, WEIGHTS, dim, &now);
+
+			(void)vq_nearest(v, before.yuv, before.count, WEIGHTS, dim, &then);
+			gain[at] += (int64_t)then - (int64_t)now;
+		}
+		free(vectors);
+
+		// An entry is worth its number and its pixels; what it isn't, stays as it was.
+		const int64_t worth = (int64_t)(lambda * (1 + book->pixels * e->pixel) / ADAPT_WORTH_DIVISOR);
+		const unsigned list = four ? 0 : 1;
+
+		for (unsigned i = 0; i < used; i++) {
+			const size_t pixel = (size_t)i * book->pixels;
+			const int differs = i >= before.count ||
+				memcmp(&book->code[pixel], &before.code[pixel], book->pixels * sizeof(*book->code));
+
+			if (differs && (gain[i] > worth || i >= before.count)) {
+				update->numbers[list][update->count[list]++] = (uint8_t)i;
+			} else if (differs) {
+				memcpy(&book->code[pixel], &before.code[pixel], book->pixels * sizeof(*book->code));
+				memcpy(&book->yuv[pixel * 3], &before.yuv[pixel * 3], book->pixels * 3 * sizeof(*book->yuv));
+			}
+		}
+	}
+	return 0;
+}
+
 // What each block of a frame can be coded with: the nearest entries, and how the source moved.
 static void
-frame_analyze(Encoder *e, unsigned long first, unsigned long k)
+entries_analyze(Encoder *e, unsigned long first, unsigned long k)
 {
 	const unsigned long frame = first + k;
 	Analysis * const out = e->analysis + (size_t)k * e->blocks;
@@ -439,10 +553,23 @@ frame_analyze(Encoder *e, unsigned long first, unsigned long k)
 			a->four[part] = (uint8_t)vq_nearest(vector, e->four.yuv, e->four.count, WEIGHTS, SUB_PIXELS * 3, &d);
 			a->four_d += d;
 		}
+	}
+}
+
+// How the source moved: each block's, and each half's vector. key: the frame takes nothing from the one before.
+static void
+motion_analyze(Encoder *e, unsigned long first, unsigned long k, int key)
+{
+	const unsigned long frame = first + k;
+	Analysis * const out = e->analysis + (size_t)k * e->blocks;
+
+	for (unsigned b = 0; b < e->blocks; b++) {
+		const unsigned x = (b % e->bw) * BLOCK, y = (b / e->bw) * BLOCK;
+		Analysis * const a = &out[b];
 
 		a->dx = a->dy = 0;
 		a->changed = 0;
-		if (k == 0) {
+		if (key) {
 			continue;
 		}
 
@@ -565,6 +692,7 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 			const Analysis * const a = &analysis[b];
 			int16_t source[VQ_DIM_MAX];
 			uint64_t cost = UINT64_MAX;
+			uint32_t chosen = 0, d;
 			unsigned type = TYPE_FOUR;
 			int mx = 0, my = 0;
 
@@ -583,8 +711,9 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 					same = inside(e, x, y, gx, gy);
 				}
 				if (same) {
-					cost = (uint64_t)block_distance(e, source, previous, (unsigned)((int)x + gx),
-						(unsigned)((int)y + gy), UINT32_MAX) * 16 + lambda * R_SAME;
+					chosen = block_distance(e, source, previous, (unsigned)((int)x + gx), (unsigned)((int)y + gy),
+						UINT32_MAX);
+					cost = (uint64_t)chosen * 16 + lambda * R_SAME;
 					type = TYPE_SAME;
 				}
 
@@ -600,11 +729,13 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 						continue;
 					}
 
-					const uint64_t c = (uint64_t)block_distance(e, source, previous, (unsigned)((int)x + tx),
-						(unsigned)((int)y + ty), UINT32_MAX) * 16 + lambda * R_MOTION;
+					d = block_distance(e, source, previous, (unsigned)((int)x + tx), (unsigned)((int)y + ty), UINT32_MAX);
+
+					const uint64_t c = (uint64_t)d * 16 + lambda * R_MOTION;
 
 					if (c < cost) {
 						cost = c;
+						chosen = d;
 						type = TYPE_MOTION;
 						mx = tx;
 						my = ty;
@@ -618,10 +749,14 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 			if (one < cost) {
 				cost = one;
 				type = TYPE_ONE;
+				chosen = a->one_d;
 			}
 			if (four < cost) {
 				type = TYPE_FOUR;
+				chosen = a->four_d;
 			}
+			e->distortion[(size_t)k * e->blocks + b] = chosen;
+			e->distortion_sum += chosen;
 
 			types[b] = (uint8_t)type;
 			control = (uint8_t)((control << 2) | type);
@@ -674,76 +809,78 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 	return 0;
 }
 
-// A codebook as a frame carries it: whole, or its first count entries with their numbers.
+// The entries of a codebook as a frame carries them: their numbers, unless all 256, and their pixels.
 static int
-book_write(const Encoder *e, const Book *book, Buffer *out)
+book_write(const Encoder *e, const Book *book, const uint8_t *numbers, unsigned count, Buffer *out)
 {
-	if (book->count < ENTRIES) {
-		uint8_t numbers[ENTRIES + 3] = { 0 };
+	if (count != 0 && count < ENTRIES) {
+		uint8_t padded[ENTRIES + 3] = { 0 };
 
-		for (unsigned i = 0; i < book->count; i++) {
-			numbers[i] = (uint8_t)i;
-		}
-		if (buffer_put(out, numbers, (book->count + 3) & ~3U)) {
+		memcpy(padded, numbers, count);
+		if (buffer_put(out, padded, (count + 3) & ~3U)) {
 			return 1;
 		}
 	}
-	for (unsigned i = 0; i < book->count * book->pixels; i++) {
-		uint8_t p[2];
+	for (unsigned n = 0; n < count; n++) {
+		for (unsigned i = 0; i < book->pixels; i++) {
+			const uint16_t code = book->code[numbers[n] * book->pixels + i];
+			uint8_t p[2];
 
-		if (e->pixel == 2) {
-			put16(p, book->code[i]);
-		} else {
-			p[0] = (uint8_t)book->code[i];
-		}
-		if (buffer_put(out, p, e->pixel)) {
-			return 1;
+			if (e->pixel == 2) {
+				put16(p, code);
+			} else {
+				p[0] = (uint8_t)code;
+			}
+			if (buffer_put(out, p, e->pixel)) {
+				return 1;
+			}
 		}
 	}
 	return 0;
 }
 
-// One frame's data at the end of out.
+// One frame's data at the end of out. slot: its place in the chunk, for what was analyzed. update: the codebook
+// entries it writes, NULL for none.
 static int
-frame_encode(Encoder *e, unsigned long first, unsigned long k, uint64_t lambda, Buffer *out, VideoStats *stats)
+frame_encode(Encoder *e, unsigned long first, unsigned long slot, int key, const Update *update, uint64_t lambda,
+	Buffer *out, VideoStats *stats)
 {
-	const int key = (k == 0);
 	const unsigned long start = out->size;
 	uint8_t header[CODEC_VIDEO_FRAME_SIZE] = { 0 };
-	unsigned flags = 0;
+	unsigned flags = key ? CODEC_VIDEO_FLAG_KEY : 0;
 
 	if (buffer_put(out, header, sizeof(header))) {
 		return 1;
 	}
-	if (key) {
-		flags = CODEC_VIDEO_FLAG_KEY;
-		if (e->pixel == 1) {
-			flags |= CODEC_VIDEO_FLAG_PALETTE;
-			for (unsigned i = 0; i < ENTRIES; i++) {
-				uint8_t p[2];
+	if (key && e->pixel == 1) {
+		flags |= CODEC_VIDEO_FLAG_PALETTE;
+		for (unsigned i = 0; i < ENTRIES; i++) {
+			uint8_t p[2];
 
-				put16(p, e->palette[i]);
-				if (buffer_put(out, p, 2)) {
-					return 1;
-				}
+			put16(p, e->palette[i]);
+			if (buffer_put(out, p, 2)) {
+				return 1;
 			}
 		}
-		put16(header + 2, e->four.count);
-		put16(header + 4, e->one.count);
-		if (book_write(e, &e->four, out) || book_write(e, &e->one, out)) {
+	}
+	if (update) {
+		put16(header + 2, update->count[0]);
+		put16(header + 4, update->count[1]);
+		if (book_write(e, &e->four, update->numbers[0], update->count[0], out) ||
+			book_write(e, &e->one, update->numbers[1], update->count[1], out)) {
 			return 1;
 		}
-		if (stats) {
-			stats->book_bytes += out->size - start - sizeof(header);
-		}
+	}
+	if (stats) {
+		stats->book_bytes += out->size - start - sizeof(header);
 	}
 	put16(header, flags);
 	for (unsigned half = 0; half < 2; half++) {
 		const unsigned long at = out->size;
 
-		header[8 + 2 * half] = (uint8_t)e->global[k][half][0];
-		header[9 + 2 * half] = (uint8_t)e->global[k][half][1];
-		if (half_encode(e, first, k, half, key, lambda, out, stats)) {
+		header[8 + 2 * half] = (uint8_t)e->global[slot][half][0];
+		header[9 + 2 * half] = (uint8_t)e->global[slot][half][1];
+		if (half_encode(e, first, slot, half, key, lambda, out, stats)) {
 			return 1;
 		}
 		put32(header + 12 + 4 * half, out->size - at);
@@ -756,7 +893,7 @@ frame_encode(Encoder *e, unsigned long first, unsigned long k, uint64_t lambda, 
 
 	// A key frame is in both buffers, as the decoder leaves it.
 	if (key) {
-		const unsigned long frame = first + k;
+		const unsigned long frame = first + slot;
 
 		memcpy(e->recon[(frame + 1) & 1], e->recon[frame & 1], (size_t)e->w * e->h * sizeof(uint16_t));
 	}
@@ -815,21 +952,88 @@ chunk_verify(const Encoder *e, Verify *v, const uint8_t *video, unsigned long si
 	return 0;
 }
 
+// A chunk being coded: its frames, what it starts from and what it has to fit in.
+typedef struct {
+	unsigned long first;
+	unsigned frames;
+	int key;
+	unsigned long sound_size;
+	long long target;
+	uint16_t *start[2];	// both buffers before the chunk
+} Chunk;
+
+// One way of coding it.
+typedef struct {
+	Buffer video;
+	VideoStats counted;
+	uint64_t distortion, lambda;
+	unsigned long sectors, frame_max;
+} Attempt;
+
+// Codes the chunk with the books as they are, its first frame writing update: the smallest lambda whose chunk fits.
+// It leaves the buffers, the types and the distortion of that coding in the encoder.
+static int
+chunk_code(Encoder *e, const Chunk *chunk, const Update *update, Attempt *out)
+{
+	const size_t recon_bytes = (size_t)e->w * e->h * sizeof(uint16_t);
+	unsigned low = LAMBDA_FIRST, high = LAMBDA_LAST;
+
+	for (unsigned long k = 0; k < chunk->frames; k++) {
+		entries_analyze(e, chunk->first, k);
+	}
+	for (;;) {
+		const int final = (low >= high);
+		const unsigned i = final ? low : (low + high) / 2;
+
+		memcpy(e->recon[0], chunk->start[0], recon_bytes);
+		memcpy(e->recon[1], chunk->start[1], recon_bytes);
+		out->video.size = 0;
+		out->frame_max = 0;
+		out->lambda = lambda_of(i);
+		memset(&out->counted, 0, sizeof(out->counted));
+		e->distortion_sum = 0;
+		for (unsigned n = 0; n < chunk->frames; n++) {
+			const unsigned long before = out->video.size;
+
+			if (frame_encode(e, chunk->first, n, chunk->key && n == 0, n == 0 ? update : NULL, out->lambda,
+				&out->video, &out->counted)) {
+				return 1;
+			}
+			if (out->video.size - before > out->frame_max) {
+				out->frame_max = out->video.size - before;
+			}
+		}
+		out->distortion = e->distortion_sum;
+		out->sectors = (CODEC_VIDEO_CHUNK_SIZE + chunk->sound_size + out->video.size + SECTOR - 1) / SECTOR;
+		if (final) {
+			return 0;
+		}
+		if ((long long)(out->sectors * SECTOR - chunk->sound_size) <= chunk->target) {
+			high = i;
+		} else {
+			low = i + 1;
+		}
+	}
+}
+
 int
 video_encode(const uint8_t *rgb, unsigned long count, const VideoSound *sound, const VideoSettings *s,
 	uint8_t **file, unsigned long *file_size, VideoStats *stats)
 {
 	Encoder *e = calloc(1, sizeof(*e));
 	Verify *verify = calloc(1, sizeof(*verify));
-	Buffer out = { 0 }, video = { 0 };
-	uint8_t *saved[2] = { NULL, NULL };
+	Attempt *a = calloc(1, sizeof(*a)), *b = calloc(1, sizeof(*b));
+	Book *kept = calloc(2, sizeof(*kept));
+	Buffer out = { 0 };
+	Chunk chunk = { 0 };
+	uint16_t *ended[2] = { NULL, NULL };
 	unsigned long sound_at = 0, sound_done = 0, previous_chunk = 0, chunk_count = 0;
 	unsigned long first_sectors = 0, sectors_max = 0, frame_max = 0;
 	long long carry = 0;
 	int status = 1;
 
 	memset(stats, 0, sizeof(*stats));
-	if (!e || !verify || count == 0) {
+	if (!e || !verify || !a || !b || !kept || count == 0) {
 		goto done;
 	}
 	e->s = s;
@@ -844,19 +1048,24 @@ video_encode(const uint8_t *rgb, unsigned long count, const VideoSound *sound, c
 
 	const size_t pixels = (size_t)e->w * e->h;
 	const size_t recon_bytes = pixels * sizeof(uint16_t);
+	const size_t slots = (size_t)s->chunk_frames * e->blocks;
 
 	e->yuv = malloc(count * pixels * sizeof(Yuv));
 	e->recon[0] = calloc(1, recon_bytes);
 	e->recon[1] = calloc(1, recon_bytes);
-	e->analysis = malloc((size_t)s->key_frames * e->blocks * sizeof(*e->analysis));
-	e->global = malloc((size_t)s->key_frames * sizeof(*e->global));
-	e->types = malloc((size_t)s->key_frames * e->blocks);
-	saved[0] = malloc(recon_bytes);
-	saved[1] = malloc(recon_bytes);
+	e->analysis = malloc(slots * sizeof(*e->analysis));
+	e->global = malloc((size_t)s->chunk_frames * sizeof(*e->global));
+	e->types = malloc(slots);
+	e->distortion = malloc(slots * sizeof(*e->distortion));
+	chunk.start[0] = malloc(recon_bytes);
+	chunk.start[1] = malloc(recon_bytes);
+	ended[0] = malloc(recon_bytes);
+	ended[1] = malloc(recon_bytes);
 	verify->buffers[0] = calloc(pixels, e->pixel);
 	verify->buffers[1] = calloc(pixels, e->pixel);
-	if (!e->yuv || !e->recon[0] || !e->recon[1] || !e->analysis || !e->global || !e->types || !saved[0] ||
-		!saved[1] || !verify->buffers[0] || !verify->buffers[1]) {
+	if (!e->yuv || !e->recon[0] || !e->recon[1] || !e->analysis || !e->global || !e->types || !e->distortion ||
+		!chunk.start[0] || !chunk.start[1] || !ended[0] || !ended[1] ||
+		!verify->buffers[0] || !verify->buffers[1]) {
 		fprintf(stderr, "satvideo: out of memory\n");
 		goto done;
 	}
@@ -879,152 +1088,122 @@ video_encode(const uint8_t *rgb, unsigned long count, const VideoSound *sound, c
 	for (unsigned long first = 0; first < count;) {
 		const unsigned long length = segment_length(e, first, count);
 
-		if ((e->pixel == 1 && palette_train(e, first, length)) || books_train(e, first, length, NULL)) {
+		if (e->pixel == 1 && palette_train(e, first, length)) {
 			goto done;
 		}
 		stats->keys++;
 
-		// What the passes start from: the frames, the rate left over, the sound.
-		uint8_t * const recon_at[2] = { (uint8_t *)e->recon[0], (uint8_t *)e->recon[1] };
-		uint8_t *segment_recon = malloc(2 * recon_bytes);
+		for (unsigned long k = 0; k < length; k += chunk.frames) {
+			chunk.first = first + k;
+			chunk.frames = (length - k < s->chunk_frames) ? (unsigned)(length - k) : s->chunk_frames;
+			chunk.key = (k == 0);
 
-		if (!segment_recon) {
-			fprintf(stderr, "satvideo: out of memory\n");
-			goto done;
-		}
-		memcpy(segment_recon, recon_at[0], recon_bytes);
-		memcpy(segment_recon + recon_bytes, recon_at[1], recon_bytes);
+			const unsigned long end_frame = chunk.first + chunk.frames;
 
-		const long long segment_carry = carry;
+			// A scene's books start from its first chunk, or from the whole scene when they stay as they are.
+			if (chunk.key && books_train(e, first, s->adapt ? chunk.frames : length)) {
+				goto done;
+			}
 
-		for (unsigned pass = 0; pass < s->passes; pass++) {
-			const int last = (pass + 1 == s->passes);
+			// The sound: the QOA frames that start before this chunk's last picture ends.
+			uint32_t done_samples = (uint32_t)sound_done;
 
-			if (pass != 0) {
-				if (books_train(e, first, length, e->types)) {
-					free(segment_recon);
+			chunk.sound_size = 0;
+			if (sound->channels) {
+				const uint64_t end = (uint64_t)end_frame * s->rate_den * sound->rate;
+
+				while (sound_at + chunk.sound_size + CODEC_VIDEO_ALIGN * 2 <= sound->size &&
+					((uint64_t)done_samples * s->rate_num < end || end_frame == count)) {
+					const uint8_t * const q = sound->frames + sound_at + chunk.sound_size;
+
+					done_samples += (uint32_t)((q[4] << 8) | q[5]);
+					chunk.sound_size += (unsigned long)((q[6] << 8) | q[7]);
+				}
+			}
+
+			const long long budget = (long long)((uint64_t)s->bytes_a_second * chunk.frames * s->rate_den / s->rate_num);
+
+			chunk.target = budget + carry + (chunk.key ? budget / KEY_BORROW_DIVISOR : 0);
+			chunk.target = (chunk.target > TARGET_MOST * budget) ? TARGET_MOST * budget : chunk.target;
+			memcpy(chunk.start[0], e->recon[0], recon_bytes);
+			memcpy(chunk.start[1], e->recon[1], recon_bytes);
+			for (unsigned long n = 0; n < chunk.frames; n++) {
+				motion_analyze(e, chunk.first, n, chunk.key && n == 0);
+			}
+
+			Update whole = { { { 0 } }, { e->four.count, e->one.count } };
+			Update changed = { { { 0 } }, { 0, 0 } };
+			const Attempt *chosen = a;
+
+			for (unsigned i = 0; i < ENTRIES; i++) {
+				whole.numbers[0][i] = whole.numbers[1][i] = (uint8_t)i;
+			}
+			if (chunk_code(e, &chunk, chunk.key ? &whole : NULL, a)) {
+				goto done;
+			}
+			if (s->adapt && !chunk.key) {
+				// The same chunk with the books moved toward it, and the better of the two.
+				memcpy(ended[0], e->recon[0], recon_bytes);
+				memcpy(ended[1], e->recon[1], recon_bytes);
+				kept[0] = e->four;
+				kept[1] = e->one;
+				if (books_adapt(e, chunk.first, chunk.frames, a->lambda, &changed) ||
+					chunk_code(e, &chunk, &changed, b)) {
 					goto done;
 				}
-				memcpy(recon_at[0], segment_recon, recon_bytes);
-				memcpy(recon_at[1], segment_recon + recon_bytes, recon_bytes);
-				carry = segment_carry;
-			}
-			for (unsigned long k = 0; k < length; k++) {
-				frame_analyze(e, first, k);
-			}
-
-			for (unsigned long k = 0; k < length;) {
-				const unsigned frames = (length - k < s->chunk_frames) ? (unsigned)(length - k) : s->chunk_frames;
-				const unsigned long first_frame = first + k;
-				const unsigned long end_frame = first_frame + frames;
-
-				// The sound: the QOA frames that start before this chunk's last picture ends.
-				unsigned long sound_size = 0;
-				uint32_t done_samples = (uint32_t)sound_done;
-
-				if (sound->channels) {
-					const uint64_t end = (uint64_t)end_frame * s->rate_den * sound->rate;
-
-					while (sound_at + sound_size + CODEC_VIDEO_ALIGN * 2 <= sound->size &&
-						((uint64_t)done_samples * s->rate_num < end || end_frame == count)) {
-						const uint8_t * const q = sound->frames + sound_at + sound_size;
-
-						done_samples += (uint32_t)((q[4] << 8) | q[5]);
-						sound_size += (unsigned long)((q[6] << 8) | q[7]);
-					}
+				if (b->distortion < a->distortion) {
+					chosen = b;
+				} else {
+					memcpy(e->recon[0], ended[0], recon_bytes);
+					memcpy(e->recon[1], ended[1], recon_bytes);
+					e->four = kept[0];
+					e->one = kept[1];
 				}
+			}
 
-				const long long budget = (long long)((uint64_t)s->bytes_a_second * frames * s->rate_den / s->rate_num);
-				long long target = budget + carry + ((k == 0) ? budget * KEY_BORROW_HALVES / 2 : 0);
-				unsigned low = LAMBDA_FIRST, high = LAMBDA_LAST;
+			const long long picture = (long long)(chosen->sectors * SECTOR - chunk.sound_size);
 
-				memcpy(saved[0], e->recon[0], recon_bytes);
-				memcpy(saved[1], e->recon[1], recon_bytes);
+			carry += budget - picture;
+			carry = (carry > budget) ? budget : (carry < -budget) ? -budget : carry;
+			for (unsigned t = 0; t < TYPES; t++) {
+				stats->blocks[t] += chosen->counted.blocks[t];
+			}
+			stats->book_bytes += chosen->counted.book_bytes;
+			frame_max = (chosen->frame_max > frame_max) ? chosen->frame_max : frame_max;
 
-				// The smallest lambda whose chunk fits, then the chunk with it.
-				for (;;) {
-					const unsigned i = (low + high) / 2;
-					const int final = (low >= high);
+			const unsigned long at = out.size;
+			const unsigned long total = CODEC_VIDEO_CHUNK_SIZE + chunk.sound_size + chosen->video.size;
+			uint8_t header[CODEC_VIDEO_CHUNK_SIZE] = { 'S', 'V', 'C', 'K' };
 
-					memcpy(e->recon[0], saved[0], recon_bytes);
-					memcpy(e->recon[1], saved[1], recon_bytes);
-					video.size = 0;
-
-					VideoStats counted = { 0 };
-
-					for (unsigned n = 0; n < frames; n++) {
-						const unsigned long before = video.size;
-
-						if (frame_encode(e, first, k + n, lambda_of(final ? low : i), &video,
-							(final && last) ? &counted : NULL)) {
-							free(segment_recon);
-							goto done;
-						}
-						if (final && last && video.size - before > frame_max) {
-							frame_max = video.size - before;
-						}
-					}
-
-					const unsigned long total = CODEC_VIDEO_CHUNK_SIZE + sound_size + video.size;
-					const unsigned long sectors = (total + SECTOR - 1) / SECTOR;
-					const long long picture = (long long)(sectors * SECTOR - sound_size);
-
-					if (final) {
-						carry += budget - picture;
-						carry = (carry > budget) ? budget : (carry < -budget) ? -budget : carry;
-						if (!last) {
-							break;
-						}
-						for (unsigned t = 0; t < TYPES; t++) {
-							stats->blocks[t] += counted.blocks[t];
-						}
-						stats->book_bytes += counted.book_bytes;
-
-						const unsigned long at = out.size;
-						uint8_t header[CODEC_VIDEO_CHUNK_SIZE] = { 'S', 'V', 'C', 'K' };
-
-						put32(header + 4, first_frame);
-						put16(header + 8, frames);
-						put16(header + 10, (k == 0) ? CODEC_VIDEO_FLAG_KEY : 0);
-						put16(header + 12, (unsigned)sectors);
-						put32(header + 16, CODEC_VIDEO_CHUNK_SIZE);
-						put32(header + 20, sound_size);
-						put32(header + 24, CODEC_VIDEO_CHUNK_SIZE + sound_size);
-						put32(header + 28, video.size);
-						if (buffer_put(&out, header, sizeof(header)) ||
-							(sound_size && buffer_put(&out, sound->frames + sound_at, sound_size)) ||
-							buffer_put(&out, video.data, video.size) ||
-							buffer_put(&out, NULL, sectors * SECTOR - total)) {
-							free(segment_recon);
-							goto done;
-						}
-						if (chunk_count) {
-							put16(out.data + previous_chunk + 14, (unsigned)sectors);
-						} else {
-							first_sectors = sectors;
-						}
-						previous_chunk = at;
-						chunk_count++;
-						sectors_max = (sectors > sectors_max) ? sectors : sectors_max;
-						stats->sound_bytes += sound_size;
-						sound_at += sound_size;
-						sound_done = done_samples;
-						if (chunk_verify(e, verify, video.data, video.size, first_frame, frames)) {
-							free(segment_recon);
-							goto done;
-						}
-						break;
-					}
-					if (picture <= target) {
-						high = i;
-					} else {
-						low = i + 1;
-					}
-				}
-				k += frames;
+			put32(header + 4, chunk.first);
+			put16(header + 8, chunk.frames);
+			put16(header + 10, chunk.key ? CODEC_VIDEO_FLAG_KEY : 0);
+			put16(header + 12, (unsigned)chosen->sectors);
+			put32(header + 16, CODEC_VIDEO_CHUNK_SIZE);
+			put32(header + 20, chunk.sound_size);
+			put32(header + 24, CODEC_VIDEO_CHUNK_SIZE + chunk.sound_size);
+			put32(header + 28, chosen->video.size);
+			if (buffer_put(&out, header, sizeof(header)) ||
+				(chunk.sound_size && buffer_put(&out, sound->frames + sound_at, chunk.sound_size)) ||
+				buffer_put(&out, chosen->video.data, chosen->video.size) ||
+				buffer_put(&out, NULL, chosen->sectors * SECTOR - total)) {
+				goto done;
+			}
+			if (chunk_count) {
+				put16(out.data + previous_chunk + 14, (unsigned)chosen->sectors);
+			} else {
+				first_sectors = chosen->sectors;
+			}
+			previous_chunk = at;
+			chunk_count++;
+			sectors_max = (chosen->sectors > sectors_max) ? chosen->sectors : sectors_max;
+			stats->sound_bytes += chunk.sound_size;
+			sound_at += chunk.sound_size;
+			sound_done = done_samples;
+			if (chunk_verify(e, verify, chosen->video.data, chosen->video.size, chunk.first, chunk.frames)) {
+				goto done;
 			}
 		}
-		free(segment_recon);
 		first += length;
 	}
 
@@ -1069,14 +1248,25 @@ done:
 		free(e->analysis);
 		free(e->global);
 		free(e->types);
+		free(e->distortion);
 	}
 	if (verify) {
 		free(verify->buffers[0]);
 		free(verify->buffers[1]);
 	}
-	free(saved[0]);
-	free(saved[1]);
-	free(video.data);
+	free(chunk.start[0]);
+	free(chunk.start[1]);
+	free(ended[0]);
+	free(ended[1]);
+	if (a) {
+		free(a->video.data);
+	}
+	if (b) {
+		free(b->video.data);
+	}
+	free(a);
+	free(b);
+	free(kept);
 	free(out.data);
 	free(verify);
 	free(e);

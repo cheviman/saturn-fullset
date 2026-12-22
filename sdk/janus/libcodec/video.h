@@ -140,6 +140,11 @@ extern "C" {
 #define CODEC_VIDEO_ALIGN		4
 /// @brief A block's side, in pixels.
 #define CODEC_VIDEO_BLOCK		4
+/// @brief The largest frame a video may have, in pixels: the VDP2's widest and tallest screen (ST-058-R2 2.2). It
+/// bounds the buffers a damaged header can ask a program for.
+#define CODEC_VIDEO_WIDTH_MAX		704
+/** The tallest frame a video may have, in pixels. */
+#define CODEC_VIDEO_HEIGHT_MAX		512
 /// @brief The entries each codebook holds.
 #define CODEC_VIDEO_ENTRIES		256
 /// @brief The halves a frame is decoded in.
@@ -236,7 +241,8 @@ typedef struct codec_video_frame {
 /// @param header The file's first bytes.
 /// @param size The bytes of memory at header, at least CODEC_VIDEO_HEADER_SIZE.
 /// @param info Where the video's figures go.
-/// @returns 0, or CODEC_VIDEO_ERROR: not a video, another version, or sizes this decoder can't take.
+/// @returns 0, or CODEC_VIDEO_ERROR: not a video, another version, or sizes this decoder can't take: past
+/// CODEC_VIDEO_WIDTH_MAX or CODEC_VIDEO_HEIGHT_MAX, or not multiples of 16 and 8.
 ///
 /// Cost: a few hundred cycles, once.
 ///

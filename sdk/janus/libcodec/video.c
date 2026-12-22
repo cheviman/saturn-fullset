@@ -95,6 +95,7 @@ codec_video_info_get(const void *header, uint32_t size, codec_video_info_t *info
 	info->frame_bytes_max = _long(p + 40);
 
 	if (info->width == 0 || info->width % (BLOCKS_PER_GROUP * CODEC_VIDEO_BLOCK) != 0 ||
+	    info->width > CODEC_VIDEO_WIDTH_MAX || info->height > CODEC_VIDEO_HEIGHT_MAX ||
 	    info->height == 0 || info->height % (CODEC_VIDEO_HALVES * CODEC_VIDEO_BLOCK) != 0 ||
 	    info->format > CODEC_VIDEO_RGB555 || info->rate_num == 0 || info->rate_den == 0 ||
 	    info->sound_channels > 2) {

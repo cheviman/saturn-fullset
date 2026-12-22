@@ -20,7 +20,7 @@ typedef struct {
 	unsigned long bytes_a_second;	// the picture's, which each chunk is held to
 	unsigned chunk_frames;		// the most frames a chunk holds
 	unsigned key_frames;		// the most frames from one key frame to the next
-	unsigned passes;		// 2: the codebooks are trained again on the blocks the first pass coded with them
+	int adapt;			// a chunk's codebooks move toward its blocks, when that codes it better
 } VideoSettings;
 
 // The sound: QOA frames one after another, without the file's header.
