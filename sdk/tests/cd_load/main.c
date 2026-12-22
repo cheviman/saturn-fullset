@@ -3,9 +3,10 @@
  *    Description:  The CD block and loading test's discs (#392, #393, #394, #409): each does what CDL_DISC says
  *                  (cd_load_test.h) and leaves its results in the record, which sdk/tests/cd_load.py checks; a console
  *                  has the screen.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      01-12-2026
- *    Modified:     16-12-2026 (0.2.1: the record takes codec_stream_stats_t's first ten figures, which #821's added
+ *    Modified:     21-12-2026 (0.2.2: BENCH times the decoder of the SDK's own FS_PACK_FORMAT, #34),
+ *                  16-12-2026 (0.2.1: the record takes codec_stream_stats_t's first ten figures, which #821's added
  *                  after, #821), 03-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -453,6 +454,15 @@ _inits(void)
 #endif
 
 #if CDL_DISC == CDL_BENCH && CDL_NEW
+// The decoder of the format the SDK packs in (fs_pack.h): BIG.BIN's.
+#if FS_PACK_FORMAT == FS_PACK_FORMAT_LZ4
+#define BENCH_DECOMPRESS		bcl_lz4_decompress
+#define BENCH_DECOMPRESS_SERVICE	bcl_lz4_decompress_service
+#else
+#define BENCH_DECOMPRESS		bcl_lzsa2_decompress
+#define BENCH_DECOMPRESS_SERVICE	bcl_lzsa2_decompress_service
+#endif
+
 static uint32_t _calls;
 
 static void
@@ -500,9 +510,9 @@ _bench(void)
 			cpu_perf_clear(&perf);
 			cpu_perf_start(&perf);
 			if ((way & 1) == 0) {
-				written = bcl_lzsa2_decompress(stream, out, stream_size, CDL_BIG_SIZE);
+				written = BENCH_DECOMPRESS(stream, out, stream_size, CDL_BIG_SIZE);
 			} else {
-				written = bcl_lzsa2_decompress_service(stream, out, stream_size, CDL_BIG_SIZE, _service,
+				written = BENCH_DECOMPRESS_SERVICE(stream, out, stream_size, CDL_BIG_SIZE, _service,
 				    CDL_BENCH_SERVICE_STEP);
 			}
 			cpu_perf_stop(&perf);

@@ -3,17 +3,18 @@
  *    Description:  A packed file on the disc (#34): the 16-byte header `satpack file` writes before the stream and
  *                  fs_load() reads, and the one format both use. Shared by the SH-2 (fs_load.c) and the host
  *                  (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
- *    Version:      0.1.2
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.1.2: an example for every function, #44);
+ *    Modified:     21-12-2026 (0.2.0: FS_PACK_FORMAT is LZ4, the console's own drive measured, #34);
+ *                  18-12-2026 (0.1.2: an example for every function, #44);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  30-11-2026 (the comment on FS_PACK_FORMAT: the console's run of 0.2.1, the decision, #324)
  *    Author:       Sebastian Toyos
  *
- *    Why a header of its own (docs/decisions.md, under the LZSA2 entry): an LZSA2 stream doesn't say how many bytes
- *    it gives, and fs_load() must know that before it writes one, to refuse a destination too small. The header
- *    makes each file say it by itself, so a program needs no table from the build (which would tie its binary to
- *    the data's build), and the 16 bytes cost a sector only when a stream ends within 16 bytes of one.
+ *    Why a header of its own (docs/decisions.md, under #34's entry): neither an LZ4 block nor an LZSA2 stream says how
+ *    many bytes it gives, and fs_load() must know that before it writes one, to refuse a destination too small. The
+ *    header makes each file say it by itself, so a program needs no table from the build (which would tie its binary
+ *    to the data's build), and the 16 bytes cost a sector only when a stream ends within 16 bytes of one.
  *
  *    All the words are big-endian, the SH-2's order, written byte by byte so the host's order doesn't matter:
  *
@@ -66,16 +67,17 @@
 #define FS_PACK_OFFSET_STREAM_SIZE	12
 
 /** The formats a packed file may hold: only decoders that take the output's size, so a damaged stream can't write
- * past the destination (docs/decisions.md: libbcl's RLE, LZ77, Huffman and PRS take none). */
+ * past the destination (docs/decisions.md: libbcl's RLE, LZ77, Huffman and PRS take none). LZSA2, the measured
+ * alternative: smaller files (a program 11% less) and faster on long runs into VRAM, slower on a program. */
 #define FS_PACK_FORMAT_LZSA2		1
-/** The LZ4 compression format, one of the two formats a packed file may hold. */
+/** LZ4's block format, the one in use (FS_PACK_FORMAT). */
 #define FS_PACK_FORMAT_LZ4		2
 
-/** The format the build packs COMPRESSED files in and fs_load() unpacks: LZSA2, provisionally (docs/decisions.md,
- * #34): the console's runs (29-11 and 30-11-2026) keep it for its stream size while the load on the console's own
- * drive isn't measured (#34); LZ4 if that drive loads it faster. Changing it is this line: satpack and fs_load()
- * both follow it. */
-#define FS_PACK_FORMAT			FS_PACK_FORMAT_LZSA2
+/** The format the build packs COMPRESSED files in and fs_load() unpacks: LZ4, because the console's own drive loads a
+ * program file fastest with it (docs/decisions.md, #34; US Model 2, a CD-R, 21-12-2026): 110,644 bytes read and
+ * unpacked into high work RAM in 340.4 ms, against LZSA2's 377.6 and 523.6 for the file as it is. Changing it is this
+ * line: satpack and fs_load() both follow it, and a file packed in the other is refused (FS_LOAD_OTHER_FORMAT). */
+#define FS_PACK_FORMAT			FS_PACK_FORMAT_LZ4
 
 /**
  * A big-endian word of a header, read byte by byte.

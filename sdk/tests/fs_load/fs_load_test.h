@@ -2,9 +2,9 @@
  *    Name:         fs_load_test.h
  *    Description:  What the fs_load disc (#34) and sdk/tests/fs_load.py share: the controls, the guard and the
  *                  record's layout in VDP2 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     21-12-2026 (0.2.0: the OTHER control, #34); 29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    fs_load.py reads every FSLOAD_ define here with compress.py's reader, so each is one integer, an expression of
@@ -31,7 +31,8 @@
 #define FSLOAD_CTL_SMALL		3	// the first file into a destination one byte short: FS_LOAD_DESTINATION_TOO_SMALL
 #define FSLOAD_CTL_PLAIN		4	// PLAIN/<first file>, not packed: FS_LOAD_NOT_PACKED
 #define FSLOAD_CTL_MISSING		5	// a path the disc doesn't have: FS_LOAD_NOT_FOUND
-#define FSLOAD_CTLS			6
+#define FSLOAD_CTL_OTHER		6	// CTL/OTHER.BIN: the first file packed as LZSA2, whole and right: FS_LOAD_OTHER_FORMAT
+#define FSLOAD_CTLS			7
 
 // The flipped byte is inverted (XOR 0xFF), as sdk/tests/compress's.
 #define FSLOAD_FLIP_XOR			0xFF

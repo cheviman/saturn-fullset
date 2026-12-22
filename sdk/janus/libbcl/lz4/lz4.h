@@ -207,6 +207,11 @@ LZ4LIB_API int LZ4_compress_default(const char* src, char* dst, int srcSize, int
  */
 LZ4LIB_API int LZ4_decompress_safe (const char* src, char* dst, int compressedSize, int dstCapacity);
 
+/* ADDED for Janus (Sebastian Toyos, 21-12-2026, #34): LZ4_decompress_safe(), which also calls service every serviceStep
+ * bytes of output or so (lz4.c). The same bytes and the same result. */
+LZ4LIB_API int LZ4_decompress_safe_service (const char* src, char* dst, int compressedSize, int dstCapacity,
+                                            void (*service)(void), unsigned int serviceStep);
+
 
 /*-************************************
 *  Advanced Functions

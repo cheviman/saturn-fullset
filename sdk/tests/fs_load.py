@@ -5,9 +5,10 @@ Description:  The fs_load test (#34) on the native emulator: writes the corpus (
               samples' CC0 assets and hello's A.BIN) and the controls, builds the disc, runs it and checks
               every file's status, size, CRC and the controls' expected failures, and prints the results.
               --build-only leaves the disc for a console.
-Version:      0.1.3
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.2.0: the disc's headers say LZ4, and a file packed as LZSA2 is refused, #34),
+              16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.1.2: hello's build in the reference tree under its lock, buildtree.py, #612; the project links the
               tree's Janus, #622)
 Author:       Sebastian Toyos
@@ -46,6 +47,23 @@ HEADER_SIZE = 16
 # word.
 SIZE_OFFSET = 8
 
+# The offsets of the format and of the stream's CRC-8 in it (FS_PACK_OFFSET_FORMAT, FS_PACK_OFFSET_CRC), and the
+# formats' numbers (FS_PACK_FORMAT_LZSA2, FS_PACK_FORMAT_LZ4): every packed file must say EXPECTED_FORMAT, named here
+# apart from fs_pack.h's line, so a build that packs in another fails.
+FORMAT_OFFSET = 4
+CRC_OFFSET = 5
+FORMAT_LZSA2 = 1
+FORMAT_LZ4 = 2
+EXPECTED_FORMAT = FORMAT_LZ4
+
+# The start of a packed file (fs_pack.h's FS_PACK_MAGIC_ and FS_PACK_VERSION), and the disc's sector: every file
+# starts one.
+PACK_START = b"SPK\x01"
+SECTOR_SIZE = 2048
+
+# The controls that are packed files in the format in use (SIZE, LONG and FLIP); OTHER is the one in the other.
+PACKED_CONTROLS = 3
+
 # The status names, in fs_load.h's enum order.
 STATUS_NAMES = [
 	"FS_LOAD_OK",
@@ -67,6 +85,7 @@ CONTROLS = [
 	("SMALL", "FS_LOAD_DESTINATION_TOO_SMALL"),
 	("PLAIN", "FS_LOAD_NOT_PACKED"),
 	("MISSING", "FS_LOAD_NOT_FOUND"),
+	("OTHER", "FS_LOAD_OTHER_FORMAT"),
 ]
 
 # The failed checks' bits, in fs_load_test.h's FSLOAD_B_ order (0x01..0x40).
@@ -126,6 +145,18 @@ def corpus_folder_write(base, satasset, satpack, abin, repo, flip_xor):
 	flipped = bytearray(p)
 	flipped[flip_idx] ^= flip_xor
 	(ctl_dir / "FLIP.BIN").write_bytes(bytes(flipped))
+
+	# OTHER: the same file as an SDK that packed in LZSA2 wrote it (before 21-12-2026), whole and right.
+	stream_path = base / "stream0.lzs"
+	r = subprocess.run([str(satpack), "lzsa2", str(first_raw), str(stream_path)], capture_output=True, text=True)
+	if r.returncode != 0:
+		raise RuntimeError(f"satpack lzsa2 {first_raw}: {r.stderr}")
+	stream = stream_path.read_bytes()
+	other = bytearray(p[:HEADER_SIZE])
+	other[FORMAT_OFFSET] = FORMAT_LZSA2
+	other[CRC_OFFSET] = crc8(stream)
+	other[SIZE_OFFSET + 4:SIZE_OFFSET + 8] = len(stream).to_bytes(4, "big")
+	(ctl_dir / "OTHER.BIN").write_bytes(bytes(other) + stream)
 
 	# corpus.h
 	lines = []
@@ -261,6 +292,16 @@ def main():
 		if not cue.is_file():
 			print(f"FAIL: {cue} not found")
 			return 1
+
+		# The disc itself: every file the build packed says EXPECTED_FORMAT in its header, and OTHER alone LZSA2.
+		iso = cue.with_suffix(".iso").read_bytes()
+		formats = [iso[at + FORMAT_OFFSET] for at in range(0, len(iso), SECTOR_SIZE) if iso[at:at + 4] == PACK_START]
+		wanted = [EXPECTED_FORMAT] * (len(corpus) + PACKED_CONTROLS) + [FORMAT_LZSA2]
+		if sorted(formats) != sorted(wanted):
+			print(f"FAIL: the disc's packed files say formats {sorted(formats)}, not {sorted(wanted)}")
+			return 1
+		print(f"ok: the disc's {len(formats)} packed files: {formats.count(FORMAT_LZ4)} LZ4, "
+			f"{formats.count(FORMAT_LZSA2)} LZSA2 (OTHER)")
 
 		if args.build_only:
 			print(f"disc: {cue}")
