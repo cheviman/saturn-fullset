@@ -2078,6 +2078,18 @@ python3 sdk/tests/video.py build/sdk --fetch
 python3 sdk/tests/video.py build/sdk --control flip
 ```
 
+**The Saturn's own video** (`codec/video.h`, #50) is what plays at full screen: 320x224 at 15 frames a second in one
+SH-2's spare time, from 200 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
+file from any video ffmpeg reads, for `saturn_add_disc`'s `FILES`; `codec/video.h` has the format, how to decode it on
+both SH-2 and how to show a frame. [`video_codec.py`](tests/video_codec.py) encodes clips it makes, decodes them on
+the Saturn, checks every frame's hash against the PC's decoder and prints times, memory and SSIM beside Cinepak's. It
+needs ffmpeg and takes some ten minutes, most of it on the PC, and ends with `video_codec: passed`, as its control:
+
+```
+python3 sdk/tests/video_codec.py build/sdk
+python3 sdk/tests/video_codec.py build/sdk --control flip
+```
+
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
 [`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
 `qoa_frames: passed`. So does its control, a libcodec without the check, which must take an address error on the disc:
