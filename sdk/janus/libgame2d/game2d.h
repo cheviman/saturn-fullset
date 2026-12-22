@@ -6,7 +6,9 @@
  *                  libjanus, and a game can call those too (below).
  *    Version:      0.8.5
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.8.5: the costs of the calls that draw, #929);
+ *    Modified:     21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
+ *                  every map's that has one, #859; the rotation map's point anywhere, #862);
+ *                  21-12-2026 (0.8.5: the costs of the calls that draw, #929);
  *                  18-12-2026 (0.8.4: #875 the sprite, sound, music and font load examples load in a function, as the
  *                  tile map's; examples under ### Example, which clangd's hover shows as a title, #867; an example for
  *                  every function, #44);
@@ -1494,8 +1496,9 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  * transition, a hit, a dream (#717).
  *
  * map: any map loaded. size: 1 (none) to 16. The VDP2 has one mosaic size for all its screens (MZCTL, p. 118):
- * maps with a mosaic share it, and an assert stops a second size while another map has one. Its VDP2 register goes
- * with the frame's, from this frame on. The blocks lie on the screen's grid, from its top-left dot.
+ * maps with a mosaic share it, so a new size over 1 is at once that of every map that has a mosaic (#859), and 1
+ * takes the mosaic off this map alone. Its VDP2 register goes with the frame's, from this frame on. The blocks lie on
+ * the screen's grid, from its top-left dot.
  *
  * Cost: about 200 cycles. No command and no dots.
  *
@@ -1505,7 +1508,7 @@ extern void setTileMapLineScroll(TileMap map, const int *offsets);
  * @endcode
  *
  * @param map Any map loaded.
- * @param size The block size in dots, 1 (none) to 16; the VDP2 has one mosaic size for all its screens.
+ * @param size The block size in dots, 1 (none) to 16; over 1, the size of every map that has a mosaic.
  */
 extern void setTileMapMosaic(TileMap map, int size);
 

@@ -3,10 +3,13 @@ Name:         mosaic.py
 Description:  Checks setTileMapMosaic (#717) on mosaic.c's discs: with the map at scroll (0, 0) every dot of the
               frame is the map's dot at the top-left of its SIZE x SIZE block (ST-058-R2 p. 117), the map's colours
               worked out by make_lines_maps.py's rule, not read from a frame. The control, game2d_mosaic_control,
-              draws blocks of 3 and must fail the blocks of 4.
-Version:      0.1.1
+              draws blocks of 3 and must fail the blocks of 4. game2d_mosaic_first and _second shrink a mosaic over two
+              maps by calls on the first alone and show one of them (#859): with libgame2d from before it they stop on
+              an assert.
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     21-12-2026 (0.2.0: a mosaic of two maps, #859),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               12-12-2026
 Author:       Sebastian Toyos
 
@@ -25,7 +28,8 @@ import make_lines_maps
 SIZE = 4  # mosaic.c's blocks.
 FRAMES = 1580  # SDK discs leave the BIOS near frame 855.
 CHANNEL_SHIFT = 3  # channels compared on their top 5 bits (the VDP2 keeps 5).
-DISCS = (("game2d_mosaic", False), ("game2d_mosaic_control", True))
+DISCS = (("game2d_mosaic", False), ("game2d_mosaic_first", False), ("game2d_mosaic_second", False),
+	("game2d_mosaic_control", True))
 
 
 def expected(x, y):
@@ -94,7 +98,7 @@ def main(argv=None):
 				failed += 1
 
 	if failed:
-		print("FAIL %d of 2" % failed)
+		print("FAIL %d of %d" % (failed, len(DISCS)))
 		return 1
 	print("PASS")
 	return 0

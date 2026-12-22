@@ -9,7 +9,7 @@
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
 # Version:      0.3.10
 # Created:      30-11-2026
-# Modified:     12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -207,7 +207,9 @@ foreach(_control IN ITEMS "game2d_lines|FIELD=1" "game2d_lines_list|FIELD=0" "ga
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/lines_map.png" FORMAT tile4)
 endforeach()
-foreach(_control IN ITEMS "game2d_mosaic|SIZE=4" "game2d_mosaic_control|SIZE=3")
+# game2d_mosaic_first and _second shrink one over two maps (#859).
+foreach(_control IN ITEMS "game2d_mosaic|SIZE=4" "game2d_mosaic_control|SIZE=3" "game2d_mosaic_first|SHOWN=0"
+		"game2d_mosaic_second|SHOWN=1")
 	string(REPLACE "|" ";" _pair "${_control}")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)
