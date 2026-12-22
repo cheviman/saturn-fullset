@@ -5,9 +5,10 @@
 #               whose second window writes no user clip: the table that held it becomes a second local coordinate
 #               set, so the second window's sprites are clipped by the first window's clip, and the script must
 #               fail on table 6 and on the frame.
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      08-12-2026
-# Modified:     09-12-2026 (0.1.1: the control's copy keeps no build-tree path, its A.BIN the same on every platform)
+# Modified:     21-12-2026 (0.1.2: draw_list.c named without "..", #929),
+#               09-12-2026 (0.1.1: the control's copy keeps no build-tree path, its A.BIN the same on every platform)
 # Author:       Sebastian Toyos
 
 saturn_add_disc(draw_list_windows
@@ -19,7 +20,8 @@ saturn_add_disc(draw_list_windows
 # The control's draw_list.c: liblayer2d's own, with the second window's user clip write turned into a local
 # coordinate write. Its object defines every draw_list function, so the linker takes none from liblayer2d's
 # draw_list.o. The rule must be found as written, or the control would test nothing.
-set(_draw_list "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d/draw_list.c")
+# Without its "..": ninja refuses the same file named by two tests in two ways (tests/text_run, #929).
+get_filename_component(_draw_list "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d/draw_list.c" ABSOLUTE)
 set(_rule "_window_clip_write(&_list.tables[_list.count], window);")
 set(_broken "_window_local_write(&_list.tables[_list.count], window);")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_draw_list}")
