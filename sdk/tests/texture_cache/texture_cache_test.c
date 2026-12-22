@@ -3,11 +3,14 @@
  *    Description:  Host-side test of the VDP1 texture cache (#904): a model of the textures the test believes the
  *                  cache holds, checked against what the cache's records say after every find and add, across random
  *                  workloads that slide a window of keys through frames, plus the init's rejections, the two-frame
- *                  eviction and a merge of two evictions into one gap. The cache never writes the region, so the test
- *                  gives it a fake base it never dereferences and reads every address as an offset.
- *    Version:      0.1.0
+ *                  eviction and a merge of two evictions into one gap. After every call the cache's books are checked
+ *                  too, the gaps in its lists against the ones between the textures (#968), and its evictions and
+ *                  failures are compared with those of a best fit, the placement before #968, on the same workloads.
+ *                  The cache never writes the region, so the test gives it a fake base it never dereferences and reads
+ *                  every address as an offset.
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     21-12-2026 (0.2.0: the gap lists checked, and the comparison with a best fit, #968)
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +32,12 @@
 /* The model holds at most this many textures, and the random workloads use at most this many keys. */
 #define HELD_MAX 4096
 #define KEYS_MAX 600
+
+/* The most records a workload gives the cache: OutRunners' port's store of pictures (#968). */
+#define RECORDS_MAX 1400
+
+/* The cache's "no record", its links being 16-bit indices (texture_cache.h, TEXTURE_CACHE_RECORDS_MAX). */
+#define NO_RECORD 0xFFFFu
 
 static uint32_t round_up(uint32_t size) {
 	return ((size + UNIT - 1u) / UNIT) * UNIT;
@@ -57,7 +66,7 @@ static int failf(const char *name, const char *fmt, ...) {
 
 /* The cache under test, the records it owns, and the shape it was given. */
 static texture_cache_t g_cache;
-static texture_cache_entry_t g_records[512];
+static texture_cache_entry_t g_records[RECORDS_MAX];
 static uint32_t g_record_count;
 static uint32_t g_region_units;
 static uint32_t g_kept;
@@ -159,7 +168,7 @@ static void cache_reset(uint32_t region_bytes, uint32_t records, uint32_t kept) 
 static bool cache_walk(const char *name) {
 	uint32_t count = 0;
 	uint16_t idx = g_cache.lowest;
-	while (idx != 0xFFFFu) {
+	while (idx != NO_RECORD) {
 		if (count >= g_record_count) {
 			failf(name, "the VRAM walk exceeded record_count %u (a loop)", (unsigned)g_record_count);
 			return false;
@@ -209,6 +218,118 @@ static int check_layout(const char *name) {
 			return failf(name, "outside the region: offset %u + size %u past %u",
 			    (unsigned)g_seen[i].offset, (unsigned)g_seen[i].size, (unsigned)region_bytes);
 		}
+	}
+	return 0;
+}
+
+/* The units of the gaps a list holds, as TEXTURE_CACHE_GAP_LISTS states them: written from the list's number to the
+ * sizes, the other way round from the cache's own. */
+static void gap_list_range(uint32_t list, uint32_t *least, uint32_t *most) {
+	if (list < 32) {
+		*least = list;
+		*most = list;
+		return;
+	}
+	const uint32_t doublings = (list / 16) - 1;
+	*least = (16 + (list % 16)) << doublings;
+	*most = (list == (TEXTURE_CACHE_GAP_LISTS - 1)) ? UINT32_MAX : (*least + (1u << doublings) - 1);
+}
+
+/* The cache's books against a walk of its textures, once check_layout has passed them: each gap above a texture is in
+ * one list, that of its size, and nothing else is in any; the gap at the region's start is the cache's start_gap; the
+ * links down answer the links up; and the list by age holds every texture, its last uses in order. */
+static int check_books(const char *name) {
+	static uint32_t gap_above[RECORDS_MAX];
+	static bool listed[RECORDS_MAX];
+	const uint32_t region_bytes = g_region_units * UNIT;
+	uint32_t gaps = 0;
+	uint32_t end = 0;
+	uint16_t below = NO_RECORD;
+	uint16_t idx = g_cache.lowest;
+
+	memset(gap_above, 0, sizeof(gap_above));
+	memset(listed, 0, sizeof(listed));
+	for (;;) {
+		const uint32_t start = (idx != NO_RECORD) ? offset_of(&g_records[idx]) : region_bytes;
+		const uint32_t gap = start - end;
+		if (below != NO_RECORD) {
+			gap_above[below] = gap;
+			gaps += (gap != 0) ? 1 : 0;
+		} else if (g_cache.start_gap != gap) {
+			return failf(name, "start gap: the cache has %u bytes at the region's start, the textures leave %u",
+			    (unsigned)g_cache.start_gap, (unsigned)gap);
+		}
+		if (idx == NO_RECORD) {
+			break;
+		}
+		if (g_records[idx].lower != below) {
+			return failf(name, "VRAM order: record %u has %u below it, and the walk came from %u", (unsigned)idx,
+			    (unsigned)g_records[idx].lower, (unsigned)below);
+		}
+		end = start + g_records[idx].size;
+		below = idx;
+		idx = g_records[idx].higher;
+	}
+
+	uint32_t found = 0;
+	for (uint32_t list = 0; list < TEXTURE_CACHE_GAP_LISTS; list++) {
+		if ((g_cache.gap_map[list / 32] & (1u << (list % 32))) == 0) {
+			continue;
+		}
+		uint32_t least;
+		uint32_t most;
+		uint16_t prev = NO_RECORD;
+		gap_list_range(list, &least, &most);
+		idx = g_cache.gap_first[list];
+		if (idx == NO_RECORD) {
+			return failf(name, "gap list %u: marked as having a gap, and empty", (unsigned)list);
+		}
+		while (idx != NO_RECORD) {
+			if ((idx >= g_record_count) || (gap_above[idx] == 0)) {
+				return failf(name, "gap list %u: record %u is in it with no gap above", (unsigned)list, (unsigned)idx);
+			}
+			if (listed[idx]) {
+				return failf(name, "gap list %u: record %u is in the lists twice", (unsigned)list, (unsigned)idx);
+			}
+			const uint32_t units = gap_above[idx] / UNIT;
+			if ((units < least) || (units > most)) {
+				return failf(name, "gap list %u: a gap of %u units in it, and its sizes are %u to %u", (unsigned)list,
+				    (unsigned)units, (unsigned)least, (unsigned)most);
+			}
+			if (g_records[idx].gap_prev != prev) {
+				return failf(name, "gap list %u: record %u has %u before it, and the walk came from %u", (unsigned)list,
+				    (unsigned)idx, (unsigned)g_records[idx].gap_prev, (unsigned)prev);
+			}
+			listed[idx] = true;
+			found++;
+			prev = idx;
+			idx = g_records[idx].gap_next;
+		}
+	}
+	if (found != gaps) {
+		return failf(name, "gap lists: %u gaps in them, and %u between the textures", (unsigned)found, (unsigned)gaps);
+	}
+
+	uint32_t aged = 0;
+	uint16_t before = NO_RECORD;
+	for (idx = g_cache.oldest; idx != NO_RECORD; idx = g_records[idx].newer) {
+		if (aged >= g_record_count) {
+			return failf(name, "age list: longer than the %u records (a loop)", (unsigned)g_record_count);
+		}
+		if (g_records[idx].older != before) {
+			return failf(name, "age list: record %u has %u before it, and the walk came from %u", (unsigned)idx,
+			    (unsigned)g_records[idx].older, (unsigned)before);
+		}
+		if ((before != NO_RECORD) && (g_records[before].used_at > g_records[idx].used_at)) {
+			return failf(name, "age list: record %u, last used at %u, before one last used at %u", (unsigned)before,
+			    (unsigned)g_records[before].used_at, (unsigned)g_records[idx].used_at);
+		}
+		aged++;
+		before = idx;
+	}
+	if ((aged != g_cache.entries) || (g_cache.newest != before)) {
+		return failf(name, "age list: %u textures up to record %u, and the cache holds %u up to %u", (unsigned)aged,
+		    (unsigned)before, (unsigned)g_cache.entries, (unsigned)g_cache.newest);
 	}
 	return 0;
 }
@@ -382,6 +503,20 @@ static int check_stats(const char *name) {
 	return 0;
 }
 
+/* Everything checked after a call: where the textures are first, then the books that say it, then the counts; and the
+ * size over which the cache fails with no walk, which may not be under the room evicting would really leave. */
+static int check_state(const char *name) {
+	if ((check_layout(name) != 0) || (check_books(name) != 0) || (check_stats(name) != 0)) {
+		return 1;
+	}
+	const uint32_t room = model_largest_gap(true);
+	if (g_cache.reachable < room) {
+		return failf(name, "reachable: the cache fails with no walk over %u bytes, and evicting leaves a gap of %u",
+		    (unsigned)g_cache.reachable, (unsigned)room);
+	}
+	return 0;
+}
+
 /* A find: a key the model holds must be found at the same offset and marked used by this frame; a key it doesn't
  * hold must come back NULL. */
 static int do_find(const char *name, uint32_t k0, uint32_t k1, uint32_t k2) {
@@ -471,9 +606,48 @@ static int do_add(const char *name, uint32_t k0, uint32_t k1, uint32_t k2, uint3
 	return 0;
 }
 
-/* The random workloads: 24 seeds, each a region, a record count and kept frames, a universe of keys whose sizes are
- * fixed and whose window slides with the frame, and 400 frames of finds and adds. One frame in 25 drops a held
- * texture; one frame in 150 clears the cache. At the end every path must have been exercised. */
+/* The random workloads: RANDOM_SEEDS seeds, each a region, a record count, kept frames and a universe of keys whose
+ * sizes are fixed and whose window slides with the frame. The first half's textures are up to a sixth of the region,
+ * so the cache holds a dozen and fails often; the second half's up to a sixtieth, so it holds a hundred or more and
+ * the gaps between them are many. */
+#define RANDOM_SEEDS 48
+#define RANDOM_FRAMES 400
+#define RANDOM_WINDOW 60
+#define RANDOM_STEP 3
+#define RANDOM_DRAWS 40
+
+static uint32_t g_key_size[KEYS_MAX];
+
+/* Seeds the random numbers, and sets the cache and the keys' sizes for this seed. */
+static void random_workload(uint32_t seed) {
+	static const uint32_t region_sizes[] = { 4096, 16384, 65536, 442336 };
+	static const uint32_t record_sizes[] = { 8, 64, 512 };
+
+	g_rng = seed * 2654435761u;
+	const uint32_t region_bytes = region_sizes[seed % 4];
+	const uint32_t share = (seed <= (RANDOM_SEEDS / 2)) ? 6 : 60;
+	cache_reset(region_bytes, record_sizes[(seed / 4) % 3], seed % 3 + 1);
+	for (uint32_t i = 0; i < KEYS_MAX; i++) {
+		uint32_t sz = 8 + rng_next(region_bytes / share);
+		if ((i % 4) == 0) {
+			sz |= 3;
+		}
+		g_key_size[i] = sz;
+	}
+	/* One key in 50 is sized larger than the region, so its add must always fail. */
+	for (uint32_t i = 0; i < (KEYS_MAX / 50); i++) {
+		const uint32_t idx = rng_next(KEYS_MAX);
+		g_key_size[idx] = region_bytes + 1 + rng_next(64);
+	}
+}
+
+/* The key a frame draws next: one of the window's. */
+static uint32_t random_draw(uint32_t frame) {
+	return (frame * RANDOM_STEP + rng_next(RANDOM_WINDOW)) % KEYS_MAX;
+}
+
+/* RANDOM_FRAMES frames of finds and adds of each random workload, everything checked after every call. One frame in 25
+ * drops a held texture; one frame in 150 clears the cache. At the end every path must have been exercised. */
 static int check_random(void) {
 	/* Every seed's counts added up, so the run says how often each path was taken. */
 	uint32_t hits = 0;
@@ -482,43 +656,14 @@ static int check_random(void) {
 	uint32_t room_failures = 0;
 	uint32_t record_failures = 0;
 
-	static const uint32_t region_sizes[] = { 4096, 16384, 65536, 442336 };
-	static const uint32_t record_sizes[] = { 8, 64, 512 };
+	for (uint32_t seed = 1; seed <= RANDOM_SEEDS; seed++) {
+		random_workload(seed);
 
-	for (uint32_t seed = 1; seed <= 24; seed++) {
-		g_rng = seed * 2654435761u;
-
-		uint32_t region_bytes = region_sizes[seed % 4];
-		uint32_t records = record_sizes[(seed / 4) % 3];
-		uint32_t kept = seed % 3 + 1;
-
-		cache_reset(region_bytes, records, kept);
-
-		uint32_t key_k0[KEYS_MAX];
-		uint32_t key_k1[KEYS_MAX];
-		uint32_t key_k2[KEYS_MAX];
-		uint32_t key_size[KEYS_MAX];
-		for (uint32_t i = 0; i < KEYS_MAX; i++) {
-			key_k0[i] = i * 7 + 1;
-			key_k1[i] = (i % 5) * 0x10000;
-			key_k2[i] = (seed % 2 == 0) ? 0 : (i % 3);
-			uint32_t sz = 8 + rng_next(region_bytes / 6);
-			if ((i % 4) == 0) {
-				sz |= 3;
-			}
-			key_size[i] = sz;
-		}
-		/* One key in 50 is sized larger than the region, so its add must always fail. */
-		for (uint32_t i = 0; i < (KEYS_MAX / 50); i++) {
-			uint32_t idx = rng_next(KEYS_MAX);
-			key_size[idx] = region_bytes + 1 + rng_next(64);
-		}
-
-		for (uint32_t frame = 0; frame < 400; frame++) {
+		for (uint32_t frame = 0; frame < RANDOM_FRAMES; frame++) {
 			texture_cache_frame_next(&g_cache);
 			g_frame++;
 
-			if (check_layout("random") != 0) {
+			if (check_state("random") != 0) {
 				return 1;
 			}
 
@@ -528,7 +673,7 @@ static int check_random(void) {
 				const uint32_t pick = rng_next(g_held_count);
 				const held_t *h = &g_held[pick];
 				texture_cache_entry_t *victim = NULL;
-				for (uint16_t ri = g_cache.lowest; ri != 0xFFFFu; ri = g_records[ri].higher) {
+				for (uint16_t ri = g_cache.lowest; ri != NO_RECORD; ri = g_records[ri].higher) {
 					if ((g_records[ri].key[0] == h->key[0]) && (g_records[ri].key[1] == h->key[1]) &&
 					    (g_records[ri].key[2] == h->key[2])) {
 						victim = &g_records[ri];
@@ -541,39 +686,35 @@ static int check_random(void) {
 				}
 				texture_cache_remove(&g_cache, victim);
 				held_remove_at(pick);
+				if (check_state("random") != 0) {
+					return 1;
+				}
 			}
 
 			/* One frame in 150 clears the cache, as a new level or race would. */
 			if ((frame % 150) == 0) {
 				texture_cache_clear(&g_cache);
 				g_held_count = 0;
+				if (check_state("random") != 0) {
+					return 1;
+				}
 			}
 
-			uint32_t draws = 1 + rng_next(40);
+			const uint32_t draws = 1 + rng_next(RANDOM_DRAWS);
 			for (uint32_t d = 0; d < draws; d++) {
-				uint32_t ki = (frame * 3 + rng_next(60)) % KEYS_MAX;
-				uint32_t k0 = key_k0[ki];
-				uint32_t k1 = key_k1[ki];
-				uint32_t k2 = key_k2[ki];
-				uint32_t sz = key_size[ki];
+				const uint32_t ki = random_draw(frame);
+				const uint32_t k0 = ki * 7 + 1;
+				const uint32_t k1 = (ki % 5) * 0x10000;
+				const uint32_t k2 = (seed % 2 == 0) ? 0 : (ki % 3);
 
-				if (do_find("random", k0, k1, k2) != 0) {
+				if ((do_find("random", k0, k1, k2) != 0) || (check_state("random") != 0)) {
 					return 1;
 				}
-				if (held_find((uint32_t[]){ k0, k1, k2 }) == NULL) {
-					if (do_add("random", k0, k1, k2, sz) != 0) {
-						return 1;
-					}
-				}
-
-				if (check_layout("random") != 0) {
-					return 1;
-				}
-				if (check_stats("random") != 0) {
+				if ((held_find((uint32_t[]){ k0, k1, k2 }) == NULL) &&
+				    ((do_add("random", k0, k1, k2, g_key_size[ki]) != 0) || (check_state("random") != 0))) {
 					return 1;
 				}
 			}
-
 		}
 
 		hits += g_hits;
@@ -590,6 +731,248 @@ static int check_random(void) {
 		    "for room and one for records");
 	}
 	return ok("random");
+}
+
+/* The placement before #968, as texture_cache.c 0.1.0 did it: the smallest gap that fits, the lowest of equals; the
+ * oldest evictable textures evicted one by one until a gap fits; nothing evicted when that couldn't make the room.
+ * Written apart from the cache, over an array of the textures held in VRAM order, for the comparison below. */
+#define FIT_KEYS_MAX 6000
+
+typedef struct fit_texture {
+	uint32_t start;
+	uint32_t units;
+	uint32_t used_at;
+	/* The use's number, counted over the run: the smallest is the oldest. */
+	uint32_t use;
+	bool held;
+} fit_texture_t;
+
+static fit_texture_t g_fit[FIT_KEYS_MAX];
+/* The keys held, in VRAM order. */
+static uint32_t g_fit_up[RECORDS_MAX];
+static uint32_t g_fit_count;
+static uint32_t g_fit_use;
+static uint32_t g_fit_misses;
+static uint32_t g_fit_evictions;
+static uint32_t g_fit_failures;
+
+static void fit_reset(void) {
+	memset(g_fit, 0, sizeof(g_fit));
+	g_fit_count = 0;
+	g_fit_use = 0;
+	g_fit_misses = 0;
+	g_fit_evictions = 0;
+	g_fit_failures = 0;
+}
+
+/* The best gap for units: the unit it starts at and its place among the textures. False when none fits; *reachable is
+ * then the largest gap that evicting every evictable texture would leave. */
+static bool fit_gap(uint32_t units, uint32_t *start, uint32_t *place, uint32_t *reachable) {
+	uint32_t best = UINT32_MAX;
+	uint32_t end = 0;
+	uint32_t run = 0;
+	*reachable = 0;
+	for (uint32_t i = 0; i <= g_fit_count; i++) {
+		const fit_texture_t *t = (i < g_fit_count) ? &g_fit[g_fit_up[i]] : NULL;
+		const uint32_t gap = ((t != NULL) ? t->start : g_region_units) - end;
+		if ((gap >= units) && (gap < best)) {
+			best = gap;
+			*start = end;
+			*place = i;
+		}
+		run += gap;
+		if ((t == NULL) || is_kept(t->used_at)) {
+			*reachable = (run > *reachable) ? run : *reachable;
+			run = 0;
+		} else {
+			run += t->units;
+		}
+		if (t != NULL) {
+			end = t->start + t->units;
+		}
+	}
+	return best != UINT32_MAX;
+}
+
+/* The oldest texture's place among the textures held, of which there is one at least. */
+static uint32_t fit_oldest(void) {
+	uint32_t oldest = 0;
+	for (uint32_t i = 1; i < g_fit_count; i++) {
+		if (g_fit[g_fit_up[i]].use < g_fit[g_fit_up[oldest]].use) {
+			oldest = i;
+		}
+	}
+	return oldest;
+}
+
+static void fit_evict(uint32_t place) {
+	g_fit[g_fit_up[place]].held = false;
+	g_fit_count--;
+	memmove(&g_fit_up[place], &g_fit_up[place + 1], (g_fit_count - place) * sizeof(g_fit_up[0]));
+	g_fit_evictions++;
+}
+
+static void fit_add(uint32_t key, uint32_t units) {
+	uint32_t start = 0;
+	uint32_t place = 0;
+	uint32_t reachable = 0;
+	bool fits = (units <= g_region_units) && fit_gap(units, &start, &place, &reachable);
+	if (!fits && (reachable < units)) {
+		g_fit_failures++;
+		return;
+	}
+	if (g_fit_count == g_record_count) {
+		const uint32_t oldest = fit_oldest();
+		if (is_kept(g_fit[g_fit_up[oldest]].used_at)) {
+			g_fit_failures++;
+			return;
+		}
+		fit_evict(oldest);
+		fits = fit_gap(units, &start, &place, &reachable);
+	}
+	while (!fits) {
+		fit_evict(fit_oldest());
+		fits = fit_gap(units, &start, &place, &reachable);
+	}
+	memmove(&g_fit_up[place + 1], &g_fit_up[place], (g_fit_count - place) * sizeof(g_fit_up[0]));
+	g_fit_up[place] = key;
+	g_fit_count++;
+	g_fit[key].start = start;
+	g_fit[key].units = units;
+	g_fit[key].held = true;
+}
+
+/* A draw of a key of size bytes, by the cache and by the best fit: a find, and an add on a miss. */
+static void compare_draw(uint32_t key, uint32_t size) {
+	if (texture_cache_find(&g_cache, key + 1, 0, 0) == NULL) {
+		(void)texture_cache_add(&g_cache, key + 1, 0, 0, size);
+	}
+	if (!g_fit[key].held) {
+		g_fit_misses++;
+		fit_add(key, round_up(size) / UNIT);
+	}
+	if (g_fit[key].held) {
+		g_fit[key].used_at = g_frame;
+		g_fit[key].use = g_fit_use++;
+	}
+}
+
+/* What the cache may do over the best fit's evictions and failures, in percent, and the few more a workload with next
+ * to none of them may differ by. The placement is a good fit, within 1/16 of the best one's gap while its own list has
+ * one, so a fragmentation that costs a tenth more of either is worse in practice, not another order of the same. */
+#define COMPARE_PERCENT 10
+#define COMPARE_FEW 20
+
+static int compare_count(const char *workload, const char *what, uint32_t cache, uint32_t fit) {
+	if (cache > (fit + (fit * COMPARE_PERCENT / 100) + COMPARE_FEW)) {
+		return failf("compare", "%s: %u %s, and a best fit makes %u: over %u%% more", workload, (unsigned)cache, what,
+		    (unsigned)fit, (unsigned)COMPARE_PERCENT);
+	}
+	return 0;
+}
+
+static int compare_report(const char *workload, const uint32_t cache[3], const uint32_t fit[3]) {
+	printf("     %-8s cache %7u misses %7u evictions %6u failures; best fit %7u %7u %6u\n", workload,
+	    (unsigned)cache[0], (unsigned)cache[1], (unsigned)cache[2], (unsigned)fit[0], (unsigned)fit[1],
+	    (unsigned)fit[2]);
+	if (fit[1] == 0) {
+		return failf("compare", "%s: the best fit evicted nothing, so the workload compares nothing", workload);
+	}
+	const int evictions = compare_count(workload, "evictions", cache[1], fit[1]);
+	const int failures = compare_count(workload, "failures", cache[2], fit[2]);
+	return ((evictions != 0) || (failures != 0)) ? 1 : 0;
+}
+
+/* The counts of the run just made, added to the workload's. */
+static void compare_counts_add(uint32_t cache[3], uint32_t fit[3]) {
+	texture_cache_stats_t stats;
+	texture_cache_stats_get(&g_cache, &stats);
+	cache[0] += stats.misses;
+	cache[1] += stats.evictions;
+	cache[2] += stats.failures;
+	fit[0] += g_fit_misses;
+	fit[1] += g_fit_evictions;
+	fit[2] += g_fit_failures;
+}
+
+/* A game that streams its pictures: sizes as a sprite set's, 128 bytes to 3 KB, 1.1 KB on average, and a window of keys
+ * that moves on through a world larger than the region. */
+typedef struct stream_workload {
+	const char *name;
+	uint32_t region_bytes;
+	uint32_t records;
+	uint32_t kept;
+	uint32_t window;
+	uint32_t step;
+	uint32_t draws;
+	uint32_t frames;
+} stream_workload_t;
+
+static const stream_workload_t g_streams[] = {
+	/* The whole texture partition of VDP1 VRAM with three frames kept, as OutRunners' sprites: about 250 textures of
+	 * the last three frames, 280 KB of its 432 KB, and the older ones in what is left. */
+	{ "vram", 442336, 512, 3, 320, 4, 160, 1500 },
+	/* That port's store in the RAM cartridge, read ahead of what is drawn: full, and next to nothing of it kept. */
+	{ "store", 1640 * 1024, 1400, 1, 300, 8, 40, 3000 },
+};
+
+/* The random workloads and two streams, each through the cache and through the best fit: the cache may not evict nor
+ * fail over COMPARE_PERCENT more. Its layout and its books are checked after every frame. */
+static int check_compare(void) {
+	uint32_t cache[3] = { 0, 0, 0 };
+	uint32_t fit[3] = { 0, 0, 0 };
+	int failed = 0;
+
+	for (uint32_t seed = 1; seed <= RANDOM_SEEDS; seed++) {
+		random_workload(seed);
+		fit_reset();
+		for (uint32_t frame = 0; frame < RANDOM_FRAMES; frame++) {
+			texture_cache_frame_next(&g_cache);
+			g_frame++;
+			const uint32_t draws = 1 + rng_next(RANDOM_DRAWS);
+			for (uint32_t d = 0; d < draws; d++) {
+				const uint32_t key = random_draw(frame);
+				compare_draw(key, g_key_size[key]);
+			}
+			if ((check_layout("compare") != 0) || (check_books("compare") != 0)) {
+				return 1;
+			}
+		}
+		compare_counts_add(cache, fit);
+	}
+	failed |= compare_report("random", cache, fit);
+	if (fit[2] == 0) {
+		failed |= failf("compare", "random: the best fit never failed, so the failures compare nothing");
+	}
+
+	for (size_t w = 0; w < sizeof(g_streams) / sizeof(g_streams[0]); w++) {
+		const stream_workload_t *s = &g_streams[w];
+		static uint32_t sizes[FIT_KEYS_MAX];
+
+		memset(cache, 0, sizeof(cache));
+		memset(fit, 0, sizeof(fit));
+		g_rng = (uint32_t)(w + 1) * 2654435761u;
+		cache_reset(s->region_bytes, s->records, s->kept);
+		fit_reset();
+		for (uint32_t i = 0; i < FIT_KEYS_MAX; i++) {
+			const uint32_t units = 4 + rng_next(32) + ((rng_next(2) != 0) ? rng_next(64) : 0);
+			sizes[i] = units * UNIT - rng_next(UNIT);
+		}
+		for (uint32_t frame = 0; frame < s->frames; frame++) {
+			texture_cache_frame_next(&g_cache);
+			g_frame++;
+			for (uint32_t d = 0; d < s->draws; d++) {
+				const uint32_t key = (frame * s->step + rng_next(s->window)) % FIT_KEYS_MAX;
+				compare_draw(key, sizes[key]);
+			}
+			if ((check_layout("compare") != 0) || (check_books("compare") != 0)) {
+				return 1;
+			}
+		}
+		compare_counts_add(cache, fit);
+		failed |= compare_report(s->name, cache, fit);
+	}
+	return (failed != 0) ? 1 : ok("compare");
 }
 
 /* The init's rejections: a base off UNIT, a region that holds no unit, no records, too many records, kept_frames 0,
@@ -685,7 +1068,7 @@ static int check_two_frames(void) {
 		return failf(name, "frame 3: C did not take B's place %u (B's last use, frame 1, is two frames back)",
 		    (unsigned)offset_b);
 	}
-	if ((do_find(name, 1, 0, 0) != 0) || (check_layout(name) != 0) || (check_stats(name) != 0)) {
+	if ((do_find(name, 1, 0, 0) != 0) || (check_state(name) != 0)) {
 		return 1;
 	}
 	return ok(name);
@@ -720,8 +1103,7 @@ static int check_merge(void) {
 	if ((g_evictions - evictions_before) != 2) {
 		return failf(name, "frame 3: %u evictions for D, A and B make 2", (unsigned)(g_evictions - evictions_before));
 	}
-	if ((do_find(name, 30, 0, 0) != 0) || (held_of(30)->offset != (2 * UNIT)) || (check_layout(name) != 0) ||
-	    (check_stats(name) != 0)) {
+	if ((do_find(name, 30, 0, 0) != 0) || (held_of(30)->offset != (2 * UNIT)) || (check_state(name) != 0)) {
 		return 1;
 	}
 	return ok(name);
@@ -737,6 +1119,7 @@ static const test_t g_tests[] = {
 	{ "init", check_init },
 	{ "two_frames", check_two_frames },
 	{ "merge", check_merge },
+	{ "compare", check_compare },
 };
 
 // With no argument every test runs; with one, the test of that name alone.

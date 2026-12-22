@@ -1,11 +1,12 @@
 # Name:         CMakeLists.txt
 # Description:  texture_cache_test: the 2D layer's cache of VDP1 textures (#904) built for the PC, and checked under
 #               random workloads: no texture over another or outside its region, no kept texture evicted, no
-#               failure that evicting could have avoided. Its controls build copies of the cache with each of those
-#               three errors put in by hand, and each must be caught by its own check.
-# Version:      0.1.0
+#               failure that evicting could have avoided, the lists of gaps holding just the gaps there are, and no
+#               more evictions nor failures than a best fit makes, but for a tenth (#968). Its controls build copies
+#               of the cache with each of those five errors put in by hand, and each must be caught by its own check.
+# Version:      0.2.0
 # Created:      21-12-2026
-# Modified:     21-12-2026
+# Modified:     21-12-2026 (0.2.0: the gap lists' control and the comparison's, #968)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -47,13 +48,13 @@ enable_testing()
 add_test(NAME texture_cache_test COMMAND texture_cache_test)
 
 # The controls: a copy of texture_cache.c with one line changed, each the error one of the test's checks is there
-# to catch, and the test's output must name that check. A line that is no longer in the source stops the
-# configure, so a control never passes by changing nothing.
+# to catch, and the output of the test that has the check, run alone, must name it. A line that is no longer in the
+# source stops the configure, so a control never passes by changing nothing.
 set(_cache_source "${LIBLAYER2D}/texture_cache.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_cache_source}")
 file(READ "${_cache_source}" _cache_text)
 
-function(texture_cache_control name from to caught)
+function(texture_cache_control name test from to caught)
 	string(FIND "${_cache_text}" "${from}" _at)
 	if(_at EQUAL -1)
 		message(FATAL_ERROR "control ${name}: the line it changes is not in ${_cache_source}: ${from}")
@@ -62,22 +63,32 @@ function(texture_cache_control name from to caught)
 	set(_copy "${CMAKE_CURRENT_BINARY_DIR}/control_${name}/texture_cache.c")
 	file(WRITE "${_copy}" "${_changed}")
 	texture_cache_executable(texture_cache_control_${name} "${_copy}")
-	add_test(NAME control_${name} COMMAND texture_cache_control_${name} random)
+	add_test(NAME control_${name} COMMAND texture_cache_control_${name} ${test})
 	set_tests_properties(control_${name} PROPERTIES PASS_REGULAR_EXPRESSION "${caught}")
 endfunction()
 
 # A texture used by the frame before is taken as evictable.
-texture_cache_control(kept
+texture_cache_control(kept random
 	"return (cache->frame - e->used_at) < cache->kept_frames;"
 	"return (cache->frame - e->used_at) < (cache->kept_frames - 1);"
 	"FAIL [^\n]*kept texture evicted")
 # A gap one unit short is taken as fitting, so a texture lies over the next or past the region's end.
-texture_cache_control(overlap
-	"const uint32_t gap = start - end;"
-	"const uint32_t gap = start - end + 1;"
+texture_cache_control(overlap random
+	"if (_gap_above(cache, i) >= bytes) {"
+	"if ((_gap_above(cache, i) + TEXTURE_CACHE_UNIT) >= bytes) {"
 	"FAIL [^\n]*(overlaps|outside the region)")
 # No eviction for room: an add fails whenever no gap fits as things stand.
-texture_cache_control(avoidable
-	"if (!fits && (reachable < units)) {"
-	"if (!fits) {"
+texture_cache_control(avoidable random
+	"if (!fits && !_room_reachable(cache, bytes)) {"
+	"if (!fits || !_room_reachable(cache, bytes)) {"
 	"FAIL [^\n]*avoidable failure")
+# What a new texture leaves of its gap is put in no list.
+texture_cache_control(books random
+	"_gap_link(cache, i, gap - bytes);"
+	"_gap_link(cache, i, 0);"
+	"FAIL [^\n]*gap list")
+# Each eviction counted twice, so the comparison reads twice the evictions of the same placement.
+texture_cache_control(compare compare
+	"cache->evictions++;"
+	"cache->evictions += 2;"
+	"FAIL compare: [^\n]*evictions, and a best fit makes")
