@@ -5,9 +5,10 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.3.0: light_entry_color, a colour moved by an entry of three channels, which
+ *    Modified:     21-12-2026 (0.3.1: the depth level in 32 bits, #928);
+ *                  21-12-2026 (0.3.0: light_entry_color, a colour moved by an entry of three channels, which
  *                  light_level_color and the faces lit flat go through; the light level in 32 bits, #928);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  15-12-2026 (0.2.0: light_level_turned_color, the light of a face whose normal is turned as the front
@@ -65,8 +66,8 @@
 /// depth level stops there (the result is already 0 or the top by then).
 #define SHADE_RULES_SHIFT_RIGHT_MAX	63
 /**
- * Largest left-shift a 64-bit depth level can take before the result is past every top; 31, beyond which
- * render_depth_shift_grda returns the top instead.
+ * Largest shift of a depth level's 32 bits, 31: C leaves one by 32 or more undefined. Past it, to the right, every
+ * bit is out and the level is 0; to the left, it is past every top and render_depth_shift_grda returns the top.
  */
 #define SHADE_RULES_SHIFT_LEFT_MAX	31
 /// Levels of 32 bits or more: no top is kept but the 32 bits of the level.
@@ -265,24 +266,38 @@ light_level_turned_color(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bo
 static inline uint16_t
 render_depth_shift_grda(int32_t key, int64_t near, uint32_t range_log2, uint32_t levels_log2, uint16_t table)
 {
-	const int64_t top = (levels_log2 >= SHADE_RULES_LEVELS_LOG2_MAX) ? (int64_t)UINT32_MAX :
-	    ((int64_t)1 << levels_log2) - 1;
-	const int64_t shift = (int64_t)range_log2 - (int64_t)levels_log2;
 	const int64_t over = (int64_t)key - near;
-	int64_t level;
 
 	if (over <= 0) {
-		level = 0;
-	} else if (shift >= 0) {
-		level = (shift > SHADE_RULES_SHIFT_RIGHT_MAX) ? 0 : (over >> shift);
-	} else {
-		// over is at least 1, so past 31 places it is past every top
-		level = (-shift > SHADE_RULES_SHIFT_LEFT_MAX) ? top : (over << -shift);
+		return table;
 	}
 
-	level = (level > top) ? top : level;
+	const uint32_t top = (levels_log2 >= SHADE_RULES_LEVELS_LOG2_MAX) ? UINT32_MAX : ((1U << levels_log2) - 1);
+	// The keys past near in 32 bits, which is all of them but for a near more than 2^32 below key
+	const uint32_t keys = (uint32_t)over;
+	uint32_t level;
 
-	return (uint16_t)((uint32_t)table + (uint32_t)level);
+	if (range_log2 >= levels_log2) {
+		const uint32_t shift = range_log2 - levels_log2;
+
+		if ((over >> 32) != 0) {
+			const int64_t wide = (shift > SHADE_RULES_SHIFT_RIGHT_MAX) ? 0 : (over >> shift);
+
+			level = (wide > (int64_t)top) ? top : (uint32_t)wide;
+		} else {
+			level = (shift > SHADE_RULES_SHIFT_LEFT_MAX) ? 0 : (keys >> shift);
+		}
+
+		level = (level > top) ? top : level;
+	} else {
+		const uint32_t shift = levels_log2 - range_log2;
+
+		// keys is at least 1, so past 31 places it is past every top
+		level = (((over >> 32) != 0) || (shift > SHADE_RULES_SHIFT_LEFT_MAX) || (keys > (top >> shift))) ? top :
+		    (keys << shift);
+	}
+
+	return (uint16_t)((uint32_t)table + level);
 }
 
 #endif /* _MIC3D_SHADE_RULES_H_ */
