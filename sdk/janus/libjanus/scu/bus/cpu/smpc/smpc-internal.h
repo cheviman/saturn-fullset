@@ -31,6 +31,22 @@
  * public headers for that window (#806). */
 extern bool smpc_smc_claim(bool spin);
 
+/* Whether smpc_smc_queue() holds a command, and the oldest one sent: from the VBLANK-IN's handler, before the field's
+ * INTBACK (smpc_peripheral.c, #932), its interrupts at level 15. The send waits, for SMC_QUEUE_WAIT_US at most, for the
+ * command to end, so the INTBACK can go in the same field. With the SMPC taken it stays queued for the next field. */
+extern bool __smpc_smc_queued(void);
+extern void __smpc_smc_queue_send(void);
+
+/* IOSEL and EXLE are one write-only register each, a bit a port (ST-169-R1, p. 7), with two sides that set them: the
+ * program (smpc/port.h) and the collection's guns (smpc_peripheral.c). Each side's bits are kept and the register gets
+ * both (smpc_port.c, #932). */
+extern void __smpc_port_init(void);
+extern void __smpc_port_guns_iosel(uint8_t bits);
+extern void __smpc_port_guns_exle(uint8_t bits);
+
+/* The ports the program reads itself (smpc_port_direct_set()), a bit a port. */
+extern uint8_t __smpc_port_direct(void);
+
 extern smpc_time_t __smpc_time;
 
 /* The SMPC's clock as the newest complete INTBACK of the peripheral collection gave it, processed or not

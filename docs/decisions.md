@@ -13253,6 +13253,38 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - `//?` The sound RAM the driver takes and VDP1's and VDP2's memory aren't counted, so a game can load there what
   doesn't fit on the console.
 
+### SaturnRingLib on our libraries: its link (21-12-2026, #932)
+
+- **SaturnRingLib links against our libraries through its own `SGLDIR`** (21-12-2026, #932, the first part of #82).
+  - **The folder.** The target `saturnringlib_sgl` (`sdk/cmake/saturnringlib.cmake`) makes what SaturnRingLib's makefiles
+    take from Sega's SGL folder, from our libraries, and make's command line points `SGLDIR` at it. No file of
+    SaturnRingLib's changes, its flags included.
+  - **`-bcoff-sh` and ELF archives** (measured, GNU ld 2.44): with that input format ld opens an ELF archive, takes no
+    member of it and says nothing, so every name stays undefined. An ld script in the archive's place, `LIBSGL.A` with
+    `TARGET(elf32-sh)` and a `GROUP` of our libraries, is read as it should. The libraries are in `LIB/janus/`:
+    `libsgl.a` beside `LIBSGL.A` would be one file on Windows and macOS.
+  - **tlsf's names.** SaturnRingLib links its own tlsf.c, so Janus's functions have their own prefix in the objects
+    (`__janus_tlsf_`, `kernel/mm/tlsf.h`); the names in C are as they were.
+  - **What a command waits for.** A program's SMPC command asked for with the INTBACK going on is Janus's
+    `smpc_smc_queue`: one a field, before that field's INTBACK and 300 microseconds after V-blank-in, the order and the
+    time of ST-169-R1 pp. 17 and 18. Sent from the program instead, it would take SF from the INTBACK and that field
+    would have no pads (#556).
+  - **SGL's EXLE 01** in every frame with a port in direct mode isn't in libsgl: nobody knows yet whether it is a choice
+    or an error (#948).
+  - **Measured** (Windows, native of 20-12-2026, BIOS 1.01a (U)): 25 of 25 samples link and reach their main loop, 24
+    with their picture; `VDP2 - RBG0 Rotation Parameters` shows only its back screen (#947). `sgl_smpc.py`: 330 of 330
+    checks against records/smpc_ports.txt and 8 of the peripherals and the status, thirteen controls failing.
+    `sgl_gfs.py`: 103 of 103 lines of records/gfs.txt and gfs2.txt, six controls failing. `intback_after`,
+    `intback_drop`, `smpc_race`, `smpc_settime`, `smem_intback`, `cart_intback`, `long_names`, `lwram`,
+    `lwram_sections` and `bss_overflow` pass.
+  - **`sgl_system.py`** passes but for `intf_f1_6400`, which fails the same on 739cd35b, before this work, with the
+    native of 20-12 and with 21-12's: its mid step never comes (#551). The queue's check does show there: that run's
+    INTBACK, asked for in the V blank's last 50 microseconds, went out before the V-blank-out in 228 fields of 229 on
+    739cd35b and after it in 223 now. SGL's record has both.
+  - **A control that didn't control.** Renaming `GFS_Init` in libsgl.a with objcopy left every sample linking: the
+    archive's LTO code keeps the name. `srl_link.py --control files` takes the whole file out.
+  - `//?` **Not measured:** Linux and macOS, the console, and whether the frames equal Sega's SGL's (#934).
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

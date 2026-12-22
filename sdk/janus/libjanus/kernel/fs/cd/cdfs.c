@@ -35,10 +35,14 @@ static struct {
     sector_buffer_t *sector_buffer;
 } _state;
 
+static void _filelist_walk(cdfs_filelist_t *filelist,
+    const cdfs_filelist_entry_t *root_entry, cdfs_filelist_walk_t walker,
+    bool dots, void *args);
 static void _dirent_root_walk(cdfs_filelist_t *filelist,
-    cdfs_filelist_walk_t walker, sector_buffer_t *sector_buffer, void *args);
+    cdfs_filelist_walk_t walker, bool dots, sector_buffer_t *sector_buffer,
+    void *args);
 static void _dirent_walk(cdfs_filelist_t *filelist, cdfs_filelist_walk_t walker,
-    sector_t sector, sector_buffer_t *sector_buffer, void *args);
+    bool dots, sector_t sector, sector_buffer_t *sector_buffer, void *args);
 static bool _dirent_interleave(const cdfs_dirent_t *dirent);
 
 static void _filelist_entry_populate(const cdfs_dirent_t *dirent,
@@ -122,6 +126,23 @@ cdfs_filelist_walk(cdfs_filelist_t *filelist,
     const cdfs_filelist_entry_t *root_entry, cdfs_filelist_walk_t walker,
     void *args)
 {
+    _filelist_walk(filelist, root_entry, walker, false, args);
+}
+
+void
+cdfs_filelist_walk_all(cdfs_filelist_t *filelist,
+    const cdfs_filelist_entry_t *root_entry, cdfs_filelist_walk_t walker,
+    void *args)
+{
+    _filelist_walk(filelist, root_entry, walker, true, args);
+}
+
+/* dots: the walker gets the folder's first two records too, its own and the one above it (ECMA-119 6.8.2.2, #932) */
+static void
+_filelist_walk(cdfs_filelist_t *filelist,
+    const cdfs_filelist_entry_t *root_entry, cdfs_filelist_walk_t walker,
+    bool dots, void *args)
+{
     assert(filelist != NULL);
 
     const cdfs_sector_read_t sector_read = _state.config.sector_read;
@@ -155,11 +176,11 @@ cdfs_filelist_walk(cdfs_filelist_t *filelist,
         /* Logical block size must be CDFS_SECTOR_SIZE bytes */
         assert(isonum_723(_state.pvd.logical_block_size) == CDFS_SECTOR_SIZE);
 
-        _dirent_root_walk(filelist, walker, sector_buffer, args);
+        _dirent_root_walk(filelist, walker, dots, sector_buffer, args);
     } else {
         const uint32_t sector = FAD2LBA(root_entry->starting_fad);
 
-        _dirent_walk(filelist, walker, sector, sector_buffer, args);
+        _dirent_walk(filelist, walker, dots, sector, sector_buffer, args);
     }
 
     _state.sector_buffer--;
@@ -189,7 +210,7 @@ _dirent_interleave(const cdfs_dirent_t *dirent)
 
 static void
 _dirent_root_walk(cdfs_filelist_t *filelist, cdfs_filelist_walk_t walker,
-    sector_buffer_t *sector_buffer, void *args)
+    bool dots, sector_buffer_t *sector_buffer, void *args)
 {
     cdfs_dirent_t dirent_root;
 
@@ -201,12 +222,12 @@ _dirent_root_walk(cdfs_filelist_t *filelist, cdfs_filelist_walk_t walker,
     /* Start walking the root directory */
     const uint32_t sector = isonum_733(dirent_root.extent);
 
-    _dirent_walk(filelist, walker, sector, sector_buffer, args);
+    _dirent_walk(filelist, walker, dots, sector, sector_buffer, args);
 }
 
 static void
 _dirent_walk(cdfs_filelist_t *filelist, cdfs_filelist_walk_t walker,
-  sector_t sector, sector_buffer_t *sector_buffer, void *args)
+  bool dots, sector_t sector, sector_buffer_t *sector_buffer, void *args)
 {
     const cdfs_sector_read_t sector_read = _state.config.sector_read;
 
@@ -258,7 +279,7 @@ _dirent_walk(cdfs_filelist_t *filelist, cdfs_filelist_walk_t walker,
         }
 
         /* Check for current directory ('\0') or parent directory ('\1') */
-        if ((dirent->name[0] != '\0') && (dirent->name[0] != '\1')) {
+        if (dots || ((dirent->name[0] != '\0') && (dirent->name[0] != '\1'))) {
             /* Interleave mode must be disabled */
             assert(!(_dirent_interleave(dirent)));
 
@@ -300,6 +321,13 @@ _filelist_entry_populate(const cdfs_dirent_t *dirent, cdfs_entry_type_t type,
     filelist_entry->starting_fad = LBA2FAD(isonum_733(dirent->extent));
     filelist_entry->sector_count = cdfs_sector_count_round(
         filelist_entry->size);
+
+    /* The folder's own record's name is one byte, 00, and the one above it 01 (ECMA-119 6.8.2.2) */
+    if ((dirent->name[0] == '\0') || (dirent->name[0] == '\1')) {
+        (void)strcpy(filelist_entry->name, (dirent->name[0] == '\0') ? "." : "..");
+
+        return;
+    }
 
     uint8_t name_len;
     name_len = isonum_711(dirent->file_id_len);

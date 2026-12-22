@@ -247,6 +247,27 @@ extern void cdfs_filelist_walk(cdfs_filelist_t *filelist,
   const cdfs_filelist_entry_t *filelist_entry,
   cdfs_filelist_walk_t walker,
   void *args);
+/// @brief Walks a directory as cdfs_filelist_walk() does, with its own record and its parent's too.
+/// @details The two records every directory starts with, which cdfs_filelist_walk() leaves out: the first is named
+/// "." and the second "..", both of type CDFS_ENTRY_TYPE_DIRECTORY. In the root both are the root. A program that
+/// keeps a directory's entries by their place on the disc counts them.
+/// @param filelist File list populated during the walk.
+/// @param filelist_entry Entry whose directory is walked, or NULL for the root.
+/// @param walker Callback called for each directory entry found.
+/// @param args Opaque pointer passed through to walker.
+///
+/// ### Example
+/// @code{.c}
+/// static cdfs_filelist_entry_t pool[16];
+/// cdfs_filelist_t flist;
+/// cdfs_filelist_init(&flist, pool, 16);
+/// extern void my_walker(cdfs_filelist_t *, const cdfs_filelist_entry_t *, void *);
+/// cdfs_filelist_walk_all(&flist, NULL, my_walker, NULL); // "." is the first entry my_walker gets
+/// @endcode
+extern void cdfs_filelist_walk_all(cdfs_filelist_t *filelist,
+  const cdfs_filelist_entry_t *filelist_entry,
+  cdfs_filelist_walk_t walker,
+  void *args);
 
 /// @brief Reads one CD sector, converting its LBA to a FAD.
 /// @chip CD block, through cd_block_sector_read()

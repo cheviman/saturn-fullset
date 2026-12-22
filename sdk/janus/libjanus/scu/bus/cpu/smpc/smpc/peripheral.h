@@ -815,7 +815,22 @@ typedef struct smpc_peripheral_intback {
         /// (past VBLANK-OUT, or in the last 50 us before it) and none goes out; NULL for none. It may send one with smpc_peripheral_intback_issue(),
         /// outside the window, as the program decides.
         void (*missed)(void);
+        /// @brief Called once an INTBACK's collection is whole, from the SMPC's interrupt handler (level 8, during the
+        /// display); NULL for none. For a program that wants the pads as soon as they arrive, whatever its main code
+        /// is doing: smpc_peripheral_process() from it, and only from it (#932).
+        void (*complete)(void);
 } smpc_peripheral_intback_t;
+
+/// @brief The bytes of the SMPC's status an INTBACK returns: OREG0 to OREG15 (ST-169-R1 p.38 to 41).
+#define SMPC_PERIPHERAL_STATUS_SIZE 16
+
+/// @brief The SMPC's status as an INTBACK returned it.
+typedef struct smpc_peripheral_status {
+        /// @brief OREG0 to OREG15 (ST-169-R1 p.38 to 41): the SETTIME and reset bits, the clock's 7 bytes (the year's
+        /// two, the week day and the month in one, the day, the hours, the minutes and the seconds), the cartridge
+        /// code, the area code, the system status's two and SMEM1 to SMEM4.
+        uint8_t oregs[SMPC_PERIPHERAL_STATUS_SIZE];
+} smpc_peripheral_status_t;
 
 /// @brief The parameters of the INTBACK the next VBLANK-INs issue.
 /// @param intback The parameters; Janus's own are status true, optimized false, ports_15byte false.
@@ -862,6 +877,28 @@ extern void smpc_peripheral_intback_issue(void);
 /// }
 /// @endcode
 extern bool smpc_peripheral_intback_enabled(void);
+
+/// @brief The next INTBACK asks for the SMPC's status too, once, where smpc_peripheral_intback_t has status false: the
+/// clock, SMEM and what smpc_peripheral_status_get() gives are read by the program's asking, not every field (#932).
+///
+/// ### Example
+/// @code{.c}
+/// smpc_peripheral_intback_status_request(); // the clock with the next V-blank-in's INTBACK
+/// @endcode
+extern void smpc_peripheral_intback_status_request(void);
+
+/// @brief The SMPC's status as the last processed INTBACK that asked for it returned it (smpc_peripheral_process()).
+/// @param[out] status Its bytes; left as they were when there is none.
+/// @return true when there is one, false before the first.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_peripheral_status_t status;
+/// if (smpc_peripheral_status_get(&status)) {
+/// 	uint8_t area = status.oregs[9] & 0x0F; // the area code, OREG9
+/// }
+/// @endcode
+extern bool smpc_peripheral_status_get(smpc_peripheral_status_t *status);
 
 // Each *_get fills its structure from a peripheral of the matching ID, with buttons at 1 when
 // pressed; each *_port does the same with the peripheral connected directly to port 1 or 2.

@@ -46,6 +46,32 @@
 
 #include <stddef.h>
 
+/* The functions' names in the libraries: Janus's own (#932). A program that brings the same allocator, as SaturnRingLib
+ * does (its modules/tlsf, mattconte's 3.1, whose pool functions are named otherwise), defines tlsf_malloc and the
+ * rest itself, and the link stopped on both. A program that includes this header calls them by the names below. */
+/// @cond
+#define tlsf_create         __janus_tlsf_create
+#define tlsf_pool_create    __janus_tlsf_pool_create
+#define tlsf_destroy        __janus_tlsf_destroy
+#define tlsf_pool_get       __janus_tlsf_pool_get
+#define tlsf_pool_add       __janus_tlsf_pool_add
+#define tlsf_pool_remove    __janus_tlsf_pool_remove
+#define tlsf_malloc         __janus_tlsf_malloc
+#define tlsf_memalign       __janus_tlsf_memalign
+#define tlsf_realloc        __janus_tlsf_realloc
+#define tlsf_free           __janus_tlsf_free
+#define tlsf_block_size     __janus_tlsf_block_size
+#define tlsf_size           __janus_tlsf_size
+#define tlsf_align_size     __janus_tlsf_align_size
+#define tlsf_block_size_min __janus_tlsf_block_size_min
+#define tlsf_block_size_max __janus_tlsf_block_size_max
+#define tlsf_pool_overhead  __janus_tlsf_pool_overhead
+#define tlsf_alloc_overhead __janus_tlsf_alloc_overhead
+#define tlsf_pool_walk      __janus_tlsf_pool_walk
+#define tlsf_check          __janus_tlsf_check
+#define tlsf_pool_check     __janus_tlsf_pool_check
+/// @endcond
+
 __BEGIN_DECLS
 
 /* tlsf_t: a TLSF structure. Can contain 1 to N pools */

@@ -516,49 +516,47 @@ typedef struct {
 } PerAnalog;
 
 /**
- * A struct of sl_def.h holding an id, an ext selector, a data word, push and pull masks and four uint32_t padding
- * words; libsgl's Smpc_Peripheral is a pointer to one, defined by the library.
+ * A struct of sl_def.h: one entry of Smpc_Peripheral, as a pad has it. It holds an id, an ext byte, a data word, push
+ * and pull, and four uint32_t with the peripheral's bytes past the second.
  */
 typedef struct {
-	/** A uint8_t member of PerDigital named id; libsgl's code doesn't use it. */
+	/** A uint8_t: the peripheral's id as the SMPC gives it (02H a pad), or PER_ID_NotConnect. */
 	uint8_t id;
-	/** A uint8_t member of PerDigital named ext; libsgl's code doesn't use it. */
+	/** A uint8_t member of PerDigital named ext; libsgl leaves it 0. */
 	uint8_t ext;
-	/**
-	 * A uint16_t member of PerDigital named data; libsgl's polygon.c reads and writes it through the kept pointer.
-	 */
+	/** A uint16_t: the peripheral's first two bytes, a pad's buttons, 0 for one held down. */
 	uint16_t data;
-	/** A uint16_t member of PerDigital named push; libsgl's code doesn't use it. */
+	/** A uint16_t: 0 for a button held down now and not at the INTBACK before. */
 	uint16_t push;
-	/** A uint16_t member of PerDigital named pull; libsgl's code doesn't use it. */
+	/** A uint16_t: 0 for a button released now and held down at the INTBACK before. */
 	uint16_t pull;
-	/** An array of four uint32_t members of PerDigital named dummy2; libsgl's code doesn't use them. */
+	/** An array of four uint32_t: the peripheral's bytes from its third on, an analog pad's axes first. */
 	uint32_t dummy2[4];
 } PerDigital;
 
 /**
- * A struct of sl_def.h holding an id, an ext selector, a data word, push and pull masks, x and y as uint16_t, and three
- * uint32_t padding words.
+ * A struct of sl_def.h: an entry of Smpc_Peripheral as a mouse or a Virtua Gun has it, with x and y after push and
+ * pull, and three uint32_t of padding.
  */
 typedef struct {
-	/** A uint8_t member of PerPoint named id; libsgl's code doesn't use it. */
+	/** A uint8_t: the id, 23H or E3H for a mouse and PER_ID_StnShooting for a gun. */
 	uint8_t id;
-	/** A uint8_t member of PerPoint named ext; libsgl's code doesn't use it. */
+	/** A uint8_t member of PerPoint named ext; libsgl leaves it 0. */
 	uint8_t ext;
 	/**
-	 * A uint16_t member of PerPoint named data; libsgl's polygon.c reads and writes it through the kept pointer.
+	 * A uint16_t: the buttons, 0 for one held down: bit 11 START, 10 the left one or the trigger, 9 the right one,
+	 * 8 the middle one.
 	 */
 	uint16_t data;
-	/** A uint16_t member of PerPoint named push; libsgl's code doesn't use it. */
+	/** A uint16_t: 0 for a button held down now and not at the INTBACK before. */
 	uint16_t push;
-	/** A uint16_t member of PerPoint named pull; libsgl's code doesn't use it. */
+	/** A uint16_t: 0 for a button released now and held down at the INTBACK before. */
 	uint16_t pull;
-	/**
-	 * A uint16_t member of PerPoint named x; libsgl's math.c reads it when it transforms a point through a matrix.
-	 */
+	/** A uint16_t: a mouse's signed movement across since the INTBACK before, or the dot a gun points at. */
 	uint16_t x;
 	/**
-	 * A uint16_t member of PerPoint named y; libsgl's math.c reads it when it transforms a point through a matrix.
+	 * A uint16_t: a mouse's signed movement up and down since the INTBACK before, with the mouse's sign, or the
+	 * line a gun points at.
 	 */
 	uint16_t y;
 	/** An array of three uint32_t members of PerPoint named dummy2; libsgl's code doesn't use them. */
@@ -659,21 +657,21 @@ typedef struct {
  * members are the SMPC condition, the real-time clock, the ctg and area bytes, and the system and smem words.
  */
 typedef struct {
-	/** A uint8_t member of SmpcStatus, the SMPC condition; libsgl's code doesn't read it. */
+	/** A uint8_t: the status's first byte, whether the clock was set and the reset button is disabled. */
 	uint8_t cond;
 	/** A uint8_t member of SmpcStatus, named as dummy; libsgl's code doesn't read it. */
 	uint8_t dummy1;
 	/** A uint16_t member of SmpcStatus, named as dummy; libsgl's code doesn't read it. */
 	uint16_t dummy2;
-	/** A SmpcDateTime member of SmpcStatus, the real-time clock reading; libsgl's code doesn't read it. */
+	/** A SmpcDateTime: the console's clock, in BCD, with the day of the week in the month's high four bits. */
 	SmpcDateTime rtc;
-	/** A uint8_t member of SmpcStatus; libsgl's code doesn't read it. */
+	/** A uint8_t: the cartridge code. */
 	uint8_t ctg;
-	/** A uint8_t member of SmpcStatus; libsgl's code doesn't read it. */
+	/** A uint8_t: the area code, 1 Japan, 4 North America, CH Europe. */
 	uint8_t area;
-	/** A uint16_t member of SmpcStatus, named system; libsgl's code doesn't read it. */
+	/** A uint16_t: the two bytes of the system's status. */
 	uint16_t system;
-	/** A uint32_t member of SmpcStatus, named smem; libsgl's code doesn't read it. */
+	/** A uint32_t: the four bytes of battery-backed memory, the first one highest. */
 	uint32_t smem;
 } SmpcStatus;
 
@@ -1044,13 +1042,14 @@ extern EVENT * RemainEvent[]; /* defined by the program */
  */
 extern WORK * RemainWork[]; /* defined by the program */
 /**
- * A PerDigital * that sl_def.h declares as defined by the library; the files say nothing else of what libsgl puts in
- * it.
+ * The peripherals, 30 entries that each frame's INTBACK fills: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral
+ * in the port itself is the port's first entry, and a multitap's connector n the nth. An entry with nothing connected
+ * has the id PER_ID_NotConnect and every button released.
  */
 extern PerDigital *Smpc_Peripheral; /* defined by the library */
 /**
- * A SmpcStatus * that sl_def.h declares as defined by the library; the files say nothing else of what libsgl puts in
- * it.
+ * The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of
+ * battery-backed memory. slInitSystem asks for it once, and slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) again.
  */
 extern SmpcStatus *Smpc_Status; /* defined by the library */
 /**
@@ -1667,10 +1666,10 @@ extern EVENT * slGetEvent(void);
  */
 extern void slGetMatrix(FIXED (*)[3]);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking no arguments. libsgl has no body for it yet, so
- * a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads peripheral port 1's seven pins as the SMPC's data register gives them (PDR1), with the INTBACK going on or not.
+ * Goes to Janus's smpc_port_data_get.
  *
- * @return An uint8_t; nothing in libsgl gives it a meaning yet.
+ * @return The register's byte.
  *
  * ### Example
  * @code{.c}
@@ -1679,10 +1678,10 @@ extern void slGetMatrix(FIXED (*)[3]);
  */
 extern uint8_t slGetPortData1(void);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking no arguments. libsgl has no body for it yet, so
- * a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads peripheral port 2's seven pins as the SMPC's data register gives them (PDR2), with the INTBACK going on or not.
+ * Goes to Janus's smpc_port_data_get.
  *
- * @return An uint8_t; nothing in libsgl gives it a meaning yet.
+ * @return The register's byte.
  *
  * ### Example
  * @code{.c}
@@ -2274,10 +2273,12 @@ extern bool slPutPolygonS(PDATA *);
  */
 extern void slPutPolygonX(XPDATA *, FIXED *);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t and an uint8_t. libsgl has no body
- * for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next
+ * frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call.
+ * SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after
+ * slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return True when it was refused, and nothing is sent; false when it was taken.
  *
  * ### Example
  * @code{.c}
@@ -2651,8 +2652,9 @@ extern void slSetGouraudColor(uint16_t);
  */
 extern void slSetGouraudTbl(uint16_t *);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Writes peripheral port 1's seven data bits (PDR1), with the INTBACK going on or not. They reach the pins once the
+ * port is the program's (slSetPortSelect1) and the pins are outputs (slSetPortDir1). Goes to Janus's
+ * smpc_port_data_set.
  *
  * ### Example
  * @code{.c}
@@ -2662,8 +2664,9 @@ extern void slSetGouraudTbl(uint16_t *);
  */
 extern void slSetPortData1(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Writes peripheral port 2's seven data bits (PDR2), with the INTBACK going on or not. They reach the pins once the
+ * port is the program's (slSetPortSelect2) and the pins are outputs (slSetPortDir2). Goes to Janus's
+ * smpc_port_data_set.
  *
  * ### Example
  * @code{.c}
@@ -2673,10 +2676,10 @@ extern void slSetPortData1(uint8_t);
  */
 extern void slSetPortData2(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets which of peripheral port 1's seven pins are outputs, a 1 bit each (DDR1). It is refused while the INTBACK goes
+ * on: slIntBackCancel first. Goes to Janus's smpc_port_direction_set.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return True when it was refused, and nothing written; false when it was done.
  *
  * ### Example
  * @code{.c}
@@ -2686,10 +2689,10 @@ extern void slSetPortData2(uint8_t);
  */
 extern bool slSetPortDir1(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets which of peripheral port 2's seven pins are outputs, a 1 bit each (DDR2). It is refused while the INTBACK goes
+ * on: slIntBackCancel first. Goes to Janus's smpc_port_direction_set.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return True when it was refused, and nothing written; false when it was done.
  *
  * ### Example
  * @code{.c}
@@ -2699,10 +2702,10 @@ extern bool slSetPortDir1(uint8_t);
  */
 extern bool slSetPortDir2(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Lets peripheral port 1's pin latch the VDP2's counters, as a light gun does: SMPC_EXL_ENA turns it on, any other
+ * value off (EXLE's bit; port 2's stays). Goes to Janus's smpc_port_latch_set.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return Always false, as SGL's returns 0.
  *
  * ### Example
  * @code{.c}
@@ -2712,10 +2715,10 @@ extern bool slSetPortDir2(uint8_t);
  */
 extern bool slSetPortExt1(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Lets peripheral port 2's pin latch the VDP2's counters, as a light gun does: SMPC_EXL_ENA turns it on, any other
+ * value off (EXLE's bit; port 1's stays). Goes to Janus's smpc_port_latch_set.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return Always false, as SGL's returns 0.
  *
  * ### Example
  * @code{.c}
@@ -2725,10 +2728,11 @@ extern bool slSetPortExt1(uint8_t);
  */
 extern bool slSetPortExt2(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Chooses who drives peripheral port 1: SMPC_SH2_DIRECT for the program, any other value for the SMPC (IOSEL's bit;
+ * port 2's stays). It is refused while the INTBACK goes on: slIntBackCancel first. Goes to Janus's
+ * smpc_port_direct_set.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return True when it was refused, and nothing written; false when it was done.
  *
  * ### Example
  * @code{.c}
@@ -2738,10 +2742,11 @@ extern bool slSetPortExt2(uint8_t);
  */
 extern bool slSetPortSelect1(uint8_t);
 /**
- * Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Chooses who drives peripheral port 2: SMPC_SH2_DIRECT for the program, any other value for the SMPC (IOSEL's bit;
+ * port 1's stays). It is refused while the INTBACK goes on: slIntBackCancel first. Goes to Janus's
+ * smpc_port_direct_set.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return True when it was refused, and nothing written; false when it was done.
  *
  * ### Example
  * @code{.c}

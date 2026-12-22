@@ -2,11 +2,12 @@
  *    Name:         start.c
  *    Description:  SGL's start (#269, #583): the description Janus's start runs a program on the SGL face with, in
  *                  place of Janus's own, from spec/sgl/system.md (#260, #364)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
  *    Modified:     09-12-2026
  *                  13-12-2026 (stack_end left unknown, #663)
  *                  14-12-2026 (0.2.0: stack_end above the transfer list, from TransList and MasterStack, #746)
+ *                  21-12-2026 (0.3.0: heap_end is the link's symbol, #932)
  *    Author:       Sebastian Toyos
  *
  *    libsgl has no start of its own: a program on the SGL face starts through Janus's janus-crt0 and __sys_init
@@ -35,7 +36,9 @@
  *      the stack. Janus's screen and the guard come with sys_crash_screen_set (exceptions, below).
  *    - gbr: MasterStack too, GBR at main (060FFC00), with the master's thread-local block that far above it.
  *    - sr: SGL_START_SR, 000000F0 at main: every interrupt masked, and so from the constructors' end on.
- *    - heap_end: SGL_SYSTEM_START, the heap below SGL's system area (system.md, "The memory map").
+ *    - heap_end: ___janus_sgl_heap_end, a symbol of the link's: SGL_SYSTEM_START, the heap below SGL's system area
+ *      (system.md, "The memory map"), in sgl-layout.sx's, and lower in SaturnRingLib's link, whose own heap takes the rest
+ *      (srl/sgl.linker, #932).
  *
  *    The rest is Janus's start, unmeasured on SGL's side or Janus's choice where SGL's differs:
  *
@@ -68,6 +71,9 @@
 // when the program's TransList and MasterStack leave no end.
 static const void *_sgl_master_stack_end;
 
+// Janus's heap's end (heap_end above).
+extern uint8_t __janus_sgl_heap_end[];
+
 //ok, 09-12-2026
 const sys_start_t sys_start = {
 	.chips = SYS_START_CHIPS_LEFT,
@@ -77,7 +83,7 @@ const sys_start_t sys_start = {
 	.stack_end = &_sgl_master_stack_end,
 	.gbr = &MasterStack,
 	.sr = SGL_START_SR,
-	.heap_end = (void *)SGL_SYSTEM_START
+	.heap_end = __janus_sgl_heap_end
 };
 
 #pragma GCC diagnostic push
@@ -93,9 +99,9 @@ _sgl_master_stack_end_set(void)
 	const uintptr_t list = (uintptr_t)TransList;
 	const uintptr_t top = (uintptr_t)MasterStack;
 
-	// The list in the system area, below the stack: from the heap's end, where the area starts (heap_end above), up
-	// to MasterStack. Anywhere else system.md gives no end.
-	if ((list < (uintptr_t)sys_start.heap_end) || (list >= top)) {
+	// The list in the system area, below the stack: from the area's start up to MasterStack. Anywhere else system.md
+	// gives no end.
+	if ((list < SGL_SYSTEM_START) || (list >= top)) {
 		return;
 	}
 

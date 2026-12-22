@@ -3591,6 +3591,18 @@ ask for the option. libsgl asks for it with slIntFunction's function set, and se
 python3 sdk/tests/intback_after.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
+A program that wants a command sent in the INTBACK's own order asks for it with `smpc_smc_queue` (`smpc/smc.h`, #932): up
+to 4 wait, and the VBLANK-IN handler sends one a field, 300 us in, and then that field's INTBACK (ST-169-R1 pp. 17 and
+18). The ports are `smpc/port.h` (#932): a port's seven pins, their directions, who drives it and its latch of the
+VDP2's counters. A port the program took is asked for in 0-byte mode, so the INTBACK leaves it alone. What an INTBACK
+brought is whole when `smpc_peripheral_intback_t`'s `complete` is called, with the SMPC's status too after
+`smpc_peripheral_intback_status_request`. libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are
+these, and [`tests/sgl_smpc`](tests/sgl_smpc) checks them through it, each register access against the record.
+
+```
+python3 sdk/tests/sgl_smpc.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+```
+
 A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
 and sets it with this CPU's interrupts masked, so the VBLANK-IN handler finds SF busy and skips that field's INTBACK.
 The check, [`tests/smpc_race`](tests/smpc_race), on the native emulator: SNDOFF and SNDON sent at a phase swept

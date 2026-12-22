@@ -2,10 +2,11 @@
  *    Name:         workarea.c
  *    Description:  SGL's work area with SaturnRingLib's defaults (#269): the variables a program defines, given
  *                  here for a program that defines none, from spec/sgl/system.md
- *    Version:      0.1.2
+ *    Version:      0.2.0
  *    Created:      28-11-2026
  *    Modified:     02-12-2026 (0.1.1: SGL_WORK_EVENT_LISTS_OWN, #402)
  *                  14-12-2026 (0.1.2: SGL_WORK_SYSTEM_OWN, #746)
+ *                  21-12-2026 (0.2.0: the sizes a SaturnRingLib program's build gives, #932)
  *    Author:       Sebastian Toyos
  *
  *    SGL's libraries leave these 22 variables to the program (system.md, "The symbols the libraries use and none
@@ -24,21 +25,37 @@
 #include "include/sl_def.h"
 #include "sgl_layout.h"
 
-/* SaturnRingLib's SGL_MAX_VERTICES, SGL_MAX_POLYGONS, SGL_MAX_EVENTS and SGL_MAX_WORKS */
-#define SGL_WORK_MAX_VERTICES		2500
-#define SGL_WORK_MAX_POLYGONS		1700
-#define SGL_WORK_MAX_EVENTS		64
-#define SGL_WORK_MAX_WORKS		256
+/* SaturnRingLib's SGL_MAX_VERTICES, SGL_MAX_POLYGONS, SGL_MAX_EVENTS, SGL_MAX_WORKS and SGL_SLAVE_BUF_SIZE: its defaults
+ * in libsgl.a, and what each program's makefile gives when shared.mk compiles this file with the program (#932, the
+ * SRC/workarea.c of the folder sdk/cmake/saturnringlib.cmake makes). */
+#ifndef SGL_MAX_VERTICES
+#define SGL_MAX_VERTICES		2500
+#endif
+#ifndef SGL_MAX_POLYGONS
+#define SGL_MAX_POLYGONS		1700
+#endif
+#ifndef SGL_MAX_EVENTS
+#define SGL_MAX_EVENTS			64
+#endif
+#ifndef SGL_MAX_WORKS
+#define SGL_MAX_WORKS			256
+#endif
+#ifndef SGL_SLAVE_BUF_SIZE
+#define SGL_SLAVE_BUF_SIZE		71680
+#endif
 
-/* SortListSize and SpriteBufSize as measured */
-#define SGL_WORK_SORT_LIST_SIZE		20472
-#define SGL_WORK_SPRITE_BUF_SIZE	122832
+/* The commands of a frame's list: the polygons and six more (interface.json, SpriteVRAM's area after SGL's list) */
+#define SGL_WORK_COMMANDS		(SGL_MAX_POLYGONS + 6)
+
+/* SortListSize and SpriteBufSize: 12 bytes a command, the SCU's indirect table, and a 36-byte entry a command in two
+ * halves (sprite.md, #509). With 1700 polygons they are the 20472 and 122832 measured. */
+#define SGL_WORK_SORT_LIST_SIZE		(12 * SGL_WORK_COMMANDS)
+#define SGL_WORK_SPRITE_BUF_SIZE	(2 * 36 * SGL_WORK_COMMANDS)
 
 /* The buffers' sizes, the distances between them in srl_probe's BSS: CommandBuf SaturnRingLib's
  * SGL_SLAVE_BUF_SIZE, CLOfstBuf 32 x 3 x 32, Pbuffer 16 bytes for each vertex, Zbuffer to the next */
-#define SGL_WORK_COMMAND_BUF_SIZE	71680
 #define SGL_WORK_CLOFST_BUF_SIZE	(32 * 3 * 32)
-#define SGL_WORK_PBUFFER_SIZE		(16 * SGL_WORK_MAX_VERTICES)
+#define SGL_WORK_PBUFFER_SIZE		(16 * SGL_MAX_VERTICES)
 #define SGL_WORK_ZBUFFER_SIZE		31504
 
 /* SortList sat at 06050000: the contract asks a boundary that is a power of two at least its size. //? Whether
@@ -49,7 +66,7 @@
  * than that of each buffer, or their order, is not measured (system.md). */
 #define SGL_WORK_BUF_ALIGN		4
 
-static uint8_t _sgl_command_buf[SGL_WORK_COMMAND_BUF_SIZE] __aligned(SGL_WORK_BUF_ALIGN);
+static uint8_t _sgl_command_buf[SGL_SLAVE_BUF_SIZE] __aligned(SGL_WORK_BUF_ALIGN);
 static uint8_t _sgl_clofst_buf[SGL_WORK_CLOFST_BUF_SIZE] __aligned(SGL_WORK_BUF_ALIGN);
 static uint8_t _sgl_pbuffer[SGL_WORK_PBUFFER_SIZE] __aligned(SGL_WORK_BUF_ALIGN);
 static uint8_t _sgl_sprite_buf[SGL_WORK_SPRITE_BUF_SIZE] __aligned(SGL_WORK_BUF_ALIGN);
@@ -75,18 +92,18 @@ const void *TransList = (const void *)SGL_TRANS_LIST;
  * arrays itself, where their neighbours are its own (sdk/tests/sgl_events/open.c, #402), defines
  * SGL_WORK_EVENT_LISTS_OWN and includes this file for the rest. */
 #ifndef SGL_WORK_EVENT_LISTS_OWN
-EVENT EventBuf[SGL_WORK_MAX_EVENTS];
-WORK WorkBuf[SGL_WORK_MAX_WORKS];
-EVENT *RemainEvent[SGL_WORK_MAX_EVENTS];
-WORK *RemainWork[SGL_WORK_MAX_WORKS];
+EVENT EventBuf[SGL_MAX_EVENTS];
+WORK WorkBuf[SGL_MAX_WORKS];
+EVENT *RemainEvent[SGL_MAX_EVENTS];
+WORK *RemainWork[SGL_MAX_WORKS];
 #endif
 
 const uint16_t EventSize = sizeof(EVENT);
 const uint16_t WorkSize = sizeof(WORK);
-const uint16_t MaxVertices = SGL_WORK_MAX_VERTICES;
-const uint16_t MaxPolygons = SGL_WORK_MAX_POLYGONS;
-const uint16_t MaxEvents = SGL_WORK_MAX_EVENTS;
-const uint16_t MaxWorks = SGL_WORK_MAX_WORKS;
+const uint16_t MaxVertices = SGL_MAX_VERTICES;
+const uint16_t MaxPolygons = SGL_MAX_POLYGONS;
+const uint16_t MaxEvents = SGL_MAX_EVENTS;
+const uint16_t MaxWorks = SGL_MAX_WORKS;
 const uint32_t SortListSize = SGL_WORK_SORT_LIST_SIZE;
 const uint32_t SpriteBufSize = SGL_WORK_SPRITE_BUF_SIZE;
 

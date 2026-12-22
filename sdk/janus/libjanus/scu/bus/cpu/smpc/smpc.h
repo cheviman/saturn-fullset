@@ -12,6 +12,7 @@
 /// @brief Umbrella header that includes the SMPC peripheral, RTC, SMEM, and SMC sub-headers.
 
 #include <smpc/peripheral.h>
+#include <smpc/port.h>
 #include <smpc/rtc.h>
 #include <smpc/smem.h>
 #include <smpc/smc.h>

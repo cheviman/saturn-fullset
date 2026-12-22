@@ -34,8 +34,7 @@
 #	modules/tlsf is for the samples whose SRL_MALLOC_METHOD is TLSF, shared.mk's default: its tlsf.c is compiled
 #	with each one's flags.
 #
-#	A sample is compiled, not linked: the link needs the library's functions, which libsgl gives one module at
-#	a time. The flags are SaturnRingLib's own (saturnringlib/shared.mk, 796552f), with libsgl's include folder
+#	A sample is compiled here, not linked: srl_link.py links the ones libsgl has every function of (#932). The flags are SaturnRingLib's own (saturnringlib/shared.mk, 796552f), with libsgl's include folder
 #	where it puts Sega's.
 
 import argparse

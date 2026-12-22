@@ -3,9 +3,10 @@
 #	              from libsgl's own code and README: what each is, which of our calls it goes to, its SGL
 #	              exceptions. Nothing here comes from Sega's material (docs/cleanroom.md); a name libsgl has no
 #	              body for says only what its prototype shows.
-#	Version:      0.1.3
+#	Version:      0.1.4
 #	Created:      13-12-2026
-#	Modified:     18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867; an
+#	Modified:     21-12-2026 (0.1.4: the ports, slRequestCommand, Smpc_Peripheral, Smpc_Status and six GFS
+#	              functions, which libsgl has now, #932); 18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867; an
 #	              example for every function, #44);
 #	              15-12-2026 (0.1.2: slTransferEntry's @return); 14-12-2026 (0.1.1: slTransferEntry's block, #788)
 #	Author:       Sebastian Toyos
@@ -908,7 +909,7 @@ int32_t result = GFS_ByteToSct(file, arg1);
 @endcode
 
 @@ GFS_Close
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Closes a file GFS_Open gave. An SGL exception: a file closed twice counts twice, so that one more can be open after it.
 
 ### Example
 @code{.c}
@@ -959,7 +960,7 @@ GFS_GetFileInfo(file, arg1, arg2, arg3, arg4);
 @endcode
 
 @@ GFS_GetFileSize
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t * and an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+What an open file measures: its sector's bytes, 2048, how many sectors it has, and the bytes of the last one, 2048 for a whole number of sectors and for an empty file. Any of the three can be NULL.
 
 ### Example
 @code{.c}
@@ -972,9 +973,9 @@ GFS_GetFileSize(file, arg1, arg2, arg3);
 @endcode
 
 @@ GFS_Init
-Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, a void * and a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is how many files the program may open, 1 to 24; of 4, 3 are open at once. The folder is read by Janus's cdfs_filelist_walk_all.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24, GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
@@ -997,9 +998,9 @@ bool result = GFS_IsEof(file);
 @endcode
 
 @@ GFS_Load
-Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t, an int32_t, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Reads a file of the folder in use into memory, whole sectors in one Play, waiting for them: the arguments are the file's place, the sector of 2048 bytes to start from, where the bytes go and how many at most. Nothing past the file's end is written. The bytes come through Janus's cd_block_sectors_read.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_OFS for a sector outside the file, GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
@@ -1025,9 +1026,9 @@ int32_t result = GFS_LoadDir(arg1, arg2);
 @endcode
 
 @@ GFS_NameToId
-Declared under SGL's name in sega_gfs.h (the cd module), taking an int8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+The place in the folder in use of a file's name, by its first 12 characters, upper and lower case being different. The table must hold names (GFS_DIR_NAME).
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return Its place in the table, or GFS_ERR_NEXIST for no such name, or GFS_ERR_NONAME when the table holds no names.
 
 ### Example
 @code{.c}
@@ -1036,9 +1037,9 @@ int32_t result = GFS_NameToId(arg1);
 @endcode
 
 @@ GFS_Open
-Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Opens a file of the folder in use by its place, in the work area GFS_Init was given; nothing is read from the disc.
 
-@return A gfshn; nothing in libsgl gives it a meaning yet.
+@return The open file, or NULL for no such place or with as many open as GFS_Init's count allows.
 
 ### Example
 @code{.c}
@@ -2585,49 +2586,49 @@ A uint8_t member of PerAnalog named dummy1; libsgl's code doesn't use it.
 An array of three uint32_t members of PerAnalog named dummy2; libsgl's code doesn't use them.
 
 @@ PerDigital
-A struct of sl_def.h holding an id, an ext selector, a data word, push and pull masks and four uint32_t padding words; libsgl's Smpc_Peripheral is a pointer to one, defined by the library.
+A struct of sl_def.h: one entry of Smpc_Peripheral, as a pad has it. It holds an id, an ext byte, a data word, push and pull, and four uint32_t with the peripheral's bytes past the second.
 
 @@ PerDigital.id
-A uint8_t member of PerDigital named id; libsgl's code doesn't use it.
+A uint8_t: the peripheral's id as the SMPC gives it (02H a pad), or PER_ID_NotConnect.
 
 @@ PerDigital.ext
-A uint8_t member of PerDigital named ext; libsgl's code doesn't use it.
+A uint8_t member of PerDigital named ext; libsgl leaves it 0.
 
 @@ PerDigital.data
-A uint16_t member of PerDigital named data; libsgl's polygon.c reads and writes it through the kept pointer.
+A uint16_t: the peripheral's first two bytes, a pad's buttons, 0 for one held down.
 
 @@ PerDigital.push
-A uint16_t member of PerDigital named push; libsgl's code doesn't use it.
+A uint16_t: 0 for a button held down now and not at the INTBACK before.
 
 @@ PerDigital.pull
-A uint16_t member of PerDigital named pull; libsgl's code doesn't use it.
+A uint16_t: 0 for a button released now and held down at the INTBACK before.
 
 @@ PerDigital.dummy2
-An array of four uint32_t members of PerDigital named dummy2; libsgl's code doesn't use them.
+An array of four uint32_t: the peripheral's bytes from its third on, an analog pad's axes first.
 
 @@ PerPoint
-A struct of sl_def.h holding an id, an ext selector, a data word, push and pull masks, x and y as uint16_t, and three uint32_t padding words.
+A struct of sl_def.h: an entry of Smpc_Peripheral as a mouse or a Virtua Gun has it, with x and y after push and pull, and three uint32_t of padding.
 
 @@ PerPoint.id
-A uint8_t member of PerPoint named id; libsgl's code doesn't use it.
+A uint8_t: the id, 23H or E3H for a mouse and PER_ID_StnShooting for a gun.
 
 @@ PerPoint.ext
-A uint8_t member of PerPoint named ext; libsgl's code doesn't use it.
+A uint8_t member of PerPoint named ext; libsgl leaves it 0.
 
 @@ PerPoint.data
-A uint16_t member of PerPoint named data; libsgl's polygon.c reads and writes it through the kept pointer.
+A uint16_t: the buttons, 0 for one held down: bit 11 START, 10 the left one or the trigger, 9 the right one, 8 the middle one.
 
 @@ PerPoint.push
-A uint16_t member of PerPoint named push; libsgl's code doesn't use it.
+A uint16_t: 0 for a button held down now and not at the INTBACK before.
 
 @@ PerPoint.pull
-A uint16_t member of PerPoint named pull; libsgl's code doesn't use it.
+A uint16_t: 0 for a button released now and held down at the INTBACK before.
 
 @@ PerPoint.x
-A uint16_t member of PerPoint named x; libsgl's math.c reads it when it transforms a point through a matrix.
+A uint16_t: a mouse's signed movement across since the INTBACK before, or the dot a gun points at.
 
 @@ PerPoint.y
-A uint16_t member of PerPoint named y; libsgl's math.c reads it when it transforms a point through a matrix.
+A uint16_t: a mouse's signed movement up and down since the INTBACK before, with the mouse's sign, or the line a gun points at.
 
 @@ PerPoint.dummy2
 An array of three uint32_t members of PerPoint named dummy2; libsgl's code doesn't use them.
@@ -2738,7 +2739,7 @@ A peripheral status block a program reads through Smpc_Status, which sl_def.h de
 Its members are the SMPC condition, the real-time clock, the ctg and area bytes, and the system and smem words.
 
 @@ SmpcStatus.cond
-A uint8_t member of SmpcStatus, the SMPC condition; libsgl's code doesn't read it.
+A uint8_t: the status's first byte, whether the clock was set and the reset button is disabled.
 
 @@ SmpcStatus.dummy1
 A uint8_t member of SmpcStatus, named as dummy; libsgl's code doesn't read it.
@@ -2747,19 +2748,19 @@ A uint8_t member of SmpcStatus, named as dummy; libsgl's code doesn't read it.
 A uint16_t member of SmpcStatus, named as dummy; libsgl's code doesn't read it.
 
 @@ SmpcStatus.rtc
-A SmpcDateTime member of SmpcStatus, the real-time clock reading; libsgl's code doesn't read it.
+A SmpcDateTime: the console's clock, in BCD, with the day of the week in the month's high four bits.
 
 @@ SmpcStatus.ctg
-A uint8_t member of SmpcStatus; libsgl's code doesn't read it.
+A uint8_t: the cartridge code.
 
 @@ SmpcStatus.area
-A uint8_t member of SmpcStatus; libsgl's code doesn't read it.
+A uint8_t: the area code, 1 Japan, 4 North America, CH Europe.
 
 @@ SmpcStatus.system
-A uint16_t member of SmpcStatus, named system; libsgl's code doesn't read it.
+A uint16_t: the two bytes of the system's status.
 
 @@ SmpcStatus.smem
-A uint32_t member of SmpcStatus, named smem; libsgl's code doesn't read it.
+A uint32_t: the four bytes of battery-backed memory, the first one highest.
 
 @@ TEXTURE
 A structure of four uint16_t fields describing a sprite texture: its horizontal size, vertical size, character-generator address and a combined horizontal/vertical size. libsgl's polygon.c asserts that HVsize follows CGadr in memory, and sprite.c reads Hsize and Vsize to compute sprite corners.
@@ -3110,10 +3111,10 @@ An EVENT *[] defined by the program; event.c passes it to libtask as the event e
 A WORK *[] defined by the program; event.c passes it to libtask as the work block stack, with WorkCount tracking how many are free and MaxWorks the total capacity.
 
 @@ Smpc_Peripheral
-A PerDigital * that sl_def.h declares as defined by the library; the files say nothing else of what libsgl puts in it.
+The peripherals, 30 entries that each frame's INTBACK fills: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral in the port itself is the port's first entry, and a multitap's connector n the nth. An entry with nothing connected has the id PER_ID_NotConnect and every button released.
 
 @@ Smpc_Status
-A SmpcStatus * that sl_def.h declares as defined by the library; the files say nothing else of what libsgl puts in it.
+The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of battery-backed memory. slInitSystem asks for it once, and slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) again.
 
 @@ SortList
 A pointer the program defines and libsgl reads, to the sort list SGL's draw list sends to the SCU. list.c writes its address into the draw list's end-of-list entry and uses it as the transfer table for the SCU's indirect DMA.
@@ -3568,9 +3569,9 @@ FIXED m[3][3]; slGetMatrix(m);
 @endcode
 
 @@ slGetPortData1
-Declared under SGL's name in sl_def.h (the peripheral module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Reads peripheral port 1's seven pins as the SMPC's data register gives them (PDR1), with the INTBACK going on or not. Goes to Janus's smpc_port_data_get.
 
-@return An uint8_t; nothing in libsgl gives it a meaning yet.
+@return The register's byte.
 
 ### Example
 @code{.c}
@@ -3578,9 +3579,9 @@ uint8_t result = slGetPortData1();
 @endcode
 
 @@ slGetPortData2
-Declared under SGL's name in sl_def.h (the peripheral module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Reads peripheral port 2's seven pins as the SMPC's data register gives them (PDR2), with the INTBACK going on or not. Goes to Janus's smpc_port_data_get.
 
-@return An uint8_t; nothing in libsgl gives it a meaning yet.
+@return The register's byte.
 
 ### Example
 @code{.c}
@@ -4019,9 +4020,9 @@ slPutPolygonX(&xmodel, light);
 @endcode
 
 @@ slRequestCommand
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t and an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call. SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return True when it was refused, and nothing is sent; false when it was taken.
 
 ### Example
 @code{.c}
@@ -4315,7 +4316,7 @@ slSetGouraudTbl(arg1);
 @endcode
 
 @@ slSetPortData1
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Writes peripheral port 1's seven data bits (PDR1), with the INTBACK going on or not. They reach the pins once the port is the program's (slSetPortSelect1) and the pins are outputs (slSetPortDir1). Goes to Janus's smpc_port_data_set.
 
 ### Example
 @code{.c}
@@ -4324,7 +4325,7 @@ slSetPortData1(arg1);
 @endcode
 
 @@ slSetPortData2
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Writes peripheral port 2's seven data bits (PDR2), with the INTBACK going on or not. They reach the pins once the port is the program's (slSetPortSelect2) and the pins are outputs (slSetPortDir2). Goes to Janus's smpc_port_data_set.
 
 ### Example
 @code{.c}
@@ -4333,9 +4334,9 @@ slSetPortData2(arg1);
 @endcode
 
 @@ slSetPortDir1
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets which of peripheral port 1's seven pins are outputs, a 1 bit each (DDR1). It is refused while the INTBACK goes on: slIntBackCancel first. Goes to Janus's smpc_port_direction_set.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return True when it was refused, and nothing written; false when it was done.
 
 ### Example
 @code{.c}
@@ -4344,9 +4345,9 @@ bool result = slSetPortDir1(arg1);
 @endcode
 
 @@ slSetPortDir2
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets which of peripheral port 2's seven pins are outputs, a 1 bit each (DDR2). It is refused while the INTBACK goes on: slIntBackCancel first. Goes to Janus's smpc_port_direction_set.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return True when it was refused, and nothing written; false when it was done.
 
 ### Example
 @code{.c}
@@ -4355,9 +4356,9 @@ bool result = slSetPortDir2(arg1);
 @endcode
 
 @@ slSetPortExt1
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Lets peripheral port 1's pin latch the VDP2's counters, as a light gun does: SMPC_EXL_ENA turns it on, any other value off (EXLE's bit; port 2's stays). Goes to Janus's smpc_port_latch_set.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return Always false, as SGL's returns 0.
 
 ### Example
 @code{.c}
@@ -4366,9 +4367,9 @@ bool result = slSetPortExt1(arg1);
 @endcode
 
 @@ slSetPortExt2
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Lets peripheral port 2's pin latch the VDP2's counters, as a light gun does: SMPC_EXL_ENA turns it on, any other value off (EXLE's bit; port 1's stays). Goes to Janus's smpc_port_latch_set.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return Always false, as SGL's returns 0.
 
 ### Example
 @code{.c}
@@ -4377,9 +4378,9 @@ bool result = slSetPortExt2(arg1);
 @endcode
 
 @@ slSetPortSelect1
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Chooses who drives peripheral port 1: SMPC_SH2_DIRECT for the program, any other value for the SMPC (IOSEL's bit; port 2's stays). It is refused while the INTBACK goes on: slIntBackCancel first. Goes to Janus's smpc_port_direct_set.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return True when it was refused, and nothing written; false when it was done.
 
 ### Example
 @code{.c}
@@ -4388,9 +4389,9 @@ bool result = slSetPortSelect1(arg1);
 @endcode
 
 @@ slSetPortSelect2
-Declared under SGL's name in sl_def.h (the peripheral module), taking an uint8_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Chooses who drives peripheral port 2: SMPC_SH2_DIRECT for the program, any other value for the SMPC (IOSEL's bit; port 1's stays). It is refused while the INTBACK goes on: slIntBackCancel first. Goes to Janus's smpc_port_direct_set.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return True when it was refused, and nothing written; false when it was done.
 
 ### Example
 @code{.c}
