@@ -21,6 +21,7 @@
 #define CODE_DATA_END           0x06
 #define CODE_SUBCODE            0x20
 #define CODE_DATA_GET           0x61
+#define CODE_DATA_GET_DELETE    0x63
 #define CODE_DATA_PUT           0x64
 #define CODE_FILE_INFO          0x73
 
@@ -164,6 +165,10 @@ cd_block_cmd_post(struct cd_block_regs *regs)
         _command_write(regs);
         _posted.sent = true;
         _posted.answered = false;
+        /* Open with the interrupts still masked: a handler's data command right after the send is refused too */
+        if ((regs->cr1 >> 8) == CODE_DATA_GET_DELETE) {
+            _posted.transfer = true;
+        }
         error = 0;
     }
 
@@ -202,7 +207,7 @@ cd_block_cmd_answered(void)
 }
 
 void
-__cd_block_transfer_open_set(bool open)
+__cd_block_transfer_close(void)
 {
-    _posted.transfer = open;
+    _posted.transfer = false;
 }

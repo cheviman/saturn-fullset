@@ -337,13 +337,7 @@ cd_block_transfer_data_post(uint16_t offset, uint16_t buffer_number)
     regs.cr3 = (buffer_number << 8);
     regs.cr4 = GET_DELETE_SECTORS;
 
-    const int ret = cd_block_cmd_post(&regs);
-
-    if (ret == 0) {
-        __cd_block_transfer_open_set(true);
-    }
-
-    return ret;
+    return cd_block_cmd_post(&regs);
 }
 
 int
@@ -376,7 +370,7 @@ cd_block_transfer_data_take(uint8_t *output_buffer, uint32_t length)
     }
 
     if (ret != 0) {
-        __cd_block_transfer_open_set(false);
+        __cd_block_transfer_close();
     }
 
     return ret;
@@ -388,7 +382,7 @@ cd_block_transfer_data_end(void)
     cd_block_regs_t status;
     const int ret = cd_block_cmd_collect(&status);
 
-    __cd_block_transfer_open_set(false);
+    __cd_block_transfer_close();
 
     if (ret == 0) {
         cd_block_hirq_clear(DRDY);

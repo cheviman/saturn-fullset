@@ -53,8 +53,9 @@ extern int cd_block_cmd_execute(struct cd_block_regs *, struct cd_block_regs *);
  * block is busy or a posted command wasn't collected; collect waits for its answer and returns as execute does. */
 extern int cd_block_cmd_post(struct cd_block_regs *);
 extern int cd_block_cmd_collect(struct cd_block_regs *);
-/* A posted data transfer is open: data commands of others are refused (CD_BLOCK_ERROR_POSTED). */
-extern void __cd_block_transfer_open_set(bool open);
+/* The posted Get Then Delete Sector Data's transfer is over: cd_block_cmd_post() opened it, and until this call the
+ * data commands of others are refused (CD_BLOCK_ERROR_POSTED). */
+extern void __cd_block_transfer_close(void);
 
 /* Clears flags in HIRQ: writing 0 clears a bit and 1 leaves it. One write, with no read before: a flag that goes up
  * between a read and the write of what was read would be written 0, and lost unseen (#956). */
