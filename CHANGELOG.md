@@ -182,6 +182,10 @@ with the last release's and fails on one that isn't.
   most, and a third with `.where = CPU_JOB_SLAVE` waited for the master's next `cpu_jobs_*` call with the slave idle. A
   job the master may run too still goes to the slave only while it holds fewer than two, so one posted later for the
   slave alone can run before it.
+- **libjanus: a put to the VDP1 no longer empties the whole cache** (`vdp1_sync_cmdt_put()` and the other puts, #938).
+  The SCU only reads work RAM there, which the cache writes through. A program that writes work RAM behind the cache
+  (a DMA, the other CPU) purges its own lines (`cpu_cache_area_purge()`) or reads them through `CPU_CACHE_THROUGH`:
+  the put no longer does it by accident. `usb_cart_dma_read()` purges what it wrote.
 
 ### Fixed
 

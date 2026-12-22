@@ -13626,8 +13626,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   read and the write was lost: 29 of 200 with the library clearing flags without a pause (native), 1 at most since. Bits
   15 and 14 are written 1 now, as `cd-block_read.c` did already.
 - **`cd_block_transfer_data_dmac()` purges what its DMAC wrote** (#938), so the purge before a put to the VDP1
-  (`vdp_sync.c`) no longer hides this read. That purge and the frame's transfer list's stay: taking the first out is
-  #938's, worth 921 cycles a frame in tiles and 335 in pong.
+  (`vdp_sync.c`) no longer hides this read. The frame's transfer list's purge stays.
+- **A put to the VDP1 purges nothing** (#938). The SCU only reads work RAM and the SH-2's cache writes through (SH7604
+  Hardware Manual 8.4.2, p. 219). What else counted on it: `usb_cart_dma_read()`, which now purges its buffer (not run:
+  no USB cartridge on the native); the job system, libmic3d's split draw, libcodec's stream and the background reads
+  already purge what they read. Spare cycles a frame on the master, frames 1000 to 1240, every one of 1,240 frames'
+  hashes the same (native): tiles +1151, fade +1065, pong +302, ember_tide +232, primitives +258, files 0. demo3d loses:
+  -1406 cycles, the mean of three code layouts (-1010 to -1953; 0.3% of the frame), in cache misses inside libmic3d's
+  loops, which run the same instructions.
 - **dbgio's clear writes the cells with the CPU, not with the CPU-DMAC** (#942). Only the cells written are blanked.
   The native charges the DMAC nothing, so there a clear reads slower (2,384 to 3,976 cycles); on the console the DMAC
   has the bus for the whole page. `//?` Not measured on the console.

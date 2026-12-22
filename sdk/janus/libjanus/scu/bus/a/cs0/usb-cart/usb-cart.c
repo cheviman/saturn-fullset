@@ -138,6 +138,10 @@ usb_cart_dma_read(void *buffer, uint32_t len)
 
     MEMORY_WRITE(32, SCU(AREF), aref_bits);
     MEMORY_WRITE(32, SCU(ASR0), asr0_bits);
+
+    /* #938. The DMAC writes memory and not the cache (SH7604 Hardware Manual 8.5.2, p. 227): what the cache held of
+     * the buffer is old. A put to the VDP1, which purged the whole cache, hid it until that purge was taken out */
+    cpu_cache_area_purge(buffer, len);
 }
 
 void
