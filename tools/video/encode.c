@@ -68,6 +68,9 @@ static const uint8_t WEIGHTS[3] = { 4, 2, 2 };
 // is past lambda times its bytes over this: it stays for the chunks after it.
 #define ADAPT_ITERATIONS	4
 #define ADAPT_WORTH_DIVISOR	2
+// The least lambda an entry's bytes are weighed with: where the rate doesn't press, an entry that gains next to
+// nothing still costs its bytes.
+#define ADAPT_LAMBDA_LEAST	256
 
 typedef int16_t Yuv[3];
 
@@ -466,6 +469,43 @@ want_coded(const Encoder *e, unsigned long first, unsigned long k, unsigned bloc
 	return e->types[at] == w->type || e->distortion[at] > w->threshold;
 }
 
+static void
+entry_copy(Book *to, unsigned at, const Book *from, unsigned entry)
+{
+	const size_t a = (size_t)at * to->pixels, b = (size_t)entry * from->pixels;
+
+	memmove(&to->code[a], &from->code[b], to->pixels * sizeof(*to->code));
+	memmove(&to->yuv[a * 3], &from->yuv[b * 3], to->pixels * 3 * sizeof(*to->yuv));
+}
+
+// Leaves in both codebooks only the entries the chunk's last encoding used, first.
+static void
+books_prune(Encoder *e, unsigned frames)
+{
+	uint8_t used[2][ENTRIES] = { { 0 } };
+
+	for (size_t at = 0; at < (size_t)frames * e->blocks; at++) {
+		if (e->types[at] == TYPE_ONE) {
+			used[1][e->analysis[at].one] = 1;
+		} else if (e->types[at] == TYPE_FOUR) {
+			for (unsigned part = 0; part < 4; part++) {
+				used[0][e->analysis[at].four[part]] = 1;
+			}
+		}
+	}
+	for (unsigned list = 0; list < 2; list++) {
+		Book * const book = list ? &e->one : &e->four;
+		unsigned kept = 0;
+
+		for (unsigned i = 0; i < book->count; i++) {
+			if (used[list][i]) {
+				entry_copy(book, kept++, book, i);
+			}
+		}
+		book->count = kept;
+	}
+}
+
 // Moves both codebooks toward what a chunk's last encoding needed, and lists the entries worth sending: the ones whose
 // gain over the chunk is past what their bytes cost at lambda.
 static int
@@ -512,21 +552,32 @@ books_adapt(Encoder *e, unsigned long first, unsigned frames, uint64_t lambda, U
 		free(vectors);
 
 		// An entry is worth its number and its pixels; what it isn't, stays as it was.
-		const int64_t worth = (int64_t)(lambda * (1 + book->pixels * e->pixel) / ADAPT_WORTH_DIVISOR);
+		const uint64_t weight = (lambda > ADAPT_LAMBDA_LEAST) ? lambda : ADAPT_LAMBDA_LEAST;
+		const int64_t worth = (int64_t)(weight * (1 + book->pixels * e->pixel) / ADAPT_WORTH_DIVISOR);
 		const unsigned list = four ? 0 : 1;
 
-		for (unsigned i = 0; i < used; i++) {
-			const size_t pixel = (size_t)i * book->pixels;
-			const int differs = i >= before.count ||
-				memcmp(&book->code[pixel], &before.code[pixel], book->pixels * sizeof(*book->code));
+		unsigned kept = before.count;
 
-			if (differs && (gain[i] > worth || i >= before.count)) {
+		for (unsigned i = 0; i < before.count; i++) {
+			const size_t pixel = (size_t)i * book->pixels;
+
+			if (!memcmp(&book->code[pixel], &before.code[pixel], book->pixels * sizeof(*book->code))) {
+				continue;
+			}
+			if (gain[i] > worth) {
 				update->numbers[list][update->count[list]++] = (uint8_t)i;
-			} else if (differs) {
-				memcpy(&book->code[pixel], &before.code[pixel], book->pixels * sizeof(*book->code));
-				memcpy(&book->yuv[pixel * 3], &before.yuv[pixel * 3], book->pixels * 3 * sizeof(*book->yuv));
+			} else {
+				entry_copy(book, i, &before, i);
 			}
 		}
+		// The new ones worth it, moved down to follow the entries there are.
+		for (unsigned i = before.count; i < used; i++) {
+			if (gain[i] > worth) {
+				entry_copy(book, kept, book, i);
+				update->numbers[list][update->count[list]++] = (uint8_t)kept++;
+			}
+		}
+		book->count = kept;
 	}
 	return 0;
 }
@@ -1140,6 +1191,15 @@ video_encode(const uint8_t *rgb, unsigned long count, const VideoSound *sound, c
 			}
 			if (chunk_code(e, &chunk, chunk.key ? &whole : NULL, a)) {
 				goto done;
+			}
+			// A key frame carries only the entries its chunk uses; with books that stay, the whole scene's.
+			if (chunk.key && s->adapt) {
+				books_prune(e, chunk.frames);
+				whole.count[0] = e->four.count;
+				whole.count[1] = e->one.count;
+				if (chunk_code(e, &chunk, &whole, a)) {
+					goto done;
+				}
 			}
 			if (s->adapt && !chunk.key) {
 				// The same chunk with the books moved toward it, and the better of the two.
