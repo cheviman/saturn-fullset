@@ -4,9 +4,9 @@ Name:         cpu_profile.py
 Description:  Builds sdk/tests/cpu_profile and runs its disc on the native emulator (cheviman/saturn-chevoz#229 and
               #292): a frame's --profile and --counts checked against the cycles, instructions and cache misses the
               SH7604 manual gives its kernels, and the frame hashes of a run counted against a run not counted.
-Version:      0.1.1
+Version:      0.1.2
 Created:      21-12-2026
-Modified:     21-12-2026 (0.1.1: an emulator without the options fails, not raises)
+Modified:     22-12-2026 (0.1.2: the symbol script found from saturn-fullset's build too); 21-12-2026 (0.1.1: an emulator without the options fails, not raises)
 Author:       Sebastian Toyos
 
 Why it is built this way: the reference is the manual (cpu_profile_test.h says what each kernel costs and why), not
@@ -167,8 +167,11 @@ def main():
 	sdk = Path(entries["CMAKE_HOME_DIRECTORY"])
 	project = sdk / "tests" / "cpu_profile"
 	h = read_header(project / "cpu_profile_test.h", "CP")
-	# The symbol script is the emulator's: beside its build, in its tree (chevoz's tools/).
+	# The symbol script is the emulator's: beside its build, in its tree (chevoz's tools/). An emulator built by this
+	# repository is at build/emu, whose sibling tools/ is the host tools' build: then it is the submodule's.
 	script = Path(run.path).resolve().parent.parent / "tools" / "profile_symbols.py"
+	if not script.exists():
+		script = Path(__file__).resolve().parents[2] / "emu" / "tools" / "profile_symbols.py"
 
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 	base = keep if keep else Path(tempfile.mkdtemp(prefix="janus-cprf-"))
