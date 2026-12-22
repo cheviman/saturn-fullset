@@ -6,7 +6,7 @@ Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/recor
               command tables word by word and what each call returned.
 Version:      0.22.4
 Created:      30-11-2026
-Modified:     22-12-2026 (0.22.4: three controls follow libmic3d's text since #928),
+Modified:     22-12-2026 (0.22.4: four controls follow libmic3d's text since #928),
               02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
@@ -2891,7 +2891,7 @@ BROKEN = (
 	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "light_entry_color(color, level, level, level);",
 		"light_entry_color(color, level + SHADE_RULES_ENTRY_NEUTRAL, level + SHADE_RULES_ENTRY_NEUTRAL,\n"
 		"\t    level + SHADE_RULES_ENTRY_NEUTRAL);", "list_models"),
-	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(over >> shift)", "over", "list_models"),
+	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(keys >> shift)", "keys", "list_models"),
 	("Gouraud's bit with UseDepth", "mic3d/model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", "", "list_models"),
 	("the texture's words", "mic3d/model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", "",
 		"list_models"),
