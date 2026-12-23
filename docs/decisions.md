@@ -16389,3 +16389,13 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
 - **//? Not run on the console.** 21-12's run of bg with none missed was the build 715-c646b46, before the DMAC's copy
   (#925) and #977. The native charges the A-bus nothing (cheviman/saturn-chevoz#268), so a tick's commands take longer on
   the console.
+
+### The close of the round short-r2 (23-12-2026, #978, #979, #980, #982, #989)
+
+- The 723 A.BIN are the same bytes on Windows, Linux (GCC) and macOS (Clang). Against main 88792312d every one changes
+  (tlsf.c's lines, vdp_sync.c), so all ran 1,200 frames on chevoz 29c9953e: 582 give the same frames and 141 don't. None
+  of those stops sooner. 99 end on the crash screen of the assertion main ends on, with other addresses; the others keep
+  their last picture or show a time a tick apart, music, or are controls.
+- `mic3d_dual_stale --console` fails here and on main alike, with the same hashes: the console's figures it holds are an
+  older build's (#601).
+- Left for the console: `cd_read`'s bg (#982) and `vdp1_first_list` (#989), on #439's list.
