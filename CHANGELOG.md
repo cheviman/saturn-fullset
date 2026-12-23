@@ -252,8 +252,8 @@ with the last release's and fails on one that isn't.
 - **libjanus: a program's first list could hang it in the variable mode** (`vdp1_sync_interval_set()` with a negative
   interval, #983). The call returned at line 0, before the frame buffer change it asks for, and a list started in
   between was cut: its draw never ended. It now returns after the change, about two lines later.
-- **libjanus: the same in the fixed mode** (`vdp1_sync_interval_set()` with a positive interval, #989): the first list
-  drawn after it was cut at that field's end. The call now returns once the change it asks for has come, up to a field
+- **libjanus: the same in the fixed mode** (`vdp1_sync_interval_set()` with a positive interval, #989): a list started
+  right after the call and still drawing at that field's end was cut. The call now returns once the change it asks for has come, up to a field
   later, so a program that changes the interval while it runs gives that call up to a field. Call it from the program,
   not from an interrupt. Not yet confirmed on the console.
 - **libmic3d: a cut face with a corner thousands of units away is cut right** (#964). Past a distance that depends on

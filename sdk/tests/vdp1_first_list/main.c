@@ -186,7 +186,7 @@ main(void)
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
 
-	dbgio_printf(CLEAR AT(5, 1) VERSION AT(6, 1) "measuring, about 10 seconds...");
+	dbgio_printf(CLEAR AT(5, 1) VERSION AT(6, 1) "measuring, about 15 seconds...");
 	dbgio_flush();
 	vdp2_sync();
 	vdp2_sync_wait();
