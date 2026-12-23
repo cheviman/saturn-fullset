@@ -3,9 +3,9 @@
  *    Description:  The first list disc (#983): sets the variable mode, starts a list at once and says whether its draw
  *                  ends, in each of the forms of vdp1_first_list_test.h. Shown on the screen for a console and left in
  *                  VDP2 VRAM for sdk/tests/vdp1_first_list.py.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-12-2026
- *    Modified:     23-12-2026
+ *    Modified:     23-12-2026 (0.1.1: LINE_0 is a control when any list is cut, as on the console)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,7 +16,7 @@
 
 #include "vdp1_first_list_test.h"
 
-#define VERSION "vdp1_first_list 0.1.0 (#983)"
+#define VERSION "vdp1_first_list 0.1.1 (#983)"
 
 // The preamble's commands: system clip, user clip, local coordinates (vdp1_env.c)
 #define PREAMBLE_COUNT	3
@@ -210,10 +210,13 @@ main(void)
 
 	for (uint32_t form = 0; form < FL_FORMS; form++) {
 		const uint32_t want = (form <= FL_FORM_HELD) ? FL_TRIALS : 0;
+		const uint32_t ends = _record[FL_W_ENDS + form];
 
-		ok = ok && (_record[FL_W_ENDS + form] == want);
-		dbgio_printf("\n%s %2lu, CEF %2lu, want %2lu", _form_names[form], (unsigned long)_record[FL_W_ENDS + form],
-		    (unsigned long)_record[FL_W_CEF + form], (unsigned long)want);
+		// FL_FORM_LINE_0 cuts some of its lists on the console and all of them on the native.
+		ok = ok && ((form == FL_FORM_LINE_0) ? (ends < FL_TRIALS) : (ends == want));
+		dbgio_printf("\n%s %2lu, CEF %2lu, want %s%2lu", _form_names[form], (unsigned long)ends,
+		    (unsigned long)_record[FL_W_CEF + form], (form == FL_FORM_LINE_0) ? "under " : "",
+		    (unsigned long)((form == FL_FORM_LINE_0) ? FL_TRIALS : want));
 	}
 
 	dbgio_printf("\n%s", ok ? "ALL OK" : "NO");

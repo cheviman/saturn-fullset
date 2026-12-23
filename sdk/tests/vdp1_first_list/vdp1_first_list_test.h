@@ -3,9 +3,9 @@
  *    Description:  The first list disc's forms and record (#983): a list whose draw starts as soon as the variable mode
  *                  is set, and whether its draw ends. Shared by main.c and sdk/tests/vdp1_first_list.py, which parses
  *                  this file.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      23-12-2026
- *    Modified:     23-12-2026
+ *    Modified:     23-12-2026 (0.1.1: LINE_0 is a control when any list is cut, as on the console)
  *    Author:       Sebastian Toyos
  *
  *    Setting the mode asks for a frame buffer change, which comes within the H-blank-in after VBLANK-OUT (#604). A list
@@ -23,7 +23,8 @@
 //?			An interrupt between the setter's sight of the blank and its write, which leaves the write in the
 //			display, is covered in vdp_sync.c and not reached here: this form passes without that part too.
 //	FL_FORM_LINE_0	the control: the same registers written here, and the wait for line 0 that vdp1_sync_interval_set()
-//			had before #983. No list may end.
+//			had before #983. Not every list may end: none does on the native, and 5 of 16 did on the console (US Model 2,
+//			23-12-2026).
 //	FL_FORM_LATE	the second control: the change written in the display, and the wait for its line without looking at
 //			where it was written. No list may end.
 #define FL_FORM_JANUS		0

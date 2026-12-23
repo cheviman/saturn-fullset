@@ -4,12 +4,12 @@ Name:         vdp1_first_list.py
 Description:  The first list disc's script (#983): runs sdk/tests/vdp1_first_list on an emulator and reads its record from
               the VDP2 VRAM dump. A list started as soon as vdp1_sync_interval_set(-1) returns must end, also with a
               V-blank-in callback that lasts until the display. The disc's two controls set the mode as Janus did before
-              #983, and with the change written in the display: none of their lists may end, or the disc doesn't start its
-              lists soon enough to see the fault. Before #983 no list of the first two ended either, on both natives tried
+              #983, and with the change written in the display: on the native none of their lists may end, or the disc
+              doesn't start its lists soon enough to see the fault (on the console 5 of 16 of the first control's did). Before #983 no list of the first two ended either, on both natives tried
               (29c9953e and saturn-chevoz#329's).
-Version:      0.1.0
+Version:      0.1.1
 Created:      23-12-2026
-Modified:     23-12-2026
+Modified:     23-12-2026 (0.1.1: LINE_0 is a control when any list is cut, as on the console)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list [--out FOLDER] [emulator options]
