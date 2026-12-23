@@ -249,9 +249,11 @@ with the last release's and fails on one that isn't.
   interrupt is at level 15, as the V blank's, so a tick running as the blank came held its handler past the time VBE is
   read (#977), and the frame buffer change waited a field. A tick now lets the V-blank-in interrupt in.
 - **The sound driver lost the music when a second sound was streamed over it on a console** (#990). It read a slot's
-  position right after it picked the slot, and the console still gave the last one's. Not yet confirmed on the console.
+  position right after it picked the slot, and the console still gave the last one's.
 - **libjanus: on a SAROO, one CD command answered WAIT made the next reads fail** (#991). A SAROO leaves nine commands
-  unanswered, and the answer before theirs was taken for a refusal. Not yet confirmed on the console.
+  unanswered, and the answer before theirs was taken for a refusal.
+- **libcodec: a sound from the disc ran out while the program read a big file from a SAROO** (#995). The sound was decoded
+  only while the read waited for a sector, and a SAROO never keeps it waiting.
 - **libjanus: a program's first list could hang it in the variable mode** (`vdp1_sync_interval_set()` with a negative
   interval, #983). The call returned at line 0, before the frame buffer change it asks for, and a list started in
   between was cut: its draw never ended. It now returns after the change, about two lines later.

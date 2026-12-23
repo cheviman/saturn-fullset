@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.5.0
+Version:      0.5.1
 Created:      30-11-2026
-Modified:     23-12-2026 (0.5.0: the console's late CA and the SAROO's missing answers, as models, #990, #991);
+Modified:     23-12-2026 (0.5.1: the disc two's steps, and the least each sound had ahead in them);
+              23-12-2026 (0.5.0: the console's late CA and the SAROO's missing answers, as models, #990, #991);
               22-12-2026 (0.4.0: two sounds at once, and a CD command from an interrupt handler, #487, #951);
               16-12-2026 (0.3.6: frames counted from power on with the console drive's boot, #832;
               0.3.5: the flags found before each sector's transfer, #821)
@@ -761,7 +762,16 @@ def check_second(disc):
 	return []
 
 
+def stages_print(disc, h):
+	"""The steps of the other reads: ms, sound 1's underruns so far, the least samples ahead so far of the two sounds."""
+	names = sorted(((v, k[6:].lower()) for k, v in h.items() if k.startswith("STAGE_") and k != "STAGE_WORDS"))
+	for at, name in names:
+		us, under, first, second = disc.words[h["W_STAGES"] + at * h["STAGE_WORDS"]:][:h["STAGE_WORDS"]]
+		print(f"    {name:<11} {us / 1000:8.1f} ms, sound 1's underruns {under}, least ahead {first} and {second}")
+
+
 def check_two(disc, h, sounds, files):
+	stages_print(disc, h)
 	fails = disc.check_record("playing") + check_plays(disc) + check_second(disc) + check_reads_bytes(disc, h, files)
 	calls, inside, failed = (disc.word(w) for w in ("W_HANDLER", "W_HANDLER_INSIDE", "W_HANDLER_FAILED"))
 	print(f"  the handler's Get Status: {calls} calls, {inside} inside codec_stream_update(), {failed} failed; sound 0 "

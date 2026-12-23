@@ -5899,8 +5899,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     idle slot's CA. The native follows since then: `SystemBus::_scspRefreshCa` reads CA 0 for a slot in its release
     whose envelope is off, on the read, not by clearing the phase (a key on clears it anyway). `//?` CA while the
     release still sounds, and that of a slot keyed on whose one-pass sample passed LEA, aren't measured: the native
-    gives its phase. `//?` Whether a read right after an MSLC write that changes the slot gives the old slot: no
-    case changes MSLC.
+    gives its phase. A read right after an MSLC write that changes the slot gives the old slot:
+    #990's entry.
   - **The check**: `emu/tests/scsp/readback.cpp` 0.3.0, `console_408_ca_*` (playing at CA 2, after the release, at
     the key on, a unit on); `sound_ca.py` 0.2.0 holds "replayed" to CA 0 before its key on in both discs (the model's
     acts only after a key on).
@@ -16276,8 +16276,12 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   sample requests (bit 10) have come, two whole samples at least. With one slot streaming it reads at every pass.
 - `audio_stream.py --control mslc_model` passes, and `--control mslc` (the read as it was) fails, both on the model.
   `sound_replay`, `sound_stream`, `song` and the ten discs of `audio_stream` pass (Windows).
-- `//?` How long the console takes isn't known: `tests/sound_ca` 0.2.0 asks it. Neither this driver nor that disc has run
-  on the console.
+- **The console's answer** (`tests/sound_ca` 0.2.0, US Model 2, 23-12-2026): in 48 changes of MSLC of 48, the first read gives
+  the old slot's CA and the second the new one's, at 3.46 reads a sample; none went back. The native gives the new one's
+  from the first. The driver's two samples are more than it needs, and cost nothing. `//?` The probe writes MSLC just after
+  a sample request, always: the delay elsewhere in the sample isn't measured.
+- **The music with its voice on the console**, with this driver: 14 loops, 1,179 sectors, 0 underruns, 0 reads again; the voice 32
+  plays and 0 underruns.
 
 ### A SAROO leaves nine CD commands unanswered (#991, 23-12-2026)
 
@@ -16291,7 +16295,25 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   `audio_stream.py --control unanswered_model` passes, and `--control unanswered` (the code as it was) fails at line 349.
 - `cd_read.py` fails on the native with this change (5, 2 and 1 frames missed in its three discs) and without it (12, 0
   and 3): not this change's.
-- `//?` Not run on the console.
+- **On the console** (23-12-2026): the disc two gives failed 0, the four files' hashes, 13 loops and 0 underruns of the music.
+  Sound 1, looping while the other reads go on, had one underrun, and none on either native: the next entry.
+
+### The sounds go on in a read whose sectors never keep it waiting (#995, 23-12-2026)
+
+- **On the console** (disc two 0.1.8, US Model 2 with a SAROO) sound 1's underrun falls in the read of 1 MB in one call, which
+  takes 867 ms: some 560 sectors a second. The native takes 4,276 ms.
+- **The cause:** `_sectors_read()` (`libcodec/drive.c`) decoded only while a sector was waited for. A SAROO has it there, so
+  nothing was decoded until the next look at the sectors ahead, and the feed holds 0.74 to 0.77 s.
+- **Reproduced** on a native with a drive of 1,050 sectors a second (`CD_SECTORS_PER_SEC`) that answers as a SAROO: one
+  underrun in the same step, 913 ms. saturn-chevoz#333 asks for it as an option.
+- **Now** a sector that didn't wait has the sounds' work done after it. On that drive the disc has no underrun and
+  sound 1's least stays at its start's, 8,704 samples; the 1 MB takes 1,466 ms, with the decoding in it, and the hash after
+  it 988 instead of 1,363. On the 2x drive it takes 4,418 ms (3 % more; one run of each).
+- Done after every sector, waited for or not, it slowed the read on a 2x drive from 4,276 to 4,510 ms: dropped.
+- **On the console** with it (23-12-2026, the same disc): no underrun of either sound in any step, the four hashes right. The
+  1 MB takes 1,371 ms and the hash after it 1,237 (1,493 before); sound 1's least is 14,831 samples ahead (4,590 before) and
+  the music's 21,370 (8,410).
+- No test of the repository fails without it until saturn-chevoz#333.
 
 ### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
 

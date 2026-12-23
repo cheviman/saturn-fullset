@@ -3,9 +3,9 @@
  *    Description:  A file's sectors read ahead from the disc for what plays from it (drive.h): the drive's ranges, the
  *                  update's posted commands to the CD block, the other reads while it plays, and the sound driver's
  *                  init hook. It was stream.c's (#17, #487, #951), and video_play.c (#400) reads the disc with it too.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      22-12-2026 (taken out of stream.c)
- *    Modified:     22-12-2026
+ *    Modified:     23-12-2026 (0.1.1: the sounds go on in a read whose sectors never keep it waiting, #995)
  *    Author:       Sebastian Toyos
  *
  *    A client's sectors in the order they are played make a sequence, which its next() gives. The drive is asked for it
@@ -616,7 +616,10 @@ _ahead_wait(void)
 	}
 }
 
-// A range of sectors for something else, into memory, one for each command.
+// A range of sectors for something else, into memory, one for each command. The clients' work is done while a sector is
+// waited for, or once for a sector that was already there: a SAROO has them there before they are asked for (1 MB in
+// 867 ms, where a 2x drive takes 3.3 s), and with the waits alone nothing was decoded in that read and a sound ran out
+// (#995, on the console).
 static int
 _sectors_read(fad_t fad, uint8_t *out, uint32_t length, uint32_t sectors)
 {
@@ -630,14 +633,20 @@ _sectors_read(fad_t fad, uint8_t *out, uint32_t length, uint32_t sectors)
 	while (length != 0) {
 		const uint32_t size = (length < SECTOR_SIZE) ? length : SECTOR_SIZE;
 
+		bool worked = false;
+
 		while (cd_block_cmd_sector_number_get(READ_PARTITION) == 0) {
 			_owner->work();
+			worked = true;
 		}
 		if ((ret = cd_block_transfer_data(0, READ_PARTITION, out, size)) != 0) {
 			return ret;
 		}
 		out += size;
 		length -= size;
+		if (!worked) {
+			_owner->work();
+		}
 	}
 	return 0;
 }
