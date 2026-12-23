@@ -2,9 +2,10 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
+ *    Modified:     23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
+ *                  21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
  *                  RAM as a read's buffer, #943);
  *                  21-12-2026 (0.4.0: cd_read_idle()'s window ends at the V blank the program waits for, whatever the
  *                  last frames' lengths; CD_READ_STARVED_US and stats.starved, a sector with no window for a read
@@ -57,8 +58,9 @@ __BEGIN_DECLS
 // returns. It never waits for the drive, nor for the CD block's answer to a command: those are the waits
 // cd_block_sectors_read() spins in, with every interrupt masked. The CD block's own interrupt would be the natural
 // trigger, but with a SAROO no A-Bus interrupt reaches the SH-2 (#288): the timer is the SH-2's own and works on both.
-// The timer's interrupt is at level 15 (cpu_frt.c), so a tick holds every other interrupt but for the CPU's copy
-// below.
+// The timer's interrupt is at level 15 (cpu_frt.c). A tick's steps run with the mask at VBLANK-OUT's level, so the
+// V-blank-in interrupt (level 15) is taken during them and its handler writes VBE in time (#977, #982). The other
+// interrupts wait for the tick's end, but for the CPU's copy below.
 //
 // The drive reads up to CD_READ_RANGE_SECTORS of the read's sectors into partition CD_READ_PARTITION of the CD block's
 // buffer, and the next range once CD_READ_RANGE_LOW or fewer are left, as codec/stream.h does. A tick takes a sector out
@@ -269,7 +271,8 @@ typedef struct cd_read_config {
 	/// Sectors taken between two calls of cd_read_update() at most, 1 to CD_READ_SECTORS_PER_UPDATE_MAX: a cap on
 	/// the window, which is what keeps the frame.
 	uint8_t sectors_per_update;
-	/// The CPU's interrupt mask while it copies a sector, 0 to 15 (15: nothing is taken during the copy).
+	/// The CPU's interrupt mask while it copies a sector, 0 to 15 (15: nothing is taken during the copy, nor the V blank
+	/// during the rest of a tick).
 	uint8_t copy_level;
 	/// Who copies a sector: CD_READ_COPY_DMA (0) or CD_READ_COPY_CPU.
 	uint8_t copy;
@@ -306,8 +309,8 @@ typedef struct cd_read_stats {
 	uint32_t slice_full;
 	/// The FRT's counts the ticks took, from their first line to their last: the CPU time the reads took from the
 	/// program, at cpu_frt_count_1ms_get() counts a millisecond. Not in it: the interrupt's entry and exit around each
-	/// tick, and what the DMAC's words make the program wait for the bus. In it: interrupts above copy_level taken during
-	/// the CPU's copy.
+	/// tick, and what the DMAC's words make the program wait for the bus. In it: the V-blank-in's handler where it comes
+	/// during a tick, and the interrupts above copy_level taken during the CPU's copy.
 	uint32_t frt;
 	/// Windows opened.
 	uint32_t windows;

@@ -2,9 +2,11 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.1: a refused Reset Selector or connection goes again after a Get Status, #991);
+ *    Modified:     23-12-2026 (0.5.2: a tick's steps leave the V-blank-in interrupt in, so its handler is in time for
+ *                  the frame buffer's change, #982);
+ *                  23-12-2026 (0.5.1: a refused Reset Selector or connection goes again after a Get Status, #991);
  *                  21-12-2026 (0.5.0: the queue goes by priority, and a read under way is set aside for one of a
  *                  higher priority; sound RAM written in words, with a take's cost of its own, #943);
  *                  21-12-2026 (0.4.0: the idle's window ends at the V blank the program waits for, whatever the last
@@ -1476,6 +1478,37 @@ _step(void)
 	return STEP_PARK;
 }
 
+// A tick's steps, a few at most: their last says the ticks to the next tick.
+//
+// The timer's interrupt is at level 15, the V blank's, so a tick that runs as the blank comes holds the V-blank-in
+// handler until it returns. That handler writes VBE in the first 270 dots of the blank's line (VDP1_VBE_DOTS, #977):
+// later, the frame buffer change waits a field. On the native a tick held it 2,333 cycles (87 us), past that bound of
+// some 40 us, which cost cd_read's discs 6 to 19 of their 272 frames (#982). So the steps run with the mask at
+// VBLANK-OUT's level: only level 15 takes the CPU from them. Compare B's interrupt is off while a tick runs (cpu_frt.c),
+// so it can't come in again, and no handler may call cd_read_*() (cd-block/read.h). The compare is armed back at level
+// 15: it writes OCRB through TEMP, which a handler that reads FRC would overwrite (#837). A copy_level of 15 keeps the
+// tick whole.
+static uint32_t
+_steps(void)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+	const uint8_t level = (_config.copy_level > CPU_INTC_PRIORITY_VBLANK_OUT) ? _config.copy_level :
+	    CPU_INTC_PRIORITY_VBLANK_OUT;
+
+	if (level < mask) {
+		cpu_intc_mask_set(level);
+	}
+
+	uint32_t next = STEP_NOW;
+
+	for (uint32_t i = 0; i < TICK_STEPS && next == STEP_NOW; i++) {
+		next = _step();
+	}
+
+	cpu_intc_mask_set(mask);
+	return next;
+}
+
 // The FRT's compare B: a few steps, and the next tick set.
 static void
 _tick(void)
@@ -1486,11 +1519,7 @@ _tick(void)
 	_stats.ticks++;
 	_e.master_at = from;
 
-	uint32_t next = STEP_NOW;
-
-	for (uint32_t i = 0; i < TICK_STEPS && next == STEP_NOW; i++) {
-		next = _step();
-	}
+	const uint32_t next = _steps();
 
 	if (next == STEP_PARK) {
 		_park();
