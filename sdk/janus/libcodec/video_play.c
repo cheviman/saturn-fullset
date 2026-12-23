@@ -224,7 +224,6 @@ static struct {
 	// The ticks of calls since something happened, and the sum of what has.
 	uint32_t stall;
 	uint32_t progress;
-	uint32_t end_at;
 } _video;
 
 static codec_video_decoder_t _decoder;
