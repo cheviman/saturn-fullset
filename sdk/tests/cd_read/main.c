@@ -8,9 +8,10 @@
  *                  cd_read_test.h says what each disc does; the record
  *                  in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console photo: it names the build
  *                  (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      10-12-2026
- *    Modified:     22-12-2026 (0.5.1: each of ALT's parts begins after a frame with its idle, #940);
+ *    Modified:     23-12-2026 (0.5.2: the screen shows the stats' blank and the frame buffer's late changes, #982);
+ *                  22-12-2026 (0.5.1: each of ALT's parts begins after a frame with its idle, #940);
  *                  21-12-2026 (0.5.0: the disc ORDER, #943);
  *                  21-12-2026 (0.4.0: the disc ALT; the screen shows the stats' starved, #940);
  *                  21-12-2026 (0.3.0: the discs CPU and WORK, the read frames' work and draw, who copied the sectors
@@ -1219,6 +1220,9 @@ _show(void)
 	}
 	// Taken with no window: ALT's FULL part's, and none in the discs whose frames have an idle.
 	dbgio_printf("starved %lu\n", (unsigned long)CDR_STAT(starved));
+	// The V blanks a sector was under way at, and the changes that waited a field for one (#982).
+	dbgio_printf("at blank %lu  late changes %lu\n", (unsigned long)CDR_STAT(blank),
+	    (unsigned long)vdp1_sync_change_late_get());
 	dbgio_printf("\n%s  line %lu\n", _verdict(), (unsigned long)RECORD[CDR_W_FAILED]);
 	dbgio_flush();
 }

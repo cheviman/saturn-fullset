@@ -3,9 +3,10 @@
     Name:         cd_read.py
     Description:  The background read test's script (#682): writes the files the discs read, builds
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
-    Version:      0.5.0
+    Version:      0.5.1
     Created:      10-12-2026
-    Modified:     21-12-2026 (0.5.0: the disc order, a read that goes before another, #943);
+    Modified:     23-12-2026 (0.5.1: no sector under way at a V blank in bg and work, #982);
+                  21-12-2026 (0.5.0: the disc order, a read that goes before another, #943);
                   21-12-2026 (0.4.0: the disc alt, and no starved sector in bg, cpu and work, #940);
                   21-12-2026 (0.3.0: the discs cpu and work, who copied the sectors, the master's and the DMAC's time a
                   sector, DRIVE's reads into each memory with a cartridge in the slot, #925);
@@ -56,7 +57,7 @@ SOUND_RAM_SIZE = 0x80000
 # cd_read_stats_t's fields in their order.
 STATS = ("sectors", "done", "cancelled", "failed", "ticks", "commands", "yielded", "resumed", "read_again",
 	"slice_full", "frt", "windows", "cost", "late", "dma", "cpu", "transfer", "master", "starved",
-	"before", "aside", "held", "behind")
+	"before", "aside", "held", "behind", "blank")
 
 # The FRT's divisor of the CPU's clock as Janus starts it (cpu_init.c: cpu_frt_init(CPU_FRT_CLOCK_DIV_8)).
 FRT_DIVISOR = 8
@@ -177,6 +178,10 @@ def check_copies(disc, name):
 	wanted = (0, sectors) if name == "cpu" else (sectors, 0)
 	if sectors == 0 or (dma, cpu) != wanted:
 		return [f"{sectors} sectors, {dma} copied by the DMAC and {cpu} by the CPU: not {wanted[0]} and {wanted[1]}"]
+	# The native gives a transfer no time of its own, so there this says what the console's missed frames would (#982).
+	# The CPU's copy lets the V blank's interrupt in between two words, so its sectors don't wait.
+	if name != "cpu" and disc.stat("blank"):
+		return [f"{disc.stat('blank')} V blanks came with a sector's take under way"]
 	return []
 
 

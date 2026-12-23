@@ -2,9 +2,10 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
+ *    Modified:     23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
+ *                  23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
  *                  21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
  *                  RAM as a read's buffer, #943);
  *                  21-12-2026 (0.4.0: cd_read_idle()'s window ends at the V blank the program waits for, whatever the
@@ -80,6 +81,11 @@ __BEGIN_DECLS
 // cost the master 1,103 us of a tick's time on the console through a SAROO, about half that on the native, which
 // charges the A-bus's reads nothing (#715, docs/decisions.md). //? With the DMAC's it isn't measured on the console:
 // stats.master is the master's time a sector and stats.transfer the DMAC's.
+//
+// With the DMAC's copy no sector is begun that would still be under way at a VBLANK-IN, whatever the window: it waits until the blank has gone
+// by. The DMAC's words make each access of the V-blank-in handler wait, and it came too late to change the VDP1's frame
+// buffer: 27 of 81 frames took a field more on the console (#982). The blank is the one vdp_sync.c's handler sees: a
+// program that takes the V-blank-in vector for itself hasn't this. stats.blank counts the blanks that found one.
 //
 // Sound RAM as the buffer (from 0x25A00000, #943) is the DMAC's to write as any other, though the SCSP and the 68000 use
 // it meanwhile:
@@ -284,7 +290,7 @@ typedef struct cd_read_config {
 	.copy = CD_READ_COPY_DMA \
 }
 
-/// @brief The reads' figures since the program started: copies of the counts, 92 bytes.
+/// @brief The reads' figures since the program started: copies of the counts, 96 bytes.
 typedef struct cd_read_stats {
 	/// Sectors taken.
 	uint32_t sectors;
@@ -346,6 +352,9 @@ typedef struct cd_read_stats {
 	/// The longest a read that others went before waited for the drive, from its start or from when it was set aside,
 	/// counted as held.
 	uint32_t behind;
+	/// The V-blank-ins that found a sector's take under way: with the DMAC's copy 0, or a few where a take was longer than cost
+	/// said.
+	uint32_t blank;
 } cd_read_stats_t;
 
 /// @brief Sets how the reads go, for the reads started from then on.

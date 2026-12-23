@@ -2,9 +2,10 @@
  *    Name:         cd_read_test.h
  *    Description:  The background read test's numbers (#682): what each disc does, the files it reads, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_read.py. Only numbers: the script reads it too.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.5.0: the disc ORDER; the stats' before, aside, held and behind, 23 words, #943);
+ *    Modified:     23-12-2026 (0.5.1: the stats' blank, 24 words, #982);
+ *                  21-12-2026 (0.5.0: the disc ORDER; the stats' before, aside, held and behind, 23 words, #943);
  *                  21-12-2026 (0.4.0: the disc ALT and its parts; the stats' starved, 19 words, #940);
  *                  21-12-2026 (0.3.0: the sectors copied by the DMAC: the discs CPU, its control, and WORK; the read
  *                  frames' work and draw; the stats' dma, cpu, transfer and master, 18 words; DRIVE's reads into each
@@ -159,7 +160,7 @@
 #define CDR_W_FAILED		3
 // cd_read_stats_t, in its order, at the disc's end.
 #define CDR_W_STATS		4
-#define CDR_STATS_WORDS		23
+#define CDR_STATS_WORDS		24
 // BG's and SYNC's frames: before the reads, the frames, the master's free time each frame (CDR_W_*_IDLE_*: turns of
 // the wait for the sync, min and sum), and the fields.
 #define CDR_W_BASE_FRAMES	(CDR_W_STATS + CDR_STATS_WORDS)

@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.5.2
+ *    Version:      0.5.3
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.2: a tick's steps leave the V-blank-in interrupt in, so its handler is in time for
+ *    Modified:     23-12-2026 (0.5.3: no sector's take is under way at a VBLANK-IN, stats.blank, #982);
+ *                  23-12-2026 (0.5.2: a tick's steps leave the V-blank-in interrupt in, so its handler is in time for
  *                  the frame buffer's change, #982);
  *                  23-12-2026 (0.5.1: a refused Reset Selector or connection goes again after a Get Status, #991);
  *                  21-12-2026 (0.5.0: the queue goes by priority, and a read under way is set aside for one of a
@@ -132,6 +133,12 @@
 //    same every frame. A window that goes on past a V blank waits as long for that update. //? Not a time of the
 //    hardware, nor measured in a game: under half of the V blank (2.5 ms with 224 lines), where that work goes.
 #define FIELD_SLACK_US		1000
+//  - BLANK_GUARD_US on each side of a VBLANK-IN where no sector is begun nor under way (_blank_wait()): what the blank's
+//    place may be off by. //? Not measured: the fields of an interlaced picture differ by a line (64 us), and the
+//    handler that tells the blank is late by what held it.
+//  - BLANK_TAKE_US for a take's length before one has been measured: the console's, 1,181 us through a SAROO (#982).
+#define BLANK_GUARD_US		100
+#define BLANK_TAKE_US		1200
 // The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
 // isn't measured, but it is often 16 counts or more: #715's bg disc found 274 compares late in 145 frames on the
 // console (the native 1), each set again by _arm() (stats.late), and read 275 sectors a second, against 90 when
@@ -170,6 +177,8 @@ typedef enum phase {
 	// The partition's count, and the wait before the next count while the drive reads, in the window.
 	PHASE_COUNT,
 	PHASE_DRIVE_WAIT,
+	// A sector to take that waits for a VBLANK-IN to go by (_blank_wait()).
+	PHASE_BLANK,
 	// A sector taken (Get Then Delete Sector Data), its DRDY, its words moved by the DMAC (the CPU's copy is made in
 	// PHASE_DATA's step), and the transfer ended.
 	PHASE_GET,
@@ -286,6 +295,12 @@ static struct {
 	uint32_t copy_max_ticks;
 	uint32_t slack_ticks;
 	uint32_t starved_ticks;
+	uint32_t blank_guard_ticks;
+	uint32_t blank_take_ticks;
+	// The last VBLANK-IN told, in the engine's clock, and whether there was one; a field's ticks, 0 if not known.
+	uint32_t blank_at;
+	bool blank_known;
+	uint32_t field_ticks;
 } _e = {
 	.phase = PHASE_IDLE,
 	.budget = CD_READ_SECTORS_PER_UPDATE_DEFAULT,
@@ -296,6 +311,12 @@ static struct {
 // words: its 2,048 bytes come here first.
 static uint16_t _bounce[SECTOR_WORDS] __aligned(4);
 
+// FRC at the last VBLANK-IN, and that _clock() hasn't seen it: written by the V-blank-in handler (__cd_read_vblank_in()),
+// which may come in the middle of a tick's steps.
+static volatile uint16_t _blank_frc;
+static volatile bool _blank_told;
+
+void __cd_read_vblank_in(uint16_t frc);
 static int _hook(fad_t fad, void *output_buffer, uint32_t length);
 static void _tick(void);
 
@@ -392,14 +413,27 @@ _stop(void)
 }
 
 // The engine's clock: FRC's counts since the program's first call, carried past each turn by being read at least
-// once a turn (CLOCK_TICKS).
+// once a turn (CLOCK_TICKS). A VBLANK-IN told since the last call gets its place in it: taken before FRC is read, so one
+// that comes in between is only seen by the next call.
 static uint32_t
 _clock(void)
 {
+	const bool told = _blank_told;
+	uint16_t blank_frc = 0;
+
+	if (told) {
+		_blank_told = false;
+		blank_frc = _blank_frc;
+	}
+
 	const uint16_t now = cpu_frt_count_get();
 
 	_e.clock += (uint16_t)(now - _e.clock_at);
 	_e.clock_at = now;
+	if (told) {
+		_e.blank_at = _e.clock - (uint16_t)(now - blank_frc);
+		_e.blank_known = true;
+	}
 	return _e.clock;
 }
 
@@ -409,6 +443,73 @@ _us_ticks(uint32_t us, uint32_t ticks_1ms)
 	const uint32_t ticks = (us * ticks_1ms + 999) / 1000;
 
 	return (ticks == 0) ? 1 : ticks;
+}
+
+// A field's ticks, by the TV standard, or 0 where they aren't known (an exclusive monitor's modes, the FRT stopped).
+static uint32_t
+_field_ticks(void)
+{
+	const uint32_t field_us = __vdp2_tvmd_field_us();
+	const uint32_t ticks_1ms = cpu_frt_count_1ms_get();
+
+	return (field_us == 0 || ticks_1ms == 0) ? 0 : _us_ticks(field_us, ticks_1ms);
+}
+
+// ---------- The V blank ----------
+
+// The ticks until a sector may be begun, 0 for now: none is begun that would still be under way at a VBLANK-IN.
+//
+// The DMAC gives the bus back after each word, but a word of the data port holds it some 24 cycles on the console (922
+// us a sector's 1,024), and every bus cycle of the CPU's waits for one. The V-blank-in handler has 1,080 cycles from the
+// interrupt to its look at the counters before it writes VBE (VDP1_VBE_DOTS, vdp_sync.c) and takes some 800 of them on
+// the native with the bus free: the interrupt's entry alone, the BIOS's and scu_ic_entries.sx's, pushes 15 longwords.
+// With a sector on the bus the change waited a field, in 27 of the 81 frames cd_read's bg disc read in (#982, US Model
+// 2 with the SAROO). The native moves a whole sector as the transfer is started, so there it costs nothing.
+//
+// Not a pause of the channel in the handler: it would come after the entry's pushes. And not the CPU's copy in the
+// DMAC's place: it takes the program a millisecond. Where the program asks for that copy there is nothing to wait for:
+// it lets the interrupt in between two words.
+static uint32_t
+_blank_wait(void)
+{
+	const uint32_t field = _e.field_ticks;
+	const uint32_t guard = _e.blank_guard_ticks;
+	const uint32_t last = (_e.cost[_e.sound] != 0) ? _e.cost[_e.sound] : _e.blank_take_ticks;
+	// The longest of the last takes may have been that part longer: cost has come down since (_longest()).
+	const uint32_t cost = last + (last / COST_DECAY);
+	const uint32_t now = _clock();
+
+	// With no V-blank-in handler of vdp_sync.c's there is no blank to know; and a take as long as a field fits nowhere.
+	if (_config.copy != CD_READ_COPY_DMA || !_e.blank_known || field == 0 || cost + (2 * guard) >= field) {
+		return 0;
+	}
+
+	uint32_t since = now - _e.blank_at;
+
+	if (since >= field) {
+		since %= field;
+	}
+
+	uint32_t wait = 0;
+
+	if (since < guard) {
+		wait = guard - since;
+	} else if (field - since < cost + guard) {
+		wait = (field - since) + guard;
+	}
+	return (wait < CLOCK_TICKS) ? wait : CLOCK_TICKS;
+}
+
+// The V-blank-in handler's, once the frame buffer's change is asked for (vdp_sync.c): where the blank is.
+void
+__cd_read_vblank_in(uint16_t frc)
+{
+	_blank_frc = frc;
+	_blank_told = true;
+
+	if (_e.phase >= PHASE_GET && _e.phase <= PHASE_COPY) {
+		_stats.blank++;
+	}
 }
 
 // ---------- The window ----------
@@ -424,14 +525,12 @@ _us_ticks(uint32_t us, uint32_t ticks_1ms)
 static uint32_t
 _wait_field(uint32_t *first)
 {
-	const uint32_t field_us = __vdp2_tvmd_field_us();
-	const uint32_t ticks_1ms = cpu_frt_count_1ms_get();
+	const uint32_t field = _field_ticks();
 
-	if (field_us == 0 || ticks_1ms == 0) {
+	if (field == 0) {
 		return 0;
 	}
 
-	const uint32_t field = _us_ticks(field_us, ticks_1ms);
 	const uint32_t slack = _e.slack_ticks;
 	uint32_t measured = 0;
 	uint32_t whole = 0;
@@ -1411,7 +1510,26 @@ _step(void)
 		(void)_send(CMD_SECTOR_NUMBER << 8, 0, partition, 0, 0);
 		return _e.answer_ticks;
 
+	case PHASE_BLANK:
+		// The blank has gone by, and maybe the window, or another read has come.
+		if (_gives_way()) {
+			return _give_way();
+		}
+		if (!_fits()) {
+			_phase(PHASE_SLICE);
+			return STEP_PARK;
+		}
+		_phase(PHASE_GET);
+		return STEP_NOW;
+
 	case PHASE_GET: {
+		const uint32_t blank = _blank_wait();
+
+		if (blank != 0) {
+			_phase(PHASE_BLANK);
+			return blank;
+		}
+
 		// One sector for each command, the partition's oldest (#392). Its take is timed from here, and the master's
 		// time.
 		const uint16_t from = cpu_frt_count_get();
@@ -1649,6 +1767,9 @@ cd_read_start(cd_read_t *read)
 		_e.copy_max_ticks = _us_ticks(COPY_MAX_US, ticks_1ms);
 		_e.slack_ticks = _us_ticks(FIELD_SLACK_US, ticks_1ms);
 		_e.starved_ticks = _us_ticks(CD_READ_STARVED_US, ticks_1ms);
+		_e.blank_guard_ticks = _us_ticks(BLANK_GUARD_US, ticks_1ms);
+		_e.blank_take_ticks = _us_ticks(BLANK_TAKE_US, ticks_1ms);
+		_e.field_ticks = _field_ticks();
 		_e.budget = _config.sectors_per_update;
 		cd_block_read_hook_set(_hook);
 	}

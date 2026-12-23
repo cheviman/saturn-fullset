@@ -1895,6 +1895,10 @@ _vdp1_dma_level_end_handler(void *work __unused)
 extern uint32_t __smpc_peripheral_vblank_in(uint16_t vblank_in_frc) __weak;
 extern void __smpc_peripheral_vblank_in_after(uint32_t field) __weak;
 
+// The background reads' (cd-block_read.c), which keep the bus free at the next ones for this handler (#982). Weak as the
+// SMPC's: a program that reads nothing in the background links none of it.
+extern void __cd_read_vblank_in(uint16_t vblank_in_frc) __weak;
+
 static void
 _vblank_in_handler(void)
 {
@@ -1907,6 +1911,10 @@ _vblank_in_handler(void)
     bool sprite_end = false;
     if ((_state.flags & SYNC_FLAG_MASK_V1SVBI) == SYNC_FLAG_MASK_V1SVBI) {
         sprite_end = _vdp1_vblank_in_call();
+    }
+
+    if (__cd_read_vblank_in != NULL) {
+        __cd_read_vblank_in(vblank_in_frc);
     }
 
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
