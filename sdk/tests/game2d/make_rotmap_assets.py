@@ -1,12 +1,14 @@
 """
 Name:         make_rotmap_assets.py
 Description:  Writes the assets of rotmap.c (#720): checker.png, a 512 x 512 map of 32 x 32 blocks, each one of 15
-              colours by its column and row, for the rotation screen; and band.png, a 320 x 224 tile map of one colour
+              colours by its column and row, for the rotation screen; checker_big.png, the same blocks on 2048 x 2048
+              (#857); and band.png, a 320 x 224 tile map of one colour
               on its top BAND_LINES lines and transparent below, over it. rotmap.py works each dot out from these
               numbers.
-Version:      0.1.0
+Version:      0.2.0
 Created:      12-12-2026
-Modified:     12-12-2026
+Modified:     22-12-2026 (0.2.0: checker_big.png, #857)
+              12-12-2026
 Author:       Sebastian Toyos
 
 Usage: py -3.14t make_rotmap_assets.py [<out folder>]    (default: this script's folder)
@@ -21,6 +23,8 @@ from PIL import Image
 
 # The map: one page of 64 x 64 tiles of 8 x 8 dots (rotation_plane.h), 512 dots a side.
 CHECKER_SIDE = 512
+# The big map: four pages a side, the rotation screen's whole display area (rotation_plane.h).
+CHECKER_BIG_SIDE = 2048
 BLOCK = 32
 BLOCK_COLOURS = 15
 # Each block's colour index: a step across and another down, so no two neighbours share one.
@@ -46,15 +50,18 @@ def block_colour(bx, by):
 def main(argv):
 	out = argv[1] if len(argv) > 1 else os.path.dirname(os.path.abspath(__file__))
 	os.makedirs(out, exist_ok=True)
-	checker = Image.new("RGBA", (CHECKER_SIDE, CHECKER_SIDE))
-	blocks = CHECKER_SIDE // BLOCK
-	for by in range(blocks):
-		for bx in range(blocks):
-			block = Image.new("RGBA", (BLOCK, BLOCK), block_colour(bx, by) + (255,))
-			checker.paste(block, (bx * BLOCK, by * BLOCK))
+	checkers = []
+	for side in (CHECKER_SIDE, CHECKER_BIG_SIDE):
+		checker = Image.new("RGBA", (side, side))
+		blocks = side // BLOCK
+		for by in range(blocks):
+			for bx in range(blocks):
+				block = Image.new("RGBA", (BLOCK, BLOCK), block_colour(bx, by) + (255,))
+				checker.paste(block, (bx * BLOCK, by * BLOCK))
+		checkers.append(checker)
 	band = Image.new("RGBA", (SCREEN_WIDTH, SCREEN_HEIGHT), (0, 0, 0, 0))
 	band.paste(Image.new("RGBA", (SCREEN_WIDTH, BAND_LINES), BAND + (255,)), (0, 0))
-	for name, image in (("checker.png", checker), ("band.png", band)):
+	for name, image in (("checker.png", checkers[0]), ("checker_big.png", checkers[1]), ("band.png", band)):
 		path = os.path.join(out, name)
 		image.save(path)
 		print(path)

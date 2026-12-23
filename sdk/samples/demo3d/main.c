@@ -11,9 +11,10 @@
  *                  whole turn of the path (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.8
+ *    Version:      0.2.9
  *    Created:      17-12-2026
- *    Modified:     21-12-2026 (0.2.8: the faces' normals are satasset's, #618, #869);
+ *    Modified:     22-12-2026 (0.2.9: the workarea has no z_values, #955);
+ *                  21-12-2026 (0.2.8: the faces' normals are satasset's, #618, #869);
  *                  18-12-2026 (0.2.7: the obelisks' and rings' sort from their assets, _model_sort_set gone, #894; 0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
  *                  #891; 0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
  *                  means' row averages a whole turn of the path, #871; 0.2.1: the means' row, a second's mean of each
@@ -84,7 +85,6 @@
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it. Static,
 // because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -95,7 +95,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

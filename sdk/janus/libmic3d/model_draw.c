@@ -2,9 +2,10 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      09-12-2026
- *    Modified:     21-12-2026 (0.3.1: the divider works while the points' x and y are turned, #928)
+ *    Modified:     22-12-2026 (0.4.0: the rotation given transposed, turned back once a model, #670)
+ *                  21-12-2026 (0.3.1: the divider works while the points' x and y are turned, #928)
  *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, times the light
  *                  negated, #820)
  *                  15-12-2026 (0.2.0: the limits by model_depth_drawn, the near-clip faces' corners against
@@ -47,10 +48,25 @@ _row_place(const fix16_vec3_t *row, fix16_t translation, const fix16_vec3_t *poi
 	return (fix16_t)((uint32_t)fix16_vec3_inline_dot(row, point) + (uint32_t)translation);
 }
 
-void
-model_points_place(const model_t *model, const model_view_t *view)
+// The matrix the points and the normals go through, rows as the view's rotation: the given one, or, with its
+// rotation given transposed (model_view_t's rotation_transposed), a copy of it turned back into turned.
+static inline const fix16_mat43_t * __attribute__((always_inline))
+_rows_matrix(const model_view_t *view, fix16_mat43_t *turned)
 {
-	const fix16_mat43_t * const matrix = view->matrix;
+	if (!view->rotation_transposed) {
+		return view->matrix;
+	}
+
+	fix16_mat33_transpose(&view->matrix->rotation, &turned->rotation);
+	turned->translation = view->matrix->translation;
+
+	return turned;
+}
+
+// model_points_place through _rows_matrix's matrix.
+static void
+_points_place(const model_t *model, const model_view_t *view, const fix16_mat43_t *matrix)
+{
 	const fix16_vec3_t *from = model->points;
 	model_point_t *point = view->placed;
 	const model_point_t * const end = &point[model->points_count];
@@ -89,6 +105,14 @@ model_points_place(const model_t *model, const model_view_t *view)
 }
 
 void
+model_points_place(const model_t *model, const model_view_t *view)
+{
+	fix16_mat43_t turned;
+
+	_points_place(model, view, _rows_matrix(view, &turned));
+}
+
+void
 model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)
 {
 	const model_attribute_layout_t * const layout = model->layout;
@@ -96,8 +120,10 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 	bool drawn = false;
 	uint16_t key = 0;
 	fix16_t depth = 0;
+	fix16_mat43_t turned;
+	const fix16_mat43_t * const matrix = _rows_matrix(view, &turned);
 
-	model_points_place(model, view);
+	_points_place(model, view, matrix);
 
 	for (uint32_t k = 0; k < model->faces_count; k++) {
 		const model_face_t * const face = (const model_face_t *)(const void *)_record(model->faces, k,
@@ -139,7 +165,7 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 		fix16_vec3_t normal = { 0 };
 
 		if (!both || lit) {
-			fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);
+			fix16_mat33_vec3_mul(&matrix->rotation, &face->normal, &normal);
 			back = model_face_back(view->cull, &normal, &corners[0]->view);
 		}
 		if (back && !both) {

@@ -1,12 +1,12 @@
 # Name:         CMakeLists.txt
 # Description:  The job system's test project (#49): one disc that does a workload through Janus's job system the
 #               master alone, with the slave, and with the slave and the SCU DSP, whose program satdsp assembles,
-#               and leaves each way's time and results' hash in VDP2 VRAM; and its two controls, the same disc
-#               with one of the job system's two cache purges left out. sdk/tests/jobs.py configures it, runs the
-#               discs and checks the record.
-# Version:      0.1.0
+#               and leaves each way's time and results' hash in VDP2 VRAM; and its three controls, the same disc
+#               with one of the job system's two cache purges left out, or with its slave handed no more than two
+#               jobs. sdk/tests/jobs.py configures it, runs the discs and checks the record.
+# Version:      0.2.0
 # Created:      29-11-2026
-# Modified:     29-11-2026
+# Modified:     22-12-2026 (0.2.0: jobs_depth, #976)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -61,3 +61,21 @@ foreach(_control IN ITEMS arg out)
 	saturn_add_dsp_program(jobs_stale_${_control} transform.dsp)
 	target_compile_definitions(jobs_stale_${_control} PRIVATE "JOBS_CONTROL=\"${_title}\"")
 endforeach()
+
+# The control of what the slave is handed (#976): the job system of before, which hands the slave a job only while it
+# holds fewer than two, whoever may run it. The loop that hands it the others is made to do nothing, and the cases of
+# the master away (jobs.h) must leave the third job on waiting.
+set(_past_depth "while (_own.slave_pending != 0) {")
+string(FIND "${_job}" "${_past_depth}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "jobs_depth: ${_job_source} has no '${_past_depth}' to leave out")
+endif()
+string(REPLACE "${_past_depth}" "while (false) { /* jobs_depth: nothing past the depth (CMakeLists.txt) */" _depth
+	"${_job}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_depth.c" CONTENT "${_depth}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(jobs_depth
+	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_depth.c"
+	IP_TITLE "SATURN-FULLSET JOBS"
+)
+saturn_add_dsp_program(jobs_depth transform.dsp)
+target_compile_definitions(jobs_depth PRIVATE "JOBS_CONTROL=\"two jobs deep\"")

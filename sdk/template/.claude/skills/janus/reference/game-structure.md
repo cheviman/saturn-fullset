@@ -173,6 +173,8 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 - **One drive**: a sound streamed from the disc (`codec/stream.h`) and a `cd_read` refuse each other
   (`CD_READ_ERROR_STREAM`, `CODEC_STREAM_ERROR_BUSY`), and the CD's audio doesn't play while data is read (one
   pickup). A game that reads during play has its music in sound RAM (the SCSP), not on CD audio tracks.
+- **A cutscene** is a `saturn_video_file` video played by `codec/video_play.h`: it takes NBG0 and the drive while it
+  plays, and a stream refuses to play meanwhile.
 
 ## 7. Memory without a cartridge
 

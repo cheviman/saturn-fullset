@@ -5,9 +5,10 @@
  *                  step's times and VDP1 VRAM hashes to VDP2 VRAM, which dual.py reads; the pages show the same
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
  *                  costs) and shows them on page 1.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      27-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -48,7 +49,6 @@
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it. Static,
 // because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -59,7 +59,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

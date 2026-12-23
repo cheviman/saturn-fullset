@@ -8,9 +8,11 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.4.4
+ *    Version:      0.4.5
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
+ *                  22-12-2026 (0.4.5: previous_data is a pointer, #919; the port lines and the queued command stood
+ *                  in for, without which it had not linked since #932)
  *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
  *                  13-12-2026 (0.4.1: smpc_smc_claim's stand-in, #745)
  *                  13-12-2026 (0.4.2: the 3D pad's frames as the console's dump gives them, #747)
@@ -126,6 +128,30 @@ bool smpc_smc_claim(bool spin) {
 	}
 	host_smpc_write8(SMPC(SF), 0x01);
 	return true;
+}
+
+// smpc_smc.c's queued command and smpc_port.c's port lines (#932): no command is queued and no port is in SH-2
+// direct mode on the PC.
+bool __smpc_smc_queued(void) {
+	return false;
+}
+
+void __smpc_smc_queue_send(void) {
+}
+
+void __smpc_port_init(void) {
+}
+
+void __smpc_port_guns_iosel(uint8_t bits) {
+	(void)bits;
+}
+
+void __smpc_port_guns_exle(uint8_t bits) {
+	(void)bits;
+}
+
+uint8_t __smpc_port_direct(void) {
+	return 0;
 }
 
 void scu_ic_ihr_set(scu_ic_interrupt_t vector, scu_ic_ihr_t ihr) {
@@ -1052,7 +1078,9 @@ static void getters_sixp_after_tap(void) {
 static void getters_devices(void) {
 	const char *name = "getters_devices_control";
 	smpc_peripheral_t p;
+	static uint8_t previous[sizeof p.data];
 	memset(&p, 0, sizeof p);
+	p.previous_data = previous;
 	p.connected = 1;
 	p.port = 1;
 

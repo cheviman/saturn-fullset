@@ -1,0 +1,88 @@
+/**
+ *    Name:         qoa_feed.h
+ *    Description:  libcodec's own, not installed: QOA frames decoded into a feed of the sound driver, a piece at a time,
+ *                  by the program's call or by a job (cpu/job.h). Where the frames come from is the client's: stream.c's
+ *                  window of a QOA file, video_play.c's ring of a video's chunks.
+ *    Version:      0.1.0
+ *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
+ *    Modified:     22-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef _JANUS_CODEC_QOA_FEED_H_
+#define _JANUS_CODEC_QOA_FEED_H_
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <cpu/job.h>
+#include <scsp.h>
+
+#include "qoa.h"
+
+// The most slices of each channel decoded in one piece: 3,000 samples, less than a block of the feed.
+#define QOA_FEED_PIECE_SLICES	150
+
+// The SH-2's cache line (SH7604 hardware manual 8.2, p. 212).
+#define QOA_FEED_CACHE_LINE	16
+
+// A piece being decoded, on whichever SH-2: what goes to the other CPU and comes back from it, and nothing else in
+// its cache lines. The second channel's samples are after the first's slices * CODEC_QOA_SLICE_SAMPLES.
+typedef struct qoa_feed_piece {
+	codec_qoa_channel_t qoa[SCSP_SOUND_FEED_CHANNELS_MAX];
+	uint32_t channels;
+	uint32_t slices;
+	uint32_t count;
+	int16_t samples[SCSP_SOUND_FEED_CHANNELS_MAX * QOA_FEED_PIECE_SLICES * CODEC_QOA_SLICE_SAMPLES];
+} __aligned(QOA_FEED_CACHE_LINE) qoa_feed_piece_t;
+
+// Where the frames come from.
+typedef struct qoa_feed_source {
+	// Opens the next frame: begins its channels into piece->qoa and sets piece->channels. Returns its samples, or 0
+	// when there is no frame to open yet. The frame's bytes stay where they are until close is called.
+	uint32_t (*open)(void *owner, qoa_feed_piece_t *piece);
+	// The open frame is all decoded. May set skip, the samples of the next frames that aren't to be heard.
+	void (*close)(void *owner);
+} qoa_feed_source_t;
+
+// The fields down to owner are the client's, set before __qoa_feed_reset().
+typedef struct qoa_feed {
+	scsp_sound_feed_t *feed;
+	qoa_feed_piece_t *piece;
+	// CPU_JOB_MASTER decodes in the call; CPU_JOB_SLAVE or CPU_JOB_CPUS by jobs.
+	uint8_t workers;
+	const qoa_feed_source_t *source;
+	void *owner;
+
+	// The open frame's samples still to be decoded, 0 with none open; the samples still to be decoded and not heard;
+	// and how many of the piece's are in the feed already.
+	uint32_t left;
+	uint32_t skip;
+	uint32_t done;
+	cpu_job_id_t job;
+	// The samples of each channel written into the feed since the reset.
+	uint32_t written;
+} qoa_feed_t;
+
+// Nothing open, decoded or given out. The job of before must have been waited for (__qoa_feed_wait()).
+void __qoa_feed_reset(qoa_feed_t *decoder);
+
+// Decodes up to slices slices of each channel into the feed, or with a job: the piece that was being decoded goes to
+// the feed, and another is given out. With 0, only what was decoded goes to the feed. While it decodes on the master,
+// the drive's commands are looked for between two chunks (drive.h).
+void __qoa_feed_decode(qoa_feed_t *decoder, uint32_t slices);
+
+// Whether all that was decoded is in the feed, and no job is out.
+bool __qoa_feed_idle(const qoa_feed_t *decoder);
+
+// Waits for the job that is out, if one is. What it decoded is left where it is.
+void __qoa_feed_wait(qoa_feed_t *decoder);
+
+// The slices of each channel to decode in a call: what a sound at rate plays between two of updates calls a second,
+// or twice that with more.
+uint32_t __qoa_feed_slices(uint32_t rate, uint32_t updates, bool more);
+
+// The OCT and FNS that play rate at its own speed, into play.
+void __qoa_feed_pitch(uint32_t rate, scsp_sound_play_t *play);
+
+#endif /* _JANUS_CODEC_QOA_FEED_H_ */

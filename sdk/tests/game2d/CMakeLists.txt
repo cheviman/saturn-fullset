@@ -7,9 +7,9 @@
 #               game2d_fields is the fields probe for a console photo (#46, #554), and its control, for fields.py;
 #               game2d_hold the hold probe (#46), its control and its erase disc, for console photos.
 #               sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there, as the sounds need it.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      30-11-2026
-# Modified:     21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
+# Modified:     22-12-2026 (0.5.0: the game2d_rotmap_out discs, #857); 21-12-2026 (0.4.0: game2d_polygon, #872; game2d_mosaic_first and _second, #859; game2d_rotmap_far, #862; game2d_save, #858); 12-12-2026 (#716 game2d_sync, #719 game2d_rotated, #717 game2d_lines, game2d_mosaic, #718 game2d_effects, #721 game2d_blend, #720 game2d_rotmap); 08-12-2026 (#46 game2d_fields, game2d_hold; 02-12: #352 sheet_align, #423 pong_control's frame at 60)
 # Author:       Sebastian Toyos
 
 set(_samples "${CMAKE_CURRENT_SOURCE_DIR}/../../samples")
@@ -248,17 +248,26 @@ endforeach()
 # The rotation map (rotmap.c, #720), which rotmap.py reads: turned in both syncs, as a floor, and its controls, VRAM-B1
 # marked RBG0's (for --vdp2-reads) and the map turned 2 degrees more (for the frame); and the map drawn only at first, in
 # both syncs, whose frame must have no RBG0; and its point drifting past 8192 dots (#862). The
-# definitions of a disc are separated by commas.
+# definitions of a disc are separated by commas. The game2d_rotmap_out discs pass the map's sides (#857): transparent
+# past them in both syncs, as a floor, on a 2048 x 2048 map and drifting far; its control, repeating; and one that is
+# transparent and then repeats again.
 foreach(_control IN ITEMS "game2d_rotmap|CONTROL=0" "game2d_rotmap_field|FIELD=1" "game2d_rotmap_floor|FLOOR=1"
 		"game2d_rotmap_reads|CONTROL=1" "game2d_rotmap_turn|CONTROL=2" "game2d_rotmap_hide|HIDE=1"
-		"game2d_rotmap_hide_field|FIELD=1,HIDE=1" "game2d_rotmap_far|FAR=1" "game2d_rotmap_far_floor|FAR=1,FLOOR=1")
+		"game2d_rotmap_hide_field|FIELD=1,HIDE=1" "game2d_rotmap_far|FAR=1" "game2d_rotmap_far_floor|FAR=1,FLOOR=1"
+		"game2d_rotmap_out|OUTSIDE=1" "game2d_rotmap_out_field|OUTSIDE=1,FIELD=1"
+		"game2d_rotmap_out_floor|OUTSIDE=1,FLOOR=1" "game2d_rotmap_out_big|OUTSIDE=1,BIG=1"
+		"game2d_rotmap_out_far|OUTSIDE=1,FAR=1" "game2d_rotmap_out_repeat|OUTSIDE=2" "game2d_rotmap_out_back|OUTSIDE=3")
 	string(REPLACE "|" ";" _pair "${_control}")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)
 	string(REPLACE "," ";" _definition "${_definition}")
 	saturn_add_disc(${_disc} SOURCES rotmap.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D ROTMAP")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
-	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/checker.png" FORMAT tile4)
+	if(_disc STREQUAL "game2d_rotmap_out_big")
+		saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/checker_big.png" FORMAT tile4)
+	else()
+		saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/checker.png" FORMAT tile4)
+	endif()
 	saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/band.png" FORMAT tile4)
 endforeach()
 

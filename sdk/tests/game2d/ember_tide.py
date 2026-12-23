@@ -2,11 +2,12 @@
 """
 Name:         ember_tide.py
 Description:  Plays EMBER TIDE (#664) with two scripts of buttons and measures its frame rate: every field the native
-              shows during play must be a new frame (60 frames a second), its sounds and music must key on, and the
-              stage's script must end on the game over.
-Version:      0.1.0
+              shows during play must be a new frame (60 frames a second), its sounds and music must key on, the screen
+              must be dark once from START to the stage (#920), and the stage's script must end on the game over.
+Version:      0.2.0
 Created:      17-12-2026
-Modified:     17-12-2026
+Modified:     22-12-2026 (0.2.0: one dark span across START, #920),
+              17-12-2026
 Author:       Sebastian Toyos
 
 How the frame rate is measured: the native writes the hash of every field it shows (--frame-hashes). In play each
@@ -23,6 +24,9 @@ The two scripts:
              in INK_TITLE (the program's own colour, read from ember.h).
   practice   START with Z held: the lighthouse-machine at once, FIRE held, the moth still. Its window holds the boss's
              entry, its fans of bullets and its beam (the window lines and the fog's blend).
+
+The scene change (#920): from START to the window the screen goes dark once, its maps' placements in one span. A field
+is dark when every dot of it is black, which no frame of the game is.
 
 The control, ember_tide_control.cue, waits a field more before every frame's end: no frame of one field, and the check
 must fail with "pace". Native only (--frame-hashes and --scsp-keys).
@@ -67,6 +71,8 @@ PRACTICE_FIELDS = START_FIELD + PACE_FROM + PACE_FIELDS
 TITLE_KEYS_MIN = 8
 # GAME OVER: at least this many of its dots in INK_TITLE on its row (9 letters of the 8x8 font).
 OVER_DOTS_MIN = 40
+# The screen: 320x224 (game2d.h's GAME_WIDTH and GAME_HEIGHT).
+SCREEN_W, SCREEN_H = 320, 224
 
 
 def constants():
@@ -157,6 +163,22 @@ def check_pace(name, hashes, fails):
 		fails.append("FAIL %s pace: %d of %d frames took more than one field" % (name, frames - runs.get(1, 0), frames))
 
 
+def fnv1a(data):
+	h = 2166136261
+	for b in data:
+		h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+	return h
+
+
+def check_dark(name, hashes, fails):
+	black = "%08x" % fnv1a(b"\x00\x00\x00\xff" * (SCREEN_W * SCREEN_H))
+	dark = [f for f, h in hashes if START_FIELD <= f < START_FIELD + PACE_FROM and h.lower() == black]
+	spans = sum(1 for i, f in enumerate(dark) if i == 0 or f != dark[i - 1] + 1)
+	print("%s: %d dark spans from START, %d dark fields" % (name, spans, len(dark)))
+	if spans != 1:
+		fails.append("FAIL %s dark: %d dark spans from START, expected 1" % (name, spans))
+
+
 def check_keys(name, ons, interval, fails):
 	title = len([f for f in ons if f < START_FIELD])
 	window = len([f for f in ons if START_FIELD + PACE_FROM <= f < START_FIELD + PACE_FROM + PACE_FIELDS])
@@ -212,6 +234,7 @@ def main(argv):
 	if stage is None:
 		return 2
 	check_pace("stage", stage[0], fails)
+	check_dark("stage", stage[0], fails)
 	check_keys("stage", stage[1], numbers["SHOT_INTERVAL"], fails)
 	check_over(stage[2], numbers, colours, fails)
 
@@ -219,6 +242,7 @@ def main(argv):
 	if practice is None:
 		return 2
 	check_pace("practice", practice[0], fails)
+	check_dark("practice", practice[0], fails)
 	check_keys("practice", practice[1], numbers["SHOT_INTERVAL"], fails)
 
 	for line in fails:

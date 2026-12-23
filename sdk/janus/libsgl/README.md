@@ -423,6 +423,8 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     F0), at the V-blank-out when slIntFunction's function is set (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
     and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail). `slSlaveFunc` is a slave job
     of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
+    `slDMACopy` and `DMA_ScuMemCopy` purge the cache of what they wrote (#938), as Janus's calls leave to the program:
+    `sgl_dma.py` reads it through the cache, and its control (`--control nopurge`) must read old values.
     `SYS_CheckTrack` and `SYS_Exit` are Janus's `cd_block_cdda_track_cue` and `cd_block_cd_player_exit` (#561):
     `sgl_sys.py` reads their CD block commands on the native (`--control cue` must fail).
     A second window's user clipping and local coordinates commands get the words the VDP1 doesn't read as sprite.md

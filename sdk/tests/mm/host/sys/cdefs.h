@@ -3,9 +3,9 @@
  *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
  *                  building them on the PC (mm_test, and smpc_test for the SMPC parser): Janus's own
  *                  cdefs.h is written for GCC on the SH-2, and MSVC knows none of its attributes.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      19-11-2026
- *    Modified:     16-12-2026 (0.2.3: macOS measured, as glibc; 0.2.2: a system header for GCC and clang,
+ *    Modified:     22-12-2026 (0.2.4: __weak, smpc_peripheral.c's config, #919), 16-12-2026 (0.2.3: macOS measured, as glibc; 0.2.2: a system header for GCC and clang,
  *                  so MinGW's -pedantic passes its #include_next, #606), 30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -69,6 +69,10 @@
 #ifndef __unused
 #define __unused	__attribute__((__unused__))
 #endif
+// smpc_peripheral.c's storage config, which only a program's own replaces (#919); the test builds none.
+#ifndef __weak
+#define __weak		__attribute__((__weak__))
+#endif
 // smpc/smc.h's smpc_smc_sysres_call, which smpc_test never calls.
 #ifndef __noreturn
 #define __noreturn	__attribute__((__noreturn__))
@@ -87,6 +91,7 @@
 #define __aligned(x)
 #define __may_alias
 #define __unused
+#define __weak
 #define __noreturn
 #define __printflike(fmt, args)
 // Inlining is a hint the host compiler may take or not.

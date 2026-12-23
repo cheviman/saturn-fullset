@@ -1,0 +1,73 @@
+/**
+ *    Name:         video_play_test.h
+ *    Description:  The video player test's numbers (#400): what each disc does, and the record it leaves in VDP2 VRAM
+ *                  for sdk/tests/video_play.py. Only numbers: the script reads it too.
+ *    Version:      0.1.0
+ *    Created:      22-12-2026
+ *    Modified:     22-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef VIDEO_PLAY_TEST_H
+#define VIDEO_PLAY_TEST_H
+
+// The discs (AVT_DISC): a video played to its end by the master, split between the two SH-2s, and by the slave; one
+// stopped half way and played again; one whose reads come late (the drive is held, a control when checked as one that
+// isn't); and damaged files, which must end in FAILED and not hang. AVT_CONSOLE is for a console: a video at the
+// rate the player recommends, played by the master and then by both, with the figures on the screen. AVT_RGB plays
+// a video of 32,768 colours, whose bitmaps take all of VRAM.
+#define AVT_PLAY		1
+#define AVT_CPUS		2
+#define AVT_SLAVE		3
+#define AVT_STOP		4
+#define AVT_LATE		5
+#define AVT_BROKEN		6
+#define AVT_CONSOLE		7
+#define AVT_RGB			8
+
+// The video the script makes: 320x224 at 15 frames a second in 256 colours, its sound stereo noise at 44.1 kHz.
+#define AVT_WIDTH		320
+#define AVT_HEIGHT		224
+#define AVT_FPS			15
+#define AVT_FRAMES		90
+#define AVT_LONG_FRAMES		150
+// AVT_CONSOLE's: 20 s, with noise in the picture so that it takes all of its rate.
+#define AVT_CONSOLE_FRAMES	300
+
+// The work RAM the player is given.
+#define AVT_MEMORY		0xA0000
+
+// AVT_STOP: the fields the first play runs before it is stopped, and the fields stopped.
+#define AVT_STOP_AFTER		170
+#define AVT_STOPPED_FIELDS	30
+// AVT_LATE: the fields playing before the drive is held, and the fields it is held: enough to run out of what was
+// read ahead (in the CD block and work RAM, some 2.5 s) and of the sound in the feed.
+#define AVT_LATE_BEFORE		120
+#define AVT_LATE_HOLD		240
+// The fields after a video ends, and the most a play may take before the disc gives up.
+#define AVT_AFTER		30
+#define AVT_FIELDS_MAX		1500
+#define AVT_CONSOLE_FIELDS	2400
+
+// The record, in VDP2 VRAM-B1, where an RGB video's second bitmap has its rows under the display: the words, the state and figures of each play after W_PLAY, W_PLAY_WORDS each.
+#define AVT_RECORD_BANK		3
+#define AVT_RECORD_OFFSET	0x18000
+#define AVT_RECORD_WORDS	64
+#define AVT_MAGIC		0x56504C59UL
+#define AVT_DONE		0x444F4E45UL
+#define AVT_W_MAGIC		0
+#define AVT_W_DONE		1
+#define AVT_W_DISC		2
+#define AVT_W_FAILED		3
+#define AVT_W_PLAYS		4
+#define AVT_W_PLAY		8
+#define AVT_W_PLAY_WORDS	18
+// In a play's words: the state at its end, the fields it took, then codec_video_play_stats_t's fields in order, and
+// the microseconds of codec_video_play_update(): their sum over the fields, and the longest.
+#define AVT_P_STATE		0
+#define AVT_P_FIELDS		1
+#define AVT_P_STATS		2
+#define AVT_P_US_SUM		15
+#define AVT_P_US_MAX		16
+
+#endif

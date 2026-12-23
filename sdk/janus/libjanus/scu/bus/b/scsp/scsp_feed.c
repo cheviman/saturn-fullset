@@ -249,6 +249,12 @@ scsp_sound_feed_ahead_get(const scsp_sound_feed_t *feed)
 	return (blocks >= 0) ? (uint32_t)blocks * BLOCK + feed->offset : 0;
 }
 
+uint16_t
+scsp_sound_feed_entered_get(const scsp_sound_feed_t *feed)
+{
+	return _opened(feed) ? _status(feed, 0, SCSP_SOUND_FEED_S_ENTERED) : 0;
+}
+
 uint32_t
 scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count)
 {

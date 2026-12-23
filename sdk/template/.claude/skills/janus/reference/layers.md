@@ -25,7 +25,7 @@ being the folder `.mcp.json`'s command is in.
 | middle | libmic3d | `mic3d` | `mic3d/mic3d.h` | 3D: camera, meshes and models, lights, depth cueing, Gouraud shading, the VDP1 commands they become, work shared with the slave SH-2 |
 | middle | gamemath | (in libjanus) | `janus/gamemath/*.h` | fixed point (`fix16`), vectors, matrices, quaternions, trig tables, colour conversions, on the SH-2's multiplier and divider |
 | middle | libtask | `task` | `task/task_list.h` | a frame's list of tasks, each with its own memory, and a pool of work blocks; nothing is malloc'd |
-| middle | libcodec | `codec` | `codec/qoa.h`, `codec/stream.h`, `codec/video.h` | QOA-compressed sound, sound streamed from the disc and the Saturn's own video codec |
+| middle | libcodec | `codec` | `codec/qoa.h`, `codec/stream.h`, `codec/video.h`, `codec/video_play.h` | QOA-compressed sound, sound streamed from the disc, the Saturn's own video codec and a video played from the disc |
 | middle | libmeter | `meter` | `meter/perf_meter.h` | where each frame's time goes and how much memory is used, over a running program |
 | middle | libtga, libbcl, libfiber, libmenu | `tga`, `bcl`, `fiber`, `menu` | `tga/`, `bcl/bcl.h`, `menu.h`, ... | TGA images; LZ4 and LZSA2 decompression and loading compressed files; fibers; text menus on the debug console (from libyaul, kept) |
 | low | libjanus | (always) | `janus.h` and `janus/**` | the system and every chip ([hardware.md](hardware.md)) |

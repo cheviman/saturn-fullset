@@ -263,6 +263,11 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/music_sample.py build/sdk/samples/music/music_mac_control.cue --mac-control
    ```
 
+   The video sample (#400) plays `INTRO.SVD` from the disc: 8 s of a zoom into the Mandelbrot set, which ffmpeg
+   draws, with the music sample's sound, encoded by the build (`saturn_video_file`). B or START stops it, A plays it
+   again, and when it ends the figures of the play are on the screen: frames shown, late, not shown, underruns and the
+   least read ahead. It needs ffmpeg on PATH and the 68k toolchain.
+
    The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
    keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
    Janus's that keeps them, for the SCU's own vectors and the A-Bus's external ones, 50H-5FH (#425). `scu_mac`'s main
@@ -321,7 +326,8 @@ come on top of this (the SDK milestone's issues).
    control. `ember_tide.py` plays EMBER TIDE, the SDK's small game (#664, `samples/ember_tide`), with two scripts of
    buttons: the stage to its game over, and the practice that starts at the lighthouse-machine. Every field the
    native shows during play must be a new frame (`--frame-hashes`: 60 frames a second), the title's music and the
-   bolts must key on, and the stage must end on GAME OVER; its control waits a field more each frame. In the
+   bolts must key on, the screen must go dark once from START to the stage (#920), and the stage must end on GAME OVER;
+   its control waits a field more each frame. In the
    controls below, one value changes and the check must fail on what it moves. The music, the Pong, EMBER TIDE and
    the sounds are checked on the native only:
 
@@ -408,7 +414,9 @@ come on top of this (the SDK milestone's issues).
    channel. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
    from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
    patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
-   frame, exact at whole dots and decided where a fraction can't change a dot, and compares. The palette
+   frame, exact at whole dots and decided where a fraction can't change a dot, and compares. `names.py` (#944)
+   checks the pattern names the streaming writes: random maps in every format, hashed after each move of a path on the
+   disc `planes_names` and worked out again from the maps and the rules. The palette
    control changes one map entry's palette, and the script must fail on that entry's dots and page word only;
    the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
    scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
@@ -417,6 +425,7 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
+   py sdk/tests/planes/names.py build/sdk/tests/planes/planes_names.cue
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control palette
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control assert --expect-fail "plane: NBG2"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control line
@@ -554,6 +563,17 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background
    py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background --control
+   ```
+
+   dbgio's flush of the changed rows (#952), [`tests/dbgio_rows`](tests/dbgio_rows): on both devices, the flush
+   must send the rows written since the last one and no other, and text printed after the flush must show in the
+   same V blank. The program writes sentinels into the page in VRAM and reads them back. `dbgio_rows.py` builds it
+   from a build of the SDK; `--control`, with a build of a libjanus that sends the whole page, checks that the
+   sentinel cases fail there:
+
+   ```
+   py sdk/tests/dbgio_rows.py build/sdk
+   py sdk/tests/dbgio_rows.py <build of the old libjanus> --control
    ```
 
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
@@ -1062,6 +1082,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho2.cue --ortho-case 2
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho3.cue --ortho-case 3
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho4.cue --ortho-case 4
+   ```
+
+   A corner far from the eye (#964) is cut in 64 bits, past where a distance would not fit 32. `mic3d_clip.py`
+   compiles render.c's cut on the PC and holds it to the same cut in exact integers, on the floor of #964 at
+   both sides of the old limit and on random faces anywhere fix16 holds, and checks that under the limit the
+   corners are as before, bit for bit; `--control`, the cut without the far test, must fail:
+
+   ```
+   py sdk/tests/mic3d_clip.py
+   py sdk/tests/mic3d_clip.py --control
    ```
 
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
@@ -2090,6 +2120,51 @@ python3 sdk/tests/video_codec.py build/sdk
 python3 sdk/tests/video_codec.py build/sdk --control flip
 ```
 
+**A video from the disc** (`codec/video_play.h`, #400) plays such a file with its sound, for cutscenes: the sound is
+the clock, every frame is decoded and only its copy to the screen is skipped when late, and two bitmaps swap at the
+vertical blank, so no frame is seen half drawn.
+
+```c
+#include <codec/video_play.h>
+
+static const codec_video_play_config_t config = CODEC_VIDEO_PLAY_CONFIG_DEFAULT;
+static codec_video_play_file_t movie;
+static uint8_t work[448 * 1024] __aligned(16);   /* codec_video_play_memory_get() says what a file needs */
+
+scsp_sound_init();
+cd_block_init();
+codec_video_play_init(&config);
+codec_video_play_file_open("MOVIE.SVD", &movie);
+codec_video_play_start(&movie, work, sizeof(work));
+while (codec_video_play_state_get() == CODEC_VIDEO_PLAY_STARTING ||
+    codec_video_play_state_get() == CODEC_VIDEO_PLAY_PLAYING) {
+	codec_video_play_update();             /* once in each field */
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+codec_video_play_stop();
+```
+
+It takes NBG0 as a 512x256 bitmap, VRAM-A0 and A1 (every bank in RGB555), a bank of color RAM, SCU DMA level 0, a
+sound feed and the CD block's first stream partition; `video_play.h` has all of it and what each call costs. The file
+is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. From a 2x drive at #34's console
+figures, keep a video with 44.1 kHz stereo at `RATE 170`: at the default 200 the drive has nothing to spare
+(`docs/decisions.md`). A program that reads another file while it plays gets it, as with a stream, and the video may
+pause meanwhile. A stream and a video don't play at once: the second is refused.
+
+[`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
+screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25
+ms of its place in the sound (100 ms in the 3 s after an underrun). It also stops half way and plays again, delays the
+drive and plays two damaged files, which must end in failed. It ends with `video_play: passed`, and so must its
+controls, which pass when the check each is for fails: a read that comes late, and the sound moved 100 ms.
+`--build-only --keep <folder>` leaves the discs for a console:
+
+```
+python3 sdk/tests/video_play.py build/sdk
+python3 sdk/tests/video_play.py build/sdk --control late
+python3 sdk/tests/video_play.py build/sdk --control shift
+```
+
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
 [`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
 `qoa_frames: passed`. So does its control, a libcodec without the check, which must take an address error on the disc:
@@ -2833,10 +2908,12 @@ A VDP1 list shown with its frame's VDP2 commit (#906): in the variable mode (`vd
 buffers change at the first V-blank-in that finds the synced list ended. A program whose frames take a field or more,
 and whose VDP2 registers belong to the same frame as its list, shows the list a frame ahead of the layers when it
 commits them a field after the list ends. `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)`
-([`vdp1.h`](janus/libjanus/scu/bus/b/vdp/vdp1.h)) holds the change for the V-blank-in that applies the program's next
-`vdp2_sync()` (also one asked for in the render callback or the V-blank-in callback, #617), and when the list still
-draws there, for the first V-blank-in after it ends, counted by `vdp1_sync_change_late_get()`. The next list's put
-waits for the change, so a program commits a frame's registers before it puts the next frame's list:
+([`vdp1.h`](janus/libjanus/scu/bus/b/vdp/vdp1.h)) holds the change for the V blank that applies the program's next
+`vdp2_sync()`, and when the list still draws there, for the first V blank after it ends, counted by
+`vdp1_sync_change_late_get()`. A `vdp2_sync()` asked for in the render callback or the V-blank-in callback is applied
+in that same V blank (#617), but after the pads' read it comes too late for the blank's erase, and the change waits for
+the next one (#977, below). The next list's put waits for the change, so a program commits a frame's registers before
+it puts the next frame's list:
 
 ```c
 extern vdp1_cmdt_t cmdts[64]; // the program's own, built each frame
@@ -2862,7 +2939,8 @@ in the frame buffer being drawn (`vdp1_change`'s method) and keeps, a pass, the 
 the first V-blank-in after its draw ended (the sprite draw end interrupt) and of the change. `tests/vdp1_commit.py`
 runs both discs and reads their records from the VDP2 VRAM dump: on `vdp1_commit` every change comes in its commit's
 blank, or in the first after the draw ends when that is later, once a pass, and Janus's late count is the LATE
-passes'; `vdp1_commit_drawn`, the control, runs the same passes in the default, where every change comes in the first
+passes'. A CB pass may take a blank more, counted as late too, when its commit comes too late for the blank's erase
+(#977). `vdp1_commit_drawn`, the control, runs the same passes in the default, where every change comes in the first
 blank after the draw ends, so D1's and D2's come before their commit, and the script must say so:
 
 ```
@@ -2875,17 +2953,67 @@ The console's run sheet (#906), on a US Model 2 with a SAROO:
 	`.cue` and `.iso` from `build/sdk/tests/vdp1_commit` into a folder of its own on the SAROO's SD card, the two
 	folders' first letters not used by any other folder there (for example `C-906 commit` and `K-906 drawn`).
 2. Start `C-906 commit` from the SAROO's menu. The page says `measuring...` for about a second (the 15 passes take
-	about 50 fields), then shows the version line `vdp1_commit 0.1.0 (#906)`, a line with the disc's change
+	about 50 fields), then shows the version line `vdp1_commit 0.2.0 (#906)`, a line with the disc's change
 	(`COMMIT`), the passes and the late changes, a line with the changes and the callbacks, and one row a pass ending
 	in `ok` or `NO`. Photograph the whole page.
 3. What the page should read: `COMMIT passes 15 late 3` and `changes 15 callbacks 15`; the D0 rows `+1 +1 +1`, D1
 	`+2 +1 +2`, D2 `+3 +1 +3`, CB `+1 +1 +1` (commit, end, change, in fields from the sync), and the LATE rows a commit
-	of `+1`, an end of `+2` or later and the change equal to the end; every row `ok`.
+	of `+1`, an end of `+2` or later and the change equal to the end; every row `ok`. The last number of a row is its
+	late changes, 1 in the LATE rows and 0 in the others; a CB row may read a change of `+2` and 1 (#977), and the first
+	line's `late` counts it too.
 4. The same for `K-906 drawn`: `DRAWN (control)` and `late 0`; every change equal to its end, so the D1 and D2 rows
 	read a change of `+1` before their commit and `NO`, the others `ok`.
 5. The photos go to #907, the console run of this sheet. The console's VDP1 draws at its own speed (#428): a LATE
 	row whose end is `+1` is a list that ended before its commit, and the sheet asks for that disc again with more
 	polygons.
+
+Where the V blank's erase is asked for (#977): the console looks at TVMR's VBE once, about three quarters of a line
+into the V blank, and a change whose VBE comes later brings back a buffer with an old frame in it: every sprite leaves a
+trail. So Janus writes the variable mode's change before anything else the V-blank-in handler does, the pads' read
+included, and one held for the commit in the display, before the blank starts. When the handler itself starts too late,
+as with interrupts masked over the V-blank-in, the change waits for the next blank and `vdp1_sync_change_late_get()`
+counts it. [`tests/vdp1_vbe`](tests/vdp1_vbe) runs ten phases of twelve frames, each a small polygon that moves, with the
+pads read each field: both changes, with the V-blank-in on time and held, a late list, a commit asked for in the
+V-blank-in callback, a cap of two fields and the fixed mode. `tests/vdp1_vbe.py` builds it against a reference build,
+reads each write of TVMR and FBCR from the native's events with its cycle, and checks that every blank with a change has
+its erase where the console looks, that no other blank has one, and each phase's fields and late count; it prints where
+each phase's VBE goes to 1, in lines from V-blank-in. `--control` runs it on a tree from before #977, whose held phases
+must fail:
+
+```
+python3 sdk/tests/vdp1_vbe.py build/sdk
+python3 sdk/tests/vdp1_vbe.py build/sdk --sdk <a tree at 41d235146>/sdk --control
+```
+
+[`tests/vdp1_vbe_sweep`](tests/vdp1_vbe_sweep) finds the place on the console: with interrupts off and FBCR written well
+before, it sets VBE a sixtieth of a line later each field, from line 216 to four lines into the blank, and reads whether
+the buffer that comes back was erased. Two more sweeps move FBCR instead, and a VBE cleared instead of set; two controls
+never set VBE, or set it early. `tests/vdp1_vbe_sweep.py` runs it on an emulator and checks its controls, that each write
+fell where it was asked for, and that Janus's bound (`VDP1_VBE_DOTS`, `vdp_sync.c`) isn't past the place; `--look 0.75`
+also asks for that place, which chevoz takes since saturn-chevoz#329:
+
+```
+python3 sdk/tests/vdp1_vbe_sweep.py build/sdk/tests/vdp1_vbe_sweep --look 0.75
+```
+
+The console's run sheet (#977), on a US Model 2 with a SAROO, nothing in the cartridge slot but the SAROO and a pad in
+port 1:
+
+1. Build both discs (`cmake --build build/sdk --target vdp1_vbe_sweep_disc vdp1_vbe_disc`) and copy each disc's `.cue`
+	and `.iso` from `build/sdk/tests/vdp1_vbe_sweep` and `build/sdk/tests/vdp1_vbe` into a folder of its own on the
+	SAROO's SD card, the two folders' first letters not used by any other folder there.
+2. Start the `vdp1_vbe_sweep` folder. The page says `measuring, about 30 seconds...`, and then shows the version line
+	`vdp1_vbe_sweep 0.1.0 (#977)`, the controls, where the blank and its first H blank start, a chart and three lines
+	`SET`, `FBCR` and `CLEAR`. Photograph the whole page once it says `complete!`.
+3. What the page should read: `never 0/12  early 12/12  bad 0`, or the run doesn't count. In the chart, a row a display
+	line and a mark a tenth of it, SET is `#` (erased) from the top to a place in line 224, and `.` (kept) from there
+	on: that place is the answer, near the seventh or eighth mark, and the `SET` line gives it in hundredths of a line,
+	between the last write that erased and the first that didn't. CLEAR is the other way round and should turn at the
+	same place. FBCR isn't known: `#` to the end if only VBE has a place to be in time for.
+4. Start the disc again and photograph it again: the same place, to a few hundredths.
+5. Start the `vdp1_vbe` folder. After about five seconds the page lists ten phases with their fields, late changes and
+	frames that kept the one before, each `ok`, and `ALL OK`. Photograph it.
+6. The photos go to #977. The place goes to `VDP1_VBE_DOTS` and to chevoz's `VDP1_VBE_TAKEN_AT`.
 
 What the variable mode's erase leaves under it (#924): the change in the V blank erases the buffer it changes to, and
 the blank has time for only the top rows, 179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50;
@@ -3060,6 +3188,9 @@ python3 sdk/tests/profile_zones.py build/sdk --control length
 `cpu/job.h` shares work between the master, the slave and the SCU DSP (#49). The master posts jobs
 (`cpu_jobs_post`: a function, its argument, what it writes, and the workers that may run it) and the first free one
 takes each; `cpu_jobs_wait` runs jobs on the master too until all are done, and `cpu_jobs_job_wait` waits for one.
+A job only the slave may run (`CPU_JOB_SLAVE`) is handed to it when it is posted, so the slave does all of them, in
+order, while the master is busy with something else; one the master may run too is handed to the slave while it holds
+fewer than two, and otherwise waits for the master's next call to the job system (#976).
 The job system takes care of the caches at the hand-off: the slave purges a job's argument block, and the master what
 the slave or the DSP wrote; anything else a job reads that another CPU wrote, the job purges itself. It takes
 cpu_dual's two entries, so a program that uses it sets neither, and `cpu_jobs_perf_set` times each worker. A job may
@@ -3077,18 +3208,22 @@ master alone, with the slave, with the slave and the DSP) in every order. `jobs.
 runs it on the native, and checks every result against its own model of the arithmetic, each worker's jobs, that the
 slave's way is the faster one, and the DSP's program, trace and breakpoints against `satdsp`'s words. On the native
 a step takes 9,762 us on the master alone and 6,518 us with the slave (1.50). Its figure with the DSP (3.38) is not
-the console's: the native runs a whole DSP program in no time. Each control leaves one of the job system's two
-purges out, and its coherence probes must read stale data:
+the console's: the native runs a whole DSP program in no time. After the steps the master posts jobs and stays away from
+the job system for three fields, five times: what the slave has run when it comes back must be what `cpu/job.h` says it
+was handed (#976). The controls `arg` and `out` leave one of the job system's two purges out, and its coherence probes
+must read stale data; `depth` never hands the slave more than two jobs, as before #976, and the rest must be waiting:
 
 ```
 python3 sdk/tests/jobs.py build/sdk
 python3 sdk/tests/jobs.py build/sdk --control arg
 python3 sdk/tests/jobs.py build/sdk --control out
+python3 sdk/tests/jobs.py build/sdk --control depth
 ```
 
 `--keep <folder>` leaves `jobs.cue` in `<folder>/build` for a console. Its first page must say `results equal: 24 of
-24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA and the fold hash 38C9E27C; the
-two speedups there are what #49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
+24` for the three ways, `probes right: slave 8, DSP 8 of 8`, the first hash 5EC6D1CA, the fold hash 38C9E27C and
+`away: 3/3 2/3 3/4 32/32 3/3` (`jobs_depth.cue`, the control: `2/3 2/3 2/4 2/32 2/3`); the two speedups there are what
+#49 asks for. The console gave them on 08-12-2026: 11,918 us a step on the master alone,
 1.59 with the slave and 2.02 with the DSP, which takes 14 of a step's 32 jobs there (`docs/decisions.md`).
 
 A DSP job's `collect` that posts a job, or asks for one while another waits for the DSP, must read its own job's result,
@@ -4054,6 +4189,16 @@ The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB
 	and `dma to sound <T> us` is what a sector takes it there, **the figure this disc is run for**.
 9. The photos go to #925, #940 and #943.
 
+### What libtask's calls cost
+
+The disc [`tests/task_list_cost`](tests/task_list_cost) times each of libtask's calls on the master SH-2 with the
+free-running timer, the least of 8 passes less an empty call's (#620); its control, a loop whose cycles the SH7604's
+manual gives, must come out right. The native's figures are in `task_list.h`.
+
+```
+py sdk/tests/task_list_cost.py build/sdk
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it
@@ -4068,6 +4213,18 @@ needs and never places it by address:
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
+
+The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
+bytes. A program that needs one controller a port and no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();` once, at
+file scope (`<smpc/peripheral.h>`, #919): the driver and `input.h` then take 0.55 KB, a port with a multitap reads as
+nothing connected, and a peripheral gives its first 15 data bytes. Nothing else changes. `tests/smpc_no_multitap.py`
+builds [`tests/smpc_no_multitap`](tests/smpc_no_multitap), adds up the driver's data with `nm` and reads pads, 3D pads,
+a wheel and both ports' multitaps on the native emulator; its control, the same program without the line, must fail:
+
+```
+py sdk/tests/smpc_no_multitap.py build/sdk
+py sdk/tests/smpc_no_multitap.py build/sdk --control
+```
 
 What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
 as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is

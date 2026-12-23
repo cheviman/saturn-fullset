@@ -6,9 +6,9 @@
  *                  its commit's. CM_CHANGE chooses Janus's change: VDP1_SYNC_CHANGE_COMMIT, or VDP1_SYNC_CHANGE_DRAWN
  *                  on the control disc. Shown on the screen for a console and left in VDP2 VRAM for
  *                  sdk/tests/vdp1_commit.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     22-12-2026 (#977: the late changes a pass, and the callback's commit a blank later when it's late)
  *    Author:       Sebastian Toyos
  */
 
@@ -23,7 +23,7 @@
 #define CM_CHANGE VDP1_SYNC_CHANGE_COMMIT
 #endif
 
-#define VERSION "vdp1_commit 0.1.0 (#906)"
+#define VERSION "vdp1_commit 0.2.0 (#906)"
 
 /* The screen's visible area */
 #define SCREEN_WIDTH  (320)
@@ -238,6 +238,7 @@ static bool
 _pass_run(uint32_t pass)
 {
 	const cm_type_t * const t = &_types[pass % CM_TYPE_COUNT];
+	const uint32_t late = vdp1_sync_change_late_get();
 	uint32_t sync_field;
 
 	/* The field after the last sync's end, whose V-blank-in read the last change's mark */
@@ -276,6 +277,8 @@ _pass_run(uint32_t pass)
 
 	while (vdp1_sync_busy() && ((_fields - sync_field) < CM_STUCK_FIELDS)) {
 	}
+
+	_record[pass][CM_P_LATE] = vdp1_sync_change_late_get() - late;
 
 	return !vdp1_sync_busy();
 }
@@ -331,15 +334,17 @@ _page_show(uint32_t passes)
 	    (CM_CHANGE == VDP1_SYNC_CHANGE_COMMIT) ? "COMMIT" : "DRAWN (control)", (unsigned long)passes,
 	    (unsigned long)vdp1_sync_change_late_get());
 	dbgio_printf(AT(3, 1) "changes %lu callbacks %lu", (unsigned long)_changes, (unsigned long)_callbacks);
-	dbgio_printf(AT(4, 1) "p    type   sync  com  end  chg");
+	dbgio_printf(AT(4, 1) "p    type   sync  com  end  chg late");
 
 	for (uint32_t p = 0; p < passes; p++) {
 		const volatile uint32_t * const r = _record[p];
 		const uint32_t sync = r[CM_P_SYNC];
 		/* What the program needs on both discs: the change with the commit's layers, or after the draw's end when
-		 * the draw is late, so the later of the two, and one change. The drawn disc is the control: its D1 and D2
-		 * passes change at the end, before the commit, and read NO */
-		const uint32_t expect = (r[CM_P_COMMIT] > r[CM_P_END]) ? r[CM_P_COMMIT] : r[CM_P_END];
+		 * the draw is late, so the later of the two, and one change. A commit asked for in the render callback
+		 * may be too late for the erase of its own blank: a blank more, counted as late (#977). The drawn disc is
+		 * the control: its D1 and D2 passes change at the end, before the commit, and read NO */
+		const uint32_t waited = (_types[p % CM_TYPE_COUNT].ask == CM_ASK_CALLBACK) ? r[CM_P_LATE] : 0;
+		const uint32_t expect = ((r[CM_P_COMMIT] > r[CM_P_END]) ? r[CM_P_COMMIT] : r[CM_P_END]) + waited;
 		const char * const verdict = ((r[CM_P_CHANGE] == expect) && (r[CM_P_CHANGES] == 1)) ? "ok" : "NO";
 
 		dbgio_printf(ROW_AT "%-4lu %-5s %5lu", (unsigned long)(FIRST_ROW + p), (unsigned long)p,
@@ -347,7 +352,7 @@ _page_show(uint32_t passes)
 		_rel_print(sync, r[CM_P_COMMIT]);
 		_rel_print(sync, r[CM_P_END]);
 		_rel_print(sync, r[CM_P_CHANGE]);
-		dbgio_printf(" %s", verdict);
+		dbgio_printf(" %4lu %s", (unsigned long)r[CM_P_LATE], verdict);
 	}
 
 	dbgio_printf(ROW_AT "complete!", (unsigned long)(FIRST_ROW + passes + 1));

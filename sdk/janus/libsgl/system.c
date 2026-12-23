@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.15.0
+ *    Version:      0.15.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -22,6 +22,7 @@
  *                  15-12-2026 (0.13.1: DMA_ScuMemCopy's write step is Janus's, the destination's, #795)
  *                  16-12-2026 (0.14.0: with slIntFunction's function, the INTBACK after it, as SGL does, #835)
  *                  21-12-2026 (0.15.0: each INTBACK fills Smpc_Peripheral and Smpc_Status, #932)
+ *                  22-12-2026 (0.15.1: slDMACopy and DMA_ScuMemCopy purge the cache of what they wrote, #938)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -49,6 +50,7 @@
 
 #include <bios.h>
 #include <cd-block.h>
+#include <cpu/cache.h>
 #include <cpu/dmac.h>
 #include <cpu/job.h>
 #include <cpu/intc.h>
@@ -378,12 +380,14 @@ _sgl_first_clock(uint16_t tv)
  * on after one, with the shadow's write below); VDP2 VRAM cleared; the base state's rotation parameter tables; the
  * cell set in both regions; for the tv argument, SPCTL's high-resolution sprite type (bit 3: 640 or 704 dots,
  * system.md's sweep: 000C, which is m704's list) and the bytes system.md gives for the three other modes it
- * measured; the rotation tables'
- * copy; the shadow to the VDP2; VDP1's command tables 0 to 2, the words system.md says slInitSystem writes, then
- * their corner and centre for the display's size; END; the 32 grey Gouraud tables; color RAM; VDP1's registers.
+ * measured, the rotation tables' screen start by the display's size for the others (FIRST_STATE_VDP2_ROTATION_START,
+ * #677); the rotation tables' copy; the shadow to the VDP2; VDP1's command tables 0 to 2, the words system.md says
+ * slInitSystem writes, then their corner and centre for the display's size; END; the 32 grey Gouraud tables; color
+ * RAM; VDP1's registers.
  * The display's corner and centre are the rule all four measured modes keep (gen_first_state_base.py checks it
- * against system.md), the measured ones' own values; //? the other modes' command tables and VDP2 VRAM bytes are
- * not measured (#255): the rule for the first and the base state for the second. */
+ * against system.md), the measured ones' own values, and so is the rotation tables' screen start, which the other
+ * modes take by the same rule (gen_first_state_base.py checks it too); //? the other modes' command tables and
+ * rotation tables are our choice until measured (#255, #677). */
 static uint32_t
 _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 {
@@ -419,25 +423,31 @@ _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 	}
 
 	switch (tv) {
-	case SGL_TV_320X240:
+	case TV_320x224:
+		break;
+	case TV_320x240:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_320x240, first_state_base_vdp2_vram_320x240_count }
 		};
 		break;
-	case SGL_TV_320X256:
+	case TV_320x256:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_320x256, first_state_base_vdp2_vram_320x256_count }
 		};
 		break;
-	case SGL_TV_704X480:
+	case TV_704x480:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_704x480, first_state_base_vdp2_vram_704x480_count }
 		};
 		break;
 	default:
+		steps[n++] = (first_state_step_t){
+			.kind = FIRST_STATE_VDP2_ROTATION_START,
+			.rotation_start = { first_state_base_vdp2_vram[SGL_ROTATION_BLOCK].address }
+		};
 		break;
 	}
 
@@ -668,6 +678,26 @@ slTVOn(void)
 	vdp2_tvmd_display_set();
 }
 
+/* The SH-2's cache, 4 KB in four ways (SH7604 Hardware Manual 8.1). */
+#define SGL_CACHE_BYTES		(4 * CPU_CACHE_WAY_SIZE)
+
+/* A DMA writes memory and not the cache (SH7604 Hardware Manual 8.5.2, p. 227), so what the cache held of the
+ * destination is old. A put to the VDP1, which purged the whole cache until #938, hid it. //? Whether SGL purges here
+ * isn't measured: it takes nothing from a program that purges itself. A destination given by its cache-through address
+ * is left alone, and one as large as the cache takes the whole purge, which costs less than its lines one by one. */
+static void
+_dma_destination_purge(void *dst, uint32_t size)
+{
+	if (((uintptr_t)dst & CPU_CACHE_THROUGH) != 0) {
+		return;
+	}
+	if (size < SGL_CACHE_BYTES) {
+		cpu_cache_area_purge(dst, size);
+	} else {
+		cpu_cache_purge();
+	}
+}
+
 void
 slDMACopy(void *src, void *dst, uint32_t size)
 {
@@ -678,6 +708,8 @@ slDMACopy(void *src, void *dst, uint32_t size)
 		return;
 	}
 	cpu_dmac_transfer(SGL_DMA_CHANNEL, dst, src, size);
+	/* The copy goes on: a program reads the destination after slDMAWait. */
+	_dma_destination_purge(dst, size);
 }
 
 void
@@ -695,6 +727,7 @@ DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
 	 * measured (system.md gives work RAM-H only): no SGL exception is kept for a value not known. */
 	scu_dma_transfer(SGL_SCU_DMA_LEVEL, dst, src, size);
 	scu_dma_transfer_wait(SGL_SCU_DMA_LEVEL);
+	_dma_destination_purge(dst, size);
 }
 
 bool

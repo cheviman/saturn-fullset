@@ -1,9 +1,9 @@
 /**
  *    Name:         input.c
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     25-11-2026, 22-12-2026 (0.3.0: the list in the program's own storage with no multitap, #919)
  *    Author:       Sebastian Toyos
  */
 
@@ -60,7 +60,17 @@
 #define KEY_FLAG_MAKE   0x08
 #define KEY_FLAG_BREAK  0x01
 
-static input_device_t _devices[INPUT_DEVICES_MAX];
+/* The list of the most the two ports can take. SMPC_PERIPHERAL_NO_MULTITAP() (smpc/peripheral.h) gives the program's
+ * own instead, and then the linker drops this one (#919) */
+static input_device_t _devices_full[INPUT_DEVICES_MAX];
+
+const __weak struct __input_devices_config __input_devices_config = { _devices_full, INPUT_DEVICES_MAX };
+
+_Static_assert(sizeof(input_device_t) == (__INPUT_DEVICE_LONGWORDS * sizeof(uint32_t)),
+	"__INPUT_DEVICE_LONGWORDS is input_device_t's size");
+
+#define _devices ((input_device_t *)__input_devices_config.devices)
+
 static uint8_t _count = 0;
 static input_buttons_t _previous_held[MAX_PORTS][MAX_PERIPHERALS + 1];
 
@@ -238,8 +248,9 @@ static void
 _append_device(input_device_t *device, const smpc_peripheral_t *peripheral, uint8_t port,
 	uint8_t connector, input_buttons_t next_held[MAX_PORTS][MAX_PERIPHERALS + 1])
 {
-	// The parser keeps at most MAX_PERIPHERALS on a port, so both ports fit in INPUT_DEVICES_MAX.
-	assert(_count < INPUT_DEVICES_MAX);
+	// The parser keeps at most MAX_PERIPHERALS on a port, so both ports fit in INPUT_DEVICES_MAX; with no multitap,
+	// one.
+	assert(_count < __input_devices_config.count);
 
 	_decode_device(device, peripheral, port, connector);
 	_edges(device, port, connector, next_held);
@@ -249,7 +260,7 @@ void
 input_init(void)
 {
 	smpc_peripheral_init();
-	memset(_devices, 0, sizeof(_devices));
+	memset(_devices, 0, __input_devices_config.count * sizeof(input_device_t));
 	_count = 0;
 	memset(_previous_held, 0, sizeof(_previous_held));
 }
@@ -287,7 +298,7 @@ input_update(void)
 			const smpc_peripheral_gun_t snapshot = *gun;
 			cpu_intc_mask_set(level);
 
-			assert(_count < INPUT_DEVICES_MAX);
+			assert(_count < __input_devices_config.count);
 			_decode_gun(&_devices[_count], &snapshot, port);
 			_edges(&_devices[_count], port, 0, next_held);
 		} else if (peripheral->connected > 0 && peripheral->capacity == 0) {

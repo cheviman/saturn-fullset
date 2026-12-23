@@ -2,9 +2,9 @@
  *    Name:         jobs.h
  *    Description:  The job system's test disc (#49): its workload, its steps and where it leaves what it measured.
  *                  The one source for main.c and jobs.py, which reads it.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     17-12-2026
+ *    Modified:     22-12-2026 (0.2.0: what the slave does with the master away, #976), 17-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -73,6 +73,29 @@
 #define JOBS_PROBE_BASE		0x50524F00UL	/* "PRO", the rep in the low byte */
 #define JOBS_PROBE_CELL_WORDS	256
 
+// The master away (#976), after the steps: each case posts its jobs in a row, the master then makes no call to the
+// job system for JOBS_AWAY_FIELDS fields, longer than all of them take, and what the slave has run when it comes back
+// is what it was handed at the posts (cpu/job.h): every job only the slave may run, and of those either SH-2 may, what
+// fits in the two the slave holds.
+// A row is a case: its jobs, those of them either SH-2 may run (a bit a job, the first posted in bit 0; the others are
+// only the slave's), and how many are posted first with the slave out of the workers in use, which then wait in the
+// master's table and must still go before the ones posted after them.
+//  - three only the slave's: the frame of #976, where the third stood waiting for the master;
+//  - three of either: the third isn't handed, so the master could still take it;
+//  - three of either and one only the slave's, which doesn't wait behind the third;
+//  - as many only the slave's as the job system holds (CPU_JOBS_MAX): the slave's queue at its longest;
+//  - three only the slave's, two of them posted before the slave was among the workers.
+#define JOBS_AWAY_LIST		{ { 3, 0, 0 }, { 3, 7, 0 }, { 4, 7, 0 }, { 32, 0, 0 }, { 3, 0, 2 } }
+#define JOBS_AWAY_CASES		5
+#define JOBS_AWAY_COLUMNS	3
+// A job spins this long on the FRT of the CPU that runs it, in ticks of phi/8, as Janus starts both: 0.6 ms. The posts
+// of a case take less than one job, so none ends before the last is posted; 32 take 19 ms.
+#define JOBS_AWAY_JOB_TICKS	2000
+// Counted by the V blank from anywhere in a field: two whole ones at least, 33 ms.
+#define JOBS_AWAY_FIELDS	3
+// What the order's bytes hold where no job ran.
+#define JOBS_AWAY_NONE		0xFF
+
 // The ways a step's work is done: by the master alone, by the master and the slave, and by the two and the DSP.
 #define JOBS_WAY_MASTER		0
 #define JOBS_WAY_SLAVE		1
@@ -105,6 +128,11 @@
 //	  JOBS_S_COUNT		the jobs each worker did: JOBS_WAYS rows of master, slave, DSP
 //	  JOBS_S_TICKS		each worker's ticks running jobs (cpu_jobs_perf_get), the same rows; the DSP's are
 //				the master's ticks from its program's start to the master seeing its end
+//	then each case c of the master away at JOBS_W_AWAY + c * JOBS_AWAY_WORDS:
+//	  JOBS_A_RAN		the jobs that had run when the master came back, before it called the job system
+//	  JOBS_A_LAST		what cpu_jobs_done said then of the last job posted, the master's first call: 1 for done
+//	  JOBS_A_ALL		the jobs run once cpu_jobs_wait returned
+//	  JOBS_A_ORDER		the jobs in the order they ran, a byte each, JOBS_AWAY_NONE after the last
 //	JOBS_W_DONE		JOBS_DONE, written last
 #define JOBS_RECORD_OFFSET	0x5E000
 #define JOBS_W_CLOCK		0
@@ -122,7 +150,14 @@
 #define JOBS_S_COUNT		(JOBS_S_WALL + JOBS_WAYS)
 #define JOBS_S_TICKS		(JOBS_S_COUNT + JOBS_WAYS * JOBS_WORKERS)
 #define JOBS_STEP_WORDS		(JOBS_S_TICKS + JOBS_WAYS * JOBS_WORKERS)
-#define JOBS_W_DONE		(JOBS_W_STEP + JOBS_STEPS * JOBS_STEP_WORDS)
+#define JOBS_W_AWAY		(JOBS_W_STEP + JOBS_STEPS * JOBS_STEP_WORDS)
+#define JOBS_A_RAN		0
+#define JOBS_A_LAST		1
+#define JOBS_A_ALL		2
+#define JOBS_A_ORDER		3
+#define JOBS_A_ORDER_WORDS	(JOBS_JOBS / 4)
+#define JOBS_AWAY_WORDS		(JOBS_A_ORDER + JOBS_A_ORDER_WORDS)
+#define JOBS_W_DONE		(JOBS_W_AWAY + JOBS_AWAY_CASES * JOBS_AWAY_WORDS)
 #define JOBS_RECORD_WORDS	(JOBS_W_DONE + 1)
 #define JOBS_DONE		0x4A4F4253UL	/* "JOBS" */
 

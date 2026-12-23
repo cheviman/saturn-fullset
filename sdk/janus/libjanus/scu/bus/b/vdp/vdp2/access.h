@@ -4,9 +4,11 @@
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
  *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
  *                  placement of the normal scroll screens' reads within them, as an option (#616).
- *    Version:      0.2.3
+ *    Version:      0.3.0
  *    Created:      08-12-2026
- *    Modified:     18-12-2026 (0.2.3: an example for every function, #44);
+ *    Modified:     22-12-2026 (0.3.0: the color counts a reduction allows and Table 5.2's hidden screens, which the
+ *                  placement refuses, #673);
+ *                  18-12-2026 (0.2.3: an example for every function, #44);
  *                  08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
  *                  placement's types and calls, vdp2_access.c, #616), 09-12-2026 (0.2.1: the F fill a choice, Sebas's
  *                  ruling, #616), 13-12-2026 (0.2.2: the cycle pattern register cited from its section, 3.3 p. 39; 3.2
@@ -173,7 +175,8 @@ vdp2_access_pnd_reads(uint32_t reduction)
 /// Character (or bit map) pattern reads in a cycle (Table 3.3, p.34): 1, 2, 4, 4 and 8 at x1 by the color count,
 /// and the reduction multiplies them as it does the pattern name reads (16 colors 2 at x1/2 and 4 at x1/4, 256
 /// colors 4 at x1/2). The table has no number for the other reductions of 256 colors and above, which the manual
-/// doesn't allow (5, Reduction Enable Register; Table 5.2, p.130); this gives them the same product, and refusing them is the caller's.
+/// doesn't allow (vdp2_access_reduction_allows); this gives them the same product, and refusing them is the
+/// caller's.
 /// @param chcn The character color count as VDP2_ACCESS_CHCN_*.
 /// @param reduction The reduction shift: 0 for x1, 1 for x1/2, 2 for x1/4.
 /// @return The number of character pattern reads in a cycle at x1, shifted by @p reduction.
@@ -188,6 +191,49 @@ vdp2_access_cpd_reads(uint32_t chcn, uint32_t reduction)
 	static const uint8_t at_x1[VDP2_ACCESS_CHCN_COUNT] = { 1, 2, 4, 4, 8 };
 
 	return (uint32_t)at_x1[chcn % VDP2_ACCESS_CHCN_COUNT] << reduction;
+}
+
+/* -- What a reduction takes -- */
+
+/// The NBG a screen's reduction hides is this many after it: NBG0's is NBG2, NBG1's is NBG3 (Table 5.2, p. 130).
+#define VDP2_ACCESS_HIDDEN_NBG_STEP	2
+
+/// Whether the VDP2 allows a color count at a reduction: up to 1/2 takes 16 or 256 colors, up to 1/4 16 colors, a bit
+/// map's as a cell screen's (ST-058-R2 5.2, Reduction Enable Register, p. 129).
+/// @param chcn The color count as VDP2_ACCESS_CHCN_*.
+/// @param reduction The reduction shift: 0 for x1, 1 for x1/2, 2 for x1/4.
+/// @return True when the manual allows it.
+///
+/// ### Example
+/// @code{.c}
+/// bool allowed = vdp2_access_reduction_allows(VDP2_ACCESS_CHCN_256, VDP2_ACCESS_REDUCTION_QUARTER); // false
+/// @endcode
+static inline bool
+vdp2_access_reduction_allows(uint32_t chcn, uint32_t reduction)
+{
+	return (reduction == VDP2_ACCESS_REDUCTION_NONE) || (chcn == VDP2_ACCESS_CHCN_16) ||
+	    ((reduction == VDP2_ACCESS_REDUCTION_HALF) && (chcn == VDP2_ACCESS_CHCN_256));
+}
+
+/// The screens that can't be displayed because of one screen's reduction, bit n for NBGn (ST-058-R2 Table 5.2,
+/// p. 130): NBG0 up to 1/4, or up to 1/2 at 256 colors, hides NBG2; NBG1 hides NBG3 the same way. NBG2 and NBG3
+/// have no reduction and hide none.
+/// @param nbg The screen reduced, 0 to 3.
+/// @param chcn Its color count as VDP2_ACCESS_CHCN_*.
+/// @param reduction Its reduction shift: 0 for x1, 1 for x1/2, 2 for x1/4.
+/// @return The bit of the screen it hides, or 0.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t hidden = vdp2_access_hidden_nbgs(0, VDP2_ACCESS_CHCN_16, VDP2_ACCESS_REDUCTION_QUARTER); // NBG2
+/// @endcode
+static inline uint32_t
+vdp2_access_hidden_nbgs(uint32_t nbg, uint32_t chcn, uint32_t reduction)
+{
+	const bool takes = (reduction == VDP2_ACCESS_REDUCTION_QUARTER) ||
+	    ((reduction == VDP2_ACCESS_REDUCTION_HALF) && (chcn == VDP2_ACCESS_CHCN_256));
+
+	return ((nbg < VDP2_ACCESS_HIDDEN_NBG_STEP) && takes) ? (1UL << (nbg + VDP2_ACCESS_HIDDEN_NBG_STEP)) : 0;
 }
 
 /// The timings a character pattern read may take after a pattern name read in timing pnd, bit n for Tn (Table 3.4,
@@ -422,7 +468,11 @@ extern void vdp2_access_cycp_write(const vdp2_access_pattern_t *pattern);
 
 /// @brief The cycle patterns for the NBGs of @p screens (bit n for NBGn), placed by the steps above with the
 /// manual's table, each row in its VRAM's first half and the free timings the CPU's, and written in Janus's copy.
-/// @returns false when a VRAM has no pattern, and nothing is written then.
+/// @returns false when a VRAM has no pattern, or when the VDP2 wouldn't show the screens asked as they are set: a
+/// color count their reduction doesn't allow (vdp2_access_reduction_allows), or one of them hidden by another's
+/// (vdp2_access_hidden_nbgs). Nothing is written then.
+//? A reduction set on an NBG0 or NBG1 that isn't asked for doesn't count: whether the VDP2 hides NBG2 or NBG3 for a
+//? screen that is off isn't known.
 /// @param screens Bit n set for each NBGn whose reads are placed.
 ///
 /// ### Example

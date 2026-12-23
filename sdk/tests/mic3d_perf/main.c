@@ -9,9 +9,10 @@
  *                  This program runs two intervals of the same fields, one with mic3d_init() in its middle, and
  *                  prints the ticks each got; sdk/tests/mic3d_perf.py builds it, runs it on the native emulator
  *                  with --sci-out and checks the lines.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *                  03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The control (CMakeLists.txt) is this same program with MIC3D_PERF_CONTROL defined, which calls cpu_perf_init()
@@ -30,7 +31,6 @@
 #define TEST_FIELDS		6
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -41,7 +41,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

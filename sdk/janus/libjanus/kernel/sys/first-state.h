@@ -5,9 +5,11 @@
  *                  resolution, the shadow written to the VDP2, the VDP1's command tables and registers, a program's
  *                  own function), run in the order given; and the data any program can take for it: a base state
  *                  and a cell set
- *    Version:      0.2.2
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     21-12-2026 (0.2.2: what the manual says of color RAM's bytes, #926);
+ *    Modified:     22-12-2026 (0.3.0: the rotation parameter tables' screen start by the display's size,
+ *                  FIRST_STATE_VDP2_ROTATION_START, #677)
+ *                  21-12-2026 (0.2.2: what the manual says of color RAM's bytes, #926);
  *                  18-12-2026 (0.2.1: examples under ### Example, which clangd's hover shows as a title, #867);
  *                  09-12-2026
  *                  14-12-2026 (0.2.0: the TV mode's step may write TVMD at once with the display off, #568)
@@ -118,7 +120,16 @@ typedef enum first_state_kind {
 	FIRST_STATE_VDP1_REGS,
 	/* A function of the program's with its work, run at its place in the order. */
 	/// @brief Calls a program function with its work pointer at this point in the step order.
-	FIRST_STATE_CALL
+	FIRST_STATE_CALL,
+	/* The screen start of both rotation parameter tables that follows the display's size: table A's, at the step's
+	 * address in VDP2 VRAM, and table B's, VDP2_FIELDS_RPT_B_OFFSET (80H) past it (ST-058-R2 chapter 6, Data
+	 * Configuration of the Rotation Parameter Table, p. 153). Of each, a 16-bit write to Xst's integer word, at
+	 * +00H, of 256 - width / 4 and one to Yst's, at +04H, of 256 - height / 4: the display's size as
+	 * FIRST_STATE_TV_MODE gives it (or Janus's start's 320 by 224). The rule is the four modes'
+	 * spec/sgl/system.md measured (gen_first_state_base.py checks it against them); no other bytes of the tables
+	 * change between those modes. */
+	/// @brief Writes both rotation parameter tables' Xst and Yst as the display's size gives them.
+	FIRST_STATE_VDP2_ROTATION_START
 } first_state_kind_t;
 
 /* A block of bytes a FIRST_STATE_BYTES step copies. */
@@ -223,6 +234,12 @@ typedef struct first_state_step {
 
 		/// @brief FIRST_STATE_CALL: a program's callback run at this step's position.
 		callback_t call;
+
+		/// @brief FIRST_STATE_VDP2_ROTATION_START: the rotation parameter tables whose Xst and Yst are written.
+		struct {
+			/// @brief Table A's bus address in VDP2 VRAM; table B is 80H past it.
+			uint32_t address;
+		} rotation_start; ///< FIRST_STATE_VDP2_ROTATION_START: the tables' screen start by the display's size.
 	};
 } first_state_step_t;
 

@@ -4,9 +4,11 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
+ *    Modified:     22-12-2026 (0.10.0: setRotationMapOutside, #857);
+ *                  22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
+ *                  21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
  *                  every map's that has one, #859; the rotation map's point anywhere, #862);
  *                  21-12-2026 (0.8.6: the costs of the calls that draw, #929; 0.8.5: the erase's rows are Janus's
  *                  vdp1_sync_erase_rows_get, 179 on NTSC, #924);
@@ -1529,10 +1531,12 @@ typedef struct TileMap {
  * liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the colours.
  *
  * It can be called anywhere in a frame, a scene's enter too: the maps the frame drew before it stay on, where they
- * were drawn, as the frame's calls say (#374).
+ * were drawn, as the frame's calls say (#374). The screen goes off with the load and comes back with the frame's
+ * endFrame, so the loads of a scene's enter make one dark span, not one each (#920); a program that loads and then
+ * takes long to reach endFrame stays dark meanwhile.
  *
- * Cost: at load, and not before: the screen is off for two fields and as long as it takes to write every loaded
- * map again, and the maps the frame drew before it once more, at their places.
+ * Cost: at load, and not before: two fields and as long as it takes to write every loaded map again, and the maps the
+ * frame drew before it once more, at their places. The screen is off until endFrame.
  *
  * ### Example
  * @code{.c}
@@ -1552,7 +1556,8 @@ extern TileMap loadTileMap(const TileMapAsset *asset);
  *
  * A map loaded before isn't valid any more, nor shown, though this frame drew it before: drawTileMap, setTileMapFront
  * and getTile stop it with an assert, "game2d: a tile map from before unloadTileMaps", even once a new map takes its
- * plane (#385). The VDP2's registers.
+ * plane (#385). The VDP2's registers. With maps loaded, the screen goes off until the frame's endFrame, as with a load
+ * (#920).
  *
  * Cost: up to a field.
  *
@@ -1600,8 +1605,8 @@ extern void setTileMapFront(TileMap map, bool front);
  *
  * The frame's table goes in with its VDP2 registers, in the vertical blank where they are committed (both
  * syncs, setFrameSync), so the lines change with the sprites and never in the middle of a field. The first call
- * for a map places the maps again (the table's VRAM is planned with theirs), with the display off a field, as a load
- * does: call it first where a load would go, then every frame as needed.
+ * for a map places the maps again (the table's VRAM is planned with theirs), with the display off until endFrame, as
+ * a load does (#920): call it first where a load would go, then every frame as needed.
  *
  * Cost: GAME_LINE_SCROLL_LINES words copied, about 2,000 cycles, and as many written into VRAM in the blank.
  * //? The cycles are an estimate (a word a few cycles); cost.py hasn't measured it.
@@ -1793,7 +1798,7 @@ typedef struct RotationMap {
  * placed again in VRAM-B0 and B1, and the last 256 colours of theirs; its tables go at VRAM-B1's end, under
  * libgame2d's. It is behind every tile map, and the sprites over it. It shows in the frames that draw it.
  *
- * Cost: its tiles and map written into VRAM, the display off for two fields, as loadTileMap's.
+ * Cost: its tiles and map written into VRAM and two fields, the display off until endFrame, as loadTileMap's.
  *
  * ### Example
  * @code{.c}
@@ -1806,10 +1811,44 @@ typedef struct RotationMap {
  */
 extern RotationMap loadRotationMap(const TileMapAsset *asset);
 
+/// What the rotation map shows past its sides (setRotationMapOutside, #857).
+typedef enum MapOutside {
+	/// The map again, every way, as a tile map does.
+	MAP_OUTSIDE_REPEAT,
+	/// Nothing: what is behind the map shows.
+	MAP_OUTSIDE_TRANSPARENT
+} MapOutside;
+
+/**
+ * Chooses what the rotation map shows past its sides: the map again (as it is loaded) or nothing (#857).
+ *
+ * It holds until the next call or unloadRotationMap, and it is the frame's: drawRotationMap and drawRotationFloor of
+ * the frame show it, whether they come before or after this call. It is the VDP2's screen-over process (PLSZ RxOVR,
+ * p. 81). Transparent needs a map of 512 x 512 or 2048 x 2048 dots, the two areas the VDP2 can cut at (4.10, p. 115;
+ * an assert stops the others). A smaller picture goes into the middle of such a map, with colour 0 around it.
+ *
+ * With MAP_OUTSIDE_TRANSPARENT the point drawRotationMap and drawRotationFloor take is held within 7,936 dots of the
+ * map's origin, the most the parameter table holds: a map farther than that is off the screen at a scale of 9 or more,
+ * as it would be at the point itself; below that scale, or on a floor's far lines, it shows where that limit puts it.
+ *
+ * Cost: a register, written with the frame's.
+ *
+ * ### Example
+ * @code{.c}
+ * extern RotationMap emblem; // the program's own, loaded before
+ * setRotationMapOutside(emblem, MAP_OUTSIDE_TRANSPARENT);
+ * drawRotationMap(emblem, 256, 256, getFrameCount() * 256, GAME_SCALE_ONE);
+ * @endcode
+ *
+ * @param map The loaded rotation map.
+ * @param outside MAP_OUTSIDE_REPEAT or MAP_OUTSIDE_TRANSPARENT.
+ */
+extern void setRotationMapOutside(RotationMap map, MapOutside outside);
+
 /**
  * Takes the rotation map off the screen and frees it; the tile maps may take VRAM-A again at their next load (#720).
  *
- * Cost: a field, the screen off before its map goes.
+ * Cost: a field, the screen off before its map goes and until the frame's endFrame (#920).
  *
  * ### Example
  * @code{.c}
@@ -1822,9 +1861,10 @@ extern void unloadRotationMap(void);
  * Shows the rotation map turned and scaled, this frame (#720).
  *
  * (x, y): the map's dot shown at the screen's centre, the camera taken, any int: past the map's sides it is taken
- * inside them, as the map repeats across the plane (#862). angle: clockwise on the screen, GAME_TURN a
- * turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn. scale: GAME_SCALE_ONE its size, 512 twice it,
- * 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2, p. 154).
+ * inside them, as the map repeats across the plane (#862), unless setRotationMapOutside made it transparent past them.
+ * angle: clockwise on the screen, GAME_TURN a turn, as drawSpriteRotated's, in the sine table's 1024 steps a turn.
+ * scale: GAME_SCALE_ONE its size, 512 twice it, 3 or more (the VDP2 takes under 128 map dots a screen dot, Figure 6.2,
+ * p. 154).
  * The screen dot (H, V) shows map point R(-angle) (H - 160, V - 112) * 256 / scale + (x, y), rotation_plane.h's
  * formula, its matrix in steps of 2^-10. Written into VRAM in the blank where the frame's registers are committed.
  *
