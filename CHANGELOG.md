@@ -12,7 +12,8 @@ with the last release's and fails on one that isn't.
 
 - **libcodec: a video with its sound played from the disc** (`codec/video_play.h`, #400). `codec_video_play_init()`,
   `codec_video_play_file_open()`, `codec_video_play_start()` and one `codec_video_play_update()` a field; the sound is
-  the clock, and a frame that comes late isn't shown. The sample is `samples/video`. Not yet run on the console.
+  the clock, and a frame that comes late isn't shown. The sample is `samples/video`. On a console's own
+  drive its 20 seconds at 170 KB/s came with no frame late and 96 sectors to spare.
 - **libcodec and `satvideo`: a video codec of our own** (`codec/video.h`, #50), for cutscenes, in 256 colours or
   RGB555, decoded by one SH-2 or both. `saturn_video_file()` makes the file from any video ffmpeg
   reads. `satvideo` asks for 200 KB a second of picture unless told; with 44.1 kHz stereo sound a 2x drive has a margin
@@ -247,7 +248,12 @@ with the last release's and fails on one that isn't.
 
 - **libjanus: a background read no longer costs a frame now and then** (`cd-block/read.h`, #982). The reads' timer
   interrupt is at level 15, as the V blank's, so a tick running as the blank came held its handler past the time VBE is
-  read (#977), and the frame buffer change waited a field. A tick now lets the V-blank-in interrupt in.
+  read (#977), and the frame buffer change waited a field. A tick now lets the V-blank-in interrupt in. And no sector is begun that the DMAC
+  would still be copying at the V blank: on a console that copy held the handler too, and 27 of 81 frames were late.
+  `cd_read_stats_t` has `blank`, the V blanks that found one under way. Not yet confirmed on the console.
+- **libcodec: a file read while a sound or a video plays came back cut on the console's own drive** (#997). The CD block
+  answers some transfers WAIT, and `cd_block_sectors_read()`, `fread()` and `fs_load()` took it for an error; it's asked
+  again now, for 15 s at most. A SAROO never answers it. Not yet confirmed on the console.
 - **The sound driver lost the music when a second sound was streamed over it on a console** (#990). It read a slot's
   position right after it picked the slot, and the console still gave the last one's.
 - **libjanus: on a SAROO, one CD command answered WAIT made the next reads fail** (#991). A SAROO leaves nine commands

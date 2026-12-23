@@ -2252,7 +2252,8 @@ byte, and then the sound that came out, sample for sample, at the gain the manua
 TL (ST-077-R2 p. 72, within 0.2 dB, #17), and ends with `audio_stream: passed`. So must its controls, which pass when
 the check each is for fails for its own reason: a loop from a wrong sample, a read that comes late, a driver that
 doesn't clear what was played, which must be heard repeating an old lap, and a play 6 dB down (TL 0x10), whose gain
-must fail held to TL 0:
+must fail held to TL 0. `wait` puts the console's own drive in, which answers some transfers WAIT, with the reads for the
+program as they were before #997, and `wait_model` the same drive with today's code, which must pass:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2260,6 +2261,8 @@ python3 sdk/tests/audio_stream.py build/sdk --control loop
 python3 sdk/tests/audio_stream.py build/sdk --control late
 python3 sdk/tests/audio_stream.py build/sdk --control noclear
 python3 sdk/tests/audio_stream.py build/sdk --control level
+python3 sdk/tests/audio_stream.py build/sdk --control wait
+python3 sdk/tests/audio_stream.py build/sdk --control wait_model
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
@@ -4122,7 +4125,9 @@ was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). 
 its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
 are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
 returns, never waits, and the V-blank-in interrupt is taken during it, so a tick that runs as the blank comes doesn't
-hold the frame buffer's change back a field (#982). A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
+hold the frame buffer's change back a field (#982). Nor is a sector begun that would still be under way at a V blank:
+the DMAC's copy makes each bus access of the V blank's handler wait. `stats.blank` counts the blanks that found one, 0
+with the DMAC's copy. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
 (#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
 the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
 words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where

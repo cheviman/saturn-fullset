@@ -16342,7 +16342,8 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   the call at lines 2, 100, 200 and 240 (the V blank), for intervals 1 and 3: **0 of 16 lists end** before, 16 of 16 after,
   on saturn-chevoz#329's native and on the round's. Its control writes FBCR as the old setter did and doesn't wait: 0 of
   16. The list outlasts the field, so no result here rests on the change's place, which the native has some 1,200 cycles
-  late (saturn-chevoz#304). `//?` Not run on the console.
+  late (saturn-chevoz#304). `//?` Not run on the console: the disc (0.2.0) hung there at its own wait for line 240, which the
+  console's VCNT never holds with 224 lines on NTSC (224 to about 232, then 489 to 511, #604). 0.2.1 uses line 228.
 - It reuses the variable mode's wait (`_vdp1_change_written_wait`): after the write, the next V-blank-in when the write
   was in the display, then `_vdp1_change_wait`. The call now waits up to a field: 16.7 ms from line 2, 10.5 from line 100,
   4.1 from line 200, 1.6 from the V blank (NTSC, 320 dots, FRT on the native). It worked with the display off too, on the
@@ -16386,7 +16387,7 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   missing and the files' hashes and times unchanged (4,546,516, 4,563,231 and 4,546,528 us for the three reads). The
   master's time a sector (`stats.master`) now holds the V blank's handler where it comes during a tick. `overlay.py` and
   `video_play.py` pass.
-- **//? Not run on the console.** 21-12's run of bg with none missed was the build 715-c646b46, before the DMAC's copy
+- **On the console it wasn't enough**: 27 frames missed of 81 (the entry below). 21-12's run of bg with none missed was the build 715-c646b46, before the DMAC's copy
   (#925) and #977. The native charges the A-bus nothing (cheviman/saturn-chevoz#268), so a tick's commands take longer on
   the console.
 
@@ -16398,4 +16399,36 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   their last picture or show a time a tick apart, music, or are controls.
 - `mic3d_dual_stale --console` fails here and on main alike, with the same hashes: the console's figures it holds are an
   older build's (#601).
-- Left for the console: `cd_read`'s bg (#982) and `vdp1_first_list` (#989), on #439's list.
+- Left for the console: `cd_read`'s bg (#982) and `vdp1_first_list` (#989), on #439's list. Both failed there the same day,
+  each for its own reason: the entry below and #989's.
+
+### No sector is begun that a V blank would find under way (#982, 23-12-2026)
+
+- **On the console** (US Model 2 with a SAROO, `cd_read`'s bg, b14f9bddb) the three files come right, and 27 of the 81
+  frames they are read in take two fields; the 60 with no read, none. The program isn't late: its least free time is 4.9
+  ms a frame. A sector takes 1,181 us, 922 of them the DMAC's transfer, and 286 of the master's.
+- **The cause** (`//?` inferred, to be confirmed by the next run): the DMAC's copy goes on through VBLANK-IN. A word of the CD block's data port
+  holds the bus some 24 cycles, and each bus access of the interrupt's entry and handler waits for one. The handler has
+  1,080 cycles to its look at the counters (`VDP1_VBE_DOTS`), and on the native, with the bus free, uses 871. The native
+  moves a sector as its transfer starts, so nothing there shows it.
+- **Decided:** a sector is begun only if a take of the measured cost, an eighth more and 100 us of guard end before the next
+  VBLANK-IN, or 100 us after it. vdp_sync.c's handler tells the reads where the blank is (`__cd_read_vblank_in()`, weak).
+  Nothing waits with the CPU's copy, which lets the interrupt in between two words, nor where no field is known.
+- **Rejected:** stopping the channel in the handler (after the entry's 15 pushes, too late); the CPU's copy near the blank
+  (a millisecond of the program's).
+- **Measured** (chevoz 29c9953e, BIOS 1.01a (U), Windows): `stats.blank` counts the V blanks with a take under way. With
+  the rule off, 4 in bg and 6 in work; with it, 0 in both, no frame missed, and the reads in the same 4,546,517 us.
+
+### A file read while a sound plays asks a WAIT again (#997, 23-12-2026)
+
+- **On the console's own drive** (US Model 2, a CD-R of `audio_stream`'s disc two, 2ca0e28f0): `failed 452`,
+  `cd_block_sectors_read()` of 1 MB returned an error, and the hashes of that read and of `fread()`'s aren't the file's.
+  Twelve single sectors came right, and neither sound ran out. Through a SAROO the same disc passes.
+- **The cause:** the console's block answers some Get Then Delete Sector Data with WAIT and doesn't carry them out (#821).
+  `_sectors_read()` (`libcodec/drive.c`), those reads' while a sound plays, returned it as an error. The streams' own
+  sectors and `cd-block_init.c`'s already asked again. It asks again now, and gives up on a sector after 15 s.
+- **Reproduced:** `audio_stream.py --control wait` answers one 0x63 in seven with WAIT (`//?` the rate is ours) on the code
+  as it was, and the disc fails at the same line, 452; `--control wait_model`, with today's, passes.
+- **The same day's other CD-Rs** on that drive: `music_voice` played 3 loops and 8 voices with no underrun, and
+  the video of 170 KB/s with 44.1 kHz stereo (#400) its 300 frames twice, none late, with 96 sectors at the least ahead (110
+  on the native).
