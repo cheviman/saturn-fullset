@@ -2681,6 +2681,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   devices) and tga samples are written on the layer and their frames pass. `sdk/tests/vdp2`: 27 checks, the six
   new ones failing against Janus before.
 
+- **A tile that scrolls in is named from what the plane fixes** (22-12-2026, #944). `_window_write` works out the
+  colour count's palette bits, the first character and the step once (`pattern_name-internal.h`, which
+  `pattern_name_word` is too, so the rules are written once), runs one copy of the loop for one-word names and one for
+  two, and keeps the word of the tile before while the entry is the same. **Measured** (game2d's `cost.py`, native,
+  the same emulator): "drawTileMap, a column of tiles in" 10,965 to 6,741 cycles for 64 tiles, `drawTileMap` without
+  it 789 to 797. **The names** are `sdk/tests/planes/names.py`'s: random maps in every format (16, 256, 2048 and
+  32,768 colours, 8x8 and 16x16, one and two words), 15 pages a format along a path of moves, jumps and whole periods,
+  worked out from the maps and `planes_rules` alone; the disc passes on the code before and after and leaves the same
+  VRAM byte for byte, and a copy with the flip bits swapped fails on the 16 formats. 16,770,000 colours in cells has no
+  cycle pattern, so the layer refuses it.
+
 - **A cue's FILE is read from its path relative to the cue** (23-11-2026, #178). Native only. `filesOfCue`
   dropped every name's folder and the headless looked the base name up in the cue's folder, as htmlsaturn's
   `cd.js` does with the flat list of files a browser hands it; a cue that names its tracks in a folder beside it
@@ -6559,6 +6570,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before and still does. The scripts' controls name their failure: an asserting control and one that doesn't
     boot passed `features.py` before, and an emulator that wrote nothing passed `features.py` and `limits.py` on
     the last run's files; each output is deleted before its run now.
+  - **A load leaves the display off until its frame is shown** (#920, 22-12-2026). Each placement turned the display
+    off, synced, wrote and turned it on again, so a scene's enter with several loads blinked: the frame before showed
+    between them, without the maps it had lost. Chosen over a call that groups the placements, which every program
+    would have to make: every load and unload of maps turns the display off and `endFrame` turns it on
+    (`__game2d_display_hold`, `game2d-internal.h`), with no new public name, at the price of a program that loads and
+    then takes long to reach `endFrame` staying dark meanwhile. In `FRAME_SYNC_FIELD` it comes on with the first
+    `endFrame` too: the frame shown in the first lit field already is the new one (measured with a frame number drawn
+    in each, so no extra field is waited). **Measured** (native, `--frame-hashes`, EMBER TIDE's START at field 1100):
+    before, 6 dark spans of 15 fields in all between fields of the old title without its emblem (1105-1126), the
+    field before the first already without it; after, one span of 23 fields (1104-1126), and the stage in at the same
+    field 1127. `ember_tide.py` now asks for one dark span from START. `features.py`, `sync.py`, `lines.py`,
+    `mosaic.py`, `effects.py`, `rotmap.py`, `blend.py`, `save_game.py` and `meter.py` pass. `//?` The console hasn't
+    run it: EMBER TIDE's START there is what #920 saw flicker.
+  - **A rotation map transparent past its sides is a setter, for the two sides the VDP2 cuts at** (#857,
+    22-12-2026). `setRotationMapOutside` rather than an argument, so a program that exists builds and draws as before.
+    The VDP2 cuts at its display area, 4 x 4 planes of one page (2048 x 2048), or at 512 x 512 from the origin (RxOVR
+    11B, 4.10, p. 115): a map of another side would show its repeats inside, so it stops the program; those sides
+    would need the planes outside the map pointed at a blank page, which nobody has asked for. A transparent map
+    keeps its point instead of taking it inside itself (#862), held within 7,936 dots, the most the table's shift
+    holds (Figure 6.2, p. 154). **Measured** (native): `rotmap.py` 16 of 16, its repeating control caught on 29,189
+    back dots, and the nine discs there before write the same frames byte for byte. `//?` p. 81 gives RxOVR 11B's
+    area as 0 <= X <= 512 and p. 115 as X < 512: the native shows the dot at 512, `rotmap.py` judges neither, and the
+    console hasn't run `game2d_rotmap_out`.
   - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
     length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
     slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,
@@ -11587,6 +11621,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   0.1.1, and the two run alone (`--only`, 219 s) give the base's lines: same states, scroll.c calls it. The other
   candidates and the control are the base's line for line, and the change reaches nothing else, so the whole list isn't
   run again.
+
+### The placement refuses what the VDP2 wouldn't show; libsgl keeps placing it (#673, 22-12-2026)
+
+`vdp2_access_place` returns false, writing nothing, for a color count a screen's reduction doesn't allow (up to 1/2:
+16 or 256 colors; up to 1/4: 16; ST-058-R2 p. 129) and for a screen another's reduction hides (Table 5.2, p. 130:
+NBG0 up to 1/4, or up to 1/2 at 256 colors, hides NBG2; NBG1 NBG3). Refusing, not leaving the hidden screen's reads
+out: a placement that silently drops a screen asked for would answer "placed" for a screen that doesn't show.
+`access.h` gives both rules as functions of values (`vdp2_access_reduction_allows`, `vdp2_access_hidden_nbgs`). The
+steps (`vdp2_access_row_place` and the rest) don't check: libsgl places through them, as SGL places those screens, so
+it needs no exception. A reduction set on an NBG0 or NBG1 that isn't placed doesn't count (`//?`: whether the VDP2
+hides a screen for one that is off isn't known). **Measured** (`access_place.py`, host): of 3239 cases, the 3228 of
+slScrAutoDisp's records and 11 by hand, 585 are refused by a reduction; records only, 1936 were placed before. Its two
+new controls (Table 5.2 left out; p. 129's left out) place what must be refused.
 
 ### A program's first state is Janus's first_state_set and its description; slInitSystem is one with SGL's (#584, #484, 09-12-2026)
 

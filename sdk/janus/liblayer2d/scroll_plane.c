@@ -5,9 +5,10 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.7
+ *    Version:      0.1.8
  *    Created:      23-11-2026
- *    Modified:     21-12-2026 (0.1.7: a jump of whole periods of the map in its page writes nothing, #861)
+ *    Modified:     22-12-2026 (0.1.8: the streaming's pattern names from what the plane fixes, #944)
+ *                  21-12-2026 (0.1.7: a jump of whole periods of the map in its page writes nothing, #861)
  *                  21-12-2026 (0.1.6: the tiles that enter and the lines' table without a division or a test each,
  *                  #929)
  *                  14-12-2026 (0.1.5: the colour RAM modes by vdp2/cram.h's names, #760)
@@ -28,7 +29,7 @@
 #include <vdp2/map.h>
 #include <vdp2/vram.h>
 
-#include "pattern_name.h"
+#include "pattern_name-internal.h"
 #include "scroll_plane.h"
 
 // fix16_t is 16.16 (gamemath/fix16.h): one dot.
@@ -226,15 +227,6 @@ _chars_share(const plane_t *plane, uint32_t first_char, uint32_t tile_chars)
 	return pattern_name_chars_share(plane->big, plane->tile_count, first_char, tile_chars);
 }
 
-static uint32_t
-_pattern_name(const plane_state_t *state, plane_cell_t cell)
-{
-	const plane_t * const plane = state->plane;
-
-	return pattern_name_word(plane->colours, plane->big, state->two_words, state->first_char, state->tile_chars,
-	    cell);
-}
-
 // #861. What is left of a jump of `jump` tiles, across or down, once the window has moved by whole periods. A map
 // tile is at page tile (tile mod page side) and shows map entry (tile mod map side), so a window moved by a multiple
 // of both sides holds the same entries: nothing is written for it. The period is their least common multiple; the
@@ -250,44 +242,74 @@ _jump_rest(int32_t jump, int32_t map_side, int32_t page_side)
 	return _mod(jump + (period / 2), period) - (period / 2);
 }
 
-// Writes map tiles [x0, x0 + w) x [y0, y0 + h) into the page, each at its page tile.
+// Writes map tiles [x0, x0 + w) x [y0, y0 + h) into the page, each at its page tile, their names in one word or two
+// (two_words is a constant in each of the two copies the compiler makes). What the plane fixes in a name is worked out
+// once before the loops (pattern_name_fix), and the name of the entry before is kept while the entry is the same, as a
+// sky's or a floor's are (#944). The map's remainder is divided out for the first tile and row alone and goes round
+// with them after: two divisions a tile were most of what one cost (#929). The page's tiles a side are 32 or 64, so
+// its remainders are masks, a negative tile's too.
+static inline void __always_inline
+_window_names(const plane_state_t *state, const pattern_name_fixed_t *fixed, bool two_words, int32_t x0, int32_t y0,
+    int32_t w, int32_t h)
+{
+	const plane_t * const plane = state->plane;
+	const uint32_t map_width = plane->map_width;
+	const uint32_t map_height = plane->map_height;
+	const uint32_t page_width = (uint32_t)state->page_tiles;
+	const uint32_t page_mask = page_width - 1;
+	// The page's entries, a power of two: a row further is a page_width further, round.
+	const uint32_t page_last = page_width * page_width - 1;
+	const uint32_t map_first = (uint32_t)_mod(x0, (int32_t)map_width);
+	uint32_t map_y = (uint32_t)_mod(y0, (int32_t)map_height);
+	const plane_cell_t *row = &plane->map[map_y * map_width];
+	uint32_t page_row = ((uint32_t)y0 & page_mask) * page_width;
+	volatile uint32_t * const page2 = (volatile uint32_t *)VDP2_VRAM_ADDR(0, state->pn_vram);
+	volatile uint16_t * const page1 = (volatile uint16_t *)VDP2_VRAM_ADDR(0, state->pn_vram);
+	plane_cell_t kept = row[map_first];
+	uint32_t word = two_words ? pattern_name_two(fixed, kept) : pattern_name_one(fixed, kept);
+
+	for (int32_t y = 0; y < h; y++) {
+		uint32_t map_x = map_first;
+		uint32_t page_x = (uint32_t)x0 & page_mask;
+
+		for (int32_t x = 0; x < w; x++) {
+			const plane_cell_t cell = row[map_x];
+
+			if (cell != kept) {
+				kept = cell;
+				word = two_words ? pattern_name_two(fixed, cell) : pattern_name_one(fixed, cell);
+			}
+			if (two_words) {
+				page2[page_row + page_x] = word;
+			} else {
+				page1[page_row + page_x] = (uint16_t)word;
+			}
+			if (++map_x == map_width) {
+				map_x = 0;
+			}
+			page_x = (page_x + 1) & page_mask;
+		}
+		row += map_width;
+		if (++map_y == map_height) {
+			map_y = 0;
+			row = plane->map;
+		}
+		page_row = (page_row + page_width) & page_last;
+	}
+}
+
+// _window_names for a plane: w and h are above 0.
 static void
 _window_write(const plane_state_t *state, int32_t x0, int32_t y0, int32_t w, int32_t h)
 {
 	const plane_t * const plane = state->plane;
-	const int32_t map_width = plane->map_width;
-	const int32_t map_height = plane->map_height;
-	// The page's tiles a side, 32 or 64, so its remainder is a mask, a negative tile's too.
-	const uint32_t page_width = (uint32_t)state->page_tiles;
-	const uint32_t page_mask = page_width - 1;
-	// The map's remainder is divided out for the first tile and row alone, and goes round with them after: two
-	// divisions a tile were most of what one cost (#929).
-	const int32_t map_first = _mod(x0, map_width);
-	int32_t map_y = _mod(y0, map_height);
+	const pattern_name_fixed_t fixed = pattern_name_fix(plane->colours, plane->big, state->first_char,
+	    state->tile_chars);
 
-	for (int32_t y = y0; y < (y0 + h); y++) {
-		const plane_cell_t * const row = &plane->map[(uint32_t)map_y * (uint32_t)map_width];
-		const uint32_t page_row = ((uint32_t)y & page_mask) * page_width;
-		int32_t map_x = map_first;
-
-		if (++map_y == map_height) {
-			map_y = 0;
-		}
-
-		for (int32_t x = x0; x < (x0 + w); x++) {
-			const uint32_t word = _pattern_name(state, row[map_x]);
-			const uint32_t at = page_row + ((uint32_t)x & page_mask);
-
-			if (++map_x == map_width) {
-				map_x = 0;
-			}
-
-			if (state->two_words) {
-				((volatile uint32_t *)VDP2_VRAM_ADDR(0, state->pn_vram))[at] = word;
-			} else {
-				((volatile uint16_t *)VDP2_VRAM_ADDR(0, state->pn_vram))[at] = (uint16_t)word;
-			}
-		}
+	if (state->two_words) {
+		_window_names(state, &fixed, true, x0, y0, w, h);
+	} else {
+		_window_names(state, &fixed, false, x0, y0, w, h);
 	}
 }
 

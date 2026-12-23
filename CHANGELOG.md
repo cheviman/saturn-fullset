@@ -89,6 +89,10 @@ with the last release's and fails on one that isn't.
   the WAV's own), and a sample that plays once loses its silent end (`--silence`, -60 dB). A line for each sample says its
   rate in and out, the loss and the bytes before and after. `saturn_add_asset` passes them as `RATE`, `LOSS`, `SILENCE`
   and `LOOP`. Without them the output is what it was. With `--rate`, `pcm` also takes a WAV above 44.1 kHz.
+- **libgame2d: the rotation map transparent past its sides** (#857). `setRotationMapOutside(map,
+  MAP_OUTSIDE_TRANSPARENT)` shows nothing past a map of 512 x 512 or 2048 x 2048 dots, so a turned picture doesn't show
+  its repeats at the screen's corners; without it a map repeats, as before. liblayer2d's `rotation_over_set()` changes
+  the same register after `rotation_layer_set`.
 
 ### Changed
 
@@ -149,6 +153,8 @@ with the last release's and fails on one that isn't.
   digits, a character of a font's first run is found with one look, and `drawText`, `drawRectangle`, `drawCircle`,
   `drawSprite` and `drawTileMap` take a quarter to seven tenths of what they took. `clearBackgroundGradient` and a
   rotation floor work out their lines when they change, not each frame. The frames are the same.
+- **liblayer2d: a tile that scrolls into a plane takes about 93 cycles, it took 159** (#944). A column of 64 tiles
+  that comes in takes `drawTileMap` 6,741 cycles, it took 10,965. The names in VRAM are the same.
 - **liblayer2d: `sprite_turn_fine_dots()`** (#929). A turned sprite's corners in whole dots, in 32 bits, for the turns
   that fit them.
 - **libjanus: gamemath in fewer cycles, the same bits** (#927). `fix16_sqrt` 279 cycles to 99, `fix16_vec3_normalize`
@@ -182,6 +188,10 @@ with the last release's and fails on one that isn't.
   most, and a third with `.where = CPU_JOB_SLAVE` waited for the master's next `cpu_jobs_*` call with the slave idle. A
   job the master may run too still goes to the slave only while it holds fewer than two, so one posted later for the
   slave alone can run before it.
+- **libjanus: `vdp2_access_place` refuses what the VDP2 wouldn't show** (#673). It returns false, writing nothing,
+  for a color count a screen's reduction doesn't allow (ST-058-R2 p. 129) and for NBG2 or NBG3 when NBG0's or
+  NBG1's reduction hides it (Table 5.2, p. 130); before, it placed them. `vdp2_access_reduction_allows()` and
+  `vdp2_access_hidden_nbgs()` give the rules.
 
 ### Fixed
 
@@ -190,6 +200,9 @@ with the last release's and fails on one that isn't.
   lines in, and the console looks for it at about 0.75. It is asked for first now, and with `VDP1_SYNC_CHANGE_COMMIT` in
   the display, before the blank starts. A handler held so long that the erase would miss leaves the change for the next
   blank, and `vdp1_sync_change_late_get()` counts it, in either option.
+- **libgame2d: a scene change that loads maps goes dark once** (#920). Each load turned the screen off and on again,
+  and the old frame showed between them. Now `loadTileMap`, `loadRotationMap`, `unloadTileMaps`, `unloadRotationMap`
+  and the first `setTileMapLineScroll` leave the screen off until the frame's `endFrame` shows it.
 - **libjanus: `cd_block_sector_read()` no longer waits forever for a sector** (#975). With an audio CD in the drive
   `fopen()` hung there; the read now ends in `CD_BLOCK_ERROR_TIMEOUT`, as the reads of several sectors do.
 - **libmic3d: a twisted face cut by the near and guard planes no longer writes past its corners** (#962). A face whose

@@ -6,9 +6,10 @@
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
  *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
  *                  a screen can't take stops with an assert naming it.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      24-11-2026
- *    Modified:     18-12-2026 (0.2.2: an example for every function, #44);
+ *    Modified:     22-12-2026 (0.2.3: rotation_over_set, #857);
+ *                  18-12-2026 (0.2.2: an example for every function, #44);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
  *    Author:       Sebastian Toyos
@@ -170,7 +171,9 @@ typedef enum rotation_over {
 	ROTATION_OVER_PATTERN = 1,
 	/// Transparent.
 	ROTATION_OVER_CLEAR = 2,
-	/// The display area is 0 <= X < 512, 0 <= Y < 512, whatever the plane size; transparent outside.
+	/// The display area is 0 <= X < 512, 0 <= Y < 512, whatever the plane size; transparent outside (4.10, p. 115).
+	//? The register's description (p. 81) says 0 <= X <= 512, and the native follows it: whether the console shows
+	//? the dot at 512 isn't measured.
 	ROTATION_OVER_CLEAR_512 = 3
 } rotation_over_t;
 
@@ -452,6 +455,21 @@ extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, 
 /// rotation_reread_set(ROTATION_PARAM_A, true, true, false);
 /// @endcode
 extern void rotation_reread_set(rotation_param_t param, bool xst, bool yst, bool kast);
+
+/// Changes the parameter's screen-over process after rotation_layer_set, which set the image's (PLSZ RxOVR, p. 81;
+/// section 4.10, p. 115). It goes into Janus's register shadow, with the program's next commit. Not
+/// ROTATION_OVER_PATTERN: its pattern name is the load's (rotation_image_t's over_cell).
+///
+/// @param param Which rotation parameter (A or B) to change.
+/// @param over ROTATION_OVER_REPEAT, ROTATION_OVER_CLEAR or ROTATION_OVER_CLEAR_512.
+///
+/// ### Example
+/// @code{.c}
+/// // A map of one 512 x 512 page, alone on the screen: transparent past its sides.
+/// rotation_over_set(ROTATION_PARAM_A, ROTATION_OVER_CLEAR_512);
+/// vdp2_sync();
+/// @endcode
+extern void rotation_over_set(rotation_param_t param, rotation_over_t over);
 
 /// Writes the parameter's screen start (Xst, Yst: 0 for a view or a floor, rotation_plane.h's formula) into its
 /// table now, the CPU's write: from an interrupt between lines, for the lines that read it again.

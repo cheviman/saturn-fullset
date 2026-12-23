@@ -2,9 +2,10 @@
  *    Name:         game2d-internal.h
  *    Description:  What libgame2d's files share (#46): the camera, the frame's hook, how the layer divides colour
  *                  RAM and the priorities, and the loads to VDP1 VRAM. Not installed.
- *    Version:      0.6.1
+ *    Version:      0.7.0
  *    Created:      30-11-2026
  *    Modified:     12-12-2026 (#720: the rotation map; #721: half-transparent sprites; #718: windows, blend, the back gradient and their VRAM; #717: the tables written with the registers; #716: the frame sync)
+ *                  22-12-2026 (0.7.0: a load keeps the display off until its frame is shown, #920)
  *                  14-12-2026 (0.6.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
@@ -75,6 +76,8 @@ typedef struct game2d_state {
 	FrameSync sync;
 	// The sprite type in force (initGame), for a palette sprite's colour word.
 	sprite_format_t format;
+	// A load or unload of maps turned the display off (__game2d_display_hold): the next endFrame turns it on (#920).
+	bool display_held;
 	// A 256-colour sprite palette is on dbgio's colours (CRAM_DBGIO_FIRST): sprite.c's, for endFrame's check.
 	bool dbgio_colors;
 	// Called by endFrame before the frame closes, once a tile map was loaded: tile_map.c sets it, so a program
@@ -133,6 +136,10 @@ extern game2d_state_t __game2d;
 // A load placed the VDP2's screens again (their registers committed now): FRAME_SYNC_FIELD's next endFrame commits the
 // registers as they are, not its copy of the frame before's (frame.c, #716).
 extern void __game2d_regs_fresh(void);
+// Turns the display off and leaves it off until the next endFrame shows the frame, so a scene that places several maps
+// has one dark span, not one a placement (#920). The registers are committed when it returns. The callers write VRAM with the display off, which the CPU reaches in any bank (ST-058-R2 p. 35),
+// and commit their registers with a vdp2_sync of their own.
+extern void __game2d_display_hold(void);
 
 // Text's part of initGame: the built-in font, put in VDP1 VRAM.
 extern void __game2d_text_init(void);
