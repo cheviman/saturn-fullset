@@ -70,7 +70,6 @@
 // The SCSP plays a slot at 44.1 kHz times 2^OCT times (1024 + FNS) / 1024, with OCT from -8 to 7 (ST-077-R2 p. 73).
 #define SCSP_RATE		44100
 #define RATE_MIN		((SCSP_RATE + 255) / 256)
-#define FNS_ONE			1024
 #define PAN_MAX			31
 #define SLOT_COUNT		32
 
@@ -203,27 +202,6 @@ _sector_next(const sound_t *s, uint32_t sector)
 		return sector + 1;
 	}
 	return s->loop ? _frame_offset(&s->file.info, s->loop_frame) / SECTOR_SIZE : DRIVE_SECTOR_NONE;
-}
-
-// The OCT and FNS that play rate at its own speed, FNS rounded half up, 1024 being the next octave's 0 (ST-077-R2 p.
-// 73-74): as satasset works them out (tools/asset/pcm.c).
-static void
-_pitch(uint32_t rate, scsp_sound_play_t *play)
-{
-	int32_t oct = 0;
-
-	for (; rate < SCSP_RATE; rate *= 2) {
-		oct--;
-	}
-
-	uint32_t fns = (FNS_ONE * (rate - SCSP_RATE) * 2 + SCSP_RATE) / (2 * SCSP_RATE);
-
-	if (fns == FNS_ONE) {
-		fns = 0;
-		oct++;
-	}
-	play->oct = (int8_t)oct;
-	play->fns = (uint16_t)fns;
 }
 
 // ---------- The drive's client ----------
@@ -574,7 +552,7 @@ codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const c
 
 	s->file = *file;
 	s->play = (scsp_sound_play_t) { .level = play->level, .pan = play->pan };
-	_pitch(file->info.rate, &s->play);
+	__qoa_feed_pitch(file->info.rate, &s->play);
 	s->loop = play->loop;
 	s->frames = _frames(&file->info);
 	s->sectors = (_file_size(&file->info) + SECTOR_MASK) / SECTOR_SIZE;

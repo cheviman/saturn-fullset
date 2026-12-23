@@ -16,6 +16,10 @@
 
 #define CHANNELS_MAX		SCSP_SOUND_FEED_CHANNELS_MAX
 
+// The SCSP plays a slot at 44.1 kHz times 2^OCT times (1024 + FNS) / 1024, with OCT from -8 to 7 (ST-077-R2 p. 73).
+#define SCSP_RATE		44100
+#define FNS_ONE			1024
+
 // The slices of each channel decoded between two looks for a command's answer, while the master decodes: 160 samples
 // of each channel, 0.75 ms for stereo (2.35 us a sample, #50), twice the native's answer time (0.38 ms).
 #define ANSWER_SLICES		8
@@ -79,7 +83,10 @@ _piece_write(qoa_feed_t *decoder)
 		&piece->samples[piece->slices * CODEC_QOA_SLICE_SAMPLES + decoder->done]
 	};
 
-	decoder->done += scsp_sound_feed_write(decoder->feed, samples, left);
+	const uint32_t written = scsp_sound_feed_write(decoder->feed, samples, left);
+
+	decoder->done += written;
+	decoder->written += written;
 	return decoder->done == piece->count;
 }
 
@@ -107,6 +114,7 @@ __qoa_feed_reset(qoa_feed_t *decoder)
 	decoder->skip = 0;
 	decoder->done = 0;
 	decoder->job = CPU_JOB_NONE;
+	decoder->written = 0;
 	decoder->piece->count = 0;
 }
 
@@ -181,6 +189,27 @@ __qoa_feed_wait(qoa_feed_t *decoder)
 		cpu_jobs_job_wait(decoder->job);
 		decoder->job = CPU_JOB_NONE;
 	}
+}
+
+// FNS rounded half up, 1024 being the next octave's 0 (ST-077-R2 p. 73-74): as satasset works them out
+// (tools/asset/pcm.c).
+void
+__qoa_feed_pitch(uint32_t rate, scsp_sound_play_t *play)
+{
+	int32_t oct = 0;
+
+	for (; rate < SCSP_RATE; rate *= 2) {
+		oct--;
+	}
+
+	uint32_t fns = (FNS_ONE * (rate - SCSP_RATE) * 2 + SCSP_RATE) / (2 * SCSP_RATE);
+
+	if (fns == FNS_ONE) {
+		fns = 0;
+		oct++;
+	}
+	play->oct = (int8_t)oct;
+	play->fns = (uint16_t)fns;
 }
 
 uint32_t

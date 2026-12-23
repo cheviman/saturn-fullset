@@ -60,6 +60,8 @@ typedef struct qoa_feed {
 	uint32_t skip;
 	uint32_t done;
 	cpu_job_id_t job;
+	// The samples of each channel written into the feed since the reset.
+	uint32_t written;
 } qoa_feed_t;
 
 // Nothing open, decoded or given out. The job of before must have been waited for (__qoa_feed_wait()).
@@ -79,5 +81,8 @@ void __qoa_feed_wait(qoa_feed_t *decoder);
 // The slices of each channel to decode in a call: what a sound at rate plays between two of updates calls a second,
 // or twice that with more.
 uint32_t __qoa_feed_slices(uint32_t rate, uint32_t updates, bool more);
+
+// The OCT and FNS that play rate at its own speed, into play.
+void __qoa_feed_pitch(uint32_t rate, scsp_sound_play_t *play);
 
 #endif /* _JANUS_CODEC_QOA_FEED_H_ */
