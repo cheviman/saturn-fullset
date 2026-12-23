@@ -3,15 +3,15 @@
 Name:         sgl_field.py
 Description:  A field's length in the modes slInitSystem leaves (#269), on the native emulator: builds
               sdk/tests/sgl_field, runs its three discs and checks the samples and the cycles each one counts
-Version:      0.1.0
+Version:      0.2.0
 Created:      23-12-2026
-Modified:     23-12-2026
+Modified:     23-12-2026 (0.2.0: the console's figures, 262.5 lines a field in TV_704x480)
 Author:       Sebastian Toyos
 
-The discs are for the console, which shows the same figures. What is checked here: the 224 and 704 discs count the
-samples of 300 fields sgl_system.py takes from the native's --audio (221,141), within WINDOW, and the cycles a field
-that sdk/tests/field_length measured on the console for each family (#197). The control, 352 dots on the 320 family's
-clock, must read 1820 / 1708 of the samples.
+What is checked is the console's answer (a US Model 2 with the SAROO, 23-12-2026, a photo of each disc), within WINDOW:
+263 lines a field in TV_320x224 and 262.5 in TV_704x480, which is interlaced. The native gives 263 there too: a known
+fault, cheviman/saturn-chevoz#334, told apart from any other answer. The control, 352 dots on the 320 family's clock,
+must read 1820 / 1708 of the samples; it ran on the native only.
 
     py sdk/tests/sgl_field.py <repository's build of the sdk> [--keep <folder>] [the emulator's options]
 """
@@ -29,8 +29,12 @@ FRAMES = 1800
 LINE_START = "sgl_field "
 LINE = re.compile(r"^sgl_field (\w+) samples=(\d+) cycles=(\d+) requests=(\d+)$")
 
-SAMPLES = 221141
+# The console's: 263 lines of 1708 cycles, and 262.5 of 1820
+SAMPLES = 221135
 CYCLES_320 = 449204
+SAMPLES_INTERLACED = 220715
+CYCLES_INTERLACED = 477750
+# 263 lines of 1820 cycles (sdk/tests/field_length, #197)
 CYCLES_352 = 478660
 # 0.05 %: the timer's requests and the V-blanks are each seen within a pass of the loop
 WINDOW = 0.0005
@@ -38,9 +42,15 @@ WINDOW = 0.0005
 # Disc: the samples and the cycles it must read
 DISCS = {
 	"224": (SAMPLES, CYCLES_320),
-	"704": (SAMPLES, CYCLES_352),
+	"704": (SAMPLES_INTERLACED, CYCLES_INTERLACED),
 	"control": (SAMPLES * CYCLES_352 / CYCLES_320, CYCLES_352),
 }
+# Disc: what a known fault of the native reads instead, and its issue
+KNOWN = {"704": ((SAMPLES, CYCLES_352), "cheviman/saturn-chevoz#334")}
+
+
+def near(values, wanted):
+	return all(abs(value - want) <= want * WINDOW for value, want in zip(values, wanted))
 
 
 def main():
@@ -84,9 +94,15 @@ def main():
 			failed += 1
 			continue
 		values = (int(got[0].group(2)), int(got[0].group(3)))
-		ok = all(abs(value - want) <= want * WINDOW for value, want in zip(values, wanted))
-		failed += not ok
-		print(f"{'ok  ' if ok else 'FAIL'} {name}: {values[0]} samples in 300 fields ({wanted[0]:.0f} wanted), "
+		known, issue = KNOWN.get(name, (None, None))
+		if near(values, wanted):
+			verdict = "ok   "
+		elif known is not None and near(values, known):
+			verdict = f"known ({issue}) "
+		else:
+			verdict = "FAIL "
+			failed += 1
+		print(f"{verdict}{name}: {values[0]} samples in 300 fields ({wanted[0]:.0f} wanted), "
 			f"{values[1]} cycles a field ({wanted[1]} wanted)")
 	print("sgl_field: " + (f"{failed} failed" if failed else "passed"))
 	return 1 if failed else 0

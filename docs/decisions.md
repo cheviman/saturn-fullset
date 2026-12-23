@@ -16399,3 +16399,16 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
 - `mic3d_dual_stale --console` fails here and on main alike, with the same hashes: the console's figures it holds are an
   older build's (#601).
 - Left for the console: `cd_read`'s bg (#982) and `vdp1_first_list` (#989), on #439's list.
+
+### On the console an interlaced field is 262.5 lines, and the pads bring a reading every field (#269, #423, 23-12-2026)
+
+- **Console** (US Model 2, SAROO, a photo of each disc; `sgl_field` and `pad_rate` of 48e79665a). `TV_320x224`: 449,204
+  cycles a field and 221,135 samples in 300 fields, the 263 lines `field_length` had measured. `TV_704x480`: 477,750
+  cycles, 262.5 x 1820, and 220,715 samples, 221,135 x 262.5 / 263. So slInitSystem leaves the 352 family on its own
+  clock there: on the 320 family's the samples would be about 235,600.
+- **The native gives 263 lines interlaced too** (478,660 and 221,140): cheviman/saturn-chevoz#334. `sgl_field.py` wants the
+  console's figures and names that fault. `sgl_system.py` still expects m704's samples to equal m224's, which is the
+  native's fault and not the console's answer: it changes with that issue. `//?` Which field is the short one,
+  single-density interlace and PAL aren't measured.
+- **The pads:** 600 readings in 600 fields at one field a frame, as on the native.
+- The discs' controls ran on the native only.

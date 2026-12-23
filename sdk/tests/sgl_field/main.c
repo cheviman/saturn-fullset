@@ -48,7 +48,7 @@
 #define TIMER_SAMPLES		256
 
 // 300 fields of 263 lines by 1708 cycles of the 320 family's clock: the native's m224 (sgl_system.py). Over 1 % away
-// is the wrong clock's 6.6 %, not an interlaced field's half line (0.2 %)
+// is the wrong clock's 6.6 %, not an interlaced field's half line (0.2 %: 220,715 on the console in TV_704x480)
 #define SAMPLES_EXPECTED	221141
 #define SAMPLES_WINDOW		(SAMPLES_EXPECTED / 100)
 
