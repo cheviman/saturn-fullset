@@ -16298,3 +16298,30 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
 - The measured modes keep their bytes. The other TV modes take the rule as Janus's `FIRST_STATE_VDP2_ROTATION_START`:
   `//?` our choice until measured on the console. On the native, `TV_640x224` starts both tables at 0060 and 00C8,
   and `TV_352x240` at 00A8 and 00C4.
+
+### A background read's tick lets the V-blank-in interrupt in (#982, 23-12-2026)
+
+- **What failed:** `cd_read.py` lost 1 to 12 frames a disc (bg, cpu, work) on the native, none on 20-12-2026 (#715).
+  bg built in 8 layouts (a padding that moves the code): Janus of 20-12 (e10956fde) missed none on chevoz 9c0e5bd or on
+  29c9953e, and main (88792312d) 6 to 19 of 272 on both. It isn't the emulator.
+- **The commit:** 386c7dfe6 (#977). Its parent, 41d235146, missed none in the 8 layouts, and it 5 to 16.
+- **Why:** each missed frame was one more in `vdp1_sync_change_late_get()`: the V-blank-in handler wrote VBE too late,
+  and held the change a field. `--events` shows why: the reads' tick, the FRT's compare B at level 15, had been taken 19
+  cycles before the blank, and the V blank's interrupt, level 15 too, waited 2,333 cycles for it: the handler found
+  line 225, past `VDP1_VBE_DOTS` (270 dots, about 1,000 cycles). A tick sends a command or reads an answer and copies or
+  purges a sector's lines, which in instructions and cache misses is past that bound. Before #977 the same late handler
+  wrote VBE anyway, so the change came without its erase and nothing counted it.
+- **Decided:** a tick's steps run with the mask at VBLANK-OUT's level (14), so only level 15 takes the CPU from them,
+  and the compare is armed back at 15: it writes OCRB through TEMP, which a handler that reads FRC would overwrite
+  (#837). A `copy_level` of 15 keeps the tick whole. It is safe because no handler may call `cd_read_*()`
+  (`cd-block/read.h`), and `cpu_frt.c` turns compare B's interrupt off while a tick runs.
+- **Rejected:** lowering the FRT's priority (the program's own FRT handlers share IPRB's field); undoing #977 (the
+  console's trail).
+- **Measured** (chevoz 29c9953e, BIOS 1.01a (U), Windows, 23-12-2026): bg, cpu and work in 8 layouts, 24 runs, none
+  missed. `cd_read.py`: before, bg missed 5 frames, cpu 2 and work 1; after, none, with its control (`sync`) still
+  missing and the files' hashes and times unchanged (4,546,516, 4,563,231 and 4,546,528 us for the three reads). The
+  master's time a sector (`stats.master`) now holds the V blank's handler where it comes during a tick. `overlay.py` and
+  `video_play.py` pass.
+- **//? Not run on the console.** 21-12's run of bg with none missed was the build 715-c646b46, before the DMAC's copy
+  (#925) and #977. The native charges the A-bus nothing (cheviman/saturn-chevoz#268), so a tick's commands take longer on
+  the console.

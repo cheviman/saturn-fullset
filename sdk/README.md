@@ -4119,7 +4119,8 @@ once the others leave it the drive; `cd_read_stats_get()` counts the reads that 
 was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). Its `bytes` grows as sectors come and
 its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
 are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
-returns, never waits. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
+returns, never waits, and the V-blank-in interrupt is taken during it, so a tick that runs as the blank comes doesn't
+hold the frame buffer's change back a field (#982). A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
 (#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
 the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
 words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where

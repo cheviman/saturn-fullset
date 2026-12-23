@@ -245,6 +245,9 @@ with the last release's and fails on one that isn't.
 
 ### Fixed
 
+- **libjanus: a background read no longer costs a frame now and then** (`cd-block/read.h`, #982). The reads' timer
+  interrupt is at level 15, as the V blank's, so a tick running as the blank came held its handler past the time VBE is
+  read (#977), and the frame buffer change waited a field. A tick now lets the V-blank-in interrupt in.
 - **The sound driver lost the music when a second sound was streamed over it on a console** (#990). It read a slot's
   position right after it picked the slot, and the console still gave the last one's. Not yet confirmed on the console.
 - **libjanus: on a SAROO, one CD command answered WAIT made the next reads fail** (#991). A SAROO leaves nine commands
