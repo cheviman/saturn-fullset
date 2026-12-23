@@ -15967,6 +15967,14 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   44 had passed in 0.2.0. `//?` What restarts it is not known (chevoz#325). Row 41 was blamed on a screen drawn late: in
   0.7.0 it runs last and takes vector 9 with R6 = 0, as the native.
 
+### libsgl's DMA copies purge what they wrote (#938, 22-12-2026)
+
+- With no purge in the put to the VDP1, nothing hid that `slDMACopy` and `DMA_ScuMemCopy` left the cache's old lines of
+  their destination. libsgl purges them: by lines under 4 KB, the whole cache from there on, and nothing when the
+  destination is given by its cache-through address. `sgl_dma.py`: 64 and 8,192 bytes by each call read right; its
+  control, the same copies by Janus's calls, reads 16 to 812 old longwords. `//?` Whether SGL purges isn't measured.
+- Janus's own `cpu_dmac_transfer` and `scu_dma_transfer` leave the purge to the program, as CHANGELOG says.
+
 ### libsgl's `sl_def.h` names the TV modes `spec/` names (#937, 22-12-2026)
 
 - `gen_interface.py` writes twelve `TV_WxH` names, each the horizontal mode's bits (320, 352, 640, 704: 0, 4, 8, CH)
@@ -16006,6 +16014,12 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   With the far path never taken and its functions not linked, both are the old figures (4038, 2598); with only the
   test in the cut's code, 4188 and 2710: where the code lands moves a frame by 100 to 250 ticks. The far functions are
   `cold` and their branch unlikely, which took near4 from 2823 to 2750.
+- Measured again in the join of the round short-r1, over six layouts (the code moved by 0 to 2,048 bytes and the data by
+  0 to 640), each the same in the three trees: main before the round, the join, and the join with the cut as it was.
+  near0 4,065 ticks, 4,148 and 4,021; near4 2,634, 2,693 and 2,602. So the cut costs 3% of these two frames, the join is
+  2% over main, and one tree's layouts alone are 4 to 8% apart. demo3d's master has 341,934 spare cycles a frame,
+  344,370 and 344,324: the cut costs it nothing, and the round gives it 2,400, with #938's loss (1,406 on its own branch)
+  no longer there. demo3d's 1,240 frames have main's hashes.
 - A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
   with corners more than 32768 apart.
 

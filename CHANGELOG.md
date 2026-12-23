@@ -214,7 +214,7 @@ with the last release's and fails on one that isn't.
   (a DMA, the other CPU) purges its own lines (`cpu_cache_area_purge()`) or reads them through `CPU_CACHE_THROUGH`:
   the put no longer does it by accident. `usb_cart_dma_read()` purges what it wrote. So do libsgl's `slDMACopy` and
   `DMA_ScuMemCopy`, for a program made for SGL that reads the copy with no purge of its own.
-- **libjanus: `smpc_peripheral_t`'s `previous_data` is a pointer, not an array** (#919), and `parent`, `peripherals`
+- **libjanus: `smpc_peripheral_t.previous_data` is a pointer, not an array** (#919), and `parent`, `peripherals`
   and `previous_data` come before `data`. A program that reads them compiles as before; one that builds the struct
   itself points `previous_data` at bytes of its own, and one that copies a whole struct gets a copy whose
   `previous_data` still points at the driver's. A program that places the driver's buffers by section still
