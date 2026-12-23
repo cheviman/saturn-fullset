@@ -10,6 +10,22 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **libcodec: a video with its sound played from the disc** (`codec/video_play.h`, #400). `codec_video_play_init()`,
+  `codec_video_play_file_open()`, `codec_video_play_start()` and one `codec_video_play_update()` a field; the sound is
+  the clock, and a frame that comes late isn't shown. The sample is `samples/video`. Not yet run on the console.
+- **libcodec and `satvideo`: a video codec of our own** (`codec/video.h`, #50), for cutscenes, in 256 colours or
+  RGB555, decoded by one SH-2 or both. `saturn_video_file()` makes the file from any video ffmpeg
+  reads. `satvideo` asks for 200 KB a second of picture unless told; with 44.1 kHz stereo sound a 2x drive has a margin
+  at 170 (`RATE 170`).
+- **libcodec: two sounds from the disc at once** (`codec_stream_sound_init()`, `codec_stream_sound_play()` and the
+  others that take a sound's index, #487), as music and a voice over it. The names without an index are the first
+  sound's, as before. `samples/music`'s disc `music_voice` plays both.
+- **`saturn_add_asset()` and `saturn_qoa_file()`: a sound's format by its use** (#50): `USE menu`, `game`, `voice` or
+  `effect` in place of `FORMAT`, `RATE` and `CHANNELS`, from a WAV, or from what ffmpeg reads (MP3, Ogg, FLAC, a
+  video's sound).
+- **libjanus: a sector's transfer in three calls** (#951): `cd_block_transfer_data_post()`,
+  `cd_block_transfer_data_take()` and `cd_block_transfer_data_end()`, with the program's work between them instead of a
+  wait for the CD block. libcodec's streams use them.
 - **libsgl: `sl_def.h` names `slInitSystem`'s TV modes** (#937): `TV_320x224`, `TV_320x240`, `TV_320x256`,
   `TV_320x448`, `TV_352x224`, `TV_352x240`, `TV_640x224`, `TV_640x480`, `TV_704x224`, `TV_704x240`, `TV_704x480` and
   `TV_704x512`. A program started on SGL that says `slInitSystem(TV_320x224, ...)` compiles with these headers alone.

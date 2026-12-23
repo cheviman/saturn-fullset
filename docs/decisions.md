@@ -6073,9 +6073,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Controls: a byte flipped on the disc gives 7 of 30 frames that aren't the PC's; 200 damaged copies of two files
     never wrote outside their frames; the same input encoded twice gives the same bytes; the screen halfway through
     a video is the PC decoder's frame, dot for dot, in both formats.
-  - Not measured: the console; Linux and macOS, so neither is the same bytes across platforms (the pictures' path is
-    integers; the sound is resampled by satasset's resampler); a real film; another size or rate of frames; reading it
-    from the disc while it plays (#400: 200 KB/s and QOA stereo are about 235 KB/s against the drive's 260, #34).
+  - **Linux and macOS** (23-12-2026, the close): `video_codec.py` passes on both, and `satvideo` gives the same bytes on
+    the three from the same 32 frames (`--raw`, SHA-256 257fb4c7...), pictures alone.
+  - Not measured: the console; a sound's bytes across platforms (satasset's resampler); a real film; another size or
+    rate of frames. Reading it from the disc while it plays is #400's, below.
 - **A video and its sound play from the disc by one read, and the sound is the clock** (22-12-2026, #400,
   `codec/video_play.h`, `sdk/tests/video_play.py`). One partition, chunks into a ring in work RAM, the sound into a
   feed, two bitmaps swapped at the vertical blank; every frame is decoded, and only its copy is skipped when late.
@@ -6105,7 +6106,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     +20 ms from their time in the sound, none late, 20 s of a picture with noise at the full rate included (master
     alone: 10 ms a field in the mean, 22 at most). A drive held 4 s is one underrun of the sound and 22 frames late,
     61 ms at most, while the ring and the feed fill again, both counted.
-  - Not measured: the console and its drive (#324), so the margin above is arithmetic; PAL; Linux and macOS.
+  - **Linux** (23-12-2026, the close): `video_play.py`'s seven discs pass.
+  - Not measured: the console and its drive (#324), so the margin above is arithmetic; PAL; the discs run on macOS (the
+    programs are Windows's, byte for byte).
 - **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
   #49). `cpu/job.h` (`cpu_job.c`). The master keeps the table of posted jobs (32) and is the only one that hands
   them out; the slave has a queue of its own that the master fills and the slave empties, and the DSP one job at a
