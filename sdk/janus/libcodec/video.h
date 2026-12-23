@@ -231,8 +231,12 @@ typedef struct codec_video_decoder {
 	uint16_t palette[CODEC_VIDEO_ENTRIES];
 	/** The data bytes that follow each control byte. */
 	uint8_t data_bytes[CODEC_VIDEO_ENTRIES];
-	/** The frame's width, height and format, from codec_video_decoder_init(). */
-	uint16_t width, height, format;
+	/** The frame's width in pixels, from codec_video_decoder_init(), as the two below. */
+	uint16_t width;
+	/** Its height in pixels. */
+	uint16_t height;
+	/** CODEC_VIDEO_PALETTE_256 or CODEC_VIDEO_RGB555. */
+	uint16_t format;
 } codec_video_decoder_t;
 
 /// @brief A frame being decoded, filled by codec_video_frame_begin().
