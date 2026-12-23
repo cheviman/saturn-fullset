@@ -2,9 +2,10 @@
  *    Name:         fs_load.h
  *    Description:  fs_load(): one call that reads a file the build packed (saturn_add_disc's COMPRESSED) from the
  *                  disc and unpacks it to memory (#34). The file's header and its format: fs_pack.h.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-11-2026
- *    Modified:     20-12-2026 (0.3.0: fs_unpack(), #682);
+ *    Modified:     22-12-2026 (0.3.1: LZ4's time into VRAM with the decoder of ours, #950);
+ *                  20-12-2026 (0.3.0: fs_unpack(), #682);
  *                  18-12-2026 (0.2.2: an example for every function, #44);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  01-12-2026
@@ -19,8 +20,9 @@
  *    Only packed files: a file without the header (one of FILES or FOLDERS) is refused (FS_LOAD_NOT_PACKED), not
  *    copied, so a header damaged where it says "packed" can't load the file's bytes as if they were the data.
  *
- *    Into VRAM an LZ decoder is 3.8 to 6 times slower than into high work RAM, because it reads back what it wrote
- *    (docs/decisions.md, #34): a file meant for VRAM is better loaded to work RAM and copied.
+ *    Into VRAM an LZ decoder takes several times what it takes into high work RAM, because it reads back what it
+ *    wrote (LZ4 into VDP1 VRAM, 2.7 times on a program file, native, docs/decisions.md, #950): a file meant for VRAM
+ *    is better loaded to work RAM and copied.
  *
  *    While a sound plays from the disc (codec/stream.h), the read keeps it going, and so do the CRC and the
  *    unpacking: they call cd_block_service() every few kilobytes (#394), so a file of any size loads with no silence.

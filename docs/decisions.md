@@ -6592,6 +6592,33 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     favour-speed flag, LZ4's levels); files over 110 KB; ZX0 (LZSA2 was taken for the "LZSA2 or ZX0" slot); the
     native's run to the second (compress.py runs 6,000 frames and doubles them, so its ~2 minutes is between 100 and
     200 s).
+- **libbcl's LZ4 decoder is ours** (22-12-2026, #950). `bcl_lz4_decompress` gives what LZ4 1.10.0's
+  `LZ4_decompress_safe` gives, output and refusal, with `match_copy.h`'s copies: LZ4's code is in the host tools and in
+  `sdk/tests/unpack`, which holds the two side by side (5,449,917 blocks on the PC, 6,879 on the SH-2, none differ, no
+  byte past the output; nine mutants of the decoder each fail it). Cycles a byte of output, the reference (with the
+  SH-2's copies of #942) → ours, native, median of 9 rotating the order, compress's corpus (220,673 bytes), display off:
+
+  | into | all, by bytes | A.BIN | PCM8 | ours serving a sound (all) |
+  |---|---|---|---|---|
+  | high work RAM | 9.27 → 4.31 | 11.43 → 6.20 | 7.67 → 2.10 | 4.61 |
+  | VDP1 VRAM | 41.8 → 15.9 | 42.7 → 16.6 | 45.7 → 14.9 | 16.2 |
+  | VDP2 VRAM | 34.3 → 12.9 | 34.6 → 13.6 | 38.0 → 12.1 | 13.3 |
+
+  Ours is faster in every rep on every file and destination but PCM16 into VDP1 VRAM (14.72 against 14.91).
+  - **While a sound plays from the disc** (`bcl_lz4_decompress_service`, a call each 2,048 bytes) `sdk/tests/cd_load`'s
+    BIG.BIN takes 11.0% more into high work RAM (15.33 to 17.01 c/B) and 2.0% more into VDP1 VRAM, 4 reps, every sign
+    the same (#34's figures for the reference's were 2.6% and 0.6%, of a slower decoder); LOAD has no underrun and no
+    silent block, and with `fs_load` unpacking without the service it still runs out once (5 silent blocks), so ours
+    doesn't make the service needless. The service check is a comparison with the output it is due at: comparing what
+    was written since the last one against the step cost 21% and 4.7%.
+  - A program that loads with `fs_load()` no longer carries LZ4's two decoders and tables: `sdk/tests/fs_load`'s binary
+    goes from 123,760 to 123,344 bytes.
+  - **The load on the console's drive, computed, not measured**: 21-12's read of A.BIN as LZ4 (271.6 ms, 47,050 bytes)
+    plus 110,644 × 6.20 / 26.85 MHz is 297 ms, against 340.4 measured with the reference before #942. LZSA2's on the
+    same terms (282.0 ms and compress's 11.29 c/B, #942's decoder) is 329 ms, against 377.6 measured. So #950's "look
+    at LZSA2 again" is answered: LZ4 stays.
+  - **Not measured**: the console. Reading the offset with one instruction in asm gained nothing past what the
+    program's layout moves.
 - **A `COMPRESSED` file on the disc is a 16-byte header and the stream, and `fs_load` loads only those** (29-11-2026,
   #34's API). `saturn_add_disc(... COMPRESSED <file>...)` runs `satpack file`, which writes libbcl's `fs_pack.h` header
   and then the stream as `satpack lz4` writes it alone (`satpack lzsa2` until 21-12-2026); `fs_load(path, destination,
@@ -13836,7 +13863,7 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **libbcl's figures of #34's console table are from before #942.** Native, high work RAM, cycles a byte over nine
   files: LZSA2 19.5 to 10.5, PRS 13.7 to 10.9, LZ77 12.7 to 10.4, LZ4 18.7 to 15.5; into VDP1 VRAM 58.1 to 32.8, 53.2
   to 34.1, 48.9 to 29.8, 74.8 to 55.0. LZSA2 is now faster than LZ4 and packs smaller. Huffman 138.4 to 71.0 into
-  both. A console run gives the table's new figures.
+  both. A console run gives the table's new figures. (LZ4 has a decoder of ours since #950, faster than LZSA2 again.)
 - **Cuts that didn't pay** (native, #942), so they aren't proposed again:
   - LZSA2's nibble kept in a register with a state bit instead of a flag: 10.6 cycles a byte against 10.4.
   - `LZ4_FORCE_MEMORY_ACCESS=1`: nothing (18.7, 18.7). `LZ4_FAST_DEC_LOOP=1` with `lz4_copy.h`'s copies: 16.9 against
