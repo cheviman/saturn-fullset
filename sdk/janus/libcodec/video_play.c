@@ -57,7 +57,7 @@
 #define START_BLOCKS_MIN	3
 // The frames skipped in a row at most: a picture that moves, however late the decoding is.
 #define SKIPS_IN_A_ROW		3
-// How long nothing may come from the disc, while something is wanted, before the video fails.
+// How long nothing may happen, of the calls' time, before the video fails.
 #define STALL_SECONDS		10
 // The first sectors of a file a chunk may come wrong before the video fails.
 #define CHUNK_TRIES		3
@@ -219,9 +219,9 @@ static struct {
 	uint32_t silence;
 	uint32_t written;
 	bool running;
-	// The ticks since a sector came.
+	// The ticks of calls since something happened, and the sum of what has.
 	uint32_t stall;
-	uint32_t sectors;
+	uint32_t progress;
 	uint32_t end_at;
 } _video;
 
@@ -307,9 +307,12 @@ _chunk_open(cursor_t *cursor, bool picture)
 	const uint8_t * const data = _ring(cursor->chunk, CODEC_VIDEO_CHUNK_SIZE);
 	const codec_video_info_t * const info = &_video.file.info;
 	codec_video_chunk_t chunk;
+	// The file says where the sound starts and how long the next chunk is: a frame header read off a boundary is an
+	// address error, and a next chunk past the file is one the sound would wait for without end.
 	bool good = codec_video_chunk_get(data, info->sectors_max * SECTOR_SIZE, &chunk) == 0 &&
-	    chunk.sectors != 0 && chunk.sectors <= info->sectors_max &&
-	    cursor->chunk / SECTOR_SIZE + 1 + chunk.sectors <= _video.file.sectors;
+	    chunk.sectors != 0 && chunk.sectors <= info->sectors_max && chunk.next_sectors <= info->sectors_max &&
+	    cursor->chunk / SECTOR_SIZE + 1 + chunk.sectors + chunk.next_sectors <= _video.file.sectors &&
+	    (chunk.sound_size == 0 || (uint32_t)(chunk.sound - data) % CODEC_VIDEO_ALIGN == 0);
 
 	if (good && picture) {
 		good = chunk.first_frame == _video.decoded && chunk.frames != 0 &&
@@ -385,7 +388,8 @@ _client_room(const drive_client_t *client)
 	uint32_t oldest = _needed(&_video.picture);
 
 	oldest = (voice < oldest) ? voice : oldest;
-	if (oldest != UINT32_MAX && _video.put + SECTOR_SIZE - oldest > _video.ring_size) {
+	// Signed: a cursor past what is read, at the next chunk, leaves the whole ring free.
+	if (oldest != UINT32_MAX && (int32_t)(_video.put + SECTOR_SIZE - oldest) > (int32_t)_video.ring_size) {
 		return NULL;
 	}
 	return &_video.ring[_video.put % _video.ring_size];
@@ -1233,7 +1237,7 @@ codec_video_play_start(const codec_video_play_file_t *file, void *memory, uint32
 	_video.back_serial = 0;
 	_video.front_serial = 0;
 	_video.stall = 0;
-	_video.sectors = 0;
+	_video.progress = 0;
 	(void)memset(&_video.stats, 0, sizeof(_video.stats));
 	_video.stats.sectors_ahead_min = UINT32_MAX;
 	_video.stats.samples_ahead_min = UINT32_MAX;
@@ -1344,13 +1348,15 @@ codec_video_play_update(void)
 	const uint32_t ticks = _elapsed();
 	const uint32_t now = _clock(ticks);
 
-	// Nothing from the disc for long, while something is wanted, is a video that won't go on.
-	if (_video.drive.stats.sectors != _video.sectors || _client_room(&_video.drive) == NULL ||
-	    _read_to((_video.file.sectors - 1) * SECTOR_SIZE)) {
-		_video.sectors = _video.drive.stats.sectors;
+	// Nothing read, decoded, shown or given to the sound for long is a video that won't go on, whatever its file says.
+	// A call counts for a tenth of a second at most, so a program that stops calling for a while doesn't fail it.
+	const uint32_t progress = _video.drive.stats.sectors + _video.decoded + _video.released + _video.qoa.written;
+
+	if (progress != _video.progress) {
+		_video.progress = progress;
 		_video.stall = 0;
 	} else {
-		_video.stall += ticks;
+		_video.stall += _min(ticks, _video.hz / 10);
 		if (_video.stall / _video.hz >= STALL_SECONDS) {
 			_video.failed = true;
 		}
