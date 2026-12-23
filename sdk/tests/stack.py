@@ -9,9 +9,10 @@ Description:  The stack guard's test (#194) on the native emulator: runs the ele
               TransList and MasterStack, and as controls without that end and with the guard at TransList, #746)
               with --sci-out and checks the bytes each CPU wrote. The guard's report comes from cpu_ubc.c's __exception_user_break; the stacks'
               bounds are saturn_add_disc's defaults. A disc that doesn't end is stopped and fails by name (#377).
-Version:      0.6.0
+Version:      0.6.1
 Created:      27-11-2026
-Modified:     21-12-2026 (0.6.0: every disc's run stops on its last line, cheviman/saturn-chevoz#257),
+Modified:     23-12-2026 (0.6.1: a guard tripped by an interrupt's entry in the BIOS passes too),
+              21-12-2026 (0.6.0: every disc's run stops on its last line, cheviman/saturn-chevoz#257),
               16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: stack_within's run stops on its last line, --sci-until, #621; the tree's Janus, #622)
               13-12-2026 (0.4.0: stack_given and stack_given_ip, #663)
@@ -115,6 +116,11 @@ SLAVE_STACK_TOP = 0x06001E00
 GUARD_SIZE = 0x100
 # High work RAM, from the program's load address: where the code that trips the guard lives.
 PROGRAM_START = 0x06004000
+# The BIOS's entries for the SCU's interrupts (scu/ic.h's listing): they save the registers on the interrupted stack before
+# they call the program's handler, so an interrupt in the last level's frame trips the guard from there (stack_sgl with the
+# SMPC's, 26 cycles after it, 23-12-2026).
+BIOS_ENTRY_START = 0x06000840
+BIOS_ENTRY_END = 0x0600094C
 PROGRAM_END = 0x06100000
 
 # cpu/ubc.h's guard size again, which main.c's STACK_TEST_PAST_BYTES takes: how far past the end the last two
@@ -218,9 +224,10 @@ def check_report(disc, cpu, text, end, top):
 	if not (end - GUARD_SIZE <= sp < end + GUARD_SIZE):
 		print(f"FAIL {disc}: {cpu}: sp 0x{sp:08X} not in [0x{end - GUARD_SIZE:08X}, 0x{end + GUARD_SIZE:08X})")
 		return True
-	# The break happened in the program's code, at an instruction boundary.
-	if not (PROGRAM_START <= pc < PROGRAM_END) or (pc & 1):
-		print(f"FAIL {disc}: {cpu}: pc 0x{pc:08X} not in [0x{PROGRAM_START:08X}, 0x{PROGRAM_END:08X}) or odd")
+	# The break happened in the program's code or in an interrupt's entry, at an instruction boundary.
+	if not (PROGRAM_START <= pc < PROGRAM_END or BIOS_ENTRY_START <= pc < BIOS_ENTRY_END) or (pc & 1):
+		print(f"FAIL {disc}: {cpu}: pc 0x{pc:08X} not in [0x{PROGRAM_START:08X}, 0x{PROGRAM_END:08X}), not in the BIOS's "
+			f"interrupt entries, or odd")
 		return True
 
 	return False

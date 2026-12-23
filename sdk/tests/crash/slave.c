@@ -4,10 +4,11 @@
  *                  (#368): its interrupts masked, its own NMI handler, its own failure, the NMI in its own failure's
  *                  entry (#411), its own NMI handler and master entry (#25); and the slave's failure inside an SMPC
  *                  hold (#778)
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (#25: CASE_OWN_ENTRY)
  *                  14-12-2026 (0.4.0, #778: CASE_HOLD)
+ *                  23-12-2026 (0.4.1: HOLD_TICKS 80, not 48)
  *    Author:       Sebastian Toyos
  *
  *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
@@ -145,8 +146,10 @@ slave_fails(uint32_t value)
 
 // The slave's compare, this many of its FRT's ticks after it is set: past the hold's take, short of the command's
 // end. Janus runs the slave's FRT at phi/8, 0.28 to 0.30 us a tick (phi 26.8741 or 28.6364 MHz, ST-169-R1, table
-// 1.1, p. 3): 48 ticks are 14.3 us at most, under SNDOFF's 30 us (table 2.1, p. 12).
-#define HOLD_TICKS		48
+// 1.1, p. 3): 80 ticks are 23.8 us at most, under SNDOFF's 30 us (table 2.1, p. 12), which starts later still. 48 were
+// too few for the slave to reach the command in some layouts of the code, its cache empty: 64 failed and 80 passed in
+// one of them (23-12-2026).
+#define HOLD_TICKS		80
 
 // Never called: the vector is hold_interrupt's (main sets it), and cpu_frt_oca_set only sets the compare and turns
 // its interrupt on, for which it wants a handler of its own.

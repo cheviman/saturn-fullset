@@ -6,9 +6,10 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
               dbgio, the slave, the lines still in the FIFO when the program ends, an assert's text on the
               SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
-Version:      0.4.2
+Version:      0.4.3
 Created:      30-11-2026
-Modified:     16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
+Modified:     23-12-2026 (0.4.3: the control without _exit compared with the interrupt's lines apart),
+              16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
               the tree's Janus where a build's options leave it the tree's, #622)
               13-12-2026 (0.4.1: log_buffer's fields compared within the handler's phase, #758)
@@ -474,8 +475,10 @@ def check_order(run, build, config, base):
 		print("     %s" % problem)
 
 	lines, _ = run_disc(run, build, "log_order_control_exit", base)
-	control = sent(lines, "master")[0]
-	whole = text[:-len(ORDER_EXIT)]
+	# The interrupt's lines apart: they cut stdout's wherever the interrupt came, a character sooner or later in one program
+	# than in the other (one character, in one build of 22-12-2026), and what is asked here is what was sent.
+	control = TICK_RE.sub("", sent(lines, "master")[0])
+	whole = TICK_RE.sub("", text[:-len(ORDER_EXIT)])
 	left = control[len(whole):]
 	check(control.startswith(whole) and len(left) <= SCI_HOLDS and ORDER_EXIT.startswith(left),
 		"control: %s without _exit the last lines stay in the FIFO (%d characters sent)" % (config, len(left)),
